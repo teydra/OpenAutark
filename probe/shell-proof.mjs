@@ -1,0 +1,330 @@
+// Full access through the Autark app alone: the real app and the real PC runtime, whose fake engine calls the real tools in real runs.
+// The PC's adb is a server of its own (port 5099) that looks for no emulator. The harness's adb plays the person's hands and is ended
+// for the stretch that counts. Usage: shell-proof.mjs <checkout> <pc-out> <proof-out>. Prints OK/FAIL lines and what the tools said.
+// No code, key or token is printed; the PIN is invented for this emulator.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync, existsSync, copyFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const [root, pcOut, out] = process.argv.slice(2).map((dir) => path.resolve(dir));
+const ONLY = process.env.ONLY ?? '';
+mkdirSync(out, { recursive: true });
+const GATES = '/tmp/shellgates'; mkdirSync(GATES, { recursive: true });
+const { connect } = await import(pathToFileURL(path.join(root, 'apps/desktop/test/e2e/lib/runtime-client.mjs')).href);
+const WebSocket = createRequire(path.join(root, 'apps/desktop/package.json'))('ws');
+const APP = 'com.teydralab.autark.android.preview', SERVICE = `${APP}/com.teydralab.autark.android.phoneuse.UseService`;
+const PERSON = 'com.autark.probe.person', AGENT = 'com.autark.probe.agent', EXTRA = 'com.autark.probe.extra', PIN = '2580';
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const adb = (...args) => { const run = spawnSync('adb', args, { encoding: 'utf8', timeout: 60_000, maxBuffer: 60e6 }); return `${run.stdout ?? ''}${run.stderr ?? ''}`.trim(); };
+const sh = (command) => adb('shell', command);
+/** The PC's own adb, as the runtime sees it. */
+const pcAdb = (...args) => { const run = spawnSync('adb', args, { encoding: 'utf8', timeout: 30_000, env: { ...process.env, ANDROID_ADB_SERVER_PORT: '5099', ADB_LOCAL_TRANSPORT_MAX_PORT: '5553' } }); return `${run.stdout ?? ''}${run.stderr ?? ''}`.trim(); };
+const pcPhones = () => pcAdb('devices').split('\n').slice(1).map((line) => line.trim()).filter((line) => /\t/.test(line));
+const began = Date.now(), written = [];
+const say = (...words) => { const line = [`+${((Date.now() - began) / 1000).toFixed(1)}s`, ...words].join(' '); written.push(line); console.log('PROOF', line); };
+let failures = 0;
+const check = (ok, what) => { if (!ok) failures += 1; say(ok ? 'OK  ' : 'FAIL', what); return !!ok; };
+const until = async (read, ms, step = 300) => { const end = Date.now() + ms; for (;;) { const value = await Promise.resolve().then(read).catch(() => undefined); if (value) return value; if (Date.now() > end) return undefined; await sleep(step); } };
+let shots = 0;
+const shot = (name) => { try { writeFileSync(path.join(out, `${String(++shots).padStart(3, '0')}-${name}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 30e6, timeout: 30_000 })); } catch (error) { say('no picture', name, String(error.message).slice(0, 80)); } };
+
+// ---- how the phone is, read past Autark
+const SDK = Number(sh('getprop ro.build.version.sdk'));
+const locked = () => /deviceLocked=1/.test(sh('dumpsys trust'));
+const panel = () => /mScreenState=(\w+)|mGlobalDisplayState=(\w+)/.exec(sh('dumpsys display'))?.slice(1).find(Boolean) ?? '?';
+const front = () => /topResumedActivity=.*? ([\w.]+\/[\w.$]+)/.exec(sh('dumpsys activity activities'))?.[1] ?? '';
+const helper = () => sh('pidof autark_helper').replace(/\D+/g, ' ').trim();
+const setting = (key) => sh(`settings get global ${key}`);
+const ports = () => sh("cat /proc/net/tcp /proc/net/tcp6 | awk '$4==\"0A\"{print $2}'").split('\n').map((line) => { const [host, port] = line.trim().split(':'); return port ? `${/^0+$/.test(host) ? 'any' : 'loopback'}:${parseInt(port, 16)}` : ''; }).filter(Boolean).filter((one, i, all) => all.indexOf(one) === i).sort().join(' ');
+const net = () => `wifi ${sh('ip -4 -o addr show wlan0 2>/dev/null').match(/inet ([\d.]+)/)?.[1] ?? 'none'}, wireless debugging ${setting('adb_wifi_enabled')}, USB debugging ${setting('adb_enabled')}, default network ${/Active default network: (\S+)/.exec(sh('dumpsys connectivity'))?.[1] ?? '?'}, ${/Transports: (\w+)/.exec(sh('dumpsys connectivity | grep -A3 "NetworkAgentInfo{" | grep "VALIDATED\\|INTERNET" | head -1'))?.[1] ?? '?'}`;
+/** What touched the probe apps, with the display it came from. */
+const probe = (app) => adb('logcat', '-d', '-v', 'brief', '-s', 'PROBE:I').split('\n').filter((line) => line.includes(`${app} task=`)).map((line) => line.replace(/^.*?\): /, ''));
+
+// ---- the person's own hands
+const size = /(\d+)x(\d+)\s*$/.exec(sh('wm size')); const W = +size[1], H = +size[2];
+async function byHand() {
+  if (!locked() && panel() === 'ON') return true;
+  for (let i = 0; i < 5; i += 1) {
+    if (panel() !== 'ON') { sh('input keyevent 224'); await sleep(1200); }
+    if (i % 2) sh(`input swipe ${W >> 1} ${Math.round(H * 0.8)} ${W >> 1} ${Math.round(H * 0.25)} 300`); else sh('wm dismiss-keyguard');
+    await sleep(1500); sh(`input text ${PIN}`); await sleep(400); sh('input keyevent 66');
+    if (await until(() => !locked(), 4000)) { await sleep(800); return true; }
+  }
+  say('unlock by hand did not work'); return false;
+}
+const nodes = () => { sh('rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml'); return sh('cat /sdcard/ui.xml').match(/<node [^>]*>/g) ?? []; };
+const of = (node, key) => new RegExp(` ${key}="([^"]*)"`).exec(node)?.[1] ?? '';
+const middle = (node) => { const box = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node); return box ? { x: Math.round((+box[1] + +box[3]) / 2), y: Math.round((+box[2] + +box[4]) / 2) } : undefined; };
+const words = (all = nodes()) => all.map((node) => of(node, 'text')).filter(Boolean).map((one) => one.replace(/\b\d{6}\b/g, '……')).join(' / ').slice(0, 500);
+const tapText = async (text, ms = 15_000) => { const at = await until(() => { const hit = nodes().find((node) => text.test(of(node, 'text')) || text.test(of(node, 'content-desc'))); return hit && middle(hit); }, ms, 700); if (!at) { say('not there to tap:', String(text), '· seen:', words()); return false; } sh(`input tap ${at.x} ${at.y}`); return true; };
+const finger = async () => { adb('emu', 'finger', 'touch', '1'); await sleep(400); adb('emu', 'finger', 'remove', '1'); };
+
+// ---- runs: one message is one run; its [[tool:…]] directives are real tool calls
+const pc = JSON.parse(readFileSync(path.join(pcOut, 'pc.json'), 'utf8'));
+let owner = await connect(pc.runtimePort, pc.runtimeToken);
+const agent = (await owner.call('agents.list'))[0];
+await owner.call('events.subscribe', { topics: ['chats', 'system', `chat:${pc.chatId}`, `runs:${agent.id}`] });
+const runtimePid = spawnSync('pgrep', ['-f', 'runtime-cli.mjs'], { encoding: 'utf8' }).stdout.trim().split('\n')[0];
+const dataDir = (() => { const args = readFileSync(`/proc/${runtimePid}/cmdline`, 'utf8').split('\0'); return args[args.indexOf('--data') + 1]; })();
+const phoneRow = async () => (await owner.call('devices.list')).find((device) => device.kind === 'phone');
+const online = (ms = 60_000) => until(async () => (await phoneRow())?.status === 'online', ms, 700);
+const tool = (name, args = {}) => `[[tool:${name} ${JSON.stringify(args)}]]`;
+const act = (args) => tool('phone.act', args);
+const exec = (command, seconds = 110) => tool('shell.exec', { command, timeoutSeconds: seconds });
+const pause = (s) => `pause:${s}`;
+const tree = tool('phone.ui_tree'), picture = tool('phone.screenshot');
+const seenRuns = new Set(), going = new Set();
+let count = 0;
+/** Starts a run. A step 'gate:<name>' waits there until go(<name>). */
+async function start(label, steps) {
+  const id = `${++count}`, file = (gate) => path.join(GATES, `${id}-${gate}`), over = file('stop');
+  const body = steps.map((step) => (step.startsWith('gate:') ? exec(`: gate; touch ${file(step.slice(5))}.at; until test -e ${file(step.slice(5))} || test -e ${over}; do sleep 0.3; done`, 115)
+    : step.startsWith('pause:') ? exec(`: gate; for i in $(seq ${Math.round(step.slice(6) * 4)}); do test -e ${over} && break; sleep 0.25; done`, 115) : step))
+    .map((line, i) => `${line} (${id}.${i})`).join('\n');
+  await owner.call('messages.send', { conversationId: pc.chatId, body });
+  const upserts = () => owner.events.filter((frame) => frame.event === 'run.upserted').map((frame) => frame.data);
+  const run = await until(() => upserts().find((one) => !seenRuns.has(one.id) && one.agentId === agent.id && (one.conversationId === undefined || one.conversationId === pc.chatId)), 30_000, 100);
+  if (!run) throw new Error(`no run started for ${label}`);
+  seenRuns.add(run.id);
+  const last = () => upserts().filter((one) => one.id === run.id).at(-1)?.status;
+  const textOf = (item) => (item.data.output?.content ?? []).map((part) => part.text ?? '').join('\n') || String(item.data.preview ?? '');
+  const results = async () => (await owner.call('runs.items', { runId: run.id })).filter((item) => item.kind === 'tool_result');
+  const items = async () => (await results()).filter((item) => item.name?.startsWith('phone.'));
+  const shells = async () => { const all = await owner.call('runs.items', { runId: run.id }); const waits = new Set(all.filter((item) => item.kind !== 'tool_result' && JSON.stringify(item.data ?? {}).includes(': gate;')).map((item) => item.data?.callId ?? item.data?.id)); return all.filter((item) => item.kind === 'tool_result' && item.name === 'shell.exec' && !waits.has(item.data?.callId ?? item.data?.id) && !/: gate;/.test(textOf(item))); };
+  const it = {
+    id: run.id, status: last,
+    at: (gate, ms = 100_000) => until(() => existsSync(`${file(gate)}.at`), ms, 150),
+    go: (gate) => writeFileSync(file(gate), ''),
+    ended: async (ms = 150_000) => { const end = await until(() => ['done', 'failed', 'interrupted'].includes(last()) && last(), ms, 100); if (end) going.delete(it); return end; },
+    stop: async () => { try { await owner.call('messages.stop', { conversationId: pc.chatId }); } finally { writeFileSync(over, ''); } },
+    /** What the nth phone tool of the run answered. */
+    async raw(n) {
+      const item = await until(async () => (await items())[n], 5000); if (!item) return '(no answer)';
+      for (const blob of item.data.blobIds ?? []) { const from = spawnSync('find', [path.join(dataDir, 'blobs'), '-name', `*${blob}*`], { encoding: 'utf8' }).stdout.trim().split('\n')[0]; if (from) try { copyFileSync(from, path.join(out, `ai-${label.replace(/[^\w]+/g, '-')}-${n}.png`)); } catch { /* the words stand */ } }
+      return `${item.data.ok === false ? 'REFUSED ' : ''}${textOf(item)}`;
+    },
+    said: async (n, length = 260) => (await it.raw(n)).replace(/\s+/g, ' ').slice(0, length),
+    async all(length = 200) { const list = await items(); const said = []; for (let i = 0; i < list.length; i += 1) said.push(`${list[i].name}: ${await it.said(i, length)}`); return said.join(' || '); },
+    async shell() { return (await shells()).map(textOf).join('\n'); },
+  };
+  going.add(it); return it;
+}
+const doing = async (label, steps, ms) => { const run = await start(label, steps); if (!(await run.ended(ms))) { say(label, 'did not end:', run.status()); await run.stop(); await run.ended(20_000); } return run; };
+const step = async (name, work) => {
+  if (ONLY && !new RegExp(ONLY).test(name)) return;
+  say(`--- ${name}`);
+  try { await work(); } catch (error) { failures += 1; say('FAIL', name, 'broke:', String(error?.stack ?? error).replace(/\s+/g, ' ').slice(0, 400)); if (adb('get-state') !== 'device') { adb('start-server'); adb('wait-for-device'); } shot(`broke-${name.replace(/\W+/g, '-').slice(0, 30)}`); }
+  for (const run of [...going]) { await run.stop().catch(() => undefined); if (!(await run.ended(30_000))) going.delete(run); }
+  await sleep(1000);
+};
+/** Where an element of the last ui_tree stands. */
+const at = (text, what) => { const line = text.split('\n').find((one) => what.test(one)); const spot = /@(\d+),(\d+)/.exec(line ?? ''); return spot ? { x: +spot[1], y: +spot[2] } : undefined; };
+
+// ---- the app's own page over its debugging socket (a proof build only)
+let forwards = 9300;
+async function appPage() {
+  return until(async () => {
+    const pid = sh(`pidof ${APP}`).split(/\s+/)[0]; if (!pid) return undefined;
+    const port = ++forwards; adb('forward', `tcp:${port}`, `localabstract:webview_devtools_remote_${pid}`);
+    const list = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(4000) })).json();
+    const target = list.find((one) => one.type === 'page' && /^https?:/.test(one.url)); if (!target) return undefined;
+    const ws = new WebSocket(target.webSocketDebuggerUrl.replace(/^ws:\/\/[^/]*/, `ws://127.0.0.1:${port}`));
+    await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); setTimeout(reject, 6000, new Error('no debugger')); });
+    let next = 0; const waiting = new Map();
+    ws.on('message', (raw) => { const message = JSON.parse(String(raw)); waiting.get(message.id)?.(message); waiting.delete(message.id); });
+    const send = (method, params = {}) => new Promise((resolve, reject) => { const id = ++next; waiting.set(id, resolve); ws.send(JSON.stringify({ id, method, params })); setTimeout(reject, 8000, new Error(`${method} timed out`)); });
+    const run = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, userGesture: true })).result?.result?.value;
+    return { run, close: () => ws.close(), async tapButton(row) {
+      const spot = await run(`(() => { const e = [...document.querySelectorAll('button')].find((b) => b.closest('*') && (b.parentElement?.parentElement?.innerText ?? '').includes(${JSON.stringify(row)}) && /Manage/.test(b.innerText) && !(b.parentElement?.parentElement?.innerText ?? '').includes('Shared files')); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      if (!spot) return false; await sleep(800); shot('settings-row');
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [spot] }); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); return true;
+    } };
+  }, 60_000, 1000);
+}
+async function openApp() { sh(`am start -W -n ${APP}/com.teydralab.autark.android.MainActivity`); await sleep(2500); }
+/** The person's way to the page: Settings, Devices, Full access. */
+async function openFullAccess() {
+  await openApp(); const page = await appPage(); if (!page) { say('the app shows no page'); return false; }
+  await page.run(`location.hash = '#/settings/devices'`);
+  const there = await until(() => page.run(`document.body.innerText.includes('Full access')`), 30_000, 700);
+  if (!there) say('the page says:', String(await page.run('location.hash + " " + document.body.innerText.slice(0, 500)')).replace(/\s+/g, ' '));
+  const tapped = there && await page.tapButton('Full access'); page.close(); await sleep(1500);
+  return !!(await until(() => front().includes('ShellSetup'), 8000));
+}
+async function serviceOn() {
+  sh(`settings put secure enabled_accessibility_services ${SERVICE}; settings put secure accessibility_enabled 1`);
+  return until(() => sh('dumpsys accessibility').split('\n').some((line) => /Bound services/i.test(line) && /Autark/.test(line)), 20_000);
+}
+/** After Autark's process ended: only the opened app joins its PC. */
+async function appAgain() { await openApp(); const back = await online(90_000); await serviceOn(); await sleep(3000); sh('input keyevent 3'); await sleep(1500); return !!back; }
+const wifi = async (on) => { sh(`svc wifi ${on ? 'enable' : 'disable'}`); await until(() => /inet /.test(sh('ip -4 -o addr show wlan0 2>/dev/null')) === on, 40_000, 700); await sleep(2000); };
+/** The agent's app on its second screen (Android 14 and later), else in front. */
+const opens = [tool('phone.open', { package: AGENT }), pause(2), tree];
+/** One whole round of work, and what it said; the harness's adb is not asked for it. */
+async function works(label) {
+  const run = await doing(label, opens, 90_000); const said = await run.said(0), seen = await run.raw(1);
+  const second = SDK < 34 || /second screen/i.test(said) && !/in front of the person|needs ADB/i.test(said);
+  return { ok: second && /Count \d/.test(seen), said, seen };
+}
+
+// =====
+await step('0 the phone', async () => {
+  sh('settings put system screen_off_timeout 1800000; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global stay_on_while_plugged_in 0; settings put secure lock_screen_lock_after_timeout 0');
+  say('Android', sh('getprop ro.build.version.release'), SDK, sh('getprop ro.build.fingerprint'), '| lock:', sh(`locksettings set-pin ${PIN}`), '| adb runs as', sh('id -u'));
+  say('listening before:', ports()); say(net());
+  sh('am start -a android.settings.FINGERPRINT_ENROLL'); await sleep(3000);
+  const enrolled = () => /"count":[1-9]/.test(sh('dumpsys fingerprint'));
+  let tried = '';
+  for (let i = 0; i < 45 && !enrolled(); i += 1) {
+    const all = nodes(), field = all.find((node) => of(node, 'password') === 'true' || /password_entry/.test(of(node, 'resource-id')));
+    const button = all.filter((node) => of(node, 'clickable') === 'true' && of(node, 'enabled') !== 'false').find((node) => /^(I agree|Agree|More|Next|Start|Continue|OK|Yes, continue|Got it)$/i.test(of(node, 'text') || of(node, 'content-desc')));
+    const now = words(all); if (now !== tried) { say('enrolment page:', now.slice(0, 160)); tried = now; }
+    if (field) { sh(`input text ${PIN}`); await sleep(300); sh('input keyevent 66'); await sleep(2000); }
+    else if (button) { const spot = middle(button); sh(`input tap ${spot.x} ${spot.y}`); await sleep(1500); }
+    else { await finger(); await sleep(500); }
+  }
+  check(enrolled(), 'the person has a fingerprint on the phone'); shot('fingerprint'); sh('input keyevent 3');
+});
+
+await step('1 linked, phone use on, full access off', async () => {
+  writeFileSync('/tmp/agreed.xml', "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map><int name=\"disclosureAgreed\" value=\"2\" /></map>\n");
+  adb('push', '/tmp/agreed.xml', '/data/local/tmp/agreed.xml'); sh('chmod 644 /data/local/tmp/agreed.xml');
+  sh(`run-as ${APP} mkdir -p shared_prefs; run-as ${APP} cp /data/local/tmp/agreed.xml shared_prefs/phone-use-disclosure.xml`);
+  sh(`pm grant ${APP} android.permission.POST_NOTIFICATIONS; dumpsys deviceidle whitelist +${APP}`);
+  const pair = async () => { sh(`am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d 'https://openautark.com/pair/#${pc.code}' ${APP}`); await sleep(4000); };
+  await pair();
+  for (let i = 0; i < 40 && !(await phoneRow()); i += 1) {
+    if (i === 14 || i === 27) { shot(`not-linked-${i}`); say('not linked yet:', words()); sh(`am force-stop ${APP}`); await pair(); }
+    const hit = nodes().find((node) => /^(Connect|Join|Continue|Next|Allow|OK)$/.test(of(node, 'text'))); if (hit) { const spot = middle(hit); sh(`input tap ${spot.x} ${spot.y}`); } await sleep(1500);
+  }
+  check(await phoneRow(), 'the phone is linked'); await sleep(6000); await serviceOn(); await sleep(3000); sh('input keyevent 3');
+  let line = ''; for (let i = 0; i < 6; i += 1) { line = await (await doing('reach', [tree])).said(0); if (/elements|Autark|Home/i.test(line) && !/REFUSED/.test(line)) break; await sleep(4000); }
+  say('first look:', line);
+  check(pcPhones().length === 0, `the PC's adb knows no phone: [${pcPhones().join(', ')}]`);
+  const row = await phoneRow(); const run = await doing('before', [tool('phone.connect', { phone: row.n }), tool('phone.open', { package: AGENT })]);
+  say('phone.connect before:', await run.said(0, 400)); say('phone.open before:', await run.said(1, 500)); shot('open-before');
+  check(/REFUSED|not on/.test(await run.said(0)), 'without the person’s switch there is no ADB');
+  sh(`am force-stop ${AGENT}`); sh('input keyevent 3');
+});
+
+await step('2 the person sets it up', async () => {
+  if (!check(await openFullAccess(), 'Settings, Devices, Full access opens its page')) return;
+  shot('off');
+  await tapText(/^Turn on$/); await sleep(2500); shot('finger'); await finger();
+  const on = await until(() => /Turn off/.test(words()), 12_000, 1000); if (!check(on, 'the fingerprint switches it on')) { say(words()); return; }
+  sh('settings put global development_settings_enabled 0'); await sleep(2500); shot('steps-developer'); say('the steps:', words());
+  sh('settings put global development_settings_enabled 1'); await sleep(2000); shot('steps');
+  await tapText(/^Open Wireless debugging$/); await sleep(2500); shot('developer-options');
+  await tapText(/^Wireless debugging$/); await sleep(2000);
+  await tapText(/^(Use wireless debugging|Off)$/); await sleep(2000); shot('allow-network'); say('Android asks:', words());
+  const always = nodes().find((node) => /^Always allow/.test(of(node, 'text'))); if (always) { const spot = middle(always); sh(`input tap ${spot.x} ${spot.y}`); await sleep(500); }
+  await tapText(/^Allow$/); await sleep(2500); shot('wireless-on'); say('while wireless debugging is on, listening:', ports());
+  await tapText(/^Pair device with pairing code$/); const tapped = Date.now(); await sleep(1200); shot('code');
+  const back = await until(() => front().includes('ShellSetup'), 90_000, 700); say(`back in Autark after ${((Date.now() - tapped) / 1000).toFixed(1)} s`); await sleep(2500); shot('on');
+  const page = words(); check(back && /It is on/.test(page), `the page says it is on: ${page.slice(0, 400)}`);
+  await sleep(6000);
+  say(net()); say('listening after:', ports()); say('helper:', helper(), sh('ps -A -o PID,USER,PPID,NAME | grep autark_helper'));
+  check(setting('adb_wifi_enabled') !== '1', 'wireless debugging is off again'); check(helper() !== '', 'the helper runs');
+  sh('input keyevent 3');
+});
+
+await step('3 mobile data only, no adb anywhere but through Autark', async () => {
+  await wifi(false); say(net()); check(!/inet /.test(sh('ip -4 -o addr show wlan0 2>/dev/null')), 'Wi-Fi is off'); check(await online(90_000), 'the phone is online over mobile data');
+  sh(`am start -W -n ${PERSON}/com.autark.probe.Main`); await sleep(1500); const before = front(); adb('logcat', '-c'); const pid = helper();
+  check(pcPhones().length === 0, 'the PC’s adb has no phone yet');
+  adb('kill-server'); await sleep(1000);
+  const others = () => spawnSync('bash', ['-c', "ss -Htn state established '( dport = :5555 or dport = :5554 )' | wc -l; ss -Hltn 'sport = :5037' | wc -l"], { encoding: 'utf8' }).stdout.trim().replace('\n', ' + ');
+  check(others() === '0 + 0', `the harness's adb is ended, nothing is connected to the emulator's adb port (${others()})`);
+  const n = (await phoneRow()).n; let from = Date.now();
+  const first = await doing('second-screen', [...opens, picture]); say(`opened and read in ${((Date.now() - from) / 1000).toFixed(1)} s:`, await first.all(420));
+  const seen = await first.raw(1), field = at(seen, /field hint|EditText/), button = at(seen, /Count 0/);
+  say('the PC’s adb now:', pcPhones().join(', '), '| nothing else:', others());
+  if (check(field && button, `the agent reads the app: field ${JSON.stringify(field)}, button ${JSON.stringify(button)}`)) {
+    from = Date.now(); const second = await doing('works', [act({ action: 'tap', ...button }), act({ action: 'tap', ...button }), act({ action: 'tap', ...field }), act({ action: 'type', value: 'from anywhere' }), pause(1), tree, picture]);
+    say(`tapped and typed in ${((Date.now() - from) / 1000).toFixed(1)} s:`, await second.all(300)); const now = await second.raw(4);
+    check(/Count 2/.test(now) && /from anywhere/.test(now), 'two taps and the typed words arrived');
+  }
+  from = Date.now(); const link = await doing('connect', [tool('phone.connect', { phone: n })]); const answer = await link.raw(0); const serial = /127\.0\.0\.1:\d+/.exec(answer)?.[0]; say('phone.connect:', answer.replace(/\s+/g, ' ').slice(0, 300));
+  check(!!serial, 'phone.connect names the serial');
+  const a = `adb -s ${serial}`;
+  const own = await doing('own-adb', [
+    exec(`${a} shell id; ${a} shell getprop ro.build.version.release; ${a} shell 'echo out; echo err >&2; exit 7'; echo "exit $?"; ${a} exec-out screencap -p | head -c 8 | xxd -p`),
+    exec(`head -c 2000000 /dev/urandom > big.bin; ${a} push big.bin /data/local/tmp/big.bin 2>&1 | tail -1; ${a} pull /data/local/tmp/big.bin back.bin 2>&1 | tail -1; cmp big.bin back.bin && echo SAME; ${a} shell 'stat -c "%s %a %U" /data/local/tmp/big.bin'`),
+    exec(`cp ${root}/probe/out/extra.apk extra.apk; ls -l extra.apk | wc -l`),
+    tool('phone.install', { device: n, apk: 'extra.apk' }), tool('phone.apps', { device: n, action: 'list', filter: 'autark.probe' }), tool('phone.setting', { device: n, action: 'get', namespace: 'system', key: 'screen_brightness' }),
+    tool('phone.status', { device: n }), tool('phone.logcat', { device: n, count: 5, package: AGENT }), exec(`${a} forward tcp:18099 tcp:5555 2>&1; ${a} forward --remove-all; ${a} shell 'cmd package list packages | wc -l'`),
+  ], 300_000);
+  const shell = await own.shell(); say(`own adb in ${((Date.now() - from) / 1000).toFixed(1)} s:`, shell.replace(/\s+/g, ' ').slice(0, 1500)); say('maintenance:', await own.all(420));
+  check(/uid=2000\(shell\)/.test(shell), 'a shell command runs as the user shell'); check(/exit 7/.test(shell) && /out/.test(shell) && /err/.test(shell), 'output, errors and the exit code come back');
+  check(/89504e47/.test(shell), 'exec-out brings a picture unharmed'); check(/SAME/.test(shell), 'a file pushed and pulled is the same');
+  check(/com\.autark\.probe\.extra/.test(await own.said(0, 600)) && !/REFUSED/.test(await own.said(0)), 'an app is installed');
+  check(others() === '0 + 0', `all that without another adb connection (${others()})`);
+  const counts = await owner.call('remote.relay'); say('bytes over the meeting server:', JSON.stringify((counts.phones ?? []).map(({ via, direct, relay }) => ({ via, direct, relay }))));
+  adb('start-server'); adb('wait-for-device'); await sleep(2000);
+  say(net()); check(/none/.test(net()) && setting('adb_wifi_enabled') !== '1', 'afterwards: still no Wi-Fi, no wireless debugging'); check(helper() === pid, `the helper is the same process (${pid})`);
+  check(sh(`pm path ${EXTRA}`).startsWith('package:'), 'the installed app is on the phone'); check(front() === before, `the person's own screen still shows ${before} (${front()})`); shot('person-screen');
+  if (SDK >= 34) { const touched = probe('agent').filter((line) => /touch|text=|click/.test(line)); check(touched.length > 0 && touched.every((line) => !/display=0 /.test(line)), `the agent's touches landed on another display (${touched.length} lines)`); check(!probe('person').some((line) => /touch|pause|focus=false|topResumed=false/.test(line)), `the person's app noticed nothing: ${probe('person').slice(0, 4).join(' ;; ') || 'no line'}`); }
+});
+
+await step('4 Autark’s own app stays closed to the agent', async () => {
+  const run = await doing('own-app', [tool('phone.open', { package: APP })]); say(await run.said(0, 400)); check(!/second screen\b.*open/i.test(await run.said(0)) || /REFUSED/.test(await run.said(0)), 'it does not open on the second screen'); sh('input keyevent 3');
+});
+
+await step('5 the link goes in the middle of the work', async () => {
+  const run = await start('cut', [...opens, 'gate:a', tree, tree, 'gate:b', tree, ...opens]); await run.at('a'); const pid = helper();
+  sh('svc data disable'); await sleep(3000); run.go('a'); await run.at('b', 110_000); sh('svc data enable'); check(await online(120_000), 'online again'); await sleep(3000); run.go('b'); await run.ended(150_000);
+  say('steps said:', await run.all(330)); const list = await run.raw(6); check(/Count \d/.test(list), 'after the link came back the second screen opens again'); check(helper() === pid && pid !== '', 'the helper stayed');
+});
+
+await step('6 locked and dark', async () => {
+  sh('input keyevent 3'); sh('input keyevent 223'); await until(() => locked() && panel() !== 'ON', 8000); await sleep(1500);
+  const it = await works('dark'); say(it.said, '|', it.seen.replace(/\s+/g, ' ').slice(0, 200)); check(it.ok, 'the agent works while the phone is locked and dark'); check(locked() && panel() !== 'ON', `the phone is ${locked() ? 'locked' : 'OPEN'} and its display ${panel()}`);
+  await byHand();
+});
+
+await step('7 Autark’s process ends, and Autark is updated', async () => {
+  const pid = helper(); sh(`am crash ${APP}`); await sleep(4000); check(await appAgain(), 'the app is back'); let it = await works('after-crash'); check(it.ok, `it works again without Wi-Fi: ${it.said}`); check(helper() === pid && pid !== '', `the same helper (${pid} → ${helper()})`);
+  say('update:', adb('install', '-r', '-g', path.join(root, 'apps/android/app/build/outputs/apk/site/debug', readApk())).split('\n').at(-1)); await sleep(8000); check(await appAgain(), 'the updated app is back');
+  it = await works('after-update'); check(it.ok, `after the update it works without Wi-Fi: ${it.said}`); const next = helper(); check(next !== '' && next !== pid, `the helper runs from the new version (${pid} → ${next})`);
+});
+function readApk() { return execFileSync('ls', [path.join(root, 'apps/android/app/build/outputs/apk/site/debug')], { encoding: 'utf8' }).split('\n').find((name) => name.endsWith('.apk')); }
+
+await step('8 the person’s switches close it at once', async () => {
+  const row = await phoneRow(); await doing('link', [tool('phone.connect', { phone: row.n })]); check(pcPhones().length === 1, `open: ${pcPhones().join(', ')}`);
+  await owner.call('devices.commOnly', { id: row.id, on: true }); check(await until(() => pcPhones().length === 0, 6000), 'agents off for this phone: closed'); const off = await doing('agents-off', [tool('phone.connect', { phone: row.n })]); say(await off.said(0)); check(/REFUSED/.test(await off.said(0)), 'and stays closed');
+  await owner.call('devices.commOnly', { id: row.id, on: false }); await sleep(1500);
+  await doing('link-2', [tool('phone.connect', { phone: row.n })]); check(pcPhones().length === 1, `open again: ${pcPhones().join(', ')}`);
+  sh('settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0'); check(await until(() => pcPhones().length === 0, 8000), 'phone use off: closed');
+  const none = await doing('use-off', [tool('phone.connect', { phone: row.n })]); say(await none.said(0)); check(/REFUSED/.test(await none.said(0)), 'and stays closed'); await serviceOn(); await sleep(3000);
+});
+
+const reboot = async () => { adb('reboot'); await sleep(8000); adb('wait-for-device'); await until(() => sh('getprop sys.boot_completed') === '1', 240_000, 2000); await sleep(8000); adb('logcat', '-G', '8M'); };
+await step('9 the phone restarts beside its Wi-Fi', async () => {
+  await wifi(true); await sleep(8000); say(net()); await reboot(); say('after the start:', net(), '| helper:', helper() || 'none'); check(await byHand(), 'the person unlocks it');
+  if (SDK >= 33) { const from = Date.now(); check(await until(() => helper() !== '', 120_000, 1500), `the helper is back by itself, ${((Date.now() - from) / 1000).toFixed(0)} s after the unlocking, with no tap and Autark not opened`); }
+  check(await appAgain(), 'the opened app is linked again');
+  if (SDK < 33) { const row = await phoneRow(); const asked = await doing('asks', [tool('phone.connect', { phone: row.n })]); say(await asked.said(0, 400)); sh('cmd statusbar expand-notifications'); await sleep(1500); shot('waiting-notice'); sh('cmd statusbar collapse'); await openFullAccess(); shot('waiting'); await tapText(/^Connect$/); await sleep(3000); shot('android-asks'); await tapText(/^Allow$/, 20_000); await until(() => helper() !== '', 40_000, 1000); await sleep(3000); shot('connected-again'); }
+  await sleep(6000); check(setting('adb_wifi_enabled') !== '1', 'wireless debugging is off again'); await wifi(false); check(await online(90_000), 'online over mobile data'); const it = await works('after-restart'); check(it.ok, `it works without Wi-Fi after the restart: ${it.said}`);
+});
+
+await step('10 the phone restarts away from any Wi-Fi', async () => {
+  await reboot(); check(await byHand(), 'the person unlocks it'); check(await appAgain(), 'linked over mobile data'); say(net()); const row = await phoneRow();
+  const run = await doing('no-wifi', [tool('phone.connect', { phone: row.n }), tool('phone.open', { package: AGENT })]); say('phone.connect:', await run.said(0, 500)); say('phone.open:', await run.said(1, 500));
+  check(/Wi-Fi/.test(await run.said(0, 500)), 'the agent hears what it waits for'); sh(`am force-stop ${AGENT}`); sh('input keyevent 3');
+  if (SDK >= 33) { await wifi(true); const from = Date.now(); check(await until(() => helper() !== '', 90_000, 1000), `on the known Wi-Fi it comes back by itself after ${((Date.now() - from) / 1000).toFixed(0)} s`); await sleep(6000); await wifi(false); await online(90_000); const it = await works('back-from-wifi'); check(it.ok, `and works without it: ${it.said}`); }
+});
+
+await step('11 the person switches it off', async () => {
+  const row = await phoneRow(); await wifi(true); await online(90_000); say('held before:', sh(`dumpsys package ${APP} | grep "WRITE_SECURE_SETTINGS: granted"`)); await openFullAccess(); await sleep(1000); shot('page-on'); await tapText(/^Turn off$/); await sleep(5000); shot('page-off');
+  check(await until(() => helper() === '', 10_000), 'the helper has ended'); check(!/WRITE_SECURE_SETTINGS: granted=true/.test(sh(`dumpsys package ${APP}`)), 'the app gave back its right to settings');
+  say('kept in the app:', sh(`run-as ${APP} ls shared_prefs | grep -i full`) || 'nothing', sh(`run-as ${APP} cat shared_prefs/full_access.xml`).replace(/\s+/g, ' ').slice(0, 200)); say(net()); say('keys Android still knows:', sh('dumpsys adb').split('\n').filter((line) => /autark/i.test(line)).length);
+  const run = await doing('after-off', [tool('phone.connect', { phone: row.n })]); say(await run.said(0, 400)); check(/REFUSED/.test(await run.said(0)) && pcPhones().length === 0, 'no agent gets ADB any more');
+});
+
+for (const name of existsSync(path.join(dataDir, 'logs')) ? execFileSync('ls', [path.join(dataDir, 'logs')], { encoding: 'utf8' }).split('\n').filter(Boolean) : []) for (const line of readFileSync(path.join(dataDir, 'logs', name), 'utf8').split('\n')) if (/adb through the app|second screen/i.test(line)) say('PC log:', line.slice(0, 260));
+try { writeFileSync(path.join(out, 'logcat.txt'), adb('logcat', '-d', '-v', 'threadtime').split('\n').filter((line) => !line.includes(PIN)).join('\n')); } catch { /* the other files stand */ }
+say(failures ? `RESULT ${failures} failed` : 'RESULT all passed');
+writeFileSync(path.join(out, 'proof.txt'), written.join('\n'));
+process.exit(failures ? 1 : 0);
