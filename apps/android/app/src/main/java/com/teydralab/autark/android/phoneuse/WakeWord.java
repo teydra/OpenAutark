@@ -32,13 +32,10 @@ public interface WakeWord {
     int LEAD = 5;
     /** The name in at most this many words ("auto ark", "oh tar"). */
     int NAME_WORDS = 3;
-<<<<<<< HEAD
-=======
     /** How far the first words may sound off "hey autark" (soundOff). At 6 none of the 56 wrong wakes in 15 hours of speech
      *  and music got through, and 44 of 71,600 beginnings cut from read sentences would have; at 7 it was one and 270. */
     int SOUND_OFF = 6;
     String VOWELS = "aeo";
->>>>>>> builder/hey-autark-locked
 
     /** `text` without the "Hey Autark" near its start, and what came before it; as it is when the words are not there. The
      *  words were heard already (WordEar), so the name may be three letters off. */
@@ -53,11 +50,7 @@ public interface WakeWord {
     }
 
     /** The same when the take's first seconds were heard on their own before (`checked`, their text; null: not yet): two
-<<<<<<< HEAD
-     *  hearings of one sound differ, and a text that lost the words ("Hier au da, ruft Thomas an.") is cut where the first
-=======
      *  hearings of one sound differ, and a text that lost the words ("Hier oben, ruft Thomas an.") is cut where the first
->>>>>>> builder/hey-autark-locked
      *  one goes on behind them ("He, autark, ruft Thomas an."). */
     static String after(String text, String checked) {
         int end = checked == null || wordsEnd(text) >= 0 ? -1 : wordsEnd(checked);
