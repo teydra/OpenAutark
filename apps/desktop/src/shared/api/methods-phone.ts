@@ -124,10 +124,11 @@ declare module '../api/methods.ts' {
     'phone.forget': { params: void; result: { ok: true } };
     /**
      * 21.12.2026: the paired phone itself, "All my devices": its person leaves this company on every device of theirs
-     * (companies.leave's way, runtime/company/leaving.ts). The answer comes once a PC keeps the leave and before anything
-     * changes; then the phone forgets the company. Refused (nothing changed) when no PC keeps it in time.
+     * (companies.leave's way, runtime/company/leaving.ts). The answer comes once this PC keeps the leave and before it goes;
+     * then the phone forgets the company. `at` (22.12.2026): when they asked, for a wish the phone kept while no PC
+     * answered it – devices added since then stay.
      */
-    'phone.leave': { params: void; result: { ok: true } };
+    'phone.leave': { params: { at?: number } | void; result: { ok: true } };
   }
 }
 

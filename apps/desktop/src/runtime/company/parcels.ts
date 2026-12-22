@@ -1,0 +1,107 @@
+// Whom this PC still has to tell that a person left a company on all their devices (22.12.2026, 2.1.118): one small file per
+// leave beside the company folders. The company itself is gone from this PC by then, so the file holds what it takes to reach
+// those devices without it: the signed leave (leave.ts – it speaks for itself wherever it arrives) with the rows that make
+// its signer known, the meeting server, the keys of the devices, and a key made for this one purpose with the company's
+// certificate for it, so the meeting server and the phones know the caller as one of the company. This PC's own key stays in
+// the company's folder and goes with it. Any Autark that runs on this PC delivers them (devices/rendezvous/courier.ts); a
+// device that heard it leaves the file, and with the last one the file goes. After PARCEL_MS nobody is looked for any more.
+// Owns: these files (<companies>/.leaving, one per leave, readable by this user only). Never: the company's name or data (the
+// rows name the signer's device and person, as they do in every hello), this PC's own key, or the delivery.
+
+import { createHash, createPublicKey } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import type { AppInfo } from '../../shared/api/host-bridge.ts';
+import type { Cert, Leave, SignedRow } from '../../shared/company/index.ts';
+import { b64url, exportPrivate, generateEd25519, rawPublic } from '../devices/keys.ts';
+import { writeAtomic } from '../root/text-doc.ts';
+import { leaveId } from './leave.ts';
+
+/** A device still to be told; `any`: a PC of another person – once one of these keeps the leave, the others need no word. */
+export interface ParcelTarget { key: string; kind: 'pc' | 'phone'; any?: true }
+
+export interface Parcel {
+  v: 1;
+  leave: Leave;
+  /** About the leave's signer, signed by devices of the company: a PC that was off when it joined knows it by them. */
+  rows: SignedRow[];
+  /** The company's meeting server. */
+  relay: string;
+  /** The one-purpose key (raw public key base64url, private pkcs8 base64) and the company's certificate for it. */
+  key: { pub: string; pkcs8: string };
+  cert: Cert;
+  to: ParcelTarget[];
+  /** The keys of the devices that have the leave: one that hears it later does not look for them. */
+  told: string[];
+  made: number;
+}
+
+/** A device that did not come back in a year is not looked for any more. */
+export const PARCEL_MS = 366 * 24 * 60 * 60_000;
+const FILE = /^[0-9a-f]{24}\.json$/;
+
+/** Where this PC keeps them: beside the company folders (undefined where the host has none). */
+export const parcelsDir = (app: Pick<AppInfo, 'companies'>): string | undefined => (app.companies ? path.join(app.companies.dir, '.leaving') : undefined);
+
+const fileOf = (dir: string, leave: Leave): string => path.join(dir, `${createHash('sha256').update(leaveId(leave)).digest('hex').slice(0, 24)}.json`);
+
+const isTarget = (value: unknown): value is ParcelTarget => {
+  const target = value as ParcelTarget | null;
+  return typeof target?.key === 'string' && (target.kind === 'pc' || target.kind === 'phone');
+};
+
+function parcelOf(text: string): Parcel | undefined {
+  try {
+    const parcel = JSON.parse(text) as Parcel | null;
+    return parcel?.v === 1 && typeof parcel.leave?.user === 'string' && typeof parcel.leave.at === 'number' && typeof parcel.leave.by === 'string'
+      && Array.isArray(parcel.rows) && Array.isArray(parcel.told) && typeof parcel.relay === 'string'
+      && typeof parcel.key?.pub === 'string' && typeof parcel.key.pkcs8 === 'string' && typeof parcel.cert?.sig === 'string'
+      && Number.isFinite(parcel.made) && Array.isArray(parcel.to) && parcel.to.every(isTarget) ? parcel : undefined;
+  } catch { return undefined; }
+}
+
+const read = (file: string): Parcel | undefined => { try { return parcelOf(readFileSync(file, 'utf8')); } catch { return undefined; } };
+
+/** Writes a parcel down; its one-purpose key is made here and `certify` signs the certificate for it with the company key. */
+export function writeParcel(dir: string, parcel: Omit<Parcel, 'v' | 'key' | 'cert'>, certify: (key: string) => Cert): Parcel {
+  const { privateKey } = generateEd25519();
+  const pub = b64url(rawPublic(createPublicKey(privateKey)));
+  const whole: Parcel = { v: 1, ...parcel, key: { pub, pkcs8: exportPrivate(privateKey) }, cert: certify(pub) };
+  save(dir, whole);
+  return whole;
+}
+
+function save(dir: string, parcel: Parcel): void { writeAtomic(fileOf(dir, parcel.leave), `${JSON.stringify(parcel)}\n`); }
+
+/** Nobody is told about this leave from here any more. */
+export function dropParcel(dir: string, leave: Leave): void { rmSync(fileOf(dir, leave), { force: true }); }
+
+/** The parcel of this leave as it is now (it may have been taken back, or another Autark here told somebody). */
+export const parcelNow = (dir: string, leave: Leave): Parcel | undefined => read(fileOf(dir, leave));
+
+/** The parcels on their way; one that is over goes. A file that cannot be read is left alone. */
+export function readParcels(dir: string, now: number): Parcel[] {
+  if (!existsSync(dir)) return [];
+  const parcels: Parcel[] = [];
+  for (const name of readdirSync(dir).filter((entry) => FILE.test(entry)).sort()) {
+    const parcel = read(path.join(dir, name));
+    if (!parcel) continue;
+    if (parcel.to.length && now - parcel.made < PARCEL_MS) parcels.push(parcel); else dropParcel(dir, parcel.leave);
+  }
+  return parcels;
+}
+
+/** The person joined the company with this key here again: this PC tells nobody any more that they left it. */
+export function dropParcelsOf(dir: string, companyKey: string): void {
+  for (const parcel of readParcels(dir, 0)) if (parcel.cert.company === companyKey) dropParcel(dir, parcel.leave);
+}
+
+/** The device with `key` has it: it is told no more (with the first PC of another person, none of these). Those still to be told. */
+export function heardBy(dir: string, leave: Leave, key: string): ParcelTarget[] {
+  const parcel = parcelNow(dir, leave);
+  if (!parcel) return [];
+  const heard = parcel.to.find((target) => target.key === key);
+  const to = parcel.to.filter((target) => target.key !== key && !(heard?.any && target.any));
+  if (to.length) save(dir, { ...parcel, to, told: [...new Set([...parcel.told, key])] }); else dropParcel(dir, leave);
+  return to;
+}

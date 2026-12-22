@@ -100,10 +100,9 @@ async function exportCompany(entry: CompanyEntry): Promise<void> {
   }
 }
 
-/** Delete…: one question (deleteQuestion) – only here (companies.remove) or on all my devices (companies.leave: the runtime has
- *  another PC keep the leave first and changes nothing when none does; its error says so). */
+/** Delete…: one question (deleteQuestion) – only here (companies.remove) or on all my devices (companies.leave). */
 async function deleteCompany(entry: CompanyEntry): Promise<void> {
-  const where = await choose({ ...deleteQuestion(entry), value: 'here', confirmLabel: 'Delete', danger: true });
+  const where = await choose({ ...deleteQuestion(entry, companies.value.length < 2), value: 'here', confirmLabel: 'Delete', danger: true });
   if (where === 'all') {
     if (!await act(() => rpc.call('companies.leave', { id: entry.id }), 'Could not delete the company')) return;
     pushToast({ title: `${entry.label} is being removed`, body: 'From your other devices too – one that is off now when it next connects.' });
@@ -114,7 +113,7 @@ async function deleteCompany(entry: CompanyEntry): Promise<void> {
   loadCompanies();
 }
 
-/** The phone list's Delete…: the same question; the app does it – its Forget here, or a PC of the company carries the leave first (phone.leave). */
+/** The phone list's Delete…: the same question; the app does it – its Forget here, or the leave, which it keeps until a PC of the company has it (phone.leave). */
 async function deletePhoneCompany(company: PhoneCompany): Promise<void> {
   const where = await choose({ ...phoneDeleteQuestion(companyMenuName(company.name)), value: 'here', confirmLabel: 'Delete', danger: true });
   if (where) sendNative({ t: 'leave', id: company.id, all: where === 'all' });
@@ -221,7 +220,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
         sections={phoneActing ? [{ items: [{ label: 'Delete…', description: 'From this phone or all your devices', danger: true, onSelect: () => { void deletePhoneCompany(phoneActing); } }] }] : []} />
       <Menu anchor={ref.current} open={!!acting} onClose={() => setActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={acting ? companyMenuName(acting.label, acting.folder) : undefined}
         header={acting && <div class="company-head"><span class="profile-name">{companyMenuName(acting.label, acting.folder)}</span><span class="profile-company">{companyLine(acting)}</span></div>}
-        sections={acting ? [{ items: companyMenu(acting, { only: companies.value.length < 2, canExport: !!bridge?.files.pickFolder }).map((row) => ({ ...row, onSelect: () => companyAction(acting, row.action) })) }] : []} />
+        sections={acting ? [{ items: companyMenu(acting, { canExport: !!bridge?.files.pickFolder }).map((row) => ({ ...row, onSelect: () => companyAction(acting, row.action) })) }] : []} />
       <OwnProfilePanel open={editing} onClose={() => setEditing(false)} />
       {form && <ProfileForm mode={form} entries={companies.value} close={() => showForm(undefined)} />}
       <Menu anchor={ref.current} open={adding} onClose={() => setAdding(false)} placement={props.placement ?? 'right-end'} width={300} label="Add a company" sections={[{ title: 'Add a company', items: addItems(showForm) }]} />
