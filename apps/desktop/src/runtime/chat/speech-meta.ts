@@ -11,7 +11,8 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Attachment, Message, MessageMeta, SpeechMeta } from '../../shared/model/chat.ts';
-import { cleanMarks } from '../../shared/voice/marks.ts';
+import { cleanMarks, type DictatedSpan, type TextMarks } from '../../shared/voice/marks.ts';
+import { cleanFrom } from '../../shared/voice/spoken-from.ts';
 
 const SOURCES: ReadonlyArray<SpeechMeta['source']> = ['endpoint'];
 
@@ -25,7 +26,8 @@ export function speechMeta(value: unknown): SpeechMeta | undefined {
   if (typeof value !== 'object' || Array.isArray(value)) invalid('{source, live?, cut?}');
   const { source, live, cut } = value as Record<string, unknown>;
   if (typeof source !== 'string' || !SOURCES.includes(source as SpeechMeta['source'])) invalid(`source ${SOURCES.join(' | ')}`);
-  return { source: source as SpeechMeta['source'], ...(live === true ? { live: true as const } : {}), ...(cut === true ? { cut: true as const } : {}) };
+  const from = cleanFrom((value as { from?: unknown }).from);
+  return { source: source as SpeechMeta['source'], ...(live === true ? { live: true as const } : {}), ...(cut === true ? { cut: true as const } : {}), ...(from ? { from } : {}) };
 }
 
 /** The voice message's recording as meta.dictation: only a file of this very line whose words are the body; anything else is ignored. */
@@ -34,10 +36,17 @@ function spokenIn(value: unknown, body: string, attachments: readonly Attachment
   return typeof fileId === 'string' && body.trim() && attachments.some((file) => file.fileId === fileId) ? { dictation: { fileId } } : {};
 }
 
+/** 2.1.114: a dictated span names its recording only when that is one of the line's own files. */
+function ownRecordings(marks: TextMarks | undefined, attachments: readonly Attachment[]): TextMarks | undefined {
+  if (!marks?.dictated?.some((span) => span.file)) return marks;
+  const own = (span: DictatedSpan) => attachments.some((file) => file.fileId === span.file && /^audio\//i.test(file.mime));
+  return { ...marks, dictated: marks.dictated.map((span) => (span.file && !own(span) ? { start: span.start, end: span.end } : span)) };
+}
+
 /** Message meta with the speech applied (via 'voice'), its recording and the body's checked marks; unchanged without any. */
 export function withSpeech(meta: MessageMeta, value: unknown, body = '', marks?: unknown, attachments: readonly Attachment[] = []): MessageMeta {
   const speech = speechMeta(value);
-  const kept = marks === undefined || marks === null ? undefined : cleanMarks(body, marks);
+  const kept = marks === undefined || marks === null ? undefined : ownRecordings(cleanMarks(body, marks), attachments);
   return { ...meta, ...(speech ? { via: 'voice' as const, speech, ...spokenIn(value, body, attachments) } : {}), ...(kept ? { marks: kept } : {}) };
 }
 

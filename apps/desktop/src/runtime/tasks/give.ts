@@ -34,6 +34,7 @@ import { awaitedPc } from '../devices/sync/home.ts';
 import '../contracts/people.ts';
 import { nameOf } from './names.ts';
 import { keepLine, keepTarget, type Keep } from './keep.ts';
+import { lineHeard } from './line-heard.ts';
 import { namedIn, NO_REQUEST, stepsOf, STEPS_ARE_WORK, tellNamed } from './named.ts';
 import { tell, withdrawWait } from './tell.ts';
 export { tell, withdrawWait } from './tell.ts';
@@ -356,6 +357,7 @@ function giveToTeam(t: TaskServiceImpl, before: Task, to: { kind: 'team'; team?:
  * A line picked to be kept is written down and closed (tasks/keep.ts); when that fails it gets an owner like any other.
  */
 export async function placeTask(t: TaskServiceImpl, id: string): Promise<TaskView | undefined> {
+  await lineHeard(t.s, id); // 2.1.114: a spoken line is placed by its better words
   const row = t.repo.get(id);
   if (!row || row.assigneeKind !== 'team' || isFinished(row.status)) return undefined;
   const by = giverOf(row);

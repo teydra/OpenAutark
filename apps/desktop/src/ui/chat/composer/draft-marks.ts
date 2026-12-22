@@ -4,30 +4,33 @@
 // it, or glued to it as one word – drops that mark: the person has dealt with it. A dictated span loses only the
 // edited part. Picking a word in the mark menu replaces exactly that place (replaceMark); the send takes the spans
 // that lie in the sent text (marksFor).
-// C30: a stamp (a pause, louder …) stands before a character and moves with it; an edit over its place drops it.
+// C30: a stamp (a pause, louder …) stands before a character and moves with it; an edit over its place drops it – and so does
+// who speaks from there on (2.1.114, a take with several voices).
+// 2.1.114: a dictated span names its take (`file`, draft-takes.ts) as long as its words are as they were heard; any edit
+// inside it takes the name away, so neither better words nor the recording can speak against what the person corrected.
 // Owns: these pure span rules. Never: reads the DOM or the draft store (draft.ts, Composer.tsx, voice.ts do).
 
-import { someMarks, type MarkedText, type SpanMark, type Stamp, type TextMarks } from '../../../shared/voice/marks.ts';
+import { someMarks, type DictatedSpan, type MarkedText, type SpanMark, type Speaker, type Stamp, type TextMarks } from '../../../shared/voice/marks.ts';
 import { diff, insertDictation, type DictationTarget } from './dictation-insert.ts';
 
-interface Span { start: number; end: number }
 
 const WORDLIKE = /[\p{L}\p{N}]/u;
 const word = (char: string | undefined) => char !== undefined && WORDLIKE.test(char);
 const MAX_SLIDE = 64;
 
 /** Undefined when nothing is left, so a draft without marks carries none. */
-function tidy(uncertain: SpanMark[], dictated: Span[], stamps: Stamp[]): TextMarks | undefined {
+function tidy(uncertain: SpanMark[], dictated: DictatedSpan[], stamps: Stamp[], speakers: Speaker[]): TextMarks | undefined {
   uncertain.sort((a, b) => a.start - b.start);
   dictated.sort((a, b) => a.start - b.start);
   stamps.sort((a, b) => a.at - b.at);
-  const joined: Span[] = [];
+  speakers.sort((a, b) => a.at - b.at);
+  const joined: DictatedSpan[] = [];
   for (const span of dictated) {
     const last = joined[joined.length - 1];
-    if (last && span.start <= last.end) last.end = Math.max(last.end, span.end);
-    else joined.push({ ...span });
+    if (last && span.start <= last.end && last.file === span.file) last.end = Math.max(last.end, span.end);
+    else joined.push({ ...span }); // two takes that touch stay two
   }
-  return someMarks({ uncertain, dictated: joined, stamps });
+  return someMarks({ uncertain, dictated: joined, stamps, ...(speakers.length ? { speakers } : {}) });
 }
 
 /**
@@ -46,18 +49,18 @@ function edit(before: string, after: string, marks: TextMarks, from: number, to:
       uncertain.push({ ...mark, start: mark.start + delta, end: mark.end + delta });
     }
   }
-  const dictated: Span[] = [];
+  const dictated: DictatedSpan[] = [];
   for (const span of marks.dictated ?? []) {
     if (span.end <= from) dictated.push(span);
-    else if (span.start >= to) dictated.push({ start: span.start + delta, end: span.end + delta });
+    else if (span.start >= to) dictated.push({ ...span, start: span.start + delta, end: span.end + delta });
     else if (stretch && span.start <= from && span.end >= to) dictated.push({ start: span.start, end: span.end + delta });
     else {
       if (span.start < from) dictated.push({ start: span.start, end: from });
       if (span.end > to) dictated.push({ start: to + delta, end: span.end + delta });
     }
   }
-  const stamps = (marks.stamps ?? []).flatMap((stamp): Stamp[] => (stamp.at >= to ? [{ ...stamp, at: stamp.at + delta }] : stamp.at <= from ? [stamp] : []));
-  return tidy(uncertain, dictated, stamps);
+  const points = <T extends { at: number }>(list: readonly T[] = []): T[] => list.flatMap((point) => (point.at >= to ? [{ ...point, at: point.at + delta }] : point.at <= from ? [point] : []));
+  return tidy(uncertain, dictated, points(marks.stamps), points(marks.speakers));
 }
 
 /** Unsure places kept count most; then a dictated part left whole beats one cut in two. */
@@ -90,9 +93,9 @@ export function shiftMarks(before: string, after: string, marks?: TextMarks): Te
 /**
  * A take (plain text + its spans) put into the draft at `target` (dictation-insert.ts: spacing, capital letter;
  * no target or not focused: appended). The take gets a dictated span, so typed and spoken parts stay apart
- * through later edits; the send drops a dictated span that covers the whole text. Marks the insert touches go (a replaced selection).
+ * through later edits, and names its recording (`file`, draft-takes.ts) when there is one. Marks the insert touches go (a replaced selection).
  */
-export function insertMarked(text: string, marks: TextMarks | undefined, target: DictationTarget | null, piece: MarkedText): { text: string; marks?: TextMarks; caret: number } {
+export function insertMarked(text: string, marks: TextMarks | undefined, target: DictationTarget | null, piece: MarkedText, file?: string): { text: string; marks?: TextMarks; caret: number } {
   const append = !target || !target.focused;
   const start = append ? text.length : Math.max(0, Math.min(target.start, text.length));
   const end = append ? text.length : Math.max(start, Math.min(target.end, text.length));
@@ -112,12 +115,13 @@ export function insertMarked(text: string, marks: TextMarks | undefined, target:
     e += grown;
     own.push({ ...mark, start: inserted.offset + s, end: inserted.offset + e });
   }
-  const spoken = { start: inserted.offset, end: inserted.offset + inserted.dictated.length };
-  const stamps = (piece.marks?.stamps ?? []).map((stamp) => {
-    const at = Math.max(0, Math.min(length, stamp.at - lead));
-    return { ...stamp, at: inserted.offset + at + (at > 0 ? grown : 0) };
+  const spoken: DictatedSpan = { start: inserted.offset, end: inserted.offset + inserted.dictated.length, ...(file ? { file } : {}) };
+  const placed = <T extends { at: number }>(list: readonly T[] = []): T[] => list.map((point) => {
+    const at = Math.max(0, Math.min(length, point.at - lead));
+    return { ...point, at: inserted.offset + at + (at > 0 ? grown : 0) };
   });
-  const result = tidy([...(base?.uncertain ?? []), ...own], [...(base?.dictated ?? []), spoken], [...(base?.stamps ?? []), ...stamps]);
+  const result = tidy([...(base?.uncertain ?? []), ...own], [...(base?.dictated ?? []), spoken],
+    [...(base?.stamps ?? []), ...placed(piece.marks?.stamps)], [...(base?.speakers ?? []), ...placed(piece.marks?.speakers)]);
   return { text: inserted.text, ...(result ? { marks: result } : {}), caret: inserted.caret };
 }
 
@@ -135,8 +139,8 @@ export function replaceMark(text: string, marks: TextMarks, index: number, value
 
 /**
  * The marks for a sent `body` (the draft's text trimmed, or a level command's text): the spans inside it, moved to
- * its start. One dictated span that holds every word of it goes – the message is marked as spoken anyway; two takes
- * with nothing typed between keep theirs, so the agent sees where the recording stopped and went on.
+ * its start. One dictated span that holds every word of it goes – the message is marked as spoken anyway –, unless it names
+ * its recording; two takes with nothing typed between keep theirs, so the agent sees where the recording stopped and went on.
  */
 export function marksFor(text: string, marks: TextMarks | undefined, body: string): TextMarks | undefined {
   if (!marks || !body) return undefined;
@@ -145,23 +149,29 @@ export function marksFor(text: string, marks: TextMarks | undefined, body: strin
   if (at < 0) return undefined;
   const stop = at + body.length;
   const uncertain = (marks.uncertain ?? []).filter((mark) => mark.start >= at && mark.end <= stop).map((mark) => ({ ...mark, start: mark.start - at, end: mark.end - at }));
-  const dictated = (marks.dictated ?? []).map((span) => ({ start: Math.max(span.start, at) - at, end: Math.min(span.end, stop) - at })).filter((span) => span.end > span.start);
-  const stamps = (marks.stamps ?? []).filter((stamp) => stamp.at >= at && stamp.at <= stop).map((stamp) => ({ ...stamp, at: stamp.at - at }));
-  const tidied = tidy(uncertain, dictated, stamps);
+  const dictated = (marks.dictated ?? []).map(({ file, ...span }): DictatedSpan => ({
+    start: Math.max(span.start, at) - at, end: Math.min(span.end, stop) - at,
+    ...(file && span.start >= at && span.end <= stop ? { file } : {}), // a take cut by the send is not what its recording says
+  })).filter((span) => span.end > span.start);
+  const inside = <T extends { at: number }>(list: readonly T[] = []): T[] => list.filter((point) => point.at >= at && point.at <= stop).map((point) => ({ ...point, at: point.at - at }));
+  const tidied = tidy(uncertain, dictated, inside(marks.stamps), inside(marks.speakers));
   const spoken = tidied?.dictated;
-  if (spoken?.length === 1 && body.split('').every((char, i) => /\s/u.test(char) || spoken.some((span) => i >= span.start && i < span.end))) {
-    return someMarks({ uncertain, stamps });
+  if (spoken?.length === 1 && !spoken[0]!.file && body.split('').every((char, i) => /\s/u.test(char) || spoken.some((span) => i >= span.start && i < span.end))) {
+    const { dictated: _whole, ...rest } = tidied!;
+    return someMarks(rest);
   }
   return tidied;
 }
 
 /** The marks of two texts joined: `second`'s spans move on by `offset` (where its text now starts); both sides keep theirs. */
 export function joinMarks(first: TextMarks | undefined, second: TextMarks | undefined, offset: number): TextMarks | undefined {
-  const moved = (span: Span) => ({ start: span.start + offset, end: span.end + offset });
+  const moved = <T extends { start: number; end: number }>(span: T): T => ({ ...span, start: span.start + offset, end: span.end + offset });
+  const later = <T extends { at: number }>(point: T): T => ({ ...point, at: point.at + offset });
   return tidy(
-    [...(first?.uncertain ?? []), ...(second?.uncertain ?? []).map((mark) => ({ ...mark, ...moved(mark) }))],
-    [...(first?.dictated ?? []).map((span) => ({ ...span })), ...(second?.dictated ?? []).map(moved)],
-    [...(first?.stamps ?? []), ...(second?.stamps ?? []).map((stamp) => ({ ...stamp, at: stamp.at + offset }))],
+    [...(first?.uncertain ?? []), ...(second?.uncertain ?? []).map(moved)],
+    [...(first?.dictated ?? []), ...(second?.dictated ?? []).map(moved)],
+    [...(first?.stamps ?? []), ...(second?.stamps ?? []).map(later)],
+    [...(first?.speakers ?? []), ...(second?.speakers ?? []).map(later)],
   );
 }
 

@@ -46,7 +46,7 @@ export function keepTarget(t: TaskServiceImpl, task: Task): Target | undefined {
     : { id: 'keep', kind: 'keep', label: 'Note – nothing to do, just keep it', description: `no person or agent: writes the words down as a note, nobody acts on them\n${RULE}` };
 }
 
-/** The person's whole words: the notes when the title is only their cut beginning, else title and notes (tasks/quick.ts restNotes). */
+/** The person's whole words: the notes when the title is only their cut beginning, else title and notes (tasks/line-words.ts restNotes). */
 function wordsOf(task: Pick<Task, 'title' | 'notes'>): string {
   const notes = task.notes.trim();
   if (task.title.endsWith('…') && excerpt(notes.split(/\r?\n/)[0], 120) === task.title) return notes;

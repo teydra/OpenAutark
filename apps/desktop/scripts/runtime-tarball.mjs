@@ -4,8 +4,8 @@
 //   node scripts/build.mjs --only cli   (the release runs the full --release build first)
 //   node scripts/runtime-tarball.mjs
 // Inside, under autark-runtime/: app/runtime-cli.mjs (built for Node 22), resources/, install-runtime.sh, package.json,
-// README.txt and node_modules with only the pure-JS externals the runtime loads lazily for PDFs (pdfjs-dist's legacy
-// build, @thednp/dommatrix). Started by any Node >= 22.16 (node:sqlite with isTransaction and timeout); no Electron,
+// README.txt and node_modules with only the pure-JS externals the runtime loads lazily: for PDFs pdfjs-dist's legacy build
+// and @thednp/dommatrix; for the Company ID's QR code (22.12.2026: a phone's page may be driven by such a PC) qrcode with its two. Started by any Node >= 22.16 (node:sqlite with isTransaction and timeout); no Electron,
 // no display.
 // Not inside: app/ui (the VM is driven from the linked PC, not a browser), playwright-core (no browser on such a VM;
 // the browser tool says so), sherpa-onnx-node (local voice). Installed by scripts/install-runtime.sh.
@@ -38,7 +38,7 @@ if (built.version !== pkg.version) throw new Error(`app/ was built for ${built.v
 await rm(stage, { recursive: true, force: true });
 await mkdir(path.join(top, 'app'), { recursive: true });
 await cp(bundle, path.join(top, 'app', 'runtime-cli.mjs'));
-await cp(`${bundle}.LEGAL.txt`, path.join(top, 'app', 'runtime-cli.mjs.LEGAL.txt')).catch(() => {});
+await cp(`${bundle}.LEGAL.txt`, path.join(top, 'app', 'runtime-cli.mjs.LEGAL.txt')); // the licences of what is inside: no archive without them
 await cp(path.join(root, 'app', 'build.json'), path.join(top, 'app', 'build.json'));
 await cp(path.join(root, 'resources'), path.join(top, 'resources'), { recursive: true, dereference: true });
 await cp(path.join(root, 'scripts', 'install-runtime.sh'), path.join(top, 'install-runtime.sh'));
@@ -48,6 +48,9 @@ const pdfjs = path.join(modules, 'pdfjs-dist');
 for (const file of ['package.json', 'LICENSE', 'legacy/build/pdf.mjs', 'legacy/build/pdf.worker.mjs']) {
   await mkdir(path.dirname(path.join(top, 'node_modules', 'pdfjs-dist', file)), { recursive: true });
   await cp(path.join(pdfjs, file), path.join(top, 'node_modules', 'pdfjs-dist', file), { dereference: true });
+}
+for (const [name, ...files] of [['qrcode', 'package.json', 'license', 'lib'], ['dijkstrajs', 'package.json', 'LICENSE.md', 'dijkstra.js'], ['pngjs', 'package.json', 'LICENSE', 'lib']]) {
+  for (const file of files) await cp(path.join(modules, name, file), path.join(top, 'node_modules', name, file), { recursive: true, dereference: true });
 }
 await cp(path.join(modules, '@thednp', 'dommatrix'), path.join(top, 'node_modules', '@thednp', 'dommatrix'), { recursive: true, dereference: true });
 

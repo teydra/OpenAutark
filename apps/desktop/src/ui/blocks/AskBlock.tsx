@@ -11,6 +11,7 @@
 
 import { useState } from 'preact/hooks';
 import type { UiBlock } from '../../shared/blocks/catalog.ts';
+import { bringsWork } from '../../shared/blocks/answer-text.ts';
 import { Icon } from '../lib/ui.tsx';
 import { TrustSwitch } from '../settings/trust-switch.tsx';
 import { pushToast, toastError } from '../lib/toasts.ts';
@@ -58,7 +59,7 @@ export function AskBlock(props: AskBlockProps) {
     setBusy(true);
     try {
       const stands = await submitAnswer(target, answer);
-      if (stands !== undefined) pushToast({ title: `This was already over: ${stands}` });
+      if (stands !== undefined) pushToast({ title: `This was already over: ${stands}`, ...(bringsWork(block, answer) ? { body: 'Your answer was sent all the same.' } : {}) });
       const summary = stands ?? receiptFor(block, answer);
       clearDrafts(key); // the shell key and every widget sub-key (values, files, note …)
       // A repeating timer comes back at its next ring: no lasting receipt in its place.

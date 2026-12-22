@@ -57,11 +57,14 @@ const dictations = new WeakMap<object, Dictation>();
 /** The runtime's dictation (RPC voice.retranscribe), or undefined (tests, headless setups). */
 export const dictationOf = (services: object): Dictation | undefined => dictations.get(services);
 
-/** Whether `fileId` was transcribed into a message's body (its text is there) – read from the synced row's meta. */
+/** Whether `fileId` was transcribed into a message's body (its text is there), whole or as one take of a partly typed line
+ *  (2.1.114: marks.dictated[].file) – read from the synced row's meta. */
 export function dictated(db: RuntimeServices['db'], fileId: string): boolean {
   try {
     return db.get(`SELECT 1 AS hit FROM messages WHERE attachments <> '[]' AND json_extract(meta, '$.dictation.fileId') = ?
-      AND json_extract(meta, '$.dictation.failed') IS NULL LIMIT 1`, [fileId]) !== undefined;
+      AND json_extract(meta, '$.dictation.failed') IS NULL LIMIT 1`, [fileId]) !== undefined
+      || db.get(`SELECT 1 AS hit FROM messages WHERE instr(attachments, ?) > 0 AND EXISTS (SELECT 1 FROM json_each(meta, '$.marks.dictated') AS span
+      WHERE json_extract(span.value, '$.file') = ?) LIMIT 1`, [fileId, fileId]) !== undefined;
   } catch { return false; }
 }
 
