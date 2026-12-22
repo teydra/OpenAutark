@@ -1,9 +1,10 @@
-// Types of scripts/release-publish.mjs (a release goes public only in publish-release.yml after Stanislaus approved the run).
+// Types of scripts/release-publish.mjs (a release goes public only in publish-release.yml; an official version only after Stanislaus approved the run).
 
 export const REPOSITORY: string;
 export const WORKFLOW: string;
 export const ENVIRONMENT: string;
 export const RELEASE_APPROVERS: string[];
+export function isBeta(tag: string): boolean;
 export class ReleasePublishError extends Error {}
 export function requireWorkflowRun(env: Record<string, string | undefined>): string;
 export function approvalOf(approvals: unknown, approvers?: string[]): { login: string; comment: string };
@@ -15,4 +16,4 @@ export function publishRelease(options?: {
   dryRun?: boolean;
   call?: (method: string, url: string, body?: unknown) => Promise<unknown>;
   sourceGate?: (options: { tag: string; headMustBeTag: boolean }) => unknown;
-}): Promise<{ tag: string; approvedBy: string; published: boolean }>;
+}): Promise<{ tag: string; approvedBy: string | null; published: boolean }>;
