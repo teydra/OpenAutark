@@ -310,7 +310,7 @@ test('Trust AI mode: a session that names no agent – another company\'s agent\
   assert.deepEqual(secure.log, []);
 });
 
-test('"It is mine" about another PC opens this PC''s plans to it: only the person says it, in the window or on the phone, and no agent in any mode (22.12.2026)', async () => {
+test('"It is mine" about another PC opens this PC\'s plans to it: only the person says it, in the window or on the phone, and no agent in any mode (22.12.2026)', async () => {
   for (const mode of ['trust', 'secure'] as const) {
     const { call, log } = handlers(mode);
     assert.deepEqual(await call('accounts.planPc', { device: 'dev_desk00000001', mine: true }, WINDOW), { ok: true });
