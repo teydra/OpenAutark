@@ -106,7 +106,7 @@ test('every login has its own colour, the same in the rail, its card and Setting
 
   await page.evaluate(() => window.__wfLogins(7));
   await badges(7);
-  const monthly = page.locator('.usage-badge:visible').nth(6);
+  const monthly = page.locator('.usage-badge:visible').filter({ hasText: 'entwurf' });
   assert.match(await monthly.getAttribute('aria-label'), /entwurf: 56% monthly left/);
   await monthly.click();
   assert.match(await card.textContent(), /Monthly/);
