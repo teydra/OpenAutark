@@ -100,7 +100,15 @@ public final class UseLink {
     String origin() { return origin; }
 
     /** Whether the paired company has a live device link now. */
-    boolean reachable() { return !stopped && link.linked(); }
+    boolean reachable() { return TestLink.up(); }
+
+    static void stand(Context context) {
+        if (linked != null) { tellLinked(); return; }
+        linked = new UseLink(context, "https://test.local", "dev_test", new byte[32], (pcs) -> { }, new PageLink(() -> null, PageLink.background()), () -> { });
+        tellLinked();
+    }
+
+    static void testChanged() { tellLinked(); }
 
     /** This phone's device id in the paired company: the bubble keeps its recipient per company under it (BubbleTarget). */
     public String deviceId() { return deviceId; }
@@ -131,6 +139,7 @@ public final class UseLink {
     }
 
     public void start() {
+        TestLink.join(context);
         UseService.onChange(onService);
         link.serve("phoneUse.request", this::received); // P8: the device's call on the one link
         link.onLive(this::live);
@@ -155,6 +164,7 @@ public final class UseLink {
 
     /** One request to the PC with this phone's rights (any thread: the write goes out on the link's own); `answer` hears its result or error once. */
     public void call(String method, Map<String, Object> params, Answer answer) {
+        if (!stopped) { TestLink.call(method, params, answer); return; }
         if (stopped) { answer.error(UNLINKED); return; }
         link.appCall(method, params, new PageLink.Answer() {
             @Override public void result(Object result) { answer.result(result); }

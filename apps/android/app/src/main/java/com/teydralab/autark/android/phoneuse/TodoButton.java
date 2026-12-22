@@ -3311,7 +3311,7 @@ final class TodoButton {
         wakeDark = dark;
         wakeAny = Hotword.anyVoice(service, dark);
         // both come from the microphone's thread: a listener that was stopped meanwhile has nothing to say any more
-        if (listener.start(() -> main.post(() -> { if (wake == listener) woke(); }), () -> main.post(() -> { if (wake == listener) { wakeLost(listener); followWake(); } }))) wake = listener;
+        if (listener.start(() -> main.post(() -> { if (wake == listener) woke(); }), () -> main.post(() -> { if (wake == listener) { wakeLost(listener); followWake(); } }))) { wake = listener; TestLink.log("listening, dark " + dark); }
         else wakeLost(listener);
     }
 
@@ -3344,11 +3344,12 @@ final class TodoButton {
         wakeTake = false;
         WakeWord listener = wake;
         wake = null;
-        if (listener != null) listener.stop();
+        if (listener != null) { listener.stop(); TestLink.log("listener stopped"); }
     }
 
     /** The words were heard and the listener keeps what is said since: the light, the panel, then wakeDictate. */
     private void woke() {
+        TestLink.log("woke, dark " + locked());
         if (wakeTake) return;
         boolean dark = locked();
         if (closed || micBusy()) { stopWake(); return; }
@@ -3391,6 +3392,7 @@ final class TodoButton {
     /** The take's first seconds held no "Hey Autark" (WakeCheck): a wrong reaction. The take goes with all it holds, the
      *  bubble looks as before the words – unless the person took the panel meanwhile – and the listener goes on (followWake). */
     private void wakeWrong(Dictation take) {
+        TestLink.log("wake wrong");
         if (dictation != take || transcribing) return; // finished or replaced meanwhile: the person's
         take.cancel();
         android.util.Log.i("autark", "Hey Autark: no words in the take's first seconds, folded away");
