@@ -2,7 +2,8 @@
 // in the person's zone) is marked in place. Under it the files its + added and the used time (a single phrase with a clock
 // time is used at once, its × drops it; a day alone or two phrases wait for a click). Nothing to choose about who gets it:
 // the runtime places each line (tasks/quick.ts); a line that went to someone else says so under the field. Enter gives the
-// line (Shift+Enter: a new line, each its own task).
+// line (Shift+Enter: a new line, each its own task). A picture pasted into the field (Ctrl+V, the phone keyboard's clipboard row:
+// pwa/keyboard-paste.ts) or files dropped on it go with the line like the +'s files (22.12.2026; until then only the + took files).
 // Owns: the field's markup and its submit. Never: decides who does what or makes the tasks itself.
 
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -13,7 +14,7 @@ import { fitHeight } from '../lib/field/auto-height.ts';
 import { MicCell } from '../lib/field/MicCell.tsx';
 import { agentName, isMobile, todoClock } from '../lib/store.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
-import { FileChips, LinePlus } from './LineExtras.tsx';
+import { addLineFiles, FileChips, LinePlus } from './LineExtras.tsx';
 import { sendLine } from './page-actions.ts';
 import { isMine } from '../../shared/model/person-lists.ts';
 import { clearLine, lineOf, micKey, type PageScope } from './page-state.ts';
@@ -39,6 +40,7 @@ export function TaskInput(props: { scope: PageScope }) {
   const [busy, setBusy] = useState(false);
   const [uploads, setUploads] = useState(0);
   const [given, setGiven] = useState('');
+  const [dragOver, setDragOver] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const mirror = useRef<HTMLDivElement>(null);
   const key = micKey(props.scope);
@@ -91,12 +93,27 @@ export function TaskInput(props: { scope: PageScope }) {
     }
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !isMobile.value) { event.preventDefault(); void submit(); }
   };
+  const onBusy = (delta: number) => setUploads((count) => count + delta);
+  // Files in the clipboard (a screenshot, a copied picture) go with the line; plain text pastes as text.
+  const onPaste = (event: ClipboardEvent) => {
+    const files = [...(event.clipboardData?.files ?? [])];
+    if (files.length) { event.preventDefault(); void addLineFiles(line, files, onBusy); }
+  };
+  const onDrop = (event: DragEvent) => {
+    setDragOver(false);
+    const files = [...(event.dataTransfer?.files ?? [])];
+    if (!files.length) return; // dragged text lands in the field as usual
+    event.preventDefault();
+    if (!busy) void addLineFiles(line, files, onBusy);
+  };
   const has = text.trim().length > 0 || line.files.value.length > 0;
   return (
-    <form class="task-input" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <form class={`task-input${dragOver ? ' drag-over' : ''}`} onSubmit={(event) => { event.preventDefault(); void submit(); }}
+      onDragOver={(event) => { if (event.dataTransfer?.types.includes('Files')) { event.preventDefault(); setDragOver(true); } }}
+      onDragLeave={() => setDragOver(false)} onDrop={onDrop}>
       <div class="task-input-row">
         {busy ? <span class="task-input-plus" aria-hidden="true"><Spinner size={14} /></span>
-          : <LinePlus line={line} mic={mic} onBusy={(delta) => setUploads((count) => count + delta)} />}
+          : <LinePlus line={line} mic={mic} onBusy={onBusy} />}
         <div class="task-input-box">
           <Marks text={text} phrases={phrases} used={used} mirror={mirror} />
           <textarea ref={field} class="task-input-field" rows={1} value={text} maxLength={LINE_TEXT_MAX} disabled={busy}
@@ -108,7 +125,7 @@ export function TaskInput(props: { scope: PageScope }) {
               line.text.value = value;
             }}
             onScroll={(event) => { if (mirror.current) mirror.current.scrollTop = (event.currentTarget as HTMLTextAreaElement).scrollTop; }}
-            onKeyDown={onKeyDown} />
+            onKeyDown={onKeyDown} onPaste={onPaste} />
         </div>
         <MicCell draftKey={key} size="small" hideWithoutText disabled={busy} onToggle={() => void mic.toggle()} />
         <IconButton icon="arrow-up" size="small" label="Give" type="submit" class="task-input-go"
