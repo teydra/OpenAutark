@@ -1,2 +1,5 @@
-pocket 0 40
+# at once: 1
+talk choose 2 10
 others supertonic de
+others supertonic en
+pocket 0 40
