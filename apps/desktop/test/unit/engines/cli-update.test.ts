@@ -16,6 +16,7 @@ import { cliBusy, cliWatch, keepClisCurrent, updateCli, type CliUpdateDeps, type
 import { ExecutableFinder, type Executable, type FinderEnv } from '../../../src/runtime/accounts/executables.ts';
 import { ownPrograms, RETIRED_FILE, type OwnCli } from '../../../src/runtime/accounts/programs.ts';
 import { LOCK_STALE_MS, PRUNE_AFTER_MS } from '../../../src/runtime/engines/cli-own.ts';
+import type { ProcessInfo } from '../../../src/runtime/engines/cli-running.ts';
 import { fakeSpawn, testSupervisor, type SpawnCall } from './fakes.ts';
 
 const LOCAL = 'C:\\Users\\p\\AppData\\Local';
@@ -58,7 +59,7 @@ function rig(found: Record<string, Executable | null>, options: { version?: stri
   const accounts = options.accounts ?? [{ provider: 'codex', enabled: true }, { provider: 'claude', enabled: true }];
   const deps: CliUpdateDeps = {
     supervisor, finder, log, onUpdated: (cli) => { updated.push(cli); }, accounts: () => accounts as ReturnType<CliUpdateDeps['accounts']>,
-    env: options.env ?? { PATH: 'C:\\Windows' }, testProfile: false, platform: 'win32', cwd: 'C:\\temp', running: async () => false,
+    env: options.env ?? { PATH: 'C:\\Windows' }, testProfile: false, platform: 'win32', cwd: 'C:\\temp', running: async () => false, processes: async () => [],
   };
   const lines = () => calls.filter((call) => !work(call)).map((call) => [call.command, ...call.args].join(' '));
   return { deps, calls, lines, log, supervisor, updated, accounts, clears: () => clears, setVersion: (next: string) => { version = next; } };
@@ -117,14 +118,24 @@ test('the same version afterwards is current: no relist, one log line with the v
   assert.deepEqual([r.updated.length, r.log.warns.length, r.clears()], [0, 0, 0]);
 });
 
-test('a failed or stopped update is failed – one warning without output at every attempt, nothing relisted', async () => {
-  const r = rig({ codex: exe(STANDALONE) }, { code: 1, next: '0.171.0' });
+test('a failed or stopped update is failed – one warning without output, the same failure again only after a day, nothing relisted', async () => {
+  const options: { code: number; next: string } = { code: 1, next: '0.171.0' };
+  const r = rig({ codex: exe(STANDALONE) }, options);
   const watch = cliWatch();
+  let now = Date.now();
+  r.deps.now = () => now;
   assert.equal(await updateCli('codex', r.deps, watch), 'failed');
   assert.deepEqual(r.log.warns, ['Codex update failed']);
   assert.equal(r.lines().length, 2, 'no version read after a failure');
+  now += 30 * 60_000;
   assert.equal(await updateCli('codex', r.deps, watch), 'failed');
-  assert.deepEqual(r.log.warns, ['Codex update failed', 'Codex update failed'], 'a failure is never held back');
+  assert.deepEqual(r.log.warns, ['Codex update failed'], 'the same failure half an hour later is held back (npm out of reach all day: one warning)');
+  options.code = 2;
+  assert.equal(await updateCli('codex', r.deps, watch), 'failed');
+  assert.deepEqual(r.log.warns, ['Codex update failed', 'Codex update failed'], 'another failure is warned at once');
+  now += 24 * 60 * 60_000;
+  assert.equal(await updateCli('codex', r.deps, watch), 'failed');
+  assert.equal(r.log.warns.length, 3, 'the same one again after a day');
   const hung = rig({ claude: exe(CLAUDE) }, { code: 'hang' });
   assert.equal(await updateCli('claude', { ...hung.deps, timeoutMs: 20 }), 'failed');
   assert.deepEqual(hung.log.warns, ['Claude Code update failed']);
@@ -290,7 +301,7 @@ async function scriptedPc(cli: OwnCli, options: { pc: (tmp: string) => string; v
   await fsp.writeFile(pcFile, '');
   return {
     cli, tmp, programs, pc: exe(pcFile), npm: exe(path.join(tmp, EXE('npm'))),
-    state: { version: options.version, latest: options.latest, pcCode: options.pcCode ?? 0, installs: [] as string[], staged: new Map<string, string>(), runs: new Set<string>(), later: 0, broken: false },
+    state: { version: options.version, latest: options.latest, pcCode: options.pcCode ?? 0, installs: [] as string[], staged: new Map<string, string>(), runs: new Set<string>(), later: 0, broken: false, procs: [] as ProcessInfo[] },
     cleanup: () => fsp.rm(tmp, { recursive: true, force: true }),
   };
 }
@@ -349,6 +360,7 @@ function runtime(pc: ScriptedPc) {
     supervisor, finder, log, onUpdated: (one) => { updated.push(one); }, accounts: () => [{ provider: cli, enabled: true }],
     env: { PATH: '' }, testProfile: false, platform: PLATFORM, arch: ARCH, cwd: pc.tmp, programs: pc.programs,
     now: () => Date.now() + state.later, running: async (roots) => roots.some((root) => [...state.runs].some((file) => inside(root, file))),
+    processes: async () => state.procs,
   };
   const lines = () => calls.filter((call) => !work(call)).map((call) => [call.command, ...call.args].join(' '));
   return { deps, supervisor, finder, log, updated, lines, check: () => updateCli(cli, deps, watch) };
@@ -443,22 +455,48 @@ test('while another runtime holds the lock nothing is installed (busy, the next 
   } finally { await pc.cleanup(); }
 });
 
-test('a Claude Code whose own updater fails gets an own copy; the folders npm left beside its package stay npm\'s – one may be the rollback copy of an update in flight elsewhere', async () => {
+test('a Claude Code whose own updater fails gets an own copy; the folders npm left beside its package go only an hour after this runtime first saw them unchanged (their own time says nothing: npm\'s rollback renames one back with it), never while npm installs', async () => {
   const pc = await scriptedPc('claude', { pc: (tmp) => path.join(tmp, 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe'), version: '2.1.353', latest: '2.1.354', pcCode: 1 });
   try {
     const scope = path.join(pc.tmp, 'npm', 'node_modules', '@anthropic-ai');
-    for (const left of ['.claude-code-x3kbzff3', '.claude-code-ab12cd34']) {
+    const leftovers = ['.claude-code-ab12cd34', '.claude-code-x3kbzff3'];
+    const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60_000);
+    const leave = async (left: string) => {
       await fsp.mkdir(path.join(scope, left, 'bin'), { recursive: true });
       await fsp.writeFile(path.join(scope, left, 'bin', 'claude.exe'), '');
-    }
+      await fsp.utimes(path.join(scope, left), weekAgo, weekAgo); // as a rename back keeps it
+    };
+    for (const left of leftovers) await leave(left);
+    const names = () => fsp.readdir(scope).then((all) => all.sort());
+    const removed = (r: ReturnType<typeof runtime>) => r.log.infos.filter(([msg]) => msg === 'Claude Code old copies removed');
     const r = runtime(pc);
     assert.equal(await r.check(), 'updated');
     assert.deepEqual(r.log.warns.filter((msg) => msg === 'Claude Code update failed'), ['Claude Code update failed']);
     assert.equal((await r.finder.find('claude'))?.path, ownExe(pc, '2.1.354'));
-    pc.state.later = PRUNE_AFTER_MS + 60_000; // old by their time (a rename keeps it), and nothing runs from them
+    assert.deepEqual(await names(), [...leftovers, 'claude-code'], 'a week old by their time, but first seen now');
+
+    pc.state.later = 30 * 60_000;
     await r.check();
-    assert.deepEqual(await fsp.readdir(scope).then((names) => names.sort()), ['.claude-code-ab12cd34', '.claude-code-x3kbzff3', 'claude-code']);
-    assert.deepEqual(r.log.infos.filter(([msg]) => msg === 'Claude Code old copies removed'), []);
+    assert.deepEqual(await names(), [...leftovers, 'claude-code'], 'half an hour after first seen');
+
+    pc.state.later = PRUNE_AFTER_MS + 60_000;
+    pc.state.procs = [{ name: 'node.exe', exe: 'C:\\Program Files\\nodejs\\node.exe', line: '"C:\\Program Files\\nodejs\\node.exe" "C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js" install -g @anthropic-ai/claude-code@latest' }];
+    await r.check();
+    assert.deepEqual(await names(), [...leftovers, 'claude-code'], 'kept while an npm install runs on this PC');
+
+    pc.state.procs = [];
+    await fsp.rm(path.join(scope, leftovers[0]), { recursive: true });
+    await leave(leftovers[0]); // npm moved one aside anew (same name: npm's is one per package path)
+    await r.check();
+    assert.deepEqual(await names(), [leftovers[0], 'claude-code'], 'the one seen unchanged for an hour went; the new one waits its hour');
+    assert.deepEqual(removed(r), [['Claude Code old copies removed', { count: 1 }]]);
+
+    pc.state.later += PRUNE_AFTER_MS + 60_000;
+    await r.check();
+    assert.deepEqual(await names(), ['claude-code'], 'nothing else in npm\'s folder is touched');
+    assert.ok(await exists(pc.pc.command), 'the package itself stays');
+    assert.equal(removed(r).length, 2);
+    assert.deepEqual(r.log.warns.filter((msg) => msg === 'Claude Code update failed'), ['Claude Code update failed'], 'the same failure is not warned again within a day');
   } finally { await pc.cleanup(); }
 });
 

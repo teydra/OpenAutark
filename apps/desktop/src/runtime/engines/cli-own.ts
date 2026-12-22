@@ -2,32 +2,46 @@
 // another app manages (the Codex desktop app) or that cannot be replaced while agents run from it: one version folder each,
 // installed by npm from the official package into a staging folder and renamed into place only after the program in it
 // named that version, all under one lock per CLI that every company's runtime on this PC takes (two never install or update
-// at once). A copy no longer chosen is marked retired and goes once nothing runs from it. The folders npm leaves beside a
-// global package (".claude-code-x3kbzff3") stay npm's: one may be the rollback copy of an update in flight elsewhere.
-// Owns: the lock, the own install, retiring and pruning, the "something runs from here" test. Never: decides when (cli-update.ts),
-// touches npm's global folder.
+// at once; the lock names its holder, who alone removes it). A copy no longer chosen is marked retired and goes once nothing
+// runs from it. The folders npm leaves beside a global package (".claude-code-x3kbzff3": what an update moved aside and could
+// not delete) go too, but only an hour after this runtime first saw each unchanged (npm's rollback renames such a folder back
+// and the rename keeps its old time, so its own time says nothing), while the package beside it is unchanged and answers, no
+// npm install runs and nothing runs from it (cli-running.ts tells). A folder goes by being renamed aside first and looked at
+// again there.
+// Owns: the lock, the own install, retiring and pruning, npm's leftovers. Never: decides when (cli-update.ts), touches anything
+// else in npm's global folder.
 
 import { randomBytes } from 'node:crypto';
-import { promises as fsp } from 'node:fs';
+import { constants as fsConstants, promises as fsp } from 'node:fs';
 import * as path from 'node:path';
 import type { Supervisor } from '../system/supervisor.ts';
 import type { Executable } from '../accounts/executables.ts';
 import { runCli, type CliResult } from '../accounts/cli.ts';
 import { npmCommand } from '../accounts/install.ts';
 import { cliFolder, compareVersions, OWN_PACKAGES, ownPrograms, RELEASE, RETIRED_FILE, type OwnCli } from '../accounts/programs.ts';
+import type { ProcessInfo, Processes, RunningTest } from './cli-running.ts';
 
-/** A lock older than this was left by a runtime that ended mid-install: taken over. */
+/** A lock untouched this long (its holder touches it every minute) whose holder's process is gone was left mid-install: taken over. */
 export const LOCK_STALE_MS = 15 * 60_000;
-/** A retired folder or a staging folder goes no sooner (every runtime has looked anew by then). */
+/**
+ * A stale lock whose process id still lives (reused by another program, or a holder that hangs) is taken over only when it is
+ * still unchanged at a look this much later: a holder that runs touches it within a minute, also right after the PC wakes.
+ */
+export const LOCK_CONFIRM_MS = 5 * 60_000;
+const LOCK_TOUCH_MS = 60_000;
+/** A takeover guard is held for milliseconds; one this old was left by a runtime that ended in between. */
+const GUARD_STALE_MS = 60_000;
+/** A retired folder, a staging folder or npm's leftover goes no sooner (every runtime has looked anew by then). */
 export const PRUNE_AFTER_MS = 60 * 60_000;
 const LOCK_FILE = '.lock';
 const STAGING = /^\.staging-[0-9a-f]{8}$/;
+/** A version or staging folder renamed aside for removal (removeDir): no lookup takes it, no process starts from it by name. */
+const OWN_TRASH = /^(\d{1,4}\.\d{1,4}\.\d{1,6}|\.staging-[0-9a-f]{8})\.trash-[0-9a-f]{8}$/;
 const INSTALL_MS = 10 * 60_000;
 const VERSION_MS = 30_000;
 const VERSION = /\d+\.\d+\.\d+[^\s()]*/;
-
-/** True when a process runs a program from inside one of these folders or files (any runtime, any user process of this PC). */
-export type RunningTest = (roots: string[]) => Promise<boolean>;
+/** What Codex's code mode runs scripts in, beside its codex.exe (the finder's rule, accounts/executables.ts). */
+const CODEX_HELPER = 'codex-code-mode-host.exe';
 
 export interface OwnDeps {
   supervisor: Supervisor;
@@ -42,35 +56,109 @@ export interface OwnDeps {
 
 const pathOf = (platform: NodeJS.Platform) => (platform === 'win32' ? path.win32 : path.posix);
 const isFile = (file: string) => fsp.stat(file).then((s) => s.isFile(), () => false);
+const program = (file: string): Executable => ({ command: file, prefixArgs: [], path: file });
+
+type LockBody = { pid?: unknown; nonce?: unknown };
+function lockBody(text: string | undefined): LockBody {
+  try {
+    const body: unknown = JSON.parse(text ?? '');
+    return body && typeof body === 'object' ? body as LockBody : {};
+  } catch { return {}; }
+}
+
+/** Whether a process with this id lives on this PC (EPERM: it does, as another user's or a higher one). */
+function alive(pid: unknown): boolean {
+  if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
+}
+
+/** Stale locks of a process id that lives, as this runtime first saw each: lock path → what it said and its time, when. */
+const staleSeen = new Map<string, { sign: string; at: number }>();
+
+function stale(lock: string, text: string, mtimeMs: number, now: number): boolean {
+  if (now - mtimeMs < LOCK_STALE_MS) { staleSeen.delete(lock); return false; }
+  if (!alive(lockBody(text).pid)) return true; // the runtime that held it ended
+  const sign = `${mtimeMs}|${text}`;
+  const seen = staleSeen.get(lock);
+  if (seen?.sign !== sign) { staleSeen.set(lock, { sign, at: now }); return false; }
+  return now - seen.at >= LOCK_CONFIRM_MS;
+}
+
+/**
+ * Removes the lock when what it says passes `test`. It is moved aside first and read there, so that a lock another runtime
+ * wrote in between is never the one removed: that one is put back (without overwriting a third runtime's, should one be
+ * there by then). 'kept': it said something else, or could not be moved.
+ */
+async function removeLock(lock: string, aside: string, test: (text: string) => boolean): Promise<'removed' | 'gone' | 'kept'> {
+  try { await fsp.rename(lock, aside); } catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'gone' : 'kept'; }
+  const text = await fsp.readFile(aside, 'utf8').catch(() => undefined);
+  if (text !== undefined && test(text)) { await fsp.rm(aside, { force: true }).catch(() => undefined); return 'removed'; }
+  await fsp.link(aside, lock).catch(() => fsp.copyFile(aside, lock, fsConstants.COPYFILE_EXCL)).catch(() => undefined);
+  await fsp.rm(aside, { force: true }).catch(() => undefined);
+  return 'kept';
+}
+
+/**
+ * Takes a stale lock away – one runtime at a time (`guard`, made exclusively and held for milliseconds; one an ended runtime
+ * left goes after GUARD_STALE_MS) and only while the lock still says what was judged stale. True: it is gone, the caller may
+ * make its own.
+ */
+async function takeOver(lock: string, guard: string, aside: string, nonce: string, text: string, now: number): Promise<boolean> {
+  try { await fsp.writeFile(guard, nonce, { flag: 'wx' }); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return false;
+    const at = await fsp.stat(guard).then((s) => s.mtimeMs, () => undefined);
+    if (at !== undefined && now - at >= GUARD_STALE_MS) await fsp.rm(guard, { force: true }).catch(() => undefined);
+    return false; // another runtime takes it over right now; the next look sees whose it is
+  }
+  try {
+    // Read again first: one taken over by a runtime before (its new lock) is not even moved, so no third runtime ever finds
+    // the place empty while it is held.
+    const still = await fsp.readFile(lock, 'utf8').catch(() => undefined);
+    if (still !== text) return still === undefined;
+    return await removeLock(lock, aside, (now) => now === text) !== 'kept';
+  } finally {
+    if (await fsp.readFile(guard, 'utf8').catch(() => undefined) === nonce) await fsp.rm(guard, { force: true }).catch(() => undefined);
+  }
+}
 
 /**
  * Runs `work` while this PC's lock for the CLI is held (any CLI Autark updates, also an ACP one); undefined (nothing ran)
- * while another runtime holds it. A lock file older than LOCK_STALE_MS is taken over once.
+ * while another runtime holds it. The lock names its holder (process id, a nonce of this call) and is touched every minute
+ * while held; one untouched for LOCK_STALE_MS whose process is gone (or that stays unchanged LOCK_CONFIRM_MS longer) is
+ * taken over (takeOver). Only the holder's own lock is removed at the end: one taken over meanwhile (the PC slept) stays.
  */
 export async function withLock<T>(deps: Pick<OwnDeps, 'programs' | 'platform' | 'now'>, cli: string, work: () => Promise<T>): Promise<T | undefined> {
-  const folder = pathOf(deps.platform).join(deps.programs, cli);
+  const { join } = pathOf(deps.platform);
+  const folder = join(deps.programs, cli);
   await fsp.mkdir(folder, { recursive: true });
-  const lock = pathOf(deps.platform).join(folder, LOCK_FILE);
-  let handle: fsp.FileHandle | undefined;
-  for (let attempt = 0; attempt < 2 && !handle; attempt++) {
+  const lock = join(folder, LOCK_FILE);
+  const nonce = randomBytes(8).toString('hex');
+  const aside = join(folder, `${LOCK_FILE}-${nonce}`);
+  const ours = (text: string) => lockBody(text).nonce === nonce;
+  let held = false;
+  for (let attempt = 0; attempt < 3 && !held; attempt++) {
     try {
-      handle = await fsp.open(lock, 'wx');
+      await fsp.writeFile(lock, JSON.stringify({ pid: process.pid, at: new Date(deps.now()).toISOString(), nonce }), { flag: 'wx' });
+      held = true;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      const since = await fsp.stat(lock).then((s) => s.mtimeMs, () => deps.now());
-      if (attempt > 0 || deps.now() - since < LOCK_STALE_MS) return undefined;
-      await fsp.rm(lock, { force: true });
+      const [text, stat] = await Promise.all([fsp.readFile(lock, 'utf8').catch(() => undefined), fsp.stat(lock).catch(() => undefined)]);
+      if (!stat) continue; // released in between
+      if (text === undefined || !stale(lock, text, stat.mtimeMs, deps.now())) return undefined;
+      if (!(await takeOver(lock, join(folder, `${LOCK_FILE}.takeover`), aside, nonce, text, deps.now()))) return undefined;
     }
   }
-  if (!handle) return undefined;
+  if (!held) return undefined;
+  const touch = setInterval(() => {
+    void fsp.readFile(lock, 'utf8').then((text) => (ours(text) ? fsp.utimes(lock, new Date(), new Date()) : undefined)).catch(() => undefined);
+  }, LOCK_TOUCH_MS);
+  touch.unref?.();
   try {
-    await handle.writeFile(JSON.stringify({ pid: process.pid, at: new Date(deps.now()).toISOString() }));
-    await handle.close();
-    handle = undefined;
     return await work();
   } finally {
-    await handle?.close().catch(() => undefined);
-    await fsp.rm(lock, { force: true }).catch(() => undefined);
+    clearInterval(touch);
+    const text = await fsp.readFile(lock, 'utf8').catch(() => undefined);
+    if (text !== undefined && ours(text)) await removeLock(lock, aside, ours).catch(() => undefined);
   }
 }
 
@@ -97,21 +185,30 @@ export type OwnInstall = { ok: true; exe: string } | { ok: false; why: 'version'
 /**
  * Installs `version` of the CLI as an own copy (npm, the official package, into a staging folder of its own; its install
  * scripts run, as in `npm install -g`). Done when the program in it names that version; then it is renamed into place.
- * A version folder already there (another runtime was quicker) is taken as it is.
+ * A version folder already there (another runtime was quicker) is taken as it is; one retired earlier (that version is npm's
+ * latest again) is chosen again once its program still names it.
  */
 export async function installOwn(cli: OwnCli, version: string, npm: Executable, deps: OwnDeps): Promise<OwnInstall> {
   if (!RELEASE.test(version)) return { ok: false, why: 'version' }; // it goes to npm through cmd.exe: only a plain release
   const { join, dirname } = pathOf(deps.platform);
   const folder = cliFolder(deps.programs, cli, deps.platform);
   const target = join(folder, version);
+  const owner = `${cli}-update`;
   const ready = async (dir: string) => {
     for (const exe of ownPrograms(dir, cli, deps.platform, deps.arch)) if (await isFile(exe)) return exe;
     return undefined;
   };
+  // Codex on Windows needs its code-mode helper beside it (the finder's rule, accounts/executables.ts).
+  const whole = async (exe: string) => cli !== 'codex' || deps.platform !== 'win32' || isFile(join(dirname(exe), CODEX_HELPER));
   const there = await ready(target);
-  if (there) return { ok: true, exe: there };
+  if (there) {
+    const mark = join(target, RETIRED_FILE);
+    if (!(await isFile(mark))) return { ok: true, exe: there };
+    if (!(await whole(there)) || await versionOf(deps.supervisor, program(there), owner, deps.env, target) !== version) return { ok: false, why: 'program' };
+    await fsp.unlink(mark).catch(() => undefined);
+    return (await isFile(mark)) ? { ok: false, why: 'program' } : { ok: true, exe: there };
+  }
   const staging = join(folder, `.staging-${randomBytes(4).toString('hex')}`);
-  const owner = `${cli}-update`;
   try {
     await fsp.mkdir(staging, { recursive: true });
     await fsp.writeFile(join(staging, 'package.json'), '{ "private": true }\n');
@@ -121,10 +218,8 @@ export async function installOwn(cli: OwnCli, version: string, npm: Executable, 
     }).catch(() => undefined);
     if (!result || result.timedOut || result.code !== 0) return { ok: false, why: 'npm', result };
     const exe = await ready(staging);
-    // Codex on Windows needs its code-mode helper beside it (the finder's rule, accounts/executables.ts).
-    const helper = cli === 'codex' && deps.platform === 'win32' && exe ? await isFile(join(dirname(exe), 'codex-code-mode-host.exe')) : true;
-    if (!exe || !helper) return { ok: false, why: 'program' };
-    if (await versionOf(deps.supervisor, { command: exe, prefixArgs: [], path: exe }, owner, deps.env, staging) !== version) return { ok: false, why: 'program' };
+    if (!exe || !(await whole(exe))) return { ok: false, why: 'program' };
+    if (await versionOf(deps.supervisor, program(exe), owner, deps.env, staging) !== version) return { ok: false, why: 'program' };
     for (let attempt = 0; ; attempt++) {
       try { await fsp.rename(staging, target); break; } catch (error) {
         const done = await ready(target);
@@ -156,19 +251,49 @@ export async function retireOwn(cli: OwnCli, other: string | undefined, deps: Pi
   return retired;
 }
 
+/** What tells a folder apart across a rename (its volume, file id and birth); undefined when it is gone or no folder. */
+async function identity(dir: string): Promise<string | undefined> {
+  const stat = await fsp.stat(dir, { bigint: true }).catch(() => undefined);
+  return stat?.isDirectory() ? `${stat.dev}:${stat.ino}:${stat.birthtimeNs}` : undefined;
+}
+
+/**
+ * Removes a folder nothing runs from. It is renamed aside first ("<name>.trash-<hex>": no lookup takes that, and no process
+ * starts from it by its old path), looked at again there and renamed back when something runs from it after all or it is
+ * not the folder judged (`id`, from identity); only then deleted. Its marks (.retired) go with it, never before it. What a
+ * delete leaves (Windows: a program that started in between) stays aside for a later look (removeTrash). Anything this
+ * cannot read keeps the folder. True when it went.
+ */
+export async function removeDir(dir: string, deps: Pick<OwnDeps, 'running'>, id?: string): Promise<boolean> {
+  const before = await identity(dir);
+  if (!before || (id !== undefined && before !== id)) return false;
+  if (await deps.running([dir]).catch(() => true)) return false; // in use, or unknown: kept
+  const trash = `${dir}.trash-${randomBytes(4).toString('hex')}`;
+  try { await fsp.rename(dir, trash); } catch { return false; } // Windows: a process's open file or folder in it
+  if (await identity(trash) !== before || await deps.running([trash]).catch(() => true)) {
+    await fsp.rename(trash, dir).catch(() => undefined);
+    return false;
+  }
+  await fsp.rm(trash, { recursive: true, force: true }).catch(() => undefined);
+  return true;
+}
+
+/** Deletes what removeDir moved aside and could not delete, once nothing runs from it. */
+async function removeTrash(dir: string, deps: Pick<OwnDeps, 'running'>): Promise<void> {
+  if (await deps.running([dir]).catch(() => true)) return;
+  await fsp.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+}
+
 /** Removes `dir` when it is older than PRUNE_AFTER_MS (its own time, or the retired mark's) and nothing runs from it. */
 async function pruneOne(dir: string, since: string, deps: Pick<OwnDeps, 'now' | 'running'>): Promise<boolean> {
   const at = await fsp.stat(since).then((s) => s.mtimeMs, () => undefined);
   if (at === undefined || deps.now() - at < PRUNE_AFTER_MS) return false;
-  if (await deps.running([dir]).catch(() => true)) return false; // in use, or unknown: kept
-  await fsp.rm(dir, { recursive: true, force: true });
-  return true;
+  return removeDir(dir, deps);
 }
 
 /**
- * Removes the own copies no longer chosen and the staging folders an ended install left, once nothing runs from them; only
- * inside the programs folder (npm retires a global package by renaming it aside and rolls back by renaming it back: the rename
- * keeps the folder's time, so no age tells a leftover from an update in flight). Returns what went.
+ * Removes the own copies no longer chosen and the staging folders an ended install left, once nothing runs from them (the
+ * caller holds the lock: no install runs meanwhile), and what an earlier removal left aside. Returns what went.
  */
 export async function pruneOwn(cli: OwnCli, deps: Pick<OwnDeps, 'programs' | 'platform' | 'now' | 'running'>): Promise<string[]> {
   const { join } = pathOf(deps.platform);
@@ -177,67 +302,83 @@ export async function pruneOwn(cli: OwnCli, deps: Pick<OwnDeps, 'programs' | 'pl
   for (const one of await ownVersions(deps, cli)) if (one.retired) await keep(one.dir, join(one.dir, RETIRED_FILE));
   const folder = cliFolder(deps.programs, cli, deps.platform);
   for (const entry of await fsp.readdir(folder, { withFileTypes: true }).catch(() => [])) {
-    if (entry.isDirectory() && STAGING.test(entry.name)) await keep(join(folder, entry.name), join(folder, entry.name));
+    if (!entry.isDirectory()) continue;
+    const dir = join(folder, entry.name);
+    if (STAGING.test(entry.name)) await keep(dir, dir);
+    else if (OWN_TRASH.test(entry.name)) await removeTrash(dir, deps);
   }
   return gone;
 }
 
-/** The programs (.exe) inside these folders or files, at most `max` of them. */
-async function programsIn(roots: string[], max = 200): Promise<string[]> {
-  const found: string[] = [];
-  for (const root of roots) {
-    const stat = await fsp.stat(root).catch(() => undefined);
-    if (!stat) continue;
-    if (stat.isFile()) { found.push(root); continue; }
-    const entries = await fsp.readdir(root, { recursive: true, withFileTypes: true }).catch(() => []);
-    for (const entry of entries) {
-      if (entry.isFile() && entry.name.toLowerCase().endsWith('.exe')) found.push(path.join(entry.parentPath, entry.name));
-      if (found.length >= max) return found;
-    }
+/** npm's leftovers beside a global package as this runtime first saw each: folder → when, what it was, what the package was then. */
+export type LeftoversSeen = Map<string, { at: number; sign: string; pkg: string }>;
+
+/** A folder's identity and its own time; undefined when it is gone or no folder. */
+async function signOf(dir: string): Promise<{ id: string; sign: string } | undefined> {
+  const stat = await fsp.stat(dir, { bigint: true }).catch(() => undefined);
+  if (!stat?.isDirectory()) return undefined;
+  const id = `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`;
+  return { id, sign: `${id}|${stat.mtimeNs}` };
+}
+
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** npm itself on a command line: npm, npm.cmd, npm-cli.js (the person's terminal, a CLI's own updater, another runtime). */
+const NPM_PROCESS = /(^|[\s"'\\/])npm(-cli\.js|\.cmd|\.ps1)?(?=$|[\s"'])/i;
+const GLOBAL_FLAG = /(^|\s)(-g|--global|--location[= ]global)(?=$|\s)/i;
+
+/**
+ * True while npm may install into the global folder: an npm process with a global flag or naming the package, or a Node.js or
+ * npm process whose command line this PC does not show (another user's, a higher one).
+ */
+function npmAtWork(list: ProcessInfo[], name: string): boolean {
+  const names = new RegExp(`(^|[\\s"'])${escaped(name)}(@|$|[\\s"'])`, 'i');
+  return list.some((one) => {
+    if (one.line === undefined || one.line === '') return /^(node|npm)(\.exe|\.cmd)?$/i.test(one.name ?? '');
+    return NPM_PROCESS.test(one.line) && (GLOBAL_FLAG.test(one.line) || names.test(one.line));
+  });
+}
+
+/**
+ * Removes the folders npm left beside a global package (`pkg`, its folder; `name`, the package's name) – ".claude-code-x3kbzff3",
+ * what an update moved aside and could not delete (Windows, while the old program ran). Such a folder may also be the
+ * rollback copy of an update in flight (another runtime, the person's `npm i -g`, the CLI's own updater: none takes Autark's
+ * lock), which npm renames back if the update fails – with its old time kept, so its age says nothing. One goes only when,
+ * at a look PRUNE_AFTER_MS or more after this runtime first saw it, it is still the same folder and `pkg` beside it is too
+ * (an update replaces `pkg`; missing, npm is at it), the copy in `pkg` answers (`works`), no npm install runs on this PC and
+ * nothing runs from the leftover. Anything unknown keeps it. Returns what went.
+ */
+export async function pruneLeftovers(pkg: string, name: string, seen: LeftoversSeen, works: () => Promise<boolean>, deps: Pick<OwnDeps, 'platform' | 'now' | 'running'> & { processes: Processes }): Promise<string[]> {
+  const { basename, dirname, join } = pathOf(deps.platform);
+  const scope = dirname(pkg);
+  const leftover = new RegExp(`^\\.${escaped(basename(pkg))}-[a-zA-Z0-9]{8}$`); // npm's retirePath: "." + name + "-" + 8 of a hash
+  const aside = new RegExp(`^\\.${escaped(basename(pkg))}-[a-zA-Z0-9]{8}\\.trash-[0-9a-f]{8}$`);
+  const now = deps.now();
+  const found = new Map<string, { id: string; sign: string }>();
+  for (const entry of await fsp.readdir(scope, { withFileTypes: true }).catch(() => [])) {
+    if (!entry.isDirectory()) continue;
+    const dir = join(scope, entry.name);
+    if (aside.test(entry.name)) { await removeTrash(dir, deps); continue; }
+    if (!leftover.test(entry.name)) continue;
+    const sign = await signOf(dir);
+    if (sign) found.set(dir, sign);
   }
-  return found;
-}
-
-/**
- * Windows: a program file that runs cannot be opened for writing (EBUSY, measured 22.12.2026: a running copy of node.exe gives
- * EBUSY on 'r+', and plain read or append do not). Linux: a process's /proc/<pid>/exe points into the folder. macOS: ps names a
- * program from inside it (`ps` runs through the supervisor). Anything this cannot read counts as running.
- */
-export function runningTest(supervisor: Supervisor, platform: NodeJS.Platform = process.platform): RunningTest {
-  return async (roots) => {
-    if (platform === 'win32') {
-      for (const exe of await programsIn(roots)) {
-        try { await (await fsp.open(exe, 'r+')).close(); } catch (error) {
-          const code = (error as NodeJS.ErrnoException).code;
-          if (code !== 'ENOENT') return true;
-        }
-      }
-      return false;
-    }
-    const inside = (file: string) => roots.some((root) => file === root || file.startsWith(root.endsWith('/') ? root : `${root}/`));
-    if (platform === 'linux') {
-      const pids = await fsp.readdir('/proc').catch(() => undefined);
-      if (!pids) return true;
-      for (const pid of pids) {
-        if (!/^\d+$/.test(pid)) continue;
-        const exe = await fsp.readlink(`/proc/${pid}/exe`).catch(() => '');
-        if (exe && inside(exe.replace(/ \(deleted\)$/, ''))) return true;
-      }
-      return false;
-    }
-    const ps = await runCli(supervisor, { command: '/bin/ps', prefixArgs: [], path: '/bin/ps' }, ['-axo', 'comm='], { timeoutMs: 10_000, owner: 'cli-prune', maxBytes: 4 * 1024 * 1024 }).catch(() => undefined);
-    if (!ps || ps.code !== 0) return true;
-    return ps.stdout.split('\n').some((line) => inside(line.trim()));
-  };
-}
-
-/**
- * True when something on this PC runs this copy of a CLI (any runtime, the person's own terminal): its program, or for a
- * Node.js script (`node …/@openai/codex/bin/codex.js`) any program inside its package, where the native build runs. An
- * unreadable answer counts as not running – this only decides whether to wait.
- */
-export async function programRuns(exe: Executable, platform: NodeJS.Platform, running: RunningTest): Promise<boolean> {
-  const { dirname, isAbsolute } = pathOf(platform);
-  const script = exe.prefixArgs.find((part) => isAbsolute(part));
-  return running([script ? dirname(dirname(script)) : exe.command]).catch(() => false);
+  for (const dir of [...seen.keys()]) if (dirname(dir) === scope && !found.has(dir)) seen.delete(dir);
+  const before = (await signOf(pkg))?.sign;
+  if (!before) { for (const dir of found.keys()) seen.delete(dir); return []; } // npm installs it right now, or it went
+  const due: string[] = [];
+  for (const [dir, sign] of found) {
+    const was = seen.get(dir);
+    if (!was || was.sign !== sign.sign || was.pkg !== before) seen.set(dir, { at: now, sign: sign.sign, pkg: before }); // the clock starts (again)
+    else if (now - was.at >= PRUNE_AFTER_MS) due.push(dir);
+  }
+  if (!due.length) return [];
+  if (!(await works().catch(() => false))) { for (const dir of due) seen.set(dir, { ...seen.get(dir)!, at: now }); return []; }
+  const list = await deps.processes().catch(() => undefined);
+  if (!list || npmAtWork(list, name)) return []; // the next look decides
+  if ((await signOf(pkg))?.sign !== before) return [];
+  const gone: string[] = [];
+  for (const dir of due) {
+    if (await removeDir(dir, deps, found.get(dir)!.id).catch(() => false)) { seen.delete(dir); gone.push(dir); }
+  }
+  return gone;
 }
