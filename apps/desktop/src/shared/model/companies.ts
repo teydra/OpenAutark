@@ -257,9 +257,10 @@ declare module '../api/methods.ts' {
      * B-072: the companies on this PC, the first one first; empty where there are none (a test profile, headless). B-075:
      * the current one with its role and linked PCs. 16.11.2026: `facts` – each other company says whether it runs, and a
      * running one its own role and linked PCs (asked from it over loopback). `photoOf`: the company file a `photo`
-     * thumbnail was made from (taken only while that is still this company's picture).
+     * thumbnail was made from (taken only while that is still this company's picture). Without `name` the name stays:
+     * a window that saves only the picture must not write back the name it last read.
      */
-    'profiles.save': { params: { name: string; photo?: string | null; photoOf?: string }; result: LocalProfile };
+    'profiles.save': { params: { name?: string; photo?: string | null; photoOf?: string }; result: LocalProfile };
     /** This company is the person's too: it goes to their other profile on this PC; its accounts stay where they are. */
     'profiles.join': { params: { profileId: string }; result: LocalProfile };
     'profiles.createCompany': { params: ProfileCompanyInput; result: { ok: true; id: string | null } };
