@@ -17,6 +17,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { COST_TESTS, SCORE_SOURCES, type Effort, type ModelCaps, type ModelInfo, type ModelScores } from '../../shared/model/providers.ts';
+import type { Strength } from '../contracts.ts';
 import { normalizeEffort, normalizeEfforts } from './efforts.ts';
 import { compareVersions, familyOf } from '../../shared/model/family.ts';
 
