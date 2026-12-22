@@ -31,12 +31,15 @@ public final class MicWatchTest {
         check(!refused.page(MicWatch.GIVEN_MS), "given but never used: free after a moment");
 
         MicWatch other = new MicWatch();
+        check(!other.others(), "nobody else records");
         check(!other.records(0, of(3)) && !other.page(0), "another app's recording is not the page's");
+        check(other.others(), "but Android gives it the sound meanwhile");
         other.given(10);
         other.records(20, of(3, 4));
         other.records(30, of(3));
         check(!other.page(10 + MicWatch.GIVEN_MS), "nor is one that ran before");
         check(other.records(40, of()), "its end is told too: a microphone lost to it is tried at once");
+        check(!other.others(), "and nobody has the sound any more");
 
         check(!other.call(false) && !other.call(true) && !other.call(true) && other.call(false) && !other.call(false), "the end of a phone call, once");
         System.out.println("MicWatchTest: " + assertions + " assertions passed");

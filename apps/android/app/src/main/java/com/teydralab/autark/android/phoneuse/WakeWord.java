@@ -24,6 +24,12 @@ public interface WakeWord {
     /** After `lost`, or a start that said false: why the microphone could not be had, a few words for the log; null: not known. */
     default String why() { return null; }
 
+    /** For half a minute its microphone gave only digital silence: it is open, and deaf. */
+    boolean mute();
+
+    /** Its microphone gave sound since the start and still does. */
+    boolean sounds();
+
     Pattern GREETING = Pattern.compile("(hey|hei|hej|hi|hay|he|ey|ei|eh|hallo|herr)(?![a-z])|(hey|hei|hi|hay)(?=[a-z])");
     Pattern WORD = Pattern.compile("[a-z0-9]+");
 

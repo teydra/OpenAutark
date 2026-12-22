@@ -196,6 +196,10 @@ public final class WakeWordTest {
         check(pace >= 0 && pace < follow.indexOf("if (!state.may())") && follow.contains("else if (wake == null && may) listen();"),
                 "the person's remedies let the listener try at once");
         check(!button.contains("wakeLosses") && !button.contains("wakeNot"), "no second count of losses beside the pace");
+        // emulator run 51156563294 (Android 16): sound for a moment, then zeros for minutes, and the notice said "Listening"
+        check(follow.contains("if (mute && !micWatch.others()) wakeLost(wake);") && follow.indexOf("wakeLost(wake);") < pace && follow.contains("state.heard(wake != null && !wakeDeaf)")
+                && follow.contains("if (wake != null && wake.sounds()) wakeDeaf = false;"), "an open microphone without sound is a lost one, and the notice says \"Listening\" again once there is sound");
+        check(follow.contains("if (wakeSeenDark && !dark) wakePace.free();"), "unlocking lets a lost microphone be tried at once");
         // review of PR 837: a lost microphone is said in the log with its reason, and tried again ever later (15 s, 1 min, 5 min)
         String lost = part(button, "    private void wakeLost(", "    private void stopWake() {");
         check(lost.contains("listener.why()") && lost.contains("long pause = wakePace.lost(SystemClock.elapsedRealtime());") && lost.contains("KeepAlive.micTypeHeld()"),
