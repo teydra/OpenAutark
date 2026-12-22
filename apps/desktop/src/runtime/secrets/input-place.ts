@@ -112,7 +112,9 @@ function elementNow(recorded: Box, element: InputElement, now: ScreenNow, dx: nu
   const here = now.nodes.filter((node) => (!element.cls || node.cls === element.cls) && (!element.id || node.id === element.id) && near(recorded, node.b, dx, dy, tol)).sort(byPlace);
   const kept = here.find((node) => !label || labelKey(node.label) === label);
   if (kept) return { b: kept.b, how: 'same' };
-  const followed = !label ? undefined : now.nodes.filter((node) => node.clickable && labelKey(node.label) === label && (!element.cls || node.cls === element.cls)).sort(byPlace)[0];
+  const named = !label ? [] : now.nodes.filter((node) => node.clickable && labelKey(node.label) === label).sort(byPlace);
+  // A digit is the same key on every keypad, whatever its app builds it from (the lock screen's, then a prompt's keyboard).
+  const followed = named.find((node) => !element.cls || node.cls === element.cls) ?? (/^\d$/.test(label) ? named[0] : undefined);
   if (followed) return { b: followed.b, how: 'followed' };
   return here[0] ? { b: here[0].b, how: 'relabelled' } : undefined;
 }

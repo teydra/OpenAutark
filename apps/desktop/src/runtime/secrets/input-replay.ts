@@ -17,7 +17,7 @@ import { areaWords, changedAfter, isPatternField, placeReplay, type Area } from 
 import { describeInput } from './input-words.ts';
 import {
   buildValue, INPUT_KIND, INPUT_TAG, logged, parseInput, serializeInput,
-  type DotsFrom, type InputLogEntry, type InputValue, type PlannedStroke, type RawRecording, type ScreenNow, type Surface,
+  type Box, type DotsFrom, type InputLogEntry, type InputValue, type PlannedStroke, type RawRecording, type ScreenNow, type Surface,
 } from './input-sequence.ts';
 
 /** The place an agent may give a recording: a box on the screen (phone) or in the window (PC), in pixels. */
@@ -39,8 +39,8 @@ export interface InputTarget {
   prepare?(value: InputValue): Promise<string | undefined>;
   /** The screen as it is now (size, app, readable elements – compared, never shown); `value` for a size the device cannot read. */
   screen(value: InputValue): Promise<ScreenNow>;
-  /** Enters the planned strokes once. */
-  enter(strokes: PlannedStroke[], now: ScreenNow): Promise<void>;
+  /** Enters the planned strokes once; `field` and `facts` when it went in another way than planned. */
+  enter(strokes: PlannedStroke[], now: ScreenNow): Promise<{ field: Box; facts: string[] } | undefined | void>;
   /** Waits a moment between looks. */
   pause(ms: number): Promise<void>;
   /** Phone (task 2.1.74): the screen is read every `everyMs` until two reads in a row agree in the boxes the replay uses, at
@@ -123,7 +123,7 @@ function after(value: InputValue, before: ScreenNow, last: ScreenNow | undefined
   }
   if (before.prompt) {
     return last && !last.prompt ? { ok: true, log: 'Android\'s prompt closed', text: 'Android\'s own prompt has closed.' }
-      : { ok: false, log: 'Android\'s prompt still shows', text: `Android's own prompt still shows. Either the input was wrong, or this Android keeps apps out of the prompt (Android 17 does); then the person enters it on the phone. ${LOCKOUT}` };
+      : { ok: false, log: 'Android\'s prompt still shows', text: `Android's own prompt still shows, so the input was probably wrong${before.fieldHidden ? ', or this Android keeps apps out of the prompt (17 does): then it takes the phone\'s ADB link, or the person enters it' : ''}. ${LOCKOUT}` };
   }
   if (!last) return { ok: true, log: 'the screen could not be read afterwards', text: 'The screen could not be read afterwards.' };
   if (changed) return { ok: true, log: 'the screen changed', text: 'The screen changed.' };
@@ -146,16 +146,17 @@ export async function replayInput(ctx: ToolContext, handle: string, target: Inpu
   // The lock screen's pattern view slides in: a plan made while it still moves would draw beside its dots (task 2.1.74).
   const { now: before, still } = await stillScreen(value, target);
   const plan = placeReplay(value, before, box, target.surface);
-  const facts = [
-    ...plan.facts,
+  const facts = (ofPlan: string[]) => [
+    ...ofPlan,
     ...(value.surface === target.surface && value.device !== target.device ? [`It was recorded on ${value.model ?? 'another device'}, and this is ${target.name}.`] : []),
     ...(still ? [] : ['The screen was still moving when it went in.']),
   ];
 
+  let went: Awaited<ReturnType<InputTarget['enter']>>;
   try {
-    await target.enter(plan.strokes, before);
+    went = await target.enter(plan.strokes, before);
   } catch (error) {
-    const why = error instanceof Error ? error.message.slice(0, 200) : 'the device refused the step';
+    const why = error instanceof Error ? error.message.slice(0, 320) : 'the device refused the step';
     const sent = !(error instanceof WorkforceError && (error.code === 'conflict' || error.code === 'bad_request') && /nothing was touched/i.test(why));
     await log('replay', `stopped: ${why}`);
     return { ok: false, text: sent ? `It stopped part-way (${why}). Part of it may have reached the screen; I look before I enter it again.` : `Not entered: ${why}` };
@@ -170,5 +171,5 @@ export async function replayInput(ctx: ToolContext, handle: string, target: Inpu
   }
   const outcome = after(value, before, last, settled());
   await log('replay', `entered once; ${outcome.log}`);
-  return { ok: outcome.ok, text: [`Entered secret://${info.id} once, in the field ${areaWords(plan.field)}.`, outcome.text, ...facts, 'I look at the screen before my next step.'].join(' ') };
+  return { ok: outcome.ok, text: [`Entered secret://${info.id} once, in the field ${areaWords((went || undefined)?.field ?? plan.field)}.`, outcome.text, ...facts((went || undefined)?.facts ?? plan.facts), 'I look at the screen before my next step.'].join(' ') };
 }

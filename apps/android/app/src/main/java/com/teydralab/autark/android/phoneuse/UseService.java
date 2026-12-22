@@ -45,6 +45,8 @@ import android.graphics.Path;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.os.Bundle;
 import android.util.Base64;
@@ -478,6 +480,12 @@ public final class UseService extends AccessibilityService {
                 case "open": return open(Json.str(args, "url"), Json.str(args, "package"), Json.str(args, "app"));
                 case "record": return record(Json.num(args, "seconds", RECORD_SECONDS));
                 case "gesture": { Map<String, Object> on = needsDisplay(step); replay(args); return on; }
+                case "let_through": {
+                    long ms = Json.num(args, "ms", 0);
+                    Map<String, Object> on = ms > 0 ? needsDisplay(step) : Json.map();
+                    letThrough(ms);
+                    return on;
+                }
                 case "notification_action": {
                     try { return noticesNow().fire(Json.str(args, "key"), Json.str(args, "action"), Json.str(args, "text")); }
                     catch (NoticeBuffer.Refused refused) { throw new UseError(refused.code, refused.getMessage()); }
@@ -1730,10 +1738,8 @@ public final class UseService extends AccessibilityService {
         for (long[] time : times) end = Math.max(end, time[0] + time[1]);
         UseBubble shown = bubble;
         TodoButton button = todo;
-        if (shown != null) shown.passThrough(true);
-        if (button != null) button.passThrough(true);
         DarkCover cover = coverNow();
-        if (cover != null) cover.passThrough(true);
+        passThrough(shown, button, cover, true);
         BubbleTyping.aiGesture(end + 1_000);
         long started = SystemClock.uptimeMillis();
         try {
@@ -1758,10 +1764,36 @@ public final class UseService extends AccessibilityService {
                 started += Math.max(0, SystemClock.uptimeMillis() - began - length); // a second go moves the rest, so its pauses stay
             }
         } finally {
-            if (shown != null) shown.passThrough(false);
-            if (button != null) button.passThrough(false);
-            if (cover != null) cover.passThrough(false);
+            passThrough(shown, button, cover, false);
         }
+    }
+
+    private static void passThrough(UseBubble shown, TodoButton button, DarkCover cover, boolean on) {
+        if (shown != null) shown.passThrough(on);
+        if (button != null) button.passThrough(on);
+        if (cover != null) cover.passThrough(on);
+    }
+
+    private static final long LET_THROUGH_MOST_MS = 60_000;
+    private final Handler letThroughEnds = new Handler(Looper.getMainLooper());
+
+    /**
+     * The next touches are the AI's, but do not come from here: Android 17 keeps its own prompt from this service, so the PC enters a
+     * stored input there over the phone's ADB link (desktop: prompt-over-adb.ts, task 2.1.74). The bubble, the to-do dot and the cover
+     * let them through for `ms`, then close by themselves; 0 closes them now. As a step it is refused after Pause and ✕ like any other.
+     */
+    private void letThrough(long ms) throws UseError {
+        UseBubble shown = bubble;
+        TodoButton button = todo;
+        DarkCover cover = coverNow();
+        letThroughEnds.removeCallbacksAndMessages(null);
+        if (ms <= 0) { passThrough(shown, button, cover, false); return; }
+        long most = Math.min(ms, LET_THROUGH_MOST_MS);
+        letThroughEnds.postDelayed(() -> passThrough(shown, button, cover, false), most);
+        passThrough(shown, button, cover, true);
+        BubbleTyping.aiGesture(most);
+        notLate();
+        if (!state.acting()) throw interrupted();
     }
 
     /** The window in front as ScreenTree rows (empty when none is readable). */

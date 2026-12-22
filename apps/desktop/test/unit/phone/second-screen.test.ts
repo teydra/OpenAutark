@@ -399,7 +399,8 @@ test('the helper goes to the phone once, whole, and runs as adb\'s own process t
   assert.match(place, /chmod 444 (\S+\.part) && mv -f \1 \/data\/local\/tmp\/autark-display-abc\.jar/);
   assert.deepEqual(h.spawned[0].args, ['-s', PIXEL, 'shell', '-T', 'CLASSPATH=/data/local/tmp/autark-display-abc.jar exec app_process / com.teydra.autark.display.PhoneDisplay']);
   there = 32;
-  await h.phone.startDisplay(PIXEL, jar, 34);
+  await h.phone.startDisplay(PIXEL, jar, 34, undefined, 'PromptInput'); // the one for Android's prompt, from the same file (prompt-over-adb.ts)
+  assert.match(h.spawned[1].args.at(-1)!, / com\.teydra\.autark\.display\.PromptInput$/);
   assert.equal(h.sent().filter((call) => call.includes(' push ')).length, 1);
   assert.equal(h.spawned.length, 2);
 });

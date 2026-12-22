@@ -51,8 +51,10 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * the phone locks. A run's real end is 'done' with `{over: true}` (its idle one stays `{}`; an older app takes both alike). The keys
  * 'wake' and 'lock' answer `{key, dark?, already?, noCode?, open?}`, a touch or picture that turned the display on `woke: true`, an
  * 'open' behind the lock screen `behind: true` (what each means: phone/driver.ts).
+ * 'let_through' (args `{ms}`, 2.1.74): for that long Autark's own overlays let touches through that come over ADB into Android's
+ * prompt (phone/prompt-over-adb.ts); 0 ends it. Refused like a touch. An older app answers "Unknown step let_through.".
  */
-export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'status' | 'logcat' | 'notifications' | 'notification_action';
+export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'let_through' | 'status' | 'logcat' | 'notifications' | 'notification_action';
 
 /** The longest line the bubble shows. */
 export const PHONE_SAY_MAX = 120;

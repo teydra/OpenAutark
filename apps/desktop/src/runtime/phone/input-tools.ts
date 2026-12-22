@@ -6,18 +6,21 @@
 // through the Autark app only (ADB phones: drivers.ts refuses).
 // owner 21.12.2026 (task 2.1.74): a pattern is stored as dots and drawn through the live dot centres once the screen is
 // still. The person's touches work normally while the bar records; they end with Save (Pause, ✕ discards).
-// Owns: the two tools' schemas and texts, reading the phone's screen into ScreenNow, bringing the lock screen's pattern up.
+// Android's own prompt over an app keeps the app out since Android 17: there the entry goes over the phone's ADB link, which
+// prompt-over-adb.ts settles at the first look, before any touch.
+// Owns: the two tools' schemas and texts, reading the phone's screen into ScreenNow, bringing the lock screen's or the prompt's pattern up.
 // Never: returns or logs a point, a label or the value; reads the screen tree into an output.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import type { ActionDescription, ToolContext, ToolDef, ToolOutput } from '../tools/types.ts';
 import { failure, text } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
-import { RECORD_SECONDS, type Box, type ScreenNow } from '../secrets/input-sequence.ts';
+import { RECORD_SECONDS, type Box, type InputValue, type ScreenNow } from '../secrets/input-sequence.ts';
 import { placeReplay, type Area } from '../secrets/input-place.ts';
 import { BOX_SCHEMA, replayInput, saveRecording, inputSecretOf, type InputTarget } from '../secrets/input-replay.ts';
 import { withHandles, judgeHandles, handlesIn } from '../secrets/handles.ts';
-import type { PhoneDriver, PhoneStepOptions, PhoneTree } from './driver.ts';
+import type { PhoneDriver, PhonePromptLink, PhoneTree, PromptLook } from './driver.ts';
+import { credentialButton, promptField, promptInput } from './prompt-input.ts';
 import { PHONE_LINKED } from './linked.ts';
 import { personStep, phone } from './step.ts';
 import { darkTarget } from './dark.ts';
@@ -35,6 +38,7 @@ export const STILL_EVERY_MS = 300, STILL_MAX_MS = 3_000;
  * proof 22.12.2026). The phone's `biometric` misses the prompt when it opens straight onto them.
  */
 const PROMPT_FIELD = /^com\.android\.systemui:id\/(lock(Pattern|Password)|compose_credential_view)$/;
+const PROMPT_SHEET = /:id\/compose_credential_view$/;
 
 /** A clickable node's label: its own text or description, else the first labelled node inside it (as the phone records it). */
 export function screenNodes(tree: Pick<PhoneTree, 'nodes'>): ScreenNow['nodes'] {
@@ -53,7 +57,7 @@ export function screenNodes(tree: Pick<PhoneTree, 'nodes'>): ScreenNow['nodes'] 
     if (!label && node.clickable) {
       for (let next = index + 1; next < nodes.length && !label; next++) if (inside(next, index)) label = own(next);
     }
-    out.push({ ...(node.cls ? { cls: node.cls } : {}), ...(node.id ? { id: node.id } : {}), b: [l, t, r, b] as Box, ...(label ? { label } : {}), ...(node.clickable ? { clickable: true } : {}) });
+    out.push({ ...(node.cls ? { cls: node.cls } : {}), ...(node.id ? { id: node.id } : {}), b: [l, t, r, b] as Box, ...(label ? { label } : {}), ...(node.clickable ? { clickable: true } : {}), ...(node.password ? { password: true } : {}) });
   });
   return out;
 }
@@ -129,12 +133,15 @@ export const describeEntry = (ctx: ToolContext, secret: string): ActionDescripti
   withHandles(phone('Enter a stored input recording on the phone', ctx, false), judgeHandles(ctx, handlesIn([secret])), 'entered on the phone, never shown');
 
 /** Enters a recording once on the phone's screen as it is (secrets/input-replay.ts), in `box` when the agent names one. */
-export async function enterOnPhone(adb: PhoneDriver, ctx: ToolContext, args: { secret: string; box?: Area; serial?: string }): Promise<ToolOutput> {
+export async function enterOnPhone(adb: PhoneDriver & PhonePromptLink, ctx: ToolContext, args: { secret: string; box?: Area; serial?: string }): Promise<ToolOutput> {
   const step = personStep;
   const info = inputSecretOf(ctx, args.secret);
   if (!adb.gesture) return failure('Input recordings work through the Autark app with phone use on. Nothing was touched.');
   const { serial } = await adb.state(args.serial, step(ctx));
   const model = (await adb.devices().catch(() => [])).find((device) => device.serial === serial)?.model;
+  const over = adb.overPrompt?.(serial, step(ctx));
+  let way: PromptLook | undefined; // who gets into Android's prompt, while it shows
+  let recording: InputValue | undefined, entered = false;
   const target: InputTarget = {
     surface: 'android', device: serial, name: model ?? serial,
     async prepare(value) {
@@ -142,6 +149,7 @@ export async function enterOnPhone(adb: PhoneDriver, ctx: ToolContext, args: { s
       // What the lock screen takes: a recording made there, or a pattern wherever it was drawn.
       const ofLock = value.surface === 'android' && (value.locked === true || value.strokes.some((stroke) => stroke.dots));
       if (!ofLock && !now.interactive) return 'the phone screen is off. phone.act (press wake) turns it on for me under a black cover (press wakeup: for the person too; the lock stays), or the person does; then I call again.';
+      if (ofLock && now.interactive && !now.locked && now.biometric) await openCredential(value);
       if (!ofLock || (now.interactive && !now.locked)) return undefined;
       // The lock screen's own pattern or keypad: wake the phone if dark, swipe up, wait for it (≤ 5 s). Some phones wake straight
       // onto it: a swipe there would press keys or draw a wrong pattern (counts toward the lockout).
@@ -179,15 +187,42 @@ export async function enterOnPhone(adb: PhoneDriver, ctx: ToolContext, args: { s
       // Without a tree (an unreadable lock screen) the phone itself compares the size right before the gesture (PhoneExpect).
       const size = tree?.screen ? { w: tree.screen.width, h: tree.screen.height } : { w: value.screen.w, h: value.screen.h };
       const prompt = !now.locked && (now.biometric || nodes.some((node) => PROMPT_FIELD.test(node.id ?? '')));
-      return { ...size, ...(now.front?.pkg ? { app: now.front.pkg } : {}), locked: now.locked, ...(prompt ? { prompt } : {}), readable: nodes.length > 0, nodes };
+      const here = { ...size, ...(now.front?.pkg ? { app: now.front.pkg } : {}), locked: now.locked, readable: nodes.length > 0, nodes };
+      if (!prompt) return here;
+      recording = value;
+      // After the entry only its end counts, and the app sees that itself.
+      if (over && !entered) way = await over.look(promptField(nodes) ? 'field' : nodes.some((node) => PROMPT_SHEET.test(node.id ?? '')) ? 'sheet' : 'nothing');
+      if (way?.by === 'adb') return { ...here, prompt, w: way.width, h: way.height, readable: way.nodes.length > 0, nodes: screenNodes(way) };
+      return { ...here, prompt, ...(way?.by === 'app' && way.hidden ? { fieldHidden: true } : {}) };
     },
     // Only the size it was planned for: the phone stops when it turned in between; the app and the lock are the agent's matter.
-    enter: (strokes, now) => adb.gesture!(serial, strokes, { width: Math.round(now.w), height: Math.round(now.h) }, step(ctx)),
+    async enter(strokes, now) {
+      if (!now.prompt || !way || way.by === 'app') return adb.gesture!(serial, strokes, { width: Math.round(now.w), height: Math.round(now.h) }, step(ctx));
+      if (way.by === 'nobody') throw new WorkforceError('conflict', `${way.why} Nothing was touched.`);
+      const input = promptInput(recording!, now, strokes);
+      if (!input) throw new WorkforceError('conflict', 'Android\'s prompt shows no field this recording goes into. Nothing was touched.');
+      entered = true;
+      await over!.enter(input, { width: now.w, height: now.h });
+      return input.op === 'keys' ? { field: input.field, facts: ['The prompt takes its code from the keyboard, so it went in as keys.'] } : undefined;
+    },
     pause: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     // Task 2.1.74: the lock screen's pattern view slides in; the plan waits for two equal reads in a row.
     stillFor: { everyMs: STILL_EVERY_MS, maxMs: STILL_MAX_MS },
   };
+  /** With a fingerprint set up the prompt opens on that: its own button brings the pattern or PIN, as the person would tap it. */
+  async function openCredential(value: InputValue): Promise<void> {
+    const now = await target.screen(value);
+    const button = promptField(now.nodes) ? undefined : credentialButton(now.nodes);
+    if (!button || way?.by === 'nobody') return;
+    const at = { x: Math.round((button.b[0] + button.b[2]) / 2), y: Math.round((button.b[1] + button.b[3]) / 2) };
+    if (way?.by === 'adb') await over!.enter({ op: 'draw', field: button.b, strokes: [{ t: 0, d: 60, points: [at] }] }, { width: now.w, height: now.h });
+    else await adb.tap(serial, at.x, at.y, step(ctx));
+    for (let waited = 0; waited < LOCK_WAIT_MS; waited += LOOK_MS) {
+      await target.pause(LOOK_MS);
+      if (promptField((await target.screen(value)).nodes)) return;
+    }
+  }
   ctx.status('entering a stored input on the phone');
-  const outcome = await replayInput(ctx, `secret://${info.id}`, target, args.box);
+  const outcome = await replayInput(ctx, `secret://${info.id}`, target, args.box).finally(() => over?.close());
   return outcome.ok ? text(outcome.text) : failure(outcome.text);
 }
