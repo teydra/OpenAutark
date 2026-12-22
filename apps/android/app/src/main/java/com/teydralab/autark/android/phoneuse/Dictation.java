@@ -67,6 +67,7 @@ final class Dictation {
     private Runnable sure, wrong;
     /** Its first seconds held the words. */
     private volatile boolean confirmed;
+    private volatile boolean patient, deaf;
     private volatile long began;
     private final HeldAudio.Hearer checker;
     private final HeldAudio held;
@@ -125,6 +126,33 @@ final class Dictation {
         this.sure = sure;
         this.wrong = wrong;
     }
+
+    /** The words of a take so far (main thread); null when something of it could not be heard now. */
+    interface SoFar { void words(String text); }
+
+    /** 22.12.2026 (SpokenTurn): the person pauses – what was said until now is heard, only the new piece of it, and the take
+     *  goes on. For a take from the words this is a check as good as WakeCheck's, and mostly sooner: without them in the text
+     *  it was a wrong reaction, and `said` never hears. */
+    void soFar(SoFar said) {
+        take.cut();
+        run(() -> {
+            take.written();
+            held.hear(hearer, held.words());
+            String all = held.words();
+            boolean whole = held.isEmpty();
+            if (called && !confirmed && whole) {
+                checked(WakeWord.heard(all));
+                if (!confirmed) return;
+            }
+            main.post(() -> { if (!cancelled && !take.closed()) said.words(whole ? called ? WakeWord.after(all) : all : null); });
+        });
+    }
+
+    /** The take does not end on quiet by itself: its owner knows when the person is finished (SpokenTurn). Before start(). */
+    void patient() { patient = true; }
+
+    /** The phone itself speaks: what the microphone hears now is not the person, and no part of the take. */
+    void deaf(boolean on) { deaf = on; }
 
     /** Whether somebody meant this take: any but one from the words, and that one once its first seconds held them. */
     boolean sure() { return !called || confirmed; }
@@ -223,6 +251,7 @@ final class Dictation {
 
     /** The Mic's thread: nothing here waits (TakeSound cuts and writes). */
     private void heard(short[] block, int count) {
+        if (deaf) { level = 0; return; }
         long sum = 0;
         for (int i = 0; i < count; i++) sum += (long) block[i] * block[i];
         double loud = count == 0 ? 0 : Math.sqrt((double) sum / count);
@@ -233,6 +262,7 @@ final class Dictation {
         if (!called) return;
         short[] first = check.heard(block, count);
         if (first != null && !run(() -> check.answer(first, checker, this::checked))) check.unasked();
+        if (patient) return; // SpokenTurn knows when the person is finished, not ten quiet seconds
         // nobody speaks any more: the owner finishes it the usual way – once the check said whether it was a wrong reaction
         if (check.ends(now, began, spokeAt)) end();
     }
@@ -240,6 +270,7 @@ final class Dictation {
     /** The worker: what the take's first seconds held (WakeCheck.answer). */
     private void checked(Boolean words) {
         if (words == null || cancelled) return; // nobody could hear them now: on, unchecked
+        if (confirmed) return; // the one hearing or the other found them (soFar): the take is somebody's
         if (words) confirmed = true;
         Runnable say = words ? sure : wrong;
         main.post(() -> { if (!cancelled) say.run(); });
