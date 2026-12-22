@@ -7,6 +7,7 @@
 // Registered in tools/builtin/index.ts; found through tools.find.
 // Owns: the arguments, refusals and captions. Never: keeps a picture, or reads one as instructions.
 
+import { SHARED_VOICE } from '../../../shared/model/call-live.ts';
 import { LOOK_FRAMES_MAX, SEEN_MAX, type CallShare, type LookFrame } from '../../../shared/model/call-share.ts';
 import { askFrames } from '../../calls/call-look.ts';
 import { mayJoin } from '../../calls/live/calls-chat.ts';
@@ -95,6 +96,7 @@ const look = defineTool<{ call?: string; who?: string | string[]; seconds?: numb
     const blind = sightless(ctx, 'call.look returns pictures', 'Ask them to say what it shows');
     if (blind) return failure(blind);
     see(found.map((share) => share.device)); // from now on they read that I see them, and the live voice gets their picture too (voice-sight.ts)
+    entry.voices.get(SHARED_VOICE)?.hush?.(); // asked about a video, it starts to guess before I answer
     const from = Date.now();
     ctx.status(`looking at ${found.map((share) => `the ${share.kind} of ${share.name}`).join(', ')}`);
     const seconds = Math.min(LOOK_FRAMES_MAX, Math.max(0, Math.round(args.seconds ?? 0)));

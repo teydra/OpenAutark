@@ -122,7 +122,7 @@ export function participantsText(people: readonly string[], agents: readonly str
   ].filter(Boolean).join('\n');
 }
 
-const HAND_OVER = 'I hand over each time. Then I say only "Sure." and stay silent until the answer comes, because before it I do not know what a video shows; then I say what it says and no more.';
+const HAND_OVER = 'I hand over each time. Then I say only "Sure." and stay silent until the answer comes, because before it I do not know what a video shows and could only make something up; then I say what it says and no more.';
 /** How the voice deals with a video. 'sent': only the words in the picture tell whether it reaches the voice – asked for a view it may not have, a voice guesses (22.12.2026). */
 const SIGHT = {
   none: `My voice sees none of it, my full turns do: whose video to look at, every question about it, and also to stop looking, ${HAND_OVER}`,

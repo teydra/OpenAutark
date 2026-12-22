@@ -48,6 +48,16 @@ export function seenLayout(tiles: readonly SeenTile[]): SeenLayout {
   return { ...sizeOf(best.nest, full, best.scale), tiles: placed };
 }
 
+/** What one H.264 picture may hold at the level ChatGPT's route answers with (42e01f, level 3.1): 1280 × 720 in blocks of 16 × 16. */
+const VOICE_BLOCKS = 3_600;
+
+/** The size a picture goes to the live voice in: whole blocks, smaller only where the level asks for it. */
+export function voiceSize({ width, height }: Size): Size {
+  const scale = Math.min(1, Math.sqrt((VOICE_BLOCKS * 256) / (width * height)));
+  const blocks = (side: number) => Math.max(1, Math.floor((side * scale) / 16)) * 16;
+  return { width: blocks(width), height: blocks(height) };
+}
+
 /** Never larger than it is, its longer side at most `side`. */
 function within(size: Size, side: number): Size {
   const scale = Math.min(1, side / Math.max(size.width, size.height, 1));

@@ -16,7 +16,7 @@ import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
 import { callShare, pictures, shownNow, type Taken } from './call-view.ts';
 import { peopleCalls, peopleVideo, seenPeers, type PersonVideo } from './people-call.ts';
-import { SEEN_LABEL, seenLayout, type SeenTile } from './seen-layout.ts';
+import { SEEN_LABEL, seenLayout, voiceSize, type SeenTile } from './seen-layout.ts';
 import { lastLook } from './share-link.ts';
 
 /** How long a video may take to bring its first picture: usually a tenth of a second, seconds on a PC at its limit (LOOK_WAIT_MS leaves room for more). */
@@ -79,11 +79,14 @@ export async function composed(callId: string, conversationId: string, tiles: re
   if (!drawn.length) return null;
   const top = into ? CHECK_STRIP : 0;
   const width = Math.max(layout.width, into ? 480 : 0);
-  const canvas = Object.assign(into?.canvas ?? document.createElement('canvas'), { width, height: layout.height + top });
+  const height = layout.height + top;
+  const size = into ? voiceSize({ width, height }) : { width, height };
+  const canvas = Object.assign(into?.canvas ?? document.createElement('canvas'), size);
   const context = canvas.getContext('2d');
   if (!context) return null;
+  if (into) context.scale(size.width / width, size.height / height);
   context.fillStyle = '#000';
-  context.fillRect(0, 0, width, layout.height + top);
+  context.fillRect(0, 0, width, height);
   context.fillStyle = '#fff';
   context.textBaseline = 'middle';
   if (into) { context.font = `700 ${CHECK_STRIP - 20}px sans-serif`; context.fillText(into.check, 8, top / 2, width - 16); }

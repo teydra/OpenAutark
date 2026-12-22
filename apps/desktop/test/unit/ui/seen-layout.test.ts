@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SEEN_GAP, SEEN_LABEL, SEEN_SIDE, seenLayout, type SeenBox, type SeenTile } from '../../../src/ui/chat/call/seen-layout.ts';
+import { SEEN_GAP, SEEN_LABEL, SEEN_SIDE, seenLayout, voiceSize, type SeenBox, type SeenTile } from '../../../src/ui/chat/call/seen-layout.ts';
 
 const screen = (width = 1280, height = 720): SeenTile => ({ width, height, kind: 'screen' });
 const camera = (width = 640, height = 360): SeenTile => ({ width, height, kind: 'camera' });
@@ -73,4 +73,14 @@ test('every mix up to eight is sound, and eight are laid out in no time', () => 
   const start = performance.now();
   seenLayout(formats);
   assert.ok(performance.now() - start < 1_000);
+});
+
+test('a picture for the live voice fits 1280 × 720 worth of blocks, in whole blocks, and is never enlarged', () => {
+  assert.deepEqual(voiceSize({ width: 1280, height: 720 }), { width: 1280, height: 720 });
+  assert.deepEqual(voiceSize({ width: 650, height: 410 }), { width: 640, height: 400 });
+  for (const [width, height] of [[1568, 970], [1568, 1568], [480, 1568], [1568, 200]]) {
+    const size = voiceSize({ width, height });
+    assert.ok(size.width % 16 === 0 && size.height % 16 === 0 && (size.width / 16) * (size.height / 16) <= 3_600, JSON.stringify(size));
+    assert.ok(Math.abs((size.width / size.height) / (width / height) - 1) < 0.08, JSON.stringify(size));
+  }
 });

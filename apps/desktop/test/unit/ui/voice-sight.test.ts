@@ -25,7 +25,7 @@ Object.assign(globalThis, {
       ? { srcObject: null, videoWidth: 640, videoHeight: 360, readyState: 2, play: async () => undefined, addEventListener: () => undefined }
       : {
         width: 0, height: 0,
-        getContext: () => ({ fillRect: () => undefined, drawImage: () => undefined, fillText: (text: string) => { words.push(text); } }),
+        getContext: () => ({ scale: () => undefined, fillRect: () => undefined, drawImage: () => undefined, fillText: (text: string) => { words.push(text); } }),
         captureStream: () => ({ getVideoTracks: () => { const track = { contentHint: '', live: true, stop() { this.live = false; } }; tracks.push(track); return [track]; } }),
       },
   },

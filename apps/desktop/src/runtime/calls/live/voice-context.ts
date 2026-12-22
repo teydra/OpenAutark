@@ -74,7 +74,8 @@ export function voiceBrief(hub: CallLive, entry: LiveEntry, key: string = SHARED
 
   const notes = quiet(() => s.settings.get().profile?.notes?.trim(), undefined);
   const words = realtimeVocabulary(s);
-  const about = [notes ? `About ${hub.person()}: ${notes.slice(0, 1_200)}` : '', words ? `## Words and names to spell this way\n${words}` : ''].filter(Boolean).join('\n\n');
+  // the heading says what the list is for: asked for the word on a screen, a voice answered with one from it (22.12.2026)
+  const about = [notes ? `About ${hub.person()}: ${notes.slice(0, 1_200)}` : '', words ? `## How names I hear are spelled (only that: none of them answers a question)\n${words}` : ''].filter(Boolean).join('\n\n');
   const agents = hub.withRole(entry, 'in').map((agent) => {
     const tasks = quiet(() => s.tasks.list({ assigneeKind: 'agent', assigneeId: agent.agentId, status: ['open', 'waiting'], limit: TASKS }), []);
     return [

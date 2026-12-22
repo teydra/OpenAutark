@@ -8,7 +8,7 @@ import type { StopSignal } from '../flow/pending.ts'; // the part of an AbortSig
 import type { FloorSettings, FloorState } from './call-floor.ts';
 import type { CallShare } from './call-share.ts';
 import type { CallRing, CallState } from './call.ts';
-import type { VoiceMouth } from './call-voice-keys.ts';
+import type { VoiceHush, VoiceMouth } from './call-voice-keys.ts';
 import type { PhoneAnswerSettings } from './phone-answer.ts';
 
 // ------------------------------------------------------------------ who is in the call
@@ -261,7 +261,7 @@ export interface LiveVoiceEvents {
   closed(reason?: string): void;
 }
 
-export interface LiveVoiceSession {
+export interface LiveVoiceSession extends VoiceHush {
   readonly transport: VoiceTransport;
   /** socket engines: mic audio, PCM16 LE mono 24 kHz. */
   sendAudio?(pcm: Uint8Array): void;
