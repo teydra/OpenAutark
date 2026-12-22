@@ -119,7 +119,7 @@ test('the chosen model has no plan: another one answers at once, the chat says s
   const second = await say('And the appendix, please.');
   assert.deepEqual([second.status, second.model], ['done', TERRA], second.error);
   assert.ok(Date.now() - started < 30_000, 'at once');
-  assert.deepEqual(await switches(), ['Vera → GPT-6.1 Terra · medium – Claude Opus 5.5 cannot run now (Plan A switched off)']);
+  assert.deepEqual(await switches(), ['Vera → GPT-6.1 Terra · none – Claude Opus 5.5 cannot run now (Plan A switched off)']);
   assert.equal((await answers()).length, 2);
   await page.getByText('Claude Opus 5.5 cannot run now (Plan A switched off)').first().waitFor({ timeout: 15_000 });
   await shot('1-stand-in-chat');
@@ -136,7 +136,7 @@ test('the chosen model has no plan: another one answers at once, the chat says s
   await rpc.call('accounts.update', { id: 'plana', enabled: true });
   const back = await say('Thanks. A title too?');
   assert.deepEqual([back.status, back.model], ['done', OPUS], back.error);
-  assert.equal((await switches()).at(-1), "Vera → Claude Opus 5.5 · medium – the company's model");
+  assert.equal((await switches()).at(-1), "Vera → Claude Opus 5.5 · none – the company's model");
 
   // this company excludes GPT: with Opus gone nothing may answer – the chat says so, once, and lifting it wakes the agent
   await rpc.call('models.setPolicy', { policy: { avoid: ['gpt'] } });
