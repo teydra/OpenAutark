@@ -18,7 +18,7 @@ import { autoEngine, engineCandidates, tryOrder, type ChoiceInput, type EngineCa
 import { chunks, CODEX_CALLS_URL, CODEX_LIVE_MODEL, createLiveCall, LIVE_CHUNK_BYTES, LiveSideband, type LiveFetch, type LiveRoute } from '../../../src/runtime/calls/voice/live-webrtc.ts';
 import { LOGIN_NEEDS_SIGN_IN, readLoginToken, redactSecrets, type TokenFiles } from '../../../src/runtime/calls/voice/login-token.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
-import { CUT_MAX_MS, OUTPUT_CUT, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
+import { CUT_MAX_MS, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { fakeConnect } from './fake-socket.ts';
 
@@ -436,7 +436,7 @@ test('VoiceCalls: codex-live\'s login needs a sign-in → gpt-live takes the cal
   assert.equal(opened.closed, true);
 });
 
-test('VoiceCalls: a cut and the device\'s word that its sound stands still are in the log, and the voice hears of the second', async () => {
+test('VoiceCalls: a cut and the device\'s words about its sound are in the log, and the voice hears that it stands still', async () => {
   const { h, chat, services, log } = calls(true);
   const fed: Array<Record<string, unknown>> = [];
   const opened = Object.assign(session(), { feed: (event: Record<string, unknown>) => { fed.push(event); } });
@@ -450,10 +450,12 @@ test('VoiceCalls: a cut and the device\'s word that its sound stands still are i
   logged.length = 0;
   voice.cut(callId, true);
   const still = { type: PLAYBACK, still: true, ms: 4000, by: 'samples', words: 'never logged' };
-  voice.relayed(callId, device.key, [still, null, 'x']);
+  const phone = { type: PHONE_SOUND, why: 'focus', focus: 'lost', mode: 'normal', route: 'x'.repeat(200), call: '3/7', media: '0/15', words: 'never logged' };
+  voice.relayed(callId, device.key, [still, null, 'x', phone]);
   assert.deepEqual(logged, [
     ['info', 'call voice cut', { callId, on: true }],
     ['warn', 'call voice playback', { callId, still: true, ms: 4000, by: 'samples' }],
+    ['info', 'call phone sound', { callId, why: 'focus', focus: 'lost', mode: 'normal', route: 'x'.repeat(60), call: '3/7', media: '0/15', playing: '' }],
   ]);
   assert.deepEqual(fed, [still]);
   voice.stop();

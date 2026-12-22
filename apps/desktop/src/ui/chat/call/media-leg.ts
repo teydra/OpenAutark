@@ -15,7 +15,7 @@
 import { effect } from '@preact/signals';
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
 import { LAST_WORDS_MS, VOICE_ENDED, VOICE_RENEW } from '../../../shared/model/call-live.ts';
-import { CUT_MAX_MS, MOUTH, OUTPUT_CUT, PLAYBACK, type PlaybackEvent } from '../../../shared/model/call-voice-keys.ts';
+import { CUT_MAX_MS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK, type PlaybackEvent } from '../../../shared/model/call-voice-keys.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import type { LiveCall } from '../../../shared/model/call.ts';
 import type { rpc } from '../../lib/rpc.ts';
@@ -23,6 +23,7 @@ import { audioChoice, inputConstraints, rememberAudio } from './audio-devices.ts
 import { micMeter, playMeter, SPEAKER_FLOOR } from './levels.ts';
 import { closePeer, Mouths, silence } from './mouth-leg.ts';
 import { callMuted } from './mute.ts';
+import type { PhoneSound } from './phone-sound.ts';
 import { PlaybackWatch, type Repair } from './playback.ts';
 import { METER_MS } from './speaking.ts';
 import type { VoiceTap } from './voice-out.ts';
@@ -74,6 +75,8 @@ export interface MediaLegDeps {
   meter(stream: MediaStream): LevelReader | null;
   /** Sends a voice that plays here on to the people in the call (voice-out.ts); absent: nobody is there to hear it. */
   relay?(stream: MediaStream): VoiceTap | null;
+  /** The phone's own word on the sound (phone-sound.ts); absent: no phone. */
+  phone?: PhoneSound;
   /** The running and ringing calls (call-notices.ts liveCalls). */
   calls(): readonly LiveCall[];
   watchCalls(fn: () => void): () => void;
@@ -128,8 +131,8 @@ export class MediaLeg {
     this.playback = new PlaybackWatch({
       now: deps.now,
       changed: (still, ms, by) => {
-        const event: PlaybackEvent = { type: PLAYBACK, still, ms: Math.round(ms), ...(by ? { by } : {}) };
-        void deps.call('calls.voiceEvents', { callId, events: [event] }).catch(() => undefined); // an older PC drops it
+        this.tell({ type: PLAYBACK, still, ms: Math.round(ms), ...(by ? { by } : {}) } satisfies PlaybackEvent);
+        if (still) deps.phone?.mend('still');
       },
       repair: (step) => { void this.replay(step); },
     });
@@ -166,6 +169,13 @@ export class MediaLeg {
       d.every(METER_MS, () => this.measure()),
       d.watchCalls(() => this.watch()),
     );
+    if (d.phone) this.off.push(d.phone.watch((state) => this.tell({ ...state, type: PHONE_SOUND })));
+    d.phone?.mend('connected'); // opening the microphone may have moved the sound
+  }
+
+  /** A word to the runtime about the voice's sound here. */
+  private tell(event: Record<string, unknown>): void {
+    void this.deps.call('calls.voiceEvents', { callId: this.callId, events: [event] }).catch(() => undefined); // an older PC drops it
   }
 
   /** Another microphone during the call (remembered for the next one too). */

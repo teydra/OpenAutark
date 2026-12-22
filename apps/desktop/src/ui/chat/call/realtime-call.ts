@@ -26,6 +26,7 @@ import { liveCalls } from './call-notices.ts';
 import { micMeter, playMeter } from './levels.ts';
 import { analyserMeter, canStartMedia, startMedia, stopMedia, type LegAudio, type LegPeer, type MediaLegDeps } from './media-leg.ts';
 import { heardSamples, setCallMuted } from './mute.ts';
+import { phoneSound } from './phone-sound.ts';
 import { openVoiceOut, type VoiceOut } from './voice-out.ts';
 import { callOutput } from './call-volume.ts';
 
@@ -289,6 +290,7 @@ export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
     mic: async (constraints) => (await openMicrophone(undefined, { constraints })).stream,
     audio: () => new Audio() as unknown as LegAudio,
     meter: (stream) => analyserMeter(output, stream),
+    phone: phoneSound,
     calls: () => liveCalls.peek(),
     watchCalls: (fn) => effect(() => { void liveCalls.value; fn(); }),
     now: () => performance.now(),
