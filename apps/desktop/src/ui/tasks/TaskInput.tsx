@@ -6,11 +6,12 @@
 // pwa/keyboard-paste.ts) or files dropped on it go with the line like the +'s files (22.12.2026; until then only the + took files).
 // Owns: the field's markup and its submit. Never: decides who does what or makes the tasks itself.
 
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
 import { choiceAfter, choiceAfterEdit, drop, pick, timesOf, usedPhrase, type KeyedPhrase } from '../../shared/model/task-line.ts';
 import { dayZone } from '../lib/day-store.ts';
 import { fitHeight } from '../lib/field/auto-height.ts';
+import { holdField } from '../chat/composer/take-targets.ts';
 import { MicCell } from '../lib/field/MicCell.tsx';
 import { agentName, isMobile, todoClock } from '../lib/store.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
@@ -50,6 +51,7 @@ export function TaskInput(props: { scope: PageScope }) {
   const zone = dayZone.value;
   const phrases = timesOf(text, Date.now(), zone);
   const used = usedPhrase(phrases, line.choice.value);
+  useEffect(() => (field.current ? holdField(key, field.current) : undefined), [key]); // a take's better words leave its caret alone
   useLayoutEffect(() => {
     const el = field.current;
     if (!el) return;
