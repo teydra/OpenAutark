@@ -214,7 +214,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
       </>}
     >
       {props.onAddKey && <Button variant="ghost" class="small account-add-key" disabled={busy} onClick={props.onAddKey}>+ API key</Button>}
-      {waits && <Button variant="ghost" class="small account-add-key account-key-yes" title="Agents may work on this key when no plan can. It is billed per use." disabled={busy} onClick={() => update({ enabled: true })}>Let agents use it</Button>}
+      {waits && <Button variant="secondary" class="small account-add-key account-key-yes" title="Agents may work on this key when no plan can. It is billed per use." disabled={busy} onClick={() => update({ enabled: true })}>Let agents use it</Button>}
       <span class="account-slot">
         {!account.enabled ? null
           : signIn && needsSignIn(account)
