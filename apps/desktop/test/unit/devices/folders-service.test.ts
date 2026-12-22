@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { SAID } from '../../../src/runtime/devices/folders/engine.ts';
+import { SAID } from '../../../src/runtime/devices/folders/said.ts';
 import { OWN } from '../../../src/runtime/devices/folders/source.ts';
 import { MEMBERS } from '../../../src/runtime/devices/folders/store.ts';
 import { FOLDER_METHOD } from '../../../src/runtime/devices/sync/kinds/folders.ts';
@@ -336,7 +336,7 @@ test('what a folder holds goes only to a device with a part in it, and to nobody
   const id = await a.folders.set({ name: 'Notes', places: places(a, b) });
   await calm(a, b);
   const member = a.folders.list()[0].members.find((one) => one.device === 'a')!.id;
-  const ask = { op: 'piece', folder: id, member, sha: a.tree()['plan.md'], offset: 0 };
+  const ask = { op: 'piece', folder: id, member, sha: a.tree()['plan.md'], offset: 0, size: 3 };
   assert.equal(Buffer.from((await b.pc.h.services.devices.call('a', FOLDER_METHOD, ask) as { data: string }).data, 'base64').toString(), 'one');
   for (const from of [c, other]) for (const op of [ask, { op: 'settle', folder: id, path: 'plan.md', shown: 'x', keep: 'both' }]) await assert.rejects(from.pc.h.services.devices.call('a', FOLDER_METHOD, op), code('forbidden'));
   await assert.rejects(other.pc.h.services.devices.call('a', FOLDER_METHOD, { op: 'root', folder: id, path: path.join(a.dir, 'x'), make: true }), code('forbidden'));

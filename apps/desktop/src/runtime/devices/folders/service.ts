@@ -22,16 +22,17 @@ import { KvRepo } from '../../store/kv.ts';
 import { zonesFor } from '../../tools/builtin/files-delete.ts';
 import { SHA256, errorText } from '../basics.ts';
 import { commOnlyDevice } from '../comm-only.ts';
-import type { Piece } from '../files/index.ts';
 import { localAbsolute } from '../landing.ts';
 import { DevicesRepo } from '../repo.ts';
 import { selfId } from '../sync/home.ts';
 import type { Changed } from '../sync/kinds/kind.ts';
 import { heads, token } from './core.ts';
 import { diskSource } from './disk.ts';
-import { Engine, SAID } from './engine.ts';
+import { Engine } from './engine.ts';
 import { PhoneAway, phoneSource, phoneStep, type PhoneStep } from './phone-source.ts';
-import { FolderStore, MEMBERS, type Member } from './store.ts';
+import { Pieces } from './pieces.ts';
+import { SAID } from './said.ts';
+import { FILES, FolderStore, MEMBERS, type Member } from './store.ts';
 
 /** The folder is watched; this look finds what a watch missed. */
 const LOOK_MS = 5 * 60_000;
@@ -67,6 +68,7 @@ export class FolderSync {
   private readonly s: RuntimeServices;
   private readonly kv: KvRepo;
   private readonly options: FolderOptions;
+  private readonly pieces: Pieces;
   /** "<folder>/<member>" → what keeps it in step. */
   private readonly engines = new Map<string, Engine>();
   private readonly asking = new Set<string>();
@@ -80,19 +82,26 @@ export class FolderSync {
     this.options = options;
     this.kv = new KvRepo(s.db);
     this.store = new FolderStore(s.db, () => s.clock.now());
+    this.pieces = new Pieces({ s, store: this.store, engine: (folder, member) => this.engines.get(`${folder}/${member}`), at: (...ask) => this.at(...ask) });
   }
 
   /** The sync runs: changes here go out, the folders of this device work. Returns the off switch. */
   listen(changed: Changed): () => void {
-    this.store.changed = changed;
+    this.store.changed = (kind, key, gone, quiet) => {
+      changed(kind, key, gone, quiet);
+      if (kind !== FILES) return;
+      const [folder, member] = key.split('/'); // written here: the other copies this PC runs take it now, as other devices do when it arrives there
+      for (const [id, engine] of this.here(folder)) if (id !== member) engine.poke();
+    };
     this.on = true;
     const off = this.s.bus.on('numbers.changed', ({ list }) => { if (list === 'devices') void this.reconcile(); });
     const offPhones = this.s.bus.on('phoneUse.attached', ({ deviceId, on }) => { // it came or went: no waiting for the next look
       if (on) { this.came.add(deviceId); void this.reconcile(); }
       for (const [key, engine] of this.engines) if (this.store.member(...key.split('/') as [string, string])?.device === deviceId) engine.look();
     });
+    const offWays = this.pieces.allowance.listen(() => this.resume());
     void this.reconcile();
-    return () => { off(); offPhones(); this.on = false; void this.reconcile(); };
+    return () => { off(); offPhones(); offWays(); this.on = false; void this.reconcile(); };
   }
 
   /** Whether this device runs that member. */
@@ -104,7 +113,7 @@ export class FolderSync {
   /** Other members' rows of a folder arrived. */
   poke(folder: string): void { for (const [, engine] of this.here(folder)) engine.poke(); }
 
-  /** Another PC can be reached: a transfer that broke off goes on. */
+  /** Another PC can be reached, or a phone directly now: a transfer that broke off or waited for it goes on. */
   resume(): void { for (const engine of this.engines.values()) engine.resume(); }
 
   /** Starts and stops what the records ask for; one at a time, done when what had to stop has stopped. */
@@ -186,10 +195,10 @@ export class FolderSync {
       return { path: await (place.device === selfId(this.s.db) ? this.root(given, folder, ask.make === true, agentId) : this.phoneRoot(place, folder, ask.make === true, agentId)) };
     }
     if (![...this.store.members(folder).values()].some((one) => runnerOf(one) === from)) throw new WorkforceError('forbidden', 'That device has no part in this folder.');
-    if (op === 'piece' && typeof member === 'string' && typeof ask.sha === 'string' && SHA256.test(ask.sha) && Number.isSafeInteger(ask.offset) && (ask.offset as number) >= 0) {
-      const piece = await this.engines.get(`${folder}/${member}`)?.piece(ask.sha, ask.offset as number);
+    if (op === 'piece' && typeof member === 'string' && typeof ask.sha === 'string' && SHA256.test(ask.sha) && Number.isSafeInteger(ask.offset) && (ask.offset as number) >= 0 && Number.isSafeInteger(ask.size)) {
+      const piece = await this.pieces.hand({ folder, member, sha: ask.sha, offset: ask.offset as number, size: ask.size as number }, from);
       if (!piece) throw new WorkforceError('not_found', 'That version is not here.');
-      return piece;
+      return piece === 'later' ? { later: true } : piece;
     }
     if (op === 'settle' && typeof given === 'string' && typeof ask.shown === 'string' && typeof ask.keep === 'string') {
       const here = this.here(folder);
@@ -275,7 +284,9 @@ export class FolderSync {
     return async (args, limitMs) => {
       const { phones } = this.s;
       if (!phones?.files || !phones.useOf(device)) throw new PhoneAway(`${this.nameOf(device)} is not connected to ${this.nameOf(selfId(this.s.db))} through the Autark app now.`);
-      return phones.files(device, args, limitMs);
+      const answer = await phones.files(device, args, limitMs);
+      if (args.do === 'append') this.pieces.sent(device, args.data);
+      return answer;
     };
   }
 
@@ -328,7 +339,9 @@ export class FolderSync {
       if (why) { store.say({ hold: why, problems: 0 }); continue; }
       this.engines.set(key, new Engine({
         id: folder, store, source: member.device === me ? diskSource(member.path) : phoneSource(member.path, this.phone(member.device)),
-        fetch: (from, sha, offset) => this.piece(folder, from, sha, offset),
+        fetch: (from, sha, offset, size) => this.pieces.take({ folder, member: from, sha, offset, size }),
+        nearest: (members) => this.pieces.nearest(folder, members),
+        ...(member.device === me ? {} : { room: (size: number) => this.pieces.allowance.why(member.device, size) }),
         nameOf: (one) => this.nameOf(this.store.member(folder, one)?.device ?? ''),
         everyMs: this.options.everyMs ?? (member.device === me ? LOOK_MS : PHONE_LOOK_MS),
         ...(this.options.settleMs !== undefined ? { settleMs: this.options.settleMs } : {}),
@@ -357,14 +370,6 @@ export class FolderSync {
       }
     }
     return want;
-  }
-
-  /** A piece of a content from the device that runs `member`; throws why when it does not come. */
-  private async piece(folder: string, member: string, sha: string, offset: number): Promise<Piece | undefined> {
-    const record = this.store.member(folder, member);
-    if (!record) return undefined;
-    const piece = await this.at(runnerOf(record), { op: 'piece', folder, member, sha, offset }, ASK_MS) as Piece | undefined;
-    return typeof piece?.data === 'string' && Number.isSafeInteger(piece.size) ? piece : undefined;
   }
 
   private view(id: string, members: Map<string, Member>): FolderView {

@@ -105,7 +105,8 @@ would; a guess at how they would answer carries its sources.
 - Synced folders: `folders.sync` keeps a folder the same on devices of one person, each at its own path, also on a phone
   with the Android app; `folders.list` shows them, `folders.settle` decides a file that changed on two devices while they
   were apart (both versions wait until then), `folders.end` ends it and leaves the files. The person sees and decides the
-  same under Settings › Devices. Replaced and deleted versions lie in the folder's `.autark-sync`.
+  same under Settings › Devices. Replaced and deleted versions lie in the folder's `.autark-sync`. In the same network files of any
+  size go; over the internet a phone's folder takes 64 MB a day, what is larger waits and comes at home.
 - I operate desktop apps through UI Automation first, keyboard second, pointer last, and verify every step; when
   the person uses mouse or keyboard, I wait. I have my own browser profile whose logins persist and my own
   area on my agent page (space `agent:<id>` in side-tabs.json; `browser.show` with `where: 'agent'` puts a page there),

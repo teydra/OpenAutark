@@ -10,9 +10,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
 import { diskSource } from '../../../src/runtime/devices/folders/disk.ts';
 import { phoneSource } from '../../../src/runtime/devices/folders/phone-source.ts';
+import { SAID } from '../../../src/runtime/devices/folders/said.ts';
 import { OWN, WHY } from '../../../src/runtime/devices/folders/source.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { Device, PIECE, calm, code, down, mesh, places, treeOf, up } from './folders-rig.ts';
+import { Device, PIECE, calm, code, down, mesh, places, treeOf, until, up } from './folders-rig.ts';
 import { record } from './sync-net.ts';
 
 const CHUNK = 384 * 1024;
@@ -28,6 +29,8 @@ class Phone {
   /** What every step ends with instead. */
   refuses: Error | undefined;
   readonly steps: string[] = [];
+  /** Called as a step arrives. */
+  onStep: ((what: string) => void) | undefined;
 
   constructor(dir: string, holder: Device, ...others: Device[]) {
     this.storage = path.join(dir, 'storage');
@@ -66,6 +69,7 @@ class Phone {
   private async step(args: Record<string, any>): Promise<unknown> {
     assert.equal(args.action, 'folder');
     this.steps.push(args.do);
+    this.onStep?.(args.do);
     if (this.refuses) throw this.refuses;
     const root = path.join(this.storage, args.path), disk = diskSource(root);
     const row = (file: string): number[] => { const info = statSync(file); return [info.size, Math.floor(info.mtimeMs), Math.floor(info.ctimeMs)]; };
@@ -218,6 +222,96 @@ test('a phone that comes back is looked at at once, not with the next regular lo
   a.pc.h.services.bus.emit('phoneUse.attached', { deviceId: 'phone', on: true });
   for (let i = 0; i < 200 && b.read('plan.md') !== 'two'; i++) await sleep(25);
   assert.equal(b.read('plan.md'), 'two');
+});
+
+test('one PC and one phone: what changes on the phone is on the PC as soon as it was seen, not with the regular look at the PC\'s own folder', async (t) => {
+  const { dir, all: [a] } = mesh(t, 'a');
+  const phone = new Phone(dir, a);
+  a.write('plan.md', 'one');
+  await a.folders.set({ name: 'Notes', places: [...places(a), onPhone()] });
+  await calm(a);
+  const seen = () => a.pc.h.services.bus.emit('phoneUse.attached', { deviceId: 'phone', on: true }); // the phone alone is looked at
+  phone.write('plan.md', 'two').write('photo.jpg', randomBytes(CHUNK + 5));
+  seen();
+  await until(() => a.read('plan.md') === 'two' && a.tree()['photo.jpg'] === phone.tree()['photo.jpg'], 'the phone\'s changes on the PC');
+  a.write('plan.md', 'three');
+  await until(() => phone.read('plan.md') === 'three', 'the PC\'s change on the phone');
+});
+
+test('a phone\'s line carries each content once: the other PC takes it from the one the phone hangs off', async (t) => {
+  const { a, b, phone } = withPhone(t);
+  a.write('plan.md', 'one');
+  await a.folders.set({ name: 'Notes', places: [...places(a, b), onPhone()] });
+  await calm(a, b);
+  const reads = () => phone.steps.filter((step) => step === 'read').length;
+
+  phone.steps.length = 0;
+  phone.write('film.mp4', randomBytes(12 * CHUNK));
+  await calm(a, b);
+  assert.deepEqual([a.tree(), b.tree()], [phone.tree(), phone.tree()]);
+  assert.ok(reads() >= 12 && reads() <= 15, `12 pieces, not 24: ${reads()}`);
+
+  // The PC in between cannot take it (its own copy rests): the other one gets it from the phone all the same.
+  const aside = `${a.root} aside`;
+  renameSync(a.root, aside);
+  phone.steps.length = 0;
+  phone.write('second.mp4', randomBytes(3 * CHUNK));
+  await calm(a, b);
+  assert.deepEqual([b.tree(), reads()], [phone.tree(), 3]);
+  renameSync(aside, a.root);
+  await calm(a, b);
+  assert.deepEqual([a.tree(), a.conflicts(), reads()], [phone.tree(), [], 3], 'and afterwards takes it from the other PC');
+});
+
+const MB = 1024 * 1024;
+/** How the phone reaches this PC from now on. */
+const by = (device: Device, via: 'direct' | 'relay') => device.pc.h.services.bus.emit('relay.updated', { status: 'connected', peersOnline: 0, relayed: [], phones: [{ deviceId: 'phone', name: 'Pixel', via, direct: 0, relay: 0, since: 0 }] });
+/** The day's allowance over the meeting server is used up except for `left` bytes of files. */
+const spend = (device: Device, left: number) => {
+  const { allowance } = device.folders['pieces'];
+  allowance.carried('phone', 64 * MB / 1.35 - left - allowance['used'] / 1.35);
+};
+
+test('over the meeting server a phone\'s folder leaves the day to the chats: small files go on, a large one waits, says why, and comes with a direct link', async (t) => {
+  const { a, b, phone } = withPhone(t);
+  a.write('plan.md', 'one');
+  await a.folders.set({ name: 'Notes', places: [...places(a, b), onPhone()] });
+  await calm(a, b);
+  by(a, 'relay');
+  spend(a, MB);
+  phone.write('from-phone.mp4', randomBytes(2 * MB)).write('small.txt', 's');
+  b.write('from-b.mp4', randomBytes(2 * MB + 1)).write('plan.md', 'two');
+  phone.steps.length = 0;
+  await calm(a, b);
+  assert.deepEqual([a.read('small.txt'), b.read('small.txt'), phone.read('plan.md')], ['s', 's', 'two']);
+  assert.equal(a.tree()['from-b.mp4'], b.tree()['from-b.mp4'], 'between the PCs it goes on');
+  assert.deepEqual([a.read('from-phone.mp4'), b.read('from-phone.mp4'), phone.read('from-b.mp4')], [undefined, undefined, undefined]);
+  const waits = (device: Device) => device.folders.list()[0].problems.map(({ path: rel, why }) => `${rel}: ${why}`).sort();
+  assert.deepEqual([shown(a).online, shown(a).hold, shown(a).waiting, waits(a), waits(b)],
+    [true, undefined, 1, [`from-b.mp4: ${SAID.internet}`, `from-phone.mp4: ${SAID.internet}`], [`from-phone.mp4: ${SAID.internet}`]]);
+  phone.steps.length = 0;
+  await calm(a, b);
+  assert.deepEqual([...new Set(phone.steps)].sort(), ['mark', 'state'], 'what waits costs the phone nothing');
+
+  by(a, 'direct');
+  await until(() => JSON.stringify([a.tree(), b.tree()]) === JSON.stringify([phone.tree(), phone.tree()]) && Object.keys(phone.tree()).length === 4, 'all of it once the phone is in the same network');
+});
+
+test('a file that was begun over the meeting server and broke off goes on with its rest: that much was left for it', async (t) => {
+  const { a, phone, b } = withPhone(t);
+  a.write('plan.md', 'one');
+  await a.folders.set({ name: 'Notes', places: [...places(a, b), onPhone()] });
+  await calm(a, b);
+  spend(a, 5 * CHUNK + 1000);
+  let appends = 0;
+  phone.onStep = (what) => { if (what === 'append' && ++appends === 4) phone.refuses = new WorkforceError('unavailable', 'the link broke off'); };
+  a.write('film.mp4', randomBytes(5 * CHUNK));
+  await calm(a, b);
+  assert.equal(phone.read('film.mp4'), undefined);
+  phone.refuses = undefined;
+  await calm(a, b);
+  assert.equal(phone.tree()['film.mp4'], a.tree()['film.mp4']);
+  assert.equal(appends, 7, 'the three pieces that had arrived were not sent again, the one that broke off was');
 });
 
 const runner = (device: Device) => [...[...device.folders.store.folders().values()][0].values()].find((one) => one.device === 'phone')!.through;

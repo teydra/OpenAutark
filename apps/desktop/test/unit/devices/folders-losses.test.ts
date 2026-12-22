@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { SAID } from '../../../src/runtime/devices/folders/engine.ts';
+import { SAID } from '../../../src/runtime/devices/folders/said.ts';
 import { OWN, WHY } from '../../../src/runtime/devices/folders/source.ts';
 import { F, Net, setup, shaOf } from './folders-engine-rig.ts';
 

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
 import { token } from '../../../src/runtime/devices/folders/core.ts';
-import { SAID } from '../../../src/runtime/devices/folders/engine.ts';
+import { SAID } from '../../../src/runtime/devices/folders/said.ts';
 import { OWN, WHY } from '../../../src/runtime/devices/folders/source.ts';
 import { F, Net, setup, shaOf } from './folders-engine-rig.ts';
 
@@ -221,6 +221,7 @@ test('a transfer that breaks off goes on where it stopped; a full disk holds one
   a.write('more', Buffer.alloc(2 * 1024 * 1024, 8)); b.write('back', 'b');
   await net.calm();
   assert.deepEqual([b.read('more'), b.engine.problems().get('more'), a.read('back')], [undefined, WHY.full, 'b']);
+  assert.equal(b.engine.brings(shaOf(Buffer.alloc(2 * 1024 * 1024, 8))), false, 'nobody waits for a content it cannot take');
   b.free = Infinity;
   await net.calm();
   assert.deepEqual(b.tree(), a.tree());
