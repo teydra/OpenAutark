@@ -6,8 +6,9 @@ meanwhile, and its lock screen stays closed the whole time.
 
 - The rules (which step goes to which screen, when it ends): `apps/desktop/src/runtime/phone/second-screen.ts`.
 - The wire to the helper: `second-screen-helper.ts` beside it, started by `AdbPhone.startDisplay`.
-- The helper on the phone: `apps/desktop/resources/phone-display/PhoneDisplay.java`. It runs as adb's own user (`shell`)
-  through `app_process`, as [scrcpy](https://github.com/Genymobile/scrcpy) does, and needs no root and no installation.
+- The helper on the phone: `apps/desktop/resources/phone-display/PhoneDisplay.java`, and `DeviceDisplay.java` beside it for
+  the second way to a screen group (below). It runs as adb's own user (`shell`) through `app_process`, as
+  [scrcpy](https://github.com/Genymobile/scrcpy) does, and needs no root and no installation.
   `build.ps1` builds the jar; a test compares source and jar with `build.sha256`, so neither changes without the other.
 - What an agent reads about it: the skill page `devices/second-screen`.
 
@@ -41,7 +42,8 @@ window   display 0:      mCurrentFocus=Window{… NotificationShade}      (the l
 ## Why the lock holds
 
 - The virtual display is a display group of its own. The lock screen, the power key and the time-out belong to the default
-  group ([PowerManagerService][power], [KeyguardServiceDelegate][delegate]), so they work as without it.
+  group ([PowerManagerService][power], [KeyguardServiceDelegate][delegate]), so they work as without it. A screen that got
+  no group of its own is closed again before any app opens on it.
 - `ALWAYS_UNLOCKED` applies to this one display ([KeyguardController][keyguard]); `deviceLocked` stays 1, and apps that
   tie a key to an unlocked phone do not get it.
 - The helper sends every touch and key to its own display number and cannot send one to display 0. No code here
@@ -49,6 +51,28 @@ window   display 0:      mCurrentFocus=Window{… NotificationShade}      (the l
 - Autark's own app never runs there. Its touch guard tells the AI's fingers from the person's on their own screen only, so
   an agent could otherwise answer its own request.
 - It gives nobody a new way in: whoever has the phone's adb link is `shell` already.
+
+## A screen group of its own, two ways
+
+The helper asks for the first and takes the second where the phone refuses it.
+
+1. **A plain virtual display** with `OWN_DISPLAY_GROUP`. Every phone up to Android 16 as first released gives it.
+2. **A display of a virtual device**, which Android has for sending apps to a car or a PC. Android 16's later releases and 17
+   know a flag, `separate_timeouts` ([display_flags][display-flags]). Where it is on, `assignDisplayGroupLocked` puts every
+   plain virtual display into the person's group, whatever it asks for ([17][mapper17], [16 QPR2][mapper16]). A Galaxy S23
+   Ultra with Android 17 does (22 December 2026): "This phone gives a second screen without a screen group of its own". A
+   trusted display of a virtual device that asks for neither `OWN_DISPLAY_GROUP` nor mirroring still gets a group
+   ([VirtualDeviceImpl][device17]). By the source only 16 QPR1 with the flag on refuses both; there the app opens on the main
+   screen.
+
+Android ties a virtual device to a paired companion. The helper therefore pairs the shell with itself, by the phone's own
+command `cmd companiondevice associate`, under an address no real device has (`02:41:55` and the number of its process), and
+only while the screen is open. It searches for nothing and uses no radio. Closing takes the pairing back; the next start takes
+back what a killed helper left, and touches no pairing with another address. The keyboard stays with the person's screen as on
+a plain display.
+
+A refusal is no final word: the PC asks the phone again after five minutes. The log lines `second screen open` and
+`second screen did not open` carry `facts`: which way was tried, the flags, the screen group, Android and One UI.
 
 ## Why Android 14
 
@@ -71,6 +95,7 @@ keeps the display opened last from taking the focus, and with it the keyboard, f
 | Recorded touches, the unlock and authenticator codes of a locked phone | Belong to the person's screen | `personStep` in `step.ts` |
 | Swiping the notice away ends the second screen on 16 and 17, not on 14 | A tap ends it on all of them, and the notice says so | tried on the emulator |
 | An app goes on in a window on the person's screen, wherever it is started | Unlocked: the steps follow it there, and the answer says so. Locked: that window is taken away again, what the person left in front stays in front, and the answer says that the phone is locked | tried on the emulator |
+| An app may forbid displays of a virtual device (`android:canDisplayOnRemoteDevices="false"`). On Android 14 it counts only on phones that need the second way, from 16 on for every second screen | "does not let itself be used on a second screen"; `screen: "main"` opens it | [the attribute][remote-attr], tried on the emulator |
 | Some apps crash or refuse other displays | "opened no window", or `screen: "main"` with the reason | [scrcpy, virtual displays][scrcpy], issues [4467](https://github.com/Genymobile/scrcpy/issues/4467), [6331](https://github.com/Genymobile/scrcpy/issues/6331) |
 
 ## What only a real phone can show
@@ -86,7 +111,7 @@ own launcher and its own battery rules. Two minutes on the phone settle it (Andr
 3. Wake the phone. *Right:* it asks for the PIN or finger, and behind it is the app you left.
 4. Tap the notification. *Right:* it goes, and the agent says that you ended it.
 
-If a step goes differently, that step, the phone's One UI version and the log line `second screen` are enough to find it.
+If a step goes differently, that step and the log line `second screen` with its `facts` are enough to find it.
 
 ## The phone without a PC
 
@@ -94,6 +119,11 @@ The helper needs somebody who can start a process as `shell`. On the phone alone
 [Shizuku](https://shizuku.rikka.app/) and LADB take it. The helper reads one JSON request per line from its input, so the same
 jar can be started from there; nothing in it knows of the PC.
 
+[display-flags]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/services/core/java/com/android/server/display/feature/display_flags.aconfig
+[mapper17]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/services/core/java/com/android/server/display/LogicalDisplayMapper.java
+[mapper16]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-qpr2-release/services/core/java/com/android/server/display/LogicalDisplayMapper.java
+[device17]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/services/companion/java/com/android/server/companion/virtual/VirtualDeviceImpl.java
+[remote-attr]: https://developer.android.com/reference/android/R.attr#canDisplayOnRemoteDevices
 [power]: https://github.com/aosp-mirror/platform_frameworks_base/blob/android14-release/services/core/java/com/android/server/power/PowerManagerService.java
 [delegate]: https://github.com/aosp-mirror/platform_frameworks_base/blob/android14-release/services/core/java/com/android/server/policy/keyguard/KeyguardServiceDelegate.java
 [keyguard]: https://github.com/aosp-mirror/platform_frameworks_base/blob/android14-release/services/core/java/com/android/server/wm/KeyguardController.java

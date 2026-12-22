@@ -1,6 +1,6 @@
 // The input-sequence value (owner 06.12.2026): built from a device's raw recording, stored as text and read back, and
-// the replay plan's rules – one common offset within limits, labels compared, lock and size checked. Owns: these
-// assertions only.
+// where its touches go on the screen as it is now (input-place.ts, task 2.1.74 22.12.2026: always a plan, never a refusal;
+// what differs comes back as facts). Owns: these assertions only.
 // Lock patterns as dots (owner 21.12.2026, task 2.1.74: a recorded lock pattern replayed its first move sideways; the
 // pattern is stored as dots and replayed through the live dot centres once the screen is still): the planned path goes
 // through the live centres in order, and a simulation of AOSP LockPatternView (android16-release: detectAndAddHit,
@@ -9,14 +9,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  bestOffset, buildValue, describeInput, inputHint, judgeAfter, labelsReadable, layoutWords, logged, parseInput, planReplay, serializeInput, storedInputHint,
+  buildValue, inputHint, logged, parseInput, serializeInput, storedInputHint,
   MAX_STROKES, REPLAY_MAX_MS, type Box, type RawRecording, type ScreenNow, type PlannedStroke,
 } from '../../../src/runtime/secrets/input-sequence.ts';
+import { bestOffset, changedAfter, fieldOf, placeReplay } from '../../../src/runtime/secrets/input-place.ts';
+import { describeInput, layoutWords } from '../../../src/runtime/secrets/input-words.ts';
 import { SEGMENT_MS } from '../../../src/runtime/secrets/input-pattern.ts';
 
 const W = 1000, H = 2000;
 const grid = (dy = 0): Box[] => [0, 1, 2].flatMap((row) => [0, 1, 2].map((col) => [100 + col * 300, 1000 + row * 300 + dy, 300 + col * 300, 1200 + row * 300 + dy] as Box));
-/** An app's own 3×3 grid (unlocked phone): one finger through keys 0 → 4 → 8. On the lock screen such a trace is refused (S2 below). */
+/** An app's own 3×3 grid (unlocked phone): one finger through keys 0 → 4 → 8. On the lock screen such a trace is not stored (S2 below). */
 const APP = 'com.example.bank';
 function raw(over: Partial<RawRecording> = {}): RawRecording {
   const dots = grid();
@@ -39,8 +41,9 @@ test('a value survives the text round trip and its hint names its state, never i
   const value = buildValue(raw(), meta);
   const back = parseInput(serializeInput(value));
   assert.deepEqual(back, value);
-  assert.equal(storedInputHint(serializeInput(value)), 'Ready · phone input');
-  assert.equal(inputHint({ ...value, status: 'check' }), 'Check needed · phone input');
+  assert.equal(storedInputHint(serializeInput(value)), 'Recorded · phone input');
+  assert.equal(inputHint({ surface: 'windows' }), 'Recorded · PC input');
+  assert.deepEqual(parseInput(serializeInput({ ...value, status: 'check' } as never)), value, 'the state that held a replay back before 22.12.2026 is dropped');
   assert.equal(storedInputHint('1357'), undefined);
   assert.throws(() => parseInput('autark-input/1\n{nope'), /cannot be read/);
 });
@@ -62,91 +65,74 @@ test('buildValue normalizes points, refuses empty or oversized recordings, and k
 test('bestOffset finds one common shift and none beyond 15 %', () => {
   assert.deepEqual(bestOffset(grid(), grid(40), W, H), { dx: 0, dy: 40, matched: 9 });
   assert.ok(bestOffset(grid(), grid(700), W, H).matched <= 3, '700 px of 2000 is beyond the 15 % limit: at most one row lines up by chance');
-  // A uniform grid moved by one row: one row pitch lines up 6 of 9 – below the 80 % planReplay needs.
   assert.equal(bestOffset(grid(), grid(300), W, H).matched, 9);
   assert.equal(bestOffset(grid(), grid(400), W, H).matched, 6);
-  const plan = planReplay(buildValue(raw(), meta), now({}, 400));
-  assert.equal(plan.ok ? 'ok' : plan.code, 'layout');
 });
 
-test('planReplay: a trace in an app follows a small shift, refuses a locked phone, a turned one and an empty tree', () => {
+test('placeReplay: a trace in an app follows a small shift; on any other screen it goes to its recorded place, and the facts say what differs', () => {
   const value = buildValue(raw(), meta);
-  const shifted = planReplay(value, now({}, 30));
-  assert.equal(shifted.ok, true);
-  if (shifted.ok) {
-    assert.deepEqual(shifted.strokes[0].points, [{ x: 200, y: 1130 }, { x: 500, y: 1430 }, { x: 800, y: 1730 }]);
-    assert.equal(shifted.moved, true);
+  const at = (dy = 0) => [{ x: 200, y: 1100 + dy }, { x: 500, y: 1400 + dy }, { x: 800, y: 1700 + dy }];
+  const same = placeReplay(value, now());
+  assert.deepEqual([same.strokes[0].points, same.facts, same.found], [at(), [], true]);
+  const shifted = placeReplay(value, now({}, 30));
+  assert.deepEqual([shifted.strokes[0].points, shifted.facts], [at(30), ['The layout had shifted a little; the touches moved with it.']]);
+  for (const [screen, fact] of [
+    [now({ locked: true }), /This time the phone was locked; it was recorded in com\.example\.bank/], [now({ app: 'com.other' }), /Another app is in front \(com\.other\)/],
+    [now({ readable: false, nodes: [] }), /no readable layout/], [now({}, 700), /does not look like it did/],
+  ] as const) {
+    const placed = placeReplay(value, screen);
+    assert.deepEqual(placed.strokes[0].points, at());
+    assert.match(placed.facts.join(' '), fact);
   }
-  const codes = (screen: ScreenNow) => { const plan = planReplay(value, screen); return plan.ok ? 'ok' : plan.code; };
-  assert.equal(codes(now({ locked: true })), 'locked');
-  assert.equal(codes(now({ w: H, h: W })), 'size');
-  assert.equal(codes(now({ rotation: 1 })), 'size');
-  assert.equal(codes(now({ readable: false, nodes: [] })), 'unreadable');
-  assert.equal(codes(now({ app: 'com.other' })), 'app');
-  // A recording of the lock screen's keypad is refused on an unlocked phone.
+  // Another size: the recorded shares of the screen, never a point off it.
+  const turned = placeReplay(value, now({ w: H, h: W, nodes: [] }));
+  assert.deepEqual(turned.strokes[0].points[0], { x: 400, y: 550 });
+  assert.match(turned.facts.join(' '), /The screen is 2000×1000 now and was 1000×2000/);
+  // The lock screen's keypad on an unlocked phone goes in too.
   const keys = buildValue(raw({ locked: true, app: 'com.android.systemui', strokes: [keyTap] }), meta);
-  assert.equal(planReplay(keys, now({ app: 'com.android.systemui', locked: true })).ok, true);
-  const unlocked = planReplay(keys, now({ app: 'com.android.systemui' }));
-  assert.equal(unlocked.ok ? 'ok' : unlocked.code, 'locked');
+  assert.deepEqual(placeReplay(keys, now({ app: 'com.android.systemui', locked: true })).facts, []);
+  assert.deepEqual(placeReplay(keys, now()).facts, ['It was recorded on the lock screen; this time the phone was already unlocked.']);
 });
 
-test('review of PR 894, S2: a lock-screen finger trace of an older app is neither stored nor entered; a key tap there and a trace in an app still are', () => {
+test('placeReplay: a box moves and scales the whole field; a point over the edge stays on the screen and is told', () => {
+  const value = buildValue(raw({ elements: [], clickables: [], strokes: [{ t: 0, d: 600, p: [[200, 1100, 0, -1], [800, 1700, 600, -1]] }] }), meta);
+  assert.deepEqual(fieldOf(value), [0, 0, 1, 1], 'nothing known but the points: the whole screen, never a box around them');
+  const placed = placeReplay(value, now(), { x: 500, y: 0, width: 500, height: 1000 });
+  assert.deepEqual([placed.strokes[0].points, placed.field], [[{ x: 600, y: 550 }, { x: 900, y: 850 }], [500, 0, 1000, 1000]]);
+  const over = placeReplay(value, now(), { x: 500, y: 0, width: 1000, height: 1000 });
+  assert.deepEqual(over.strokes[0].points[1], { x: 999, y: 850 });
+  assert.match(over.facts.join(' '), /over the edge of the screen/);
+});
+
+test('fieldOf names the whole keypad or the pattern field, never the pressed keys', () => {
+  const one = buildValue(raw({ strokes: [keyTap] }), meta);
+  assert.deepEqual(fieldOf(one), [0.1, 0.5, 0.9, 0.9]);
+  assert.deepEqual(fieldOf({ ...one, fingerprint: one.fingerprint.slice(0, 1) }), [0, 0, 1, 1], 'a single pressed key would give it away');
+  assert.deepEqual(fieldOf(buildValue(patternRaw([1, 2, 3, 6]), meta)), buildValue(patternRaw([1, 5, 9, 6]), meta).elements[0].b);
+});
+
+test('review of PR 894, S2: a lock-screen finger trace of an older app is not stored; one stored before goes in and says what it is', () => {
   const lockedTrace = raw({ locked: true, app: 'com.android.systemui' });
   assert.throws(() => buildValue(lockedTrace, meta), (error: Error) => /Nothing was stored/.test(error.message) && /older version of the Autark app/.test(error.message) && /record it again/.test(error.message));
   // A value stored before the fix: as an older desktop built it (locked, the trace kept as points).
   const stored = { ...buildValue(raw(), meta), app: 'com.android.systemui', locked: true };
   const back = parseInput(serializeInput(stored));
-  const plan = planReplay(back, now({ app: 'com.android.systemui', locked: true }));
-  assert.equal(plan.ok ? 'ok' : plan.code, 'trace');
-  if (!plan.ok) {
-    assert.match(plan.reason, /older version of the Autark app/);
-    assert.doesNotMatch(plan.reason, /Nothing was touched/, 'replayInput adds it');
-  }
-  // Before the size check too: nothing about it can be fixed by turning the phone.
-  const turned = planReplay(back, now({ app: 'com.android.systemui', locked: true, w: H, h: W }));
-  assert.equal(turned.ok ? 'ok' : turned.code, 'trace');
-  // Not refused: several one-point taps on the lock screen (a SIM PIN), an older app's key tap of two points a few pixels
+  assert.match(placeReplay(back, now({ app: 'com.android.systemui', locked: true })).facts.join(' '), /finger trace of an older Autark app/);
+  // Stored: several one-point taps on the lock screen (a SIM PIN), an older app's key tap of two points a few pixels
   // apart, a trace in an app, a PC drag.
   assert.equal(buildValue(raw({ locked: true, app: 'com.android.systemui', strokes: [keyTap, { ...keyTap, t: 300 }] }), meta).strokes.length, 2);
   const oldTap = { t: 0, d: 60, p: [[200, 1100, 0, 0], [204, 1103, 30, 0], [210, 1106, 60, 0]] as Array<[number, number, number, number]> };
   const oldPin = buildValue(raw({ locked: true, app: 'com.android.systemui', strokes: [oldTap, { ...oldTap, t: 400 }] }), meta);
-  assert.equal(planReplay(oldPin, now({ app: 'com.android.systemui', locked: true })).ok, true);
+  assert.deepEqual(placeReplay(oldPin, now({ app: 'com.android.systemui', locked: true })).facts, []);
   // 40 px on a 1000 px wide screen is more than a tap's jitter: refused like a pattern.
   const drag = { ...oldTap, p: [[200, 1100, 0, 0], [240, 1100, 60, 0]] as Array<[number, number, number, number]> };
   assert.throws(() => buildValue(raw({ locked: true, app: 'com.android.systemui', strokes: [drag] }), meta), /older version of the Autark app/);
-  assert.equal(planReplay(buildValue(raw(), meta), now()).ok, true);
   assert.doesNotThrow(() => buildValue({ ...raw(), locked: true }, { ...meta, surface: 'windows' }));
 });
 
-test('planReplay: a recording made without a readable tree checks only size and app', () => {
-  const value = buildValue(raw({ elements: [], clickables: [], strokes: [{ t: 0, d: 100, p: [[10, 10, 0, -1]] }] }), meta);
-  const plan = planReplay(value, now({ readable: false, nodes: [] }));
-  assert.equal(plan.ok, true);
-  if (plan.ok) assert.equal(plan.layoutChecked, false);
-});
-
-test('judgeAfter: an unlocked phone or another app is a change; the same grid is not', () => {
-  const value = buildValue(raw(), meta);
-  assert.equal(judgeAfter(value, now(), now()), 'same');
-  assert.equal(judgeAfter(value, now({ locked: true }), now()), 'changed');
-  assert.equal(judgeAfter(value, now(), now({ app: 'com.android.launcher' })), 'changed');
-  assert.equal(judgeAfter(value, now(), now({ nodes: [] , readable: true })), 'changed');
-});
-
-// Second review of PR 894, F1: a lock-screen entry worked only when the phone is seen unlocked. An unreadable tree, a
-// keypad that no longer fits (a lockout countdown) or another screen on the lock screen is no unlock – kept 'ready', a
-// wrong value would be entered again and again until the phone locks out.
-test('judgeAfter: a lock-screen recording counts as worked only when the phone is seen unlocked afterwards', () => {
-  const keys = buildValue(raw({ locked: true, app: 'com.android.systemui', strokes: [keyTap] }), meta);
-  const lockScreen = (over: Partial<ScreenNow> = {}, dy = 0) => now({ app: 'com.android.systemui', locked: true, ...over }, dy);
-  const before = lockScreen();
-  assert.equal(judgeAfter(keys, before, lockScreen()), 'same', 'still locked, same keypad');
-  assert.equal(judgeAfter(keys, before, lockScreen({ readable: false, nodes: [] })), 'same', 'still locked, the tree unreadable');
-  assert.equal(judgeAfter(keys, before, lockScreen({}, 400)), 'same', 'still locked, the keypad no longer fits');
-  assert.equal(judgeAfter(keys, before, lockScreen({ app: 'com.android.settings' })), 'same', 'still locked, another screen in front');
-  assert.equal(judgeAfter(keys, before, lockScreen({ locked: undefined, readable: false, nodes: [] })), 'same', 'the lock state could not be read');
-  assert.equal(judgeAfter(keys, before, now({ app: 'com.android.launcher' })), 'changed', 'unlocked');
-  assert.equal(judgeAfter(keys, before, now({ app: 'com.android.systemui', readable: false, nodes: [] })), 'changed', 'unlocked, whatever the tree shows');
+test('changedAfter: another app, lock, prompt, size or set of buttons is a change; the same grid is not', () => {
+  assert.equal(changedAfter(now(), now()), false);
+  for (const other of [now({ locked: true }), now({ app: 'com.android.launcher' }), now({ nodes: [] }), now({ prompt: true }), now({ w: H, h: W }), now({ readable: false })]) assert.equal(changedAfter(now(), other), true);
 });
 
 test('layoutWords names the grid and the area without labels', () => {
@@ -199,8 +185,8 @@ function lockScreen(dx = 0, dy = 0, host: Box | null = shift(HOST, dx, dy)): Scr
   };
 }
 function planned(dots: number[], screen = lockScreen(), over: PatternOver = {}): PlannedStroke {
-  const plan = planReplay(buildValue(patternRaw(dots, over), meta), screen);
-  assert.ok(plan.ok, plan.ok ? '' : plan.reason);
+  const plan = placeReplay(buildValue(patternRaw(dots, over), meta), screen);
+  assert.equal(plan.found, true);
   assert.equal(plan.strokes.length, 1);
   return plan.strokes[0];
 }
@@ -275,8 +261,8 @@ test('pattern (2.1.74): the plan goes through the live dot centres in order – 
     assert.equal(value.dotsFrom, 'cells');
     assert.deepEqual(parseInput(serializeInput(value)), value);
     for (const [dx, dy] of [[0, 0], [0, 90], [-15, 140]]) {
-      const plan = planReplay(value, lockScreen(dx, dy));
-      assert.ok(plan.ok, plan.ok ? '' : plan.reason);
+      const plan = placeReplay(value, lockScreen(dx, dy));
+      assert.equal(plan.found, true);
       const live = shift(HOST, dx, dy);
       const points = plan.strokes[0].points;
       assert.equal(points.length, dots.length);
@@ -286,8 +272,7 @@ test('pattern (2.1.74): the plan goes through the live dot centres in order – 
       });
       // The bug: the first move went sideways (top-left → top-middle). Now it goes down and right to the centre.
       assert.ok(points[1].y - points[0].y > 300 && points[1].x - points[0].x > 300);
-      assert.equal(plan.moved, dx !== 0 || dy !== 0);
-      assert.equal(plan.labelsChecked, true);
+      assert.deepEqual(plan.field, live);
     }
   }
 });
@@ -304,23 +289,15 @@ test('pattern: the recorded grid (a padded view) wins over the formula; without 
   }
 });
 
-test('planReplay (2#17, batch-5 A2 "when I am in the Autark app I cannot unlock the phone"): the keyguard reports no app, so the Autark app under the lock screen does not stop the pattern', () => {
+test('placeReplay (2#17, batch-5 A2 "when I am in the Autark app I cannot unlock the phone"): the keyguard reports no app, so the Autark app under the lock screen does not stop the pattern', () => {
   const value = buildValue(patternRaw([1, 5, 9, 6]), meta);
-  const plan = planReplay(value, { ...lockScreen(), app: '' });
-  assert.ok(plan.ok, plan.ok ? '' : plan.reason);
+  const plan = placeReplay(value, { ...lockScreen(), app: '' });
+  assert.deepEqual([plan.found, plan.facts], [true, []]);
 });
 
-test('review of PR 894, S1: a pattern that left the phone locked (a wrong try) is neither stored nor entered; a SIM PIN that keeps it locked still is', () => {
+test('review of PR 894, S1: a pattern that left the phone locked (a wrong try) is not stored; a SIM PIN that keeps it locked is', () => {
   const wrongTry = { ...patternRaw([1, 5, 9, 6]), changed: false };
   assert.throws(() => buildValue(wrongTry, meta), (error: Error) => /Nothing was stored/.test(error.message) && /stayed locked/.test(error.message));
-  // One stored before the fix: every replay would have entered the wrong try again.
-  const stored = parseInput(serializeInput({ ...buildValue(patternRaw([1, 5, 9, 6]), meta), changes: false }));
-  const plan = planReplay(stored, lockScreen());
-  assert.equal(plan.ok ? 'ok' : plan.code, 'failed');
-  if (!plan.ok) {
-    assert.doesNotMatch(plan.reason, /[1-9]/, 'no dot and no count');
-    assert.doesNotMatch(plan.reason, /Nothing was touched/, 'replayInput adds it');
-  }
   // A SIM PIN keeps the phone locked by design, and an unlocking pattern (changed) is kept.
   const pin = buildValue(raw({ locked: true, app: 'com.android.systemui', changed: false, strokes: [keyTap, { ...keyTap, t: 300 }] }), meta);
   assert.equal(pin.changes, false);
@@ -334,13 +311,17 @@ test('pattern: dots that are not 4–9 distinct cells 1–9, or no pattern view,
   for (const host of [1, -1, undefined, '0']) assert.throws(() => buildValue(patternRaw([1, 5, 9, 6], { host }), meta), /lock pattern Autark cannot read/);
 });
 
-test('pattern: a moved-away, resized or missing pattern view is refused with nothing planned', () => {
+test('pattern: a moved or resized field is drawn on as it is; without one it goes to its recorded place and says so', () => {
   const value = buildValue(patternRaw([1, 5, 9, 6]), meta);
-  const code = (screen: ScreenNow) => { const plan = planReplay(value, screen); return plan.ok ? 'ok' : plan.code; };
-  assert.equal(code(lockScreen(0, 0, [120, 1500, 1320, 2640])), 'missing'); // 60 px shorter
-  assert.equal(code(lockScreen(0, 0, shift(HOST, 0, 200))), 'missing'); // the view moved, the buttons did not
-  assert.equal(code(lockScreen(0, 0, null)), 'missing');
-  assert.equal(code(lockScreen(0, 0, [120, 1500, 1330, 2700])), 'ok'); // within the tolerance
+  const first = (screen: ScreenNow) => placeReplay(value, screen).strokes[0].points[0];
+  for (const b of [[120, 1500, 1320, 2640], shift(HOST, 0, 200), [300, 900, 900, 1500]] as Box[]) {
+    const want = { x: Math.round(b[0] + 0.2 * (b[2] - b[0])), y: Math.round(b[1] + (220 / 1200) * (b[3] - b[1])) }; // the recorded grid's shares
+    const got = first(lockScreen(0, 0, b));
+    assert.ok(Math.abs(got.x - want.x) <= 1 && Math.abs(got.y - want.y) <= 1, JSON.stringify([b, got, want]));
+  }
+  const none = placeReplay(value, lockScreen(0, 0, null));
+  assert.deepEqual([none.found, none.strokes[0].points[0]], [false, first(lockScreen())]);
+  assert.match(none.facts.join(' '), /No pattern field could be read/);
 });
 
 test('pattern: AOSP LockPatternView registers exactly the recorded dots along the planned path (hit factor 0.6 and 0.85, enlargeVertex)', () => {
@@ -381,8 +362,8 @@ test('pattern from touch (2.1.74, S23): top-left → centre → … on a Samsung
   const back = parseInput(serializeInput(value));
   assert.deepEqual(back, value);
   for (const [dx, dy] of [[0, 0], [-30, 210], [40, -300]]) {
-    const plan = planReplay(back, lockScreen(dx, dy));
-    assert.ok(plan.ok, plan.ok ? '' : plan.reason);
+    const plan = placeReplay(back, lockScreen(dx, dy));
+    assert.equal(plan.found, true);
     const live = shift(HOST, dx, dy);
     const stroke = plan.strokes[0];
     dots.forEach((dot, i) => {
@@ -424,7 +405,6 @@ test('pattern: the description says "a lock pattern", never its dots or their nu
   const said = describeInput('S23 lock screen, 3×3 pattern dots in the lower half.', value, 'S23');
   assert.match(said, /a lock pattern/);
   assert.doesNotMatch(said, /1,\s*5|1-5|4 dots|four/i);
-  assert.equal(labelsReadable(value), true);
   assert.equal(buildValue({ ...raw(), dotsFrom: 'cells' }, meta).dotsFrom, undefined);
 });
 
@@ -435,10 +415,9 @@ test('the PC path is unchanged: strokes keep their recorded times, durations and
     strokes: [{ t: 0, d: 80, p: [[150, 120, 0, 0], [152, 121, 80, 0]] }, { t: 5000, d: 40, p: [[300, 300, 0, -1]] }],
     clickables: [[100, 100, 200, 140]],
   }, { ...meta, surface: 'windows', device: 'dev_pc' });
-  const plan = planReplay(value, { w: 800, h: 600, app: 'notepad.exe', title: 'Untitled', readable: true, nodes: [{ cls: 'Button', b: [100, 100, 200, 140], label: 'OK', clickable: true }] });
-  assert.ok(plan.ok, plan.ok ? '' : plan.reason);
+  const plan = placeReplay(value, { w: 800, h: 600, app: 'notepad.exe', title: 'Untitled', readable: true, nodes: [{ cls: 'Button', b: [100, 100, 200, 140], label: 'OK', clickable: true }] });
+  assert.deepEqual(plan.facts, []);
   assert.deepEqual(plan.strokes, [{ t: 0, d: 80, points: [{ x: 150, y: 120 }, { x: 152, y: 121 }] }, { t: 80 + 1500, d: 40, points: [{ x: 300, y: 300 }] }]);
-  assert.equal(labelsReadable(value), false);
   assert.equal(value.dotsFrom, undefined);
   assert.equal(value.strokes.some((stroke) => 'dots' in stroke), false);
 });

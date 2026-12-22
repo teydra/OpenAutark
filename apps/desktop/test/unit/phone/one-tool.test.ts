@@ -177,7 +177,7 @@ test('one action or steps: a mix, a field of another action or a wrong step runs
     [{ action: 'tap', x: 1, y: 2, steps: [{ action: 'tap', x: 1, y: 2 }] }, /one action or steps: with steps, action, x, y goes into a step/],
     [{ x: 1, y: 2 }, /"action" is missing – or steps/],
     [{ action: 'press', key: 'back', x: 1 }, /press takes key, not x\./],
-    [{ action: 'type', value: 'Hees', bubble: true }, /type takes value, not bubble\./],
+    [{ action: 'type', value: 'Hees', bubble: true }, /type takes value, box, not bubble\./],
     [{ action: 'press' }, /press needs key/],
     [{ action: 'type' }, /type needs value/],
     [{ action: 'tap', x: 1 }, /tap needs x and y, in phone pixels/],

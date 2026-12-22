@@ -14,6 +14,8 @@
 // focus, and what the person typed next landed in the agent's field (seen on the emulator, 22.12.2026).
 // The lock stays the person's: it follows their own screen group, also while this screen is awake (14 to 17, emulator).
 // `missing()` proves after the start that the display got each protection, and it is given back at once when one is missing.
+// Newer phones may refuse a plain display its own screen group. DeviceDisplay.java then opens it the other way Android has;
+// that one has to pass the same proof.
 //
 // Build: build.ps1 beside this file. Hidden Android calls go through reflection; each is one that scrcpy or the phone's
 // own am, input and uiautomator commands use as well.
@@ -27,6 +29,8 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.UiAutomation;
+import android.app.role.RoleManager;
+import android.companion.CompanionDeviceManager;
 import android.content.AttributionSource;
 import android.content.ComponentName;
 import android.content.Context;
@@ -44,6 +48,7 @@ import android.hardware.input.InputManager;
 import android.media.Image;
 import android.media.ImageReader;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -62,6 +67,7 @@ import android.view.InputEvent;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.Surface;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
@@ -84,7 +90,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class PhoneDisplay {
-    private static final String SHELL = "com.android.shell";
+    static final String SHELL = "com.android.shell";
     private static final String CHANNEL = "autark-second-screen";
     /** A notice nobody renews (cable out) leaves by itself after this. */
     private static final long NOTICE_MS = 90_000;
@@ -100,6 +106,9 @@ public final class PhoneDisplay {
     // android.view.Display: what the finished display says about itself.
     private static final int SHOWS_TRUSTED = 1 << 7, SHOWS_ALWAYS_UNLOCKED = 1 << 9, SHOWS_OWN_FOCUS = 1 << 11,
             SHOWS_STEAL_TOP_FOCUS_DISABLED = 1 << 12;
+    private static final String GROUP = "a screen group of its own";
+    /** Android 16: its later releases are the first that may keep a plain display in the person's group. */
+    private static final int GROUP_MAY_LACK = 36;
 
     private final Context system;
     private final Context shell;
@@ -110,6 +119,8 @@ public final class PhoneDisplay {
     private ImageReader reader;
     private Image frame;
     private VirtualDisplay display;
+    /** Set when `display` came the second way. */
+    private volatile DeviceDisplay device;
     private PowerManager.WakeLock awake;
     private int id = -1;
     private int width;
@@ -174,7 +185,7 @@ public final class PhoneDisplay {
                     request = new JSONObject(line);
                     answer = run(request);
                 } catch (Refusal refusal) {
-                    answer = new JSONObject().put("error", refusal.getMessage()).put("code", refusal.code);
+                    answer = new JSONObject().put("error", refusal.getMessage()).put("code", refusal.code).put("facts", refusal.facts);
                 } catch (Throwable error) {
                     answer = new JSONObject().put("error", message(error)).put("code", "failed");
                 }
@@ -221,8 +232,6 @@ public final class PhoneDisplay {
         JSONArray closed = request.optJSONArray("keepOut");
         for (int i = 0; closed != null && i < closed.length(); i++) keptOut.add(closed.getString(i));
         size();
-        reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3);
-        reader.setOnImageAvailableListener(this::newFrame, handler);
         // PUBLIC, because up to Android 16 the windows of a private virtual display cannot be read
         // (AccessibilityManagerService.isValidDisplay leaves them out). Not PRESENTATION: no app takes it for a TV to show
         // itself on. No system decorations: no second launcher, no second navigation bar.
@@ -230,15 +239,32 @@ public final class PhoneDisplay {
         // field keeps its keyboard (DisplayWindowSettings sets mDontMoveToTop from it).
         int flags = PUBLIC | OWN_CONTENT_ONLY | SUPPORTS_TOUCH | ROTATES_WITH_CONTENT | DESTROY_CONTENT_ON_REMOVAL | TRUSTED
                 | OWN_DISPLAY_GROUP | ALWAYS_UNLOCKED | TOUCH_FEEDBACK_DISABLED | OWN_FOCUS | STEAL_TOP_FOCUS_DISABLED;
+        JSONObject facts = new JSONObject().put("sdk", Build.VERSION.SDK_INT).put("oneUi", oneUi());
+        CompanionDeviceManager companions = Build.VERSION.SDK_INT >= GROUP_MAY_LACK ? service(Context.COMPANION_DEVICE_SERVICE) : null;
+        if (companions != null) DeviceDisplay.sweep(companions);
         DisplayManager displays = DisplayManager.class.getConstructor(Context.class).newInstance(shell);
-        display = displays.createVirtualDisplay("Autark", width, height, dpi, reader.getSurface(), flags);
+        display = displays.createVirtualDisplay("Autark", width, height, dpi, picture(), flags);
         if (display == null) throw new Refusal("unsupported", "Android made no second screen.");
-        id = display.getDisplay().getDisplayId();
-        List<String> missing = missing(display.getDisplay());
+        List<String> missing = proof(facts, "plain");
+        if (companions != null && missing.equals(Arrays.asList(GROUP))) {
+            display.release();
+            display = null;
+            // Without OWN_DISPLAY_GROUP: Android gives a virtual device's displays one group together, and asking for one's
+            // own on top would lead back to the person's (LogicalDisplayMapper.assignDisplayGroupLocked, Android 17).
+            try {
+                Object devices = service("virtualdevice");
+                if (devices == null) throw new IllegalStateException("no virtual devices on this phone");
+                device = DeviceDisplay.open(companions, devices, service(Context.ROLE_SERVICE), "Autark", width, height, dpi, this::picture, flags & ~OWN_DISPLAY_GROUP, handler::post);
+                display = device.display;
+                facts.put("role", device.role);
+                missing = proof(facts, "device");
+            } catch (Throwable error) { facts.put("deviceError", message(error)); }
+        }
         if (!missing.isEmpty()) {
             close();
-            throw new Refusal("unsupported", "This phone gives a second screen without " + String.join(", ", missing) + ".");
+            throw new Refusal("unsupported", "This phone gives a second screen without " + String.join(", ", missing) + ".", facts);
         }
+        id = display.getDisplay().getDisplayId();
         // Its own screen group falls asleep by itself like the person's; this lock keeps only this group awake.
         PowerManager power = service(Context.POWER_SERVICE);
         awake = (PowerManager.WakeLock) PowerManager.class.getMethod("newWakeLock", int.class, String.class, int.class)
@@ -248,7 +274,23 @@ public final class PhoneDisplay {
         notice = request.optJSONObject("notice");
         renewNotice();
         handler.postDelayed(this::watch, 2_000);
-        return new JSONObject().put("ok", true).put("display", id).put("width", width).put("height", height);
+        return new JSONObject().put("ok", true).put("display", id).put("width", width).put("height", height).put("facts", facts);
+    }
+
+    /** What the display is drawn into. A new one for each: a surface takes a second display only once the first let go of it. */
+    private synchronized Surface picture() {
+        if (frame != null) frame.close();
+        frame = null;
+        if (reader != null) reader.close();
+        reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3);
+        reader.setOnImageAvailableListener(this::newFrame, handler);
+        return reader.getSurface();
+    }
+
+    /** Samsung's own version, which decides more about such a phone than Android's. Nothing on another phone. */
+    private static String oneUi() {
+        try { return (String) Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, "ro.build.version.oneui"); }
+        catch (Throwable unknown) { return ""; }
     }
 
     /** The shape of the person's screen, upright and at most 1080 wide: apps look as they do there, pictures stay small. */
@@ -263,6 +305,28 @@ public final class PhoneDisplay {
         dpi = (int) Math.round(own.densityDpi * scale);
     }
 
+    /** Asks `missing` until nothing is, for a second at most: Android decides on the group while it makes the display, so
+     *  time should change nothing, and the log says whether it did. */
+    private List<String> proof(JSONObject facts, String way) throws Exception {
+        Display made = display.getDisplay();
+        long start = SystemClock.uptimeMillis();
+        List<String> missing = missing(made);
+        while (!missing.isEmpty() && SystemClock.uptimeMillis() - start < 1_000) {
+            SystemClock.sleep(100);
+            missing = missing(made);
+        }
+        facts.put("way", way).put(way, new JSONObject().put("flags", "0x" + Integer.toHexString(made.getFlags())).put("group", group(made))
+                .put("ms", SystemClock.uptimeMillis() - start));
+        return missing;
+    }
+
+    private static int group(Display made) throws Exception {
+        Class<?> type = Class.forName("android.view.DisplayInfo");
+        Object info = type.getConstructor().newInstance();
+        Display.class.getMethod("getDisplayInfo", type).invoke(made, info);
+        return type.getField("displayGroupId").getInt(info);
+    }
+
     /** What the finished display lacks of what keeps the person's screen, keyboard and lock apart from it. */
     private static List<String> missing(Display made) throws Exception {
         List<String> missing = new ArrayList<>();
@@ -270,14 +334,12 @@ public final class PhoneDisplay {
         if ((has & SHOWS_TRUSTED) == 0) missing.add("trust");
         if ((has & SHOWS_ALWAYS_UNLOCKED) == 0) missing.add("a lock of its own");
         if ((has & SHOWS_OWN_FOCUS) == 0 || (has & SHOWS_STEAL_TOP_FOCUS_DISABLED) == 0) missing.add("a focus of its own");
-        Class<?> type = Class.forName("android.view.DisplayInfo");
-        Object info = type.getConstructor().newInstance();
-        Display.class.getMethod("getDisplayInfo", type).invoke(made, info);
-        if (type.getField("displayGroupId").getInt(info) == 0) missing.add("a screen group of its own");
+        if (group(made) == 0) missing.add(GROUP);
         return missing;
     }
 
     private synchronized void newFrame(ImageReader from) {
+        if (from != reader) return;
         Image next = from.acquireLatestImage();
         if (next == null) return;
         if (frame != null) frame.close();
@@ -287,7 +349,9 @@ public final class PhoneDisplay {
     private synchronized void close() {
         try { if (notice != null) notices().cancel(CHANNEL, id); } catch (Throwable ignored) { /* it times out */ }
         notice = null;
-        if (display != null) display.release();
+        if (device != null) device.close();
+        else if (display != null) display.release();
+        device = null;
         display = null;
         if (awake != null && awake.isHeld()) awake.release();
         if (frame != null) frame.close();
@@ -324,10 +388,12 @@ public final class PhoneDisplay {
 
     /** A helper nobody uses any more ends. On a thread of its own and without a lock: an answer that a lost PC no longer
      *  reads would hold `say`, and with it everything that waits for the same lock. Android takes the display and the wake
-     *  lock back with the process. */
+     *  lock back with the process; the pairing under a device's display it would keep. */
     private void endUnused() {
         while (SystemClock.elapsedRealtime() - used <= UNUSED_MS) SystemClock.sleep(2_000);
         try { notices().cancel(CHANNEL, id); } catch (Throwable ignored) { /* it times out */ }
+        DeviceDisplay device = this.device;
+        if (device != null) device.unpair();
         Runtime.getRuntime().halt(0);
     }
 
@@ -383,6 +449,9 @@ public final class PhoneDisplay {
         if (found == null || found.activityInfo == null) throw new Refusal("not_found", "No app on this phone opens that.");
         ActivityInfo target = found.activityInfo;
         keepOut(target.packageName);
+        // On a virtual device's display Android keeps such an app off in any case, puts its notice there, and the app in use
+        // here ended with that (Android 17, 22.12.2026). So it is not even tried.
+        if (device != null && refuses(target)) throw new Refusal("unavailable", NOT_HERE);
         List<Task> before = tasks();
         // A browser hands a link on to its one main window. The person's tab came over here with it and ended with this
         // display (Chrome on Android 14 and 16, 22.12.2026). As a page of its own, a Custom Tab, their tabs stay theirs.
@@ -407,7 +476,10 @@ public final class PhoneDisplay {
         else command.addAll(Arrays.asList("-d", url));
         if (page) command.addAll(Arrays.asList("--esn", "android.support.customtabs.extra.SESSION"));
         String said = command(command);
-        if (said.contains("Error") || said.contains("Exception")) throw new Refusal("unavailable", "The app was not opened: " + said.replaceAll("\\s+", " ").trim());
+        if (said.contains("Error") || said.contains("Exception")) {
+            // 102: Android 17 dropped the start (ActivityManager.START_ABORTED). Any other error keeps its own words.
+            throw new Refusal("unavailable", said.contains("error code 102") && refuses(target) ? NOT_HERE : "The app was not opened: " + said.replaceAll("\\s+", " ").trim());
+        }
         Task last = null;
         for (int i = 0, unfocused = 0; i < 40; i++) {
             List<Task> now = tasks();
@@ -419,6 +491,12 @@ public final class PhoneDisplay {
                 throw new Refusal("locked", "This app put itself on the person's own screen. The phone is locked, so it "
                         + (gone ? "was taken away from there again" : "should have been taken away from there again, but it is still in front")
                         + "; it can be opened once the phone is unlocked.");
+            }
+            // What the app opens next may refuse this display too; Android then puts a notice of its own here. One that stood
+            // here before says nothing about this app.
+            if (top != null && top.activity.endsWith(".BlockedAppStreamingActivity") && (first == null || top.id != first.id)) {
+                key(KeyEvent.KEYCODE_BACK);
+                throw new Refusal("unavailable", NOT_HERE);
             }
             // Whatever the app does inside: a window the person was looking at goes back to where it stood, in front of them.
             for (Task task : now) {
@@ -447,9 +525,18 @@ public final class PhoneDisplay {
         for (Task task : tasks()) { // it went on inside the window the person has open
             if (task.display != id && task.visible && task.pkg.equals(target.packageName)) return new JSONObject().put("ok", true).put("busy", task.pkg);
         }
+        if (refuses(target)) throw new Refusal("unavailable", NOT_HERE);
         return new JSONObject().put("ok", true).put("nothing", target.packageName);
     }
+    private static final String NOT_HERE = "This app does not let itself be used on a second screen. phone.open with screen \"main\" opens it in front of the person.";
     private static final String CUSTOM_TABS = "android.support.customtabs.action.CustomTabsService";
+
+    /** An app may keep itself off the screens of other devices (android:canDisplayOnRemoteDevices, since Android 13). Android 14
+     *  still opens it on a plain second screen; 16 and later drop the start ("Abort to launch ... on display area"), 16 without
+     *  a word to the caller (emulator, 22.12.2026). So on a plain one it is asked only once the app did not come. */
+    private boolean refuses(ActivityInfo activity) {
+        return (Build.VERSION.SDK_INT >= 36 || device != null) && (activity.flags & 0x10000) == 0; // ActivityInfo.FLAG_CAN_DISPLAY_ON_REMOTE_DEVICES
+    }
 
     private static boolean once(ActivityInfo activity) {
         return activity.launchMode == ActivityInfo.LAUNCH_SINGLE_TASK || activity.launchMode == ActivityInfo.LAUNCH_SINGLE_INSTANCE;
@@ -846,14 +933,18 @@ public final class PhoneDisplay {
 
     private static final class Refusal extends Exception {
         final String code;
-        Refusal(String code, String message) { super(message); this.code = code; }
+        /** What was tried and what came of it, for the log. */
+        final JSONObject facts;
+        Refusal(String code, String message) { this(code, message, null); }
+        Refusal(String code, String message, JSONObject facts) { super(message); this.code = code; this.facts = facts; }
     }
 
-    /** A system service that names the shell as its caller: made by the system context, it would say "android". */
+    /** A system service that names the shell as its caller: made by the system context, it would say "android". Null when this
+     *  phone has none of that name. */
     @SuppressWarnings("unchecked")
     private <T> T service(String name) throws Exception {
         Object service = system.getSystemService(name);
-        for (Class<?> type = service.getClass(); type != null; type = type.getSuperclass()) {
+        for (Class<?> type = service == null ? null : service.getClass(); type != null; type = type.getSuperclass()) {
             for (Field field : type.getDeclaredFields()) {
                 if (!field.getName().equals("mContext")) continue;
                 field.setAccessible(true);
@@ -874,7 +965,7 @@ public final class PhoneDisplay {
         throw new NoSuchFieldException(name);
     }
 
-    private static String command(List<String> command) throws Exception {
+    static String command(List<String> command) throws Exception {
         Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
         process.getOutputStream().close();
         ByteArrayOutputStream said = new ByteArrayOutputStream();
@@ -886,7 +977,7 @@ public final class PhoneDisplay {
         return said.toString("UTF-8");
     }
 
-    private static String message(Throwable error) {
+    static String message(Throwable error) {
         Throwable cause = error;
         while (cause instanceof java.lang.reflect.InvocationTargetException && cause.getCause() != null) cause = cause.getCause();
         return cause.getClass().getSimpleName() + (cause.getMessage() == null ? "" : ": " + cause.getMessage());

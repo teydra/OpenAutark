@@ -8,7 +8,7 @@
 // PowerManager). While locked, a call from the bubble needs ON (a call's spoken lines cannot each carry the note), and
 // the quick area shows how many important messages wait, not their words (anyone holding the phone would read them).
 // Pure, so a host test pins it. Never: Android classes, or a note on a line sent while unlocked. Not the AI's own use of a
-// locked phone (that is another branch's matter) – only the person's bubble.
+// locked phone (Relock) – only the person's bubble.
 package com.teydralab.autark.android.phoneuse;
 
 final class BubbleLock {
