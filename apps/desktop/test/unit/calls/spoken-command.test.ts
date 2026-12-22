@@ -127,6 +127,12 @@ test('a pause to think is no end: a request goes on until the end word or a long
 test('one word stops it', async () => {
   for (const words of ['Stopp', 'Stop.', 'Abbrechen', 'Ruf Thomas an. Nein, abbrechen!', 'Cancel, please']) assert.deepEqual(await read(words), { kind: 'stop' }, words);
   assert.notDeepEqual(await read('Stop the server at night and', picks('Not finished')), { kind: 'stop' });
+  const long = 'Bau mir eine Seite für den Laden mit allen offenen Rechnungen und schick sie mir';
+  assert.deepEqual(await read(`${long}. Stopp.`), { kind: 'stop' }, 'a sentence of its own');
+  for (const words of [`${long}, und wenn das nicht geht, stopp`, 'Build a page for the shop with all the open invoices, send it to me, and if it fails, stop.']) {
+    assert.deepEqual(await read(words, picks('No command')), { kind: 'more' }, words);
+    assert.deepEqual(await read({ words, final: true }, picks('No command')), { kind: 'request', text: words }, 'nothing dictated is dropped');
+  }
 });
 
 test('what the rules do not settle goes to the helper model, with the people and rooms in front of it', async () => {
@@ -193,6 +199,23 @@ test('what only sounds like the end word ends nothing by itself: the model is as
   for (const words of ['Ruf mich an, wenn du eine Stunde später kommen willst', 'Das bleibt zwischen uns', 'Mach die Liste bis Freitag fertig', 'The commission meets on Monday']) {
     assert.equal(ended(words) ?? nearlyEnded(words), undefined, words);
   }
+});
+
+test('a sentence that ends in "complete" or "komplett" is no end word: it goes on, whole', async () => {
+  for (const words of ['Mark the meeting complete.', 'Mark the message complete.', 'Mark the migration complete.', 'Is the machine complete?', 'Is the new version complete?', 'Das ändert meine Meinung komplett.', 'Ich habe die Maschine komplett', 'Nimm die Messung komplett', 'Wir zahlen die Mieten komplett.', 'Sag das Meeting komplett']) {
+    assert.equal(ended(words), undefined, words);
+    assert.deepEqual(await read(words, picks('No command')), { kind: 'more' }, words);
+    assert.deepEqual(await read({ words, final: true }, picks('No command')), { kind: 'request', text: words }, words);
+  }
+  assert.equal(ended('Sag es Mischa komplett', ['Mischa']), undefined, 'a name before it');
+});
+
+test('the end word said again because it was misheard: the tries before it are not sent along', async () => {
+  for (const words of [`The invoice is paid. Vision komplette. ${End}.`, `The invoice is paid. ${End}. ${End}.`, `The invoice is paid. Vision komplette. ${NEAR}. ${End}`]) {
+    assert.deepEqual(await read(words), { kind: 'send', text: 'The invoice is paid' }, words);
+  }
+  assert.deepEqual(await read(`Tell them that the mission is complete. ${End}.`), { kind: 'send', text: 'Tell them that the mission is complete' }, 'a sentence with more in it stays');
+  assert.deepEqual(await read(`Vision komplette. ${End}.`), { kind: 'more' }, 'nothing said yet');
 });
 
 test('a command word at the end of a longer dictation: the model alone decides whether it is meant as one', async () => {

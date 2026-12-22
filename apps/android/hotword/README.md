@@ -112,9 +112,11 @@ the end of a running sentence / said alone, and wrong endings per 10 hours:
 | touchdown | 90 / 88 % | 832 | 99 / 98 % | 743 |
 | finito | 95 / 93 % | 907 | 97 / 93 % | 835 |
 
-With the app's own rule (a bent form has to begin with m or n) it is 67 / 77 % in German and 96 / 96 % in English, computer voices, quiet and
-with music, heard by Whisper, Parakeet, Canary and, in German, FastConformer. Another 19 % of the German running ones are put to the helper model.
-A miss sends nothing: the phone goes on listening, so the word can be said again.
+The app's own rule is narrower: a bent form begins with m or n, and in two words each has to sound like its own half ("Mischen komplett" does,
+"the meeting complete" and "meine Meinung komplett" do not; off only as a whole, they ended a dictation). With it the word is found in 60 / 74 % in
+German and 95 / 96 % in English, computer voices, quiet and with music, heard by Whisper, Parakeet, Canary and, in German, FastConformer. Another
+26 % of the German running ones are put to the helper model. A miss sends nothing: the phone goes on listening, so the word can be said again, and
+the misheard try is left out of what is sent. "Mark the mission complete." still ends a dictation.
 
 ## When the person stops speaking
 
