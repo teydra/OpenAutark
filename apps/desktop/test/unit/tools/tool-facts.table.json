@@ -47,6 +47,8 @@
   "chat.read": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "chat.send": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "chat.update": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
+  "cloud.job": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
+  "cloud.run": {"gate":["commands fp=8fa7cda42127ac2e8137676950c6667b:commands","read path=/data/files fp=3d6e913660545101e2e4f7eee63cf88b:read"],"gateEmpty":["commands fp=a78b1057c72fed4311acb1707be749e5:commands"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "compact": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "companies.list": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "computer.act": {"gate":["computer fp=e311ecf82e32b7cd5a70f74a832bbd66:computer"],"gateEmpty":["computer fp=e311ecf82e32b7cd5a70f74a832bbd66:computer"],"hidden":[],"vault":[],"core":["computer","computer/bare","saved-hands","saved-hands/bare"],"notOffered":[]},

@@ -62,7 +62,7 @@ function whole(ctx: ToolContext, id: string): string {
   const room = roomOf(task);
   const rendered = render(room);
   const where = room === task.id ? '' : ` of its quest ${room}`;
-  lines.push(rendered.length ? `Thread${where} (<chat to="${task.id}"> writes there):` : `Thread${where}: nothing yet (<chat to="${task.id}"> writes there).`, ...rendered);
+  lines.push(rendered.length ? `Thread${where} (a line to ${task.id} lands there):` : `Thread${where}: nothing yet (a line to ${task.id} lands there).`, ...rendered);
   const earlier = room === task.id ? [] : render(task.id);
   if (earlier.length) lines.push('Earlier lines (its own thread before one log):', ...earlier);
   return lines.join('\n');

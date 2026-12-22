@@ -1,10 +1,10 @@
 // Builds the model table an AI picks models by, from the open sources in sources.mts: an overall score, intelligence alone,
-// cost per task and cost per solved task as separate figures, people's votes beside them. The daily workflow
+// cost per task and cost per solved task as separate figures, people's votes beside them. The workflow
 // (.github/workflows/model-priors.yml) builds it, generate.mts puts its scores into the feed the app reads (20.12.2026).
 // Artificial Analysis (AA) comes via OpenRouter (sources.mts) and only inside the averages: no row or intelligence value
 // rests on AA alone, and no AA figure, step or answer leaves this script (21.12.2026, Stanislaus: the public feed carries
 // only the blended value, never an AA column). model-table.json beside this file is a copy of table.json: the workflow's
-// --last and its fallback when the live build fails.
+// --last and its fallback when the live build fails and no run before it left its own.
 //   node scripts/model-priors/table.mts --out <dir>                  live: no account needed; with OPENROUTER_API_KEY AA's
 //                                                                    index comes from OpenRouter's Data API (CC BY 4.0)
 //   node scripts/model-priors/table.mts --recorded <dir> --out <dir> no network: the files of sources.mts RECORDS in <dir>
