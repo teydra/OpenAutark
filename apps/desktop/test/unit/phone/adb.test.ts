@@ -11,6 +11,7 @@ import { inputText, keycode, sdkCandidates, shQuote } from '../../../src/runtime
 import { parseBounds, parseDevices, parseDump, parseWmSize, renderDump, screenOf } from '../../../src/runtime/phone/uiautomator.ts';
 import { encodePng, pngSize } from '../../../src/runtime/computer/png.ts';
 import { MemoryLogger } from '../fakes.ts';
+import { sentTo } from './fakes.ts';
 import { fakeSpawn, testSupervisor } from '../engines/fakes.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
@@ -33,7 +34,8 @@ const DEVICES = 'List of devices attached\n192.168.1.20:37099      device produc
 
 function fakeAdb(answers: Array<(args: string[]) => Partial<ExecResult> | undefined> = []) {
   const calls: string[][] = [];
-  const exec = async (command: string, args: string[]) => {
+  const exec = async (command: string, line: string[], options?: { stdin?: string }) => {
+    const args = sentTo(line, options);
     calls.push([command, ...args]);
     for (const answer of answers) {
       const result = answer(args);
@@ -147,15 +149,17 @@ test('commands are argument arrays with the selected device; text and keys are e
   await assert.rejects(phone.tap('R58N123', 1, 1), (error: unknown) => error instanceof WorkforceError && /accept the debugging prompt/.test(error.message));
 });
 
-test('ADB open skips the foreground app, refuses a known lock, and still opens on an unknown state', async () => {
+test('ADB open skips the foreground app, opens behind a known lock and says so, and still opens on an unknown state', async () => {
   const active = fakeAdb([(args) => stateDump(args)]);
   assert.deepEqual(await active.phone.open(undefined, { package: 'com.example' }), { opened: 'com.example', already: true });
   const locked = fakeAdb([(args) => stateDump(args, 'mWakefulness=Awake\nisKeyguardShowing=true')]);
-  await assert.rejects(locked.phone.open(undefined, { package: 'com.example' }), /Nothing was opened.*locked/);
+  assert.deepEqual(await locked.phone.open(undefined, { package: 'com.example' }), { opened: 'com.example', behind: true });
+  const prompt = fakeAdb([(args) => stateDump(args, 'mWakefulness=Awake\n  KeyguardServiceDelegate\n   showing=false\nAutarkWindowFocus:\nmCurrentFocus=Window{abc u0 BiometricPrompt}')]);
+  await assert.rejects(prompt.phone.open(undefined, { package: 'com.example' }), /Nothing was opened/);
   const unknown = fakeAdb();
   assert.deepEqual(await unknown.phone.open(undefined, { package: 'com.example' }), { opened: 'com.example', stateUnknown: true });
-  for (const { calls } of [active, locked]) assert.equal(calls.some((call) => call.includes('monkey')), false);
-  assert.equal(unknown.calls.filter((call) => call.includes('monkey')).length, 1);
+  for (const { calls } of [active, prompt]) assert.equal(calls.some((call) => call.includes('monkey')), false);
+  for (const { calls } of [locked, unknown]) assert.equal(calls.filter((call) => call.includes('monkey')).length, 1);
   const failingDump = fakeAdb([(args) => stateDump(args) && { code: 1, stderr: 'dump timed out' }]);
   const open = phoneTools(failingDump.phone).find((tool) => tool.name === 'phone.open')!;
   const result = await open.run({ package: 'com.example' }, { status() {} } as unknown as ToolContext);
@@ -215,4 +219,26 @@ test('adb runs as a supervised lease; output that arrives after the exit event i
   assert.equal(fake.calls[0].command, 'C:\sdk\adb.exe');
   assert.deepEqual(fake.calls[0].args, ['devices', '-l']);
   assert.deepEqual(fake.calls[0].options.stdio, ['ignore', 'pipe', 'pipe']);
+});
+
+test('what a step types and where it taps goes over stdin: adb is started without it, so no log of the phone holds it', async () => {
+  let read = '';
+  const fake = fakeSpawn((call) => {
+    if (call.args.includes('sh')) call.child.stdin.on('data', (chunk: Buffer) => { read += chunk; });
+    setImmediate(() => {
+      if (call.args[0] === 'devices') call.child.stdout.write(Buffer.from(DEVICES));
+      if (call.args.includes('wm')) call.child.stdout.write(Buffer.from('Physical size: 1080x2400'));
+      call.child.stdout.end();
+      call.child.exitCode = 0;
+      call.child.emit('exit', 0, null);
+    });
+  });
+  const phone = new AdbPhone({ supervisor: testSupervisor(fake.spawn), log: new MemoryLogger(), finder: { find: async () => ({ command: 'adb', prefixArgs: [], path: 'adb' }) } });
+  await phone.type(undefined, 'hunter2');
+  await phone.tap(undefined, 541, 1207);
+  assert.equal(read, "{ input text 'hunter2'\n} </dev/null\nexit\n{ input tap 541 1207\n} </dev/null\nexit\n");
+  assert.doesNotMatch(JSON.stringify(fake.calls.map((call) => call.args)), /hunter2|541|1207/);
+  const steps = fake.calls.filter((call) => call.args.includes('sh'));
+  assert.deepEqual(steps.map((call) => call.args.slice(2)), [['shell', 'sh'], ['shell', 'sh']]);
+  assert.deepEqual(steps[0].options.stdio, ['pipe', 'pipe', 'pipe']);
 });

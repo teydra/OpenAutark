@@ -5,12 +5,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { AdbPhone, type ExecResult } from '../../../src/runtime/phone/adb.ts';
 import { parseAdbState, parseFrontApp } from '../../../src/runtime/phone/adb-state.ts';
 import type { PhoneDriver, PhoneOpenTarget, PhoneState, PhoneStepOptions } from '../../../src/runtime/phone/driver.ts';
 import type { PhoneAdbLink } from '../../../src/runtime/phone/drivers.ts';
+import { pressedLine } from '../../../src/runtime/phone/lock-words.ts';
 import { KEEP_OUT, secondScreens } from '../../../src/runtime/phone/second-screen.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { MemoryLogger } from '../fakes.ts';
@@ -59,8 +60,9 @@ function rig(options: { sdk?: number; link?: () => PhoneAdbLink; answer?: (op: s
     };
   });
   const supervisor = testSupervisor(spawn);
+  const log = new MemoryLogger();
   const screens = secondScreens({
-    phones, jar: JAR, log: new MemoryLogger(), now: () => at.now,
+    phones, jar: JAR, log, now: () => at.now,
     adb: { startDisplay: async () => {
       starts++;
       const sdk = options.sdk ?? 34;
@@ -71,7 +73,7 @@ function rig(options: { sdk?: number; link?: () => PhoneAdbLink; answer?: (op: s
   });
   const asked = (helper = helpers.at(-1)!) => (helper.lines as Told[]).map((line) => String(line.op));
   return {
-    phone: screens.phone, stop: screens.stop, person, helpers, asked, at,
+    phone: screens.phone, stop: screens.stop, person, helpers, asked, at, log,
     starts: () => starts,
     idle: () => { const wait = waits.find((item) => item.ms === 10 * 60_000); assert.ok(wait, 'an open second screen waits for its idle end'); wait.fn(); },
     run: (id: string, status: string) => { for (const listener of listeners) listener({ id, status }); },
@@ -152,6 +154,32 @@ test('a helper that does not start is left alone for five minutes, then tried ag
   assert.equal((await h.phone.open(undefined, { package: 'com.maps' }, CLARA) as { screen: string }).screen, 'main');
   h.at.now = 5 * 60_000 + 1;
   assert.equal((await h.phone.open(undefined, { package: 'com.maps' }, CLARA) as { screen: string }).screen, 'second');
+});
+
+test('a phone that gives no safe second screen: the answer says what lacks, the log what was tried, and after five minutes it is asked again', async () => {
+  const facts = { sdk: 37, oneUi: '9.0', way: 'none', plain: { flags: 1, group: 0, ms: 1000 }, deviceError: 'no role' };
+  let safe = false;
+  const h = rig({ answer: (op) => op !== 'start' ? undefined : safe ? { display: 7, width: 1080, height: 2400, facts: { ...facts, way: 'device' } }
+    : { error: 'This phone gives a second screen without a screen group of its own.', code: 'unsupported', facts } });
+  const first = await h.phone.open(undefined, { package: 'com.maps' }, CLARA) as { screen: string; why: string };
+  assert.equal(first.screen, 'main');
+  assert.equal(first.why, 'This phone gives a second screen without a screen group of its own.');
+  assert.deepEqual(h.log.entries.find((entry) => entry.message === 'second screen did not open')?.data?.facts, facts);
+  safe = true; // an update of the phone, or an answer that came too early
+  h.at.now = 5 * 60_000 - 1;
+  assert.equal((await h.phone.open(undefined, { package: 'com.maps' }, CLARA) as { screen: string }).screen, 'main');
+  assert.equal(h.starts(), 1, 'not asked again at every step');
+  h.at.now = 5 * 60_000 + 1;
+  assert.equal((await h.phone.open(undefined, { package: 'com.maps' }, CLARA) as { screen: string }).screen, 'second');
+  assert.deepEqual(h.log.entries.find((entry) => entry.message === 'second screen open')?.data?.facts, { ...facts, way: 'device' });
+});
+
+test('an app that does not let itself be used on a second screen: the agent hears it, and nothing goes to the person\'s', async () => {
+  const words = 'This app does not let itself be used on a second screen. phone.open with screen "main" opens it in front of the person.';
+  const h = rig({ answer: (op) => op === 'open' ? { error: words, code: 'unavailable' } : undefined });
+  await assert.rejects(h.phone.open(undefined, { package: 'com.bank' }, CLARA), refused('unavailable', /does not let itself be used on a second screen.*screen "main"/));
+  assert.deepEqual(h.person, []);
+  assert.equal(h.helpers[0].stdin.writableEnded, true, 'a screen made for nothing goes again');
 });
 
 test('the cable comes out: the next step that acts is refused instead of landing in front of the person', async () => {
@@ -274,6 +302,29 @@ test('a name the phone cannot place: in front of the person when they look, and 
   assert.deepEqual(await rig({ pkg: 'com.maps' }).phone.open(undefined, { app: 'Maps' }, CLARA), { opened: 'com.maps', screen: 'second' });
 });
 
+test('wake and lock are the phone\'s own: they go to it from the second screen too, and that screen goes on', async () => {
+  const h = rig();
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  for (const key of ['wake', 'lock', 'wakeup']) await h.phone.key(undefined, key, CLARA);
+  assert.deepEqual(h.person, ['key wake', 'key lock', 'key wakeup']);
+  await h.phone.tap(undefined, 540, 200, CLARA);
+  assert.deepEqual(h.asked(), ['start', 'open', 'tap']);
+});
+
+test('wake on a locked phone takes the steps to its lock screen; phone.open goes back to the second screen', async () => {
+  const h = rig({ state: { locked: true, interactive: false } });
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  await h.phone.key(undefined, 'lock', CLARA);
+  assert.equal(await h.phone.onSecond!(undefined, CLARA), true, 'lock alone moves nothing');
+  const woken = await h.phone.key(undefined, 'wake', CLARA);
+  assert.match(pressedLine(woken), /lock screen now, not to the second screen; phone\.open goes back/);
+  await h.phone.tap(undefined, 540, 200, CLARA);
+  assert.deepEqual(h.asked(), ['start', 'open'], 'the PIN pad gets the tap, not the second screen');
+  assert.ok(h.person.some((line) => line.startsWith('tap')), h.person.join());
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  assert.equal(await h.phone.onSecond!(undefined, CLARA), true);
+});
+
 test('keys that act on the whole phone and points outside the second screen are refused before anything is sent', async () => {
   const h = rig();
   await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
@@ -316,9 +367,11 @@ test('the runtime ends: every second screen ends with it', async () => {
 test('the helper in the app is built from the source beside it', () => {
   const file = (name: string) => readFileSync(new URL(name, RESOURCES));
   const sha = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
-  const built = file('build.sha256').toString('utf8').trim().split(/\s+/);
-  assert.equal(sha(file('PhoneDisplay.java').toString('utf8').replaceAll('\r\n', '\n')), built[0], 'PhoneDisplay.java changed: run resources/phone-display/build.ps1');
-  assert.equal(sha(file('autark-display.jar')), built[2], 'autark-display.jar is not the one build.ps1 made');
+  const built = new Map(file('build.sha256').toString('utf8').trim().split(/\r?\n/).map((line) => line.split(/\s+/).reverse() as [string, string]));
+  const sources = readdirSync(RESOURCES).filter((name) => name.endsWith('.java'));
+  assert.deepEqual([...built.keys()].sort(), [...sources, 'autark-display.jar'].sort());
+  for (const name of sources) assert.equal(sha(file(name).toString('utf8').replaceAll('\r\n', '\n')), built.get(name), `${name} changed: run resources/phone-display/build.ps1`);
+  assert.equal(sha(file('autark-display.jar')), built.get('autark-display.jar'), 'autark-display.jar is not the one build.ps1 made');
 });
 
 function adbWithHelper(sdk: number, there: () => number) {

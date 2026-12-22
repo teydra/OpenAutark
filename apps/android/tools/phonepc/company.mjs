@@ -5,6 +5,7 @@
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { TERMS_VERSION } from '../../../desktop/src/shared/model/terms.ts';
 import { clip, logger, rpcTo, sleep, startRuntime } from './stand-in.mjs';
 
 export const arg = (name) => { const at = process.argv.indexOf(`--${name}`); return at < 0 ? undefined : process.argv[at + 1]; };
@@ -69,6 +70,8 @@ export class Pc {
     this.child = running.child; this.stderr = running.stderr; this.starts += 1;
     this.call = rpcTo(port, token);
     await until(() => this.call('remote.relay'), (state) => state?.status === 'connected', 'the PC at the meeting server');
+    // Its person accepted the terms here, as anybody who set up a company did; the phone of the same person then asks nothing (2.1.118).
+    if (this.starts === 1 && !(await this.call('terms.accept', { version: TERMS_VERSION })).accepted) throw new Error('the PC did not keep that its person accepted the terms');
   }
   /** Off: the process is gone, as when somebody pulls the plug (`hard`) or shuts the PC down. */
   async stop(hard = false) {
