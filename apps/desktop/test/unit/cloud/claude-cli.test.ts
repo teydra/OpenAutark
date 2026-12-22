@@ -1,0 +1,149 @@
+// The calls to Claude Code for a cloud machine, against a small program that stands in for it and notes how it was called:
+// the text goes in on stdin and never on the command line, one call about a machine at a time, no copied transcript stays,
+// and every measured error text becomes the fault it means.
+// Owns: nothing in production. Never starts Claude Code.
+
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { Account } from '../../../src/shared/model/providers.ts';
+import { ClaudeChannel } from '../../../src/runtime/cloud/claude/channel.ts';
+import { classify, cloudEnv, readText, resetsAt, sendText } from '../../../src/runtime/cloud/claude/cli.ts';
+import { Supervisor } from '../../../src/runtime/system/supervisor.ts';
+import { machineRow } from './fake.ts';
+
+const SESSION = 'session_01TestTestTestTestTestTest';
+
+/** Stands in for the CLI: notes args, stdin and folder in calls.jsonl; answers as the real one was seen to. */
+const CLI = `
+import fs from 'node:fs'; import path from 'node:path';
+const home = process.env.CLAUDE_CONFIG_DIR; const args = process.argv.slice(2); const note = (row) => fs.appendFileSync(path.join(home, 'calls.jsonl'), JSON.stringify(row) + '\\n');
+note({ begin: args[1] });
+const text = fs.readFileSync(0, 'utf8');
+await new Promise((resolve) => setTimeout(resolve, 150));
+note({ args, text, cwd: process.cwd(), nested: process.env.CLAUDECODE ?? '', key: process.env.ANTHROPIC_API_KEY ?? '' });
+const fault = path.join(home, 'fault.txt');
+if (fs.existsSync(fault)) { const said = fs.readFileSync(fault, 'utf8'); if (args[1] === '--cloud') console.log(JSON.stringify({ ok: false, session_id: args[2], error: said })); console.error('Error: ' + said); process.exit(1); }
+if (args[1] === '--cloud') console.log(JSON.stringify({ ok: true, session_id: args[2] }));
+else {
+  const slug = path.join(home, 'projects', 'some-folder'); fs.mkdirSync(path.join(slug, 'copy-1'), { recursive: true });
+  fs.writeFileSync(path.join(slug, 'copy-1.jsonl'), '{"type":"user"}\\n'); fs.writeFileSync(path.join(slug, 'mine.jsonl'), 'a session of the person');
+  console.log(JSON.stringify({ type: 'result', session_id: 'copy-1' }));
+}
+`;
+
+function setup(t: TestContext) {
+  const root = mkdtempSync(path.join(tmpdir(), 'autark-cloud-cli-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const home = path.join(root, 'login'); mkdirSync(home);
+  const script = path.join(root, 'cli.mjs'); writeFileSync(script, CLI);
+  const account = { id: 'acc_one', provider: 'claude', auth: 'cli', home, state: 'ok' } as Account;
+  const deps = {
+    supervisor: new Supervisor(), finder: { find: async () => ({ command: process.execPath, prefixArgs: [script], path: script }) }, cwd: path.join(root, 'cloud', 'cwd'),
+    env: { ...process.env, CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', ANTHROPIC_API_KEY: 'not-this-one' },
+  };
+  const calls = () => readFileSync(path.join(home, 'calls.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Record<string, never>);
+  return { root, home, account, deps, calls };
+}
+
+test('a message goes in on stdin, in an empty folder, with the plan of this account only', async (t) => {
+  const { account, deps, calls } = setup(t);
+  const text = `<autark-job>${'ü'.repeat(200_000)}</autark-job>`; // far more than a Windows command line takes
+  await sendText(deps, account, 'cloud:cm_1', SESSION, text);
+  const call = calls()[1];
+  assert.deepEqual(call.args, ['-p', '--cloud', SESSION, '--output-format', 'json']);
+  assert.equal(call.text, text);
+  assert.equal(path.basename(call.cwd), 'cwd');
+  assert.deepEqual(readdirSync(deps.cwd), []);
+  assert.deepEqual([call.nested, call.key], ['', '']);
+});
+
+test('a look costs no model call and leaves no copy among the sessions of the person', async (t) => {
+  const { account, deps, calls, home } = setup(t);
+  assert.equal(await readText(deps, account, 'cloud:cm_1', SESSION), '{"type":"user"}\n');
+  assert.deepEqual([calls()[1].args, calls()[1].text], [['-p', '--teleport', SESSION, '--output-format', 'json'], '/cost']);
+  assert.deepEqual(readdirSync(path.join(home, 'projects', 'some-folder')), ['mine.jsonl']);
+});
+
+test('calls about one machine run one after another', async (t) => {
+  const { account, deps, calls } = setup(t);
+  await Promise.all([sendText(deps, account, 'cloud:cm_1', SESSION, 'a'), readText(deps, account, 'cloud:cm_1', SESSION), sendText(deps, account, 'cloud:cm_1', SESSION, 'b')]);
+  assert.deepEqual(calls().map((row) => ('begin' in row ? 'begin' : 'end')), ['begin', 'end', 'begin', 'end', 'begin', 'end']);
+});
+
+test('a refused message and a failed look carry the reason Claude Code gave', async (t) => {
+  const { account, deps, home } = setup(t);
+  writeFileSync(path.join(home, 'fault.txt'), `failed to send message to cloud session ${SESSION}: Session not found`);
+  await assert.rejects(sendText(deps, account, 'cloud:cm_1', SESSION, 'a'), { name: 'CloudError', fault: 'gone' });
+  await assert.rejects(readText(deps, account, 'cloud:cm_1', SESSION), { name: 'CloudError', fault: 'gone' });
+});
+
+test('each error text seen is sorted into the fault it means', () => {
+  const now = Date.parse('2026-12-22T09:00:00Z');
+  const fault = (text: string) => classify(text, now).fault;
+  assert.equal(fault('Error: Cloud sessions require a claude.ai sign-in. Run claude auth login.'), 'signed_out');
+  assert.equal(fault('Failed to authenticate. API Error: 401'), 'signed_out');
+  assert.equal(fault('Error: Session not found: session_x'), 'gone');
+  assert.equal(fault('Error: invalid session ID'), 'gone');
+  assert.equal(fault('Error: session session_x is archived'), 'gone');
+  assert.equal(fault('connect ECONNREFUSED 127.0.0.1:9'), 'offline');
+  assert.equal(fault('getaddrinfo ENOTFOUND api.anthropic.com'), 'offline');
+  assert.equal(fault("Error: Cloud sessions are disabled by your organization's policy."), 'other');
+  assert.equal(classify("first line\nError: Cloud sessions are disabled by your organization's policy.", now).message, "Cloud sessions are disabled by your organization's policy.");
+  const limit = classify("You've hit your weekly limit · resets Dec 28, 4pm (Europe/Vienna)", now);
+  assert.equal(limit.fault, 'limit');
+  assert.equal(limit.freeAt, new Date(2026, 11, 28, 16).getTime());
+});
+
+test('the hour a plan is free again is always ahead of now', () => {
+  const evening = new Date(2026, 11, 30, 22, 0).getTime();
+  assert.equal(resetsAt('resets 4:30pm (Europe/Vienna)', evening), new Date(2026, 11, 31, 16, 30).getTime());
+  assert.equal(resetsAt('resets 11pm', evening), new Date(2026, 11, 30, 23).getTime());
+  assert.equal(resetsAt('resets Jan 2, 12am', evening), new Date(2027, 0, 2, 0).getTime());
+  assert.equal(resetsAt('resets soon', evening), undefined);
+});
+
+test('the environment names this login and no other key or session', () => {
+  const env = cloudEnv({ provider: 'claude', home: '/logins/one' }, { PATH: '/bin', CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'x', ANTHROPIC_API_KEY: 'x', ANTHROPIC_BASE_URL: 'x' });
+  assert.equal(env.CLAUDE_CONFIG_DIR, '/logins/one');
+  assert.equal(env.PATH, '/bin');
+  assert.deepEqual(Object.keys(env).filter((name) => /^(CLAUDECODE|CLAUDE_CODE_SESSION|ANTHROPIC)/.test(name)), []);
+});
+
+/** A start whose "window" is a program that leaves `said` as the window's last lines, as the real one does. */
+async function start(t: TestContext, said: string | undefined): Promise<{ session: Promise<string>; asked: string[]; dir: string }> {
+  const { root, account, deps } = setup(t);
+  const asked: string[] = [];
+  const supervisor = { spawn: (input: { args: string[]; env: NodeJS.ProcessEnv }) => {
+    asked.push(input.env.WORKFORCE_TERMINAL_ARGS!, input.env.CCR_FORCE_BUNDLE!);
+    const exited = new Promise<number>((resolve) => { setTimeout(() => { if (said !== undefined) writeFileSync(input.env.WORKFORCE_TERMINAL_KEEP!, said); resolve(0); }, 30); });
+    return { exited, child: { once() {}, on() {} } };
+  } };
+  const channel = new ClaudeChannel({ ...deps, supervisor: supervisor as never, account: () => account, terminal: { platform: 'win32' }, pollMs: 10, startMs: 5_000 });
+  const session = channel.start(machineRow({ name: 'Cloud machine' }), root, 'the first message');
+  return { session, asked, dir: path.join(root, 'cloud') };
+}
+
+test('the session is read from the window the person answered in', async (t) => {
+  const { session, asked, dir } = await start(t, `Created cloud session\nView: https://claude.ai/code/${SESSION}?m=0\nResume with: claude --teleport ${SESSION}\n`);
+  assert.equal(await session, SESSION);
+  assert.match(asked[0], /--cloud "the first message" --model haiku --effort low -n "Cloud machine"/);
+  assert.equal(asked[1], '1');
+  assert.deepEqual(readdirSync(dir), ['cwd']); // what the window showed does not stay
+});
+
+test('a window without a session says why: closed, signed out, or what Claude Code said', async (t) => {
+  await assert.rejects((await start(t, undefined)).session, { fault: 'other', why: 'window_closed' });
+  await assert.rejects((await start(t, 'Error: Cloud sessions require a claude.ai sign-in.\n')).session, { fault: 'signed_out' });
+  await assert.rejects((await start(t, 'Session not started.\n')).session, { fault: 'other', why: 'no_session', message: 'Session not started.' });
+});
+
+test('a machine whose plan is signed out starts no program', async (t) => {
+  const { deps, home, account } = setup(t);
+  const channel = new ClaudeChannel({ ...deps, account: () => ({ ...account, state: 'needs_login' }) });
+  await assert.rejects(channel.look(machineRow({ session: SESSION })), { fault: 'signed_out' });
+  await assert.rejects(async () => channel.send(machineRow({ session: SESSION }), 'x'), { fault: 'signed_out' });
+  assert.equal(existsSync(path.join(home, 'calls.jsonl')), false);
+});

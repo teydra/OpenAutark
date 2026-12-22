@@ -1,0 +1,175 @@
+// 2.1.107: the Claude cloud machines this PC started. A machine is opened in a window (cloud/claude/channel.ts), then looked
+// at until its runner's signed line proves that it is set up; only such a line makes it ready, never the end of a command or
+// what a model wrote. Whether it sleeps is read off the clock (shown), so nothing runs here while nothing happens there.
+// What went wrong keeps one of a few reasons, each with its sentence (shared/text/cloud-text.ts) and its next step.
+// Owns: the machines' records on this PC (kv cloud.machines) and every change of their state. Never: writes a devices row or
+// a number, hands a record to the sync, shows the key, or judges a job (cloud/jobs.ts).
+
+import { randomBytes } from 'node:crypto';
+import { WorkforceError } from '../../shared/errors.ts';
+import { againIn } from '../../shared/flow/again.ts';
+import { newId } from '../../shared/ids.ts';
+import { OPEN_JOB, shown, type CloudJob, type CloudMachine, type CloudMachineView } from '../../shared/model/cloud-machine.ts';
+import type { Account } from '../../shared/model/providers.ts';
+import { CLOUD_TEXT } from '../../shared/text/cloud-text.ts';
+import type { Logger } from '../contracts.ts';
+import type { KvRepo } from '../store/kv.ts';
+import { CloudError, type MachineChannel } from './channel.ts';
+import type { Transcript } from './claude/transcript.ts';
+import { hello } from './messages.ts';
+
+export interface CloudClock { now(): number; /** Rejects when `signal` aborts. */ sleep(ms: number, signal?: AbortSignal): Promise<void> }
+
+export interface MachineDeps {
+  kv: Pick<KvRepo, 'get' | 'set' | 'delete' | 'list'>;
+  channel: MachineChannel;
+  /** Writes the repository a machine starts from and answers with its folder. */
+  bundle(key: string): Promise<string>;
+  /** The signed-in Claude Code plan a new machine runs on. */
+  account(): string | undefined;
+  /** A record changed: windows read again, jobs that wait for it go on. */
+  changed(id: string): void;
+  clock: CloudClock;
+  log: Pick<Logger, 'warn'>;
+}
+
+const NS = 'cloud.machines';
+/** How long a started machine has to say that it is ready (measured: about 11 s), and how often we look. */
+const READY_MS = 120_000;
+const READY_PACE = { first: 5_000, max: 20_000 };
+export const SESSION_URL = 'https://claude.ai/code/';
+
+export class CloudMachines {
+  private readonly deps: MachineDeps;
+  private readonly closing = new AbortController();
+  /** What each plan's sign-in was when last heard of: only a change back to signed in is news. */
+  private readonly signedIn = new Map<string, boolean>();
+  constructor(deps: MachineDeps) { this.deps = deps; }
+
+  list(): CloudMachine[] {
+    return this.deps.kv.list<CloudMachine>(NS).map((row) => row.value).sort((a, b) => a.startedAt - b.startedAt);
+  }
+  get(id: string): CloudMachine | undefined { return this.deps.kv.get<CloudMachine>(NS, id); }
+  private known(id: string): CloudMachine {
+    const machine = this.get(id);
+    if (!machine) throw new WorkforceError('not_found', 'This cloud machine is not here any more.');
+    return machine;
+  }
+
+  /** Everything a window, a phone or an agent may see of the machines; the key is not part of it. */
+  views(jobs: readonly CloudJob[]): CloudMachineView[] {
+    return this.list().map((machine) => {
+      const open = jobs.filter((job) => job.machine === machine.id && OPEN_JOB.has(job.state)).sort((a, b) => a.at - b.at);
+      return {
+        id: machine.id, name: machine.name, account: machine.account, state: shown(machine, open.length, this.deps.clock.now()), since: machine.since,
+        ...(machine.why ? { why: machine.why } : {}), ...(machine.detail ? { detail: machine.detail } : {}), ...(machine.freeAt ? { freeAt: machine.freeAt } : {}),
+        ...(machine.session ? { url: `${SESSION_URL}${machine.session}` } : {}),
+        jobs: open.map(({ id, name, state, at, agentId }) => ({ id, name, state, at, agentId })),
+      };
+    });
+  }
+
+  /** Starts this PC's machine, or a failed one anew under its name: a new session with a new key. One that is there stays as it is. */
+  start(): CloudMachine {
+    const now = this.deps.clock.now();
+    const before = this.list()[0];
+    if (before && (before.state === 'starting' || (before.session && before.state !== 'failed'))) return before;
+    const account = this.deps.account();
+    if (!account) throw new WorkforceError('unavailable', CLOUD_TEXT.signIn);
+    const machine: CloudMachine = {
+      id: before?.id ?? newId('cm', now), name: before?.name ?? 'Cloud machine', account, key: randomBytes(24).toString('base64url'), startedAt: now, state: 'starting', since: now,
+    };
+    this.save(machine);
+    void this.open(machine);
+    return machine;
+  }
+
+  /** One look now, on the person's word: the state it finds stands. */
+  async check(id: string): Promise<CloudMachine> {
+    const machine = this.known(id);
+    if (machine.state === 'starting' && !machine.session) return machine;
+    try {
+      if (!machine.session) throw new CloudError('other', '', { why: 'no_session' });
+      if (!this.seen(machine, await this.deps.channel.look(machine))) throw new CloudError('other', '', { why: 'no_answer' });
+    } catch (error) { this.fault(machine, error); }
+    return this.get(id) ?? machine;
+  }
+
+  rename(id: string, name: string): CloudMachine {
+    const machine = { ...this.known(id), name };
+    this.save(machine);
+    return machine;
+  }
+
+  remove(id: string): void {
+    this.known(id);
+    this.deps.kv.delete(NS, id);
+    this.deps.changed(id);
+  }
+
+  /** What a look proved: any signed line shows that the machine is set up and reachable. False when there is none. */
+  seen(machine: CloudMachine, transcript: Transcript): boolean {
+    if (!transcript.markers.length) return false;
+    this.turn(machine, { state: 'ready', activeAt: Math.max(machine.activeAt ?? 0, transcript.activeAt ?? 0, ...transcript.markers.map((marker) => marker.at)) });
+    return true;
+  }
+
+  /** What a call to the machine failed with, as its state. */
+  fault(machine: CloudMachine, error: unknown): void {
+    if (!(error instanceof CloudError)) this.deps.log.warn('cloud machine', { error: String(error) });
+    const fault = error instanceof CloudError ? error : new CloudError('other', error instanceof Error ? error.message : String(error), { why: 'setup' });
+    if (fault.fault === 'signed_out') { this.signedIn.set(machine.account, false); this.turn(machine, { state: 'signed_out' }); }
+    else if (fault.fault === 'limit') this.turn(machine, { state: 'limit', ...(fault.freeAt ? { freeAt: fault.freeAt } : {}) });
+    else this.turn(machine, { state: 'failed', why: fault.why ?? fault.fault, ...(fault.message ? { detail: fault.message } : {}) });
+  }
+
+  /** A plan's row changed: machines that waited for its sign-in are looked at once. */
+  accountChanged(account: Pick<Account, 'id' | 'state'>): void {
+    const was = this.signedIn.get(account.id);
+    const now = account.state === 'ok';
+    this.signedIn.set(account.id, now);
+    if (!now || was !== false) return;
+    for (const machine of this.list()) if (machine.account === account.id && machine.state === 'signed_out') void this.check(machine.id);
+  }
+
+  /** After a start of Autark: a machine whose window we no longer watch is looked at, or failed when it never got a session. */
+  recover(): void {
+    for (const machine of this.list()) {
+      if (machine.state === 'starting' && !machine.session) this.fault(machine, new CloudError('other', '', { why: 'window_closed' }));
+      else if (machine.state === 'starting' || machine.state === 'signed_out') void this.check(machine.id);
+    }
+  }
+
+  close(): void { this.closing.abort(); }
+
+  private async open(machine: CloudMachine): Promise<void> {
+    try {
+      const session = await this.deps.channel.start(machine, await this.deps.bundle(machine.key), hello());
+      this.turn(machine, { state: 'starting', session });
+      const until = this.deps.clock.now() + READY_MS;
+      let last = '';
+      for (let look = 1; ; look += 1) {
+        await this.deps.clock.sleep(againIn(look, READY_PACE), this.closing.signal);
+        const current = this.get(machine.id);
+        if (current?.key !== machine.key) return; // removed or started anew meanwhile
+        try { if (this.seen(current, await this.deps.channel.look(current))) return; } catch (error) {
+          if (!(error instanceof CloudError) || !['offline', 'other'].includes(error.fault)) throw error;
+          last = error.message; // a session that was made a moment ago may not be readable yet
+        }
+        if (this.deps.clock.now() >= until) throw new CloudError('other', last, { why: 'no_answer' });
+      }
+    } catch (error) { if (!this.closing.signal.aborted) this.fault(machine, error); }
+  }
+
+  /** The record in a new state. A look or a start of an earlier session (another key) changes nothing. */
+  private turn(machine: CloudMachine, next: Partial<CloudMachine> & Pick<CloudMachine, 'state'>): void {
+    const { why: _why, detail: _detail, freeAt: _freeAt, ...current } = this.get(machine.id) ?? {} as CloudMachine;
+    if (current.key !== machine.key || this.closing.signal.aborted) return;
+    this.save({ ...current, ...next, since: current.state === next.state ? current.since : this.deps.clock.now() });
+  }
+
+  private save(machine: CloudMachine): void {
+    this.deps.kv.set(NS, machine.id, machine, this.deps.clock.now());
+    this.deps.changed(machine.id);
+  }
+}

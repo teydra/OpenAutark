@@ -57,6 +57,8 @@ export interface EventMap {
   /** A connector was added, changed (status, tools) or removed – read them with apps.list
    *  (topic 'system', secure Settings devices; `id` the connector that changed). */
   'apps.changed': { id: string };
+  /** 2.1.107: a cloud machine's record or one of its jobs changed – read them with cloud.list (topic 'system'; an id only). */
+  'cloud.changed': { id: string };
   /** A skill was saved or deleted (skills are plain SKILL.md folders); topic 'system' (owner). */
   'skills.changed': { name?: string };
   // org
