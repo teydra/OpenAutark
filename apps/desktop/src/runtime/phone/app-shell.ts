@@ -20,6 +20,7 @@ import { pendingCalls } from '../../shared/flow/pending.ts';
 import type { PhoneUseReply } from '../../shared/api/methods-phone.ts';
 import type { Bus } from '../bus.ts';
 import type { Logger } from '../contracts.ts';
+import { takeSerial } from '../files/shell-phone.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import type { AdbPhone } from './adb.ts';
 import { pipeShell, SHELL_CHUNK } from './app-shell-stream.ts';
@@ -51,8 +52,8 @@ export interface AppShellDeps {
   now?: () => number;
 }
 
-/** `serial`: adb has the phone under it now. Else `why`, when there is more to say than that this way is not set up. */
-export interface ShellOpened { serial?: string; why?: string }
+/** `serial`: adb (`program`, the one this PC's server runs) has the phone under it now. Else `why`, when there is more to say than that this way is not set up. */
+export interface ShellOpened { serial?: string; program?: string; why?: string }
 
 export interface AppShell {
   /** Opens ADB to this phone, or gives the one that is open. */
@@ -120,6 +121,7 @@ export function appShell(deps: AppShellDeps): AppShell {
       door.hangUp?.();
       door.socket?.destroy();
       if (door.serial === undefined) return;
+      takeSerial(door.serial);
       log.info('adb through the app closed', { phone: door.deviceId, why });
       // Else adb tries that port again for minutes.
       await adb.disconnect(door.serial).catch((error) => log.warn('adb kept a closed phone', { error: String((error as Error)?.message ?? error) }));

@@ -67,7 +67,7 @@ const NEEDS_APP = 'Input recordings work through the Autark app with phone use o
 /** The keys the Autark app presses (UseService.key); ADB presses more (delete, tab, arrows …). */
 const APP_KEYS: ReadonlySet<string> = new Set(['wake', 'wakeup', 'lock', 'back', 'home', 'recents', 'app_switch', 'notifications', 'quick_settings', 'enter']);
 
-export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' | 'screenshot'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture' | 'appFor'> | 'has' | 'serials' | 'attachmentRevision' | 'disconnectedModels' | 'offModels'> & Partial<Pick<AppPhones, 'appFor' | 'fileStep' |'record' | 'gesture' | 'hardwareModel' | 'maintainStep' | 'notifyStep'>>, shell?: AppShell): Adb & PhonesHere & MaintenancePhone & Required<NoticePhone> & { fileStep?: PhoneFileStep } {
+export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' | 'screenshot'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator' | 'program'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture' | 'appFor'> | 'has' | 'serials' | 'attachmentRevision' | 'disconnectedModels' | 'offModels'> & Partial<Pick<AppPhones, 'appFor' | 'fileStep' |'record' | 'gesture' | 'hardwareModel' | 'maintainStep' | 'notifyStep'>>, shell?: AppShell): Adb & PhonesHere & MaintenancePhone & Required<NoticePhone> & { fileStep?: PhoneFileStep } {
   // This PC's own ADB phones: those through the app are the app's phones, whatever adb lists.
   const adbPhones = async () => (await adb.devices()).filter((device) => !shell?.deviceOf(device.serial));
   /** The one phone-use rule (header; 12.12.2026, S9: status was refused while screenshot ran): the connected app phones this ready ADB
@@ -179,7 +179,8 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     adbLink,
     openShell: shell ? async (deviceId) => {
       await adbLink(deviceId); // refuses where a step would be refused
-      return shell.open(deviceId);
+      const [opened, program] = await Promise.all([shell.open(deviceId), adb.program?.()]);
+      return { ...opened, ...(program ? { program } : {}) };
     } : undefined,
     emulator: adb.emulator?.bind(adb),
     available: async () => (await app.available()) || adb.available().catch(() => false),

@@ -7,6 +7,7 @@
 import { failure, text, type ToolContext, type ToolDef } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { giveSerial } from '../files/shell-phone.ts';
 import { pairThenConnect } from './connect.ts';
 import type { PhoneDriver, PhoneWireless } from './driver.ts';
 import type { MaintenancePhone } from './drivers.ts';
@@ -93,8 +94,10 @@ export function connectTools(adb: PhoneDriver & PhoneWireless & MaintenancePhone
       ctx.status('connecting to the phone');
       if (args.phone !== undefined) {
         const listed = listedPhone(ctx, args.phone);
-        const { serial, why } = await adb.openShell?.(listed.id) ?? {};
-        return serial ? text(`ADB to ${listed.name} is open: adb -s ${serial} … on ${where(ctx)}. It closes after 10 idle minutes; then I call this again.`) : failure(why ?? NO_SHELL);
+        const { serial, program, why } = await adb.openShell?.(listed.id) ?? {};
+        if (!serial) return failure(why ?? NO_SHELL);
+        if (ctx.agent) giveSerial(serial, ctx.agent.id);
+        return text(`ADB to ${listed.name} is open for my shell on ${where(ctx)}: ${program ?? 'adb'} -s ${serial} shell … (also push, pull, install, logcat; always with this serial). It closes after 10 idle minutes; then I call this again.`);
       }
       const result = await adb.connect(args.address!);
       const state = (await adb.devices().catch(() => [])).find((device) => device.serial === result.address)?.state;

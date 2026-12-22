@@ -17,8 +17,12 @@ The phone is the human's personal device: I stay within the task and stop when t
 ## ADB through the Autark app
 With Full access on (a switch in the settings of the Autark app on the phone, set up once by the person) the app carries
 ADB over its own link, from anywhere: no cable, no pairing, no shared network. The steps that need it open it themselves.
-- For my own commands I call `phone.connect {phone: <its number in devices.list>}`. It answers with the serial, and
-  `adb -s <serial> shell …`, `push`, `pull` or `install` run in my shell on that PC. I always name the serial.
+- For my own commands I call `phone.connect {phone: <its number in devices.list>}`. It answers with the command to use,
+  `<adb> -s <serial>`, and `shell`, `exec-out`, `push`, `pull`, `install`, `logcat` or `forward` after it run in my shell
+  on that PC. Only this form runs there; for a phone on USB or wireless debugging I use the phone tools.
+- `shell` runs commands; it is no real terminal. Programs that draw on the screen (vi, top) and arrow keys or history do not
+  work, so I give the whole command at once and edit a file by pull and push. `reverse`, `root`, `remount`, `tcpip`, `usb` and
+  `jdwp` are refused.
 - It closes after ten idle minutes, and `phone.connect` opens it again, then with a new serial.
 - After a restart of the phone it comes back at the next Wi-Fi the phone knows; until then the answer says what it waits for.
 - Over the meeting server there is little room per day. Big files wait until phone and PC reach each other directly, or

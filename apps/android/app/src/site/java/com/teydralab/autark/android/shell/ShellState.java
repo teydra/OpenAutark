@@ -25,6 +25,12 @@ final class ShellState {
         return false;
     }
 
+    /** One of the companies it is on for: the page opens for that one. */
+    static String some(Context context) {
+        for (String key : prefs(context).getAll().keySet()) if (key.startsWith(GRANT)) return key.substring(GRANT.length());
+        return null;
+    }
+
     static void grant(Context context, String device) { prefs(context).edit().putLong(GRANT + device, System.currentTimeMillis()).commit(); }
 
     static void revoke(Context context, String device) { prefs(context).edit().remove(GRANT + device).commit(); }

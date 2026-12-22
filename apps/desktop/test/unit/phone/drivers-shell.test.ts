@@ -133,7 +133,7 @@ test('phone.connect with phone gives an agent the serial for its own adb, off en
   const h = rig(t);
   const told = await h.say({ phone: 4 });
   const [serial] = h.dial.dialed;
-  assert.ok(told.startsWith(`ADB to Mia's Pixel is open: adb -s ${serial} … on this PC.`), told);
+  assert.ok(told.startsWith(`ADB to Mia's Pixel is open for my shell on this PC: adb -s ${serial} shell …`), told);
   assert.equal(await h.say({ phone: PIXEL }), told, 'the same one again');
   assert.equal(await h.say({ off: 4 }), `ADB to the phone ${serial} is closed.`);
   assert.deepEqual(h.dial.gone, [serial]);

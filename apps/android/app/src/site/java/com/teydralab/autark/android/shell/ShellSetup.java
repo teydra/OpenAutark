@@ -133,8 +133,8 @@ public final class ShellSetup extends Activity {
     }
 
     private void granted() {
-        String doing = connecting ? "Connecting…" : ShellPairing.doing(), wrong = failed != null ? failed : ShellPairing.failed();
         ShellReturn.Why why = ShellReturn.why();
+        String doing = connecting ? "Connecting…" : ShellPairing.doing(), wrong = failed != null && why != ShellReturn.Why.PAIR ? failed : ShellPairing.failed();
         if (!phoneUse()) {
             text("Phone use is off. Full access needs it.", 18);
             button("Turn on phone use", () -> startActivity(new Intent(this, UseDisclosure.class)));
@@ -146,7 +146,8 @@ public final class ShellSetup extends Activity {
             if (used != 0) text("Last used " + DateUtils.getRelativeTimeSpanString(used, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS));
         } else if (doing != null) text(doing, 18);
         else if (ShellState.paired(this) == 0 || why == ShellReturn.Why.PAIR) {
-            text(why == ShellReturn.Why.PAIR ? "Android does not know Autark any more. Please pair it again:" : "Once, on Wi-Fi:", 18);
+            text(why == ShellReturn.Why.PAIR ? "Please pair it again" : "Once, on Wi-Fi:", 18);
+            if (why == ShellReturn.Why.PAIR) text("Android forgets Autark when the phone was away from its Wi-Fi for more than a week and then restarted.");
             if (wrong != null) text(wrong);
             steps();
         } else {
@@ -187,6 +188,7 @@ public final class ShellSetup extends Activity {
     private void button(String name, Runnable tap) {
         Button view = new Button(this);
         view.setText(name);
+        view.setAllCaps(false);
         view.setFilterTouchesWhenObscured(true);
         view.setOnClickListener(v -> tap.run());
         form.addView(view);

@@ -37,7 +37,7 @@ public final class FullAccess {
     private static final int NOTICE = 4112, MOST_STREAMS = 16;
     /** The PC waits 20 seconds for an answer. */
     private static final long COMES_MS = 17_000;
-    private static final String OFF = "Full access is off on this phone.";
+    private static final String OFF = "Full access is off on this phone.", FORGOTTEN = "Android has forgotten Autark. Tap to pair it again.";
     private static final Map<String, ShellStream> OPEN = new ConcurrentHashMap<>();
     /** For what may take seconds; reads and writes answer from their stream's own threads. */
     private static final ExecutorService WORK = Executors.newFixedThreadPool(4, run -> {
@@ -100,7 +100,8 @@ public final class FullAccess {
     private static void state(Context context, String device, PageLink.Reply reply) {
         if (ShellReturn.need(context, COMES_MS)) { reply.result(Json.map("state", "on")); return; }
         ShellReturn.Why why = ShellReturn.why();
-        if (why == ShellReturn.Why.TAP || why == ShellReturn.Why.PAIR || why == ShellReturn.Why.SETUP) ask(context, device);
+        if (why == ShellReturn.Why.PAIR) ask(context, device, FORGOTTEN);
+        else if (why == ShellReturn.Why.TAP || why == ShellReturn.Why.SETUP) ask(context, device, "An AI agent needs it. Tap to connect again.");
         reply.result(Json.map("state", "waiting", "why", why(why)));
     }
 
@@ -116,11 +117,17 @@ public final class FullAccess {
         }
     }
 
-    private static void ask(Context context, String device) {
+    /** Android dropped the key: the phone was away from an allowed Wi-Fi for more than a week and then restarted, or the person removed it. */
+    static void forgotten(Context context) {
+        String device = ShellState.some(context);
+        if (device != null) ask(context, device, FORGOTTEN);
+    }
+
+    private static void ask(Context context, String device, String words) {
         PendingIntent open = PendingIntent.getActivity(context, NOTICE, ShellSetup.intent(context, device).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PhoneUseAsk.post(context, NOTICE, PhoneUseAsk.builder(context).setContentTitle("Full access is waiting for you")
-            .setContentText("An AI agent needs it. Tap to connect again.").setContentIntent(open).build());
+            .setContentText(words).setContentIntent(open).build());
     }
 
     /** It is back, or no longer wanted: nothing left to ask. */

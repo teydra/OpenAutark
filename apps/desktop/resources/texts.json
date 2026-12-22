@@ -479,8 +479,8 @@
    ]
   },
   "skills/devices/adb.md": {
-   "v": 4,
-   "sha256": "11038ddca61f5a0866a1e333e23acc01c25905c566176f71b2c7138d885390db",
+   "v": 6,
+   "sha256": "3d0410dbb5d0fda2ae945651e0ef8b1fdb466d3fd116a5ba31dccb1cb2fe8ef3",
    "minApp": "0.3.77",
    "uses": [
     "devices.list",

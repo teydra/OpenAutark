@@ -156,6 +156,10 @@ service on the same phone, the way [Shizuku](https://shizuku.rikka.app/) and LAD
 3. The helper hands itself to the app over Binder and speaks the phone's side of the ADB protocol (`shell/AdbServer`). It opens
    no port. The app carries the bytes to the PC over the link it already has.
 
+Tried on emulators only, on Android's "user" builds. The set-up (pairing, connecting, the helper's start) went through on Android
+13, 14, 16 and 17. On Android 12 the pairing went through; the connection after it is not shown on such a build. Android 11 cannot
+do it, and the page says so. Android 15 and every real phone are still to be tried.
+
 ### Why a helper, not a tunnel to adbd
 
 A tunnel needs `adbd` to listen on the phone all the time, and neither of its two doors stays open safely:
@@ -167,6 +171,14 @@ A tunnel needs `adbd` to listen on the phone all the time, and neither of its tw
 
 The refusals are Android's SELinux rules ([property_contexts][props], [shell.te][shellte]) and were tried on emulators with
 Android 11, 12, 14, 16 and 17. Once it runs, the helper needs neither door.
+
+### What it does not do
+
+- `adb shell` runs commands but is no real terminal: no vi, no arrow keys, no history.
+- `reverse`, `root`, `remount`, `tcpip`, `usb` and `jdwp` are refused.
+- Autark leaves adb's burst mode (`delayed_ack`) off, because a PC has one adb server for all its phones and programs. The phone's
+  side has it (Android 12, 16 and 17, 210 MB each way with equal checksums), for a PC where someone switches it on. Without it a
+  transfer still reaches about 5 MB/s at a round trip of 150 ms, more than most mobile links carry.
 
 ### What it survives
 
@@ -198,6 +210,11 @@ Android forgets a paired key seven days after the pairing, however often it is u
 a code of its own, and the same key pairs again. It also tells Android each further access point of an allowed Wi-Fi, because
 up to 16 Android trusts access points, not networks.
 
+One case stays with the person: the phone was away from every allowed Wi-Fi for more than seven days **and** restarted in that
+time. The helper is gone, and so is the key. At the next allowed Wi-Fi the app tries once, sees that Android refuses the key,
+and says so in a notification: "Android has forgotten Autark. Tap to pair it again." The page has the button. Without the
+restart the helper is still there and renews the pairing itself.
+
 ### Who may use it
 
 - Off until the person switches it on, on the phone, per company, with a strong biometric. An agent cannot do that: the page
@@ -208,6 +225,8 @@ up to 16 Android trusts access points, not networks.
   alone. No port is open on the phone; on the PC there is one on 127.0.0.1, for the length of one `adb connect`.
 - The key lies in the Android key store, not in a backup, a log or on the PC. Switching off takes it back from Android, gives
   the settings right back, sets USB debugging as it was, and ends the helper.
+- On the PC an agent's shell runs `adb` only as `adb -s <serial> <step>`, with a serial `phone.connect` gave to that agent
+  (`runtime/files/shell-phone.ts`). Every other phone command from a shell is refused, as before.
 - What it cannot keep apart: an agent with full access has the rights of `shell` on the whole phone, as over a cable. The page
   says so before the finger.
 

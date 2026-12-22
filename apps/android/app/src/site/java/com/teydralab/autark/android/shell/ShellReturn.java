@@ -104,7 +104,12 @@ final class ShellReturn {
     /** The person's own tap on the phone (ShellSetup): may switch USB debugging on, and Android may show its question. */
     static void connect(Context of) throws IOException {
         start(of);
-        try { WORK.submit(() -> { through(true); return null; }).get(); }
+        try {
+            WORK.submit(() -> {
+                try { through(true); } catch (AdbFailure failed) { if (failed.kind == AdbFailure.Kind.NOT_PAIRED) why = Why.PAIR; throw failed; }
+                return null;
+            }).get();
+        }
         catch (ExecutionException failed) { throw failed.getCause() instanceof IOException ? (IOException) failed.getCause() : new IOException(failed.getCause()); }
         catch (InterruptedException stopped) { Thread.currentThread().interrupt(); throw new IOException("stopped"); }
     }
@@ -147,6 +152,7 @@ final class ShellReturn {
             for (int left = 3; ; ) {
                 try { through(false); return; } catch (AdbFailure failed) {
                     Log.w(TAG, "not back yet: " + failed.getMessage());
+                    if (failed.kind == AdbFailure.Kind.NOT_PAIRED && why != Why.PAIR) FullAccess.forgotten(context); // here, on Wi-Fi, the person can pair again
                     why = failed.kind == AdbFailure.Kind.NOT_PAIRED ? Why.PAIR : failed.kind == AdbFailure.Kind.NOT_THERE ? Why.SETUP : Why.NOTHING;
                     if (why != Why.NOTHING || --left == 0) return;
                 } finally { tried = SystemClock.elapsedRealtime(); }
