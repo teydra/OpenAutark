@@ -59,7 +59,10 @@ const pathOf = (platform: NodeJS.Platform) => (platform === 'win32' ? path.win32
 const isFile = (file: string) => fsp.stat(file).then((s) => s.isFile(), () => false);
 const program = (file: string): Executable => ({ command: file, prefixArgs: [], path: file });
 
-/** Tries up to five times within a second: a scanner may hold a file for a moment (Windows). True once it is done. */
+/**
+ * Tries up to five times within a second: a scanner may hold a file for a moment (Windows). True once it is done. Its timers
+ * keep an ending process that second: without it, a lock or a folder renamed aside would stay behind.
+ */
 async function soon(work: () => Promise<boolean>): Promise<boolean> {
   for (let attempt = 1; ; attempt++) {
     if (await work().catch(() => false)) return true;
@@ -97,12 +100,12 @@ function stale(lock: string, text: string, mtimeMs: number, now: number): boolea
 /**
  * Removes the lock when what it says passes `test`. It is moved aside first and read there, so that a lock another runtime
  * wrote in between is never the one removed: that one is put back (without overwriting a third runtime's, should one be
- * there by then). 'kept': it said something else, or could not be moved.
+ * there by then). `test` gets undefined for one that cannot be read. 'kept': it said something else, or could not be moved.
  */
-async function removeLock(lock: string, aside: string, test: (text: string) => boolean): Promise<'removed' | 'gone' | 'kept'> {
+async function removeLock(lock: string, aside: string, test: (text: string | undefined) => boolean): Promise<'removed' | 'gone' | 'kept'> {
   try { await fsp.rename(lock, aside); } catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'gone' : 'kept'; }
   const text = await fsp.readFile(aside, 'utf8').catch(() => undefined);
-  if (text !== undefined && test(text)) { await fsp.rm(aside, { force: true }).catch(() => undefined); return 'removed'; }
+  if (test(text)) { await fsp.rm(aside, { force: true }).catch(() => undefined); return 'removed'; }
   await fsp.link(aside, lock).catch(() => fsp.copyFile(aside, lock, fsConstants.COPYFILE_EXCL)).catch(() => undefined);
   await fsp.rm(aside, { force: true }).catch(() => undefined);
   return 'kept';
@@ -116,10 +119,11 @@ async function removeLock(lock: string, aside: string, test: (text: string) => b
 async function takeOver(lock: string, guard: string, aside: string, nonce: string, text: string, now: number): Promise<boolean> {
   try { await fsp.writeFile(guard, nonce, { flag: 'wx' }); } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return false;
-    // Its text before its time, and removed only while it still says that: never one another runtime made in between.
+    // Its text before its time, and removed only while it still says that: never one another runtime made in between. One
+    // that cannot be read goes by its time alone: kept, it would block every later takeover.
     const left = await fsp.readFile(guard, 'utf8').catch(() => undefined);
     const at = await fsp.stat(guard).then((s) => s.mtimeMs, () => undefined);
-    if (left !== undefined && at !== undefined && now - at >= GUARD_STALE_MS) await removeLock(guard, aside, (text) => text === left);
+    if (at !== undefined && now - at >= GUARD_STALE_MS) await removeLock(guard, aside, (text) => text === left);
     return false; // another runtime takes it over right now; the next look sees whose it is
   }
   try {
@@ -146,7 +150,7 @@ export async function withLock<T>(deps: Pick<OwnDeps, 'programs' | 'platform' | 
   const lock = join(folder, LOCK_FILE);
   const nonce = randomBytes(8).toString('hex');
   const aside = join(folder, `${LOCK_FILE}-${nonce}`);
-  const ours = (text: string) => lockBody(text).nonce === nonce;
+  const ours = (text: string | undefined) => lockBody(text).nonce === nonce;
   let held = false;
   for (let attempt = 0; attempt < 3 && !held; attempt++) {
     try {
@@ -273,20 +277,19 @@ async function identity(dir: string): Promise<string | undefined> {
 }
 
 /**
- * Whether something runs from a folder renamed aside (`trash`): from where it is now, or listed under its name before. macOS
- * and Windows list a process by the path it was started with, also after the rename (measured 22.12.2026) – so one that
- * started just before it shows there only. That name is asked as `live`: another copy may stand there by now.
+ * Whether something runs from a folder renamed aside (`trash`): from where it is now, or listed under its name before (Windows
+ * and macOS's ps list a process by the path it was started with, also after the rename, measured 22.12.2026).
  */
 async function runsAside(trash: string, deps: Pick<OwnDeps, 'running'>): Promise<boolean> {
   const real = await fsp.realpath(trash).catch(() => trash);
   const names = [...new Set([trash, real])].map((one) => one.replace(TRASH_END, ''));
-  try { return await deps.running([trash]) || await deps.running(names, true); } catch { return true; }
+  try { return await deps.running([trash], false, names); } catch { return true; }
 }
 
 /**
  * Removes a folder nothing runs from. It is renamed aside first ("<name>.trash-<hex>": no lookup takes that, and no process
  * starts from it by its old path), looked at again there and renamed back when something runs from it after all or it is
- * not the folder judged (`id`, from identity); only then deleted. Its marks (.retired) go with it, never before it. What a
+ * not the folder judged (`id`, from identity); only then deleted. Its mark (.retired) goes with it, never while it has its name. What a
  * delete leaves (Windows: a program that started in between) stays aside for a later look (removeTrash). Anything this
  * cannot read keeps the folder. True when it went.
  */
@@ -297,17 +300,32 @@ export async function removeDir(dir: string, deps: Pick<OwnDeps, 'running'>, id?
   const trash = `${dir}.trash-${randomBytes(4).toString('hex')}`;
   try { await fsp.rename(dir, trash); } catch { return false; } // Windows: a process's open file or folder in it
   if (await identity(trash) !== before || await runsAside(trash, deps)) {
-    await soon(() => fsp.rename(trash, dir).then(() => true)); // still aside after that: removeTrash asks for both names
+    await soon(() => fsp.rename(trash, dir).then(() => true)); // still aside after that: removeTrash tries again
     return false;
   }
-  await fsp.rm(trash, { recursive: true, force: true }).catch(() => undefined);
+  await deleteAside(trash);
   return true;
 }
 
-/** Deletes what removeDir moved aside and could not delete or rename back, once nothing runs from it under either name. */
+/** Deletes a folder renamed aside, its mark first: one without it is half gone and never gets its name back (removeTrash). */
+async function deleteAside(trash: string): Promise<void> {
+  await fsp.rm(`${trash}/${RETIRED_FILE}`, { force: true }).catch(() => undefined);
+  await fsp.rm(trash, { recursive: true, force: true }).catch(() => undefined);
+}
+
+/**
+ * Deletes what removeDir moved aside and could not delete or rename back, once nothing runs from it under either name. While
+ * something runs from an own copy that is still whole (its retired mark), the copy gets its name back, unless another folder
+ * has it by now: a CLI finds its helpers by the path it was started with.
+ */
 async function removeTrash(dir: string, deps: Pick<OwnDeps, 'running'>): Promise<void> {
-  if (await runsAside(dir, deps)) return;
-  await fsp.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  if (await runsAside(dir, deps)) {
+    const name = dir.replace(TRASH_END, '');
+    const taken = await fsp.lstat(name).then(() => true, () => false);
+    if (!taken && await isFile(`${dir}/${RETIRED_FILE}`)) await fsp.rename(dir, name).catch(() => undefined);
+    return;
+  }
+  await deleteAside(dir);
 }
 
 /** Removes `dir` when it is older than PRUNE_AFTER_MS (its own time, or the retired mark's) and nothing runs from it. */

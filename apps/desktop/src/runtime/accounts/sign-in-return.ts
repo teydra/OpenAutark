@@ -5,7 +5,7 @@
 // another one, which ends in a code to copy), Codex over its app server (`account/login/start`, seen with 0.177.4); neither
 // opens a browser itself. Copilot CLI (`login --web-flow`, since 1.0.77) and Antigravity (`login`, seen with 1.6.2) print the page
 // they open. The phone app takes the page's answer on the phone's loopback and it is replayed here to that listener.
-// Owns: asking each CLI for that page and hearing how it ended, and the replay (GET on 127.0.0.1 only, redirects followed only
+// Owns: asking each CLI for that page and hearing how it ended, and the replay (GET on this PC's loopback only, redirects followed only
 // at the same listener – Codex ends its sign-in with its own /success page). Never: reads a token; logs, stores or
 // throws a page, a query or a CLI's answer. A CLI that does not know the way makes the caller take the old one (sign-in.ts).
 
@@ -130,10 +130,13 @@ export const RETURN_FLOWS: Partial<Record<ProviderId, ReturnFlow>> = {
 /** More hops than any CLI's listener takes (Codex: one, to its /success). */
 const MAX_HOPS = 3;
 
+/** This PC's two loopback addresses. A CLI that listens on `localhost` gets ::1 alone where the system names it first (macOS, some Linux). */
+const LOOPBACK = ['127.0.0.1', '::1'] as const;
+
 /** One GET at the CLI's listener; resolves with where it sends the browser next (none: this was the last page). */
-function get(point: ReturnPoint, target: string, signal: AbortSignal): Promise<string | undefined> {
+function get(point: ReturnPoint, address: string, target: string, signal: AbortSignal): Promise<string | undefined> {
   return new Promise((resolve, reject) => {
-    const request = http.get({ host: '127.0.0.1', port: point.port, path: target, signal, agent: false, headers: { host: `${point.host}:${point.port}`, accept: 'text/html' } }, (response) => {
+    const request = http.get({ host: address, port: point.port, path: target, signal, agent: false, headers: { host: `${point.host}:${point.port}`, accept: 'text/html' } }, (response) => {
       response.resume();
       response.once('error', reject);
       response.once('end', () => resolve((response.statusCode ?? 0) >= 300 && (response.statusCode ?? 0) < 400 ? response.headers.location : undefined));
@@ -147,9 +150,14 @@ export async function replay(point: ReturnPoint, query: string, timeoutMs: numbe
   const signal = AbortSignal.timeout(timeoutMs);
   const here = `http://${point.host}:${point.port}`;
   let target: string | undefined = `${point.path}?${query}`;
+  let address: string = LOOPBACK[0];
   try {
     for (let hop = 0; target !== undefined && hop < MAX_HOPS; hop += 1) {
-      const next = await get(point, target, signal);
+      const next: string | undefined = await get(point, address, target, signal).catch((error: NodeJS.ErrnoException) => {
+        if (hop > 0 || error.code !== 'ECONNREFUSED') throw error; // refused: nobody there heard the answer, so it is still handed on once
+        address = LOOPBACK[1];
+        return get(point, address, target!, signal);
+      });
       if (!next) return;
       const to = new URL(next, `${here}${point.path}`);
       const same = to.protocol === 'http:' && (to.hostname === 'localhost' || to.hostname === '127.0.0.1') && Number(to.port) === point.port;
