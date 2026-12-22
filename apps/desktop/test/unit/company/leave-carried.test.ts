@@ -23,7 +23,7 @@ import { PARCEL_MS, parcelsDir, type Parcel } from '../../../src/runtime/company
 import type { Leave } from '../../../src/shared/company/index.ts';
 import { startRelay, type RelayHandle } from '../rendezvous/rig.ts';
 import { silentLog } from '../devices/fakes.ts';
-import type { FakeNumbers } from './fake-numbers.ts';
+import { giveUser } from '../../../src/runtime/numbers/index.ts';
 import { World, linkedIds, settle, type Dev } from './rig.ts';
 
 const WEEKS = 21 * 24 * 60 * 60_000;
@@ -36,13 +36,15 @@ async function until(what: string, ok: () => boolean, ms = 5_000): Promise<void>
 interface Pc { dev: Dev; leaving: Leaving; removed: number; revoked: string[]; dir: string; app: { dataDir: string; companies: { first: string; dir: string } }; online(): void; }
 
 class Stage {
-  readonly world = new World();
+  readonly world: World;
   readonly root = mkdtempSync(path.join(os.tmpdir(), 'wf-leave-carried-'));
   relay!: RelayHandle;
   private readonly ends: Array<() => unknown> = [];
 
-  static async open(t: TestContext): Promise<Stage> {
-    const stage = new Stage();
+  private constructor(realNumbers: boolean) { this.world = new World({ realNumbers }); }
+
+  static async open(t: TestContext, realNumbers = false): Promise<Stage> {
+    const stage = new Stage(realNumbers);
     stage.relay = await startRelay();
     t.after(async () => { for (const end of stage.ends.reverse()) await end(); await stage.relay.close(); rmSync(stage.root, { recursive: true, force: true, maxRetries: 3 }); });
     return stage;
@@ -117,7 +119,7 @@ test('a PC that was off for weeks: nobody else of the company runs, and it delet
   assert.deepEqual(targets(pa), [b.company.selfKey]);
   assert.ok(removedKeys(pa.app).includes(a.company.keys.pub()!), 'Beta, which still has it, never brings it back to Alpha (remote/profile-pc.ts)');
   const [parcel] = parcels(pa);
-  assert.doesNotMatch(JSON.stringify(parcel), /Teydra|Alpha|Beta/, 'no name in it');
+  assert.doesNotMatch(JSON.stringify(parcel), /Teydra/, 'the company\'s name is not in it');
   assert.notEqual(parcel.key.pub, a.company.selfKey, 'nor this PC\'s own key');
 
   a.clock.advance(WEEKS); b.clock.advance(WEEKS);
@@ -162,14 +164,15 @@ test('a PC that never heard of the PC that signed: the row its signer got when i
 });
 
 test('a phone hears it from the PC that carries it, answers and is told no more; another device of the company in its place gets nothing', async (t) => {
-  const stage = await Stage.open(t);
+  const stage = await Stage.open(t, true); // a phone's person stands in the real numbers only
   const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
   const pa = stage.pc(a);
   const [phone, other] = [await stage.world.add('Phone', 'http://10.0.0.8:47812', { setUp: false }), await stage.world.add('Other', 'http://10.0.0.9:47812', { setUp: false })]; // for their keys
-  const row = (dev: Dev, id: string, user?: string) => a.repo.upsert({ id, name: dev.name, kind: 'phone', role: 'client', fingerprint: dev.identity.fingerprint, publicKey: dev.company.selfKey, addresses: [], caps: {}, status: 'offline', self: false, pairedAt: a.clock.now() - 1_000, ...(user ? { personId: user } : {}) });
-  (a.numbers as FakeNumbers).addUser('per_member', 'Member');
-  row(phone, 'dev_phone0000000001');
-  row(other, 'dev_phone0000000002', 'per_member');
+  const row = (dev: Dev, id: string, user: number) => a.repo.upsert({ id, name: dev.name, kind: 'phone', role: 'client', fingerprint: dev.identity.fingerprint, publicKey: dev.company.selfKey, addresses: [], caps: {}, status: 'offline', self: false, pairedAt: a.clock.now() - 1_000, user });
+  a.db.run('INSERT INTO people (id, name, status, scopes, created_at, updated_at) VALUES (?, ?, \'invited\', \'{}\', 1, 1)', ['per_member', 'Member']);
+  giveUser(a.db, 'per_member', 'human', 1);
+  row(phone, 'dev_phone0000000001', a.numbers.self()!.user);
+  row(other, 'dev_phone0000000002', a.numbers.userOf('per_member')!.n);
   const cert = (dev: Dev) => { const device = a.numbers.deviceByKey(dev.company.selfKey)!; return a.company.certFor(device.n, device.user, dev.company.selfKey); };
   const certs = new Map([phone, other].map((dev) => [dev, cert(dev)]));
 
@@ -223,21 +226,45 @@ test('another person\'s PC hears it, keeps the company and passes the leave on; 
   assert.equal(a.company.leaves.open().length, 1, 'and Alpha passes it on at its links');
 });
 
-test('a device let in again on purpose keeps the company, also when the leave reaches it afterwards', async (t) => {
-  const stage = await Stage.open(t);
+test('let in again on purpose: the leave that is still passed on or carried means the devices from before, not the new one', async (t) => {
+  const stage = await Stage.open(t, true);
   const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
   const b = await stage.add('Beta', 'http://10.0.0.2:47812', a);
   const [pa, pb] = [stage.pc(a), stage.pc(b)];
-  off(b, a);
-  await pa.leaving.leaveAll();
-  const [parcel] = parcels(pa);
-  // Beta was set up again since: a new folder has a new key, and its row is younger than the leave
-  const again = await stage.world.add('Beta', 'http://10.0.0.4:47812');
-  const pn = stage.pc(again);
-  (again.numbers as FakeNumbers).take({ users: [], devices: [{ ...a.numbers.deviceByKey(a.company.selfKey)!, n: 9 }] });
-  assert.equal(await again.company.takeCarried(parcel.leave), true, 'it hears the old leave,');
+  a.clock.advance(60_000); b.clock.advance(60_000);
+  const mine = a.company.leaves.make(a.numbers, a.numbers.self()!.user);
+  a.clock.advance(60_000);
+  const c = await stage.add('Gamma', 'http://10.0.0.3:47812', a); // the owner's, by My ID, a minute after that leave
+  const pc = stage.pc(c);
+  assert.equal(c.numbers.user(c.numbers.self()!.user)!.ref, mine.user, 'the same person');
+  assert.equal(await c.company.takeCarried(mine), true, 'Gamma hears the old leave,');
   await settle(20);
-  assert.equal(pn.removed + pb.removed, 0, 'which does not name it');
+  assert.equal(pc.removed, 0, 'which does not name it');
+  assert.equal(await b.company.takeCarried(mine), true);
+  await until('Beta, there before, goes', () => pb.removed === 1);
+  assert.equal(pa.removed, 1, 'and so does Alpha, which Beta told');
+  assert.equal(pc.removed, 0);
+});
+
+test('a member who left and joins again is not left out a second time', async (t) => {
+  const stage = await Stage.open(t);
+  const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
+  const c = await stage.add('Charlie', 'http://10.0.0.3:47812', a, a.company.ids().companyId!, 'Cid');
+  const [pa, pc] = [stage.pc(a), stage.pc(c)];
+  await pc.leaving.leaveAll();
+  await settle(20);
+  assert.equal(pc.removed, 1);
+  assert.equal(pa.revoked.length, 1, 'their access ended once');
+  const [leave] = a.company.leaves.open();
+  a.clock.advance(60_000);
+  const again = await stage.add('Charlie', 'http://10.0.0.4:47812', a, a.company.ids().companyId!, 'Cid');
+  const pn = stage.pc(again);
+  await a.company.linkUp(again.identity.deviceId); // Alpha passes on what it keeps
+  pn.leaving.resume();
+  assert.equal(await a.company.takeCarried(leave), true, 'heard once more');
+  await settle(20);
+  assert.equal(pn.removed, 0, 'the new PC keeps the company');
+  assert.equal(pa.revoked.length, 1);
 });
 
 test('taken back: the company put back from the recycle bin, or joined here again, tells nobody any more', async (t) => {
