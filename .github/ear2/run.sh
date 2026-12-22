@@ -84,7 +84,7 @@ turn) # turn <lang> <which part of Common Voice's train people> <people> <clips 
   get "$C/transcript/$L/train.tsv" -o down/cv/t.tsv; get "$C/audio/$L/train/${L}_train_$3.tar" -o down/cv/a.tar; lap people there
   go turn speak.py people "$W/down/cv/t.tsv" "$W/down/cv/a.tar" "$W/people" "$4"; rm down/cv/a.tar; lap people chosen
   go say split.py piper train "$L" > list; : > jobs
-  case $L in de) these='de-mls de-mls de-thorsten de-emotional' ;; en) these='en-libritts en-libritts en-vctk en-vctk' ;; esac
+  case $L in de) these='de-thorsten de-thorsten de-eva de-ramona' ;; en) these='en-libritts en-libritts en-vctk en-vctk' ;; esac
   i=0; for name in $these; do i=$((i + 1)); read -r _ url first last < <(grep "^$name " list); [ -d "down/voices/$name" ] || voice "$name" "$url"; echo "$W/down/voices/$name ${name}_t$3$i $first $last $5 $W/dry ${7:-autark}" >> jobs; done
   xargs -P 4 -L 1 bash -c 'set -e; go say speak.py piper "$@"' _ < jobs; lap spoken
   awk '{ print $2 }' jobs | xargs -P 4 -I{} bash -c 'set -e; go turn speak.py turn "$W/down/turn" "$W/people" "$W/dry" {} 9 "$W/out/train" '"$6"
@@ -159,7 +159,7 @@ train) # train <steps> <wide> <back> <copies> <artifact>...: rooms and noise ove
   space; STEPS=$2; WIDE=$3; BACK=$4; COPIES=$5; shift 5
   venv net --extra-index-url https://download.pytorch.org/whl/cpu torch numpy scipy soundfile
   mkdir -p dry/{train,choose} rows/{train,choose}; fetch base sound
-  for a in "$@"; do case $a in talk-*) fetch "$a" sound ;; *) fetch "$a" dry ;; esac; done; lap fetched
+  for a in "$@"; do case $a in talk-*) fetch "$a" sound ;; others-*) fetch "$a" dry/choose ;; *) fetch "$a" dry ;; esac; done; rm -f dry/*/*-mls*; lap fetched
   mv sound/train-*.{u8,npy} rows/train/; mv sound/choose-*.{u8,npy} rows/choose/
   for part in train choose; do
     c=$COPIES; [ $part = train ] || c=2

@@ -22,7 +22,7 @@ PIPERS = dict(
     emotional=("de/de_DE/thorsten_emotional/medium/de_DE-thorsten_emotional-medium", "de", dict(train=(0, 8))),
     eva=("de/de_DE/eva_k/x_low/de_DE-eva_k-x_low", "de", dict(train=(0, 1))),
     ramona=("de/de_DE/ramona/low/de_DE-ramona-low", "de", dict(train=(0, 1))),
-    mls=("de/de_DE/mls/medium/de_DE-mls-medium", "de", dict(train=(0, 200), choose=(200, 236))),
+    # de_DE-mls-medium (236 speakers) is left out: a recognizer found the words in 14 of 200 of its clips, in 46 of 50 of thorsten's
     vctk=("en/en_GB/vctk/medium/en_GB-vctk-medium", "en", dict(train=(0, 99), old=(99, 109))),
     libritts=("en/en_US/libritts/high/en_US-libritts-high", "en", dict(train=(0, 750), choose=(750, 800), old=(800, 904))),
     kerstin=("de/de_DE/kerstin/medium/de_DE-kerstin-medium", "de", dict(old=(0, 1))),
