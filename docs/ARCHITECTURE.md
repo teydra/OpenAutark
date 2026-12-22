@@ -2635,7 +2635,9 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   or old quota reading is read first (`accounts.checkNow`, at most 8 s, the delivery waits) and then hears. An answer
   of 8 words or more that says the same as an earlier line of the chat and not what the plain service heard is that
   line (a model that got no sound wrote its context): the plain text stays, nothing is stored (`echoesContext`). A take
-  over 10 MB (about 5 min 27 s of a 16 kHz dictation) is not heard again – a known limit, said in its info line.
+  over 10 MB (about 5 min 27 s of a 16 kHz dictation) or in another format than WAV/MP3 is decoded, cut at quiet places into
+  pieces of at most 5 minutes and heard one after another, each told how the one before ended (`voice/hear-pieces.ts`,
+  `shared/voice/pieces.ts`; 2.1.114); a piece that fails leaves the plain text whole, over 2 hours nothing is heard again.
   The person sees the plain service's text at once either way. A fresh voice message whose text stays the plain service's
   gets one info line in `runtime.log` ("voice message text not from the hearing model": id and reason, never words). A
   voice message's body is replaced (plain body, tags as `meta.marks`) unless it was edited meanwhile, and its
@@ -2643,8 +2645,22 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   (`context/attachments.ts` and `media.transcribe` wait for it). `settings.voice.retake`: `auto` (default; any free or
   plan account, a $20 plan too), `off`; never a pay-per-use key. In a mixed message each take keeps its own
   `⟦Diktat⟧…⟦/Diktat⟧` pair, so the typed text stands between the cuts. The same holds for to-do and answer recordings,
-  the float bar's takes, call recordings (their webm keeps the fast transcript with speakers) and guests' dictation;
+  the float bar's takes and guests' dictation. A recorded call is heard turn by turn, and each turn of four words or more gets
+  the hearing model's words (`calls/recording.ts better`); its webm keeps that transcript, which knows who spoke;
   the feedback report and live call audio stay outside.
+* **The hearing model's words everywhere a person speaks** (2.1.114, owner 20./21.12.2026). One path from a take to its best
+  text: the plain service's words stand at once, the hearing model's take their place – in a chat's field after Stop
+  (`composer/draft-takes.ts`), in the task line (`tasks/line-takes.ts`), in a sent message (`voice/retake.ts`). Only the words of
+  that very take change (`marks.dictated` names its recording); one the person edited stays, the cursor and what was typed do too.
+  A page asks `voice.best` (`ui/lib/best-words.ts`); on the PC a ChatGPT plan is asked in one direct request with the sound in it
+  (`voice/plan-hear.ts` over `engines/lean-codex.ts`; the login is picked as dictation picks it, not by the router), any other
+  hearing model by the listener. A recording is heard again once, whoever asks first (`VoiceRetake` jobs).
+  Without the PC, or when it answers `missed`, the Android app asks the plan itself (`lib/best-direct.ts` → port `hear` with a
+  prompt → `phoneuse/PlanHearing.java best`, `HearingModel.java`): the model and the rules came with `voice.planLogin`
+  (`voice/phone-hearing.ts`), the context is what the phone holds. An iPhone has no such way: its app holds no plan login.
+  The model is told the system, the device, the microphone and the way it was spoken (`shared/voice/spoken-from.ts`).
+  The recordings go along with the line, each named at its place, where only agents read; to another person a dictated text is
+  text. A to-do gets them too, and so does what is said into the phone's bubble (`TodoPost.java spoken`). Feedback stays outside.
 * **Recording into a message** (16.11.2026, F23; `ui/chat/composer/RecordBar.tsx`, `record-take.ts`): Plus › Record
   audio opens one bar of fixed cells above the field ([status] [Retake] [primary] [×], 36 px, 40 px on phones) that
   records at once; Stop uploads the take (`uploadMedia`, chunked, ≤ 300 MB) as a chip, a failed upload keeps it with
