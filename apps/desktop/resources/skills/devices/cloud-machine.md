@@ -29,7 +29,7 @@ there is one, and `cloud.job` without an id shows its state and the latest jobs.
   end: the counts, the versions, a hash. The rest I read with `cloud.job` and `from`.
 - It runs in a new empty folder with the files from `files` in it. What I want back lies in that same folder at the
   end, under exactly the names in `results`; a folder goes in and out as one archive.
-- 25 MB go along, 5 MB come back, and each MB that comes back takes about half a minute. Larger things the script
+- 25 MB go along, 5 MB come back, and each MB that comes back takes about a minute. Larger things the script
   fetches from the internet itself. What is larger than 5 MB and has to come back does not suit this machine.
 - `minutes` is the time after which it is stopped. I take double what I expect, since a stopped job has to run again
   from the start.

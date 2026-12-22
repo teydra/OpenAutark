@@ -92,6 +92,14 @@ test('a longer job is running first, then the wait command prints its end', linu
   assert.equal(prompt(waitMessage(JOB))!.decision, 'block'); // over: no model call for it
 });
 
+test('on a busy machine a job whose watcher starts late never reads as lost', linux, (t) => {
+  const { node, said, jobs } = machine(t);
+  const slow = path.join(jobs, '..', '..', 'slow.mjs');
+  writeFileSync(slow, "if (process.argv.includes('_watch')) await new Promise((resolve) => setTimeout(resolve, 1_500));\n");
+  node(['hook', 'prompt'], JSON.stringify({ prompt: long('sleep 5') }), { NODE_OPTIONS: `--import ${slow}` });
+  assert.equal(said(holdMessage(JOB, 0))[0].kind, 'running');
+});
+
 test('the hook itself can wait; time and a cancel end a job and everything it started', linux, (t) => {
   const { said, jobs } = machine(t);
   said(long('sleep 300 & echo $! > child; wait'));

@@ -77,8 +77,10 @@ async function run(a, script) {
     let first = true;
     try { fs.mkdirSync(path.join(d, 'claim')); } catch { first = false; }
     if (first) {
-      write(path.join(d, 'state.json'), { state: 'running', by: process.pid, boot: boot(), t0: Date.now() }); // until the watcher writes its own
+      const state = path.join(d, 'state.json');
+      write(state, { state: 'running', by: process.pid, boot: boot(), t0: Date.now() }); // until the watcher writes its own
       spawn(process.execPath, [self, '_watch', a.id], { cwd: d, detached: true, stdio: 'ignore' }).unref();
+      for (let i = 0; i < 300 && read(state)?.by === process.pid; i += 1) await sleep(100); // ending before that would leave a job that seems dead
     }
   }
   return report(a.id, Number(a.quick) || 0);
