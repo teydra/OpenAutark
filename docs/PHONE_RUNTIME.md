@@ -42,18 +42,18 @@ Autark app (its own process, foreground service PhonePcService)
 
 ## What was measured
 
-Runs 50980135664 and 50981129569, 22 Dec 2026; a range is the lowest and highest of both. The emulators have 4 processors and 6 GB of
+Runs 50980135664, 50981129569 and 50983275168, 22 Dec 2026; a range is the lowest and highest of the three. The emulators have 4 processors and 6 GB of
 memory on a server with x86_64 processors, so times on a phone will differ; sizes hardly.
 
 | Inside the app, no PC | Android 11 | Android 16 |
 | --- | --- | --- |
 | Linux installed, first command answered (one run) | 12 s | 33 s |
 | Starting a program directly, without proot | refused, error 13 | refused, error 13 |
-| Runtime up | 0.9–1.2 s | 0.9–1.4 s |
-| One agent turn: script written, git commit, script run, result read | 1.1–2.1 s | 0.5–1.1 s |
-| Three agents side by side, until the last one answered | 2.5–2.9 s | 1.6–1.8 s |
-| Memory, runtime and its programs: one agent / three | 141–255 / 256–288 MB | 129–140 / 266–272 MB |
-| Claude Code 2.1.354, one real turn with a shell command | 0.7–0.8 s, 139 MB | 0.3–0.4 s, 140 MB |
+| Runtime up | 0.7–1.2 s | 0.9–2.5 s |
+| One agent turn: script written, git commit, script run, result read | 1.0–2.1 s | 0.5–3.6 s |
+| Three agents side by side, until the last one answered | 2.5–2.9 s | 1.6–3.0 s |
+| Memory, runtime and its programs: one agent / three | 141–255 / 256–289 MB | 129–270 / 266–278 MB |
+| Claude Code 2.1.354, one real turn with a shell command | 0.7–0.8 s, 140 MB | 0.3–0.7 s, 141 MB |
 | Codex 0.179.0 | starts; own sandbox refused | starts; own sandbox refused |
 
 | Size | |
@@ -63,21 +63,22 @@ memory on a server with x86_64 processors, so times on a phone will differ; size
 | Claude Code, on request | 153 MB to fetch, 302 MB on the phone (arm64: 157 and 326 MB) |
 | Codex, on request | 154 MB to fetch, 413 MB on the phone |
 
-What proot costs, in milliseconds (`speed.mjs`; the first two columns are the same server, with and without it):
+What proot costs, in milliseconds (`speed.mjs`; the first two columns are one server in one run, without and with it; the app's are two
+runs):
 
 | | Alpine alone | through proot | in the app, Android 11 | in the app, Android 16 |
 | --- | --- | --- | --- | --- |
-| Calculating in Node | 4584 | 4602 | 4526 | 8958 |
-| Starting Node | 39 | 53 | 90 | 141 |
-| 200 short programs | 66 | 194 | 294 | 1505 |
-| Writing 1000 small files | 72 | 112 | 463 | 811 |
-| `git add`, 1000 files | 206 | 872 | 1676 | 1508 |
-| `git commit` | 18 | 169 | 469 | 765 |
-| `git status` | 6 | 65 | 165 | 254 |
-| ripgrep over them | 10 | 58 | 77 | 250 |
+| Calculating in Node | 4584 | 4602 | 4526–4929 | 8958–10918 |
+| Starting Node | 39 | 53 | 90–113 | 122–141 |
+| 200 short programs | 66 | 194 | 294–302 | 1300–1505 |
+| Writing 1000 small files | 72 | 112 | 451–463 | 811–1710 |
+| `git add`, 1000 files | 206 | 872 | 1676–1751 | 1508–3566 |
+| `git commit` | 18 | 169 | 469–484 | 765–1088 |
+| `git status` | 6 | 65 | 165–225 | 254–374 |
+| ripgrep over them | 10 | 58 | 74–77 | 240–250 |
 
-Android 16 was probably still busy with its own first start while these ran: calculating, which proot does not touch, took twice as
-long too. Read its column as an upper bound. The arm64 Linux machine finishes the same turn through proot in 0.5 s.
+On Android 16 calculating, which proot does not touch, took twice as long too, so that emulator itself was slower; why was not looked
+into. The arm64 Linux machine finishes the same turn through proot in 0.5 to 1.9 s.
 
 ## What Android limits, and what follows
 
@@ -97,8 +98,8 @@ long too. Read its column as an upper bound. The arm64 Linux machine finishes th
   phone Codex would have to work with its own sandbox switched off (not tried yet); what then holds it is Android's wall around the app,
   and inside that wall it reaches everything Autark keeps there. Stage 3 has to settle that first.
 - **Speed.** proot stops each program at many system calls. Calculating is as fast as without it, short programs take about three times
-  as long, git over many files four to eleven times (table above). With 1000 files that is a second or two; a very large repository will be
-  felt.
+  as long, git over many files four to eleven times (table above). With 1000 files that is two to four seconds; a very
+  large repository will be felt.
 
 ## What was looked at and not taken
 
