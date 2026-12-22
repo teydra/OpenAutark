@@ -102,6 +102,11 @@ be reached from the phone: with an API key, yes; Claude Code and Codex are not o
 chat says so: "… works on Office PC, and that PC can't be reached right now. Your message waits and goes to … as soon as the PC is back."
 The person can move them to the phone meanwhile. Nothing moves by itself.
 
+**The phone's screen.** The Linux has none, but the phone does. Where the person allowed phone use in the app, an agent uses the
+phone's screen with the PC off as well: the app's one link then goes to the runtime inside the phone. It is the screen the person sees,
+so not for several agents side by side. The second screen, where an agent works beside the person, needs an ADB link that the phone's
+Linux does not have; without a PC it is missing.
+
 ## What was measured
 
 Runs 50980135664, 50981129569 and 50983275168, 22 Dec 2026; a range is the lowest and highest of the three. The emulators have 4 processors and 6 GB of
@@ -125,16 +130,17 @@ memory on a server with x86_64 processors, so times on a phone will differ; size
 | Claude Code, on request | 153 MB to fetch, 302 MB on the phone (arm64: 157 and 326 MB) |
 | Codex, on request | 154 MB to fetch, 413 MB on the phone |
 
-The switch, from the join proof (run 51027830446, 22 Dec 2026; Android 11 once, Android 16 up to four times):
+The switch, from the join proof (run 51035503116, 22 Dec 2026; in other runs that day Android 16 took 24 to 42 s to join):
 
 | | Android 11 | Android 16 |
 | --- | --- | --- |
-| From the tap to a PC of the company | 12 s | 29–36 s |
-| Off, then on again: back under Devices | 1 s | 3 s |
+| From the tap to a PC of the company | 12 s | 26 s |
+| PC off: an agent on the phone opens Android's settings on the phone's screen and reads them | 4 s | 5 s |
+| Off, then on again: back under Devices | 2 s | 3 s |
 | App in the background with a dark screen for 90 s, then a minute of deep sleep | stays online, agents answer | stays online, agents answer |
-| App ended by force, then opened | back after 3 s | back after 4 s |
-| Network gone: the PC's list says offline | after 75 s; back 1 s after the network | after 74 s; back 1 s after the network |
-| Phone restarted, Autark opened once | back after 4 s | back after 9 s |
+| App ended by force, then opened | back after 3 s | back after 6 s |
+| Network gone: the PC's list says offline | after 75 s; back 1 s after the network | after 75 s; back 1 s after the network |
+| Phone restarted, Autark opened once | back after 4 s | back after 11 s |
 | Removed | no file of it left | no file of it left |
 
 What proot costs, in milliseconds (`speed.mjs`; the first two columns are one server in one run, without and with it; the app's are two
@@ -242,7 +248,8 @@ anywhere else in the Linux.
   install its Linux, one agent turn, three agents side by side, and a turn of the real Claude Code;
 - on the same two, the join (`join.mjs`): the runtime on the runner is "Office PC" with a throwaway company, the app is paired with it,
   the switch goes on, the phone's PC joins, and an agent of the PC writes a file there, commits it and reads it back. Then the PC goes
-  off and comes back, the switch goes off and on, the app is killed, the network goes, the phone restarts, and the PC is removed;
+  off, an agent on the phone works on there and on the phone's screen, the PC comes back, the switch goes off and on, the app is
+  killed, the network goes, the phone restarts, and the PC is removed;
 - runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
   installation, healed, rebuilt around people's work, removed, and set up on a disk that fills up on the way – and then the same turn in it.
 
