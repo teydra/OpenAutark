@@ -1,9 +1,9 @@
 // The terms before the first use on this PC (owner 19.12.2026, #115): the main zone's content until the person accepts, on a
 // new install before the first-run cards, once after the update that brought them (0.3.70), and again only for a new
 // TERMS_VERSION – never for an app update. Only the computer's own window asks (shell/Shell.tsx).
-// Owns: whether it asks, and the card. Never: the words (shared/model/terms.ts) or the stored answer (runtime/root/terms.ts).
+// Owns: the card, and reading the state on this platform. Never: the words (shared/model/terms.ts), when a window reads
+// again (terms-asked.ts) or the stored answer (runtime/root/terms.ts).
 
-import { signal } from '@preact/signals';
 import { useState } from 'preact/hooks';
 import { TERMS, TERMS_PRIVACY_URL, TERMS_URL, TERMS_VERSION } from '../../shared/model/terms.ts';
 import { Header } from '../lib/header.tsx';
@@ -12,14 +12,17 @@ import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { Card } from './parts.tsx';
+import { termsAsked, watchTerms } from './terms-asked.ts';
 
-/** The runtime said they are not accepted yet. */
-export const termsAsked = signal(false);
+export { termsAsked };
 
-/** Read once the window has its data; a runtime that cannot say does not lock the person out. */
+let stopWatch: (() => void) | undefined;
+
+/** Read once the window has its data, and again at the front while it asks (another company may have accepted). */
 export function readTerms(): void {
   if (platform !== 'desktop') return;
-  rpc.call('terms.state', undefined).then((state) => { termsAsked.value = !state.accepted; }, () => undefined);
+  stopWatch?.();
+  stopWatch = watchTerms(() => rpc.call('terms.state', undefined));
 }
 
 function Page(props: { url: string; children: string }) {
@@ -31,7 +34,7 @@ export function TermsCard() {
   const accept = () => {
     setBusy(true);
     rpc.call('terms.accept', { version: TERMS_VERSION })
-      .then(() => { termsAsked.value = false; }, (error) => toastError(error, 'Could not save'))
+      .then(() => { termsAsked.value = false; stopWatch?.(); }, (error) => toastError(error, 'Could not save'))
       .finally(() => setBusy(false));
   };
   return (

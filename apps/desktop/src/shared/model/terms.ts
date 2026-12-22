@@ -3,7 +3,8 @@
 // A new TERMS_VERSION asks everyone once again. Owns: the words and the method shapes. Never: stores or draws anything.
 
 /** Raise only when the terms change in substance (Stanislaus 22.12.2026: "es braucht nicht bei jedem Update einen, dass
- *  man den Autark-Nutzungsrichtlinien zustimmt"): the stored answer holds this number alone, so an app update never asks. */
+ *  man den Autark-Nutzungsrichtlinien zustimmt"): the stored answer holds this number and its time, no app version, so an
+ *  app update never asks. */
 export const TERMS_VERSION = 1;
 export const TERMS_URL = 'https://openautark.com/terms/';
 export const TERMS_PRIVACY_URL = 'https://openautark.com/privacy/';
