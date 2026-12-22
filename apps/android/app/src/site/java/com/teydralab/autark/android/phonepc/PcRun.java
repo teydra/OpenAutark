@@ -83,9 +83,12 @@ final class PcRun {
     private boolean online = true;
     private boolean settingUp, working, awake; // run()'s thread only
 
+    /** What shared/company/invite.ts makes; anything else would only be a line of its own in the runtime's stdin. */
+    private static final Pattern CODE = Pattern.compile("AJ1-\\d{9}-[A-Za-z0-9_-]{43}");
+
     /** `code`: the one-time join code, or null when this phone's PC is in its company already. */
     PcRun(Machine machine, Watcher watcher, String code) { this(machine, watcher, code, PAUSES); }
-    PcRun(Machine machine, Watcher watcher, String code, long[] pauses) { this.machine = machine; this.watcher = watcher; this.code = code; this.pauses = pauses; }
+    PcRun(Machine machine, Watcher watcher, String code, long[] pauses) { this.machine = machine; this.watcher = watcher; this.code = code != null && CODE.matcher(code).matches() ? code : null; this.pauses = pauses; }
 
     synchronized Status status() { return status; }
     /** Switched off or left: what runs of it is on its way out. */
@@ -98,6 +101,7 @@ final class PcRun {
             while (true) {
                 long began = System.nanoTime();
                 End end = round();
+                hold(false, false); // no pause keeps the phone awake, a setup's that failed neither
                 if (ends()) break;
                 if (end.last) { say(new Status(State.FAILED, end.why, null, 0, 0, end.needed, end.free, 0, end.detail)); return; }
                 if (System.nanoTime() - began > STEADY * 1_000_000L) tries = 0;
@@ -151,7 +155,6 @@ final class PcRun {
         } finally {
             synchronized (this) { process = null; }
             if (started.isAlive()) machine.stop(started);
-            hold(false, false);
         }
     }
 
