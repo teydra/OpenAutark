@@ -236,55 +236,62 @@ if not wait('PHONE woke', 0, 1):
     note('the microphone brings no sound to the app: nothing after this would count')
     sys.exit(1)
 
-bubble(False)
-run('bubble closed', note_take('bubble closed'))
-run('bubble closed, call', call_take(), tries=N // 2)
+HALF = os.environ.get('HALF', 'both')  # a: the open phone, then locked; b: ended, restarted, updated, the microphone switched off
+if HALF != 'b':
+    bubble(False)
+    run('bubble closed', note_take('bubble closed'))
+    run('bubble closed, call', call_take(), tries=N // 2)
 
-adb('am start -n ' + APP); time.sleep(5)
-shot('autark-in-front')
-run('Autark in front', note_take('Autark in front'))
-run('Autark in front, call', call_take(), tries=N // 2)
+    adb('am start -n ' + APP); time.sleep(5)
+    shot('autark-in-front')
+    run('Autark in front', note_take('Autark in front'))
+    run('Autark in front, call', call_take(), tries=N // 2)
 
-adb('am start -a android.settings.SETTINGS'); time.sleep(3)
-run('Settings in front', note_take('Settings in front'))
-home()
+    adb('am start -a android.settings.SETTINGS'); time.sleep(3)
+    run('Settings in front', note_take('Settings in front'))
+    home()
 
-swipe_away()
-run('swiped away', note_take('swiped away'))
+    swipe_away()
+    run('swiped away', note_take('swiped away'))
 
 adb('locksettings set-pin 1234'); adb('settings put secure lock_screen_lock_after_timeout 0')
-note('locked: ' + json.dumps(lock()))
-run('locked and dark', note_take('locked and dark', locked=True))
-with open(OUT + '/audio-locked.txt', 'w') as file:
-    file.write(adb('dumpsys audio'))
+if HALF != 'b':
+    note('locked: ' + json.dumps(lock()))
+    run('locked and dark', note_take('locked and dark', locked=True))
+    with open(OUT + '/audio-locked.txt', 'w') as file:
+        file.write(adb('dumpsys audio'))
 
-unlock(); home()
-end_process()
-run('process ended', note_take('process ended'))
-note('locked: ' + json.dumps(lock()))
-run('process ended, locked', note_take('process ended, locked', locked=True), tries=N // 2)
-run('process ended, locked, call', lambda take: locked_call(take) if take else (lambda got: (got[0], dict(got[1], woke=bool(got[1].get('dark')))))(locked_call(take)), tries=2)
+if HALF != 'a':
+    if HALF == 'b':
+        bubble(False)
+    unlock(); home()
+    end_process()
+    run('process ended', note_take('process ended'))
+    note('locked: ' + json.dumps(lock()))
+    run('process ended, locked', note_take('process ended, locked', locked=True), tries=N // 2)
+    run('process ended, locked, call', lambda take: locked_call(take) if take else (lambda got: (got[0], dict(got[1], woke=bool(got[1].get('dark')))))(locked_call(take)), tries=2)
 
-restart()
-shot('restarted')
-run('restarted, never opened', note_take('restarted, never opened'))
-note('locked: ' + json.dumps(lock()))
-run('restarted, locked', note_take('restarted, locked', locked=True))
-with open(OUT + '/audio-restarted.txt', 'w') as file:
-    file.write(adb('dumpsys audio'))
+    restart()
+    shot('restarted')
+    run('restarted, never opened', note_take('restarted, never opened'))
+    note('locked: ' + json.dumps(lock()))
+    run('restarted, locked', note_take('restarted, locked', locked=True))
+    with open(OUT + '/audio-restarted.txt', 'w') as file:
+        file.write(adb('dumpsys audio'))
 
-unlock(); home()
-update()
-run('updated, never opened', note_take('updated, never opened'))
-note('locked: ' + json.dumps(lock()))
-run('updated, locked', note_take('updated, locked', locked=True), tries=N // 2)
+    unlock(); home()
+    update()
+    run('updated, never opened', note_take('updated, never opened'))
+    note('locked: ' + json.dumps(lock()))
+    run('updated, locked', note_take('updated, locked', locked=True), tries=N // 2)
 
-unlock(); home()
-mic_off()
-run('microphone off and on again', note_take('microphone off and on again'), tries=N // 2)
-bubble(True)
-run('lit bubble, at the end', note_take('lit bubble at the end', closed=False))
-shot('end')
+    unlock(); home()
+    mic_off()
+    run('microphone off and on again', note_take('microphone off and on again'), tries=N // 2)
+    bubble(True)
+    run('lit bubble, at the end', note_take('lit bubble at the end', closed=False))
+    shot('end')
+
 print()
 for name, said, woke, good in table:
     note(f'RESULT {name}: {said} said, {woke} woke, {good} done')

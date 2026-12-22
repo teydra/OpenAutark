@@ -28,9 +28,11 @@ jobs:
       fail-fast: false
       matrix:
         api: ['31', '36', '37.0']
+        half: ['a', 'b']
     env:
       API: ${{ matrix.api }}
-      TAKES: '8'
+      HALF: ${{ matrix.half }}
+      TAKES: ${{ matrix.api == '36' && '8' || '5' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -102,4 +104,4 @@ jobs:
           grep -E 'heytest|AndroidRuntime| autark ' out/logcat.txt | tail -60 || true; grep -E 'COUNT|RESULT' out/drive.txt || true; tail -5 out/server.txt out/hear.txt emulator.log || true
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: 'everywhere-${{ matrix.api }}', path: out, retention-days: 7 }
+        with: { name: 'everywhere-${{ matrix.api }}-${{ matrix.half }}', path: out, retention-days: 7 }
