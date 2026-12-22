@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { splitThread } from '../../../src/shared/model/splits.ts';
 import { applyFold } from '../../../src/runtime/agents/compact.ts';
+import { journalAnswer } from '../../../src/runtime/agents/publishing.ts';
 import { FROM_HANDOVER, GOES_ON, SELF_STOPPED, comesAtOnce, notFinished, partEnd } from '../../../src/runtime/splits/ended.ts';
 import { CHAT_REMOVED } from '../../../src/runtime/splits/service.ts';
 import { CHAT, HANDOVER, part, splitAndEnd, world, type World } from './fixture.ts';
@@ -39,6 +40,16 @@ test('what reaches the origin while siblings work: notify, a failure, a stop fro
   assert.equal(comesAtOnce({ status: 'failed', error: 'x' }), true);
   assert.equal(comesAtOnce({ status: 'stopped', error: 'Stopped by the person.' }), true);
   assert.equal(comesAtOnce({ status: 'stopped', error: SELF_STOPPED }), false);
+  assert.equal(comesAtOnce({ status: 'stopped', error: SELF_STOPPED, notify: true }), false);
+});
+
+test('a part that ended itself is over, also when it compacted after that', () => {
+  const w = world();
+  splitAndEnd(w, [part('A')]);
+  const [a] = w.lanes.started;
+  assert.equal(journalAnswer(w.services, runOf(w, a), 'All five files are checked.', 'internal', undefined, { id: 'c0', wake: true }), true);
+  compacts(w, a);
+  assert.equal(partEnd(w.deps, { agentId: 'ag_ava', splitId: a }, runOf(w, a)), undefined);
 });
 
 test('a part whose turn ended right after it compacted goes on from its handover: no attempt used, nobody woken', () => {
@@ -77,16 +88,17 @@ test('compacting does not hold a part that says it finished, or that did more af
   assert.ok(end && 'unfinished' in end, 'the last turn it may have ends it, not finished');
 });
 
-test('a part that failed reaches its origin at once while its siblings work; the rest comes together', () => {
+test('a part that failed wakes its origin at once while its siblings work; a quiet one that ended comes with it', () => {
   const w = world();
   splitAndEnd(w, [part('A'), part('B'), part('C')]);
   const [a, b, c] = w.lanes.started;
   w.lanes.end(b, 'done', { answer: 'B is done' });
-  assert.equal(wakes(w).length, 0, 'a quiet part that finished waits for the others');
+  assert.equal(wakes(w).length, 0, 'a quiet part that finished wakes nobody');
   w.lanes.end(a, 'failed', { error: 'Not finished: the server refuses my key.' });
   assert.equal(wakes(w).length, 1);
   const early = w.splits.pendingResults('ag_ava', CHAT)!;
-  assert.deepEqual(early.splitIds, [a]);
+  assert.deepEqual(early.splitIds, [a, b]);
+  assert.match(early.text, /B is done/);
   assert.match(early.text, /Not finished: the server refuses my key\./);
   assert.equal(split(w, c).status, 'running');
 });
