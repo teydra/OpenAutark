@@ -1,0 +1,158 @@
+# Owns: the proof that a phone alone can run an agent (docs/PHONE_RUNTIME.md): builds proot and the runtime from this tree, packs
+# them into the phonepc build type, and lets that app – on an emulator, in its own SELinux domain – run whole agent turns with files,
+# shell and git. The model is a stand-in on the phone itself, so no key and no account takes part.
+# Never: uses a secret, signs with a release key, or publishes; the APK stays a short-lived run artifact.
+name: Phone as a PC
+
+on:
+  pull_request:
+    paths:
+      - apps/android/native/**
+      - apps/android/app/src/phonepc/**
+      - apps/android/app/build.gradle
+      - apps/android/test/phonepc/**
+      - apps/android/tools/phonepc/**
+      - apps/desktop/scripts/runtime-tarball.mjs
+      - .github/workflows/phone-pc.yml
+  push:
+    branches: ['ci/phone-pc-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-pc-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AUTARK_NO_COUNT: '1' # tests must not be counted as users
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: The archive reader, the pinned images and proot's command line (no phone needed)
+        run: |
+          src=apps/android/app/src/phonepc/java/com/teydralab/autark/android/phonepc
+          mkdir -p "$RUNNER_TEMP/classes"
+          "$JAVA_HOME_17_X64/bin/javac" --release 17 -d "$RUNNER_TEMP/classes" $src/TarGz.java $src/LinuxImage.java $src/LinuxCommand.java apps/android/test/phonepc/PhonePcTest.java
+          "$JAVA_HOME_17_X64/bin/java" -cp "$RUNNER_TEMP/classes" com.teydralab.autark.android.phonepc.PhonePcTest
+      - name: proot for both processors
+        run: bash apps/android/native/proot/build.sh "$RUNNER_TEMP/proot"
+      - name: The headless runtime
+        working-directory: apps/desktop
+        run: npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli && node scripts/runtime-tarball.mjs
+      - name: The APK
+        run: |
+          to=apps/android/app/build/generated/phonepc
+          mkdir -p $to/jniLibs $to/assets/phonepc/tools
+          cp -r "$RUNNER_TEMP"/proot/arm64-v8a "$RUNNER_TEMP"/proot/x86_64 $to/jniLibs/
+          cp "$RUNNER_TEMP"/proot/NOTICE.txt "$RUNNER_TEMP"/proot/COPYING.proot $to/assets/phonepc/
+          cp apps/desktop/dist/autark-runtime-linux-x64.tar.gz $to/assets/phonepc/autark-runtime.tgz
+          cp apps/android/tools/phonepc/turn.mjs $to/assets/phonepc/tools/
+          cd apps/android
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSitePhonepc
+          apk="$(find app/build/outputs/apk -name '*.apk')"
+          cp "$apk" "$RUNNER_TEMP/phonepc.apk"
+          ls -l "$RUNNER_TEMP/phonepc.apk"; unzip -lv "$RUNNER_TEMP/phonepc.apk" | grep -E 'lib/|phonepc/|classes'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phonepc
+          path: |
+            ${{ runner.temp }}/phonepc.apk
+            ${{ runner.temp }}/proot
+            ${{ runner.temp }}/classes
+            apps/desktop/dist/autark-runtime-linux-x64.tar.gz
+          retention-days: 7
+          if-no-files-found: error
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 36]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: phonepc
+          path: ${{ runner.temp }}/phonepc
+      - name: Start Android ${{ matrix.api }}
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"; image="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          (yes || true) | "$sdk/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$sdk/sdkmanager" --install emulator platform-tools "$image" >/dev/null
+          echo no | "$sdk/avdmanager" create avd -n phone -k "$image" -d pixel_6 >/dev/null
+          printf 'hw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.cpu.ncore=4\n' >> "$HOME/.android/avd/phone.avd/config.ini"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          timeout 420 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+      - name: Agent turns inside the app
+        run: bash apps/android/tools/phonepc/emulator.sh "$RUNNER_TEMP/phonepc/phonepc.apk" "$RUNNER_TEMP/logs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phonepc-logs-api${{ matrix.api }}
+          path: ${{ runner.temp }}/logs
+          retention-days: 14
+
+  # The same archive and Linux without Android around it: shows first whether a failure is the runtime's or the phone's, and gives
+  # the speed to compare proot with. The arm64 runner is the only place here that runs the phone's own processor kind.
+  linux:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: phonepc
+          path: ${{ runner.temp }}/phonepc
+      - name: One agent turn in the same Alpine
+        run: |
+          mkdir -p "$RUNNER_TEMP/opt" && tar -xzf "$(find "$RUNNER_TEMP/phonepc" -name 'autark-runtime-linux-x64.tar.gz')" -C "$RUNNER_TEMP/opt"
+          docker run --rm -v "$RUNNER_TEMP/opt:/opt:ro" -v "$PWD/apps/android/tools/phonepc:/tools:ro" alpine:3.25.1 sh -c '
+            apk --no-cache --no-progress add nodejs git bash ca-certificates curl ripgrep >/dev/null && uname -m && node --version && node /tools/turn.mjs /opt/autark-runtime /root/work'
+      - name: The same turn through the phone's proot, with the app's own command line
+        run: |
+          case "$(uname -m)" in aarch64) abi=arm64-v8a ;; *) abi=x86_64 ;; esac
+          classes="$(dirname "$(find "$RUNNER_TEMP/phonepc" -path '*autark/android/phonepc/PhonePcTest.class')")/../../../../.."
+          java="$(ls -d "${JAVA_HOME_17_X64:-}" "${JAVA_HOME_17_ARM64:-}" "${JAVA_HOME_17_arm64:-}" 2>/dev/null | head -1)/bin/java"
+          test_class=com.teydralab.autark.android.phonepc.PhonePcTest
+          lib="$(dirname "$(find "$RUNNER_TEMP/phonepc" -path "*$abi/libproot.so")")"; chmod +x "$lib"/lib*.so
+          home="$RUNNER_TEMP/home"; mkdir -p "$home/root" "$home/tmp"
+          read -r url hash packages < <("$java" -cp "$classes" $test_class image $abi)
+          curl -fsSL "$url" -o "$home/base.tgz" && echo "$hash  $home/base.tgz" | sha256sum -c -
+          tar -xzf "$home/base.tgz" -C "$home/root" --exclude='./dev/*' && cp /etc/resolv.conf "$home/root/etc/resolv.conf"
+          mkdir -p "$home/root/opt/phonepc" && cp -r "$RUNNER_TEMP/opt/autark-runtime" "$home/root/opt/" && cp apps/android/tools/phonepc/turn.mjs "$home/root/opt/phonepc/"
+          inside() { mapfile -d '' -t line < <("$java" -cp "$classes" $test_class command "$lib" "$home/root" "$home/tmp" "$1"); env -i PATH=/usr/bin PROOT_LOADER="$lib/libproot-loader.so" PROOT_TMP_DIR="$home/tmp" "${line[@]}"; }
+          inside "/sbin/apk --no-cache --no-progress add ${packages//,/ }" | tail -3
+          inside 'uname -srm; node --version; git --version; cd /opt/phonepc && node turn.mjs /opt/autark-runtime /root/work'
