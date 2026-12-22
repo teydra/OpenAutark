@@ -99,7 +99,7 @@ public final class ForgetWipeTest {
         check(wipe.contains("\"\\\"refused\\\"\".equals(answer)) once.accept(false)"), "a refused wipe is not proven");
         check(wipe.contains("catch (RuntimeException gone) { once.accept(false); return; }"), "a WebView that went answers false, never hangs");
         check(wipe.contains("ended[0] = true;") && wipe.contains("WIPING.remove(origin)"), "done hears once; the empty page is served only while the wipe runs");
-        check(web.contains("static final long WIPE_WAIT_MS = 3_000;"), "the wipe gets at most 3 s");
+        check(web.contains("static final long WIPE_WAIT_MS = 10_000;"), "the wipe gets at most 10 s: a WebView that only just started is slow (2.1.118)");
         String page = between(web, "static WebResourceResponse forgetPage(", "static void forgetOrigin(");
         check(page.contains("FORGET_PATH.equals(url.getPath())") && page.contains("WIPING.contains("), "the empty page answers only the forget path of an origin being wiped");
         check(!web.contains("<script") && web.contains("FORGET_HTML = \"<!doctype html><meta charset=utf-8><title>Autark</title>\""), "the empty page runs no code of its own");

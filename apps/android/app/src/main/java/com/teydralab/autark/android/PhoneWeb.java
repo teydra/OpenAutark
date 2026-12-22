@@ -70,8 +70,10 @@ final class PhoneWeb {
         cookies.flush();
     }
 
-    /** How long Forget waits for the forgotten origin's page to load and empty its storage; past it the wipe counts as not proven. */
-    static final long WIPE_WAIT_MS = 3_000;
+    /** How long Forget waits at most for the forgotten origin's page to load and empty its storage; past it the wipe counts as
+     *  not proven. 2.1.118: a leave from another device arrives seconds after the app was opened, while the WebView is still
+     *  cold – 3 s were too short there (Android 14) and the person read that data might be left. */
+    static final long WIPE_WAIT_MS = 10_000;
     /** How often Forget asks the page. */
     static final long WIPE_POLL_MS = 100;
     /** The empty page on the forgotten origin where the wipe runs: answered here (forgetPage), never by the entrance or a PC. */
@@ -123,10 +125,12 @@ final class PhoneWeb {
         String script = wipeScript(origin);
         boolean[] ended = new boolean[1];
         boolean[] marked = new boolean[1]; // the script answered 'ok': from now on the end mark counts
+        long began = android.os.SystemClock.elapsedRealtime();
         Consumer<Boolean> once = (wiped) -> {
             if (ended[0]) return;
             ended[0] = true;
             WIPING.remove(origin);
+            android.util.Log.i("Autark", "forget: page storage " + (wiped ? "empty" : "not proven empty") + " after " + (android.os.SystemClock.elapsedRealtime() - began) + " ms" + (marked[0] ? "" : ", its page never answered ok"));
             done.accept(wiped);
         };
         WIPING.add(origin);
