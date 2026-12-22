@@ -169,8 +169,8 @@ test('22.12.2026: a drop-down in a shared agent browser shows its entries and ta
   await open();
   await until('the page to load in the agent\'s browser', async () => (await rpc.call('browser.list')).length > 0);
   assert.match(await agentDoes('[[tool:browser.show {}]]'), /browser\.show →/);
-  const cell = page.locator('.frame-workspace-cell button');
-  if ((await cell.getAttribute('aria-expanded')) !== 'true') await cell.click();
+  // the shown browser opens the pane by itself (workspace/pages.ts); a click of the test's own could close it again
+  await page.locator('.frame-workspace-cell button[aria-expanded="true"]').waitFor();
   const pane = page.locator('.global-pane');
   const picture = pane.locator('.browser-touch img');
   try {

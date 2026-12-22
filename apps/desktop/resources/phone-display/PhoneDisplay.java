@@ -47,6 +47,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
@@ -87,6 +88,10 @@ public final class PhoneDisplay {
     private static final String CHANNEL = "autark-second-screen";
     /** A notice nobody renews (cable out) leaves by itself after this. */
     private static final long NOTICE_MS = 90_000;
+    /** Without a request for this long the helper ends by itself. The PC closes an unused screen after 10 minutes
+     *  (second-screen.ts IDLE_MS); this is for a PC that sleeps, froze or left the network, where stdin never ends and the
+     *  phone would stay awake until somebody looks at it. */
+    private static final long UNUSED_MS = 11 * 60_000;
 
     // android.hardware.display.DisplayManager; the hidden ones are the same numbers in Android 13 to 17.
     private static final int PUBLIC = 1, OWN_CONTENT_ONLY = 1 << 3, SUPPORTS_TOUCH = 1 << 6, ROTATES_WITH_CONTENT = 1 << 7,
@@ -112,6 +117,8 @@ public final class PhoneDisplay {
     private int dpi;
     private JSONObject notice;
     private boolean noticeSeen;
+    /** When the last request came or was answered, on the clock that also runs while the phone sleeps. */
+    private volatile long used = SystemClock.elapsedRealtime();
 
     public static void main(String[] args) {
         PrintStream lines = System.out;
@@ -124,6 +131,9 @@ public final class PhoneDisplay {
             PhoneDisplay self = new PhoneDisplay(system, lines);
             Thread requests = new Thread(self::serve, "autark-requests");
             requests.start();
+            Thread end = new Thread(self::endUnused, "autark-end");
+            end.setDaemon(true);
+            end.start();
             Looper.loop();
         } catch (Throwable error) {
             lines.println("{\"error\":" + JSONObject.quote(message(error)) + ",\"code\":\"start\"}");
@@ -159,6 +169,7 @@ public final class PhoneDisplay {
                 if (line.trim().isEmpty()) continue;
                 JSONObject request = null;
                 JSONObject answer;
+                used = SystemClock.elapsedRealtime();
                 try {
                     request = new JSONObject(line);
                     answer = run(request);
@@ -169,6 +180,7 @@ public final class PhoneDisplay {
                 }
                 if (request != null) answer.put("id", request.opt("id"));
                 say(answer);
+                used = SystemClock.elapsedRealtime();
                 if (request != null && "stop".equals(request.optString("op"))) break;
             }
         } catch (Throwable ended) {
@@ -310,12 +322,21 @@ public final class PhoneDisplay {
         return false;
     }
 
-    /** Every two seconds: a notice the person swiped away ends the second screen at once. */
+    /** A helper nobody uses any more ends. On a thread of its own and without a lock: an answer that a lost PC no longer
+     *  reads would hold `say`, and with it everything that waits for the same lock. Android takes the display and the wake
+     *  lock back with the process. */
+    private void endUnused() {
+        while (SystemClock.elapsedRealtime() - used <= UNUSED_MS) SystemClock.sleep(2_000);
+        try { notices().cancel(CHANNEL, id); } catch (Throwable ignored) { /* it times out */ }
+        Runtime.getRuntime().halt(0);
+    }
+
+    /** Every two seconds: a notice the person swiped away ends the screen at once. */
     private void watch() {
         try {
             synchronized (this) {
-                if (display == null || notice == null) return;
-                boolean there = noticeThere();
+                if (display == null) return;
+                boolean there = notice != null && noticeThere();
                 if (there) noticeSeen = true;
                 else if (noticeSeen) {
                     say(new JSONObject().put("event", "dismissed"));
@@ -380,6 +401,7 @@ public final class PhoneDisplay {
         int flags = Intent.FLAG_ACTIVITY_NEW_TASK
                 | (here && !page || single ? 0 : Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
         Task first = top(before, id);
+        Task front = front(before);
         command.addAll(Arrays.asList("-f", String.valueOf(flags), "-a", intent.getAction()));
         if (url.isEmpty()) command.addAll(Arrays.asList("-c", Intent.CATEGORY_LAUNCHER, "-n", intent.getComponent().flattenToString()));
         else command.addAll(Arrays.asList("-d", url));
@@ -390,6 +412,14 @@ public final class PhoneDisplay {
         for (int i = 0; i < 40; i++) {
             List<Task> now = tasks();
             Task top = top(now, id);
+            // Locked, nobody sees an app come to the front of the person's screen, or it lights up over the lock screen.
+            Task strayed = locked() ? strayed(before, front, now, target.packageName) : null;
+            if (strayed != null) {
+                boolean gone = putBack(before, front, strayed);
+                throw new Refusal("locked", "This app put itself on the person's own screen. The phone is locked, so it "
+                        + (gone ? "was taken away from there again" : "should have been taken away from there again, but it is still in front")
+                        + "; it can be opened once the phone is unlocked.");
+            }
             // Whatever the app does inside: a window the person was looking at goes back to where it stood, in front of them.
             for (Task task : now) {
                 if (task.display != id || !seenElsewhere(before, task.id)) continue;
@@ -422,6 +452,47 @@ public final class PhoneDisplay {
 
     private static boolean once(ActivityInfo activity) {
         return activity.launchMode == ActivityInfo.LAUNCH_SINGLE_TASK || activity.launchMode == ActivityInfo.LAUNCH_SINGLE_INSTANCE;
+    }
+
+    /** Asked of the window service itself. The first KeyguardManager in a process fails on Android 17: it reads the animation
+     *  speed from memory that only an app's process is given ("ApplicationSharedMemory not initialized", 22.12.2026). */
+    private static boolean locked() throws Exception {
+        Object binder = Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, "window");
+        Object windows = Class.forName("android.view.IWindowManager$Stub").getMethod("asInterface", IBinder.class).invoke(null, binder);
+        return (boolean) Class.forName("android.view.IWindowManager").getMethod("isKeyguardLocked").invoke(windows);
+    }
+
+    /** What stands in front on the person's screen, also behind its lock (nothing there counts as visible then). */
+    private static Task front(List<Task> all) {
+        for (Task task : all) if (task.display == Display.DEFAULT_DISPLAY) return task;
+        return null;
+    }
+
+    /** The window of `pkg` that this open put in front on the person's screen: a new one, or one of theirs that lay behind
+     *  `front`. Other apps are left alone: a call may come in meanwhile. */
+    private static Task strayed(List<Task> before, Task front, List<Task> now, String pkg) {
+        Task first = front(now);
+        if (first == null || !first.pkg.equals(pkg) || front != null && first.id == front.id) return null;
+        if (!known(before, first.id)) return first;
+        for (Task task : now) if (front != null && task.id == front.id && task.display == Display.DEFAULT_DISPLAY) return first;
+        return null; // what stood in front came over here, and this one only lay behind it
+    }
+
+    /** A new window goes, one the person had keeps its place behind what they left in front. Says whether that held. */
+    private boolean putBack(List<Task> before, Task front, Task strayed) throws Exception {
+        ActivityManager manager = service(Context.ACTIVITY_SERVICE);
+        for (int i = 0; strayed != null && i < 10; i++) {
+            if (known(before, strayed.id)) manager.moveTaskToFront(front.id, 0);
+            else command(Arrays.asList("/system/bin/cmd", "activity", "stack", "remove", String.valueOf(strayed.id)));
+            SystemClock.sleep(200);
+            strayed = strayed(before, front, tasks(), strayed.pkg);
+        }
+        return strayed == null;
+    }
+
+    private static boolean known(List<Task> before, int task) {
+        for (Task old : before) if (old.id == task) return true;
+        return false;
     }
 
     private boolean seenElsewhere(List<Task> before, int task) {

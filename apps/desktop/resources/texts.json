@@ -392,8 +392,8 @@
    ]
   },
   "skills/ceo-assistant/SKILL.md": {
-   "v": 3,
-   "sha256": "460ae274496dcd7e6023a610e9db2167769535d900d48c2887f4be35db3c9160",
+   "v": 4,
+   "sha256": "cb584a82064cad262a8392997240ead9bfa2397326142b7ff3dff7005341195a",
    "minApp": "0.3.76",
    "uses": [
     "knowledge.open",
@@ -566,8 +566,8 @@
    ]
   },
   "skills/devices/second-screen.md": {
-   "v": 1,
-   "sha256": "60830f1b03b5ea007908a1b7fa5a65cd9e509be2baf03e22eb42bf76e5641e56",
+   "v": 2,
+   "sha256": "6d1699708b1371c97e22fff91c0ee2b35c212cf5acf580fea16eedfded081b22",
    "minApp": "0.3.76",
    "uses": [
     "knowledge.open",
@@ -610,8 +610,8 @@
    "minApp": "0.3.27"
   },
   "skills/head-of-staff/SKILL.md": {
-   "v": 8,
-   "sha256": "1b6a3a2de4381496917e8e2725684ca7b5deb0811220fc28ab38bb5f6ee25320",
+   "v": 9,
+   "sha256": "b19c0a49bdb448858971f4e8251a7845b9f35727fb7155d124563b9b41ae8af1",
    "uses": [
     "agents.create",
     "agents.list",
@@ -722,8 +722,8 @@
    "minApp": "0.3.27"
   },
   "skills/representation/SKILL.md": {
-   "v": 4,
-   "sha256": "aa81caa739daef6cd834df27210ae731972feecd0b72596f3cac9babd34bb937",
+   "v": 5,
+   "sha256": "b4412c473253458c0586b965de4d409e11bfdd8fd6220e56beefeedd866f317f",
    "uses": [
     "knowledge.find",
     "knowledge.open",
@@ -935,8 +935,8 @@
    ]
   },
   "skills/team/personal-double.md": {
-   "v": 2,
-   "sha256": "8dd78c22df3d044a5196ee2fea13f6aafae7b0a6d59939c4f81e0e39ebb58749",
+   "v": 3,
+   "sha256": "dbbc2d5272e480b469e2bf8a5f9ffe78654a8a3c53c06c46722e27d9eb46ff42",
    "minApp": "0.3.76",
    "uses": [
     "agents.create",
