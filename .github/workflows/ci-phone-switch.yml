@@ -1,0 +1,152 @@
+# Throwaway proof of builder/phone-one-switch (2.1.101); this branch is deleted afterwards. No secret, no release key.
+name: ci phone switch
+on:
+  push:
+    branches: [ci/phone-one-switch-3]
+permissions:
+  contents: read
+env:
+  AUTARK_NO_COUNT: '1'
+  BASE: 9d36132674fd7bc3b17c65510cd7d9e8331c3431
+defaults:
+  run:
+    shell: bash
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Again, when only the network broke
+        run: |
+          printf '%s\n' 'again() { local i; for i in 1 2 3; do "$@" && return 0; [ $i = 3 ] || sleep $((i * 60)); done; return 1; }' > "$RUNNER_TEMP/again.sh"
+          echo "BASH_ENV=$RUNNER_TEMP/again.sh" >> "$GITHUB_ENV"
+      - name: proot
+        run: |
+          ndk="$(sed -n 's/^NDK_VERSION=\([0-9.]*\).*/\1/p' apps/android/native/proot/build.sh)"
+          [ -d "$ANDROID_HOME/ndk/$ndk" ] || (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" >/dev/null
+          bash apps/android/native/proot/build.sh "$RUNNER_TEMP/proot"
+      - name: Runtime and interface, new
+        working-directory: apps/desktop
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli,ui && node scripts/runtime-tarball.mjs
+          ui=../android/app/build/generated/ui; mkdir -p "$ui" && cp -r app/ui "$ui/ui" && node scripts/ui-list.mjs "$ui/ui"
+      - name: The app
+        run: |
+          bash apps/android/native/pack.sh "$RUNNER_TEMP/proot" apps/desktop/dist/autark-runtime-linux-x64.tar.gz --test
+          mkdir -p "$RUNNER_TEMP/out"; cp apps/desktop/dist/autark-runtime-linux-x64.tar.gz "$RUNNER_TEMP/out/runtime.tar.gz"
+          cd apps/android; export JAVA_HOME="$JAVA_HOME_17_X64"
+          again sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSitePhonepc
+          cp app/build/outputs/apk/site/phonepc/*.apk "$RUNNER_TEMP/out/phonepc.apk"
+      - name: Both flavours, as they are shipped (unsigned), with the release's lint
+        run: |
+          cd apps/android; export JAVA_HOME="$JAVA_HOME_17_X64"
+          again sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx4g -XX:MaxMetaspaceSize=768m' :app:assembleSiteRelease :app:lintSiteRelease :app:assembleSitePlayLite :app:lintSitePlayLite :app:assemblePlayRelease :app:bundlePlayRelease :app:bundlePlayPlayLite
+          find app/build/outputs -name '*.apk' -o -name '*.aab' | xargs ls -l
+      - name: The website's Lite, with the test's way in
+        run: |
+          m=apps/android/app/src/phonepc/AndroidManifest.xml; cp "$m" "$RUNNER_TEMP/manifest.xml"
+          python3 - "$m" <<'EOF'
+          import sys
+          path = sys.argv[1]; text = open(path, encoding='utf-8').read()
+          text = text.replace('xmlns:android="http://schemas.android.com/apk/res/android">', 'xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">', 1)
+          text = text.replace('    </application>', '        <service android:name=".phoneuse.UseService" tools:node="remove" />\n        <activity android:name=".phoneuse.UseDisclosure" tools:node="remove" />\n    </application>', 1)
+          assert text.count('tools:node="remove"') == 2
+          open(path, 'w', encoding='utf-8').write(text)
+          EOF
+          cd apps/android; export JAVA_HOME="$JAVA_HOME_17_X64"
+          again sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSitePhonepc
+          cp app/build/outputs/apk/site/phonepc/*.apk "$RUNNER_TEMP/out/lite.apk"; cp "$RUNNER_TEMP/manifest.xml" app/src/phonepc/AndroidManifest.xml
+      - name: The Play version, with the test's way in
+        run: |
+          cd apps/android; export JAVA_HOME="$JAVA_HOME_17_X64"
+          rm app/src/phonepc/java/com/teydralab/autark/android/phonepc/TestShellService.java
+          python3 - <<'EOF'
+          import re
+          path = 'app/src/phonepc/AndroidManifest.xml'; text = open(path, encoding='utf-8').read()
+          text, n = re.subn(r'        <service .*?</service>\n', '', text, flags=re.S); assert n == 1
+          open(path, 'w', encoding='utf-8').write(text)
+          path = 'app/build.gradle'; text = open(path, encoding='utf-8').read()
+          line = "    beforeVariants(selector().withBuildType('phonepc')) { variant -> if (variant.flavorName == 'play') variant.enable = false }\n"
+          assert text.count(line) == 1; open(path, 'w', encoding='utf-8').write(text.replace(line, ''))
+          EOF
+          again sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assemblePlayPhonepc
+          cp app/build/outputs/apk/play/phonepc/*.apk "$RUNNER_TEMP/out/play.apk"
+      - name: The app and the runtime from before the switch
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/before" "$BASE"; cd "$RUNNER_TEMP/before/apps/desktop"; git log --oneline -1
+          npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli,ui && node scripts/runtime-tarball.mjs
+          cp dist/autark-runtime-linux-x64.tar.gz "$RUNNER_TEMP/out/runtime-before.tar.gz"
+          ui=../android/app/build/generated/ui; mkdir -p "$ui" && cp -r app/ui "$ui/ui" && node scripts/ui-list.mjs "$ui/ui"
+          bash ../android/native/pack.sh "$RUNNER_TEMP/proot" dist/autark-runtime-linux-x64.tar.gz --test
+          cd ../android; export JAVA_HOME="$JAVA_HOME_17_X64"
+          again sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSitePhonepc
+          cp app/build/outputs/apk/site/phonepc/*.apk "$RUNNER_TEMP/out/before.apk"
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)"
+          for apk in "$RUNNER_TEMP"/out/*.apk; do echo "$(basename "$apk") $("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/.*SHA-256 digest: //p' | head -1 | cut -c1-16)"; "$tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk" | grep -cE 'UseService|TestShell|PhonePcService' || true; done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: switch-build
+          path: ${{ runner.temp }}/out
+          retention-days: 7
+          if-no-files-found: error
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{ api: 36, proof: switch }, { api: 30, proof: join }]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: switch-build
+          path: ${{ runner.temp }}/got
+      - name: Start Android ${{ matrix.api }}
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"; image="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          (yes || true) | "$sdk/sdkmanager" --licenses >/dev/null 2>&1 || true
+          for i in 1 2 3 4; do "$sdk/sdkmanager" --install emulator platform-tools "$image" >/dev/null && break; [ $i = 4 ] && exit 1; sleep $((i * 30)); done
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd -n phone -k "$image" -d pixel_6 >/dev/null
+          printf 'hw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swangle >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          timeout 420 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+      - name: The proof
+        run: |
+          npm ci --prefix services/remote-relay --ignore-scripts --no-fund --no-audit
+          got="$RUNNER_TEMP/got"; mkdir "$RUNNER_TEMP/pc" "$RUNNER_TEMP/pc-before"
+          tar -xzf "$got/runtime.tar.gz" -C "$RUNNER_TEMP/pc"; tar -xzf "$got/runtime-before.tar.gz" -C "$RUNNER_TEMP/pc-before"
+          more=(); [ "${{ matrix.proof }}" = join ] || more=(--before "$got/before.apk" --runtime-before "$RUNNER_TEMP/pc-before/autark-runtime" --without "$got/play.apk,$got/lite.apk")
+          node apps/android/tools/phonepc/${{ matrix.proof }}.mjs --runtime "$RUNNER_TEMP/pc/autark-runtime" --relay services/remote-relay --out "$RUNNER_TEMP/logs" --apk "$got/phonepc.apk" "${more[@]}"
+      - name: What the emulator itself says
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"; rm -rf "$RUNNER_TEMP/logs/pc"
+          cp "$RUNNER_TEMP/emulator.log" "$RUNNER_TEMP/logs/" || true
+          { pgrep -af qemu-system | cut -c1-200 || echo 'no emulator runs any more'; free -m; df -h; } >"$RUNNER_TEMP/logs/runner.txt" 2>&1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: logs-${{ matrix.proof }}-api${{ matrix.api }}
+          path: ${{ runner.temp }}/logs
+          retention-days: 14
