@@ -173,9 +173,10 @@ test('a phone paired again under its key keeps one live row on both PCs', async 
 test('a member\'s PC may say that a phone of the same member left, and nothing more', async () => {
   const { a, b } = await company();
   const own = await pair(b);
+  await level(a, b); // so that the next phone gets a number of its own
   const boss = await pair(a);
   await level(a, b);
-  assert.deepEqual(phonesOf(a).sort((x, y) => x - y), [own, boss].sort((x, y) => x - y), 'both PCs know both phones');
+  for (const pc of [a, b]) assert.deepEqual(phonesOf(pc), [own, boss], ` knows both phones`);
 
   void b.pwa.revoke(row(b, own)!.id);
   await level(a, b);
