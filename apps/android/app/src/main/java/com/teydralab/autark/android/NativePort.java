@@ -33,7 +33,7 @@
 // {t:'phoneAudio', on, available, title, text} goes to every new page and as the answer (Settings › General); the page's
 // dictation with the switch on sends 'mix.start' {id} – Android's question for the take (PhoneAudioAsk), then the
 // microphone with other apps' sound (MixedMic) as 16 kHz mono PCM16, base64 little-endian, in 'mix.pcm' {id, data}
-// blocks, after 'mix.started' {id, phone, problem?} ('mix.failed' {id, problem} when the microphone did not open: the
+// blocks, after 'mix.started' {id, phone, problem?, mic?} ('mix.failed' {id, problem} when the microphone did not open: the
 // page records itself), 'mix.alone' {id, problem} when the phone's sound stops, 'mix.lost' {id} when the microphone does;
 // 'mix.stop' {id}, a newer 'mix.start' and a page that goes end it.
 // 19.12.2026 (the phone's screen in a call): 'screen.start' {id} – Android's question, then 'screen.started' {id} or 'screen.failed'
@@ -336,6 +336,7 @@ final class NativePort {
                 JSONObject started = new JSONObject().put("t", "mix.started").put("id", id).put("phone", source.phoneOn());
                 String line = PhoneAudioText.line(why);
                 if (line != null) started.put("problem", line);
+                if (source.name() != null) started.put("mic", source.name()); // told to the model that hears the take
                 send(started);
             } catch (JSONException ignored) { /* never for these values */ }
         };
@@ -414,7 +415,7 @@ final class NativePort {
      */
     void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor) {
         try {
-            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("clip", true).put("audioRoute", true).put("callPc", true).put("screenShare", true).put("leave", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT);
+            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("hearBest", true).put("clip", true).put("audioRoute", true).put("callPc", true).put("screenShare", true).put("leave", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT);
             if (pc != null) status.put("pc", pc);
             if (total > 0) status.put("online", online).put("total", total);
             status.put("dictationMic", true);
@@ -561,7 +562,7 @@ final class NativePort {
                 if (in.has("on") && in.optBoolean("set")) UsageCount.set(activity, in.optBoolean("on"));
                 sendUsage();
                 break;
-            case "hear": hear(text(in, "id"), text(in, "data"), text(in, "mime"), text(in, "language")); break;
+            case "hear": hear(text(in, "id"), text(in, "data"), text(in, "mime"), text(in, "language"), text(in, "prompt")); break;
             case "voice.live": voice(in.optBoolean("on"), text(in, "kind"), in.optBoolean("connected")); break;
             case "call.audioRoute": send(CallAudioRoute.set(activity, text(in, "route"))); break;
             case "call.audioRoutes": send(CallAudioRoute.message(activity, null)); break;
@@ -642,8 +643,9 @@ final class NativePort {
         listener.voiceLive(on, kind, connected);
     }
 
-    /** A dictation piece heard by the person's plan from this phone (a thread of its own); answered 'heard' by id. */
-    private void hear(String id, String data, String mime, String language) {
+    /** A dictation piece heard by the person's plan from this phone (a thread of its own); answered 'heard' by id. With a
+     *  `prompt` (2.1.114) the plan's hearing model writes the take's better words instead. */
+    private void hear(String id, String data, String mime, String language, String prompt) {
         if (id == null) return;
         UseLink link = UseLink.linked();
         if (link == null || data == null || data.length() > HEAR_CHARS) { send(message("heard", "id", id, "error", "missed")); return; }
@@ -651,9 +653,9 @@ final class NativePort {
             JSONObject answer;
             try {
                 byte[] audio = Base64.decode(data, Base64.DEFAULT);
-                answer = message("heard", "id", id, "text", link.hearing().hear(audio, mime, language));
+                answer = message("heard", "id", id, "text", prompt == null ? link.hearing().hear(audio, mime, language) : link.hearing().best(audio, mime, prompt));
             } catch (PlanHearing.Missed missed) {
-                Log.i(TAG, "dictation goes over the PC: " + missed.getMessage()); // a reason, never a value
+                Log.i(TAG, (prompt == null ? "dictation goes over the PC: " : "no better words from the plan: ") + missed.getMessage()); // a reason, never a value
                 answer = message("heard", "id", id, "error", "missed");
             } catch (InterruptedException stopped) {
                 Thread.currentThread().interrupt();
@@ -662,6 +664,7 @@ final class NativePort {
                 answer = message("heard", "id", id, "error", "missed");
             }
             send(answer);
+            if (prompt == null) try { link.hearing().upToDate(); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
         }, "autark-hear");
         worker.setDaemon(true);
         worker.start();

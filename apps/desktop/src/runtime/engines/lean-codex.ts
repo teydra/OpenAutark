@@ -3,7 +3,8 @@
 // Codex CLI itself talks to. Measured that day on one small routing question (gpt-6-luna, codex-cli 0.167): `codex exec`
 // 16,662 input tokens; `codex exec` with every tool, instruction block and feature switched off still 2,324; this request
 // 58 (instructions 19, input 37 and 2 more) – the body holds our system text and our input, nothing else. Images go as
-// input_image, documents (PDF, Office, text) as their extracted text, cut to QUESTION_FILES (media/question-files.ts).
+// input_image, documents (PDF, Office, text) as their extracted text, cut to QUESTION_FILES (media/question-files.ts). A
+// recording goes as input_audio (22.12.2026, voice/plan-hear.ts writes that request).
 // The endpoint is not documented by OpenAI. So this is only ever the preferred way, never the only one: without a plan
 // login that has quota left (routing/helper-default.ts helperPlans), and after any failure, the answer is `undefined`
 // and the caller goes on with the decisions model. The cost lock is checked before every request; no API key ever.
@@ -74,7 +75,7 @@ export interface LeanDeps {
 /** The effort sent: the asked one (default low) as near as the model supports it. */
 const leanEffort = (asked: Effort | undefined, model: ModelInfo): Effort => (nearestEffort(asked ?? 'low', model.efforts) ?? asked ?? 'low') as Effort;
 
-type Part = { type: 'input_text'; text: string } | { type: 'input_image'; image_url: string };
+type Part = { type: 'input_text'; text: string } | { type: 'input_image'; image_url: string } | { type: 'input_audio'; audio_url: string };
 
 const RANK: Record<ModelInfo['tier'], number> = { local: 0, small: 1, strong: 2, frontier: 3 };
 const newestFirst = (a: ModelInfo, b: ModelInfo) => b.model.localeCompare(a.model, 'en', { numeric: true });
@@ -161,7 +162,7 @@ export function leanLimits(headers: Pick<Headers, 'get'>, now: number): AccountL
 }
 
 /** One request on one plan login; a rejected login is refreshed once. Throws on every other end. */
-async function ask(s: LeanServices, account: Account, model: ModelInfo, body: string, signal: AbortSignal, deps: LeanDeps): Promise<Said> {
+export async function askLean(s: LeanServices, account: Account, model: ModelInfo, body: string, signal: AbortSignal, deps: LeanDeps): Promise<Said> {
   for (let attempt = 0; ; attempt++) {
     const login = (deps.readToken ?? readLoginToken)({ provider: account.provider, home: account.home ?? defaultHome('codex') });
     assertChargeAllowed(s.settings, s.accounts.get(account.id) ?? account, 'helper call', { now: s.clock.now(), model: model.model });
@@ -271,7 +272,7 @@ export async function leanCodex(s: LeanServices, call: LeanCall, deps: LeanDeps 
     if (timeout.aborted) break;
     try {
       const body = JSON.stringify(leanBody(clean, model, files));
-      const said = call.hedgeMs === undefined ? await ask(s, account, model, body, signal, deps) : await hedged((one) => ask(s, account, model, body, one, deps), call.hedgeMs, signal);
+      const said = call.hedgeMs === undefined ? await askLean(s, account, model, body, signal, deps) : await hedged((one) => askLean(s, account, model, body, one, deps), call.hedgeMs, signal);
       const answer: LeanAnswer = { ...said, modelId: model.id, effort: leanEffort(call.effort, model), efforts: model.efforts, ms: s.clock.now() - started };
       s.log.info('lean call', { purpose: call.purpose, model: model.id, ...answer.usage, files: files.length, ms: answer.ms });
       return answer;

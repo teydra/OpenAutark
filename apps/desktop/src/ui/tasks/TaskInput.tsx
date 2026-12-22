@@ -6,15 +6,17 @@
 // pwa/keyboard-paste.ts) or files dropped on it go with the line like the +'s files (22.12.2026; until then only the + took files).
 // Owns: the field's markup and its submit. Never: decides who does what or makes the tasks itself.
 
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
 import { choiceAfter, choiceAfterEdit, drop, pick, timesOf, usedPhrase, type KeyedPhrase } from '../../shared/model/task-line.ts';
 import { dayZone } from '../lib/day-store.ts';
 import { fitHeight } from '../lib/field/auto-height.ts';
+import { holdField } from '../chat/composer/take-targets.ts';
 import { MicCell } from '../lib/field/MicCell.tsx';
 import { agentName, isMobile, todoClock } from '../lib/store.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
 import { addLineFiles, FileChips, LinePlus } from './LineExtras.tsx';
+import { dropLineTakes, lineSounds } from './line-takes.ts';
 import { sendLine } from './page-actions.ts';
 import { isMine } from '../../shared/model/person-lists.ts';
 import { clearLine, lineOf, micKey, type PageScope } from './page-state.ts';
@@ -49,6 +51,7 @@ export function TaskInput(props: { scope: PageScope }) {
   const zone = dayZone.value;
   const phrases = timesOf(text, Date.now(), zone);
   const used = usedPhrase(phrases, line.choice.value);
+  useEffect(() => (field.current ? holdField(key, field.current) : undefined), [key]); // a take's better words leave its caret alone
   useLayoutEffect(() => {
     const el = field.current;
     if (!el) return;
@@ -71,8 +74,10 @@ export function TaskInput(props: { scope: PageScope }) {
     if (!line.text.peek().trim() && !line.files.peek().length) return false;
     setBusy(true);
     const [given0, files0] = [line.text.peek(), line.files.peek()];
-    const sent = await sendLine(given0, line.choice.peek(), files0);
+    const sound = await lineSounds(given0);
+    const sent = await sendLine(given0, line.choice.peek(), [...files0, ...sound.files], sound.marks);
     if (sent) {
+      if (!sent.keepFiles) dropLineTakes(given0);
       const others = sent.tasks.filter((task) => !isMine(task));
       setGiven(others.map((task) => `${task.title} → ${task.assigneeId ? agentName(task.assigneeId) : 'the team'}`).join(' · '));
       const [typed, files, choice] = [line.text.peek(), line.files.peek(), line.choice.peek()]; // a view switch may have let a new draft start meanwhile

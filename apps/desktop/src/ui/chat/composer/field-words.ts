@@ -5,6 +5,7 @@
 // Owns: that hand-over. Never: hears anything itself (voice.ts).
 
 import type { Attachment } from '../../../shared/model/chat.ts';
+import type { TakeFile } from '../../lib/dictation.ts';
 
 /** A line that keeps its field's recordings (uploaded ones) and takes late words, also while no field shows it. */
 export interface FieldKeep {
@@ -12,6 +13,8 @@ export interface FieldKeep {
   /** Its words are there: the recording is no longer needed. */
   drop(fileId: string): void;
   say(words: string): void;
+  /** 2.1.114: a take that was heard: `words` come into the line now, its sound is the line's (tasks/line-takes.ts). */
+  take(sound: TakeFile, words: string): void;
 }
 
 const keeps = new Map<string, FieldKeep>();

@@ -6,16 +6,23 @@
 // (the file word and a "could not" together), or an apology, offer or request around that – and sorts it in two:
 //   'model': only a model says it – Codex's own note, or such sentences together with what a person does not dictate
 //     (a list of audio formats, "as a text-based model", "the file you'd like me to transcribe", "die ich transkribieren
-//     soll"). The hearing way fails (listen-transcribe.ts spokenText), another account is asked once (listenWords), then
+//     soll"). The hearing way fails (spokenText), another account is asked once (listenWords), then
 //     the chain's next way (transcribe.ts); nothing of it is stored (hear-file.ts).
 //   'doubt': a person may say it too ("Ich kann den Anhang nicht öffnen. Bitte schick ihn mir nochmal."). It is never
 //     dropped on that guess alone: the chain's next way hears it again and its words win; when none does, these words are
 //     the text. A hearing again beside a fast transcript (retake.ts) keeps the fast one unless both say the same.
 // The phrasings cover German, English, French, Spanish, Italian, Portuguese and Dutch.
-// Owns: telling a hearing model's answer from a transcript, and the error it fails with. Never: changes a text.
+// Owns: telling a hearing model's answer from a transcript, and the error it fails with; shared, because the person's phone
+// checks its own hearing's answer the same way (2.1.114, ui/lib/dictation-direct.ts). Never: changes a text.
 
-import { WorkforceError } from '../../shared/errors.ts';
-import { spansFromInline } from '../../shared/voice/marks.ts';
+import { WorkforceError } from '../errors.ts';
+import { spansFromInline } from './marks.ts';
+
+/** What a hearing model answers when nobody speaks. */
+export const NO_SPEECH = '[no speech]';
+/** The error message of an answer that is no usable text (user-safe). */
+export const NO_TEXT = 'The transcription returned no usable text.';
+const MAX_TEXT = 100_000;
 
 /** The error message a hearing that answered about the recording fails with (user-safe). */
 export const NOT_A_TRANSCRIPT = 'The model answered about the recording instead of writing down its words.';
@@ -143,3 +150,20 @@ export const doubtedWords = (error: unknown): string | undefined => {
   const heard = (error as { heard?: unknown }).heard;
   return typeof heard === 'string' && heard ? heard : undefined;
 };
+
+/**
+ * A hearing model's answer as the transcript: '' for no speech, an error for an unusable one – 2.1.84: also for an answer
+ * about the recording instead of its words (answerKind). Beside `fast` (what a speech-to-text way heard)
+ * such an answer is the text only when both say the same. Without it, one only a model gives fails outright; one a person
+ * may say too fails carrying its words (doubtedWords), so that another way hears the recording again – and when none
+ * does, they are the text (transcribe.ts).
+ */
+export function spokenText(answer: string, fast?: string): string {
+  const text = answer.trim().replace(/^["“„']+|["”']+$/g, '').trim();
+  if (!text || text.toLowerCase() === NO_SPEECH) return '';
+  if (text.length > MAX_TEXT || text.includes('\0')) throw new WorkforceError('unavailable', NO_TEXT);
+  const kind = answerKind(text);
+  if (!kind) return text;
+  if (fast?.trim()) { if (saysTheSame(text, fast)) return text; throw notTranscriptError(); }
+  throw notTranscriptError(kind === 'doubt' ? text : undefined);
+}

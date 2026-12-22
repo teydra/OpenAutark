@@ -13,4 +13,7 @@ public interface MicSource {
 
     /** Why it could not start or was lost, a few words for the log; null: not known. */
     default String why() { return null; }
+
+    /** The microphone it hears, in words a hearing model can use ("Bluetooth headset (Buds2)"); null: not known. */
+    default String name() { return null; }
 }

@@ -42,7 +42,11 @@ export interface SpanMark { start: number; end: number; pct: number; alts: MarkA
 export interface Stamp { at: number; say: string }
 /** Who speaks from the character `at` on. */
 export interface Speaker { at: number; name: string }
-export interface TextMarks { uncertain?: SpanMark[]; dictated?: Array<{ start: number; end: number }>; stamps?: Stamp[]; speakers?: Speaker[] }
+/** Words spoken into a text that holds others too: one take. `file` (2.1.114) names its recording – in a sent line one of its
+ *  files, in a draft the take (ui/chat/composer/draft-takes.ts); a line from before it has none. `best`: the words are the
+ *  hearing model's already (the person's phone asked it, ui/lib/best-direct.ts), so no PC hears that recording again for them. */
+export interface DictatedSpan { start: number; end: number; file?: string; best?: true }
+export interface TextMarks { uncertain?: SpanMark[]; dictated?: DictatedSpan[]; stamps?: Stamp[]; speakers?: Speaker[] }
 export interface MarkedText { text: string; marks?: TextMarks }
 
 /** What a model that hears the recording may stamp: things heard in the voice or the room, the two impressions last. */
@@ -144,6 +148,8 @@ export function spansFromInline(heard: string): MarkedText {
   return marks ? { text, marks } : { text };
 }
 
+/** A dictated span's recording: a file's id or a draft take's, nothing else of a client's words. */
+const RECORDING = /^(?:held\/)?[\w-]{1,128}$/; // held/: a take of a draft no PC has yet (ui/lib/take-store.ts)
 const int = (value: unknown): value is number => Number.isSafeInteger(value);
 const percent = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : undefined);
 
@@ -183,7 +189,8 @@ export function cleanMarks(text: string, marks: unknown): TextMarks | undefined 
     const note = noteOf(span.note);
     return [{ start: span.start, end: span.end, pct: sure, alts, ...(note ? { note } : {}) }];
   }), text);
-  const dictated = inOrder(list(given.dictated).flatMap((span) => (int(span.start) && int(span.end) ? [{ start: span.start, end: span.end }] : [])), text);
+  const dictated = inOrder(list(given.dictated).flatMap((span): DictatedSpan[] => (int(span.start) && int(span.end)
+    ? [{ start: span.start, end: span.end, ...(typeof span.file === 'string' && RECORDING.test(span.file) ? { file: span.file } : {}), ...(span.best === true ? { best: true } : {}) }] : [])), text);
   const stamps = list(given.stamps).flatMap((stamp): Stamp[] => {
     const say = stampSay(stamp.say);
     return say && int(stamp.at) && stamp.at >= 0 && stamp.at <= text.length && !splits(text, stamp.at) ? [{ at: stamp.at, say }] : [];

@@ -49,7 +49,7 @@ export function deleteMessage(core: ChatCore, message: Message, by: string): voi
 
 /** An unnamed room (never the default 1:1) still titled by `was`, its first human line's words, takes that line's new words,
  * once it is deleted the next one's (never a call line's, as chat/service.ts send): no header keeps deleted words. */
-function retitle(core: ChatCore, message: Message, was: string): void {
+export function retitle(core: ChatCore, message: Message, was: string): void {
   const chat = core.convs.get(message.conversationId);
   if (!chat || chat.titleNamed || chat.settings.direct || message.authorKind !== 'human' || message.kind !== 'text' || chat.title !== deriveTitle(was)) return;
   const row = core.s.db.get<{ id: string; seq: number }>(`SELECT id, seq FROM messages WHERE conversation_id = ? AND author_kind = 'human' AND kind = 'text' ORDER BY seq LIMIT 1`, [chat.id]);
