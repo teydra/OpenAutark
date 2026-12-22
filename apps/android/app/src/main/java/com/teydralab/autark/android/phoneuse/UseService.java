@@ -705,31 +705,43 @@ public final class UseService extends AccessibilityService {
         canvas.drawColor(android.graphics.Color.BLACK);
         android.graphics.Paint smooth = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
         for (BubbleCapture.App app : screen.apps) {
-            AtomicReference<Bitmap> shot = new AtomicReference<>();
-            AtomicReference<ShotFail> refused = new AtomicReference<>(ShotFail.of(ShotFail.Why.TIMEOUT));
-            CountDownLatch done = new CountDownLatch(1);
-            takeScreenshotOfWindow(app.id, getMainExecutor(), new TakeScreenshotCallback() {
-                @Override public void onSuccess(ScreenshotResult result) {
-                    try (android.hardware.HardwareBuffer buffer = result.getHardwareBuffer()) {
-                        Bitmap hardware = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
-                        if (hardware != null) shot.set(hardware.copy(Bitmap.Config.ARGB_8888, false));
-                    } catch (RuntimeException error) {
-                        refused.set(ShotFail.of(ShotFail.Why.REFUSED, error.getClass().getName()));
-                    } finally { done.countDown(); }
-                }
-                @Override public void onFailure(int code) { refused.set(ShotFail.refused(code)); done.countDown(); }
-            });
-            done.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 5_000), TimeUnit.MILLISECONDS);
-            Bitmap one = shot.get();
-            if (one == null) {
-                if (refused.get().why == ShotFail.Why.PROTECTED && screen.apps.size() > 1) continue; // that app allows no picture: black, as in Android's own
-                throw refused.get();
+            Bitmap one;
+            try { one = alone(app, deadline); }
+            catch (ShotFail no) {
+                if (no.why == ShotFail.Why.PROTECTED && screen.apps.size() > 1) continue; // that app allows no picture: black, as in Android's own
+                if (no.why == ShotFail.Why.PROTECTED) throw no;
+                Thread.sleep(AGAIN_MS); // Android has no picture yet of a window that has just come or moved
+                one = alone(app, deadline);
             }
             if (!app.shaped(one.getWidth(), one.getHeight())) throw ShotFail.of(ShotFail.Why.TWO_APPS, "picture " + one.getWidth() + "x" + one.getHeight()
                     + " of " + (app.right - app.left) + "x" + (app.bottom - app.top));
             canvas.drawBitmap(one, null, new Rect(app.left, app.top, app.right, app.bottom), smooth);
         }
         return whole;
+    }
+
+    private static final long AGAIN_MS = 400; // over the 333 ms Android wants between two pictures
+
+    /** API 34+: the picture of one app's window. */
+    @android.annotation.TargetApi(34)
+    private Bitmap alone(BubbleCapture.App app, long deadline) throws ShotFail, InterruptedException {
+        AtomicReference<Bitmap> shot = new AtomicReference<>();
+        AtomicReference<ShotFail> refused = new AtomicReference<>(ShotFail.of(ShotFail.Why.TIMEOUT));
+        CountDownLatch done = new CountDownLatch(1);
+        takeScreenshotOfWindow(app.id, getMainExecutor(), new TakeScreenshotCallback() {
+            @Override public void onSuccess(ScreenshotResult result) {
+                try (android.hardware.HardwareBuffer buffer = result.getHardwareBuffer()) {
+                    Bitmap hardware = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
+                    if (hardware != null) shot.set(hardware.copy(Bitmap.Config.ARGB_8888, false));
+                } catch (RuntimeException error) {
+                    refused.set(ShotFail.of(ShotFail.Why.REFUSED, error.getClass().getName()));
+                } finally { done.countDown(); }
+            }
+            @Override public void onFailure(int code) { refused.set(ShotFail.refused(code)); done.countDown(); }
+        });
+        done.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 5_000), TimeUnit.MILLISECONDS);
+        if (shot.get() == null) throw refused.get();
+        return shot.get();
     }
 
     /** API 34+ only. A window image omits other windows, including keyboard, panel and system UI. Never
@@ -790,11 +802,6 @@ public final class UseService extends AccessibilityService {
         return -1;
     }
 
-    /** The same, asked of Android anew: its own copy of the window list can still hold a keyboard that went. */
-    boolean keyboardNow() {
-        if (Build.VERSION.SDK_INT >= 33) clearCache();
-        return keyboardVisible();
-    }
 
     /** A finger's short press at (x, y) – what the person's own tap does, in every app. `onTodo` (bubble_tap): the to-do
      *  button takes it; the app's field under that point is then no target for typing. */

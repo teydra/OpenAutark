@@ -1079,7 +1079,7 @@ final class TodoButton {
     private void unanswered() {
         if (answer == null || !answer.waiting()) return;
         answer.done();
-        if (over != null && service.keyboardNow()) return; // the person types in the app: a key is a touch beside the panel too
+        if (over != null && service.keyboardVisible()) return; // the person types in the app: a key is a touch beside the panel too
         fold();
     }
 

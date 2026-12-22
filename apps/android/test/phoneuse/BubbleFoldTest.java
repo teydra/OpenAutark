@@ -97,7 +97,7 @@ public final class BubbleFoldTest {
         // a tap beside the panel reaches the app below; the panel stays when a button there took it, else it folds (BubbleAnswerTest)
         check(part(button, "@Override public boolean outside(float x, float y) {", "@Override public void keyboard(").contains("if (look != Look.PANEL) return false;\n            if (camera != null && camera.covers(x, y)) return true;\n            cameraOff();\n            beside();\n            return true;"), "a tap beside asks the app below, one on the camera's preview stays the camera's");
         check(part(button, "private void beside() {", "private void answered()").contains("!standOver())) { fold(); return; }"), "a panel that cannot go on over the app folds");
-        check(part(button, "private void unanswered() {", "private void answered()").contains("if (over != null && service.keyboardNow()) return;"), "typing in the app below never folds it");
+        check(part(button, "private void unanswered() {", "private void answered()").contains("if (over != null && service.keyboardVisible()) return;"), "typing in the app below never folds it");
         check(typing.contains("if (owner == null || !owner.outside(event.getRawX(), event.getRawY())) finish();") &&typing.contains("FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH"), "the outside touch goes to the owner and on to the app");
         check(panel.contains("if (folding != null) return true;"), "a folding panel takes no tap");
         String fold = part(button, "private void fold() {", "private void collapse() {");
