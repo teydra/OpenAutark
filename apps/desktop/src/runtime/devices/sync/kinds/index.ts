@@ -13,6 +13,7 @@ import { areaKind } from './area.ts';
 import { browserKind } from './browser.ts';
 import { calendarNoticedKind } from './calendar-noticed.ts';
 import { calendarWriterKind } from './calendar-writer.ts';
+import { callsClearedKind } from './calls-cleared.ts';
 import { filesKind, type FileOptions } from './files.ts';
 import { folderKinds } from './folders.ts';
 import { homeKind, type HomeOptions } from './home.ts';
@@ -37,7 +38,7 @@ export function syncKinds(s: RuntimeServices, numbers: Numbers, options: KindOpt
     ...(has('secrets') ? [secretKind(s)] : []),
     ...(has('settings') ? [settingsKind(s)] : []),
     ...(has('paths') ? [tabsKind(s)] : []),
-    calendarWriterKind(s), calendarNoticedKind(s),
+    calendarWriterKind(s), calendarNoticedKind(s), callsClearedKind(s),
     modelRequestKind(s),
     ...(has('accounts') ? [readingsKind(s), loginsKind(s, options.logins)] : []),
     ...(has('paths') ? [filesKind(s, options.files), homeKind(s, numbers, options.home)] : []),

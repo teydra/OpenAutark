@@ -35,7 +35,7 @@ public final class AiConsent {
         "usage.list", "work.state",
         // marks, stopping, hanging up, removing
         "chats.archive", "chats.delete", "chats.markRead", "chats.unarchive", "ui.opened", "tabs.set",
-        "calls.decline", "calls.end", "computer.stop", "messages.delete", "messages.stop", "runs.cancel", "splits.stop", "work.stop",
+        "calls.clear", "calls.decline", "calls.end", "computer.stop", "messages.delete", "messages.stop", "runs.cancel", "splits.stop", "work.stop",
         "browser.unsubscribe", "media.delete", "tasks.delete", "todos.remove", "todos.snooze", "todos.stopRepeating",
         "accounts.logout", "accounts.remove", "privacy.purgeProviderHistory",
     ]
