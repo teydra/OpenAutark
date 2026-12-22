@@ -62,8 +62,8 @@
    ]
   },
   "prompts/work-done.md": {
-   "v": 6,
-   "sha256": "1dd3ca9efcc52a80036d67f6115deb89840048492547193efe6a5368d5b0c8ea",
+   "v": 7,
+   "sha256": "bf40bbc563d13a270b700d73b1262ce753c2416ec814b640052d5ec2651dd3b2",
    "minApp": "0.3.75"
   },
   "prompts/work-handing-over.md": {
@@ -277,8 +277,8 @@
    ]
   },
   "skills/autark/doctor.md": {
-   "v": 2,
-   "sha256": "16b83f1b5f786dcee7280b8aa46d33be711273e5b0a6a77f5e3e43599140481d",
+   "v": 3,
+   "sha256": "8ac73fcbdb0821d68d77ec39bb548f7cbbd29eddbb11c3d4c9b5261f986c0ca0",
    "minApp": "0.3.75",
    "uses": [
     "accounts.sign_in",
