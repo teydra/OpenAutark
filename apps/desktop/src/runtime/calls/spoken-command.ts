@@ -40,7 +40,7 @@ const REQUEST = 'No command: a request, task or message for the agents';
 const SEND = 'Send: the request before is complete, the last words only tell the phone to send it to Autark or make it a task';
 const STOP = 'Stop: the last word tells the phone to drop all of it';
 const QUESTION = 'What do the last words ask the phone for?';
-const INSTRUCTIONS = 'The person spoke the words below to their phone after its wake word; a speech recognizer wrote them down, so names and command words may be misspelled ("Kruft Thomas an" is "Ruf Thomas an", "Send to Orta" is "Send to Autark", "Abwischen" alone is "Abbrechen"). Pick the chat they want to call or the meeting they want to join: an agent they name, a group they name or describe (e.g. "the programmers"), a meeting room. Pick the request when they want something done and a person or a command word is only part of it ("call Thomas back tomorrow and send him the offer", "write the offer and send it to the customer"). After a longer request a call counts only when it is plainly a new thought said to the phone. Pick "not finished" when the sentence plainly breaks off. Answer none when you would have to guess between two chats: calling the wrong person is worse than asking.';
+const INSTRUCTIONS = 'The person spoke to their phone after its wake word; a speech recognizer wrote it down, so names and command words may be misspelled ("Kruft Thomas an" is "Ruf Thomas an", "Send to Orta" is "Send to Autark", "Abwischen" is "Abbrechen"). Pick the chat they want to call or the meeting they want to join: an agent they name, a group they name or describe (e.g. "the programmers"), a meeting room. Pick the request when they want something done and a person or a command word is only part of it ("call Thomas back tomorrow and send him the offer", "write the offer and send it to the customer", "when that is done, call Thomas and tell him"). Last words that are nothing but a command, in a sentence of their own, are said to the phone, whatever was dictated before them: "Call Thomas." is that call, "Abwischen." is Stop. Pick "not finished" when the sentence plainly breaks off. Answer none when you would have to guess between two chats: calling the wrong person is worse than asking.';
 /** The names said as whole words, by their sound: each target with where its name stands. */
 function heardNames(said: readonly string[], targets: readonly CallTarget[]): { target: CallTarget; from: number; count: number }[] {
   const sounds = said.map(soundOf);
@@ -101,7 +101,7 @@ export async function spokenCommand(s: S, input: SpokenInput, chats: readonly Co
   const may = mayMean(last, names);
   if (!(short && (wants || hits.length || input.final)) && !may.call && !may.send && !may.stop) return rest;
   const request = beforeSend(words);
-  const context = short ? `The person said: "${words}"` : `The person said: "${(end.before || words).slice(-CONTEXT_CHARS)}"\nTheir last words: "${end.before ? end.last : last.join(' ')}"`;
+  const context = end.before ? `The person said: "${end.before.slice(-CONTEXT_CHARS)}"\nTheir last words: "${end.last}"` : `The person said: "${words.slice(-CONTEXT_CHARS)}"`;
   const answer = await judged(s, context, all, [...(may.send && request ? [SEND] : []), ...(may.stop ? [STOP] : []), REQUEST, ...(input.final ? [] : [UNFINISHED])]);
   if (answer.sure && answer.other === SEND) return { kind: 'send', text: request };
   if (answer.sure && answer.other === STOP) return { kind: 'stop' };

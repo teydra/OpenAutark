@@ -17,6 +17,9 @@ const SOUND_NEAR = 3;
 /** A chat's name this close to the word is meant instead ("Otto", "Olta" for "Orta"; not yet "Anna"). */
 const NAME_NEAR = 4;
 
+/** "Oh no cancel": a sentence that may be the stop word's. A longer one that ends with it is a request ("… and if it fails, stop"). */
+const STOP_WORDS = 3;
+
 const STOP = new Set(['stop', 'stopp', 'abbrechen', 'abbruch', 'cancel']);
 const CALL = new Set(['call', 'ring', 'phone', 'dial', 'ruf', 'rufe', 'ruft', 'anrufen', 'anruf', 'telefonieren', 'telefonier', 'telefoniere']);
 /** "I want to talk to Thomas": a call when nothing else is said; "talk to Thomas about it" is a request. */
@@ -154,6 +157,6 @@ export function mayMean(last: readonly string[], names: readonly string[]): { ca
   return {
     call: last.some((word) => CALL.has(word) || JOIN.has(word) || TALK.has(word)),
     send: last.some((word) => SEND_WORD.test(word)) || TASK.test(end) || soundsAutark(end, names, SOUND_NEAR),
-    stop: STOP.has(end) || (last.length === 1 && STOP_LIKE.test(end)),
+    stop: (last.length <= STOP_WORDS && STOP.has(end)) || (last.length === 1 && STOP_LIKE.test(end)),
   };
 }

@@ -179,6 +179,7 @@ test('a command word at the end of a longer dictation: the model alone decides w
   const stop = 'Schreib dem Team, dass ich morgen später komme. Abwischen.';
   assert.deepEqual(await read(stop, picks('Stop:')), { kind: 'stop' });
   assert.deepEqual(await read(stop, picks('No command')), { kind: 'more' });
+  assert.deepEqual(await read('Mach den Server jeden Abend um zehn aus und wenn etwas nicht geht, dann ist stop'), { kind: 'more' }, 'part of the request: nobody is asked, nothing dropped');
   const { s, asked } = services(picks('No command'));
   await spokenCommand(s, { words: call }, chats, new Set());
   assert.ok(asked[0].context?.endsWith('Their last words: "Call Thomas."'), asked[0].context);
