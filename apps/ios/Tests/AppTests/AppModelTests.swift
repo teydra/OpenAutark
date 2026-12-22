@@ -18,11 +18,15 @@ final class AppModelTests: XCTestCase {
     private func waitForDetailed(_ what: String, seconds: Double, detail: (() -> String)?, _ condition: () -> Bool) async {
         let start = Date()
         let end = start.addingTimeInterval(seconds)
-        while Date() < end {
+        var looks = 0
+        while true {
+            let last = Date() >= end // the last look comes after the time is up: a machine that stood still meanwhile says nothing about the app
+            looks += 1
             if condition() { NSLog("AUTARKTEST %@ after %.1f s", what, Date().timeIntervalSince(start)); return }
+            if last { break }
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
-        XCTFail("timed out waiting for \(what)" + (detail.map { " – " + $0() } ?? ""))
+        XCTFail("timed out waiting for \(what) (\(looks) looks in \(Int(Date().timeIntervalSince(start))) s)" + (detail.map { " – " + $0() } ?? ""))
     }
 
     private let company = FakeCompany()
@@ -216,7 +220,7 @@ final class AppModelTests: XCTestCase {
         model.showCode()
         model.typed = company.companyId
         model.connectTyped()
-        await waitFor("the code") { model.waiting.code != nil }
+        await waitForDetailed("the code", seconds: 20, detail: { "\(model.screen), \(model.waiting.line), \(model.message)" }) { model.waiting.code != nil }
         model.backFromLevel()
         XCTAssertEqual(model.screen, .code)
     }
@@ -228,7 +232,7 @@ final class AppModelTests: XCTestCase {
         model.showCode()
         model.typed = company.companyId
         model.connectTyped()
-        await waitFor("the code") { model.waiting.code != nil }
+        await waitForDetailed("the code", seconds: 20, detail: { "\(model.screen), \(model.waiting.line), \(model.message)" }) { model.waiting.code != nil }
         w.pc.remote.decision.complete(false)
         await waitFor("back on the code level") { model.screen == .code }
         XCTAssertEqual(model.message, "The person declined on the other device.")

@@ -367,6 +367,7 @@ stubs = {
         private WebMessagePort port;
         private int syncGeneration;
         private Object view, routeWatch;
+        private String ridden;
         private boolean voice;
         /** What the page was told, in order. */
         final java.util.List<String> sent = new java.util.ArrayList<>();

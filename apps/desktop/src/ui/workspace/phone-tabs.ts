@@ -9,7 +9,7 @@
 // the phone. 16.11.2026: a page that has to run on the PC – a sign-in whose answer returns to the PC's own address (Google
 // Calendar, an app's OAuth) – opens in the PC's pane (side.open, shown there at once) and this phone's pane sheet opens on it
 // (openInPcPane), so the person finishes it from the phone. A page the runtime itself already opened there for the phone (a
-// plan sign-in, accounts.* – rpc/handlers/providers.ts openOnPc) only opens the sheet (showOpenedOnPc), never a second tab.
+// plan sign-in, accounts.* – rpc/handlers/sign-ins.ts openOnPc) only opens the sheet (showOpenedOnPc), never a second tab.
 // 18.11.2026: a person's device (a colleague, scope 'person') reads the same way only the websites shared in the areas of
 // its chats (people/rpc-pane.ts) – 21.11.2026 also an agent's own browser it put there; they come into its own spaces
 // (withShared, always as the PC has them now) and nothing goes back.

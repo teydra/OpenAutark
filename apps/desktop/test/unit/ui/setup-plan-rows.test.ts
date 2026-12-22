@@ -45,7 +45,7 @@ const STUBS: Record<string, string> = {
   'lib/platform.ts': empty('openExternal'),
   'lib/limits.ts': empty('quotaLabel'),
   'onboarding/sign-in-link.tsx': empty('SignInLink'),
-  'settings/away-sign-in.ts': empty('openAwaySignIn'),
+  'settings/away-sign-in.ts': empty('openAwaySignIn', 'awayAsk'),
   'settings/account-actions.ts': empty('signInStarted'),
   // the one inline form, a plan login's row with its "+ API key" and a first-run key row with Enter again: just what ModelSetup hands them
   'settings/account-forms.tsx': `import { h } from 'preact';
@@ -54,7 +54,6 @@ const STUBS: Record<string, string> = {
     export const AccountRow = (p) => h('div', { class: 'account-row' }, p.account.label, p.onAddKey && h('button', { class: 'add-key', onClick: p.onAddKey }, '+ API key'));`,
   'settings/ConnectionRow.tsx': `import { h } from 'preact';
     export const ConnectionRow = (p) => h('div', { class: 'connection-row' }, p.account.label, h('button', { class: 'enter-again', onClick: () => p.onAgain({ kind: 'api', service: 'openai' }) }, 'Enter again'));`,
-  'settings/SignInSheet.tsx': empty('SignInSheet'),
 };
 
 const bundle = await build({

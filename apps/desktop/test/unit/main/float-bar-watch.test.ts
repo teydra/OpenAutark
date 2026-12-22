@@ -43,8 +43,10 @@ function clock() {
 
 type Health = 'well' | 'hung' | 'dead';
 
-function rig(options: { kept?: FloatPlace; loads?: Array<'well' | 'never' | 'refused'>; keys?: boolean[]; closing?: () => boolean } = {}) {
+function rig(options: { kept?: FloatPlace; loads?: Array<'well' | 'never' | 'refused'>; keys?: boolean[]; closing?: () => boolean; mac?: boolean } = {}) {
   const time = clock();
+  let made: any = null; // the window's options
+  const spaces: unknown[][] = [];
   const log: string[] = [];
   const did = { loads: 0, crashes: 0, top: 0, shown: 0, painted: 0, destroyed: 0, registered: 0, unregistered: 0 };
   const focusable: boolean[] = [];
@@ -73,7 +75,7 @@ function rig(options: { kept?: FloatPlace; loads?: Array<'well' | 'never' | 'ref
   });
   const win = Object.assign(new EventEmitter(), {
     webContents: contents,
-    setContentProtection: () => {}, setVisibleOnAllWorkspaces: () => {}, setFocusable: (on: boolean) => { focusable.push(on); }, focus: () => {},
+    setContentProtection: () => {}, setVisibleOnAllWorkspaces: (...how: unknown[]) => { spaces.push(how); }, setFocusable: (on: boolean) => { focusable.push(on); }, focus: () => {},
     setAlwaysOnTop: (_on: boolean, level?: string) => { did.top++; levels.push(level); }, isAlwaysOnTop: () => true, getBounds: () => bounds, setBounds: (rect: Rect) => { bounds = rect; },
     show: () => { visible = true; did.shown++; }, showInactive: () => { visible = true; did.shown++; }, hide: () => { visible = false; },
     isVisible: () => visible, isDestroyed: () => did.destroyed > 0, destroy: () => { did.destroyed++; },
@@ -93,7 +95,7 @@ function rig(options: { kept?: FloatPlace; loads?: Array<'well' | 'never' | 'ref
     after: time.after, primaryArea: () => area, log: (line) => { log.push(line); },
   };
   const opened = openFloatBar({
-    BrowserWindow: function FakeWindow() { return win; } as unknown as FloatElectron['BrowserWindow'],
+    BrowserWindow: function FakeWindow(given: unknown) { made = given; return win; } as unknown as FloatElectron['BrowserWindow'],
     fromPartition: () => ({
       setPermissionRequestHandler: () => {}, setPermissionCheckHandler: () => {}, setDevicePermissionHandler: () => {},
       webRequest: { onBeforeRequest: () => {} }, protocol: { handle: () => {} },
@@ -104,11 +106,11 @@ function rig(options: { kept?: FloatPlace; loads?: Array<'well' | 'never' | 'ref
       unregister: () => { did.unregistered++; shortcut = null; },
     },
   }, {
-    ...deps, ...(options.closing ? { closing: options.closing } : {}),
+    ...deps, ...(options.closing ? { closing: options.closing } : {}), mac: options.mac ?? false,
     kill: (pid) => { assert.equal(pid, 4242); did.crashes++; health = 'dead'; stands = false; setImmediate(() => contents.emit('render-process-gone', {}, { reason: 'killed', exitCode: 9 })); },
   });
   return {
-    ...opened, time, log, did, drawn, screen, win, contents, focusable, levels,
+    ...opened, made: () => made, spaces, time, log, did, drawn, screen, win, contents, focusable, levels,
     sick: (how: Health) => { health = how; stands = how !== 'well'; if (how === 'well') for (const answer of asked.splice(0)) answer(); }, well: () => health === 'well',
     killed: (reason = 'killed') => { health = 'dead'; contents.emit('render-process-gone', {}, { reason, exitCode: 1 }); },
     displays: (next: Rect, event = 'display-metrics-changed') => { area = next; screen.emit(event, {}, {}, ['workArea']); },
@@ -126,6 +128,31 @@ test('20.12.2026 R25: the button stays on top at a level above the taskbar, and 
   assert.deepEqual(r.focusable, [], 'setFocusable(false) made Chromium eat every button-down (MA_NOACTIVATEANDEAT)');
   assert.ok(r.levels.length >= 4, 'each show asserts the top place again');
   assert.ok(r.levels.every((level) => level === 'pop-up-menu'), `'floating' sits behind the taskbar on Windows: ${r.levels.join()}`);
+});
+
+test('macOS: a panel over other apps\' full screen, and Autark\'s Dock icon stays; elsewhere as before', () => {
+  const mac = rig({ mac: true });
+  assert.equal(mac.made().type, 'panel');
+  assert.deepEqual(mac.spaces, [[true, { visibleOnFullScreen: true, skipTransformProcessType: true }]]);
+  const other = rig();
+  assert.equal('type' in other.made(), false);
+  assert.deepEqual(other.spaces, [[true, undefined]]);
+});
+
+test('a click on the icon while the bubble is out: it comes to the front, onto a screen, and pulses once', async () => {
+  const r = rig();
+  await r.time.pass(10);
+  const { shown, top } = r.did;
+  r.put({ x: 5000, y: 300, width: DOT, height: DOT }); // where no screen is any more
+  r.bar.handle('press');
+  await r.time.pass(10);
+  assert.equal(r.did.shown, shown + 1);
+  assert.equal(r.did.top, top + 1);
+  assert.deepEqual([r.drawn.at(-1).look, r.drawn.at(-1).here], ['dot', true]);
+  assert.ok(r.bounds().x + DOT <= WIDE.width, `on the screen: ${r.bounds().x}`);
+  r.bar.setCall({ conversationId: 'ch_a', title: 'Konrad' });
+  await r.time.pass(10);
+  assert.equal(r.drawn.at(-1).here, undefined, 'the next drawing has no pulse');
 });
 
 const HUNG = PING_EVERY_MS + 2 * PING_MS + againIn(1, PACE.page) + 10; // the next ping, two answers that never come, and the ended process is gone
