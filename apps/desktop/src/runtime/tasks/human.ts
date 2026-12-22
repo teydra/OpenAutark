@@ -7,7 +7,8 @@
 // stored on its row. Every ```app todo=true fence of an agent becomes a to-do (ingestApps, same key), finished by the
 // app's wf.complete; its stored files ride on the answer, the rest are released (app-files.ts). In a chat with people an
 // agent's ask goes to the human who wrote last. A security request's to-do is answered by the security service; one
-// another PC holds is answered there. tasks.add {ask} posts its asker's line and anchors to it (postAsk); a block with
+// another PC holds is answered there. What an agent asks of a person (tasks.save) is its asker's line too, with or without
+// a widget, and anchors to it (postAsk); a block with
 // neither question nor context is no to-do; at start every open agent ask without a line gets one (quiet).
 // Owns: those flows. Never: puts agent work on the list.
 
@@ -16,8 +17,10 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { APP_TODO_TITLE, appTodoWidget, appWidgetOf } from '../../shared/blocks/app-todo.ts';
 import { askProblem, becomesTodo, deadlineAnswer, isImportantAsk, type UiBlock } from '../../shared/blocks/catalog.ts';
 import { appTodosOf, textOutsideBlocks, uiBlocksOf } from '../../shared/blocks/parse.ts';
+import { blockId } from '../../shared/blocks/validate.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { isFinished, type Task, type TaskView } from '../../shared/model/tasks.ts';
+import { isHumanActor } from '../../shared/model/people.ts';
 import { ringAt } from '../../shared/model/day-settings.ts';
 import { dayZone, daySettings } from '../day/clock.ts';
 import type { TaskService } from '../contracts.ts';
@@ -25,7 +28,7 @@ import type { TaskServiceImpl } from './service.ts';
 import { answerText, oneLine } from '../../shared/blocks/answer-text.ts';
 import { answerFiles, fileNames } from './answer-files.ts';
 import { releaseAppFiles } from './app-files.ts';
-import { authorOf, evidenceFor, postAnswer } from './answer-receipt.ts';
+import { askerOf, evidenceFor, postAnswer } from './answer-receipt.ts';
 import { blockTodo } from './block-todo.ts';
 import { threadOf } from './thread.ts';
 import { declineFrom, declineTodo } from './decline.ts';
@@ -44,6 +47,8 @@ import { toTask } from '../../shared/model/from-row.ts';
 const DAY_MS = 86_400_000;
 /** The context a chat block's to-do keeps from its message (A3 rule 2). */
 const NOTES_MAX = 1000;
+/** Two Dones on a repeating to-do within this are one tap (each tap has its own clientId, and the row stays open). */
+const DOUBLE_TAP_MS = 5_000;
 
 /** A chat block's notes: its `why`, then the message's text outside its blocks – at most NOTES_MAX characters. */
 function askNotes(block: UiBlock, around: string): string {
@@ -53,6 +58,28 @@ function askNotes(block: UiBlock, around: string): string {
 }
 
 type AskLineDeps = Pick<RuntimeServices, 'db' | 'chats' | 'tasks'> & Partial<Pick<RuntimeServices, 'org' | 'log'>>;
+
+/** The ask's block id as a message's reader gives it back: a task's number 2.1.2 is read as "2-1-2" (22.12.2026: compared as written, no ask of a company with numbered tasks got its line). */
+const blockIdOf = (task: Task, widget: UiBlock): string => blockId(typeof widget.id === 'string' && widget.id ? widget.id : task.id);
+
+/** The asker's words for a to-do: its notes over the ask's block, or its title over its notes (22.12.2026, 2.1.103: a plain to-do is a line too). Undefined for a widget no message can carry. */
+function askBody(task: Task): string | undefined {
+  const notes = task.notes.trim();
+  if (!task.widget) return [`**${task.title}**`, notes].filter(Boolean).join('\n\n');
+  const id = blockIdOf(task, task.widget);
+  const fence = `\`\`\`ui\n${JSON.stringify({ ...task.widget, id }, null, 2)}\n\`\`\``;
+  // notes that would swallow the block (an open fence in them) stay on the to-do
+  return [[notes, fence].filter(Boolean).join('\n\n'), fence].find((body) => uiBlocksOf(body).some((item) => item.block.id === id));
+}
+
+/** 22.12.2026 (2.1.103): the chat is the one place a person reads a to-do, so new words of an agent for it go into the line postAsk wrote (marked "edited"); a person's rename leaves the agent's words as they are. */
+export function renewAsk(s: Pick<RuntimeServices, 'chats'>, before: Task, task: Task, by: string): void {
+  if ((before.title === task.title && before.notes === task.notes) || isHumanActor(by) || !task.messageId || isFinished(task.status)) return;
+  const line = s.chats.message(task.messageId);
+  // a line the agent wrote itself keeps its words, also one that asks again in the to-do's room: only chat.send's lines name their level (agents/chat-line.ts)
+  const body = line?.taskId === task.id && line.meta.level === undefined ? askBody(task) : undefined;
+  if (line && body) s.chats.edit(line.id, body, line.authorId);
+}
 
 /**
  * A3 rule 1 (04.12.2026): an ask always has a line in a room. The ask `taskId` an agent made with tasks.add {ask} (a
@@ -69,21 +96,18 @@ export function postAsk(s: AskLineDeps, taskId: string, by: string, runId?: stri
   if (typeof t.mutate !== 'function') return undefined; // a task service without rows of its own: nothing to anchor
   try {
     const task = t.repo.get(taskId);
-    if (!task?.widget || task.messageId || task.assigneeKind !== 'human') return undefined;
-    const block: UiBlock = { ...task.widget, id: typeof task.widget.id === 'string' && task.widget.id ? task.widget.id : task.id };
-    const fence = `\`\`\`ui\n${JSON.stringify(block, null, 2)}\n\`\`\``;
-    const stands = (body: string) => uiBlocksOf(body).some((item) => item.block.id === block.id);
-    const full = [task.notes.trim(), fence].filter(Boolean).join('\n\n');
-    const body = stands(full) ? full : fence; // notes that would swallow the block (an open fence in them) stay on the to-do
-    if (!stands(body)) return undefined; // a widget no message can carry (logged below as not posted)
+    if (!task || task.messageId || task.assigneeKind !== 'human') return undefined;
+    const body = askBody(task);
+    if (!body) return undefined;
     const room = threadOf(s, task.id, by).id;
-    const message = s.chats.send({
-      conversationId: room, body, authorId: by, authorKind: 'agent', taskId: task.id, priority: 'normal', silent: options.quiet === true, ...(runId ? { runId } : {}),
+    const message = s.chats.send({ // a plain to-do's line is silent: tellGiven rings for it
+      conversationId: room, body, authorId: by, authorKind: 'agent', taskId: task.id, priority: 'normal', silent: !task.widget || options.quiet === true, ...(runId ? { runId } : {}),
+      ...(options.quiet ? { deliver: false } : {}), // 22.12.2026: the repair writes every old to-do's line at once – an @name in old notes rings nobody and wakes no agent
     });
     // Only the message is kept: it names its room (the task's own or its quest's – roomOf). The row's chat stays unset – a
     // task never lives in a chat (create.ts), and one whose chat were its own room would name itself without end.
     t.emit(t.mutate(task.id, (draft) => {
-      if (draft.widget) draft.widget = { ...draft.widget, id: block.id };
+      if (draft.widget) draft.widget = { ...draft.widget, id: blockIdOf(draft, draft.widget) };
       draft.messageId = message.id;
     }));
     return message;
@@ -188,7 +212,8 @@ export class HumanTodos {
     if (!task && input.messageId && input.blockIndex !== undefined) task = blockTodo(s, input.messageId, input.blockIndex);
     if (input.taskId && !task) throw new WorkforceError('not_found', 'To-do not found.', { details: { taskId: input.taskId } });
     if (!task && !input.messageId) throw new WorkforceError('bad_request', 'An answer needs a taskId or a messageId.');
-    if (task?.status === 'done' && task.result?.answer !== undefined) return this.t.views([task])[0]; // double answer
+    if (task && isFinished(task.status) && task.result?.answer !== undefined) return this.t.views([task])[0]; // a second tap, or another device's: the first answer stands
+    if (task?.ledger.repeat && input.by !== SYSTEM_ID && s.clock.now() - (task.ledger.answeredAt ?? 0) < DOUBLE_TAP_MS) return this.t.views([task])[0]; // a repeating one stays open: the same tap again, not the next round
     const approval = task ? approvalIdOf(s.db, task.id) : undefined; // a security request: its answer goes to the service, no chat line
     if (task && approval) return this.answerApproval(task, approval, approvalAnswer(input.answer, declineFrom(input, task) !== undefined));
     const messageId = input.messageId ?? task?.messageId;
@@ -208,6 +233,7 @@ export class HumanTodos {
       releaseAppFiles(s, block, []); // a mini-app's stored takes go to the clean-up
       return cancelled;
     }
+    if (task && isFinished(task.status)) return this.t.views([task])[0]; // 22.12.2026: its agent ended it itself – no late "Done" line, no wake; the tap gets what stands
     // A block without a to-do ("todo": false) is read from its message, so its line says what was picked too.
     const asked = block ?? (message && input.blockIndex !== undefined ? uiBlocksOf(message.body).find((item) => item.index === input.blockIndex)?.block : undefined);
     const files = answerFiles(s, input.answer, asked); // stored files only: attached to the person's line
@@ -237,7 +263,7 @@ export class HumanTodos {
    * undefined for a to-do no agent asked, or when the room cannot be made (postAnswer's chat-free branch, the fallback).
    */
   private askRoom(task: Task, by: string): string | undefined {
-    if (!task.widget || task.messageId || !authorOf(undefined, task)) return undefined;
+    if (task.messageId || !askerOf(this.t.s, task)) return undefined;
     try { return threadOf({ ...this.t.s, tasks: this.t }, task.id, by).id; } catch (error) {
       this.t.s.log?.warn('the ask\'s room was not made', { taskId: task.id, error: String(error) });
       return undefined;

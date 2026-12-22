@@ -1,18 +1,17 @@
 // A to-do's tool (owner 19.11.2026: "direkt in den Task arbeiten"): the widget the asker chose from the
 // catalog – record audio or video (the big teleprompter only while recording, tasks.css), upload, choice, form,
 // confirm, checklist, review, timer – through the chat's own AskBlock, an agent's mini-app (its message's own AppFrame), "Open
-// browser" for a browser agent's confirm (BrowserTodo.tsx), else one "Done"; a finished one says when. "Can't do…"
-// replaces it with one line why (the asker hears it). F07 take guard: while its recorder records or holds an unsent
+// browser" for a browser agent's confirm (BrowserTodo.tsx), else one "Done"; a finished one says when. F07 take guard: while its recorder records or holds an unsent
 // take, leaving its chat, declining or removing asks "Discard recording?" first.
 // 04.12.2026 (A3 rule 4): the person's own tools draw here (a timer, their own recording, a mini-app, Done …), with
 // the block's own header – no bare variant. An ask someone else made is not drawn a second time: its line is the drawing;
 // "Open browser" stays. An ask with no line (a security request, tasks/approval-todo.ts) is drawn here – nowhere else in
 // its room could answer it (benchmark 08.12.2026: the notice's Open led to a request without buttons). The take guard
 // also sees a recording made at the ask's line in the room.
-// 04.12.2026 (a task opens as the normal chat): it stands under the task's start message (chat/TaskStart.tsx), or in the
-// task's details (TaskFacts.tsx) when an ask's line is the start.
+// 04.12.2026 (a task opens as the normal chat): it stands under the task's start message (chat/TaskStart.tsx), or
+// under the to-do's own line in the room (TodoLine.tsx, 22.12.2026).
 // 09.12.2026: this is the ask's own view, so an answer here opens the room that asked (openAskedIn); lists never jump.
-// Owns: the tool's body, the reason line and the take guard. Never: the frame around it or an ask.
+// Owns: the tool's body and the take guard. Never: the frame around it or an ask.
 
 import { DETAILS_WORD } from '../../shared/text/permission-words.ts';
 import { useEffect, useState } from 'preact/hooks';
@@ -25,11 +24,11 @@ import { isAskTask, shownBlock, targetKey } from '../blocks/ask.ts';
 import { discardTake, heldTakes } from '../blocks/ui/media-devices.ts';
 import { dayZone } from '../lib/day-store.ts';
 import { rpc } from '../lib/rpc.ts';
+import { pushToast } from '../lib/toasts.ts';
 import { Button, confirm } from '../lib/ui.tsx';
 import { BrowserTodo, BrowserTodoNote, handBackQuietly, useBrowserTodo } from './BrowserTodo.tsx';
 import { openAskedIn } from './jump.ts';
-import { act, decline } from './page-actions.ts';
-import { declining } from './page-state.ts';
+import { act } from './page-actions.ts';
 import { withoutRepeat } from './repeats-title.ts';
 import { doneText } from './when-text.ts';
 
@@ -69,35 +68,13 @@ export async function markDoneByHand(task: Task): Promise<void> {
   if (await act(() => rpc.call('tasks.finish', { id: task.id, answer: MARKED_DONE_ANSWER, clientId: newId('up') }), 'Could not complete')) handBackQuietly(task.id);
 }
 
-/** "Can't do…": one line why (optional), in place of the tool; the asker hears it. */
-function DeclineReason(props: { task: Task; onClose: () => void }) {
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const send = async () => {
-    if (busy || !(await letGoOfTake(props.task))) return;
-    setBusy(true);
-    if (await decline(props.task, reason.trim())) { handBackQuietly(props.task.id); props.onClose(); } else setBusy(false);
-  };
-  return (
-    <form class="todo-tool todo-decline" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-      <input class="input" type="text" value={reason} maxLength={500} autoFocus disabled={busy}
-        placeholder="Why not? (optional)" aria-label="Why you can't do this"
-        onInput={(event) => setReason((event.currentTarget as HTMLInputElement).value)}
-        onKeyDown={(event) => { if (event.key === 'Escape') props.onClose(); }} />
-      <div class="w-actions">
-        <Button type="submit" variant="primary" busy={busy}>Send</Button>
-        <Button type="button" variant="ghost" disabled={busy} onClick={props.onClose}>Cancel</Button>
-      </div>
-    </form>
-  );
-}
-
 /** A to-do without a widget: one "Done". */
 function PlainDone(props: { task: Task }) {
   const [busy, setBusy] = useState(false);
   const done = async () => {
     setBusy(true);
-    await act(() => rpc.call('tasks.finish', { id: props.task.id, clientId: newId('up') }), 'Could not complete');
+    const view = await act(() => rpc.call('tasks.finish', { id: props.task.id, clientId: newId('up') }), 'Could not complete');
+    if (view?.status === 'dropped') pushToast({ title: `This was already over: ${view.result?.summary || 'Dropped'}` }); // its agent withdrew it before this tap
     setBusy(false);
   };
   return <div class="w-actions"><Button variant="primary" busy={busy} onClick={() => void done()}>Done</Button></div>;
@@ -112,7 +89,6 @@ function AskDetail(props: { detail: string }) {
 export function TodoWidget(props: { task: TaskView; now: number; lineAway?: boolean }) {
   const { task } = props;
   const browser = useBrowserTodo(task);
-  const reason = declining.value === task.id;
   const finished = task.status === 'done' || task.status === 'dropped';
   useEffect(() => { if (finished) handBackQuietly(task.id); }, [finished, task.id]);
   if (task.assigneeKind !== 'human') return null; // an agent's to-do: its thread says how it goes
@@ -120,7 +96,6 @@ export function TodoWidget(props: { task: TaskView; now: number; lineAway?: bool
     const when = task.completedAt ? doneText(task.completedAt, props.now, dayZone.value) : 'done';
     return <p class="todo-tool todo-finished">{task.status === 'dropped' ? 'Dropped' : `${when[0].toUpperCase()}${when.slice(1)}`}{task.result?.summary ? ` · ${task.result.summary}` : ''}</p>;
   }
-  if (reason) return <DeclineReason task={task} onClose={() => { declining.value = null; }} />;
   if (isAskTask(task) && task.messageId && !props.lineAway) return browser ? <BrowserTodo task={task} target={browser} /> : <BrowserTodoNote task={task} />; // its line draws the ask
   const app = appWidgetOf(task.widget);
   return (

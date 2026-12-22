@@ -490,7 +490,7 @@ public final class TodoTest {
         check(service.contains("AccessibilityNodeInfo root = front();") && service.contains("AccessibilityNodeInfo front = front();") && service.split("getRootInActiveWindow", -1).length == 2);
         check(service.contains("if (button != null) button.passThrough(true);") && service.contains("BubbleTyping.aiGesture("));
         // Review 08.12.2026 (#341): with bubble taps the AI reaches the panel – Send and Call stay the person's
-        check(button.contains("\"Send task\", () -> { if (!aiTap()) submit(); })") && button.contains("\"Call\", () -> { if (!aiTap()) call(); })")
+        check(button.contains("\"Send task\", () -> { if (!aiTap()) submit(); })") && button.contains("\"Call\", () -> { if (DotCall.PHONE.active()) endCall(); else if (!aiTap()) call(); })")
                 && button.contains("if (!BubbleTyping.aiTouch()) return false;"));
         check(button.contains("dropHold(); // a hold whose window went") && button.contains("field.setSelection(BubbleCaret.at(caret, field.length()));"));
         // Send while recording: the words first, then it sends

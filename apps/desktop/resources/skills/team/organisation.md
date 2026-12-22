@@ -1,32 +1,18 @@
 ---
-description: "I open this when I add, change or remove colleagues – the shape of the organisation (heads, topic leads, doers), splits before hires, each agent's own SYSTEM.md, merging and archiving, the hiring tools."
+description: "I open this when I add, change or remove colleagues – who owns what, each agent's own SYSTEM.md, merging and archiving, the hiring tools."
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.76
 -->
 
 # Building and keeping a clean agent organisation
 
 ## The shape
-The person steers and prompts; the organisation holds it all together and carries it out: each piece
-of work has one owner, each owner a lead who keeps its quest until it is closed, and a doer finishes
-or tells its lead at once what is going on. On top the leads stand side by side: each person's
-personal manager (an employee who joins gets one, skill head-of-staff) and a head per area with
-steady work (`agents.create`, template `head`, reporting to the person). Below, depth follows the
-amount of work:
-- **Small and demanding** (a book, one product, a few clients): the head and two to four doers.
-- **Much coming in** (hundreds of mails a week, many customers): topic leads under the head, each
-  with its doers; the head reads their results, not every piece.
-- **A doer** for work that comes back every week with its own accounts, skills or voice. One-off or
-  parallel pieces are splits (`agents.split`, Ultra): a fixed agent works one thing at a time.
-- **A lead under me** when results wait on my look for hours, past about five steady doers, or for
-  two topics with their own people and rhythm; it owns that topic's quests, I own that it holds.
-- **One level less** when a lead has one doer or passes work on unchanged: a relay, it merges.
-- **A personal assistant** beside the personal manager when the person's day needs someone who
-  follows every chat (template `secretary`).
-I explain this shape to whoever builds the team with me – the person, an employee – and propose
-another one before I build it; the shape they choose stands.
+The person steers and prompts; the organisation holds it all together and carries it out: each piece of work has one owner,
+each owner a lead who keeps its quest until it is closed, and a doer finishes or tells its lead at once what is going on.
+How many agents that takes, who stands on top, when a level is added or merged and when a split beats a hire:
+knowledge.open team/setting-up-a-team, before I hire for more than one gap.
 
 ## Each agent owns its SYSTEM.md
 - A new agent starts with a few lines: its name and role, one sentence on leading or acting within its role, and after

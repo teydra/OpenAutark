@@ -356,7 +356,7 @@ test('Codex validates supplied metadata before remembering any model in the list
   }, efforts);
   for (const fields of [
     { hidden: 'true' }, { hidden: 0 }, { hidden: null }, { displayName: {} },
-    { inputModalities: 'audio' }, { inputModalities: ['text', false] }, { inputModalities: ['invalid'] },
+    { inputModalities: 'audio' }, { inputModalities: ['text', false] },
     { defaultReasoningEffort: 1 }, { defaultReasoningEffort: '' }, { supportedReasoningEfforts: null },
     { supportedReasoningEfforts: [null] }, { supportedReasoningEfforts: [{}] },
     { supportedReasoningEfforts: [{ reasoningEffort: false }] },

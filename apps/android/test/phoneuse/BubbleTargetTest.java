@@ -151,10 +151,10 @@ public final class BubbleTargetTest {
         check(method(button, "private void renderHead()").contains("openRow == null ? BubbleChat.destination() : BubbleChat.destination(BubbleNow.name(openRow))"), "the visible send target is Tasks, or the row that is open");
         check(!method(button, "private boolean holdStart()").contains("BubbleChat.destination()"), "the hold shows no destination toast – the red ring says it listens (20.12.2026)");
         String call = method(button, "private void call()");
-        check(call.contains("PhoneRoutes.call(headId)") && call.contains("putExtra(PhoneRoutes.EXTRA, route)"), "the call opens the page call in the head's chat");
+        check(call.contains("PhoneRoutes.call(headId)") && call.contains("MainActivity.callBehind(route)") && method(button, "private void callInApp()").contains("putExtra(PhoneRoutes.EXTRA, callRoute)"), "the call opens the page call in the head's chat, behind the panel or in the app");
         check(!button.contains("BubbleCall"), "the bubble has no call of its own");
         String render = method(button, "private void renderHead()");
-        check(render.contains("BubbleTarget.calls(headId, headGone, headTitle)") && render.contains("callIcon.setContentDescription(calls)") && !render.contains("callLine"), "the call button says whom it rings to TalkBack; no line under it (20.12.2026)");
+        check(render.contains("renderCallIcon();") && method(button, "private void renderCallIcon()").contains("callIcon.setContentDescription(on ? \"End call\" : BubbleTarget.calls(headId, headGone, headTitle))") && !render.contains("callLine"), "the call button says whom it rings to TalkBack; no line under it (20.12.2026)");
         check(!method(button, "private void loadPick()").contains("agents.get") && !button.contains("showNames"), "the chooser asks the PC once, the names come with the list");
         check(method(button, "private void callWhenChat(UseLink link)").contains("BubbleTarget.name(summary)"), "the first-tap call names its chat the same way");
         String head = method(button, "private void refreshHead()");
@@ -220,6 +220,15 @@ public final class BubbleTargetTest {
         check(method(service, "Step beginStep(Object owner, String op, Map<String, Object> args, String job, String by) throws UseError {").contains("bubble.stepFrom(by, step, sameJob)"), "the bubble gets the exact run the step was admitted with");
         check(method(service, "private Step beginAsk(UseState.Run step, String line, List<String> buttons)").contains("SayChoices.reply(label)"), "and the question's reply says so");
 
+        // Stanislaus, 22.12.2026: words said to Call that fit nobody ask back – the head's chat would be the wrong person
+        String[] thomas = { "ch_t", "Thomas" };
+        check(BubbleTarget.asksBack(true, null) && !BubbleTarget.asksBack(true, thomas), "said and nobody found: asked back; found: called");
+        check(!BubbleTarget.asksBack(false, null), "a written draft without a pick calls the head's chat, as before");
+        check(BubbleTarget.whom(" call Tomas ").equals("“call Tomas” – whom do you mean?") && BubbleTarget.whom(null).equals("Whom do you mean?"), "the question shows what was understood");
+        check(BubbleTarget.whom("x".repeat(200)).length() < 90, "and stays one line");
+        check(BubbleTarget.callSays(DotCall.Dot.NONE, "Thomas") == null, "no call, no line");
+        check(BubbleTarget.callSays(DotCall.Dot.CONNECTING, "Thomas").equals("Calling Thomas…") && BubbleTarget.callSays(DotCall.Dot.CONNECTING, null).equals("Calling…"), "whom it calls");
+        check(BubbleTarget.callSays(DotCall.Dot.LIVE, "Thomas").equals("In a call with Thomas") && BubbleTarget.callSays(DotCall.Dot.LIVE, " ").equals("In a call"), "whom the call is with");
         System.out.println("BubbleTargetTest: " + assertions + " assertions passed");
     }
 }

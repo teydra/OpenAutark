@@ -14,7 +14,7 @@ import { Icon } from '../lib/ui.tsx';
 import { Calendar } from './Calendar.tsx';
 import { EventPane } from './EventPane.tsx';
 import { watchFinished } from './page-data.ts';
-import { myLists } from './page-model.ts';
+import { myLists } from '../../shared/model/person-lists.ts';
 import { doneOpen, editing, oneColumn, type PageScope } from './page-state.ts';
 import { TaskInput } from './TaskInput.tsx';
 import { TodoRow } from './TodoRow.tsx';

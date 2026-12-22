@@ -29,8 +29,10 @@ import { memo } from 'preact/compat';
 import { useMemo, useState } from 'preact/hooks';
 import { messageLevel, type Message } from '../../shared/model/chat.ts';
 import { isAgentNotice } from '../../shared/model/message-changes.ts';
+import { fullQuestion } from '../../shared/model/ask-view.ts';
 import { AgentAvatar, Icon } from '../lib/ui.tsx';
-import { agentMap, agentName, models } from '../lib/store.ts';
+import { agentMap, agentName, models, roomOf } from '../lib/store.ts';
+import { taskViews } from '../lib/task-map.ts';
 import { personLabel, taskTitle } from '../lib/chat-naming.ts';
 import { go } from '../lib/router.ts';
 import { fullDate, plainPreview, time } from '../lib/format.ts';
@@ -42,6 +44,8 @@ import { MessageBody } from '../blocks/MessageBody.tsx';
 import { TaskChip } from '../tasks/TaskChip.tsx';
 import { Inline } from '../blocks/markdown.tsx';
 import { openTask } from '../tasks/jump.ts';
+import { menuOfTask } from '../tasks/task-menu.ts';
+import { TodoLine } from '../tasks/TodoLine.tsx';
 import { AttachmentList } from './Attachments.tsx';
 import { SecretAttachments } from './SecretAttachments.tsx';
 import { InlineEdit, MessageTools, messageMenu } from './MessageActions.tsx';
@@ -115,7 +119,7 @@ function Actions(props: { message: Message; own: boolean; menu: (open: MenuOpen)
     <div class="message-actions">
       {props.own && <MessageTools message={message} menu={props.menu} />}
       {level === 'important' && <span class="important-marker" title="Important"><Icon name="exclamation-mark" size={12} /></span>}
-      {level === 'silent' && !message.meta.call && <Icon name="bell-slash" size={12} class="silent-marker" title="Silent" />}
+      {level === 'silent' && !message.meta.call && taskViews.value.get(message.taskId ?? '')?.messageId !== message.id /* a to-do's line: its own notice rang */ && <Icon name="bell-slash" size={12} class="silent-marker" title="Silent" />}
       {message.meta.ultra === true && <Icon name="lightning" size={12} class="ultra-marker" title="Ultra suggested" />}
       {message.meta.via === 'schedule' && <Icon name="clock" size={12} title="Scheduled" />}
       {message.meta.via === 'voice' && <Icon name={message.meta.call ? 'phone' : 'microphone'} size={12} title={message.meta.call ? `Said in the call · ${message.meta.call.name}` : 'Voice'} />}
@@ -190,8 +194,11 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; supersed
   if (message.meta.via === 'start' && message.kind === 'text') return <StatusGroup messages={[message]} />;
   const side = messageSide(message);
   const human = side === 'own'; // only the caller's own words are the right-hand bubble
-  // Rebuild tasks P4: a part's line in its task's room (one log per task) shows the part's title by its author.
-  const part = message.taskId && message.taskId !== message.conversationId ? taskTitle(message.taskId) : undefined;
+  // Rebuild tasks P4: a part's line in its task's room (one log per task) shows the part's title by its author –
+  // not a to-do's own line, which shows that title already: a plain one's heading (tasks/human.ts postAsk), an ask's question.
+  const todo = message.taskId ? taskViews.value.get(message.taskId) : undefined;
+  const titled = todo?.messageId === message.id && (!todo.widget || fullQuestion(todo) === todo.title);
+  const part = message.taskId && message.taskId !== message.conversationId && !titled ? taskTitle(message.taskId) : undefined;
   const recording = spokenFile(message);
   const spoken = !!recording;
   const files = message.attachments.length > 0 && <AttachmentList attachments={message.attachments} conversationId={message.conversationId} message={human ? message : undefined} spoken={recording?.fileId} />;
@@ -218,6 +225,7 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; supersed
         {keys.length > 0 && !editing && <KeysLine message={message} count={keys.length} shown={shown} onShow={setShown} />}
         {!spoken && files}
         <SecretAttachments ids={message.meta.secrets} />
+        <TodoLine message={message} />
       </div>
       {(message.state === 'failed' || message.state === 'stopped') && <Failure message={message} superseded={props.superseded} />}
       <Actions message={message} own={human} menu={build} receipt={props.receipt} />
@@ -235,7 +243,8 @@ function statusTaskId(message: Message): string | undefined {
   return typeof id === 'string' && id ? id : message.taskId;
 }
 
-/** One status line: a task's line is a button that opens the task (same text and time, nothing moves), any other a quiet row. */
+/** One status line: a task's line is a button that opens the task (same text and time, nothing moves), any other a quiet row – also
+ * one whose task is this chat already (22.12.2026: it led nowhere); a part's has the part's menu on right click or long press. */
 function StatusLineRow(props: { message: Message; text: string }) {
   const { message } = props;
   const taskId = statusTaskId(message);
@@ -243,7 +252,10 @@ function StatusLineRow(props: { message: Message; text: string }) {
   // In a task's own thread – the line is about the task whose id its chat has – an agent's change line names who made it (the line carries no "(by …)" of its own then).
   const who = message.meta.status?.details?.taskId === message.conversationId && message.authorKind === 'agent' ? agentName(message.authorId) : '';
   const parts = <><span>{who ? `${who} · ${props.text}` : props.text}</span><time class="tabular">{time(message.createdAt)}</time></>;
-  const row = !taskId ? <div class={kind} data-message-id={message.id}>{parts}</div>
+  const task = taskId ? taskViews.value.get(taskId) : undefined;
+  const here = task !== undefined && roomOf(task) === message.conversationId;
+  const menu = useContextMenu(() => (task ? menuOfTask(task) : []));
+  const row = !taskId || here ? <div class={kind} data-message-id={message.id} {...(here && taskId !== message.conversationId ? menu : {})}>{parts}</div>
     : <button type="button" class={`${kind} open`} data-message-id={message.id} title="Open the task" onClick={() => openTask(taskId)}>{parts}</button>;
   const proof = message.meta.status?.details?.proof as { label: string; ref?: string } | undefined; // a finished task's line (runtime/tasks/lifecycle.ts)
   if (!proof?.ref) return row;

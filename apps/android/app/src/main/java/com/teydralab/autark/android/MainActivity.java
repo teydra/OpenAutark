@@ -51,6 +51,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.KeyEvent;
+import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.WebView;
 import android.widget.Button;
@@ -64,6 +65,7 @@ import com.teydralab.autark.android.pair.PairRun;
 import com.teydralab.autark.android.pair.PairScreens;
 import com.teydralab.autark.android.phoneuse.Hotword;
 import com.teydralab.autark.android.phoneuse.DotCall;
+import com.teydralab.autark.android.phoneuse.Mic;
 import com.teydralab.autark.android.usage.UsageCount;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import com.teydralab.autark.android.relay.PhoneFloor;
@@ -113,6 +115,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** Volume up + down together: feedback; one key alone waits here for the other, on `keys`. */
     private final VolumePair volume = new VolumePair();
     private final Handler keys = new Handler(Looper.getMainLooper());
+    /** The page behind another app, woken for the bubble's call (callBehind), and the end of that (sleepBehind). */
+    private final PageAwake awake = new PageAwake();
+    private final Runnable asleep = this::sleepBehind;
     private long stoppedAt = -1;
     private boolean voiceLive, paused; // the page's voice is live (it runs on while paused); the activity is paused
     /** The microphone question asked at an accepted ring's tap (PhoneChrome's own requests are 41–48; its grant waits for the page). */
@@ -903,7 +908,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> CallSession.pageVoice(this, on)); // a call accepted from a ring: the page's voice live starts it, its end ends it
         boolean call = on && "call".equals(kind);
         optional(() -> bubbleCall(call, call && connected));
-        if (!on && paused && web != null) web.onPause();
+        if (call && connected) sleepBehind(); // its open microphone keeps it running from here
+        if (awake.pauses(on, paused) && web != null) web.onPause();
     }
 
     /** The to-do bubble's call (DotCall): once it is connected the person is back where they were. Only with the microphone
@@ -911,7 +917,43 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void bubbleCall(boolean call, boolean connected) {
         DotCall.Step step = DotCall.PHONE.heard(call, connected, SystemClock.elapsedRealtime());
         if (step == DotCall.Step.STOP) voiceStop();
-        else if (step == DotCall.Step.BACK && !paused && KeepAlive.holdsMicrophone()) moveTaskToBack(true);
+        else if (step == DotCall.Step.BACK && !paused && KeepAlive.holdsMicrophone()) {
+            moveTaskToBack(true);
+            com.teydralab.autark.android.phoneuse.UseService.callBack();
+        }
+    }
+
+    /**
+     * The bubble's call goes to the page behind the app the person is in (Stanislaus, 22.12.2026: the app jumped up and away
+     * again for it). `route` is the in-app call's own (PhoneRoutes.call), so every page version takes it. False: no page here
+     * that could – the activity is gone, in front itself, still loading, pairing, or without the microphone, which only the
+     * app can ask for. Whether the page took it, its 'voice.live' says (DotCall). Main thread only.
+     */
+    public static boolean callBehind(String route) {
+        MainActivity here = current;
+        if (here == null || here.isFinishing() || here.isDestroyed() || !here.paused || here.web == null || !here.pageUp || here.setup || here.parked
+                || here.pairing != null || !Mic.allowed(here)) return false;
+        // A page out of sight for some minutes is frozen by the WebView: onResume alone leaves it so, its window has to count as
+        // seen until the call stands (22.12.2026).
+        here.web.onResume();
+        here.web.dispatchWindowVisibilityChanged(View.VISIBLE);
+        here.awake.woken();
+        here.web.evaluateJavascript("location.hash='" + route + "'", null);
+        here.keys.removeCallbacks(here.asleep); // the call before this one: its wait would hide this one's page
+        here.keys.postDelayed(here.asleep, DotCall.START_MS); // no call came of it
+        return true;
+    }
+
+    /** The bubble's call was hung up, or did not come about: the page it woke sleeps again now. Main thread only. */
+    public static void callLeft() { if (current != null) current.sleepBehind(); }
+
+    /** What callBehind woke counts as out of sight again, unless the app came to the front meanwhile: a page that counts as
+     *  seen marks what arrives in its open chat as read. A call it holds keeps it running. */
+    private void sleepBehind() {
+        keys.removeCallbacks(asleep);
+        if (!awake.asleep() || web == null) return;
+        if (stoppedAt >= 0) web.dispatchWindowVisibilityChanged(View.GONE);
+        if (paused && !voiceLive) web.onPause();
     }
 
     @Override public void updateIdle(long request, boolean ready) { SelfUpdate.pageIdle(this, request, ready); }
@@ -971,6 +1013,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void resumed() {
         current = this;
         paused = false;
+        keys.removeCallbacks(asleep);
+        awake.asleep(); // seen by the person from here
         optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(true)); // the resting to-do button hides (DotDodge)
         AppNotices.resumed(true);
         optional(() -> AppNotices.clear(this));

@@ -128,6 +128,18 @@ async function waitFor(what: string, condition: () => boolean, ms = 8_000): Prom
   return Date.now() - started;
 }
 
+/**
+ * Moves a data folder away, again for two seconds while Windows refuses: any file open in it for a moment blocks that (CI,
+ * 22.12.2026: EPERM 0.1 s after the helper had started; the helper keeps no file open there, only its watch on the folder,
+ * which allows the move). The app's own removal of a company tries for two minutes (main/company-remove.ts sweepOne).
+ */
+async function moveAway(from: string, to: string): Promise<void> {
+  for (const started = Date.now(); ; await sleep(50)) {
+    try { renameSync(from, to); return; } catch (error) {
+      if (!['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '') || Date.now() - started > 2_000) throw error;
+    }
+  }
+}
 interface Key { privateKey: ReturnType<typeof generateEd25519>['privateKey']; pub: string; fp: string }
 function newKey(): Key {
   const pair = generateEd25519();
@@ -505,7 +517,7 @@ test('a removed company: its data folder moved away (like the recycle bin does) 
   startHelper(s, ['--company=company-9'], undefined, SHORT);
   await waitFor('the helper at the meeting server', () => s.relay.hello !== undefined);
   const binned = `${s.data}-binned`;
-  renameSync(s.data, binned);
+  await moveAway(s.data, binned);
   s.relay.socket!.terminate(); // a dropped connection: the old helper logged it and so made <data>\logs again
   await waitFor('the helper to end', () => s.exited(), 8_000);
   assert.equal(s.exitCode(), 0);

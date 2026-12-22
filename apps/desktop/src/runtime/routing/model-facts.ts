@@ -269,9 +269,9 @@ export function factsTable(entries: readonly PoolEntry[], recent: readonly { mod
     scores?.votes ?? NOT_MEASURED, scores ? (scores.firsts ?? FIRST_ON_NONE) : NOT_MEASURED,
     rates(price), ...kept.map((index) => cells[row][index] || NOT_MEASURED), SOURCES.filter((source) => sources.has(source)).join(' or ') || NOT_MEASURED,
     effortNote(scores?.note, model.efforts) ?? NOT_MEASURED, note,
-  ].join(' | '));
+  ].map((cell) => String(cell).replace(/\\?\|/g, '\\|')).join(' | ')); // a "|" in a name or a note would open a column of its own
   const head = [TABLE_HEAD, inputsLegend(shown.map(({ inputs }) => inputs)), left.length ? `Left out, too few of these models measured: ${left.join(', ')}.` : ''].filter(Boolean).join(' ');
-  const columns = ['model', 'overall', 'intelligence', "Arena (people's votes)", 'Arena rank 1 on', '$ per 1M tokens in / out', ...kept.map((index) => COST_COLUMNS[index].name), 'paid by', 'effort note', "Autark's note"].join(' | ');
+  const columns = ['model', 'overall', 'intelligence', "Arena (people's votes)", 'Arena rank 1 on', '$ per 1M tokens in / out', ...kept.map((index) => COST_COLUMNS[index].name), 'paid by', 'effort note', "note (Autark's or the person's own)"].join(' | ');
   const more = ranked.length - rows.length;
   // the sources' names, links and licences under the rows they sourced (CC BY asks for attribution where the figures are used)
   const credits = shown.some(({ scores }) => scores) ? CREDITS : undefined;

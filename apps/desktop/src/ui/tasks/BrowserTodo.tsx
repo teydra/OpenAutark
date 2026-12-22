@@ -80,5 +80,5 @@ export function BrowserTodo(props: { task: TaskView; target: BrowserTodoTarget }
     );
   }
   // in a card of a chat or task list that scrolls: after Hand back a wheel turn or swipe over the picture is the list's (inList)
-  return <div style={{ margin: '8px 0' }}><BrowserLive agentId={props.target.agentId} openAt={openAt} inList /></div>;
+  return <div class="todo-browser"><BrowserLive agentId={props.target.agentId} openAt={openAt} inList /></div>;
 }

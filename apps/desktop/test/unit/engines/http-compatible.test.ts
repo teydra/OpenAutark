@@ -8,6 +8,7 @@ import type { ServerResponse } from 'node:http';
 import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.ts';
 import { HttpEngineError } from '../../../src/runtime/engines/http/common.ts';
 import { CONTINUE_CUT } from '../../../src/runtime/engines/http/base.ts';
+import { MAX_LISTED_MODELS } from '../../../src/runtime/engines/shared.ts';
 import { account, turnInput } from './fakes.ts';
 import { sendJson, sendSse, serve, sseEvent, sseHead, type Recorded } from './http-fixture.ts';
 
@@ -227,6 +228,37 @@ test('compatible: listModels sorts ids, drops ids containing the key; checkAccou
   assert.ok(!JSON.stringify(check).includes(KEY));
   status = 429;
   assert.equal((await engine.checkAccount(acc)).state, 'cooling');
+});
+
+test('compatible: a long model list is kept whole, also the model the server lists last and a list above 1 MB (OpenRouter: 488 models, 980 kB on 22.12.2026)', async (t) => {
+  const data = [...Array.from({ length: 600 }, (_, i) => ({ id: `maker/model-${String(i).padStart(4, '0')}`, description: 'd'.repeat(2000) })), { id: 'aaa/newest', description: '' }];
+  assert.ok(JSON.stringify({ data }).length > 1024 * 1024);
+  const { server, engine, acc } = await setup((_req, res) => sendJson(res, 200, { data }));
+  t.after(() => server.close());
+  const models = await engine.listModels(acc);
+  assert.equal(models.length, 601);
+  assert.equal(models[0].model, 'aaa/newest');
+});
+
+test('compatible: more than 500 short model entries are all listed', async (t) => {
+  const { server, engine, acc } = await setup((_req, res) => sendJson(res, 200, { data: [...Array.from({ length: 500 }, (_, i) => ({ id: `model-${i}` })), { id: 'listed-last' }] }));
+  t.after(() => server.close());
+  const models = await engine.listModels(acc);
+  assert.equal(models.length, 501);
+  assert.ok(models.some((m) => m.model === 'listed-last'));
+});
+
+test('compatible: a broken server\'s endless model list is cut with a line in the log; a body beyond the size limit is refused', async (t) => {
+  let data: Array<Record<string, unknown>> = Array.from({ length: MAX_LISTED_MODELS + 2 }, (_, i) => ({ id: `m${String(i).padStart(6, '0')}` }));
+  const server = await serve((_req, res) => sendJson(res, 200, { data }));
+  t.after(() => server.close());
+  const warnings: unknown[] = [];
+  const engine = new CompatibleEngine({ apiKey: async () => KEY, warn: (message, details) => warnings.push([message, details]) });
+  const acc = account({ provider: 'compatible', auth: 'api_key', baseUrl: `${server.url}/v1` });
+  assert.equal((await engine.listModels(acc)).length, MAX_LISTED_MODELS);
+  assert.deepEqual(warnings, [['model list cut', { accountId: acc.id, provider: 'compatible', listed: MAX_LISTED_MODELS + 2, kept: MAX_LISTED_MODELS }]]);
+  data = [{ id: 'one', description: 'd'.repeat(11 * 1024 * 1024) }];
+  await assert.rejects(engine.listModels(acc), (error: unknown) => error instanceof HttpEngineError && /too large/.test(error.data.message));
 });
 
 test('compatible: the temperature an agent asked for (model.set) goes as the standard field; without one none is sent (B-078)', async (t) => {

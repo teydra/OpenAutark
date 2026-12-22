@@ -79,12 +79,14 @@ test('a SYSTEM.md keeps the person\'s words verbatim, my lessons marked as mine;
 
 // Team-Call 21.11.2026 (owner: the first manager put manager-like agents on level two): "a colleague for an area that
 // stays" in both standards and team-coordination (now chats/team-chats) made every hire an area of its own, so a doer with helpers led like a head.
+// CEO 22.12.2026: the shape stands on the page team/setting-up-a-team, with personal agents only for whoever wants one.
 // 25.11.2026 (Konrad's brief): the depth follows the amount of work – a head per area, topic leads under it where much comes in, a lead is no relay.
 test('the organisation is as deep as its work: a head per area, topic leads where much comes in; the shape is explained and another proposed', () => {
-  assert.match(page('team/organisation'), /depth follows the\s+amount of work/);
-  assert.match(page('team/organisation'), /A lead under me\*\* when results wait on my look for hours/);
-  assert.match(page('team/organisation'), /One level less\*\* when a lead has one doer or passes work on unchanged: a relay/);
-  assert.match(page('team/organisation'), /propose\s+another one before I build it; the shape they choose stands/);
+  assert.match(page('team/setting-up-a-team'), /depth follows the\s+amount of work/);
+  assert.match(page('team/setting-up-a-team'), /A lead in between\*\* when results wait on one look for hours/);
+  assert.match(page('team/setting-up-a-team'), /One level less\*\* when a lead has one doer or passes work on unchanged: a relay/);
+  assert.match(page('team/setting-up-a-team'), /propose another shape where one would serve them better\. The one they choose stands/);
+  assert.match(page('team/organisation'), /knowledge\.open team\/setting-up-a-team/, 'the shape stands in one place');
   for (const file of ['prompts/system.md', 'prompts/work-handing-over.md', 'skills/chats/team-chats.md', 'agents/manager.md'])
     assert.doesNotMatch(text(file), /for an area that stays|I make its head|builds its own area|for example programming or social media/, file);
 });

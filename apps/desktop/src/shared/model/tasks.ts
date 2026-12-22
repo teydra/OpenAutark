@@ -85,6 +85,7 @@ export interface TaskLedger {
   facts?: string[]; // lines learned or decided, kept for whoever works on it next
   movedAt?: number; // its last real move: a status change, a new fact, a give, a finished to-do
   doneCount?: number; // how often the person ticked off a repeating to-do (its author hears only the first)
+  answeredAt?: number; // when the person last ticked off a repeating to-do: the same tap a moment later is no second round (tasks/human.ts answer)
   askDetail?: string; // a permission ask: the exact step behind "Details" – its title is the plain sentence (shared/text/permission-words.ts)
   askedIn?: string; // a permission ask: the chat or task room it was asked from – the answer arrives there, so answering opens it (ui/tasks/jump.ts)
   askedFor?: string; // a permission ask: the agent's work task that waits for the answer – while this to-do is open, that task says "Waits for you: allow a step" (ui/tasks/asks.ts)

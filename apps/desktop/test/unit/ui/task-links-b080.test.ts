@@ -19,7 +19,8 @@ test('a task status line in a chat is a button that opens the task; other status
   assert.match(item, /status\?\.type\.startsWith\('task_'\)/, 'only task_* lines');
   assert.match(item, /const id = status\.details\?\.taskId;\s*return typeof id === 'string' && id \? id : message\.taskId;/, 'details.taskId, else the message\'s own');
   assert.match(item, /<button type="button" class=\{`\$\{kind\} open`\}[^>]*onClick=\{\(\) => openTask\(taskId\)\}>\{parts\}<\/button>/);
-  assert.match(item, /const row = !taskId \? <div class=\{kind\}[^>]*>\{parts\}<\/div>/, 'the same text and time either way');
+  // 22.12.2026 (2.1.103): in the task's own chat its line would lead to where the person already is – a quiet row there.
+  assert.match(item, /const row = !taskId \|\| here \? <div class=\{kind\}[^>]*>\{parts\}<\/div>/, 'the same text and time either way');
   assert.equal((item.match(/<StatusLineRow /g) ?? []).length, 1, 'one shape: a burst of one line and of many render their lines alike');
 });
 

@@ -20,6 +20,7 @@ import type { TaskFilter, TaskView } from '../../shared/model/tasks.ts';
 import { newTaskFields, taskFields } from '../tasks/fields.ts';
 import { formsOf } from '../secrets/capture.ts';
 import { MAX_DECLINE_REASON, declineAnswer } from '../tasks/decline.ts';
+import { askerOf } from '../tasks/answer-receipt.ts';
 import { bad, capJson, id, input, notFound, onlyKeys, optId, optNum, optOneOf, optText, type Obj } from '../rpc/params.ts';
 import type { HandlerContext, HandlerTable } from '../rpc/table.ts';
 import { addLine } from '../tasks/line.ts';
@@ -130,7 +131,7 @@ export function registerPersonTasks(table: HandlerTable): void {
     capJson('answer', o.answer, 256 * 1024);
     const note = optText(o, 'note', { max: 2000, multiline: true });
     const clientId = optText(o, 'clientId', { max: 100 });
-    if (task.widget && status === 'done') {
+    if ((task.widget || askerOf(ctx.services, task)) && status === 'done') {
       // Secrets go into the owner's vault and to agents: only the owner enters them (asks for them go to the owner).
       if (formsOf(ctx.services, { taskId: task.id }).length) {
         throw new WorkforceError('forbidden', 'This form asks for a password or key. Only the owner of the organisation enters those.', { details: { taskId: task.id, reason: 'owner_secret' } });
@@ -146,7 +147,7 @@ export function registerPersonTasks(table: HandlerTable): void {
     const o = input(params);
     onlyKeys(o, ['id', 'reason', 'clientId']);
     const task = readable(ctx, person, id(o));
-    if (task.assigneeId !== person.id || !task.widget) throw new WorkforceError('forbidden', 'Only your own to-dos can be declined.', { details: { taskId: task.id } });
+    if (task.assigneeId !== person.id || !(task.widget || askerOf(ctx.services, task))) throw new WorkforceError('forbidden', 'Only your own to-dos can be declined.', { details: { taskId: task.id } });
     const reason = optText(o, 'reason', { max: MAX_DECLINE_REASON, allowEmpty: true });
     const view = ctx.services.tasks.answer({ taskId: task.id, answer: declineAnswer(reason), by: person.id, clientId: optText(o, 'clientId', { max: 100 }), decline: true });
     return viewTaskFor(ctx.services, person.id, view ?? readable(ctx, person, task.id));

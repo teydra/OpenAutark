@@ -66,7 +66,8 @@ export function authenticatorTool(adb: PhoneDriver, scopeIn: (args: Record<strin
     describe: (args, ctx) => phone(`Read the ${String(args.account).slice(0, 60)} code in the phone's authenticator`, ctx, true),
     async run(args, ctx) {
       const step = phoneStep(ctx);
-      const state = await adb.state(args.serial, step).catch(() => undefined);
+      // The phone itself is asked (aside), not a second screen: behind its lock the codes stay closed.
+      const state = await adb.state(args.serial, step, true).catch(() => undefined);
       if (state?.locked) return failure(lockLine(state) || 'The phone is locked. The person unlocks it on the phone.');
       const serial = state?.serial ?? args.serial;
       ctx.status('opening the authenticator on the phone');

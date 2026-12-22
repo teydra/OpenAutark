@@ -49,7 +49,7 @@ test('the page is a view on settings.json and the topic files: the mode behind t
   const fields = read('settings/security-fields.tsx');
   assert.match(fields, /setSecurityMode\(to\)/);
   assert.match(fields, /useDoubleConfirm\(true\)/, 'the mode is always behind Edit and "Yes, change it"');
-  assert.match(fields, /rpc\.call\('security\.saveTopic', \{ mode, topic, text: value \}\)/);
+  assert.match(fields, /rpc\.call\('security\.saveTopic', \{ mode, topic, text: value, base \}\)/, 'with the text the edit began from (22.12.2026, task 2.1.91)');
   assert.match(fields, /reserve=\{2\}/, 'the mode\'s two lines are reserved, nothing moves');
   const switches = read('settings/security-switches.tsx');
   assert.match(switches, /updateSettings\(\{ security: securityChange\(current, change\) \}\)/, 'the section is written whole');

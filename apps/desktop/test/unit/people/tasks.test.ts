@@ -9,6 +9,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { peopleRig, settle } from './rig.ts';
 import { registerPersonVoice } from '../../../src/runtime/people/rpc-voice.ts';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import type { Message } from '../../../src/shared/model/chat.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import { authorName } from '../../../src/runtime/context/render.ts';
 import { realId, viewId, viewTask } from '../../../src/runtime/people/perspective.ts';
@@ -91,7 +93,11 @@ test('a person finishes work an agent gave them: the agent hears how it ended', 
   const done = await anna.client.call<TaskView>('tasks.finish', { id: task.id, note: 'Blue and sand' });
   assert.equal(done.status, 'done');
   await settle();
-  assert.ok(r.wakeRows().some((row) => row.agent_id === 'ag_research' && /"Pick the colours" \(task_\w+\), which I gave Anna Berg, is done/.test(row.note ?? '')), 'the giver hears it');
+  // 22.12.2026 (2.1.103): her Done is her own line in the task's chat, and that line wakes the giver, once.
+  const lines = (await anna.client.call<Message[]>('messages.list', { conversationId: task.id, limit: 20 })).filter((line) => line.kind === 'answer');
+  assert.deepEqual(lines.map((line) => [line.authorId, line.taskId]), [[HUMAN_ID, task.id]]); // herself, in her own view
+  assert.match(lines[0].body, /Blue and sand/);
+  assert.equal(r.wakeRows().filter((row) => row.agent_id === 'ag_research' && row.conversation_id === task.id).length, 1, 'the giver hears it');
 });
 
 test('the to-do button on a colleague\'s phone: a screenshot, the line to the router among the agents they work with; a task for a named agent only to one of those (tasks.create)', async (t) => {

@@ -3,7 +3,7 @@ description: "I open this when I give a task or quest to a colleague, a person o
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.76
 -->
 
 # Giving parts to others
@@ -13,6 +13,5 @@ minApp: 0.3.75
   needs `doneWhen`, the outcome in one line; its brief (skill briefing) saves them a question and me a wake.
 - What I gave leaves "## My quests" but for the line "Given away: n open" (`tasks.list`
   with `given: true` shows them); its owner sees "· from" me, and I hear how it ends.
-- What we need from the person on one matter is one task for them; a new question joins their open one. Its title is
-  the question as one sentence that stands alone, its notes what it is about, what I do with the answer and what each
-  option leads to; an ask without these is refused. How I prepare it so it takes them seconds: page tasks/asking-the-person.
+- What we need from the person on one matter is one task for them, a message in its own chat; a new question joins their
+  open one. How I write it: page tasks/asking-the-person.

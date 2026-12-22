@@ -91,6 +91,7 @@
       "resources/**/*.ps1",
       "resources/**/*.py",
       "resources/broker/*.exe",
+      "resources/phone-display/*.jar",
       "resources/computer/darwin/*",
       "app/wf.mjs",
       "app/meet.mjs",
