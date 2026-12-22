@@ -430,12 +430,11 @@
    ]
   },
   "skills/computer-use-windows/SKILL.md": {
-   "v": 7,
-   "sha256": "cf6a2549f4d6b03c2e5d1ecf52fe28bcb3c18f74a7e3085db6f9df1552807a6f",
+   "v": 8,
+   "sha256": "59f88364e8d2c911082aed1274e25798d50bc1380f2d8fd953ffe5e9a1fd5388",
    "uses": [
     "browser.open",
     "computer.act",
-    "computer.enter_input",
     "computer.record_input",
     "computer.ui_tree",
     "computer.windows",
@@ -474,8 +473,8 @@
    ]
   },
   "skills/devices/adb.md": {
-   "v": 2,
-   "sha256": "70e6053d22a69704c6743ce809d087eca0028580e070627d56b333e4b8553102",
+   "v": 3,
+   "sha256": "2a7fdc197d4be435b43f2577d1131d1c3e15d3511bd03b32573f31ce4dd9a74f",
    "minApp": "0.3.76",
    "uses": [
     "devices.list",
@@ -504,13 +503,13 @@
    ]
   },
   "skills/devices/input-recordings.md": {
-   "v": 1,
-   "sha256": "bb94fd675db6aaf1f625ccc4a3cc5d9558892b088ddbac69afca4d78298043a3",
+   "v": 2,
+   "sha256": "c800b7b25b5e8e31800cd875752e3bb3ce3480823173f562d1737e7491a1fc7d",
    "minApp": "0.3.75",
    "uses": [
     "phone.act",
-    "phone.enter_input",
     "phone.record_input",
+    "phone.ui_tree",
     "secrets.save"
    ]
   },
@@ -592,12 +591,12 @@
    ]
   },
   "skills/devices/waiting-for-the-person.md": {
-   "v": 1,
-   "sha256": "0a0d604e5e0f3785477fedfbbc532f6f64ac878a24c00731a314edc515c98a02",
+   "v": 2,
+   "sha256": "279d901f7fa7710526ebc0c2a98d06f8f55d670081e176025b9c4f4f4e0dbab5",
    "minApp": "0.3.75",
    "uses": [
     "browser.save_totp",
-    "phone.enter_input",
+    "phone.act",
     "phone.open",
     "phone.say",
     "phone.wait",

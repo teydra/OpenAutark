@@ -126,8 +126,8 @@ function screenFacts(value: InputValue, now: ScreenNow, surface: Surface): strin
   if (surface !== value.surface) return [`It was recorded on ${value.surface === 'android' ? 'a phone' : 'a PC'}; its field is stretched onto this ${surface === 'android' ? 'screen' : 'window'}.`];
   const facts: string[] = [];
   const phone = value.surface === 'android', w = Math.round(now.w), h = Math.round(now.h);
-  if (phone && value.locked && now.locked === false) facts.push('It was recorded on the lock screen; the phone is unlocked now.');
-  else if (phone && !value.locked && now.locked) facts.push(`The phone is locked; it was recorded in ${value.app}.`);
+  if (phone && value.locked && now.locked === false) facts.push('It was recorded on the lock screen; this time the phone was already unlocked.');
+  else if (phone && !value.locked && now.locked) facts.push(`This time the phone was locked; it was recorded in ${value.app}.`);
   else if (now.app && now.app !== value.app && !value.locked) facts.push(`Another app is in front (${now.app.slice(0, 80)}) than at record time (${value.app}).`);
   if (Math.abs(w - value.screen.w) > 2 || Math.abs(h - value.screen.h) > 2) facts.push(`The ${phone ? 'screen' : 'window'} is ${w}×${h} now and was ${value.screen.w}×${value.screen.h} at record time.`);
   if (oldTrace(value)) facts.push('It is a finger trace of an older Autark app, which may miss the pattern; a new recording draws it dot by dot.');

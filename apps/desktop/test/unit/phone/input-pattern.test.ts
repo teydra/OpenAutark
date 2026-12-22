@@ -78,7 +78,7 @@ test('a pattern recorded on the lock screen goes into Android\'s own prompt insi
     assert.equal(out.isError ?? false, false, text(out));
     assert.deepEqual(f.calls, ['gesture'], 'no wake and no swipe over the prompt');
     assert.deepEqual(f.gestures[0].strokes[0].points, dotsOn(PROMPT_BOX));
-    assert.match(text(out), /in the field x 83, y 1067, 914×914\. Android's own prompt has closed\. It was recorded on the lock screen; the phone is unlocked now\./);
+    assert.match(text(out), /in the field x 83, y 1067, 914×914\. Android's own prompt has closed\. It was recorded on the lock screen; this time the phone was already unlocked\./);
   }
 });
 
@@ -106,7 +106,7 @@ test('a pattern recorded in an app unlocks the phone too: it wakes, swipes up an
   const out = await f.run('phone.act', { action: 'type', value: secret });
   assert.deepEqual(f.calls, ['key:wakeup', 'swipe', 'gesture']);
   assert.deepEqual(f.gestures[0].strokes[0].points, dotsOn(lockBox));
-  assert.match(text(out), /The phone is unlocked now\./);
+  assert.match(text(out), /The phone is unlocked now\. This time the phone was locked; it was recorded in /, 'what was and what is do not contradict each other');
 });
 
 test('phone.ui_tree reads Android\'s prompt and says how it is answered', async () => {

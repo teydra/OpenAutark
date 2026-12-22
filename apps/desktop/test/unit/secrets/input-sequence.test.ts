@@ -77,7 +77,7 @@ test('placeReplay: a trace in an app follows a small shift; on any other screen 
   const shifted = placeReplay(value, now({}, 30));
   assert.deepEqual([shifted.strokes[0].points, shifted.facts], [at(30), ['The layout had shifted a little; the touches moved with it.']]);
   for (const [screen, fact] of [
-    [now({ locked: true }), /The phone is locked; it was recorded in com\.example\.bank/], [now({ app: 'com.other' }), /Another app is in front \(com\.other\)/],
+    [now({ locked: true }), /This time the phone was locked; it was recorded in com\.example\.bank/], [now({ app: 'com.other' }), /Another app is in front \(com\.other\)/],
     [now({ readable: false, nodes: [] }), /no readable layout/], [now({}, 700), /does not look like it did/],
   ] as const) {
     const placed = placeReplay(value, screen);
@@ -91,7 +91,7 @@ test('placeReplay: a trace in an app follows a small shift; on any other screen 
   // The lock screen's keypad on an unlocked phone goes in too.
   const keys = buildValue(raw({ locked: true, app: 'com.android.systemui', strokes: [keyTap] }), meta);
   assert.deepEqual(placeReplay(keys, now({ app: 'com.android.systemui', locked: true })).facts, []);
-  assert.deepEqual(placeReplay(keys, now()).facts, ['It was recorded on the lock screen; the phone is unlocked now.']);
+  assert.deepEqual(placeReplay(keys, now()).facts, ['It was recorded on the lock screen; this time the phone was already unlocked.']);
 });
 
 test('placeReplay: a box moves and scales the whole field; a point over the edge stays on the screen and is told', () => {

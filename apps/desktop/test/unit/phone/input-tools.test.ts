@@ -173,7 +173,7 @@ test('nothing is refused for the screen: another app, layout, size, lock or an u
     ['app', (screen) => { screen.app = 'com.example.bank'; }, /Another app is in front \(com\.example\.bank\) than at record time/, keys()],
     ['layout', half, /does not look like it did at record time/, keys()],
     ['unreadable', (screen) => { screen.nodes = []; }, /gives no readable layout, so the touches went to their recorded place/, keys()],
-    ['locked', (screen) => { screen.locked = true; }, /The phone is locked; it was recorded in com\.example\.keypad/, keys()],
+    ['locked', (screen) => { screen.locked = true; }, /This time the phone was locked; it was recorded in com\.example\.keypad/, keys()],
     ['size', (screen) => { screen.w = H; screen.h = W; screen.nodes = []; }, /The screen is 2400×1080 now and was 1080×2400/, keys().map(({ x, y }) => ({ x: Math.round((x / W) * H), y: Math.round((y / H) * W) }))],
   ];
   for (const [name, change, fact, points] of cases) {

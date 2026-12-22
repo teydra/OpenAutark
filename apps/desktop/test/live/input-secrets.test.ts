@@ -4,8 +4,8 @@
 //   WORKFORCE_LIVE=1 – the recorder starts over the pad and ends by its time limit (5 s, nothing recorded), and agents'
 //                      screenshots are refused meanwhile: no mouse or keyboard input.
 //   WORKFORCE_LIVE=1 WORKFORCE_LIVE_COMPUTER=1 – also replays a recording (made from the pad's live UI tree, as the
-//                      recorder's clicks would be) with the real mouse: the right pad unlocks; a shuffled pad is refused
-//                      with nothing pressed. It moves the pointer – ask the person first.
+//                      recorder's clicks would be) with the real mouse: the right pad unlocks; on a shuffled pad each
+//                      key is found by its label. It moves the pointer – ask the person first.
 //   WORKFORCE_LIVE=1 node --test test/live/input-secrets.test.ts
 // A real recording needs a person's own hand (the recorder ignores injected clicks); that stays a manual check.
 
