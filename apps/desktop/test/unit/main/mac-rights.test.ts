@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { type GuidePick, guideBody, guidePick } from '../../../src/main/mac-rights/page.ts';
@@ -283,4 +283,13 @@ test('the window never covers the switches at System Settings\' right side', () 
   assert.deepEqual(place(at(1024, 680, 0)), { x: 8, y: 60 });
   assert.deepEqual(place(at(1920, 1000, 400, 900)), { x: 1245, y: 462 }, 'never below the screen');
   assert.deepEqual(besideSettings(undefined, at(1024, 680, 0).screen, own), { x: 8, y: 38 });
+});
+
+test('Autark is recognised in macOS\'s lists: the Mac icon has no small PNG that macOS draws scrambled for an app', () => {
+  const root = path.join(import.meta.dirname, '../../..'), build = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).build;
+  assert.equal(build.mac.icon, 'assets/icon.icns', 'made by hand: electron-builder writes exactly those PNGs (icp4, icp5, icp6)');
+  const icon = readFileSync(path.join(root, build.mac.icon)), types: string[] = [];
+  for (let at = 8; at < icon.length; at += icon.readUInt32BE(at + 4)) types.push(icon.toString('latin1', at, at + 4));
+  assert.deepEqual(types, ['is32', 's8mk', 'il32', 'l8mk', 'ic07', 'ic08', 'ic09', 'ic10', 'ic11', 'ic12', 'ic13', 'ic14']);
+  assert.equal(icon.readUInt32BE(4), icon.length);
 });
