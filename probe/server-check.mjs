@@ -35,10 +35,10 @@ const github = http.createServer((request, response) => {
   response.end(JSON.stringify({ value: `${text}.${sign('RSA-SHA256', Buffer.from(text), ours.privateKey).toString('base64url')}` }));
 });
 const asks = [];
-let lose = 0, reads;
+let lose = 0, slow = 0, reads;
 const made = {
   hear: async (wav, language) => ({ text: `heard ${wav.length}`, hint: language }),
-  read: async (ask) => { asks.push(ask); return reads; },
+  read: async (ask) => { asks.push(ask); if (slow) await new Promise((resolve) => setTimeout(resolve, slow)); return reads; },
 };
 const doorLog = [];
 const reader = door({ audience, ref, keys: async () => ours.publicKey.export({ format: 'jwk' }) }, live > 0 ? planServices(process.argv[live + 1]) : made, { requests: 100, atOnce: 4 }, (line) => doorLog.push(line));
@@ -87,6 +87,16 @@ if (live > 0) {
   reads = { want: 'call', place: first.places.find((one) => one.id === 'maier'), sure: 0.99 };
   const asked = await said('Ruf die Anna Maier an.');
   same('two that sound alike are asked back', [asked.kind, asked.among?.map((one) => one.conversationId).sort()], ['ask', ['maier', 'meyer']]);
+  reads = { want: 'add', place: first.places.find((one) => one.id === 'phone'), sure: 0.95 };
+  same('a task only the owner and agents read may take words from a locked phone', (await said('Schreib zum schwarzen Sperrbildschirm dazu: auch am Tablet.')).to, { kind: 'task', id: 'phone', name: 'Lock screen of the phone app stays black' });
+  const long = 'Ich brauche bis Freitag eine Übersicht über alle Angebote vom Dezember, bitte nach Kunden sortiert, mit Summe und Datum, und die alten aus dem November lässt du dabei bitte ganz weg. Lass gut sein.';
+  reads = { want: 'stop', sure: 0.99 };
+  same('a stop only the model heard after a longer dictation brings the words back', await said(long), { kind: 'stop', text: long });
+  slow = 20_000; const asked9 = Date.now();
+  same('a reading that never comes is none', (await said('Irgendwas mit übermorgen.')).kind, 'more');
+  same('and the phone has its answer within 9 s and a bit', Date.now() - asked9 < 9_600, true);
+  slow = 0;
+  same('which stands in the log as the rig\'s loss', log().filter((line) => line.startsWith('RIG')), ['RIG /read TimeoutError']);
   reads = undefined; // the answer was not the form: production would ask the decisions' model now, the rig has none
   same('no reading, kept as words', (await said('Irgendwas mit morgen.')).kind, 'more');
   const { file } = await ask('files.upload', { name: 'a.wav', dataBase64: wav(1.5).toString('base64') });
@@ -94,10 +104,10 @@ if (live > 0) {
   same('the log names it', log().filter((line) => line.startsWith('HEARD')).map((line) => { const { ms, ...more } = JSON.parse(line.slice(6)); return typeof ms === 'number' && more; }), [{ seconds: 1.5, hint: 'pl', text: 'heard 48044' }]);
   reads = { want: 'stop', sure: 0.99 }; lose = 1;
   same('one lost request is asked again', (await said('Ach vergiss das wieder.')).kind, 'stop');
-  same('and stands in the log', log().filter((line) => line.startsWith('RIG')), ['RIG /read 530 from the tunnel, once more']);
+  same('and stands in the log', log().filter((line) => line.startsWith('RIG')).slice(1), ['RIG /read 530 from the tunnel, once more']);
   lose = 2;
   same('two lost ones are no reading', (await said('Ach vergiss das bitte wieder.')).kind, 'more');
-  same('and the log says so', log().filter((line) => line.startsWith('RIG')).length, 3);
+  same('and the log says so', log().filter((line) => line.startsWith('RIG')).length, 4);
   await new Promise((resolve) => setTimeout(resolve, 1_200));
   const before = signed; reads = { want: 'stop', sure: 0.99 };
   await said('Lass es doch bleiben.');

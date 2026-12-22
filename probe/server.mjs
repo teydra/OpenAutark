@@ -9,6 +9,8 @@ import net from 'node:net';
 import http from 'node:http';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { spokenCommand } from '../apps/desktop/src/runtime/calls/spoken-command.ts';
+import { TOTAL_MS } from '../apps/desktop/src/runtime/calls/spoken-model.ts';
+import { HUMAN_ID } from '../apps/desktop/src/shared/ids.ts';
 import { wallOf, wallTime } from '../apps/desktop/src/shared/text/when.ts';
 
 const lang = process.argv[2] ?? 'de', out = process.argv[3] ?? 'out';
@@ -43,11 +45,14 @@ const tasks = [
   { id: 'phone', title: 'Lock screen of the phone app stays black' },
   { id: 'site', title: 'New website: texts for the start page' },
   { id: 'tax', title: 'Collect the tax papers for 2026' },
-].map((one, n) => ({ ...one, status: 'open', assigneeId: 'ag_builder', updatedAt: 9 - n }));
+].map((one, n) => ({ ...one, status: 'open', assigneeKind: 'agent', assigneeId: 'ag_builder', createdBy: HUMAN_ID, updatedAt: 9 - n }));
 const services = {
-  chats: {}, decisions: { available: () => false },
+  // only the owner and an agent in every task's room, no colleague made or has one: the shipped check (othersRead) lets a locked phone write there
+  // (the database has no rows: the three tasks come from tasks.list, as in the eval)
+  db: { all: () => [], get: () => undefined }, chats: { members: () => [{ memberId: HUMAN_ID, kind: 'human' }, { memberId: 'ag_builder', kind: 'agent' }] },
+  decisions: { available: () => false },
   org: { get: (id) => { const one = agents[String(id).replace(/^ag_/, '')]; return one && { id, ...one }; } },
-  tasks: { list: () => [...tasks], todos: () => [] },
+  tasks: { list: () => [...tasks], todos: () => [], get: (id) => tasks.find((one) => one.id === id) },
   clock: { now: () => NOW },
   settings: { get: () => ({ profile: { name: 'Alex', timezone: ZONE } }) },
   log: { warn: (line, more) => log(`WARN ${line} ${JSON.stringify(more ?? {})}`) },
@@ -71,12 +76,12 @@ async function mine() {
 }
 
 /** One request to the reader. What the tunnel loses is the rig's fault, not the app's: asked once more, and every loss is a RIG line. */
-async function reader(path, body, type, patience) {
+async function reader(path, body, type, patience, by = Infinity) {
   for (let turn = 1; ; turn++) {
     let why, final = turn === 2;
     try {
       const reply = await fetch(address + path, {
-        method: 'POST', body, headers: { Authorization: `Bearer ${await mine()}`, 'Content-Type': type }, signal: AbortSignal.timeout(patience),
+        method: 'POST', body, headers: { Authorization: `Bearer ${await mine()}`, 'Content-Type': type }, signal: AbortSignal.timeout(Math.max(1, Math.min(patience, by - Date.now()))),
       });
       const text = await reply.text();
       let said;
@@ -85,14 +90,16 @@ async function reader(path, body, type, patience) {
       why = said?.error ? `${reply.status} ${said.error}` : `${reply.status} from the tunnel`;
       if (said && reply.status !== 503) final = true; // the reader itself said no: asking again changes nothing
     } catch (error) { why = String(error.cause?.code ?? error.name); }
+    if (by - Date.now() < 1_000) final = true; // the phone gets its answer in time, also without a reading
     log(`RIG ${path.split('?')[0]} ${why}${final ? '' : ', once more'}`);
     if (final) throw new Error(why);
   }
 }
 
-const model = async (ask) => {
+/** The model behind one request of the phone, which has until `by` (real time: the world's clock stands still, so the ask's own `by` says nothing). */
+const modelBy = (by) => async (ask) => {
   try {
-    const { reading, ms } = await reader('/read', JSON.stringify(ask), 'application/json', 12_000);
+    const { reading, ms } = await reader('/read', JSON.stringify(ask), 'application/json', TOTAL_MS, by);
     log('MODEL ' + JSON.stringify(reading
       ? { want: reading.want, place: reading.place?.id, second: reading.second?.id, at: reading.at === undefined ? undefined : local(reading.at), sure: reading.sure, ms, final: ask.final }
       : { want: null, ms }));
@@ -134,7 +141,7 @@ async function answer(method, params) {
     case 'calls.said':
       if (deaf === 'said') throw new Error('no reading now');
       if (deaf === 'late') return new Promise(() => {});
-      return spokenCommand(services, params, chats, new Set(), model);
+      return spokenCommand(services, params, chats, new Set(), modelBy(Date.now() + TOTAL_MS));
     case 'messages.send': return { id: 'msg_' + ++next, message: { id: 'msg_' + next } };
     case 'tasks.addLine': return { ok: true, tasks: [{ id: 'task_' + ++next, title: 'x' }] };
     default: return {};
