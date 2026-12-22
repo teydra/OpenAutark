@@ -47,6 +47,19 @@ test('put: a new file, a newer version, a removal – with the version\'s own ti
   assert.deepEqual(readdirSync(path.join(root, OWN, 'parts')), []);
 });
 
+test('put: a content set aside a moment ago moves on to its new name; another one than that stays where it lies', async (t) => {
+  const { source, read } = folder(t, { 'old.txt': 'one', 'other.txt': 'two', 'here.txt': 'here' });
+  const { aside } = await bring(source, 'old.txt', 'one', '');
+  assert.deepEqual(await source.put('new.txt', { expect: '', sha: sha('two'), at: AT, aside: '', from: aside }), 'gone');
+  assert.equal(await source.put('new.txt', { expect: '', sha: sha('one'), at: AT, aside: '', from: 'trash/000001-2026-01-01/none.txt' }), 'gone');
+  assert.equal(await source.put('here.txt', { expect: '', sha: sha('one'), at: AT, aside: '', from: aside }), 'changed');
+  assert.deepEqual([read('new.txt'), read('here.txt'), read(`${OWN}/${aside}`)], [undefined, 'here', 'one']);
+  const put = await source.put('sub/new.txt', { expect: '', sha: sha('one'), at: AT, aside: '', from: aside });
+  assert.ok(typeof put === 'object' && 'done' in put);
+  assert.deepEqual(put.entry, (await source.list()).files.get('sub/new.txt'));
+  assert.deepEqual([read('sub/new.txt'), read(`${OWN}/${aside}`)], ['one', undefined], 'one content, one place');
+});
+
 test('put: anything else there than expected is left alone', async (t) => {
   const { source, read } = folder(t, { 'mine.txt': 'saved since', 'new.txt': 'made here' });
   assert.equal((await bring(source, 'mine.txt', 'old', 'theirs')).put, 'changed');

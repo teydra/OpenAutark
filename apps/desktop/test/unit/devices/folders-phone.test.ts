@@ -89,7 +89,7 @@ class Phone {
       case 'put': {
         const put = await disk.put(args.rel, args as never);
         if (put === 'changed') return {};
-        if (put === 'later') return { later: true };
+        if (put === 'later' || put === 'gone') return { [put]: true };
         if ('problem' in put) return { problem: Object.entries(WHY).find(([, why]) => why === put.problem)![0] };
         return { done: true, ...(put.entry ? { entry: row(path.join(root, args.rel)) } : {}) };
       }
@@ -114,7 +114,8 @@ function withPhone(t: TestContext) {
   return { net, a, b, phone: new Phone(dir, a, b) };
 }
 const onPhone = (at = 'Notes') => ({ device: 'phone', path: at, through: 'a' });
-const hold = (device: Device) => device.folders.list()[0].members.find((one) => one.device === 'phone')!.hold;
+const shown = (device: Device) => device.folders.list()[0].members.find((one) => one.device === 'phone')!;
+const hold = (device: Device) => shown(device).hold;
 
 test('a phone is a full member through the PC that holds it: files, changes, deletions and decisions go both ways', async (t) => {
   const { net, a, b, phone } = withPhone(t);
@@ -143,9 +144,9 @@ test('a phone is a full member through the PC that holds it: files, changes, del
   up(net);
   await calm(a, b);
   assert.deepEqual([phone.read('plan.md'), a.read('plan.md'), b.read('plan.md')], ['phone, apart', 'phone, apart', 'b, apart']);
-  const [shown] = b.folders.list()[0].conflicts;
-  assert.deepEqual(shown.versions.map((one) => [...one.devices].sort()).sort(), [['Pixel', 'a'], ['b']]);
-  await b.folders.settle({ folder: id, path: 'plan.md', shown: shown.shown, keep: shown.versions.find((one) => one.devices[0] === 'b')!.keep });
+  const [open] = b.folders.list()[0].conflicts;
+  assert.deepEqual(open.versions.map((one) => [...one.devices].sort()).sort(), [['Pixel', 'a'], ['b']]);
+  await b.folders.settle({ folder: id, path: 'plan.md', shown: open.shown, keep: open.versions.find((one) => one.devices[0] === 'b')!.keep });
   await calm(a, b);
   assert.deepEqual([phone.read('plan.md'), a.read('plan.md'), b.read('plan.md')], ['b, apart', 'b, apart', 'b, apart']);
 });
@@ -169,10 +170,11 @@ test('a phone that is away, says no, has an older app or lost the folder never c
     await calm(a, b);
     assert.match(hold(a) ?? '', why, name);
     assert.equal(hold(b), hold(a), 'the other PC says the same');
+    assert.deepEqual([shown(a).online, shown(b).online], name === 'away' ? [false, false] : [true, true], `${name}: offline only when it is not connected`);
     assert.deepEqual([a.read('plan.md'), a.read('keep.txt'), b.read('keep.txt')], [name, 'k', 'k'], name);
     comes();
     await calm(a, b);
-    assert.equal(hold(a), undefined, name);
+    assert.deepEqual([hold(a), shown(a).online, shown(b).online], [undefined, true, true], name);
     assert.deepEqual([phone.read('plan.md'), phone.read('keep.txt')], [name, 'k'], name);
     assert.equal(a.conflicts().length, 0, name);
   }

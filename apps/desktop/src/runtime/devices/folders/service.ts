@@ -29,7 +29,7 @@ import type { Changed } from '../sync/kinds/kind.ts';
 import { heads, token } from './core.ts';
 import { diskSource } from './disk.ts';
 import { Engine, SAID } from './engine.ts';
-import { phoneSource, phoneStep, type PhoneStep } from './phone-source.ts';
+import { PhoneAway, phoneSource, phoneStep, type PhoneStep } from './phone-source.ts';
 import { FolderStore, MEMBERS, type Member } from './store.ts';
 
 /** The folder is watched; this look finds what a watch missed. */
@@ -270,7 +270,7 @@ export class FolderSync {
   private phone(device: string): PhoneStep {
     return async (args, limitMs) => {
       const { phones } = this.s;
-      if (!phones?.files || !phones.useOf(device)) throw new WorkforceError('unavailable', `${this.nameOf(device)} is not connected to ${this.nameOf(selfId(this.s.db))} through the Autark app now.`);
+      if (!phones?.files || !phones.useOf(device)) throw new PhoneAway(`${this.nameOf(device)} is not connected to ${this.nameOf(selfId(this.s.db))} through the Autark app now.`);
       return phones.files(device, args, limitMs);
     };
   }
@@ -371,8 +371,8 @@ export class FolderSync {
         const state = this.store.state(id, member);
         return {
           id: member, device: record.device, name: labels.get(member)!, path: record.path,
-          online: runnerOf(record) === me || this.s.devices.online(runnerOf(record)),
-          ...(state?.hold ? { hold: state.hold } : {}), files: this.store.count(id, member), waiting: waiting.get(member) ?? 0, problems: state?.problems ?? 0,
+          online: !state?.away && (runnerOf(record) === me || this.s.devices.online(runnerOf(record))),
+          ...(state?.hold ? { hold: state.hold } : {}), ...(!state || state.reading ? { reading: state?.reading ?? 0 } : {}), files: this.store.count(id, member), waiting: waiting.get(member) ?? 0, problems: state?.problems ?? 0,
         };
       }),
       conflicts, conflictCount,

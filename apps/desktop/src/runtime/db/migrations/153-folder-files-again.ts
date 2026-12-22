@@ -2,7 +2,8 @@
 // and 149 dropped – what every member of a synced folder holds at each path. `sha` '' = deleted there, `vv` = the version's
 // counts (core.ts). `seen` never travels: the file's stamp when this device last read that content.
 // IF NOT EXISTS: a build from between 148 and 149 may still have it.
-// Never: the folders' settings (kv `folders.*`); a folder set up in such a build goes on and reads its files anew.
+// A folder set up in such a build goes on: it reads its files anew, and what the other devices hold is asked for once more
+// (kv `folders.again` says whom this device has asked already). Never: the folders' other settings (kv `folders.*`).
 
 export const sql = /* sql */ `
 CREATE TABLE IF NOT EXISTS folder_files (
@@ -16,4 +17,5 @@ CREATE TABLE IF NOT EXISTS folder_files (
   seen TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (folder, rel, member)
 ) WITHOUT ROWID;
+DELETE FROM kv WHERE ns = 'folders.again';
 `;

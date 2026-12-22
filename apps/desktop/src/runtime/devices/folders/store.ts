@@ -14,8 +14,8 @@ export const FILES = 'folder_files';
 
 /** One device's copy of a folder: where it lies; `through`: the PC that reaches it (a phone's). Every set-up makes a member with an id of its own, so what was known of an earlier one never counts again. */
 export interface Member { name: string; device: string; path: string; through?: string }
-/** How a member's own device sees it: why it rests (`hold`), and how many paths cannot travel from there. */
-export interface MemberState { hold?: string; problems: number }
+/** How a member's own device sees it: why it rests (`hold`; `away`: its phone is not connected), how many files it still has to read while that takes a while, and how many paths cannot travel from there. */
+export interface MemberState { hold?: string; away?: true; reading?: number; problems: number }
 /** A placement that has begun: the row it makes, what was there before and where that went. */
 export interface Note extends Row { expect: string; aside: string }
 /** The marks a member's root may carry (two only while a new one is written). */

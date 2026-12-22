@@ -1,18 +1,21 @@
-// "Synced folders" on Settings › Devices (CEO 19.12.2026), there once the AI has set one up (the folders.sync tool): one row
-// per folder with its devices, their paths and state, under it one row per file that changed on two devices while they were
-// apart – the person keeps one version or both – and Stop syncing, which leaves the files on every device.
+// "Synced folders" on Settings › Devices (CEO 19.12.2026), there once the AI has set one up (the folders.sync tool). A folder is
+// its name with one line on whether all is up to date, then a row per device: where it lies there and how it stands. Under them a
+// row per file that changed on two devices while they were apart – the person keeps one version or both – and per file that
+// cannot travel from here. Stop syncing leaves the files on every device.
 // Owns: this group. Never: sets a folder up, or decides anything by itself.
 
 import { useEffect } from 'preact/hooks';
-import type { FolderConflict, FolderView } from '../../shared/model/folders.ts';
+import type { FolderConflict, FolderMember, FolderView } from '../../shared/model/folders.ts';
 import { fileSize, listTime } from '../lib/format.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
-import { folderHint, keepWords, moreConflicts, versionsHint } from './connect-text.ts';
+import { folderHint, keepWords, memberNote, memberState, moreConflicts, versionsHint } from './connect-text.ts';
 import { Group, Row, useAsync, useInline } from './controls.tsx';
 
 /** How often the open page looks again: files arrive and conflicts are settled on other devices too. */
 const LOOK_MS = 5000;
+/** Files that cannot travel, named one by one. */
+const NAMED = 5;
 
 function ConflictRow(props: { folder: string; conflict: FolderConflict; reload: () => Promise<void> }) {
   const { folder, conflict: { path, shown, versions } } = props;
@@ -27,6 +30,19 @@ function ConflictRow(props: { folder: string; conflict: FolderConflict; reload: 
   );
 }
 
+/** One device's copy: its name with the dot, its path, and on the right how it stands. */
+function MemberRow(props: { member: FolderMember }) {
+  const { member } = props;
+  const { dot, text } = memberState(member);
+  const note = memberNote(member);
+  return (
+    <Row class="folder-device" label={<><span class={`dot ${dot}`} aria-hidden="true" /> {member.name}</>}
+      hint={<><span class="folder-path">{member.path}</span>{note && <span class="folder-note">{note}</span>}</>}>
+      <span class="folder-state">{text}</span>
+    </Row>
+  );
+}
+
 function FolderRows(props: { view: FolderView; reload: () => Promise<void> }) {
   const { view, reload } = props;
   const inline = useInline();
@@ -34,13 +50,18 @@ function FolderRows(props: { view: FolderView; reload: () => Promise<void> }) {
     title: `Stop syncing ${view.name}?`, body: 'The files stay on every device.', yes: 'Stop syncing',
     run: () => rpc.call('folders.end', { folder: view.id }).then(reload),
   });
-  return (<>
-    <Row label={view.name} hint={folderHint(view)} reserve={2} inline={inline}>
-      {can('folders.end') && <button type="button" class="button ghost small" onClick={end}>Stop syncing</button>}
-    </Row>
-    {view.conflicts.map((conflict) => <ConflictRow key={conflict.path} folder={view.id} conflict={conflict} reload={reload} />)}
-    {view.conflictCount > view.conflicts.length && <Row label={moreConflicts(view.conflictCount - view.conflicts.length)} />}
-  </>);
+  return (
+    <div class="folder-block">
+      <Row class="folder-head" label={view.name} hint={folderHint(view)} inline={inline}>
+        {can('folders.end') && <button type="button" class="button ghost small" onClick={end}>Stop syncing</button>}
+      </Row>
+      {view.members.map((member) => <MemberRow key={member.id} member={member} />)}
+      {view.conflicts.map((conflict) => <ConflictRow key={conflict.path} folder={view.id} conflict={conflict} reload={reload} />)}
+      {view.conflictCount > view.conflicts.length && <Row label={moreConflicts(view.conflictCount - view.conflicts.length)} />}
+      {view.problems.slice(0, NAMED).map(({ path, why }) => <Row key={path} label={path} hint={`Not synced: ${why}`} />)}
+      {view.problems.length > NAMED && <Row label={`${view.problems.length - NAMED} more are not synced from here`} />}
+    </div>
+  );
 }
 
 export function SyncedFolders() {

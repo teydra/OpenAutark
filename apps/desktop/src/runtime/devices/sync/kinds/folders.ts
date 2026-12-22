@@ -37,9 +37,9 @@ function memberOf(state: State): Member {
 }
 
 function stateOf(state: State): MemberState {
-  const { hold, problems } = state;
-  if (!whole(problems) || (hold !== undefined && !text(hold, 1000))) throw new Refused('no state of a synced folder');
-  return { ...(hold ? { hold } : {}), problems };
+  const { hold, away, reading, problems } = state;
+  if (!whole(problems) || (hold !== undefined && !text(hold, 1000)) || (reading !== undefined && !whole(reading))) throw new Refused('no state of a synced folder');
+  return { ...(hold ? { hold } : {}), ...(away === true ? { away } : {}), ...(reading ? { reading } : {}), problems };
 }
 
 /** A path arrives from another system: nothing in it may lead elsewhere or name what never travels. */

@@ -29,15 +29,18 @@ export interface Listing {
   problems: Map<string, string>;
 }
 
-/** Puts `sha` ('' = nothing) where exactly `expect` ('' = nothing) is now; what was there goes to `aside`, below OWN. */
-export interface Change { expect: string; sha: string; at: number; aside: string }
+/**
+ * Puts `sha` ('' = nothing) where exactly `expect` ('' = nothing) is now; what was there goes to `aside`, below OWN. `from`:
+ * the content lies there, below OWN too, set aside a moment ago under another name (a rename), and moves from there.
+ */
+export interface Change { expect: string; sha: string; at: number; aside: string; from?: string }
 
-/** done: it is there (`entry`; none after a removal). changed: something else is there. later: it is in use. Nothing moved but with done. */
-export type Put = { done: true; entry?: Entry } | 'changed' | 'later' | { problem: string };
+/** done: it is there (`entry`; none after a removal). changed: something else is there. later: it is in use. gone: `from` holds not that content. Nothing moved but with done. */
+export type Put = { done: true; entry?: Entry } | 'changed' | 'later' | 'gone' | { problem: string };
 
 export interface Source {
-  /** The text this root was marked with (none yet: undefined), or why the root cannot be used now. */
-  mark(): Promise<{ text?: string } | { missing: string }>;
+  /** The text this root was marked with (none yet: undefined), or why the root cannot be used now; `away`: only because its device is not connected. */
+  mark(): Promise<{ text?: string } | { missing: string; away?: true }>;
   setMark(text: string): Promise<void>;
   list(): Promise<Listing>;
   /** The content at `rel`; undefined: nothing readable is there, or it changed meanwhile. */

@@ -5,6 +5,7 @@
 // step throws then, and the engine looks again later. The phone does not tell of changes: the regular looks find them.
 // Owns: these steps. Never: asks for the permission again – the set-up does (service.ts), once.
 
+import { WorkforceError } from '../../../shared/errors.ts';
 import { MAX_FILES } from '../files/index.ts';
 import { errorText } from '../basics.ts';
 import { OWN, WHY, asidePath, overdue, sift, travels, type Entry, type Kind, type Listing, type Source } from './source.ts';
@@ -26,6 +27,9 @@ type Answer = Record<string, unknown>;
 
 const entryOf = (size: number, at: number, changed: number): Entry => ({ size, at, stamp: `${size}:${at}:${changed}` });
 const read = (value: unknown): Entry => { const [size, at, changed] = value as number[]; return entryOf(size, at, changed); };
+
+/** The phone is not connected now. */
+export class PhoneAway extends WorkforceError { constructor(message: string) { super('unavailable', message); } }
 
 /** Runs a step of a folder on the phone; an app from before synced folders says so in plain words. */
 export async function phoneStep(step: PhoneStep, root: string, what: string, args: Answer = {}, limitMs = STEP_MS): Promise<Answer> {
@@ -59,7 +63,7 @@ export function phoneSource(root: string, step: PhoneStep): Source {
         const { there, text } = await ask('mark');
         if (!there) return { missing: 'The folder is not there on the phone (moved or deleted).' };
         return typeof text === 'string' ? { text } : {};
-      } catch (error) { return { missing: errorText(error) }; }
+      } catch (error) { return { missing: errorText(error), ...(error instanceof PhoneAway ? { away: true as const } : {}) }; }
     },
     async setMark(text) { await ask('setMark', { text }); },
     async list() {
@@ -89,12 +93,12 @@ export function phoneSource(root: string, step: PhoneStep): Source {
     },
     aside: (rel, why, sha) => asidePath(rel, why, sha, () => names('trash'),
       async (paths) => ((await ask('kinds', { paths })).kinds as string[]).map((kind) => KINDS[kind])),
-    async put(rel, { expect, sha, at, aside }) {
+    async put(rel, { expect, sha, at, aside, from }) {
       if (!travels(rel)) return { problem: WHY.name };
-      const { done, entry, problem, later } = await ask('put', { rel, expect, sha, at: Math.round(at), aside }, LONG_MS);
+      const { done, entry, problem, later, gone } = await ask('put', { rel, expect, sha, at: Math.round(at), aside, ...(from ? { from } : {}) }, LONG_MS);
       if (done) return { done: true, ...(entry ? { entry: read(entry) } : {}) };
       if (problem) return { problem: WHY[problem as keyof typeof WHY] };
-      return later ? 'later' : 'changed';
+      return gone ? 'gone' : later ? 'later' : 'changed';
     },
     async back(rel, aside, sha) { await ask('back', { rel, aside, sha }, LONG_MS); },
     async held(sha, size) {

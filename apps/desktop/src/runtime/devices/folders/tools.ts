@@ -42,8 +42,8 @@ function shownTo(s: RuntimeServices, view: FolderView) {
   const numbers = new Map(s.devices.list().map((one) => [one.id, one.n]));
   return {
     folder: view.id, name: view.name,
-    devices: view.members.map(({ device, name, path, online, hold, files, waiting, problems }) => ({
-      device: numbers.get(device), name, path, files, ...(online ? {} : { online }), ...(hold ? { rests: hold } : {}), ...(waiting ? { waiting } : {}), ...(problems ? { problems } : {}),
+    devices: view.members.map(({ device, name, path, online, hold, reading, files, waiting, problems }) => ({
+      device: numbers.get(device), name, path, files, ...(online ? {} : { online }), ...(hold ? { rests: hold } : {}), ...(reading !== undefined ? { reading } : {}), ...(waiting ? { waiting } : {}), ...(problems ? { problems } : {}),
     })),
     ...(view.conflictCount ? {
       conflictCount: view.conflictCount,
@@ -84,7 +84,7 @@ export const folderTools: ToolDef[] = [
   }),
   defineTool<Record<string, never>>({
     name: 'folders.list',
-    description: 'Shows the synced folders: the path and state on each device (rests: why it does not sync there now; waiting: files still to come), the files that wait for a decision with their versions, and what cannot travel and why.',
+    description: 'Shows the synced folders: the path and state on each device (rests: why it does not sync there now; reading: files it still has to read, 0 = it has not begun; waiting: files still to come), the files that wait for a decision with their versions, and what cannot travel and why.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     category: 'read',
     needs: {},

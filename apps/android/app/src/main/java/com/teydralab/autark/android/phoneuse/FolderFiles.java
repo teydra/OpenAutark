@@ -76,7 +76,7 @@ final class FolderFiles {
             case "kinds": return kinds(strings("paths"));
             case "hash": return hash(text("rel"));
             case "read": return read(text("rel"), number("offset"));
-            case "put": return put(text("rel"), text("expect"), text("sha"), number("at"), text("aside"));
+            case "put": return put(text("rel"), text("expect"), text("sha"), number("at"), text("aside"), Json.str(args, "from"));
             case "back": return back(text("rel"), text("aside"), text("sha"));
             case "held": return held(text("sha"), number("size"));
             case "append": return append(text("sha"), number("offset"), text("data"));
@@ -164,8 +164,8 @@ final class FolderFiles {
         }
     }
 
-    /** Puts `sha` ("" = nothing) where exactly `expect` ("" = nothing) is now; what was there goes to `aside`. An answer without done: nothing moved. */
-    private Object put(String rel, String expect, String sha, long at, String aside) throws IOException {
+    /** Puts `sha` ("" = nothing) where exactly `expect` ("" = nothing) is now; what was there goes to `aside`. `from`: the content was set aside there a moment ago (a rename) and moves on. An answer without done: nothing moved. */
+    private Object put(String rel, String expect, String sha, long at, String aside, String from) throws IOException {
         try {
             Path target = spot(rel, !sha.isEmpty(), true);
             if (target == null) return Json.map();
@@ -173,10 +173,14 @@ final class FolderFiles {
             if (before != null && before.kind != 'f') throw new Problem("blocked");
             if ((before == null) != expect.isEmpty()) return Json.map();
             if (before != null && (!sha256(target).equals(expect) || !before.untouched(look(target)))) return Json.map();
-            Path part = sha.isEmpty() ? null : part(sha), away = before == null ? null : away(aside);
+            Path part = sha.isEmpty() ? null : from == null ? part(sha) : away(from), away = before == null ? null : away(aside);
+            if (part != null && from != null) {
+                Info there = look(part);
+                if (there == null || there.kind != 'f' || !sha256(part).equals(sha)) return Json.map("gone", true);
+            }
             if (part != null) {
                 try { Files.setLastModifiedTime(part, FileTime.fromMillis(at)); } catch (IOException ignored) { /* older phones keep their own time */ }
-                sync(part);
+                if (from == null) sync(part); // what only moves is on the storage already
             }
             if (away != null) {
                 Files.createDirectories(away.getParent());

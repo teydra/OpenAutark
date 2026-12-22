@@ -91,7 +91,8 @@ export function diskSource(root: string, free = async (): Promise<number> => { c
     await moveNew(aside, target).catch((error) => { if (codeOf(error) !== 'EEXIST') throw error; }); // a new file came in between: both stay
   };
 
-  async function put(rel: string, { expect, sha, at: time, aside }: Change): Promise<Put> {
+  async function put(rel: string, { expect, sha, at: time, aside, from }: Change): Promise<Put> {
+    const content = from ? own(from) : part(sha);
     const target = await spot(rel, Boolean(sha));
     if (target === undefined) return 'changed';
     if (typeof target !== 'string') return target;
@@ -105,11 +106,14 @@ export function diskSource(root: string, free = async (): Promise<number> => { c
       const still = await at(target);
       if (!still || !same(before, still)) return 'changed';
     }
+    if (from && !((await at(content))?.isFile() && await hashFile(content) === sha)) return 'gone';
     if (sha) {
-      await utimes(part(sha), time / 1000, time / 1000); // the version's own time, the same everywhere
-      const handle = await open(part(sha), 'r+');
-      try { await handle.sync(); } finally { await handle.close(); }
-      if (before && process.platform !== 'win32') await chmod(part(sha), before.mode);
+      await utimes(content, time / 1000, time / 1000); // the version's own time, the same everywhere
+      if (!from) { // what only moves is on the disk already, and may be write-protected
+        const handle = await open(content, 'r+');
+        try { await handle.sync(); } finally { await handle.close(); }
+      }
+      if (before && process.platform !== 'win32') await chmod(content, before.mode);
     }
     if (before) {
       await mkdir(path.dirname(own(aside)), { recursive: true });
@@ -121,9 +125,9 @@ export function diskSource(root: string, free = async (): Promise<number> => { c
       return { done: true };
     }
     try {
-      const made = await lstat(part(sha));
-      await moveNew(part(sha), target);
-      if (!await named()) { await rename(target, part(sha)); throw Object.assign(new Error('another name came out'), { code: 'NAME' }); }
+      const made = await lstat(content);
+      await moveNew(content, target);
+      if (!await named()) { await rename(target, content); throw Object.assign(new Error('another name came out'), { code: 'NAME' }); }
       const now = await lstat(target);
       return { done: true, entry: same(made, now) ? entryOf(now) : { ...entryOf(now), stamp: '' } }; // changed since: look again
     } catch (error) {

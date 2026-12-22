@@ -1,0 +1,140 @@
+// What the tests of the folder sync's loop share (folders-engine, folders-losses): members with a database, a real folder and
+// an engine each, and a network that can be cut. Throwaway folders only.
+
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { TestContext } from 'node:test';
+import { Db } from '../../../src/runtime/db/database.ts';
+import { migrate } from '../../../src/runtime/db/migrate.ts';
+import { step, token } from '../../../src/runtime/devices/folders/core.ts';
+import { diskSource } from '../../../src/runtime/devices/folders/disk.ts';
+import { Engine } from '../../../src/runtime/devices/folders/engine.ts';
+import { OWN, type Source } from '../../../src/runtime/devices/folders/source.ts';
+import { FolderStore } from '../../../src/runtime/devices/folders/store.ts';
+
+export const F = 'f1';
+export const shaOf = (text: string | Buffer): string => createHash('sha256').update(text).digest('hex');
+let tick = Date.UTC(2026, 0, 2);
+
+/** One member: its database, its folder and its engine. */
+export class Pc {
+  db = new Db(':memory:');
+  store: FolderStore;
+  root: string;
+  engine!: Engine;
+  source: Source;
+  online = true;
+  /** Every piece others asked for, and whether this member hands any out. */
+  asked: number[] = [];
+  free = Infinity;
+  readonly name: string;
+  private readonly net: Net;
+
+  constructor(net: Net, name: string) {
+    this.net = net;
+    this.name = name;
+    migrate(this.db);
+    this.store = new FolderStore(this.db, () => Date.now());
+    this.store.changed = () => {};
+    this.root = mkdtempSync(path.join(tmpdir(), `folders-engine-${name}-`));
+    this.source = diskSource(this.root, async () => this.free);
+  }
+  start(source: Source = this.source): void {
+    this.engine = new Engine({
+      id: F, store: this.store.of(F, this.name), source, everyMs: 60_000, settleMs: 40, nameOf: (member) => `PC ${member}`, log: () => {},
+      fetch: async (member, sha, offset) => {
+        const from = this.net.pcs.get(member)!;
+        if (!from.online || !this.online) return undefined;
+        from.asked.push(offset);
+        return this.net.cut?.(from, offset) ? undefined : from.engine.piece(sha, offset);
+      },
+    });
+  }
+  /** Its copy lies at another place from now on. */
+  at(root: string): void { this.root = root; this.source = diskSource(root, async () => this.free); }
+  file(rel: string): string { return path.join(this.root, rel); }
+  /** Writes a file whose own time is long past, so it counts as finished. */
+  write(rel: string, text: string | Buffer, at = (tick += 60_000)): this {
+    mkdirSync(path.dirname(this.file(rel)), { recursive: true });
+    writeFileSync(this.file(rel), text);
+    utimesSync(this.file(rel), at / 1000, at / 1000);
+    return this;
+  }
+  remove(rel: string): this { rmSync(this.file(rel), { recursive: true }); return this; }
+  read(rel: string): string | undefined { return existsSync(this.file(rel)) ? readFileSync(this.file(rel), 'utf8') : undefined; }
+  /** Every file with its content's hash, without what the sync keeps for itself; none while the folder is away. */
+  tree(): Record<string, string> {
+    const out: Record<string, string> = {};
+    if (!existsSync(this.root)) return out;
+    for (const entry of readdirSync(this.root, { recursive: true, withFileTypes: true })) {
+      const rel = path.relative(this.root, path.join(entry.parentPath, entry.name)).split(path.sep).join('/');
+      if (entry.isFile() && !rel.startsWith(OWN)) out[rel] = shaOf(readFileSync(this.file(rel)));
+    }
+    return out;
+  }
+  trash(): string[] {
+    const dir = this.file(`${OWN}/trash`);
+    return existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => readFileSync(path.join(entry.parentPath, entry.name), 'utf8')).sort() : [];
+  }
+  conflicts(): string[] { return this.store.open(F).filter((rel) => step(this.store.rows(F, rel), this.name).do === 'wait'); }
+  settle(rel: string, keep: string, shown = token(this.store.rows(F, rel))): Promise<string | undefined> { return this.engine.settle(rel, shown, keep); }
+}
+
+export class Net {
+  pcs = new Map<string, Pc>();
+  /** Whether a piece does not arrive. */
+  cut: ((from: Pc, offset: number) => boolean) | undefined;
+
+  constructor(t: TestContext, ...names: string[]) {
+    for (const name of names) this.pcs.set(name, new Pc(this, name));
+    for (const pc of this.pcs.values()) for (const name of names) pc.store.setMember(F, name, { name: 'Test', device: name, path: this.pcs.get(name)!.root });
+    t.after(async () => {
+      for (const pc of this.pcs.values()) { await pc.engine?.stop(); pc.db.close(); rmSync(pc.root, { recursive: true, force: true }); }
+    });
+  }
+  start(): this { for (const pc of this.pcs.values()) pc.start(); return this; }
+  /** Everyone online hears everyone's own rows, as they are now. */
+  tell(): void {
+    const on = [...this.pcs.values()].filter((pc) => pc.online);
+    for (const from of on) {
+      const rows = from.db.all<{ rel: string }>('SELECT rel FROM folder_files WHERE member = ?', [from.name]);
+      for (const to of on) {
+        if (to === from) continue;
+        to.db.tx(() => {
+          to.db.run('DELETE FROM folder_files WHERE member = ?', [from.name]);
+          for (const { rel } of rows) to.store.setRow(F, from.name, rel, from.store.row(F, from.name, rel)!);
+        });
+        to.engine.poke(0);
+      }
+    }
+  }
+  /** Until nothing moves any more: every engine looked anew four times and all of it stayed the same. Counts looks, not time. */
+  async calm(): Promise<void> {
+    let last = '';
+    for (let same = 0, rounds = 0; same < 4; rounds++) {
+      assert.ok(rounds < 400, 'it never comes to rest');
+      this.tell();
+      const before = [...this.pcs.values()].map((pc) => pc.engine['listing']);
+      for (const pc of this.pcs.values()) pc.engine.look();
+      await sleep(40);
+      for (const pc of this.pcs.values()) await pc.engine['queue'];
+      const looked = [...this.pcs.values()].every((pc, i) => pc.engine.hold || pc.engine['stopped'] || pc.engine['listing'] !== before[i]);
+      const state = JSON.stringify([...this.pcs.values()].map((pc) => [pc.tree(), pc.engine.hold, pc.store.open(F), pc.db.all('SELECT rel, sha, vv, seen FROM folder_files WHERE member = ?', [pc.name]), pc.db.all("SELECT key FROM kv WHERE ns = 'folders.note'")]));
+      same = state !== last ? 0 : looked ? same + 1 : same;
+      last = state;
+    }
+  }
+  off(...names: string[]): void { for (const pc of this.pcs.values()) pc.online = !names.includes(pc.name); }
+}
+export async function setup(t: TestContext, names: string[], files: Record<string, string> = {}): Promise<[Net, ...Pc[]]> {
+  const net = new Net(t, ...names);
+  const pcs = [...net.pcs.values()];
+  for (const [rel, text] of Object.entries(files)) pcs[0].write(rel, text);
+  net.start();
+  await net.calm();
+  return [net, ...pcs];
+}

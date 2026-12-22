@@ -8,10 +8,12 @@ export interface FolderMember {
   device: string;
   name: string;
   path: string;
-  /** Whether its device can be reached now. */
+  /** Whether its device can be reached now (a phone: whether it is connected to its PC). */
   online: boolean;
   /** Why it rests, in words; absent: it works. */
   hold?: string;
+  /** Files it still has to read, while that takes a while; 0: it has not looked at its folder yet. */
+  reading?: number;
   files: number;
   /** Files that still have to come here (conflicts do not count). */
   waiting: number;

@@ -42,6 +42,10 @@ public final class FolderFilesTest {
         return step("put", "rel", rel, "expect", expect, "sha", sha, "at", 1_700_000_000_000.0, "aside", "trash/261219-a/" + rel);
     }
 
+    private static Map<?, ?> moved(String rel, String sha, String from) throws Exception {
+        return step("put", "rel", rel, "expect", "", "sha", sha, "at", 1_700_000_000_000.0, "aside", "", "from", from);
+    }
+
     public static void main(String[] args) throws Exception {
         Path home = Files.createTempDirectory("autark-folder-test");
         storage = Files.createDirectory(home.resolve("storage")).toRealPath();
@@ -112,6 +116,13 @@ public final class FolderFilesTest {
         test("two".equals(read(root.resolve("a/b/n.txt"))));
         step("back", "rel", "a/b/n.txt", "aside", "trash/261219-a/a/b/n.txt", "sha", one);
         test("two".equals(read(root.resolve("a/b/n.txt"))) && "one".equals(read(own.resolve("trash/261219-a/a/b/n.txt"))));
+        // A rename: what was just set aside moves on to its new name; another content than that, or a place nobody may name, does not.
+        test(Boolean.TRUE.equals(step("put", "rel", "a/b/n.txt", "expect", two, "sha", "", "at", 0.0, "aside", "trash/261219-d/a/b/n.txt").get("done")));
+        test(Boolean.TRUE.equals(moved("c/new.txt", one, "trash/261219-d/a/b/n.txt").get("gone")) && Boolean.TRUE.equals(moved("c/new.txt", two, "trash/261219-d/none").get("gone")));
+        for (String from : new String[]{"../x", "parts/" + two, "trash/x", "mark"}) expects("bad_request", () -> moved("c/new.txt", two, from));
+        test(!Files.exists(root.resolve("c/new.txt")) && "two".equals(read(own.resolve("trash/261219-d/a/b/n.txt"))));
+        test(Boolean.TRUE.equals(moved("c/new.txt", two, "trash/261219-d/a/b/n.txt").get("done")));
+        test("two".equals(read(root.resolve("c/new.txt"))) && !Files.exists(own.resolve("trash/261219-d/a/b/n.txt")));
         // A folder where the file would be, and places nobody may name.
         Files.createDirectories(root.resolve("dir"));
         test("blocked".equals(put("dir", "", arrive("three")).get("problem")));

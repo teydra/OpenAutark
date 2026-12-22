@@ -6,6 +6,8 @@
 // - The mark in the root changes with every pass that wrote rows. One the records do not know – a restored backup of the
 //   folder or of the database – links anew as well: linking loses and deletes nothing. When both came back together they fit;
 //   what is changed then counts under this run's own name, so it stays beside what had been made after the backup.
+//   It also names the member: of two devices on the very same folder (a network share) the one set up later has it.
+// - A renamed file arrives as a deletion and a new name: its content moves on from where the deletion set it aside.
 // - Before a file moves, a note says what is about to happen; the next look finishes or undoes what broke off.
 // Owns: this loop. Never: decides a conflict, or compares times.
 
@@ -20,10 +22,13 @@ const SETTLE_MS = 2000;
 /** One pass hashes or brings for this long, then looks and the other files have their turn. */
 const SLICE_MS = 30_000;
 const RETRY_MS = 30_000;
+/** From here on reading what is new takes a while, and is said. */
+const MUCH = { files: 200, bytes: 200_000_000 };
 
 export const SAID = {
   noMark: 'This is no longer the folder that was linked: its mark (.autark-sync) is missing. Set the folder up again to link it anew; nothing is deleted.',
   other: 'Another synced folder was set up at this place later. End that one or set this folder up at another place; nothing is deleted.',
+  sameFolder: 'Another device keeps this synced folder at this very place too, for example on a network drive. One of them is enough: end it on one, or set it up at another place; nothing is deleted.',
   unreadable: 'It cannot be read now.',
   busy: 'It is in use by another program.',
   away: 'No device that has this version can be reached now.',
@@ -51,8 +56,9 @@ const random = () => randomBytes(8).toString('hex');
 const now = () => performance.now(); // never the clock of the wall
 
 export class Engine {
-  /** Why the folder rests; undefined: it works. */
+  /** Why the folder rests; undefined: it works. `away`: only because its phone is not connected. */
   hold: string | undefined;
+  private away = false;
   private readonly o: EngineOptions;
   private readonly settleMs: number;
   private queue: Promise<unknown> = Promise.resolve();
@@ -70,6 +76,9 @@ export class Engine {
   /** Why a version could not be brought or placed. */
   private troubles = new Map<string, string>();
   private wrote = false;
+  /** Contents others' versions still want here, and where one of them was set aside a moment ago. */
+  private wants: ReadonlySet<string> = new Set();
+  private spare = new Map<string, string>();
   /** What the last change made here counted as (core.ts Count). Never written down: what comes back from a backup would count on from there. */
   private counted: Count;
 
@@ -174,18 +183,27 @@ export class Engine {
       this.lookAt = Math.min(this.lookAt, now() + RETRY_MS);
     }
     if (this.stopped) return;
-    try {
-      this.o.store.say({ ...(this.hold ? { hold: this.hold } : {}), problems: this.problems().size });
-    } catch (error) { this.o.log('folder sync: its state was not written', { error: errorText(error) }); } // a full disk: said with the next pass
+    this.say();
     this.arm();
+  }
+
+  /** Tells every device how this member stands. */
+  private say(): void {
+    let bytes = 0;
+    for (const rel of this.pending.keys()) bytes += this.listing?.files.get(rel)?.size ?? 0;
+    const reading = !this.hold && (this.pending.size > MUCH.files || bytes > MUCH.bytes) ? this.pending.size : 0;
+    try {
+      this.o.store.say({ ...(this.hold ? { hold: this.hold } : {}), ...(this.away ? { away: true } : {}), ...(reading ? { reading } : {}), problems: this.problems().size });
+    } catch (error) { this.o.log('folder sync: its state was not written', { error: errorText(error) }); } // a full disk: said with the next pass
   }
 
   /** Whether the root is there and is the one that was linked; links it when it is new here or came back from a backup. */
   private async enter(): Promise<boolean> {
     const root = await this.o.source.mark();
     const link = this.o.store.link();
-    const why = 'missing' in root ? root.missing : !link ? undefined : root.text === undefined ? SAID.noMark : root.text.startsWith(`${this.o.id} `) ? undefined : SAID.other;
+    const why = 'missing' in root ? root.missing : !link ? undefined : root.text === undefined ? SAID.noMark : this.foreign(root.text);
     this.hold = why;
+    this.away = 'missing' in root && root.away === true;
     if (why || 'missing' in root) {
       this.unwatch?.();
       this.unwatch = undefined;
@@ -197,7 +215,12 @@ export class Engine {
     return true;
   }
 
-  private newMark = (): string => `${this.o.id} ${random()}`;
+  private newMark = (): string => `${this.o.id} ${this.o.store.me} ${random()}`;
+  /** Why a root with this mark is not ours (one of two words is from before marks named the member). */
+  private foreign(mark: string): string | undefined {
+    const [folder, member, rest] = mark.split(' ');
+    return folder !== this.o.id ? SAID.other : rest && member !== this.o.store.me ? SAID.sameFolder : undefined;
+  }
   private newCount = (): Count => ({ name: `${this.o.store.me.slice(0, 8)}${random()}`, n: 1 });
   private count(): Count { return this.counted = { ...this.counted, n: this.counted.n + 1 }; }
 
@@ -258,6 +281,7 @@ export class Engine {
     this.pending = next;
     if (ready.length && !listing.files.size) return this.linkAnew(); // all of it is gone: never a deletion
 
+    if (ready.length) this.say();
     const notes = store.notes();
     for (const rel of ready) {
       if (this.stopped || now() - this.began > SLICE_MS) return;
@@ -317,6 +341,8 @@ export class Engine {
       wanted.set(rel, next.head.sha);
       if (!this.pending.has(rel) && !notes.has(rel) && !this.hidden(rel)) todo.push({ rel, size: next.do === 'take' ? next.head.size : -1 });
     }
+    this.wants = new Set(wanted.values());
+    for (const sha of this.spare.keys()) if (!this.wants.has(sha)) this.spare.delete(sha);
     for (const { rel } of todo.sort((a, b) => a.size - b.size)) {
       if (this.stopped) return;
       if (now() - this.began > SLICE_MS) { this.poke(0); return; }
@@ -335,14 +361,15 @@ export class Engine {
     const { store } = this.o;
     const want = step(store.rows(rel), store.me);
     if (want.do !== 'take' && want.do !== 'remove') return undefined;
-    const why = want.do === 'take' ? await this.bring(rel, want.head) : undefined;
+    const from = want.do === 'take' ? this.spare.get(want.head.sha) : undefined;
+    const why = want.do === 'take' && !from ? await this.bring(rel, want.head) : undefined;
     if (why !== undefined) return why || undefined;
     const rows = store.rows(rel); // more may have arrived meanwhile
     const still = step(rows, store.me);
     if (still.do !== want.do || !('head' in still) || still.head.sha !== want.head.sha) { this.poke(); return undefined; }
     const mine = rows.get(store.me)?.sha ?? '';
     const { sha, size, at, vv } = still.head;
-    return this.put(rel, mine, { sha, size, at, vv }, mine && lost(still.head, mine) ? 'lost' : sha ? 'replaced' : 'deleted');
+    return this.put(rel, mine, { sha, size, at, vv }, mine && lost(still.head, mine) ? 'lost' : sha ? 'replaced' : 'deleted', from);
   }
 
   /** Has the content of `head` here, whole: from a file that is here already, else the missing rest from whoever holds it. Returns why not; '' = its turn is over. */
@@ -367,14 +394,20 @@ export class Engine {
     return await source.whole(sha) ? undefined : SAID.broken;
   }
 
-  /** Moves `row`'s content to where exactly `expect` is now, and writes the row. Returns why not. */
-  private async put(rel: string, expect: string, row: Row, why: 'replaced' | 'deleted' | 'lost'): Promise<string | undefined> {
+  /** Moves `row`'s content (`from`: set aside a moment ago) to where exactly `expect` is now, and writes the row. Returns why not; '' = at once once more. */
+  private async put(rel: string, expect: string, row: Row, why: 'replaced' | 'deleted' | 'lost', from?: string): Promise<string | undefined> {
     const { store, source } = this.o;
     const note: Note = { ...row, expect, aside: expect ? await source.aside(rel, why, expect) : '' };
     store.note(rel, note);
-    const made = await source.put(rel, { expect, sha: row.sha, at: row.at, aside: note.aside });
-    if (typeof made === 'object' && 'done' in made) { this.placed(rel, row, made.entry?.stamp ?? ''); return undefined; }
+    this.spare.delete(row.sha); // it serves once; whatever comes of it, the next try brings the content the usual way
+    const made = await source.put(rel, { expect, sha: row.sha, at: row.at, aside: note.aside, ...(from ? { from } : {}) });
+    if (typeof made === 'object' && 'done' in made) {
+      if (this.wants.has(expect)) this.spare.set(expect, note.aside);
+      this.placed(rel, row, made.entry?.stamp ?? '');
+      return undefined;
+    }
     store.note(rel, undefined); // nothing moved
+    if (made === 'gone') { this.poke(0); return ''; }
     if (made === 'changed') { this.look(); return SAID.anew; }
     return made === 'later' ? SAID.busy : made.problem;
   }
