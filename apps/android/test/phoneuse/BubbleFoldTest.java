@@ -91,6 +91,9 @@ public final class BubbleFoldTest {
                 && part(button, "private void ownKeyboard() {", "private void appKeyboard() {").contains("else if (keysUp) { keysUp = false; typingEnded(); }")
                 && part(button, "private void typingEnded() {", "private View makeDot() {").contains("settleSoon();")
                 && part(button, "private void cameraGone() {", "private void restoreButtons() {").contains("settleSoon();"), "the app window goes when nothing needs it any more");
+        // the bubble's window also stands over the lock screen: with the bubble off there it closes, else the gallery does
+        check(part(button, "private final BroadcastReceiver lockChanged", "private final SharedPreferences.OnSharedPreferenceChangeListener lockChoice").contains("if (over != null && access(off) == BubbleLock.Access.CLOSE) collapse();")
+                && part(button, "private void sync() {", "private void refreshLanguage() {").contains("if (locked && menuOpen()) showMenu(false);"), "a locked phone shows no picture of its own");
         // no blink: the panel's picture stays until the app window that takes over is on the screen, and never where the panel no longer is
         check(part(button, "private void comeBack(BubbleTyping window) {", "private void dropPicture() {").contains("window.whenFocused(() -> main.postDelayed(() -> { if (picture == mine) dropPicture(); }, SHOWN_MS));")
                 && part(button, "private void keepAboveKeyboard() {", "private String currentText()").contains("dropPicture();"), "the picture goes once the window is seen");

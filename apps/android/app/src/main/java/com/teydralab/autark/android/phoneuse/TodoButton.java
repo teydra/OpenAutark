@@ -676,6 +676,7 @@ final class TodoButton {
             syncDraft();
             boolean moved = quickPlace != null && !quickPlace.equals(company());
             if (moved) { quickPlace = null; closeRow(); } // another company: its own rows, and no line into the other's
+            if (locked && menuOpen()) showMenu(false); // locked while the gallery stood open: none of the phone's pictures stay on the lock screen
             if (!fresh && (moved || quickReadable != BubbleLock.readable(locked))) loadQuick(); // locked or unlocked meanwhile: words or only the count
         } else {
             languageFor = null;
