@@ -1,11 +1,14 @@
 // A command that takes the PC down (18.12.2026, the memory budget): one program an agent started – a build, a test run, a
-// script in a loop – holds more than half of what all of Autark may hold (system/pc-memory.ts budget) while memory is critical.
+// script in a loop, a huge file read as text – holds a large share of what all of Autark may hold (system/pc-memory.ts heavyFrom)
+// while memory is critical.
 // Windows then refuses allocations and every program dies, the turn with it, so the command goes instead:
 // - a command is what the shell tool runs (system/shell-job.ts) or a shell below an engine that carries a turn. An App's server,
 //   a sign-in and any other process of the runtime is none, also behind `cmd /c` or npx, nor is anything below it;
 // - first the turn it belongs to hears it and can end or shrink it itself;
 // - a later measurement that finds the same command still that big and memory still critical ends it, GRACE_MS to WARNING_MS
 //   after the warning. An older warning has expired – the turn may have answered it long ago – and it is warned anew;
+// - once Windows' commit is nearly gone (SPENT_BYTES) there is no grace: the biggest one ends at the first measurement and its turn
+//   hears it then (22.12.2026: one took 1.8 GB in 3 s, and with 26 MB left Autark's runtime died before any warning);
 // - the measurement is up to half a minute old and may come from another company, so it only raises the question: what ends
 //   is read from a fresh list of this runtime's own processes, and nothing when that list no longer shows the command.
 // No job limit and no pause: a limit fails the program at once, without that warning; a paused one gives no memory back.
@@ -13,12 +16,15 @@
 
 import { commandsOf, processesOf, type HeavyCommand, type UsageRow } from '../system/pc-usage.ts';
 import { appText, type MemoryReadings } from '../system/memory-reading.ts';
+import { heavyFrom } from '../system/pc-memory.ts';
 import { CRITICAL_BYTES } from './dispatch-memory.ts';
 
 /** The turn has at least this long to end the command itself … */
 export const GRACE_MS = 30_000;
 /** … and the warning holds this long: two measurements a minute apart and their reading fit in. */
 export const WARNING_MS = 2 * 60_000;
+/** Windows' commit still available below which any program's next allocation may fail. */
+export const SPENT_BYTES = CRITICAL_BYTES / 2;
 
 /**
  * Programs may die of missing memory now. Where Windows' commit is known it alone says so: with little RAM free Windows still
@@ -29,12 +35,19 @@ export function criticalMemory(readings: Pick<MemoryReadings, 'commit' | 'availa
   return commit !== undefined ? commit < CRITICAL_BYTES : readings.available() < CRITICAL_BYTES || readings.pressured();
 }
 
+/** Windows' commit is nearly gone; false where it is not known. */
+export function spentMemory(readings: Pick<MemoryReadings, 'commit'>): boolean {
+  return (readings.commit() ?? Infinity) < SPENT_BYTES;
+}
+
 export interface RunawayDeps {
   now: () => number;
   /** This runtime's process. */
   runtime: number;
   /** Memory is critical now (criticalMemory). */
   critical: () => boolean;
+  /** … and nearly gone (spentMemory): no grace any more. */
+  spent: () => boolean;
   /** The runtime's child processes; owner "claude:run_…", `turn`: an engine that carries one. */
   leases: () => ReadonlyArray<{ pid?: number; owner: string; turn?: boolean }>;
   /** The shell tool's commands that run now, by the process the runtime started. */
@@ -65,6 +78,7 @@ export class RunawayGuard {
     const heavy = this.heavy(found, budget);
     const told = this.told;
     const still = told && heavy.find((one) => same(one, told));
+    if (heavy[0] && this.deps.spent()) return this.end(heavy[0], budget);
     const age = still ? this.deps.now() - told.at : -1;
     if (still && age >= 0 && age < GRACE_MS) return;
     if (still && age >= GRACE_MS && age <= WARNING_MS) return this.end(still, budget);
@@ -73,7 +87,7 @@ export class RunawayGuard {
     if (!command) return;
     this.told = { pid: command.pid, created: command.created, at: this.deps.now() };
     this.deps.warn('a command takes the memory of this PC', { ...command });
-    await this.tell(command, `This PC is almost out of memory, and a command a turn of mine started takes most of what Autark may use: ${nameOf(command)}. If it is mine, I end it or make it smaller now. Autark ends it in about a minute if it is still that big; my turn goes on.`);
+    await this.tell(command, `This PC is almost out of memory, and a command a turn of mine started holds a lot of it: ${nameOf(command)}. If it is mine, I end it or make it smaller now. Autark ends it in about a minute if it is still that big; my turn goes on.`);
   }
 
   private async end(seen: HeavyCommand, budget: number): Promise<void> {
@@ -91,9 +105,9 @@ export class RunawayGuard {
     } finally { this.ending = false; }
   }
 
-  /** The commands of this runtime's turns that take at least half the budget while memory is critical, biggest first. */
+  /** The heavy commands of this runtime's turns while memory is critical, biggest first. */
   private heavy(found: readonly HeavyCommand[], budget: number): HeavyCommand[] {
-    const big = found.filter((one) => one.runtime === this.deps.runtime && one.bytes >= budget / 2);
+    const big = found.filter((one) => one.runtime === this.deps.runtime && one.bytes >= heavyFrom(budget));
     if (!big.length || !this.deps.critical()) return [];
     const shells = this.deps.shells();
     const engines = new Set(this.deps.leases().flatMap((lease) => (lease.turn && lease.pid ? [lease.pid] : [])));

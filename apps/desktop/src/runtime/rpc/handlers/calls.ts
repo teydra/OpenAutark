@@ -390,6 +390,10 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     return callPeers(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), callLog(ctx));
   });
+  table.add('calls.relay', { agent: 'person', secure: true, params: { type: 'object', description: 'A short login at the meeting server\'s relay, for call endpoints with no direct way to each other.', properties: {} } }, (_params, ctx) => {
+    requireCallSignalKey(ctx.scope);
+    return ctx.extras.relay.media();
+  });
   table.add('calls.signal', { agent: 'person', secure: true, params: {
     type: 'object',
     description: 'Team-Call: a WebRTC signal to one peer (only that endpoint hears calls.signal); sent false: not a peer now.',

@@ -53,7 +53,8 @@
 // port for the answer of a plan's sign-in page and opens that page in the browser (open:false: it only listens again, a page that
 // reloaded); app → page signin.back {id, query, pc?} (replayed until the page says signin.done; pc: the PC the page rode when the
 // sign-in began) or signin.back {id, error: 'listen' | 'open'}; page → app signin.done {id} – stop listening and forget the
-// answer. 'status' says signIn:true (settings/away-sign-in.ts, settings/sign-in-back.ts).
+// answer. 'status' says signIn:true (settings/away-sign-in.ts, settings/sign-in-back.ts). Without a port ('status': signInPage:true)
+// the page sends no answer: the app only opens it over itself, and signin.done brings the app to the front again.
 // Owns: the port, parsing and dispatch, and SHELL. Never: what a message means (phone-companies.ts, share.ts, … decide).
 
 /** The lowest bridge number of the phone app this interface needs (owner 27.11.2026: an app takes a fetched interface

@@ -17,6 +17,8 @@ import { harness } from './harness.ts';
 const DEVICE_URL = 'https://auth.openai.com/codex/device';
 const CLAUDE_URL = 'https://claude.com/cai/oauth/authorize?code=true&client_id=c1&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&state=s2';
 const C = (code: number) => `\u001b[${code}m`;
+/** A program that opens nothing. */
+const NO_BROWSER = process.platform === 'win32' ? 'C:\\Windows\\System32\\where.exe' : '/usr/bin/true';
 
 /** SignIns whose sign-ins print what `print` writes; the account state the check leaves is `h.state`. */
 function rig(print: (call: SpawnCall) => void = () => {}, urlWaitMs = 2_000) {
@@ -45,7 +47,7 @@ test('codex away: login --device-auth, the page and the one-time code from the c
   assert.deepEqual(await h.service.login(codex, true, true), { started: true, url: DEVICE_URL, code: 'FR4A-CONBK' }, 'the code on the line after its label, split over chunks');
   assert.deepEqual(h.calls[0].args, ['login', '--device-auth']);
   assert.deepEqual(h.calls[0].options.stdio, ['ignore', 'pipe', 'pipe'], 'no stdin for Codex');
-  assert.equal(h.calls[0].options.env?.BROWSER, undefined);
+  assert.equal(h.calls[0].options.env?.BROWSER, NO_BROWSER, 'like every away sign-in it opens nothing on the PC');
   assert.deepEqual(await h.service.login(codex, true, true), { started: true, url: DEVICE_URL, code: 'FR4A-CONBK' }, 'asked again while it runs: the same page and code');
   assert.equal(h.calls.length, 1);
   await assert.rejects(h.service.code('acc_codex', 'FR4A-CONBK'), (error: unknown) => error instanceof WorkforceError && error.message === 'The sign-in ended – start it again.', 'nothing to paste for Codex');
@@ -81,7 +83,7 @@ test('claude away: BROWSER opens nothing, the page comes back with paste; code()
   assert.deepEqual(await h.service.login(claude, true, true), { started: true, url: CLAUDE_URL, paste: true });
   assert.deepEqual(h.calls[0].args, ['auth', 'login', '--claudeai']);
   assert.deepEqual(h.calls[0].options.stdio, ['pipe', 'pipe', 'pipe']);
-  assert.equal(h.calls[0].options.env?.BROWSER, process.platform === 'win32' ? 'C:\\Windows\\System32\\where.exe' : '/usr/bin/true');
+  assert.equal(h.calls[0].options.env?.BROWSER, NO_BROWSER);
   assert.equal(h.calls[0].options.env?.CLAUDE_CONFIG_DIR, '/data/accounts/claude/acc_claude');
 
   // A wrong code: the CLI ends with an error, the account stays signed out.

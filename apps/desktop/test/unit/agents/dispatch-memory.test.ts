@@ -59,7 +59,7 @@ test('17.12.2026: one threshold, 1 GiB – merely low memory holds nothing; belo
 });
 
 test('enough RAM starts turns immediately, with a debit for recent starts', async () => {
-  const f = fixture(CRITICAL_BYTES + 350 * MIB);
+  const f = fixture(CRITICAL_BYTES + 150 * MIB);
   const a = await f.run('a');
   const b = await f.run('b');
   const c = f.run('c');
@@ -145,6 +145,7 @@ test('queued cancellation takes no permit and clears the recheck', async () => {
 test('the dispatcher delays main and split executors; stopping a waiting split starts no work', async () => {
   const h = setup();
   h.org.add(agent('ag_tom', 'Tom'));
+  const begun: string[] = [];
   const waits: AbortSignal[] = [];
   const ended: string[] = [];
   const release = Promise.withResolvers<() => void>();
@@ -161,7 +162,7 @@ test('the dispatcher delays main and split executors; stopping a waiting split s
       waits.push(signal);
       report({ freeMiB: 1, reservedMiB: 0, targetMiB: CRITICAL_BYTES / MIB });
       return release.promise;
-    } },
+    }, engineStarts: (runId) => { begun.push(runId); } },
   });
   h.services.dispatcher = dispatcher;
   dispatcher.start();
@@ -181,6 +182,10 @@ test('the dispatcher delays main and split executors; stopping a waiting split s
   assert.equal(dispatcher.activity()[0]?.note, 'Starting turn');
   assert.equal(dispatcher.activity()[0]?.queued, undefined, 'it started');
   assert.deepEqual(ended, ['stopped']);
+  const { request } = h.executor.calls[0]!;
+  assert.deepEqual(begun, [], 'let in, its engine still to come');
+  request.onRoute?.({ engine: 'claude', model: 'claude-opus-5-6', provider: 'claude-code' } as never);
+  assert.deepEqual(begun, [request.runId], 'the gate hears when the engine starts');
   h.executor.calls[0]?.finish();
   await flush();
   await dispatcher.stop();

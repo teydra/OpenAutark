@@ -1,12 +1,13 @@
 // The encrypted line between a meeting's host and its guests (ui/meeting/guest-link.ts) over a local relay: who is let in
-// and what they get before that, who is put out and stays out, what crosses between guests, and the released protocol 1
-// (test/helpers/guest-link-v1.ts) on either side.
+// and what they get before that, who is put out and stays out, what crosses between guests, who gets the media relay's
+// login, and the long link of an older app (protocol 1, test/helpers/guest-link-v1.ts).
 // Owns: these assertions. Never: sound or pictures (people-audio.test.ts), the host's screen.
 
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { Tunnel } from '../../../src/shared/link/tunnel.ts';
 import type { CallSignal } from '../../../src/shared/model/call.ts';
+import type { MediaRelay } from '../../../src/shared/model/media-relay.ts';
 import { GUEST_PROTOCOL, hostGuests, joinAsGuest, MAX_GUESTS, type GuestGone, type GuestLine, type GuestPerson, type HostedGuest } from '../../../src/ui/meeting/guest-link.ts';
 import { guestLink as oldGuestLink, type GuestLine as OldLine } from '../../helpers/guest-link-v1.ts';
 import { startRelay } from '../rendezvous/rig.ts';
@@ -15,15 +16,15 @@ const OFFER: CallSignal = { op: 'offer', sdp: 'v=0' };
 
 /** Waits for the state itself, not for a time. */
 async function until(what: string, holds: () => boolean): Promise<void> {
-  const end = Date.now() + 6_000;
+  const end = Date.now() + 10_000; // a link nobody answers is tried for some seconds
   while (!holds()) {
     if (Date.now() > end) assert.fail(`never: ${what}`);
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
 
-async function rig(t: TestContext) {
-  const relay = await startRelay();
+async function rig(t: TestContext, options: object = {}) {
+  const relay = await startRelay(0, options);
   const closers: Array<() => void> = [];
   t.after(async () => { for (const close of closers) close(); await relay.close(); });
   return {
@@ -31,10 +32,10 @@ async function rig(t: TestContext) {
     closers,
     async host() {
       const link = Promise.withResolvers<string>();
-      const seen = { guests: [] as readonly HostedGuest[], lines: [] as GuestLine[], signals: [] as Array<{ from: string; to: string; signal: CallSignal }>, ended: 0 };
+      const seen = { guests: [] as readonly HostedGuest[], lines: [] as GuestLine[], signals: [] as Array<{ from: string; to: string; signal: CallSignal }>, relays: [] as MediaRelay[][], ended: 0 };
       const host = await hostGuests({
         ready: link.resolve, guests: (guests) => { seen.guests = guests; }, line: (line) => { seen.lines.push(line); },
-        signal: (from, to, signal) => { seen.signals.push({ from, to, signal }); }, ended: () => { seen.ended++; },
+        signal: (from, to, signal) => { seen.signals.push({ from, to, signal }); }, ended: () => { seen.ended++; }, relay: ({ servers }) => { seen.relays.push(servers); },
       }, relay.url);
       closers.push(() => host.close());
       const url = new URL(await link.promise);
@@ -42,10 +43,10 @@ async function rig(t: TestContext) {
       return { host, seen, url, fragment: url.hash.slice(1), named };
     },
     async guest(fragment: string, name: string) {
-      const seen = { waiting: 0, inside: undefined as { you: string; legacy: boolean } | undefined, recording: [] as string[], people: [] as GuestPerson[], lines: [] as GuestLine[], signals: [] as Array<{ from: string; signal: CallSignal }>, gone: undefined as GuestGone | undefined };
+      const seen = { waiting: 0, inside: undefined as { you: string; legacy: boolean } | undefined, recording: [] as string[], people: [] as GuestPerson[], lines: [] as GuestLine[], signals: [] as Array<{ from: string; signal: CallSignal }>, relays: [] as MediaRelay[][], gone: undefined as GuestGone | undefined };
       const session = await joinAsGuest({
         waiting: () => { seen.waiting++; }, inside: (inside) => { seen.inside = inside; }, people: (people) => { seen.people = people; }, recording: (name) => { seen.recording.push(name); },
-        signal: (from, signal) => { seen.signals.push({ from, signal }); }, line: (line) => { seen.lines.push(line); }, ended: (why) => { seen.gone = why; },
+        signal: (from, signal) => { seen.signals.push({ from, signal }); }, line: (line) => { seen.lines.push(line); }, ended: (why) => { seen.gone = why; }, relay: (servers) => { seen.relays.push(servers); },
       }, { fragment, name }, relay.url);
       closers.push(() => session.close());
       return { session, seen };
@@ -62,22 +63,11 @@ function tapFrames(t: TestContext): Array<{ wire: Tunnel; data: string }> {
   return sent;
 }
 
-/** Every text any side of a link has opened and dealt with from now on. */
-function tapHeard(t: TestContext): string[] {
-  const heard: string[] = [];
-  const onMessage = Tunnel.prototype.onMessage;
-  Tunnel.prototype.onMessage = function (this: Tunnel, deal: Parameters<Tunnel['onMessage']>[0]) {
-    return onMessage.call(this, (...message: Parameters<typeof deal>) => { deal(...message); heard.push(new TextDecoder().decode(message[0])); });
-  };
-  t.after(() => { Tunnel.prototype.onMessage = onMessage; });
-  return heard;
-}
-
 test('a guest link reaches just its meeting, never another one, and dies with the host', { timeout: 20_000 }, async (t) => {
   const net = await rig(t);
   const a = await net.host();
   const b = await net.host();
-  assert.equal(a.url.href.split('#')[0], 'https://openautark.com/meet/');
+  assert.match(a.url.href, /^https:\/\/openautark\.com\/meet\/#[1-9A-HJ-NP-Za-km-z]{23}$/);
   const refused = async (fragment: string) => {
     const bad = await net.guest(fragment, 'Jo');
     await until('refused', () => bad.seen.gone !== undefined);
@@ -85,7 +75,7 @@ test('a guest link reaches just its meeting, never another one, and dies with th
     assert.equal(bad.session.say('not allowed'), false);
     assert.deepEqual([bad.seen.waiting, bad.seen.inside, bad.seen.people, bad.seen.lines], [0, undefined, [], []]);
   };
-  await refused(a.fragment.slice(0, -43) + b.fragment.slice(-43));
+  await refused(a.fragment.slice(0, -1) + (a.fragment.endsWith('2') ? '3' : '2')); // this host, another word
   assert.deepEqual(a.seen.guests, [], 'a wrong link does not even show up at the host');
   a.host.direct(true);
   const guest = await net.guest(a.fragment, 'Jo');
@@ -282,52 +272,6 @@ test('one guest cannot flood the chat, and a full meeting refuses the next', { t
   assert.equal(seen.guests.length, MAX_GUESTS);
 });
 
-/** The page of 0.3.67 as somebody still has it open. `ready`: it was welcomed, which ends its own limit of 25 seconds. */
-async function oldPage(net: Awaited<ReturnType<typeof rig>>, fragment: string, name: string) {
-  const page = { ready: false, lines: [] as OldLine[], ended: 0 };
-  const link = await oldGuestLink({ ready: () => { page.ready = true; }, ended: () => { page.ended++; }, count() {}, line: (line) => { page.lines.push(line); } }, { fragment, name }, net.url);
-  net.closers.push(() => link.close());
-  return { link, page };
-}
-
-test('the page of 0.3.67 with this host: it can wait as long as it takes and is told so; nothing crosses before Let in', { timeout: 20_000 }, async (t) => {
-  const net = await rig(t);
-  const heard = tapHeard(t);
-  const { host, seen, fragment, named } = await net.host();
-  const { link, page } = await oldPage(net, fragment, 'Jo');
-  await until('welcomed and told that it waits', () => page.ready && page.lines.length === 1 && !!named('Jo'));
-  assert.deepEqual([named('Jo')!.state, named('Jo')!.media], ['asking', false]);
-  assert.equal(page.lines[0].name, 'Autark');
-  assert.match(page.lines[0].text, /let you in/);
-  host.say('host-person', 'Ada', 'a word among us');
-  assert.ok(link.send('too early'));
-  await until('the host has it', () => heard.some((text) => text.includes('too early')));
-  assert.deepEqual(seen.lines.map((line) => line.text), ['a word among us'], 'and nobody else gets it');
-
-  host.admit(named('Jo')!.id);
-  await until('told that it only chats', () => page.lines.length === 2);
-  assert.equal(page.lines[1].name, 'Autark');
-  assert.match(page.lines[1].text, /only chat/);
-  assert.equal(host.signal('host-person', named('Jo')!.id, OFFER), false);
-  assert.ok(link.send('Hello'));
-  host.say('host-person', 'Ada', 'Welcome');
-  await until('the chat', () => page.lines.length === 4 && seen.lines.length === 3);
-  assert.deepEqual(page.lines.slice(2).sort((a, b) => a.name.localeCompare(b.name)), [{ name: 'Ada', text: 'Welcome' }, { name: 'Guest · Jo', text: 'Hello' }]);
-});
-
-test('the page of 0.3.67 let in directly is told only that it chats; declined, it ends', { timeout: 20_000 }, async (t) => {
-  const net = await rig(t);
-  const { host, fragment, named } = await net.host();
-  const waits = await oldPage(net, fragment, 'Kim');
-  await until('asks', () => waits.page.ready && !!named('Kim'));
-  host.decline(named('Kim')!.id);
-  await until('declined', () => waits.page.ended === 1);
-  host.direct(true);
-  const { page } = await oldPage(net, fragment, 'Jo');
-  await until('in', () => page.ready && page.lines.length === 1 && named('Jo')?.state === 'in');
-  assert.match(page.lines[0].text, /only chat/);
-});
-
 test('this page with the host of 0.3.67: told it is an older app, it chats and sends no signals', { timeout: 20_000 }, async (t) => {
   const net = await rig(t);
   const link = Promise.withResolvers<string | undefined>();
@@ -345,46 +289,67 @@ test('this page with the host of 0.3.67: told it is an older app, it chats and s
   assert.deepEqual(guest.seen.lines.map(({ name, text }) => ({ name, text })), [{ name: 'Guest · Jo', text: 'Hello' }, { name: 'Host', text: 'Welcome' }]);
 });
 
-/** A page of 0.3.68: protocol 2, but it does not say that it shows the recording sign. */
-async function pageWithoutSign(net: Awaited<ReturnType<typeof rig>>, fragment: string, name: string) {
-  const { stringify } = JSON;
-  JSON.stringify = ((value: unknown, ...rest: []) => stringify(value && typeof value === 'object' && 'signs' in value ? { ...value, signs: undefined } : value, ...rest)) as typeof JSON.stringify;
-  try {
-    const guest = await net.guest(fragment, name);
-    await until(`${name} is in`, () => !!guest.seen.inside);
-    return guest;
-  } finally { JSON.stringify = stringify; }
-}
-
-test('no guest is recorded unseen: the page shows it, a late one too, and an older page reads it in its chat', { timeout: 20_000 }, async (t) => {
+test('no guest is recorded unseen: everybody is told, a late one too', { timeout: 20_000 }, async (t) => {
   const net = await rig(t);
   const { host, fragment } = await net.host();
   host.direct(true);
   const jo = await net.guest(fragment, 'Jo');
   await until('Jo is in', () => !!jo.seen.inside);
-  const mia = await pageWithoutSign(net, fragment, 'Mia');
-  const { page } = await oldPage(net, fragment, 'Old');
-  await until('Old is in', () => page.lines.length > 0);
-  const before = page.lines.length;
-
   host.recording('Ada');
   host.recording('Ada'); // the call's row is written again: no second word
-  await until('all three know', () => jo.seen.recording.length > 0 && mia.seen.lines.length > 0 && page.lines.length > before);
+  await until('Jo knows', () => jo.seen.recording.length > 0);
   const late = await net.guest(fragment, 'Late');
   await until('the late one knows', () => late.seen.recording.length > 0);
-  const lateOld = await pageWithoutSign(net, fragment, 'Late too');
-  await until('also on an older page', () => lateOld.seen.lines.length > 0);
-
   host.recording('');
-  await until('all know that it ended', () => jo.seen.recording.length === 2 && late.seen.recording.length === 2 && mia.seen.lines.length === 2 && page.lines.length === before + 2);
+  await until('both know that it ended', () => jo.seen.recording.length === 2 && late.seen.recording.length === 2);
   assert.deepEqual([jo.seen.recording, late.seen.recording], [['Ada', ''], ['Ada', '']]);
-  assert.deepEqual(jo.seen.lines, [], 'the sign, not a line of chat as well');
-  const told = ['Ada is recording this meeting.', 'The recording has ended.'];
-  assert.deepEqual(mia.seen.lines.map(({ name, text }) => ({ name, text })), told.map((text) => ({ name: 'Autark', text })));
-  assert.deepEqual(page.lines.slice(before).map((line) => line.text), told);
-  assert.equal(lateOld.seen.lines[0].text, told[0]);
 
   const after = await net.guest(fragment, 'After');
   await until('After is in', () => !!after.seen.inside && after.seen.people.length > 0);
   assert.deepEqual(after.seen.recording, [], 'nothing is recorded any more');
+});
+
+test('the media relay\'s login goes to the host and to guests who are let in, to nobody who asks', { timeout: 20_000 }, async (t) => {
+  let made = 0;
+  const net = await rig(t, { turn: async () => [{ urls: ['turn:relay.test:3478?transport=udp'], username: `login-${++made}`, credential: 'word' }] });
+  const { host, seen, fragment, named } = await net.host();
+  const sent = tapFrames(t);
+  const jo = await net.guest(fragment, 'Jo');
+  const kim = await net.guest(fragment, 'Kim');
+  await until('the host has one, both ask', () => seen.relays.length === 1 && jo.seen.waiting === 1 && kim.seen.waiting === 1);
+  host.admit(named('Jo')!.id);
+  await until('Jo has it', () => jo.seen.relays.length === 1);
+  assert.deepEqual(jo.seen.relays, seen.relays);
+  assert.equal(jo.seen.relays[0]![0]!.username, 'login-1');
+  assert.deepEqual([kim.seen.relays, sent.filter((frame) => frame.data.includes('login-1')).length], [[], 1], 'Kim still asks');
+  host.direct(true);
+  await until('Kim is in and has it', () => kim.seen.relays.length === 1);
+  assert.equal(made, 1, 'one login for the meeting, not one for each guest');
+});
+
+test('a login that takes its time: nobody waits long to come in, and gets it when it is there', { timeout: 20_000 }, async (t) => {
+  const answer = Promise.withResolvers<object[]>();
+  const net = await rig(t, { turn: () => answer.promise });
+  const { host, fragment } = await net.host();
+  host.direct(true);
+  const jo = await net.guest(fragment, 'Jo');
+  await until('in without it', () => !!jo.seen.inside);
+  assert.deepEqual(jo.seen.relays, []);
+  answer.resolve([{ urls: ['turn:relay.test:3478'], username: 'late', credential: 'word' }]);
+  await until('there it is', () => jo.seen.relays[0]?.[0]?.username === 'late');
+});
+
+test('a guest looks again when the host is not back yet', { timeout: 20_000 }, async (t) => {
+  const sockets: WebSocket[] = [];
+  const Real = globalThis.WebSocket;
+  globalThis.WebSocket = class extends Real { constructor(url: string | URL) { super(url); sockets.push(this); } };
+  t.after(() => { globalThis.WebSocket = Real; });
+  const net = await rig(t);
+  const { host, fragment } = await net.host();
+  host.direct(true);
+  sockets[0]!.close(); // the host's own connection drops; it comes back after half a second
+  await until('away', () => sockets[0]!.readyState === 3);
+  const jo = await net.guest(fragment, 'Jo');
+  await until('in', () => !!jo.seen.inside);
+  assert.equal(jo.seen.gone, undefined);
 });

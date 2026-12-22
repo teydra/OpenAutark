@@ -32,8 +32,8 @@ import { legacyNativeShell } from '../engines/call-rules.ts';
 
 /** B-080: the reason of a ready part that waits for one of its agent's running parts to end (Split.error while queued). */
 export const QUEUED_TEXT = "All the parts its agent can run at once are running; it starts as soon as one ends.";
-/** 2.1.40: the reason of a ready worktree part that waits because git's open worktrees are at their limit (WORKTREE_LIMITS). */
-export const WORKTREE_QUEUED_TEXT = 'All the worktrees that can be open at once are open; it starts as soon as one closes.';
+/** 2.1.40: the reason of a ready worktree part that waits because the disk has no room for one more worktree (WORKTREE_LIMITS). */
+export const WORKTREE_QUEUED_TEXT = 'The disk has too little free room for one more worktree; it starts as soon as one closes.';
 const DEFAULT_RETURNS = 'a concise result my origin can merge';
 const RESULTS_TITLE = '# Split results';
 const RESULTS_LEAD = 'Parts of me have ended and come back: their last words, and what they did on the way, step by step as their record kept it. '
@@ -209,7 +209,7 @@ function statusText(split: Split): string {
 /** B-080: why a queued part waits, as I read it. */
 function queuedText(error: string | undefined): string {
   if (error === QUEUED_TEXT) return 'waiting – all the parts I run at once are running; this one starts when one ends';
-  if (error === WORKTREE_QUEUED_TEXT) return 'waiting – all the worktrees that can be open at once are open; this one starts when one closes';
+  if (error === WORKTREE_QUEUED_TEXT) return 'waiting – the disk has too little free room for one more worktree; this one starts when one closes';
   if (error === WAIT_TEXT) return 'waiting for an account';
   return error ? `waiting – ${error}` : 'not started yet';
 }
