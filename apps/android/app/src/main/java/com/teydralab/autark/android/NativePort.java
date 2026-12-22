@@ -52,6 +52,9 @@
 // 21.1.69: when a PC says the ring rang on another PC, the page says {t:'call.pc', pc}; the app pins the page to that PC for
 // a minute (PhoneConnection.pageTo – it also returns there after a link flap) and answers {t:'call.pc', pc, on} once the page
 // rides it (on: true) or gives up after MOVE_MS (on: false); 'status' says callPc:true.
+// 22.12.2026 (task 2.1.110): 'signin' {id, url, port, path, state, open} – a plan's sign-in in this phone's browser, whose answer the app
+// takes itself (PhoneSignIn) – is answered 'signin.back' {id, query, pc?} or {id, error}, again to every new page until its 'signin.done'
+// {id}; 'status' says signIn:true.
 // 18.12.2026: 'download' of a stored file names it as `file`, 'saved' says it back, and 'open' {file} opens it from
 // Downloads, answered 'opened' {file, error?, gone?}.
 // FCMWSZNH 24.11.2026: 'paste' {name, mime, data (base64)} – a picture from the keyboard's clipboard row (KeyboardContent) – goes to the page, which pastes it into its focused field. Never: addJavascriptInterface, a second port, a message from another origin, a picture of anything but
@@ -136,6 +139,10 @@ final class NativePort {
     /** P8: the link the page's frames are attached to now, and the page's end of it. */
     private PageLink attached;
     private PageLink.Page sink;
+    /** The PC the page rides now (its 'link.state'), or null. */
+    private String ridden;
+    /** Where a browser sign-in's answer goes while this page is the one (PhoneSignIn). */
+    private final Consumer<JSONObject> signIn = this::send;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final PhoneSpeech speech;
     private final PhoneDownloads downloads;
@@ -209,6 +216,7 @@ final class NativePort {
         BubblePull.listen(activity, bubble); // sends the current state to this page at once
         sendCrash();
         sendFeedbackOpen();
+        PhoneSignIn.page(own, signIn);
         routeWatch = CallAudioRoute.watch(activity, main, () -> send(CallAudioRoute.message(activity, null))); // a headset comes or goes: the page's audio picker hears
     }
 
@@ -406,7 +414,7 @@ final class NativePort {
      */
     void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor) {
         try {
-            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("clip", true).put("audioRoute", true).put("callPc", true).put("screenShare", true).put("leave", true).put("saveMax", PhoneDownloads.LIMIT);
+            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("clip", true).put("audioRoute", true).put("callPc", true).put("screenShare", true).put("leave", true).put("signIn", true).put("saveMax", PhoneDownloads.LIMIT);
             if (pc != null) status.put("pc", pc);
             if (total > 0) status.put("online", online).put("total", total);
             status.put("dictationMic", true);
@@ -491,6 +499,7 @@ final class NativePort {
     /** The page is gone (renderer gone, forget, onDestroy): ends the port, the voice and a half-received file. */
     void dispose() {
         BubblePull.unlisten(bubble);
+        PhoneSignIn.pageGone(signIn);
         leave();
         speech.shutdown();
     }
@@ -506,6 +515,7 @@ final class NativePort {
         if (attached != null && sink != null) attached.detach(sink); // P8: its topics go at the device too
         attached = null;
         sink = null;
+        ridden = null;
         if (voice) voice(false, null, false);
         CallAudioRoute.unwatch(activity, routeWatch);
         routeWatch = null;
@@ -543,6 +553,8 @@ final class NativePort {
             case "feedback.closed": listener.feedbackClosed(); break;
             case "wake": { String id = text(in, "id"); if (id != null) listener.wake(id, text(in, "key"), text(in, "name")); break; }
             case "shot": shot(); break;
+            case "signin": PhoneSignIn.ask(activity, origin.get(), ridden, in); break;
+            case "signin.done": PhoneSignIn.done(text(in, "id")); break;
             case "clip": { String id = text(in, "id"); if (id != null) ClipPicture.read(activity, id, this::clip); break; }
             case "usage": // 21.12.2026: only the person's tap changes this phone's switch; a PC never hands it a value
                 if (in.optBoolean("carried")) break; // a 0.3.71/0.3.72 page's "on" – dropped, and unanswered, or that page would answer again
@@ -593,7 +605,7 @@ final class NativePort {
                 });
             }
             @Override public void state(boolean up, String pc) {
-                main.post(() -> { if (port == mine) shareWait.link(up); }); // before the page hears it, and so before its voice ends over it
+                main.post(() -> { if (port == mine) { ridden = up ? pc : null; shareWait.link(up); } }); // before the page hears it, and so before its voice ends over it
                 sendText(mine, Json.write(pc == null ? Json.map("t", "link.state", "up", up, "syncReady", true) : Json.map("t", "link.state", "up", up, "syncReady", true, "pc", pc)));
             }
         };

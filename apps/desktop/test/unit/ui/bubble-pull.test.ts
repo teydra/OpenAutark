@@ -71,7 +71,7 @@ test('wiring: the phone row without a lead gets the icon; the port replays the s
   const header = source('src/ui/lib/header.tsx');
   assert.match(header, /const lead = props\.lead \?\? \(zone === 'phone' \? bubbleLead\(\) : undefined\);/);
   assert.match(header, /lead: !!lead/);
-  assert.match(source('src/ui/pwa/native-port.ts'), /const REPLAYED = new Set\(\[[^\]]*'bubble\.state'\]\)/);
+  assert.match(source('src/ui/pwa/native-port.ts'), /const REPLAYED = new Set\(\[[^\]]*'bubble\.state'[^\]]*\]\)/);
   const handle = source('src/ui/pwa/bubble-handle.tsx');
   assert.match(handle, /onNative\('bubble\.state'/);
   assert.match(handle, /touchAction: 'none'/, 'the page does not scroll while the icon is pulled');
