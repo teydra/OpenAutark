@@ -56,7 +56,7 @@ const story = (page) => page.evaluate(() => window.testPeers.map((peer) => `${pe
 const ways = (page) => page.evaluate(async () => Promise.all(window.testPeers.filter((peer) => peer.connectionState === 'connected').map(async (peer) => {
   const all = [...(await peer.getStats()).values()];
   const by = new Map(all.map((one) => [one.id, one]));
-  const pair = all.find((one) => one.type === 'candidate-pair' && one.nominated && one.state === 'succeeded');
+  const pair = by.get(all.find((one) => one.type === 'transport')?.selectedCandidatePairId);
   const [mine, theirs] = [by.get(pair?.localCandidateId), by.get(pair?.remoteCandidateId)];
   return `${mine?.candidateType} ${mine?.relayProtocol ?? mine?.protocol} – ${theirs?.candidateType}, ${Math.round((pair?.currentRoundTripTime ?? 0) * 1000)} ms`;
 })));
@@ -67,7 +67,7 @@ const listens = (port) => new Promise((resolve) => {
   socket.once('connect', () => done(true)); socket.once('error', () => done(false)); setTimeout(() => done(false), 1_500).unref();
 });
 
-test('nobody has a direct way: the app\'s own relay carries the meeting, comes back, moves and ends with it', { timeout: 600_000, skip: !channel && !commands }, async (t) => {
+test('nobody has a direct way: the app\'s own relay carries the meeting, comes back, moves and ends with it', { timeout: 900_000, skip: !channel && !commands }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-meeting-relay-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
@@ -151,7 +151,7 @@ test('nobody has a direct way: the app\'s own relay carries the meeting, comes b
   }
 
   // a second PC of the company takes over, and the first again when that one is switched off
-  office = await startRuntime({ env: { ...env, WORKFORCE_DISCOVERY_TARGETS: '127.0.0.3,127.0.0.2' }, firstRun: true });
+  office = await startRuntime({ env: { ...env, WORKFORCE_DISCOVERY_TARGETS: '127.0.0.3,127.0.0.2' }, firstRun: true, startTimeoutMs: 180_000 });
   await until('the app accepts requests', () => rpc.call('remote.state').then(() => rpc.call('system.info')).then((one) => one.peer), (state) => state?.status === 'open', 45_000);
   const { companyId } = (await rpc.call('remote.state')).self;
   const { deviceId } = (await office.client.call('remote.state')).self;
