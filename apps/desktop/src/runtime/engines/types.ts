@@ -260,6 +260,12 @@ export interface Engine {
   unload?(account: Account, ref: string): Promise<void>;
   /** 08.12.2026 (agents/memory-relief.ts): while turns wait for memory, processes the engine keeps without work in them end; resolves to how many. Never touches a running turn or starts a process. */
   releaseIdle?(): Promise<number>;
+  /**
+   * 22.12.2026 (engines/cli-update.ts): the engine's CLI on this PC changed (another version, another copy). What the old program
+   * said is dropped (cached listings, probes) and the processes kept for later move to the new one – an idle one ends now, a busy
+   * one after its turn; a turn in flight is never cut. Called before the catalog lists the accounts again.
+   */
+  cliChanged?(): Promise<void>;
   /** Live test C4 ("Stop all work", agents/work-stop.ts): every background command the engine's loaded sessions left running ends (Codex: thread/backgroundTerminals/clean). Never starts a process; resolves to the sessions cleaned. */
   stopBackground?(): Promise<number>;
   /**

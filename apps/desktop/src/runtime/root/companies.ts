@@ -20,7 +20,7 @@ import { holdsCompanyAt } from '../../host/company-folder.ts';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import { WorkforceError, isErrorCode } from '../../shared/errors.ts';
 import { blobParts } from '../../shared/files/serving.ts';
-import { companyLabel, folderOf, isCompanyId, LOGINS_FOLDER, parseRuntimeFile, REMOVED_FILE, RUNTIME_FILE, type CompanyEntry } from '../../shared/model/companies.ts';
+import { companyLabel, folderOf, isCompanyId, LOGINS_FOLDER, parseRuntimeFile, PROGRAMS_FOLDER, REMOVED_FILE, RUNTIME_FILE, type CompanyEntry } from '../../shared/model/companies.ts';
 import { parseText } from '../settings/schema.ts';
 import { ROOT_SETTINGS } from './layout.ts';
 
@@ -46,6 +46,14 @@ export function companyFolder(app: CompanyApp, id: string | null): string | unde
 /** This PC's one folder of plan logins, shared by its companies (Paths.accounts); undefined without AppInfo.companies (a test profile, headless). */
 export function loginsFolder(app: Pick<AppInfo, 'companies'>): string | undefined {
   return app.companies ? path.join(app.companies.dir, LOGINS_FOLDER) : undefined;
+}
+
+/**
+ * This PC's one folder of Autark's own CLI copies (accounts/programs.ts), shared by its companies like the logins; the
+ * company's own "<data>/programs" without AppInfo.companies (a test profile, headless), so a test never shares one.
+ */
+export function programsFolder(app: Pick<AppInfo, 'dataDir' | 'companies'>): string {
+  return path.join(app.companies ? app.companies.dir : app.dataDir, PROGRAMS_FOLDER);
 }
 
 /** When the folder `dir` was made (ms), undefined where the file system cannot say. */

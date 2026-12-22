@@ -168,6 +168,17 @@ export class CodexServer {
   }
 
   /**
+   * 22.12.2026 (engines/cli-update.ts): Codex changed on this PC, also in place at the same path: the running process ends at
+   * its next moment without a turn or reading (rpc), and the next start asks the finder. A turn in flight is never cut.
+   */
+  renew(): void {
+    if (this.running) this.restartDue = true;
+  }
+
+  /** The running process still waits for its restart onto the program the finder names now (renew, picked). */
+  get stale(): boolean { return this.running && this.restartDue; }
+
+  /**
    * R63: the running process is broken for scripts (`reason`): it restarts at the next moment without a turn, and after
    * RECYCLE_GRACE_MS during turns anyway (each of them would fail at its next script too).
    */
@@ -242,6 +253,7 @@ export class CodexServer {
     // The same answer the account check reads as "not installed" (engine.ts checkAccount): the self-install runs (accounts/cli-installs.ts).
     if (!executable) throw Object.assign(new Error('Codex is not installed.'), { code: 'unavailable', missing: true });
     this.startedFrom = executable.command;
+    this.restartDue = false; // this start is from the finder's pick of now
     const off = [...UNSAFE_FEATURES, ...WORKSPACE_FEATURES];
     const args = [
       ...executable.prefixArgs, 'app-server', '--listen', 'stdio://',

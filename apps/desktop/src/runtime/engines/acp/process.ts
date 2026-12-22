@@ -151,13 +151,34 @@ export class AcpProcess {
 
   /** Marks work in progress (no idle shutdown meanwhile) – a probe or a sign-in. Returns the end function. */
   hold(): () => void {
-    return this.idle.hold();
+    return this.held(this.idle.hold());
   }
 
   /** A turn runs (held like hold()); its process then counts as one that carried a turn (supervisor: orphan sweep, kill warning). */
   beginTurn(): () => void {
     this.lease.carriesTurn();
-    return this.idle.hold();
+    return this.held(this.idle.hold());
+  }
+
+  /** Held now: a turn, a probe or a sign-in runs in it. */
+  get busy(): boolean { return this.idle.busy; }
+
+  /**
+   * 22.12.2026: its program was updated (engines/cli-update.ts) – it ends now when nothing runs in it, else when the
+   * last hold ends; a turn in flight is never cut. The engine no longer hands it new work.
+   */
+  retire(): void {
+    this.retiring = true;
+    if (!this.idle.busy) void this.dispose();
+  }
+
+  private retiring = false;
+
+  /** Retired (its program was updated): it gets no new work, and what it says about its offer is not kept. */
+  get retired(): boolean { return this.retiring; }
+
+  private held(end: () => void): () => void {
+    return () => { end(); if (this.retiring && !this.idle.busy) void this.dispose(); };
   }
 
   async dispose(): Promise<void> {

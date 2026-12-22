@@ -52,8 +52,8 @@ test('notes and keys: "this one" joins the brackets; keys ignore case, brackets,
   assert.equal(nameKey('Teydra Lab, created 20 Dec'), 'teydra lab 20 dec');
 });
 
-test('logins and person-memory are reserved folders, never a company', () => {
-  for (const id of ['logins', 'person-memory']) {
+test('logins, person-memory and programs are reserved folders, never a company', () => {
+  for (const id of ['logins', 'person-memory', 'programs']) {
     assert.ok(isReservedFolder(id), id);
     assert.ok(!isCompanyId(id), id);
   }

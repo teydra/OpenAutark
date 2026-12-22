@@ -71,7 +71,8 @@ import { Notifications } from '../notify/service.ts';
 import { AccountServiceImpl } from '../accounts/service.ts';
 import { vaultReader } from '../accounts/connect.ts';
 import type { AccountMonitor } from '../accounts/monitor.ts';
-import { ExecutableFinder } from '../accounts/executables.ts';
+import { defaultFinderEnv, ExecutableFinder } from '../accounts/executables.ts';
+import { programsFolder } from '../root/companies.ts';
 import { createEngineRegistry, type EngineRegistry } from '../engines/registry.ts';
 import { agyCli } from '../models/agy/cli.ts';
 import { ManagedPathStore } from '../engines/managed-path.ts'; // 0.3.19: managed_paths, this PC's marks of native sessions
@@ -220,7 +221,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   onArrival(s.files, (id) => media.arrived(id)); // B-080 F4: bytes a pull brought later are probed then
 
   const supervisor = new Supervisor({ log });
-  const finder = new ExecutableFinder();
+  // 22.12.2026: Autark's own CLI copies, shared by this PC's companies (accounts/programs.ts, engines/cli-update.ts)
+  const finder = new ExecutableFinder({ ...defaultFinderEnv(), programs: programsFolder({ dataDir: paths.data, companies: host.app.companies }) });
   s.agy = agyCli({ supervisor, finder, temp: paths.temp, log, redact: (text) => secrets.redact(text) });
   // KI-Texte 02.12.2026: every AI text's standard – the app's own, or a newer one from the signed feed on GitHub (texts/service.ts).
   const texts = new Texts({ resources: paths.resources, data: paths.data, app: host.app.version, kv: new KvRepo(db), now: () => clock.now(), log, knows: (tool) => s.tools?.get(tool) !== undefined }); // late-bound: the tools are built after

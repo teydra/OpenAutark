@@ -127,6 +127,48 @@ test('recycle(): the process restarts between turns, or after the grace time dur
   assert.deepEqual(logged, ['codex app-server restarts', 'codex app-server restarts', 'codex app-server restarts during turns']);
 });
 
+// 22.12.2026 (engines/cli-update.ts): Codex changed on this PC – an own copy came, or the copy was updated in place at the same path.
+test('renew(): the running process restarts at its next moment without a turn or reading, from what the finder names now', async (t) => {
+  const fake = appServer();
+  let command = '/bin/codex';
+  const server = new CodexServer({
+    key: 'acc_test', finder: { find: async () => ({ command, prefixArgs: [], path: command }) },
+    supervisor: testSupervisor(fake.spawn), cwd: '/data/engine-cwd', version: '0.2.0', env: { PATH: '/bin' },
+  });
+  t.after(() => server.dispose());
+  server.renew();
+  assert.equal(server.stale, false, 'nothing runs: nothing to renew');
+  const first = await server.rpc();
+  assert.equal(await server.rpc(), first, 'a renew before the start is not kept');
+
+  command = '/programs/codex/0.180.0/codex';
+  const end = server.beginTurn();
+  server.renew();
+  assert.equal(server.stale, true);
+  assert.equal(await server.rpc(), first, 'a turn runs: never cut');
+  assert.equal(first.isClosed, false);
+  end();
+  const fresh = await server.rpc();
+  assert.notEqual(fresh, first, 'between turns: restarted');
+  assert.equal(first.isClosed, true);
+  assert.equal(server.stale, false, 'the start resets it');
+  assert.equal(await server.rpc(), fresh, 'no further restart');
+
+  server.renew(); // updated in place: the same path, another program
+  const third = await server.reading(async (rpc) => {
+    assert.notEqual(rpc, fresh, 'a reading that starts is such a moment too');
+    server.renew(); // and once more while it reads
+    assert.equal(await server.rpc(), rpc, 'a reading runs: never cut either');
+    return rpc;
+  });
+  assert.equal(fresh.isClosed, true);
+  assert.equal(third.isClosed, false, 'work took it over during the reading');
+  const fourth = await server.rpc();
+  assert.notEqual(fourth, third, 'after the reading: restarted');
+  assert.equal(third.isClosed, true);
+  assert.deepEqual(fake.calls.map((call) => call.command), ['/bin/codex', ...Array(3).fill('/programs/codex/0.180.0/codex')]);
+});
+
 // Einfach-Runde 2, point 2 (29.11.: idle stop 12:53:57, cold start "account-check" 12:54:00, stop 13:04:00, start 13:04:03 …):
 // a reading never makes a start/stop cycle – it reads on the running process, or on one of its own that ends right after it.
 

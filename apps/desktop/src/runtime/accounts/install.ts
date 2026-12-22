@@ -82,7 +82,11 @@ export function officialInstaller(provider: InstallableCli, platform: NodeJS.Pla
 
 /** `npm install -g <package>@latest` (Codex's and Grok Build's fallback install, Codex's npm update; Gemini CLI's only route); npm.cmd cannot be spawned without a shell – all arguments are constants, so cmd /c is safe. */
 export function npmInstaller(npm: Executable, platform: NodeJS.Platform, env?: NodeJS.ProcessEnv, pkg: string = NPM_PACKAGES.codex, checkOnly = false): InstallRoute {
-  const args = checkOnly ? ['view', pkg, 'version'] : ['install', '-g', pkg];
+  return npmCommand(npm, platform, env, checkOnly ? ['view', pkg, 'version'] : ['install', '-g', pkg]);
+}
+
+/** npm with these arguments – through cmd.exe for npm.cmd, so they must be constants (a version only after RELEASE checked it). */
+export function npmCommand(npm: Executable, platform: NodeJS.Platform, env: NodeJS.ProcessEnv | undefined, args: string[]): InstallRoute {
   if (platform === 'win32' && npm.path.toLowerCase().endsWith('.cmd') && npm.command === npm.path) {
     return { command: 'cmd.exe', env, args: ['/d', '/s', '/c', 'npm', ...args] };
   }
