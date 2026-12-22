@@ -119,6 +119,7 @@ stubs = {
         public Context getApplicationContext() { return this; }
         public String getPackageName() { return "synthetic"; }
         public Object startService(Intent intent) { return null; }
+        public Object startForegroundService(Intent intent) { return null; }
         public boolean stopService(Intent intent) { return true; }
         public int checkSelfPermission(String name) { return 0; }
         public Object getSystemService(String name) { return getSystemService(android.hardware.display.DisplayManager.class); }
