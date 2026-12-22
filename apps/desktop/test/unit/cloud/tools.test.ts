@@ -85,7 +85,7 @@ test('no secret goes along: a handle, a stored value and a key by its shape are 
 test('a program that reads keys holds their first and last line and goes along', async (t) => {
   const w = world(t);
   const lines = pem('\0');
-  const out = await w.call('cloud.run', { script: 'true', files: [w.put('reader.bin', Buffer.concat([Buffer.from(`\0${lines}\0`), Buffer.from(`${lines}\0`, 'utf16le'), Buffer.from(pem(`\0${'libssh2_session_method_pref'.repeat(400)}\0`))]))] });
+  const out = await w.call('cloud.run', { script: 'true', files: [w.put('reader.bin', Buffer.concat([Buffer.from(`\0${lines}\0`), Buffer.from(`${lines}\0`, 'utf16le'), Buffer.from(pem(`\0${'libssh2_session_method_pref'.repeat(400)}\0${'A'.repeat(64)}\0`))]))] });
   assert.equal(out.failed, false, out.said);
   await w.jobs.idle();
 });

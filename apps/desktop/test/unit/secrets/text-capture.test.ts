@@ -161,15 +161,19 @@ test('Bearer/Basic prose, paths and slugs are no key in chat; the feedback redac
 test('one thing repeated over a whole output does not hold the masking up, and a key behind a few blanks is still found', () => {
   const redactor = new Redactor();
   redactor.set('sec_cvc', '737');
-  for (const one of [' ', '\t', '\n', 'eyJaaaaaaaa-', '-----BEGIN PRIVATE KEY-----\n', 'pin ', 'password: ', 'pass-', '7-']) {
-    const output = one.repeat(Math.ceil(512 * 1024 / one.length));
+  for (const one of [' ', '\t', '\n', 'eyJ-', 'eyJaaaaaaaa-', '`', '~', '-----BEGIN PRIVATE KEY-----\n', 'pin ', 'password: ', 'pass-', '7-']) {
+    const output = one.repeat(Math.ceil(1024 * 1024 / one.length));
     const started = performance.now();
+    assert.equal(findKeys(output).length, 0);
     assert.equal(findKeys(output, { apps: false }).length, 0);
     redactText(output);
     assert.equal(redactor.redact(output), output);
-    assert.ok(performance.now() - started < 5_000, `512 KB of ${JSON.stringify(one)} took ${Math.round(performance.now() - started)} ms`); // 1 MB of blanks took over 120 s
+    assert.ok(performance.now() - started < 5_000, `1 MB of ${JSON.stringify(one)} took ${Math.round(performance.now() - started)} ms`); // 1 MB of blanks took over 120 s
   }
   assert.equal(findKeys(`Authorization: Bearer    ${'a1B2c3D4e5'.repeat(3)}`).length, 1);
+  // a token whose first part carries a certificate chain, and one behind a short name of its own
+  const token = (header: number) => `eyJ${'x5C2'.repeat(header / 4)}.eyJzdWIiOiIx.${'a1B2c3D4e5'.repeat(3)}`;
+  for (const [text, value] of [[`x ${token(6_000)}`, token(6_000)], [`my-login-id-${token(40)}`, token(40)]] as const) assert.deepEqual(findKeys(text).map((key) => key.value), [value]);
 });
 
 test("saving a key leaves an app's own fence as written (secrets.fromMessage and secrets.save with seq)", async (t) => {

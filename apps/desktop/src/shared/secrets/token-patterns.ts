@@ -32,7 +32,8 @@ export const KEY_PATTERNS: readonly KeyPattern[] = [
   { pattern: /\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g, name: 'Slack token', kind: 'token', mark: '[token]' },
   { pattern: /\bAKIA[0-9A-Z]{16}\b/g, name: 'AWS key', kind: 'api_key', mark: '[key]' },
   { pattern: /\bAIza[0-9A-Za-z_-]{30,}\b/g, name: 'Google API key', kind: 'api_key', mark: '[key]' },
-  { pattern: /\beyJ[A-Za-z0-9_-]{8,4096}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, name: 'Token', kind: 'token', mark: '[token]' },
+  // Only near the start of its run ("id-eyJ…" too): from every eyJ in a run without a dot it would look on to the run's end.
+  { pattern: /eyJ(?<=(?<![\w-])(?:\w{0,32}-){0,3}eyJ)[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, name: 'Token', kind: 'token', mark: '[token]' },
   {
     pattern: /(?<=\b(?:Bearer|Basic)\s{1,8})[A-Za-z0-9._~+/=-]{12,}/gi,
     chat: /(?<=\bBearer[ \t]{1,8})[A-Za-z0-9._~+/=-]{20,}|(?<=\bBasic[ \t]{1,8})[A-Za-z0-9+/]{16,}={0,2}(?![\w-])/g, name: 'Token', kind: 'token', mark: '[token]',
@@ -47,7 +48,7 @@ const GENERATED = (value: string) => /\d/.test(value) && /[A-Za-z]/.test(value);
 const HANDLE_BEFORE = /secret:\/\/[A-Za-z0-9_-]*$/;
 const HANDLE = /secret:\/\/[A-Za-z0-9_-]{1,128}/g;
 /** An ```app (or ```wf-app) fence up to its closing fence. An opening fence that never closes is no exception: its text is the message's. */
-const APP_FENCE = /(`{3,}|~{3,})[ \t]*(?:wf-)?app\b[\s\S]*?\1/g;
+const APP_FENCE = /((?<!`)`{3,}|(?<!~)~{3,})[ \t]*(?:wf-)?app\b[\s\S]*?\1/g;
 
 /** Where each closed ```app fence of `text` stands, [from, to): an app's own text, which chat leaves as written. */
 export function appRanges(text: string): Array<[number, number]> {

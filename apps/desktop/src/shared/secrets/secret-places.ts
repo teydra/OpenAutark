@@ -126,7 +126,7 @@ function firstValue(part: string, from: number): number {
  */
 function valueAt(text: string, end: number, labels: ReadonlyArray<readonly [number, number]>): { at: number; lineEnd: number; direct: boolean } | undefined {
   const limit = Math.min(text.length, end + PLACE_CHARS);
-  const lineEnd = (from: number) => { const at = text.indexOf('\n', from); return at < 0 || at > limit ? limit : at; };
+  const lineEnd = (from: number) => { const at = text.slice(from, limit + 1).indexOf('\n'); return at < 0 ? limit : from + at; };
   const close = lineEnd(end);
   const rest = blank(text.slice(end, close), end, ATTRIBUTE, labels);
   const same = firstValue(rest, end);
