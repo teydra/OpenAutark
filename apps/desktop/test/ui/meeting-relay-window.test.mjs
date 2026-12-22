@@ -38,9 +38,20 @@ const watch = (relayOnly) => {
   const Peer = window.RTCPeerConnection;
   window.testPeers = [];
   window.RTCPeerConnection = class extends Peer {
-    constructor(config, ...rest) { super(relayOnly ? { ...config, iceTransportPolicy: 'relay' } : config, ...rest); window.testPeers.push(this); }
+    constructor(config, ...rest) {
+      super(relayOnly ? { ...config, iceTransportPolicy: 'relay' } : config, ...rest);
+      window.testPeers.push(this);
+      const from = performance.now();
+      this.told = [`${Math.round(from)} ms: ${(config?.iceServers ?? []).flatMap((one) => one.urls).join(' ') || 'no server'}`];
+      const tell = (line) => { if (this.told.length < 40) this.told.push(`+${Math.round(performance.now() - from)} ${line}`); };
+      this.addEventListener('connectionstatechange', () => tell(this.connectionState));
+      this.addEventListener('icecandidate', ({ candidate }) => { if (candidate?.type === 'relay') tell(`relay ${candidate.relayProtocol ?? ''} ${candidate.address}`); });
+      this.addEventListener('icecandidateerror', (event) => tell(`${event.url} ${event.errorCode} ${event.errorText}`));
+    }
   };
 };
+/** What happened to every connection a page ever made, for the log of a failed run. */
+const story = (page) => page.evaluate(() => window.testPeers.map((peer) => `${peer.connectionState}: ${peer.told.join(', ')}`).join('\n  ')).catch(String);
 /** The way each open connection of a page goes: 'relay udp – relay'. */
 const ways = (page) => page.evaluate(async () => Promise.all(window.testPeers.filter((peer) => peer.connectionState === 'connected').map(async (peer) => {
   const all = [...(await peer.getStats()).values()];
@@ -109,7 +120,8 @@ test('nobody has a direct way: the app\'s own relay carries the meeting, comes b
   for (const name of ['Jo', 'Mia']) await host.getByRole('group', { name: `${name} (guest) wants to join` }).getByRole('button', { name: 'Let in' }).click();
   await host.getByRole('button', { name: 'Turn camera on' }).click();
   const everybody = [['host', host], ['Jo', jo], ['Mia', mia]];
-  for (const [name, page] of everybody) await hearsAndSees(name, page, 2);
+  const told = async (error) => { for (const [name, page] of everybody) t.diagnostic(`${name}\n  ${await story(page)}`); throw error; };
+  for (const [name, page] of everybody) await hearsAndSees(name, page, 2).catch(told);
   t.diagnostic(`everybody hears and sees everybody ${Date.now() - letIn} ms after Let in`);
   for (const [name, page] of everybody) {
     const all = await ways(page);
@@ -126,7 +138,7 @@ test('nobody has a direct way: the app\'s own relay carries the meeting, comes b
     await Promise.all(everybody.map(async ([name, page], at) => {
       await until(`${name} has new connections`, () => page.evaluate((mark) => window.testPeers.slice(mark).filter((peer) => peer.connectionState === 'connected').length, marks[at]), (count) => count >= 2, 90_000);
       await hearsAndSees(name, page, 2);
-    }));
+    })).catch(told);
     t.diagnostic(`${what}: everybody hears and sees everybody again after ${Math.round((Date.now() - from) / 1000)} s`);
   };
   if (process.platform === 'linux') {
