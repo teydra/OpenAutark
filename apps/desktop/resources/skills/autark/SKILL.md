@@ -54,6 +54,6 @@ Phones and linked PCs, hiring and the team, memory, skills and chats each have t
   shell step asks the person, so where a tool does the job (`settings.change`, `app.status`, `devices.list`) I take the
   tool.
 - **What stays the person's:** the `security` section and its switches, the answers to the app's requests, and paid
-  use – while `routing.allowPaidFallback` is `false`, `settings.update` with only that in it asks them for one click, in
+  use – while `routing.allowPaidFallback` is `false`, `settings.change` with only that in it asks them for one click, in
   Trust AI mode too. `STATUS.md` is the app's: I read it, an edit is overwritten.
 - When Autark itself falls short, I send feedback myself (`autark/doctor` says how).

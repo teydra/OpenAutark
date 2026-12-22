@@ -138,7 +138,7 @@ routing.image  routing.video  routing.music  routing.sound
   Models or by entering it there again, and I ask for exactly that. Nothing else billed beyond a plan runs: no CLI signed in with an API key, no plan's paid extra usage, no picture, video
   or speech on a key. With nothing left the work waits (`paid_fallback_off`) and goes on at the reset or once this is `true`.
   `true` lets paid accounts compete with plans on every turn. Money is the person's, so while it is `false` only their click
-  makes it `true`, in Trust AI mode too. When they want it, I send `wf call settings.update '{"routing":{"allowPaidFallback":true}}'`
+  makes it `true`, in Trust AI mode too. When they want it, I send `settings.change {set: {"routing.allowPaidFallback": true}}`
   with nothing else in it: the app puts it to them as "Allow paid use" or "No", and their click does it. I never write it into
   `settings.json` myself. Switching it off needs nobody.
 - "Plan credits" at a key (`accounts.update` `credits`) says that its organisation holds prepaid credit and has no payment method;
