@@ -10,26 +10,27 @@
 // [camera: the bubble's own preview beside the panel (BubbleCamera; Stanislaus 20.12.2026: never the camera app) – the panel stays,
 // see-through; this button is the shutter meanwhile and attach beside it the x that closes the camera (22.12.2026): several photos and
 // videos, the settings on the preview (CameraBar); only the first time Android asks for the camera through BubblePick] [attach] … [mic: dictate]
-// [send] – and one short status line. Attach opens a small menu above the composer: a row of small pictures – the clipboard's and
-// the gallery's newest (BubbleGallery; a tap adds or takes one out, where the build may read photos) –, Audio (AudioNote records the
-// sound as a file – sent as audio, never transcribed; the paperclip turns into a red stop, which attaches it), File (Android's picker
-// through BubblePick, several at once) and Paste. Each picture of the page flashes shortly and weakly (ShotFlash) and the bubble stays
-// where it is (Android 14+: the app's window alone; else off only under the flash), and Send shows the page it took in the strip
+// [send] – and one short status line. Attach opens a small menu above the composer: every picture and video of the phone or its
+// files right there (BubbleShelf; a tap adds or takes one out), Audio (AudioNote records the sound as a file – sent as audio, never
+// transcribed; the paperclip turns into a red stop, which attaches it) and Paste; Android's own picker comes only where Android lets
+// this build list nothing (BubblePick). Each picture of the page flashes shortly and weakly (ShotFlash) and the bubble stays
+// where it is (Android 14+: the apps' windows alone; else off only under the flash), and Send shows the page it took in the strip
 // until the panel folds (SentPage). A shot that does not come says why and what helps (ShotFail, also in phone.log shot.failed). Icons are the
 // app's own (Phosphor, res/drawable/ic_todo_*). Opening does not capture the screen;
 // Send captures the current screen (UseService.capture hides the overlay) before any task can go out. Paste (task_zz5dc291)
 // attaches the clipboard's picture like a photo (BubblePick.clipboard). 28.11.2026 (task_ce8270pp, "Include phone audio": a
-// row of the quick area switches it, PhoneAudio): the panel's mic then first asks Android for the take (PhoneAudioAsk, the
+// row of its settings switches it, PhoneAudio): the panel's mic then first asks Android for the take (PhoneAudioAsk, the
 // panel folds to the dot meanwhile) and records from MixedMic – the microphone with other apps' sound; without the yes the
 // microphone alone, with one line why. The dot's hold stays microphone only (a question would break the gesture).
-// 19.12.2026 (owner: what is up now, without opening the app): the quick area above the panel lists due to-dos and chats with
-// unread lines (BubbleNow, the PC's tasks.now; the AI's order comes after and never moves the list under a finger). A tap opens a row
+// 19.12.2026 (owner: what is up now, without opening the app): the quick area above the panel lists the due to-dos and the chats with
+// unread lines that matter now (BubbleNow, the PC's tasks.now; the AI's order comes after and never moves the list under a finger);
+// behind the two words under it is every open to-do and every chat, read ones too (showAll). A tap opens a row
 // right there – its newest lines –, and while it is open Send writes into it (the head names it; Outbox kind "chat"); Done ends a
 // to-do. Rows open and words show only while the phone is unlocked; where another person reads, no screenshot goes along by itself.
 // Dictation (owner 20.11.2026: as good as the app's own – the phone's recognizer heard "We got to steer" for "Wie geht es
 // dir?") records the voice and Autark hears it, the same path as the app's composer (Dictation: WAV pieces,
 // files.upload, voice.transcribe in the profile's language); the words land at the end of the field once Autark has
-// heard them; without the microphone right the mic opens the app instead.
+// heard them; without the microphone right Android asks for it over the app one is in (withMic).
 // Einfach-Runde 29.11.2026: the bubble sends tasks through tasks.addLine, the Tasks line's own door (owner 29.11.2026: the
 // bubble is the command centre for the AI – what is typed or said there and sent is a TASK, exactly what typing it into
 // the Tasks page's input line and pressing Send does, its screenshots attached like that line's + files; there is no
@@ -1088,6 +1089,7 @@ final class TodoButton {
     private boolean standOver() {
         BubbleTyping window = activity;
         if (window == null || root == null || params == null) return false;
+        if (shelf.leaveWindow()) showMenu(false); // Google's picker lives in that window only
         BubbleOver next = new BubbleOver(service, window.corner(), window.room());
         android.graphics.Bitmap picture = BubbleOver.picture(panel);
         over = next; // from here on ended() keeps the panel
@@ -1966,6 +1968,7 @@ final class TodoButton {
 
     private void toggleQuick(boolean settings) {
         if (quick == null) return;
+        leaveMenu();
         boolean on = quick.getVisibility() != View.VISIBLE || showingSettings != settings;
         showingSettings = on && settings;
         if (!on || settings) closeRow(); // a row is open only while the area shows it
@@ -2065,6 +2068,7 @@ final class TodoButton {
     /** The call button's chat chooser; task sends never use it. */
     private void togglePick() {
         if (pick == null) return;
+        leaveMenu();
         boolean on = pick.getVisibility() != View.VISIBLE;
         if (on) { closeRow(); grow(ask, false); grow(quick, false); renderArrow(); }
         grow(pick, on);
@@ -2788,44 +2792,38 @@ final class TodoButton {
     // ------------------------------------------------------------------ the attach menu
 
     /**
-     * Stanislaus, 20.12.2026 ("Büroklammer: Bilder aus Zwischenablage und Galerie als kleine Vorschau, Dateien usw., kein
-     * App-Sprung"): on top a row of small pictures – the clipboard's picture, then the phone's newest photos – that join
-     * the draft where they are, a second tap takes one out again; under it Audio, Files (Android's picker) and Paste as
-     * icons, no words. Hidden until the paperclip opens it.
+     * Stanislaus, 20./22.12.2026 ("Büroklammer: Bilder aus Zwischenablage und Galerie … oder als Dateien … so muss ich nicht
+     * die App wechseln"): on top the shelf (BubbleShelf) with every picture and video, the clipboard's first, or with the
+     * phone's files – a tap takes one along where it is, a second tap leaves it; under it Pictures, Files, Audio and Paste as
+     * icons, no words. Hidden until the paperclip opens it; what stands open above the head makes room meanwhile.
      */
     private LinearLayout makeMenu() {
         LinearLayout box = new LinearLayout(service);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(2), dp(2), dp(2), dp(2));
-        photoRow = new HorizontalScrollView(service);
-        photoRow.setHorizontalScrollBarEnabled(false);
-        photos = new LinearLayout(service);
-        photos.setOrientation(LinearLayout.HORIZONTAL);
-        photoRow.addView(photos, new FrameLayout.LayoutParams(-2, dp(TILE_DP)));
-        photoRow.setVisibility(View.GONE);
-        box.addView(photoRow, new LinearLayout.LayoutParams(-1, dp(TILE_DP)));
+        shelf = new BubbleShelf(service, Math.min(dp(230), screen()[1] * 35 / 100), shelfHands());
+        box.addView(shelf, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout row = new LinearLayout(service);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.addView(menuItem(R.id.autark_action_audio, R.drawable.ic_todo_audio, "Record audio to send", this::recordAudio), new LinearLayout.LayoutParams(0, dp(ICON_DP), 1));
-        row.addView(menuItem(R.id.autark_action_file, R.drawable.ic_todo_file, "Attach a file from the phone", this::pickFiles), new LinearLayout.LayoutParams(0, dp(ICON_DP), 1));
-        row.addView(menuItem(R.id.autark_action_paste, R.drawable.ic_todo_paste, "Paste picture from clipboard", this::pastePicture), new LinearLayout.LayoutParams(0, dp(ICON_DP), 1));
+        pictures = menuItem(R.id.autark_action_pictures, R.drawable.ic_todo_gallery, "Photos and videos", () -> fillShelf(BubbleShelf.PICTURES));
+        files = menuItem(R.id.autark_action_file, R.drawable.ic_todo_file, "Attach a file from the phone", this::showFiles);
+        row.addView(pictures, new LinearLayout.LayoutParams(0, dp(ICON_DP), 1));
+        row.addView(files, new LinearLayout.LayoutParams(0, dp(ICON_DP), 1));
+        row.addView(menuItem(R.id.autark_action_audio, R.drawable.ic_todo_audio, "Record audio to send", () -> { showMenu(false); recordAudio(); }), new LinearLayout.LayoutParams(0, dp(ICON_DP), 1));
+        row.addView(menuItem(R.id.autark_action_paste, R.drawable.ic_todo_paste, "Paste picture from clipboard", this::pasteHere), new LinearLayout.LayoutParams(0, dp(ICON_DP), 1));
         box.addView(row, new LinearLayout.LayoutParams(-1, -2));
         box.setVisibility(View.GONE);
         return box;
     }
 
-    private View menuItem(int actionId, int drawable, String says, Runnable action) {
+    private ImageView menuItem(int actionId, int drawable, String says, Runnable action) {
         ImageView item = new ImageView(service);
         item.setImageResource(drawable);
         item.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         item.setPadding(dp(6), dp(6), dp(6), dp(6));
         item.setId(actionId);
         item.setContentDescription(says);
-        item.setOnClickListener((v) -> {
-            if (busy) return;
-            showMenu(false);
-            action.run();
-        });
+        item.setOnClickListener((v) -> { if (!busy) action.run(); });
         buttons.add(item);
         return item;
     }
@@ -2835,52 +2833,100 @@ final class TodoButton {
         if (camera != null) { cameraOff(); return; } // its x now
         if (busy) return;
         if (recording != null) { stopAudio(true); return; }
-        inWindow(() -> showMenu(menu != null && menu.getVisibility() != View.VISIBLE)); // the clipboard is only the front window's to see
+        inWindow(() -> showMenu(!menuOpen())); // the clipboard and Google's picker are only the front window's
     }
 
+    private boolean menuOpen() { return menu != null && menu.getVisibility() == View.VISIBLE; }
+
     private void showMenu(boolean on) {
-        if (menu == null || (menu.getVisibility() == View.VISIBLE) == on) return;
+        if (menu == null || menuOpen() == on) return;
+        if (on) { endTyping(); stepAside(); } // the pictures take the keyboard's room, as in every messenger
         menu.setVisibility(on ? View.VISIBLE : View.GONE);
         if (attach != null && recording == null) {
             attach.setId(on ? R.id.autark_action_close_menu : R.id.autark_action_attach);
             attach.setContentDescription(on ? "Close menu" : "Attach");
         }
-        if (on) fillPhotos(); else photoEpoch++;
+        if (on) fillShelf(shelfNext); else shelf.close();
+        shelfNext = BubbleShelf.PICTURES;
+        keepWhole();
+        if (!on) stepBack();
+    }
+
+    // ------------------------------------------------------------------ the menu's pictures and files (BubbleShelf)
+
+    private BubbleShelf shelf;
+    private ImageView pictures, files;
+    /** What the menu opens with: the pictures, after Android's question for the files those. */
+    private int shelfNext = BubbleShelf.PICTURES;
+    /** What joined the draft from the shelf, so a second tap takes it out and the shelf marks it; and what is on its way there. */
+    private final Map<android.net.Uri, TodoPost.Item> fromShelf = new HashMap<>();
+    private final java.util.Set<android.net.Uri> joining = new java.util.HashSet<>();
+    /** What stood open above the head when the camera or the menu came: it makes room and comes back after it. */
+    private final List<View> aside = new ArrayList<>();
+
+    private void stepAside() {
+        aside.clear();
+        for (View part : new View[] { ask, quick, pick }) {
+            if (part == null || part.getVisibility() != View.VISIBLE) continue;
+            aside.add(part);
+            grow(part, false);
+        }
+        renderArrow();
+    }
+
+    private void stepBack() {
+        boolean other = ask.getVisibility() == View.VISIBLE || quick.getVisibility() == View.VISIBLE || pick.getVisibility() == View.VISIBLE;
+        if (!other && look == Look.PANEL) for (View part : aside) grow(part, true); // one part at a time above the head
+        aside.clear();
+        renderArrow();
+    }
+
+    /** The menu closes for a part above the head the person opens: that one stands there then, not what was there before. */
+    private void leaveMenu() {
+        if (!menuOpen()) return;
+        aside.clear();
+        showMenu(false);
+    }
+
+    /** On a locked phone nothing of the phone's pictures or files shows: only sound and the clipboard are left. */
+    private void fillShelf(int what) {
+        boolean readable = BubbleLock.readable(locked());
+        pictures.setVisibility(readable ? View.VISIBLE : View.GONE);
+        files.setVisibility(readable ? View.VISIBLE : View.GONE);
+        pictures.setAlpha(what == BubbleShelf.PICTURES ? 1f : 0.6f);
+        files.setAlpha(what == BubbleShelf.FILES ? 1f : 0.6f);
+        if (readable) shelf.show(what, activity, clipHasPicture()); else shelf.close();
         keepWhole();
     }
 
-    // ------------------------------------------------------------------ the menu's row of pictures (BubbleGallery)
+    /** The files stand in the panel where the build may list them; else Android's own picker comes up at once. */
+    private void showFiles() {
+        if (BubbleMedia.SHEET.equals(BubbleFiles.access(service))) { showMenu(false); pickFiles(); }
+        else fillShelf(BubbleShelf.FILES);
+    }
 
-    /** A picture's tile in the menu's row. */
-    private static final int TILE_DP = 52;
-    private HorizontalScrollView photoRow;
-    private LinearLayout photos;
-    /** Counts each filling of the row: a late picture of an older one stays out. */
-    private int photoEpoch;
-    /** The gallery's pictures that joined the draft from the row, so a second tap takes them out and the row marks them. */
-    private final Map<android.net.Uri, TodoPost.Item> fromGallery = new HashMap<>();
-
-    /** The row anew: the clipboard's picture when there is one, Android's question when it must ask, then the newest photos. */
-    private void fillPhotos() {
-        if (photos == null || photoRow == null) return;
-        int epoch = ++photoEpoch;
-        photos.removeAllViews();
-        photoRow.setVisibility(View.GONE);
-        if (clipHasPicture()) addTile(R.drawable.ic_todo_paste, "Paste picture from clipboard", this::pasteHere);
-        Context app = service.getApplicationContext();
-        int px = dp(TILE_DP);
-        Thread list = new Thread(() -> {
-            String access = BubbleGallery.access(app);
-            if (BubbleMedia.ASK.equals(access)) main.post(() -> { if (epoch == photoEpoch) addTile(R.drawable.ic_todo_gallery, "Show photos here", this::allowPhotos); });
-            if (!BubbleMedia.READ.equals(access)) return;
-            for (android.net.Uri uri : BubbleGallery.recent(app, BubbleGallery.MAX)) {
-                if (epoch != photoEpoch) return;
-                Bitmap small = BubbleGallery.thumb(app, uri, px);
-                if (small != null) main.post(() -> { if (epoch == photoEpoch) addPhoto(uri, small); });
+    private BubbleShelf.Hands shelfHands() {
+        return new BubbleShelf.Hands() {
+            @Override public boolean in(android.net.Uri uri) { return inDraft(uri); }
+            @Override public void take(android.net.Uri uri) { taken(uri); }
+            @Override public void system(List<android.net.Uri> uris, boolean in) { for (android.net.Uri uri : uris) if (inDraft(uri) != in) taken(uri); }
+            @Override public List<android.net.Uri> systemBefore() {
+                List<android.net.Uri> before = new ArrayList<>();
+                for (android.net.Uri uri : fromShelf.keySet()) if (uri.toString().contains("/picker") && inDraft(uri)) before.add(uri);
+                return before;
             }
-        }, "autark-bubble-gallery");
-        list.setDaemon(true);
-        list.start();
+            @Override public int room() { return TodoPost.FILES_MAX - post.files().size() - joining.size() + systemBefore().size(); }
+            @Override public void paste() { pasteHere(); }
+            @Override public void allow(int what) {
+                if (busy) return;
+                reopenMenu = true;
+                shelfNext = what;
+                if (what == BubbleShelf.FILES) pick(BubblePick::allowFiles); else pick(BubblePick::allowPhotos);
+                if (!busy) reopenMenu = false; // it did not go
+            }
+            @Override public void elsewhere(int what) { if (what == BubbleShelf.FILES) pickFiles(); else pick(BubblePick::sheet); }
+            @Override public void done() { showMenu(false); }
+        };
     }
 
     /** Whether the clipboard holds a picture – its description only, nothing of it is read (Android allows it only to the focused window). */
@@ -2896,68 +2942,23 @@ final class TodoButton {
         }
     }
 
-    private void addTile(int drawable, String says, Runnable action) {
-        ImageView tile = tile();
-        tile.setImageResource(drawable);
-        tile.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        tile.setPadding(dp(12), dp(12), dp(12), dp(12));
-        tile.setContentDescription(says);
-        tile.setOnClickListener((v) -> { if (!busy) action.run(); });
-        photos.addView(tile, tileAt());
-        photoRow.setVisibility(View.VISIBLE);
+    private boolean inDraft(android.net.Uri uri) {
+        TodoPost.Item item = fromShelf.get(uri);
+        return joining.contains(uri) || (item != null && post.files().contains(item));
     }
 
-    private void addPhoto(android.net.Uri uri, Bitmap small) {
-        if (photos == null || menu == null || menu.getVisibility() != View.VISIBLE) return;
-        ImageView tile = tile();
-        tile.setImageBitmap(small);
-        tile.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        tile.setContentDescription("Attach this photo");
-        TodoPost.Item had = fromGallery.get(uri);
-        mark(tile, had != null && post.files().contains(had));
-        tile.setOnClickListener((v) -> galleryTapped(uri, tile));
-        photos.addView(tile, tileAt());
-        photoRow.setVisibility(View.VISIBLE);
-    }
-
-    private ImageView tile() {
-        ImageView tile = new ImageView(service);
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(Color.argb(46, 255, 255, 255));
-        shape.setCornerRadius(dp(8));
-        tile.setBackground(shape);
-        tile.setClipToOutline(true);
-        return tile;
-    }
-
-    private LinearLayout.LayoutParams tileAt() {
-        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(TILE_DP), dp(TILE_DP));
-        at.rightMargin = dp(4);
-        return at;
-    }
-
-    /** A picture in the draft is lighter, with a thin white edge. */
-    private void mark(ImageView tile, boolean in) {
-        tile.setAlpha(in ? 0.55f : 1f);
-        GradientDrawable shape = (GradientDrawable) tile.getBackground();
-        shape.setStroke(in ? dp(2) : 0, Color.WHITE);
-        int pad = in ? dp(2) : 0;
-        if (tile.getScaleType() == ImageView.ScaleType.CENTER_CROP) tile.setPadding(pad, pad, pad, pad);
-    }
-
-    /** A photo of the row joins the draft where it is (copied like a picked file); tapped again it leaves it. */
-    private void galleryTapped(android.net.Uri uri, ImageView tile) {
-        if (busy) return;
-        TodoPost.Item had = fromGallery.remove(uri);
-        if (had != null && post.files().contains(had)) {
-            dropFile(had);
-            mark(tile, false);
+    /** A picture, video or file of the shelf joins the draft where it is (copied like a picked file); tapped again it leaves it. */
+    private void taken(android.net.Uri uri) {
+        if (busy || joining.contains(uri)) { shelf.refresh(); return; }
+        if (inDraft(uri)) {
+            dropFile(fromShelf.remove(uri));
             renderStrip();
             keepDraft();
             return;
         }
-        if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
-        mark(tile, true);
+        if (post.files().size() + joining.size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); shelf.refresh(); return; }
+        joining.add(uri);
+        shelf.refresh();
         int epoch = draftEpoch;
         Context app = service.getApplicationContext();
         int thumb = dp(THUMB_DP);
@@ -2965,21 +2966,22 @@ final class TodoButton {
             String[] problem = new String[1];
             BubblePick.Got got = BubblePick.gallery(app, uri, thumb, problem);
             main.post(() -> {
+                joining.remove(uri);
                 if (closed || epoch != draftEpoch) { if (got != null) got.file.delete(); return; }
-                if (got == null) { mark(tile, false); say(problem[0]); return; }
-                TodoPost.Item item = join(got);
-                if (item == null) { mark(tile, false); say(joinRefused); return; }
-                fromGallery.put(uri, item);
+                TodoPost.Item item = got == null ? null : join(got);
+                if (item == null) { say(got == null ? problem[0] : joinRefused); shelf.refresh(); return; }
+                fromShelf.put(uri, item);
                 renderStrip();
                 keepDraft();
             });
-        }, "autark-bubble-gallery-copy");
+        }, "autark-bubble-shelf-copy");
         copy.setDaemon(true);
         copy.start();
     }
 
     /** The clipboard's picture into the draft without leaving the panel; without its focused window, through BubblePick. */
     private void pasteHere() {
+        showMenu(false);
         BubbleTyping window = activity;
         if (window == null || !window.hasWindowFocus()) { pastePicture(); return; }
         if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
@@ -2992,14 +2994,6 @@ final class TodoButton {
                 picked(got == null ? new ArrayList<>() : java.util.Collections.singletonList(got), got == null ? BubblePick.clipLine(problem) : null);
             });
         });
-    }
-
-    /** Android asks for the photos once (BubblePick's invisible window); the panel and its menu come back with the row. */
-    private void allowPhotos() {
-        if (busy) return;
-        reopenMenu = true;
-        pick(BubblePick::allowPhotos);
-        if (!busy) reopenMenu = false; // it did not go
     }
 
     /** After Android's question the menu opens again (pickResult). */
@@ -3019,8 +3013,6 @@ final class TodoButton {
     private static final float PANEL_UNDER_CAMERA = 0.6f;
     /** The camera button; while the camera is open it is the shutter, so the finger stays where it opened it. */
     private ImageView shutter;
-    /** What stood open above the head when the camera came: it makes room for the picture and comes back after it. */
-    private final List<View> asideForCamera = new ArrayList<>();
     private static final int SHUTTER_RED = Color.rgb(229, 57, 53);
     /** Shots that came while a Send read the draft; they join when it is done, in the draft they were taken for. */
     private final List<BubblePick.Got> cameraLater = new ArrayList<>();
@@ -3064,13 +3056,7 @@ final class TodoButton {
         if (camera != null || activity == null || look != Look.PANEL || root == null || closed) return;
         if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
         endTyping();
-        asideForCamera.clear();
-        for (View part : new View[] { ask, quick, pick }) {
-            if (part == null || part.getVisibility() != View.VISIBLE) continue;
-            asideForCamera.add(part);
-            grow(part, false);
-        }
-        renderArrow();
+        stepAside();
         BubbleCamera opened = new BubbleCamera(service, windows, dp(THUMB_DP), cameraListener());
         camera = opened;
         if (!opened.open(cameraSpot(opened))) { camera = null; cameraGone(); say("No camera opened."); return; }
@@ -3118,10 +3104,7 @@ final class TodoButton {
 
     private void cameraGone() {
         restoreButtons();
-        boolean other = ask.getVisibility() == View.VISIBLE || quick.getVisibility() == View.VISIBLE || pick.getVisibility() == View.VISIBLE;
-        if (!other && look == Look.PANEL) for (View part : asideForCamera) grow(part, true); // one part at a time above the head
-        asideForCamera.clear();
-        renderArrow();
+        stepBack();
     }
 
     private void restoreButtons() {
@@ -3335,6 +3318,7 @@ final class TodoButton {
      *  animation, so it closes without frames too. Whatever needs the page under it at once calls collapse(). */
     private void fold() {
         closeCamera(); // a running video is kept
+        shelf.leaveWindow(); // its surface would not fold along
         if (over != null && activity == null) { foldOver(); return; }
         BubbleTyping window = activity;
         if (window != null && window == folding) return;
@@ -3515,6 +3499,7 @@ final class TodoButton {
 
     private void renderStrip() {
         if (!busy && !draftEmpty()) sentPage.drop(); // a new draft began: the sent page is not part of it
+        shelf.refresh(); // what is in the draft is marked there
         strip.removeAllViews();
         List<TodoPost.Shot> shots = post.shots();
         for (int i = 0; i < shots.size() && i < thumbs.size(); i++) {
@@ -3912,6 +3897,7 @@ final class TodoButton {
 
     private void submit(boolean omitPage) {
         if (busy || shooting || asking || words() == null) return;
+        if (!joining.isEmpty()) { main.postDelayed(() -> submit(omitPage), 100); return; } // a large video is still on its way into the draft
         TodoPost.Page explicit = omitPage ? post.withoutScreenshot() : null;
         if (omitPage && explicit == null) return;
         boolean wasRecording = recording != null;

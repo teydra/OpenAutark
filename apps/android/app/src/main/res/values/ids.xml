@@ -35,6 +35,7 @@
     <item type="id" name="autark_action_screenshot" />
     <item type="id" name="autark_action_photo" />
     <item type="id" name="autark_action_audio" />
+    <item type="id" name="autark_action_pictures" />
     <item type="id" name="autark_action_file" />
     <item type="id" name="autark_action_paste" />
     <item type="id" name="autark_action_hide_details" />

@@ -134,7 +134,7 @@ public final class BubbleMediaTest {
                 && button.contains("attach.setId(R.id.autark_action_attach);"), "attach beside it is the x meanwhile, and attach again after it");
         check(button.contains("@Override public void moved() { if (camera != null) camera.move(cameraSpot(camera)); }"),
                 "another shape finds its own place beside the panel");
-        check(button.contains("for (View part : new View[] { ask, quick, pick })") && button.contains("asideForCamera.add(part);"),
+        check(button.contains("for (View part : new View[] { ask, quick, pick })") && button.contains("aside.add(part);") && button.contains("stepAside();"),
                 "what stands open above the head makes room for the picture");
         check(button.contains("if (camera != null && camera.covers(x, y)) return true;"), "a touch on the preview is the camera's, not a tap beside");
     }

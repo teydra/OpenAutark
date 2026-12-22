@@ -1,7 +1,8 @@
-// Owns: the rules of the bubble's own photo row and camera (Stanislaus, 20.12.2026: "Büroklammer: Bilder aus der
+// Owns: the rules of the bubble's own gallery, file list and camera (Stanislaus, 20.12.2026: "Büroklammer: Bilder aus der
 // Zwischenablage und der Galerie als kleine Vorschau, kein Sprung in eine App"; "Kamera als Vorschau über der App, nie
-// die Kamera-App, mehrere Fotos und Videos, Blitz, Linse wechseln, Zoom"): whether the gallery row may read the phone's
-// pictures, may ask Android first or stays away; the flash's next setting; the zoom's bounds and the sensor's crop for a
+// die Kamera-App, mehrere Fotos und Videos, Blitz, Linse wechseln, Zoom"): where the pictures come from (the phone's own
+// list, Google's picker inside the panel, Android's question first, or its own sheet), their order and the words on them;
+// which files are listed and the line under each; the flash's next setting; the zoom's bounds and the sensor's crop for a
 // zoom on Androids without a zoom ratio; a video's name in the draft; how a photo is turned upright, which of the lens's
 // sizes is taken and where the preview stands beside the panel (never over it while there is room). The camera's settings
 // are CameraSettings.
@@ -11,19 +12,81 @@ package com.teydralab.autark.android.phoneuse;
 final class BubbleMedia {
     private BubbleMedia() {}
 
-    /** The gallery row may read the pictures now, may ask Android once (its tile), or shows no gallery at all. */
-    static final String READ = "read", ASK = "ask", NONE = "none";
+    /** The panel lists it itself; Google's picker stands inside the panel; Android asks once first; only Android's own sheet or picker. */
+    static final String READ = "read", SYSTEM = "system", ASK = "ask", SHEET = "sheet";
 
     /**
-     * sdk: Android's API level; allFiles: "all files" access (website build, Android 11+); images: READ_MEDIA_IMAGES
-     * granted (13+); selected: READ_MEDIA_VISUAL_USER_SELECTED granted (14+, the person picked some photos); legacy:
-     * READ_EXTERNAL_STORAGE granted (up to 12); declared: the build asks for the permission that fits this Android
-     * (the Play build declares none – there only Android's picker reads a photo).
+     * Where the grid comes from. allFiles: "all files" access (website build, Android 11+); pictures, videos: allowed; chosen:
+     * the person allowed some photos only (14+); embedded: Google's picker can stand in the panel, whole and without a
+     * question; declared: the build may ask (the Play build may not: Google allows it only to apps that are about photos).
      */
-    static String galleryAccess(int sdk, boolean allFiles, boolean images, boolean selected, boolean legacy, boolean declared) {
-        if (sdk >= 30 && allFiles) return READ;
-        if (sdk >= 33 ? images || (sdk >= 34 && selected) : legacy) return READ;
-        return declared ? ASK : NONE;
+    static String gallery(boolean allFiles, boolean pictures, boolean videos, boolean chosen, boolean embedded, boolean declared) {
+        if (allFiles || (pictures && videos)) return READ;
+        if (embedded) return SYSTEM;
+        if (pictures || videos || chosen) return READ; // what the person allowed
+        return declared ? ASK : SHEET;
+    }
+
+    /** The places 0..`size` of `taken` (ms), the newest first; the same moment keeps its order. */
+    static int[] newestFirst(long[] taken, int size) {
+        Integer[] order = new Integer[size];
+        for (int i = 0; i < size; i++) order[i] = i;
+        java.util.Arrays.sort(order, (a, b) -> Long.compare(taken[b], taken[a]));
+        int[] places = new int[size];
+        for (int i = 0; i < size; i++) places[i] = order[i];
+        return places;
+    }
+
+    /** A video's length as every gallery writes it: 0:07, 12:03, 1:02:03; nothing for one that says none. */
+    static String length(int ms) {
+        if (ms <= 0) return "";
+        int seconds = Math.max(1, Math.round(ms / 1000f)), minutes = seconds / 60;
+        String end = String.format(java.util.Locale.ROOT, "%02d", seconds % 60);
+        return minutes < 60 ? minutes + ":" + end : String.format(java.util.Locale.ROOT, "%d:%02d:%s", minutes / 60, minutes % 60, end);
+    }
+
+    /** Where a new month begins among `taken` (ms, the newest first): the places the fast scroll stops at. */
+    static int[] months(long[] taken, java.time.ZoneId zone) {
+        int[] starts = new int[taken.length];
+        int found = 0;
+        java.time.YearMonth last = null;
+        for (int i = 0; i < taken.length; i++) {
+            java.time.YearMonth month = java.time.YearMonth.from(java.time.Instant.ofEpochMilli(taken[i]).atZone(zone));
+            if (month.equals(last)) continue;
+            last = month;
+            starts[found++] = i;
+        }
+        return java.util.Arrays.copyOf(starts, found);
+    }
+
+    /** The month a picture is from, at the fast scroll. */
+    static String month(long at, java.time.ZoneId zone) {
+        return java.time.format.DateTimeFormatter.ofPattern("MMM yyyy", java.util.Locale.ENGLISH).format(java.time.Instant.ofEpochMilli(at).atZone(zone));
+    }
+
+    /** Whether a file is one a person looks for: nothing hidden, no app's own backups and voice messages. */
+    static boolean listed(String path, String name) {
+        if (name == null || name.trim().isEmpty() || name.startsWith(".")) return false;
+        for (String part : path.split("/")) {
+            if (part.startsWith(".") || part.equals("Databases") || part.equals("Backups") || part.endsWith("Voice Notes")) return false;
+        }
+        return true;
+    }
+
+    /** The small line under a file: its folder, its size, its day. */
+    static String fileLine(String path, long bytes, long at, long now, java.time.ZoneId zone) {
+        String folder = "";
+        for (String part : path.split("/")) if (!part.isEmpty()) folder = part;
+        java.time.ZonedDateTime day = java.time.Instant.ofEpochMilli(at).atZone(zone), today = java.time.Instant.ofEpochMilli(now).atZone(zone);
+        String when = day.toLocalDate().equals(today.toLocalDate()) ? "HH:mm" : day.getYear() == today.getYear() ? "d MMM" : "d MMM yyyy";
+        return (folder.isEmpty() ? "" : folder + " · ") + size(bytes) + " · " + java.time.format.DateTimeFormatter.ofPattern(when, java.util.Locale.ENGLISH).format(day);
+    }
+
+    private static String size(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return bytes / 1024 + " KB";
+        double mb = bytes / (1024d * 1024);
+        return mb < 1024 ? String.format(java.util.Locale.ROOT, mb < 10 ? "%.1f MB" : "%.0f MB", mb) : String.format(java.util.Locale.ROOT, "%.1f GB", mb / 1024);
     }
 
     /** The flash's settings in their tap order; a video lights with the torch while "on". */

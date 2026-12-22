@@ -31,10 +31,12 @@ import android.graphics.PixelFormat;
 import android.graphics.drawable.ColorDrawable;
 import android.media.ExifInterface;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.view.Gravity;
@@ -75,11 +77,11 @@ public final class BubblePick extends Activity {
     }
 
     private static final long KEEP_MS = 3L * 24 * 60 * 60_000;
-    private static final int FILES = 62, ASK = 63;
+    private static final int FILES = 62, ASK = 63, RIGHT = 64;
     private static Done waiting;
     /** An answer sooner than any finger: Android refused by itself, without its question on the screen. */
     private static final long NO_QUESTION_MS = 400;
-    private enum Action { CAMERA, FILES, CLIPBOARD, PHOTOS, MIC }
+    private enum Action { CAMERA, FILES, CLIPBOARD, PHOTOS, SHEET, ALL_FILES, MIC }
     private static Action wanted;
     private static volatile int thumbPx = 96; // also written from the bubble camera's worker
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -167,10 +169,13 @@ public final class BubblePick extends Activity {
             }, 1_500);
         } else if (action == Action.FILES) openFiles();
         else if (action == Action.PHOTOS) {
-            String photos = BubbleGallery.permission(this);
-            if (photos == null || checkSelfPermission(photos) == PackageManager.PERMISSION_GRANTED) end(Collections.emptyList(), null);
-            else ask(photos);
-        } else if (action == Action.MIC) ask(Manifest.permission.RECORD_AUDIO);
+            List<String> ask = new ArrayList<>();
+            for (String right : BubbleGallery.permissions(this)) if (!BubbleGallery.granted(this, right)) ask.add(right);
+            if (ask.isEmpty()) end(Collections.emptyList(), null);
+            else ask(ask.toArray(new String[0]));
+        } else if (action == Action.SHEET) openSheet();
+        else if (action == Action.ALL_FILES) askFiles();
+        else if (action == Action.MIC) ask(Manifest.permission.RECORD_AUDIO);
         else askCamera();
     }
 
@@ -235,14 +240,36 @@ public final class BubblePick extends Activity {
                 : "size".equals(problem) ? "The picture is larger than 15 MB." : "Could not read the picture.";
     }
 
-    /** One picture the person tapped in the panel's own gallery row, copied like a picked file (a worker thread). */
+    /** One picture, video or file the person tapped in the panel's own lists, copied like a picked file (a worker thread). */
     static Got gallery(Context context, Uri uri, int thumb, String[] problem) {
         thumbPx = Math.max(16, thumb);
         return copy(context, uri, problem);
     }
 
-    /** Android's question for the photos (the panel's gallery row); nothing is picked, the panel comes back. */
+    /** Android's question for the photos and videos (the panel's grid); nothing is picked, the panel comes back. */
     static void allowPhotos(Context context, int thumb, Done to) { start(context, thumb, to, Action.PHOTOS); }
+
+    /** Android's own sheet with the photos and videos, for a phone whose gallery the panel cannot show. */
+    static void sheet(Context context, int thumb, Done to) { start(context, thumb, to, Action.SHEET); }
+
+    /** Android's page for "all files", once (the panel's file list, website build); nothing is picked, the panel comes back. */
+    static void allowFiles(Context context, int thumb, Done to) { start(context, thumb, to, Action.ALL_FILES); }
+
+    private void openSheet() {
+        String[] kinds = { "image/*", "video/*" };
+        boolean own = Build.VERSION.SDK_INT >= 33;
+        Intent intent = own ? new Intent(MediaStore.ACTION_PICK_IMAGES).putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, TodoPost.FILES_MAX)
+                : new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, kinds)
+                        .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        try { startActivityForResult(intent, FILES); }
+        catch (ActivityNotFoundException | SecurityException error) { openFiles(); }
+    }
+
+    private void askFiles() {
+        if (Build.VERSION.SDK_INT < 30) { ask(Manifest.permission.READ_EXTERNAL_STORAGE); return; }
+        try { startActivityForResult(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.fromParts("package", getPackageName(), null)), RIGHT); }
+        catch (ActivityNotFoundException | SecurityException error) { end(Collections.emptyList(), "Allow it for Autark in the phone's settings."); }
+    }
 
     /** Android's question for the microphone, over the app below; the line only when it was refused. */
     static void microphone(Context context, int thumb, Done to) { start(context, thumb, to, Action.MIC); }
@@ -267,11 +294,12 @@ public final class BubblePick extends Activity {
             } catch (RuntimeException none) { /* the line says where */ }
         }
         // the photos: the panel's row shows what Android allowed
-        end(Collections.emptyList(), allowed || action == Action.PHOTOS ? null
+        end(Collections.emptyList(), allowed || action == Action.PHOTOS || action == Action.ALL_FILES ? null
                 : (action == Action.MIC ? "Microphone" : "Camera") + " not allowed – allow it for Autark in the phone's settings.");
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (code == RIGHT) { end(Collections.emptyList(), null); return; } // the panel's list shows what Android allowed
         if (code != FILES) return;
         if (result != Activity.RESULT_OK) { end(Collections.emptyList(), null); return; } // back: nothing, no line
         List<Uri> picked = new ArrayList<>();
@@ -363,6 +391,7 @@ public final class BubblePick extends Activity {
             }
             Bitmap thumb = null;
             if (mime != null && mime.startsWith("image/")) thumb = imageThumb(file);
+            else if (mime != null && mime.startsWith("video/")) thumb = BubbleGallery.thumb(context, uri, true, thumbPx);
             return new Got(TodoPost.Item.FILE, file, name, mime, thumb);
         } catch (IOException | RuntimeException failed) {
             if (file != null) file.delete();
