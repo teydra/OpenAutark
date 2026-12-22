@@ -552,8 +552,8 @@ final class AppModel: ObservableObject {
         connected = isConnected
         // wake: the page may send {t:'wake'} (device-wake.ts); online/total: how many of the company's PCs have a channel (the page words it);
         // limit: while the meeting server's daily limit holds, when it ends at the latest (shell/connection-line.ts); aiConsent: the page
-        // may send {t:'ai.consent'} (settings/DevicesGroup.tsx); signIn: a plan's sign-in ends in this phone's browser (PhoneSignIn)
-        var status: [String: Any] = ["t": "status", "connected": isConnected, "wake": true, "aiConsent": true, "signIn": true]
+        // may send {t:'ai.consent'} (settings/DevicesGroup.tsx); signIn: a plan's sign-in ends in this phone's browser (PhoneSignIn); signInPage: also one whose page sends no answer here
+        var status: [String: Any] = ["t": "status", "connected": isConnected, "wake": true, "aiConsent": true, "signIn": true, "signInPage": true]
         if isConnected, let pc = connection?.pcName { status["pc"] = pc }
         if let link = connection {
             if !link.pcs.isEmpty { status["online"] = link.linkedCount; status["total"] = link.pcs.count }

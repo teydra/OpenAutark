@@ -1,15 +1,16 @@
 // The people in a call hear each other live, like a phone call app: compact, good quality, as fast as the link allows. Each PC window in the call holds one WebRTC peer connection (Chromium's: Opus, echo cancellation, noise
 // suppression and auto gain on the microphone, congestion control picks the bitrate) to every other person's PC window
 // the runtime names (calls.peers – in a call never another device of this person; in a meeting room every joined leg,
-// with audio on one device per person). Direct between the PCs over UDP; the SDP goes
-// through the runtimes' mesh link (calls.signal → runtime/calls/call-peer.ts → the event calls.signal there).
+// with audio on one device per person). Direct between the PCs over UDP, or through the meeting server's relay where no
+// direct way exists (media-relay.ts names it); the SDP goes through the runtimes' mesh link (calls.signal → runtime/calls/call-peer.ts → the event calls.signal there).
 // Who offers: the smaller id (callHolder form) of a pair; the larger says hello when it sees the other, and a hello
 // makes the smaller offer anew – so a signal that arrived before the other side knew the call heals by itself. No
-// trickle: an SDP goes out with its candidates (≤ GATHER_MS of gathering). The SDP that goes out asks the other side to
+// trickle: an SDP goes out with its candidates (≤ GATHER_MS of gathering, with a relay ≤ RELAY_GATHER_MS more until its candidate is there). The SDP that goes out asks the other side to
 // send Opus mono with in-band FEC and DTX at ≤ AUDIO_MAX_BPS (tunedOpus); the sender caps itself the same way. No
 // buffering of our own: the remote track plays as it comes (Chromium's jitter buffer only). A failed connection is offered
-// again by the offerer, and a signal that did not go out is sent again, up to RETRIES times on the one waiting rule
-// (shared/flow/again.ts); once this window's own link is back, every peer it is not connected to is greeted anew. Mute (mute.ts) disables the microphone track; leaving closes every
+// again by the offerer for as long as the peer is in the call, and a signal that did not go out is sent again, up to RETRIES times,
+// both on the one waiting rule (shared/flow/again.ts); a peer that never answered is greeted again every CONNECT_MS, and
+// `state` says all along how each link stands, so nobody sits before a silent tile. Once this window's own link is back, every peer it is not connected to is greeted anew. Mute (mute.ts) disables the microphone track; leaving closes every
 // connection and the microphone.
 // Audio and video. The same connection also carries the agents' live voice this window plays and
 // its camera or screen (people-media.ts: three slots made with the first offer, swapped without negotiating again;
@@ -27,7 +28,11 @@ import { PeerSlots, type Outgoing, type PeerMedia, type SlotLike, type SlotPeer 
 export const AUDIO_MAX_BPS = 40_000;
 /** How long an SDP waits for its candidates before it goes out with those it has. */
 export const GATHER_MS = 1_500;
-/** Tries again in a row, on the one waiting rule (againIn(try, PACE.link): 1, 2, 4, 8, 16 s) – about as long as a PC keeps a dropped device in the call. */
+/** How much longer it waits for a relay's candidate: without it a pair with no direct way could not meet. */
+export const RELAY_GATHER_MS = 3_500;
+/** How long a link may take before its peer's tile says that there is none. */
+export const CONNECT_MS = 15_000;
+/** Tries of a signal in a row, on the one waiting rule (againIn(try, PACE.link): 1, 2, 4, 8, 16 s) – about as long as a PC keeps a dropped device in the call. */
 export const RETRIES = 5;
 
 interface MediaChannel { readonly label: string; readonly readyState: string; onopen: (() => void) | null; onclose: (() => void) | null; onmessage: ((event: { data: unknown }) => void) | null; send(data: string): void; close(): void }
@@ -55,8 +60,15 @@ export interface PeerLike extends SlotPeer {
   close(): void;
 }
 
+/** How the link to a peer stands. `failed` holds until it is connected, also while the next try runs. */
+export type LinkState = 'connecting' | 'connected' | 'failed';
+
 export interface PeopleAudioDeps {
   peer(): PeerLike;
+  /** `peer()` has a relay among its servers, so an SDP waits for that candidate. */
+  relayed?(): boolean;
+  /** How the link to a peer stands, on every change (null: it left). */
+  state?(peerId: string, state: LinkState | null): void;
   /** The microphone (opened once, with echo cancellation, noise suppression, auto gain); a rejection: receive only. */
   mic(): Promise<MediaStream>;
   /** Plays a peer's audio (null: stops it). */
@@ -99,6 +111,7 @@ export class PeopleAudio {
   private me = '';
   private peers = new Set<string>();
   private readonly links = new Map<string, Link>();
+  private readonly stands = new Map<string, { state: LinkState }>();
   private stream?: Promise<MediaStream | undefined>;
   private muted = false;
   private sending: Outgoing = { voice: null, video: null };
@@ -112,6 +125,7 @@ export class PeopleAudio {
     this.me = me;
     const next = new Set(peers.map((peer) => peer.id).filter((id) => id !== me));
     for (const id of [...this.links.keys()]) if (!next.has(id)) { void this.deps.send(id, { op: 'bye' }).catch(() => false); this.drop(id); }
+    for (const id of [...this.stands.keys()]) if (!next.has(id)) this.stand(id, null);
     const added = [...next].filter((id) => !this.peers.has(id) || (relinked && this.links.get(id)?.pc.connectionState !== 'connected'));
     this.peers = next;
     for (const id of added) this.greet(id);
@@ -123,7 +137,7 @@ export class PeopleAudio {
     if (data.op === 'hello') { if (this.offers(from)) void this.offer(from).catch(() => undefined); }
     else if (data.op === 'offer') void this.answer(from, data.sdp).catch(() => undefined);
     else if (data.op === 'answer') void this.answered(from, data.sdp);
-    else if (data.op === 'bye') this.drop(from);
+    else if (data.op === 'bye') { this.drop(from); this.stand(from, null); }
   }
 
   setMuted(on: boolean): void {
@@ -147,6 +161,7 @@ export class PeopleAudio {
     if (this.closed) return;
     this.closed = true;
     for (const id of [...this.links.keys()]) { void this.deps.send(id, { op: 'bye' }).catch(() => false); this.drop(id); }
+    for (const id of [...this.stands.keys()]) this.stand(id, null);
     void this.stream?.then((stream) => { for (const track of stream?.getTracks() ?? []) track.stop(); });
   }
 
@@ -163,7 +178,27 @@ export class PeopleAudio {
     }
   }
 
+  /** Says how the link to `id` stands and, until it is connected, watches over it. */
+  private stand(id: string, state: LinkState | null): void {
+    const now = this.stands.get(id);
+    if (!this.deps.state || state === (now?.state ?? null) || (state === 'connecting' && now?.state === 'failed')) return;
+    if (state === null) this.stands.delete(id);
+    else if (state === 'failed' && now) now.state = state;
+    else { const next = { state }; this.stands.set(id, next); if (state !== 'connected') void this.watch(id, next); }
+    this.deps.state(id, state);
+  }
+
+  private async watch(id: string, waiting: { state: LinkState }): Promise<void> {
+    for (;;) {
+      await this.wait(CONNECT_MS);
+      if (this.closed || this.stands.get(id) !== waiting) return;
+      this.stand(id, 'failed');
+      if ((this.links.get(id)?.pc.connectionState ?? 'new') === 'new') this.greet(id); // nobody answered yet
+    }
+  }
+
   private greet(id: string): void {
+    this.stand(id, 'connecting');
     if (this.offers(id)) void this.offer(id).catch(() => undefined);
     else void this.say(id, { op: 'hello' });
   }
@@ -188,6 +223,7 @@ export class PeopleAudio {
     const pc = this.deps.peer();
     const link: Link = { pc, offerer, tries, slots: new PeerSlots(pc, () => this.deps.videoCodecs?.() ?? []), saidMuted: false, farMuted: false };
     this.links.set(id, link);
+    this.stand(id, 'connecting');
     const bind = (channel: MediaChannel) => {
       if (channel.label === SIDE_CHANNEL && this.deps.side && !link.side && this.links.get(id) === link) { this.bindSide(id, link, channel); return; }
       if (this.links.get(id) !== link || channel.label !== MEDIA_CHANNEL || link.channel) { channel.close(); return; }
@@ -230,6 +266,8 @@ export class PeopleAudio {
         this.report(id, link);
       }
       if (pc.connectionState === 'connected') link.tries = 0;
+      if (pc.connectionState === 'connected' || pc.connectionState === 'failed') this.stand(id, pc.connectionState);
+      if (pc.connectionState === 'disconnected') this.stand(id, 'connecting');
       if (pc.connectionState === 'failed') void this.again(id, link).catch(() => undefined);
     };
     const stream = await this.microphone();
@@ -276,7 +314,7 @@ export class PeopleAudio {
     await link.slots.tune();
   }
 
-  /** The description goes out once its candidates are there (or GATHER_MS passed). */
+  /** The description goes out once its candidates are there (or GATHER_MS passed and, with a relay, the relay's own). */
   private async out(id: string, link: Link, op: 'offer' | 'answer'): Promise<void> {
     const { pc } = link;
     if (pc.iceGatheringState !== 'complete') {
@@ -284,6 +322,8 @@ export class PeopleAudio {
         new Promise<void>((resolve) => { pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') resolve(); }; }),
         this.wait(GATHER_MS),
       ]);
+      const step = 250;
+      for (let left = this.deps.relayed?.() ? RELAY_GATHER_MS : 0; left > 0 && pc.iceGatheringState !== 'complete' && !pc.localDescription?.sdp.includes(' typ relay '); left -= step) await this.wait(step);
     }
     const sdp = pc.localDescription?.sdp;
     if (!sdp || this.links.get(id) !== link) return;
@@ -291,7 +331,7 @@ export class PeopleAudio {
   }
 
   private async again(id: string, link: Link): Promise<void> {
-    if (!link.offerer || link.tries >= RETRIES) return;
+    if (!link.offerer) return;
     await this.wait(againIn(link.tries + 1, PACE.link));
     if (this.links.get(id) === link && !this.closed) await this.offer(id, link.tries + 1);
   }

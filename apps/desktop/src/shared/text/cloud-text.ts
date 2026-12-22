@@ -3,11 +3,11 @@
 // Autark's own word.
 // Owns: these texts. Never: a state's meaning (shared/model/cloud-machine.ts).
 
-import { OPEN_JOB, type CloudJob, type CloudMachine, type CloudMachineView, type JobWhy, type MachineWhy } from '../model/cloud-machine.ts';
+import { limitUntil, OPEN_JOB, type CloudJob, type CloudMachine, type CloudMachineView, type JobWhy, type MachineWhy } from '../model/cloud-machine.ts';
 import { cleanText } from './clean.ts';
 
 const MACHINE_WHY: Record<MachineWhy, string> = {
-  no_answer: 'No answer after 2 minutes.',
+  no_answer: 'No answer after 2 minutes. Check again looks once more; Try again starts a new one.',
   no_session: 'Claude Code made no cloud session.',
   no_git: 'Git is missing on this PC; Claude Code needs it too.',
   window_closed: 'The window was closed before it finished.',
@@ -24,14 +24,14 @@ export const whyText = (machine: Pick<CloudMachine, 'why' | 'detail'>): string =
   [MACHINE_WHY[machine.why ?? 'other'], machine.why === 'no_session' || machine.why === 'other' ? said(machine.detail) : machine.why === 'setup' ? machine.detail ?? '' : ''].filter(Boolean).join(' ') || 'Claude Code gave no reason.';
 
 /** A machine's state in one line; `clock` writes a time of day the way its reader sees times. */
-export function machineText(machine: Pick<CloudMachineView, 'state' | 'why' | 'detail' | 'freeAt' | 'jobs'>, clock: (at: number) => string): string {
+export function machineText(machine: Pick<CloudMachineView, 'state' | 'since' | 'why' | 'detail' | 'freeAt' | 'jobs'>, clock: (at: number) => string): string {
   switch (machine.state) {
     case 'starting': return 'Starting…';
     case 'ready': return 'Ready';
     case 'asleep': return 'Asleep – wakes with the next job';
     case 'working': { const job = machine.jobs[0]; return job ? `Working on "${job.name}" since ${clock(job.at)}` : 'Working'; }
     case 'signed_out': return 'Claude Code is signed out on this PC';
-    case 'limit': return machine.freeAt ? `Plan limit reached – goes on at ${clock(machine.freeAt)}` : 'Plan limit reached';
+    case 'limit': return `Plan limit reached – ${machine.freeAt ? 'goes on' : 'next try'} at ${clock(limitUntil(machine))}`;
     case 'failed': return `Not reachable: ${whyText(machine)}`;
   }
 }

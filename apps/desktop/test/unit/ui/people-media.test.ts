@@ -2,7 +2,7 @@
 // voice-out.ts) with fake peers wired to each other through the runtime's signal check – a camera turned on after connecting
 // arrives without a second offer and is capped, screen off removes it, a closed peer's entries go, the voice gets its own
 // slot and is never sent back, mute is the microphone's alone, a share on a one-to-one call stays for the agent, who is
-// speaking is held briefly, and tileKey names a roster member as both signals do on the holder's PC and on a joiner's.
+// speaking is held briefly, who is not connected is named until one of their devices is, and tileKey names a roster member as both signals do on the holder's PC and on a joiner's.
 // Owns: these assertions only. Never: a real browser or network.
 
 import { test } from 'node:test';
@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { callPeople, callRoster } from '../../../src/runtime/calls/live/call-people.ts';
 import { callSignal, type CallRecord, type CallSignal } from '../../../src/shared/model/call.ts';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
-import { peerKey, peopleHeard, PeopleSeen, peopleSpeaking, peopleVideo, SPEAKING_HOLD_MS, tileKey, videoFor } from '../../../src/ui/chat/call/people-call.ts';
+import { peerKey, peopleHeard, PeopleSeen, peopleSpeaking, peopleUnlinked, peopleVideo, SPEAKING_HOLD_MS, tileKey, videoFor } from '../../../src/ui/chat/call/people-call.ts';
 import { PeopleAudio } from '../../../src/ui/chat/call/people-audio.ts';
 import { PeerSlots, scaleDown, type PeerMedia } from '../../../src/ui/chat/call/people-media.ts';
 import { callShare } from '../../../src/ui/chat/call/call-view.ts';
@@ -219,6 +219,22 @@ test('peopleSpeaking: set above speech level, held briefly through a gap, then c
   seen.listen(2_000);
   seen.hear('call_1 a', 'leg:Alex', null);
   assert.deepEqual([...peopleSpeaking.value], []);
+});
+
+test('peopleUnlinked: whom this window has no connection to; one device of theirs that stands is enough', () => {
+  const seen = new PeopleSeen();
+  const now = () => Object.fromEntries(peopleUnlinked.value);
+  seen.link('call_1 a', 'leg:Alex', 'connecting');
+  seen.link('call_1 b', 'leg:Sam', 'failed');
+  assert.deepEqual(now(), { 'leg:Alex': 'connecting', 'leg:Sam': 'failed' });
+  seen.link('call_1 b2', 'leg:Sam', 'connecting');
+  assert.deepEqual(now(), { 'leg:Alex': 'connecting', 'leg:Sam': 'connecting' }, 'a try that runs counts more than one that failed');
+  seen.link('call_1 b2', 'leg:Sam', 'connected');
+  assert.deepEqual(now(), { 'leg:Alex': 'connecting' });
+  seen.link('call_1 a', 'leg:Alex', null);
+  seen.link('call_1 b', 'leg:Sam', null);
+  seen.link('call_1 b2', 'leg:Sam', null);
+  assert.deepEqual(now(), {});
 });
 
 test('tileKey names a roster member as the call\'s state and the two signals do, on the holder\'s PC and on a joiner\'s', () => {

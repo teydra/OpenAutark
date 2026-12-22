@@ -5,7 +5,7 @@
 // - 'splits', an agent's own turn while groups of its parts work – "## My parts": per group (this thread's first, others
 //   named with their chat's title) one line per part: status, model · effort · temperature, a working part's last
 //   RECENT_STEPS steps, its last note and its result's first line; above PARTS_FULL parts only working and unfinished
-//   ones, the rest as counts (shownParts). What parts said is splits/live-lines.ts. ULTRA_NOTE stays for older messages.
+//   ones, the rest as counts (shownParts); beyond ACTIVE_SHOWN groups one line each. What parts said is splits/live-lines.ts. ULTRA_NOTE stays for older messages.
 // Owns: those texts and which sections a part leaves out. Never: carries a part's brief, decides a split's lifecycle,
 // or shows another agent's work.
 
@@ -159,6 +159,9 @@ export const PARTS_FULL = 12;
 /** Beyond it: at most this many part lines – the working ones first, then those that ended without finishing. */
 export const NEEDS_SHOWN = 24;
 
+/** 22.12.2026: beyond the ACTIVE_SHOWN groups shown part by part, this many get one line each; the rest is a number. */
+export const GROUPS_NAMED = 12;
+
 /** The state word a folded part is counted under. */
 function foldedState(part: SplitView): string {
   switch (part.status) {
@@ -194,17 +197,21 @@ export function shownParts(parts: readonly SplitView[]): { full: SplitView[]; fo
  */
 export function activeSplitsLine(services: ActiveServices, agentId: string, thread: string | undefined, conversationId?: string): string {
   if (!thread || isSplitThread(thread)) return '';
-  const groups = (services.splits?.activeOn?.(agentId, thread, ACTIVE_SHOWN) ?? []).slice(0, ACTIVE_SHOWN);
+  const all = services.splits?.activeOn?.(agentId, thread) ?? [];
+  const groups = all.slice(0, ACTIVE_SHOWN);
   if (!groups.length) return '';
   let live: AgentActivity[] = [];
   try { live = services.dispatcher?.activity() ?? []; } catch { live = []; }
+  const head = (group: SplitProgress) => `Group ${group.id} "${excerpt(group.goal, 120)}"${splitWhere(services, agentId, group, thread, conversationId)} – ${groupState(group)}`;
   const blocks = groups.map((group) => {
     let view: SplitGroupView | undefined;
     try { view = services.splits?.list({ groupId: group.id, limit: 1 })[0]; } catch { view = undefined; }
-    const head = `Group ${group.id} "${excerpt(group.goal, 120)}"${splitWhere(services, agentId, group, thread, conversationId)} – ${groupState(group)}:`;
     const { full, folded } = shownParts(view?.splits ?? []);
-    return [head, ...full.map((part) => partLine(services, part, live.find((item) => item.split?.id === part.id))), ...(folded ? [folded] : [])].join('\n');
+    return [`${head(group)}:`, ...full.map((part) => partLine(services, part, live.find((item) => item.split?.id === part.id))), ...(folded ? [folded] : [])].join('\n');
   });
+  const others = all.slice(ACTIVE_SHOWN).map(head);
+  if (others.length > GROUPS_NAMED) others.splice(GROUPS_NAMED, others.length, `+ ${others.length - GROUPS_NAMED} more groups`);
+  if (others.length) blocks.push(...others, 'agents.split_results {"group"} shows one of these groups.');
   // A header, so a resumed session's delta names it "My parts" (agents/volatile-delta.ts sectionTitle).
   return `${ACTIVE_HEADER}\n${blocks.join('\n')}\n${ACTIVE_TAIL}`;
 }

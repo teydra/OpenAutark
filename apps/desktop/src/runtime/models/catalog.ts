@@ -8,7 +8,8 @@
 // B-078 (D16): a started catalog's full refresh also asks for the daily keyless price list (price-feed.ts) – it prices only
 // models the curated priors leave unpriced – and, since 14.11., for the daily global model rating (priors-feed.ts).
 // Every 2 h a started catalog lists all accounts again (cooling ones too), so a model a provider adds while the app
-// runs is in the catalog, the menu and the routing without a restart.
+// runs is in the catalog, the menu and the routing without a restart. A start works from the stored lists: only an account
+// without one is asked then, the others when their 2 h are over (22.12.2026, 2.1.119: no process per plan while the app opens).
 // Never: proves entitlement (only a completed turn does) or throws from refresh (per-account errors are logged).
 
 import type { ModelCatalog, RuntimeServices } from '../contracts.ts';
@@ -51,6 +52,8 @@ const REFRESH_INTERVAL_MS = 10 * 60_000;
  *  (Einfach-Runde 2, point 2): each CLI listing starts a process, a new model is rare, and an account change, a sign-in and
  *  the person's own refresh (models.list refresh) list at once. */
 const RELIST_EVERY_MS = 2 * 60 * 60_000;
+/** Lists that came due while the app was closed are read this long after its start, when the PC has settled. */
+const RELIST_AFTER_START_MS = 10 * 60_000;
 const CLI_LIST_TIMEOUT_MS = 45_000; // CLI engines may have to start their server first
 const HTTP_LIST_TIMEOUT_MS = 15_000;
 /** Engines that run a local CLI or agent process: each listing may start one, so they list one account at a time. */
@@ -88,7 +91,7 @@ export class Catalog implements ModelCatalog {
   private readonly pendingAccounts = new Set<string>();
   private pendingRebuild = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private relist: ReturnType<typeof setInterval> | undefined;
+  private relist: ReturnType<typeof setTimeout> | undefined;
   private debounced: { accounts: Set<string>; rebuild: boolean } = { accounts: new Set(), rebuild: false };
   private readonly seen = new Map<string, { print: string; connected: boolean; enabled: boolean }>();
   /** Last failed listing per account: usage/limits churn must not re-run a failing CLI listing every turn. */
@@ -137,25 +140,28 @@ export class Catalog implements ModelCatalog {
 
   // ---------------------------------------------------------------- refresh
 
-  /** Re-lists every connected account (unforced: at most every 10 min) and rebuilds. */
+  /** Re-lists every connected account (unforced: at most every 10 min; at startup only what has no stored list) and rebuilds. */
   refresh(options: { force?: boolean; startup?: boolean } = {}): Promise<void> {
     if (this.inflight && this.inflightFull) return this.inflight; // coalesce with the running full refresh
     if (!options.force) {
-      const last = this.kv().get<number>(NS, 'refreshed_at') ?? 0;
-      if (this.s.clock.now() - last < REFRESH_INTERVAL_MS) {
-        if (!options.startup || this.settings().preferences?.relistCodexOnQuickRestart !== true) {
-          return this.inflight ?? Promise.resolve();
-        }
-        // A plan can gain models without changing the account fingerprint. On a quick restart,
-        // merge Codex reads with pending detection events and leave the full refresh timestamp alone.
-        for (const account of this.s.accounts.list()) {
-          if (account.provider === 'codex' && isConnected(account)) this.pendingAccounts.add(account.id);
-        }
-        return this.flush();
-      }
+      const last = this.kv().get<number>(NS, 'refreshed_at');
+      if (options.startup && last !== undefined) return this.refreshAtStart();
+      if (this.s.clock.now() - (last ?? 0) < REFRESH_INTERVAL_MS) return this.inflight ?? Promise.resolve();
     }
     this.pendingFull = true;
     return this.drain();
+  }
+
+  /** The stored lists serve; start() reads them again when they are due. A plan can gain models without changing the account
+   *  fingerprint, so who opted in has Codex read at every start. The full refresh timestamp stays. */
+  private refreshAtStart(): Promise<void> {
+    const codex = this.settings().preferences?.relistCodexOnQuickRestart === true;
+    const listings = this.loadListings();
+    for (const account of this.s.accounts.list()) {
+      if (!isConnected(account) || !this.engineOf(account)) continue;
+      if (!listings.has(account.id) || (codex && account.provider === 'codex')) this.pendingAccounts.add(account.id);
+    }
+    return this.pendingAccounts.size ? this.flush() : this.inflight ?? Promise.resolve();
   }
 
   /** Runs debounced event work now and resolves when nothing is pending or running (tests, shutdown). */
@@ -328,7 +334,7 @@ export class Catalog implements ModelCatalog {
 
   // ---------------------------------------------------------------- events
 
-  /** Subscribes to account changes (debounced); no timers run while nothing changes. */
+  /** Subscribes to account changes (debounced) and lists all accounts again whenever that is due. */
   start(): void {
     if (this.unsubscribe.length) return;
     const s = this.s;
@@ -342,17 +348,23 @@ export class Catalog implements ModelCatalog {
         if (now !== said) { said = now; this.schedule({ rebuild: true }); }
       }),
     );
-    this.relist = setInterval(() => void this.refresh(), this.deps.relistMs ?? RELIST_EVERY_MS);
-    this.relist.unref?.();
+    const every = this.deps.relistMs ?? RELIST_EVERY_MS;
+    const last = this.kv().get<number>(NS, 'refreshed_at');
+    this.relistIn(last === undefined ? every : Math.min(every, Math.max(RELIST_AFTER_START_MS, every - (s.clock.now() - last))), every);
     // A connection the file added while the app was closed: listed and in the catalog without waiting for the next refresh.
     const fresh = s.accounts.list().filter((account) => this.settings().providers?.[account.id]);
     if (fresh.length) this.schedule({ accounts: fresh.filter((account) => isConnected(account) && !this.loadListings().has(account.id)).map((account) => account.id), rebuild: true });
   }
 
+  private relistIn(ms: number, every: number): void {
+    this.relist = setTimeout(() => { this.relistIn(every, every); void this.refresh(); }, ms);
+    this.relist.unref?.();
+  }
+
   stop(): void {
     for (const off of this.unsubscribe.splice(0)) off();
     if (this.timer) clearTimeout(this.timer);
-    if (this.relist) clearInterval(this.relist);
+    if (this.relist) clearTimeout(this.relist);
     this.timer = undefined;
     this.relist = undefined;
     this.debounced = { accounts: new Set(), rebuild: false };

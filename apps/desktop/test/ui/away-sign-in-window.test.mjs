@@ -4,10 +4,11 @@
 // opens the page); Claude Code: "Open sign-in", the field "Code from the page" and Done; a code that did not work shows
 // "That code did not work – open sign-in again." in the footer's reserved line without moving anything (expectStable),
 // and the next "Open sign-in" opens the fresh sign-in's page; an accepted code closes the sheet with a toast. Escape and
-// the close button close it.
+// the close button close it. 2.1.110: a page that holds its code already (Kimi Code) leaves one line and "Open sign-in"; another
+// plan's code (Copilot CLI) stands over a line that says where it goes.
 // The PC never receives `code`/`paste` and the demo engine has no plan accounts, so the page's answers are replaced: an
 // init script rewrites the RPC frames on the runtime MessagePort (as accounts-detect-window.test.mjs does) – accounts.list
-// returns one Codex and one Claude Code plan account that need a sign-in; accounts.login and accounts.loginCode are sent
+// returns a Codex, a Claude Code, a Kimi Code and a Copilot CLI plan account that need a sign-in; accounts.login and accounts.loginCode are sent
 // to the runtime as a harmless accounts.list (no real sign-in ever starts) and answered with the fake results. Links go to
 // a stubbed shell.openExternal in main, the clipboard to a stub – nothing opens, nothing is copied.
 // Screenshots of both sheets at 390×844 light and dark and 640×480; no horizontal scroll; no renderer errors.
@@ -30,8 +31,10 @@ const CODE = 'FR4A-CONBK';
 const CODEX_URL = 'https://example.invalid/sign-in';
 const CLAUDE_URL = 'https://example.invalid/claude-sign-in';
 const CLAUDE_URL_AGAIN = 'https://example.invalid/claude-sign-in-again';
+const KIMI_URL = 'https://example.invalid/kimi-sign-in';
+const COPILOT_URL = 'https://example.invalid/copilot-sign-in';
 const account = (id, provider, label, priority) => ({ id, provider, label, auth: 'cli', state: 'needs_login', priority, enabled: true, detected: true, createdAt: 1 });
-const ACCOUNTS = [account('acc-codex-away', 'codex', 'Codex', 0), account('acc-claude-away', 'claude', 'Claude Code', 1)];
+const ACCOUNTS = [account('acc-codex-away', 'codex', 'Codex', 0), account('acc-claude-away', 'claude', 'Claude Code', 1), account('acc-kimi-away', 'kimi-cli', 'Kimi Code', 2), account('acc-copilot-away', 'copilot', 'Copilot CLI', 3)];
 
 /** Page init script: the fake answers above; window.__wfAway records the login/loginCode calls, copies and window.open. */
 function fakeAway() {
@@ -48,8 +51,9 @@ function fakeAway() {
         else if (frame.method === 'accounts.login') {
           record.login.push(params);
           const claudeLogins = record.login.filter((entry) => entry.id === 'acc-claude-away').length;
-          answers.set(frame.id, params.id === 'acc-codex-away'
-            ? { started: true, url: ${JSON.stringify(CODEX_URL)}, code: ${JSON.stringify(CODE)} }
+          answers.set(frame.id, params.id === 'acc-kimi-away' ? { started: true, url: ${JSON.stringify(KIMI_URL)}, confirm: true }
+            : params.id === 'acc-copilot-away' ? { started: true, url: ${JSON.stringify(COPILOT_URL)}, code: ${JSON.stringify(CODE)} }
+            : params.id === 'acc-codex-away' ? { started: true, url: ${JSON.stringify(CODEX_URL)}, code: ${JSON.stringify(CODE)} }
             : { started: true, url: claudeLogins > 1 ? ${JSON.stringify(CLAUDE_URL_AGAIN)} : ${JSON.stringify(CLAUDE_URL)}, paste: true });
           return post.call(this, { id: frame.id, method: 'accounts.list' }, ...rest); // never a real sign-in
         } else if (frame.method === 'accounts.loginCode') {
@@ -213,6 +217,35 @@ test('B-091 sign-in sheet: Codex code and Claude Code paste, failure line, close
   await page.getByText('Claude Code signed in').first().waitFor({ timeout: 5_000 });
   assert.deepEqual((await page.evaluate(() => window.__wfAway.loginCode)).at(-1), { id: 'acc-claude-away', code: 'good-code' });
   await shot('away-claude-signed-in');
+
+  // ---- Kimi Code: the page holds the code, so there is nothing to type – one line and the button
+  await group.locator('.account-row.provider-kimi-cli .account-sign-in').click();
+  await sheet.waitFor({ state: 'visible', timeout: 5_000 });
+  assert.equal(await sheet.locator('.dialog-header h2').textContent(), 'Sign in to Kimi Code');
+  await sizes('away-kimi', async () => {
+    assert.equal(await sheet.locator('.sign-in-hint').textContent(), 'Confirm in the browser. Autark then signs in by itself.');
+    assert.equal(await sheet.locator('input, .sign-in-code').count(), 0, 'no code, no field');
+    assert.ok(await open.isVisible(), 'the button is visible');
+  });
+  await open.click();
+  await page.waitForTimeout(300);
+  assert.equal((await opened()).at(-1), KIMI_URL);
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'hidden', timeout: 5_000 });
+
+  // ---- Copilot CLI: its own page asks for the code, so the line says where it goes (not ChatGPT's switch)
+  await group.locator('.account-row.provider-copilot .account-sign-in').click();
+  await sheet.waitFor({ state: 'visible', timeout: 5_000 });
+  await sizes('away-copilot', async () => {
+    assert.equal(await sheet.locator('.sign-in-code').textContent(), CODE);
+    assert.equal(await sheet.locator('.sign-in-hint').textContent(), 'Enter this code on the page that opens.');
+  });
+  await copy.click();
+  await page.waitForTimeout(300);
+  assert.equal((await opened()).at(-1), COPILOT_URL);
+  assert.equal(await page.evaluate(() => window.__wfAway.copied.length), 2, 'copied again');
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'hidden', timeout: 5_000 });
 
   t.diagnostic(`screenshots: ${shots}`);
   const relevant = errors.filter((text) => !/Autofill|DevTools|Electron Security Warning/i.test(text));

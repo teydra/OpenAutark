@@ -12,13 +12,14 @@ import { SplitServiceImpl } from '../splits/service.ts';
 import { PartLinesRelay } from '../splits/live-lines.ts';
 import { SplitRepo } from '../store/splits.ts';
 import { canIsolate, finishSplitWorktree, mergeSplit, openSplitWorktree, sweepSplitWorktrees } from '../git/split-worktree.ts';
+import { roomyDisk } from '../git/worktree.ts';
 
 export function createSplits(s: RuntimeServices): SplitServiceImpl {
   const splits = new SplitServiceImpl({
     db: s.db, bus: s.bus, clock: s.clock, log: s.log, repo: new SplitRepo(s.db), runs: s.runs, wakes: s.wakes, org: s.org,
     dispatcher: () => s.dispatcher,
     services: () => s,
-    worktrees: { canIsolate, open: openSplitWorktree, finish: finishSplitWorktree, merge: mergeSplit, sweep: sweepSplitWorktrees },
+    worktrees: { canIsolate, open: openSplitWorktree, finish: finishSplitWorktree, merge: mergeSplit, sweep: sweepSplitWorktrees, roomy: roomyDisk },
   });
   s.splits = splits;
   s.dispatcher.onLaneFree?.(() => splits.pump());

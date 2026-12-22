@@ -38,7 +38,8 @@ import { mergeLimits } from './limits.ts';
 import { AccountMonitor } from './monitor.ts';
 import { CliInstalls } from './cli-installs.ts';
 import { CheckReadings } from './check-result.ts';
-import { SignIns, type AwayAsk } from './sign-in.ts';
+import { SignIns } from './sign-in.ts';
+import type { SignInOptions, SignInStart } from './sign-in-flows.ts';
 import { envKey } from './env-keys.ts';
 import { connection, handleId, vaultId } from './connect.ts';
 import { DismissedLogins, serverKey } from './dismissed.ts';
@@ -216,8 +217,8 @@ export class AccountServiceImpl implements AccountServiceContract {
     };
   }
 
-  /** `signInUrl` (Codex, Claude Code): the sign-in page the CLI printed within a few seconds – handed back, never stored; `away`: see login(). */
-  async add(input: AddAccountInput, options: { away?: boolean; as?: string; fresh?: boolean } & AwayAsk = {}): Promise<Account & { signInUrl?: string } & AwaySignIn> {
+  /** `signInUrl`: the sign-in page the CLI printed within a few seconds – handed back, never stored; `away`: see login(). */
+  async add(input: AddAccountInput, options: Omit<SignInOptions, 'page'> & { as?: string } = {}): Promise<Account & { signInUrl?: string } & AwaySignIn> {
     const provider = input.provider;
     if (!PROVIDER_NAMES[provider]) throw new WorkforceError('bad_request', 'Choose a supported provider.');
     if (input.detected) return this.adoption.addAgain(provider, PROVIDER_NAMES[provider]!);
@@ -226,7 +227,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     // Kimi Code and Grok Build have a home variable: each added account gets its own home like Codex (cli-homes.ts).
     if (AcpPlans.handles(provider) && !acpProvider(provider)?.home && input.envVar === undefined) {
       if (provider === 'antigravity') await this.installs.ensure(provider); // the Google plan: one click installs it too
-      return this.acp.add(provider, label, options.fresh === true);
+      return this.acp.add(provider, label, { ...options, page: true });
     }
     if (CLI_PROVIDERS.has(provider) && input.envVar === undefined) {
       if (provider === 'codex' || provider === 'claude' || provider === 'gemini-cli' || provider === 'grok-cli' || provider === 'kimi-cli') await this.installs.ensure(provider); // B-051 L3 (AF-024, #28): install first, else nothing is created
@@ -268,12 +269,11 @@ export class AccountServiceImpl implements AccountServiceContract {
    * Starts the official sign-in under the account's home (Codex/Claude/Gemini CLI open the browser, Copilot CLI/Kimi Code/Grok Build a terminal).
    * `page` (B-051 L4, only for the person's own UI – accounts.login/add): also the sign-in page the CLI printed. Agent tools
    * never ask for it: their output is stored with the run, and the page must stay in memory.
-   * B-091 `away`: the person started it on their phone and finishes it there (Codex: `code`, Claude Code: `paste` → loginCode;
-   * with `returns`, the phone app that can listen: both by confirming alone → loginReturn).
+   * B-091, 2.1.110 `away`: the person started it on their phone and finishes it there, with every plan (sign-in-flows.ts).
    */
-  async login(id: string, options: { page?: boolean; away?: boolean; fresh?: boolean } & AwayAsk = {}): Promise<{ started: boolean; url?: string } & AwaySignIn> {
+  async login(id: string, options: SignInOptions = {}): Promise<SignInStart> {
     const account = await this.homes.forSignIn(this.require(id));
-    return AcpPlans.handles(account.provider) ? await this.acp.login(account, options.fresh === true) : await this.signIns.login(account, options.page === true, options.away === true, options.fresh === true, { returns: options.returns, device: options.device });
+    return AcpPlans.handles(account.provider) ? await this.acp.login(account, options) : await this.signIns.login(account, options.page === true, options.away === true, options.fresh === true, { returns: options.returns, device: options.device });
   }
 
   /** The account before a linked PC's other sign-in goes into its home: never one another person may run too (cli-homes.ts). */
