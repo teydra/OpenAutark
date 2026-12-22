@@ -12,12 +12,13 @@ import { accounts, forgetSignInFailure, signInFailures } from '../lib/store.ts';
 import { openExternal } from '../lib/platform.ts';
 import { Button } from '../lib/ui.tsx';
 import { startPlanSetup, type PlanEnv, type PlanFlow, type PlanProvider } from './plan-setup.ts';
+import { awayAsk } from '../settings/away-sign-in.ts';
 import { planFlow } from './plan-status.ts';
 
 const PLAN_RPC: PlanEnv['rpc'] = {
-  add: (provider) => rpc.call('accounts.add', { provider }),
+  add: (provider) => rpc.call('accounts.add', { provider, ...awayAsk() }),
   recheck: () => rpc.call('accounts.detect'),
-  login: (id) => rpc.call('accounts.login', { id }),
+  login: (id) => rpc.call('accounts.login', { id, ...awayAsk() }),
 };
 const deadline: PlanEnv['deadline'] = (ms, fire) => { const id = setTimeout(fire, ms); return () => clearTimeout(id); };
 const focus: PlanEnv['focus'] = (fire) => {
@@ -34,10 +35,11 @@ let setupReport: () => DetectionReport | null = () => null;
 
 /**
  * The person opened the sign-in page again (Vera 08.12.2026): the runtime starts the sign-in's wait over and hands back
- * its page, which opens; `shown` (the page the card holds) only when none came back.
+ * its page, which opens; `shown` (the page the card holds) only when none came back. A phone app that takes the page's answer
+ * itself opened it already (null, 2.1.110).
  */
 export function reopenPlan(shown: string): void {
-  void (flow?.again() ?? Promise.resolve(undefined)).then((page) => openExternal(page ?? shown));
+  void (flow?.again() ?? Promise.resolve(undefined)).then((page) => { if (page !== null) openExternal(page ?? shown); });
 }
 
 /** Starts the flow for `provider` (a running one is replaced) – a tile, or Start again. */

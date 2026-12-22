@@ -63,6 +63,8 @@ export class FloatBar {
   /** What only the page has: a take main has not heard yet (act 'take'), and a drag it runs. */
   private recording = false;
   private dragging = false;
+  /** Only while pointOut draws: the page pulses once. */
+  private here = false;
   /** The call the app's page reports, and the one asked for until the page reports it (with its expiry). */
   private call: BubbleCall | null = null;
   private calling: { conversationId: string; cancel(): void } | null = null;
@@ -87,7 +89,7 @@ export class FloatBar {
     const call = this.call ? { title: this.call.title } : this.calling ? { title: 'Calling…' } : undefined;
     return {
       look: this.look, shots: this.shots.map((shot) => shot.thumb), text: this.text,
-      ...(this.note ? { note: this.note } : {}), ...(this.done ? { done: true } : {}), ...(call ? { call } : {}), ...(this.details && this.look === 'panel' ? { quick: this.details } : {}),
+      ...(this.note ? { note: this.note } : {}), ...(this.done ? { done: true } : {}), ...(this.here ? { here: true } : {}), ...(call ? { call } : {}), ...(this.details && this.look === 'panel' ? { quick: this.details } : {}),
     };
   }
 
@@ -118,14 +120,14 @@ export class FloatBar {
   /**
    * 0.3.20 (owner 24.11.2026): the round icon in the app's left rail. `pull` brings the bubble out as the dot under the
    * pointer (also a hidden one), `move` keeps it under the pointer, `drop` leaves it where it is and keeps that place;
-   * `park` (the drag ends on the icon's own place) hides it again; `press` (a click without a drag) brings a hidden bubble back to its last place. Main reads the pointer itself.
+   * `park` (the drag ends on the icon's own place) hides it again; `press` (a click without a drag) brings a hidden bubble back to its last place and points out
+   * one that is out. Main reads the pointer itself (`at`: where a pull was let go before the bubble was here).
    */
-  handle(step: 'pull' | 'move' | 'drop' | 'park' | 'press'): void {
+  handle(step: 'pull' | 'move' | 'drop' | 'park' | 'press', at = this.window.cursor()): void {
     if (step === 'park') { if (this.pulling) this.goHome(); return; } // lifted on the icon's own place (owner 26.11.2026): it clicks in, the bubble is off like with Hide
-    if (step === 'press') { if (this.hidden) this.setHidden(false); return; }
+    if (step === 'press') { if (this.hidden) this.setHidden(false); else this.pointOut(); return; }
     if (step === 'pull') {
       if (this.hidden) { this.hidden = false; this.deps.shownChanged?.(true); }
-      const at = this.window.cursor();
       this.from = this.dot;
       this.dot = dotAt(at);
       this.pulling = true;
@@ -133,7 +135,6 @@ export class FloatBar {
       return;
     }
     if (!this.pulling) return;
-    const at = this.window.cursor();
     const under = inside(dotAt(at), this.window.workArea(at));
     const home = snapHome(under, this.home(), HOME_SNAP); // near the icon it sits on it
     if (step === 'drop' && home) { this.goHome(); return; }
@@ -141,6 +142,14 @@ export class FloatBar {
     const area = this.area();
     this.window.setBounds(this.look === 'call' || this.look === 'panel' ? panelAt(this.dot, area, this.look) : this.dot);
     if (step === 'drop') { this.pulling = false; this.from = null; this.keep(); }
+  }
+
+  /** It is out already (the icon is grey): to the front, on a place that can be seen, and the page lets it pulse. */
+  private pointOut(): void {
+    this.settle();
+    this.here = true;
+    this.window.show(this.look, false);
+    this.here = false;
   }
 
   /**

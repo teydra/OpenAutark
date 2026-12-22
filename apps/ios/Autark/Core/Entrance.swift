@@ -101,19 +101,18 @@ public final class Entrance {
         return false
     }
 
-    /// The first request head (through the empty line) as ISO-8859-1 text, or nil when it is not one.
-    static func readHead(_ conn: TcpConnection) -> String? {
-        var all = Bytes()
+    /// The first request head (through the empty line) as ISO-8859-1 text, or nil when it is not one; `first`: what was read of it already.
+    static func readHead(_ conn: TcpConnection, first: Bytes = Bytes()) -> String? {
+        var all = first
+        var at = 0
         let end: Bytes = [13, 10, 13, 10]
-        while all.count <= 32 * 1024 {
-            guard let part = conn.read(max: 8192, timeoutSeconds: 15) else { return nil }
-            all.append(contentsOf: part)
-            var at = max(0, all.count - part.count - 3)
+        while true {
             while at + 4 <= all.count {
                 if Array(all[at..<(at + 4)]) == end { return String(bytes: all[0..<(at + 4)], encoding: .isoLatin1) }
                 at += 1
             }
+            guard all.count <= 32 * 1024, let part = conn.read(max: 8192, timeoutSeconds: 15) else { return nil }
+            all.append(contentsOf: part)
         }
-        return nil
     }
 }

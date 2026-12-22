@@ -130,8 +130,9 @@ async function waitFor(what: string, condition: () => boolean, ms = 8_000): Prom
 
 /**
  * Moves a data folder away, again for two seconds while Windows refuses: any file open in it for a moment blocks that (CI,
- * 22.12.2026: EPERM 0.1 s after the helper had started; the helper keeps no file open there, only its watch on the folder,
- * which allows the move). The app's own removal of a company tries for two minutes (main/company-remove.ts sweepOne).
+ * 22.12.2026: EPERM 0.1 s after the helper had started; the helper opens logs\sleeper.log there for each line it logs; its
+ * watch on the folder allows the move). The app's own removal of a company tries for two minutes (main/company-remove.ts
+ * sweepOne).
  */
 async function moveAway(from: string, to: string): Promise<void> {
   for (const started = Date.now(); ; await sleep(50)) {
