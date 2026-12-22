@@ -5,12 +5,14 @@
 // 22.12.2026 (3.1.44): both approvals also end when the account's catalog entry gets another value (secrets.save, a sync from
 // the person's other PC, an entry deleted and made again): the id is the same, the key is not. A person who writes the value here keeps
 // their yes to the key (rpc/handlers/security.ts keepYes); the credits mark is about one organisation at the provider and always starts anew.
-// Owns: swapping the key, the yes to it. Never: reads the old key, touches a plan or a key variable, or decides who is a person
+// 22.12.2026 (3.1.42): and between two PCs that were apart the approvals go by the key they were given for, not by the newer row (keyWord).
+// Owns: swapping the key, the yes to it, whose of two rows is right about them. Never: reads the old key, touches a plan or a key variable, or decides who is a person
 // (rpc/handlers/providers.ts).
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { keyOf } from '../../shared/model/charge.ts';
 import type { Account } from '../../shared/model/providers.ts';
+import type { Row } from '../db/database.ts';
 import { connection, handleId } from './connect.ts';
 
 interface KeyDesk {
@@ -35,6 +37,20 @@ export function keyYes(account: Account, yes: boolean): Account {
 export function keySwapped(accounts: readonly Account[], id: string): Account[] {
   return accounts.filter((account) => account.auth === 'api_key' && keyOf(account) === id && (account.credits || account.personKey !== undefined))
     .map((account) => ({ ...account, ...UNMARKED, personKey: undefined }));
+}
+
+/**
+ * What stays of this PC's own row `here` when a linked PC's newer row `there` for the same key arrives: the mark and the yes of the
+ * one that saw more swaps and words about the key (migration 156); at a draw only what both say. Undefined: `there` is right as it
+ * is – also on another key, whose approvals it brings itself, and from a PC before 0.3.76-beta.4, which counts nothing.
+ */
+export function keyWord(here: Row, there: Row): Row | undefined {
+  if (typeof there.key_no !== 'number' || there.secret_id !== here.secret_id || there.auth !== here.auth) return undefined;
+  const mine = Number(here.key_no);
+  if (there.key_no > mine) return undefined;
+  if (there.key_no < mine) return { credits: here.credits, person_key: here.person_key, key_no: mine };
+  if (there.credits === here.credits && there.person_key === here.person_key) return undefined;
+  return { credits: there.credits === here.credits ? here.credits : 0, person_key: there.person_key === here.person_key ? here.person_key : null };
 }
 
 export async function newKey(desk: KeyDesk, id: string, apiKey: string): Promise<Account> {
