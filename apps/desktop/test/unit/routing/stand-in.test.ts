@@ -221,7 +221,7 @@ test('nothing chosen: an agent that split after its stand-in goes back too – t
   let turn = 0;
   const ran = (standIn: boolean, splitId?: string) => {
     h.clock.set(h.clock.now() + 1000);
-    const { id } = runs.start({ id: `run_${++turn}`, agentId: 'ag_x', trigger: 'message', model: TERRA, ...(splitId ? { splitId } : {}), route: { modelId: TERRA, reason: 'test', ...(standIn ? { standIn: true } : {}) } });
+    const { id } = runs.start({ id: `run_${++turn}`, agentId: 'ag_x', trigger: 'message', model: TERRA, ...(splitId ? { splitId } : {}), route: { reason: 'test', by: 'router', category: 'work', ...(standIn ? { standIn: true } : {}) } });
     runs.finish(id, { status: 'done' });
   };
   ran(true); // its own turn stood in …
