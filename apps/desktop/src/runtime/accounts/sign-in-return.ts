@@ -154,7 +154,7 @@ export async function replay(point: ReturnPoint, query: string, timeoutMs: numbe
   try {
     for (let hop = 0; target !== undefined && hop < MAX_HOPS; hop += 1) {
       const next: string | undefined = await get(point, address, target, signal).catch((error: NodeJS.ErrnoException) => {
-        if (hop > 0 || error.code !== 'ECONNREFUSED') throw error; // refused: nobody there heard the answer, so it is still handed on once
+        if (hop > 0 || error.code !== 'ECONNREFUSED' || point.host !== 'localhost') throw error; // refused: nobody there heard the answer, so it is still handed on once
         address = LOOPBACK[1];
         return get(point, address, target!, signal);
       });
