@@ -7,7 +7,7 @@
 // can hold plan credits at all, and (17.11.2026) which plan can go on past its limit on the provider's extra usage.
 // Owns: this rule and what an entered key is. Never: I/O, prices, or which account a turn really gets (routing).
 
-import type { Account } from './providers.ts';
+import { DECISION_PROVIDER, MEDIA_ONLY_PROVIDERS, type Account } from './providers.ts';
 
 export const PROVIDER_EXTRA_USAGE_GUIDE = 'To avoid all paid extra usage, turn off Usage credits at claude.ai → Settings → Usage (web only). For ChatGPT/Codex, turn off auto-reload and buy no credits in Settings → Usage (Usage & Billing in Codex); existing credits are used automatically after the plan allowance. Business/Enterprise admins can set the overage limit to 0 in Admin Console → Billing.';
 
@@ -34,6 +34,13 @@ export function keyOf(account: Pick<Account, 'auth' | 'envVar' | 'secretId'>): s
 export function enteredKey(account: Pick<Account, 'auth' | 'envVar' | 'secretId' | 'personKey'>): boolean {
   const key = keyOf(account);
   return key !== undefined && account.personKey === key;
+}
+
+/** A key switched on here that no person entered: agents' work stays off it while paid use is off. The person lets them use it
+ *  with one click at the key (settings/AccountRow.tsx "Let agents use it"). Never a key no agent's turn runs on (pictures, voice). */
+export function keyWaits(account: Account): boolean {
+  return account.enabled && keyOf(account) !== undefined && accountCharge(account) === 'paid' && !enteredKey(account)
+    && account.provider !== DECISION_PROVIDER && !MEDIA_ONLY_PROVIDERS.includes(account.provider);
 }
 
 export function accountCharge(account: Pick<Account, 'auth' | 'provider' | 'plan' | 'credits'> | undefined): AccountCharge {

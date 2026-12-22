@@ -348,6 +348,27 @@ test('08.12.2026: an agent with nothing due is not said to wait; paid use off is
   await h.dispatcher.stop();
 });
 
+test('22.12.2026: a connected key no person entered waits for their yes – the chat names the one click, not the paid switch', async () => {
+  const h = rig();
+  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
+  h.paid.allowed = false;
+  h.state.models = [model('anthropic:sonnet', 'anthropic', 'claude-sonnet-5')];
+  h.state.accounts = [account('acc_key', 'anthropic', { label: 'Anthropic', auth: 'api_key', secretId: 'sec_1' })];
+  h.dispatcher.start();
+  h.chats.send({ conversationId: chat.id, body: 'Is it ready?', authorId: 'human' });
+  await flush();
+  assert.equal(h.executor.calls.length, 0, 'nothing is billed on it');
+  const notes = h.chats.messages(chat.id, { limit: 10 }).filter((line) => line.meta.status?.details?.noModel !== undefined);
+  assert.equal(notes.length, 1);
+  assert.match(notes[0]!.body, /only paid use could run it.* In Settings → Models, choose "Let agents use it" at the key or connect another account\. The answer follows by itself/);
+  h.upsert([account('acc_key', 'anthropic', { label: 'Anthropic', auth: 'api_key', secretId: 'sec_1', personKey: 'sec_1' })]); // the click
+  await flush();
+  assert.equal(h.executor.calls.length, 1, 'the answer follows by itself');
+  h.executor.last().finish();
+  await flush();
+  await h.dispatcher.stop();
+});
+
 test('08.12.2026: only the tasks whose due work the gate holds wait – a blocked wake of its own marks none', async () => {
   const h = rig();
   h.state.accounts = [];

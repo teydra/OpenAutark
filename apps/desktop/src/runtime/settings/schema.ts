@@ -166,8 +166,8 @@ export const SECTIONS: readonly SectionDef[] = [
   { key: 'routing', title: 'Models', keys: [
     ...MODEL_USES.map((use) => useKey(use)),
     choice('costMode', 'How models are chosen: economy saves, best takes the strongest', ['economy', 'balanced', 'best'], 'balanced'),
-    // 30.11.2026 (feedback 3EF84743): a hard lock (runtime/accounts/paid-lock.ts); since 22.12.2026 a key the person entered runs agents' work without it
-    flag('allowPaidFallback', 'What may cost money beyond the plans. False: plans start only while reported quota is left and never on paid extra usage; an API key added in Settings › Models runs agents when no plan can (switch that key off there to keep it out); pictures, video, speech and other extras never run on it. True: paid extra usage and keys compete with plans. For absolute protection, turn off extra usage at the provider.', false),
+    // 30.11.2026 (feedback 3EF84743): a hard lock (runtime/accounts/paid-lock.ts); since 22.12.2026 a key a person entered themselves runs agents' work without it
+    flag('allowPaidFallback', 'What may cost money beyond the plans. False: plans start only while reported quota is left and never on paid extra usage; an API key a person entered or allowed in Settings › Models runs agents when no plan can (switch that key off there to keep it out), any other key does not; pictures, video, speech and other extras never run on it. True: paid extra usage and keys compete with plans. For absolute protection, turn off extra usage at the provider.', false),
     { key: 'notes', about: 'Your own text for a model: agents read it in their model table and in models.list in place of Autark\'s note', type: 'object',
       allowed: `{ "<name or id from models.list>": "<one line, up to ${MODEL_NOTE_CHARS} characters>" } for up to ${MODEL_NOTES_MAX} models, or null (none)`,
       schema: { maxProperties: MODEL_NOTES_MAX, additionalProperties: { type: 'string', minLength: 1, maxLength: MODEL_NOTE_CHARS } } } ] },

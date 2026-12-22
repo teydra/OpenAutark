@@ -3,7 +3,8 @@
 // one hint line (provider, address, when a paused plan is back, models), a line only when something is wrong, a plan's
 // windows one short line each with its reset clock, and one Details disclosure for its models and switches (paid extra
 // usage – "Paid extra usage on" also shows closed; "Share with team" where the company has other people – Account.thisPcOnly
-// off = their PCs get it too, the person's own PCs always do). Then a plan login's "+ API key", one action slot (Sign in /
+// off = their PCs get it too, the person's own PCs always do). Then a plan login's "+ API key" or, at a key no person entered
+// while paid use is off, "Let agents use it" (22.12.2026, charge.ts keyWaits), one action slot (Sign in /
 // Replace key / Use reset / Plan credits), On/Off and the "…" menu (also the right-click menu). Another login of a plan
 // is its tile in ModelSetup.tsx, not a menu item here. The ChatGPT Live voice switch lives in Settings › Models › Calling.
 // Owns: the row. Never: shows tokens or invents limits (unknown = '–').
@@ -12,7 +13,7 @@ import '../../shared/api/methods-provider-history.ts'; // privacy.purgeProviderH
 import { PROVIDER_NAMES, type Account, type ModelInfo } from '../../shared/model/providers.ts';
 import { quotaResetAt } from '../../shared/model/plan-quota.ts';
 import { isPlanProvider, isUsableState } from '../../shared/model/plan-roles.ts';
-import { creditsPossible } from '../../shared/model/charge.ts';
+import { creditsPossible, keyWaits } from '../../shared/model/charge.ts';
 import { EngineIcon, Icon } from '../lib/icons.tsx';
 import { openContextMenu } from '../lib/context-menu.tsx';
 import { askText, confirm } from '../lib/dialog.tsx';
@@ -21,7 +22,7 @@ import { colleagues } from '../lib/people.ts';
 import { planInk } from '../lib/plan-ink.ts';
 import type { MenuItem, MenuSection } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
-import { models, signInFailures } from '../lib/store.ts';
+import { models, settings, signInFailures } from '../lib/store.ts';
 import { planFlow, rowRefusal } from '../onboarding/plan-status.ts';
 import { shortModelName } from '../lib/model-fit.ts';
 import { serviceOfAccount } from '../../shared/model/providers-connect.ts';
@@ -154,6 +155,8 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const signedIn = account.state !== 'needs_login'; // a signed-out plan row shows its sign-in line, nothing about quota or paid extra
   const extra = signedIn ? extraUsageView(account) : undefined; // a plan login: the switch for the provider's extra usage, or why it has none
   const credits = creditsPossible(account); // an Anthropic/OpenAI key: no sign-in, no reset in its slot
+  // the runtime takes a person's switching on as their yes to this key (rpc/handlers/providers.ts accounts.update)
+  const waits = !newKey && settings.value?.routing.allowPaidFallback === false && keyWaits(account) && listed.some((model) => !model.functions?.length);
   const menu = (): MenuSection[] => {
     const order: MenuItem[] = [];
     if (siblings.length > 1) order.push({ label: 'Move up', disabled: index <= 0, onSelect: () => move(-1) }, { label: 'Move down', disabled: index >= siblings.length - 1, onSelect: () => move(1) });
@@ -211,6 +214,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
       </>}
     >
       {props.onAddKey && <Button variant="ghost" class="small account-add-key" disabled={busy} onClick={props.onAddKey}>+ API key</Button>}
+      {waits && <Button variant="ghost" class="small account-add-key account-key-yes" title="Agents may work on this key when no plan can. It is billed per use." disabled={busy} onClick={() => update({ enabled: true })}>Let agents use it</Button>}
       <span class="account-slot">
         {!account.enabled ? null
           : signIn && needsSignIn(account)

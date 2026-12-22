@@ -15,6 +15,7 @@ import type { RpcExtras } from '../../../src/runtime/rpc/extras.ts';
 import { register as registerProviders } from '../../../src/runtime/rpc/handlers/providers.ts';
 import { HandlerTable, secureScope, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
+import { keyWaits } from '../../../src/shared/model/charge.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { harness, row } from './harness.ts';
 
@@ -108,6 +109,20 @@ test('a key from before the update: kept and switched on as it was, no agent run
   const old = new AccountRepo(db).get('acc_old')!;
   assert.deepEqual([old.enabled, old.state, old.secretId], [true, 'ok', 'sec_old'], 'pictures and voice go on as before');
   assert.equal(workCause(old, 2), 'pay_per_use');
+});
+
+test('Settings offers "Let agents use it" at exactly the keys that wait for the person: one click ends it', async () => {
+  const w = world();
+  const added = await w.call(AGENT_WF, 'accounts.add', { provider: 'anthropic', apiKey: KEY });
+  assert.equal(keyWaits(added), true);
+  assert.equal(keyWaits(await w.call(WINDOW, 'accounts.update', { id: added.id, enabled: true })), false);
+  const key = (provider: Account['provider'], patch: Partial<Account> = {}) => row('acc_key', { provider, auth: 'api_key', secretId: 'sec_1', ...patch });
+  assert.equal(keyWaits(key('openai')), true, 'a key from before the update');
+  assert.equal(keyWaits(key('openai', { personKey: 'sec_1' })), false);
+  assert.equal(keyWaits(key('openai', { enabled: false })), false, 'switched off: On is the click');
+  assert.equal(keyWaits(key('openai', { credits: true })), false, 'plan credits are paid already');
+  assert.equal(keyWaits(key('elevenlabs')), false, 'no agent runs on a voice key');
+  assert.equal(keyWaits(row('acc_plan', { provider: 'codex', auth: 'cli', plan: 'pro' })), false);
 });
 
 test('a plan takes no mark, and a key whose entry changes in settings.json loses it', async () => {

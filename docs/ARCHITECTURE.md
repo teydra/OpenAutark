@@ -1610,7 +1610,10 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   (`agents/route-line.ts`) and a line under the profile's model; when nothing can run, the chat where a person waits says so once
   with what to do (`agents/held-line.ts`). What a company excludes (`models.setPolicy` without an agent, `avoid`: a connection, a
   maker or a model id, `routing/policies.ts excludes`) is never chosen, named or stood in with; an agent's own `avoid` yields to
-  its own pin. A key the person entered runs agents' work after the plans without `allowPaidFallback` (`paid-lock.ts workCause`).
+  its own pin. A key a person entered here themselves runs agents' work after the plans without `allowPaidFallback`
+  (`paid-lock.ts workCause`): `accounts.person_key` holds which key that was – set by a person's add, new key or switching on
+  (`isPersonScope`), taken back by their switching off, never touched by an agent's call in any mode –, and a key that is another
+  one by now, or was there before the column, stays behind the lock until the person's click (`charge.ts keyWaits`).
   How it was until then (KI-Runde 17.11.2026, B-092: **the model settles, only the effort moves per turn** –
   measured 15.–17.11.: 177 model switches in 1,474 runs, 147 on a live one-hour cache, 60 % undone within two runs, and a
   model that comes back does not find its old cache), one route per turn in this order: category (the mode's, refined by a

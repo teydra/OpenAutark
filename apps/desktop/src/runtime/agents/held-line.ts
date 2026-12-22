@@ -7,13 +7,15 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { HeldWork } from '../../shared/api/events.ts';
+import { keyWaits } from '../../shared/model/charge.ts';
 import { OVERLOAD_COOLDOWN_MS } from '../accounts/failure.ts';
 
 /** How far back a chat is read for the person's open line and an earlier note. */
 const LOOK_BACK = 50;
 
-function reasonText(held: HeldWork): string {
-  const todo = held.paid ? 'Allow paid use or connect another account in Settings → Models.'
+/** `key`: a connected key waits for the person's yes (Settings › Models shows "Let agents use it" at it). */
+function reasonText(held: HeldWork, key: boolean): string {
+  const todo = held.paid ? (key ? 'In Settings → Models, choose "Let agents use it" at the key or connect another account.' : 'Allow paid use or connect another account in Settings → Models.')
     : held.keyRefused ? 'Enter a new key or connect another account in Settings → Models.'
       : held.notRunning ? `Start ${held.notRunning}, or connect another account in Settings → Models.`
         : held.why.includes('Settings → Models') ? '' : 'Sign in to or connect another account in Settings → Models.';
@@ -33,16 +35,17 @@ function untold(s: RuntimeServices, agentId: string, now: number): string[] {
 /** Says it in every chat where a person waits for one of these agents and was not told yet. Never throws. */
 export function sayHeld(s: RuntimeServices, held: ReadonlyArray<{ agentId: string; held: HeldWork }>): void {
   const now = s.clock.now();
+  const key = held.some((one) => one.held.paid) && s.accounts.list().some(keyWaits);
   const notes = new Map<string, { chat: string; reason: string; agents: string[] }>();
   for (const { agentId, held: work } of held) {
     if (work.until !== undefined && work.until - now <= OVERLOAD_COOLDOWN_MS) continue;
     try {
-      const reason = reasonText(work);
+      const reason = reasonText(work, key);
       for (const chat of untold(s, agentId, now)) {
-        const key = `${chat}\n${reason}`;
-        const note = notes.get(key) ?? { chat, reason, agents: [] };
+        const line = `${chat}\n${reason}`;
+        const note = notes.get(line) ?? { chat, reason, agents: [] };
         note.agents.push(agentId);
-        notes.set(key, note);
+        notes.set(line, note);
       }
     } catch (error) { s.log.warn('held line failed', { agentId, error: String(error) }); }
   }

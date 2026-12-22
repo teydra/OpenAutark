@@ -2,7 +2,8 @@
 // model servers on this PC: "Plan A" has Claude Opus 5.5, which the company chose, "Plan B" has GPT-6.1 Terra. Plan A goes:
 // the next message is answered at once by Terra, the chat says once which and why, the agent's page too; Plan A is back:
 // the next message runs on Opus again. What the company excludes never stands in: then the chat says what to do, and the
-// answer follows by itself. The same when Plan A is removed.
+// answer follows by itself. The same when Plan A is removed. Last, only a key is left that no person entered: no agent runs
+// on it until the person clicks "Let agents use it" at it, and paid use stays off.
 // Run: npm run build && node --test test/ui/model-stand-in-window.test.mjs   SCREENSHOTS=<dir> keeps the screenshots.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
@@ -60,6 +61,7 @@ test('the chosen model has no plan: another one answers at once, the chat says s
   await mkdir(shots, { recursive: true });
   const planA = await modelServer(['claude-opus-5-5']);
   const planB = await modelServer(['gpt-6.1-terra', 'gpt-6-luna']);
+  const planC = await modelServer(['claude-sonnet-5']); // behind a key
   const app = await electron.launch({
     executablePath: electronPath, args: [root], cwd: root, timeout: 60_000,
     env: testNetworkEnv(profile, { HOME: home, USERPROFILE: home, ELECTRON_ENABLE_LOGGING: '0' }),
@@ -70,6 +72,7 @@ test('the chosen model has no plan: another one answers at once, the chat says s
     await app.close().catch(() => undefined);
     planA.close();
     planB.close();
+    planC.close();
     if (!process.env.SCREENSHOTS) await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => undefined);
   });
   const page = await app.firstWindow();
@@ -140,7 +143,7 @@ test('the chosen model has no plan: another one answers at once, the chat says s
   assert.equal((await switches()).at(-1), "Vera → Claude Opus 5.5 · none – the company's model");
 
   // this company excludes GPT: with Opus gone nothing may answer – the chat says so, once, and lifting it wakes the agent
-  await rpc.call('models.setPolicy', { policy: { avoid: ['gpt'] } });
+  await rpc.call('models.setPolicy', { policy: { avoid: ['codex', 'openai', 'gpt'] } });
   await rpc.call('accounts.update', { id: 'plana', enabled: false });
   const calls = planB.asked.length;
   await send('Is it ready?');
@@ -164,4 +167,32 @@ test('the chosen model has no plan: another one answers at once, the chat says s
   assert.deepEqual([removed.status, removed.model], ['done', TERRA], removed.error);
   assert.deepEqual(planB.asked.filter((model) => model !== 'gpt-6.1-terra' && model !== 'gpt-6-luna'), []);
   await shot('5-end');
+
+  // an agent or a script connects a key (this session has the owner's token but is not the person): nothing is billed on it
+  await rpc.call('accounts.update', { id: 'planb', enabled: false });
+  const key = await rpc.call('accounts.add', { provider: 'compatible', label: 'Work key', baseUrl: planC.url, apiKey: 'test-key-0123456789' });
+  await until('the models of the key', async () => (await rpc.call('models.list')).some((model) => model.available && model.accounts.includes(key.id)));
+  await send('Can you go on?');
+  const asks = await until('the line that names the click', async () => (await held()).find((line) => line.includes('Let agents use it')));
+  assert.match(asks, /^Vera cannot answer yet\. .*In Settings → Models, choose "Let agents use it" at the key or connect another account\. The answer follows by itself/);
+  assert.equal(planC.asked.length, 0, 'no agent ran on the key');
+  await rpc.call('accounts.update', { id: key.id, enabled: false });
+  await rpc.call('accounts.update', { id: key.id, enabled: true });
+  await page.waitForTimeout(1500);
+  assert.equal(planC.asked.length, 0, 'switching it off and on without the person opens nothing');
+  await open('#/settings/models');
+  const yes = page.getByRole('button', { name: 'Let agents use it' });
+  await yes.waitFor({ timeout: 15_000 });
+  await yes.scrollIntoViewIfNeeded();
+  await shot('6-key-waits');
+  await size(420, 860);
+  await yes.scrollIntoViewIfNeeded();
+  await shot('7-key-waits-narrow');
+  await size(1180, 820);
+  const paid = await turn(() => yes.click());
+  assert.deepEqual([paid.status, paid.model], ['done', `${key.id}:claude-sonnet-5`], paid.error);
+  assert.ok(planC.asked.length > 0);
+  await yes.waitFor({ state: 'detached', timeout: 15_000 });
+  await shot('8-key-in-use');
+  assert.equal((await rpc.call('settings.get')).routing.allowPaidFallback, false, 'paid use stayed off');
 });

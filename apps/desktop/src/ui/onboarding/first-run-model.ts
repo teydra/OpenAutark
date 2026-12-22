@@ -113,7 +113,8 @@ export function continueWithoutAi(models: readonly ModelInfo[], accounts: readon
 /**
  * 08.12.2026: a CLI is signed in with an API key and paid use is off (the default), so no turn would run on it (runtime
  * accounts/paid-lock.ts holds the work) – the AI card asks before the person goes on, and after setup the Tasks page's
- * AI notice (ai-notice.ts) says it with [Allow]. 22.12.2026: a key the person entered here asks nothing, the team runs on it.
+ * AI notice (ai-notice.ts) says it with [Allow]. 22.12.2026: a key the person entered here themselves
+ * (charge.ts enteredKey) asks nothing, the team runs on it; one an agent connected, or from before that was kept, still asks.
  */
 export function asksPaidUse(accounts: readonly Account[], settings: Pick<Settings, 'routing'> | null | undefined): boolean {
   // Only when such a login is all there is: beside a plan or a local server the work runs without it, and the
