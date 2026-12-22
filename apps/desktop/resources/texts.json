@@ -829,8 +829,8 @@
    ]
   },
   "skills/tasks/asking-the-person.md": {
-   "v": 3,
-   "sha256": "8468414d0fe985f2c633ed9f952b359c4da982fd4848d47c5aea3ce91e5e76f2",
+   "v": 4,
+   "sha256": "64a6b9045b8ce7b352fedc1b13d929eae8ea86bc28fa9b42bcd2bb9e3000f950",
    "minApp": "0.3.76",
    "uses": [
     "chat.send",

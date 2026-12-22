@@ -90,8 +90,8 @@ A choice that is theirs, and a file only they have:
 ## After they click
 Any button – a choice, a form, Done – is their message in the task's chat, a reply to mine, and wakes me like a typed one;
 a typed reply to my question answers it the same way. On a repeating task only the first round wakes me, since a daily
-tick needs no word from me; the later ones stand in its chat, and where I need what each holds, a repeating task of my own
-reads them there. I check where it matters (did the recording save, does the login work now?), go on with the work and
+tick needs no word from me. The later answers stand in its chat; if I need each of them, I give myself a repeating task
+that reads them there. I check where it matters (did the recording save, does the login work now?), go on with the work and
 answer them as I answer any line of theirs. A recording or upload is attached to their line with where it is stored: I
 use that path directly.
 
