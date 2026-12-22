@@ -130,7 +130,10 @@ export function redactedEngine(engine: Engine, lookup: RedactLookup): Engine {
     if (Array.isArray(value)) return value.map((item) => deep(item, depth + 1));
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, deep(item, depth + 1)]));
   };
-  const item = (one: TurnInputItem): TurnInputItem => ('text' in one && typeof one.text === 'string' ? { ...one, text: clean(one.text) } : one);
+  const item = (one: TurnInputItem): TurnInputItem => {
+    const said = 'text' in one && typeof one.text === 'string' ? { ...one, text: clean(one.text) } : one;
+    return 'instead' in said && typeof said.instead === 'string' ? { ...said, instead: clean(said.instead) } : said; // 2.1.84: a recording's words
+  };
   const output = (out: ToolOutput): ToolOutput => ({
     ...out,
     content: out.content.map((part) => (part.type === 'text' ? { ...part, text: clean(part.text) } : part)),

@@ -6,7 +6,8 @@
 // For a turn whose model hears, each recording goes as a copy <tempDir>/codex-audio-<uuid>.<ext> (the extension of its
 // type, else of its name), removed after the turn; what a crash leaves goes with own-leftovers.ts. A path that already ends
 // in one of those extensions (lower case) goes as it is; so does one whose format nobody can tell or whose copy fails (Codex
-// then says so, and voice/not-transcript.ts keeps such an answer out of a message).
+// then says so, and voice/not-transcript.ts keeps such an answer out of a message) – except a recording that carries its
+// words (`instead`, a turn's voice message whose line shows only its ends): that one goes as its words then.
 // Owns: a recording's extension for Codex and its copy. Never: converts audio or decides who hears (reads.ts codexHearsAudioNow).
 
 import { randomUUID } from 'node:crypto';
@@ -14,6 +15,7 @@ import { copyFile, mkdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { EngineTurnInput } from '../types.ts';
+import { unheardLine } from '../shared.ts';
 
 /** The extensions Codex takes a local recording by. */
 export type CodexAudioExtension = 'wav' | 'mp3' | 'm4a' | 'webm' | 'ogg';
@@ -52,6 +54,9 @@ export class CodexAudio {
     const out: EngineTurnInput['input'] = [];
     for (const item of input) {
       const extension = item.type === 'audio' ? codexAudioExtension(item) : undefined;
+      // 2.1.84: a recording whose line shows only its ends and that Codex cannot attach goes as its words (shared.ts unheardLine)
+      const words = item.type === 'audio' && item.instead ? { type: 'text' as const, text: unheardLine(item) } : undefined;
+      if (item.type === 'audio' && !extension && words) { out.push(words); continue; }
       // as it is only with the lower-case extension Codex is told of (X.WAV may not count for it: copied too)
       if (item.type !== 'audio' || !extension || path.basename(item.path).endsWith(`.${extension}`)) { out.push(item); continue; }
       const copy = path.join(this.tempDir, `codex-audio-${randomUUID()}.${extension}`);
@@ -61,7 +66,7 @@ export class CodexAudio {
         this.copies.push(copy);
         out.push({ ...item, path: copy });
       } catch {
-        out.push(item); // the original path: Codex says it cannot read it, the hearing goes on elsewhere
+        out.push(words ?? item); // else the original path: Codex says it cannot read it, the hearing goes on elsewhere
       }
     }
     return out;

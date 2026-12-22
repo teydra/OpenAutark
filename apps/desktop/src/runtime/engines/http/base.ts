@@ -21,7 +21,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { promises as fsp } from 'node:fs';
 import type { AccountCheck, CacheTokens, Engine, EngineCaps, EngineEvent, EngineModel, EngineTurnInput, EngineTurnResult } from '../types.ts';
 import type { ToolOutput } from '../../tools/types.ts';
-import { ToolNames, addCache, safeCall, outputText, isRecord } from '../shared.ts';
+import { ToolNames, addCache, safeCall, outputText, isRecord, unheardText } from '../shared.ts';
 import { localRuntime } from '../provider-outage.ts';
 import { HttpEngineError, LOCAL_PROVIDERS, endpointFor, noAnswer, readJson, redact, refusal, statusError, turnError, type FetchFn } from './common.ts';
 import http from 'node:http';
@@ -305,11 +305,12 @@ export abstract class HttpEngine implements Engine {
 
 type TextPart = { type: 'text'; text: string };
 type ImagePart = { type: 'image'; path: string; mime: string };
-export type AudioPart = { type: 'audio'; path: string; name: string; mime: string; text?: string };
+export type AudioPart = { type: 'audio'; path: string; name: string; mime: string; text?: string; instead?: string };
 
-/** MM10: what reaches a model that cannot hear a recording. */
-export function audioNote(item: { name: string; mime: string; text?: string }): string {
-  return `[audio: ${item.name} (${item.mime}) – not heard: this model takes no audio]${item.text ? `\n${item.text}` : ''}`;
+/** MM10: what reaches a model that cannot hear a recording – 2.1.84: its words where the line shows only its ends (unheardText). */
+export function audioNote(item: { name: string; mime: string; text?: string; instead?: string }): string {
+  const text = unheardText(item);
+  return `[audio: ${item.name} (${item.mime}) – not heard: this model takes no audio]${text ? `\n${text}` : ''}`;
 }
 
 /**

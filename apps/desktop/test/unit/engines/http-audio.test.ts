@@ -65,6 +65,44 @@ test('compatible: another format or a recording above 10 MB is never sent – a 
   assert.doesNotMatch(content, /input_audio/);
 });
 
+// 2.1.84 review (finding 1): a hearing model's line shows only a recording's first and last words – where the sound does
+// not go, the model reads the recording's full words (`instead`) in place of its note: the words are the floor.
+const WORDS = '(recording 1, #4: its sound did not come along – what was said:)\nRuf bitte morgen den Vermieter an und frag nach dem Schlüssel für den Keller';
+
+test('compatible: a recording above 10 MB or a file that cannot be read gives the model its full words instead', async (t) => {
+  const big = new Uint8Array(AUDIO_INPUT_BYTES + 1);
+  const { server, engine, acc } = await engineWith({ '/blobs/long': big });
+  t.after(() => server.close());
+  const input: TurnInputItem[] = [
+    { type: 'text', text: 'Ruf bitte … [recording 1, 6:12, audio attached] … für den Keller' },
+    { type: 'audio', path: '/blobs/long', name: 'take.wav', mime: 'audio/wav', text: '(recording 1, #4: the voice message itself)', instead: WORDS },
+    { type: 'audio', path: '/blobs/gone', name: 'memo.wav', mime: 'audio/wav', text: '(recording 2, #5: memo.wav)', instead: '(recording 2, #5: memo.wav, its transcript:)\nDas Angebot gilt bis Freitag' },
+  ];
+  assert.equal((await engine.run(turnInput({ account: acc, tools: [], input }).input)).stop, 'done', 'an unreadable file no longer fails the turn');
+  const content = server.hits('/v1/chat/completions')[0].body.messages[1].content;
+  assert.equal(typeof content, 'string');
+  assert.ok(content.includes(`[audio: take.wav (audio/wav) – not sent: larger than 10 MB]\n${WORDS}`), 'the whole take, not its note');
+  assert.match(content, /\[audio: memo\.wav \(audio\/wav\) – not sent: the file could not be read\]\n\(recording 2, #5: memo\.wav, its transcript:\)\nDas Angebot gilt bis Freitag/);
+  assert.doesNotMatch(content, /the voice message itself|#5: memo\.wav\)/, 'the note that points at the sound stays out');
+});
+
+test('compatible: a recording that is sent never shows its words – the model hears them', async (t) => {
+  const { server, engine, acc } = await engineWith({ '/blobs/take': new Uint8Array([0x52, 0x49]) });
+  t.after(() => server.close());
+  const input: TurnInputItem[] = [{ type: 'audio', path: '/blobs/take', name: 'take.wav', mime: 'audio/wav', text: '(recording 1)', instead: WORDS }];
+  await engine.run(turnInput({ account: acc, model: 'qwen2.5-omni-7b', tools: [], input }).input);
+  const content = server.hits('/v1/chat/completions')[0].body.messages[1].content;
+  assert.doesNotMatch(JSON.stringify(content), /Vermieter/);
+  assert.match(JSON.stringify(content), /input_audio/);
+});
+
+test('every engine that does not send the sound reads the words: HTTP note, Codex and Claude file line', () => {
+  const item = { type: 'audio' as const, path: '/blobs/take', name: 'take.wav', mime: 'audio/wav', text: '(recording 1)', instead: WORDS };
+  assert.equal(audioNote(item), `[audio: take.wav (audio/wav) – not heard: this model takes no audio]\n${WORDS}`);
+  assert.deepEqual(codexInput([item]), [{ type: 'text', text: `[file: take.wav (audio/wav) at /blobs/take]\n${WORDS}`, text_elements: [] }], 'Codex not hearing at turn time');
+  assert.deepEqual(codexInput([item], true)[1], { type: 'text', text: '(recording 1)', text_elements: [] }, 'Codex hearing: the note beside the sound');
+});
+
 test('other engines: HTTP adapters get a note instead of the recording, CLI engines see it like a file', () => {
   const input: TurnInputItem[] = [{ type: 'text', text: 'Hi' }, { type: 'audio', path: '/blobs/song', name: 'song.mp3', mime: 'audio/mpeg', text: 'Ask media.listen.' }];
   assert.deepEqual(splitInput(input), [{ type: 'text', text: 'Hi' }, { type: 'text', text: audioNote(input[1] as { name: string; mime: string; text: string }) }]);
