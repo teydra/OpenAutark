@@ -3,7 +3,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { type AddressInfo, createServer } from 'node:net';
 import { AdbPhone, type ExecResult } from '../../../src/runtime/phone/adb.ts';
+import { adbServerRuns } from '../../../src/runtime/phone/adb-exec.ts';
 import { inputText, keycode, sdkCandidates, shQuote } from '../../../src/runtime/phone/adb-args.ts';
 import { parseBounds, parseDevices, parseDump, parseWmSize, renderDump, screenOf } from '../../../src/runtime/phone/uiautomator.ts';
 import { encodePng, pngSize } from '../../../src/runtime/computer/png.ts';
@@ -57,6 +60,29 @@ test('KI-Runde 17.11.2026: the serials attached here are known without asking ad
   assert.deepEqual(phone.attached().sort(), ['192.168.1.20:37099', '192.168.1.33:5555']);
   await phone.disconnect('192.168.1.33:5555');
   assert.deepEqual(phone.attached(), ['192.168.1.20:37099']);
+});
+
+test('the look at the start: on a Mac no adb server is started for it (macOS would ask for the local network), elsewhere the phones are listed', async () => {
+  const look = async (platform: NodeJS.Platform, runs: boolean) => {
+    const calls: string[] = [];
+    const phone = new AdbPhone({ log: new MemoryLogger(), platform, serverRuns: async () => runs, finder: { find: async () => ({ command: '/sdk/adb', prefixArgs: [], path: '/sdk/adb' }) },
+      exec: async (_command, args) => { calls.push(args.join(' ')); return { code: 0, stdout: Buffer.from(DEVICES), stderr: '' }; } });
+    await phone.firstLook();
+    return { calls, installed: phone.installed(), attached: phone.attached() };
+  };
+  assert.deepEqual(await look('darwin', false), { calls: [], installed: true, attached: [] });
+  assert.deepEqual(await look('darwin', true), { calls: ['devices -l'], installed: true, attached: ['192.168.1.20:37099'] });
+  assert.deepEqual((await look('win32', false)).calls, ['devices -l']);
+});
+
+test('adb\'s server: its port on this PC answers, or it does not run', async () => {
+  const server = createServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address() as AddressInfo;
+  assert.equal(await adbServerRuns(port), true);
+  server.close();
+  await once(server, 'close');
+  assert.equal(await adbServerRuns(port), false);
 });
 
 test('E.3: whether adb is installed here is known without running it, and a change of the attached phones is told once', async () => {

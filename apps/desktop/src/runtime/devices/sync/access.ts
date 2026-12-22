@@ -4,7 +4,8 @@
 // and the names of users and devices (the numbers lists); a person's own devices the same as each other; the company's
 // secrets, settings, data files and push subscriptions with their keys only CEO users' PCs (never a phone, never a
 // member's device); the side pane a person's own PCs; plan readings and logins the PCs that share the plan; an agent's
-// home project and browser sign-ins only its homes (`beside`, one rule both ways). `taken`: what arrives from a member's
+// home project and browser sign-ins only its homes; who accepted the terms that person's PCs and the CEOs' (`beside`, one
+// rule both ways). `taken`: what arrives from a member's
 // device is checked here like a line from their phone – their own lines, chats they started with company agents, their
 // tasks (employee.ts takenFrom) – and a user or device entry only when it is new or the sender changes its own name or its
 // switch "Agents may work on this device" (removals, and what kinds/assigned.ts carries – whose a device is, roles, rights,
@@ -24,6 +25,7 @@ import { DevicesRepo } from '../repo.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { areaIn, areaKey, areaOut, theirOwn } from './kinds/area.ts';
 import { ASSIGNED, isRights } from './kinds/assigned.ts';
+import { CALLS_CLEARED } from './kinds/calls-cleared.ts';
 import { TABLE } from './tables.ts';
 import { planShared } from './plan-peers.ts';
 import { homePeers } from '../files/index.ts';
@@ -40,6 +42,9 @@ const CEO_PCS: ReadonlySet<string> = new Set(['secrets', 'settings', 'file', 'mo
 /** Kinds only an agent's homes exchange: its home project and its browser sign-ins (key '<agent>…'). */
 const HOMES: ReadonlySet<string> = new Set(['home', 'browser']);
 
+/** Kinds of the person's own PCs: the side pane, the calendar's writer record and notices, the synced folders, the calls taken out of their list. */
+const OWN_PCS: ReadonlySet<string> = new Set(['tabs', 'calendar_writer', 'calendar_noticed', 'folders', 'folder_files', CALLS_CLEARED]);
+
 const ceo = (user: UserEntry) => user.role === 'ceo';
 const same = (a: Side, b: Side) => a.user.n === b.user.n;
 /** A phone or a browser. */
@@ -52,13 +57,14 @@ const unit = (wire: Pick<Wire, 'k' | 'id' | 's'>): RowUnit => (wire.s ? { t: wir
  * The kinds that are no table rows: whether they go between `a` (this device) and `b` – the same rule
  * both ways; undefined for a table's rows. The company's secrets, settings, data files and push subscriptions with their
  * keys: between CEO users' PCs only; the side pane: a person's own PCs; plan readings and logins: the PCs that share the
- * plan (plan-peers.ts planShared).
+ * plan (plan-peers.ts planShared); a person's acceptance of the terms: their own PCs and the CEO users' PCs.
  */
 function beside(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id'>, a: Side, b: Peer): boolean | undefined {
   if (wire.k === 'reads') return same(a, b); // the owner's read marks: their own devices only (B-078)
   if (HOMES.has(wire.k)) return !windowed(a.device) && !windowed(b.device) && homePeers(s, wire.id.split(/[:@]/)[0]).includes(b.id); // an agent's homes, both ways (files/roots.ts)
   if (CEO_PCS.has(wire.k)) return ceo(a.user) && ceo(b.user) && !windowed(a.device) && !windowed(b.device);
-  if (wire.k === 'tabs' || wire.k === 'calendar_writer' || wire.k === 'calendar_noticed' || wire.k === 'folders' || wire.k === 'folder_files') return same(a, b) && !windowed(a.device) && !windowed(b.device); // the calendar's writer record and notices, the synced folders: the person's own PCs
+  if (OWN_PCS.has(wire.k)) return same(a, b) && !windowed(a.device) && !windowed(b.device);
+  if (wire.k === 'terms') return [a, b].every((side) => !windowed(side.device) && (ceo(side.user) || side.user.ref === wire.id));
   if (wire.k === 'readings' || wire.k === 'logins') return !windowed(a.device) && !windowed(b.device) && planShared(s.db, s.accounts.get(wire.id), a, b);
   return undefined;
 }

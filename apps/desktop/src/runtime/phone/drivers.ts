@@ -25,6 +25,7 @@
 
 import type { PhoneDriver, PhoneShot, PhoneStepOptions, PhoneTree, PhoneWireless } from './driver.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { PHONE_SWITCH } from '../devices/comm-only.ts';
 import type { PhoneDevice } from './uiautomator.ts';
 import type { PhoneFileStep } from './files.ts';
 import type { AppPhones } from './app-driver.ts';
@@ -58,7 +59,7 @@ const mayMatch = (appKey: string, adbKey: string): boolean => !appKey || !adbKey
 
 /** The refusal of the one rule; `on`: connected app phones of that model that do have phone use on. */
 const useOff = (on: readonly string[]): string => `Phone use is off for a matching Autark app phone. Turn on Phone use in the Autark app on that phone.${on.length ? ` ${on.join(', ')} ${on.length > 1 ? 'have' : 'has'} it on: pass that one as device if it is the phone you mean.` : ''} No command was sent.`;
-const AGENTS_OFF = 'A matching Autark app phone has agents off: its switch "Agents may work on this device" is off. No command was sent.';
+const AGENTS_OFF = `A matching Autark app phone has agents off: ${PHONE_SWITCH}. No command was sent.`;
 const UNMATCHED = 'Could not match this ADB serial to any attached Autark app phone reliably. No command was sent.';
 
 /** Input secrets need the Autark app: an ADB-only phone has no recording state and no bubble to show a replay in. */
@@ -67,7 +68,7 @@ const NEEDS_APP = 'Input recordings work through the Autark app with phone use o
 /** The keys the Autark app presses (UseService.key); ADB presses more (delete, tab, arrows …). */
 const APP_KEYS: ReadonlySet<string> = new Set(['wake', 'wakeup', 'lock', 'back', 'home', 'recents', 'app_switch', 'notifications', 'quick_settings', 'enter']);
 
-export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' | 'screenshot'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture' | 'appFor'> | 'has' | 'serials' | 'attachmentRevision' | 'disconnectedModels' | 'offModels'> & Partial<Pick<AppPhones, 'appFor' | 'fileStep' |'record' | 'gesture' | 'hardwareModel' | 'maintainStep' | 'notifyStep'>>, shell?: AppShell): Adb & PhonesHere & MaintenancePhone & Required<NoticePhone> & { fileStep?: PhoneFileStep } {
+export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' | 'screenshot'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator' | 'program'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture' | 'appFor'> | 'has' | 'serials' | 'attachmentRevision' | 'disconnectedModels' | 'offModels'> & Partial<Pick<AppPhones, 'appFor' | 'fileStep' |'record' | 'gesture' | 'hardwareModel' | 'maintainStep' | 'notifyStep'>>, shell?: AppShell): Adb & PhonesHere & MaintenancePhone & Required<NoticePhone> & { fileStep?: PhoneFileStep } {
   // This PC's own ADB phones: those through the app are the app's phones, whatever adb lists.
   const adbPhones = async () => (await adb.devices()).filter((device) => !shell?.deviceOf(device.serial));
   /** The one phone-use rule (header; 12.12.2026, S9: status was refused while screenshot ran): the connected app phones this ready ADB
@@ -179,7 +180,8 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed' 
     adbLink,
     openShell: shell ? async (deviceId) => {
       await adbLink(deviceId); // refuses where a step would be refused
-      return shell.open(deviceId);
+      const [opened, program] = await Promise.all([shell.open(deviceId), adb.program?.()]);
+      return { ...opened, ...(program ? { program } : {}) };
     } : undefined,
     emulator: adb.emulator?.bind(adb),
     available: async () => (await app.available()) || adb.available().catch(() => false),

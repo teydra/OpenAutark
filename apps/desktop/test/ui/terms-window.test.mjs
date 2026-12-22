@@ -1,6 +1,8 @@
 // Electron window check of the terms (owner 19.12.2026, #115) and of the Full Autark row (#114), demo engine, isolated profile:
-//   * a new profile shows the terms before the first-run cards, without the sidebar, at every width; no route leads past
-//     them; a session that is not the person cannot accept them; after Accept the setup shows, also after a reload;
+//   * a new profile shows the setup's choice first (whoever joins their own company may have accepted elsewhere) and the
+//     terms on every other way in: once the choice is made, before the next card, without the sidebar, at every width; no
+//     route leads past them; a session that is not the person cannot accept them; after Accept the setup goes on, also
+//     after a reload;
 //   * Settings › Security in Trust AI mode: Full Autark opens the words and the field, signs only with a real drawing,
 //     shows the signature while on (also after a reload) and switches off again without one;
 //   * screenshots light and dark, PC, small and phone width; no horizontal scroll; no renderer errors.
@@ -61,13 +63,22 @@ test('the terms come first and once; Full Autark is signed and switched off in S
 
   const card = page.locator('.first-run-card[data-card="terms"]');
   const accept = card.getByRole('button', { name: 'Accept and continue' });
-  await card.waitFor({ timeout: 20_000 });
+  const choice = page.locator('.first-run-card[data-card="first-run-choice"]');
+  const go = (to) => page.evaluate((hash) => { location.hash = hash; }, to);
+  await choice.waitFor({ timeout: 20_000 });
+  assert.equal(await card.count(), 0, 'whose company this will be is not known yet');
+  await go('#/settings/security');
+  await card.waitFor({ timeout: 5_000 }); // only the choice itself comes before the terms
+  await go('#/tasks');
+  await choice.waitFor({ timeout: 5_000 });
+  await choice.getByRole('button', { name: 'Set up my team' }).click();
+  await card.waitFor({ timeout: 10_000 });
   assert.equal(await page.locator('.sidebar').count(), 0, 'no sidebar beside the terms');
   assert.equal(await card.getByRole('link').count(), 2, 'the full terms and the privacy page');
   await shoot('terms', accept);
   await size(1280, 820);
   for (const hash of ['#/settings/security', '#/tasks']) {
-    await page.evaluate((to) => { location.hash = to; }, hash);
+    await go(hash);
     await page.waitForTimeout(300);
     assert.ok(await card.isVisible(), `${hash} does not lead past the terms`);
   }
@@ -77,12 +88,12 @@ test('the terms come first and once; Full Autark is signed and switched off in S
   await assert.rejects(rpc.call('terms.accept', { version: 1 }), undefined, 'a session that is not the person');
   assert.deepEqual(await rpc.call('terms.state'), { accepted: false });
 
-  const choice = page.locator('.first-run-card[data-card="first-run-choice"]');
+  const next = page.locator('.first-run-card[data-card="first-run-ai"]');
   await accept.click();
-  await choice.waitFor({ timeout: 10_000 });
+  await next.waitFor({ timeout: 10_000 });
   assert.equal((await rpc.call('terms.state')).accepted, true);
   await page.reload();
-  await choice.waitFor({ timeout: 20_000 });
+  await next.waitFor({ timeout: 20_000 });
   assert.equal(await card.count(), 0, 'asked once');
 
   await rpc.call('settings.update', { onboarding: { step: 'done' } });

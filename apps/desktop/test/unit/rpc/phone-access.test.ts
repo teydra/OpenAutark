@@ -191,7 +191,8 @@ test('phone.leave (21.12.2026): only the paired phone itself, with its own key; 
   registerPhoneUse(table);
   const db = memoryDb();
   new DevicesRepo(db).upsert({ id: 'dev_phone0000001', name: 'iPhone', kind: 'phone', role: 'client', fingerprint: 'fphone', publicKey: 'B'.repeat(43), addresses: [], caps: {}, status: 'online', self: false });
-  const company = { leaveForPhone: async (key: string, answer: () => void) => { asked.push(key); answer(); order.push('left'); } };
+  const wishes: unknown[] = [];
+  const company = { leaveForPhone: async (key: string, answer: () => void, at?: number) => { asked.push(key); wishes.push(at); answer(); order.push('left'); } };
   const leave = (params: unknown, scope: ClientScope) => {
     const entry = table.get('phone.leave')!;
     if (!allowedScope(entry.rule, scope)) throw new WorkforceError('forbidden', 'Not allowed');
@@ -202,10 +203,13 @@ test('phone.leave (21.12.2026): only the paired phone itself, with its own key; 
   await rejects(leave(undefined, LAN), 'forbidden');
   await rejects(leave(undefined, { ...PHONE, deviceId: 'dev_other000001' }), 'forbidden');
   await rejects(leave({ id: 'cmp_1' }, PHONE), 'bad_request');
+  await rejects(leave({ at: 'yesterday' }, PHONE), 'bad_request');
   assert.deepEqual(asked, []);
   assert.deepEqual(await leave(undefined, PHONE), { ok: true });
   assert.deepEqual(asked, ['B'.repeat(43)], 'the leave is for the phone\'s own key');
   assert.deepEqual(order, ['reply {"ok":true}', 'left'], 'the phone hears its answer before this PC acts on the leave');
+  assert.deepEqual(await leave({ at: 1_797_000_000_000 }, PHONE), { ok: true });
+  assert.deepEqual(wishes, [undefined, 1_797_000_000_000], 'a wish it kept says when its person asked');
 });
 
 test('identity-sync P8: no phoneUse.reply method – a step is a call on the phone\'s own link; phoneUse.request reaches no client as an event', async () => {

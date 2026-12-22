@@ -16,6 +16,7 @@ import type { IpcRendererEvent } from 'electron';
 import { IPC, PORT_MESSAGE, TITLE_BAR_HEIGHT } from '../shared/api/desktop.ts';
 import type { FolderPurpose, FolderSelection, BrokerStatus, BubbleHandleState, IpcResult, NavigateRequest, PickKind, RuntimeStatus, WorkforceDesktopApi } from '../shared/api/desktop.ts';
 import type { FileRef, UpdateState } from '../shared/model/system.ts';
+import type { MacRightsStatus } from '../shared/model/mac-rights.ts';
 import { installMainWorld } from './main-world.ts';
 import { WORKSPACE_BROWSER, type BrowserKeyEvent, type HistoryEntry, type SideSpaces, type WorkspaceBrowserPage, type WorkspaceCapture } from '../shared/api/workspace-browser.ts';
 
@@ -153,7 +154,6 @@ const api: WorkforceDesktopApi = {
   },
   clipboard: { writeText: text => invoke<void>(IPC.clipboardWrite, text), writeFile: (name, text) => invoke<boolean>(IPC.clipboardFile, name, text) },
   openExternal: url => invoke<void>(IPC.openExternal, url),
-  openSystemSettings: pane => invoke<void>(IPC.openSystemSettings, pane),
   onNavigate: listener => listen<[NavigateRequest]>(IPC.navigate, listener),
   voiceLive: on => { ipcRenderer.send(IPC.voiceLive, on === true); },
   bubbleCall: call => { ipcRenderer.send(IPC.bubbleCall, call ? { conversationId: String(call.conversationId), title: String(call.title) } : null); },
@@ -166,6 +166,11 @@ const api: WorkforceDesktopApi = {
     state: () => invoke<BrokerStatus>(IPC.brokerGet),
     setUp: () => invoke<BrokerStatus>(IPC.brokerSetUp),
     onState: listener => listen<[BrokerStatus]>(IPC.brokerState, listener),
+  },
+  macRights: {
+    state: () => invoke<MacRightsStatus | null>(IPC.macRightsGet),
+    show: () => invoke<void>(IPC.macRightsShow),
+    onState: listener => listen<[MacRightsStatus]>(IPC.macRightsState, listener),
   },
 };
 

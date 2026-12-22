@@ -67,7 +67,7 @@ test('phone.code: the phone was locked and Android kept the words back – it na
   const { saved, run } = rig([silent('l1'), silent('l2', { app: 'com.whatsapp', label: 'WhatsApp' }), silent('l3')]);
   const got = await run({ from: 'google' });
   assert.equal(got.error, true);
-  assert.match(got.text, /matching "google": the phone was locked when notifications came from Messages, WhatsApp, and Android keeps their words back/);
+  assert.match(got.text, /matching "google": the phone was locked when notifications came from Messages, WhatsApp, and Android keeps all or most of their words back/);
   assert.match(got.text, /With the phone unlocked/);
   assert.equal(saved.length, 0);
   const old = rig([silent('l1', { at: Date.now() - 10 * 60_000 })]);

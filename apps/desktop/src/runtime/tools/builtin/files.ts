@@ -239,7 +239,7 @@ function shellResource(command: string, cwd: string | undefined): string {
 
 /** Why a command does not start (a phone command, a kept folder's recursive delete, a browser profile's recursive search), else undefined. */
 function commandRefusal(ctx: ToolContext, command: string, cwd: string, env: Record<string, string> | undefined): string | undefined {
-  const phone = shellPhoneRefusal(command);
+  const phone = shellPhoneRefusal(command, ctx.agent?.id);
   if (phone) return phone;
   // task_7ja3mcr6: a recognizable recursive delete that reaches a kept folder does not start (files/shell-deletes.ts)
   // task 3.4.8: a recognizable recursive search that would walk into a browser profile does not start either (files/shell-searches.ts)
@@ -406,7 +406,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     },
     category: 'write_system', remote: true, waitsOn: 'screen', wire: batchWire,
     // commands, and write for each folder it runs in (as given: the call's cwd, each listed command's); the step is its command, folder and list
-    refusedNow: (_ctx, args) => (args.commands !== undefined ? batchRefusal(args) : args.command || args.stop || args.wait ? shellPhoneRefusal(args.command ?? '') : NO_COMMAND), // a rule, not a permission: refused before the gate asks anyone (S11, 10.12.2026)
+    refusedNow: (ctx, args) => (args.commands !== undefined ? batchRefusal(args, ctx.agent?.id) : args.command || args.stop || args.wait ? shellPhoneRefusal(args.command ?? '', ctx.agent?.id) : NO_COMMAND), // a rule, not a permission: refused before the gate asks anyone (S11, 10.12.2026)
     needs: { gate: 'commands', effect: ['command', 'cwd', 'commands'], more: (args) => batchFolders(args).map((cwd) => ({ capability: 'write', path: cwd })) },
     describe: (args, ctx) => commandAction(ctx, args.commands?.length ? batchAction(args, shellResource) : { summary: args.stop ? `Stop command ${clip(args.stop, 40)}` : args.wait ? `Wait for command ${clip(args.wait, 40)}` : `Run: ${clip(args.command ?? '', 200)}`, resource: shellResource(args.command ?? '', args.cwd), reversible: false, external: false, ask: { detail: args.command ?? (args.stop ? `stop ${args.stop}` : `wait ${args.wait ?? ''}`), ...(args.why ? { why: args.why } : {}) } }, args.env),
     async run(args, ctx) {

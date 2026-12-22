@@ -1,5 +1,6 @@
 // What matters to the owner now, for the phone's bubble (C25, 19.12.2026; runtime/tasks/now.ts, tasks.now): due to-dos and
-// unread chats in one list, pressing first; the AI only orders it, once per state of the list, and nothing is lost without it.
+// unread chats in one list, pressing first; the AI orders it, once per state of the list, and says which news can wait; nothing
+// is lost without it.
 // Owns: these assertions only. Never: a real model (the decisions are a fake) or the phone's side (BubbleQuickTest.java).
 
 import { test } from 'node:test';
@@ -25,7 +26,7 @@ function setup() {
 const list = (client: TestClient, rank?: boolean) => client.call<NowList>('tasks.now', rank ? { rank } : {});
 const titles = (found: NowList) => found.rows.map((row) => row.title);
 
-/** The decisions as a fake: each answer names the titles to pick (first, second), or nothing. */
+/** The decisions as a fake: each answer names the titles to pick (first, second), 'none' of them, or nothing. */
 function ai(f: ReturnType<typeof setup>, answers: Array<[string, string?] | undefined>) {
   const asked: DecisionRequest[] = [];
   (f.services as { decisions: unknown }).decisions = {
@@ -35,6 +36,7 @@ function ai(f: ReturnType<typeof setup>, answers: Array<[string, string?] | unde
       const answer = answers.shift();
       const label = (title?: string) => request.options!.find((option) => title !== undefined && option.includes(title));
       if (!answer) return { confidence: 0, by: 'none' };
+      if (answer[0] === 'none') return { confidence: 0.9, by: 'fake', outcome: 'none_fit', none: true };
       const second = label(answer[1]);
       return { choice: label(answer[0]), confidence: 0.9, by: 'fake', ...(second ? { second: { choice: second } } : {}) };
     },
@@ -56,6 +58,9 @@ test('due to-dos come in the order they press; one for a later day is not in the
   assert.deepEqual(titles(found), ['Overdue', 'Asked, high', 'Asked by an agent', 'This evening', 'Sometime, high', 'Sometime']);
   assert.equal(found.ranked, false);
   assert.deepEqual([found.rows[0].late, found.rows[0].at, found.rows[3].late, found.rows[0].tick], [true, f.now - HOUR, undefined, true]);
+  assert.deepEqual(found.rows.filter((row) => row.later).map((row) => row.title), ['Sometime'], 'only what has no time and no weight can wait');
+  const every = await f.phone.call<NowList>('tasks.now', { all: true });
+  assert.deepEqual([titles(every).at(-1), every.rows.at(-1)!.later, every.rows.length], ['Next week', true, 7], 'every open to-do, the planned one last');
 });
 
 test('a to-do that asks for an answer cannot be ticked off', async (t) => {
@@ -107,6 +112,7 @@ test('news in a to-do\'s own room stand in its row, once; urgent ones come first
   f.chats.archive(old);
   const found = (await list(f.phone)).rows;
   assert.deepEqual(found.map((row) => row.title.replace(/^.* · /, '')), ['Urgent', 'With an important line', 'Muted', 'With news', 'Sometime', 'Waits for Karl']);
+  assert.deepEqual(found.filter((row) => row.later).map((row) => row.title), ['Sometime', 'Waits for Karl']);
   const row = (id: string) => found.find((one) => one.id === id)!;
   assert.deepEqual([row(asked).kind, row(asked).unread, row(asked).important], ['task', 1, undefined]);
   assert.match(row(asked).words, /I have a question$/);
@@ -141,6 +147,28 @@ test('the AI chooses the top and hides nothing; its order is there at once the n
   f.todo('Foxtrot');
   assert.equal((await list(f.phone)).ranked, false);
   assert.equal(titles(await list(f.phone, true))[0], 'Foxtrot');
+});
+
+test('news the AI passes over can wait, what is due or asked never does, and a pick is never held back', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const news = (title: string, extra: Record<string, unknown> = {}) => {
+    const id = f.chats.create({ title, agentIds: [], createdBy: 'human' }).id;
+    f.chats.send({ conversationId: id, body: 'Hello', authorId: 'ext:mail:Karl', authorKind: 'external', ...extra } as never);
+  };
+  for (const title of ['Offer', 'Newsletter', 'Digest']) news(title);
+  news('Server', { priority: 'important' });
+  f.todo('Overdue', { at: f.now - HOUR });
+  f.todo('Asked', { createdBy: 'system' });
+  f.todo('Idea');
+  const waits = (found: NowList) => found.rows.filter((row) => row.later).map((row) => row.title.replace(/^.* · /, '')).sort();
+  assert.deepEqual(waits(await list(f.phone)), ['Idea'], 'without the AI news stay in sight');
+  ai(f, [['Offer', 'Idea'], ['none']]);
+  const found = await list(f.phone, true);
+  assert.deepEqual([waits(found), found.ranked, found.rows.length], [['Digest', 'Newsletter'], true, 7]);
+  f.todo('Another idea');
+  ai(f, [['Offer'], undefined]);
+  assert.deepEqual(waits(await list(f.phone, true)), ['Another idea', 'Idea'], 'an answer that broke off holds no news back');
 });
 
 test('without a model or an answer the rule\'s order stays, and the next glance asks again', async (t) => {

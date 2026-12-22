@@ -29,6 +29,15 @@ export interface Listing {
   problems: Map<string, string>;
 }
 
+/** Nothing is known about a path now: it, or a folder above it, could not be read or is something that does not travel. */
+export function hidden({ unread, problems }: Pick<Listing, 'unread' | 'problems'>, rel: string): boolean {
+  if (!unread.length && !problems.size) return false;
+  for (let at = rel; ; at = at.slice(0, Math.max(0, at.lastIndexOf('/')))) {
+    if (unread.includes(at) || problems.has(at)) return true;
+    if (!at) return false;
+  }
+}
+
 /**
  * Puts `sha` ('' = nothing) where exactly `expect` ('' = nothing) is now; what was there goes to `aside`, below OWN. `from`:
  * the content lies there, below OWN too, set aside a moment ago under another name (a rename), and moves from there.
@@ -42,7 +51,8 @@ export interface Source {
   /** The text this root was marked with (none yet: undefined), or why the root cannot be used now; `away`: only because its device is not connected. */
   mark(): Promise<{ text?: string } | { missing: string; away?: true }>;
   setMark(text: string): Promise<void>;
-  list(): Promise<Listing>;
+  /** undefined: something changed, and the way there has no room for the list now; what is there is not known then. */
+  list(): Promise<Listing | undefined>;
   /** The content at `rel`; undefined: nothing readable is there, or it changed meanwhile. */
   hash(rel: string): Promise<{ sha: string; entry: Entry } | undefined>;
   read(rel: string, offset: number): Promise<Piece | undefined>;

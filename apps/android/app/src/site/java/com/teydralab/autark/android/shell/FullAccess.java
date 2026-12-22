@@ -4,7 +4,8 @@ package com.teydralab.autark.android.shell;
 // link the app already has (op `shell` of phoneUse.request; the contract is in apps/desktop/src/shared/api/methods-phone.ts).
 // Owns: what a PC may ask and what it hears, the open adb streams of each company's link and their end, the notification when
 // the person is needed, and taking everything back when the last company is switched off.
-// Never: works while phone use is off or without the person's switch in ShellSetup; both are looked at on every request.
+// Never: works while phone use is off, while agents may not use this phone (AgentsHere) or without the person's switch in
+// ShellSetup; all are looked at on every request.
 
 import android.app.Activity;
 import android.app.NotificationManager;
@@ -18,6 +19,7 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
 import android.util.Base64;
+import com.teydralab.autark.android.AgentsHere;
 import com.teydralab.autark.android.PhoneUseAsk;
 import com.teydralab.autark.android.UpdatePhoneGate;
 import com.teydralab.autark.android.phoneuse.UseConsent;
@@ -37,7 +39,7 @@ public final class FullAccess {
     private static final int NOTICE = 4112, MOST_STREAMS = 16;
     /** The PC waits 20 seconds for an answer. */
     private static final long COMES_MS = 17_000;
-    private static final String OFF = "Full access is off on this phone.";
+    private static final String OFF = "Full access is off on this phone.", FORGOTTEN = "Android has forgotten Autark. Tap to pair it again.";
     private static final Map<String, ShellStream> OPEN = new ConcurrentHashMap<>();
     /** For what may take seconds; reads and writes answer from their stream's own threads. */
     private static final ExecutorService WORK = Executors.newFixedThreadPool(4, run -> {
@@ -58,7 +60,7 @@ public final class FullAccess {
     }
 
     private static boolean may(Context context, String device) {
-        return available(context) && ShellState.granted(context, device) && UseService.current() != null && UseConsent.agreed(context);
+        return available(context) && ShellState.granted(context, device) && UseService.current() != null && UseConsent.agreed(context) && AgentsHere.screen(context);
     }
 
     // ---------------------------------------------------------------- what a PC asks
@@ -70,7 +72,8 @@ public final class FullAccess {
         String what = String.valueOf(Json.str(args, "do")), stream = Json.str(args, "stream");
         if (!may(context, device)) {
             end(device);
-            if (what.equals("state")) reply.result(Json.map("state", available(context) ? "off" : "none")); else reply.error("off", OFF);
+            if (!AgentsHere.screen(context)) reply.error("off", AgentsHere.refusal(context)); // the person's no in its own words
+            else if (what.equals("state")) reply.result(Json.map("state", available(context) ? "off" : "none")); else reply.error("off", OFF);
             return;
         }
         if (what.equals("state")) { WORK.execute(() -> state(context, device, reply)); return; }
@@ -100,7 +103,8 @@ public final class FullAccess {
     private static void state(Context context, String device, PageLink.Reply reply) {
         if (ShellReturn.need(context, COMES_MS)) { reply.result(Json.map("state", "on")); return; }
         ShellReturn.Why why = ShellReturn.why();
-        if (why == ShellReturn.Why.TAP || why == ShellReturn.Why.PAIR || why == ShellReturn.Why.SETUP) ask(context, device);
+        if (why == ShellReturn.Why.PAIR) ask(context, device, FORGOTTEN);
+        else if (why == ShellReturn.Why.TAP || why == ShellReturn.Why.SETUP) ask(context, device, "An AI agent needs it. Tap to connect again.");
         reply.result(Json.map("state", "waiting", "why", why(why)));
     }
 
@@ -116,11 +120,17 @@ public final class FullAccess {
         }
     }
 
-    private static void ask(Context context, String device) {
+    /** Android dropped the key: the phone was away from an allowed Wi-Fi for more than a week and then restarted, or the person removed it. */
+    static void forgotten(Context context) {
+        String device = ShellState.some(context);
+        if (device != null) ask(context, device, FORGOTTEN);
+    }
+
+    private static void ask(Context context, String device, String words) {
         PendingIntent open = PendingIntent.getActivity(context, NOTICE, ShellSetup.intent(context, device).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PhoneUseAsk.post(context, NOTICE, PhoneUseAsk.builder(context).setContentTitle("Full access is waiting for you")
-            .setContentText("An AI agent needs it. Tap to connect again.").setContentIntent(open).build());
+            .setContentText(words).setContentIntent(open).build());
     }
 
     /** It is back, or no longer wanted: nothing left to ask. */

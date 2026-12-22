@@ -181,10 +181,9 @@ final class LoopTests: XCTestCase {
 
     func testMissingPermissionIsProtocolError() throws {
         try XCTSkipIf(Permission.trusted || Permission.skipCheck, "Dieser Prozess hat das Recht – der Fehlerweg ist hier nicht prüfbar.")
-        setenv("AUTARK_MAC_NO_PROMPT", "1", 1)
         XCTAssertThrowsError(try HelperService().handle("tree", Args([:]))) { error in
-            XCTAssertEqual((error as? HelperError)?.code, "unavailable")
-            XCTAssertTrue((error as? HelperError)?.message.contains("Accessibility") ?? false)
+            XCTAssertEqual((error as? HelperError)?.code, "no_permission")
+            XCTAssertEqual((error as? HelperError)?.message, Permission.missing)
         }
     }
 }

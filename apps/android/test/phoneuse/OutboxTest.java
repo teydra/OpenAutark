@@ -285,7 +285,7 @@ public final class OutboxTest {
     /** What was written into an opened row goes into its chat – a to-do's room is asked for first –, once, and never as a task. */
     private static void toChat(File folder) throws Exception {
         Outbox outbox = new Outbox(folder);
-        Map<String, Object> todo = BubbleNow.to(new BubbleNow.Row(true, "ta_1", "Call Anna", "", 0, false, 0, false, true, false));
+        Map<String, Object> todo = BubbleNow.to(new BubbleNow.Row(true, "ta_1", "Call Anna", "", 0, false, 0, false, true, false, false));
         Outbox.Entry entry = outbox.put(HERE, "Tomorrow is fine", List.of(new Outbox.Part(BubbleChat.shotName(1), "image/jpeg", new byte[] {1})), 1, todo);
         check("chat".equals(entry.kind) && entry.written() && new Outbox.Entry("e", HERE, "c", "t", 1, List.of()).written() && !outbox.putLog(HERE, 5, "x", Json.map()).written(), "what the person wrote, and what not");
         Outbox again = new Outbox(folder); // the app ended meanwhile

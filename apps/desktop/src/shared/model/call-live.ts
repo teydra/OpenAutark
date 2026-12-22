@@ -383,8 +383,7 @@ export interface RecentCall {
 
 export interface CallSettings {
   /** Unset: STOP_WORDS of every language (defaultCallWords). */
-  stopWords?: string[];
-  resumeWords?: string[];
+  stopWords?: string[]; resumeWords?: string[];
   /** The Audio Port on 127.0.0.1 (off by default). */
   audioPort: boolean;
   audioPortNumber?: number;
@@ -424,8 +423,9 @@ declare module '../api/methods.ts' {
     'calls.invite': { params: { callId: string; agents?: string[]; people?: string[]; devices?: 'auto' | string[]; alert?: RingAlert }; result: CallInviteResult };
     /** CEO 15.12.2026 (#83): the bubble's Auto call – the chat the spoken words pick, the words posted there; null: none picked. */
     'calls.auto': { params: { words: string }; result: { conversationId: string; name: string; why: string } | null };
-    /** P3. The Calls page. */
+    /** P3. The Calls page; clear (1.1.33): the person takes one chat's calls, or all, out of it – on their devices only, the calls, the chats and what was said stay. */
     'calls.recent': { params: { limit?: number }; result: { calls: RecentCall[] } };
+    'calls.clear': { params: { conversationId: string } | { all: true }; result: { ok: true } };
     /** P4. Which voice engines can run for a call in this chat now, and which Auto picks. */
     'calls.engines': { params: { conversationId: string }; result: { engines: VoiceEngineOffer[]; auto?: VoiceEngineId; expected?: VoiceEngineId } };
     /** P4. webrtc engines: the device's SDP offer → the provider's answer (the runtime creates the call with its credentials). agentId (F3): that agent's own mouth. */

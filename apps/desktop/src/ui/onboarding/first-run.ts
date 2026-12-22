@@ -6,15 +6,14 @@
 // and "Set up team again" (onboarding.reset: the layer again from its first card, on the Tasks page).
 // Owns: these signals and calls. Never: decides what a card offers (first-run-model.ts) or renders.
 
-import { signal } from '@preact/signals';
+import { computed, signal } from '@preact/signals';
 import type { OnboardingStep, SettingsPatch } from '../../shared/model/system.ts';
 import '../../shared/model/onboarding.ts'; // onboarding.start / onboarding.reset (module augmentation)
-import { navigate } from '../lib/router.ts';
+import { navigate, route } from '../lib/router.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { conversations, settings, updateSettings, upsertChat } from '../lib/store.ts';
-import { firstRunShown } from './first-run-model.ts';
-
+import { firstRunShown, TOUR_STEP } from './first-run-model.ts';
 
 /** CEO 17.12.2026 (#281): this window's company was started with "New company" – setup has no choice card to go back to. */
 export const newCompany = signal(false);
@@ -23,6 +22,9 @@ export const newCompany = signal(false);
 export function firstRunActive(): boolean {
   return firstRunShown(settings.value, can('onboarding.start'), false);
 }
+
+/** The layer's first card is on screen, or the Connect card it opens: whose company this will be is not known yet (terms-asked.ts). */
+export const choosing = computed(() => firstRunActive() && settings.value?.onboarding.step === TOUR_STEP && route.value.view === 'tasks');
 
 /** Another card (with whatever else that card decided in the same write). */
 export function goStep(step: OnboardingStep, patch: SettingsPatch = {}): Promise<void> {

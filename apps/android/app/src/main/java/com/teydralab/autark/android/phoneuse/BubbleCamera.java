@@ -1,13 +1,14 @@
 // Owns: the bubble's own camera (Stanislaus, 20.12.2026: "Kamera als Vorschau über der App, nie die Kamera-App; das
-// Panel bleibt, wird durchsichtig; ein Aufnahmeknopf in der Bubble; mehrere Fotos und Videos, alle angehängt; Blitz,
-// Linse wechseln, Zoom"). A rounded preview window of its own (accessibility overlay, no focus, FLAG_SECURE) beside the
-// open panel – where it stands is BubbleMedia.beside – shows the lens through Camera2; its buttons: close, flash
-// (off, auto, on – a video lights with the torch while on), photo or video, back or front lens; two fingers zoom. The
-// shot itself is the bubble's mark (TodoButton): press() takes a photo, starts a video or ends the running one. Every
-// photo (upright, at most BubblePick's PHOTO_PX) and video (MP4 720p, sound when the microphone is allowed, at most
-// BubbleMedia.VIDEO_LONGEST_MS and under TodoPost.FILE_MAX_BYTES) lands in cache/bubble/ and goes to the Listener on
-// the main thread at once, so each one is in the draft. It runs only while the panel (BubbleTyping, an app window in
-// front) is open: Android gives the camera to an app in front.
+// Panel bleibt, wird durchsichtig; mehrere Fotos und Videos, alle angehängt"; 22.12.2026: the camera button is the
+// shutter, an x beside it, nothing over anything, more settings). A rounded preview window of its own (accessibility
+// overlay, no focus, FLAG_SECURE) beside the open panel – where it stands is BubbleMedia.beside – shows the whole picture
+// the photo will be; CameraFrame draws on it, CameraBar has its settings (CameraSettings), CameraLens says what the lens
+// can. Two fingers zoom, a tap focuses there. The shot itself is the panel's camera button (TodoButton): press() takes a
+// photo, starts a video or ends the running one, after the self-timer when one is set. Every photo (upright, in its shape
+// and size) and video (MP4, sound when the microphone is allowed, at most BubbleMedia.VIDEO_LONGEST_MS and under
+// TodoPost.FILE_MAX_BYTES) lands in cache/bubble/ and goes to the Listener on the main thread at once, so each one is in
+// the draft. It runs only while the panel (BubbleTyping, an app window in front) is open: Android gives the camera to an
+// app in front.
 // Never: opens the camera app, takes focus or the keyboard, keeps a file outside cache/bubble/, runs on without the panel.
 package com.teydralab.autark.android.phoneuse;
 
@@ -21,19 +22,16 @@ import android.graphics.ImageFormat;
 import android.graphics.Matrix;
 import android.graphics.Outline;
 import android.graphics.PixelFormat;
-import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.SurfaceTexture;
-import android.graphics.drawable.GradientDrawable;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCaptureSession;
-import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CaptureRequest;
 import android.hardware.camera2.CaptureResult;
 import android.hardware.camera2.TotalCaptureResult;
-import android.hardware.camera2.params.StreamConfigurationMap;
+import android.hardware.camera2.params.MeteringRectangle;
 import android.media.Image;
 import android.media.ImageReader;
 import android.media.MediaMetadataRetriever;
@@ -43,8 +41,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.util.Range;
-import android.util.Size;
+import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.OrientationEventListener;
@@ -55,8 +52,6 @@ import android.view.View;
 import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
-import android.widget.TextView;
 import com.teydralab.autark.android.R;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -67,24 +62,28 @@ import java.util.ArrayList;
 import java.util.List;
 
 final class BubbleCamera {
-    /** What the bubble's mark does next: a photo, a video, or end the running video. */
+    /** What the shutter does next: a photo, a video, or end the running video. */
     static final int PHOTO = 0, VIDEO = 1, RECORDING = 2;
 
     interface Listener {
         /** A photo or video in cache/bubble/ (main thread), or null and a line when it did not come. */
         void took(BubblePick.Got got, String problem);
-        /** The mark's next press changed (PHOTO, VIDEO, RECORDING). */
+        /** The shutter's next press changed (PHOTO, VIDEO, RECORDING). */
         void mode(int next);
-        /** The camera closed by itself (its x, an error); `problem` is a line or null. */
+        /** The picture has another shape now: the preview wants its place anew (beside, move). */
+        void moved();
+        /** The camera closed by itself; `problem` is a line or null. */
         void closed(String problem);
         /** One more file fits into the draft (else the listener says why). */
         boolean room();
     }
 
-    private static final int PHOTO_LONGEST = 2600, PREVIEW_LONGEST = 1920, VIDEO_LONGEST = 1280;
-    private static final int BUTTON_DP = 40, GAP_DP = 8, LEAST_DP = 150, CORNER_DP = 16;
-    private static final int VIDEO_BITS = 2_000_000, SOUND_BITS = 96_000;
-    private static final long PRECAPTURE_MS = 1_200, CLOCK_MS = 500;
+    private static final int GAP_DP = 8, CORNER_DP = 16;
+    /** Full HD needs more than HD; a video stays under TodoPost.FILE_MAX_BYTES either way (it ends there and is kept). */
+    private static final int VIDEO_BITS = 2_000_000, VIDEO_BITS_LARGE = 4_000_000, SOUND_BITS = 96_000;
+    private static final long PRECAPTURE_MS = 1_200, CLOCK_MS = 500, FOCUS_MS = 4_000;
+    /** The last choice, as long as this process lives. */
+    private static final CameraSettings SET = new CameraSettings();
 
     private final Context context;
     private final WindowManager windows;
@@ -97,38 +96,37 @@ final class BubbleCamera {
     private FrameLayout frame;
     private WindowManager.LayoutParams params;
     private TextureView view;
-    private View veil;
-    private ImageView flashButton, modeButton, lensButton;
-    private TextView clock;
+    private CameraFrame marks;
+    private CameraBar bar;
     private OrientationEventListener turning;
     private int held = OrientationEventListener.ORIENTATION_UNKNOWN;
 
-    private String cameraId;
-    private boolean front, bothLenses, hasFlash;
-    private int sensor;
-    private CameraCharacteristics traits;
+    private CameraLens lens;
     private CameraDevice device;
     private CameraCaptureSession session;
     private Surface previewSurface;
-    private Size previewSize, videoSize;
     private ImageReader reader;
     private MediaRecorder recorder;
     private File videoFile;
     private long recordStart;
-    private String flash = BubbleMedia.FLASH_OFF;
-    private boolean videoMode, shooting, waitingAe, aeStarted, closed;
+    private boolean shooting, waitingAe, aeStarted, closed;
     /** A lens is being opened (no second one meanwhile); the recorder runs (a press before that is ignored). */
     private boolean opening, rolling;
     /** A photo whose picture never came frees the shutter after this. */
     private static final long PHOTO_LATE_MS = 5_000;
     private int aeFrames;
-    private float zoom = 1f, zoomMin = 1f, zoomMax = 1f;
+    private float zoom = 1f;
+    /** The self-timer's seconds left; 0: it does not run. */
+    private int left;
+    /** The place on the sensor the person tapped, for FOCUS_MS; null: the camera chooses. */
+    private MeteringRectangle[] spot;
 
     BubbleCamera(Context context, WindowManager windows, int thumbPx, Listener listener) {
         this.context = context;
         this.windows = windows;
         this.thumbPx = thumbPx;
         this.listener = listener;
+        SET.fresh();
     }
 
     /** Android allows the camera to this app (asked once through BubblePick). */
@@ -138,15 +136,18 @@ final class BubbleCamera {
 
     private int dp(int value) { return Math.round(value * context.getResources().getDisplayMetrics().density); }
 
-    /** Where it stands for this panel (screen px: left, top, width, height). */
-    int[] beside(int panelX, int panelY, int panelWidth, int panelHeight, int screenWidth, int screenHeight) {
-        return BubbleMedia.beside(panelX, panelY, panelWidth, panelHeight, screenWidth, screenHeight, dp(GAP_DP), dp(LEAST_DP));
+    /** Where it stands for this panel (screen px: left, top, width, height), between the bars at `top` and `bottom`. */
+    int[] beside(int panelX, int panelY, int panelWidth, int panelHeight, int screenWidth, int screenHeight, int top, int bottom) {
+        float ratio = CameraSettings.ratio(SET.shape());
+        return BubbleMedia.beside(panelX, panelY, panelWidth, panelHeight, screenWidth, top, bottom, dp(GAP_DP),
+                dp(CameraBar.LEAST_WIDTH_DP), dp(CameraBar.LEAST_HEIGHT_DP), screenWidth > screenHeight ? 1 / ratio : ratio);
     }
 
     /** The main thread: the preview at `at` (beside); false when this phone has no camera to open. */
     boolean open(int[] at) {
         cameras = context.getSystemService(CameraManager.class);
-        if (cameras == null || !choose(false)) return false;
+        lens = cameras == null ? null : CameraLens.find(cameras, false);
+        if (lens == null) return false;
         thread = new HandlerThread("autark-bubble-camera");
         thread.start();
         work = new Handler(thread.getLooper());
@@ -176,13 +177,35 @@ final class BubbleCamera {
         return x >= params.x && x < params.x + params.width && y >= params.y && y < params.y + params.height;
     }
 
-    /** The bubble's mark: a photo, a video's start or its end. */
+    /** The shutter: a photo, a video's start or its end; with the self-timer on after its seconds, which a second press calls off. */
     void press() {
         if (closed) return;
         if (recorder != null) { if (rolling) stopVideo(true); return; } // until it runs, a press would cut the start
-        if (videoMode) startVideo();
-        else photo();
+        if (left > 0) { uncount(); return; }
+        if (!ready() || !listener.room()) return;
+        left = SET.timer;
+        countdown.run();
     }
+
+    private final Runnable countdown = new Runnable() {
+        @Override public void run() {
+            if (closed) return;
+            marks.count(left);
+            if (left-- > 0) { main.postDelayed(this, 1_000); return; }
+            left = 0;
+            if (SET.video) startVideo();
+            else photo();
+        }
+    };
+
+    private void uncount() {
+        left = 0;
+        main.removeCallbacks(countdown);
+        if (marks != null) marks.count(0);
+    }
+
+    /** The preview runs and nothing is being taken: a press or another setting may come. */
+    private boolean ready() { return session != null && device != null && recorder == null && !shooting && !opening; }
 
     // ------------------------------------------------------------------ the window
 
@@ -190,12 +213,12 @@ final class BubbleCamera {
     private boolean makeWindow(int[] at) {
         FrameLayout box = new FrameLayout(context);
         box.setId(R.id.autark_camera);
-        box.setBackgroundColor(Color.BLACK);
         box.setOutlineProvider(new ViewOutlineProvider() {
             @Override public void getOutline(View v, Outline outline) { outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(CORNER_DP)); }
         });
         box.setClipToOutline(true);
         TextureView texture = new TextureView(context);
+        texture.setOpaque(false); // beside the picture the app shows through
         texture.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) { openLens(); }
             @Override public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) { fit(); }
@@ -204,36 +227,19 @@ final class BubbleCamera {
         });
         ScaleGestureDetector pinch = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override public boolean onScale(ScaleGestureDetector detector) {
-                float next = BubbleMedia.pinch(zoom, detector.getScaleFactor(), zoomMin, zoomMax);
-                if (next != zoom) { zoom = next; repeat(); }
+                zoomTo(zoom * detector.getScaleFactor());
                 return true;
             }
         });
-        texture.setOnTouchListener((v, event) -> { pinch.onTouchEvent(event); return true; });
+        GestureDetector tap = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onSingleTapUp(MotionEvent up) { focus(up.getX(), up.getY()); return true; }
+        });
+        texture.setOnTouchListener((v, event) -> { pinch.onTouchEvent(event); tap.onTouchEvent(event); return true; });
         box.addView(texture, new FrameLayout.LayoutParams(-1, -1));
-        veil = new View(context);
-        veil.setBackgroundColor(Color.WHITE);
-        veil.setAlpha(0f);
-        box.addView(veil, new FrameLayout.LayoutParams(-1, -1));
-        box.addView(button(R.id.autark_action_close_camera, R.drawable.ic_todo_close, "Close camera", this::closeByHand), corner(Gravity.TOP | Gravity.START));
-        flashButton = button(R.id.autark_action_flash, R.drawable.ic_todo_flash_off, "Flash off", this::nextFlash);
-        box.addView(flashButton, corner(Gravity.TOP | Gravity.END));
-        modeButton = button(R.id.autark_action_record_video, R.drawable.ic_todo_video, "Video", this::switchMode);
-        box.addView(modeButton, corner(Gravity.BOTTOM | Gravity.START));
-        lensButton = button(R.id.autark_action_switch_camera, R.drawable.ic_todo_switch_camera, "Switch camera", this::switchLens);
-        box.addView(lensButton, corner(Gravity.BOTTOM | Gravity.END));
-        clock = new TextView(context);
-        clock.setTextColor(Color.WHITE);
-        clock.setTextSize(13);
-        clock.setPadding(dp(8), dp(3), dp(8), dp(3));
-        GradientDrawable pill = new GradientDrawable();
-        pill.setColor(Color.argb(170, 0, 0, 0));
-        pill.setCornerRadius(dp(12));
-        clock.setBackground(pill);
-        clock.setVisibility(View.GONE);
-        FrameLayout.LayoutParams clockAt = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        clockAt.topMargin = dp(GAP_DP) + (dp(BUTTON_DP) - dp(22)) / 2;
-        box.addView(clock, clockAt);
+        marks = new CameraFrame(context);
+        box.addView(marks, new FrameLayout.LayoutParams(-1, -1));
+        bar = new CameraBar(context, hands);
+        box.addView(bar, new FrameLayout.LayoutParams(-1, -1));
         WindowManager.LayoutParams window = new WindowManager.LayoutParams(at[2], at[3],
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
@@ -247,92 +253,105 @@ final class BubbleCamera {
         frame = box;
         params = window;
         view = texture;
-        showLens();
+        bar.show(SET, lens.can, zoom, false);
         return true;
     }
 
-    private ImageView button(int id, int drawable, String says, Runnable action) {
-        ImageView button = new ImageView(context);
-        button.setId(id);
-        button.setImageResource(drawable);
-        button.setColorFilter(Color.WHITE);
-        button.setContentDescription(says);
-        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        button.setPadding(dp(9), dp(9), dp(9), dp(9));
-        GradientDrawable round = new GradientDrawable();
-        round.setShape(GradientDrawable.OVAL);
-        round.setColor(Color.argb(140, 0, 0, 0));
-        button.setBackground(round);
-        button.setOnClickListener(v -> { if (!closed) action.run(); });
-        return button;
+    // ------------------------------------------------------------------ the settings
+
+    /** What a tap on the preview's buttons does; a video that runs keeps its sizes. */
+    private final CameraBar.Hands hands = new CameraBar.Hands() {
+        @Override public void flash() { SET.flash = BubbleMedia.nextFlash(SET.flash); changed(); }
+        @Override public void timer() { uncount(); SET.nextTimer(); changed(); }
+        @Override public void shape() { if (ready()) { SET.nextShape(); resize(); } }
+        @Override public void size() { if (ready()) { SET.big = !SET.big; resize(); } }
+        @Override public void light(int steps) { SET.light = steps; changed(); }
+        @Override public void tone() { SET.nextTone(lens.can); changed(); }
+        @Override public void scene() { SET.nextScene(lens.can); changed(); }
+        @Override public void grid() { SET.grid = !SET.grid; changed(); fit(); }
+        @Override public void mode() {
+            if (!ready()) return;
+            SET.video = !SET.video;
+            resize();
+            listener.mode(SET.video ? VIDEO : PHOTO);
+        }
+        @Override public void lens() { switchLens(); }
+        @Override public void zoom(float to) { zoomTo(to); }
+    };
+
+    private void changed() {
+        if (closed) return;
+        bar.show(SET, lens.can, zoom, recorder != null);
+        repeat();
     }
 
-    private FrameLayout.LayoutParams corner(int gravity) {
-        FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(dp(BUTTON_DP), dp(BUTTON_DP), gravity);
-        at.setMargins(dp(GAP_DP), dp(GAP_DP), dp(GAP_DP), dp(GAP_DP));
-        return at;
+    private void zoomTo(float to) {
+        float next = BubbleMedia.zoom(to, lens.can.zoomMin, lens.can.zoomMax);
+        if (closed || next == zoom) return;
+        zoom = next;
+        bar.zoom(zoom);
+        repeat();
     }
 
-    /** The buttons say what this lens can and what runs. */
-    private void showLens() {
-        if (flashButton == null) return;
-        flashButton.setVisibility(hasFlash ? View.VISIBLE : View.GONE);
-        flashButton.setImageResource(BubbleMedia.FLASH_ON.equals(flash) ? R.drawable.ic_todo_flash
-                : BubbleMedia.FLASH_AUTO.equals(flash) ? R.drawable.ic_todo_flash_auto : R.drawable.ic_todo_flash_off);
-        flashButton.setContentDescription("Flash " + flash);
-        boolean running = recorder != null;
-        lensButton.setVisibility(bothLenses && !running ? View.VISIBLE : View.GONE);
-        modeButton.setVisibility(running ? View.GONE : View.VISIBLE);
-        modeButton.setImageResource(videoMode ? R.drawable.ic_todo_camera : R.drawable.ic_todo_video);
-        modeButton.setContentDescription(videoMode ? "Photo" : "Video");
+    /** Another shape, size or mode: other sizes of the same lens, and the preview's place for them. */
+    private void resize() {
+        uncount();
+        closeSession();
+        if (!sized()) { fail("The camera did not open."); return; }
+        listener.moved();
+        startSession(false);
+    }
+
+    /** The lens's sizes for what is set, and the reader its photos arrive in. */
+    private boolean sized() {
+        if (reader != null) { reader.close(); reader = null; }
+        spot = null;
+        SET.fit(lens.can);
+        if (!lens.sizes(SET)) return false;
+        reader = ImageReader.newInstance(lens.photo.getWidth(), lens.photo.getHeight(), ImageFormat.JPEG, 2);
+        reader.setOnImageAvailableListener(this::photoReady, work);
+        bar.show(SET, lens.can, zoom, false);
+        fit();
+        return true;
+    }
+
+    /** A tap on the picture: focus and light are measured there for a while. */
+    @SuppressWarnings("deprecation")
+    private void focus(float x, float y) {
+        if (closed || session == null || lens.preview == null || !lens.aims()) return;
+        float[] whole = shown(), kept = CameraSettings.kept(whole, SET.shape());
+        if (x < kept[0] || x > kept[2] || y < kept[1] || y > kept[3]) return;
+        spot = lens.spot((x - whole[0]) / (whole[2] - whole[0]), (y - whole[1]) / (whole[3] - whole[1]), windows.getDefaultDisplay().getRotation() * 90, zoom);
+        marks.ring(x, y);
+        repeat();
+        if (lens.focusesAt()) try { // one shot starts the search, the steady request holds what it found
+            CaptureRequest.Builder request = steady();
+            request.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_START);
+            session.capture(request.build(), null, main);
+        } catch (CameraAccessException | IllegalArgumentException | IllegalStateException error) { /* the session went meanwhile */ }
+        main.removeCallbacks(unfocus);
+        main.postDelayed(unfocus, FOCUS_MS);
+    }
+
+    private final Runnable unfocus = this::unfocus;
+
+    private void unfocus() {
+        if (shooting) { main.postDelayed(unfocus, FOCUS_MS); return; } // the photo keeps the place it was aimed at
+        if (spot == null) return;
+        spot = null;
+        repeat();
     }
 
     // ------------------------------------------------------------------ the lens
 
-    /** The back lens first (or the front one when asked); false without any. */
-    private boolean choose(boolean wantFront) {
-        String back = null, frontId = null, other = null;
-        try {
-            for (String id : cameras.getCameraIdList()) {
-                Integer facing = cameras.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING);
-                if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) { if (back == null) back = id; }
-                else if (facing != null && facing == CameraCharacteristics.LENS_FACING_FRONT) { if (frontId == null) frontId = id; }
-                else if (other == null) other = id;
-            }
-        } catch (CameraAccessException | RuntimeException none) {
-            return false;
-        }
-        if (back == null) back = other;
-        bothLenses = back != null && frontId != null;
-        cameraId = wantFront ? (frontId != null ? frontId : back) : (back != null ? back : frontId);
-        if (cameraId == null) return false;
-        front = cameraId.equals(frontId);
-        return true;
-    }
-
     @SuppressLint("MissingPermission") // allowed() is asked before the camera opens
     private void openLens() {
         if (closed || opening || view == null || view.getSurfaceTexture() == null) return;
-        if (reader != null) { reader.close(); reader = null; }
         try {
-            traits = cameras.getCameraCharacteristics(cameraId);
-            StreamConfigurationMap map = traits.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
-            if (map == null) { fail("The camera did not open."); return; }
-            Integer mounted = traits.get(CameraCharacteristics.SENSOR_ORIENTATION);
-            sensor = mounted == null ? 90 : mounted;
-            Boolean flashes = traits.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
-            hasFlash = flashes != null && flashes;
-            previewSize = pick(map.getOutputSizes(SurfaceTexture.class), PREVIEW_LONGEST);
-            videoSize = pick(map.getOutputSizes(MediaRecorder.class), VIDEO_LONGEST);
-            Size photo = pick(map.getOutputSizes(ImageFormat.JPEG), PHOTO_LONGEST);
-            if (previewSize == null || photo == null) { fail("The camera did not open."); return; }
-            zoomBounds();
-            reader = ImageReader.newInstance(photo.getWidth(), photo.getHeight(), ImageFormat.JPEG, 2);
-            reader.setOnImageAvailableListener(this::photoReady, work);
-            showLens();
-            fit();
+            zoom = BubbleMedia.zoom(1f, lens.can.zoomMin, lens.can.zoomMax);
+            if (!sized()) { fail("The camera did not open."); return; }
             opening = true;
-            cameras.openCamera(cameraId, lensState, main);
+            cameras.openCamera(lens.id, lensState, main);
         } catch (CameraAccessException | SecurityException | IllegalArgumentException | IllegalStateException error) {
             opening = false;
             fail("The camera did not open.");
@@ -347,28 +366,6 @@ final class BubbleCamera {
         closeSession();
         if (device != null) { device.close(); device = null; }
         if (previewSurface != null) { previewSurface.release(); previewSurface = null; }
-    }
-
-    private static Size pick(Size[] sizes, int longest) {
-        if (sizes == null || sizes.length == 0) return null;
-        int[] widths = new int[sizes.length], heights = new int[sizes.length];
-        for (int i = 0; i < sizes.length; i++) { widths[i] = sizes[i].getWidth(); heights[i] = sizes[i].getHeight(); }
-        int at = BubbleMedia.size(widths, heights, longest);
-        return at < 0 ? null : sizes[at];
-    }
-
-    private void zoomBounds() {
-        zoomMin = 1f;
-        zoomMax = 1f;
-        if (Build.VERSION.SDK_INT >= 30) {
-            Range<Float> ratio = traits.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE);
-            if (ratio != null) { zoomMin = ratio.getLower(); zoomMax = ratio.getUpper(); }
-        }
-        if (zoomMax <= 1f) {
-            Float digital = traits.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM);
-            if (digital != null) zoomMax = Math.max(1f, digital);
-        }
-        zoom = BubbleMedia.zoom(1f, zoomMin, zoomMax);
     }
 
     private final CameraDevice.StateCallback lensState = new CameraDevice.StateCallback() {
@@ -391,32 +388,32 @@ final class BubbleCamera {
         }
     };
 
-    /** The upright picture fills the preview, cut at the edges, in every turn of the screen. */
+    /** The whole picture in the preview, upright and as large as fits, in every turn of the screen; what a photo keeps of it stays clear. */
     @SuppressWarnings("deprecation")
     private void fit() {
-        if (view == null || previewSize == null) return;
+        if (view == null || lens.preview == null || view.getWidth() <= 0 || view.getHeight() <= 0) return;
         int width = view.getWidth(), height = view.getHeight();
-        if (width <= 0 || height <= 0) return;
         int rotation = windows.getDefaultDisplay().getRotation();
-        boolean sideways = sensor % 180 != 0;
-        int uprightW = sideways ? previewSize.getHeight() : previewSize.getWidth();
-        int uprightH = sideways ? previewSize.getWidth() : previewSize.getHeight();
+        float[] whole = shown();
+        float w = whole[2] - whole[0], h = whole[3] - whole[1], cx = width / 2f, cy = height / 2f;
         Matrix matrix = new Matrix();
-        float cx = width / 2f, cy = height / 2f;
-        if (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270) {
-            RectF window = new RectF(0, 0, width, height);
-            RectF buffer = new RectF(0, 0, uprightW, uprightH);
-            buffer.offset(cx - buffer.centerX(), cy - buffer.centerY());
-            matrix.setRectToRect(window, buffer, Matrix.ScaleToFit.FILL);
-            float scale = Math.max(height / (float) uprightW, width / (float) uprightH);
-            matrix.postScale(scale, scale, cx, cy);
+        if (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270) { // the picture lies turned in the view: its sides swap
+            matrix.setScale(h / width, w / height, cx, cy);
             matrix.postRotate(90 * (rotation - 2), cx, cy);
         } else {
-            float[] fill = BubbleMedia.fill(width, height, uprightW, uprightH);
-            matrix.setScale(fill[0], fill[1], cx, cy);
+            matrix.setScale(w / width, h / height, cx, cy);
             if (rotation == Surface.ROTATION_180) matrix.postRotate(180, cx, cy);
         }
         view.setTransform(matrix);
+        marks.show(CameraSettings.kept(whole, SET.shape()), SET.grid);
+    }
+
+    /** Where the whole picture lies in the preview now. */
+    @SuppressWarnings("deprecation")
+    private float[] shown() {
+        boolean sideways = (lens.sensor + windows.getDefaultDisplay().getRotation() * 90) % 180 != 0;
+        int width = lens.preview.getWidth(), height = lens.preview.getHeight();
+        return CameraSettings.shown(view.getWidth(), view.getHeight(), sideways ? height : width, sideways ? width : height);
     }
 
     @SuppressWarnings("deprecation") // the list form runs from Android 8 on
@@ -425,7 +422,7 @@ final class BubbleCamera {
         SurfaceTexture texture = view.getSurfaceTexture();
         if (texture == null) return;
         closeSession();
-        texture.setDefaultBufferSize(previewSize.getWidth(), previewSize.getHeight());
+        texture.setDefaultBufferSize(lens.preview.getWidth(), lens.preview.getHeight());
         if (previewSurface == null) previewSurface = new Surface(texture);
         List<Surface> outputs = new ArrayList<>();
         outputs.add(previewSurface);
@@ -463,77 +460,38 @@ final class BubbleCamera {
     private void repeat(CameraCaptureSession.CaptureCallback watch) {
         if (session == null || device == null) return;
         try {
-            boolean video = recorder != null;
-            CaptureRequest.Builder request = device.createCaptureRequest(video ? CameraDevice.TEMPLATE_RECORD : CameraDevice.TEMPLATE_PREVIEW);
-            request.addTarget(previewSurface);
-            if (video) request.addTarget(recorder.getSurface());
-            common(request, video || videoMode);
+            CaptureRequest.Builder request = steady();
             session.setRepeatingRequest(request.build(), watch, main);
         } catch (CameraAccessException | IllegalArgumentException | IllegalStateException error) {
             /* the session went meanwhile: the next one sets it */
         }
     }
 
-    private void common(CaptureRequest.Builder request, boolean video) {
-        int[] focus = traits.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
-        int wanted = video ? CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO : CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE;
-        if (focus != null) for (int mode : focus) if (mode == wanted) { request.set(CaptureRequest.CONTROL_AF_MODE, wanted); break; }
-        request.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO);
-        if (!hasFlash || BubbleMedia.FLASH_OFF.equals(flash)) {
-            request.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
-            request.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_OFF);
-        } else if (video) {
-            request.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
-            request.set(CaptureRequest.FLASH_MODE, BubbleMedia.FLASH_ON.equals(flash) ? CaptureRequest.FLASH_MODE_TORCH : CaptureRequest.FLASH_MODE_OFF);
-        } else {
-            request.set(CaptureRequest.CONTROL_AE_MODE, BubbleMedia.FLASH_ON.equals(flash)
-                    ? CaptureRequest.CONTROL_AE_MODE_ON_ALWAYS_FLASH : CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH);
-        }
-        if (Build.VERSION.SDK_INT >= 30 && traits.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE) != null) {
-            request.set(CaptureRequest.CONTROL_ZOOM_RATIO, zoom);
-        } else if (zoom > 1f) {
-            Rect active = traits.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
-            if (active != null) {
-                int[] cut = BubbleMedia.crop(active.width(), active.height(), zoom);
-                request.set(CaptureRequest.SCALER_CROP_REGION, new Rect(active.left + cut[0], active.top + cut[1], active.left + cut[2], active.top + cut[3]));
-            }
-        }
+    /** The preview's request, with the running video's surface. */
+    private CaptureRequest.Builder steady() throws CameraAccessException {
+        boolean video = recorder != null;
+        CaptureRequest.Builder request = device.createCaptureRequest(video ? CameraDevice.TEMPLATE_RECORD : CameraDevice.TEMPLATE_PREVIEW);
+        request.addTarget(previewSurface);
+        if (video) request.addTarget(recorder.getSurface());
+        lens.dress(request, SET, video || SET.video, zoom, spot);
+        return request;
     }
 
     /** How far a photo or video is turned upright now. */
     @SuppressWarnings("deprecation")
     private int turn() {
-        return BubbleMedia.jpegTurn(held, windows.getDefaultDisplay().getRotation() * 90, sensor, front);
-    }
-
-    // ------------------------------------------------------------------ the buttons
-
-    private void nextFlash() {
-        flash = BubbleMedia.nextFlash(flash);
-        showLens();
-        repeat();
-    }
-
-    private void switchMode() {
-        if (recorder != null || shooting) return;
-        videoMode = !videoMode;
-        showLens();
-        repeat();
-        listener.mode(videoMode ? VIDEO : PHOTO);
+        return BubbleMedia.jpegTurn(held, windows.getDefaultDisplay().getRotation() * 90, lens.sensor, lens.front);
     }
 
     private void switchLens() {
-        if (recorder != null || shooting || opening || !bothLenses) return; // a second tap waits for the first lens
+        if (recorder != null || shooting || opening || !lens.can.both) return; // a second tap waits for the first lens
+        uncount();
         closeSession();
         if (device != null) { device.close(); device = null; }
-        if (reader != null) { reader.close(); reader = null; }
-        if (!choose(!front)) { fail("The camera did not open."); return; }
+        CameraLens other = CameraLens.find(cameras, !lens.front);
+        if (other == null) { fail("The camera did not open."); return; }
+        lens = other;
         openLens();
-    }
-
-    private void closeByHand() {
-        close();
-        listener.closed(null);
     }
 
     // ------------------------------------------------------------------ photos
@@ -541,8 +499,8 @@ final class BubbleCamera {
     private void photo() {
         if (session == null || device == null || shooting || !listener.room()) return;
         shooting = true;
-        blink();
-        if (hasFlash && !BubbleMedia.FLASH_OFF.equals(flash)) precapture();
+        marks.blink();
+        if (lens.can.flash && !BubbleMedia.FLASH_OFF.equals(SET.flash)) precapture();
         else still();
     }
 
@@ -551,7 +509,7 @@ final class BubbleCamera {
         try {
             CaptureRequest.Builder request = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
             request.addTarget(previewSurface);
-            common(request, false);
+            lens.dress(request, SET, false, zoom, spot);
             request.set(CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER, CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER_START);
             waitingAe = true;
             aeStarted = false;
@@ -597,7 +555,7 @@ final class BubbleCamera {
         try {
             CaptureRequest.Builder request = device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
             request.addTarget(reader.getSurface());
-            common(request, false);
+            lens.dress(request, SET, false, zoom, spot);
             request.set(CaptureRequest.JPEG_ORIENTATION, turn());
             request.set(CaptureRequest.JPEG_QUALITY, (byte) 90);
             session.capture(request.build(), new CameraCaptureSession.CaptureCallback() {
@@ -628,7 +586,7 @@ final class BubbleCamera {
                 bytes.get(jpeg);
                 File raw = BubblePick.newFile(context, "camera", "jpg");
                 try (OutputStream out = new FileOutputStream(raw)) { out.write(jpeg); }
-                got = BubblePick.photo(context, raw, thumbPx);
+                got = BubblePick.photo(context, raw, thumbPx, SET.longest(), SET.shape() == CameraSettings.SQUARE);
             }
         } catch (IOException | RuntimeException failed) {
             got = null;
@@ -641,20 +599,12 @@ final class BubbleCamera {
         });
     }
 
-    /** A short white veil over the preview: the photo is taken. */
-    private void blink() {
-        if (veil == null) return;
-        veil.animate().cancel();
-        veil.setAlpha(0.45f);
-        veil.animate().alpha(0f).setDuration(220);
-    }
-
     // ------------------------------------------------------------------ videos
 
     @SuppressWarnings("deprecation") // MediaRecorder() before Android 12
     @SuppressLint("MissingPermission") // the microphone only when Android allows it (checked here)
     private void startVideo() {
-        if (session == null || device == null || recorder != null || shooting || videoSize == null || !listener.room()) return;
+        if (session == null || device == null || recorder != null || shooting || lens.video == null || !listener.room()) return;
         MediaRecorder taking = null;
         try {
             videoFile = BubblePick.newFile(context, "video", "mp4");
@@ -664,9 +614,9 @@ final class BubbleCamera {
             taking.setVideoSource(MediaRecorder.VideoSource.SURFACE);
             taking.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
             taking.setOutputFile(videoFile.getPath());
-            taking.setVideoEncodingBitRate(VIDEO_BITS);
+            taking.setVideoEncodingBitRate(Math.max(lens.video.getWidth(), lens.video.getHeight()) > CameraSettings.VIDEO_USUAL ? VIDEO_BITS_LARGE : VIDEO_BITS);
             taking.setVideoFrameRate(30);
-            taking.setVideoSize(videoSize.getWidth(), videoSize.getHeight());
+            taking.setVideoSize(lens.video.getWidth(), lens.video.getHeight());
             taking.setVideoEncoder(MediaRecorder.VideoEncoder.H264);
             if (sound) {
                 taking.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
@@ -690,7 +640,7 @@ final class BubbleCamera {
             return;
         }
         recorder = taking;
-        showLens();
+        bar.show(SET, lens.can, zoom, true);
         startSession(true);
     }
 
@@ -702,14 +652,13 @@ final class BubbleCamera {
         rolling = true;
         recordStart = SystemClock.elapsedRealtime();
         listener.mode(RECORDING);
-        clock.setVisibility(View.VISIBLE);
         main.post(clockTick);
     }
 
     private final Runnable clockTick = new Runnable() {
         @Override public void run() {
-            if (recorder == null || clock == null) return;
-            clock.setText("● " + BubbleChat.clock(SystemClock.elapsedRealtime() - recordStart));
+            if (recorder == null) return;
+            bar.clock(BubbleChat.clock(SystemClock.elapsedRealtime() - recordStart));
             main.postDelayed(this, CLOCK_MS);
         }
     };
@@ -721,7 +670,7 @@ final class BubbleCamera {
         recorder = null;
         rolling = false;
         main.removeCallbacks(clockTick);
-        if (clock != null) clock.setVisibility(View.GONE);
+        bar.clock(null);
         CameraCaptureSession running = session;
         if (running != null) {
             try { running.stopRepeating(); running.abortCaptures(); } catch (CameraAccessException | IllegalStateException ignored) { /* it goes anyway */ }
@@ -732,9 +681,9 @@ final class BubbleCamera {
         File file = videoFile;
         videoFile = null;
         if (!closed) {
-            showLens();
+            bar.show(SET, lens.can, zoom, false);
             startSession(false);
-            listener.mode(videoMode ? VIDEO : PHOTO);
+            listener.mode(SET.video ? VIDEO : PHOTO);
         }
         if (file == null) return;
         if (!keep || !whole || file.length() == 0) {
@@ -758,8 +707,8 @@ final class BubbleCamera {
         if (taking != null) taking.release();
         if (videoFile != null) videoFile.delete();
         videoFile = null;
-        showLens();
-        listener.mode(videoMode ? VIDEO : PHOTO);
+        bar.show(SET, lens.can, zoom, false);
+        listener.mode(SET.video ? VIDEO : PHOTO);
         listener.took(null, problem);
     }
 
@@ -795,6 +744,8 @@ final class BubbleCamera {
         main.removeCallbacks(aeLate);
         main.removeCallbacks(photoLate);
         main.removeCallbacks(clockTick);
+        main.removeCallbacks(unfocus);
+        uncount();
         if (turning != null) turning.disable();
         closeSession();
         if (device != null) { device.close(); device = null; }

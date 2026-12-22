@@ -1,18 +1,22 @@
-// Whether this window asks for the terms (TermsCard.tsx draws the card). One answer per PC serves all its companies
+// Whether this window asks for the terms (TermsCard.tsx draws the card). On a computer one answer serves all its companies
 // (runtime/root/terms.ts), so a window that still asks reads it again each time it comes to the front: another company's
-// window may have taken the Accept by then. Stanislaus 22.12.2026: "es braucht nicht bei jedem Update einen, dass man den
-// Autark-Nutzungsrichtlinien zustimmt" – before this, each open company window read once and asked on its own.
-// Owns: the signal and when it is read. Never: the card, the call itself or the stored answer.
+// window may have taken the Accept by then. While the setup's choice card shows (first-run.ts `choosing`) it does not ask
+// yet: whoever joins with their own ID may have accepted on another device, and that answer comes with joining. Once the
+// choice is made it reads again, behind the empty card – never the company first and the question after it.
+// A phone asks by its own rule (pwa/phone-terms.ts) over the same signal.
+// Owns: the signals and when a computer's window reads. Never: the card, the call itself or the stored answer.
 
-import { signal } from '@preact/signals';
+import { effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
 
-/** The runtime said they are not accepted yet. */
+/** The question covers this window: nobody is known to have accepted. */
 export const termsAsked = signal(false);
+/** It covers already, but whether to ask is just being read: the card stays empty that long. */
+export const termsReading = signal(false);
 
 /** Where the watch hears that the window came to the front (window focus, page visible); a fake in unit tests. */
 export interface TermsFront { on(fn: () => void): () => void }
 
-const WINDOW_FRONT: TermsFront = {
+export const WINDOW_FRONT: TermsFront = {
   on: (fn) => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
     const shown = () => { if (document.visibilityState === 'visible') fn(); };
@@ -22,18 +26,30 @@ const WINDOW_FRONT: TermsFront = {
   },
 };
 
+const NEVER: ReadonlySignal<boolean> = signal(false);
+
 /** Reads the state now and, while it still asks, again at each return to the front; once accepted it stops listening.
+ *  `later`: not asked while this holds, and read again when it ends.
  *  A runtime that cannot say does not lock the person out (the signal stays as it was). Returns the stop. */
-export function watchTerms(read: () => Promise<{ accepted: boolean }>, front: TermsFront = WINDOW_FRONT): () => void {
-  let stop: (() => void) | undefined;
-  const end = () => { stop?.(); stop = undefined; };
+export function watchTerms(read: () => Promise<{ accepted: boolean }>, front: TermsFront = WINDOW_FRONT, later: ReadonlySignal<boolean> = NEVER): () => void {
+  let open = false; // the last answer was: not accepted
+  let stops: Array<() => void> = [];
+  const end = () => { for (const stop of stops.splice(0)) stop(); };
   const check = (): void => {
     read().then((state) => {
-      termsAsked.value = !state.accepted;
+      open = !state.accepted;
+      termsAsked.value = open && !later.peek();
       if (state.accepted) end();
-    }, () => undefined);
+    }, () => undefined).finally(() => { termsReading.value = false; });
   };
-  stop = front.on(() => { if (termsAsked.value) check(); });
+  stops = [front.on(() => { if (termsAsked.peek()) check(); }), effect(() => {
+    const wait = later.value;
+    if (!open) return;
+    untracked(() => {
+      if (!wait) { termsReading.value = true; check(); }
+      termsAsked.value = !wait;
+    });
+  })];
   check();
   return end;
 }

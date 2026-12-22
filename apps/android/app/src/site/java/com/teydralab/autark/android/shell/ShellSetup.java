@@ -5,6 +5,7 @@ package com.teydralab.autark.android.shell;
 // Never: switches anything on without that approval, lets an agent see the page (FLAG_SECURE), or pairs and starts itself
 // (ShellPairing, ShellReturn).
 
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
@@ -23,12 +24,14 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import com.teydralab.autark.android.AgentsHere;
 import com.teydralab.autark.android.phoneuse.UseConsent;
 import com.teydralab.autark.android.phoneuse.UseDisclosure;
 import com.teydralab.autark.android.phoneuse.UseLink;
 import com.teydralab.autark.android.phoneuse.UseService;
 import java.io.IOException;
 
+@TargetApi(31) // opened() sends everybody else away
 public final class ShellSetup extends Activity {
     private static final String DEVICE = "device";
     private static final boolean SAMSUNG = "samsung".equalsIgnoreCase(Build.MANUFACTURER);
@@ -101,13 +104,13 @@ public final class ShellSetup extends Activity {
     /** Drawn again only when something changed, so a button never goes from under a finger. */
     private void watch() {
         main.removeCallbacks(watch);
-        String now = ShellState.granted(this, device) + " " + phoneUse() + " " + ShellState.paired(this) + " " + ShellDoor.here() + " " + ShellReturn.why()
+        String now = ShellState.granted(this, device) + " " + phoneUse() + " " + AgentsHere.screen(this) + " " + ShellState.paired(this) + " " + ShellDoor.here() + " " + ShellReturn.why()
             + " " + ShellPairing.doing() + " " + ShellPairing.failed() + " " + connecting + " " + failed + " " + developer();
         if (!now.equals(shown)) { shown = now; render(); }
         main.postDelayed(watch, 1_000);
     }
 
-    private boolean phoneUse() { return UseService.current() != null && UseConsent.agreed(this); }
+    private boolean phoneUse() { return UseService.current() != null && UseConsent.agreed(this) && AgentsHere.screen(this); }
 
     /** From Android 17 on an app always reads 0 here; the step then only stands there without need. */
     private boolean developer() { return Settings.Global.getInt(getContentResolver(), Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1; }
@@ -131,9 +134,13 @@ public final class ShellSetup extends Activity {
     }
 
     private void granted() {
-        String doing = connecting ? "Connecting…" : ShellPairing.doing(), wrong = failed != null ? failed : ShellPairing.failed();
         ShellReturn.Why why = ShellReturn.why();
-        if (!phoneUse()) {
+        String doing = connecting ? "Connecting…" : ShellPairing.doing(), wrong = failed != null && why != ShellReturn.Why.PAIR ? failed : ShellPairing.failed();
+        if (!AgentsHere.screen(this)) {
+            text("Agents may not use this phone's screen and apps.", 18);
+            text("Full access needs that. Turn it on under Settings, Devices, Agents on this phone.");
+            button("Back", this::finish);
+        } else if (!phoneUse()) {
             text("Phone use is off. Full access needs it.", 18);
             button("Turn on phone use", () -> startActivity(new Intent(this, UseDisclosure.class)));
         } else if (ShellDoor.here()) {
@@ -144,7 +151,8 @@ public final class ShellSetup extends Activity {
             if (used != 0) text("Last used " + DateUtils.getRelativeTimeSpanString(used, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS));
         } else if (doing != null) text(doing, 18);
         else if (ShellState.paired(this) == 0 || why == ShellReturn.Why.PAIR) {
-            text(why == ShellReturn.Why.PAIR ? "Android does not know Autark any more. Please pair it again:" : "Once, on Wi-Fi:", 18);
+            text(why == ShellReturn.Why.PAIR ? "Please pair it again" : "Once, on Wi-Fi:", 18);
+            if (why == ShellReturn.Why.PAIR) text("Android forgets Autark when the phone was away from its Wi-Fi for more than a week and then restarted.");
             if (wrong != null) text(wrong);
             steps();
         } else {
@@ -185,6 +193,7 @@ public final class ShellSetup extends Activity {
     private void button(String name, Runnable tap) {
         Button view = new Button(this);
         view.setText(name);
+        view.setAllCaps(false);
         view.setFilterTouchesWhenObscured(true);
         view.setOnClickListener(v -> tap.run());
         form.addView(view);

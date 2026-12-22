@@ -13,11 +13,12 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { SecretGroup, SecretGroupFieldInput, SecretGroupKind, SecretInfo } from '../../../shared/model/security.ts';
 import { bad, id, ids, input, oneOf, onlyKeys, optId, optIds, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
-import type { HandlerTable } from '../table.ts';
+import type { HandlerContext, HandlerTable } from '../table.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { importSecrets, importParsed, startReview, type SecretImportResult } from '../../secrets/import.ts';
 import { MAX_IMPORT_CHARS, MAX_IMPORT_ROWS } from '../../secrets/import-parse.ts';
 import { exportSecrets } from '../../secrets/export.ts';
+import { isPersonScope } from '../../security/rpc-guard.ts';
 import { heldByApp } from '../../secrets/units.ts';
 import { registerChatCapture } from '../../secrets/chat-capture.ts';
 import '../../contracts/secret-files.ts';
@@ -36,6 +37,15 @@ const GROUP_KINDS: readonly SecretGroupKind[] = ['login', 'card', 'other'];
 
 
 const isPlain = (value: unknown): value is Obj => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** A person who writes a key's new value into the catalog enters that key themselves: the yes they gave the old one goes on
+ *  (accounts/new-key.ts keySwapped ends it for whoever else writes it). */
+async function keepYes<T>(ctx: HandlerContext, entries: ReadonlyArray<string | undefined>, save: () => Promise<T>): Promise<T> {
+  const own = isPersonScope(ctx.scope) ? ctx.services.accounts.list().filter((account) => account.personKey !== undefined && entries.includes(account.personKey)) : [];
+  const saved = await save();
+  for (const account of own) ctx.services.accounts.keyByPerson?.(account.id, true);
+  return saved;
+}
 
 /** Projection that can never carry a value or cipher, whatever the service returns. */
 function publicSecret(info: SecretInfo, held?: ReadonlySet<string>): SecretInfo {
@@ -110,7 +120,7 @@ export function register(table: HandlerTable): void {
         throw new WorkforceError('bad_request', 'An input recording is made on the device (an agent asks you to record it); here only its name and purpose change.');
       }
     }
-    const saved = await ctx.services.secrets.save({
+    const saved = await keepYes(ctx, [optId(o, 'id')], () => ctx.services.secrets.save({
       id: optId(o, 'id'),
       label: text(o, 'label', { max: 120 }),
       kind,
@@ -118,7 +128,7 @@ export function register(table: HandlerTable): void {
       hint: optText(o, 'hint', { max: 40, allowEmpty: true }),
       route: optText(o, 'route', { max: 40 }), tags: optStrings(o, 'tags', { maxItems: 12, max: 120 }),
       description: optText(o, 'description', { max: 4000, multiline: true, allowEmpty: true }),
-    });
+    }));
     return publicSecret(saved);
   });
   // 29.10.2026: a browser's or password manager's export, read and stored in the runtime; the Manager gets the review task.
@@ -214,12 +224,12 @@ export function register(table: HandlerTable): void {
   } }, async (params, ctx) => {
     const o = input(params);
     const fields = groupFields(o);
-    const saved = await ctx.services.secrets.saveGroup({
+    const saved = await keepYes(ctx, fields?.map((field) => field.id) ?? [], () => ctx.services.secrets.saveGroup({
       id: optId(o, 'id'), label: optText(o, 'label', { max: 120 }), kind: optOneOf(o, 'kind', GROUP_KINDS),
       description: optText(o, 'description', { max: 500, multiline: true, allowEmpty: true }),
       route: optText(o, 'route', { max: 40 }), tags: optStrings(o, 'tags', { maxItems: 12, max: 120 }), fields,
       remove: o.remove === undefined || o.remove === null ? undefined : ids(o, 'remove', 20),
-    });
+    }));
     return { group: publicGroup(saved.group), fields: saved.fields.map((info) => publicSecret(info)) };
   });
   table.add('secrets.deleteGroup', { agent: 'accounts', secure: true, params: { type: 'object', description: 'deletes a group with all its fields.', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {

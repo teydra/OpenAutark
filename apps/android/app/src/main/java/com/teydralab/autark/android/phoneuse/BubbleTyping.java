@@ -2,6 +2,8 @@
 // Only a launch number crosses the activity boundary. The service owns the draft.
 // The panel grows out of the bubble's spot and folds back into it (grow, fold). Only this window's own content view moves,
 // never the panel: its alpha belongs to BubbleCapture, which hides it for a screenshot at any moment.
+// It stands only as long as something needs an app in front (the keyboard, the camera, the clipboard, Google's picker, the lock
+// screen): Android keeps touches beside it from the app below. The panel then goes on in the bubble's own window (leave, BubbleOver).
 package com.teydralab.autark.android.phoneuse;
 
 import android.animation.Animator;
@@ -10,6 +12,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
@@ -20,6 +23,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -46,7 +50,7 @@ public final class BubbleTyping extends Activity {
         default void keyboard(boolean visible, int bottom) { }
         /** A touch beside the panel, which also reaches the app below (or the app's own overlay there, the camera's preview).
          *  x, y: screen px – Android gives them only for the app's own windows, 0, 0 for another app's. True: the owner
-         *  closes it its own way (folding) or keeps it (a touch on its own overlay). */
+         *  takes the panel out (leave), closes it its own way (folding) or keeps it (a touch on its own overlay). */
         default boolean outside(float x, float y) { return false; }
     }
 
@@ -55,7 +59,9 @@ public final class BubbleTyping extends Activity {
     private static Panel waiting;
     private static BubbleTyping open;
     private EditText focusOnOpen;
+    private final java.util.ArrayList<Runnable> onFocus = new java.util.ArrayList<>();
     private Panel owner;
+    private int[] corner = new int[4];
     private int width, height;
     private int availableHeight = Integer.MAX_VALUE;
     private ScrollView content;
@@ -196,6 +202,10 @@ public final class BubbleTyping extends Activity {
                 info.setClassName(BubbleTyping.class.getName());
             }
         });
+        // the panel's place counts from the room between the phone's bars (place), so Android moves nothing for them itself
+        WindowManager.LayoutParams at = window.getAttributes();
+        TodoButton.inScreen(at);
+        window.setAttributes(at);
         setContentView(content);
         measureRoom();
         if (applyLock(false)) owner.attach(this);
@@ -204,8 +214,23 @@ public final class BubbleTyping extends Activity {
     /** The reply line opens for immediate typing. The task panel waits for a tap. */
     void focusOnOpen(EditText editor) { focusOnOpen = editor; }
 
+    /** Android shows the clipboard only to the window with the focus, which a new window gets a moment later (or, on some
+     *  screens, never: then it goes on without). */
+    void whenFocused(Runnable then) {
+        if (hasWindowFocus()) { then.run(); return; }
+        onFocus.add(then);
+        content.postDelayed(this::focusCame, 600);
+    }
+
+    private void focusCame() {
+        Runnable[] now = onFocus.toArray(new Runnable[0]);
+        onFocus.clear();
+        for (Runnable then : now) if (open == this) then.run();
+    }
+
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
+        if (focused) focusCame();
         if (!focused || focusOnOpen == null) return;
         EditText editor = focusOnOpen;
         focusOnOpen = null;
@@ -223,20 +248,41 @@ public final class BubbleTyping extends Activity {
         }
     }
 
-    int[] room() { return new int[] { width, height }; }
+    int[] room() { return new int[] { corner[0], corner[1], width, height }; }
+
+    /** The panel's room between the phone's own bars: its corner on the screen (left, top), its width and height. One measure for
+     *  this window and the bubble's own (BubbleOver), so the panel stays where it is when it goes from one to the other. */
+    static int[] room(Context context, WindowManager windows) {
+        if (Build.VERSION.SDK_INT < 30) {
+            android.util.DisplayMetrics metrics = context.getResources().getDisplayMetrics(); // without the navigation bar
+            int id = context.getResources().getIdentifier("status_bar_height", "dimen", "android");
+            int bar = id == 0 ? 0 : context.getResources().getDimensionPixelSize(id);
+            return new int[] { 0, bar, metrics.widthPixels, Math.max(1, metrics.heightPixels - bar) };
+        }
+        android.view.WindowMetrics metrics = windows.getCurrentWindowMetrics();
+        Rect all = metrics.getBounds();
+        android.graphics.Insets bars = metrics.getWindowInsets().getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+        return new int[] { all.left + bars.left, all.top + bars.top, Math.max(1, all.width() - bars.left - bars.right), Math.max(1, all.height() - bars.top - bars.bottom) };
+    }
+
+    /** The panel goes on in the bubble's own window (BubbleOver): its owner is told that this one ended, and `picture` stands
+     *  here in its place until the owner finishes this window, so nothing blinks. */
+    void leave(Bitmap picture) {
+        release();
+        content.animate().scaleX(1).scaleY(1).alpha(1).setDuration(0);
+        if (picture != null) show(BubbleOver.still(this, picture));
+    }
 
     private void measureRoom() {
-        if (Build.VERSION.SDK_INT < 30) {
-            width = getResources().getDisplayMetrics().widthPixels;
-            height = getResources().getDisplayMetrics().heightPixels;
-            return;
-        }
+        int[] room = room(this, getWindowManager());
+        corner = room;
+        width = room[2];
+        height = room[3];
+        if (Build.VERSION.SDK_INT < 30) return;
         // Window metrics cover the task. Insets delivered to the small panel alone can miss the IME.
         android.view.WindowMetrics metrics = getWindowManager().getCurrentWindowMetrics();
         WindowInsets insets = metrics.getWindowInsets();
         android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-        width = Math.max(1, metrics.getBounds().width() - bars.left - bars.right);
-        height = Math.max(1, metrics.getBounds().height() - bars.top - bars.bottom);
         boolean visible = insets.isVisible(WindowInsets.Type.ime());
         int bottom = visible ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0;
         int available = TodoPlace.keyboardRoom(height, bars.bottom, bottom);
@@ -253,9 +299,9 @@ public final class BubbleTyping extends Activity {
 
     /** Fluid, not slow (Stanislaus, 20.12.2026: it unfolds out of the bubble): the keyboard, a take and a Send never wait for it. */
     static final int GROW_MS = 280, FOLD_MS = 190;
-    private static final float SMALL = 0.88f;
+    static final float SMALL = 0.88f;
     // Material's emphasized curves: it leaves the bubble fast and settles softly, and goes back in with a quick end.
-    private static final Interpolator OUT = new PathInterpolator(0.2f, 0f, 0f, 1f), IN = new PathInterpolator(0.3f, 0f, 0.8f, 0.15f);
+    static final Interpolator OUT = new PathInterpolator(0.2f, 0f, 0f, 1f), IN = new PathInterpolator(0.3f, 0f, 0.8f, 0.15f);
     private Animator clip;
 
     /** The panel opens out of `spot` (the bubble's mark, where the bubble was) as a circle that widens to its corners, from the
@@ -286,7 +332,9 @@ public final class BubbleTyping extends Activity {
         return true;
     }
 
-    private Rect pivot(View spot) {
+    private Rect pivot(View spot) { return pivot(content, spot); }
+
+    static Rect pivot(ViewGroup content, View spot) {
         Rect at = new Rect(0, 0, spot.getWidth(), spot.getHeight());
         content.offsetDescendantRectToMyCoords(spot, at);
         content.setPivotX(at.exactCenterX());
@@ -297,15 +345,20 @@ public final class BubbleTyping extends Activity {
     /** The visible part of the panel is a circle around the mark: from the mark's own size to the farthest corner, or back. */
     private void circle(Rect at, boolean opening, int ms, Interpolator curve) {
         if (clip != null) clip.cancel();
-        clip = null;
+        clip = circle(content, at, opening, ms, curve);
+    }
+
+    static Animator circle(View content, Rect at, boolean opening, int ms, Interpolator curve) {
         float x = at.exactCenterX(), y = at.exactCenterY(), small = Math.max(1f, at.width() / 2f);
         float far = (float) Math.hypot(Math.max(x, content.getWidth() - x), Math.max(y, content.getHeight() - y)) + 1;
+        Animator round;
         try {
-            clip = ViewAnimationUtils.createCircularReveal(content, Math.round(x), Math.round(y), opening ? small : far, opening ? far : small);
-        } catch (RuntimeException detached) { return; } // not on a window (yet): the scale and the fade alone
-        clip.setDuration(ms);
-        clip.setInterpolator(curve);
-        clip.start();
+            round = ViewAnimationUtils.createCircularReveal(content, Math.round(x), Math.round(y), opening ? small : far, opening ? far : small);
+        } catch (RuntimeException detached) { return null; } // not on a window (yet): the scale and the fade alone
+        round.setDuration(ms);
+        round.setInterpolator(curve);
+        round.start();
+        return round;
     }
 
     EditText editor() {
@@ -323,8 +376,8 @@ public final class BubbleTyping extends Activity {
         at.gravity = source.gravity;
         at.width = width;
         at.height = WindowManager.LayoutParams.WRAP_CONTENT;
-        at.x = source.x;
-        at.y = source.y;
+        at.x = source.x + corner[0];
+        at.y = source.y + corner[1];
         int flags = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
         at.flags = (at.flags & ~flags) | (source.flags & flags);
         window.setAttributes(at);
@@ -335,7 +388,7 @@ public final class BubbleTyping extends Activity {
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
-        // NOT_TOUCH_MODAL hands the same touch to the app below: one tap beside the panel closes it there and acts there.
+        // NOT_TOUCH_MODAL hands the same touch to the app below: a tap beside the panel acts there, and the owner is told.
         if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE && event.getEventTime() > aiUntil) {
             if (owner == null || !owner.outside(event.getRawX(), event.getRawY())) finish();
             return true;

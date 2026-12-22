@@ -1,7 +1,7 @@
 // The new device's side of an accepted pairing (identity-sync §3.4 steps 4–5, P5 30.11.2026): the grant opened with the
 // session key (join.ts) is checked – the certificate is for this device's key and signed by the company key handed over,
 // the row about this device is signed by the device that accepted and names the same numbers – and applied: the company
-// key is this device's now, the lists come in through the numbers door (join: this device is device n of user u there),
+// key is this device's now, its person's acceptance of the terms is kept, the lists come in through the numbers door (join: this device is device n of user u there),
 // every device row gets its relation and addresses (company/rows.ts), the row and the removals are kept, the company's
 // name becomes this company's (a fresh folder finishes its first run), and every PC of the list is dialed – each takes
 // this device by the row it shows in the hello (company/trust.ts). Sync brings everything else.
@@ -18,6 +18,8 @@ import { deviceEntryOf, settleRows, userEntryOf } from '../company/rows.ts';
 import type { Numbers } from '../numbers/types.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import type { JoinerInfo } from '../devices/pair-proof.ts';
+import type { TermsRecord } from '../../shared/model/terms.ts';
+import { termsRecord } from '../root/terms.ts';
 
 export interface GrantDeps {
   db: Db;
@@ -32,6 +34,8 @@ export interface GrantDeps {
   dial(deviceId: string): void;
   /** Why this device may not join the company with this key: another company folder on this PC holds it (already-here.ts). */
   alreadyHere?(company: string): string | undefined;
+  /** This device's person accepted the terms on another device before (people/terms.ts): kept before the first run ends. */
+  terms?(ref: string, record: TermsRecord): void;
 }
 
 const fail = (why: string) => new WorkforceError('forbidden', `The company's answer does not hold: ${why}.`);
@@ -46,7 +50,7 @@ export function joinRefusal(db: Db, company: Pick<Company, 'keys'>): string | un
 
 /** Checks the grant from the device `holder` and applies it here. */
 export async function applyGrant(deps: GrantDeps, value: unknown, holder: JoinerInfo, name?: string): Promise<void> {
-  const grant = (value ?? {}) as { company?: { key?: { pub?: unknown }; name?: unknown }; cert?: unknown; row?: unknown; me?: { user?: unknown; device?: unknown }; users?: unknown; devices?: unknown; removed?: unknown };
+  const grant = (value ?? {}) as { company?: { key?: { pub?: unknown }; name?: unknown }; cert?: unknown; row?: unknown; me?: { user?: unknown; device?: unknown }; users?: unknown; devices?: unknown; removed?: unknown; terms?: unknown };
   const numbers = deps.numbers();
   if (!numbers) throw new WorkforceError('unavailable', 'This device has no numbers yet.');
   const companyPub = typeof grant.company?.key?.pub === 'string' ? grant.company.key.pub : '';
@@ -70,6 +74,9 @@ export async function applyGrant(deps: GrantDeps, value: unknown, holder: Joiner
   })), deps.log);
   deps.company.state.keepRow(row);
   for (const removal of (Array.isArray(grant.removed) ? grant.removed : []).slice(0, 256)) await deps.company.state.takeRemoval(numbers, removal);
+  const terms = termsRecord(grant.terms);
+  const mine = numbers.user(me.user)?.ref;
+  if (terms && mine) deps.terms?.(mine, terms);
   deps.named(typeof grant.company?.name === 'string' ? grant.company.name.trim().slice(0, 80) : '', name);
   deps.company.changed();
   const repo = new DevicesRepo(deps.db);
