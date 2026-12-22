@@ -10,7 +10,8 @@
 // object (stable while the link object lives) go up at each attach answer and down when the link to every device ends, so
 // a redraw never shows a lost link as working; 'done' is taken at once, never queued behind the run's own steps, and the
 // steps of that run still waiting are refused instead of reviving it (StepOrder, cleared when the link ends); a step
-// starts only while no silent update is being handed to Android (UpdatePhoneGate).
+// starts only while no silent update is being handed to Android (UpdatePhoneGate). 'alive', also taken at once, says that a
+// run still works (Relock: the phone it opened stays open for it); 'done' with `over` says that it really ended.
 // When phone use is off it answers 'off' and shows the enable notification; a build without phone use offers its
 // phone-use build instead (PhoneUseUpgrade).
 // The device's 'notify' live frames on the 'system' topic become the app's own notifications (AppNotices, B-084).
@@ -304,8 +305,13 @@ public final class UseLink {
         String op = Json.str(request, "op");
         if (op == null) { reply.error("bad_request", "No step."); return; }
         String job = Json.str(request, "job");
-        if ("done".equals(op)) { finish(job, reply); return; }
-        if (!AgentsHere.allowed(context)) { reply.error("off", AgentsHere.refusal(context)); return; } // the phone's own switch, before anything else
+        if ("done".equals(op)) { finish(job, over(request), reply); return; }
+        if ("alive".equals(op)) { // the run still works (2.1.98): a phone it opened stays open for it, never behind its own steps
+            UseService service = UseService.current();
+            reply.result(Json.map("relock", service != null && service.alive(job)));
+            return;
+        }
+        if (!AgentsHere.allowed(context)) { reply.error("off", AgentsHere.refusal(context)); return; } // the phone's own switch, before anything an agent does
         if ("files".equals(op)) { sharedFiles.request(request, reply); return; }
         // One recording per phone, answered at once: queued behind the open one it would wait out its whole time (09.12.2026)
         if ("record".equals(op) && RecordSession.busy()) { reply.error("conflict", RecordSession.ALREADY_OPEN); return; }
@@ -319,12 +325,20 @@ public final class UseLink {
         }
     }
 
-    /** The run `job` is over: its waiting steps are refused, the bubble of exactly this run goes (the person's Pause and ✕ stay). */
-    private void finish(String job, PageLink.Reply reply) {
+    /** `done` also comes when a run is only quiet for a while; with `over` it really ended (2.1.98). */
+    private static boolean over(Map<String, Object> request) {
+        Object args = request.get("args");
+        return args instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) args).get("over"));
+    }
+
+    /** The run `job` is over: its waiting steps are refused, the bubble of exactly this run goes (the person's Pause and ✕ stay);
+     *  `really`: and a phone it opened is locked again. */
+    private void finish(String job, boolean really, PageLink.Reply reply) {
         synchronized (lock) {
             order.finished(job);
             UseService service = UseService.current();
             if (!stopped && service != null && UseConsent.agreed(context)) service.finished(owner, job);
+            if (really && service != null) service.over(job);
         }
         reply.result(Json.map());
     }

@@ -42,6 +42,9 @@ import { elementTool } from './element-tool.ts';
 import { ANCHOR_SCHEMA, dragPoints, OFFSET_SCHEMA, resolveAnchor, type Anchor, type Offset, type Spot } from './anchors.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
 import { judgeTyped, typedText } from '../secrets/handles.ts';
+import { BOX_SCHEMA, recordingIn } from '../secrets/input-replay.ts';
+import type { Area } from '../secrets/input-place.ts';
+import { describeWindowEntry, enterInWindow } from './input-tools.ts';
 import { callerOf } from './lease.ts';
 import { lockedDesktop, secureDesktopLine, UAC_BY_ELEMENT } from './broker.ts';
 import { MOTION_ARG, withNotes, withOthers } from './tool-notes.ts';
@@ -263,18 +266,21 @@ export function computerTools(computer: ComputerService): ToolDef[] {
     },
   });
 
-  const type = defineTool<{ text: string; ref?: string }>({
+  const type = defineTool<{ text: string; ref?: string; window?: number; box?: Area }>({
     name: 'computer.type', hidden: 'computer.act',
     description: 'Types text with the keyboard into the focused element and shows what it holds afterwards. A live app can move the focus while I type; a whole field value goes in at once with computer.act set_value.',
-    inputSchema: { type: 'object', properties: { text: { type: 'string', minLength: 1, maxLength: 5000, description: 'Newlines press Enter.' }, ref: { type: 'string', maxLength: 20, description: 'An element to focus first.' } }, required: ['text'], additionalProperties: false },
+    inputSchema: { type: 'object', properties: { text: { type: 'string', minLength: 1, maxLength: 5000, description: 'Newlines press Enter.' }, ref: { type: 'string', maxLength: 20, description: 'An element to focus first.' }, window: { type: 'integer', description: 'With an input recording: its window.' }, box: BOX_SCHEMA }, required: ['text'], additionalProperties: false },
     category: 'device', remote: true, waitsOn: 'screen',
     needs: { gate: 'computer', app: true },
     describe: (args, ctx) => {
+      if (recordingIn(ctx, args.text) && onThisPc(ctx)) return describeWindowEntry(ctx, args.text);
       const label = args.ref && onThisPc(ctx) ? refLabels.get(args.ref) : undefined;
       const action = device(`Type ${args.text.length} characters${args.ref ? ` into ${args.ref}` : ''}`, ctx, false, apps.app(args.ref ? refLabels.window(args.ref) : apps.front));
       return judgeTyped(ctx, action, args.text);
     },
     async run(args, ctx) {
+      // Task 2.1.74: the handle of an input recording is entered as the clicks it holds, in its window or in `box`.
+      if (args.box || recordingIn(ctx, args.text)) { forgetFront(); return enterInWindow(computer, ctx, { secret: args.text, window: args.window, box: args.box }); }
       if (args.text.includes('\n')) forgetFront();
       const caller = callerOf(ctx);
       if (args.ref) await computer.act({ ref: args.ref, action: 'focus', signal: ctx.signal, caller });

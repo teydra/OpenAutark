@@ -69,7 +69,7 @@ test('phone.ui_tree reads the second screen while the phone itself is dark, and 
   assert.match(read, /second screen, not the one the person holds/);
   assert.match(read, /Hallo/);
   const own = rig(t, false);
-  assert.match(JSON.stringify(await own.tool('phone.ui_tree').run({}, own.ctx)), /screen is off/);
+  assert.match(JSON.stringify(await own.tool('phone.ui_tree').run({}, own.ctx)), / · display off · .*Hallo/);
 });
 
 test('a chat, and a part of an agent, has a screen of its own; a step for the person\'s finger has none', (t) => {
