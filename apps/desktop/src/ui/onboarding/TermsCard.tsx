@@ -1,5 +1,6 @@
 // The terms before the first use on this PC (owner 19.12.2026, #115): the main zone's content until the person accepts, on a
-// new install before the first-run cards and once after an update. Only the computer's own window asks (shell/Shell.tsx).
+// new install before the first-run cards, once after the update that brought them (0.3.70), and again only for a new
+// TERMS_VERSION – never for an app update. Only the computer's own window asks (shell/Shell.tsx).
 // Owns: whether it asks, and the card. Never: the words (shared/model/terms.ts) or the stored answer (runtime/root/terms.ts).
 
 import { signal } from '@preact/signals';

@@ -1,10 +1,10 @@
 // The terms (runtime/root/terms.ts, rpc/handlers/terms.ts): asked until the person accepts them at this PC, once for all
-// its companies, again for a newer version, and never accepted by an agent or from a phone.
+// its companies, again for a newer terms version but never for a newer app, and never accepted by an agent or a phone.
 // Owns: these assertions only. Never: the card (test/ui/terms-window.test.mjs).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { HandlerTable, scopeDenial, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register } from '../../../src/runtime/rpc/handlers/terms.ts';
@@ -31,6 +31,30 @@ test('an older version or a broken file asks', () => {
       writeFileSync(path.join(temp.dir, TERMS_FILE), text);
       assert.equal(termsState(app(temp.dir), {}).accepted, false, text);
     }
+  } finally { temp.cleanup(); }
+});
+
+// Stanislaus 22.12.2026: "es braucht nicht bei jedem Update einen, dass man den Autark-Nutzungsrichtlinien zustimmt".
+test('an app update does not ask again: the answer holds the terms version only', async () => {
+  const temp = tempDir('wf-terms-');
+  const table = new HandlerTable();
+  register(table);
+  const call = (method: string, version: string, params: object = {}): unknown => {
+    const services = { host: { app: { ...app(temp.dir), version } }, clock: { now: () => 1797793732538 } };
+    return table.get(method)!.handler(params as never, { services, scope: { kind: 'owner', person: true }, topics: new Set() } as unknown as HandlerContext);
+  };
+  try {
+    assert.deepEqual(await call('terms.accept', '0.3.71', { version: TERMS_VERSION }), { accepted: true, at: 1797793732538 });
+    const stored: unknown = JSON.parse(readFileSync(path.join(temp.dir, TERMS_FILE), 'utf8'));
+    assert.deepEqual(stored, { version: TERMS_VERSION, at: 1797793732538 }, 'no app version or build in the file');
+    for (const version of ['0.3.72', '0.3.74', '1.0.0']) assert.equal((await call('terms.state', version) as { accepted: boolean }).accepted, true, version);
+    assert.equal(termsState({ ...app(temp.dir), version: '1.0.0' } as Parameters<typeof termsState>[0], {}).accepted, true);
+    // The file as 0.3.70 to 0.3.74 wrote it on the CEO's PC (20.12.2026) still counts for every later app.
+    writeFileSync(path.join(temp.dir, TERMS_FILE), `{"version":${TERMS_VERSION},"at":1797793732538}\n`);
+    assert.deepEqual(termsState(app(temp.dir, 'two'), {}), { accepted: true, at: 1797793732538 });
+    // Only a raised TERMS_VERSION asks again: the same file one version below the terms in force.
+    writeFileSync(path.join(temp.dir, TERMS_FILE), `{"version":${TERMS_VERSION - 1},"at":1797793732538}\n`);
+    assert.equal(termsState(app(temp.dir), {}).accepted, false);
   } finally { temp.cleanup(); }
 });
 
