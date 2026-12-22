@@ -130,10 +130,11 @@ export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' |
   await mkdir(cwd, { recursive: true, mode: 0o700 }); // temp is scratch: the folder may be gone
   const held = new AbortController(); // 30.11.2026: the cost lock's stop of a turn that went onto paid extra usage
   let refused: WorkforceError | undefined;
+  const work = deps.settings ? { work: true as const } : {}; // no settings (allowPaid false): nothing may cost, an entered key neither
   const onEvent = (event: EngineEvent) => {
     if (event.type === 'limits' && !refused) {
       const account = asNow(deps, target.account);
-      const at = { now: deps.clock.now(), model: target.model, work: true as const };
+      const at = { now: deps.clock.now(), model: target.model, ...work };
       const cause = paidSince(deps.settings, account, event.limits, at);
       if (cause) { refused = accountPaidError(account, cause, 'helper call', at); held.abort(); }
     }
@@ -141,7 +142,7 @@ export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' |
   };
   const beforeDispatch = () => {
     const account = asNow(deps, target.account);
-    assertChargeAllowed(deps.settings, account, 'helper call', { now: deps.clock.now(), model: target.model, work: true });
+    assertChargeAllowed(deps.settings, account, 'helper call', { now: deps.clock.now(), model: target.model, ...work });
   };
   beforeDispatch();
   const result = await deps.engines.get(engine).run({
