@@ -78,6 +78,8 @@ export interface DevicesInput {
   rpc(): RpcAttach;
   /** Peer listener mode of this process (the headless CLI's `--peer`); default settings.devices.peer. */
   peerMode?: PeerMode;
+  /** 2.1.87: the meeting server of this process (the headless CLI's `--relay`, AUTARK_RELAY; '' = off); default settings.devices.relay. */
+  relay?: string;
 }
 
 export interface Devices {
@@ -293,7 +295,7 @@ export function createDevices(input: DevicesInput): Devices {
   const meet = new Meeting({
     db: s.db, bus: s.bus, log: s.log, clock: s.clock, identity, mesh,
     remote: { handle: (body, from) => remote.handle(body, from), wellKnown: () => remote.wellKnown(), kinds: REMOTE_KINDS },
-    relayUrl: () => meetingAddress(s.settings.get().devices.relay),
+    relayUrl: () => meetingAddress(input.relay ?? s.settings.get().devices.relay),
     findable,
     port: () => listener.port(),
     phones: bridge,
