@@ -53,7 +53,7 @@ check) # one known clip is heard once, a minute of silence never; the clip is th
   : > "$W/cpu.txt"; for i in 1 2 3; do ear cpu "$NET" "$W/sets/de-reading.raw" >> "$W/cpu.txt"; done; cat "$W/cpu.txt" ;;
 false)
   export -f ear; export NET W
-  for f in "$W"/sets/*.raw; do [ -s "$f" ] && basename "$f" .raw; done | xargs -P 4 -I{} bash -c 'set -e; ear stream "$NET" "$BACK" "$PAUSE" "$W/sets/{}.raw" "$W/takes/{}" > "$W/hits/{}.part" && mv "$W/hits/{}.part" "$W/hits/set-{}.tsv"'
+  for f in "$W"/sets/*.raw; do if [ -s "$f" ]; then basename "$f" .raw; fi; done | xargs -P 4 -I{} bash -c 'set -e; ear stream "$NET" "$BACK" "$PAUSE" "$W/sets/{}.raw" "$W/takes/{}" > "$W/hits/{}.part" && mv "$W/hits/{}.part" "$W/hits/set-{}.tsv"'
   for f in "$W"/hits/set-*.tsv; do
     s=$(basename "$f" .tsv); s=${s#set-}; echo "$s: $(grep -c '^raw' "$f" || true) hits, $(grep -c '^app' "$f" || true) with the pause"
     awk -F'\t' '$1=="app" && $4=="voice" { print $5 }' "$f" > "$W/judged/$s.list"
