@@ -192,7 +192,7 @@ measure) # measure <choose|final> <de|en|both> <most calls of a voice set> <hour
     printf '%s\n' "${eights[@]}" | xargs -P 4 -I{} bash -c 'set -e; LEARN="$W/nets/{}.tops" ear scores "$W/nets/{}.bin" "$W/work/clips" 0.99 > /dev/null; echo "{}: $(tr "\n" " " < "$W/nets/{}.tops")"'
     for n in "${plain[@]}" "${eights[@]}"; do for f in hours/*.raw; do echo "$n $(basename "$f" .raw)"; done; done | xargs -P 4 -L 1 bash -c 'set -e; ear scores "$W/nets/$0.bin" "$W/hours/$1.raw" 0.2 > "$W/work/scores/$0/set-$1.tsv"'
     go ear measure.py limits "$W/work" 0.85 0.70 | tee out/limits.txt; lap limits chosen
-  else fetch "$LIMITS" before; cp before/limits.tsv work/; cp before/*.tops nets/; fi
+  else fetch "$LIMITS" before; cp before/*.tops nets/; while IFS=$'\t' read -r n name value; do [ ! -s "nets/$n.bin" ] || printf '%s\t%s\t%s\n' "$n" "$name" "$value"; done < before/limits.tsv > work/limits.tsv; cat work/limits.tsv; fi # the nets of this test only
   cp work/limits.tsv nets/*.tops out/
   while read -r n name value; do
     go ear measure.py limit "$W/nets/$n.bin" "$W/nets/$n@$name-$value.bin" "$value"; mkdir -p "work/hits/$n@$name-$value"
