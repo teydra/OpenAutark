@@ -10,10 +10,12 @@ export BACK=$(grep -oP 'BACK_MS = \K[0-9_]+' "$REPO/apps/android/app/src/main/ja
 export PAUSE=2500
 ear() { java -Xmx1g -cp "$W/classes" com.teydralab.autark.android.phoneuse.Ear "$@"; }
 get() { curl -sSfL --retry 5 --retry-delay 10 "$@"; }
-if [ "$SIZE" = small ]; then FILES=40; MUSAN=60; VOX=0.1; SAY=150; else FILES=0; MUSAN=0; VOX=3; SAY=150; fi
+if [ "$SIZE" = small ]; then FILES=40; MUSAN=60; VOX=0.1; SAY=150; elif [ "$SIZE" = middle ]; then FILES=0; MUSAN=60; VOX=3; SAY=150; else FILES=0; MUSAN=0; VOX=3; SAY=150; fi
 
-judge() { # name language: what the app's own words check says about each text
-  $PY "$HERE/hear.py" "$W/judged/$1-$2.text" "$2" "$W/judged/$1.list"
+judge() { # name language: what the app's own words check says about each text of its own local model; the others' texts are kept
+  $PY "$HERE/hear.py" "$W/judged/$1-$2.text" "$2" "$W/parakeet" "$W/judged/$1.list"
+  $PY "$HERE/hear.py" "$W/judged/$1-$2.whisper.text" "$2" whisper "$W/judged/$1.list"
+  [ "$2" != de ] || $PY "$HERE/hear.py" "$W/judged/$1-$2.fastconformer.text" "$2" "$W/fastconformer" "$W/judged/$1.list"
   ear words < "$W/judged/$1-$2.text" > "$W/judged/$1-$2.tsv"
 }
 
@@ -21,14 +23,23 @@ case "$1" in
 tools)
   mkdir -p "$W"/{sets,hits,judged,clips,voices,down}
   python3 -m venv "$W/venv"
-  "$W/venv/bin/pip" -q install numpy scipy onnxruntime 'piper-tts[alignment]' faster-whisper pyarrow soundfile
-  "$W/venv/bin/pip" list 2>/dev/null | grep -iE 'numpy|scipy|onnx|piper|whisper|ctranslate|pyarrow'
+  "$W/venv/bin/pip" -q install numpy scipy onnxruntime 'piper-tts[alignment]' faster-whisper pyarrow soundfile sherpa-onnx
+  "$W/venv/bin/pip" list 2>/dev/null | grep -iE 'numpy|scipy|onnx|piper|whisper|ctranslate|pyarrow|sherpa'
   javac -encoding UTF-8 -d "$W/classes" -sourcepath "$REPO/apps/android/app/src/main/java" "$HERE/Ear.java"
   java -version 2>&1 | head -1; nproc; grep -m1 'model name' /proc/cpuinfo; df -h "$W" | tail -1
   for v in kerstin:de/de_DE/kerstin/medium/de_DE-kerstin-medium vctk:en/en_GB/vctk/medium/en_GB-vctk-medium libritts:en/en_US/libritts/high/en_US-libritts-high; do
     d=$W/voices/${v%%:*}; mkdir -p "$d"
     get "$HF/rhasspy/piper-voices/resolve/main/${v#*:}.onnx" -o "$d/v.onnx"; get "$HF/rhasspy/piper-voices/resolve/main/${v#*:}.onnx.json" -o "$d/v.onnx.json"
-  done ;;
+  done
+  A=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models # the app's own (shared/model/local-speech-models.ts)
+  while read -r to folder sum; do
+    get "$A/$folder.tar.bz2" -o "$W/down/m.tar.bz2"; echo "$sum  $W/down/m.tar.bz2" | sha256sum -c -
+    mkdir -p "$W/$to"; tar -xjf "$W/down/m.tar.bz2" -C "$W/$to" --strip-components=1; rm "$W/down/m.tar.bz2"
+  done <<'END'
+parakeet sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf
+fastconformer sherpa-onnx-nemo-transducer-stt_de_fastconformer_hybrid_large_pc-int8 73b3cce9f94a19fc04bc54b55abd576b622e3925a84ddd554a95e5984bc11677
+END
+  ;;
 sound)
   set +o pipefail # a small run stops reading early; prep.py itself says when a set is short
   F=$HF/datasets/google/fleurs/resolve/main/data
@@ -71,5 +82,6 @@ voices)
     judge "clips-$v" "$([ $v = kerstin ] && echo de || echo en)"
   done ;;
 count)
-  $PY "$HERE/summary.py" "$W" "$REPO/result" ;;
+  $PY "$HERE/summary.py" "$W" "$REPO/result"
+  mkdir -p "$REPO/result/texts"; cp "$W"/judged/*.text "$REPO/result/texts/"; cp "$W"/hits/*.tsv "$REPO/result/texts/" ;;
 esac

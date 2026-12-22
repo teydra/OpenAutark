@@ -35,4 +35,5 @@ jobs:
           path: |
             result/results.json
             result/summary.md
+            result/texts
           retention-days: 14
