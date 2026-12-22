@@ -14,7 +14,7 @@
      phoneuse/BubbleSettings, Android's "Additional settings in the app") with its one enable notification (which opens the in-app disclosure
      UseDisclosure first) and the AI's question as a notification with ✓ / ✕ (phoneuse/AskNotice, not exported), an agent's
      ring as an incoming call notice with Accept / Decline (CallNotice, not exported), the crash report that needs no PC (CrashReport: the last uncaught exception's trace, shown on
-     the next start), and plain http only to the app's own 127.0.0.1 entrance. A theme switch (uiMode) recreates the
+     the next start), the person's browser for a plan's sign-in (PhoneSignIn: its page opens there, over the app), and plain http only to the app's own 127.0.0.1 entrance. A theme switch (uiMode) recreates the
      activity on purpose, so the night theme applies. Never: embedded credentials, SMS or notification-listener access. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
@@ -55,6 +55,12 @@
         <!-- Android 11+ shows TextToSpeech only the engines named here (PhoneSpeech, the call's phone voice). -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <!-- The browser that shows a plan's sign-in page (PhoneSignIn names it, so no provider's own app takes the page over). -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
         </intent>
     </queries>
     <application android:name=".CrashReport" android:label="@string/app_label" android:icon="@mipmap/autark_launcher"

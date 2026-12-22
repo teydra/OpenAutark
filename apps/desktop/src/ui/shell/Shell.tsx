@@ -52,6 +52,7 @@ import { sweepTakes } from '../pwa/idb.ts';
 import { ColumnResize } from './ColumnResize.tsx';
 import { CallLayer } from '../calls/CallPill.tsx'; // Calls rebuilt 07.12.2026: the phone's in-call screen (its pill: MobileShell.tsx)
 import { IncomingCall } from '../calls/IncomingCall.tsx';
+import { SignInSheet } from '../settings/SignInSheet.tsx'; // 2.1.110: once for the app, so it stands wherever the person comes back from the browser
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { firstRunActive } from '../onboarding/first-run.ts';
 import { readTerms, TermsCard, termsAsked } from '../onboarding/TermsCard.tsx';
@@ -97,6 +98,7 @@ function Overlays() {
       <CommandPalette />
       <ShortcutsDialog />
       <ConfirmHost />
+      <SignInSheet />
       <RegionDialog />
       <FeedbackPanel />
       {!iosStoreTextOnly() && <><CallLayer /><IncomingCall /></>}

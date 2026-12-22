@@ -4,6 +4,7 @@
 // brings it back. The real Rail.tsx, Sidebar.tsx, lib/header.tsx and DesktopBubbleHandle.tsx run here (bundled with
 // esbuild, in node:vm over a small DOM stand-in); store, the bridge to main, the rail's other items and the frame's
 // buttons are stubbed. Main's side: float-bar.test.ts.
+// 22.12.2026: grey (out) and "it can't come here" say so at the icon; a click or pull here also gets the reason as a notice.
 // Owns: these assertions. Never: lays anything out.
 
 import { test } from '../../helpers/esbuild-gate.ts';
@@ -35,8 +36,9 @@ const STUBS: Record<string, string> = {
   'lib/ui.tsx': `import { h } from 'preact';
     export const IconButton = (props) => h('button', { class: 'icon-button ' + (props.class ?? ''), 'aria-label': props.label });
     export const Menu = () => null; export const Spinner = () => null;`,
-  'lib/platform.ts': `export const sent = []; export const homes = [];
-    export const bridge = { bubbleHandle: (step) => sent.push(step), bubbleHome: (at) => homes.push(at), bubbleState: () => new Promise(() => {}), onBubbleState: () => {} };`,
+  'lib/toasts.ts': 'export const toasts = []; export const pushToast = (toast) => toasts.push(toast);',
+  'lib/platform.ts': `export const sent = []; export const homes = []; export const heard = [];
+    export const bridge = { bubbleHandle: (step) => sent.push(step), bubbleHome: (at) => homes.push(at), bubbleState: () => new Promise(() => {}), onBubbleState: (run) => heard.push(run) };`,
 };
 
 const bundle = await build({
@@ -45,7 +47,7 @@ const bundle = await build({
     contents: `export { h, render } from 'preact'; export { act } from 'preact/test-utils';
       export { Sidebar } from './shell/Sidebar.tsx'; export { Rail } from './shell/Rail.tsx';
       export { desktopBubble } from './shell/DesktopBubbleHandle.tsx'; export { preferences } from './lib/store.ts';
-      export { sent, homes } from './lib/platform.ts';`,
+      export { sent, homes, heard } from './lib/platform.ts'; export { toasts } from './lib/toasts.ts'; export { BUBBLE_WHY } from './shell/DesktopBubbleHandle.tsx';`,
   },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
   plugins: [{
@@ -201,6 +203,33 @@ test('the icon: a drag lifted on its own place parks the bubble, lifted elsewher
   fire(handle, 'pointerup', { x: 36, y: 26 });
   fire(handle, 'click', { x: 36, y: 26 });
   assert.deepEqual([...page.sent], ['press']);
+});
+
+test('the icon says what a click does, that the bubble is out already, or why it cannot come; the reason is a notice only after a click or pull here', () => {
+  const { page, body, fire } = open(true);
+  const handle = body.byClass('desktop-bubble-handle')[0]!;
+  const main = (state: object) => page.act(() => page.heard[0](state));
+  const click = () => { fire(handle, 'pointerdown', { x: 34, y: 24 }); fire(handle, 'pointerup', { x: 34, y: 24 }); fire(handle, 'click', { x: 34, y: 24 }); };
+  assert.match(handle.attributes.title!, /^Click to show/);
+  main({ available: true, out: true });
+  assert.match(handle.attributes.title!, /is out on your screen/);
+  assert.ok(handle.attributes.class!.split(' ').includes('out'));
+  main({ available: true, out: false, why: 'failed' });
+  assert.equal(handle.attributes.title, page.BUBBLE_WHY.failed);
+  assert.equal(page.toasts.length, 0, 'nobody asked for it here');
+  click();
+  main({ available: true, out: false }); // main tries
+  assert.match(handle.attributes.title!, /^Click to show/);
+  main({ available: true, out: false, why: 'other' });
+  assert.equal(handle.attributes.title, page.BUBBLE_WHY.other);
+  assert.deepEqual(Array.from(page.toasts, (toast: { body: string }) => toast.body), [page.BUBBLE_WHY.other]);
+  main({ available: true, out: false, why: 'other' });
+  assert.equal(page.toasts.length, 1, 'once for each click');
+  fire(handle, 'pointerdown', { x: 34, y: 24 });
+  fire(handle, 'pointermove', { x: 34, y: 120 });
+  fire(handle, 'pointerup', { x: 34, y: 120 });
+  main({ available: true, out: false, why: 'other' });
+  assert.equal(page.toasts.length, 2, 'a pull asks too');
 });
 
 test('only the grabbing pointer can finish a drag; lost capture drops instead of parking', () => {
