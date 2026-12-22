@@ -11,8 +11,10 @@
 //   ones), and a 'running' row would tell the agent's home PC it is busy here. The call's
 //   idempotency key is that guest run and the caller's call id: a resend of the same call gets its result, and no key of
 //   this runtime's own runs is ever hit;
-// - what it may run: from a linked PC only a remote tool, never tools.find / tools.call, and only here – a `device` that
-//   names this PC is dropped, one naming another PC is refused (it never travels on);
+// - what it may run: from a linked PC only a remote tool; from another company every tool, tools.find too (22.12.2026: how its
+//   agent learns what this company has), and a name this company lacks gets this company's closest ones (registry.ts); never
+//   tools.call. It runs only here – a `device` that names this PC is dropped, one naming another PC is refused (it never
+//   travels on);
 // - its gate: first what only a guest passes – it names one of its agents, never the person or the system
 //   (security/tool-gate.ts gateForwarded; a device with agents off refused it before, in place – devices/comm-only.ts) –, then the
 //   gate every call passes, for that agent with this runtime's settings (tool-gate.ts gateToolCall, in the registry);
@@ -27,7 +29,7 @@ import { createHash } from 'node:crypto';
 import type { RuntimeServices } from '../contracts.ts';
 import type { ActionDescription, Guest, GuestCall, ToolContext, ToolDef, ToolOutput } from './types.ts';
 import { DEVICE_ARG } from './types.ts';
-import { META_TOOLS } from './core-sets.ts';
+import { CALL_TOOL } from './core-sets.ts';
 import { placePhone, resolveDevice, safeSelfId } from './placement.ts';
 import { gateForwarded } from '../security/tool-gate.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
@@ -62,21 +64,22 @@ function openRun(services: RuntimeServices, call: GuestCall, guest: Guest, agent
 }
 
 /** The context a guest call runs with: its agent, its guest run, this PC; a linked PC's call also its name (fromPc: what a
- *  linked PC's agent may not do here, e.g. files.search) and its chat and task, which are mine as well. */
+ *  linked PC's agent may not do here, e.g. files.search) and its chat and task, which are mine as well; another company's
+ *  the company's name (fromCompany: tools.find says how its agent runs a hit). */
 export function guestContext(services: RuntimeServices, call: GuestCall, guest: Guest, signal: AbortSignal): Omit<ToolContext, 'services'> {
   const agent = guestAgent(services, call, guest);
   const pc = guest.kind === 'pc';
   return {
     agent, runId: openRun(services, call, guest, agent.id), mode: call.mode ?? (pc ? 'computer' : 'general'), deviceId: safeSelfId(services), signal, status: () => undefined,
-    ...(pc ? { fromPc: guest.name, ...(call.conversationId ? { conversationId: call.conversationId } : {}), ...(call.taskId ? { taskId: call.taskId } : {}) } : {}),
+    ...(pc ? { fromPc: guest.name, ...(call.conversationId ? { conversationId: call.conversationId } : {}), ...(call.taskId ? { taskId: call.taskId } : {}) } : { fromCompany: guest.name }),
   };
 }
 
 /** What a guest may run here: the arguments without a `device` that names this PC, or why not (see the file header). */
 export function admit(services: RuntimeServices, tool: ToolDef | undefined, call: GuestCall, guest: Guest): { args: Record<string, unknown> } | { error: string } {
   if (guest.kind === 'pc' && !tool?.remote) return { error: `${call.name} does not run on another PC.` };
-  if (!tool) return { error: `This company has no tool "${call.name}".` };
-  if (META_TOOLS.includes(tool.name)) return { error: `Name the tool to run in this company, not ${tool.name}.` };
+  if (!tool) return { args: call.args }; // the pipeline refuses it with this company's closest names
+  if (tool.name === CALL_TOOL) return { error: `Name the tool to run in this company, not ${tool.name}.` };
   const { [DEVICE_ARG]: device, ...args } = call.args;
   if (device === undefined) return { args };
   if (tool.onPhone) { // the phone it names may hang off this PC only

@@ -8,13 +8,15 @@
 // first owns the port's loopback, the other one gets EADDRINUSE and takes another port. No probe beforehand
 // (a probe reserves nothing; two companies starting together raced past it). Where the system already
 // refuses the overlap (Linux), the 0.0.0.0 listener alone does it.
-// Owns: listen-with-fallback and that one remembered value.
+// 22.12.2026: a remembered port that is kept is no fallback – it was logged as "configured port busy" at every start of every
+// company beside the first. Only a port that was tried and found taken is one (reportPort, the peer listener's too).
+// Owns: listen-with-fallback, that one remembered value and what the log says of the choice.
 // Never: decides the bind host (settings do) or retries beyond a few short, bounded attempts.
 
 import type { Server } from 'node:http';
 import { createServer as createNet, type AddressInfo, type Server as NetServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { RuntimeServices } from '../contracts.ts';
+import type { Logger, RuntimeServices } from '../contracts.ts';
 import type { Settings } from '../../shared/model/system.ts';
 import { KvRepo } from '../store/kv.ts';
 import { loopbackOnly } from '../root/test-network.ts';
@@ -114,9 +116,9 @@ export function rememberPort(services: RuntimeServices, port: number): void {
  * Listens on `host` with the remembered fallback (when the default port is configured), the
  * configured port, then an ephemeral port, each held as listenHeld does. Every attempt uses a
  * fresh server from `create` (a failed server is discarded). A configured port of 0 means
- * "ephemeral" (tests) and is never remembered.
+ * "ephemeral" (tests) and is never remembered. `busy`: the ports that were tried and found taken.
  */
-export async function listenWithFallback(create: () => Server, host: string, configured: number, services: RuntimeServices, hooks?: ListenHooks): Promise<{ server: Server; port: number }> {
+export async function listenWithFallback(create: () => Server, host: string, configured: number, services: RuntimeServices, hooks?: ListenHooks): Promise<{ server: Server; port: number; busy: number[] }> {
   const remembered = configured > 0 ? rememberedPort(services) : undefined;
   // The remembered port first only for the default: a company that once found it taken keeps its own origin.
   const candidates = remembered && remembered !== configured
@@ -124,19 +126,27 @@ export async function listenWithFallback(create: () => Server, host: string, con
     : [configured];
   if (configured !== 0) candidates.push(0);
   let lastError: unknown;
+  const busy: number[] = [];
   for (const port of candidates) {
     const server = create();
     try {
       const chosen = await listenHeld(server, host, port, hooks);
       if (configured > 0 && chosen !== configured && chosen !== remembered) rememberPort(services, chosen);
-      return { server, port: chosen };
+      return { server, port: chosen, busy };
     } catch (error) {
       server.close();
       if (!isBusy(error)) throw error;
       lastError = error;
+      busy.push(port);
     }
   }
   throw lastError;
+}
+
+/** What the log says of the port `listener` got: a warning when one it tried was taken (the remembered one, and the configured one may be free), a line when it kept the one it chose before. */
+export function reportPort(log: Pick<Logger, 'info' | 'warn'>, listener: string, configured: number, { port, busy }: { port: number; busy: readonly number[] }): void {
+  if (busy.length) log.warn(`${listener} port busy; using ${port === configured ? 'the configured port' : 'another port'}`, { configured, busy, port });
+  else if (configured > 0 && port !== configured) log.info(`${listener} keeps the port it chose before`, { configured, port });
 }
 
 /**

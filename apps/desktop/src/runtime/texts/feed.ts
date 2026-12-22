@@ -43,6 +43,9 @@ export interface PullResult {
   tasks: string[];
 }
 
+/** GitHub has no signed file: nothing was published yet – or, once one was read here, it is gone (texts/service.ts tells the two apart). */
+export class NoFeedYet extends Error {}
+
 /** An answer's bytes; what is larger than `max` is not read to its end. */
 async function bytesOf(body: Response['body'], max: number): Promise<Buffer> {
   const parts: Uint8Array[] = [];
@@ -68,7 +71,7 @@ async function get(deps: FeedDeps, rel: string, max: number): Promise<Buffer> {
 export async function remoteManifest(deps: FeedDeps): Promise<{ manifest: Manifest & { serial: number }; key: string }> {
   // the manifest's base64 and the signature around it: half as much again
   const bytes = await get(deps, SIGNED_FILE, MAX_MANIFEST_BYTES * 1.5).catch((error: unknown) => {
-    throw error instanceof Error && error.message === 'HTTP 404' ? new Error('no signed texts on GitHub yet (HTTP 404)') : error;
+    throw error instanceof Error && error.message === 'HTTP 404' ? new NoFeedYet('no signed texts on GitHub yet (HTTP 404)') : error;
   });
   const { payload, key } = openFeed(bytes, deps.standards.keys);
   const manifest = parseManifest(JSON.parse(payload.toString('utf8')));
