@@ -45,6 +45,7 @@ for abi in "${abis[@]}"; do
     -c "$work/src/talloc-${TALLOC_VERSION}/talloc.c" -o "$build/talloc/talloc.o"
   "$tools/llvm-ar" rcs "$build/talloc/libtalloc.a" "$build/talloc/talloc.o"
   "$cc" -O2 -fno-emulated-tls -c "$here/tls_align.c" -o "$build/tls_align.o"
+  "$cc" -O2 -c "$here/signals.c" -o "$build/signals.o"
   # The flags go in through the environment: on make's command line they would replace the makefile's own += lines.
   # PROOT_UNBUNDLE_LOADER: the loader stays a file of its own (PROOT_LOADER names it at the start) – one that proot wrote out itself
   # could not be run on Android 10 and newer. -static: the same bytes run on a plain Linux too, so CI can try the arm64 build on an
@@ -52,7 +53,7 @@ for abi in "${abis[@]}"; do
   proot_make() {
     env CC="$cc" STRIP="$tools/llvm-strip" OBJCOPY="$tools/llvm-objcopy" OBJDUMP="$tools/llvm-objdump" CFLAGS="$1" \
       CPPFLAGS="-DARG_MAX=131072 -DVERSION=\\\"${PROOT_VERSION}\\\" -I$work/src/talloc-${TALLOC_VERSION}" \
-      LDFLAGS="-static $build/tls_align.o -L$build/talloc -Wl,-z,max-page-size=16384" LOADER_LDFLAGS="-Wl,-z,max-page-size=16384" \
+      LDFLAGS="-static $build/tls_align.o $build/signals.o -L$build/talloc -Wl,-z,max-page-size=16384" LOADER_LDFLAGS="-Wl,-z,max-page-size=16384" \
       make -s -C "$build/proot/src" V=0 PROOT_UNBUNDLE_LOADER=/not-set "${@:2}"
   }
   # This one file calls strcmp and memset without their header, which the compiler refuses; the source stays as it was released.

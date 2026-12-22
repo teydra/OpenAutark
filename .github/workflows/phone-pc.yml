@@ -47,7 +47,7 @@ jobs:
         run: |
           src=apps/android/app/src/phonepc/java/com/teydralab/autark/android/phonepc
           mkdir -p "$RUNNER_TEMP/classes"
-          "$JAVA_HOME_17_X64/bin/javac" --release 17 -d "$RUNNER_TEMP/classes" $src/TarGz.java $src/LinuxImage.java $src/LinuxCommand.java apps/android/test/phonepc/PhonePcTest.java
+          "$JAVA_HOME_17_X64/bin/javac" --release 17 -d "$RUNNER_TEMP/classes" $src/{TarGz,LinuxImage,LinuxCommand,LinuxFiles,LinuxFailure,LinuxHome}.java apps/android/test/phonepc/*.java
           "$JAVA_HOME_17_X64/bin/java" -cp "$RUNNER_TEMP/classes" com.teydralab.autark.android.phonepc.PhonePcTest
       - name: proot for both processors
         run: bash apps/android/native/proot/build.sh "$RUNNER_TEMP/proot"
