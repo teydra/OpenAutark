@@ -85,9 +85,14 @@ export interface DecisionService {
   available(): boolean;
 }
 
+/** How strong a model is, on the scales known for it: `smarts` (our judgement, 0–100) and `overall` (the model table's averaged benchmarks). */
+export interface Strength { smarts?: number; overall?: number }
+
 export interface ModelCatalog {
   list(): ModelInfo[];
   get(id: string): ModelInfo | undefined;
+  /** 2.1.172: a model's strength by its name, also of one no connection lists; a version without a benchmark yet has its predecessor's. */
+  strength?(model: string): Strength;
   refresh(options?: { force?: boolean }): Promise<void>;
 }
 

@@ -39,8 +39,7 @@ import { inTrustMode, isPersonScope } from '../../security/rpc-guard.ts';
 import { asCaller, callingAgent } from './provider-caller.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { awayAsk, openOnPc, registerSignIns } from './sign-ins.ts';
-import { SessionStore } from '../../agents/sessions.ts';
-import { MAIN_THREAD } from '../../../shared/model/origin.ts';
+import { nextTurnRoute } from '../../agents/route-ask.ts';
 import { personName } from '../../agents/publishing.ts';
 import { askModel, withdrawAsk } from '../../agents/model-ask.ts';
 import { homeElsewhere } from '../../devices/sync/home.ts';
@@ -412,19 +411,8 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     const o = input(params);
     const agent = ctx.services.org.get(id(o, 'agentId')) ?? notFound('Agent');
-    const mode = ctx.services.modes.get(optText(o, 'mode', { max: 80 }) ?? agent.mode);
-    const conversationId = optId(o, 'conversationId');
-    // RT5: like a turn (agents/turn-prepare.ts), a live session's model is what runs while nothing names one. `ignorePin`: without a chat the
-    // agent's own model does not answer. The answer is for the PC this connection is to – its accounts, its limits, its
-    // cooling-down plans; a turn that runs on another PC routes with that PC's own.
-    const ignorePin = optBool(o, 'ignorePin');
-    const { pin: _pin, ...unpinned } = agent.modelPolicy ?? {};
-    const live = conversationId || !ignorePin ? new SessionStore(ctx.services.db).newest(agent.id, MAIN_THREAD) : undefined;
-    return ctx.services.router.route({
-      agent: ignorePin && !conversationId ? { ...agent, modelPolicy: unpinned } : agent,
-      conversationId,
-      mode,
-      ...(live?.model ? { on: live.model } : {}),
-    });
+    // RT5: like a turn (agents/turn-prepare.ts), a live session's model is what runs while nothing names one. `ignorePin`: without a
+    // chat the agent's own model does not answer. 22.12.2026 (2.1.172): the PC the agent works on answers – its accounts, its limits.
+    return nextTurnRoute(ctx.services, { agentId: agent.id, conversationId: optId(o, 'conversationId'), mode: optText(o, 'mode', { max: 80 }), ignorePin: optBool(o, 'ignorePin') });
   });
 }

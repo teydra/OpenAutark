@@ -154,6 +154,29 @@ export class Priors {
     return this.data.scores?.[baseOf(model.slice(model.lastIndexOf('/') + 1))];
   }
 
+  /** How strong a model is (routing/stand-in.ts). A version the model table has no row for yet counts as its newest predecessor there: a new release is benchmarked weeks later. */
+  strengthOf(model: string): Strength {
+    const smarts = (this.forModel(model) ?? this.forNewer(model))?.smarts;
+    const overall = (this.scoresOf(model) ?? this.scoresBefore(model))?.overall;
+    return { ...(smarts !== undefined ? { smarts } : {}), ...(overall !== undefined ? { overall } : {}) };
+  }
+
+  /** The model table's row of the newest older version of the model's family. */
+  private scoresBefore(model: string): ModelScores | undefined {
+    const { key, version } = familyKey(model);
+    let before: { version: number[]; row: ModelScores } | undefined;
+    for (const entry of version.length && this.data.scores ? this.data.models : []) {
+      const stem = entry.match.replace(/\*$/, '');
+      if (stem.includes('*') || stem.includes(':')) continue;
+      const other = familyKey(stem);
+      if (other.key !== key || !other.version.length || compareVersions(other.version, version) >= 0) continue;
+      if (before && compareVersions(other.version, before.version) <= 0) continue;
+      const row = this.scoresOf(stem);
+      if (row) before = { version: other.version, row };
+    }
+    return before?.row;
+  }
+
   /** First entry whose pattern matches the provider model id (or `provider:model`). */
   forModel(model: string, id?: string): PriorEntry | undefined {
     const value = model.toLowerCase();
