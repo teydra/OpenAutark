@@ -3,7 +3,7 @@ description: "I open this when a step needs private input that is not text – a
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.77
 -->
 
 # Private taps and swipes: input recordings (Autark app)

@@ -7,6 +7,10 @@ metadata:
     - video
 ---
 
+<!--
+minApp: 0.3.77
+-->
+
 # Computer use on Windows
 
 ## Choosing the lane

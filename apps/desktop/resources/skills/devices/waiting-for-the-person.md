@@ -3,7 +3,7 @@ description: "I open this when I need the person's phone unlocked, an approval o
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.77
 -->
 
 # Waiting for the person without reopening the app
