@@ -9,7 +9,8 @@
 // PC and at phone width (lib/field/auto-height.ts; review of PR 920: no box scrolling inside the scrolling page).
 // 22.12.2026 (task 2.1.91): a field nobody typed in follows its text, whoever changed it; typed words are never replaced, and
 // saving them over a text that changed elsewhere meanwhile is the person's own choice, made under the field (Clash). A save
-// that fails keeps them in the field and says so there (Unsaved), or in a toast when the field is gone by then.
+// that fails keeps them in the field and says so there (Unsaved); once the field is gone it is sent again when the connection
+// is back, and a toast says what still failed. Saves of one field go out one after another, each over what the last one left.
 // Owns: these fields and their lock state. Never: decides which field is critical (security-model.ts) or holds a
 // value beyond the field being edited.
 
@@ -17,6 +18,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { TopicText } from '../../shared/api/methods-security-mode.ts';
 import { MAX_TOPIC_TEXT, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
 import { useAutoHeight, useFitOnWidth } from '../lib/field/auto-height.ts';
+import { connectionFailure } from '../lib/rpc-error.ts';
 import { rpc, RpcError } from '../lib/rpc.ts';
 import { Button } from '../lib/ui.tsx';
 import { setSecurityMode } from '../onboarding/security-mode.ts';
@@ -76,6 +78,8 @@ export function ModeRow(props: { mode: SecurityMode; editable: boolean; lockNote
 /** What a text field holds: `draft`, the text it was typed over (`base`), `clash`: a save met a text changed elsewhere, `failed`: a save did not go through. */
 interface Edit { draft: string; base: string; clash: boolean; failed: boolean }
 const untouched = (text: string): Edit => ({ draft: text, base: text, clash: false, failed: false });
+/** `draft` says what `text` says: a space at its end is no typed word. */
+const same = (text: string, draft: string): boolean => topicWrite({ text }, draft) === undefined;
 
 /** The text of now that a refused save brings (security.saveTopic 'conflict'); undefined for any other failure. */
 const newerText = (error: unknown): TopicText | undefined =>
@@ -131,18 +135,37 @@ export function TopicField(props: {
   const writable = props.editable && Boolean(text) && lock.state === 'open';
   // Whether something was typed decides, not where the focus is: a field only clicked into, or opened with "Edit", would keep the
   // old text and write it back on leaving. Typed words that stand in the text by now are saved (an answer that got lost).
-  useEffect(() => setEdit((at) => (at.base !== shown && (at.draft === at.base || at.draft === shown) ? untouched(shown) : at)), [shown]);
+  useEffect(() => setEdit((at) => (at.base === shown ? at : same(at.base, at.draft) ? untouched(shown)
+    : same(shown, at.draft) ? { ...untouched(shown), draft: at.draft } : at)), [shown]); // a space just typed stays under the fingers
   useEffect(() => { if (critical && lock.state === 'open') area.current?.focus(); }, [lock.state]);
   useAutoHeight(area, [draft], Infinity, true); // the whole text stands, also while typing; `rows` is the least height
   useFitOnWidth(area, Infinity, true);
 
+  /** The saves under way: `over` = what they were written over, `left` = the text the last of them left. */
+  const line = useRef({ waiting: 0, last: Promise.resolve() as Promise<unknown>, over: new Set<string>(), left: '' });
+  /** One save after the other: words typed on while the first was under way go over its text, not over the one before it. */
+  const send = (value: string | null, base: string): Promise<TopicText> => {
+    const at = line.current;
+    if (at.waiting++ === 0) at.over.clear();
+    const sent = at.last.then(async () => {
+      const call = () => rpc.call('security.saveTopic', { mode, topic, text: value, base: at.over.has(base) ? at.left : base });
+      const saved = await call().catch((error: unknown) => { // no field left to say it under: again once the connection is back (over the same text, so twice is once)
+        if (gone.current && connectionFailure(error) === 'lost') return call();
+        throw error;
+      });
+      at.over.add(base).add(at.left = saved.text);
+      return saved;
+    }).finally(() => { at.waiting--; });
+    at.last = sent.catch(() => undefined);
+    return sent;
+  };
   /**
    * Saves `value` over the text `base`. Refused because that changed meanwhile: typed words wait for the choice (Clash), a reset
-   * says so and shows the text. Failed otherwise: typed words stay as they are (Unsaved).
+   * says so and shows the text. Failed otherwise: typed words stay as they are and the field says so (Unsaved).
    */
   const write = async (value: string | null, base: string, reset = false) => {
     let newer: TopicText | undefined;
-    const saved = await run(() => rpc.call('security.saveTopic', { mode, topic, text: value, base }).catch((error: unknown) => {
+    const saved = await run(() => send(value, base).catch((error: unknown) => {
       newer = newerText(error);
       if (newer && !reset && !gone.current) return undefined; // said under the field, not as a failure
       throw error;
@@ -152,7 +175,7 @@ export function TopicField(props: {
     setEdit((at) => {
       if (at.draft !== draft) return saved ? { ...at, base: saved.text, clash: false, failed: false } : at; // typed on while it was saved
       if (newer && !reset) return { ...at, clash: true, failed: false };
-      return now ? untouched(now.text) : reset || at.clash ? at : { ...at, failed: true };
+      return now ? untouched(now.text) : at.clash || (reset && same(at.base, at.draft)) ? at : { ...at, failed: true };
     });
   };
   const leave = () => {

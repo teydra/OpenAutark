@@ -8,6 +8,7 @@ import { IMAGE_MAX, sendFeedback, type FeedbackTarget } from '../../shared/feedb
 import { closeFloating } from '../lib/back-layers.ts';
 import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 import { Outbox, pageStorage, type KeyValue } from '../lib/outbox.ts';
+import { deviceLabel } from '../lib/device-label.ts';
 import { bridge } from '../lib/platform.ts';
 import { isMobile, route } from '../lib/store.ts';
 import { consumeNative, hasNativePort, onNative, requestNativeShot, sendNative } from '../pwa/native-port.ts';
@@ -49,12 +50,6 @@ export const draftImage = signal<string | undefined>(undefined);
 function read(): string { try { return localStorage.getItem(DRAFT_KEY) ?? ''; } catch { return ''; } }
 effect(() => { try { localStorage.setItem(DRAFT_KEY, draftText.value); } catch { /* the draft lives while the page does */ } });
 
-/** Which device a report was written on. */
-export function deviceLabel(userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent): string {
-  const android = /AutarkAndroid\/([\w.+-]+)(?:\s*\(([^)]*)\))?/.exec(userAgent);
-  if (android) return ['Android app ' + android[1], android[2]].filter(Boolean).join(' · ');
-  return `${/Windows|Mac OS X|iPhone|iPad|Android|Linux/.exec(userAgent)?.[0] ?? 'unknown'} ${bridge ? 'app' : 'browser'}`;
-}
 
 let round: Promise<void> | null = null;
 let again = false;

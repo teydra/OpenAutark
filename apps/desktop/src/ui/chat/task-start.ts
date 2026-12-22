@@ -43,6 +43,9 @@ const quotedAuthor = (line: RoomLine | undefined): string | undefined => (line?.
 /** The message id a drawn start is found under in its room (tasks/jump.ts, MessageList.tsx). */
 export const startIdOf = (taskId: string): string => `start_${taskId}`;
 
+/** A jump to a part's start waits for the room's task while this window does not hold it yet: its row names the parts (3.1.32). */
+export const startOnItsWay = (messageId: string, roomTaskHeld: boolean): boolean => !roomTaskHeld && messageId.startsWith(startIdOf(''));
+
 /** How long after its task a person's words can be written and still be the request (tasks/quick.ts writes them right after the row). */
 const WITH_THE_TASK_MS = 60_000;
 

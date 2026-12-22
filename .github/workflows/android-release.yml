@@ -1,8 +1,11 @@
 # Owns: the two website APKs of Autark for Android (full and lite). One job builds them unsigned from the checked-out
 # commit (apps/android/build.ps1 -Release -Unsigned -Lite, the same packaging as a local release build). On a dispatch,
 # a second job behind the protected environment android-release signs exactly those files, writes their update feeds,
-# wipes the key and adds the four files straight to the unpublished draft of the tag. On a pull request the same signing
+# wipes the key and adds the five files straight to the unpublished draft of the tag. On a pull request the same signing
 # and checking scripts run with a throwaway key made on the spot, and nothing is written to any release.
+# Before that, a job on Linux makes what the APKs carry for the phone as a PC of its own (docs/PHONE_RUNTIME.md): proot from its hashed
+# sources and Autark's headless runtime. proot's licence wants its complete source offered beside every APK that carries it, so that
+# archive goes into the draft with them, from the same build: the notice inside each APK names its SHA-256.
 # Never: creates or publishes a release, changes a published one, keeps a signed APK in a (public) Actions artifact,
 # runs repository code, npm or Gradle in a job that holds the key or a write token, or writes SHA256SUMS.txt or
 # release.json (whoever completes the draft does).
@@ -26,6 +29,7 @@ on:
       - 'apps/desktop/package-lock.json'
       - 'apps/desktop/resources/feedback/**'
       - 'apps/desktop/scripts/**'
+      - 'apps/desktop/src/runtime/**'
       - 'apps/desktop/src/ui/tour/**'
   workflow_dispatch:
 
@@ -96,11 +100,57 @@ jobs:
           }
           "release_id=$($releases[0].id)", "version_code=$code", "version_name=$name" >> $env:GITHUB_OUTPUT
 
+  phonepc:
+    name: Build the phone's Linux part
+    needs: preflight
+    if: ${{ !cancelled() && (needs.preflight.result == 'success' || (github.event_name == 'pull_request' && needs.preflight.result == 'skipped')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      parts_sha256: ${{ steps.pack.outputs.parts_sha256 }}
+      source_sha256: ${{ steps.pack.outputs.source_sha256 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          package-manager-cache: false # no cache feeds a release
+      - name: Require the tagged commit to be on main
+        if: github.event_name == 'workflow_dispatch'
+        run: node apps/desktop/scripts/require-main-ancestor.mjs --tag "$GITHUB_REF_NAME"
+      - name: proot from its hashed sources
+        run: |
+          ndk="$(sed -n 's/^NDK_VERSION=\([0-9.]*\).*/\1/p' apps/android/native/proot/build.sh)" # the one place that names it
+          [ -d "$ANDROID_HOME/ndk/$ndk" ] || (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" >/dev/null
+          bash apps/android/native/proot/build.sh "$RUNNER_TEMP/proot"
+      - name: The headless runtime
+        working-directory: apps/desktop
+        run: npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli && node scripts/runtime-tarball.mjs
+      - id: pack
+        name: Lay out what the APKs carry, with the hashes
+        run: |
+          bash apps/android/native/pack.sh "$RUNNER_TEMP/proot" apps/desktop/dist/autark-runtime-linux-x64.tar.gz
+          out="$RUNNER_TEMP/out"; mkdir "$out"
+          tar --sort=name --owner=0 --group=0 --numeric-owner -C apps/android/app/build/generated -cf "$out/phonepc.tar" phonepc
+          cp "$RUNNER_TEMP/proot/autark-android-proot-source.tar.gz" "$out/"
+          echo "parts_sha256=$(sha256sum "$out/phonepc.tar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "source_sha256=$(sha256sum "$out/autark-android-proot-source.tar.gz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-phonepc
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 3
+
   build:
     name: Build the unsigned APKs
-    needs: preflight
+    needs: [preflight, phonepc]
     # A pull request skips the preflight and still builds; a dispatch builds only after the preflight passed.
-    if: ${{ !cancelled() && (needs.preflight.result == 'success' || (github.event_name == 'pull_request' && needs.preflight.result == 'skipped')) }}
+    if: ${{ !cancelled() && needs.phonepc.result == 'success' && (needs.preflight.result == 'success' || (github.event_name == 'pull_request' && needs.preflight.result == 'skipped')) }}
     runs-on: windows-2025
     timeout-minutes: 40
     permissions:
@@ -108,6 +158,7 @@ jobs:
     outputs:
       full_sha256: ${{ steps.stage.outputs.full_sha256 }}
       lite_sha256: ${{ steps.stage.outputs.lite_sha256 }}
+      source_sha256: ${{ needs.phonepc.outputs.source_sha256 }}
       version_code: ${{ steps.stage.outputs.version_code }}
       version_name: ${{ steps.stage.outputs.version_name }}
     steps:
@@ -149,7 +200,7 @@ jobs:
       - name: Resolve the libraries the host tests read from Gradle's cache
         shell: pwsh
         run: ./apps/android/gradlew.bat -p apps/android :app:compileSiteReleaseJavaWithJavac --no-daemon --max-workers=1
-      - name: Verify the shared-file permission stays out of both Play manifests
+      - name: Verify the shared-file permission and the phone as a PC stay out of both Play manifests
         if: github.event_name == 'pull_request'
         shell: pwsh
         run: |
@@ -164,7 +215,24 @@ jobs:
             if (-not $manifest -or $manifest -match 'MANAGE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|FilesDisclosure|requestLegacyExternalStorage') {
               throw "Shared-file access leaked into $variant."
             }
+            if ($manifest -match 'phonepc|SPECIAL_USE') { throw "The phone as a PC leaked into $variant." }
           }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: android-phonepc
+          path: ${{ runner.temp }}/phonepc
+      - name: Put the phone's Linux part where the build takes it
+        shell: pwsh
+        env:
+          PARTS_SHA256: ${{ needs.phonepc.outputs.parts_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $parts = Join-Path $env:RUNNER_TEMP 'phonepc/phonepc.tar'
+          $actual = (Get-FileHash -LiteralPath $parts -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($env:PARTS_SHA256 -cnotmatch '^[0-9a-f]{64}$' -or $actual -cne $env:PARTS_SHA256) { throw 'phonepc.tar is not the file the Linux job made.' }
+          $to = (New-Item -ItemType Directory -Force -Path 'apps/android/app/build/generated').FullName
+          & "$env:SystemRoot\System32\tar.exe" -xf $parts -C $to
+          if ($LASTEXITCODE) { throw 'phonepc.tar could not be unpacked.' }
       - name: Host tests, interface, both website APKs without a key
         shell: pwsh
         run: pwsh -NoProfile -NonInteractive -File apps/android/build.ps1 -Release -Unsigned -Lite
@@ -180,6 +248,7 @@ jobs:
             Copy-Item -LiteralPath (Join-Path 'apps/android/app/build/outputs/apk/release' $files[$key]) -Destination $target
             "$key=$((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           }
+          Copy-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'phonepc/autark-android-proot-source.tar.gz') -Destination $staged
           $gradle = Get-Content -LiteralPath apps/android/app/build.gradle -Raw
           if ($gradle -cnotmatch '(?m)^\s*versionCode = (\d+)\s*$') { throw 'versionCode not found in build.gradle.' }
           "VERSION_CODE=$($Matches[1])" >> $env:GITHUB_ENV
@@ -198,6 +267,7 @@ jobs:
           $apksigner = Join-Path $tools ($IsWindows ? 'apksigner.bat' : 'apksigner')
           $zipalign = Join-Path $tools ($IsWindows ? 'zipalign.exe' : 'zipalign')
           Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $source = (Get-FileHash -LiteralPath (Join-Path $env:RUNNER_TEMP 'unsigned/autark-android-proot-source.tar.gz') -Algorithm SHA256).Hash.ToLowerInvariant()
           foreach ($lite in $false, $true) {
             $name = $lite ? 'autark-android-lite-unsigned.apk' : 'autark-android-unsigned.apk'
             $apk = Join-Path $env:RUNNER_TEMP 'unsigned' $name
@@ -214,10 +284,19 @@ jobs:
               if ($manifest -match 'BIND_ACCESSIBILITY_SERVICE|accessibilityservice|UseService|UseDisclosure') { throw "$name declares phone use." }
             } elseif (-not ($manifest -cmatch 'BIND_ACCESSIBILITY_SERVICE')) { throw "$name lacks phone use." }
             $zip = [IO.Compression.ZipFile]::OpenRead($apk)
-            try { $entries = @($zip.Entries.FullName) } finally { $zip.Dispose() }
-            foreach ($asset in 'assets/ui/index.html', 'assets/ui/ui.json', 'assets/usage/receiver.json') {
+            try {
+              $entries = @($zip.Entries.FullName)
+              $notice = $zip.GetEntry('assets/phonepc/licenses/NOTICE.txt')
+              if (-not $notice) { throw "$name carries no notice for proot." }
+              $reader = [IO.StreamReader]::new($notice.Open())
+              try { $words = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            } finally { $zip.Dispose() }
+            foreach ($asset in 'assets/ui/index.html', 'assets/ui/ui.json', 'assets/usage/receiver.json', 'assets/phonepc/autark-runtime.tgz', 'lib/arm64-v8a/libproot.so', 'lib/x86_64/libproot.so', 'lib/armeabi-v7a/libnone.so') {
               if ($entries -cnotcontains $asset) { throw "$name lacks $asset." }
             }
+            # GPL-3.0, section 6: the source beside the APK is the one its programs were built from.
+            if (-not $words.Contains("SHA-256 $source")) { throw "The notice in $name names another source archive than the one beside it." }
+            if (($entries -clike 'assets/phonepc/tools/*') -or ($manifest -cmatch 'TestShellService')) { throw "$name carries the emulator test's way in." }
             & $zipalign -c -P 16 4 $apk
             if ($LASTEXITCODE) { throw "$name is not zip-aligned." }
             & $apksigner verify $apk *> $null
@@ -228,7 +307,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: android-unsigned
-          path: ${{ runner.temp }}/unsigned/*.apk
+          path: ${{ runner.temp }}/unsigned/*
           if-no-files-found: error
           retention-days: 3
 
@@ -255,9 +334,10 @@ jobs:
         env:
           FULL_SHA256: ${{ needs.build.outputs.full_sha256 }}
           LITE_SHA256: ${{ needs.build.outputs.lite_sha256 }}
+          SOURCE_SHA256: ${{ needs.build.outputs.source_sha256 }}
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($pair in @(@{ file = 'autark-android-unsigned.apk'; sha = $env:FULL_SHA256 }, @{ file = 'autark-android-lite-unsigned.apk'; sha = $env:LITE_SHA256 })) {
+          foreach ($pair in @(@{ file = 'autark-android-unsigned.apk'; sha = $env:FULL_SHA256 }, @{ file = 'autark-android-lite-unsigned.apk'; sha = $env:LITE_SHA256 }, @{ file = 'autark-android-proot-source.tar.gz'; sha = $env:SOURCE_SHA256 })) {
             $actual = (Get-FileHash -LiteralPath (Join-Path $env:RUNNER_TEMP 'unsigned' $pair.file) -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($pair.sha -cnotmatch '^[0-9a-f]{64}$' -or $actual -cne $pair.sha) { throw "$($pair.file) is not the file the build job hashed." }
           }
@@ -396,9 +476,9 @@ jobs:
           if ($object.type -cne 'commit' -or $object.sha -cne $env:GITHUB_SHA) { throw "Tag $tag moved; nothing uploaded." }
           $releases = @(gh api --paginate "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == `"$tag`") | {id, draft}" | ForEach-Object { $_ | ConvertFrom-Json })
           if ($releases.Count -ne 1 -or $releases[0].draft -ne $true -or "$($releases[0].id)" -cne $env:RELEASE_ID) { throw "The draft of $tag changed or is published; nothing uploaded." }
-          # APKs first: a feed never names a file the draft does not hold yet.
+          # APKs first: a feed never names a file the draft does not hold yet. Before them the source their proot was built from.
           $files = 'autark-android.apk', 'autark-android-lite.apk', 'latest-android.json', 'latest-android-lite.json'
-          $paths = @($files | ForEach-Object { Join-Path $env:RUNNER_TEMP 'signed' $_ })
+          $paths = @(Join-Path $env:RUNNER_TEMP 'unsigned' 'autark-android-proot-source.tar.gz') + @($files | ForEach-Object { Join-Path $env:RUNNER_TEMP 'signed' $_ })
           gh release upload $tag --repo $repo --clobber @paths
           $assets = @(gh api --paginate "repos/$repo/releases/$env:RELEASE_ID/assets?per_page=100" --jq '.[] | {name, digest}' | ForEach-Object { $_ | ConvertFrom-Json })
           foreach ($path in $paths) {

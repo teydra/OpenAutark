@@ -112,9 +112,10 @@ test('macOS, Linux: a program started by its bare name (codex from Homebrew) is 
 });
 
 test('macOS: ps names the start, lsof the file; a list without the whole answer of lsof counts as running', async () => {
-  const comm = '    1 /sbin/launchd\n  700 codex\n  701 /old/2.1.0/bin/claude.exe\n';
-  const command = '    1 /sbin/launchd\n  700 codex exec\n  701 /old/2.1.0/bin/claude.exe -p\n';
-  const whole = `p700\nftxt\nn/opt/codex/bin/codex\nftxt\nn/usr/lib/dyld\np${process.pid}\nftxt\nn/usr/local/bin/node\n`;
+  const other = process.pid + 1; // never this runtime's own: a fixed 700 was, once in CI (22.12.2026)
+  const comm = `    1 /sbin/launchd\n  ${other} codex\n  ${other + 1} /old/2.1.0/bin/claude.exe\n`;
+  const command = `    1 /sbin/launchd\n  ${other} codex exec\n  ${other + 1} /old/2.1.0/bin/claude.exe -p\n`;
+  const whole = `p${other}\nftxt\nn/opt/codex/bin/codex\nftxt\nn/usr/lib/dyld\np${process.pid}\nftxt\nn/usr/local/bin/node\n`;
   const mac = (lsof: string, code = 0) => {
     const { spawn, calls } = fakeSpawn((call: SpawnCall) => {
       setImmediate(() => {
@@ -134,7 +135,7 @@ test('macOS: ps names the start, lsof the file; a list without the whole answer 
   for (const call of calls) assert.deepEqual({ ...call.options.env }, { ...rest, LC_ALL: 'en_US.UTF-8' }, 'a folder "Jörg" stays readable');
   assert.equal(await mac(whole, 1).running(['/opt/other']), false, 'exit 1: one process it could not tell about');
   assert.equal(await mac('', 1).running(['/opt/other']), true, 'no answer');
-  assert.equal(await mac('p700\nftxt\nn/opt/codex/bin/codex\n').running(['/opt/other']), true, 'not even this runtime in it');
+  assert.equal(await mac(`p${other}\nftxt\nn/opt/codex/bin/codex\n`).running(['/opt/other']), true, 'not even this runtime in it');
   assert.equal(await mac(whole, 2).running(['/opt/other']), true, 'failed');
 });
 

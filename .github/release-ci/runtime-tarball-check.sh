@@ -40,7 +40,8 @@ port=$(json "$work/o1" port); token=$(json "$work/o1" token)
 [ "$(rpc "$port" "$token")" = 200 ] || fail 'RPC with the person token failed'
 node --input-type=module -e "const p=await import(process.argv[1]); if (typeof p.getDocument !== 'function') process.exit(1)" \
   "$work/plain/autark-runtime/node_modules/pdfjs-dist/legacy/build/pdf.mjs" || fail 'pdf.js does not load'
-echo "ok: port $port, RPC 401 without and 200 with the token, pdf.js loads"
+(cd plain/autark-runtime && node -e "require('qrcode').toDataURL('x').then((url) => process.exit(url.startsWith('data:image/png') ? 0 : 1), () => process.exit(1))") || fail 'qrcode does not load'
+echo "ok: port $port, RPC 401 without and 200 with the token, pdf.js and qrcode load"
 
 echo '== install-runtime.sh: install, start with a join code, restart, refuse a wrong hash'
 export HOME=$work/home; mkdir -p "$HOME"

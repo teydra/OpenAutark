@@ -38,8 +38,15 @@ export async function submitAnswer(target: AskTarget, answer: unknown): Promise<
   const clientId = newId('up');
   const task = target.kind === 'task' ? await rpc.call('tasks.finish', { id: target.taskId, answer, clientId })
     : (await rpc.call('blocks.answer', { messageId: target.messageId, blockIndex: target.blockIndex, answer, clientId })).task;
-  if (!task || !isFinished(task.status) || task.result?.answer !== undefined) return undefined;
-  return task.result?.summary || (task.status === 'dropped' ? 'Dropped' : 'Done');
+  return task && isFinished(task.status) && task.result?.answer === undefined ? standing(task) : undefined;
+}
+
+type Ended = Pick<Task, 'status' | 'result'>;
+const standing = (task: Ended): string => task.result?.summary || (task.status === 'dropped' ? 'Dropped' : 'Done');
+
+/** The same for a plain to-do's one "Done", which carries no answer: what stands when it was over before the tap. */
+export function overBefore(task: Ended): string | undefined {
+  return isFinished(task.status) && (task.status === 'dropped' || task.result?.verification !== 'reported_by_human') ? standing(task) : undefined;
 }
 
 /**

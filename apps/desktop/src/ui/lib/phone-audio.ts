@@ -11,6 +11,7 @@ import { isAndroidApp } from '../pwa/native.ts';
 import { hasNativePort, nativeCan, onNative, sendNative } from '../pwa/native-port.ts';
 import type { Microphone } from './microphone.ts';
 import { PCM_RATE } from './pcm.ts';
+import { noteMicrophone } from './spoken-from.ts';
 import { pushToast } from './toasts.ts';
 
 /** The phone's switch as the app last said it. */
@@ -121,6 +122,7 @@ export function openPhoneMix(onSamples: DictationSamples, own: (() => Promise<Pi
     mine('mix.started', (msg) => {
       if (answered) return;
       answered = true;
+      noteMicrophone(typeof msg.mic === 'string' ? msg.mic : undefined); // the app's name for it, never the last take's
       if (typeof msg.problem === 'string' && msg.problem) port.notice(msg.problem);
       resolve({ close });
     });
