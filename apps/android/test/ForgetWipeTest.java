@@ -114,7 +114,7 @@ public final class ForgetWipeTest {
 
         String forget = between(main, "private void forgetCurrent(", "private void reopen()");
         check(forget.contains("PhoneWeb.forgetOrigin(web, gone, companies.size() == 0)") && forget.indexOf("leaveWeb()") < forget.indexOf("PhoneWeb.forgetOrigin("), "the origin's IndexedDB still goes natively, after the page left");
-        check(forget.contains("boolean kept = forgetKept(this, gone, journal(this), companies, company);") && forget.contains("boolean saved = companies.removeNow(company);"), "what it kept and the pairing go");
+        check(forget.contains("boolean kept = forgetKept(this, gone, journal(this), companies, company, true);") && forget.contains("boolean saved = companies.removeNow(company);"), "what it kept and the pairing go");
         check(!forget.contains("companies.remove(company)"), "B2: the pairing goes with removeNow (commit), never remove (apply) – a process ending between would bring the company back");
         check(forget.indexOf("companies.removeNow(") < forget.indexOf("PhoneWeb.forgetOrigin("), "B1: the gate cookie decision is taken on the list without the forgotten company");
         check(forget.contains("journal(this).endedWhen(saved, kept, company, gone, revoked, wiped)") && forget.indexOf("companies.removeNow(") < forget.indexOf("journal(this).endedWhen(") && forget.indexOf("forgetKept(") < forget.indexOf("journal(this).endedWhen(") && !forget.contains(").ended("), "B2: the journal ends only once the removal is on the disk");
@@ -123,7 +123,7 @@ public final class ForgetWipeTest {
         String kept = between(main, "private static boolean forgetKept(", "private static void forgetNative(");
         check(kept.contains("UseService.forgetDraft(context, gone)"), "the bubble's draft and its outbox entries for that origin go with the company");
         check(kept.contains("CaptureFiles.clear(context)") && between(capture, "static void clear(", "private static File dir(").contains("file.delete()"), "captures not uploaded yet go");
-        check(kept.contains("AppNotices.clear(context)") && kept.contains("ShareIn.clear()"), "its notices and a pending share go");
+        check(kept.contains("AppNotices.clear(context)") && kept.contains("if (front) ShareIn.clear();") && kept.indexOf("if (front) {") < kept.indexOf("CaptureFiles.clear(context)"), "its notices and a pending share go – only with the company on screen, else they are another one's (2.1.118)");
         check(kept.contains("ForgetTargets.dropNow(new ForgetTargets.Bubble()") && kept.contains("bubble.getAll().keySet()") && kept.contains("}, journal, rows, company)") && !kept.contains("isTargetKey"), "N5: the bubble's recipients of the forgotten company only – another company's target stays");
 
         check(kept.contains("private static boolean forgetKept(") && kept.contains("return drop.commit();") && !kept.contains("drop.apply()") && !kept.contains(".apply()"), "N5 commit order: the bubble's recipient removal is a commit, never an apply – the journal ends only after it");
@@ -133,8 +133,8 @@ public final class ForgetWipeTest {
         check(putNow.contains("DiskCommit.next(prefs.getString(DiskCommit.KEY, null))") && putNow.contains("edit.putString(DiskCommit.KEY, sync)"),
                 "N5 retry: the pairing's commit carries DiskCommit's real change as well");
         String detached = between(main, "private static void forgetNative(", "private void forgetNote()");
-        check(detached.contains("company.equals(link.company)) { link.stop(app); link = null; }"), "without a screen: the company's link ends");
-        check(detached.contains("boolean kept = forgetKept(app, gone, journal(app), rows, company);") && detached.contains("boolean saved = rows.removeNow(company);") && detached.indexOf("Companies rows =") < detached.indexOf("forgetKept("), "without a screen: what it kept and its pairing go (the list is read first: the other companies' devices decide what stays)");
+        check(detached.contains("boolean linked = link != null && company.equals(link.company);") && detached.contains("if (linked) { link.stop(app); link = null; }"), "without a screen: the company's link ends");
+        check(detached.contains("boolean kept = forgetKept(app, gone, journal(app), rows, company, linked || rows.currentId() == null || company.equals(rows.currentId()));") && detached.contains("boolean saved = rows.removeNow(company);") && detached.indexOf("Companies rows =") < detached.indexOf("forgetKept("), "without a screen: what it kept and its pairing go (the list is read first: the other companies' devices decide what stays)");
         check(!detached.contains("rows.remove(company)"), "B2 without a screen: removeNow (commit), never remove (apply)");
         check(detached.contains("PhoneWeb.forgetOriginStorage(gone, rows.size() == 0)") && detached.indexOf("rows.removeNow(") < detached.indexOf("PhoneWeb.forgetOriginStorage("), "B1 without a screen: its IndexedDB goes, the shared gate cookie only when no company is left");
         check(detached.contains("journal(app).endedWhen(saved, kept, company, gone, revoked, wiped)") && detached.indexOf("rows.removeNow(") < detached.indexOf("journal(app).endedWhen(") && detached.indexOf("forgetKept(") < detached.indexOf("journal(app).endedWhen(") && !detached.contains(").ended("), "B2 without a screen: the journal ends only once the removal is on the disk; the unproven page storage stays in it");
