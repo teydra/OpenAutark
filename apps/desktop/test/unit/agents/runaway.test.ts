@@ -6,6 +6,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { GRACE_MS, RunawayGuard, WARNING_MS } from '../../../src/runtime/agents/runaway.ts';
+import { heavyFrom } from '../../../src/runtime/system/pc-memory.ts';
 import { commandsOf, type HeavyCommand, type UsageRow } from '../../../src/runtime/system/pc-usage.ts';
 
 const MIB = 1024 ** 2;
@@ -53,6 +54,18 @@ test('the turn that runs the command hears it first; still that big half a minut
   await f.later(GRACE_MS);
   assert.deepEqual([f.ended, f.told.map((line) => line.runId)], [[[777, 778]], ['run_a', 'run_a']]);
   assert.match(f.told[1]!.text, /^Autark ended a command/);
+});
+
+test('22.12.2026, 12:19: a pwsh that read a 180 MB file as text held 2.5 GB while Windows ran out of commit – below half the budget, and it ends all the same', async () => {
+  const f = guarded([...BASE, row(777, 50, 'pwsh.exe', 2560)]);
+  await f.later(0);
+  assert.match(f.told[0]!.text, /holds a lot of it: pwsh.* \(2\.5 GB\), process 777/);
+  await f.later(GRACE_MS);
+  assert.deepEqual(f.ended, [[777]]);
+  const build = guarded([...BASE, row(777, 50, 'pwsh.exe', 60), row(778, 777, 'node.exe', 1300)]);
+  await build.later(0);
+  await build.later(GRACE_MS);
+  assert.deepEqual([build.told, build.ended], [[], []], 'a type check of 1.3 GB goes on');
 });
 
 test('the grace never shrinks: a measurement sooner than that, by this company or another, ends nothing and does not start it again', async () => {
@@ -131,7 +144,7 @@ test('what the ledger says is never trusted: another company\'s process is not t
   assert.deepEqual(f.ended, []);
 });
 
-test('nothing ends while memory is not critical, the command is smaller than half the budget or another one took its place', async () => {
+test('nothing ends while memory is not critical, the command is no longer heavy or another one took its place', async () => {
   const f = guarded();
   const command = f.seen.find((one) => one.pid === 777)!;
   f.state.critical = false;
@@ -140,7 +153,7 @@ test('nothing ends while memory is not critical, the command is smaller than hal
   assert.deepEqual(f.told, [], 'a big build on a PC with room is nobody\'s trouble');
   f.state.critical = true;
   await f.later(GRACE_MS);
-  await f.later(GRACE_MS, [{ ...command, bytes: BUDGET / 2 - 1 }]); // it shrank
+  await f.later(GRACE_MS, [{ ...command, bytes: heavyFrom(BUDGET) - 1 }]); // it shrank
   await f.later(GRACE_MS);
   await f.later(GRACE_MS, [{ ...command, pid: 779, created: 779 }]);
   f.state.critical = false;

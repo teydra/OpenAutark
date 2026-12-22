@@ -1,5 +1,6 @@
 // A command that takes the PC down (18.12.2026, the memory budget): one program an agent started – a build, a test run, a
-// script in a loop – holds more than half of what all of Autark may hold (system/pc-memory.ts budget) while memory is critical.
+// script in a loop, a huge file read as text – holds a large share of what all of Autark may hold (system/pc-memory.ts heavyFrom)
+// while memory is critical.
 // Windows then refuses allocations and every program dies, the turn with it, so the command goes instead:
 // - a command is what the shell tool runs (system/shell-job.ts) or a shell below an engine that carries a turn. An App's server,
 //   a sign-in and any other process of the runtime is none, also behind `cmd /c` or npx, nor is anything below it;
@@ -13,6 +14,7 @@
 
 import { commandsOf, processesOf, type HeavyCommand, type UsageRow } from '../system/pc-usage.ts';
 import { appText, type MemoryReadings } from '../system/memory-reading.ts';
+import { heavyFrom } from '../system/pc-memory.ts';
 import { CRITICAL_BYTES } from './dispatch-memory.ts';
 
 /** The turn has at least this long to end the command itself … */
@@ -73,7 +75,7 @@ export class RunawayGuard {
     if (!command) return;
     this.told = { pid: command.pid, created: command.created, at: this.deps.now() };
     this.deps.warn('a command takes the memory of this PC', { ...command });
-    await this.tell(command, `This PC is almost out of memory, and a command a turn of mine started takes most of what Autark may use: ${nameOf(command)}. If it is mine, I end it or make it smaller now. Autark ends it in about a minute if it is still that big; my turn goes on.`);
+    await this.tell(command, `This PC is almost out of memory, and a command a turn of mine started holds a lot of it: ${nameOf(command)}. If it is mine, I end it or make it smaller now. Autark ends it in about a minute if it is still that big; my turn goes on.`);
   }
 
   private async end(seen: HeavyCommand, budget: number): Promise<void> {
@@ -91,9 +93,9 @@ export class RunawayGuard {
     } finally { this.ending = false; }
   }
 
-  /** The commands of this runtime's turns that take at least half the budget while memory is critical, biggest first. */
+  /** The heavy commands of this runtime's turns while memory is critical, biggest first. */
   private heavy(found: readonly HeavyCommand[], budget: number): HeavyCommand[] {
-    const big = found.filter((one) => one.runtime === this.deps.runtime && one.bytes >= budget / 2);
+    const big = found.filter((one) => one.runtime === this.deps.runtime && one.bytes >= heavyFrom(budget));
     if (!big.length || !this.deps.critical()) return [];
     const shells = this.deps.shells();
     const engines = new Set(this.deps.leases().flatMap((lease) => (lease.turn && lease.pid ? [lease.pid] : [])));

@@ -41,6 +41,12 @@ export function budgetOf(total: number): number {
   return Math.max(MEMORY_LEAST_GB * GIB, total / 2);
 }
 
+/**
+ * A command that holds this much alone may be the one that takes the PC down (agents/runaway.ts). It was half the budget until
+ * 22.12.2026: 3 GB on a 12 GB PC, where two commands of 2.1 and 2.5 GB used up Windows' commit unseen and Autark's runtime died.
+ */
+export const heavyFrom = (budget: number): number => budget / 4;
+
 export interface PcLook { turns: number[]; use?: { bytes: number; ageMs: number; budget: number } }
 
 /** What a company's turn gate asks and tells here (agents/dispatch-memory.ts). Ages, not times: each gate has its own clock. */
@@ -73,7 +79,7 @@ export interface PcMemoryDeps {
   inUse: () => number | undefined;
   /** What the companies with these runtimes hold (pc-usage.ts usageOf). */
   measure: (runtimes: number[]) => Promise<PcUsage | undefined>;
-  /** A new measurement: what below this runtime may be a command of at least half the budget (also none). */
+  /** A new measurement: what below this runtime may be a heavy command (heavyFrom; also none). */
   onHeavy?: (heavy: HeavyCommand[], budget: number) => void;
 }
 
@@ -166,7 +172,7 @@ export class PcMemory implements PcTurns {
     if (now - Math.max(used?.at ?? -Infinity, this.listedAt) < every) return; // listedAt: a failed try counts too
     void this.alone(async () => {
       const usage = await this.deps.measure([this.own.pid, ...others.map((entry) => entry.pid)]);
-      if (usage) this.own.used = { bytes: usage.bytes, heavy: usage.heavy.filter((one) => one.bytes >= budget / 2), at: this.deps.now() };
+      if (usage) this.own.used = { bytes: usage.bytes, heavy: usage.heavy.filter((one) => one.bytes >= heavyFrom(budget)), at: this.deps.now() };
       return usage;
     });
   }
