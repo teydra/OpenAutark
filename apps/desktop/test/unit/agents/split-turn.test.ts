@@ -175,7 +175,7 @@ test('the volatile split section is there; the agent\'s own turn has none', asyn
   const volatile = h.inputs[0].system.volatile;
   // B-083: design/principle.md "Ultra PART" with the piece and the whole filled in – no bans.
   assert.match(volatile, /## My part #2 of 3\nThis turn is a part of me that owns .?Middle section.? \(the whole: Cut the launch video\); my origin and my other parts carry the rest\./);
-  assert.match(volatile, /I tell them as soon as I see it \(`agents\.split_tell`\)\. My last words go back to my origin on their own: finished, with what shows it, or not finished, with what is missing\. What a chat should see now I post there myself\./);
+  assert.match(volatile, /I tell them as soon as I see it \(`agents\.split_tell`\)\. My result goes back to my origin the moment I end, also while my other parts still work: finished, with what shows it, or not finished, with what is missing\. My last step is `agents\.split_tell` \{to: "origin", end, text\}: .* What a chat should see now I post there myself\./);
   assert.match(volatile, /My other parts: #1 Intro; #3 Outro\./);
   assert.doesNotMatch(volatile, /I post nothing in chats|main self|Splitting again/);
   assert.match(volatile, /so I keep to the files of my part/);

@@ -77,16 +77,17 @@ test('compacting does not hold a part that says it finished, or that did more af
   assert.ok(end && 'unfinished' in end, 'the last turn it may have ends it, not finished');
 });
 
-test('a part that failed reaches its origin at once while its siblings work; the rest comes together', () => {
+test('a part that failed wakes its origin at once while its siblings work; a quiet one that ended comes with it', () => {
   const w = world();
   splitAndEnd(w, [part('A'), part('B'), part('C')]);
   const [a, b, c] = w.lanes.started;
   w.lanes.end(b, 'done', { answer: 'B is done' });
-  assert.equal(wakes(w).length, 0, 'a quiet part that finished waits for the others');
+  assert.equal(wakes(w).length, 0, 'a quiet part that finished wakes nobody');
   w.lanes.end(a, 'failed', { error: 'Not finished: the server refuses my key.' });
   assert.equal(wakes(w).length, 1);
   const early = w.splits.pendingResults('ag_ava', CHAT)!;
-  assert.deepEqual(early.splitIds, [a]);
+  assert.deepEqual(early.splitIds, [a, b]);
+  assert.match(early.text, /B is done/);
   assert.match(early.text, /Not finished: the server refuses my key\./);
   assert.equal(split(w, c).status, 'running');
 });

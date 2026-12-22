@@ -4,8 +4,10 @@
 //                  by itself; its origin decides (agents.split_tell, a new part, or it takes the rest over);
 //   goes on      – compacting was the last thing it did: it wrote a handover to work on from, so its next turn starts
 //                  from that. Last words that open with "Finished" end it all the same. GOES_ON turns at most.
-// And which ends reach the origin while the siblings still work (comesAtOnce): a part marked notify, one that failed, one
-// that somebody else stopped. What the origin stopped itself is no news to it.
+// And which ends wake the origin while the siblings still work (comesAtOnce): a part that chose so as it ended itself
+// (agents.split_tell {to: "origin", end: "wake"}) or that its origin marked notify and that chose nothing else, one that
+// failed, one that somebody else stopped. What the origin stopped itself is no news to it. Every other end is quiet: its
+// result lies ready for the origin's next step or turn, whatever that turn is about (gather.ts).
 // Owns: those rules. Never: a row, a wake or a turn (runner.ts, gather.ts, reconcile.ts and agents/split-turn.ts act on them).
 
 import type { RunJournal } from '../contracts.ts';
@@ -24,7 +26,7 @@ export const GOES_ON = 20;
 const TOO_OFTEN = `Not finished: it ended ${GOES_ON} turns with a compaction and no result.`;
 const REASON_CHARS = 300;
 
-/** Does this part's end reach its origin at once, while its siblings still work? */
+/** Does this part's end wake its origin, while its siblings still work? `notify`: its origin's wish, or – once it ended itself – its own choice. */
 export function comesAtOnce(split: Pick<Split, 'notify' | 'status' | 'error'>): boolean {
   return split.notify === true || split.status === 'failed' || (split.status === 'stopped' && split.error !== SELF_STOPPED);
 }

@@ -28,7 +28,8 @@ test('a part in the shared folder keeps to the files of its part; the section op
   assert.doesNotMatch(text, /uncommitted/);
   assert.ok(text.startsWith('## My part #1 of 2\nThis turn is a part of me that owns “Alpha status”'), text);
   assert.match(text, /All of my standing text holds here/);
-  assert.match(text, /My last words go back to my origin on their own: finished, with what shows it, or not finished, with what is missing\./);
+  assert.match(text, /My result goes back to my origin the moment I end, also while my other parts still work: finished, with what shows it, or not finished, with what is missing\./);
+  assert.match(text, /end "wake" when my result lets my origin start or decide something now, "quiet" when it only counts beside the others\./);
   assert.doesNotMatch(text, /post nothing|ask nobody|main self|are my origin's/, 'no bans');
 });
 
