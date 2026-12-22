@@ -396,14 +396,25 @@ test('the rail icon: pull puts the dot under the pointer, move follows it, drop 
   assert.equal(r.bounds().x, 1000 - DOT / 2);
 });
 
-test('the rail icon: a click (press) brings a hidden bubble back to its last place and does nothing to one that is out', () => {
+test('the rail icon: a click (press) brings a hidden bubble back to its last place; one that is out comes to the front, in place', () => {
   const r = rig({ kept: { x: 300, y: 200, look: 'dot', hidden: true } });
   r.bar.handle('press');
   assert.equal(r.visible(), true);
   assert.deepEqual([r.bounds().x, r.bounds().y], [300, 200]);
-  const before = r.shown.length;
+  const before = r.shown.length, looks = r.looks.length;
   r.bar.handle('press');
   assert.equal(r.shown.length, before);
+  assert.deepEqual(r.looks.slice(looks), ['dot'], 'shown once more: to the front');
+  assert.deepEqual([r.bounds().x, r.bounds().y], [300, 200]);
+  assert.equal(r.bar.view().here, undefined, 'it pulses for the click alone');
+});
+
+test('the rail icon: a pull let go before the bubble was here puts it where it was let go, not where the pointer is now', () => {
+  const r = rig({ kept: { x: 300, y: 200, look: 'dot', hidden: true } });
+  r.setCursor(1500, 900);
+  r.bar.handle('pull', { x: 700, y: 400 });
+  r.bar.handle('drop', { x: 700, y: 400 });
+  assert.deepEqual([r.bounds().x, r.bounds().y, r.saved()?.x, r.bar.shown], [700 - DOT / 2, 400 - DOT / 2, 700 - DOT / 2, true]);
 });
 
 // Owner 26.11.2026: pulled back onto the icon's own place the bubble clicks in – off as with Hide, and kept off.

@@ -71,6 +71,8 @@ svg.mark { width: 22px; height: 22px; stroke: none; }
 #who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pulse { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--success); animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
+.here { animation: here .5s ease-in-out 3; }
+@keyframes here { 50% { transform: scale(.7); } }
 button.end { background: var(--danger); color: #fff; }
 button.end:hover { background: var(--danger); opacity: .86; }
 #panel { border-radius: 20px; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
@@ -122,6 +124,12 @@ function render(next) {
   $('who').title = view.call ? 'Call with ' + view.call.title + ' · tap: open in the app · drag: move' : '';
   $('dot').classList.toggle('done', !!view.done);
   if (view.done) setTimeout(() => $('dot').classList.remove('done'), 1200);
+  if (view.here) {
+    const shown = $(view.look === 'call' ? 'pill' : view.look);
+    shown.classList.remove('here');
+    void shown.offsetWidth; // a second click starts it anew
+    shown.classList.add('here');
+  }
   const field = $('text');
   if (document.activeElement !== field || field.value === '') field.value = view.text || '';
   if (view.look !== 'panel' && document.activeElement !== field) field.value = view.text || '';
