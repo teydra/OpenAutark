@@ -26,11 +26,11 @@ const CODEX = 'https://auth.openai.com/oauth/authorize';
 const ended = (error: unknown) => error instanceof WorkforceError && error.code === 'not_found' && error.message === 'The sign-in ended – start it again.';
 
 /** A CLI's own listener: `answer` says what a request gets. */
-async function listener(t: TestContext, answer: (url: string, response: http.ServerResponse) => void): Promise<{ port: number; seen: string[]; hosts: string[] }> {
+async function listener(t: TestContext, answer: (url: string, response: http.ServerResponse) => void, address = '127.0.0.1'): Promise<{ port: number; seen: string[]; hosts: string[] }> {
   const seen: string[] = [];
   const hosts: string[] = [];
   const server = http.createServer((request, response) => { seen.push(request.url ?? ''); hosts.push(request.headers.host ?? ''); answer(request.url ?? '', response); });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => server.listen(0, address, resolve));
   t.after(() => { server.closeAllConnections(); server.close(); });
   return { port: (server.address() as AddressInfo).port, seen, hosts };
 }
@@ -97,6 +97,16 @@ test('the replay goes to the CLI\'s listener with the host its page names, and o
   assert.equal(cli.seen.filter((url) => url.startsWith('/loop')).length, 3, 'a loop ends');
   const free = await listener(t, () => {});
   await assert.rejects(replay({ ...point, port: free.port, path: '/callback' }, 'code=topsecret', 50), (error: Error) => !error.message.includes('topsecret') && error.cause === undefined, 'a silent listener: an error without the address');
+});
+
+test('a CLI that listens on ::1 alone (localhost on a Mac) gets the answer there, once', async (t) => {
+  const cli = await listener(t, (url, response) => {
+    if (url.startsWith('/callback')) response.writeHead(302, { location: `http://localhost:${cli.port}/success` });
+    response.end('ok');
+  }, '::1');
+  await replay({ host: 'localhost', port: cli.port, path: '/callback', state: STATE }, 'code=a', 5_000);
+  assert.deepEqual(cli.seen, ['/callback?code=a', '/success']);
+  assert.deepEqual(cli.hosts, [`localhost:${cli.port}`, `localhost:${cli.port}`]);
 });
 
 test('claude: confirming in the phone\'s browser is enough – no code, nothing opens on the PC, nothing is logged', async (t) => {
