@@ -191,7 +191,7 @@ public final class BubbleNowTest {
         // the AI's order: only over a list that stands untouched at its top, and no tap right after it moved
         String rank = method(button, "private void rankRows(");
         check(rank.contains("Json.map(\"rank\", true)") && rank.contains("round != quickRound || !quickReadable || showingSettings || openRow != null || !BubbleNow.ranked(answer)) return;")
-                && rank.contains("listScroll.touched || listScroll.place() != 0) return;") && rank.contains("movedAt = SystemClock.elapsedRealtime();"), "the order never changes under a finger");
+                && rank.contains("if (listScroll != null && (listScroll.touched || listScroll.place() != 0)) return;") && rank.contains("movedAt = SystemClock.elapsedRealtime();"), "the order never changes under a finger");
         check(method(button, "private void enter(").contains("!settled()") && method(button, "private void finish(").contains("!settled()"), "a list that just moved takes no tap");
         check(method(button, "private void loadRows()").contains("if (refused.late || !BubbleNow.older(refused.code)) throw refused;"), "only an older PC or a colleague's phone gets the way from before");
         // the open row: its lines again and again while it is open, only its own, and what the PC did not answer leaves them standing

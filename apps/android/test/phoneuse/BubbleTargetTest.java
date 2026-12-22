@@ -201,7 +201,7 @@ public final class BubbleTargetTest {
         String listen = method(button, "private void listenForCall(UseLink link)");
         check(listen.contains("startDictation(link, null, null, null);") && listen.contains("callTake = dictation;") && listen.contains("callCompact(true);") && listen.contains("togglePick();"), "it listens with the chooser open and the panel small");
         String compact = method(button, "private void callCompact(boolean on)");
-        check(compact.contains("field.setMaxLines(on ? 1 : 4)") && compact.contains("on && currentText().trim().isEmpty() ? View.GONE : View.VISIBLE"), "one line with words, none without");
+        check(compact.contains("words.setMaxLines(on ? 1 : 4)") && compact.contains("on && currentText().trim().isEmpty() ? View.GONE : View.VISIBLE"), "one line with words, none without");
         check(button.contains("BubbleTarget.callHeard(callSince, take.spokeAt(), SystemClock.elapsedRealtime())"), "quiet after the words ends the take on its own");
         String heard = method(button, "private void dictated(Dictation take, String text, String problem)");
         check(heard.contains("if (take == callTake) {") && heard.contains("autoOnce = currentText().trim().isEmpty(); call();"), "the heard words go to Auto; none: the head's chat");
