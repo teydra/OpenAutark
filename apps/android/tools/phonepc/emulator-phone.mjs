@@ -284,6 +284,13 @@ export class EmulatorPhone {
     await this.picture('pc-off-devices');
     this.fact(`with the PC off for a few seconds the app's page shows under Devices: ${clip((await this.page.text().catch((error) => error.message)).replace(/\s+/g, ' '), 600)}`);
   }
+  /** The app's phone use, as a person has it who agreed to its notice and switched it on under Accessibility – and off again. */
+  async screenUse(on) {
+    if (on) await this.tell('agree');
+    await shell(on ? `settings put secure enabled_accessibility_services ${APP}/com.teydralab.autark.android.phoneuse.UseService; settings put secure accessibility_enabled 1`
+      : 'settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0');
+    if (!on) await this.openSettings();
+  }
   /** What a person sees in that chat; it is told, not judged. */
   async shows(chat, text, name) {
     if (!this.withPage) return;
@@ -319,8 +326,8 @@ export class EmulatorPhone {
         await online('the phone’s PC online after the deep sleep');
       }],
       ['Stop in the notice', async () => {
-        await shell('input keyevent WAKEUP; wm dismiss-keyguard; cmd statusbar expand-notifications'); await sleep(2500);
-        await this.picture('notice');
+        const shade = async () => { await shell('cmd statusbar expand-notifications'); await sleep(2500); };
+        await shell('input keyevent WAKEUP; wm dismiss-keyguard'); await shade(); await this.picture('notice');
         // among several notices Android shows ours folded, its Stop behind the arrow (22.12.2026, Android 11)
         const middles = (seen, what) => [...seen.matchAll(new RegExp(`${what}[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, 'gi'))].map(([, ...edges]) => { const [left, top, right, bottom] = edges.map(Number); return { x: (left + right) / 2, y: (top + bottom) / 2 }; });
         const press = (at) => shell(`input tap ${Math.round(at.x)} ${Math.round(at.y)}`);
@@ -329,7 +336,8 @@ export class EmulatorPhone {
           const [stop] = middles(seen, 'text="Stop"'); if (stop) return stop;
           const [title] = middles(seen, `text="${TITLE}"`); const away = (at) => Math.abs(at.y - title.y);
           const [arrow] = title ? middles(seen, 'resource-id="android:id/expand_button"').sort((a, b) => away(a) - away(b)) : [];
-          if (arrow) { await press(arrow); await sleep(1500); }
+          // right after a deep sleep Android let the word to open the shade fall (22.12.2026, Android 16): said again
+          if (arrow) { await press(arrow); await sleep(1500); } else if (!title) await shade();
         };
         await press(await this.until(find, Boolean, 'the notice’s Stop', 40_000));
         await this.whileOff(); await this.quiet(); await offline('the PC to see it stopped', 60_000);

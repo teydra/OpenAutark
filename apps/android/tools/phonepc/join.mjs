@@ -4,7 +4,7 @@
 //   --process     the "phone" is a second runtime started the way the app starts it (--attended, the code over stdin): the
 //                 company's side of it without Android, for a quick look and on any system
 // What it goes through: join, an agent of the PC works on the phone (file, git commit, read back), an agent moved to the phone,
-// the PC off (who goes on, who waits), the PC back, the phone's PC off and on again, removed.
+// the PC off (who goes on, who waits, who can use the phone's screen), the PC back, the phone's PC off and on again, removed.
 // Owns: the company's side, the order of the steps, what must hold after each, and the summary. Never: a real company, account,
 // model or meeting server; never prints a join code or a token.
 // Run: node join.mjs --runtime <folder with app/> --relay <services/remote-relay> --out <empty folder> (--apk <apk> | --process)
@@ -127,8 +127,10 @@ class ProcessPhone {
 // ---- the agents' work -----------------------------------------------------------------------------------------------------
 
 /** What the stand-in does: a file, a git commit and the file read back. On another PC (`device`, its number) the file is written
- *  by a command, because files.write works only on the PC the agent runs on; the folder is new the first time. */
+ *  by a command, because files.write works only on the PC the agent runs on; the folder is new the first time. TAG=screen: it
+ *  opens Android's settings on the screen of the phone `device` and reads them. */
 const plan = (machine) => ({ dir, device, tag }) => {
+  if (tag === 'screen') return [['phone.open', { app: 'Settings', device }], ['phone.wait', { for: 'text', value: 'Network', timeoutS: 30, device }], ['phone.ui_tree', { device }]].map(([name, args]) => ({ tool: /tools.?.?call$/, args: { name, args } }));
   const at = device ? { device } : {};
   const file = `${dir}${dir.includes('\\') ? '\\' : '/'}note-${tag}.txt`;
   return [
@@ -251,6 +253,23 @@ async function main() {
       const moved = await answer(there, chats.manager, manager.id, before, 120_000);
       fact(`PC off, that agent moved to the phone by command: ${moved ? `goes on: ${clip(moved, 160)}` : `no answer within 120 s; ${await whatStands(there, chats.manager, manager.id)}`}`);
     } catch (error) { fact(`PC off, moving that agent to the phone: refused – ${clip(error.message, 300)}`); }
+  });
+
+  // Working the phone's screen needs nothing of the PC either: the app's phone use hangs on the one link the app has, and with the
+  // PC off that link goes to the runtime inside the phone.
+  if (phone.screenUse) await step('an agent on the phone uses its screen, the PC still off', async () => {
+    const there = await phone.rpc();
+    const screen = (await there('devices.list')).find((device) => device.id === row.caps.onPhone);
+    await phone.screenUse(true);
+    try {
+      await until(() => there('devices.list'), (devices) => devices.some?.((device) => device.self && device.caps?.appPhones?.includes(screen.id)), 'the app’s phone use at the phone’s own PC', 60_000);
+      const since = Date.now(), before = await known(there, chats.mobile);
+      await send(there, chats.mobile, phone.dir, 'screen', screen.n);
+      const said = await answer(there, chats.mobile, mobile.id, before, 180_000);
+      await phone.picture('agent-at-the-screen');
+      need(/^DONE after 3 tool calls/.test(said ?? '') && /\d+ elements/.test(said), `no finished turn: ${said ?? await whatStands(there, chats.mobile, mobile.id)}`);
+      fact(`PC off, an agent on the phone opened Android's settings on the phone's screen and read them (${Math.round((Date.now() - since) / 1000)} s): ${clip(said, 260)}`);
+    } finally { await phone.screenUse(false); }
   });
 
   await step('the PC is back', async () => {

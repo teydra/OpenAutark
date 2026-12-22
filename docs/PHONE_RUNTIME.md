@@ -15,6 +15,7 @@ source is named; what nobody has measured yet says so.
 
 The first stage is built: the app from the website has a switch, off by default, that makes the phone one of the person's PCs ("The
 switch" below). Before it is touched the app fetches nothing and starts nothing. The Play version contains none of it.
+
 ## How it works on Android
 
 ```
@@ -119,10 +120,22 @@ memory on a server with x86_64 processors, so times on a phone will differ; size
 
 | Size | |
 | --- | --- |
-| Added to the APK | 3.6 MB (runtime 2.9 MB, proot for two processors 0.7 MB) |
-| Alpine with Node, git, bash, curl and ripgrep | 118 MB on the phone |
+| The website's APK, for everyone | 10.5 MB instead of 6.7 MB (the runtime 2.9 MB, proot for two processors 0.7 MB, licence texts) |
+| Turning the switch on: Alpine with Node, git, bash, curl and ripgrep, then the runtime | 45 MB to fetch, 123 MB on the phone |
 | Claude Code, on request | 153 MB to fetch, 302 MB on the phone (arm64: 157 and 326 MB) |
 | Codex, on request | 154 MB to fetch, 413 MB on the phone |
+
+The switch, from the join proof (run 51027830446, 22 Dec 2026; Android 11 once, Android 16 up to four times):
+
+| | Android 11 | Android 16 |
+| --- | --- | --- |
+| From the tap to a PC of the company | 12 s | 29–36 s |
+| Off, then on again: back under Devices | 1 s | 3 s |
+| App in the background with a dark screen for 90 s, then a minute of deep sleep | stays online, agents answer | stays online, agents answer |
+| App ended by force, then opened | back after 3 s | back after 4 s |
+| Network gone: the PC's list says offline | after 75 s; back 1 s after the network | after 74 s; back 1 s after the network |
+| Phone restarted, Autark opened once | back after 4 s | back after 9 s |
+| Removed | no file of it left | no file of it left |
 
 What proot costs, in milliseconds (`speed.mjs`; the first two columns are one server in one run, without and with it; the app's are two
 runs):
