@@ -1,4 +1,5 @@
-// Android gate and short on-phone audit for the shared-storage file protocol.
+// Android gate and short on-phone audit for shared storage: files that agents copy (FileTransfer) and synced folders (FolderFiles).
+// Each has its own approval of the owner, because a synced folder also replaces and deletes.
 package com.teydralab.autark.android.phoneuse;
 
 import android.Manifest;
@@ -20,6 +21,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class SharedFiles {
     private static final int NOTICE = 4111;
     private static final String TITLE = "Shared files";
+    /** What the owner approves, each on its own: agents copy files, linked PCs keep folders in sync. */
+    static final String FILES = "grant:", FOLDERS = "folders:";
     private final Context app;
     private final String device;
     // 6A1 (Clara #53 "open the two videos directly on the phone, I can't find them"): a pushed photo, video or song is
@@ -27,13 +30,12 @@ public final class SharedFiles {
     // file written by path only on their next full scan.
     private final FileTransfer files;
     private final AtomicBoolean stopped = new AtomicBoolean();
-    private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
-        new ArrayBlockingQueue<>(8), task -> { Thread thread = new Thread(task, "autark-shared-files"); thread.setDaemon(true); return thread; });
+    private final ThreadPoolExecutor worker = worker("autark-shared-files"), folderWorker = worker("autark-synced-folders"); // hashing a large file holds up nobody's copy
     private final Handler timer = new Handler(Looper.getMainLooper());
     private final Runnable cleanup = new Runnable() {
         @Override public void run() {
             if (stopped.get()) return;
-            try { worker.execute(() -> { if (!approved(app, device) || !permission(app)) files.clear(true); else files.sweep(); }); }
+            try { worker.execute(() -> { if (!approved(app, FILES, device) || !permission(app)) files.clear(true); else files.sweep(); }); }
             catch (RejectedExecutionException ignored) {}
             timer.postDelayed(this, 15_000);
         }
@@ -46,6 +48,11 @@ public final class SharedFiles {
         this.app = app; this.device = device; site = available(app);
         files = new FileTransfer(SystemClock::elapsedRealtime, file -> android.media.MediaScannerConnection.scanFile(app, new String[] { file.toString() }, null, null));
         if (site) timer.postDelayed(cleanup, 15_000);
+    }
+
+    private static ThreadPoolExecutor worker(String name) {
+        return new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(8), task -> { Thread thread = new Thread(task, name); thread.setDaemon(true); return thread; });
     }
 
     public static boolean available(Context context) {
@@ -63,10 +70,10 @@ public final class SharedFiles {
     }
 
     private static SharedPreferences prefs(Context app) { return app.getSharedPreferences("shared_file_access", Context.MODE_PRIVATE); }
-    private static long grant(Context app, String device) { return prefs(app).getLong("grant:" + device, 0); }
-    static boolean approved(Context app, String device) { return grant(app, device) != 0; }
-    static boolean set(Context app, String device, boolean on) {
-        return prefs(app).edit().putLong("grant:" + device, on ? System.currentTimeMillis() : 0).commit();
+    private static long grant(Context app, String what, String device) { return prefs(app).getLong(what + device, 0); }
+    static boolean approved(Context app, String what, String device) { return grant(app, what, device) != 0; }
+    static boolean set(Context app, String what, String device, boolean on) {
+        return prefs(app).edit().putLong(what + device, on ? System.currentTimeMillis() : 0).commit();
     }
     static String activity(Context app, String device) { return prefs(app).getString("log:" + device, "No file requests yet."); }
     private static synchronized void audit(Context app, String device, String action, String path, String by, String outcome) {
@@ -93,12 +100,12 @@ public final class SharedFiles {
         if (manager != null) manager.cancel(NOTICE);
     }
 
-    private void prompt() {
-        MainActivity.offerSharedFiles(device);
+    private void prompt(String title, String text) {
+        MainActivity.offerSharedFiles(device, title);
         PendingIntent open = PendingIntent.getActivity(app, NOTICE, new Intent(app, FilesDisclosure.class)
             .putExtra("device", device).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        PhoneUseAsk.post(app, NOTICE, PhoneUseAsk.builder(app).setContentTitle("Let the AI access shared files")
-            .setContentText("Review what Autark can read and add before you allow it.").setContentIntent(open).build());
+        PhoneUseAsk.post(app, NOTICE, PhoneUseAsk.builder(app).setContentTitle(title)
+            .setContentText(text).setContentIntent(open).build());
     }
 
     void request(Map<String, Object> request, PageLink.Reply reply) {
@@ -106,7 +113,8 @@ public final class SharedFiles {
             reply.error("unavailable", "Shared files need the website build of Autark for Android. The Google Play build cannot use them.");
             return;
         }
-        try { worker.execute(() -> handle(request, reply)); }
+        boolean folder = request.get("args") instanceof Map && "folder".equals(((Map<?, ?>) request.get("args")).get("action"));
+        try { if (folder) folderWorker.execute(() -> handleFolder(request, reply)); else worker.execute(() -> handle(request, reply)); }
         catch (RejectedExecutionException busy) { reply.error("unavailable", "The phone's file service is busy or stopped. Try again."); }
     }
 
@@ -114,13 +122,14 @@ public final class SharedFiles {
         Object input = request.get("args");
         @SuppressWarnings("unchecked") Map<String, Object> args = input instanceof Map ? (Map<String, Object>) input : Json.map();
         String action = Json.str(args, "action"), path = Json.str(args, "path"), by = Json.str(request, "by");
-        long token = grant(app, device);
+        long token = grant(app, FILES, device);
         if (token != observedGrant) { files.clear(true); observedGrant = token; }
         String outcome = "ok";
         try {
             if (stopped.get() || !reply.connected()) throw new FileTransfer.Refused("cancelled", "The phone link closed.");
             if (token == 0 || !permission(app)) {
-                if ("list".equals(action) || "pull".equals(action) || "push".equals(action)) prompt();
+                if ("list".equals(action) || "pull".equals(action) || "push".equals(action))
+                    prompt("Let the AI access shared files", "Review what Autark can read and add before you allow it.");
                 throw new FileTransfer.Refused("off", "Files are off. Ask the person to tap the phone notification or open Autark → Settings → Devices → Shared files, then approve. Do not turn it on for them.");
             }
             File cache = app.getExternalCacheDir();
@@ -129,7 +138,7 @@ public final class SharedFiles {
                 .resolve(Long.toString(token));
             if (!swept && base != null) { swept = true; sweepOld(base); }
             reply.result(files.call(reply.peer(), args, Environment.getExternalStorageDirectory().toPath(), staging,
-                () -> !stopped.get() && reply.connected() && grant(app, device) == token && permission(app), reply::connected));
+                () -> !stopped.get() && reply.connected() && grant(app, FILES, device) == token && permission(app), reply::connected));
         } catch (FileTransfer.Refused refused) {
             outcome = refused.code; reply.error(refused.code, refused.getMessage());
         } catch (FileAlreadyExistsException exists) {
@@ -140,6 +149,30 @@ public final class SharedFiles {
             // Internal chunks are not user commands. Log requests plus their final outcomes, never bytes or hashes.
             if ("list".equals(action) || "pull".equals(action) || "push".equals(action) || "finish".equals(action) || "abort".equals(action) || "pause".equals(action))
                 audit(app, device, action, path, by, outcome);
+        }
+    }
+
+    /** One step of a synced folder. Only setting one up asks the owner; the regular looks rest quietly until it is allowed. */
+    private void handleFolder(Map<String, Object> request, PageLink.Reply reply) {
+        @SuppressWarnings("unchecked") Map<String, Object> args = (Map<String, Object>) request.get("args");
+        boolean setUp = "root".equals(Json.str(args, "do"));
+        String outcome = "ok";
+        try {
+            if (stopped.get() || !reply.connected()) throw new FileTransfer.Refused("cancelled", "The phone link closed.");
+            boolean approved = approved(app, FOLDERS, device);
+            if (!approved || !permission(app)) {
+                if (setUp) prompt("Let your PCs keep folders in sync", "Review what they can change on this phone before you allow it.");
+                throw new FileTransfer.Refused("off", (approved ? "Android's access to all files is off for Autark on the phone." : "Synced folders are not allowed on the phone.")
+                    + " Its owner allows them there: Autark → Settings → Devices → Shared files → Synced folders. Do not do it for them.");
+            }
+            reply.result(FolderFiles.call(args, Environment.getExternalStorageDirectory().toPath(),
+                () -> !stopped.get() && reply.connected() && approved(app, FOLDERS, device) && permission(app)));
+        } catch (FileTransfer.Refused refused) {
+            outcome = refused.code; reply.error(refused.code, refused.getMessage());
+        } catch (IOException | RuntimeException error) {
+            outcome = "failed"; reply.error("conflict", "The phone could not read or change that folder. Check the path, free space and permission.");
+        } finally {
+            if (setUp) audit(app, device, "sync folder", Json.str(args, "path"), Json.str(request, "by"), outcome);
         }
     }
 
@@ -155,6 +188,7 @@ public final class SharedFiles {
         stopped.set(true);
         timer.removeCallbacks(cleanup);
         worker.shutdownNow();
+        folderWorker.shutdownNow();
         files.clear(false);
     }
 }

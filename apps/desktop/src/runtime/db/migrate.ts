@@ -45,6 +45,8 @@ import { sql as folderFilesGone } from './migrations/149-folder-files-gone.ts';
 import { sql as readDevice } from './migrations/150-read-device.ts';
 import { sql as deviceSecurity } from './migrations/151-device-security.ts';
 import { sql as deviceSecurityAt } from './migrations/152-device-security-at.ts';
+import { sql as folderFilesAgain } from './migrations/153-folder-files-again.ts';
+import { sql as accountPersonKey } from './migrations/154-account-person-key.ts';
 import { sql as feed } from './migrations/142-feed.ts';
 import { sql as runInitiator } from './migrations/139-run-initiator.ts';
 import { sql as runInitiatorSource } from './migrations/140-run-initiator-source.ts';
@@ -117,10 +119,12 @@ const AFTER_BASELINE: Migration[] = [
   { version: 146, name: 'bridges-gone', sql: bridgesGone },
   { version: 147, name: 'search-history', sql: searchHistory },
   { version: 148, name: 'folder-files', sql: folderFiles },
-  { version: 149, name: 'folder-files-gone', sql: folderFilesGone }, // 20.12.2026: synced folders never shipped and are removed
+  { version: 149, name: 'folder-files-gone', sql: folderFilesGone }, // 20.12.2026: taken out by mistake, back in 153
   { version: 150, name: 'read-device', sql: readDevice }, // 21.12.2026: the device a person read on, for "read 1.5" (context/read-receipts.ts)
   { version: 151, name: 'device-security', sql: deviceSecurity }, // 21.12.2026 (2.1.83): a PC's security on its devices row (security/pc-security.ts)
   { version: 152, name: 'device-security-at', sql: deviceSecurityAt }, // 22.12.2026: when a CEO set it (devices/sync/kinds/numbers.ts)
+  { version: 153, name: 'folder-files-again', sql: folderFilesAgain }, // 22.12.2026 (2.1.121): the synced folders are back (devices/folders)
+  { version: 154, name: 'account-person-key', sql: accountPersonKey }, // 22.12.2026 (2.1.112): whose key it is (shared/model/charge.ts enteredKey)
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;
