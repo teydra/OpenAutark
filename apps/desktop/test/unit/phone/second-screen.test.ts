@@ -288,14 +288,14 @@ test('wake on a locked phone takes the steps to its lock screen; phone.open goes
   const h = rig({ state: { locked: true, interactive: false } });
   await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
   await h.phone.key(undefined, 'lock', CLARA);
-  assert.equal(await h.phone.onSecond(undefined, CLARA), true, 'lock alone moves nothing');
+  assert.equal(await h.phone.onSecond!(undefined, CLARA), true, 'lock alone moves nothing');
   const woken = await h.phone.key(undefined, 'wake', CLARA);
   assert.match(pressedLine(woken), /lock screen now, not to the second screen; phone\.open goes back/);
   await h.phone.tap(undefined, 540, 200, CLARA);
   assert.deepEqual(h.asked(), ['start', 'open'], 'the PIN pad gets the tap, not the second screen');
   assert.ok(h.person.some((line) => line.startsWith('tap')), h.person.join());
   await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
-  assert.equal(await h.phone.onSecond(undefined, CLARA), true);
+  assert.equal(await h.phone.onSecond!(undefined, CLARA), true);
 });
 
 test('keys that act on the whole phone and points outside the second screen are refused before anything is sent', async () => {

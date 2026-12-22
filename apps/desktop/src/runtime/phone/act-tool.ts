@@ -15,6 +15,8 @@ import { readSteps, runWithWaits, type WithWait } from '../waits/steps.ts';
 import { BATCH_MAX, said } from '../computer/flow-tools.ts';
 import { phone, VERIFY } from './step.ts';
 import { handlesIn, judgeHandles } from '../secrets/handles.ts';
+import { BOX_SCHEMA } from '../secrets/input-replay.ts';
+import type { Area } from '../secrets/input-place.ts';
 
 const NAME = 'phone.act';
 /** The version a linked PC needs for what its phone.* tools of before cannot say. */
@@ -31,7 +33,8 @@ const STEP_PROPS = {
   toY: { type: 'number' },
   via: { type: 'array', items: { type: 'object' }, maxItems: 16, description: 'For swipe: points between start and end, each {x, y}, in order: one unlifted finger passes them, as a lock pattern needs (Autark app 0.3.21+; an older app swipes straight from start to end).' },
   durationMs: { type: 'integer', minimum: 50, maximum: 10_000, description: 'For swipe; 300–500 ms scrolls a list.' },
-  value: { type: 'string', maxLength: 2000, description: 'For type: the text; a newline presses Enter.' },
+  value: { type: 'string', maxLength: 2000, description: 'For type: the text; a newline presses Enter. The handle of an input recording alone enters its touches.' },
+  box: { ...BOX_SCHEMA, description: 'For type with an input recording: the place it goes to, in phone pixels, when its field lies elsewhere now; default where the field shows, else where it was recorded.' },
   key: { type: 'string', minLength: 1, maxLength: 40, description: 'For press.' },
   bubble: { type: 'boolean', description: "For tap: true lets Autark's to-do button or its panel take the tap; without it the tap passes through to the app. My own bubble never takes one." },
 };
@@ -42,14 +45,14 @@ const STEPS_PROP = {
 
 interface Fields {
   x?: number; y?: number; toX?: number; toY?: number; via?: Array<{ x: number; y: number }>; durationMs?: number;
-  value?: string; key?: string; bubble?: boolean;
+  value?: string; box?: Area; key?: string; bubble?: boolean;
 }
 type Act = WithWait<Fields & { action?: Action }>;
 /** `serial`: the phone the call was placed on (tools/placement.ts). */
 type ActCall = Act & { steps?: unknown[]; serial?: string };
 
 const TAKES: Record<Action, readonly (keyof Fields)[]> = {
-  tap: ['x', 'y', 'bubble'], swipe: ['x', 'y', 'toX', 'toY', 'via', 'durationMs'], type: ['value'], press: ['key'],
+  tap: ['x', 'y', 'bubble'], swipe: ['x', 'y', 'toX', 'toY', 'via', 'durationMs'], type: ['value', 'box'], press: ['key'],
 };
 const FIELDS = Object.keys(STEP_PROPS) as Array<keyof Fields | 'action'>;
 const bad = (message: string) => new WorkforceError('bad_request', message);
@@ -71,14 +74,14 @@ function planOf(step: Act): Plan {
   const takes = TAKES[action];
   const extra = FIELDS.filter((key) => key !== 'action' && step[key] !== undefined && !takes.includes(key));
   if (extra.length) throw bad(`${action} takes ${takes.join(', ')}, not ${extra.join(', ')}.`);
-  const { x, y, toX, toY, via, durationMs, value, key, bubble } = step;
+  const { x, y, toX, toY, via, durationMs, value, box, key, bubble } = step;
   if (action === 'press') {
     if (!key) throw bad('press needs key, e.g. "back".');
     return { by: 'key', args: { key } };
   }
   if (action === 'type') {
     if (!value) throw bad('type needs value, the text.');
-    return { by: 'type', args: { text: value } };
+    return { by: 'type', args: given({ text: value, box }) };
   }
   if (x === undefined || y === undefined) throw bad(`${action} needs x and y, in phone pixels.`);
   if (action === 'tap') return { by: 'tap', args: given({ x, y, bubble }) };
@@ -143,7 +146,7 @@ export function actTool(tools: Record<Plan['by'], ToolDef>): ToolDef {
 
   return defineTool<ActCall>({
     name: NAME,
-    description: "Acts on the phone's screen: tap, swipe, type into the focused field or press a key. A point is an element's @x,y from phone.ui_tree, in phone pixels. press takes back, home, recents, enter, wakeup (it turns a dark screen on; the lock stays) and lock (locks the phone, screen off); on the phone with the Autark app also wake (turns it on under a black cover, for my work), notifications (the shade with fresh messages and codes, which phone.ui_tree then reads) and quick_settings; over ADB also delete, tab, escape, the arrows, page_up and page_down. A swipe upwards scrolls. type takes any text through the Autark app and only ASCII over ADB; a secret goes in as its handle (secret://<id>). Several actions go in one call as steps, in order, stopping at the first that fails.",
+    description: "Acts on the phone's screen: tap, swipe, type into the focused field or press a key. A point is an element's @x,y from phone.ui_tree, in phone pixels. press takes back, home, recents, enter, wakeup (it turns a dark screen on; the lock stays) and lock (locks the phone, screen off); on the phone with the Autark app also wake (turns it on under a black cover, for my work), notifications (the shade with fresh messages and codes, which phone.ui_tree then reads) and quick_settings; over ADB also delete, tab, escape, the arrows, page_up and page_down. A swipe upwards scrolls. type takes any text through the Autark app and only ASCII over ADB; a secret goes in as its handle (secret://<id>). The handle of an input recording (lock pattern, PIN keypad, drawing) enters its touches once, on any screen, Android's unlock prompt too. After several wrong patterns Android makes everyone wait. Several actions go in one call as steps, in order, stopping at the first that fails.",
     inputSchema: { type: 'object', properties: { ...STEP_PROPS, steps: STEPS_PROP }, additionalProperties: false },
     category: 'device', remote: true, onPhone: true, waitsOn: 'phone',
     replaces: { 'phone.click': (args) => ({ ...args, action: 'tap' }) },

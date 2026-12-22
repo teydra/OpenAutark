@@ -62,7 +62,7 @@
    ]
   },
   "prompts/work-done.md": {
-   "v": 7,
+   "v": 5,
    "sha256": "bf40bbc563d13a270b700d73b1262ce753c2416ec814b640052d5ec2651dd3b2",
    "minApp": "0.3.75"
   },
@@ -277,7 +277,7 @@
    ]
   },
   "skills/autark/doctor.md": {
-   "v": 3,
+   "v": 2,
    "sha256": "8ac73fcbdb0821d68d77ec39bb548f7cbbd29eddbb11c3d4c9b5261f986c0ca0",
    "minApp": "0.3.75",
    "uses": [
@@ -430,12 +430,11 @@
    ]
   },
   "skills/computer-use-windows/SKILL.md": {
-   "v": 8,
-   "sha256": "d59e61c2551c8d5242f13a1560dc90cf7e2ed91aee710a5d2ecea879305b6891",
+   "v": 9,
+   "sha256": "413b8043e8b59c395ef6e97018c30f86559e2d78dbf4b26e9656a9cbef6b6e91",
    "uses": [
     "browser.open",
     "computer.act",
-    "computer.enter_input",
     "computer.record_input",
     "computer.ui_tree",
     "computer.windows",
@@ -475,9 +474,9 @@
    ]
   },
   "skills/devices/adb.md": {
-   "v": 2,
-   "sha256": "70e6053d22a69704c6743ce809d087eca0028580e070627d56b333e4b8553102",
-   "minApp": "0.3.76",
+   "v": 4,
+   "sha256": "6aa9f1e8d8b200eb1395acd896b88dc455cb539bd4b5b449b5308c1177f7b880",
+   "minApp": "0.3.77",
    "uses": [
     "devices.list",
     "knowledge.open",
@@ -497,7 +496,7 @@
    ]
   },
   "skills/devices/cloud-machine.md": {
-   "v": 2,
+   "v": 1,
    "sha256": "916710fd602490565c4621cc028ba94af830a48fd8363ff919cd4d5e522e639d",
    "minApp": "0.3.77",
    "uses": [
@@ -515,13 +514,13 @@
    ]
   },
   "skills/devices/input-recordings.md": {
-   "v": 1,
-   "sha256": "bb94fd675db6aaf1f625ccc4a3cc5d9558892b088ddbac69afca4d78298043a3",
+   "v": 2,
+   "sha256": "c800b7b25b5e8e31800cd875752e3bb3ce3480823173f562d1737e7491a1fc7d",
    "minApp": "0.3.75",
    "uses": [
     "phone.act",
-    "phone.enter_input",
     "phone.record_input",
+    "phone.ui_tree",
     "secrets.save"
    ]
   },
@@ -557,9 +556,9 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 2,
-   "sha256": "d519de560e793eea6fa2e9128d0eb8fdff3e55ddc373bc06f60b0a8b0f6f4d0c",
-   "minApp": "0.3.76",
+   "v": 3,
+   "sha256": "b8f7d6788f3c1542bfebb03f7f60ff9cbcc4a6115a5467a7d07ad939c0b80bbc",
+   "minApp": "0.3.77",
    "uses": [
     "knowledge.open",
     "phone.act",
@@ -577,9 +576,9 @@
    ]
   },
   "skills/devices/second-screen.md": {
-   "v": 2,
-   "sha256": "6d1699708b1371c97e22fff91c0ee2b35c212cf5acf580fea16eedfded081b22",
-   "minApp": "0.3.76",
+   "v": 3,
+   "sha256": "4d975435b03f467f6e0c65f19d7a6acf5a3cf0fa19363ecdf3d57b848ad35491",
+   "minApp": "0.3.77",
    "uses": [
     "knowledge.open",
     "phone.open",
@@ -603,12 +602,12 @@
    ]
   },
   "skills/devices/waiting-for-the-person.md": {
-   "v": 1,
-   "sha256": "0a0d604e5e0f3785477fedfbbc532f6f64ac878a24c00731a314edc515c98a02",
+   "v": 2,
+   "sha256": "279d901f7fa7710526ebc0c2a98d06f8f55d670081e176025b9c4f4f4e0dbab5",
    "minApp": "0.3.75",
    "uses": [
     "browser.save_totp",
-    "phone.enter_input",
+    "phone.act",
     "phone.open",
     "phone.say",
     "phone.wait",
