@@ -64,7 +64,7 @@ public final class ShellSetup extends Activity {
     static String words(Throwable broken) {
         if (broken instanceof AdbFailure) switch (((AdbFailure) broken).kind) {
             case TOO_OLD: return "This needs Android 12 or newer.";
-            case NOT_THERE: return "Wireless debugging did not come on. Connect the phone to Wi-Fi and try again.";
+            case NOT_THERE: return broken.getCause() instanceof SecurityException ? "Android lets only you switch it. Open Wireless debugging, switch it on, come back and tap Connect." : "Wireless debugging did not come on. Connect the phone to Wi-Fi and try again.";
             case NOT_PAIRED: return "Android does not know Autark any more. Please pair it again.";
             case KEY: return "The phone's key store did not answer. Restart the phone and try again.";
             default: break;

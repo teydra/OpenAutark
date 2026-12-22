@@ -237,6 +237,9 @@ restart the helper is still there and renews the pairing itself.
 - **Samsung's Auto Blocker** may grey the switches out; an app cannot read its state. The page names it on Samsung phones.
 - Phones without a USB gadget service restart `adbd` when a cable changes the USB mode; "Default USB configuration" on "No data
   transfer" helps ([UsbDeviceManager][usb]). By the source, not tried.
+- A beta of Android 17 of December 2026 is reported to refuse an app these settings even with the right to them
+  ([Shizuku 2869](https://github.com/RikkaApps/Shizuku/issues/2869)). The helper then switches them for the app. After a restart,
+  when there is no helper yet, the person switches wireless debugging on and taps Connect.
 - From 17 on an app reads 0 for these settings whatever they are ([Settings][settings17]), so the app judges by what answers.
 - Announced for 2027: a permission for 127.0.0.1 between apps (`USE_LOOPBACK_INTERFACE`). The app names it already; whether
   `adbd` will hold it is not known. Without it the start after a restart would stop working.

@@ -195,9 +195,13 @@ final class ShellReturn {
         return AdbClient.connect(port, key);
     }
 
-    private static void wireless(boolean on) throws AdbFailure {
+    /** A phone whose Android refuses the app this switch (reported of a 17 beta, December 2026) still lets the helper have it. */
+    private static void wireless(boolean on) throws IOException {
         try { Settings.Global.putInt(context.getContentResolver(), WIRELESS, on ? 1 : 0); }
-        catch (SecurityException refused) { if (on) throw new AdbFailure(AdbFailure.Kind.NOT_THERE, "Android does not let the app switch wireless debugging", refused); }
+        catch (SecurityException refused) {
+            if (ShellDoor.here()) ShellDoor.run("settings put global " + WIRELESS + (on ? " 1" : " 0"));
+            else if (on) throw new AdbFailure(AdbFailure.Kind.NOT_THERE, "Android does not let the app switch wireless debugging", refused);
+        }
     }
 
     // ---------------------------------------------------------------- keeping the way open
