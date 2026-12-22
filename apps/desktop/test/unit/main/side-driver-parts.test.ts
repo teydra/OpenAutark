@@ -167,6 +167,20 @@ test('page script: compiles, exposes its API, reports only trusted person input,
   assert.deepEqual(JSON.parse(JSON.stringify(page.win.__wfSide.facts())), { human: false, passwords: 0 }); // (another realm's object)
 });
 
+test('page script: a click on an entry of an open drop-down names the drop-down, never what was picked (22.12.2026)', () => {
+  const page = pageWorld();
+  const node = (tagName: string, parent: any, textContent: string): any => {
+    const self: any = { nodeType: 1, tagName, textContent, id: '', title: '', labels: [], attributes: [], classList: [], parentElement: parent, parentNode: parent, getAttribute: () => null, getRootNode: () => page.win.document };
+    self.closest = (selector: string) => { for (let one = self; one; one = one.parentElement) if (selector.split(',').includes(one.tagName.toLowerCase())) return one; return null; };
+    return self;
+  };
+  const select = node('SELECT', null, 'Single Married');
+  page.listeners.get('mousedown')!({ isTrusted: true, clientX: 5, clientY: 6, target: node('OPTION', select, 'Married') });
+  assert.equal(page.sent.length, 1);
+  assert.equal(page.sent[0].target?.role, 'combobox');
+  assert.doesNotMatch(JSON.stringify(page.sent[0]), /Married/);
+});
+
 test('host bridge: the pointer message (main → runtime) is checked like every other', () => {
   const point = { surface: 'side:web-1', actor: { kind: 'person', id: 'owner', name: 'Lukas' }, x: 10, y: 20, action: 'click', target: { role: 'button', name: 'Pay' } };
   assert.deepEqual(parseMainMessage({ type: 'pointer', point }), { type: 'pointer', point });

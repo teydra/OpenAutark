@@ -9,6 +9,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 import { moveTo, POINTER_ACTIONS, type PointerMove } from './motion.ts';
+import { pageSelectScript, SELECT_WAIT_MS } from '../../shared/model/page-select.ts';
 import { isSecretLabel, SECRET_LABEL } from '../../shared/secrets/secret-places.ts';
 
 export interface LocatorLike {
@@ -290,10 +291,10 @@ export async function safeTitle(page: PageLike): Promise<string> {
   try { return (await page.title()).slice(0, 300); } catch { return ''; }
 }
 
-/** What `read` gives within 1.5 s, else `late`: a busy page must not hold a live view or a step up. */
-export async function orLate<T>(read: Promise<T>, late: T): Promise<T> {
+/** What `read` gives within `ms`, else `late`: a busy page must not hold a live view or a step up. */
+export async function orLate<T>(read: Promise<T>, late: T, ms = 1500): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<T>((resolve) => { timer = setTimeout(() => resolve(late), 1500); timer.unref?.(); });
+  const timeout = new Promise<T>((resolve) => { timer = setTimeout(() => resolve(late), ms); timer.unref?.(); });
   try { return await Promise.race([read, timeout]); } finally { clearTimeout(timer); }
 }
 
@@ -331,6 +332,18 @@ export async function passwordValues(page: PageLike): Promise<string[]> {
   } catch {
     return [];
   }
+}
+
+/**
+ * The next press opens a drop-down's list in the page itself, where the live view shows it (shared/model/page-select.ts);
+ * `on` false closes such a list. In every frame, side by side; a page that does not answer never holds the click up.
+ */
+export async function drawSelects(page: PageLike, on: boolean): Promise<void> {
+  const script = pageSelectScript(on);
+  try {
+    const frames = page.frames?.() ?? (page.evaluate ? [{ evaluate: (code: string) => page.evaluate!(code) }] : []);
+    await orLate(Promise.allSettled(frames.map(async (frame) => frame.evaluate(script))), [], SELECT_WAIT_MS);
+  } catch { /* the page is gone: its list went with it */ }
 }
 
 /** A field's line; Playwright single-quotes the whole key when the name holds ": " (`- 'textbox "Card: CVC" [ref=e3]': "123"`). */

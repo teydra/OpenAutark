@@ -162,8 +162,9 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
   // Whose it is travels on its own (kinds/assigned.ts) and stays as it is here. Agents off (commOnly) is the switch of the
   // person at that PC (comm-only.ts). A row refused for it would leave every CEO's PC without it, and that PC with a newer row
   // of its own that no older word of a CEO on its security gets past (3.1.25).
-  const { name: _name, user: _user, commOnly: _off, security, ...rest } = wire.s;
-  const { name: _before, user: _owner, commOnly: _was, security: held, ...kept } = JSON.parse(JSON.stringify(before)) as State;
+  // When a CEO set its security (securityAt) is known between CEO's PCs only (kinds/numbers.ts).
+  const { name: _name, user: _user, commOnly: _off, security, securityAt: _at, ...rest } = wire.s;
+  const { name: _before, user: _owner, commOnly: _was, security: held, securityAt: _set, ...kept } = JSON.parse(JSON.stringify(before)) as State;
   // 2.1.83: a member's PC says its own security once, while its row holds none (security/pc-security.ts); after that it is
   // a CEO's word. Without it (a PC before 151) the row keeps what it holds (numbers/lists.ts put). Its own change of the
   // row (a rename, its agents switch) can still carry an older security – made before the CEO's word reached it, yet later

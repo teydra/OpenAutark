@@ -6,10 +6,11 @@
 // Ranking: the name's parts, a short keyword index per tool family, the description's words.
 // tools.call runs one of those tools: the registry unwraps it (registry.ts callThrough) and runs the target under its own
 // name and this call's id, so validation, journal and result are a direct call's. Its `company` runs the target in another
-// company on this PC (placement.ts placeCompany; companies.list is registered with these two).
+// company on this PC (placement.ts placeCompany; companies.list is registered with these two); tools.find run that way
+// lists what that company has, for an agent that runs a hit with the same `company` (22.12.2026).
 // Owns: their wording and argument shapes, the keyword index, the compact argument line, the family words, the name
-// normalisation (wire names, the hub's mcp__workforce__ prefix), what a tools.call may run (callRefusal, cannotWork) and
-// calledTool for counting. Never: runs a tool itself, offers a tool that cannot work here, or nests tools.call.
+// normalisation (wire names, the hub's mcp__workforce__ prefix), why a name runs nothing here (unknownTool, cannotWork)
+// and calledTool for counting. Never: runs a tool itself, offers a tool that cannot work here, or nests tools.call.
 
 import type { ModeInfo } from '../../../shared/model/knowledge.ts';
 import type { ToolContext, ToolDef, ToolSpec } from '../types.ts';
@@ -113,6 +114,7 @@ export function callTarget(args: unknown): { name: string; args: Record<string, 
   else if (Object.keys(rest).length) return { error: `tools.call takes only name, args and company – put ${Object.keys(rest).join(', ')} inside args.` };
   if (!isRecord(inner)) return { error: 'tools.call: args must be an object with the tool\'s arguments.' };
   const name = normalizeName(args.name);
+  if (name === CALL_TOOL) return { error: 'tools.call runs another tool, not itself: name the tool I want.' };
   return company === undefined || inner === extra ? { name, args: inner } : { name, args: inner, company };
 }
 
@@ -160,24 +162,16 @@ function usableSpecs(ctx: ToolContext, mode: ModeInfo | undefined): ToolSpec[] |
   try { return ctx.services.tools.specsFor(ctx.agent, mode).filter((spec) => !META_TOOLS.includes(spec.name)); } catch { return undefined; }
 }
 
-/** Why tools.call may not run `name` for this call (undefined: it may – the registry's own checks still apply). */
-export function callRefusal(ctx: ToolContext, name: string): string | undefined {
-  if (name === CALL_TOOL) return 'tools.call runs another tool, not itself: name the tool I want.';
-  if (name === FIND_TOOL) return undefined;
-  const usable = usableSpecs(ctx, modeOf(ctx));
-  if (!usable || usable.some((spec) => spec.name === name)) return undefined;
-  const tool = ctx.services.tools.get(name);
-  if (tool?.hidden) return undefined; // in no list, still callable: the registry checks whether it can work here
-  return tool ? cannotWork(name, tool) : unknownTool(name, usable);
-}
-
 /** The app's own methods (rpc/) are no tools: an agent that calls one by name (settings.update) hears where it runs. */
 const APP_METHODS = "A method of the app (settings.update, files.upload …) is no tool: I run it in the shell, wf call <method> '<json>' (PowerShell: '<json>' | wf call <method> -).";
 
-/** 16.12.2026 (research item 6): an unknown name with the three tools tools.find ranks closest to it. */
-export function unknownTool(name: string, specs: readonly ToolSpec[]): string {
+/** 16.12.2026 (research item 6): an unknown name with the three tools tools.find ranks closest to it. `guest`: an agent of
+ *  another company on this PC asked for it here (22.12.2026). */
+export function unknownTool(name: string, specs: readonly ToolSpec[], guest = false): string {
   const near = rankTools(specs, name, 3).map((spec) => spec.name);
-  return `Unknown tool "${name}".${near.length ? ` Closest: ${near.join(', ')}.` : ''} tools.find lists what I can use here. ${APP_METHODS}`;
+  const closest = near.length ? ` Closest: ${near.join(', ')}.` : '';
+  if (guest) return `This company has no tool "${name}".${closest} tools.find, run through tools.call with the same company, finds what it has.`;
+  return `Unknown tool "${name}".${closest} tools.find lists what I can use here. ${APP_METHODS}`;
 }
 
 function typeOf(prop: Record<string, unknown>): string {
@@ -292,9 +286,12 @@ function familyAsked(query: string, usable: readonly ToolSpec[]): ToolSpec[] {
   return usable.filter((spec) => spec.name.split('.')[0] === family && !appTool(spec.name));
 }
 
+/** How a hit is run; an agent of another company names this one again (22.12.2026). */
+const runsWith = (ctx: ToolContext, name: string): string => `tools.call {"name": ${name}, "args": {…}${ctx.fromCompany === undefined ? '' : ', "company": …'}}`;
+
 /** A tool's whole entry: its description, its arguments and how I call it. */
-const fullEntry = (spec: ToolSpec, direct: ReadonlySet<string>): string => [`${spec.name} – ${spec.description}`, `Arguments: ${JSON.stringify(spec.inputSchema)}`,
-  direct.has(spec.name) ? 'It is in my list: I call it directly.' : `I run it with tools.call {"name": "${spec.name}", "args": {…}}.`].join('\n');
+const fullEntry = (ctx: ToolContext, spec: ToolSpec, direct: ReadonlySet<string>): string => [`${spec.name} – ${spec.description}`, `Arguments: ${JSON.stringify(spec.inputSchema)}`,
+  direct.has(spec.name) ? 'It is in my list: I call it directly.' : `I run it with ${runsWith(ctx, `"${spec.name}"`)}.`].join('\n');
 
 const find = defineTool<{ query: string; limit?: number }>({
   name: FIND_TOOL,
@@ -312,29 +309,28 @@ const find = defineTool<{ query: string; limit?: number }>({
     const mode = modeOf(ctx);
     const usable = usableSpecs(ctx, mode);
     if (!mode || !usable) return failure('My tools cannot be listed right now.');
-    const direct = directNames(ctx, mode);
+    const direct = ctx.fromCompany === undefined ? directNames(ctx, mode) : new Set<string>(); // another company's agent has none of these in its own list
     const family = familyAsked(args.query, usable);
-    if (family.length) return text(family.map((spec) => fullEntry(spec, direct)).join('\n\n'));
+    if (family.length) return text(family.map((spec) => fullEntry(ctx, spec, direct)).join('\n\n'));
     // Exact names share one lookup; mixed prose or an unknown name still gets ranked suggestions.
     const names = [...new Set(args.query.trim().split(/[\s,]+/).map((name) => listedName(ctx, normalizeName(name))))];
     if (names.every((name) => registered(ctx, name) || usable.some((spec) => spec.name === name))) {
       return text(names.slice(0, args.limit ?? DEFAULT_LIMIT).map((name) => {
         const exact = META_TOOLS.includes(name) ? ctx.services.tools.get(name) : usable.find((spec) => spec.name === name);
         if (!exact) return cannotWork(name, ctx.services.tools.get(name));
-        return fullEntry({ name, description: exact.description, inputSchema: exact.inputSchema }, direct);
+        return fullEntry(ctx, { name, description: exact.description, inputSchema: exact.inputSchema }, direct);
       }).join('\n'));
     }
     const found = rankTools(usable, args.query, args.limit ?? DEFAULT_LIMIT);
-    const mail = mailHint(args.query, usable);
-    const phone = phoneHint(args.query, usable);
-    if (!found.length) return text([`Nothing fits "${clip(args.query, 80)}". I can use these here: ${families(usable)}. Ask with other words or a tool name.`, mail, phone].filter(Boolean).join('\n'));
+    const hints = ctx.fromCompany === undefined ? [mailHint(args.query, usable), phoneHint(args.query, usable)] : []; // they say how my own agents set one up
+    if (!found.length) return text([`Nothing fits "${clip(args.query, 80)}". I can use these here: ${families(usable)}. Ask with other words or a tool name.`, ...hints].filter(Boolean).join('\n'));
     const lines = found.map((spec, index) => {
       const head = `- ${spec.name}${direct.has(spec.name) ? ' (in my list)' : ''}:`;
       const schema = JSON.stringify(spec.inputSchema);
       if (index === 0) return `${head} ${spec.description}\n  Arguments: ${schema}`;
       return `${head} ${purpose(spec.description)} Arguments: ${schema.length <= SMALL_SCHEMA ? schema : `${compactArgs(spec.inputSchema)} (* = required; its name as query gives the schema)`}`;
     });
-    return text([`Tools for "${clip(args.query, 80)}", best first – tools.call {"name": …, "args": {…}} runs one:`, ...lines, mail, phone].filter(Boolean).join('\n'));
+    return text([`Tools for "${clip(args.query, 80)}", best first – ${runsWith(ctx, '…')} runs one:`, ...lines, ...hints].filter(Boolean).join('\n'));
   },
 });
 

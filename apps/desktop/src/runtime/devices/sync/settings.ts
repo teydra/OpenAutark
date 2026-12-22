@@ -161,9 +161,11 @@ export function settingsPatch(local: Settings, incoming: Plain, merge = false): 
     const unit = unitOf(name);
     if (!unit) continue;
     if (unit.key) {
-      const own = setText(mine[name]) || (LATER.includes(unit.section) && mine[name] != null); // a joiner keeps what only it had
+      const here = mine[name];
+      const own = setText(here) || plain(here) || (LATER.includes(unit.section) && here != null); // a joiner keeps what only it had
       if (merge && (theirs === null || theirs === undefined || theirs === '') && own) continue;
-      if (JSON.stringify(mine[name]) !== JSON.stringify(theirs)) addPart(patch, unit.section, { [unit.key]: theirs ?? null });
+      // an object (routing.notes, 22.12.2026) is patched entry by entry: the store merges it, so one taken out there needs its null
+      if (JSON.stringify(here) !== JSON.stringify(theirs)) addPart(patch, unit.section, { [unit.key]: plain(here) && plain(theirs) ? diff(here, theirs, merge) : theirs ?? null });
       continue;
     }
     const change = diff(plain(mine[name]) ? mine[name] : {}, plain(theirs) ? theirs : {}, merge);

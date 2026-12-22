@@ -162,7 +162,7 @@ export function createNumbers(deps: NumbersDeps): Numbers {
       return result;
     },
     setCommOnly(n, on) { if (writeCommOnly(db, n, on)) announce('devices', n); },
-    setSecurity(n, security) { if (writeSecurity(db, n, security)) announce('devices', n); },
+    setSecurity(n, security, at) { if (writeSecurity(db, n, security, at)) announce('devices', n); },
     put(input) {
       const ids = put(db, input, announce);
       if (ids.length) moveFolders(roots, ids, deps.log);

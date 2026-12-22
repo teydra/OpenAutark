@@ -149,7 +149,7 @@
       "match": "gemini-4-neon*", "name": "Gemini 4 Neon", "tier": "frontier", "relCost": 0.3, "smarts": 93,
       "caps": { "vision": true, "tools": true, "structuredOutput": true, "contextTokens": 1000000 },
       "strengths": { "research": 0.7, "coding": 0.6, "manager-planner": 0.6, "writing": 0.5, "video-animation": 0.3, "frontend-ui": 0.4, "cheap-chat": -0.5 },
-      "note": "leading, research with long documents, video footage (native video input) – Google's strongest model, close to GPT-6.3 Astra in public rankings; not for small helper calls. Little practice of ours yet (20.12.2026)."
+      "note": "leading, research with long documents, video footage (as media.view gives it: frames and words) – Google's strongest model, close to GPT-6.3 Astra in public rankings; not for small helper calls. Little practice of ours yet (20.12.2026)."
     },
     {
       "match": "gemini-4-carbon*", "name": "Gemini 4 Carbon", "tier": "strong", "relCost": 0.15, "smarts": 89,
@@ -161,7 +161,7 @@
       "match": "gemini-4-argon*", "name": "Gemini 4 Argon", "tier": "frontier", "relCost": 0.3, "smarts": 90,
       "caps": { "vision": true, "tools": true, "structuredOutput": true, "contextTokens": 1000000 },
       "strengths": { "research": 0.6, "coding": 0.5, "video-animation": 0.2, "writing": 0.4, "cheap-chat": -0.4 },
-      "note": "understanding video footage (native video input)."
+      "note": "understanding video footage (as media.view gives it: frames and words)."
     },
     {
       "match": "gemini-3.8-flash*", "name": "Gemini 3.8 Flash", "tier": "strong", "relCost": 0.08, "smarts": 82,

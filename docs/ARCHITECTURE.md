@@ -53,7 +53,7 @@ tells the AI.
   host can do (OS keychain encrypt/decrypt, screenshots, notifications, power events, the person's browser,
   the media analyzer, restart) it asks through `Host` (`runtime/host.ts`; `host-electron.ts` over the host bridge,
   `host-node.ts` headless). Entry points: `entry-electron.ts` (the utility process, bundled to `app/runtime.mjs`)
-  and `cli.ts` (headless, `app/runtime-cli.mjs --data <dir>`, used on worker PCs and in tests). The composition
+  and `cli.ts` (headless, `app/runtime-cli.mjs --data <dir>`, used on worker PCs and in tests; inside the Android app without a PC: first stage, [PHONE_RUNTIME.md](PHONE_RUNTIME.md)). The composition
   root is `runtime/main.ts`: `compose/services.ts` builds every service, `compose/network.ts` everything that
   serves clients, `compose/lifecycle.ts` holds the restore-before-open and the ordered stop steps.
 * **Repair runtime**: `repair/boot.ts` asks the start guard (`<data>/boot.json`); after repeated start crashes or
@@ -933,14 +933,19 @@ rewords every scheduled message – an agent's too, still posted under its name 
   whether it runs, its linked PCs (asked from that runtime, 5 s). Any tool call can name `company` (a name or folder
   from `companies.list`; `tools.call` takes it beside name and args, and a tool's own `company` argument stays its own):
   the registry forwards it runtime to runtime – loopback `POST /rpc` `companies.tool` with the owner token from that
-  company's `runtime.json`, main not in the path. The calling run journals "<summary> in <company>" as an external
+  company's `runtime.json`, main not in the path. Which tools exist there is that company's to say (22.12.2026): a name
+  only it has – its connected apps, `app.<id>.<tool>` – goes over unchecked by this company's list and schemas, counts here
+  as a step that writes and sends (`placement.ts` `toolElsewhere`: journal, delivery, this company's gate; a mistyped
+  name's arguments are hidden in the journal), and is judged there by its own schema, category and gate; a name it lacks
+  comes back with its own closest ones, and `tools.find` with `company` finds what it has. The calling run journals "<summary> in <company>" as an external
   effect, and the result starts with "In <company>:". The target runs it like its own agent's call through the
   registry's guest door (Einfach-Runde 2, point 24: `runCompanyTool` → `registry.callAsGuest`, `tools/guest.ts` – the same
   pipeline as a linked PC's `tools.call`: a stand-in "<name> (<company>)", mode, coerced arguments, its secret values
   masked in what goes back, journaled there in one guest run per caller run, written `done` and never `running`, its
   idempotency key that run and the caller's call id) and refuses
-  where the person is an employee (`forbidden`) and, as a bad request, `tools.find`/`tools.call` and any device but
-  this PC. A company that
+  where the person is an employee (`forbidden`; from such a company no call goes out either and `apps.copy_from` copies
+  nothing in, because the answer would stand in the employer's chats and journal: `placement.ts` `seatRefusal`) and,
+  as a bad request, `tools.call` (a guest passes no call on) and any device but this PC. A company that
   does not run is not started for an agent: nothing runs, and the call says so.
 * **Modes** (`modes/service.ts`, `resources/modes/*.md`, own ones in `<data>/modes`): a mode bundles tool patterns,
   skills and a prompt for one kind of work (general, manager, secretary, research, writing, web, video, social,
@@ -1001,7 +1006,8 @@ rewords every scheduled message – an agent's too, still posted under its name 
 * **Volatile section** (`context/prompt-volatile.ts`): "# My notes" (pinned), "# Where I am" in two sections so that a changed
   memory or disk figure resends only the first (`environment.ts` `whereSection`: the PC worked on and the companies on it;
   `aroundSection`: devices by kind, people and agents, folders, sign-ins, the security mode's line), "# Models"
-  (`setup-facts.ts modelsTable`; "–" where nothing is measured), "Now: …",
+  (`setup-facts.ts modelsTable`; "–" where nothing is measured; 2.1.100: behind a name what the model takes on the route its turn runs, where
+  that is not the usual text and images – "hears audio", "text only", `models/hears.ts inputsTag`; `models.list` says the same), "Now: …",
   working nearby (`work-presence/*`: who else touches the same files), "## My chats", splits, and
   (Quests-Runde 20.11.2026, `context/quest-text.ts`, §4.3) "## My quests" without a cap, "## My calendar" (§4.1), the turn's own work as
   "## Current quest" or "## Current to-do", and "## Related open work" for a person's new line. The setup checklist
@@ -1691,6 +1697,10 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   20.11.2026) their one-time moves – the old keys' mapping when settings were read and the old accounts' mapping: every file a
   0.3.0+ app read was rewritten with the uses, and only 0.3.9+ data opens here (§3). A use is read as stored
   (`routing/uses-settings.ts` checks its values); an old stored global pin is ignored (`routing/policies.ts`).
+  `routing.notes` (22.12.2026) is the person's own text per model, by name or id: it stands in the prompt's model table and in `models.list` in
+  place of our note; its own unit in the PC sync, patched entry by entry.
+  What a model takes (`caps.vision`, `caps.audioIn`) comes from its listing first: Codex `inputModalities`, an ACP agent's prompt
+  capabilities, OpenRouter's `architecture.input_modalities` (`engines/http/compatible.ts listedInputs`); then the priors. No engine passes a video on.
 * **API connections are a file** (B-066): `settings.json` section `providers`, one entry per connection
   `{name, protocol, url, key: "secret://<id>", models}` with protocol `openai-chat`, `openai-responses`, `anthropic` or
   `decision` (`shared/model/provider-entries.ts`); the file head's comment lists the known services. Unknown providers
@@ -1913,6 +1923,12 @@ from an agent (`devices/receive-file.ts`), remote paths (`devices/sync/paths.ts 
 Its texts name the device ("Agents may not work on this device, Tower (2): … Nothing ran here."). An approval answer
 given on another PC reaches the PC that holds the request (`client_id` of an app-made `apr:` to-do travels, soft;
 `security/answer-relay.ts`, peer `security.answer`, CEO links only, first answer wins).
+**A member's PC's security** is on the same row (`devices.security`, migration 151; `security/pc-security.ts`): that PC says its
+section there once, after that a CEO sets it (`devices.setSecurity`) and that PC takes it. The row also says when a CEO set it
+(`security_at`, migration 152), known on CEO users' PCs only: a member's PC neither keeps nor sends it. Of two CEO users' PCs the
+one set last stays (`devices/sync/kinds/numbers.ts`), also when that PC was away and a member's change of the row, newer by
+logical time, reached the other one first; where neither has a time, or the row comes from an app before 152, its newer version
+decides.
 * **Trust AI** (`mode:'trust'`) is the open system of before: the app holds no step for an answer, payments, posts and
   messages included (CEO 21.12.2026: "Da gibt's kein Allow Once … Das ist automatisch immer erlaubt"). Only `feedback`
   (Yes/No, default Yes) still counts there; an Ask stored on `money`, `publish` or `message` from earlier is not read
@@ -2183,7 +2199,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   waiting wakes (`service.ts afterLinkUp`, engine `onSteady`); an agent's browser sign-ins and home projects are units
   since 02.12.2026 (below). Each
   kind's merge rule is in its write (`kinds/*`; one that keeps something here answers 'kept' and what is here goes back as
-  this device's change, to the sender too). **Live work** (16.11.2026,
+  this device's change, to the sender too). A pull goes on from its saved position (`pull.ts`, kv `sync.pos`); what an older
+  app left out behind it is asked for by its key: since the agents switch of a member's PC is taken (up to 0.3.75 a CEO's PC
+  left that row out) each PC asks a member's PC for its own devices row once (`position.ts` `ownRow`). **Live work** (16.11.2026,
   `sync/live.ts` + `live-wire.ts`, `ceo` links only): the run journal does not travel; each PC tells the others its
   running runs – the one source of who is working (§4.2), each with its step and chats – as numbered change commands with the
   run's ID (start = the run's entry, change = only the changed fields, end at once; counter `s` +1 per change), a pulse
@@ -2597,7 +2615,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   recording (`lib/field/MicCell.tsx` HOLD_MS, a slide away keeps it). It plays in its own player with bars and seeking
   (`chat/VoicePlayer.tsx`, levels from `chat/voice-peaks.ts`; one plays at a time); other recordings keep `<audio controls>`.
   Rule 1: every recording is heard plainly first and the text stored with the file (`voice/hear-file.ts`), so any later
-  model has words. Rule 2: a turn model that hears (`decision/listener.ts hearsInTurn`, the one capability check) gets
+  model has words. Rule 2: a turn model that hears (`models/hears.ts hearsInTurn`, the one capability check) gets
   the recordings of the new lines themselves (`context/voice-input.ts`, at most 4 per turn); 2.1.84 (owner 21.12.2026):
   in place of the plain text it reads each such recording's first and last words around `[recording N, m:ss, audio
   attached]` (`context/render.ts heardBody`), typed text between takes as typed, the file line without its transcript.

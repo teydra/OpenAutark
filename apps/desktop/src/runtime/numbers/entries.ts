@@ -84,7 +84,7 @@ export function deviceEntry(row: DeviceRow & { n: number }, ownerN: number): Dev
     n: row.n, user: row.user ?? ownerN, kind: KIND[row.kind] ?? 'web', name: row.name, key: row.key, commOnly: row.commOnly,
     ...(row.addedBy !== undefined ? { addedBy: row.addedBy } : {}), addedAt: row.addedAt ?? row.pairedAt ?? 0,
     ...(row.removedAt !== undefined ? { removedAt: row.removedAt } : {}), ref: row.id,
-    ...(row.security ? { security: row.security } : {}),
+    ...(row.security ? { security: row.security } : {}), ...(row.securityAt !== undefined ? { securityAt: row.securityAt } : {}),
   };
 }
 

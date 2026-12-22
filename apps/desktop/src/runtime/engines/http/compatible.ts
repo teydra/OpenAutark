@@ -7,6 +7,8 @@
 // bring-your-own-key the upstream provider's inference cost counts too). MM10: the only adapter
 // that sends recordings – an audio part becomes `input_audio` (WAV or MP3, ≤ 10 MB, base64), then
 // its text; the OpenAI API speaks this format too, so media.listen runs OpenAI models through it.
+// 22.12.2026 (2.1.100): a server that names its models' inputs (OpenRouter's architecture.input_modalities) says per model whether
+// it takes images and recordings; until then a new one that hears (GPT-6.3 Astra there) got a note in place of the sound.
 // Never: sends reasoning or usage params to servers that may reject unknown fields (only known
 // providers), reads a cost field of any other server (its meaning is unknown), or sends audio in
 // another format or above the limit (a note says why instead).
@@ -74,6 +76,13 @@ function usageOf(raw: Record<string, unknown>, provider: string): StepUsage {
   return usage;
 }
 
+/** Whether a listed model takes images and recordings, by its own row (OpenRouter's `architecture.input_modalities`); {} when the row says nothing. */
+export function listedInputs(row: object): Pick<EngineModel, 'vision' | 'audioIn'> {
+  const { architecture } = row as { architecture?: unknown };
+  const inputs = isRecord(architecture) ? architecture.input_modalities : undefined;
+  return Array.isArray(inputs) && inputs.length ? { vision: inputs.includes('image'), audioIn: inputs.includes('audio') } : {};
+}
+
 export class CompatibleEngine extends HttpEngine {
   readonly id: EngineId = 'compatible';
   private readonly effortProfiles = new Map<string, Map<string, CompatibleEffort>>();
@@ -108,7 +117,7 @@ export class CompatibleEngine extends HttpEngine {
     let profiles = this.effortProfiles.get(key);
     if (!profiles) this.effortProfiles.set(key, (profiles = new Map()));
     profiles.set(raw.id, profile);
-    return { ...super.listedModel(raw, account), efforts: profile.efforts, ...(profile.defaultEffort ? { defaultEffort: profile.defaultEffort } : {}) };
+    return { ...super.listedModel(raw, account), efforts: profile.efforts, ...(profile.defaultEffort ? { defaultEffort: profile.defaultEffort } : {}), ...listedInputs(raw) };
   }
 
   /**
