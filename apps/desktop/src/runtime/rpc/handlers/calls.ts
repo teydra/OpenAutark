@@ -204,7 +204,7 @@ export function register(table: HandlerTable): void {
   // Stanislaus, 22.12.2026: what the words after "Hey Autark" ask for (calls/spoken-command.ts); it only reads, the phone acts.
   table.add('calls.said', { agent: 'person', params: {
     type: 'object',
-    description: 'What the words after "Hey Autark" ask for: a chat to call, a meeting to join, a finished request (the end word was said), a note (something to note, to do or to pass on; sent once the person stays quiet), stop, a question back, or more (nothing sure yet, listen on). final: the person has been quiet for long. asked: the question back these words answer, with the text it was about. places: the caller can send to a chat or a task, so the answer names it, and a reminder's time. Nothing is started or posted.',
+    description: 'What the words after "Hey Autark" ask for: a chat to call, a meeting to join, a finished request (the end word was said), a note (something to note, to do or to pass on; sent once the person stays quiet), stop, a question back, or more (nothing sure yet, listen on). final: the person has been quiet for long. asked: the question back these words answer, with the text it was about. places: the caller can send to a chat or a task, so the answer names it, and the time of a reminder. Nothing is started or posted.',
     properties: {
       words: { type: ['string', 'null'], maxLength: 20000 },
       final: { type: ['boolean', 'null'] },
