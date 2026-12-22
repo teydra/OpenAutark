@@ -1,7 +1,12 @@
-# at once: 1
+# at once: 3
+foreign 300
 pocket 0 40
-reads 40 pocket-0-40
+joined 20
+turn en 0 400 1500 9500
+others supertonic xx
 others kokoro en
+others kokoro xx
 old
 others chatterbox de 90 9000
 others chatterbox en 90 9000
+others chatterbox xx 8 12000

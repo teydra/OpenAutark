@@ -55,6 +55,39 @@ def near_written(rng):
         if not (a in ("Au", "O") and b == "t" and c == "ark"):
             return pick(rng, ["Hey ", "Hey ", "Hey, ", "Der ", "Bei ", "Mein "]) + a + b + c + pick(rng, [".", "!", "?"])
 
+# How people of other languages say the call: written in their own spelling, so that a voice of that language says it with its own
+# sounds. The second list is words like it, for the languages near_written() cannot be read in. Keys: espeak's names.
+FOREIGN = {
+    "ar": (["هاي أوتارك!", "هَيْ أَوْتَارْكْ!", "هي، أوتارك.", "هاي أوطارك!"], ["هاي أرثر!", "هي، أنتم!", "السلام عليكم.", "هاي أوتار!", "شكرا جزيلا.", "أين السوق؟"]),
+    "bg": (["Хей Аутарк!", "Ей, Аутарк!", "Хей Отарк.", "Хей, Аутарк!"], ["Хей Артур!", "Автобус.", "Хей, актьор!", "Ей, атака!", "Къде е паркът?", "Хей Аутпост."]),
+    "cmn": (["嘿，奥塔克！", "嗨，奥塔克！", "嘿，奥塔尔克！", "嘿，欧塔克！", "嘿奥塔克。"], ["嘿，奥特曼！", "嘿，奥迪！", "你好，欧阳！", "嘿，塔克！", "今天天气很好。", "嘿，大家好！"]),
+    "cs": (["Hej Autark!", "Hej, Autark!", "Hej Autárk!", "Hej Autark."], None),
+    "cy": (["Hei Awtarc!", "Hei, Awtarc!", "Hei Awtarc."], None),
+    "el": (["Χέι Αουτάρκ!", "Έι, Αουτάρκ!", "Χέι Οτάρκ!", "Χέι Άουταρκ."], ["Χέι Αρθούρε!", "Έι, αυτός!", "Αυτοκίνητο.", "Χέι, άντε!", "Πού είναι το πάρκο;", "Αυτάρκεια."]),
+    "es": (["Jei Autark!", "Ei, Autárk!", "Jey Autárc!", "Jei Autar!", "Ei Autarc."], None),
+    "et": (["Hei Autark!", "Hei, Autark!", "Hei Autaark!"], None),
+    "eu": (["Hei Autark!", "Ei, Autark!", "Ei Autarc!"], None),
+    "fa": (["هی اوتارک!", "هی، اوتارک.", "هِی اُتارک!", "های آوتارک!"], ["هی آرتور!", "سلام، خوبی؟", "اتوبوس.", "هی، آقا!", "پارک کجاست؟", "هی، آتش!"]),
+    "fi": (["Hei Autark!", "Hei, Autark!", "Hei Autaark!", "Hei Autark."], None),
+    "fr": (["Hé Aoutark !", "Eï Aoutarque !", "Hé, Otarque !", "Hey Autark !", "Eille Aoutarc."], None),
+    "hu": (["Hé Autark!", "Héj Autárk!", "Hej, Autark!", "Héj, Áutark."], None),
+    "is": (["Hei Átark!", "Hei, Átark!", "Hey Átarrk."], None),
+    "it": (["Ei Autark!", "Hei Autarc!", "Ei, Autàrk!", "Hey Autark."], None),
+    "ja": (["ヘイ、アウターク！", "ヘイ、アウタルク！", "ヘイ、オータク！", "ヘイ、オターク。"], ["ヘイ、アーサー！", "ヘイ、タクシー！", "こんにちは。", "オートバイ。", "公園はどこですか。", "ヘイ、オットー！"]),
+    "nb": (["Hei Autark!", "Hei, Autark!", "Hei Autarrk."], None),
+    "ne": (["हे अउटार्क!", "हेइ आउटार्क!", "हे, ओटार्क।"], ["हे आर्थर!", "हे दाइ!", "अटो रिक्सा।", "पार्क कहाँ छ?", "नमस्ते।", "हे, आउनुस्!"]),
+    "nl": (["Hee Autark!", "Hé, Outark!", "Hey Autark!", "Hee Outark."], None),
+    "pl": (["Hej Autark!", "Hej, Autark!", "Hej Ałtark!", "Hej Autark."], None),
+    "pt": (["Rei Autárqui!", "Ei, Autark!", "Hei Autárc!", "Ei Autárqui."], None),
+    "ro": (["Hei Autarc!", "Hei, Autark!", "Hei Autárc."], None),
+    "ru": (["Хей Аутарк!", "Эй, Аутарк!", "Хэй Аутарк!", "Хей Отарк!", "Эй Аутарк."], ["Хей Артур!", "Автобус.", "Эй, актёр!", "Эй, атака!", "Где здесь парк?", "Хей Аутпост."]),
+    "sk": (["Hej Autark!", "Hej, Autark!", "Hej Autárk."], None),
+    "sq": (["Hej Autark!", "Ej, Autark!", "Hej Autark."], None),
+    "sv": (["Hej Autark!", "Hej, Autark!", "Hej Autarrk."], None),
+    "uk": (["Хей Аутарк!", "Гей, Аутарк!", "Ей Аутарк!", "Хей, Отарк."], ["Хей Артуре!", "Автобус.", "Гей, актор!", "Ей, атака!", "Де тут парк?", "Хей Аутпост."]),
+    "vi": (["Hây Au Tác!", "Hê, Ao Tác!", "Hây, Au Tắc!", "Hê Au Tạc."], ["Hây, ở đâu?", "Xin chào.", "Ô tô.", "Hê, áo tắm!", "Công viên ở đâu?", "Hây, anh Tân!"]),
+}
+
 # "hey", the first vowel, the consonant, the second vowel, the end: what each may be, and what it may not. One wrong part makes
 # another word.
 RIGHT = (None, ["aʊ", "ɔː", "oː", "ɑː", "a"], ["t"], ["aː", "ɑː", "a"], ["k", "ɾk", "ɹk"])

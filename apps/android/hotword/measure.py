@@ -105,15 +105,15 @@ def reactions(rows, at_least):
 
 
 def limits(work, lit, locked):
-    """work/limits.tsv: net, name of the limit, limit. The new net may react as often as the old one does, not more."""
+    """work/limits.tsv: net, name of the limit, limit. A new net may react as often as the old one does, not more."""
     found, long = {}, {}
-    for net in ("old", "new"):
+    for net in sorted(os.listdir(f"{work}/scores")):
         found[net], long[net] = [], 0
         for path in sorted(glob.glob(f"{work}/scores/{net}/set-*.tsv")):
             rows = lines(path)
             long[net] += sum(int(r[2]) for r in rows if r[1] == "length")
             found[net].append([(int(r[1]), float(r[2])) for r in rows if r[1] != "length"])
-    assert long["old"] == long["new"] > 0
+    assert long["old"] > 0 and len(set(long.values())) == 1, long
     much = long["old"] / RATE / 3600
     wrong = lambda net, value: sum(reactions(rows, value) for rows in found[net]) / much
     print(f"{much:.1f} hours to choose by")
@@ -122,9 +122,12 @@ def limits(work, lit, locked):
     with open(f"{work}/limits.tsv", "w") as to:
         for name, value in (("lit", float(lit)), ("locked", float(locked))):
             allowed = wrong("old", value)
-            mine = next((v for v in np.arange(.2, .995, .01) if wrong("new", v) <= allowed), .99)
-            to.write(f"old\t{name}\t{value:.2f}\nnew\t{name}\t{mine:.2f}\n")
-            print(f"{name}: old {value:.2f} = {allowed:.2f}/h, new {mine:.2f} = {wrong('new', mine):.2f}/h", flush=True)
+            to.write(f"old\t{name}\t{value:.2f}\n")
+            for net in found:
+                if net != "old":
+                    mine = next((v for v in np.arange(.2, .995, .01) if wrong(net, v) <= allowed), .99)
+                    to.write(f"{net}\t{name}\t{mine:.2f}\n")
+                    print(f"{name}: old {value:.2f} = {allowed:.2f}/h, {net} {mine:.2f} = {wrong(net, mine):.2f}/h", flush=True)
 
 
 def read(engine, work):

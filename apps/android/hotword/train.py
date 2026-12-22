@@ -78,7 +78,7 @@ def sets(folder):
 
 
 class Draw:
-    """Clips of many sets. A language gets half of them, a set by the root of its speakers, however many clips it has."""
+    """Clips of many sets. German and English get two fifths each, accents (xx-) one, a set by the root of its speakers, however many clips it has."""
 
     def __init__(self, parts, even=False):
         self.rows, self.about = [p[1][0] for p in parts], [p[1][1] for p in parts]
@@ -86,9 +86,9 @@ class Draw:
         # name_2 and name_3 are pieces of one voice that were spoken side by side: together they count once
         root = [re.sub(r"_[a-z0-9]+", "", p[0]) for p in parts]
         share = np.array([len(a) if even else max(3, len(np.unique(a[:, 1])) ** .5) / root.count(r) for a, r in zip(self.about, root)], np.float64)
-        for tongue in ("de-", "en-") if not even else ():
+        for tongue, much in (("de-", 1), ("en-", 1), ("xx-", .5)) if not even else ():
             mine = np.array([p[0].startswith(tongue) for p in parts])
-            share[mine] /= max(share[mine].sum(), 1e-9)
+            share[mine] *= much / max(share[mine].sum(), 1e-9)
         self.share = np.concatenate([np.full(len(a), s / len(a)) for a, s in zip(self.about, share)])
         self.hard = np.ones(len(self.share))
         self.sum()

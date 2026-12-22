@@ -3,6 +3,7 @@ Owns: the voices (Piper, Pocket TTS), the change into other people's voices (Ope
 Never: rooms, noise or the numbers the net sees (sounds.py).
 
 speak.py piper <voice folder> <name> <first speaker> <after the last> <count> <out folder> [autark|marvin]
+speak.py foreign <voice folder> <name> <first speaker> <after the last> <count> <out folder>   a Piper voice of another language
 speak.py pocket <name> <count> <out folder>                                  Pocket TTS, German, texts instead of sounds
 speak.py people <Common Voice .tsv> <its .tar> <out folder> <count>          a few seconds of so many people, half of them high voices
 speak.py turn <converter folder> <people folder> <folder> <name> <copies> <out folder> <seconds of work>   name's clips in their voices
@@ -13,7 +14,7 @@ sample, its length, the sample in it where the words end (-1: none) and the spea
 import csv, glob, io, math, os, sys, tarfile, time
 import numpy as np
 from scipy.signal import resample_poly
-from words import lists, miss, pick
+from words import DE, EN, FOREIGN, WRITTEN, lists, miss, near_written, pick
 import split
 
 RATE, LONGEST = 16000, 16000 * 32 // 10
@@ -45,7 +46,7 @@ def clips(path):
     return sound, np.load(path + ".npy")
 
 
-def piper(folder, name, first, last, count, out, which="autark"):
+def engine(folder, **how):
     import onnxruntime
     try:
         from piper import PiperVoice
@@ -53,11 +54,15 @@ def piper(folder, name, first, last, count, out, which="autark"):
     except ImportError:
         from piper_tts import PiperVoice
         from piper_tts.config import SynthesisConfig
-    rng = np.random.default_rng(sum(map(ord, name + which)))
     one = onnxruntime.SessionOptions()
     one.intra_op_num_threads = 1  # several of these run side by side; more threads each only wait for each other
     onnxruntime.SessionOptions = lambda: one
-    voice = PiperVoice.load(f"{folder}/v.onnx", include_alignments=True)
+    return PiperVoice.load(f"{folder}/v.onnx", **how), SynthesisConfig
+
+
+def piper(folder, name, first, last, count, out, which="autark"):
+    rng = np.random.default_rng(sum(map(ord, name + which)))
+    voice, SynthesisConfig = engine(folder, include_alignments=True)
     words, right, wrong = lists(which, voice.config.espeak_voice.startswith("de"))
     say = lambda text: [p for line in voice.phonemize(text) for p in line]
     then, other, whole = [say(t) for t in words["then"]], [say(t) for t in words["other"]], [p for p in say(words["whole"]) if p not in ".!?,"]
@@ -118,27 +123,14 @@ def spoken(x):
     return int(on[0]) * n, int(on[-1] + 1) * n
 
 
-def pocket(name, count, out):
-    """The call is spoken alone, because this engine does not say when a word ends; what may follow is a clip of its own."""
-    import torch
-    from pocket_tts import TTSModel
-    from words import WRITTEN, near_written, DE
-    seed = sum(map(ord, name))
-    rng = np.random.default_rng(seed)
-    torch.manual_seed(seed)
-    model = TTSModel.load_model(language="german_24l", temp=.6)
-    states = [model.get_state_for_audio_prompt(who) for who in split.POCKET]
+def alone(name, count, out, rng, people, speak, call, near_text, other_text):
+    """For engines that do not say when a word ends: the call is spoken by itself, and what may follow is a clip of its own.
+    speak(text, who, size); the last three give a text each time they are asked."""
     yes, no, near = Dry(out, name + "-yes"), Dry(out, name + "-no"), Dry(out, name + "-near")
     began, dropped = time.time(), 0
-
-    def speak(text, who, size):
-        with torch.no_grad():
-            x = model.generate_audio(states[who], text).numpy()
-        return even(x, round(model.sample_rate / size / 100) * 100)
-
     for k in range(int(count)):
-        who, size = int(rng.integers(len(states))), float(rng.uniform(.84, 1.2))
-        x = speak(pick(rng, WRITTEN), who, size)
+        who, size = int(pick(rng, people)), float(rng.uniform(.84, 1.2))
+        x = speak(call(), who, size)
         first, last = spoken(x)
         if not .35 < (last - first) / RATE < 1.35:
             dropped += 1
@@ -150,14 +142,47 @@ def pocket(name, count, out):
             x = np.concatenate([x, np.zeros(int(rng.uniform(0, .45) * RATE), np.float32), y[spoken(y)[0]:]])
         yes.add(x, end, 20000 + who)
         if k % 2:
-            near.add(speak(near_written(rng), who, size), -1, 20000 + who)
+            near.add(speak(near_text(), who, size), -1, 20000 + who)
         else:
-            no.add(speak(pick(rng, DE["other"] if rng.random() < .8 else DE["then"]), who, size), -1, 20000 + who)
+            no.add(speak(other_text(), who, size), -1, 20000 + who)
         if k % 100 == 0:
             print(name, k, round(time.time() - began), "s, dropped", dropped, flush=True)
     yes.close(), no.close(), near.close()
     print(name, "not of a usable length:", dropped, "of", count, flush=True)
 
+
+def pocket(name, count, out):
+    import torch
+    from pocket_tts import TTSModel
+    seed = sum(map(ord, name))
+    rng = np.random.default_rng(seed)
+    torch.manual_seed(seed)
+    model = TTSModel.load_model(language="german_24l", temp=.6)
+    states = [model.get_state_for_audio_prompt(who) for who in split.POCKET]
+
+    def speak(text, who, size):
+        with torch.no_grad():
+            x = model.generate_audio(states[who], text).numpy()
+        return even(x, round(model.sample_rate / size / 100) * 100)
+
+    alone(name, count, out, rng, range(len(states)), speak, lambda: pick(rng, WRITTEN), lambda: near_written(rng),
+          lambda: pick(rng, DE["other"] if rng.random() < .8 else DE["then"]))
+
+
+def foreign(folder, name, first, last, count, out):
+    """A voice of another language: the call in its own spelling, and German and English read as somebody of that language would."""
+    rng = np.random.default_rng(sum(map(ord, name)))
+    voice, SynthesisConfig = engine(folder)
+    calls, wrong = FOREIGN[voice.config.espeak_voice.split("-")[0]]
+
+    def speak(text, who, size):
+        how = SynthesisConfig(speaker_id=who if voice.config.num_speakers > 1 else None, length_scale=float(rng.uniform(.75, 1.3)),
+                              noise_scale=float(rng.uniform(.3, .8)), noise_w_scale=float(rng.uniform(.2, .9)))
+        x = np.concatenate([part.audio_float_array for part in voice.synthesize(text, how)])
+        return even(x, round(voice.config.sample_rate / size / 100) * 100)
+
+    alone(name, count, out, rng, range(int(first), int(last)), speak, lambda: pick(rng, calls), lambda: pick(rng, wrong) if wrong else near_written(rng),
+          lambda: pick(rng, wrong) if wrong and rng.random() < .4 else pick(rng, (DE if rng.random() < .5 else EN)["other"]))
 
 def pitch(x, rate):
     """The middle pitch of a voice in hertz: the strongest repeat of each loud 80 ms."""
@@ -247,4 +272,4 @@ def turn(folder, voices, source, name, copies, out, seconds):
 
 
 if __name__ == "__main__":
-    dict(piper=piper, pocket=pocket, people=people, turn=turn)[sys.argv[1]](*sys.argv[2:])
+    dict(piper=piper, foreign=foreign, pocket=pocket, people=people, turn=turn)[sys.argv[1]](*sys.argv[2:])

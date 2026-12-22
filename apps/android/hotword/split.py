@@ -6,6 +6,7 @@ nets. final: opened once, at the end, for the table in README.md. old: the voice
 A test voice comes from another speech engine than the training voices, or is at least a person the training never heard.
 
 split.py piper <part> <de|en>   one line a voice: name, folder on the server, first speaker, after the last
+split.py foreign                the same for the voices of other languages, all for the training
 split.py talk <part>            one line an archive: name, address
 """
 import sys
@@ -28,6 +29,19 @@ PIPERS = dict(
     kerstin=("de/de_DE/kerstin/medium/de_DE-kerstin-medium", "de", dict(old=(0, 1))),
 )
 
+# Accents: Piper's voices of other languages say the call in their own spelling (words.FOREIGN). Only voices whose recordings are
+# CC0, CC BY, Apache-2.0, Unlicense or public domain and whose base model is so too: none that was built on "lessac" or "ryan"
+# (research only), on non-commercial or share-alike recordings, or on ones without a licence. How many speakers each has.
+FOREIGN = {
+    "ar_JO-clartts": 1, "bg_BG-dimitar": 1, "cs_CZ-jirka": 1, "cy_GB-bu_tts": 7, "el_GR-rapunzelina": 1, "es_ES-carlfm": 1, "es_ES-davefx": 1,
+    "es_ES-sharvard": 2, "es_MX-ald": 1, "et_EE-news": 4, "eu_ES-antton": 1, "eu_ES-maider": 1, "fa_IR-amir": 1, "fa_IR-reza_ibrahim": 1,
+    "fi_FI-harri": 1, "fr_FR-siwis": 1, "hu_HU-anna": 1, "hu_HU-berta": 1, "hu_HU-imre": 1, "is_IS-talromur": 4, "it_IT-paola": 1, "it_IT-serena": 1,
+    "ja_JP-kokoro": 1, "ne_NP-chitwan": 1, "nl_BE-nathalie": 1, "nl_BE-rdh": 1, "nl_NL-alex": 1, "nl_NL-pim": 1, "nl_NL-ronnie": 1, "no_NO-nvcc": 10,
+    "no_NO-talesyntese": 1, "pl_PL-darkman": 1, "pl_PL-gosia": 1, "pl_PL-mc_speech": 1, "pt_BR-cadu": 1, "pt_BR-edresson": 1, "pt_BR-faber": 1,
+    "pt_BR-jeff": 1, "ro_RO-mihai": 1, "ru_RU-denis": 1, "ru_RU-dmitri": 1, "ru_RU-natasha": 1, "sk_SK-lili": 1, "sq_AL-edon": 1, "sv_SE-nst": 1,
+    "uk_UA-lada": 1, "vi_VN-vais1000": 1, "zh_CN-chaowen": 1,
+}
+
 # Pocket TTS speaks German (kyutai, CC BY 4.0) with the voices of these recordings: VCTK and Alba MacKenna (CC BY 4.0), voice
 # donations and LibriVox (CC0). Left out: cosette and jean (non-commercial), azelma (an old test voice), and those whose source or licence is not written down.
 POCKET = ["anna", "vera", "fantine", "charles", "paul", "eponine", "george", "mary", "jane", "michael", "eve", "alba", "marius", "javert", "bill_boerst",
@@ -38,7 +52,9 @@ POCKET = ["anna", "vera", "fantine", "charles", "paul", "eponine", "george", "ma
 # engine, Chatterbox Multilingual (MIT). MOSS-TTS-Nano (Apache-2.0) was tried for the training and says "Autark" wrong.
 PEOPLE = dict(openvoice=("train", "train"), chatterbox=("test", "final"))
 
-# Engines with voices of their own: Supertonic 3 (OpenRAIL-M) and Kokoro 82M (Apache-2.0, English). Neither trains.
+# Engines with voices of their own: Supertonic 3 (OpenRAIL-M) and Kokoro 82M (Apache-2.0). Neither trains. Accents to choose by:
+# Supertonic, told to read as in another language. Accents of the final test: Kokoro's Spanish, French, Hindi, Italian, Japanese,
+# Portuguese and Chinese voices speaking English, and Chatterbox with test people of Common Voice in other languages.
 OTHERS = dict(supertonic="choose", kokoro="final")
 
 # Talk that is not the words. YODAS is what people put on YouTube under CC BY: the television of the test.
@@ -73,6 +89,10 @@ if __name__ == "__main__":
         for name, (path, lang, parts) in PIPERS.items():
             if lang == sys.argv[3] and sys.argv[2] in parts:
                 print(f"{lang}-{name}", PIPER + path, *parts[sys.argv[2]])
+    elif sys.argv[1] == "foreign":
+        for name, many in FOREIGN.items():
+            place, who = name.split("-")
+            print(f"xx-{place[:2]}.{who.replace('_', '')}", f"{PIPER}{place[:2]}/{place}/{who}/medium/{name}-medium", 0, many)
     else:
         for url in TALK[sys.argv[2]]:
             source = "fleurs" if "fleurs" in url else "yodas" if "yodas" in url else "vox"

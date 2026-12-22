@@ -2,11 +2,14 @@
 Owns: the test's own sentences and look-alikes, which clips are usable, where the words end in them, what a recognizer reads there.
 Never: a voice of the training (speak.py), rooms and noise (sounds.py), or the counting.
 
-others.py supertonic <model folder> <de|en> <out folder>
-others.py kokoro <model folder> en <out folder> [marvin]
+others.py supertonic <model folder> <de|en|xx> <out folder>   xx: accents, the voices read as in other languages
+others.py kokoro <model folder> <en|xx> <out folder> [marvin]   xx: its Spanish, Hindi, Italian, Japanese, Portuguese and Chinese voices
 others.py real <Speech Commands .tar.gz> <out folder>       a word real people recorded
-others.py chatterbox <folder of speak.py people> <de|en> <out folder> <seconds of work>   real people's voices, cloned
-others.py read <recognizer folder> <out folder> [<most of each>]   <name>.txt beside each -yes and -near: clip number TAB what was understood
+others.py chatterbox <folder of speak.py people> <de|en|xx> <out folder> <seconds of work>   real people's voices, cloned; xx: people of
+                                                            other languages, who take their accent along into German and English
+others.py read <recognizer folder> <out folder> [<most of each>] [<threads>]   <name>.txt beside each -yes and -near: clip number TAB what was understood
+others.py keep <folder> <name> <judged> <out folder>        <name>.npy without the calls that are cut off or that nobody would understand:
+                                                            judged is clip number TAB true|false, by the app's own text check
 
 Writes <lang>-<engine>-yes, -near and -tell as speak.py does (.pcm and .npy). -tell is what the same voice says afterwards.
 """
@@ -27,6 +30,14 @@ NEAR = dict(
     en=["Hey Archer, look here.", "Hey, out of the dark.", "Hey, what a lark.", "Hey Auckland.", "They sought a park.", "Hey, outdoor talk.",
         "Hey Stark.", "Hey, autumn park.", "Hey, that's dark.", "Hello Arthur."],
     marvin=["Marlon.", "Marching.", "Garvin.", "Marvellous.", "Mavis.", "Harding.", "Parking.", "Marcus.", "Mild wind.", "Darwin."])
+
+
+# The accents to choose by: Supertonic told to read as in these languages. It speaks no Chinese; the training and the final test have it
+ACCENTS = dict(
+    fr=["Hé Autark !", "Hey Aoutark."], es=["Hey Autark.", "Jei Autark."], it=["Ehi Autark!", "Hey Autark."], pt=["Hey Autark.", "Ei Autark!"],
+    pl=["Hej Autark!", "Hey Autark."], cs=["Hej Autark!", "Hey Autark."], hu=["Hé Autark!", "Hej Autark."], ro=["Hei Autark!", "Hey Autark."],
+    tr=["Hey Autark!", "Hey Autark."], nl=["Hé Autark!", "Hey Autark."], fi=["Hei Autark!", "Hey Autark."], ru=["Эй, Аутарк!", "Хей Аутарк."],
+    uk=["Гей, Аутарк!", "Хей Аутарк."], ko=["헤이 아우타크!", "헤이, 아우타르크."], ja=["ヘイ、アウターク！", "ヘイ、アウタルク。"], hi=["हे आउटार्क!", "हे, आउटार्क।"])
 
 
 class Voices:
@@ -67,17 +78,28 @@ def ready(kind, folder, lang, out, which="autark"):
     tts = sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(num_threads=4, **own)))
     print(kind, "speakers", tts.num_speakers, flush=True)
 
-    def say(text, who, speed):
+    def say(text, who, speed, tongue=lang):
         if kind == "supertonic":
             how = sherpa_onnx.GenerationConfig()
             how.sid, how.num_steps, how.speed = who, 8, speed
-            how.extra["lang"] = lang
+            how.extra["lang"] = tongue
             made = tts.generate(text, how)
         else:
             made = tts.generate(text, sid=who, speed=speed)
         return even(made.samples, made.sample_rate)
 
     all_of = Voices(out, f"{lang}-{kind}" + ("" if which == "autark" else "." + which), .35 if which == "autark" else .25)
+    if lang == "xx" and kind == "supertonic":
+        for who in people:
+            for k, (tongue, calls) in enumerate(ACCENTS.items()):
+                for speed, text in zip((.85, 1.05), calls):
+                    all_of.words(say(text, who, speed, tongue), who)
+                all_of.near.add(say(NEAR["en"][(who + k) % 10], who, 1., tongue if tongue not in ("ru", "uk", "ko", "ja", "hi") else "en"), -1, who)
+            for text in TELL["en"]:
+                all_of.tell.add(say(text, who, 1., "en"), -1, who)
+        return all_of.close()
+    if lang == "xx":
+        lang, people = "en", [who for who in range(28, 53) if who != 30]  # 30 is SIWIS, whose recordings a voice of the training has
     for who in people:
         for speed in (.8, .9, 1., 1.1):
             for text in WORDS[which]:
@@ -100,10 +122,11 @@ def chatterbox(folder, lang, out, seconds):
         if time.time() - began > float(seconds):
             break
         model.prepare_conditionals(path)
-        say = lambda text: even(model.generate(text, language_id=lang)[0].numpy(), model.sr)
+        say = lambda text, tongue=lang: even(model.generate(text, language_id=tongue)[0].numpy(), model.sr)
+        both = ("de", "en") if lang == "xx" else (lang, lang)
         for k in range(2):
-            all_of.words(say(WORDS["autark"][(who + k) % 3]), who)
-        all_of.near.add(say(NEAR[lang][who % len(NEAR[lang])]), -1, who)
+            all_of.words(say(WORDS["autark"][(who + k) % 3], both[k]), who)
+        all_of.near.add(say(NEAR[both[who % 2]][who // 2 % 10], both[who % 2]), -1, who)
         x, rate = soundfile.read(path, dtype="float32")
         x = even(x, rate)
         first, last = spoken(x)
@@ -129,11 +152,11 @@ def real(tar, out):
     all_of.close()
 
 
-def read(engine, out, most=10 ** 6):
+def read(engine, out, most=10 ** 6, threads=4):
     import sherpa_onnx
     ear = sherpa_onnx.OfflineRecognizer.from_transducer(
         encoder=f"{engine}/encoder.int8.onnx", decoder=f"{engine}/decoder.int8.onnx", joiner=f"{engine}/joiner.int8.onnx",
-        tokens=f"{engine}/tokens.txt", num_threads=4, sample_rate=RATE, feature_dim=80, model_type="nemo_transducer")
+        tokens=f"{engine}/tokens.txt", num_threads=int(threads), sample_rate=RATE, feature_dim=80, model_type="nemo_transducer")
     for path in sorted(glob.glob(f"{out}/*-yes.npy") + glob.glob(f"{out}/*-near.npy")):
         sound, about = clips(path[:-4])
         with open(path[:-4] + ".txt", "w", encoding="utf-8") as to:
@@ -147,9 +170,24 @@ def read(engine, out, most=10 ** 6):
                     print(os.path.basename(path)[:-4], who, round(n / RATE, 2), "s |", text, flush=True)
 
 
+def keep(folder, name, judged, out):
+    """The sound stays where it is; only the list of its clips gets shorter. Every voice is counted, so that one which is
+    hardly ever understood shows."""
+    about = np.load(f"{folder}/{name}.npy")
+    lines = [l.split("\t") for l in open(judged, encoding="utf-8").read().split("\n") if l]
+    good = np.zeros(len(about), bool)
+    good[[int(k) for k, t in lines if t == "true"]] = True
+    whole = (about[:, 2] > 0) & (about[:, 2] <= about[:, 1])  # the words end inside the clip
+    os.makedirs(out, exist_ok=True)
+    np.save(f"{out}/{name}.npy", about[good & whole])
+    share = [float((good & whole)[about[:, 3] == who].mean()) for who in np.unique(about[:, 3])]
+    print(name, "kept", int((good & whole).sum()), "of", len(about), "| not understood", int((~good).sum()), "cut off", int((~whole).sum()),
+          "| speakers", len(share), "with under a quarter kept", sum(s < .25 for s in share), flush=True)
+
+
 if __name__ == "__main__":
     kind = sys.argv[1]
     if kind in ("supertonic", "kokoro"):
         ready(*sys.argv[1:])
     else:
-        dict(chatterbox=chatterbox, real=real, read=read)[kind](*sys.argv[2:])
+        dict(chatterbox=chatterbox, real=real, read=read, keep=keep)[kind](*sys.argv[2:])
