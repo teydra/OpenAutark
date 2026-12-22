@@ -449,6 +449,9 @@ public final class PhoneDisplay {
         if (found == null || found.activityInfo == null) throw new Refusal("not_found", "No app on this phone opens that.");
         ActivityInfo target = found.activityInfo;
         keepOut(target.packageName);
+        // On a virtual device's display Android keeps such an app off in any case, puts its notice there, and the app in use
+        // here ended with that (Android 17, 22.12.2026). So it is not even tried.
+        if (device != null && refuses(target)) throw new Refusal("unavailable", NOT_HERE);
         List<Task> before = tasks();
         // A browser hands a link on to its one main window. The person's tab came over here with it and ended with this
         // display (Chrome on Android 14 and 16, 22.12.2026). As a page of its own, a Custom Tab, their tabs stay theirs.
@@ -489,8 +492,9 @@ public final class PhoneDisplay {
                         + (gone ? "was taken away from there again" : "should have been taken away from there again, but it is still in front")
                         + "; it can be opened once the phone is unlocked.");
             }
-            // An app may refuse displays of a virtual device in its manifest; Android then puts a notice of its own here.
-            if (top != null && top.activity.endsWith(".BlockedAppStreamingActivity")) {
+            // What the app opens next may refuse this display too; Android then puts a notice of its own here. One that stood
+            // here before says nothing about this app.
+            if (top != null && top.activity.endsWith(".BlockedAppStreamingActivity") && (first == null || top.id != first.id)) {
                 key(KeyEvent.KEYCODE_BACK);
                 throw new Refusal("unavailable", NOT_HERE);
             }
@@ -529,7 +533,7 @@ public final class PhoneDisplay {
 
     /** An app may keep itself off the screens of other devices (android:canDisplayOnRemoteDevices, since Android 13). Android 14
      *  still opens it on a plain second screen; 16 and later drop the start ("Abort to launch ... on display area"), 16 without
-     *  a word to the caller (emulator, 22.12.2026). So it is asked only once the app did not come. */
+     *  a word to the caller (emulator, 22.12.2026). So on a plain one it is asked only once the app did not come. */
     private boolean refuses(ActivityInfo activity) {
         return (Build.VERSION.SDK_INT >= 36 || device != null) && (activity.flags & 0x10000) == 0; // ActivityInfo.FLAG_CAN_DISPLAY_ON_REMOTE_DEVICES
     }
