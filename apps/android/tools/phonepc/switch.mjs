@@ -97,6 +97,22 @@ async function main() {
       await refusedByThePhone('that off');
       await phone.uninstall();
     });
+    await step('an update for somebody whose phone ran agents', async () => {
+      const itsPc = (status) => until(() => pc.phonePc(), (device) => (device?.status === 'online') === (status === 'online'), `the phone's own PC ${status} in the list`, 120_000);
+      await newPhone(before); await phone.open();
+      await phone.tell('relay', { relay: `ws://127.0.0.1:${relay.port}` });
+      await phone.tell('on', { code: (await pc.call('remote.invite', { role: 'own', name: (await phone.state()).name })).code });
+      await phone.isOn(600_000); await itsPc('online');
+      await phone.install(apk); await phone.openSettings();
+      await stands(true, 'off', 'updated, agents ran on it, phone use was off');
+      await phone.isOn(); await itsPc('online'); await phone.picture('updated-ran-agents');
+      await phone.letAgents(false); await phone.quiet(); await itsPc('offline');
+      await phone.killed(); await phone.openSettings(); await phone.quiet();
+      fact('off: the phone’s own agents end, and opening the app again brings none back');
+      await phone.letAgents(true); await phone.isOn(); await itsPc('online');
+      fact('on again: they are back without a question or a code');
+      await phone.uninstall();
+    });
   }
 
   await step(before ? 'an update for somebody who had phone use on' : 'the first time on', async () => {
