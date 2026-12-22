@@ -9,7 +9,9 @@
 // secrets.delete / companies.list are offered in every mode. 22.12.2026 (live: a mailbox connected in the other company was
 // "Unknown tool" here): what only that company has – its connected apps – runs there too, journaled as an outside effect on
 // both sides and judged strictly by this company's gate; a name it lacks gets its own closest ones, and tools.find run there
-// lists what it has.
+// lists what it has. A resend after the call ended answers as the first one did; out of a company where the person is an
+// employee no call goes into their other companies and no MCP server is copied from one; a "once" counts for the company
+// it was asked for.
 // Owns: these assertions only. Never: reads the real data folders or a real company's runtime.json.
 
 import { after, before, test } from 'node:test';
@@ -30,6 +32,9 @@ import { runCompanyTool } from '../../../src/runtime/tools/builtin/companies.ts'
 import { callCompany } from '../../../src/runtime/root/companies.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { Security } from '../../../src/runtime/security/service.ts';
+import { appNeeds } from '../../../src/runtime/security/needs.ts';
+import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
 import { toErrorData } from '../../../src/shared/errors.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput, ToolSpec } from '../../../src/runtime/tools/types.ts';
@@ -322,7 +327,7 @@ test('a mail sent through the other company\'s mailbox is an outside effect in b
     const [sent, resent] = await Promise.all([send(), send()]);
     assert.equal(textOf(sent), 'In Side Shop:\nsent');
     assert.equal(textOf(resent), 'In Side Shop:\nsent', 'a resend while it runs gets its result');
-    await send();
+    assert.equal(textOf(await send()), 'In Side Shop:\nsent', 'and one after it ended the answer the first had, not a false reason');
     assert.equal(mail.length, 1, 'one mail');
     const [here, ...more] = read.here();
     assert.deepEqual([here.name, here.effect, here.summary, more.length], ['app.shop.send', 'confirmed', 'app.shop.send in Side Shop', 0]);
@@ -330,6 +335,81 @@ test('a mail sent through the other company\'s mailbox is an outside effect in b
     const [there] = read.there();
     assert.deepEqual([there.name, there.effect, there.summary], ['app.shop.send', 'confirmed', 'Mail to mia@example.com']);
   });
+});
+
+test('a resend after the call ended answers as the first call did, whichever company has the name', BOUNDED, async () => {
+  mail.length = seen.length = 0;
+  await journaledIn('run_again', async () => {
+    const run = (name: string, args: Record<string, unknown>, id: string) => registryA.call('tools.call', { name, args, company: 'Side Shop' }, { ...base(), runId: 'run_again' }, id);
+    for (const [name, args, answer] of [
+      ['app.shop.search', { query: 'invoice' }, 'In Side Shop:\n2 mails, one with [masked]'], // only that company has it
+      ['app.crm.find', { name: 'ACME' }, 'In Side Shop:\nfound there'], // both do, as two connectors
+      ['notes.jot', { text: 'hi' }, 'In Side Shop:\njotted hi in Side Shop with [masked]'], // both do, as one built-in tool
+    ] as const) {
+      assert.equal(textOf(await run(name, args, name)), answer);
+      const again = await run(name, args, name);
+      assert.deepEqual([textOf(again), again.isError ?? false], [answer, false], name);
+    }
+    assert.match(textOf(await run('app.shop.search', {}, 'app.crm.find')), /withheld/, 'another tool under a used call id gets nobody else\'s result');
+  });
+  assert.deepEqual([mail.length, seen.length], [2, 1], 'each ran once');
+});
+
+test('out of a company where the person is an employee no call goes into their other companies, and no MCP server is copied from one', BOUNDED, async () => {
+  registryA.register(builtinTools().find((entry) => entry.name === 'apps.copy_from')!);
+  mkdirSync(path.join(second, 'connectors'), { recursive: true });
+  writeFileSync(path.join(second, 'connectors', 'mcp.json'), JSON.stringify({ mcpServers: { books: { url: 'https://books.example.com/mcp', headers: { 'X-Key': 'b-own-key' } } } }));
+  const added: unknown[] = [];
+  servicesA.apps = { list: () => [], validateAdd: () => undefined, mutate: (change: unknown) => { added.push(change); } } as unknown as RuntimeServices['apps'];
+  new DevicesRepo(a.db).upsert({ id: 'dev_firm', name: 'firm-pc', kind: 'pc', role: 'home', fingerprint: 'fp_firm', addresses: [], caps: {}, status: 'online', self: false, joinedAs: 'employee' });
+  mail.length = seen.length = methods.length = 0;
+  const said = /^The person works in this company as an employee of another firm, .*nothing from here reaches the person's other companies/;
+  try {
+    for (const [id, name, args, company] of [
+      ['s1', 'app.shop.search', { query: 'offer' }, 'Side Shop'], ['s2', 'app.crm.find', { name: 'ACME' }, 'Side Shop'], ['s3', 'notes.jot', { text: 'x' }, 'Side Shop'],
+      ['s4', 'tools.find', { query: 'mail' }, 'Side Shop'], ['s5', 'app.shop.serch', {}, 'Side Shop'], ['s6', 'notes.jot', { text: 'x' }, 'Ernst'],
+    ] as const) {
+      const closed = await registryA.call('tools.call', { name, args, company }, base(), id);
+      assert.ok(closed.isError && !closed.effect, name);
+      assert.match(textOf(closed), said, name);
+      assert.doesNotMatch(textOf(closed), /app\.shop\.(search|send)|app\.crm|Side Shop/, `${name}: neither its tools nor the companies are named`);
+    }
+    assert.match(textOf(await registryA.call('notes.jot', { text: 'x', company: 'company-2' }, base(), 's7')), said, 'nor with the company among the arguments');
+    assert.match(textOf(await registryA.call('apps.copy_from', { company: 'Side Shop' }, base(), 's8')), said);
+    assert.deepEqual([methods, mail, seen, added], [[], [], [], []], 'nothing went there, nothing came in');
+
+    for (const here of ['this', 'Teydra lab']) assert.match(textOf(await registryA.call('notes.jot', { text: 'local', company: here }, base(), `s9-${here}`)), /^jotted local in Teydra lab/, here);
+    const listed = JSON.parse(textOf(await registryA.call('companies.list', {}, base(), 's10'))) as { companies: Array<{ role?: string }>; note: string };
+    assert.equal(listed.companies[0].role, 'employee');
+    assert.match(listed.note, /Where the role is "employee" the person works for another firm: calls from other companies are not taken there, and none go out from there/);
+  } finally { a.db.run('DELETE FROM devices WHERE id = ?', ['dev_firm']); }
+  assert.match(textOf(await registryA.call('apps.copy_from', { company: 'Side Shop' }, base(), 's11')), /"added":\s*\[\s*"books"/, 'a company of the person\'s own copies as before');
+  registryA.unregister('apps.copy_from');
+  delete (servicesA as Partial<RuntimeServices>).apps;
+});
+
+test('a "once" for a step in the other company lets that step pass there only, not the same one at home', BOUNDED, async () => {
+  for (const [registry, answer] of [[registryA, 'mailed here'], [registryB, 'mailed there']] as const) registry.register(tool('app.crm.mail', 'write_system', { needs: appNeeds(false), run: note('app.crm.mail', answer) }));
+  const before = servicesA.settings.get().security;
+  servicesA.settings.update({ security: securityDefaults('secure') } as never);
+  const security = new Security({ services: () => servicesA, waitMs: 30 });
+  servicesA.security = security;
+  mail.length = 0;
+  try {
+    const args = { to: 'mia@example.com' };
+    const there = (id: string) => registryA.call('tools.call', { name: 'app.crm.mail', args, company: 'Side Shop' }, base(), id);
+    assert.ok((await there('p1')).isError, 'held for the person');
+    security.answer(security.requests()[0].id, 'once');
+    assert.ok((await registryA.call('app.crm.mail', args, base(), 'p2')).isError, 'the same name and arguments at home are another step');
+    assert.deepEqual(mail, []);
+    assert.match(textOf(await there('p3')), /In Side Shop:\nmailed there$/, 'the step it was asked for goes through');
+    assert.ok((await there('p4')).isError, 'and only once');
+    assert.equal(mail.length, 1);
+  } finally {
+    delete (servicesA as Partial<RuntimeServices>).security;
+    servicesA.settings.update({ security: before } as never);
+    for (const registry of [registryA, registryB]) registry.unregister('app.crm.mail');
+  }
 });
 
 test('a tool only the other company knows is never harmless here: this company\'s gate takes it for a message, and its arguments stay out of the journal', BOUNDED, async () => {

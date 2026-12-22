@@ -8,7 +8,7 @@ import { HostGuard, RateLimiter, bearerToken, hostOf, isLoopback, normalizeAddre
 import { cacheControlFor, resolveUnder } from '../../../src/runtime/http/static.ts';
 import { parseRange } from '../../../src/shared/files/serving.ts';
 import { handleMcp } from '../../../src/runtime/http/mcp.ts';
-import { DEFAULT_PORT, bindHostFor, rememberPort, rememberedPort } from '../../../src/runtime/http/listen.ts';
+import { DEFAULT_PORT, bindHostFor, rememberPort, rememberedPort, reportPort } from '../../../src/runtime/http/listen.ts';
 import { fixture, request } from './fixture.ts';
 import { silentLog } from '../devices/fakes.ts';
 import { MemoryLogger } from '../fakes.ts';
@@ -162,10 +162,20 @@ test('a company that keeps the port it chose before says so and warns of nothing
       const { port } = await g.server.listen();
       assert.notEqual(port, own);
       const [line, ...more] = about(taken);
-      assert.deepEqual([line.level, line.message, line.data?.port, more], ['warn', 'http server port busy; using another port', port, []]);
+      assert.deepEqual([line.level, line.message, line.data?.port, more], ['warn', `http server port busy; using ${port === DEFAULT_PORT ? 'the configured port' : 'another port'}`, port, []]); // the default may be free here
       assert.equal((line.data?.busy as number[])[0], own, 'the port that was taken, not the configured one');
     } finally { await g.close(); }
   } finally { await f.close(); }
+});
+
+test('a taken remembered port with the configured one free: the warning says the configured port is used', () => {
+  const log = new MemoryLogger();
+  reportPort(log, 'http server', DEFAULT_PORT, { port: DEFAULT_PORT, busy: [50_123] });
+  reportPort(log, 'http server', DEFAULT_PORT, { port: 50_999, busy: [50_123, DEFAULT_PORT] });
+  assert.deepEqual(log.entries.map(({ level, message, data }) => ({ level, message, data })), [
+    { level: 'warn', message: 'http server port busy; using the configured port', data: { configured: DEFAULT_PORT, busy: [50_123], port: DEFAULT_PORT } },
+    { level: 'warn', message: 'http server port busy; using another port', data: { configured: DEFAULT_PORT, busy: [50_123, DEFAULT_PORT], port: 50_999 } },
+  ]);
 });
 
 test('a changed bind host re-listens on the same port', async (t) => {

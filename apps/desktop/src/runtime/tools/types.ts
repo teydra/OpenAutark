@@ -171,6 +171,8 @@ export interface ActionDescription {
   reversible?: boolean;
   /** Reaches people/systems outside the PC: its effect is journaled pending → confirmed / unknown. */
   external: boolean;
+  /** For the gate: the other company of this PC the step runs in (its data folder); a yes counts for that company alone. */
+  company?: string;
   /** For a permission ask: the words of its plain sentence and the exact step behind "Details". */
   ask?: AskAbout;
 }

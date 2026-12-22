@@ -8,7 +8,7 @@
 // gate for it (Sicher-Runde 19.11.2026); what goes back has the values of this company's secrets masked.
 // The person is an employee in a company that joined another firm's PC as an employee (devices/sync/home.ts 'employer').
 // Owns: that tool, the role rule and that executor. Never: runs a call from another company where the person is an
-// employee (another firm's data), runs tools.call for one, forwards one on to another PC, or sends values of this company's
+// employee (another firm's data; none goes out from there either: tools/placement.ts seatRefusal), runs tools.call for one, forwards one on to another PC, or sends values of this company's
 // secrets back.
 
 import type { RuntimeServices } from '../../contracts.ts';
@@ -53,7 +53,7 @@ export function withOwnFacts(services: RuntimeServices, entries: CompanyEntry[])
   });
 }
 
-const NOTE = 'A tool runs in another of these companies through tools.call with company (its name as given here): {"name": …, "args": {…}, "company": "…"}; the result names the company that acted. tools.find run that way finds the tools it has, its connected apps and mailboxes among them. Where the role is "employee" the person works for another firm, and calls from other companies are not taken there; a company that does not run takes calls once it is opened.';
+const NOTE = 'A tool runs in another of these companies through tools.call with company (its name as given here): {"name": …, "args": {…}, "company": "…"}; the result names the company that acted. tools.find run that way finds the tools it has, its connected apps and mailboxes among them. Where the role is "employee" the person works for another firm: calls from other companies are not taken there, and none go out from there; a company that does not run takes calls once it is opened.';
 
 const list = defineTool<Record<string, never>>({
   name: 'companies.list',

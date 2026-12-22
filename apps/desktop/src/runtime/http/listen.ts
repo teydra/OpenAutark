@@ -143,9 +143,9 @@ export async function listenWithFallback(create: () => Server, host: string, con
   throw lastError;
 }
 
-/** What the log says of the port `listener` got: a warning when one it tried was taken, a line when it kept the one it chose before. */
+/** What the log says of the port `listener` got: a warning when one it tried was taken (the remembered one, and the configured one may be free), a line when it kept the one it chose before. */
 export function reportPort(log: Pick<Logger, 'info' | 'warn'>, listener: string, configured: number, { port, busy }: { port: number; busy: readonly number[] }): void {
-  if (busy.length) log.warn(`${listener} port busy; using another port`, { configured, busy, port });
+  if (busy.length) log.warn(`${listener} port busy; using ${port === configured ? 'the configured port' : 'another port'}`, { configured, busy, port });
   else if (configured > 0 && port !== configured) log.info(`${listener} keeps the port it chose before`, { configured, port });
 }
 

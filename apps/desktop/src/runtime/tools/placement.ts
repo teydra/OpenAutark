@@ -12,8 +12,10 @@
 // B-075 (owner 04.11.2026: an agent could not reach "Company 2"): any call may carry `company` – another company on this
 // PC by its name from companies.list (tools.call declares it beside the target's arguments; no tool schema
 // grows) – and then runs in that company's runtime (registry.ts forwards it, its effect journaled as external; it refuses
-// there where the person is an employee: builtin/companies.ts). No call runs on a device whose switch "Agents may work
-// on this device" is off – another PC or this one, a call a linked PC forwards here too (devices/comm-only.ts).
+// there where the person is an employee: builtin/companies.ts). None goes out from a company where the person is an
+// employee (22.12.2026, seatRefusal): what came back would stand in that firm's chats and journal. No call runs on a
+// device whose switch "Agents may work on this device" is off – another PC or this one, a call a linked PC forwards
+// here too (devices/comm-only.ts).
 // 22.12.2026 (live: a mailbox connected in the person's other company answered "Unknown tool" from here): which tools that
 // company has is its own to say. A tool only it can describe goes there as a stand-in (toolElsewhere), judged here as a
 // step that writes and reaches outside.
@@ -29,6 +31,7 @@ import { appNeeds } from '../security/needs.ts';
 import { companyFolder, listCompanies } from '../root/companies.ts';
 import { companiesNamed, companyNames, withNote, type CompanyEntry } from '../../shared/model/companies.ts';
 import { DevicesRepo } from '../devices/repo.ts';
+import { isSeat } from '../devices/sync/home.ts';
 import { toolRefusal } from '../devices/comm-only.ts';
 import { relayPhone } from '../devices/rendezvous/phone.ts';
 import { holdingPc } from '../phone/linked.ts';
@@ -206,11 +209,16 @@ function resolveCompany(services: RuntimeServices, value: string): CompanyTarget
   return { dir, name: nameOf(company), from: companies.find((entry) => entry.current)?.label ?? 'another company' };
 }
 
+/** Why nothing goes from this company to the person's other ones: they are an employee here, so what came back would be their employer's. Undefined where it may. */
+export function seatRefusal(services: RuntimeServices): string | undefined {
+  return isSeat(services.db) ? 'The person works in this company as an employee of another firm, so its chats and records are that firm\'s and nothing from here reaches the person\'s other companies: I work with what this company has, and what needs one of the others the person asks an agent there.' : undefined;
+}
+
 /**
  * Where a call runs among this PC's companies: `named` (tools.call's own `company`, apart from the target's arguments),
  * else a `company` in the arguments (stripped from the input; a tool with an own `company` argument keeps it as its own).
  * `target` is set for another company of this PC; this company, or none named, runs the call here. `tool` is undefined
- * for a name this company does not have: the other one may.
+ * for a name this company does not have: the other one may. From an employee's company every other name is refused, known or not.
  */
 export function placeCompany(services: RuntimeServices, tool: ToolDef | undefined, args: unknown, named?: unknown): { input: unknown; target?: CompanyTarget } | { error: string } {
   let wanted = named;
@@ -224,8 +232,10 @@ export function placeCompany(services: RuntimeServices, tool: ToolDef | undefine
   }
   if (typeof wanted !== 'string' || !wanted.trim() || wanted.length > 200) return { error: `${COMPANY_ARG}: a company's name as companies.list gives it, or "this".` };
   const target = resolveCompany(services, wanted);
-  if (target && 'error' in target) return target;
-  return target ? { input, target } : { input };
+  if (!target) return { input };
+  const refused = seatRefusal(services);
+  if (refused) return { error: refused };
+  return 'error' in target ? target : { input, target };
 }
 
 /**

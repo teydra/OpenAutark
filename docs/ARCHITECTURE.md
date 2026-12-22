@@ -943,8 +943,9 @@ rewords every scheduled message – an agent's too, still posted under its name 
   pipeline as a linked PC's `tools.call`: a stand-in "<name> (<company>)", mode, coerced arguments, its secret values
   masked in what goes back, journaled there in one guest run per caller run, written `done` and never `running`, its
   idempotency key that run and the caller's call id) and refuses
-  where the person is an employee (`forbidden`) and, as a bad request, `tools.call` (a guest passes no call on) and any
-  device but this PC. A company that
+  where the person is an employee (`forbidden`; from such a company no call goes out either and `apps.copy_from` copies
+  nothing in, because the answer would stand in the employer's chats and journal: `placement.ts` `seatRefusal`) and,
+  as a bad request, `tools.call` (a guest passes no call on) and any device but this PC. A company that
   does not run is not started for an agent: nothing runs, and the call says so.
 * **Modes** (`modes/service.ts`, `resources/modes/*.md`, own ones in `<data>/modes`): a mode bundles tool patterns,
   skills and a prompt for one kind of work (general, manager, secretary, research, writing, web, video, social,

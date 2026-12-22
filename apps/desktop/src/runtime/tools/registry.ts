@@ -225,8 +225,8 @@ export class Registry implements ToolRegistry {
     return forGuest(await this.pipeline(today.name, admitted.args, base, callId, { guest }), guest);
   }
 
-  /** Only a resend of the original tool can share its result. Both journal writes are best effort. */
-  private replay(services: RuntimeServices, runId: string, idemKey: string, tool: ToolDef): ToolOutput | Promise<ToolOutput> | undefined {
+  /** Only a resend of the original tool can share its result – `elsewhere`: of a call into another company, whose tool this one may not have. Both journal writes are best effort. */
+  private replay(services: RuntimeServices, runId: string, idemKey: string, tool: ToolDef, elsewhere: boolean): ToolOutput | Promise<ToolOutput> | undefined {
     const running = this.running.get(idemKey);
     if (running) {
       if (running.tool !== tool || running.tool.suppressResultReplay?.()) return failure(WITHHELD_RESULT);
@@ -238,7 +238,7 @@ export class Registry implements ToolRegistry {
     if (!entries.length) return undefined;
     const result = entries.find(row => row.idem_key === `${idemKey}:result`);
     if (!result) return failure(CUT_OFF);
-    const original = result.name && this.get(result.name);
+    const original = result.name && (elsewhere && result.name === tool.name ? tool : this.get(result.name));
     if (!original || original !== tool || original.suppressResultReplay?.()) return failure(WITHHELD_RESULT);
     const call = entries.find(row => row.idem_key === idemKey);
     if (result.kind !== 'tool_result' || result.run_id !== runId
@@ -292,7 +292,8 @@ export class Registry implements ToolRegistry {
     // Idempotency: the same (run, call id) never executes twice (engine retries, reconnects): a
     // resend while it runs gets its result; one whose result was never journaled is told so.
     const idemKey = `${ctx.runId}:${callId}`;
-    const replay = this.replay(services, ctx.runId, idemKey, tool);
+    const elsewhere = placedIn.target !== undefined;
+    const replay = this.replay(services, ctx.runId, idemKey, tool, elsewhere);
     if (replay) return replay;
 
     let action: ActionDescription = { summary: name, external: false };
@@ -319,12 +320,12 @@ export class Registry implements ToolRegistry {
     let waited: string | undefined; // 09.12.2026: the step was held for the person's permission and allowed – its result says so first
     if (!target) {
       const early = placedIn.target ? undefined : tool.refusedNow?.(ctx, input); // before the gate: nobody approves what cannot run
-      const gated = early ? { refused: early } : await gateToolCall(services.security, tool, input, { ...step, summary: action.summary }, ctx).catch((error: unknown) => ({ refused: toErrorData(error).message }));
+      const gated = early ? { refused: early } : await gateToolCall(services.security, tool, input, { ...step, summary: action.summary, ...(placedIn.target ? { company: placedIn.target.dir } : {}) }, ctx).catch((error: unknown) => ({ refused: toErrorData(error).message }));
       if (gated.refused) { report(false); return refuse(gated.refused); }
       waited = gated.note;
     }
     // Another invocation may have claimed either key while this call waited at a gate.
-    const claimed = this.replay(services, ctx.runId, idemKey, tool);
+    const claimed = this.replay(services, ctx.runId, idemKey, tool, elsewhere);
     if (claimed) { report(false); return claimed; }
     const call = this.invoke(services, { tool, args: input, action, ctx, company: placedIn.target, guest, notes: [guest ? undefined : nowLine(tool, was), waited].filter((line) => line !== undefined) }, callId, idemKey, target?.name);
     this.running.set(idemKey, { tool, call });
@@ -333,8 +334,7 @@ export class Registry implements ToolRegistry {
 
   /**
    * tools.call: its target runs through call() under the target's own name and this call id – the same validation,
-   * refusals, journal and result as a direct call; a target that succeeded and is in no core set (also
-   * not the file and web tools an engine without its own gets) is noted for when its session next starts anew (learned.ts).
+   * refusals, journal and result as a direct call.
    */
   private async callThrough(args: unknown, base: Omit<ToolContext, 'services'>, callId: string): Promise<ToolOutput> {
     const services = this.options.services();
