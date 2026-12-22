@@ -25,7 +25,7 @@ test "$(cat "$work/deb/opt/Autark/resources/package-type")" = deb
 echo '== control data and checksums'
 dpkg-deb -I "$deb"
 test "$(dpkg-deb -f "$deb" Package)" = autark
-test "$(dpkg-deb -f "$deb" Version)" = "$version"
+test "$(dpkg-deb -f "$deb" Version)" = "$(printf '%s' "$version" | tr - '~')" # a beta 0.3.76-beta.1 is packaged as 0.3.76~beta.1 (resources/linux/autark-update)
 (cd dist && sha256sum autark-linux-x64.AppImage autark-linux-x64.deb)
 
 echo '== install'
