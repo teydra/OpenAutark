@@ -70,6 +70,7 @@ test("a meeting reaches a second person as a meeting: in her Meetings with its l
   const link = 'https://meet.google.com/abc-defg-hij';
   const weekly = r.chats.create({ title: 'Weekly', agentIds: [], createdBy: 'human', settings: { room: true, outsideLink: link, notifications: 'off' } }).id;
   for (const id of [weekly, COMPANY_ROOM_ID]) r.chats.setMembers(id, { add: [anna.person.id] }, 'human');
+  r.clock.advance(1000);
   r.chats.send({ conversationId: weekly, authorId: 'human', authorKind: 'human', body: 'The agenda is in the notes' });
   const rows = await anna.client.call<ConversationSummary[]>('chats.list');
   const meetings = roomList(rows, { query: '', title: (chat) => chat.title });
