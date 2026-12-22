@@ -23,5 +23,5 @@ export function pressedLine(pressed: PhonePressed): string {
   if (pressed.open) return 'The display is off, but the phone is not locked: it has no lock, or it locks only a while after its display goes off (a setting of the phone).';
   if (pressed.noCode) return 'Locked. This phone has no PIN or pattern, so whoever wakes it is in.';
   if (pressed.key === 'lock') return 'The phone is locked and its display is off.';
-  return `Pressed ${pressed.key}.${pressed.dark ? ' The display is on under a black cover, so nobody there sees anything.' : ''} ${VERIFY}`;
+  return `Pressed ${pressed.key}.${pressed.dark ? ' The display is on under a black cover, so nobody there sees anything.' : ''}${pressed.here ? ' My steps go to its lock screen now, not to the second screen; phone.open goes back there.' : ''} ${VERIFY}`;
 }

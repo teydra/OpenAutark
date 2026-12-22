@@ -63,8 +63,9 @@ export interface PhoneApp { pkg: string; label?: string; home?: true }
 export type PhoneTouched = { woke?: boolean } | void;
 
 /** A key, with what the phone tells about it. `dark`: the display is on, but black to whoever stands there. Of lock – `already`: the phone
- *  was locked and dark before; `noCode`: it has no PIN or pattern, so whoever wakes it is in; `open`: its display is off, but it is not locked. */
-export type PhonePressed = string | { key: string; dark?: boolean; already?: boolean; noCode?: boolean; open?: boolean };
+ *  was locked and dark before; `noCode`: it has no PIN or pattern, so whoever wakes it is in; `open`: its display is off, but it is not locked.
+ *  `here`: the agent's steps went from its second screen to the phone's own, which this key woke. */
+export type PhonePressed = string | { key: string; dark?: boolean; already?: boolean; noCode?: boolean; open?: boolean; here?: boolean };
 
 /** `behind`: it started behind the lock screen and shows only once the phone is unlocked. `screen`: where it opened, told where a second
  *  screen was tried; `why`: why it is not there but in front of the person. */
