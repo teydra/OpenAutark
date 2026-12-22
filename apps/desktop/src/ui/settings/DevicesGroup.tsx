@@ -24,7 +24,7 @@ import type { RemoteState } from '../../shared/model/remote.ts';
 import { AgentAvatar, Avatar } from '../lib/avatar.tsx';
 import { openContextMenu } from '../lib/context-menu.tsx';
 import { deviceList } from '../lib/devices.ts';
-import { dayMonth, listTime } from '../lib/format.ts';
+import { dayMonth, seenTime } from '../lib/format.ts';
 import { Icon, type IconName } from '../lib/icons.tsx';
 import { phonePcMayGo } from '../lib/phone-pc.ts';
 import { isPersonSession, people } from '../lib/people.ts';
@@ -75,9 +75,6 @@ function useDevices() {
   // while no device answers this page, nothing in the list is reachable from here
   return { data: keeps && data && !(open && answered) ? unreachableView(data) : data, error: data ? null : deviceList.error.value };
 }
-
-/** "14:02", "Yesterday", "Mon"; older than that the month as a word, as in "Added Dec 14": 12/03 reads as two different days. */
-const seenTime = (at: number): string => (Date.now() - at < 6 * 86_400_000 ? listTime(at) : dayMonth(at));
 
 const deviceIcon = (device: Device): IconName => (device.kind === 'phone' ? 'device-mobile' : device.kind === 'browser' ? 'globe' : device.caps.onPhone ? 'terminal-window' : 'monitor');
 

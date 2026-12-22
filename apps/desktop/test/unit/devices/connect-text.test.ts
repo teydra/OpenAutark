@@ -11,8 +11,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   acceptDeviceLine, awayText, codeDigits, deviceFacts, deviceState, folderHint, groupDigits, hereMark, idHint, incomingWords, inviteHint, joinCodeHint, joinLine, keepWords, memberNote, memberState, moreConflicts, readCode, typedCode, versionsHint,
-  COMPANY_ID_HINT, ENTER_CODE_HINT, JOIN_MADE_HINT, MY_ID_HINT, PHONE_IN_USE_MS, UPDATE_BACK_MS,
+  COMPANY_ID_HINT, ENTER_CODE_HINT, INSIDE_THIS, JOIN_MADE_HINT, MY_ID_HINT, PHONE_IN_USE_MS, UPDATE_BACK_MS,
 } from '../../../src/ui/settings/connect-text.ts';
+import { dayMonth, listTime, seenTime } from '../../../src/ui/lib/format.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
 import type { FolderMember, FolderVersion } from '../../../src/shared/model/folders.ts';
 import { luhnDigit, type InviteView, type RemoteIncoming, type RemoteOutgoing } from '../../../src/shared/model/remote.ts';
@@ -147,7 +148,20 @@ test('a phone is connected while it signs in or answers over its connection; one
   assert.deepEqual(state(phone), ['offline', 'Not seen yet']);
   assert.deepEqual(state({ ...phone, lastSeenAt: 1, via: 'direct' }, { open: true }), ['online', 'Connected now'], 'linked, however long');
   assert.deepEqual(state({ ...phone, lastSeenAt: 1, via: 'direct' }, { open: false }), ['offline', 'Last seen 14:02'], 'the kept list knows no link of now');
+  assert.deepEqual(state({ ...phone, lastSeenAt: NOW - 1000 }, { open: false }), ['offline', 'Last seen 14:02'], 'nor who was in contact a moment ago');
   assert.deepEqual(state({ ...phone, status: 'online', lastSeenAt: 1 }), ['offline', 'Last seen 14:02'], 'paired but never linked: the stored status is not believed');
+});
+
+test('when a device was last seen reads inside its sentence', () => {
+  const noon = new Date(2026, 11, 23, 12).getTime();
+  const DAY = 86_400_000;
+  assert.equal(seenTime(noon - DAY, noon), 'yesterday');
+  assert.equal(seenTime(noon - 3 * DAY, noon), listTime(noon - 3 * DAY, noon), 'this week: the day');
+  assert.equal(seenTime(noon - 20 * DAY, noon), dayMonth(noon - 20 * DAY), 'older: the month as a word');
+});
+
+test('the PC inside a phone says what it is', () => {
+  assert.match(INSIDE_THIS, /^Linux inside this phone.s Autark app, no screen or browser$/);
 });
 
 test('the device in the hand is connected exactly while its page is', () => {

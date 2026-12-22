@@ -237,8 +237,8 @@ export function deviceState(device: Device, time: (at: number) => string, page: 
   if (page.here) return page.open === false ? { dot: 'offline', text: 'Not connected' } : connected;
   if (device.kind !== 'pc') {
     const seen = contactAt(device);
-    // its live link says it (via), never the stored status: a phone that was paired and never linked keeps 'online' there; in a kept list a link is past
-    if ((device.via && page.open !== false) || (seen && phoneDot({ lastSeenAt: seen }, now) === 'online')) return connected;
+    // its live link says it (via), never the stored status: a phone that was paired and never linked keeps 'online' there; a kept list knows nothing of now
+    if (page.open !== false && (device.via || (seen && phoneDot({ lastSeenAt: seen }, now) === 'online'))) return connected;
     return { dot: 'offline', text: `${seen ? `Last seen ${time(seen)}` : 'Not seen yet'}${behind}` };
   }
   // identity-sync P2: below the version floor its link carries only its update (runtime/devices/floor.ts)
@@ -265,7 +265,7 @@ export const hereMark = (kind: Device['kind']): string => (kind === 'phone' ? 'T
 /** Above the devices nobody is known for, once a person stands above others. */
 export const NOBODYS_DEVICES = 'Other devices';
 /** What the PC inside the phone it stands under is. */
-export const INSIDE_THIS = 's’s Autark app, no screen or browser';
+export const INSIDE_THIS = 'Linux inside this phone’s Autark app, no screen or browser';
 
 type Named = Pick<Device, 'id' | 'name' | 'kind' | 'caps' | 'status'>;
 /** 22.12.2026: a PC inside a phone's Autark app (caps.onPhone) says which phone: the list shows the two as two devices. */

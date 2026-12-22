@@ -2,7 +2,7 @@
 // per person – the one using this page first, then the others by name, devices of nobody known last –, each with their devices:
 // the one in the hand first, then the order of device-wake.ts shownDevices. A PC inside a phone's Autark app (caps.onPhone)
 // stands under its phone, whoever it is entered for: it is that phone.
-// Whose a device is, is its user of the numbers island (Device.user, userName), before those its person link. Which device this
+// Whose a device is, says its user number (Device.user); its person link and its name only where a row has none. Which device this
 // page runs on, the runtime says: `self` in the PC's own window, session.info `device` for a phone or browser (the PC such a page
 // is connected to is `self` too, but not the device in the hand).
 // Owns: that grouping and its order. Never: words (connect-text.ts), rendering, or signals (callers pass what they read).
@@ -48,27 +48,56 @@ export function deviceHere(list: readonly Device[], page: Pick<DevicePage, 'desk
   return list.find((device) => (page.desktop ? device.self : device.id === page.session?.device));
 }
 
-const ownerKey = (device: Pick<Device, 'user' | 'userName' | 'personId'>): string => (device.user !== undefined ? `user:${device.user}` : device.personId ? `person:${device.personId}` : device.userName?.trim() ? `name:${device.userName.trim()}` : '');
+const nameOf = (device: Pick<Device, 'userName'>): string | undefined => device.userName?.trim() || undefined;
 
-/** The device's person as the people list here names them: 'human' is the one using this page, 'owner' the company's first person (user 1) seen by another. */
-function personId(device: Device, you: boolean, page: DevicePage): string | undefined {
-  const known = (id: string | undefined) => page.people.find((person) => person.id === id)?.id;
-  if (you) return HUMAN_ID;
-  if (device.user === 1) return known(OWNER_ALIAS);
-  const name = device.userName?.trim();
-  return known(device.personId) ?? (name ? page.people.find((person) => person.id !== HUMAN_ID && person.id !== OWNER_ALIAS && person.name === name)?.id : undefined);
+/**
+ * Whose each device is: its user number wherever the row has one. Two people may share a name, so a name decides only while it
+ * can mean one person: for a row from before the numbers, and to find a person's entry (their picture) in the people list.
+ */
+function owners(shown: readonly Device[], people: readonly Known[]) {
+  const ids = new Map<number, string>(); // a user's person id, from any row of theirs
+  const named = new Map<string, Set<number>>();
+  for (const device of shown) {
+    if (device.user === undefined) continue;
+    if (device.personId && !ids.has(device.user)) ids.set(device.user, device.personId);
+    const name = nameOf(device);
+    if (name) named.set(name, (named.get(name) ?? new Set()).add(device.user));
+  }
+  const entries = (name: string) => people.filter((person) => person.name === name);
+  /** The one user of this name, if it can mean one only. */
+  const userNamed = (name: string): number | undefined => (named.get(name)?.size === 1 && entries(name).length < 2 ? [...named.get(name)!][0] : undefined);
+  return {
+    key(device: Pick<Device, 'user' | 'userName' | 'personId'>): string {
+      if (device.user !== undefined) return `user:${device.user}`;
+      const id = device.personId;
+      const name = nameOf(device) ?? people.find((person) => id !== undefined && person.id === id)?.name;
+      const user = [...ids].find(([, known]) => known === id)?.[0] ?? (name ? userNamed(name) : undefined);
+      if (user !== undefined && (!id || (ids.get(user) ?? id) === id)) return `user:${user}`;
+      return id ? `person:${id}` : name ? `name:${name}` : '';
+    },
+    /** The entry in the people list, for everyone but the one it calls 'human'. */
+    entry(device: Device): string | undefined {
+      const known = (id: string | undefined) => people.find((person) => id !== undefined && person.id === id)?.id;
+      const name = nameOf(device);
+      const same = name && (named.get(name)?.size ?? 0) < 2 ? entries(name) : [];
+      return (device.user === 1 ? known(OWNER_ALIAS) : undefined) ?? known(device.user === undefined ? device.personId : ids.get(device.user))
+        ?? (same.length === 1 && same[0]!.id !== HUMAN_ID && same[0]!.id !== OWNER_ALIAS ? same[0]!.id : undefined);
+    },
+  };
 }
 
 /** The page's persons, each with their devices; a removed device is in no list. */
 export function devicePeople(list: readonly Device[], page: DevicePage): DevicePerson[] {
   const shown = shownDevices(list);
   const here = deviceHere(shown, page);
-  // A colleague's session names its person. Without a row of its own (an older PC, a kept list from before) the page belongs to
+  const owner = owners(shown, page.people);
+  // Without a row of its own (an older PC, a kept list from before) the page belongs to the colleague its session names, else to
   // the person of the PC that answers, else to the company's first.
   const colleague = page.session?.kind === 'person' ? page.session.person : undefined;
-  const yours = ownerKey(here ?? {}) || (colleague ? '' : ownerKey(shown.find((device) => device.self) ?? {}) || 'user:1');
-  const isYours = (device: Device): boolean => ownerKey(device) === yours
-    || (colleague !== undefined && (device.personId === colleague.id || (device.user !== 1 && device.userName?.trim() === colleague.name)));
+  const self = shown.find((device) => device.self);
+  const yours = (here && owner.key(here)) || (colleague ? owner.key({ personId: colleague.id, userName: colleague.name }) : (self && owner.key(self)) || 'user:1');
+  // Whom the people list calls 'human': the colleague in their own session, else the person of the PC that answers
+  const human = (!colleague && self && owner.key(self)) || yours;
   const names = new Map<string, number>();
   for (const { name } of shown) names.set(name, (names.get(name) ?? 0) + 1);
   const phones = new Set(shown.filter((device) => device.kind === 'phone').map((device) => device.id));
@@ -81,14 +110,12 @@ export function devicePeople(list: readonly Device[], page: DevicePage): DeviceP
   const groups = new Map<string, DevicePerson>();
   for (const device of shown) {
     if (isInside(device)) continue;
-    const owner = ownerKey(device);
-    const you = owner !== '' && isYours(device);
-    const id = owner ? personId(device, you, page) : undefined;
-    const key = id ?? owner; // a row from before the numbers joins the person's others
+    const key = owner.key(device);
     let group = groups.get(key);
     if (!group) {
-      const name = device.userName?.trim() || page.people.find((person) => person.id === id)?.name || (key ? 'Unknown person' : undefined);
-      groups.set(key, group = { key, you, devices: [], ...(id ? { personId: id } : {}), ...(name ? { name } : {}) });
+      const id = !key ? undefined : key === human ? HUMAN_ID : owner.entry(device);
+      const name = nameOf(device) ?? page.people.find((person) => person.id === id)?.name ?? (key ? 'Unknown person' : undefined);
+      groups.set(key, group = { key, you: key !== '' && key === yours, devices: [], ...(id ? { personId: id } : {}), ...(name ? { name } : {}) });
     }
     group.devices.push(node(device));
   }

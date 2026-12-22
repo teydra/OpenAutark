@@ -30,8 +30,8 @@ const IN_HAND = 'dev_phone_new';
 const MODEL = 'Samsung Galaxy S23 Ultra';
 const one = () => [device(1, IN_HAND, MODEL, 'phone', 1, 'Alex Example', { lastSeenAt: ago(9 * MIN) })];
 const twelve = () => [
-  device(1, 'dev_office', 'Office PC', 'pc', 1, 'Alex Example', { self: true, status: 'online', security: { mode: 'open' } }),
-  device(2, 'dev_laptop', 'Laptop', 'pc', 1, 'Alex Example', { status: 'online', via: 'direct', security: { mode: 'open' } }),
+  device(1, 'dev_office', 'Office PC', 'pc', 1, 'Alex Example', { self: true, status: 'online', security: { mode: 'trust' } }),
+  device(2, 'dev_laptop', 'Laptop', 'pc', 1, 'Alex Example', { status: 'online', via: 'direct', security: { mode: 'trust' } }),
   device(3, 'dev_workshop', 'Workshop', 'pc', 1, 'Alex Example', { lastSeenAt: ago(3 * DAY), away: { reason: 'quit', at: ago(3 * DAY) } }),
   device(4, 'dev_phone_old', MODEL, 'phone', 1, 'Alex Example', { lastSeenAt: ago(20 * DAY), status: 'online' }),
   device(9, IN_HAND, MODEL, 'phone', 1, 'Alex Example', { lastSeenAt: ago(9 * MIN) }),
@@ -92,13 +92,29 @@ test('Settings › Devices lists each person with their devices, the phone in th
       });
     });
     const page = await context.newPage();
+    const asked = new Map(); // icon -> when it was asked for, how it ended and how long it took
+    const iconOf = (request) => /\/icons\/([\w-]+)\.svg/.exec(request.url())?.[1];
+    page.on('request', (request) => { const name = iconOf(request); if (name && !asked.get(name)?.done) asked.set(name, { at: Date.now() }); });
+    const ended = (how) => (request) => { const name = iconOf(request); if (name) asked.set(name, { ...asked.get(name), done: how, ms: Date.now() - (asked.get(name)?.at ?? Date.now()) }); };
+    page.on('requestfinished', ended('loaded'));
+    page.on('requestfailed', ended('failed'));
+    /** Each row's icon is a file of its own: a picture taken before it came shows a gap. */
+    const icons = async () => {
+      const names = await page.evaluate(() => [...new Set([...document.querySelectorAll('.device-icon')].map((icon) => /icons\/([\w-]+)\.svg/.exec(icon.style.getPropertyValue('--icon'))?.[1]))]);
+      const until = Date.now() + 20_000;
+      while (names.some((name) => asked.get(name)?.done !== 'loaded') && Date.now() < until) await page.waitForTimeout(50);
+      const seen = names.map((name) => [name, asked.get(name)?.done ?? 'not asked for', asked.get(name)?.ms]);
+      t.diagnostic(`icons at ${size.width}px: ${JSON.stringify(seen)}`);
+      assert.ok(seen.every(([, how]) => how === 'loaded'), `every icon loads: ${JSON.stringify(seen)}`);
+      await page.waitForTimeout(200);
+    };
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto(ownPageUrl(runtime));
     await page.waitForFunction(() => Boolean(localStorage.getItem('wf.token')), null, { timeout: 30_000 });
     await page.waitForTimeout(1200);
     await page.evaluate(() => { location.hash = '#/settings/devices'; });
     await page.locator('#settings-devices .device-row').first().waitFor({ timeout: 15_000 });
-    await page.waitForTimeout(600);
+    await icons();
     return { page, context, away: async () => { gone = true; for (const ws of sockets) await ws.close().catch(() => undefined); } };
   };
   /** The whole list as one picture: the screen's height grows for it. */
@@ -133,6 +149,8 @@ test('Settings › Devices lists each person with their devices, the phone in th
     assert.deepEqual(rows.filter((row) => row.here).map((row) => row.name), [MODEL], 'one mark');
     assert.deepEqual([rows[0].here, rows[0].state, rows[1].name, rows[1].under], ['This phone', 'Connected now', 'Linux on Galaxy', true], 'the phone in the hand first, its PC under it');
     assert.ok(await many.page.evaluate(() => document.querySelector('#settings-devices').compareDocumentPosition(document.querySelector('#settings-add-device')) & Node.DOCUMENT_POSITION_FOLLOWING), 'the devices before the codes for new ones');
+    assert.match(rows[1].facts, /^Linux inside this phone.s Autark app, no screen or browser · /);
+    assert.equal(rows.find((row) => row.name === 'iPhone 15').state, 'Last seen yesterday');
     const twins = rows.filter((row) => row.name === MODEL);
     assert.ok(twins.length === 2 && twins.every((row) => /Added /.test(row.facts)) && twins[0].facts !== twins[1].facts, 'two of one model differ');
     assert.match(twins[1].state, /^Last seen /, 'a stored "online" of a phone is not believed');
@@ -147,8 +165,9 @@ test('Settings › Devices lists each person with their devices, the phone in th
       const offline = await read(many.page);
       await shoot(many.page, size, 'phone-12-offline');
       assert.deepEqual(offline.map((person) => person.name), seen.map((person) => person.name), 'the same persons without a PC');
+      assert.deepEqual(offline.map((person) => person.rows.map((row) => row.name)), seen.map((person) => person.rows.map((row) => row.name)), 'in the same order');
       assert.equal(offline[0].rows[0].here, 'This phone');
-      assert.ok(offline.flatMap((person) => person.rows).filter((row) => row.name !== 'Pixel 8').every((row) => !/^Connected now/.test(row.state)), JSON.stringify(offline));
+      assert.ok(offline.flatMap((person) => person.rows).every((row) => !/^Connected now/.test(row.state)), JSON.stringify(offline));
     }
     await many.context.close();
   }

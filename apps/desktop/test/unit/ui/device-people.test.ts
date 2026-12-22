@@ -51,6 +51,27 @@ test('a row from before the numbers joins its person; a person nobody can name i
   assert.deepEqual(says(list, window), ['Stan (you): *desk tower phone', 'Anna: studio old annas-phone', 'Unknown person: stray']);
 });
 
+test('two people of one name stay two, each with their own devices; a picture only where it is surely theirs', () => {
+  const berger = { user: 2, userName: 'Anna' };
+  const maier = { user: 3, userName: 'Anna' };
+  const two = [{ id: 'human', name: 'Stan' }, { id: 'per_berger001', name: 'Anna' }, { id: 'per_maier0001', name: 'Anna' }];
+  const list = [device('desk', { ...stan, self: true }), device('b-phone', { ...berger, kind: 'phone' }), device('m-phone', { ...maier, kind: 'phone' })];
+  const seen = (devices: Device[], page: DevicePage) => devicePeople(devices, page).map((person) => [person.name, person.you, person.personId, person.devices.map((node) => node.device.id).join(' ')]);
+  assert.deepEqual(seen(list, { ...window, people: two }), [['Stan', true, 'human', 'desk'], ['Anna', false, undefined, 'b-phone'], ['Anna', false, undefined, 'm-phone']]);
+  const pcs = [...list, device('b-pc', { ...berger, personId: 'per_berger001' }), device('m-pc', { ...maier, personId: 'per_maier0001' }), device('b-old', { personId: 'per_berger001' }), device('some-old', { userName: 'Anna' })];
+  assert.deepEqual(seen(pcs, { ...window, people: two }), [['Stan', true, 'human', 'desk'], ['Anna', false, 'per_berger001', 'b-old b-pc b-phone'], ['Anna', false, 'per_maier0001', 'm-pc m-phone'], ['Anna', false, undefined, 'some-old']], 'one PC of hers names all of them; an old row with only the name goes to neither');
+  const hers: DevicePage = {
+    desktop: false, people: [{ id: 'owner', name: 'Stan' }, { id: 'per_berger001', name: 'Anna' }, { id: 'human', name: 'Anna' }],
+    session: { kind: 'person', device: 'm-phone', person: { id: 'per_maier0001', name: 'Anna', title: '', role: 'member', scopes: { spaces: [], startChats: true, assignAgents: true } } },
+  };
+  assert.deepEqual(seen(list, hers).map(([, you, , ids]) => [you, ids]), [[true, 'm-phone'], [false, 'b-phone'], [false, 'desk']], 'the other Anna is not her');
+  assert.deepEqual(seen(pcs, { ...hers, session: { ...hers.session!, device: undefined } })[0], ['Anna', true, 'human', 'm-pc m-phone'], 'without its device her id finds her');
+});
+
+test('in a device session "human" is the person of the PC that answers, not whoever holds the phone', () => {
+  assert.deepEqual(devicePeople(company, onPhone('annas-phone')).map((person) => [person.name, person.you, person.personId]), [['Anna', true, 'per_anna00001'], ['Stan', false, 'human']]);
+});
+
 test('a device without a person is shown last, with no name put to it', () => {
   assert.deepEqual(says([device('nobody', { kind: 'browser' }), ...company], window), ['Stan (you): *desk tower phone', 'Anna: studio annas-phone', '–: nobody']);
   assert.deepEqual(says([device('desk', { self: true }), device('b')], window), ['–: *desk b'], 'a company without numbers yet');
@@ -71,6 +92,9 @@ test('two phones of one model are marked as twins, so their rows say more; other
 
 test('the kept list while no PC answers: the same persons, the phone in the hand still first', () => {
   assert.deepEqual(says(unreachableView(company), onPhone('phone')), ['Stan (you): *phone desk tower', 'Anna: studio annas-phone']);
+  const later = [...company, device('attic', stan)]; // before 'desk', the PC that answers
+  assert.deepEqual(says(later, onPhone('phone')), ['Stan (you): *phone attic desk tower', 'Anna: studio annas-phone']);
+  assert.deepEqual(says(unreachableView(later), onPhone('phone')), says(later, onPhone('phone')), 'the order stays when the connection goes');
   assert.deepEqual(says(unreachableView(company), { desktop: false, session: null, people: [] }), ['Stan (you): desk tower phone', 'Anna: studio annas-phone'], 'no session kept: the first person, nothing marked');
 });
 

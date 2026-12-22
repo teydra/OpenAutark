@@ -17,10 +17,10 @@ import { idbGet, idbSet } from '../pwa/idb.ts';
 import { inNativeApp } from '../pwa/native.ts';
 import { hasNativePort, onNative, sendNative } from '../pwa/native-port.ts';
 
-/** The list as shown: without removed or pairing rows; this device first, then PCs, then by name. */
-export function shownDevices<T extends Pick<Device, 'self' | 'kind' | 'name' | 'status'>>(list: readonly T[]): T[] {
+/** The list as shown: without removed or pairing rows; PCs first, then by name. The PC that answers has no place of its own: a kept list knows none, and the order stays when the connection goes. */
+export function shownDevices<T extends Pick<Device, 'kind' | 'name' | 'status'>>(list: readonly T[]): T[] {
   return list.filter((device) => device.status !== 'revoked' && device.status !== 'pairing')
-    .sort((a, b) => Number(b.self) - Number(a.self) || Number(b.kind === 'pc') - Number(a.kind === 'pc') || a.name.localeCompare(b.name));
+    .sort((a, b) => Number(b.kind === 'pc') - Number(a.kind === 'pc') || a.name.localeCompare(b.name));
 }
 
 /** My own PC (no employee's, none I joined as an employee) that is offline and sent its wake helper's key. */
