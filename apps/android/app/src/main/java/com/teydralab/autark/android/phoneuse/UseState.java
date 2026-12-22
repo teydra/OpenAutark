@@ -167,6 +167,15 @@ final class UseState {
         return true;
     }
 
+    /** The phone's own switch went off (AgentsHere): whatever runs stops. No run is ended for good: once it is on again, each may go on. */
+    synchronized void halt() {
+        mode = Mode.ENDED;
+        presented = null;
+        job = null;
+        updateJobs.clear();
+        wrote.clear();
+    }
+
     /** Why a running step stopped part-way (the person tapped Pause or ✕ while it ran). */
     synchronized Refusal midStep() {
         if (mode == Mode.ENDED) return new Refusal("ended", "The person ended my phone use for this task with ✕ while this step "
