@@ -3,7 +3,7 @@ description: "I open this before I connect an AI provider (plan, API key, local 
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.76
 -->
 
 # Connecting AI providers and choosing models
@@ -137,6 +137,14 @@ routing.image  routing.video  routing.music  routing.sound
   chosen here. A plan with quota left takes over; with none the work waits (`paid_fallback_off`) and goes on at the reset
   or once this is `true`. `true` lets paid accounts compete with plans on every turn. Money is the person's: I set `true`
   only on their yes.
+- `routing.notes` holds the person's own text for a model, by the name or id `models.list` shows: `{"Claude Opus 5.6": "for texts
+  to clients"}`, one line of up to 200 characters, 50 models at most (in `settings.update`, `null` as the text takes one out). Every agent reads it in its model table and in
+  `models.list` in place of Autark's own note, so "use X for …, not for …" from the person belongs here.
+
+What a model takes: text and images are the usual, so the model table and `models.list` name only what differs. "hears audio" – a
+recording reaches this model as sound, by the way its turn runs; "hears audio on API key" – only over that route. "text only" – it
+sees no images. Without a word it reads a recording as its words. No model gets a video whole here: `media.view` gives its frames and
+words, `media.listen` lets a hearing model listen for me.
 
 How I think about the pick:
 

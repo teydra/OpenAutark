@@ -100,7 +100,7 @@ export interface DeltaInput {
   conversationId: string;
   sinceSeq: number;
   /**
-   * 2.1.84 (owner 21.12.2026): the turn's model hears audio (decision/listener.ts hearsInTurn) – a recording that goes along
+   * 2.1.84 (owner 21.12.2026): the turn's model hears audio (models/hears.ts hearsInTurn) – a recording that goes along
    * as audio shows only its first and last words around "[recording N, m:ss, audio attached]" (render.ts heardBody).
    */
   hears?: boolean;

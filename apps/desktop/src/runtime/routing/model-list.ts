@@ -14,7 +14,9 @@ import { profileZone, stampText } from '../context/time.ts';
 import { headroom } from '../accounts/candidates.ts';
 import { holdOf } from '../accounts/plan-hold.ts';
 import { effectivePolicy } from './policies.ts';
+import { inputsLegend, inputsTag } from '../models/hears.ts';
 import { modelAccess, newestOnly, runnableEntries, tierRank } from './pool.ts';
+import { personNote } from './uses-settings.ts';
 import { effortRange, priceText, scoresLegend, scoresText, sourceOf, temperatureTag } from './model-facts.ts';
 
 export const MAX_MODELS = 30;
@@ -43,13 +45,14 @@ export function modelList(input: ModelListInput): string {
     || compareAccounts(a.accounts[0], b.accounts[0], access.now) || a.model.id.localeCompare(b.model.id));
   const running = new Set(ready.map(({ model }) => model.id));
   const others = models.filter((model) => !running.has(model.id));
-  const lines = ready.map(({ model, accounts }) => `${lineOf(model, accounts[0])}${newest.has(model.id) ? '' : ' · older version, runs when named'}`);
-  if (input.includeUnavailable) lines.push(...others.map((model) => `${lineOf(model)} · cannot run now`));
+  const { notes } = s.settings.get().routing;
+  const lines = ready.map(({ model, accounts }) => `${lineOf(model, notes, accounts[0])}${newest.has(model.id) ? '' : ' · older version, runs when named'}`);
+  if (input.includeUnavailable) lines.push(...others.map((model) => `${lineOf(model, notes)} · cannot run now`));
   const own = policy.pin ? `My model is ${policy.pin}.` : 'I have no model of my own: I run on the company default, else the best connected one.';
   return [
     'Models that run now, best first:',
     'API $in/$out per 1M tokens · smarts = our estimate 0…100 · ours = our experience',
-    ...[scoresLegend(models)].filter(Boolean),
+    ...[inputsLegend((input.includeUnavailable ? models : ready.map(({ model }) => model)).map(inputsTag)), scoresLegend(models)].filter(Boolean),
     ...lines.slice(0, MAX_MODELS),
     ...(lines.length > MAX_MODELS ? [`… ${lines.length - MAX_MODELS} more not shown.`] : []),
     ...(!input.includeUnavailable && others.length ? [`${others.length} more cannot run now (includeUnavailable: true lists them).`] : []),
@@ -58,12 +61,13 @@ export function modelList(input: ModelListInput): string {
   ].join('\n');
 }
 
-function lineOf(model: ModelInfo, account?: Account): string {
+function lineOf(model: ModelInfo, notes: Record<string, string> | undefined, account?: Account): string {
+  const own = personNote(notes, model);
   const named = model.name && model.name.toLowerCase() !== model.model.toLowerCase();
   return `- ${[
     named ? `${model.id} (${model.name})` : model.id, model.tier, sourceOf(model, account), effortRange(model.efforts), priceText(model),
     model.smarts !== undefined ? `smarts ${model.smarts}` : undefined, scoresText(model),
-    model.note ? `ours: ${model.note}` : undefined, temperatureTag(model),
+    own ? `the person's own: ${own}` : model.note ? `ours: ${model.note}` : undefined, temperatureTag(model), inputsTag(model),
   ].filter(Boolean).join(' · ')}`;
 }
 
