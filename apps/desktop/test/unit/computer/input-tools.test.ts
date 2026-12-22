@@ -143,7 +143,8 @@ test('record: the recorder runs over the window, screenshots wait meanwhile, and
   assert.match(said, /Stored the person's input as secret:\/\//);
   assert.match(said, /made on Desk PC, a window of bankpad\. Its field: x 200, y 100, 320×410 on a window of 800×600/);
   assert.match(said, /10 clickable areas at record time/);
-  for (const leak of ['autark-input', '"strokes"', String(centre('5').x), String(centre('8').y), 'Max', '"label"']) assert.ok(!said.includes(leak), `output leaks ${leak}`);
+  const rest = said.replaceAll(id, '').replace('x 200, y 100, 320×410', ''); // the whole pad may be known; its height is by chance a key's centre
+  for (const leak of ['autark-input', '"strokes"', String(centre('5').x), String(centre('8').y), String(centre('5').x - WX), String(centre('8').y - WY), 'Max', '"label"']) assert.ok(!rest.includes(leak), `output leaks ${leak}`);
   assert.deepEqual(f.recording, [true, false], 'agents\' screenshots are blocked exactly while the recorder runs');
   const [command, ...args] = f.spawned[0];
   assert.equal(command, 'powershell.exe');
