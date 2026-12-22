@@ -260,6 +260,30 @@ final class RemotePairTests: XCTestCase {
         XCTAssertGreaterThan(other.waits, 1)
     }
 
+    /// 2.1.163, one device is one entry: every wait repeats the one sealed text with the companies this iPhone holds and its mark.
+    func testEveryWaitSaysTheSameAboutThisPhone() throws {
+        let other = remote()
+        let mark = AboutPhone.mark(of: "b1b2c3d4-e5f6")
+        let pair = RemotePair(transport: { body, _ in other.handle(body) }, seed: phoneSeed, deviceId: "dev_phone00000000000001", name: "Test iPhone", have: ["company-key"], mark: mark)
+        let asked = try pair.ask(code: company.companyId, found: found(other))
+        spawn("accept-later") { Thread.sleep(forTimeInterval: 1.0); other.decision.complete(true) }
+        _ = try pair.awaitAccept(asked, cancelled: { false })
+        XCTAssertGreaterThan(other.abouts.count, 1)
+        XCTAssertEqual(Set(other.abouts).count, 1, "sealed once: its key and counter are used for one text")
+        XCTAssertEqual(other.about?["have"] as? [String], ["company-key"])
+        XCTAssertEqual(Json.str(other.about, "mark"), mark)
+        XCTAssertFalse(other.abouts[0].contains(mark), "the meeting server cannot read it")
+    }
+
+    func testAPhoneWithNothingToSayWaitsAsBefore() throws {
+        let other = remote()
+        let pair = make(other)
+        let asked = try pair.ask(code: company.companyId, found: found(other))
+        other.decision.complete(true)
+        _ = try pair.awaitAccept(asked, cancelled: { false })
+        XCTAssertEqual(Set(other.abouts), [""])
+    }
+
     /// 0.3.68: a grant too long for one meeting server frame comes in pieces; one that fails is asked for again, up to 4 times.
     func testALongGrantComesInPieces() throws {
         for failures in [0, 3, 4] {
