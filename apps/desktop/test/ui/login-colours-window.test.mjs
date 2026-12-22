@@ -51,7 +51,14 @@ const FAKE = `(() => {
   };
 })();`;
 
-const colour = (locator) => locator.evaluate((element) => getComputedStyle(element).getPropertyValue('--plan').trim() || getComputedStyle(element).color);
+/** The element's colour. A new window size builds the page anew: one taken off it meanwhile has no style at all, so its successor is read. */
+const colour = async (locator) => {
+  for (let tries = 0; ; tries++) {
+    const now = await locator.evaluate((element) => element.isConnected && (getComputedStyle(element).getPropertyValue('--plan').trim() || getComputedStyle(element).color));
+    if (now || tries === 50) return now;
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+  }
+};
 
 test('every login has its own colour, the same in the rail, its card and Settings', { timeout: 300_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-login-colours-'));
