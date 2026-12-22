@@ -14,7 +14,7 @@ test('Settings › General: no row off a Mac, no button once all are on, else wh
   assert.equal(macRightsRow(null), null);
   assert.deepEqual(macRightsRow(status()), { hint: 'All on – macOS doesn’t ask while agents work', open: false });
   assert.deepEqual(macRightsRow(status({ control: 'off', screen: 'off', files: 'restart' })),
-    { hint: 'Agents can’t use the mouse and keyboard, see the screen or open every file without macOS asking or refusing', open: true });
+    { hint: 'Agents can’t use mouse and keyboard, see the screen or open every file without macOS asking or refusing', open: true });
   assert.deepEqual(macRightsRow(status({ files: 'restart' })), { hint: 'On after Autark restarts', open: true });
 });
 
@@ -24,7 +24,7 @@ test('the status line: only while work stopped at a right, one button to the win
   assert.equal(notice(null), null);
   assert.equal(notice(status({ control: 'off' })), null, 'off, but nothing needed it: no line');
   const line = notice(status({ control: 'off' }, 'control'))!;
-  assert.equal(line.text, 'An agent can’t use the mouse and keyboard yet: macOS needs a switch for it');
+  assert.equal(line.text, 'macOS doesn’t let agents use mouse and keyboard');
   assert.equal(line.priority, NOTICE_PRIORITY.setup);
   assert.deepEqual(line.actions?.map(action => action.label), ['Turn on']);
   line.actions![0].run();

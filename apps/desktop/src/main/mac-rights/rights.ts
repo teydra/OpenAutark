@@ -11,7 +11,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { MAC_RIGHTS, type MacRight, type MacRightsStatus, type MacRightState } from '../../shared/model/mac-rights.ts';
 import { type TimerHooks, type Timers, timersOf } from '../timers.ts';
 import { guideBody, type GuidePick } from './page.ts';
-import type { MacListNames, MacRightsSystem } from './system.ts';
+import type { Area, MacListNames, MacRightsSystem } from './system.ts';
 
 /** The window (wiring.ts); tests pass a fake. */
 export interface GuideWindow {
@@ -19,13 +19,13 @@ export interface GuideWindow {
   draw(body: string): void;
   /** `front`: with the focus (the person opened Autark or asked); else it only appears, so typing goes on where it was. */
   show(front: boolean): void;
-  /** Beside System Settings, above other windows. */
-  aside(): void;
+  /** Beside System Settings, above other windows; without its place at the screen's edge. */
+  aside(settings?: Area): void;
   close(): void;
 }
 
 export interface MacRightsDeps extends TimerHooks {
-  system: Pick<MacRightsSystem, 'has' | 'waitsForRestart' | 'renew' | 'open' | 'names' | 'copies' | 'remove'>;
+  system: Pick<MacRightsSystem, 'has' | 'look' | 'renew' | 'open' | 'names' | 'copies' | 'remove'>;
   /** The first company: only its window comes by itself, or each open company would ask. */
   first: boolean;
   open(on: { pick(pick: GuidePick): void; closed(): void }): GuideWindow;
@@ -42,7 +42,7 @@ export interface MacRightsDeps extends TimerHooks {
   log(line: string): void;
 }
 
-const LOOK_MS = 1000; // while the window is open: the person sees the tick right after the switch
+const LOOK_MS = 1000; // while a list is open: the person sees the tick right after the switch; before, five times as long
 
 /** The file behind `left`. Nothing readable: nothing left off, so the window may come once more. */
 export function leftFile(file: string): MacRightsDeps['left'] {
@@ -69,7 +69,10 @@ export class MacRights {
   private needed: MacRight | undefined;
   /** The rights whose entry this window has renewed: a second click only opens the list, it must not undo the person's switch. */
   private readonly renewed = new Set<MacRight>();
-  private readonly waiting = new Set<MacRight>();
+  /** What a new process of Autark had at the last look; what macOS told this one can be older. */
+  private now: Partial<Record<MacRight, boolean>> = {};
+  /** Where System Settings was when the window went beside it. */
+  private beside = '';
   private told = '';
 
   constructor(deps: MacRightsDeps) {
@@ -78,15 +81,16 @@ export class MacRights {
   }
 
   status(): MacRightsStatus {
-    const state = (right: MacRight): MacRightState => (this.deps.system.has(right) ? 'on' : this.waiting.has(right) ? 'restart' : 'off');
-    const rights = Object.fromEntries(MAC_RIGHTS.map(right => [right, state(right)])) as MacRightsStatus['rights'];
+    const rights = Object.fromEntries(MAC_RIGHTS.map(right => [right, this.state(right)])) as MacRightsStatus['rights'];
     if (this.needed && rights[this.needed] === 'on') this.needed = undefined;
     return { rights, ...(this.needed ? { needed: this.needed } : {}) };
   }
 
   /** The person came to Autark: the window, if a right is off that they have not left off. A right that is on is forgotten
    *  there, so the window comes once more should macOS take it away. */
-  offer(): void {
+  async offer(): Promise<void> {
+    if (this.window) return;
+    if (this.off().length > 0) await this.look();
     if (this.window) return;
     if (!this.deps.first) { this.tell(); return; }
     const off = this.off(), left = this.deps.left.read(), still = left.filter(right => off.includes(right));
@@ -96,8 +100,9 @@ export class MacRights {
   }
 
   /** An agent's work stopped at this right: the window, or, once the person has closed it, the word in the app's status line. */
-  need(right: MacRight): void {
-    if (this.window || this.deps.system.has(right)) return;
+  async need(right: MacRight): Promise<void> {
+    if (!this.window) await this.look();
+    if (this.window || this.state(right) === 'on') return;
     if (this.deps.first && !this.deps.left.read().includes(right)) { this.show(false); return; }
     this.needed = right;
     this.tell();
@@ -110,6 +115,7 @@ export class MacRights {
       this.opened = undefined;
       this.stuck = false;
       this.renewed.clear();
+      this.beside = '';
       this.window = this.deps.open({ pick: pick => { void this.pick(pick); }, closed: () => this.closed() });
       this.lookAgain();
       void this.deps.system.names().then(names => { this.names = names; this.draw(); this.window?.show(front); });
@@ -124,26 +130,37 @@ export class MacRights {
    *  something that needs it, so the window comes even if they closed it before. */
   mayLook(byPerson = false): void {
     if (this.deps.system.has('screen')) return;
-    if (byPerson) this.show(); else this.need('screen');
-    throw new WorkforceError('unavailable', 'macOS does not let Autark see the screen yet. The switch for it is in Autark under Settings › General; it counts as soon as it is on.');
+    if (byPerson) this.show(); else void this.need('screen');
+    throw new WorkforceError('unavailable', 'macOS does not let Autark see the screen yet. The switch for it is in Autark under Settings › General.');
   }
 
   dispose(): void {
     this.window?.close();
   }
 
+  /** The mouse and keyboard belong to the helper, a new process each time; this one looks at the screen and opens files itself. */
+  private state(right: MacRight): MacRightState {
+    const has = this.deps.system.has(right), now = this.now[right] ?? has;
+    if (right === 'control') return now ? 'on' : 'off';
+    return has ? 'on' : now ? 'restart' : 'off';
+  }
+
   private off(): MacRight[] {
-    return MAC_RIGHTS.filter(right => !this.deps.system.has(right));
+    return MAC_RIGHTS.filter(right => this.state(right) === 'off');
+  }
+
+  /** Asks a new process, and once a list is open keeps the window beside System Settings. */
+  private async look(): Promise<void> {
+    const { rights, settings } = await this.deps.system.look();
+    this.now = rights;
+    const place = settings ? JSON.stringify(settings) : '';
+    if (!this.window || !this.opened || !place || place === this.beside) return;
+    this.beside = place;
+    this.window.aside(settings);
   }
 
   private lookAgain(): void {
-    this.timer = this.timers.set(() => { void this.look().finally(() => { if (this.window) this.lookAgain(); }); }, LOOK_MS);
-  }
-
-  private async look(): Promise<void> {
-    const right = this.opened;
-    if (right && !this.waiting.has(right) && !this.deps.system.has(right) && await this.deps.system.waitsForRestart(right)) this.waiting.add(right);
-    this.draw();
+    this.timer = this.timers.set(() => { void this.look().then(() => this.draw()).finally(() => { if (this.window) this.lookAgain(); }); }, this.opened ? LOOK_MS : 5 * LOOK_MS);
   }
 
   private draw(): void {
@@ -173,10 +190,11 @@ export class MacRights {
   }
 
   private async turnOn(right: MacRight): Promise<void> {
-    if (this.deps.system.has(right)) return;
-    if (await this.deps.system.waitsForRestart(right)) { this.waiting.add(right); return; }
+    await this.look();
+    if (this.state(right) !== 'off') return;
     this.opened = right;
     this.window?.aside();
+    this.beside = '';
     this.draw();
     if (!this.renewed.has(right)) {
       this.renewed.add(right);
@@ -202,7 +220,7 @@ export class MacRights {
     this.timers.clear(this.timer);
     this.window = null;
     if (this.deps.quitting()) return;
-    this.keep(this.off().filter(right => !this.waiting.has(right)));
+    this.keep(this.off());
     this.tell();
   }
 

@@ -11,11 +11,11 @@ import type { MacRightsStatus } from '../../shared/model/mac-rights.ts';
 import { runCommand } from '../launcher-tasks.ts';
 import { appBundleOf } from '../updates/mac-self-update.ts';
 import { guidePage, guidePick } from './page.ts';
+import { besideSettings } from './place.ts';
 import { type GuideWindow, leftFile, MacRights, type MacRightsDeps } from './rights.ts';
 import { MacRightsSystem } from './system.ts';
 
-const WIDTH = 400;
-const EDGE = 16; // px between the window and the screen's edge, beside System Settings
+const WIDTH = 360;
 
 export interface MacRightsWiring {
   testMode: boolean;
@@ -37,6 +37,7 @@ export function wireMacRights(input: MacRightsWiring): MacRights | undefined {
   if (process.platform !== 'darwin' || !app.isPackaged || input.testMode) return undefined;
   const system = new MacRightsSystem({
     run: runCommand,
+    helper: path.join(path.dirname(app.getAppPath()), 'app.asar.unpacked', 'resources', 'computer', 'darwin', 'autark-mac-helper'),
     trusted: () => systemPreferences.isTrustedAccessibilityClient(false),
     seesScreen: () => systemPreferences.getMediaAccessStatus('screen') === 'granted',
     askScreen: () => desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }),
@@ -92,10 +93,10 @@ const openGuide: MacRightsDeps['open'] = (on): GuideWindow => {
       });
     },
     show: front => then(() => { if (front) window.show(); else window.showInactive(); }),
-    aside: () => {
-      const { workArea } = screen.getDisplayMatching(window.getBounds()), { width } = window.getBounds();
+    aside: settings => {
+      const { x, y } = besideSettings(settings, screen.getDisplayMatching(settings ?? window.getBounds()).workArea, window.getBounds());
       window.setAlwaysOnTop(true, 'floating');
-      window.setPosition(workArea.x + workArea.width - width - EDGE, workArea.y + EDGE);
+      window.setPosition(x, y);
     },
     close: () => { if (!window.isDestroyed()) window.close(); },
   };

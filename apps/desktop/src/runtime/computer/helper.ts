@@ -179,6 +179,7 @@ export class WindowsHelper implements HelperClient {
     const { code, message: text, wheel } = response.error;
     this.calls.refuse(response.id, code === 'protected_desktop' ? new WorkforceError('forbidden', WINDOWS_DESKTOP_REFUSAL)
       : new WorkforceError(errorCodeOf(code), text, code === HUMAN_ACTIVE ? { details: { humanActive: true, ...(wheel ? { wheel } : {}) } } : code === TARGET_COVERED ? { details: { covered: true } } : code === NO_PERMISSION ? { details: { missingRight: true } } : {}));
+    if (code === NO_PERMISSION && this.calls.size === 0) void this.process.stop(); // macOS answers a running process from memory: the next one sees the switch
   }
 
   private now(): number { return this.deps.now?.() ?? Date.now(); }

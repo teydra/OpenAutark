@@ -72,15 +72,16 @@ export function guideBody(view: GuideView): string {
   const open = MAC_RIGHTS.filter(right => view.rights[right] !== 'on');
   const off = open.filter(right => view.rights[right] === 'off');
   const done = open.length === 0;
+  const guiding = view.opened !== undefined && view.rights[view.opened] === 'off';
   const copies = view.copies.length > 0
     ? `<div class="copies"><p><b>${view.copies.length === 1 ? 'Another Autark is on this Mac' : 'Other Autarks are on this Mac'}</b>. macOS can mix them up.</p>`
       + `${view.copies.map(copy => `<small title="${escapeHtml(copy)}">${escapeHtml(path.posix.basename(copy))} in ${escapeHtml(path.posix.dirname(copy))}</small>`).join('')}`
       + `${view.stuck ? '<p>macOS did not let Autark move it. It is shown in Finder: drag it to the Trash.</p>' : button('copies', 'Move to Trash')}</div>`
     : '';
   return `<h1>${done ? 'Agents can work on this Mac now' : 'Let agents work on this Mac'}</h1>`
-    + `<p>${done ? 'All three are on. You can close this window.' : 'Switch these on once, so macOS doesn’t ask in the middle of the work. Your security mode still decides what agents may do.'}</p>`
+    + (guiding ? '' : `<p>${done ? 'All three are on. You can close this window.' : 'Switch these on once, so macOS doesn’t ask in the middle of the work. Your security mode still decides what agents may do.'}</p>`)
     + `<ul>${MAC_RIGHTS.map(right => row(right, view, off[0])).join('')}</ul>`
-    + (off.some(right => right !== view.opened) ? '<p class="quiet">Is Autark already switched on there? Then that is an older Autark’s entry. The button removes it, so just switch Autark on again.</p>' : '')
+    + (off.length > 0 && !guiding ? '<p class="quiet">Is Autark already switched on there? Then that is an older Autark’s entry. The button removes it, so just switch Autark on again.</p>' : '')
     + copies
     + `<div class="buttons">${done ? '' : '<span class="quiet">Later in Settings › General</span>'}${button('close', done ? 'Done' : 'Later', done)}</div>`;
 }

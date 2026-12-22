@@ -74,7 +74,7 @@ test('darwin helper: the binary can be named (macHelper); a missing permission a
     await assert.rejects(r.helper.call('tree', {}), code('unavailable', /shows the person which switch/));
     await assert.rejects(r.helper.call('click', { x: 1, y: 1 }), right(true));
     await assert.rejects(r.helper.call('screenshot', {}), right(false));
-    assert.deepEqual(r.spawned.map((s) => s.command), ['/opt/test/autark-mac-helper']);
+    assert.deepEqual(r.spawned.map((s) => s.command), Array(3).fill('/opt/test/autark-mac-helper'), 'a refused helper ends: macOS answers it from memory, the next one sees the switch');
     assert.equal((await r.helper.call<{ op: string }>('ping')).op, 'ping', 'ping needs no permission');
   } finally { await r.helper.dispose(); }
 });

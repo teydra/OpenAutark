@@ -4,9 +4,9 @@
 
 import { MAC_RIGHTS, type MacRight, type MacRightsStatus } from '../../shared/model/mac-rights.ts';
 
-/** What a right is for, as agents' work: "Agents can't … yet", "Still off: …". */
+/** What a right is for, as agents' work. */
 const FOR: Record<MacRight, string> = {
-  control: 'use the mouse and keyboard',
+  control: 'use mouse and keyboard',
   screen: 'see the screen',
   files: 'open every file',
 };
@@ -22,7 +22,7 @@ export function macRightsRow(status: MacRightsStatus | null): { hint: string; op
 
 /** The status line once an agent's work stopped at a right and the person had closed the window before. */
 export function macRightsLine(status: MacRightsStatus | null): string | null {
-  return status?.needed ? `An agent can’t ${FOR[status.needed]} yet: macOS needs a switch for it` : null;
+  return status?.needed ? `macOS doesn’t let agents ${FOR[status.needed]}` : null;
 }
 
 const listOf = (words: string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`);

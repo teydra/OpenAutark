@@ -5,7 +5,10 @@
 // shows a switch that is on, matches no later Autark, and turning it off and on keeps the old signature. Only removing the entry
 // (`tccutil reset`, allowed to the app for its own entries) and switching the new one on helps. The entries of Developer ID
 // builds (0.3.28 on) match every later one, also after an update. A silent check already puts Autark in the Accessibility list.
-// Owns: reading, removing and opening these three, the lists' names in the Mac's language, and other Autark copies on this Mac.
+// A running process keeps macOS's first answer, through a new switch and a removed entry (seen on 27.0.1). So whatever changes
+// here is asked by a new process, the Mac helper's --probe, which macOS charges to Autark like every other child.
+// Owns: reading, removing and opening these three, where System Settings is, the lists' names in the Mac's language, and other
+// Autark copies on this Mac.
 // Never: imports electron (wiring.ts passes it in), raises a question of macOS except Screen Recording's own on the person's
 // click (only that puts Autark in its list), or looks into Desktop, Documents or Downloads (that would ask).
 
@@ -28,9 +31,17 @@ const TEXTS = '/System/Library/ExtensionKit/Extensions/SecurityPrivacyExtension.
 /** Where they are in System Settings: that extension's own name. */
 const PLACE = 'Privacy & Security';
 
+/** A window's place on the screen, in points. */
+export interface Area { x: number; y: number; width: number; height: number }
+
+/** The rights a new process of Autark has now, and System Settings' window. */
+export interface MacLook { rights: Record<MacRight, boolean>; settings?: Area }
+
 export interface MacSystemDeps {
   /** Runs a command; never rejects (launcher-tasks.ts runCommand). */
   run(command: string, args: string[], timeoutMs?: number): Promise<{ code: number; stdout: string }>;
+  /** The Mac helper (apps/mac-steuerung), unpacked from the app. */
+  helper: string;
   /** systemPreferences.isTrustedAccessibilityClient(false): silent. */
   trusted(): boolean;
   /** systemPreferences.getMediaAccessStatus('screen') is 'granted': silent. */
@@ -69,24 +80,35 @@ export class MacRightsSystem {
     this.deps = deps;
   }
 
-  /** Whether this process has the right now. Asks nobody. Where macOS cannot tell about the files, nothing is claimed to be off. */
+  /** Whether this process has the right, as macOS told it first. Asks nobody. Where macOS cannot tell about the files, nothing is claimed to be off. */
   has(right: MacRight): boolean {
     if (right === 'control') return this.deps.trusted();
     if (right === 'screen') return this.deps.seesScreen();
     return this.deps.disk() !== 'missing';
   }
 
-  /** Whether macOS gives the files to a new process of Autark: then the switch is on, and this one only has to start again. */
-  async waitsForRestart(right: MacRight): Promise<boolean> {
-    if (right !== 'files') return false; // the other two count at once (measured on 15.8.3)
-    return (await this.deps.run('/usr/bin/head', ['-c', '1', probeFiles(this.deps.home)[0]!], 5000)).code === 0;
+  /** What new processes of Autark see. Asks nobody. What cannot be told is taken from this process. */
+  async look(): Promise<MacLook> {
+    const has = { control: this.has('control'), screen: this.has('screen'), files: this.has('files') };
+    const [probe, file] = await Promise.all([this.deps.run(this.deps.helper, ['--probe'], 5000),
+      has.files ? undefined : this.deps.run('/usr/bin/head', ['-c', '1', probeFiles(this.deps.home)[0]!], 5000)]);
+    let seen: { trusted?: unknown; seesScreen?: unknown; settings?: Area } = {};
+    try { if (probe.code === 0) seen = JSON.parse(probe.stdout) as typeof seen; } catch { /* as if it had not answered */ }
+    return {
+      rights: {
+        control: typeof seen.trusted === 'boolean' ? seen.trusted : has.control,
+        screen: typeof seen.seesScreen === 'boolean' ? seen.seesScreen : has.screen,
+        files: has.files || file?.code === 0,
+      },
+      ...(seen.settings ? { settings: seen.settings } : {}),
+    };
   }
 
   /** Removes Autark's entry for the right, which may be an older Autark's, and has macOS list this one, switched off. */
   async renew(right: MacRight): Promise<void> {
     await this.deps.run('/usr/bin/tccutil', ['reset', LISTS[right].service, MAC_BUNDLE_ID], 10_000);
     if (right === 'screen') void this.deps.askScreen().catch(() => undefined); // answers only after the person did
-    else this.has(right);
+    else await this.look();
   }
 
   async open(right: MacRight): Promise<void> {
