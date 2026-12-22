@@ -9,9 +9,11 @@ import { heldText, takeUpHeld } from '../../../src/runtime/agents/held-turns.ts'
 import { CRASH_CUTS, CUTS_AT_MOST } from '../../../src/runtime/agents/turn-cuts.ts';
 import { recordShutdownRuns } from '../../../src/runtime/runs/journal.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
+import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { heldOf } from '../../../src/shared/model/held-turn.ts';
 import type { ManualClock } from '../fakes.ts';
 import { agent } from '../chat/harness.ts';
+import { record } from '../devices/sync-net.ts';
 import { boot, type Brain, type World } from './world.ts';
 
 const TOM = 'ag_tom';
@@ -168,6 +170,27 @@ test('a line from an agent is held in the same way, and the person reads it in t
   assert.equal(ofEva(), 1, 'a new line of the colleague takes it up too, in one turn');
   assert.equal(at.w.wakes.held!().length, 0);
   assert.equal(at.lines(own[0]!.id).length, 0);
+});
+
+test('the agent lives on another PC, which holds the message: the tap here sends the work there, and what arrives there takes it up', async (t) => {
+  const there = world(t, hang);
+  const chat = await there.asks();
+  await there.crashes(CRASH_CUTS);
+  const [line] = there.lines(chat);
+  const here = world(t, answer).w; // this PC has the line by the sync, not the wake
+  new DevicesRepo(here.db).upsert(record('dev_there', { joinedAs: 'ceo' }));
+  here.org.get(TOM)!.deviceId = 'dev_there';
+  assert.equal(takeUpHeld(here.services, line!, 'Lena'), true);
+  await here.settle(12);
+  assert.equal(here.turns.length, 0, 'his turns run there alone');
+  const sent = here.wakes.claim(TOM); // what the hand-over sends (devices/sync/wakes.ts)
+  assert.deepEqual(sent.map((wake) => [wake.reason, wake.conversationId]), [['manual', chat]]);
+  assert.equal(await there.next(answer), 0);
+  there.w.wakes.wake({ agentId: TOM, reason: sent[0]!.reason, conversationId: chat, note: sent[0]!.note, coalesceKey: `linked:manual:${chat}:` });
+  await there.w.settle(12);
+  assert.equal(there.w.turns.length, 1);
+  assert.match(there.w.turns[0]!.input, /Finish the report\./, 'the turn there reads the message itself');
+  assert.deepEqual([there.lines(chat).length, there.w.wakes.held!().length], [0, 0], 'and the line goes, on every PC');
 });
 
 test('every other chat of the same agent goes on while one is held', async (t) => {
