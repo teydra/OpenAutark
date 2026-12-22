@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bingTarget, configuredProvider, parseBing, searchPage, webSearchTool, type SearchFetch } from '../../../src/runtime/tools/builtin/web-search.ts';
+import { bingTarget, configuredProvider, parseBing, parseSeznam, searchPage, webSearchTool, type SearchFetch } from '../../../src/runtime/tools/builtin/web-search.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 
 const b64 = (url: string) => `a1${Buffer.from(url).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
@@ -56,6 +56,28 @@ test('every keyless source failing: the answer names a search page to read with 
   assert.ok(text(out).includes(`web.fetch ${searchPage('Wärmepumpe Förderung')}`), text(out));
   assert.match(text(out), /DuckDuckGo: a bot check.*Bing: a bot check/);
   assert.match(text(out), /browser\.open/);
+});
+
+// 22.12.2026: Bing gave a program ten pages about something else (HTTP 200); Seznam mixes strays into a long question.
+const bingPage = (items: string[][]) => `<ol id="b_results">${items.map(([title, url, snippet]) => `<li class="b_algo"><h2><a href="${url}">${title}</a></h2><p>${snippet}</p></li>`).join('')}</ol>`;
+const seznamPage = (items: string[][]) => items.map(([title, url, snippet]) => `<h3 class="t"><a class="l" data-e-a="heading" href="${url}" target="_blank"><span>${title}</span></a></h3>`
+  + `<div><a data-e-a="reference" href="${url}">site</a></div><div data-n-id="1.2" data-e-b-n="x"><div><span>${snippet}</span></div></div></div>`).join('');
+
+test('Seznam\'s results are parsed: title, address and text, its own links and the words it says are missing left out', () => {
+  const page = seznamPage([['Wall <b>cracks</b> that return&hellip;', 'https://example.com/cracks', 'Open the crack, <b>tape</b> it. <span>Neobsahuje: mistakes</span>'], ['Maps', 'https://mapy.seznam.cz/x', 'own']]);
+  assert.deepEqual(parseSeznam(page), [{ title: 'Wall cracks that return…', url: 'https://example.com/cracks', snippet: 'Open the crack, tape it.' }]);
+});
+
+test('Bing answering about something else counts as no answer; Seznam is asked the subject, and only its hits on the subject stay', async () => {
+  const { fetch, urls } = fetcher({
+    'html.duckduckgo.com': { status: 202, body: CHALLENGE },
+    'www.bing.com': { status: 200, body: bingPage([['Trivia of the day', 'https://example.org/quiz', 'Ten questions'], ['Train times', 'https://example.org/trains', 'Departures']]) },
+    'search.seznam.cz': { status: 200, body: seznamPage([['Toxic managers', 'https://example.org/toxic', 'About managers'], ['Recurring wall crack repair', 'https://example.org/crack', 'Why a crack comes back after painting']]) },
+  });
+  const out = await webSearchTool({ fetch }).run({ query: 'recurring wall crack after painting repair: causes, mistakes professionals name' }, ctx);
+  assert.match(text(out), /via Seznam; DuckDuckGo: a bot check[^;]*; Bing: results about something else\]\n1\. Recurring wall crack repair\n {3}https:\/\/example\.org\/crack/);
+  assert.ok(!text(out).includes('toxic'), text(out));
+  assert.equal(new URL(urls[2]).searchParams.get('q'), 'recurring wall crack after painting repair');
 });
 
 test('DuckDuckGo with results is used as before (one request)', async () => {

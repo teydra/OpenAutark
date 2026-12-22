@@ -1,6 +1,7 @@
-// 30.11.2026 (feedback 3EF84743): the reported case end to end – the Claude plan is at its limit, only a pay-per-use
-// OpenAI key is left, allowPaidFallback is false and a split part's turn runs. The real router, catalog and turn executor;
+// 30.11.2026 (feedback 3EF84743): the reported case end to end – the Claude plan is at its limit, only a
+// Codex CLI signed in with an API key is left, allowPaidFallback is false and a split part's turn runs. The real router, catalog and turn executor;
 // recording engines. No paid start may happen: the part waits for a plan with the reason, and runs on one once it is free.
+// 22.12.2026: a key the person entered as a model account is there to be used: it takes the part over with no second yes.
 // Owns: these assertions only. Never: real engines, accounts, keys or network.
 
 import { test } from 'node:test';
@@ -11,20 +12,20 @@ import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import type { RuntimeServices, SplitService } from '../../../src/runtime/contracts.ts';
 import type { SplitRunEnd } from '../../../src/runtime/contracts/splits.ts';
 import type { Engine, EngineTurnInput, EngineTurnResult } from '../../../src/runtime/engines/types.ts';
-import type { EngineId } from '../../../src/shared/model/providers.ts';
+import type { Account, EngineId } from '../../../src/shared/model/providers.ts';
 import type { SplitGroupView, SplitTurn, SplitView } from '../../../src/shared/model/splits.ts';
 
 const HOUR = 3_600_000;
 const OPUS = 'claude:claude-opus-5-5';
 
-async function world(allowPaidFallback: boolean, creditKey = false) {
+async function world(allowPaidFallback: boolean, key: Partial<Account> = {}) {
   const f = fixture();
   const s = f.services;
   const m = models();
   m.accounts.upsert(account('acc_claude', 'claude', { plan: 'max' }), false);
-  m.accounts.upsert(account('acc_key', 'openai', { credits: creditKey }), false); // a stored pay-per-use key
+  m.accounts.upsert(account('acc_key', 'codex', { plan: 'api', ...key }), false); // billed per use, not entered as a key here
   m.engine('claude').lists.set('claude', [{ model: 'claude-opus-5-5', name: 'Claude Opus 5.5', efforts: ['low', 'medium', 'high'] }]);
-  m.engine('openai').lists.set('openai', [{ model: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ['low', 'medium', 'high'] }]);
+  m.engine('codex').lists.set('codex', [{ model: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ['low', 'medium', 'high'] }]);
   await m.catalog.refresh({ force: true });
   m.settings.update({ routing: { allowPaidFallback } as never });
   const reset = f.clock.now() + 3 * HOUR;
@@ -64,14 +65,14 @@ async function world(allowPaidFallback: boolean, creditKey = false) {
   return { ...f, s, m, started, ends, run, reset };
 }
 
-test('the reported case: Claude Max at its limit, only a pay-per-use key left, a split turn – with allowPaidFallback false nothing paid starts and the part waits with the reason', async () => {
+test('the reported case: Claude Max at its limit, only a login billed per use left, a split turn – with allowPaidFallback false nothing paid starts and the part waits with the reason', async () => {
   const h = await world(false);
   const outcome = await h.run('run_split');
   assert.deepEqual(h.started, [], 'no engine run on any account');
   assert.equal(outcome.status, 'failed');
   assert.equal(h.ends.length, 1);
   assert.deepEqual([h.ends[0].status, h.ends[0].retryable, h.ends[0].wait], ['failed', true, true], 'it waits for a plan without using an attempt');
-  assert.match(h.ends[0].error ?? '', /^Waiting for Claude Opus 5\.5: acc_claude used up until /);
+  assert.match(h.ends[0].error ?? '', /Waiting for Claude Opus 5\.5: no plan can run it now \(acc_claude used up until /);
 });
 
 test('the plan is free again: the same part runs on it, once', async () => {
@@ -86,15 +87,22 @@ test('the plan is free again: the same part runs on it, once', async () => {
   assert.deepEqual(h.started, ['acc_claude']);
 });
 
-test('allowPaidFallback true keeps today\'s behaviour: the key takes the part over', async () => {
+test('allowPaidFallback true keeps today\'s behaviour: the login takes the part over', async () => {
   const h = await world(true);
   const outcome = await h.run('run_split');
   assert.equal(outcome.status, 'done');
   assert.deepEqual(h.started, ['acc_key']);
 });
 
+test('a key the person entered takes the part over while paid use is off', async () => {
+  const h = await world(false, { auth: 'api_key', plan: undefined, secretId: 'sec_1', personKey: 'sec_1' });
+  const outcome = await h.run('run_entered');
+  assert.equal(outcome.status, 'done');
+  assert.deepEqual(h.started, ['acc_key']);
+});
+
 test('mixed plan/API credits are not permission to spend paid credits on a split', async () => {
-  const h = await world(false, true);
+  const h = await world(false, { credits: true });
   await h.run('run_mixed');
   assert.deepEqual(h.started, []);
   assert.match(h.ends[0]?.error ?? '', /paid_fallback_off/);
@@ -105,7 +113,7 @@ test('a split selected while paid use was on cannot dispatch after paid use is s
   const old = h.s.engines.get.bind(h.s.engines);
   let picked = false;
   h.s.engines.get = (id) => {
-    if (id === 'openai') {
+    if (id === 'codex') {
       picked = true;
       h.m.settings.update({ routing: { allowPaidFallback: false } as never });
     }

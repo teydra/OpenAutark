@@ -3,14 +3,14 @@
 // catalog has none; only one neutral system line and the question go out – never files, the agent's prompt, memory or
 // profile. #570 review guards: `files` is refused before anything is routed; exactly the named model answers (a route to
 // another model or provider sends nothing, the turn runs exactModel, a failed turn is not tried elsewhere); with paid use
-// off a pay-per-use key is refused before dispatch; a paid turn – answered, blank or failed after billing – is booked
+// off a CLI login billed per use is refused before dispatch, a key the person entered answers (22.12.2026); a paid turn – answered, blank or failed after billing – is booked
 // through agents/turn-cost.ts, and one without reported usage (a 0-token record too) or without a price is flagged unknown,
 // never booked as 0; a refusal the engine marks not sent is not billed.
 // Owns: these assertions only. Never: real engines, network or the person's files.
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { account, agent, setup } from './harness.ts';
+import { account, agent, entered, setup } from './harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { asListed, modelMatches, resolvePin } from '../../../src/runtime/routing/pins.ts';
 import { catalogModel } from '../../../src/runtime/agents/next-route.ts';
@@ -39,10 +39,10 @@ const ask = modelTools.find((tool) => tool.name === 'models.ask')!;
 const PRIVATE = 'PRIVATE-PROFILE-NOTE-7f3a';
 
 /** A catalog with OpenRouter (a pay-per-use key: Grok, Gemini) and a Codex plan (Luna); every engine turn is recorded. */
-async function harness(options: { paid?: boolean; openrouter?: string[] } = {}) {
+async function harness(options: { paid?: boolean; openrouter?: string[]; codex?: string } = {}) {
   const h = setup({ priors: PRIORS });
-  h.accounts.upsert(account('acc_openrouter', 'openrouter'), false);
-  h.accounts.upsert(account('acc_codex', 'codex', { limits: { readAt: 0, windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 10 }] } }), false);
+  h.accounts.upsert(entered('acc_openrouter', 'openrouter'), false);
+  h.accounts.upsert(account('acc_codex', 'codex', { ...(options.codex ? { plan: options.codex } : {}), limits: { readAt: 0, windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 10 }] } }), false);
   h.engine('compatible').lists.set('openrouter', (options.openrouter ?? ['x-ai/grok-4.2', 'x-ai/grok-3-mini', 'google/gemini-3.8-flash']).map((model) => ({ model, name: model, efforts: ['none'] })));
   h.engine('codex').lists.set('codex', [{ model: 'gpt-6-luna', name: 'GPT-6 Luna', efforts: ['low', 'medium'] }]);
   h.settings.update({ routing: { allowPaidFallback: options.paid ?? true } } as never);
@@ -119,17 +119,20 @@ test('models.ask: files are refused before anything is routed or sent – no fil
   assert.equal((ask.inputSchema as { properties: Record<string, unknown> }).properties.files, undefined, 'the schema offers no files');
 });
 
-test('models.ask: with paid use off a pay-per-use key is refused before dispatch; with it on the turn is booked and named', async () => {
-  const off = await harness({ paid: false });
-  const refused = await off.run({ model: 'grok', question: 'Hello?' });
+test('models.ask: with paid use off a CLI login billed per use is refused before dispatch; a plan and a key the person entered answer, and a paid turn is booked and named', async () => {
+  const cli = await harness({ paid: false, codex: 'api' }); // Codex signed in with an API key
+  const refused = await cli.run({ model: 'GPT-6 Luna', question: 'Hello?' });
   assert.equal(refused.isError, true);
-  assert.match(textOf(refused), /^Grok 4\.2 cannot run now: Paid use is off/);
-  assert.equal(off.runs.length, 0);
-  assert.deepEqual(off.spent, []);
-  const plan = await off.run({ model: 'GPT-6 Luna', question: 'Hello?' }); // a plan still answers
+  assert.match(textOf(refused), /^GPT-6 Luna cannot run now: Paid use is off/);
+  assert.equal(cli.runs.length, 0);
+  assert.deepEqual(cli.spent, []);
+  const off = await harness({ paid: false });
+  const plan = await off.run({ model: 'GPT-6 Luna', question: 'Hello?' });
   assert.equal(plan.isError, undefined, textOf(plan));
   assert.equal(off.runs.length, 1);
   assert.equal(JSON.parse(textOf(plan)).costUsd, undefined);
+  assert.equal(JSON.parse(textOf(await off.run({ model: 'grok', question: 'Hello?' }))).costUsd, 0.0123, 'entering the key was the yes');
+  assert.deepEqual(off.spent.map((entry) => entry.amount), [0.0123]);
 
   const on = await harness({ paid: true });
   const paid = JSON.parse(textOf(await on.run({ model: 'grok', question: 'Hello?' })));

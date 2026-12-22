@@ -72,14 +72,20 @@ test('no secret goes along: a handle, a stored value and a key by its shape are 
   await refused({ script: 'true', files: [w.put('app.db', inside(STORED))] }, /app\.db holds a value from the secrets catalog/);
   await refused({ script: 'true', files: [w.put('pem.tar', inside(pem(`\n${'A1b2'.repeat(16)}\n`)))] }, /pem\.tar holds what looks like a key \(Private key\)/);
   for (const wide of [Buffer.from(`key ${KEY}`, 'utf16le'), Buffer.from(`key ${KEY}`, 'utf16le').swap16()]) await refused({ script: 'true', files: [w.put('nobom.txt', wide)] }, /nobom\.txt holds what looks like a key/);
+  // between the first and last line a program holds, a key of its own
+  await refused({ script: 'true', files: [w.put('hollow.bin', inside(pem(`\0\0TOKEN=${KEY}\0`)))] }, /hollow\.bin holds what looks like a key \(GitHub token\)/);
+  await refused({ script: 'true', files: [w.put('second.bin', inside(`-----BEGIN PRIVATE KEY-----\0${pem(`\n${'A1b2'.repeat(16)}\n`)}`))] }, /second\.bin holds what looks like a key \(Private key\)/);
   // at the seam of two pieces, and far inside a large file
   await refused({ script: 'true', files: [w.put('large.txt', `${'x'.repeat(1024 * 1024 - 10)} ${KEY} ${'x'.repeat(100)}`)] }, /large\.txt holds what looks like a key/);
+  // one unbroken run of UTF-16 of 16 MB, in either order
+  const long = Buffer.from(`${'a line of an English log\r\n'.repeat(330_000)}${KEY}`, 'utf16le');
+  for (const wide of [long, Buffer.from(long).swap16()]) await refused({ script: 'true', files: [w.put('log.txt', wide)] }, /log\.txt holds what looks like a key/);
 });
 
 test('a program that reads keys holds their first and last line and goes along', async (t) => {
   const w = world(t);
   const lines = pem('\0');
-  const out = await w.call('cloud.run', { script: 'true', files: [w.put('reader.bin', Buffer.concat([Buffer.from(`\0${lines}\0`), Buffer.from(`${lines}\0`, 'utf16le')]))] });
+  const out = await w.call('cloud.run', { script: 'true', files: [w.put('reader.bin', Buffer.concat([Buffer.from(`\0${lines}\0`), Buffer.from(`${lines}\0`, 'utf16le'), Buffer.from(pem(`\0${'libssh2_session_method_pref'.repeat(400)}\0${'A'.repeat(64)}\0`))]))] });
   assert.equal(out.failed, false, out.said);
   await w.jobs.idle();
 });

@@ -22,10 +22,10 @@ const settle = async () => { for (let i = 0; i < 6; i++) await new Promise(resol
 function mac(off: MacRight[], options: { first?: boolean; left?: MacRight[]; copies?: string[] } = {}) {
   const missing = new Set(off), old = new Set(off), did: string[] = [], states: MacRightsStatus[] = [], bodies: string[] = [];
   let left = options.left ?? [], quitting = false, open: { pick(pick: GuidePick): void; closed(): void } | null = null, due: (() => void) | null = null;
-  let stays = false, settings: Area | undefined;
+  let stays = false, silent = false, settings: Area | undefined;
   const system: MacRightsDeps['system'] = {
     has: right => !old.has(right),
-    look: async () => ({ rights: Object.fromEntries(MAC_RIGHTS.map(right => [right, !missing.has(right)])) as Record<MacRight, boolean>, ...(settings ? { settings } : {}) }),
+    look: async () => ({ rights: silent ? {} : Object.fromEntries(MAC_RIGHTS.map(right => [right, !missing.has(right)])) as Record<MacRight, boolean>, ...(settings ? { settings } : {}) }),
     renew: async right => { did.push(`renew ${right}`); },
     open: async right => { did.push(`open ${right}`); },
     names: async () => NAMES,
@@ -50,7 +50,7 @@ function mac(off: MacRight[], options: { first?: boolean; left?: MacRight[]; cop
     look: async () => { due!(); await settle(); },
     on: (right: MacRight, live = false) => { missing.delete(right); if (live) old.delete(right); }, off: (right: MacRight) => { missing.add(right); old.add(right); },
     settingsAt: (x: number) => { settings = { x, y: 60, width: 830, height: 620 }; },
-    quit: () => { quitting = true; }, refuseTrash: () => { stays = true; },
+    quit: () => { quitting = true; }, refuseTrash: () => { stays = true; }, silence: (on: boolean) => { silent = on; },
   };
 }
 
@@ -153,6 +153,32 @@ test('Turn on: old entry removed, the list opened beside the window; a second cl
   assert.deepEqual(m.did, [], 'an entry that works is never removed');
 });
 
+test('no answer from a new process: the click opens the list and removes nothing, because the switch may be on already', async () => {
+  const m = mac(['control']);
+  m.rights.offer();
+  await settle();
+  m.silence(true);
+  await m.pick('control');
+  assert.deepEqual(m.did.splice(0), ['window', 'front', 'aside', 'open control']);
+  m.silence(false);
+  await m.pick('control');
+  assert.deepEqual(m.did, ['aside', 'renew control', 'open control'], 'answered "off": now the old entry goes');
+});
+
+test('one restart for all: while another switch is still off, that one is the next step and not the restart', () => {
+  const view = { names: NAMES, copies: [], icon: '' };
+  const main = (page: string) => /class="main"[^>]*>([^<]*)</.exec(page)?.[1];
+  assert.equal(main(guideBody({ ...view, rights: { control: 'on', screen: 'restart', files: 'off' } })), 'Turn on');
+  assert.equal(main(guideBody({ ...view, rights: { control: 'on', screen: 'restart', files: 'on' } })), 'Restart Autark');
+});
+
+test('only the person\'s own share passes a closed window; an agent\'s look or share in a meeting never does', () => {
+  const source = readFileSync(path.join(import.meta.dirname, '../../../src/main/desktop.ts'), 'utf8');
+  assert.match(source, /screenSources: async \(\) => \{ macRights\?\.mayLook\(true\);/);
+  assert.equal(source.match(/mayLook\(true\)/g)?.length, 1);
+  assert.equal(source.match(/desktopCapturer\.getSources\(/g)?.length, source.match(/mayLook\(/g)?.length, 'no look without the question before it');
+});
+
 test('Full Disk Access is on but counts from the next start: the row offers the restart, and closing keeps nothing left off', async () => {
   const m = mac(['files']);
   m.rights.offer();
@@ -243,12 +269,12 @@ test('renewing removes only Autark\'s own entry of that one right and has macOS 
   assert.deepEqual(other.ran, ['/usr/bin/open -b com.apple.systempreferences'], 'an address macOS does not know: System Settings all the same');
 });
 
-test('the look: what a new process has, and where System Settings is; without the helper what this process has', async () => {
+test('the look: what a new process has, and where System Settings is; what none could tell is left out', async () => {
   const settings = { x: 142, y: 57, width: 833, height: 624 };
   const seen = await system(command => (command === '/helper' ? JSON.stringify({ trusted: true, seesScreen: false, settings }) : 'S')).system.look();
   assert.deepEqual(seen, { rights: { control: true, screen: false, files: true }, settings });
   for (const answer of [undefined, 'not JSON', '{"protocol":4}']) {
-    assert.deepEqual(await system(command => (command === '/helper' ? answer : undefined), { seesScreen: () => true }).system.look(), { rights: { control: false, screen: true, files: false } });
+    assert.deepEqual(await system(command => (command === '/helper' ? answer : undefined), { seesScreen: () => true }).system.look(), { rights: { files: false } });
   }
   assert.equal(system(() => '', { disk: () => undefined }).system.has('files'), true, 'where nothing can be told nothing is claimed to be off');
 });

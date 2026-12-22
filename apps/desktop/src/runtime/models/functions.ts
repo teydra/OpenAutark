@@ -42,7 +42,7 @@ export type ImageLogin = Login & {
 export type SttLogin = Login & {
   /** The largest recording it takes. */
   maxBytes: number;
-  /** The model's answer for a take (voice/listen-transcribe.ts spokenText reads it). */
+  /** The model's answer for a take (shared/voice/not-transcript.ts spokenText reads it). */
   run(s: Partial<Pick<RuntimeServices, 'agy'>>, account: Account, take: AgyTake, options?: { signal?: AbortSignal }): Promise<string>;
 };
 

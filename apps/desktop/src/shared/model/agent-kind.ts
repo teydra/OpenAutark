@@ -23,6 +23,15 @@ export const ASSISTANT_TEMPLATES: ReadonlySet<string> = new Set(['secretary', 'c
 /** The template of an agent that writes and decides like one person (skill page team/personal-double). */
 export const DOUBLE_TEMPLATE = 'double';
 
+/**
+ * The agents that work naming nobody may go to. A double answers only what it was given, so it is one of them only when
+ * there is no other agent: somebody has to take the work.
+ */
+export function forUnnamedWork<A extends Pick<Agent, 'template'>>(agents: readonly A[]): readonly A[] {
+  const others = agents.filter((agent) => agent.template !== DOUBLE_TEMPLATE);
+  return others.length ? others : agents;
+}
+
 type Who = Pick<Agent, 'id' | 'template' | 'mode'>;
 type Staff = Pick<Agent, 'managerId' | 'archivedAt'>;
 

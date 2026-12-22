@@ -11,6 +11,9 @@
 // Einfach-Runde 29.11.2026 (owner: the bubble said "PC not connected" while the plan could hear it): the login is also
 // kept between process starts (Keep – KeptLogins, encrypted with a key of the Android Keystore), so a phone whose app
 // Android restarted hears at its plan without its PC until the token expires; a rejected login leaves the keep too.
+// 2.1.114: best() asks the same plan's hearing model for a take's better words (HearingModel's request) with the same login
+// and the same rules; the model and its system text come from the PC with the login and are kept with it, so this works while
+// the PC is off. A login kept from before that is asked for once more, after a hearing (upToDate).
 // Pure Java (the PC, HTTP and the keep behind interfaces), so a host test pins it (test/phoneuse/PlanHearingTest.java).
 // Never: logs or shows a token or an account id, or stores one on disk other than through Keep; sends the audio or the
 // token anywhere but the one endpoint; follows a redirect; refreshes a token itself.
@@ -26,14 +29,18 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.LongSupplier;
 
 public final class PlanHearing {
     public static final String ENDPOINT = "https://chatgpt.com/backend-api/transcribe";
     /** One request's limit, as the PC's (PLAN_TRANSCRIBE_MS). */
     static final int REQUEST_MS = 45_000;
+    /** The hearing model may think that long before its answer goes on (the PC's LISTEN_TIMEOUT_MS). */
+    static final int BEST_MS = 120_000;
     /** The PC's answer with a login; a fresh one waits for Codex's refresh there (up to 20 s). */
     static final long LOGIN_MS = 15_000;
     static final long FRESH_MS = 30_000;
@@ -41,13 +48,13 @@ public final class PlanHearing {
     static final long REST_MS = 60 * 60_000;
     /** A login this close to its expiry is asked again. */
     static final long MARGIN_MS = 60_000;
-    /** The endpoint takes 25 MB; the answer is read up to 1 MiB, a text up to 100 000 chars (as the PC). */
+    /** The endpoint takes 25 MB; the answer is read up to 4 MiB (an event stream has an event per word), a text up to 100 000 chars (as the PC). */
     static final int MAX_AUDIO = 25 * 1024 * 1024;
-    private static final int MAX_ANSWER = 1024 * 1024;
+    private static final int MAX_ANSWER = 4 * 1024 * 1024;
     private static final int MAX_TEXT = 100_000;
 
     /** The piece was not heard here: the PC's way follows. The message is a short reason, never a value. */
-    public static final class Missed extends Exception {
+    public static class Missed extends Exception {
         private static final long serialVersionUID = 1L;
         Missed(String why) { super(why); }
     }
@@ -76,15 +83,21 @@ public final class PlanHearing {
 
     private static final class Login {
         final String place, asked, token, account, language;
+        /** The plan's hearing model and its whole system text; null: hearing again is off there, or the login is from before. */
+        final Map<String, Object> hearing;
         final long expires;
-        Login(String place, String asked, String token, String account, String language, long expires) {
+        Login(String place, String asked, String token, String account, String language, Object hearing, long expires) {
             this.place = place; this.asked = asked; this.token = token; this.account = account; this.language = language; this.expires = expires;
+            @SuppressWarnings("unchecked") Map<String, Object> named = hearing instanceof Map ? (Map<String, Object>) hearing : null;
+            this.hearing = named != null && Json.str(named, "model") != null && Json.str(named, "system") != null ? named : null;
         }
     }
 
     /** Guarded by PlanHearing.class: the logins by PC origin, and until when a PC's direct way rests. */
     private static final Map<String, Login> logins = new LinkedHashMap<>();
     private static final Map<String, Long> resting = new LinkedHashMap<>();
+    /** The PCs asked once more in this process because the kept login named no hearing model. */
+    private static final Set<String> renewed = new HashSet<>();
 
     private final Pc pc;
     private final Http http;
@@ -103,57 +116,105 @@ public final class PlanHearing {
     public String hear(byte[] audio, String mime, String language) throws Missed, InterruptedException {
         String name = "audio/ogg".equals(mime) ? "dictation.ogg" : "audio/wav".equals(mime) ? "dictation.wav" : null;
         if (name == null || audio == null || audio.length == 0 || audio.length > MAX_AUDIO) throw new Missed("not a dictation piece");
+        return ask(SpeechLang.valid(language), false, (login) -> text(send(login, audio, mime, name), login.token));
+    }
+
+    /**
+     * 2.1.114: a take's words as the plan's hearing model writes them, its marks inline; Missed when it gave none, or when
+     * nothing here says which model hears. `prompt`: the context and the ask, written by the page. Not the main thread.
+     */
+    public String best(byte[] audio, String mime, String prompt) throws Missed, InterruptedException {
+        if (!"audio/wav".equals(mime) || audio == null || audio.length == 0 || audio.length > MAX_AUDIO || prompt == null || prompt.isEmpty()) throw new Missed("not a take");
+        return ask(null, true, (login) -> {
+            Map<String, String> headers = authorized(login);
+            headers.put("Accept", "text/event-stream");
+            headers.put("originator", "autark");
+            Reply reply = post(HearingModel.ENDPOINT, headers, "application/json",
+                    HearingModel.body(Json.str(login.hearing, "model"), Json.str(login.hearing, "system"), prompt, audio, mime), BEST_MS);
+            answered(reply);
+            String text = HearingModel.read(reply.body == null ? "" : reply.body);
+            if (text == null) throw new Missed("the hearing model gave no text");
+            return clean(text, login.token);
+        });
+    }
+
+    /** One request with a login: its text, or Unauthorized when the plan refused that login. */
+    private interface Request { String with(Login login) throws Missed; }
+
+    private static final class Unauthorized extends Missed {
+        private static final long serialVersionUID = 1L;
+        Unauthorized() { super("the plan refused the login"); }
+    }
+
+    /** `request` with this PC's login; a refused one is refreshed by the PC once, and a second refusal rests the direct way. */
+    private String ask(String asked, boolean listens, Request request) throws Missed, InterruptedException {
         String place = pc.place();
         if (place == null) throw new Missed("no PC");
-        String asked = SpeechLang.valid(language);
         long now = clock.getAsLong();
         synchronized (PlanHearing.class) {
             Long until = resting.get(place);
             if (until != null && now < until) throw new Missed("resting");
         }
-        Login login = login(place, asked, false, now);
-        Reply reply = send(login, audio, mime, name);
-        if (reply.status == 401) {
+        Login login = login(place, asked, listens, now);
+        try { return request.with(login); } catch (Unauthorized first) { forget(login); }
+        login = fetch(place, login.asked, true, now);
+        if (listens && login.hearing == null) throw new Missed("no model of the plan hears");
+        try { return request.with(login); }
+        catch (Unauthorized again) {
             forget(login);
-            login = login(place, asked, true, now);
-            reply = send(login, audio, mime, name);
-            if (reply.status == 401) {
-                forget(login);
-                synchronized (PlanHearing.class) { resting.put(place, now + REST_MS); }
-                throw new Missed("the plan refused the login");
-            }
+            synchronized (PlanHearing.class) { resting.put(place, now + REST_MS); }
+            throw again;
         }
-        return text(reply, login.token);
     }
 
-    /** The cached login of this PC for this language (memory, then the keep), or a new one from the PC (`fresh`: Codex refreshes first). */
-    private Login login(String place, String asked, boolean fresh, long now) throws Missed, InterruptedException {
-        if (!fresh) {
-            synchronized (PlanHearing.class) {
-                Login known = logins.get(place);
-                if (usable(known, asked, now)) return known;
-            }
-            Login kept = kept(place);
-            if (usable(kept, asked, now)) {
-                synchronized (PlanHearing.class) { logins.put(place, kept); }
-                return kept;
-            }
+    /**
+     * After a hearing: a login kept from before the PC named its hearing model is asked for once more (one time per process), so
+     * that the better words are there too when the PC is off. Says nothing when the PC has no such model or does not answer.
+     */
+    public void upToDate() throws InterruptedException {
+        String place = pc.place();
+        Login known;
+        synchronized (PlanHearing.class) {
+            known = place == null ? null : logins.get(place);
+            if (known == null || known.hearing != null || !renewed.add(place)) return;
         }
+        try { fetch(place, known.asked, false, clock.getAsLong()); } catch (Missed none) { /* the known one goes on */ }
+    }
+
+    /** The cached login of this PC (memory, then the keep) for this language – `listens`: one that names the hearing model, in
+     *  whatever language –, or a new one from the PC. */
+    private Login login(String place, String asked, boolean listens, long now) throws Missed, InterruptedException {
+        Login known;
+        synchronized (PlanHearing.class) { known = logins.get(place); }
+        if (usable(known, asked, listens, now)) return known;
+        Login kept = kept(place);
+        if (usable(kept, asked, listens, now)) {
+            synchronized (PlanHearing.class) { logins.put(place, kept); }
+            return kept;
+        }
+        Login before = known != null ? known : kept; // the hearing model takes any language: the one asked for so far stays
+        Login login = fetch(place, listens && before != null ? before.asked : asked, false, now);
+        if (listens && login.hearing == null) throw new Missed("no model of the plan hears");
+        return login;
+    }
+
+    /** A login from the PC, kept in memory and in the keep (`fresh`: Codex refreshes it there first). */
+    private Login fetch(String place, String asked, boolean fresh, long now) throws Missed, InterruptedException {
         Map<String, Object> answer = pc.login(asked, fresh);
         String token = Json.str(answer, "token");
         long expires = Json.num(answer, "expiresAt", -1);
         if (token == null || token.isEmpty() || !token.trim().equals(token) || token.matches(".*\\s.*") || expires - now <= MARGIN_MS) throw new Missed("no usable login");
-        Login login = new Login(place, asked, token, Json.str(answer, "accountId"), Json.str(answer, "language"), expires);
+        Login login = new Login(place, asked, token, Json.str(answer, "accountId"), Json.str(answer, "language"), answer.get("hearing"), expires);
         synchronized (PlanHearing.class) { logins.put(place, login); }
         if (keep != null) {
-            try { keep.save(place, Json.write(Json.map("asked", asked, "token", token, "account", login.account, "language", login.language, "expires", expires))); }
+            try { keep.save(place, Json.write(Json.map("asked", asked, "token", token, "account", login.account, "language", login.language, "hearing", login.hearing, "expires", expires))); }
             catch (RuntimeException unkept) { /* memory still has it */ }
         }
         return login;
     }
 
-    private static boolean usable(Login login, String asked, long now) {
-        return login != null && login.expires - now > MARGIN_MS && same(login.asked, asked);
+    private static boolean usable(Login login, String asked, boolean listens, long now) {
+        return login != null && login.expires - now > MARGIN_MS && (listens ? login.hearing != null : same(login.asked, asked));
     }
 
     /** The keep's login of this PC, or null (none, unreadable, or no keep). */
@@ -165,7 +226,7 @@ public final class PlanHearing {
             Map<String, Object> map = Json.object(text);
             String token = Json.str(map, "token");
             if (token == null || token.isEmpty()) return null;
-            return new Login(place, Json.str(map, "asked"), token, Json.str(map, "account"), Json.str(map, "language"), Json.num(map, "expires", -1));
+            return new Login(place, Json.str(map, "asked"), token, Json.str(map, "account"), Json.str(map, "language"), map.get("hearing"), Json.num(map, "expires", -1));
         } catch (RuntimeException unreadable) {
             return null;
         }
@@ -179,15 +240,19 @@ public final class PlanHearing {
     }
 
     private Reply send(Login login, byte[] audio, String mime, String name) throws Missed {
+        String boundary = "autark" + Long.toHexString(new SecureRandom().nextLong() & Long.MAX_VALUE);
+        return post(ENDPOINT, authorized(login), "multipart/form-data; boundary=" + boundary, multipart(boundary, audio, mime, name, login.language), REQUEST_MS);
+    }
+
+    private static Map<String, String> authorized(Login login) {
         Map<String, String> headers = new LinkedHashMap<>();
         headers.put("Authorization", "Bearer " + login.token);
         if (login.account != null && !login.account.isEmpty()) headers.put("ChatGPT-Account-Id", login.account);
-        String boundary = "autark" + Long.toHexString(new SecureRandom().nextLong() & Long.MAX_VALUE);
-        try {
-            return http.post(ENDPOINT, headers, "multipart/form-data; boundary=" + boundary, multipart(boundary, audio, mime, name, login.language), REQUEST_MS);
-        } catch (IOException failed) {
-            throw new Missed("the plan was not reached");
-        }
+        return headers;
+    }
+
+    private Reply post(String url, Map<String, String> headers, String type, byte[] body, int timeoutMs) throws Missed {
+        try { return http.post(url, headers, type, body, timeoutMs); } catch (IOException failed) { throw new Missed("the plan was not reached"); }
     }
 
     /** The form the PC's FormData sends: the file, then the language when there is one. */
@@ -203,11 +268,20 @@ public final class PlanHearing {
 
     /** The answer's text, as the PC reads it: {text: string}; blank is ''. */
     static String text(Reply reply, String token) throws Missed {
-        if (reply.status < 200 || reply.status > 299) throw new Missed("the plan answered " + reply.status);
+        answered(reply);
         Object text;
         try { text = Json.object(reply.body == null ? "" : reply.body).get("text"); } catch (IllegalArgumentException notJson) { throw new Missed("not an answer"); }
         if (!(text instanceof String)) throw new Missed("no text");
-        String value = ((String) text).trim();
+        return clean(((String) text).trim(), token);
+    }
+
+    private static void answered(Reply reply) throws Missed {
+        if (reply.status == 401) throw new Unauthorized();
+        if (reply.status < 200 || reply.status > 299) throw new Missed("the plan answered " + reply.status);
+    }
+
+    /** Words that may go on: none too long, and never the token among them. */
+    private static String clean(String value, String token) throws Missed {
         if (value.length() > MAX_TEXT || value.indexOf('\0') >= 0) throw new Missed("no usable text");
         return token == null || token.isEmpty() ? value : value.replace(token, "[redacted]");
     }
@@ -227,7 +301,7 @@ public final class PlanHearing {
 
     /** Tests: forget every login and rest. */
     static void forgetAll() {
-        synchronized (PlanHearing.class) { logins.clear(); resting.clear(); }
+        synchronized (PlanHearing.class) { logins.clear(); resting.clear(); renewed.clear(); }
     }
 
     private static boolean same(String a, String b) { return a == null ? b == null : a.equals(b); }

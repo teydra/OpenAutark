@@ -75,7 +75,7 @@ test('Settings seen from a phone: why, and that the switch is turned on at the M
 test('the first run says why and that the switch comes after Start (macOS restarts Autark for it), and thanks once it is on', () => {
   const off = diskAccessNote({ diskAccess: 'missing' })!;
   assert.equal(off.granted, false);
-  assert.match(off.text, /^Without it, macOS keeps asking.* After Start, a small window shows you the switch\.$/);
+  assert.match(off.text, /^Without it, macOS keeps asking.* After Start, a small window shows you the switch; it also stands in Settings › General\.$/);
   assert.deepEqual(diskAccessNote({ diskAccess: 'granted' }), { text: 'Full Disk Access is on – macOS will not ask again when agents open files.', granted: true });
   assert.equal(diskAccessNote({}), undefined);
 });

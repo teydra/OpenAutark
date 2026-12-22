@@ -265,7 +265,7 @@ test('a call received from a linked PC never travels on: runRemoteTool drops a d
     devices: { ...fakeDevices([]), self: () => ({ ...DEVICES[1], self: true }), list: () => DEVICES.map((device) => (device.id === 'dev_self' ? { ...device, allow: { control: true } } : device)) },
     settings: { get: () => ({ permissions: { grants: {} } }) },
     secrets: { redact: (text: string) => text },
-    org: { get: () => undefined },
+    org: { get: () => undefined }, host: {},
     log: { debug() {}, info() {}, warn() {}, error() {} },
   } as unknown as RuntimeServices;
   registry.register(recorder(runs));
@@ -305,7 +305,7 @@ test('B-080: on the PC that receives it, files.read, files.list and devices.send
       // This is Tower: the call comes from Laptop.
       devices: { ...fakeDevices(forwarded), self: () => ({ ...DEVICES[1], self: true }), list: () => DEVICES.map((device) => ({ ...device, self: device.id === 'dev_tower' })) },
       secrets: { redact: (text: string) => text },
-      org: { get: () => undefined },
+      org: { get: () => undefined }, host: {},
       log: { debug() {}, info() {}, warn() {}, error() {} },
     } as unknown as RuntimeServices;
     for (const tool of [...fileTools(), sendFile]) registry.register(tool);

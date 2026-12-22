@@ -20,6 +20,7 @@ import type { TaskView } from '../../shared/model/tasks.ts';
 import { chatTitleFor } from '../chat/titles.ts';
 import { dayZone } from '../day/clock.ts';
 import { chatAccess } from '../people/access.ts';
+import type { TextMarks } from '../../shared/voice/marks.ts';
 import { quickCreate, type QuickInput } from './quick.ts';
 
 type Deps = Parameters<typeof quickCreate>[0];
@@ -45,6 +46,16 @@ function sourceOf(s: Deps, from: LineFrom | undefined, by: string): { origin?: O
   return { origin: fromChat(s, from.chat, by) };
 }
 
+/** The spoken words of the line where they stand in `text`, the first to-do's (its time words are cut out of the line): it has the recordings. */
+function spokenIn(input: LineInput, text: string): TextMarks | undefined {
+  const dictated = (input.marks?.dictated ?? []).flatMap((span) => {
+    const words = input.text.slice(span.start, span.end);
+    const start = words.trim() ? text.indexOf(words) : -1;
+    return start < 0 ? [] : [{ ...span, start, end: start + words.length }];
+  });
+  return dictated.length ? { dictated } : undefined;
+}
+
 /** tasks.addLine: the text's to-dos now, each as quickCreate makes it (see the header). `view` shows a task as the caller sees it. */
 export async function addLine(s: Deps, input: LineInput, by: string, view: (task: TaskView) => TaskView = (task) => task): Promise<AddLineResult> {
   const { origin } = sourceOf(s, input.from, by);
@@ -57,11 +68,12 @@ export async function addLine(s: Deps, input: LineInput, by: string, view: (task
   let first: unknown;
   let keepFiles: true | undefined;
   for (const [index, todo] of list.entries()) {
+    const marks = index === 0 && files.length ? spokenIn(input, todo.title.trim()) : undefined;
     const line: QuickInput = {
       text: todo.title, clientId: `${input.clientId}:${index}`,
       ...(todo.at !== undefined ? { at: todo.at } : {}), ...(todo.minutes !== undefined ? { minutes: todo.minutes } : {}),
       ...(input.quest ? { quest: input.quest } : {}),
-      ...(index === 0 && files.length ? { attachments: files } : {}), ...(origin ? { origin } : {}),
+      ...(index === 0 && files.length ? { attachments: files } : {}), ...(origin ? { origin } : {}), ...(marks ? { marks } : {}),
     };
     try {
       const made = await quickCreate(s, line, by);

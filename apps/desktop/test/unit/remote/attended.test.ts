@@ -1,0 +1,155 @@
+// 2.1.101 (22.12.2026): a runtime an app looks after (remote/attended.ts, `runtime-cli --attended`) – the join code comes in on
+// stdin and stands in no line that goes out, a Stop is heard while a join waits, and `awake` follows the holds.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import os, { networkInterfaces } from 'node:os';
+import { syncBuiltinESMExports } from 'node:module';
+import { attend, awakeHolds, tolerateHiddenInterfaces, whyOf, type AttendedDeps, type AttendedSay } from '../../../src/runtime/remote/attended.ts';
+import type { HeadlessJoinResult } from '../../../src/runtime/remote/headless-join.ts';
+import { insideOf } from '../../../src/runtime/devices/list-tool.ts';
+import { runRemoteTool } from '../../../src/runtime/devices/tools.ts';
+import { insideGoes, insideHint } from '../../../src/ui/settings/connect-text.ts';
+import type { Device } from '../../../src/shared/model/devices.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+
+const CODE = 'AJ1-123456789-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+
+/** An app at the other end: `send` writes a line, `end` closes the pipe. */
+function app(join: AttendedDeps['join'] = async () => 'joined', more: Partial<AttendedDeps> = {}) {
+  const queue: string[] = [];
+  let wake: (() => void) | undefined;
+  let ended = false;
+  const said: AttendedSay[] = [];
+  const logs: string[] = [];
+  const did: string[] = [];
+  async function* lines() {
+    for (;;) {
+      while (queue.length) yield queue.shift()!;
+      if (ended) return;
+      await new Promise<void>((resolve) => { wake = resolve; });
+    }
+  }
+  const run = attend({
+    lines: lines(), say: (message) => { said.push(message); }, join, leave: async () => { did.push('leave'); }, reconnect: () => { did.push('reconnect'); }, log: (text) => { logs.push(text); }, ...more,
+  });
+  const settle = () => new Promise<void>((resolve) => { setImmediate(resolve); });
+  return {
+    run, said, logs, did, settle,
+    send: async (line: unknown) => { queue.push(typeof line === 'string' ? line : JSON.stringify(line)); wake?.(); await settle(); },
+    end: () => { ended = true; wake?.(); },
+  };
+}
+
+test('a join: the code reaches the join and nothing that goes out; the answer is one line', async () => {
+  const codes: string[] = [];
+  const phone = app(async (code, line) => { codes.push(code); line('[join] asked Alpha Co through Alpha – waiting for its answer.'); return 'joined'; });
+  await phone.send({ join: CODE });
+  assert.deepEqual(codes, [CODE]);
+  assert.deepEqual(phone.said, [{ join: 'joined' }]);
+  assert.ok(![...phone.logs, JSON.stringify(phone.said)].join('\n').includes('AJ1-'));
+  phone.end();
+  await phone.run;
+});
+
+test('a failed join says why in the words of its last line, also when it throws', async () => {
+  const phone = app(async (_code, line) => { line('[join] failed (declined): The code was used already.'); return 'failed'; });
+  await phone.send({ join: CODE });
+  assert.deepEqual(phone.said, [{ join: 'failed', why: 'The code was used already.' }]);
+  const broken = app(async () => { throw new Error('The meeting server is off.'); });
+  await broken.send({ join: CODE });
+  assert.deepEqual(broken.said, [{ join: 'failed', why: 'The meeting server is off.' }]);
+  assert.equal(whyOf('[join] failed: No device answered.'), 'No device answered.');
+  assert.equal(whyOf(undefined), undefined);
+});
+
+test('a line that is no JSON is skipped and never repeated: it may hold a code', async () => {
+  const phone = app();
+  await phone.send(`{"join":"${CODE}`);
+  assert.equal(phone.logs.length, 1);
+  assert.ok(!phone.logs[0].includes('AJ1-'));
+  await phone.send('null');
+  await phone.send({ join: 7 });
+  assert.deepEqual(phone.said, []);
+});
+
+test('while a join waits: a second code is not used, a changed network is heard, and the end of the pipe ends it', async () => {
+  let answer!: (result: HeadlessJoinResult) => void;
+  let asked = 0;
+  const phone = app(() => { asked++; return new Promise((resolve) => { answer = resolve; }); });
+  await phone.send({ join: CODE });
+  await phone.send({ join: CODE });
+  await phone.send({ reconnect: true });
+  assert.equal(asked, 1);
+  assert.deepEqual(phone.did, ['reconnect']);
+  phone.end();
+  await phone.run; // Stop does not wait for the join
+  answer('joined');
+});
+
+test('after a join that failed the next code is tried', async () => {
+  const results: HeadlessJoinResult[] = ['failed', 'joined'];
+  const phone = app(async () => results.shift()!);
+  await phone.send({ join: CODE });
+  await phone.send({ join: CODE });
+  assert.deepEqual(phone.said, [{ join: 'failed' }, { join: 'joined' }]);
+});
+
+test('leave: the goodbye first, then the word for it – also when the goodbye failed', async () => {
+  const phone = app();
+  await phone.send({ leave: true });
+  assert.deepEqual([phone.did, phone.said], [['leave'], [{ left: true }]]);
+  const alone = app(undefined, { leave: async () => { throw new Error('no link'); } });
+  await alone.send({ leave: true });
+  assert.deepEqual(alone.said, [{ left: true }]);
+});
+
+test('awake: said once with the first hold and once after the last; a release counts once', () => {
+  const said: boolean[] = [];
+  const hold = awakeHolds((awake) => { said.push(awake); });
+  const one = hold();
+  const two = hold();
+  one(); one();
+  assert.deepEqual(said, [true]);
+  two();
+  assert.deepEqual(said, [true, false]);
+  hold()();
+  assert.deepEqual(said, [true, false, true, false]);
+});
+
+test("a linked PC's call holds the phone awake until it ends, also when it fails; a PC's own host is not asked", async () => {
+  const said: boolean[] = [];
+  const keepAwake = awakeHolds((awake) => { said.push(awake); });
+  const services = (guestsKeepAwake?: true) => ({ host: { keepAwake, ...(guestsKeepAwake ? { guestsKeepAwake } : {}) }, devices: { list: () => [] } }) as unknown as RuntimeServices;
+  const call = { name: 'shell.exec', args: {}, agentId: 'ag_1', runId: 'run_1' };
+  await assert.rejects(runRemoteTool(services(true), call, 'dev_pc', new AbortController().signal)); // no registry here: the call fails
+  assert.deepEqual(said, [true, false]);
+  await assert.rejects(runRemoteTool(services(), call, 'dev_pc', new AbortController().signal));
+  assert.deepEqual(said, [true, false]);
+});
+
+test('a refused list of network interfaces is an empty one, for the named import too', () => {
+  const real = os.networkInterfaces;
+  try {
+    os.networkInterfaces = () => { throw new Error('uv_interface_addresses returned Unknown system error 13'); };
+    tolerateHiddenInterfaces();
+    assert.deepEqual(os.networkInterfaces(), {});
+    assert.deepEqual(networkInterfaces(), {});
+  } finally { os.networkInterfaces = real; syncBuiltinESMExports(); }
+});
+
+test('the PC inside a phone says which phone, to agents and in Settings › Devices', () => {
+  const base = { role: 'home' as const, addresses: [], pairedAt: 1, status: 'online' as const, fingerprint: 'f', self: false };
+  const phone: Device = { ...base, id: 'dev_s23', kind: 'phone', name: 'S23', n: 4, role: 'client', caps: {} };
+  const inside: Device = { ...base, id: 'dev_in', kind: 'pc', name: 'S23 (Linux)', caps: { onPhone: 'dev_s23' } };
+  const { note, ...where } = insideOf('dev_s23', [phone, inside]).insidePhone!;
+  assert.deepEqual(where, { n: 4, name: 'S23' });
+  assert.match(note, /no screen, no browser/);
+  assert.deepEqual(insideOf(undefined, [phone]), {});
+  assert.equal(insideHint(inside, [phone, inside]), 'Linux inside the Autark app on S23, no screen or browser');
+  assert.equal(insideHint(inside, [inside]), 'Linux inside the Autark app of a phone, no screen or browser');
+  assert.equal(insideHint(phone, [phone, inside]), '');
+  assert.match(insideGoes(phone, [phone, inside]), /^S23 \(Linux\).*leaves with it\. $/);
+  assert.equal(insideGoes(phone, [phone, { ...inside, status: 'revoked' }]), '');
+  assert.equal(insideGoes(inside, [phone, inside]), '');
+});

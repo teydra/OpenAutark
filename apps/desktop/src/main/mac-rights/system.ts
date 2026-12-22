@@ -35,7 +35,7 @@ const PLACE = 'Privacy & Security';
 export interface Area { x: number; y: number; width: number; height: number }
 
 /** The rights a new process of Autark has now, and System Settings' window. */
-export interface MacLook { rights: Record<MacRight, boolean>; settings?: Area }
+export interface MacLook { rights: Partial<Record<MacRight, boolean>>; settings?: Area }
 
 export interface MacSystemDeps {
   /** Runs a command; never rejects (launcher-tasks.ts runCommand). */
@@ -87,18 +87,18 @@ export class MacRightsSystem {
     return this.deps.disk() !== 'missing';
   }
 
-  /** What new processes of Autark see. Asks nobody. What cannot be told is taken from this process. */
+  /** What new processes of Autark see. Asks nobody. A right no new process could tell is left out: what this one was told may be old. */
   async look(): Promise<MacLook> {
-    const has = { control: this.has('control'), screen: this.has('screen'), files: this.has('files') };
+    const files = this.has('files');
     const [probe, file] = await Promise.all([this.deps.run(this.deps.helper, ['--probe'], 5000),
-      has.files ? undefined : this.deps.run('/usr/bin/head', ['-c', '1', probeFiles(this.deps.home)[0]!], 5000)]);
+      files ? undefined : this.deps.run('/usr/bin/head', ['-c', '1', probeFiles(this.deps.home)[0]!], 5000)]);
     let seen: { trusted?: unknown; seesScreen?: unknown; settings?: Area } = {};
     try { if (probe.code === 0) seen = JSON.parse(probe.stdout) as typeof seen; } catch { /* as if it had not answered */ }
     return {
       rights: {
-        control: typeof seen.trusted === 'boolean' ? seen.trusted : has.control,
-        screen: typeof seen.seesScreen === 'boolean' ? seen.seesScreen : has.screen,
-        files: has.files || file?.code === 0,
+        ...(typeof seen.trusted === 'boolean' ? { control: seen.trusted } : {}),
+        ...(typeof seen.seesScreen === 'boolean' ? { screen: seen.seesScreen } : {}),
+        files: files || file?.code === 0,
       },
       ...(seen.settings ? { settings: seen.settings } : {}),
     };

@@ -324,8 +324,8 @@ watcher's ring and morning-pass timers §4.3).
   company without any for a minute, then the held companies start a minute apart, each after five minutes at most), and relief
   one company asks for, every company gives.
   All of Autark has one memory budget per PC: half of the RAM, 3 GB at least; it is automatic, there is no setting for it.
-  Over it, and only while memory is low too (RAM below twice its mark, commit below 4 GiB: room for one heavy command), further splits nobody waits for are held, ten minutes
-  at most; a person's turn, an agent's own turn and an awaited split start; while parts are held, relief is asked for every five minutes. What Autark holds is measured along its process
+  Over it, and only while memory is low too (RAM below 2 GiB, commit below 4 GiB: room for one heavy command), further splits nobody waits for are held, for ten
+  minutes, then one a minute starts; a person's turn, an agent's own turn and an awaited split start; while parts are held, relief is asked for every five minutes. What Autark holds is measured along its process
   trees (`system/pc-usage.ts`) by one company at a time, at most twice a minute (every 10 s while memory is critical), and only while turns work and the PC uses more
   than the budget. No engine, no turn and no App's server is stopped for memory. Only a command that a turn's engine started in a
   shell, or the shell tool's own, goes when it holds a quarter of the budget (`heavyFrom`) while memory is critical: its turn
@@ -406,7 +406,7 @@ watcher's ring and morning-pass timers §4.3).
   `accounts/failure.ts` `turnAccountUsable` with the catalog's models); no: nothing is claimed, the wakes stay due and
   the agent is held until an account or model event or one timer at the first account's free time hands it back (a
   split lane waits at the same gate). Owner 30.11.2026 ("the runtime does it when a subscription is used up, not the
-  chats; it never really aborts"): a turn that still meets an account outage mid-way first fails over to another
+  chats; it never really aborts"; since 22.12.2026 a person who waits in a chat reads it there once, `agents/held-line.ts`): a turn that still meets an account outage mid-way first fails over to another
   account inside the turn (`agents/turn.ts`); with none left its run ends 'interrupted', nothing goes to the chat (no
   failed bubble, no Paused line), and its own wake goes back with a restart line (after a tool with an unknown effect:
   "cut – I check what it already did") – due at once while the gate holds it, else after `againIn(attempts,
@@ -1188,7 +1188,7 @@ rewords every scheduled message – an agent's too, still posted under its name 
   their message, `references.remember`) are memory files of scope `reference` (folder `references/<person>/`); agents use `references.find` and
   `references.capture`. No rights matrix: every agent reads them.
 * **Find** (`find/service.ts`): one ranked path over the knowledge catalog (skills of every root, the home project's files), memory notes, references and – kind `secret` since 16.11. (`find/secrets.ts`) – the secrets catalog: at most 3 entries the text names by id or by a word of their name, id or tags; opening one (`secret:<id>`) gives its catalog line, the full purpose and each field's handle, never a value, and counts as no use. The routing call's prompt names the secrets catalog as a reason to open (§5.4).
-* **Public library** (`library/hub.ts`, `library/key.ts`, `library/catalog.ts`, `library/publish.ts`, `tools/builtin/library.ts`): no server of ours. The index is the branch `library-index` of the GitHub repository (`catalog-meta.json`, `notes/`, `shared/`, `state/`) and its catalogue `catalog.json.gz`, an asset of the release `library-catalog` (release assets have no bandwidth limit; at most 20,000 entries, best first), written once a day by the Action `.github/workflows/library.yml` with the run's own token (`services/library`: `intake.mjs`, `crawl.mjs`, `build.mjs`). What an Autark sends are create-only Firestore rows, `libsig` (a rating or a use) and `libshare` (a shared entry), each signed with this installation's own Ed25519 key (`libraryKey`, kv `library/key`; its first 16 hex of sha256 name who rated or owns); the Action verifies the signatures and applies the daily limits. The app reads `catalog-meta.json` at most once in 24 h and downloads the catalogue into a local catalogue only when the meta's sha256 is new (the gz is checked against it); `knowledge.find` with `public` (formerly `library.find`) searches only that, `knowledge.open` with `library:<id>` (formerly `library.open`) reads the text at its pinned commit and checks its hash. `library.publish` (checks first, CC0, one `libshare` row) / `library.rate` (one `libsig` row, counted with the next daily run); `skills.save` with `from: <id>` writes the entry's files beside my own text and records `derived-from: library:<id>@<rev>`. The owner deploys the Firestore rules once. It is not part of the knowledge catalog, and no query's words leave the PC.
+* **Public library** (`library/hub.ts`, `library/key.ts`, `library/catalog.ts`, `library/publish.ts`, `tools/builtin/library.ts`): no server of ours. The index is the branch `library-index` of the GitHub repository (`catalog-meta.json`, `notes/`, `shared/`, `state/`) and its catalogue `catalog.json.gz`, an asset of the release `library-catalog` (release assets have no bandwidth limit; at most 20,000 entries, best first), written once a day by the Action `.github/workflows/library.yml` with the run's own token (`services/library`: `intake.mjs`, `crawl.mjs`, `build.mjs`). What an Autark sends are create-only Firestore rows, `libsig` (a rating or a use) and `libshare` (a shared entry), each signed with this installation's own Ed25519 key (`libraryKey`, kv `library/key`; its first 16 hex of sha256 name who rated or owns); the Action verifies the signatures and applies the daily limits. The app reads `catalog-meta.json` at most once in 24 h and downloads the catalogue into a local catalogue only when the meta's sha256 is new (the gz is checked against it); `knowledge.find` without `public` names up to three entries that fit, with `public` and no query it lists the best rated (formerly `library.find`), `knowledge.open` with `library:<id>` (formerly `library.open`) reads the text at its pinned commit and checks its hash. `library.publish` (checks first, CC0, one `libshare` row) / `library.rate` (one `libsig` row, counted with the next daily run); `skills.save` with `from: <id>` writes the entry's files beside my own text and records `derived-from: library:<id>@<rev>`. The owner deploys the Firestore rules once. It is not part of the knowledge catalog, and none of these reads sends a query's words anywhere.
   - **The word index** (`knowledge/words.ts`) ranks them all: one in-memory SQLite FTS5 table per corpus.
   - Indexed: title, description and text, folded (ä→ae …), bm25 weights 10/4/1.
   - Query: up to 48 salient words of the query, long ones stemmed by the app's one stem (`shared/text/normalize.ts stem`, Quests-Runde 20.11.2026: also `-ieren/-ierung/-ation` to their root, so "Signierung" finds "signieren" and "Signatur"; the person's own search boxes use the same stem), a long compound also by its two parts where the index holds both, and the small DE/EN vocabulary, joined by OR.
@@ -1601,7 +1601,20 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   file stays the fallback (no copy, or an app update with newer priors); at start `compose/services.ts` puts the stored
   copy in (`useStoredCopy`). A failure is logged and retried after 6 h; the fake engine and tests (`priceFeed: false`)
   fetch nothing.
-* **Routing** (`routing/router.ts`; KI-Runde 17.11.2026, B-092: **the model settles, only the effort moves per turn** –
+* **Routing** (`routing/router.ts`, whose header is the rule). A turn runs on the model named for it, else the agent's own, else
+  the company's, else the one its session is on, else the best connected one (14.12.2026). 22.12.2026 (2.1.112): when none of
+  the chosen model's accounts can run it, another connected model of any maker **stands in at once** (`routing/stand-in.ts`: on a
+  plan before a key, at least a strong one, whoever leads the strongest, the others good value, no hop from turn to turn) instead
+  of the turn waiting for days; the choice stays and is back with the first turn it can run. Only a pause of minutes is waited
+  out, a plan's quota that is just being read, and an outage of everything. The switch is one line in the chat
+  (`agents/route-line.ts`) and a line under the profile's model; when nothing can run, the chat where a person waits says so once
+  with what to do (`agents/held-line.ts`). What a company excludes (`models.setPolicy` without an agent, `avoid`: a connection, a
+  maker or a model id, `routing/policies.ts excludes`) is never chosen, named or stood in with; an agent's own `avoid` yields to
+  its own pin. A key a person entered here themselves runs agents' work after the plans without `allowPaidFallback`
+  (`paid-lock.ts workCause`): `accounts.person_key` holds which key that was – set by a person's add, new key or switching on
+  (`isPersonScope`), taken back by their switching off, never touched by an agent's call in any mode –, and a key that is another
+  one by now, or was there before the column, stays behind the lock until the person's click (`charge.ts keyWaits`).
+  How it was until then (KI-Runde 17.11.2026, B-092: **the model settles, only the effort moves per turn** –
   measured 15.–17.11.: 177 model switches in 1,474 runs, 147 on a live one-hour cache, 60 % undone within two runs, and a
   model that comes back does not find its old cache), one route per turn in this order: category (the mode's, refined by a
   keyword table for generic modes) → candidates (connected, not excluded, capability needs, the agent's policy band; the
@@ -1682,7 +1695,7 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   be `off`. They live in `settings.json` section `routing` (shown as "Models", one comment line
   per use) next to `costMode` and `allowPaidFallback` (no row in Settings; the AI sets it). Since 30.11.2026 (feedback
   3EF84743) false – the default – is a hard lock (`accounts/paid-lock.ts`): nothing billed beyond a plan runs – no
-  pay-per-use key, no CLI signed in with an API key (`accountCharge` 'paid'), no plan's paid extra usage (Claude Code,
+  pay-per-use key (since 22.12.2026 except for agents' own work on a key the person entered, `workCause`), no CLI signed in with an API key (`accountCharge` 'paid'), no plan's paid extra usage (Claude Code,
   Codex past a used-up or unverified window), no account of unknown billing; API keys marked as plan credits can still spend paid credit and are blocked. The accounts are
   filtered where they are chosen (router pool and pins, function models, media, speech, listening, realtime,
   decisions, helpers) and checked again with the current setting right before every external request or job start; a
@@ -1793,9 +1806,25 @@ path on the PC), `web.search`/`web.fetch`, `secrets.*`, `media.*`, `people.list`
 **Web search** has two paths. The engines' own search comes first: Codex agent threads run with `web_search = "live"`
 (`AGENT_WEB_SEARCH` in `engines/codex/helper-thread.ts`; helper and image threads keep it off) and Claude Code's lean
 tool set includes `WebSearch` (`CORE_TOOLS` in `engines/claude/lean.ts`; `WebFetch` stays out). `web.search` is the
-second, keyless one (`tools/builtin/web-search.ts`): it tries DuckDuckGo, then Bing (its own parser), and when both fail
+second, keyless one (`tools/builtin/web-search.ts`): it tries DuckDuckGo, then Bing, then Seznam (each with its own parser;
+of the last two only the hits that carry the question's words count, 22.12.), and when all fail
 it names a search page to read with `web.fetch` or open in the browser. Measured on 01.11.: 8 of 8 queries answered
 via Bing; DuckDuckGo, Mojeek, Startpage and Brave answered every query with a bot check.
+
+**Know-how from outside** (2.1.113, 22.12.; `runtime/know-how/`): `knowledge.find {query, wrong, public: true}` asks how others do a
+kind of work and what those tell for whom it went wrong, live. `search.ts` sends both questions to the web search above and the first
+to GitHub's repository search too (`github.ts`, no login), all at once, drops the places on the "left out" list, puts those on the good list first (`places.ts`), reads each page once and
+lists it with what it says about itself and its headings; `knowledge.open {id: "https://…"}` (`open.ts`) gives one as text
+(`page.ts`: the main part; `read.ts`: GitHub's own file, Stack Exchange's answers by votes). Both lists stand in the skill page
+`resources/skills/skills/places.md`, so they come with the signed texts feed. Only these two calls pass the web switch; a bot
+check is never got round, and no hit or redirect of one reaches a private address: `public-host.ts` looks at the name and at every
+address it stands for (fritz.box, a public name for 192.168.…). A page that does not answer within 6 s stays in the list with the
+search page's words. An agent recommends a good place with
+`feedback.report {site, topic, text}`, where feedback may go: one fixed form of three lines (`report.ts`) that the receiving
+company keeps in `<data>/feedback/good-places.tsv` instead of making a task of it. Measured blind on 50 everyday tasks: the best
+text came from here in 45, from the 20,000-entry catalogue in 5; mean 1.63 against 0.44 of 3. As whole lists, two judges
+preferred this one in 40 and 44 of the 50, the catalogue's in 3 and 5. The second question is there because the first alone found a page
+about an AI doing the work in none of the 50 tasks; "used ChatGPT for …, it …" found one in 34.
 
 ### 7.2 Connectors are files plus a skill
 
@@ -2665,7 +2694,9 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   or old quota reading is read first (`accounts.checkNow`, at most 8 s, the delivery waits) and then hears. An answer
   of 8 words or more that says the same as an earlier line of the chat and not what the plain service heard is that
   line (a model that got no sound wrote its context): the plain text stays, nothing is stored (`echoesContext`). A take
-  over 10 MB (about 5 min 27 s of a 16 kHz dictation) is not heard again – a known limit, said in its info line.
+  over 10 MB (about 5 min 27 s of a 16 kHz dictation) or in another format than WAV/MP3 is decoded, cut at quiet places into
+  pieces of at most 5 minutes and heard one after another, each told how the one before ended (`voice/hear-pieces.ts`,
+  `shared/voice/pieces.ts`; 2.1.114); a piece that fails leaves the plain text whole, over 2 hours nothing is heard again.
   The person sees the plain service's text at once either way. A fresh voice message whose text stays the plain service's
   gets one info line in `runtime.log` ("voice message text not from the hearing model": id and reason, never words). A
   voice message's body is replaced (plain body, tags as `meta.marks`) unless it was edited meanwhile, and its
@@ -2673,8 +2704,25 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   (`context/attachments.ts` and `media.transcribe` wait for it). `settings.voice.retake`: `auto` (default; any free or
   plan account, a $20 plan too), `off`; never a pay-per-use key. In a mixed message each take keeps its own
   `⟦Diktat⟧…⟦/Diktat⟧` pair, so the typed text stands between the cuts. The same holds for to-do and answer recordings,
-  the float bar's takes, call recordings (their webm keeps the fast transcript with speakers) and guests' dictation;
+  the float bar's takes and guests' dictation. A recorded call is heard turn by turn, and each turn of four words or more gets
+  the hearing model's words (`calls/recording.ts better`); its webm keeps that transcript, which knows who spoke;
   the feedback report and live call audio stay outside.
+* **The hearing model's words everywhere a person speaks** (2.1.114, owner 20./21.12.2026). One path from a take to its best
+  text: the plain service's words stand at once, the hearing model's take their place – in a chat's field after Stop
+  (`composer/draft-takes.ts`), in the task line (`tasks/line-takes.ts`), in a sent message (`voice/retake.ts`). Only the words of
+  that very take change (`marks.dictated` names its recording); one the person edited stays, the cursor and what was typed do too.
+  A page asks `voice.best` (`ui/lib/best-words.ts`); on the PC a ChatGPT plan is asked in one direct request with the sound in it
+  (`voice/plan-hear.ts` over `engines/lean-codex.ts`; the login is picked as dictation picks it, not by the router), any other
+  hearing model by the listener. A recording is heard again once, whoever asks first (`VoiceRetake` jobs).
+  Without the PC, or when it answers `missed`, the Android app asks the plan itself (`lib/best-direct.ts` → port `hear` with a
+  prompt → `phoneuse/PlanHearing.java best`, `HearingModel.java`): the model and the rules came with `voice.planLogin`
+  (`voice/phone-hearing.ts`), the context is what the phone holds. An iPhone has no such way: its app holds no plan login.
+  The model is told the system, the device, the microphone and the way it was spoken (`shared/voice/spoken-from.ts`).
+  The recordings go along with the line, each named at its place, where only agents read; to another person a dictated text is
+  text. A to-do gets them too: `tasks.addLine` takes `marks` that say which words belong to which recording (the Tasks page's line,
+  the phone's bubble `TodoPost.java spoken`, the float bar `main/float-spoken.ts`), so its first line is written anew like any other
+  and its title follows, unless somebody changed it (`tasks/spoken-title.ts`; an untitled chat's title likewise). Feedback stays
+  outside. Android's keyboards keep the word at the caret open: better words wait only while it is being typed (`take-targets.ts`).
 * **Recording into a message** (16.11.2026, F23; `ui/chat/composer/RecordBar.tsx`, `record-take.ts`): Plus › Record
   audio opens one bar of fixed cells above the field ([status] [Retake] [primary] [×], 36 px, 40 px on phones) that
   records at once; Stop uploads the take (`uploadMedia`, chunked, ≤ 300 MB) as a chip, a failed upload keeps it with
@@ -3489,9 +3537,10 @@ real CLI logins are never detected or used. Typecheck runs in four projects (`ts
 **Cloud PC / headless Linux.** A Linux x64 PC without the desktop app (a Claude Code or Codex cloud VM, a server) runs
 the headless runtime on its own Node, 22.16 or newer (its `node:sqlite` has `isTransaction` and the busy `timeout`):
 the `cli` target is built for `node22`, with `scripts/runtime-node22-shim.mjs` (the `DisposableStack` Node 22 lacks)
-as its banner. `scripts/runtime-tarball.mjs` packs `autark-runtime-linux-x64.tar.gz` (about 2.8 MB; 11 MB unpacked):
-`app/runtime-cli.mjs`, `resources/`, `install-runtime.sh` and in `node_modules` only pdf.js's legacy build and
-`@thednp/dommatrix` (PDF text). Not inside: `app/ui` (such a PC is driven from a linked PC; `GET /` answers 404),
+as its banner. `scripts/runtime-tarball.mjs` packs `autark-runtime-linux-x64.tar.gz` (about 3 MB; 11 MB unpacked):
+`app/runtime-cli.mjs`, `resources/`, `install-runtime.sh` and in `node_modules` only pdf.js's legacy build with
+`@thednp/dommatrix` (PDF text) and `qrcode` with its two (the Company ID's QR code). The same archive is what the Android
+app runs as the phone's own PC, under `--attended` (docs/PHONE_RUNTIME.md). Not inside: `app/ui` (such a PC is driven from a linked PC; `GET /` answers 404),
 `playwright-core` and `sherpa-onnx-node` (the browser tool and local voice do not work there). Each Linux release run attaches
 the tarball, its `.sha256` and `install-runtime.sh` to the draft. On the VM:
 `curl -fsSLO https://github.com/teydra/OpenAutark/releases/latest/download/install-runtime.sh && AUTARK_START=1 AUTARK_JOIN=<code> sh install-runtime.sh`

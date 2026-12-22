@@ -14,6 +14,7 @@
 - `runtime/git` - Git calls for split worktrees: runner, create worktree, commit/merge operations
 - `runtime/texts` - Editable AI texts as one list, their standard (the app's own or the signed one from GitHub), tasks made from them
 - `runtime/store` - SQL repositories for runs, run items, split groups and run-initiator snapshots
+- `runtime/know-how` - Know-how from outside, live: one question to the web and GitHub, pages read as clean text, reports of good places
 - `runtime/library` - Public skill/note library: local catalogue, hub ends, publishing own entries
 - `runtime/old-data` - After a set-aside start: asks the person once; a yes gives the Manager the task to bring back what they want
 - `runtime/company` - Company key (Ed25519), device certificate, state two linked devices exchange on link-up

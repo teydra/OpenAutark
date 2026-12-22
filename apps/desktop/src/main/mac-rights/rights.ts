@@ -127,7 +127,7 @@ export class MacRights {
   }
 
   /** Before anything looks at the screen: without the right macOS would ask by itself, each time. `byPerson`: they pressed
-   *  something that needs it, so the window comes even if they closed it before. */
+   *  something that needs it, so the window comes even if they closed it before; an agent's look, a share in a meeting too, never passes it. */
   mayLook(byPerson = false): void {
     if (this.deps.system.has('screen')) return;
     if (byPerson) this.show(); else void this.need('screen');
@@ -160,6 +160,7 @@ export class MacRights {
   }
 
   private lookAgain(): void {
+    this.timers.clear(this.timer); // closed and opened again while a look was out: one row of looks, not two
     this.timer = this.timers.set(() => { void this.look().then(() => this.draw()).finally(() => { if (this.window) this.lookAgain(); }); }, this.opened ? LOOK_MS : 5 * LOOK_MS);
   }
 
@@ -196,7 +197,8 @@ export class MacRights {
     this.window?.aside();
     this.beside = '';
     this.draw();
-    if (!this.renewed.has(right)) {
+    // no answer from a new process: this one may only not know yet that the switch is on, and removing the entry would undo it
+    if (!this.renewed.has(right) && this.now[right] === false) {
       this.renewed.add(right);
       await this.deps.system.renew(right);
     }

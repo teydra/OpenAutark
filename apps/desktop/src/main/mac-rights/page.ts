@@ -51,7 +51,7 @@ function picture(name: string, icon: string): string {
 function guide(right: MacRight, view: GuideView): string {
   const name = escapeHtml(view.names[right]);
   const steps = [
-    `Switch <b>Autark</b> on in System Settings › ${escapeHtml(view.names.place)} › ${name}.`,
+    `Switch <b>Autark</b> on in System Settings › ${escapeHtml(view.names.place)} › ${name}. macOS may ask for your password or Touch ID.`,
     ...(right === 'screen' ? ['If macOS asks first, let it open System Settings.'] : []),
     ...(right === 'files' ? [`macOS then offers to quit and reopen Autark. Do that, or ${button('restart', 'Restart Autark')}`] : []),
     'Autark isn’t in the list? Press + below it and choose Autark.',
@@ -62,7 +62,7 @@ function guide(right: MacRight, view: GuideView): string {
 function row(right: MacRight, view: GuideView, next: MacRight | undefined): string {
   const state = view.rights[right], opened = view.opened === right && state === 'off';
   const end = state === 'on' ? '<span class="tick">✓ On</span>'
-    : state === 'restart' ? button('restart', 'Restart Autark', true)
+    : state === 'restart' ? button('restart', 'Restart Autark', !next) // the next switch first, so that one restart does
       : button(right, opened ? 'Open again' : 'Turn on', !opened && right === next);
   return `<li class="${state}"><div class="row"><div><b>${FOR[right]}</b><small>${escapeHtml(view.names[right])}</small></div>${end}</div>${opened ? guide(right, view) : ''}</li>`;
 }

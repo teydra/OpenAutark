@@ -191,6 +191,11 @@ test('a CLI confirmed missing sets error without cooling; overload or a lost con
   overload.calls.length = 0;
   await overload.run();
   assert.deepEqual(overload.calls, ['acc_1'], 'back after the short cooling');
+
+  // 22.12.2026 (2.1.112): failing again after its pause, with no success between, is an outage: long enough for another model to stand in
+  overload.clock.advance(5 * MINUTE + 1000);
+  await overload.run();
+  assert.equal(overload.service.get('acc_1')!.coolingUntil, overload.now + 10 * MINUTE + 1000 + 15 * MINUTE);
 });
 
 test('a Codex plan that could not start (slow or crashed app-server) only cools briefly, it is not marked missing', async () => {

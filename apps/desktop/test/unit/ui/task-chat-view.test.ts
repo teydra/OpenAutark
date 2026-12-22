@@ -42,9 +42,9 @@ const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   if (response.error) throw new RpcError(response.error); // as lib/rpc.ts rejects
   return response.result;
 };
-const { answeredOf, answersInPlace, isAskTask, noteAnswered, receiptFor, shownBlock, submitAnswer, youAnswered } = await import('../../../src/ui/blocks/ask.ts');
+const { answeredOf, answersInPlace, isAskTask, noteAnswered, overBefore, receiptFor, shownBlock, submitAnswer, youAnswered } = await import('../../../src/ui/blocks/ask.ts');
 const { createTaskFromText } = await import('../../../src/ui/chat/composer/slash.ts');
-const { partStarts, startOf } = await import('../../../src/ui/chat/task-start.ts');
+const { partStarts, startIdOf, startOf, startOnItsWay } = await import('../../../src/ui/chat/task-start.ts');
 const { session } = await import('../../../src/ui/lib/session.ts');
 session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
 test.after(() => f.cleanup());
@@ -75,6 +75,26 @@ test('22.12.2026: a pick on an ask its agent already ended comes back with what 
   const open = await toolAsk({ title: 'Which certificate for the new build?' });
   assert.equal(await submitAnswer({ kind: 'task', taskId: open }, pick), undefined);
   assert.equal(f.tasks.get(open)!.result?.summary, 'Sectigo OV');
+});
+
+test('3.1.32: "Done" on a plain to-do its agent already ended says what stands; the person\'s own Done says nothing', async () => {
+  const add = () => f.tasks.create({ title: 'Call the notary', assigneeKind: 'human', createdBy: 'ag_tom' }).id;
+  const tap = async (id: string) => overBefore(await rpc.call('tasks.finish', { id, clientId: `tap-${id}` }));
+  const [ended, withdrawn, open] = [add(), add(), add()];
+  f.tasks.finish(ended, { status: 'done', summary: 'The notary called back' }, 'ag_tom');
+  f.tasks.finish(withdrawn, { status: 'dropped', summary: 'Not needed' }, 'ag_tom');
+  assert.equal(await tap(ended), 'The notary called back');
+  assert.match(String(await tap(withdrawn)), /Not needed/);
+  assert.equal(await tap(open), undefined);
+  assert.equal(f.tasks.get(open)!.status, 'done');
+  assert.match(read('tasks/TodoWidget.tsx'), /const stands = view && overBefore\(view\);\s+if \(stands !== undefined\) pushToast\(/);
+});
+
+test('3.1.32: a jump to a part\'s drawn start waits while its room\'s task is not here yet, and ends once it is', () => {
+  assert.equal(startOnItsWay(startIdOf('1.1.4'), false), true);
+  assert.equal(startOnItsWay(startIdOf('1.1.4'), true), false);
+  assert.equal(startOnItsWay('m_1', false), false, 'a real line does not come with the task');
+  assert.match(read('chat/MessageList.tsx'), /if \(!startOnItsWay\(messageId, held\)\) focusMessage\.value = null;/);
 });
 
 test('the card of a tool ask says who asks, the whole question and its context; the block under it does not repeat them', async () => {

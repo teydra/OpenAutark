@@ -158,3 +158,30 @@ test('runtime host: the power source and main-produced events reach every later 
   const power = h.children[1].posted.map((entry) => entry.message as { type: string; event?: string }).filter((message) => message.type === 'power');
   assert.deepEqual(power, [{ type: 'power', event: 'battery' }], 'only the last source is replayed');
 });
+
+test('runtime host: an exit nobody asked for is logged with its code in words and the memory; one that was asked for is not', async () => {
+  const lines: string[] = [];
+  const children: FakeChild[] = [];
+  let memory = () => 'free now: 300 MB';
+  let timer = () => {};
+  const host = new RuntimeHost<string>({
+    fork: () => { const child = new FakeChild(); children.push(child); return child; },
+    createChannel: () => ({ port1: 'a', port2: 'b' }),
+    modulePath: '/app/app/runtime.mjs', env: {}, token: TOKEN, app: APP,
+    handle: async () => ({}), onStatus: () => undefined, logLine: (line) => lines.push(line), memoryWords: () => memory(),
+    setTimer: (fn) => { timer = fn; return 1; }, clearTimer: () => undefined,
+  });
+  host.start();
+  children[0].exit(4294930435);
+  assert.match(lines[0], /^runtime exited with code 4294930435 \(0xFFFF7003, native crash.*\); free now: 300 MB$/);
+  timer(); // the backoff elapses
+  memory = () => { throw new Error('no reading'); };
+  children[1].exit(1);
+  assert.equal(lines[1], 'runtime exited with code 1', 'the line goes out without the reading');
+  timer();
+  lines.length = 0;
+  const stopped = host.stop();
+  children[2].exit(0);
+  await stopped;
+  assert.deepEqual(lines, []);
+});

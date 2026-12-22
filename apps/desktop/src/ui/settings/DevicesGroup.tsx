@@ -1,11 +1,12 @@
 // Settings › Devices, the same on a computer and on my phone (its secure tunnel reaches remote.* / devices.*):
-// "This phone" (a phone or browser only): install, notifications, shared files, forget.
+// "This phone" (a phone or browser only): install, notifications, shared files, this phone as a PC (PhonePcRow.tsx), forget.
 // "Add a device": devices asking to join, then the Company ID (new people) and My ID (more devices of the same person), each
 // with its QR on show (AddPanel.tsx's body – Team's "+" and a person's own entry show it in a small window). They are for
 // others to enter; another company's code goes into the "+" beside the company name (ProfileMenu.tsx, CEO 18.12.2026).
 // Last, "Join code" (InviteRows.tsx, 2.1.87): a one-time code for a cloud PC that joins without anyone accepting.
 // "Devices": one row per device – this one first – with a "…" / right-click menu: Rename, Agents off (COMM_ONLY), Belongs to (BelongsTo.tsx), Wake, Remove;
 // a PC's row names its security mode, the same on every device, and a member's PC's has Security… on a CEO's device (2.1.83).
+// "Synced folders" (SyncedFolders.tsx), once the AI has set one up.
 // "Cloud machine" (CloudMachineRows.tsx, 2.1.107) last: it is no device, so it has a group of its own.
 // PCs update themselves and connections need no settings here; the AI changes `devices.*` in settings.json.
 // On a phone or browser the last live list is kept (device-wake.ts) and shown while no PC answers, so it can wake one.
@@ -18,6 +19,7 @@ import type { RemoteState } from '../../shared/model/remote.ts';
 import { openContextMenu } from '../lib/context-menu.tsx';
 import { deviceList } from '../lib/devices.ts';
 import { listTime } from '../lib/format.ts';
+import { phonePcMayGo } from '../lib/phone-pc.ts';
 import { isPersonSession, people } from '../lib/people.ts';
 import { openExternal, platform } from '../lib/platform.ts';
 import type { MenuSection } from '../lib/popover.tsx';
@@ -31,10 +33,12 @@ import { AddBody } from './AddPanel.tsx';
 import { BelongsTo } from './BelongsTo.tsx';
 import { CloudMachineRows } from './CloudMachineRows.tsx';
 import { useConnectState } from './connect-rows.tsx';
-import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, IDS_HELP, linkHint, OWN_CODES_HINT, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
+import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceHint, forgetHint, IDS_HELP, insideGoes, insideHint, linkHint, OWN_CODES_HINT, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
+import { SyncedFolders } from './SyncedFolders.tsx';
 import { canWake, keepDevices, keptDevices, ownWay, shownDevices, unreachableView, wakePc, wakesFromHere } from './device-wake.ts';
 import { InviteRows } from './InviteRows.tsx';
+import { PhonePcRow } from './PhonePcRow.tsx';
 import { hereTitle } from './place.ts';
 import { modeTitle } from './security-model.ts';
 import { shownPc } from './SecurityPage.tsx';
@@ -69,7 +73,7 @@ function DeviceRow(props: { device: Device; ceo: boolean; wakes: boolean }) {
   };
   const remove = () => inline.ask({
     // each company keeps its own word on a PC of the person's account (remote/profile-pc.ts), so the text says where else it holds
-    title: `Remove ${device.name}?`, body: 'It leaves the company on every device at once; joining again needs a code and Accept. A PC of your account still gets new companies through your other companies on it – remove it there too.', yes: 'Remove',
+    title: `Remove ${device.name}?`, body: `${insideGoes(device, deviceList.items.value)}It leaves the company on every device at once; joining again needs a code and Accept. A PC of your account still gets new companies through your other companies on it – remove it there too.`, yes: 'Remove',
     run: () => rpc.call('devices.revoke', { id: device.id }),
   });
   // the runtime refuses while an agent has its home there – its words are the row's error
@@ -97,7 +101,7 @@ function DeviceRow(props: { device: Device; ceo: boolean; wakes: boolean }) {
       onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') { event.currentTarget.value = device.name; event.currentTarget.blur(); } }} />
     : <><span class={`dot ${dot}`} aria-hidden="true" /> {device.n !== undefined && <span class="device-n" title={`Device ${device.n}`}>{device.n}</span>} {device.name}</>;
   const personName = (id: string) => people.value.find((person) => person.id === id)?.name;
-  const hint = [deviceHint(device, personName, listTime), commOnly ? COMM_ONLY : '', device.kind === 'pc' ? device.caps.version ?? '' : '', device.kind === 'pc' && device.security ? modeTitle(device.security.mode) : '', linkHint(device)]; // the mode: the same on every device (2.1.83)
+  const hint = [deviceHint(device, personName, listTime), insideHint(device, deviceList.items.value), commOnly ? COMM_ONLY : '', device.kind === 'pc' ? device.caps.version ?? '' : '', device.kind === 'pc' && device.security ? modeTitle(device.security.mode) : '', linkHint(device)]; // the mode: the same on every device (2.1.83)
   return (<>
     <Row class="device-row" label={label} hint={hint.filter(Boolean).join(' · ')} reserve menu={sections} inline={inline}>
       {sections()[0]!.items.length > 0 && (
@@ -110,7 +114,7 @@ function DeviceRow(props: { device: Device; ceo: boolean; wakes: boolean }) {
 }
 
 /** This browser's install and notifications ("On" = its device holds the subscription), Forget inside a phone app. */
-function BrowserRows() {
+function BrowserRows(props: { ceo: boolean }) {
   const inline = useInline();
   const nativeApp = inNativeApp(); // notifications belong to the native app, not its WebView
   const androidApp = isAndroidApp();
@@ -144,8 +148,9 @@ function BrowserRows() {
           <button type="button" class="button ghost small" onClick={() => { sendNative({ t: 'ai.consent' }); }}>Change</button>
         </Row>
       )}
+      <PhonePcRow ceo={props.ceo} />
       {isPhoneApp() && (
-        <Row label="Forget this phone" hint={FORGET_HINT}>
+        <Row label="Forget this phone" hint={forgetHint(phonePcMayGo(true))}>
           <button type="button" class="button ghost small danger" onClick={forgetThisPhone}>Forget</button>
         </Row>
       )}
@@ -172,13 +177,14 @@ export function DevicesGroup() {
   const wakes = wakesFromHere(rpc.status.value === 'open', ownWay()); // a Wake pressed here has a way to go
   return (
     <>
-      {platform !== 'desktop' && <BrowserRows />}
+      {platform !== 'desktop' && <BrowserRows ceo={ceo} />}
       {can('remote.state') && <AddRows remote={remote.data} relay={relay.data} />}
       {can('devices.list') && (
         <Group title="Devices" id="settings-devices" hint={devices.error ?? undefined}>
           {shownDevices(devices.data ?? []).map((device) => <DeviceRow key={device.id} device={device} ceo={ceo} wakes={wakes} />)}
         </Group>
       )}
+      {can('folders.list') && <SyncedFolders />}
       {can('cloud.list') && <CloudMachineRows />}
     </>
   );

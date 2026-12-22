@@ -23,5 +23,5 @@ export function diskAccessNote(info: Info): { text: string; granted: boolean } |
   const view = diskAccessView(info);
   if (!view) return undefined;
   if (view.granted) return { text: 'Full Disk Access is on – macOS will not ask again when agents open files.', granted: true };
-  return { text: `${WHY} After Start, a small window shows you the switch.`, granted: false };
+  return { text: `${WHY} After Start, a small window shows you the switch; it also stands in Settings › General.`, granted: false };
 }
