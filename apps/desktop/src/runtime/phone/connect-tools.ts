@@ -81,7 +81,7 @@ export function connectTools(adb: PhoneDriver & PhoneWireless & MaintenancePhone
     },
     // an older PC ends a link by its serial; it reads no number
     wire: (args) => (args.off === undefined || numbered(args.off) !== undefined
-      ? { name: 'phone.connect', args: { ...args }, ...(args.phone !== undefined ? { since: '0.3.77' } : args.off === undefined ? {} : { since: '0.3.70' }) }
+      ? { name: 'phone.connect', args: { ...args }, ...(args.phone !== undefined ? { since: '0.3.76-beta.4' } : args.off === undefined ? {} : { since: '0.3.70' }) }
       : { name: 'phone.disconnect', args: { serial: args.off } }),
     async run(args, ctx) {
       if (args.off !== undefined) {

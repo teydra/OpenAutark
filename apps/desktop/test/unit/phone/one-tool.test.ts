@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { Security } from '../../../src/runtime/security/service.ts';
+import { compareAppVersions } from '../../../src/shared/model/devices.ts';
 import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
 import type { GateRequest } from '../../../src/runtime/security/gate-types.ts';
@@ -221,7 +222,10 @@ test('a linked PC gets the call in the words it knows, and only what it cannot d
   assert.deepEqual(wire('phone.act', steps), { name: 'phone.act', args: steps, since: '0.3.70' });
   assert.deepEqual(wire('phone.connect', { off: '192.168.1.5:5555' }), { name: 'phone.disconnect', args: { serial: '192.168.1.5:5555' } });
   assert.deepEqual(wire('phone.connect', { off: 4 }), { name: 'phone.connect', args: { off: 4 }, since: '0.3.70' });
-  assert.deepEqual(wire('phone.connect', { phone: 4 }), { name: 'phone.connect', args: { phone: 4 }, since: '0.3.77' });
+  assert.deepEqual(wire('phone.connect', { phone: 4 }), { name: 'phone.connect', args: { phone: 4 }, since: '0.3.76-beta.4' });
+  const since = wire('phone.connect', { phone: 4 }).since!; // how the registry compares before it sends
+  assert.ok(compareAppVersions('0.3.76-beta.3', since) < 0, 'the beta before full access is refused');
+  for (const version of ['0.3.76-beta.4', '0.3.76', '0.3.77']) assert.ok(compareAppVersions(version, since) >= 0, `two PCs on ${version} may ask each other`);
   assert.deepEqual(wire('phone.connect', { address: '192.168.1.5:5555' }), { name: 'phone.connect', args: { address: '192.168.1.5:5555' } });
   assert.deepEqual(wire('phone.status', {}), { name: 'phone.devices', args: {} }, 'the list, as an older PC names it');
   assert.deepEqual(wire('phone.status', { serial: 'S1' }), { name: 'phone.status', args: { serial: 'S1' } });
