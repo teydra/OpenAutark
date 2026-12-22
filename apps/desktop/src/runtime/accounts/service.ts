@@ -14,8 +14,7 @@
 // nothing); add()/login({ page }) hand back the sign-in page the CLI printed (sign-in.ts, never stored); a plan
 // that cannot run agents (Claude Free, cli.ts planBlocked) is 'error' even from a background check.
 // B-066: API connections live in settings.json's `providers` section (provider-file.ts): an entry is an account with its
-// id, the table keeps its state and limits; add, rename and remove go through the file. Plans stay detected.
-// Its input and dependency shapes and the provider labels: service-shape.ts.
+// id, the table keeps its state and limits; add, rename and remove go through the file. Plans stay detected. Its shapes and labels: service-shape.ts.
 // A plan's login files travel between the CEO's own PCs in devices/sync/kinds/logins.ts (not here); a sign-out here marks the
 // plan (cli-homes.ts signedOut), so no login from a linked PC – nor the default home's (retake) – signs it in again.
 // 07.12.2026: what a check leaves on the account, its reason too, is check-result.ts; a Codex/Claude Code plan whose program

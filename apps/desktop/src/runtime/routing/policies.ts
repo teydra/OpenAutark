@@ -116,6 +116,7 @@ export function setPolicy(services: RuntimeServices, scope: PolicyScope, policy:
     const kv = new KvRepo(services.db);
     if (Object.values(rest).every((value) => value === undefined)) kv.delete(POLICY_NS, DEFAULT_POLICY_KEY);
     else kv.set(POLICY_NS, DEFAULT_POLICY_KEY, rest, services.clock.now());
+    services.bus?.emit('models.updated', services.catalog.list()); // an agent held by an exclusion that ends goes on at once (agents/dispatch-gate.ts)
     return;
   }
   if (!services.org.get(agentId)) throw new WorkforceError('not_found', 'This agent does not exist.');

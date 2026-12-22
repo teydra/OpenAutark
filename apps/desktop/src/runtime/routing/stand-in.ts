@@ -23,8 +23,9 @@ export const smartsOf = (model: Pick<ModelInfo, 'smarts' | 'scores'>): number =>
 const TURNS = 20;
 
 /** The agent's last turn on `model` only stood in for another: with nothing chosen it does not stay there, it goes back to the best. */
-export function stoodIn(s: Pick<RuntimeServices, 'runs'>, agentId: string, model: Pick<ModelInfo, 'id'>): boolean {
-  try { return s.runs.list(agentId, TURNS).find((run) => run.status === 'done' && run.model === model.id)?.route?.standIn === true; } catch { return false; }
+export function stoodIn(s: Pick<RuntimeServices, 'runs'>, agentId: string, model: Pick<ModelInfo, 'model'>): boolean {
+  const same = (id: string | undefined) => id?.slice(id.indexOf(':') + 1) === model.model; // over any connection
+  try { return s.runs.list(agentId, TURNS).find((run) => run.status === 'done' && same(run.model))?.route?.standIn === true; } catch { return false; }
 }
 
 export interface StandInFor {
