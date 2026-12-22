@@ -133,6 +133,30 @@ test('claude: a steered line taken into the running turn (one result) – the ru
   assert.equal(await h.engine.steer('run_1', 'after'), false);
 });
 
+test('claude: a Stop withdraws a steered line the CLI has not taken before it interrupts, and the interrupted answer ends the turn', async () => {
+  const h = claudeSetup({ exit: false, turn: () => [delta('Working')] });
+  const stop = new AbortController();
+  const t = input({ signal: stop.signal });
+  const running = h.engine.run(t.input);
+  await until(() => t.events.some((event: any) => event.type === 'text'));
+  let taken = 0;
+  await h.engine.steer('run_1', 'Taken in', () => { taken++; });
+  const { args, child } = h.cli.of('turn')[0];
+  child.send({ ...(child.lines.at(-1) as object), isReplay: true });
+  child.send(modelStart());
+  await until(() => taken === 1);
+  await h.engine.steer('run_1', 'Still queued', () => { taken++; });
+  const queued = child.lines.at(-1) as { uuid: string };
+  child.onLine = () => {}; // like the CLI: an interrupt ends the answer, not the process
+  stop.abort();
+  await until(() => child.lines.some((line: any) => line?.request?.subtype === 'interrupt'));
+  assert.deepEqual(child.lines.slice(-2).map((line: any) => line.request), [{ subtype: 'cancel_async_message', message_uuid: queued.uuid }, { subtype: 'interrupt' }], 'only the line it may still start on is withdrawn');
+  child.send({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: args[args.indexOf('--session-id') + 1] });
+  assert.equal((await running).stop, 'interrupted', 'its result ends the turn: nothing waits for an answer to the withdrawn line');
+  assert.equal(taken, 1, 'not taken: the next turn reads it');
+  child.exit(0);
+});
+
 test('claude: a steered line answered as its own result – tokens add up, the cost is the session’s running total (the latest)', () => {
   const usage = (input: number, output: number, cost: number) => ({ type: 'result', subtype: 'success', is_error: false, result: 'ok', usage: { input_tokens: input, cache_read_input_tokens: 1, output_tokens: output }, total_cost_usd: cost });
   const running = new ClaudeStreamParser(() => {}, () => 0);

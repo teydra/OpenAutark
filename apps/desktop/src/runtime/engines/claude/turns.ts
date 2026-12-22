@@ -3,7 +3,8 @@
 // once each was answered or the CLI ended), one that comes while the turn is set up goes into the first request; a line counts
 // as taken only at the model request after the CLI replayed it (live 08.12.2026, 2.1.337: the replay comes when the CLI takes
 // the line, not when it reads it from stdin). B-080: set_model switches the model of its next request (ranOn: once one ran on it);
-// a Stop is an interrupt request and the turn returns after 3 s at the latest. Split from engine.ts, which builds the command.
+// a Stop withdraws the steered lines the CLI has not taken, interrupts it, and the turn returns at its next result or after 3 s
+// (kept.ts interrupt). Split from engine.ts, which builds the command.
 // Sicher-Runde 19.11.2026: in Secure mode the CLI's can_use_tool requests are answered on the same stdin (permissions.ts hostRequests).
 // Beta (CEO 20.12.2026): with input.ends a host hook ends the turn after a chat.send with done: true (chat-end.ts).
 // Owns: the running turns (lease, steered lines, live state), their stdin and stdout. Never: starts while the account's
@@ -35,6 +36,7 @@ export interface Attempt { parser: ClaudeStreamParser; broken: boolean; interrup
 interface LiveTurn {
   emit(event: EngineEvent): void; model: string; effort: Effort; state: ClaudeTurnState;
   asked?: { id: string; model: string; calls: number };
+  /** uuid → `taken` of each steered line the CLI has not replayed yet. */
   waiting: Map<string, () => void>;
 }
 /** A line steered in before the turn's first request was written: it goes into that request. */
@@ -82,7 +84,7 @@ export class ClaudeTurns {
     const stdin = this.running.get(runId)?.child.stdin;
     if (!stdin || stdin.destroyed || stdin.writableEnded) return false; // the turn already answered: the next turn reads it
     const uuid = this.deps.uuid(); // the CLI replays the line under it once it takes it (--replay-user-messages)
-    if (taken) this.live.get(runId)?.waiting.set(uuid, taken);
+    this.live.get(runId)?.waiting.set(uuid, taken ?? (() => {}));
     stdin.write(`${JSON.stringify({ type: 'user', uuid, message: { role: 'user', content: [{ type: 'text', text }] } })}\n`);
     this.steered.set(runId, (this.steered.get(runId) ?? 0) + 1);
     return true;
@@ -149,6 +151,7 @@ export class ClaudeTurns {
     const own = () => input.onRequest?.('engine', { system: input.system.stable, ...(input.mcp || input.tools.length ? { builtIn: [...CORE_TOOLS] } : {}), ...(input.earlier?.length ? { earlier: input.earlier } : {}), stdin: user });
     const host = secure && stdin ? hostRequests((line) => !stdin.destroyed && !stdin.writableEnded && stdin.write(line), secure, input.signal) : undefined;
     let broken = false;
+    let interrupted = false;
     let lines = 0;
     let open = true; // the turn has not returned yet; afterwards the lines of a CLI ending by itself are not part of it
     let stopWaiting = () => {};
@@ -195,15 +198,15 @@ export class ClaudeTurns {
         }
         // Steered lines (17:09) are taken into this turn or answered as their own: no more input, then each
         // answer (one result per line) or the CLI's end – a steered line is never left unanswered.
-        if (results > (this.steered.get(input.runId) ?? 0)) { if (result) resolve(); }
+        // After a Stop nothing more is answered: the interrupted answer's result ends the turn.
+        if (interrupted || results > (this.steered.get(input.runId) ?? 0)) { if (result) resolve(); }
         else if (lease.child.stdin && !lease.child.stdin.writableEnded) { try { lease.child.stdin.end(); } catch { /* gone */ } }
       }, () => { broken = true; resolve(); }, LINE_MAX + first.length * 2); // --replay-user-messages echoes the first request, images and all
       lease.exited.then(() => resolve());
     });
-    let interrupted = false;
     const onAbort = () => {
       interrupted = true;
-      interrupt(lease, stopWaiting); // login guard 03.11.: no kill at once – it may be refreshing the sign-in (finally)
+      interrupt(lease, stopWaiting, turn.waiting.keys()); // login guard 03.11.: no kill at once – it may be refreshing the sign-in (finally)
     };
     input.signal.addEventListener('abort', onAbort, { once: true });
     try {
