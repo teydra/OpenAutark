@@ -84,6 +84,8 @@ export function createEngineRegistry(deps: {
   security?: SecurityLookup;
   /** 0.3.19: the managed-shell marks of native sessions (managed-path.ts) – Claude Code and Codex resume a session after a restart only on a matching mark. */
   managed?: ManagedPathStore;
+  /** 2.1.101: this runtime runs in a phone, where Codex's own sandbox cannot. */
+  onPhone?: boolean;
 }): EngineRegistry {
   const http = { apiKey: deps.apiKey, fetch: deps.fetch, warn: deps.warn };
   const processCwd = engineCwd(deps.paths);
@@ -92,7 +94,7 @@ export function createEngineRegistry(deps: {
   let shared: NodeJS.ProcessEnv | undefined;
   const env = () => (shared ??= agentEnv(deps.paths.data));
   const factories: EngineFactories = {
-    codex: () => new CodexEngine({ supervisor: deps.supervisor, finder: deps.finder, cwd: processCwd, version: deps.version, onLimits: deps.onLimits, log: deps.warn, env: env(), security: deps.security, tempDir: deps.paths.temp, managed: deps.managed }),
+    codex: () => new CodexEngine({ supervisor: deps.supervisor, finder: deps.finder, cwd: processCwd, version: deps.version, onLimits: deps.onLimits, log: deps.warn, env: env(), security: deps.security, tempDir: deps.paths.temp, managed: deps.managed, noSandbox: deps.onPhone }),
     claude: () => new ClaudeEngine({
       supervisor: deps.supervisor, finder: deps.finder, tempDir: deps.paths.temp, env: env(),
       security: deps.security, managed: deps.managed, lifecycle: deps.lifecycle,

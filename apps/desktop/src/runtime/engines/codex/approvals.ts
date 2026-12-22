@@ -52,14 +52,20 @@ export interface SecureSandbox { write: 'all' | string[]; commands: Allow; web?:
 /** A Secure-mode agent turn: its sandbox and the gate its approval requests go through. */
 export interface CodexSecure { sandbox: SecureSandbox; gate: CodexGate }
 
-/** Secure mode's part of an agent turn (`access` 'full'); undefined in Trust mode or for a read turn (today's answers). */
-export function codexSecure(lookup: SecurityLookup | undefined, turn: NativeTurn, access: TurnAccess, signal: AbortSignal): CodexSecure | undefined {
+/**
+ * Secure mode's part of an agent turn (`access` 'full'); undefined in Trust mode or for a read turn (today's answers).
+ * `noSandbox` (2.1.101): on a phone Android refuses Codex's sandbox, so nothing there could keep a command to the open folders. The
+ * turn then runs without it and Codex asks before each command it does not know as safe and each file change: the gate judges
+ * them by their switches, as it does Claude Code's (which has no sandbox anywhere).
+ */
+export function codexSecure(lookup: SecurityLookup | undefined, turn: NativeTurn, access: TurnAccess, signal: AbortSignal, noSandbox = false): CodexSecure | undefined {
   if (access !== 'full') return undefined;
   const security = secureService(lookup);
   if (!security) return undefined;
   let sandbox: SecureSandbox;
   try { const scope = security.fileScope(turn.agentId); sandbox = { write: scope.write, commands: scope.commands, web: scope.web }; }
   catch { sandbox = { write: [], commands: 'ask', web: 'ask' }; } // no scope: writes stay in the turn's folder, every command asks
+  if (noSandbox && sandbox.write !== 'all') sandbox = { ...sandbox, write: 'all', commands: 'ask' };
   return { sandbox, gate: new CodexGate(security, turn, sandbox.commands, signal) };
 }
 

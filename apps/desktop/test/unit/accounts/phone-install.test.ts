@@ -1,0 +1,169 @@
+// Task 2.1.101: Claude Code and Codex on a phone (accounts/phone-install.ts): npm's newest release straight from the registry, the
+// package for this processor and musl, checked against its sha512, a cut download going on where it stopped, npm's layout for the
+// finder, no room and no connection in plain words, nothing left behind. And who installs there (accounts/cli-installs.ts): the
+// person's own tap, never an account check.
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { promises as fsp } from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { CliInstalls } from '../../../src/runtime/accounts/cli-installs.ts';
+import { ExecutableFinder } from '../../../src/runtime/accounts/executables.ts';
+import { installOnPhone, type PhoneInstallDeps } from '../../../src/runtime/accounts/phone-install.ts';
+import { detect } from '../../../src/runtime/accounts/detect.ts';
+import type { CliInstalling } from '../../../src/shared/model/providers.ts';
+import { fakeSpawn, testSupervisor, tick, type SpawnCall } from '../engines/fakes.ts';
+import { row } from './harness.ts';
+
+const PACK = Buffer.from('a package of forty bytes, more or less..');
+const REGISTRY = 'https://registry.npmjs.org/';
+const sha = (data: Buffer) => `sha512-${createHash('sha512').update(data).digest('base64')}`;
+
+interface Rig { version?: string; pack?: Buffer; integrity?: string; free?: number; says?: string; tar?: number; answer?: (range: string | undefined, times: number) => Response | Error }
+
+/** A registry, a tar and the programs themselves, all scripted; the files are real, in a folder of their own. */
+async function rig(t: TestContext, o: Rig = {}) {
+  const programs = path.join(await fsp.mkdtemp(path.join(os.tmpdir(), 'phone-install-')), 'programs');
+  t.after(() => fsp.rm(path.dirname(programs), { recursive: true, force: true }));
+  const pack = o.pack ?? PACK;
+  const asked: string[] = [];
+  const ranges: Array<string | undefined> = [];
+  const told: CliInstalling[] = [];
+  const waits: number[] = [];
+  const { spawn, calls } = fakeSpawn((call: SpawnCall) => void (async () => {
+    await tick(); // the supervisor listens once spawn has returned
+    if (call.command === 'tar') {
+      const into = path.join(call.args.at(-1)!, 'package');
+      const claude = call.args.at(-1)!.includes(`${path.posix.sep}claude${path.posix.sep}`);
+      const file = claude ? path.join(into, 'claude') : path.join(into, 'vendor', 'aarch64-unknown-linux-musl', 'bin', 'codex');
+      await fsp.mkdir(path.dirname(file), { recursive: true });
+      await fsp.writeFile(file, 'program');
+      await fsp.writeFile(path.join(into, 'package.json'), '{}');
+      call.child.exit(o.tar ?? 0);
+      return;
+    }
+    call.child.stdout.write(o.says ?? '2.1.354 (Claude Code)\n');
+    call.child.exit(0);
+  })());
+  const deps: PhoneInstallDeps = {
+    supervisor: testSupervisor(spawn), programs, env: {}, now: () => Date.now(), arch: 'arm64', progress: (now) => told.push(now),
+    wait: async (ms) => { waits.push(ms); }, free: async () => o.free ?? 5e9,
+    fetch: async (url, init) => {
+      asked.push(url.slice(REGISTRY.length));
+      if (url.endsWith('/latest')) return Response.json({ version: o.version ?? '2.1.354' });
+      if (!url.endsWith('.tgz')) return Response.json({ dist: { tarball: `${REGISTRY}pack.tgz`, integrity: o.integrity ?? sha(pack), unpackedSize: 1000 } });
+      const range = new Headers(init?.headers).get('range') ?? undefined;
+      ranges.push(range);
+      const answer = o.answer?.(range, ranges.length) ?? new Response(new Uint8Array(pack), { headers: { 'content-length': String(pack.length) } });
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+  };
+  return { programs, deps, calls, asked, ranges, told, waits };
+}
+
+/** A body that ends (or breaks) after `data` although more was announced. */
+function cut(data: Buffer, status: number, length: number): Response {
+  let sent = false;
+  return new Response(new ReadableStream({ pull(to) { if (sent) { to.error(new Error('the network went')); return; } sent = true; to.enqueue(new Uint8Array(data)); } }), { status, headers: { 'content-length': String(length) } });
+}
+const left = (dir: string) => fsp.readdir(dir).then((names) => names.sort(), () => []);
+
+test('Claude Code: npm\'s newest release as the musl build for this processor, in the place the finder looks first', async (t) => {
+  const r = await rig(t);
+  const exe = await installOnPhone('claude', r.deps);
+  assert.deepEqual(r.asked, ['@anthropic-ai/claude-code/latest', '@anthropic-ai/claude-code-linux-arm64-musl/2.1.354', 'pack.tgz']);
+  assert.equal(path.normalize(exe), path.join(r.programs, 'claude', '2.1.354', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe'));
+  assert.equal(await fsp.readFile(exe, 'utf8'), 'program');
+  assert.deepEqual(await left(path.join(r.programs, 'claude')), ['2.1.354'], 'no download, staging folder or lock is left');
+  assert.deepEqual(await left(path.join(r.programs, 'claude', '2.1.354')), ['node_modules']);
+  assert.deepEqual([...new Set(r.told.map((one) => one.state))], ['downloading', 'unpacking', 'done']);
+});
+
+test('Codex: its static build is a version of its own package', async (t) => {
+  const r = await rig(t, { version: '0.179.0', says: 'codex-cli 0.179.0\n' });
+  const exe = await installOnPhone('codex', r.deps);
+  assert.deepEqual(r.asked.slice(0, 2), ['@openai/codex/latest', '@openai/codex/0.179.0-linux-arm64']);
+  assert.equal(path.normalize(exe), path.join(r.programs, 'codex', '0.179.0', 'node_modules', '@openai', 'codex-linux-arm64', 'vendor', 'aarch64-unknown-linux-musl', 'bin', 'codex'));
+});
+
+test('a download that is cut goes on where it stopped; one the server starts anew is not joined to the old half', async (t) => {
+  const half = await rig(t, { answer: (range, times) => (times === 1 ? cut(PACK.subarray(0, 10), 200, PACK.length)
+    : new Response(new Uint8Array(PACK.subarray(10)), { status: 206, headers: { 'content-length': String(PACK.length - 10) } })) });
+  await installOnPhone('claude', half.deps);
+  assert.deepEqual(half.ranges, [undefined, 'bytes=10-']);
+  const anew = await rig(t, { answer: (_range, times) => (times === 1 ? cut(PACK.subarray(0, 10), 200, PACK.length) : undefined as never) });
+  await installOnPhone('claude', anew.deps);
+  assert.deepEqual(anew.ranges, [undefined, 'bytes=10-']);
+});
+
+test('no connection: five tries with longer waits, then the known words, and nothing left', async (t) => {
+  const r = await rig(t, { answer: () => new Error('fetch failed') });
+  await assert.rejects(installOnPhone('claude', r.deps), { code: 'unavailable', message: 'Could not install Claude Code. Check your connection and try again.' });
+  assert.deepEqual(r.waits, [3000, 6000, 12_000, 24_000]);
+  assert.deepEqual(await left(path.join(r.programs, 'claude')), []);
+  assert.deepEqual([r.told.at(-1)?.state, r.told.at(-1)?.error], ['failed', 'Could not install Claude Code. Check your connection and try again.']);
+});
+
+test('a download the registry does not name is fetched once more, then refused before anything of it is unpacked or run', async (t) => {
+  const r = await rig(t, { integrity: sha(Buffer.from('something else')) });
+  await assert.rejects(installOnPhone('claude', r.deps), /Could not install Claude Code/);
+  assert.equal(r.ranges.length, 2);
+  assert.equal(r.calls.length, 0);
+  assert.deepEqual(await left(path.join(r.programs, 'claude')), []);
+});
+
+test('too little room is said with both numbers before the download starts', async (t) => {
+  const r = await rig(t, { free: 90e6 });
+  await assert.rejects(installOnPhone('codex', { ...r.deps }), /Codex.* needs about 200 MB of free space while it installs; this phone has 90 MB\. Make room, then try again\./);
+  assert.equal(r.ranges.length, 0);
+});
+
+test('a program that does not start here, or names another version, is not kept', async (t) => {
+  const r = await rig(t, { says: 'Illegal instruction\n' });
+  await assert.rejects(installOnPhone('claude', r.deps), /2\.1\.354 was fetched but does not start on this phone\. Nothing was kept\./);
+  assert.deepEqual(await left(path.join(r.programs, 'claude')), []);
+});
+
+test('what an install the phone ended left behind goes with the next one', async (t) => {
+  const r = await rig(t);
+  await fsp.mkdir(path.join(r.programs, 'claude', '.staging-00112233'), { recursive: true });
+  await installOnPhone('claude', r.deps);
+  assert.deepEqual(await left(path.join(r.programs, 'claude')), ['2.1.354']);
+});
+
+/** CliInstalls as a phone's runtime has it: its finder sees only Autark's own copies. */
+async function installs(t: TestContext) {
+  const r = await rig(t);
+  const finder = new ExecutableFinder({
+    platform: 'linux', arch: 'arm64', env: {}, home: '/root', programs: r.programs,
+    fs: { stat: (file: string) => fsp.stat(file), access: async () => {}, readdir: (dir: string) => fsp.readdir(dir), readFile: (file: string) => fsp.readFile(file, 'utf8') },
+  } as unknown as ConstructorParameters<typeof ExecutableFinder>[0]);
+  const { supervisor, programs, fetch, wait, free, now, progress } = r.deps;
+  let rescans = 0;
+  const service = new CliInstalls({ supervisor, finder, env: {}, testProfile: false, now, progress, phone: { programs, fetch, wait, free }, rescan: () => { rescans++; }, accounts: () => [], check: () => {} });
+  return { ...r, finder, service, rescans: () => rescans };
+}
+
+test('on a phone an account check fetches nothing by itself: only the person\'s tap does', async (t) => {
+  const r = await installs(t);
+  r.service.follow(row('acc_synced', { provider: 'claude', auth: 'cli', state: 'unknown' }), { state: 'error', message: 'Claude Code is not installed.', missing: true });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(r.asked.length, 0);
+});
+
+test('on a phone: the CLIs that do not run there yet say so', async (t) => {
+  const r = await installs(t);
+  await assert.rejects(r.service.ensure('kimi-cli'), /Kimi Code does not run on a phone yet\. Claude Code, Codex and API keys do\./);
+  assert.equal(r.calls.length, 0, 'no installer for a PC ran');
+});
+
+test('detection on a phone names what a missing Claude Code or Codex takes; on a PC it does not', async () => {
+  const nothing = { find: async () => undefined, clear: () => {} } as unknown as ExecutableFinder;
+  const { spawn } = fakeSpawn((call: SpawnCall) => { setImmediate(() => call.child.exit(1)); });
+  const deps = { finder: nothing, supervisor: testSupervisor(spawn), env: {}, fetch: async () => { throw new Error('no server'); } };
+  const sizes = (report: Awaited<ReturnType<typeof detect>>) => report.clis.filter((cli) => cli.download).map((cli) => [cli.provider, cli.download!.fetchMb]);
+  assert.deepEqual(sizes(await detect({ ...deps, phone: true })), [['codex', 155], ['claude', 160]]);
+  assert.deepEqual(sizes(await detect(deps)), []);
+});

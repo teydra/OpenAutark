@@ -32,10 +32,14 @@ export async function openOnPc<T>(ctx: HandlerContext, result: T): Promise<T> {
   return result;
 }
 
-/** 2.1.110: which phone asks for a sign-in, and whether its app can take the page's answer itself (`returns`). */
-export function awayAsk(ctx: HandlerContext, o: Record<string, unknown>): { returns?: true; device?: string } {
+/**
+ * 2.1.110: which phone asks for a sign-in, and whether its app can take the page's answer itself (`returns`). 2.1.101: whether it is
+ * the phone this runtime runs in (`inside`): the page's answer then reaches the CLI by itself, in any browser there.
+ */
+export function awayAsk(ctx: HandlerContext, o: Record<string, unknown>): { returns?: true; inside?: true; device?: string } {
   if (ctx.scope.kind !== 'device') return {};
-  return { ...(optBool(o, 'returns') ? { returns: true as const } : {}), device: ctx.scope.deviceId };
+  const device = ctx.scope.deviceId;
+  return { ...(optBool(o, 'returns') ? { returns: true as const } : {}), ...(ctx.services.devices?.self?.().caps?.onPhone === device ? { inside: true as const } : {}), device };
 }
 
 export function registerSignIns(table: HandlerTable): void {

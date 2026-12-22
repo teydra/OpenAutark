@@ -62,6 +62,7 @@ export interface CodexEngineDeps {
   security?: SecurityLookup;
   tempDir?: string; // 25.11.2026: <data>/tmp – TMP/TEMP/TMPDIR of a Secure-mode thread's shells (temp-env.ts secureShellEnv)
   managed?: ManagedPathStore; // 0.3.19: the persistent managed-shell marks (managed-path.ts); none: process memory only
+  noSandbox?: boolean; // 2.1.101: Codex's own sandbox cannot run here (a phone); approvals.ts codexSecure
 }
 
 /**
@@ -273,7 +274,7 @@ export class CodexEngine implements Engine {
       let result: EngineTurnResult = await runCodexTurn({
         server, rpc, threadId, input, tempDir: this.deps.tempDir, // 2.1.84: the turn's recordings named for Codex (audio-path.ts)
         effort, names, control, now: this.now, context: input.system.volatile, standing: input.system.standing, ...(developer ? { developer } : {}),
-        access, secure: codexSecure(this.deps.security, { agentId: input.agentId, runId: input.runId }, access, input.signal), // Sicher-Runde 19.11.2026: Secure mode
+        access, secure: codexSecure(this.deps.security, { agentId: input.agentId, runId: input.runId }, access, input.signal, this.deps.noSandbox), // Sicher-Runde 19.11.2026: Secure mode
         summary: helper ? 'none' : 'auto', // D5: an agent turn shows its reasoning summaries; a helper turn pays for none
         helper, // a silent helper turn is cut (turn.ts HELPER_SILENT_MS)
       });

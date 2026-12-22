@@ -223,7 +223,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
   const supervisor = new Supervisor({ log });
   // 22.12.2026: Autark's own CLI copies, shared by this PC's companies (accounts/programs.ts, engines/cli-update.ts)
-  const finder = new ExecutableFinder({ ...defaultFinderEnv(), programs: programsFolder({ dataDir: paths.data, companies: host.app.companies }) });
+  const programs = programsFolder({ dataDir: paths.data, companies: host.app.companies });
+  const finder = new ExecutableFinder({ ...defaultFinderEnv(), programs });
   s.agy = agyCli({ supervisor, finder, temp: paths.temp, log, redact: (text) => secrets.redact(text) });
   // KI-Texte 02.12.2026: every AI text's standard – the app's own, or a newer one from the signed feed on GitHub (texts/service.ts).
   const texts = new Texts({ resources: paths.resources, data: paths.data, app: host.app.version, kv: new KvRepo(db), now: () => clock.now(), log, knows: (tool) => s.tools?.get(tool) !== undefined }); // late-bound: the tools are built after
@@ -302,6 +303,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     version: options.version, // PR8: the client version ACP sign-in probes report
     enginePrompts: enginePromptDir(paths), // B-049 F3: Gemini CLI's own prompt replaced by ours (engines/acp/providers.ts)
     engines: () => s.engines,
+    ...(host.noScreen ? { phone: { programs } } : {}), // task 2.1.101: a runtime on a phone fetches Claude Code and Codex itself, and only when asked
     settings, // settings.json's `providers` section is where API connections live (accounts/provider-file.ts)
     chatModel: (account, listed) => chatModelFor(services(), account, listedModels(priors, account, engineFor(account.provider)!, listed)),
     secrets: {
@@ -314,7 +316,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   });
   s.accounts = accounts;
   const engines = createEngineRegistry({
-    supervisor, finder, paths, version: options.version, fake: options.fakeEngine,
+    supervisor, finder, paths, version: options.version, fake: options.fakeEngine, onPhone: host.noScreen,
     apiKey: (account) => accounts.apiKey(account.id),
     security: () => s.security, // Sicher-Runde 19.11.2026: Secure mode routes native tools through the gate
     acp: accounts.acpLaunch, // PR8: an ACP plan runs the launch its detection confirmed (unavailable until then)

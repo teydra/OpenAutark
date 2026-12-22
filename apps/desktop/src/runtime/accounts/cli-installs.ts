@@ -3,7 +3,8 @@
 // plans reached a PC by device sync, `claude` was never installed there, and for an hour no model could answer). The second
 // runs in the background and has the plans checked again once the program is there. It is tried again only when a later check
 // still misses the program, after the one waiting rule (PACE.work: 1 minute doubling to 30 minutes), until a check finds it.
-// It never runs by itself in the demo or an isolated test profile (like engines/cli-update.ts).
+// It never runs by itself in the demo or an isolated test profile (like engines/cli-update.ts), nor on a phone (task 2.1.101):
+// there a program is about 160 MB on the person's data plan, so only their own tap fetches it (accounts/phone-install.ts).
 // Owns: when an install runs, one at a time and the waiting between tries. Never: the install commands (install.ts) or an
 // account's state.
 
@@ -11,12 +12,19 @@ import type { Logger } from '../contracts.ts';
 import type { AccountCheck } from '../engines/types.ts';
 import type { Account, InstallableCli } from '../../shared/model/providers.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
+import { PROVIDER_NAMES, type CliInstalling } from '../../shared/model/providers.ts';
+import { WorkforceError } from '../../shared/errors.ts';
 import { checkReason } from './check-result.ts';
-import { installCli, type InstallDeps } from './install.ts';
+import { INSTALL_OFF_IN_DEMO, installCli, type InstallDeps } from './install.ts';
+import { installOnPhone, type PhoneInstallDeps } from './phone-install.ts';
 
 export interface CliInstallDeps extends Pick<InstallDeps, 'supervisor' | 'finder' | 'env' | 'demo'> {
   /** Default: the runtime's own WORKFORCE_TEST_DATA. */
   testProfile?: boolean;
+  /** This runtime is Autark's Linux on a phone: where its own copies of the CLIs live. */
+  phone?: Pick<PhoneInstallDeps, 'programs' | 'fetch' | 'wait' | 'free'>;
+  /** How a download on a phone goes on. */
+  progress?: (now: CliInstalling) => void;
   now: () => number;
   log?: Logger;
   /** After a fresh install: the PC's CLIs are read again. */
@@ -41,7 +49,7 @@ export class CliInstalls {
     let run = this.running.get(provider);
     if (!run) {
       const { supervisor, finder, env, demo } = this.deps;
-      run = installCli(provider, { supervisor, finder, env, demo })
+      run = (this.deps.phone ? this.onPhone(provider, this.deps.phone) : installCli(provider, { supervisor, finder, env, demo }))
         .then((fresh) => {
           if (!fresh) return;
           this.deps.log?.info('cli installed', { provider });
@@ -56,12 +64,24 @@ export class CliInstalls {
     return run;
   }
 
+  /** On a phone: the makers' packages for its Linux instead of their installers for a PC; true when it was installed now. */
+  private async onPhone(provider: InstallableCli, phone: NonNullable<CliInstallDeps['phone']>): Promise<boolean> {
+    const { supervisor, finder, env, demo, now, progress } = this.deps;
+    if (provider !== 'claude' && provider !== 'codex') throw new WorkforceError('unavailable', `${PROVIDER_NAMES[provider]} does not run on a phone yet. Claude Code, Codex and API keys do.`);
+    if (await finder.find(provider, { force: true })) return false;
+    if (demo) throw new WorkforceError('unavailable', INSTALL_OFF_IN_DEMO);
+    await installOnPhone(provider, { ...phone, supervisor, env, now, progress });
+    finder.clear();
+    if (!(await finder.find(provider, { force: true }))) throw new WorkforceError('unavailable', `${PROVIDER_NAMES[provider]} was installed on this phone, but Autark does not find it.`);
+    return true;
+  }
+
   /** Every account check passes here: a Codex or Claude Code plan whose program is not on this PC gets it installed. */
   follow(account: Account, check: AccountCheck): void {
     const provider = account.provider;
     if (account.auth !== 'cli' || (provider !== 'codex' && provider !== 'claude')) return;
     if (!check.missing) { this.tried.delete(provider); return; } // found: the next time it is gone, it is installed at once
-    if (account.enabled && !this.deps.demo && !(this.deps.testProfile ?? Boolean(process.env.WORKFORCE_TEST_DATA))) this.missing(provider);
+    if (account.enabled && !this.deps.demo && !this.deps.phone && !(this.deps.testProfile ?? Boolean(process.env.WORKFORCE_TEST_DATA))) this.missing(provider);
   }
 
   /** Installs in the background, unless an install runs or the last try is too recent. */

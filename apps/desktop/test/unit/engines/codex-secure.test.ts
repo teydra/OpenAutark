@@ -39,7 +39,8 @@ function appServer() {
   return { spawn, requests, replies };
 }
 
-const engine = (spawn: any, security?: () => any) => new CodexEngine({
+const engine = (spawn: any, security?: () => any, noSandbox?: boolean) => new CodexEngine({
+  noSandbox,
   supervisor: testSupervisor(spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/tmp', version: '0.2.0', realpath: async (dir) => dir,
   ...(security ? { security } : {}),
 });
@@ -76,6 +77,28 @@ test('codex secure: approval requests go through the gate, for this step only', 
     ['commands', undefined, 'Run: npm install'],
   ]);
   assert.ok(fake.gates.every((g) => g.agentId === 'ag_1' && g.signal instanceof AbortSignal && g.fingerprint.startsWith('codex:')));
+});
+
+test('codex secure on a phone (2.1.101): its own sandbox cannot run there – off, and every command and file change asks the gate', async () => {
+  const fake = fakeSecurity({ scope: { commands: 'yes' }, gate: (request) => (request.capability === 'commands' ? { ok: true } : { ok: false, text: 'waiting' }) });
+  const server = appServer();
+  const e = engine(server.spawn, fake.lookup, true);
+  await e.run(turnInput().input);
+  await e.dispose();
+  const start = server.requests.find((r) => r.method === 'turn/start').params;
+  assert.equal(start.approvalPolicy, 'untrusted', 'asked although commands are open: nothing else keeps them in the folders');
+  assert.deepEqual(start.sandboxPolicy, { type: 'dangerFullAccess' });
+  assert.deepEqual(fake.gates.map((g) => [g.capability, g.path]), [['write', '/elsewhere/x.ts'], ['commands', undefined]]);
+  assert.deepEqual([server.replies.get(901), server.replies.get(902)], [{ decision: 'decline' }, { decision: 'accept' }]);
+});
+
+test('codex on a phone in Trust mode runs as on a PC', async () => {
+  const server = appServer();
+  const e = engine(server.spawn, fakeSecurity({ mode: 'trust' }).lookup, true);
+  await e.run(turnInput().input);
+  await e.dispose();
+  const start = server.requests.find((r) => r.method === 'turn/start').params;
+  assert.deepEqual([start.approvalPolicy, start.sandboxPolicy], ['on-request', { type: 'dangerFullAccess' }]);
 });
 
 test('codex secure (25.11.2026): a Secure-mode thread\'s shells get TMP, TEMP and TMPDIR at the own temp folder; Trust keeps the PC\'s', async () => {
