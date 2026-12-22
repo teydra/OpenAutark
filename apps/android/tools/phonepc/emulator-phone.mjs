@@ -196,7 +196,10 @@ export class EmulatorPhone {
     await this.tell('relay', { relay });
   }
   async asRoot() {
-    await adb('root'); await sleep(3000); await adb('wait-for-device');
+    for (let tries = 1; ; tries++) { // a device just started may drop the connection once ('unable to connect for root: closed')
+      try { await adb('root'); break; } catch (error) { if (tries === 10) throw error; await sleep(3000); await adb('wait-for-device'); }
+    }
+    await sleep(3000); await adb('wait-for-device');
     await adb('reverse', `tcp:${this.relayPort}`, `tcp:${this.cablePort}`);
     await adb('reverse', `tcp:${this.modelPort}`, `tcp:${this.modelPort}`);
   }
