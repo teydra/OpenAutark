@@ -9,45 +9,17 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import type { Account } from '../../../src/shared/model/providers.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import type { ListenInput } from '../../../src/runtime/decision/listener.ts';
-import { DeliveryServiceImpl } from '../../../src/runtime/chat/delivery.ts';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
-import { RETAKE_SYSTEM, retakeAvoid, retakeOf, retakePrompt, sureMarksOff, VoiceRetake } from '../../../src/runtime/voice/retake.ts';
-import { agent, harness } from '../chat/harness.ts';
+import { retakeAvoid, retakeOf } from '../../../src/runtime/voice/retake.ts';
+import { RETAKE_SYSTEM, retakePrompt, sureMarksOff } from '../../../src/runtime/voice/retake-prompt.ts';
+import { agent } from '../chat/harness.ts';
+import { acc, FAST, FILE, KEY, LOCAL, MAX, models, PLUS, setup, tick, VOICE } from './retake-harness.ts';
 import { FileRepo } from '../../../src/runtime/store/files.ts';
 import { storedHearing, storedMarked } from '../../../src/runtime/voice/hear-file.ts';
 import { AttachmentTexts } from '../../../src/runtime/context/attachments.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-
-const HERE = fileURLToPath(import.meta.url); // a file that exists: "the recording's bytes are on this PC"
-const FILE = 'f'.repeat(64);
-const VOICE = [{ fileId: FILE, name: 'voice.wav', mime: 'audio/wav', size: 64_000 }];
-const FAST = 'Bitte buche den Zug für Montag';
-
-const acc = (id: string, provider: string, patch: Partial<Account> = {}): Account =>
-  ({ id, provider, label: id, auth: provider === 'ollama' ? 'local' : provider === 'openrouter' ? 'api_key' : 'cli', state: 'ok', priority: 0, enabled: true, detected: false, createdAt: 0, ...patch }) as Account;
-const PLUS = acc('acc_plus', 'codex', { plan: 'plus' });
-const MAX = acc('acc_max', 'claude', { plan: 'max' });
-const KEY = acc('acc_key', 'openrouter');
-const LOCAL = acc('acc_local', 'ollama');
-
-/** Accounts, models that hear (one per provider) and settings – the parts listenOptions and the agent's model read. */
-function models(accounts: Account[], voice: Record<string, unknown> = {}) {
-  const list = [...new Set(accounts.map((one) => one.provider))].map((provider) => ({
-    id: `${provider}:hears`, provider, model: 'qwen2.5-omni-7b', engine: 'compatible', caps: {}, available: true, accounts: [],
-  }));
-  const deaf = { id: 'codex:deaf', provider: 'codex', model: 'gpt-4o', engine: 'compatible', caps: {}, available: true, accounts: [] };
-  const settings = { routing: { allowPaidFallback: true }, voice: { vocabulary: ['Teydra'], ...voice } };
-  return {
-    accounts: { candidates: () => accounts, get: (id: string) => accounts.find((one) => one.id === id) },
-    catalog: { list: () => [...list, deaf], get: (id: string) => [...list, deaf].find((one) => one.id === id) },
-    settings: { get: () => settings },
-  } as unknown as Pick<RuntimeServices, 'accounts' | 'catalog' | 'settings'>;
-}
 
 test('retakeAvoid: pay-per-use keys always out, every plan in (a $20 plan too), nothing under off', () => {
   assert.deepEqual(retakeAvoid(models([PLUS, KEY])), ['acc_key'], 'auto: a $20 Codex plan hears again (owner 21.12.2026), the key stays out');
@@ -121,41 +93,6 @@ test('2.1.84: a plan kept out only for a missing quota reading is read first; th
   assert.deepEqual(unreadable.untaken(), [{ messageId: late.id, reason: 'a plan that hears is kept out until its quota is read (no fresh reading yet)' }]);
 });
 
-const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
-
-function setup(options: { accounts?: Account[]; voice?: Record<string, unknown>; pin?: string; answer?: string | Error; waitMs?: number } = {}) {
-  const h = harness();
-  h.org.add(agent('ag_tom', 'Tom', options.pin ? { modelPolicy: { pin: options.pin } as never } : {}));
-  const services = h.services as RuntimeServices & Record<string, unknown>;
-  Object.assign(services, models(options.accounts ?? [LOCAL], options.voice));
-  const infos: Array<{ message: string; data?: Record<string, unknown> }> = [];
-  services.log = { ...services.log, info: (message: string, data?: Record<string, unknown>) => { infos.push({ message, data }); } } as RuntimeServices['log'];
-  /** 2.1.84: the one info line of a voice message whose text is not the hearing model's – its reason. */
-  const untaken = () => infos.filter((one) => one.message === 'voice message text not from the hearing model').map((one) => one.data);
-  services.stt = { state: () => 'ready' } as unknown as RuntimeServices['stt'];
-  services.files = {
-    path: () => HERE, local: async () => HERE,
-    get: (id: string) => ({ id, name: 'voice.wav', mime: 'audio/wav', size: VOICE[0].size, createdAt: 1 }),
-  } as unknown as RuntimeServices['files'];
-  const heard: ListenInput[] = [];
-  let answer = options.answer ?? '⟦@Stan⟧Bitte buche den ⟦?Zug|70%|Flug 20%|undeutlich⟧ für Montag. ⟦@Anna⟧Und ein Hotel.';
-  let gate: () => void = () => undefined;
-  const opened = new Promise<void>((resolve) => { gate = resolve; });
-  const retake = new VoiceRetake(() => services, async (input) => {
-    heard.push(input);
-    await opened;
-    if (answer instanceof Error) throw answer;
-    return { text: answer, modelId: 'ollama:hears', paid: false };
-  });
-  services.delivery = new DeliveryServiceImpl(services, { dictationWaitMs: options.waitMs ?? 60_000 });
-  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: HUMAN_ID });
-  const voice = (body = FAST) => h.chats.send({ conversationId: chat.id, authorId: HUMAN_ID, body, attachments: VOICE, speech: { source: 'endpoint', recording: FILE } } as never);
-  const settle = async () => { gate(); for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 5)); };
-  const woken = () => h.wakeRows().map((row) => row.agent_id);
-  const row = (id: string) => new MessageRepo(h.db).get(id)!;
-  return { ...h, chat, voice, settle, woken, row, heard, retake, untaken, setAnswer: (next: string) => { answer = next; } };
-}
-
 test('a voice message to a deaf agent is heard again at low effort, held until then, and its tagged text replaces the fast one', async () => {
   const h = setup({ accounts: [LOCAL, KEY] });
   assert.equal(retakeOf(h.services), h.retake);
@@ -194,9 +131,11 @@ test('review of PR 917, n5: the heard text addresses whom its words name, else t
   h.org.add(agent('ag_lea', 'Lea'));
   const group = h.chats.create({ agentIds: ['ag_tom', 'ag_lea'], createdBy: HUMAN_ID });
   const asked = h.chats.send({ conversationId: group.id, authorId: 'ag_tom', body: 'Welcher Tag?' });
+  let take = 0;
   const reply = (body: string) => {
     h.db.run('DELETE FROM wakes'); // each line's own delivery
-    return h.chats.send({ conversationId: group.id, authorId: HUMAN_ID, body, replyTo: asked.id, attachments: VOICE, speech: { source: 'endpoint', recording: FILE } } as never);
+    const recording = String(++take).repeat(64); // each its own recording: one is heard once
+    return h.chats.send({ conversationId: group.id, authorId: HUMAN_ID, body, replyTo: asked.id, attachments: [{ ...VOICE[0], fileId: recording }], speech: { source: 'endpoint', recording } } as never);
   };
 
   h.setAnswer('Bitte buche den Zug für Montag.');
@@ -281,7 +220,7 @@ test('2.1.84 review: an answer that repeats an earlier voice message of the chat
   assert.doesNotMatch(JSON.stringify(h.untaken()), /Rechnung|Hotel/, 'no words of the recording in the log');
   // the same words as the plain service heard: a person may say a thing twice
   h.setAnswer('Bitte buche den Zug für Montag. Und ein Hotel. Danke dir.');
-  const again = h.voice('Bitte buche den Zug für Montag und ein Hotel, danke');
+  const again = h.voice('Bitte buche den Zug für Montag und ein Hotel, danke', 'd'.repeat(64));
   await h.settle();
   assert.equal(h.row(again.id).body, 'Bitte buche den Zug für Montag. Und ein Hotel. Danke dir.');
 });
@@ -349,7 +288,7 @@ test('a recording that is no voice message: heard again with the tags once, stor
   memo(h);
   assert.equal(h.retake.wantsFile(MEMO), true);
   const job = h.retake.file(MEMO, h.chat.id);
-  assert.equal(h.retake.file(MEMO, h.chat.id), job, 'one hearing per recording');
+  const twice = h.retake.file(MEMO, h.chat.id);
   await tick();
   assert.equal(h.heard.length, 1);
   assert.equal(h.heard[0].effort, 'low');
@@ -359,6 +298,8 @@ test('a recording that is no voice message: heard again with the tags once, stor
   assert.match(h.heard[0].prompt, /Tom/, 'the people of its chat');
   await h.settle();
   assert.equal(await job, true);
+  assert.equal(await twice, true);
+  assert.equal(h.heard.length, 1, 'one hearing per recording, whoever asks');
   assert.match(storedHearing(h.db, MEMO) ?? '', /^⟦@Stan⟧Bitte buche den ⟦\?Zug\|70%\|Flug 20%\|undeutlich⟧/, 'the tagged text is the stored one');
   assert.match(storedMarked(h.db, MEMO) ?? '', /⟦\?Zug\|70%\|Flug 20%\|undeutlich⟧/);
   assert.equal(h.retake.wantsFile(MEMO), false, 'never twice');
