@@ -7,6 +7,8 @@
 // screenshot (exec-out screencap -p, downscaled), the uiautomator tree, tap/swipe/text/keyevent with
 // bounds validation, opening URLs/apps (a step's signal ends it before the next command), and
 // wireless debugging: pair/connect/disconnect, nearby phones, phone info, USB to Wi-Fi (connect.ts).
+// startDisplay(): puts the second screen's helper on the phone and starts it. It is the one command that stays open, as long as
+// that screen lives; what it says and when it ends is second-screen-helper.ts (docs/PHONE_SECOND_SCREEN.md).
 // phone.say has no bubble here and says so (the Autark app's driver has one).
 // The test profile WORKFORCE_ADB=none (adbOverride) finds no adb anywhere.
 // Never: runs adb through a shell on this PC, sends keys that lock or power off the phone,

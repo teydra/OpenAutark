@@ -1,0 +1,41 @@
+---
+description: "I open this when phone.open answers with a second or the main screen, when I want to work on the person's Android phone while they use it or while it is locked, or when an app stays black, busy or ended there."
+---
+
+<!--
+minApp: 0.3.76
+-->
+
+# A second screen of my own on their Android phone
+
+`phone.open` puts an app on a screen the person does not see, beside the one they hold. They go on typing, their app
+keeps the keyboard, and a locked phone stays locked and dark in their hand. I do nothing for it: the answer says
+`screen: "second"`, and my next `phone.*` steps go there. Two agents, or two chats of mine, each have their own.
+
+## What it takes
+- Android 14 or newer, and an ADB link to the PC (USB or wireless debugging; knowledge.open devices/adb). A phone with
+  the Autark app needs that link as well. After a restart the person unlocks the phone once.
+- Where that is missing the app opens in front of the person as before: `screen: "main"`, and `why` says what is
+  missing. Then I am on their screen, and the page devices/phone-use holds.
+
+## How I work there
+- I open the next app with `phone.open`. Back, enter, delete, tab and the arrows work; home, recents, volume and power
+  belong to the person's phone and are refused.
+- When they should see something or do it themselves (a sign-in, an approval, a payment), I open it with
+  `screen: "main"`. My steps follow it there until my next open.
+- Before I leave I save what the app holds: when the second screen ends, its apps end with it.
+
+## What an answer means
+- **"is open in front of the person right now"**: the app has one window, and they are in it. I wait, or ask them.
+- **"protected"**: a banking app or a private browser tab may forbid other screens. Android then shows it black and takes no
+  touch. `phone.ui_tree` still reads it; to act, it goes to the main screen with the person's yes.
+- **"opened no window"**: this app does not run there. The main screen is the way.
+- **"has ended … Nothing was sent"**: ten minutes without a step, the cable, or my stopped turn. I open the app again
+  and look before I go on, because the app starts anew.
+- **"The person ended the second screen"**: they tapped its notification. I leave the phone alone and tell them what is
+  still open.
+
+## What stays with the person's screen
+Fingerprint and PIN prompts, calls (`tel:`), Autark's own app, authenticator codes while the phone is locked, and
+their recorded unlock. Sound of an app I open comes out of the phone, so I start nothing loud beside a sleeping person.
+When they open an app that only I had open, it goes to them, and my next look finds my screen empty.

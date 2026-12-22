@@ -98,7 +98,7 @@ test('an app opens on the agent\'s own screen, and every later step goes there: 
   const shot = await h.phone.screenshot(undefined, CLARA);
   assert.deepEqual([shot.width, shot.height, shot.scale, shot.screen], [720, 1600, 1.5, { width: 1080, height: 2400 }]);
   assert.deepEqual(await h.phone.appFor!(undefined, undefined, CLARA), { pkg: 'com.maps', name: 'Maps' }, 'the app it acts on is the one on its own screen');
-  assert.equal(await h.phone.onSecond(undefined, CLARA), true);
+  assert.equal(await h.phone.onSecond!(undefined, CLARA), true);
   assert.deepEqual(h.person, []);
   assert.deepEqual(h.asked(), ['start', 'open', 'tap', 'swipe', 'type', 'key', 'tree', 'shot', 'state']);
   const [start, , tap, , type, key] = h.helpers[0].lines as Told[];
@@ -230,7 +230,7 @@ test('screen "main" is the person\'s screen until the next open on the second on
   await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
   await h.phone.open(undefined, { package: 'com.bank', screen: 'main' }, CLARA);
   await h.phone.tap(undefined, 1, 1, CLARA);
-  assert.equal(await h.phone.onSecond(undefined, CLARA), false);
+  assert.equal(await h.phone.onSecond!(undefined, CLARA), false);
   h.idle();
   await h.phone.tap(undefined, 1, 1, CLARA);
   assert.deepEqual(h.person, ['open com.bank', 'tap', 'tap']);
