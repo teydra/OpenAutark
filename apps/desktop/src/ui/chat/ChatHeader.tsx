@@ -14,8 +14,9 @@
 // (lib/working.ts runsIn) – the same line on every device –, a running split group as one entry (B-057).
 // 04.12.2026 (a task opens as the normal chat): a task's room has Back as its lead on the desktop too (to where the person
 // came from – a chat, the page, a link, the side pane –, the Tasks page only on a cold start straight into the task:
-// tasks/jump.ts closeTask; a recording not sent yet asks first), the task's state as its resting line
-// (chat-face.tsx chatSubtitle) and "Task details" as its panel's name.
+// tasks/jump.ts closeTask; a recording not sent yet asks first) and the task's state as its resting line
+// (chat-face.tsx chatSubtitle). 22.12.2026 (2.1.103, a task is only a chat): its menu – Done, Later, Can't do… – is the ⋯ at
+// the row's end; on the phone Feedback stands in it, so the title keeps its width.
 // Owns: the chat header's data and title markup. Never: shows provider logos or invented titles.
 
 import type { ConversationSummary } from '../../shared/model/chat.ts';
@@ -30,6 +31,7 @@ import { taskViews } from '../lib/task-map.ts';
 import { askFor } from '../tasks/asks.ts';
 import { AskLine } from '../tasks/AskLine.tsx';
 import { closeTask } from '../tasks/jump.ts';
+import { menuOfTask } from '../tasks/task-menu.ts';
 import { letGoOfTake } from '../tasks/TodoWidget.tsx';
 import { LiveLine } from './LiveLine.tsx';
 import { linesOpen, toggleLines } from './LiveBar.tsx';
@@ -39,12 +41,22 @@ import { runsIn } from '../lib/working.ts';
 import { useCallCell } from './call/CallHeader.tsx';
 import { chatAttention } from '../workspace/attention.ts';
 import { feedbackCell } from '../feedback/cell.tsx';
+import { canSendFeedback, openFeedback } from '../feedback/feedback.ts';
 import { connectionAway } from '../shell/connection-line.ts';
 import { profilePartner } from '../team/profile-model.ts';
 
 /** The open panel's name in the desktop header and the phone sheet. */
 export const panelTitle = (chat: ConversationSummary, panel: ChatPanel = 'details'): string => panel === 'context' ? 'Context' :
-  showsGroupInfo(chat) && !profilePartner(chat) ? 'Group info' : chat.task ? 'Task details' : 'Chat details';
+  showsGroupInfo(chat) && !profilePartner(chat) ? 'Group info' : 'Chat details';
+
+/** A task's chat: ⋯ with the task's one menu (tasks/task-menu.ts); its box stands empty until the task is here. */
+function taskCell(chat: ConversationSummary): HeaderCell {
+  const task = taskViews.value.get(chat.id);
+  if (!task) return { id: 'task', placeholder: true };
+  const feedback = isMobile.value && canSendFeedback() ? [{ items: [{ label: 'Feedback', onSelect: () => void openFeedback() }] }] : [];
+  return { id: 'task', icon: 'dots-three', label: 'More', menu: [...menuOfTask(task), ...feedback] };
+}
+
 /** Back from the open task – after "Discard recording?" when its tool holds a take not sent yet. */
 function leaveTask(): void {
   const at = route.peek();
@@ -104,9 +116,9 @@ function useChatHeader(chat: ConversationSummary): HeaderProps {
   const tabs = (id: string): HeaderCell => ({
     id, icon: 'globe', label: 'Chat tabs', pressed: open, expanded: open, badge: !open && chatAttention.value === chat.id ? 'dot' : undefined, onClick: () => toggleChatArea(chat.id),
   });
-  if (isMobile.value) return { zone: 'main', class: 'chat-header', lead: chatLead(chat), title, cells: [call, tabs('workspace'), feedbackCell()] };
+  if (isMobile.value) return { zone: 'main', class: 'chat-header', lead: chatLead(chat), title, cells: [call, tabs('workspace'), chat.task ? taskCell(chat) : feedbackCell()] };
   return {
-    zone: 'main', class: 'chat-header', lead: chatLead(chat), title, near: [call, tabs('browser')], cells: [],
+    zone: 'main', class: 'chat-header', lead: chatLead(chat), title, near: [call, tabs('browser'), ...(chat.task ? [taskCell(chat)] : [])], cells: [],
     panel: panel ? { title: panelTitle(chat, panel), onClose: () => setChatPanel(chat.id, null) } : undefined,
   };
 }

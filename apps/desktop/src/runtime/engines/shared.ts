@@ -2,7 +2,8 @@
 // Owns: bounded newline-delimited JSON reading, provider-safe tool names, ToolOutput → text,
 // effort normalization, the folder comparison of sessions, the fixed, user-safe error data
 // engines return, the sums of the cached tokens a usage reports (CacheTokens), the one
-// <live> block every engine puts in front of a turn's input (contextText) and a process's idle shutdown (idleShutdown).
+// <live> block every engine puts in front of a turn's input (contextText), a process's idle shutdown (idleShutdown)
+// and the most models an account lists (MAX_LISTED_MODELS).
 // Never: talks to a provider or knows a provider's wire format beyond names.
 
 import path from 'node:path';
@@ -15,6 +16,9 @@ import { idleStop, type IdleStop } from '../../shared/flow/lazy.ts';
 import { realTimers } from '../flow/timers.ts';
 import { EFFORT_ORDER } from '../models/efforts.ts';
 import type { Lease } from '../system/supervisor.ts';
+
+/** The most models one account lists: ten times the longest real list (OpenRouter, 488 on 22.12.2026), so it only stops a broken server. Whoever cuts at it says so in the log. */
+export const MAX_LISTED_MODELS = 5000;
 
 /**
  * Calls `onLine` for every complete line. A line over `maxLine` bytes or unparseable JSON

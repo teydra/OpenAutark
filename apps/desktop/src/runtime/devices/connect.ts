@@ -9,6 +9,7 @@
 // Settings read here (settings.json): devices.peer, devices.peerPort, devices.findable, devices.relay, devices.rtc,
 // devices.stun, pwa.bind.
 // Owns: this wiring. Never: business logic.
+import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import { explicitCompanyName } from '../../shared/model/companies.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -37,7 +38,7 @@ import { PwaService } from '../pwa/service.ts';
 import { VapidKeys } from '../pwa/vapid.ts';
 import { qrDataUrl } from '../pwa/qr.ts';
 import { REMOTE_KINDS, RemoteService } from '../remote/service.ts';
-import type { ComputerService } from '../computer/service.ts';
+import { unpackedPath, type ComputerService } from '../computer/service.ts';
 import type { BrowserService } from '../browser/service.ts';
 import { browserReader } from '../browser/read-page.ts';
 import { AdbPhone, adbOverride, type AdbDeps } from '../phone/adb.ts';
@@ -45,6 +46,7 @@ import '../contracts/phones.ts';
 import { AppPhones } from '../phone/app-driver.ts';
 import { lineDeps } from '../phone/bubble-input.ts';
 import { mergedPhones } from '../phone/drivers.ts';
+import { secondScreens } from '../phone/second-screen.ts';
 import { DiscoveryResponder, discover } from './discovery.ts';
 import { loopbackOnly } from '../root/test-network.ts';
 import type { DeviceIdentity } from './identity.ts';
@@ -325,7 +327,10 @@ export function createDevices(input: DevicesInput): Devices {
   const appPhones = new AppPhones({ bus: s.bus, devices: () => s.devices.list(), lines: lineDeps(() => s) });
   // The ADB phones attached here changed (seen whenever adb runs – no tracking of its own): my other PCs hear it.
   const adbChanged = () => { void announceCaps().catch(() => undefined); };
-  const phone = mergedPhones(new AdbPhone({ ...input.adb, log: s.log, ...adbOverride(), changed: adbChanged }), appPhones);
+  const adbPhone = new AdbPhone({ ...input.adb, log: s.log, ...adbOverride(), changed: adbChanged });
+  // 2.1.98: an agent works on a second screen of the phone where that is possible (phone/second-screen.ts).
+  const screens = secondScreens({ phones: mergedPhones(adbPhone, appPhones), adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log, bus: s.bus });
+  const { phone } = screens;
   s.phones = { useOf: (deviceId) => appPhones.useOf(deviceId), here: () => phone.here(), adbInstalled: () => phone.adbInstalled(), inputs: appPhones.inputs, notices: (deviceId, since, signal) => phone.notices(deviceId, since, { signal }) }; // phone use, the phones on this PC and adb here (contracts/phones.ts)
   for (const tool of deviceTools({ computer: input.computer, browser: input.browser, phone, link: { remote, meeting: meet } })) s.tools.register(tool);
   registerDeviceHandlers(mesh, { services: () => s, computer: input.computer });
@@ -341,6 +346,6 @@ export function createDevices(input: DevicesInput): Devices {
   return {
     pwa, push, company, leaving, remote, meeting: meet, peer: listener, http,
     announceCaps,
-    stop: () => { offAccount(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); appPhones.stop(); bridge.closeAll(); offScopes(); offLinks(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
+    stop: () => { offAccount(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); appPhones.stop(); bridge.closeAll(); offScopes(); offLinks(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
   };
 }

@@ -1,7 +1,7 @@
 // Base for stateless HTTP engines (openai, anthropic, compatible).
-// Owns: API key lookup (in-process only), model listing via GET /models (12 s, ≤500 ids, ids that
-// contain the key are dropped; where that list needs no key, a path that does is read first), account
-// checks, image loading, the per-turn tool loop driver and the turn's usage: tokens (and the cached parts a request reports) summed over its requests, and a provider-reported cost (PR9:
+// Owns: API key lookup (in-process only), model listing via GET /models (12 s, ≤MODEL_LIST_BYTES; more
+// than MAX_LISTED_MODELS ids are cut with a warning, ids that contain the key are dropped; where that list
+// needs no key, a path that does is read first), account checks, image loading, the per-turn tool loop driver and the turn's usage: tokens (and the cached parts a request reports) summed over its requests, and a provider-reported cost (PR9:
 // OpenRouter) only when every request of the turn reported one – a partial sum would undercount,
 // so models/pricing.ts prices the tokens instead.
 // MM10: audio parts. splitInput turns them into a note unless the adapter hears them (only
@@ -21,9 +21,9 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { promises as fsp } from 'node:fs';
 import type { AccountCheck, CacheTokens, Engine, EngineCaps, EngineEvent, EngineModel, EngineTurnInput, EngineTurnResult } from '../types.ts';
 import type { ToolOutput } from '../../tools/types.ts';
-import { ToolNames, addCache, safeCall, outputText, isRecord, unheardText } from '../shared.ts';
+import { MAX_LISTED_MODELS, ToolNames, addCache, safeCall, outputText, isRecord, unheardText } from '../shared.ts';
 import { localRuntime } from '../provider-outage.ts';
-import { HttpEngineError, LOCAL_PROVIDERS, endpointFor, noAnswer, readJson, redact, refusal, statusError, turnError, type FetchFn } from './common.ts';
+import { HttpEngineError, LOCAL_PROVIDERS, MAX_JSON, endpointFor, noAnswer, readJson, redact, refusal, statusError, turnError, type FetchFn } from './common.ts';
 import http from 'node:http';
 import https from 'node:https';
 import { Readable } from 'node:stream';
@@ -36,6 +36,9 @@ export const NOT_RUN_STEERED = 'Not run: a new message from the person arrived. 
 
 /** MM10: the most audio one input_audio part carries (base64 makes the request about a third larger). */
 export const AUDIO_INPUT_BYTES = 10 * 1024 * 1024;
+
+/** The largest model list read: OpenRouter's is 980 kB for 488 models (22.12.2026), so MAX_LISTED_MODELS of that size fit. */
+const MODEL_LIST_BYTES = 10 * MAX_JSON;
 
 export type AudioFormat = 'wav' | 'mp3';
 
@@ -58,6 +61,8 @@ export interface HttpEngineDeps {
   /** Decrypted key for an account (AccountService.apiKey). */
   apiKey: (account: Account) => Promise<string | undefined>;
   readFile?: (path: string) => Promise<Uint8Array>;
+  /** A warning for the runtime log (a model list that was cut). */
+  warn?: (message: string, data: Record<string, unknown>) => void;
 }
 
 export interface LoopStep {
@@ -169,14 +174,14 @@ export abstract class HttpEngine implements Engine {
     const keyPath = this.keyCheckPath(base);
     if (keyPath) await (await this.get(`${base}${keyPath}`, key)).body?.cancel().catch(() => {});
     const response = await this.get(`${base}${this.modelsPath()}`, key);
-    const data = await readJson(response) as { data?: unknown };
+    const data = await readJson(response, MODEL_LIST_BYTES) as { data?: unknown };
     if (!Array.isArray(data?.data)) throw new HttpEngineError({ code: 'unavailable', message: 'The server did not return a supported model list.' });
     const ids = data.data
       .map((m) => (m && typeof m === 'object' ? (m as { id?: unknown; display_name?: unknown }) : {}))
       .filter((m): m is { id: string; display_name?: unknown } => typeof m.id === 'string' && m.id.length <= 200 && (!key || !m.id.includes(key)))
-      .slice(0, 500)
       .sort((a, b) => a.id.localeCompare(b.id));
-    return ids.map((m) => this.listedModel(m, account));
+    if (ids.length > MAX_LISTED_MODELS) this.deps.warn?.('model list cut', { accountId: account.id, provider: account.provider, listed: ids.length, kept: MAX_LISTED_MODELS });
+    return ids.slice(0, MAX_LISTED_MODELS).map((m) => this.listedModel(m, account));
   }
 
   /** One GET with the key (12 s); a refusal reads like a refused turn's (common.ts). */

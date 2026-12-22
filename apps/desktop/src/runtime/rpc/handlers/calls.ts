@@ -189,7 +189,7 @@ export function register(table: HandlerTable): void {
   // CEO 15.12.2026 (#83): the bubble's Auto call – the chat the spoken words pick, the words posted there (calls/auto-target.ts).
   table.add('calls.auto', { agent: 'person', params: {
     type: 'object',
-    description: 'The bubble\'s Auto call: the chat the spoken words pick (an agent, a group, a running meeting), the words posted there as the person\'s quiet line; null when nothing is picked (the device calls the chat it shows).',
+    description: 'The bubble\'s Auto call: the chat the spoken words pick (an agent, a group, a meeting room), the words posted there as the person\'s quiet line, except in a room; null when nothing is picked (the device asks back or calls the chat it shows).',
     properties: { words: { type: ['string', 'null'], maxLength: 4000 } },
     additionalProperties: false,
   } }, async (params, ctx) => {

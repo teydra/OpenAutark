@@ -1,7 +1,7 @@
 // X02 end to end: a phone-width page (390 × 844, touch, loopback = a secure transport; one tier) takes over
 // an agent's own browser from its sign-in to-do. The demo engine runs (agents may do everything)
 // browser.open on a local test page and human.ask with a confirm widget; the phone opens Tasks (Needs you) →
-// the to-do (its chat, 04.12.2026) → Task details → Open browser; the picture arrives; a tap on the page's button reaches the test server; Type
+// the to-do (its chat, 04.12.2026) → Open browser at the ask's line; the picture arrives; a tap on the page's button reaches the test server; Type
 // plus text reaches the focused field; Hand back ends the takeover and wakes the agent; the typed text is in
 // neither the runtime log nor the run journal. Light and dark screenshots land in test-results/<date>-pwa.
 // (No check of browser.pull any more: an owner-scope page subscribes like the desktop, ui/workspace/BrowserLive.tsx
@@ -102,9 +102,11 @@ test('X02: the phone takes over the agent browser from its to-do, taps, types an
   await owner.call('chats.update', { id: chat.id, settings: { mode: 'browser' } });
   await owner.call('events.subscribe', { topics: [`chat:${chat.id}`, 'tasks'] });
   const widget = { type: 'confirm', instructions: 'Press the button, type your name, then hand back.', url: pageUrl, confirmLabel: 'Done' };
+  // an ask says what it is about (catalog.ts askProblem): its notes carry the context, or tasks.add refuses it
+  const notes = 'The test shop shows its orders only to somebody signed in; I go on with them once you hand the browser back.';
   await owner.call('messages.send', {
     conversationId: chat.id,
-    body: `Sign in please [[tool:browser.open {"url":"${pageUrl}"}]] [[tool:tasks.add ${JSON.stringify({ title: 'Sign in to the test shop', for: 'person', ask: widget })}]]`,
+    body: `Sign in please [[tool:browser.open {"url":"${pageUrl}"}]] [[tool:tasks.add ${JSON.stringify({ title: 'Sign in to the test shop', for: 'person', notes, ask: widget })}]]`,
   });
   const todo = await until(async () => (await owner.call('todos.list')).find((task) => task.widget?.type === 'confirm' && task.createdBy === manager.id), 'the confirm to-do', 120_000);
   assert.ok((await owner.call('browser.list')).some((entry) => entry.agentId === manager.id), 'the agent browser is open');
@@ -118,15 +120,13 @@ test('X02: the phone takes over the agent browser from its to-do, taps, types an
   phone.on('pageerror', (error) => errors.push(error.message));
   phone.on('console', (message) => { if (message.type() === 'error' && !/^Banner not shown/.test(message.text())) errors.push(message.text()); });
   await phone.goto(ownPageUrl(runtime)); // localhost: a secure context, as over adb reverse
-  // Tasks (Needs you): a tap on the to-do's question opens the task as its chat (04.12.2026), the ask's line in it; the
-  // task's details (the sheet under the chat's title) hold "Open browser" – the person's tool beside a line asked in the room.
+  // Tasks (Needs you): a tap on the to-do's question opens the task as its chat (04.12.2026), the ask's line in it with
+  // "Open browser" under it (22.12.2026, 2.1.103: there is no other place a task opens to).
   await phone.evaluate(() => { location.hash = '#/tasks'; });
   const row = phone.locator(`.mobile-shell .tasks-list li.ask-row[data-task-id="${todo.id}"]`);
   await row.waitFor({ timeout: 60_000 });
   await row.locator('.ask-card-q').tap();
-  const room = phone.locator('.mobile-shell .chat-view');
-  await room.locator('.chat-title-button').tap({ timeout: 30_000 });
-  const item = phone.locator('.mobile-shell .chat-panel.sheet .task-facts');
+  const item = phone.locator(`.mobile-shell .chat-view .todo-line[data-task-id="${todo.id}"]`);
   await item.getByRole('button', { name: 'Open browser' }).tap({ timeout: 30_000 });
   const picture = item.locator('.browser-touch img');
   await picture.waitFor({ timeout: 60_000 });

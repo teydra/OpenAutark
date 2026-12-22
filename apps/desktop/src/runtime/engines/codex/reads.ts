@@ -51,14 +51,14 @@ function nonBlank(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
-// Older servers may omit metadata. Effort names are open-ended in the protocol.
+// Older servers may omit metadata, newer ones name efforts and input kinds this version does not know: any name passes,
+// the reader takes the ones it knows. One refused entry would leave the account without a model.
 function isModelRow(row: unknown): row is ModelRow {
   if (!isRecord(row) || !nonBlank(row.model) || row.model.length > 200) return false;
   if ('hidden' in row && typeof row.hidden !== 'boolean') return false;
   if ('displayName' in row && typeof row.displayName !== 'string') return false;
   if ('defaultReasoningEffort' in row && !nonBlank(row.defaultReasoningEffort)) return false;
-  if ('inputModalities' in row && (!Array.isArray(row.inputModalities) ||
-    !row.inputModalities.every((m) => m === 'text' || m === 'image' || m === 'audio'))) return false;
+  if ('inputModalities' in row && (!Array.isArray(row.inputModalities) || !row.inputModalities.every((m) => typeof m === 'string'))) return false;
   return !('supportedReasoningEfforts' in row) || (Array.isArray(row.supportedReasoningEfforts) &&
     row.supportedReasoningEfforts.every((e) => isRecord(e) && nonBlank(e.reasoningEffort) &&
       (!('description' in e) || typeof e.description === 'string')));

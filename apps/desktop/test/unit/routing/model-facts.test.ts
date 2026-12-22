@@ -89,7 +89,7 @@ test('one cost column per test, "–" where that test did not measure the model;
   ];
   const table = factsTable(options(models));
   assert.deepEqual(columnsOf(table), ['model', 'overall', 'intelligence', "Arena (people's votes)", 'Arena rank 1 on', '$ per 1M tokens in / out',
-    'cost per task (Arena)', 'cost per task (SWE-rebench)', 'cost per solved task (SWE-rebench)', 'paid by', 'effort note', "Autark's note"]);
+    'cost per task (Arena)', 'cost per task (SWE-rebench)', 'cost per solved task (SWE-rebench)', 'paid by', 'effort note', "note (Autark's or the person's own)"]);
   assert.deepEqual(rows(table), [
     'A | 60 | – | – | none | – | max $4.03 | high $1.87 | high $1.92 | plan | – | –',
     'B | 50 | – | – | none | – | medium $0.77 | – | $2.5 | plan | – | –',
@@ -222,6 +222,11 @@ test('2.1.100: the person\'s own text for a model stands in place of our note, b
   for (const name of ['claude opus 5.5', 'claude-opus-5-5', 'claude:claude-opus-5-5']) {
     assert.deepEqual(last({ [name]: 'never for letters to clients' }), ['Good for: one hard text.', "the person's own: never for letters to clients"], name);
   }
+  // a "|" in a text or a name stays inside its cell (Markdown's own escape)
+  const barred = factsTable(options([opus, model('Odd | Name', { scores: scored(40) })]), [], { 'claude opus 5.5': 'code | reviews, a|b, c\\|d' });
+  for (const row of rows(barred)) assert.equal(row.split(/(?<!\\)\|/).length, columnsOf(barred).length, row);
+  assert.deepEqual(rows(barred).map((row) => row.split(/(?<!\\)\|/).map((cell) => cell.trim())).map((cells) => [cells[0], cells.at(-1)]),
+    [['Claude Opus 5.5', "the person's own: code \\| reviews, a\\|b, c\\|d"], ['Odd \\| Name', '–']]);
   assert.equal(personNote({ 'Claude Opus 5.5': 'mine' }, other), undefined);
   assert.equal(personNote(undefined, opus), undefined);
 });

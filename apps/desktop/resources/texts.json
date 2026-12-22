@@ -392,10 +392,11 @@
    ]
   },
   "skills/ceo-assistant/SKILL.md": {
-   "v": 2,
-   "sha256": "e6e7a041d381cda76144eca84869ebb0b1f1323a50068750e1010457d444bfc4",
-   "minApp": "0.3.75",
+   "v": 4,
+   "sha256": "cb584a82064cad262a8392997240ead9bfa2397326142b7ff3dff7005341195a",
+   "minApp": "0.3.76",
    "uses": [
+    "knowledge.open",
     "memory.write"
    ]
   },
@@ -459,9 +460,9 @@
    ]
   },
   "skills/devices/SKILL.md": {
-   "v": 1,
-   "sha256": "25becb08840fe77f057bf7facc84c3680fd02273a9df0c1f7965660bd2fbfeb2",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "386511fdbbf6e3e6acf44f2cec4c4dbd9fc9ed821ce0636dfd6bbab256319e48",
+   "minApp": "0.3.76",
    "uses": [
     "devices.decide",
     "devices.list",
@@ -473,9 +474,9 @@
    ]
   },
   "skills/devices/adb.md": {
-   "v": 1,
-   "sha256": "e1bb3c6a0b769c7614238dfe21eafb318bce5425f4241ba981709fd61a6a97b4",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "70e6053d22a69704c6743ce809d087eca0028580e070627d56b333e4b8553102",
+   "minApp": "0.3.76",
    "uses": [
     "devices.list",
     "knowledge.open",
@@ -545,9 +546,9 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 1,
-   "sha256": "d96fc45c3e6835db616ca4d6ef629b30945336cdbaaf3a71762d6ac5298399f9",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "d519de560e793eea6fa2e9128d0eb8fdff3e55ddc373bc06f60b0a8b0f6f4d0c",
+   "minApp": "0.3.76",
    "uses": [
     "knowledge.open",
     "phone.act",
@@ -562,6 +563,16 @@
     "phone.status",
     "phone.ui_tree",
     "tasks.save"
+   ]
+  },
+  "skills/devices/second-screen.md": {
+   "v": 2,
+   "sha256": "6d1699708b1371c97e22fff91c0ee2b35c212cf5acf580fea16eedfded081b22",
+   "minApp": "0.3.76",
+   "uses": [
+    "knowledge.open",
+    "phone.open",
+    "phone.ui_tree"
    ]
   },
   "skills/devices/shared-files.md": {
@@ -599,8 +610,8 @@
    "minApp": "0.3.27"
   },
   "skills/head-of-staff/SKILL.md": {
-   "v": 6,
-   "sha256": "246e7f00c09bbf89f2781fe7773e951c66196d51b0a6f7af8efe1c12516a7dff",
+   "v": 9,
+   "sha256": "b19c0a49bdb448858971f4e8251a7845b9f35727fb7155d124563b9b41ae8af1",
    "uses": [
     "agents.create",
     "agents.list",
@@ -609,6 +620,7 @@
     "calendar.save",
     "chat.read",
     "devices.list",
+    "knowledge.open",
     "people.list",
     "shell.exec",
     "tasks.list",
@@ -664,8 +676,8 @@
    ]
   },
   "skills/memory/references.md": {
-   "v": 1,
-   "sha256": "19e8da01bcb46c5b51f25fd017c882d998d48b8ed0065322e7c841915b675b75",
+   "v": 2,
+   "sha256": "1e5d25ed7efd41f972aa119b5714e7990f7623cb03523433363141cf986b98e2",
    "minApp": "0.3.75",
    "uses": [
     "knowledge.find",
@@ -710,10 +722,11 @@
    "minApp": "0.3.27"
   },
   "skills/representation/SKILL.md": {
-   "v": 3,
-   "sha256": "fe0a06c103dcd1cf38d6f1a87e9123ff28fdb569a9ab47ce522c2414a31ca4f3",
+   "v": 5,
+   "sha256": "b4412c473253458c0586b965de4d409e11bfdd8fd6220e56beefeedd866f317f",
    "uses": [
     "knowledge.find",
+    "knowledge.open",
     "memory.write"
    ]
   },
@@ -806,9 +819,9 @@
    ]
   },
   "skills/tasks/SKILL.md": {
-   "v": 1,
-   "sha256": "dcc853a0f4e25f533ad867d7de6ebe478324f80e85fa9500df6476d13b85c6e4",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "26203bd44d8b910f393bc5d5986a64c0421e561ef47175300e2012cf7eee054f",
+   "minApp": "0.3.76",
    "uses": [
     "knowledge.open",
     "tasks.list",
@@ -816,11 +829,13 @@
    ]
   },
   "skills/tasks/asking-the-person.md": {
-   "v": 1,
-   "sha256": "a0c4ac19bba9b4f3af6289add383ffb60952820bc87df088e662fa01884dc0d6",
-   "minApp": "0.3.75",
+   "v": 4,
+   "sha256": "64a6b9045b8ce7b352fedc1b13d929eae8ea86bc28fa9b42bcd2bb9e3000f950",
+   "minApp": "0.3.76",
    "uses": [
+    "chat.send",
     "secrets.import",
+    "tasks.list",
     "tasks.save"
    ]
   },
@@ -833,21 +848,22 @@
    ]
   },
   "skills/tasks/giving-work.md": {
-   "v": 1,
-   "sha256": "bea3a8296adf3fed973d2c8c96f17acf5694f431f9c815ec5659cb2b2906eb50",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "6ba8c2651c6c034ebe509e35de0dc38d53457bb53df011e3a979d652af33be7c",
+   "minApp": "0.3.76",
    "uses": [
     "tasks.list",
     "tasks.save"
    ]
   },
   "skills/tasks/tasks-page.md": {
-   "v": 1,
-   "sha256": "108f691e288df8200dc324be253442c53b9cd6471926f3c2312bfedbab5a6352",
-   "minApp": "0.3.75",
+   "v": 3,
+   "sha256": "a6da3a51dfb4211a082a5a3265e7eabac7c06cbadb37b3617f1f4639c8f8ab82",
+   "minApp": "0.3.76",
    "uses": [
     "calendar.list",
     "calendar.save",
+    "chat.send",
     "tasks.list",
     "tasks.save"
    ]
@@ -858,9 +874,9 @@
    "minApp": "0.3.75"
   },
   "skills/team/SKILL.md": {
-   "v": 1,
-   "sha256": "f598c9d1051d82ca3199c4e8ac3f9b766557dc7e4a9991b05bce195365231cfc",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "616fdea5e25cec78030d574e2cc2553161e07e35e0c7df2dcecaf527c94ef8e0",
+   "minApp": "0.3.76",
    "uses": [
     "agents.list",
     "agents.split",
@@ -908,18 +924,29 @@
    ]
   },
   "skills/team/organisation.md": {
-   "v": 1,
-   "sha256": "dc4dd6efd8051e48c72563796a03a89c4f275f44ddcc62b328d0279e626609c2",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "ead6df3037d5baa3ccbb88170b07b04dc5b10f907a651dee29470c60a164ab24",
+   "minApp": "0.3.76",
    "uses": [
     "agents.archive",
     "agents.create",
-    "agents.split",
     "agents.templates",
     "agents.update",
     "knowledge.open",
     "spaces.list",
     "spaces.save"
+   ]
+  },
+  "skills/team/personal-double.md": {
+   "v": 4,
+   "sha256": "b40b234e4d6b2b1be9e3cb627547e46d62fe92231e03b41250a4ac0fbcfee9fd",
+   "minApp": "0.3.76",
+   "uses": [
+    "agents.create",
+    "agents.update",
+    "knowledge.open",
+    "memory.write",
+    "tasks.save"
    ]
   },
   "skills/team/portrait.md": {
@@ -932,6 +959,16 @@
     "chat.read",
     "media.image",
     "tools.find"
+   ]
+  },
+  "skills/team/setting-up-a-team.md": {
+   "v": 3,
+   "sha256": "99c85a93c18c3a3abc6abd837d7728802bb36f1b72a43439c16e3b25473116c9",
+   "minApp": "0.3.76",
+   "uses": [
+    "agents.create",
+    "agents.split",
+    "knowledge.open"
    ]
   },
   "skills/team/system-md.md": {

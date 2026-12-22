@@ -35,5 +35,10 @@ export function phoneStep(ctx: ToolContext): PhoneStepOptions {
   try { chat = findOrCreateDirect(ctx.services, HUMAN_ID, ctx.agent.id); } catch { /* no 1:1 here */ }
   // goes with the first phone-use minApp ≥ 0.3.49: the chat (an older app sends the line there) and findOrCreateDirect above
   const room = ctx.conversationId ?? ctx.split?.parentConversationId ?? chat;
-  return { signal: ctx.signal, job: ctx.runId, agent: ctx.agent?.id, by: bubbleName(ctx.agent?.name, ctx.split?.title), ...(chat ? { chat } : {}), ...(room ? { room } : {}) };
+  // Two parts of one agent, or one agent in two chats, work side by side: each has a second screen of its own (second-screen.ts).
+  const screen = `${ctx.split?.splitId ?? ctx.agent?.id ?? ''}:${room ?? ''}`;
+  return { signal: ctx.signal, screen, job: ctx.runId, agent: ctx.agent?.id, by: bubbleName(ctx.agent?.name, ctx.split?.title), ...(chat ? { chat } : {}), ...(room ? { room } : {}) };
 }
+
+/** A step that belongs to the screen the person holds: their own recorded touches, their lock, what their finger must do. */
+export const personStep = (ctx: ToolContext): PhoneStepOptions => ({ ...phoneStep(ctx), screen: undefined });

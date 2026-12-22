@@ -106,7 +106,7 @@ test('review: a Groq key adds no Orpheus voice and no safety classifier – chat
   assert.equal(functionStatus(h.services, 'tts').choice, undefined, 'no speech model chosen');
   assert.equal(functionStatus(h.services, 'stt').choice?.modelId, 'groq:whisper-large-v3-turbo');
   assert.equal((await h.router.route({ agent: agent('ag_1'), mode: mode('chat') })).modelId, 'groq:openai/gpt-oss-120b');
-  assert.deepEqual(sanitizeListing([listed('meta-llama/llama-guard-4-12b'), listed('orpheus_tts'), listed('llama-3.3-70b')], 10).map((model) => model.model), ['llama-3.3-70b']);
+  assert.deepEqual(sanitizeListing([listed('meta-llama/llama-guard-4-12b'), listed('orpheus_tts'), listed('llama-3.3-70b')]).map((model) => model.model), ['llama-3.3-70b']);
 });
 
 test('T6 review: a Gemini key makes full songs (Lyria 3.5, never the 30-second clip first) and Nano Banana 2.1 images; Lyria RealTime and Gemini Transcribe are not listed', async () => {
@@ -133,7 +133,7 @@ test('T6 review: a Gemini key makes full songs (Lyria 3.5, never the 30-second c
 });
 
 test('listings keep audioIn: a Codex model that hears audio gets caps.audioIn', async () => {
-  assert.deepEqual(sanitizeListing([listed('m', { audioIn: true }), listed('n')], 10).map((model) => model.audioIn), [true, undefined]);
+  assert.deepEqual(sanitizeListing([listed('m', { audioIn: true }), listed('n')]).map((model) => model.audioIn), [true, undefined]);
   const h = setup();
   h.accounts.upsert(account('acc_codex', 'codex'), false);
   h.engine('codex').lists.set('codex', [listed('gpt-7-ear', { efforts: ['low'], audioIn: true }), listed('gpt-6-luna', { efforts: ['low'], audioIn: false })]);

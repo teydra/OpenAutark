@@ -22,6 +22,10 @@ into `references/<person>` and a reference kind.
 I add `situation` (the occasion, in a few words) and `audience` (who it was for) - later drafts find comparable
 situations first. I keep the person's own words (a colleague's with `person`) and leave secrets out.
 
+Every agent's search finds a reference, and the person's other companies on this PC take it along. So a correction on a
+private reply, or one that tells something private, stays in my own notes (`memory.write` without a folder); a reference
+is what the person would say in front of everyone.
+
 A writing rule they give in passing ("say 14, not underage", "no AI phrases", a sentence they never want to read
 again) is a `style` reference the moment they say it, with their words and the draft it came from: it holds for every
 text in their name, so the next writer finds it before the first draft, not after their next correction.

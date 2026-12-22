@@ -104,14 +104,50 @@ public final class DotCallTest {
         check(!call.end(), "nothing to send in the gap");
         check(call.heard(true, false, 61_000) == DotCall.Step.STOP, "the next voice of the ended call is stopped");
 
+        // Stanislaus, 22.12.2026: "da geht es in die Autark-App rein, dann geht's wieder raus … und die Bubble geht zu". Handed to
+        // the living page, the app neither comes up nor steps back – and a page that does not take the call gets today's way.
+        call = new DotCall();
+        call.askQuiet(1_000);
+        check(call.active() && call.dot() == DotCall.Dot.CONNECTING, "a quiet call shows from the tap on");
+        check(call.heard(true, false, 1_300) == DotCall.Step.NOTHING && call.heard(true, true, 2_500) == DotCall.Step.NOTHING, "connected: nothing steps back, for nothing came up");
+        check(call.dot() == DotCall.Dot.LIVE && call.overIn(3_000) == -1, "it runs like any other");
+        call.heard(false, false, 60_000);
+        check(call.due(60_000 + DotCall.GAP_MS) == DotCall.Over.ENDED, "a quiet call that ran ends as ended, never with the app coming up");
+        call = new DotCall();
+        call.askQuiet(0);
+        check(call.overIn(0) == DotCall.QUIET_MS && call.due(DotCall.QUIET_MS - 1) == DotCall.Over.NO, "the page behind has a short time");
+        check(call.due(DotCall.QUIET_MS) == DotCall.Over.APP && !call.active(), "it did not take the call: the app has to come up");
+        call.ask(true, DotCall.QUIET_MS);
+        check(call.heard(true, true, DotCall.QUIET_MS + 900) == DotCall.Step.BACK, "and then it is today's call, with the step back");
+        call.heard(false, false, 60_000);
+        check(call.due(60_000 + DotCall.GAP_MS) == DotCall.Over.ENDED, "the second way is not quiet any more");
+        call = new DotCall();
+        call.askQuiet(0);
+        call.heard(true, false, 400);
+        call.heard(false, false, 1_000);
+        check(call.due(1_000 + DotCall.GAP_MS) == DotCall.Over.APP, "a voice that broke off before it was up is tried in the app too");
+        call = new DotCall();
+        call.askQuiet(0);
+        call.end();
+        check(call.due(DotCall.QUIET_MS) == DotCall.Over.NO, "ended by the person: the app does not come up after it");
+        check(call.heard(true, false, DotCall.QUIET_MS + 500) == DotCall.Step.STOP, "and a late start is stopped");
         check(DotCall.initial("  mia").equals("M") && DotCall.initial(null).equals("☎") && DotCall.initial(" ").equals("☎") && DotCall.initial("übung").equals("Ü"), "the dot's letter");
 
         // The wiring.
         String base = "app/src/main/java/com/teydralab/autark/android/";
         String button = source(base + "phoneuse/TodoButton.java");
-        String asked = method(button, "private void call()");
+        // 22.12.2026: the page behind the panel is asked first; neither the panel closes nor the app opens for it
+        String tapped = method(button, "private void call()");
+        int behind = tapped.indexOf("MainActivity.callBehind(route)"), quiet = tapped.indexOf("DotCall.PHONE.askQuiet("), other = tapped.indexOf("else callInApp();");
+        check(behind > 0 && quiet > behind && other > quiet, "the living page takes the call, else the app");
+        check(!tapped.contains("collapse()") && !tapped.contains("UnlockThen.open"), "the tap itself neither folds the panel nor opens the app");
+        check(tapped.contains("!locked() && MainActivity.callBehind(route)"), "a locked phone keeps the way through its lock");
+        check(method(button, "private void checkCall()").contains("DotCall.Over.APP") && method(button, "private void checkCall()").contains("callInApp();"), "a page that did not take it: the app comes up");
+        String asked = method(button, "private void callInApp()");
         check(asked.contains("DotCall.PHONE.ask(!appFront, SystemClock.elapsedRealtime())"), "the bubble's call asks to be brought back");
         check(asked.indexOf("DotCall.PHONE.ask(") < asked.indexOf("UnlockThen.open(service, intent)"), "before the app opens");
+        check(asked.indexOf("callPanel = look == Look.PANEL") < asked.indexOf("collapse();") && method(button, "void callBack()").contains("if (callPanel"), "the panel that had to close is there again after the step back");
+        check(button.contains("if (DotCall.PHONE.active()) endCall(); else if (!aiTap()) call(); });"), "the open panel's call button ends its call");
         check(button.contains("view.setOnClickListener((v) -> { if (DotCall.PHONE.active()) endCall(); else open(); });"), "a tap on the dot during the call ends it");
         String end = method(button, "private void endCall()");
         check(end.contains("aiTap()") && end.contains("DotCall.PHONE.end()") && end.contains("KeepAlive.end(service)"), "the person's tap, through the notice's own End");
@@ -122,7 +158,14 @@ public final class DotCallTest {
 
         String main = source(base + "MainActivity.java");
         check(main.contains("DotCall.PHONE.heard(call, connected, SystemClock.elapsedRealtime())"), "the page's report is the one source");
-        check(main.contains("step == DotCall.Step.BACK && !paused && KeepAlive.holdsMicrophone()) moveTaskToBack(true);"), "back only with the microphone held for the background");
+        check(main.contains("step == DotCall.Step.BACK && !paused && KeepAlive.holdsMicrophone()) {\n            moveTaskToBack(true);"), "back only with the microphone held for the background");
+        String taken = method(main, "public static boolean callBehind(String route)");
+        check(taken.contains("!here.paused") && taken.contains("!here.pageUp") && taken.contains("here.setup") && taken.contains("!Mic.allowed(here)"), "only a living page behind another app, with the microphone allowed");
+        check(!taken.contains("startActivity") && !taken.contains("moveTask"), "nothing comes up for it");
+        int seen = taken.indexOf("dispatchWindowVisibilityChanged(View.VISIBLE)");
+        check(seen >= 0 && seen < taken.indexOf("evaluateJavascript("), "a page asleep since minutes counts as seen before it is asked, else it never answers");
+        check(taken.contains("here.keys.postDelayed(here.asleep, DotCall.START_MS)") && main.contains("asleep = this::sleepBehind") && method(main, "public void voiceLive(boolean on, String kind, boolean connected)").contains("if (call && connected) sleepBehind();")
+                && method(main, "private void sleepBehind()").contains("stoppedAt >= 0"), "and is out of sight again once the call stands or none came, never under the person's eyes");
         check(main.contains("DotCall.PHONE.left()"), "leaving the app forgets the step back");
         check(main.contains("if (web != null) { if (!voiceLive) web.onPause();"), "a live voice keeps the page running behind other apps");
         String port = source(base + "NativePort.java");

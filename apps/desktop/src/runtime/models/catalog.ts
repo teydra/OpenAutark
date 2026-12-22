@@ -24,6 +24,7 @@ import { refreshPriorsFeed } from './priors-feed.ts';
 import { buildModel, fingerprint, fromRow, isConnected, listingsFromRows, sanitizeListing, toRowParams, type Listing, type ModelRow } from './catalog-merge.ts';
 import { catalogOrder } from './order.ts';
 import { STATIC_MEDIA_MODELS } from '../media/providers/models.ts';
+import { MAX_LISTED_MODELS } from '../engines/shared.ts';
 
 export interface CatalogDeps {
   services: () => RuntimeServices;
@@ -52,7 +53,6 @@ const REFRESH_INTERVAL_MS = 10 * 60_000;
 const RELIST_EVERY_MS = 2 * 60 * 60_000;
 const CLI_LIST_TIMEOUT_MS = 45_000; // CLI engines may have to start their server first
 const HTTP_LIST_TIMEOUT_MS = 15_000;
-const MAX_MODELS_PER_ACCOUNT = 500;
 /** Engines that run a local CLI or agent process: each listing may start one, so they list one account at a time. */
 const CLI_ENGINES: ReadonlySet<EngineId> = new Set(['codex', 'claude', 'acp']);
 const isCli = (account: Account): boolean => CLI_ENGINES.has(engineFor(account.provider) ?? 'fake');
@@ -249,8 +249,9 @@ export class Catalog implements ModelCatalog {
     try {
       const engine = this.s.engines.get(engineId);
       const timeout = isCli(account) ? CLI_LIST_TIMEOUT_MS : HTTP_LIST_TIMEOUT_MS;
-      const models = sanitizeListing(await withTimeout(engine.listModels(account), timeout, 'model list'), MAX_MODELS_PER_ACCOUNT);
-      const listing: Listing = { models, at: this.s.clock.now() };
+      const listed = sanitizeListing(await withTimeout(engine.listModels(account), timeout, 'model list'));
+      if (listed.length > MAX_LISTED_MODELS) this.s.log.warn('model list cut', { accountId: account.id, provider: account.provider, listed: listed.length, kept: MAX_LISTED_MODELS });
+      const listing: Listing = { models: listed.slice(0, MAX_LISTED_MODELS), at: this.s.clock.now() };
       this.loadListings().set(account.id, listing);
       this.kv().set(NS, `listing:${account.id}`, listing, listing.at);
       this.failedAt.delete(account.id);

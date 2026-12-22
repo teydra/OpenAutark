@@ -2,7 +2,8 @@
 // #361: every text prefilled with its default, as before 981aa680e), the person's save (a text equal to the default removes
 // the file, so saving the unchanged default makes none), the team variant, the change log, an edit on disk taken over in
 // Trust AI mode and put back in Secure mode (kept as <topic>.rejected.md), a linked PC's copy accepted before it lands, a
-// file that is no text moved aside. Never: the prompt section (company-page tests) or the RPC (security-mode.test.ts).
+// file that is no text moved aside; 22.12.2026 (task 2.1.91): every change told once per step (onChange), and a save that
+// names the text it was written from never overwrites a newer one. Never: the prompt section (company-page tests) or the RPC (security-mode.test.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,6 +12,7 @@ import { SecurityTopics, fillName, topicOfRel } from '../../../src/runtime/secur
 import { readSecurityChanges, type LogKv } from '../../../src/runtime/settings/security-log.ts';
 import { CRITICAL_TOPICS, MAX_TOPIC_TEXT, SECURE_EXTRA_TOPICS, TRUST_TOPICS, securityDefaults, type SecurityMode } from '../../../src/shared/model/security-settings.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
+import type { WorkforceError } from '../../../src/shared/errors.ts';
 import { clock, tempDir } from '../store/helpers.ts';
 
 const RESOURCES = path.resolve(import.meta.dirname, '../../../resources');
@@ -23,10 +25,13 @@ function rig(mode: SecurityMode = 'trust') {
   const kv: LogKv = { get: <T>(ns: string, key: string) => store.get(`${ns}/${key}`) as T | undefined, set: (ns, key, value) => { store.set(`${ns}/${key}`, value); } };
   const state = { settings: { profile: { name: 'Ada' }, security: securityDefaults(mode) } as unknown as Settings };
   const time = clock();
-  const make = () => new SecurityTopics({ dataDir: temp.dir, resourcesDir: RESOURCES, settings: { get: () => state.settings }, kv, clock: time, log: silent });
+  const heard: SecurityMode[] = [];
+  const make = () => new SecurityTopics({ dataDir: temp.dir, resourcesDir: RESOURCES, settings: { get: () => state.settings }, kv, clock: time, log: silent, onChange: (m) => { heard.push(m); } });
   const file = (m: SecurityMode, topic: string) => path.join(temp.dir, 'security', m, `${topic}.md`);
   const write = (m: SecurityMode, topic: string, text: string) => { mkdirSync(path.dirname(file(m, topic)), { recursive: true }); writeFileSync(file(m, topic), text); };
-  return { temp, kv, state, time, make, file, write, done: () => temp.cleanup() };
+  /** What onChange said since the last look, once the running step is through. */
+  const told = async () => { await Promise.resolve(); return heard.splice(0); };
+  return { temp, kv, state, time, make, file, write, told, done: () => temp.cleanup() };
 }
 
 test('a name with "$&" or "$1" in it is filled in as written, in the default and in a saved text (review 920, N4)', () => {
@@ -261,6 +266,81 @@ test('Secure mode: a linked PC\'s copy is accepted before it lands, so it stays;
     topics.reconcile();
     assert.equal(existsSync(h.file('secure', 'general')), false, 'a removal there stays a removal');
     topics.acceptSynced('agents/x/SYSTEM.md', 'ignored');
+  } finally { h.done(); }
+});
+
+test('every change of a text is told, once per step: a save, a reset, edits taken over or put back, a linked PC\'s copy; what changes nothing tells nothing', async () => {
+  const h = rig('trust');
+  try {
+    const topics = h.make();
+    assert.deepEqual(await h.told(), [], 'the first look only records');
+    topics.save('trust', 'money', 'Up to 50 EUR.', PERSON);
+    assert.deepEqual(await h.told(), ['trust'], 'a save');
+    topics.save('trust', 'money', 'Up to 50 EUR.', PERSON);
+    topics.reconcile();
+    assert.deepEqual(await h.told(), [], 'the same text again');
+    topics.save('trust', 'money', null, PERSON);
+    assert.deepEqual(await h.told(), ['trust'], 'back to the default');
+    topics.save('secure', 'general', 'Ask before anything new.', PERSON);
+    assert.deepEqual(await h.told(), ['secure'], 'a Secure text, under its own mode');
+    h.write('trust', 'publish', 'Drafts only.\n');
+    h.write('trust', 'write', 'Copy first.\n');
+    topics.reconcile();
+    assert.deepEqual(await h.told(), ['trust'], 'two files edited at once: told once');
+    h.write('secure', 'general', 'Do what you like.\n');
+    topics.reconcile();
+    assert.deepEqual(await h.told(), ['secure'], 'an edit put back: whoever read it in between reads again');
+    topics.acceptSynced('security/trust/general.md', 'From my other PC.\n');
+    h.write('trust', 'general', 'From my other PC.\n');
+    assert.deepEqual(await h.told(), ['trust'], 'a linked PC\'s copy');
+    topics.reconcile();
+    topics.acceptSynced('security/trust/general.md', 'From my other PC.\n');
+    assert.deepEqual(await h.told(), [], 'the same copy again');
+  } finally { h.done(); }
+});
+
+test('a save that names the text it was written from never overwrites one changed meanwhile: nothing is written, the answer holds the text of now', () => {
+  const h = rig('trust');
+  try {
+    const topics = h.make();
+    const standard = topics.text('trust', 'money');
+    const refused = (text: string | null, base: string, now: object, why: string) => {
+      const logged = readSecurityChanges(h.kv).length;
+      assert.throws(() => topics.save('trust', 'money', text, PERSON, base), (error: WorkforceError) => {
+        assert.equal(error.code, 'conflict', why);
+        assert.deepEqual(error.details, { now: { topic: 'money', hasDefault: true, ...now } }, why);
+        return true;
+      });
+      assert.equal(readSecurityChanges(h.kv).length, logged, `${why}: nothing logged as the person's`);
+    };
+    topics.save('trust', 'money', 'Theirs.', PERSON, standard); // the first device: its text was the one that stood
+    refused('Mine.', standard, { text: 'Theirs.', isDefault: false }, 'a save from a page that still shows the default');
+    refused(null, standard, { text: 'Theirs.', isDefault: false }, 'a reset from there');
+    assert.equal(readFileSync(h.file('trust', 'money'), 'utf8'), 'Theirs.\n', 'the newer text stands');
+    assert.equal(topics.save('trust', 'money', 'Theirs.', PERSON, standard).text, 'Theirs.', 'the same words on both: no conflict');
+    assert.equal(topics.save('trust', 'money', 'Mine.', PERSON, 'Theirs.').text, 'Mine.', 'written with the new text in view');
+    topics.save('trust', 'money', null, PERSON, 'Mine.');
+    refused('Mine again.', 'Mine.', { text: standard, isDefault: true }, 'reset elsewhere: the default is the newer text');
+    assert.equal(topics.save('trust', 'money', null, PERSON, 'Mine.').isDefault, true, 'reset on both: no conflict');
+    // the page sees the name filled in; that is the text it hands back
+    topics.save('trust', 'money', 'Ask {{name}} first.', PERSON);
+    assert.equal(topics.save('trust', 'money', 'Ask Ada twice.', PERSON, 'Ask Ada first.').text, 'Ask Ada twice.');
+    // a longer file than a save may write can still be shortened
+    const long = 'x'.repeat(MAX_TOPIC_TEXT + 500);
+    h.write('trust', 'money', `${long}\n`);
+    assert.equal(topics.save('trust', 'money', 'Short.', PERSON, long).text, 'Short.');
+    assert.equal(topics.save('trust', 'money', 'Without a base.', PERSON).text, 'Without a base.', 'no base: the last save stands, as before');
+  } finally { h.done(); }
+});
+
+test('an edit in the file that nobody looked at yet counts as changed meanwhile too', () => {
+  const h = rig('trust');
+  try {
+    const topics = h.make();
+    topics.save('trust', 'publish', 'Mine.', PERSON);
+    h.write('trust', 'publish', 'An agent wrote this.\n');
+    assert.throws(() => topics.save('trust', 'publish', 'Mine, longer.', PERSON, 'Mine.'), { code: 'conflict' });
+    assert.equal(readFileSync(h.file('trust', 'publish'), 'utf8'), 'An agent wrote this.\n');
   } finally { h.done(); }
 });
 

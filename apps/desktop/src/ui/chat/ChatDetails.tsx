@@ -3,8 +3,8 @@
 // with an agent here, Context (the same panel then shows what its model was last sent, ChatContext.tsx).
 // What can be done with the chat itself – pin, mute, rename, image, put under, archive, leave, delete – is folded under
 // Advanced at the end (details/Advanced.tsx); anything else the person tells an agent.
-// 04.12.2026 (a task opens as the normal chat): a task's room shows the task's facts first (tasks/TaskFacts.tsx – Done ·
-// Give to… · ⋯, its time, progress, checklist, parts, next note, who started it); the chat's own sections follow unchanged.
+// 04.12.2026 (a task opens as the normal chat): a task's room shows the task's facts first (tasks/TaskFacts.tsx – its
+// time, "Only me", who started it and when); the chat's own sections follow unchanged.
 // Owns: the panel content. Never: chat-wide actions (chat-actions.ts).
 
 import { useState } from 'preact/hooks';
