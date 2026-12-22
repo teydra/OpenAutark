@@ -8,6 +8,7 @@
 import { toJson, type Db } from '../db/database.ts';
 import { nul } from '../store/rows.ts';
 import { foldText, ftsQuery } from '../../shared/text/normalize.ts';
+import type { Origin } from '../../shared/model/origin.ts';
 import { type Task, type TaskFilter } from '../../shared/model/tasks.ts';
 import { toTask } from '../../shared/model/from-row.ts';
 import { readableTasksSql } from '../people/access.ts';
@@ -24,6 +25,9 @@ const UNFINISHED_SQL = `status IN ('open', 'waiting')`;
 /** The person's own to-dos (the owner's have no assignee id – migration 131 and toTask keep it that one way). */
 const OWNERS_TODO = `assignee_kind = 'human' AND assignee_id IS NULL`;
 
+/** The result of a once-only task closed because the agent had it already (tasks/once.ts); it tells such a task from one the person closed. */
+export const SECOND_ONE = 'I had this task already: it came a second time when I moved to another PC.';
+
 export class TaskRepo {
   private readonly db: Db;
   constructor(db: Db) { this.db = db; }
@@ -36,6 +40,16 @@ export class TaskRepo {
   byClientId(clientId: string): Task | undefined {
     const row = this.db.get<Row>('SELECT * FROM tasks WHERE client_id = ?', [clientId]);
     return row ? toTask(row) : undefined;
+  }
+
+  /**
+   * The app's own once-only tasks `createdBy` made for one origin, oldest first, whatever their state – without those tasks/once.ts
+   * closed as second ones. A task's client id stays on the PC that made it (devices/sync/tables.ts), so an agent's next PC knows
+   * such a task by this.
+   */
+  onceOnly(origin: Origin, createdBy: string): Task[] {
+    return this.db.all<Row>('SELECT * FROM tasks WHERE source = ? AND source_label = ? AND created_by = ? ORDER BY created_at, id', [origin.source, origin.label, createdBy])
+      .map(toTask).filter((task) => !(task.status === 'dropped' && task.result?.summary === SECOND_ONE));
   }
 
   insert(t: Task, clientId?: string): void {
