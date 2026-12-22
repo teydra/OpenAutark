@@ -22,6 +22,7 @@ package com.teydra.autark.display;
 
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.ActivityManager;
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -87,6 +88,10 @@ public final class PhoneDisplay {
     private static final String CHANNEL = "autark-second-screen";
     /** A notice nobody renews (cable out) leaves by itself after this. */
     private static final long NOTICE_MS = 90_000;
+    /** Without a request for this long the helper ends by itself. The PC closes an unused screen after 10 minutes
+     *  (second-screen.ts IDLE_MS); this is for a PC that sleeps, froze or left the network, where stdin never ends and the
+     *  phone would stay awake until somebody looks at it. */
+    private static final long UNUSED_MS = 11 * 60_000;
 
     // android.hardware.display.DisplayManager; the hidden ones are the same numbers in Android 13 to 17.
     private static final int PUBLIC = 1, OWN_CONTENT_ONLY = 1 << 3, SUPPORTS_TOUCH = 1 << 6, ROTATES_WITH_CONTENT = 1 << 7,
@@ -112,6 +117,8 @@ public final class PhoneDisplay {
     private int dpi;
     private JSONObject notice;
     private boolean noticeSeen;
+    /** When the last request came or was answered, on the clock that also runs while the phone sleeps. */
+    private volatile long used = SystemClock.elapsedRealtime();
 
     public static void main(String[] args) {
         PrintStream lines = System.out;
@@ -159,6 +166,7 @@ public final class PhoneDisplay {
                 if (line.trim().isEmpty()) continue;
                 JSONObject request = null;
                 JSONObject answer;
+                used = SystemClock.elapsedRealtime();
                 try {
                     request = new JSONObject(line);
                     answer = run(request);
@@ -169,6 +177,7 @@ public final class PhoneDisplay {
                 }
                 if (request != null) answer.put("id", request.opt("id"));
                 say(answer);
+                used = SystemClock.elapsedRealtime();
                 if (request != null && "stop".equals(request.optString("op"))) break;
             }
         } catch (Throwable ended) {
@@ -310,12 +319,16 @@ public final class PhoneDisplay {
         return false;
     }
 
-    /** Every two seconds: a notice the person swiped away ends the second screen at once. */
+    /** Every two seconds: a screen nobody uses any more ends, and a notice the person swiped away ends it at once. */
     private void watch() {
+        if (SystemClock.elapsedRealtime() - used > UNUSED_MS) {
+            close();
+            System.exit(0);
+        }
         try {
             synchronized (this) {
-                if (display == null || notice == null) return;
-                boolean there = noticeThere();
+                if (display == null) return;
+                boolean there = notice != null && noticeThere();
                 if (there) noticeSeen = true;
                 else if (noticeSeen) {
                     say(new JSONObject().put("event", "dismissed"));
@@ -380,6 +393,7 @@ public final class PhoneDisplay {
         int flags = Intent.FLAG_ACTIVITY_NEW_TASK
                 | (here && !page || single ? 0 : Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
         Task first = top(before, id);
+        Task front = front(before);
         command.addAll(Arrays.asList("-f", String.valueOf(flags), "-a", intent.getAction()));
         if (url.isEmpty()) command.addAll(Arrays.asList("-c", Intent.CATEGORY_LAUNCHER, "-n", intent.getComponent().flattenToString()));
         else command.addAll(Arrays.asList("-d", url));
@@ -390,6 +404,12 @@ public final class PhoneDisplay {
         for (int i = 0; i < 40; i++) {
             List<Task> now = tasks();
             Task top = top(now, id);
+            // Locked, nobody sees an app come to the front of the person's screen, or it lights up over the lock screen.
+            Task strayed = locked() ? strayed(before, front, now, target.packageName) : null;
+            if (strayed != null) {
+                putBack(before, front, strayed);
+                throw new Refusal("locked", "This app put itself on the person's own screen. The phone is locked, so it was taken away from there again; it can be opened once the phone is unlocked.");
+            }
             // Whatever the app does inside: a window the person was looking at goes back to where it stood, in front of them.
             for (Task task : now) {
                 if (task.display != id || !seenElsewhere(before, task.id)) continue;
@@ -422,6 +442,36 @@ public final class PhoneDisplay {
 
     private static boolean once(ActivityInfo activity) {
         return activity.launchMode == ActivityInfo.LAUNCH_SINGLE_TASK || activity.launchMode == ActivityInfo.LAUNCH_SINGLE_INSTANCE;
+    }
+
+    private boolean locked() { return system.getSystemService(KeyguardManager.class).isKeyguardLocked(); }
+
+    /** What stands in front on the person's screen, also behind its lock (nothing there counts as visible then). */
+    private static Task front(List<Task> all) {
+        for (Task task : all) if (task.display == Display.DEFAULT_DISPLAY) return task;
+        return null;
+    }
+
+    /** The window of `pkg` that this open put in front on the person's screen: a new one, or one of theirs that lay behind
+     *  `front`. Other apps are left alone: a call may come in meanwhile. */
+    private static Task strayed(List<Task> before, Task front, List<Task> now, String pkg) {
+        Task first = front(now);
+        if (first == null || !first.pkg.equals(pkg) || front != null && first.id == front.id) return null;
+        if (!known(before, first.id)) return first;
+        for (Task task : now) if (front != null && task.id == front.id && task.display == Display.DEFAULT_DISPLAY) return first;
+        return null; // what stood in front came over here, and this one only lay behind it
+    }
+
+    /** A new window goes, one the person had keeps its place behind what they left in front. */
+    @SuppressWarnings("deprecation")
+    private void putBack(List<Task> before, Task front, Task strayed) throws Exception {
+        if (known(before, strayed.id)) system.getSystemService(ActivityManager.class).moveTaskToFront(front.id, 0);
+        else command(Arrays.asList("/system/bin/cmd", "activity", "stack", "remove", String.valueOf(strayed.id)));
+    }
+
+    private static boolean known(List<Task> before, int task) {
+        for (Task old : before) if (old.id == task) return true;
+        return false;
     }
 
     private boolean seenElsewhere(List<Task> before, int task) {
