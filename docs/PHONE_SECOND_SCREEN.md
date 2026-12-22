@@ -95,7 +95,7 @@ keeps the display opened last from taking the focus, and with it the keyboard, f
 | Recorded touches, the unlock and authenticator codes of a locked phone | Belong to the person's screen | `personStep` in `step.ts` |
 | Swiping the notice away ends the second screen on 16 and 17, not on 14 | A tap ends it on all of them, and the notice says so | tried on the emulator |
 | An app goes on in a window on the person's screen, wherever it is started | Unlocked: the steps follow it there, and the answer says so. Locked: that window is taken away again, what the person left in front stays in front, and the answer says that the phone is locked | tried on the emulator |
-| An app may forbid displays of a virtual device (`android:canDisplayOnRemoteDevices="false"`). It counts only on phones that need the second way | "does not let itself be used on a second screen"; `screen: "main"` opens it | [the attribute][remote-attr], tried on the emulator |
+| An app may forbid displays of a virtual device (`android:canDisplayOnRemoteDevices="false"`). On Android 14 it counts only on phones that need the second way, from 16 on for every second screen | "does not let itself be used on a second screen"; `screen: "main"` opens it | [the attribute][remote-attr], tried on the emulator |
 | Some apps crash or refuse other displays | "opened no window", or `screen: "main"` with the reason | [scrcpy, virtual displays][scrcpy], issues [4467](https://github.com/Genymobile/scrcpy/issues/4467), [6331](https://github.com/Genymobile/scrcpy/issues/6331) |
 
 ## What only a real phone can show
