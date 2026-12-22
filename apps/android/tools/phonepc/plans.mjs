@@ -1,0 +1,194 @@
+// Claude Code and Codex as a phone runs them (docs/PHONE_RUNTIME.md, stage 3), on the machine this script runs on: the runtime started
+// the way the app starts it, both programs fetched on request, their sign-in pages with the listener the phone's browser comes back
+// to, and then one agent on each at the same time, with files, shell and git. At last Codex in Secure mode, where Android refuses its
+// own sandbox and only Autark's question stands before a command: one is allowed, one is declined.
+// Nobody signs in here. The account's own settings name a model server on this machine (a gateway, as companies use one), and that
+// server is the stand-in; so everything but the maker's own sign-in page and model is the real thing.
+// Owns: the order, what must hold after each step, and the numbers. Never: a real account, a key, or a sign-in address in the log.
+// Run: node plans.mjs <folder with app/runtime-cli.mjs> <empty work folder>
+
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { clip, logger, memory, rpcTo, sleep, standIn, startRuntime, under } from './stand-in.mjs';
+
+const [appArg, workArg] = process.argv.slice(2);
+if (!appArg || !workArg) { console.error('usage: node plans.mjs <runtime folder> <empty work folder>'); process.exit(2); }
+const appRoot = path.resolve(appArg), work = path.resolve(workArg), data = path.join(work, '.autark');
+const LIMIT = Number(process.env.TURN_LIMIT_MS ?? 300_000);
+const PROVIDERS = ['claude', 'codex'];
+const log = logger();
+const need = (ok, what) => { if (!ok) throw new Error(what); };
+async function until(ask, good, what, ms = 120_000) {
+  let last;
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(500)) {
+    try { last = await ask(); if (good(last)) return last; } catch (error) { last = error.message; }
+  }
+  throw new Error(`waited ${ms / 1000} s for ${what}; last: ${clip(JSON.stringify(last) ?? '', 900)}`);
+}
+
+// ---- what the stand-in does with each program's tools ---------------------------------------------------------------------------
+
+const SCRIPT = '#!/bin/sh\necho "hello from $(uname -m), written by an agent on TAG"\n';
+const commit = (tag) => `git init -q . && chmod +x hello.sh && ./hello.sh > result.txt && git add . && git -c user.name=Agent -c user.email=agent@example.invalid commit -q -m "By ${tag} on the phone" && git log --oneline && cat result.txt`;
+const done = (tag) => new RegExp(`By ${tag} on the phone[^]*hello from `);
+/** Codex's own shell: its name and form depend on the model. */
+const SHELL = /^(?:exec_command|shell_command|shell)$/;
+const inShell = (command, dir) => (tool) => (tool.name === 'exec_command' ? { cmd: command, workdir: dir, yield_time_ms: 60_000 }
+  : tool.name === 'shell_command' ? { command, workdir: dir } : { command: ['sh', '-c', command], workdir: dir });
+/** Codex's newer models have one tool, `exec`, that runs JavaScript, and reach every other one from inside it: the same step, as a script. */
+const asScript = ({ tool, args, gives }) => ({ tool: /^exec$/, gives, args: `// @exec: {"yield_time_ms": 120000}
+const one = ALL_TOOLS.find((each) => ${tool}.test(each.name));
+if (!one) text('no such tool among ' + ALL_TOOLS.map((each) => each.name).join(' '));
+else { const got = await tools[one.name](${JSON.stringify(typeof args === 'function' ? args({ name: 'exec_command', type: 'custom' }) : args)}); text(typeof got === 'string' ? got : JSON.stringify(got)); }` });
+
+const plan = ({ dir, tag }, tools) => {
+  const file = path.join(dir, 'hello.sh'), result = path.join(dir, 'result.txt');
+  if (tag === 'claude') return [
+    { tool: /^Write$/, args: { file_path: file, content: SCRIPT.replace('TAG', tag) }, gives: /success|created/i },
+    { tool: /shell.?.?exec$/, args: { command: commit(tag), cwd: dir }, gives: done(tag) },
+    { tool: /^Read$/, args: { file_path: result }, gives: /hello from / },
+  ];
+  const patch = `*** Begin Patch\n*** Add File: ${path.join(dir, 'note.md')}\n+patched by codex\n*** End Patch`;
+  const steps = tag === 'codex' ? [
+    { tool: SHELL, args: inShell(`printf '%s' '${SCRIPT.replace('TAG', tag)}' > hello.sh && ls -l hello.sh`, dir), gives: /hello\.sh/ },
+    { tool: /^apply_patch$/, args: (tool) => (tool.type === 'custom' ? patch : { input: patch }), gives: /^(?!.*no such tool)(?!.*fail)/is },
+    { tool: /shell.?.?exec$/, args: { command: commit(tag), cwd: dir }, gives: done(tag) },
+    { tool: /files.?.?read$/, args: { path: result }, gives: /hello from / },
+  ] : [ // the gate: the person's page allows the first and declines the second
+    { tool: SHELL, args: inShell('echo yes > allowed.txt && cat allowed.txt', dir), gives: /yes/ },
+    { tool: SHELL, args: inShell('echo no > declined.txt && cat declined.txt', dir), gives: /declin|reject|denied|not executed|not run|refus/i },
+  ];
+  return tools.some((one) => one.name === 'exec' && one.type === 'custom') ? steps.map(asScript) : steps;
+};
+// ---- the runtime, as the phone's app starts it ------------------------------------------------------------------------------------
+
+mkdirSync(data, { recursive: true });
+const model = await standIn({ plan, log });
+const at = `http://127.0.0.1:${model.port}`;
+let running;
+const start = (args, more = {}) => { running = startRuntime({ appRoot, data, cwd: work, args: ['--peer', 'off', ...args], env: { WORKFORCE_WORKSPACE: path.join(work, 'Workforce') }, ...more }); return running; };
+const stopped = () => new Promise((resolve) => (running.child.exitCode === null ? running.child.once('exit', resolve) : resolve()));
+
+async function main() {
+  // A company with a manager is made the ordinary way; the phone gets one by joining (join.mjs) or, later, by making its own.
+  const first = await start([]).ready;
+  await rpcTo(first.port, first.token)('settings.update', { onboarding: { completed: true, step: 'done' } });
+  running.child.kill('SIGTERM'); await stopped();
+  const settings = path.join(data, 'settings.json');
+  log(`a company is there${existsSync(settings) ? '' : ' (no settings.json yet)'}; now the way the phone's app starts it`);
+
+  const said = [];
+  start(['--attended', '--name', 'Test phone (Linux)', '--phone', 'phone_test'], { stdin: 'pipe', says: (line) => said.push(line) });
+  await until(() => said.find((line) => 'company' in line), Boolean, 'the runtime with its company', 180_000);
+  const { port, token } = JSON.parse(readFileSync(path.join(data, 'runtime.json'), 'utf8'));
+  const call = rpcTo(port, token);
+
+  // On a phone the page asks with the size first; nothing is fetched by itself.
+  const before = await call('accounts.detect', { force: true });
+  need(before.phone === true, 'the runtime does not know that it is on a phone');
+  for (const provider of PROVIDERS) {
+    const cli = before.clis.find((one) => one.provider === provider);
+    need(cli?.download && !cli.path, `${provider} is not offered for download: ${JSON.stringify(cli)}`);
+    const began = Date.now();
+    await call('accounts.install', { provider });
+    const now = await until(async () => (await call('accounts.detect', { force: true })).clis.find((one) => one.provider === provider), (one) => one?.path, `${provider} to be found`, 60_000);
+    log(`${provider} ${now.version} is there after ${Math.round((Date.now() - began) / 1000)} s, asked for ${cli.download.fetchMb} MB to fetch and ${cli.download.keepMb} MB to keep; ${execFileSync('du', ['-sm', path.join(data, 'programs', provider)], { encoding: 'utf8' }).split('\t')[0]} MB on the disk`);
+  }
+
+  // The sign-in: the maker's page opens in the phone's browser and comes back to the program's own listener on this same machine.
+  const accounts = {};
+  for (const provider of PROVIDERS) {
+    const added = await call('accounts.add', { provider, label: `${provider} on the phone` });
+    const page = new URL(added.signInUrl ?? 'http://none');
+    const back = new URL(page.searchParams.get('redirect_uri') ?? 'http://none');
+    need(['127.0.0.1', 'localhost'].includes(back.hostname), `${provider}'s page does not come back to this machine but to ${back.host}; answer: ${Object.keys(added).join(', ')}`);
+    const heard = await until(() => fetch(`http://127.0.0.1:${back.port}/autark-looks`, { redirect: 'manual' }), Boolean, `${provider}'s listener`, 30_000);
+    log(`${provider}: the page ${page.host}${page.pathname} comes back to ${back.host}${back.pathname}, where its program answers (${heard.status}); confirm on the page: ${added.confirm === true}`);
+    const row = (await call('accounts.list')).find((one) => one.id === (added.id ?? added.account?.id) || one.label === `${provider} on the phone`);
+    need(row?.home, `${provider}: no account with a home of its own: ${JSON.stringify(Object.keys(row ?? {}))}`);
+    accounts[provider] = row.id;
+    // Instead of a person who signs in: this account runs on a gateway, and that is the stand-in.
+    if (provider === 'claude') writeFileSync(path.join(row.home, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_BASE_URL: at, ANTHROPIC_AUTH_TOKEN: 'stand-in' } }));
+    else writeFileSync(path.join(row.home, 'config.toml'), `model_provider = "standin"\n\n[model_providers.standin]\nname = "Stand-in"\nbase_url = "${at}/v1"\nwire_api = "responses"\nrequires_openai_auth = false\n`);
+    const waiting = under(running.child.pid).filter((one) => /\blogin\b/.test(one.args));
+    need(waiting.length > 0, `${provider}: no sign-in is running`);
+    for (const one of waiting) { try { process.kill(one.pid, 'SIGTERM'); } catch { /* it went with its parent */ } }
+    await until(async () => (await call('accounts.list')).find((one) => one.id === row.id), (one) => one?.state === 'ok', `${provider}'s account to be ready`);
+  }
+  const models = (await call('models.list', { refresh: true })).filter((one) => one.available !== false);
+  log(`models: ${models.map((one) => one.id).join(', ')}`);
+
+  const agents = await call('agents.list'), manager = agents.find((agent) => agent.template === 'manager');
+  const chats = {};
+  /** One line of the person to that agent, until its last answer. */
+  async function turn(provider, tag, agent, meanwhile = async () => {}) {
+    const dir = path.join(work, tag); mkdirSync(dir, { recursive: true });
+    const chat = chats[tag] = (await call('chats.create', { title: tag, agentIds: [agent.id] })).id;
+    const began = Date.now();
+    await call('messages.send', { conversationId: chat, body: `Write hello.sh, commit it with git, run it and read its result. CHAT=${chat} WORKDIR=${dir} TAG=${tag}` });
+    for (;;) {
+      await sleep(500);
+      await meanwhile();
+      const messages = await call('messages.list', { conversationId: chat, limit: 50 });
+      const last = messages.findLast((message) => message.authorId === agent.id && message.state === 'final' && message.kind === 'text');
+      if (last) { log(`${tag} answered after ${((Date.now() - began) / 1000).toFixed(1)} s: ${clip(last.body)}`); return { dir, body: last.body }; }
+      if (Date.now() - began > LIMIT) throw new Error(`${tag}: no answer within ${LIMIT / 1000} s; messages: ${clip(JSON.stringify(messages.map(({ kind, state, body }) => ({ kind, state, body }))), 2500)}`);
+    }
+  }
+  const team = {};
+  for (const provider of PROVIDERS) {
+    const pin = models.find((one) => one.provider === provider)?.id;
+    need(pin, `${provider} has no model`);
+    team[provider] = await call('agents.create', { name: `On ${provider}`, managerId: manager.id, mode: 'general' });
+    await call('agents.update', { id: team[provider].id, patch: { modelPolicy: { pin, account: accounts[provider] } } });
+  }
+  let peak = {};
+  const watch = setInterval(() => { const now = memory(running.child.pid); if (now?.rssMb > (peak.rssMb ?? 0)) peak = now; }, 700);
+  const ended = await Promise.all(PROVIDERS.map((provider) => turn(provider, provider, team[provider])));
+  clearInterval(watch);
+  for (const provider of PROVIDERS) log(`${provider} was offered: ${clip((model.seen.tools[provider] ?? []).join(' '), 1600)}`);
+  // What the turns left, read past the runtime.
+  for (const [n, { dir, body }] of ended.entries()) {
+    const tag = PROVIDERS[n];
+    need(/^DONE after \d+ tool calls/.test(body), `the turn on ${tag} did not go through its steps: ${clip(body)}`);
+    if (tag === 'codex') need(existsSync(path.join(dir, 'note.md')), 'the file of Codex\'s own patch tool is missing');
+    const result = readFileSync(path.join(dir, 'result.txt'), 'utf8').trim(), commits = execFileSync('git', ['-c', 'safe.directory=*', '-C', dir, 'log', '--format=%h %an: %s'], { encoding: 'utf8' }).trim();
+    log(`on disk ${dir}: result.txt = "${result}"; git log = "${commits}"`);
+    need(result.endsWith(`written by an agent on ${tag}`) && commits.includes(`By ${tag} on the phone`), `the files or the commit of ${tag} are missing`);
+  }
+  log(`both at once: ${JSON.stringify(peak)} at the peak`);
+
+  // Secure mode: Codex runs without its sandbox here, so every command it does not know as harmless must come to the person first.
+  const { security } = await call('settings.get');
+  await call('settings.update', { security: { ...security, mode: 'secure', commands: 'ask' } });
+  const asked = [];
+  const gate = await turn('codex', 'gate', team.codex, async () => {
+    for (const request of await call('security.requests')) {
+      if (asked.some((one) => one.id === request.id)) continue;
+      const answer = /declined\.txt/.test(request.detail) ? 'decline' : 'once';
+      const there = existsSync(path.join(work, 'gate', answer === 'once' ? 'allowed.txt' : 'declined.txt'));
+      asked.push({ id: request.id, answer, there });
+      log(`Secure mode asks (${request.capability}): ${clip(request.sentence, 160)} -> ${answer}`);
+      await call('security.answer', { id: request.id, answer });
+    }
+  });
+  need(asked.length === 2 && asked.map((one) => one.answer).join() === 'once,decline', `asked ${JSON.stringify(asked)} instead of once for each of the two commands`);
+  need(asked.every((one) => !one.there), 'a command had run before the person answered');
+  need(existsSync(path.join(gate.dir, 'allowed.txt')) && !existsSync(path.join(gate.dir, 'declined.txt')), 'the allowed command did not run, or the declined one did');
+  need(/^DONE after 2 tool calls/.test(gate.body), `the turn in Secure mode: ${clip(gate.body)}`);
+  log('PASS: Claude Code and Codex, fetched on request, worked side by side here; in Secure mode Codex ran only what was allowed');
+}
+
+let code = 0;
+try { await main(); } catch (error) {
+  code = 1;
+  log(`FAIL: ${error.stack ?? error}`);
+  console.log(`--- the runtime's last lines\n${running?.stderr().slice(-7000) ?? ''}`);
+}
+running?.child.stdin?.end();
+await Promise.race([stopped(), sleep(20_000)]);
+if (running?.child.exitCode === null) running.child.kill('SIGKILL');
+model.close();
+rmSync(path.join(data, 'programs'), { recursive: true, force: true }); // 700 MB nobody needs again
+process.exit(code);
