@@ -22,7 +22,7 @@ export const SPLIT_TERMINAL: readonly SplitStatus[] = ['done', 'failed', 'stoppe
 /** KI-Runde 17.11.2026: a brief holds 12,000 characters – a fresh part knows only its brief, and briefs near 4,000 were squeezed.
  *  Owner 07.12.2026 ("Machen wir mal 100, dem Maximum"): a group holds up to 100 parts, and all of them start at once
  *  (PARTS_AT_ONCE). */
-export const SPLIT_LIMITS = { partsPerCall: 100, activeGroupsPerAgent: 3, attempts: 2,
+export const SPLIT_LIMITS = { partsPerCall: 100, attempts: 2,
   resultChars: 24_000, briefChars: 12_000, titleChars: 80, goalChars: 400, returnsChars: 400 } as const;
 
 /**
@@ -33,7 +33,10 @@ export const SPLIT_LIMITS = { partsPerCall: 100, activeGroupsPerAgent: 3, attemp
  */
 export const PARTS_AT_ONCE: number = SPLIT_LIMITS.partsPerCall;
 
-/** At most this many groups an agent's own turn shows in "My parts" and reads for "My parts said" (SPLIT_LIMITS.activeGroupsPerAgent keeps an agent there anyway). */
+/**
+ * This many groups an agent's own turn shows part by part in "My parts"; the others stand there with one line each. 22.12.2026 (2.1.119): no limit on groups at work – three groups, each kept open by its last
+ * part, held ten jobs back; what a PC carries are running parts, and PARTS_AT_ONCE bounds those across all groups.
+ */
 export const ACTIVE_SHOWN = 3;
 
 /** One part as the agent asks for it (agents.split input). B-083: `temperature` (0..2) like model and effort – engines that take one send it. */
