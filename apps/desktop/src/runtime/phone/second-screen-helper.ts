@@ -44,8 +44,8 @@ export class PhoneDisplay {
   private readonly calls: PendingCalls<DisplayOp>;
   private rest = '';
   private said = '';
-  /** What the helper tried before it refused: way, flags, screen group, Android and One UI. */
-  private refusedWith: unknown;
+  /** What the helper tried and got: way, flags, screen group, Android and One UI. */
+  facts: unknown;
   private closed = false;
 
   private constructor(deps: DisplayDeps) {
@@ -72,12 +72,12 @@ export class PhoneDisplay {
     const display = new PhoneDisplay(deps);
     try {
       const { width, height, facts } = await display.call<{ width: number; height: number; facts?: unknown }>('start', { ...options });
-      deps.log.info('second screen open', { facts });
+      display.facts = facts;
       display.width = width;
       display.height = height;
       return display;
     } catch (error) {
-      deps.log.warn('second screen did not open', { error, facts: display.refusedWith, said: display.said.slice(-500) });
+      deps.log.warn('second screen did not open', { error, facts: display.facts, said: display.said.slice(-500) });
       display.close();
       throw error;
     }
@@ -125,7 +125,7 @@ export class PhoneDisplay {
     if (typeof message.id !== 'number') return;
     if (message.error === undefined) { this.calls.answer(message.id, message); return; }
     const code = String(message.code ?? '');
-    this.refusedWith = message.facts;
+    if (message.facts !== undefined) this.facts = message.facts;
     this.calls.refuse(message.id, new WorkforceError(CODES[code] ?? 'unavailable', String(message.error).slice(0, 500), code === 'unsupported' ? { details: { unsupported: true } } : {}));
   }
 }

@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { AdbPhone, type ExecResult } from '../../../src/runtime/phone/adb.ts';
 import { parseAdbState, parseFrontApp } from '../../../src/runtime/phone/adb-state.ts';
@@ -60,8 +60,9 @@ function rig(options: { sdk?: number; link?: () => PhoneAdbLink; answer?: (op: s
     };
   });
   const supervisor = testSupervisor(spawn);
+  const log = new MemoryLogger();
   const screens = secondScreens({
-    phones, jar: JAR, log: new MemoryLogger(), now: () => at.now,
+    phones, jar: JAR, log, now: () => at.now,
     adb: { startDisplay: async () => {
       starts++;
       const sdk = options.sdk ?? 34;
@@ -72,7 +73,7 @@ function rig(options: { sdk?: number; link?: () => PhoneAdbLink; answer?: (op: s
   });
   const asked = (helper = helpers.at(-1)!) => (helper.lines as Told[]).map((line) => String(line.op));
   return {
-    phone: screens.phone, stop: screens.stop, person, helpers, asked, at,
+    phone: screens.phone, stop: screens.stop, person, helpers, asked, at, log,
     starts: () => starts,
     idle: () => { const wait = waits.find((item) => item.ms === 10 * 60_000); assert.ok(wait, 'an open second screen waits for its idle end'); wait.fn(); },
     run: (id: string, status: string) => { for (const listener of listeners) listener({ id, status }); },
@@ -153,6 +154,32 @@ test('a helper that does not start is left alone for five minutes, then tried ag
   assert.equal((await h.phone.open(undefined, { package: 'com.maps' }, CLARA) as { screen: string }).screen, 'main');
   h.at.now = 5 * 60_000 + 1;
   assert.equal((await h.phone.open(undefined, { package: 'com.maps' }, CLARA) as { screen: string }).screen, 'second');
+});
+
+test('a phone that gives no safe second screen: the answer says what lacks, the log what was tried, and after five minutes it is asked again', async () => {
+  const facts = { sdk: 37, oneUi: '9.0', way: 'none', plain: { flags: 1, group: 0, ms: 1000 }, deviceError: 'no role' };
+  let safe = false;
+  const h = rig({ answer: (op) => op !== 'start' ? undefined : safe ? { display: 7, width: 1080, height: 2400, facts: { ...facts, way: 'device' } }
+    : { error: 'This phone gives a second screen without a screen group of its own.', code: 'unsupported', facts } });
+  const first = await h.phone.open(undefined, { package: 'com.maps' }, CLARA) as { screen: string; why: string };
+  assert.equal(first.screen, 'main');
+  assert.equal(first.why, 'This phone gives a second screen without a screen group of its own.');
+  assert.deepEqual(h.log.entries.find((entry) => entry.message === 'second screen did not open')?.data?.facts, facts);
+  safe = true; // an update of the phone, or an answer that came too early
+  h.at.now = 5 * 60_000 - 1;
+  assert.equal((await h.phone.open(undefined, { package: 'com.maps' }, CLARA) as { screen: string }).screen, 'main');
+  assert.equal(h.starts(), 1, 'not asked again at every step');
+  h.at.now = 5 * 60_000 + 1;
+  assert.equal((await h.phone.open(undefined, { package: 'com.maps' }, CLARA) as { screen: string }).screen, 'second');
+  assert.deepEqual(h.log.entries.find((entry) => entry.message === 'second screen open')?.data?.facts, { ...facts, way: 'device' });
+});
+
+test('an app that does not let itself be used on a second screen: the agent hears it, and nothing goes to the person\'s', async () => {
+  const words = 'This app does not let itself be used on a second screen. phone.open with screen "main" opens it in front of the person.';
+  const h = rig({ answer: (op) => op === 'open' ? { error: words, code: 'unavailable' } : undefined });
+  await assert.rejects(h.phone.open(undefined, { package: 'com.bank' }, CLARA), refused('unavailable', /does not let itself be used on a second screen.*screen "main"/));
+  assert.deepEqual(h.person, []);
+  assert.equal(h.helpers[0].stdin.writableEnded, true, 'a screen made for nothing goes again');
 });
 
 test('the cable comes out: the next step that acts is refused instead of landing in front of the person', async () => {
