@@ -32,6 +32,10 @@ public interface WakeWord {
     int LEAD = 5;
     /** The name in at most this many words ("auto ark", "oh tar"). */
     int NAME_WORDS = 3;
+    /** How far the first words may sound off "hey autark" (soundOff). At 6 none of the 56 wrong wakes in 15 hours of speech
+     *  and music got through, and 44 of 71,600 beginnings cut from read sentences would have; at 7 it was one and 270. */
+    int SOUND_OFF = 6;
+    String VOWELS = "aeo";
 
     /** `text` without the "Hey Autark" near its start, and what came before it; as it is when the words are not there. The
      *  words were heard already (WordEar), so the name may be three letters off. */
@@ -46,7 +50,7 @@ public interface WakeWord {
     }
 
     /** The same when the take's first seconds were heard on their own before (`checked`, their text; null: not yet): two
-     *  hearings of one sound differ, and a text that lost the words ("Hier au da, ruft Thomas an.") is cut where the first
+     *  hearings of one sound differ, and a text that lost the words ("Hier oben, ruft Thomas an.") is cut where the first
      *  one goes on behind them ("He, autark, ruft Thomas an."). */
     static String after(String text, String checked) {
         int end = checked == null || wordsEnd(text) >= 0 ? -1 : wordsEnd(checked);
@@ -86,8 +90,54 @@ public interface WakeWord {
             int end = wordsEnd(plain, word.start(), n == 0);
             if (end >= 0) return end;
         }
-        return -1;
+        return soundEnd(plain);
     }
+
+    /** Where the words end by the sound of the text's first words taken together, -1 when that is another sound. A hearing
+     *  that knows no Autark writes some real words for it, and seldom the greeting ("Ihr Otak", "Geotac", "E Attack, ruf …"):
+     *  by the letters more than half of the real calls were thrown away (22.12.2026, 1,086 in computer voices), by the sound a
+     *  quarter. Only at the very start: a sentence the ear mistook for the words comes from its middle. */
+    private static int soundEnd(String plain) {
+        Matcher word = WORD.matcher(plain);
+        StringBuilder said = new StringBuilder();
+        int best = SOUND_OFF + 1, end = -1;
+        for (int n = 0, from = 0; n <= NAME_WORDS && word.find(from); n++) {
+            if (n > 1 && stopBetween(plain, from, word.start())) break;
+            from = word.end();
+            int off = soundOff(sound(said.append(word.group()).toString()));
+            if (off < best) { best = off; end = from; }
+        }
+        return end;
+    }
+
+    /** `word` as it sounds, in either language: one letter per sound, a, e and o for all vowels, no h. */
+    private static String sound(String word) {
+        return word.replaceAll("que?$", "k").replace("sch", "s").replaceAll("ch|ck|qu|[cqgx]", "k").replaceAll("th|dt|d", "t").replace("ph", "f").replace("h", "")
+                .replaceAll("au|aw|ou|ow|oa|oo|u", "o").replaceAll("ei|ey|ay|ai|ee|ie|ea(?!r)|[iy]", "e").replaceAll("(.)\\1+", "$1");
+    }
+
+    /** How far a sound is off "hey autark": what hearings mix up or drop (r, l, a for o) counts little, the t and the k much. */
+    private static int soundOff(String sound) {
+        String name = "eotark";
+        int[] row = new int[name.length() + 1];
+        for (int j = 1; j <= name.length(); j++) row[j] = row[j - 1] + weight(name.charAt(j - 1));
+        for (int i = 0; i < sound.length(); i++) {
+            char c = sound.charAt(i);
+            int corner = row[0];
+            row[0] += weight(c);
+            for (int j = 1; j <= name.length(); j++) {
+                int up = row[j];
+                char other = name.charAt(j - 1);
+                int swap = c == other ? 0 : "ao".indexOf(c) >= 0 && "ao".indexOf(other) >= 0 ? 1 : VOWELS.indexOf(c) >= 0 == VOWELS.indexOf(other) >= 0 ? 3 : 7;
+                row[j] = Math.min(Math.min(up + weight(c), row[j - 1] + weight(other)), corner + swap);
+                corner = up;
+            }
+        }
+        return row[name.length()];
+    }
+
+    /** What one sound too many or too few counts. */
+    private static int weight(char sound) { return sound == 'r' || sound == 'l' ? 1 : VOWELS.indexOf(sound) >= 0 ? 3 : 4; }
 
     /** The words starting at `start`, where they end, or -1; a name without its greeting counts only as the first word. */
     private static int wordsEnd(CharSequence plain, int start, boolean first) {
