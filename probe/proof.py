@@ -3,7 +3,8 @@ import base64, json, os, re, subprocess, sys, threading, time, traceback, queue
 
 OUT = 'out-proof'
 os.makedirs(OUT, exist_ok=True)
-JAR = 'autark-display.jar'
+JAR = 'host/apps/desktop/resources/phone-display/autark-display.jar'
+SHARED = os.environ.get('SEPARATE') == 'on'  # Android keeps every plain virtual display in the person's screen group
 REMOTE = '/data/local/tmp/proof-of-autark-display.jar'
 MAIN = 'com.teydra.autark.display.PhoneDisplay'
 PIN = '1234'
@@ -165,13 +166,18 @@ def unlock():
     return not locked()
 
 
+def pairings(address='02:41:55:'):
+    """The phone's companion pairings with this address (the helper's own by default)."""
+    return sorted(set(l.strip()[:200] for l in (sh('dumpsys companiondevice') + sh('cmd companiondevice list 0')).splitlines() if address in l.lower() and 'id=' in l.lower()))
+
+
 def keyguard(): return bool(re.search(r'^\s*(showing=true|mIsShowing=true)', sh('dumpsys window policy'), re.M))
 
 
-ROUND = ('4 ', '5f', '10', '11')
+ROUND = os.environ.get('ROUND', 'all').split(',')
 def scenario(name):
     def wrap(f):
-        if not name.startswith(ROUND): return f
+        if ROUND == ['all'] and name.startswith('11 ') or ROUND != ['all'] and name.split()[0] not in ROUND: return f
         print(f'\n=== {name}', flush=True); results.append(f'=== {name}')
         t = time.time()
         try: f()
@@ -187,7 +193,7 @@ def scenario(name):
 sdk = int(sh('getprop ro.build.version.sdk'))
 note('phone', sh('getprop ro.build.fingerprint').strip()); note('sdk', sdk); note('id', sh('id').strip()); note('size', sh('wm size; wm density').strip())
 adb('push', JAR, REMOTE); sh(f'chmod 444 {REMOTE}')
-for a in ('person', 'agent', 'single', 'secure', 'fixed', 'door', 'stray', 'over'): note(a, adb('install', '-r', '-g', f'probe/out/{a}.apk').strip()[-60:])
+for a in ('person', 'agent', 'single', 'secure', 'fixed', 'door', 'stray', 'over', 'remote'): note(a, adb('install', '-r', '-g', f'probe/out/{a}.apk').strip()[-60:])
 sh('settings put secure show_ime_with_hard_keyboard 1; settings put system screen_off_timeout 1800000; svc power stayon false; cmd battery unplug; for k in window_animation_scale transition_animation_scale animator_duration_scale; do settings put global $k 0; done')
 sh('echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome')
 
@@ -500,7 +506,42 @@ def s11():
     check('after five quiet minutes it is still there', h.p.poll() is None); h.timed('state'); t = time.time()
     while h.p.poll() is None and time.time() - t < 780: time.sleep(5)
     took = time.time() - t; check('it ends eleven minutes after the last request, with stdin still open', h.p.poll() is not None and 640 < took < 700, f'{took:.0f}s, exit {h.p.poll()}')
+    check('its pairing is gone', not pairings(), pairings())
     time.sleep(2); left = sh('dumpsys power'); check('its wake lock is gone', 'autark:second-screen' not in re.sub(r'(?s)Wake Lock Log.*?\n\n', '', left)); check('its display is gone', len(tasks_on()) == 1, tasks_on())
+
+
+def rights():
+    """What the shell may do and which companion roles are held by whom."""
+    text = sh('dumpsys package com.android.shell'); granted = sorted(set(re.findall(r'(\S+): granted=true', text)))
+    held = {r: sh(f'cmd role get-role-holders --user 0 android.app.role.COMPANION_DEVICE_{r}').strip()[:120] for r in ('VIRTUAL_DEVICE', 'APP_STREAMING', 'NEARBY_DEVICE_STREAMING')}
+    return granted, held
+
+
+def notices(): return sorted(set(re.findall(r'NotificationRecord\(\S+ pkg=(\S+)', sh('dumpsys notification --noredact'))))
+
+
+@scenario('12 a screen group of its own, whichever way the phone has')
+def s12():
+    unlock(); launch('person'); note('flag', grep('dumpsys display', r'separate_timeouts')[0]); before, held = rights(); seen = notices(); note('roles before', held)
+    note('a pairing of somebody else', sh('cmd companiondevice associate 0 com.android.shell 02:00:00:00:00:77').strip()[:200]); time.sleep(1); note('pairings', pairings('02:00:00:00:00:77'))
+    t = time.time(); h = Helper(); took = time.time() - t; facts = h.info.get('facts') or {}; d = h.info.get('display'); note('facts', json.dumps(facts))
+    check('the second screen opens', h.info.get('ok') is True, h.info)
+    check('the way fits the phone', facts.get('way') == ('device' if SHARED else 'plain'), facts); check('it opens within ten seconds', took < 10, f'{took:.1f}s')
+    check('its group is not the person\'s', (facts.get(facts.get('way')) or {}).get('group', 0) > 0, facts)
+    check('paired only when needed', len(pairings()) == (1 if SHARED else 0), pairings()); shot('12a-person-sees'); note('new notices', [n for n in notices() if n not in seen]); during, now = rights(); note('rights more meanwhile', [r for r in during if r not in before]); note('roles meanwhile', now)
+    h.timed('open', package='com.autark.probe.agent'); time.sleep(1); h.tap_id('field'); h.timed('type', text='way one'); check('an app works there', 'way one' in h.tree('12b-tree')); h.shot('12b-screen')
+    a = h.timed('open', package='com.autark.probe.remote'); time.sleep(1); note('after it', h.timed('state')); h.shot('12c-remote')
+    if SHARED: check('an app that refuses such screens is told', a.get('code') == 'unavailable' and 'screen "main"' in a.get('error', ''), a)
+    else: check('such an app opens on a plain screen', a.get('opened') == 'com.autark.probe.remote', a)
+    a = h.timed('open', package='com.autark.probe.agent'); check('the next app opens after it', a.get('opened') == 'com.autark.probe.agent', a); time.sleep(1); check('as it was left', 'way one' in h.tree())
+    b = Helper(); check('a second helper beside it', b.info.get('ok') is True, b.info); check('each has its own pairing', len(pairings()) == (2 if SHARED else 0), pairings())
+    b.timed('open', package='com.autark.probe.fixed'); time.sleep(1); check('the first goes on', 'way one' in h.tree()); b.stop(); time.sleep(1); check('and also after the other ended', 'way one' in h.tree()); check('one pairing left', len(pairings()) == (1 if SHARED else 0), pairings())
+    pids = sh(f'pgrep -f {MAIN}').split(); note('killed', sh('kill -9 ' + ' '.join(pids))); time.sleep(3); note('pairings after the kill', pairings()); check('no display is left of a killed helper', len(tasks_on()) == 1, tasks_on())
+    c = Helper(); check('the next one opens', c.info.get('ok') is True, c.info); check('and took back what the killed one left', len(pairings()) == (1 if SHARED else 0), pairings()); c.stop(); time.sleep(2)
+    check('no pairing after the end', not pairings(), pairings()); check('the other pairing is untouched', len(pairings('02:00:00:00:00:77')) == 1 or sdk < 34, pairings('02:00:00:00:00:77'))
+    after, left = rights(); note('roles after', left); check('the shell lost no right', not [r for r in before if r not in after], [r for r in before if r not in after]); note('rights it kept', [r for r in after if r not in before])
+    sh('cmd companiondevice disassociate 0 com.android.shell 02:00:00:00:00:77; cmd companiondevice disassociate 0 com.android.shell --mac-address 02:00:00:00:00:77')
+    check('the person\'s app is still in front', 'probe.person' in front0(), front0())
 
 
 print('\n\n######## SUMMARY'); [print(l) for l in results if '===' in l or '[PASS]' in l or '[FAIL]' in l or '[CRASH]' in l]

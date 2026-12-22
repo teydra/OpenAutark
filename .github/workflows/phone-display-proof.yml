@@ -14,12 +14,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: ['34', '36', 'newest']
+        include:
+          - { name: '34', api: '34', separate: 'off', round: 'all' }
+          - { name: '36', api: '36', separate: 'off', round: 'all' }
+          - { name: newest-plain, api: newest, separate: 'off', round: 'all' }
+          - { name: newest-shared, api: newest, separate: 'on', round: 'all' }
+          - { name: newest-shared-end, api: newest, separate: 'on', round: '11,12' }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: builder/phone-virtual-display
+          ref: builder/second-screen-group
           path: host
           sparse-checkout: apps/desktop
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -32,6 +37,7 @@ jobs:
       - name: Emulator
         env:
           API: ${{ matrix.api }}
+          SEPARATE: ${{ matrix.separate }}
         run: |
           set -x
           export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
@@ -47,10 +53,22 @@ jobs:
           timeout 300 adb wait-for-device
           for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
           sleep 20; adb shell getprop ro.build.fingerprint
+          if [ "$SEPARATE" = on ]; then
+            # What the Galaxy S23 Ultra shows with Android 17: every virtual display lands in the person's own screen group.
+            adb root; sleep 3; adb wait-for-device
+            adb shell setprop persist.sys.com.android.server.display.feature.flags.separate_timeouts-override true
+            adb reboot; sleep 10; timeout 300 adb wait-for-device
+            for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
+            sleep 20; adb unroot || true; sleep 3; adb wait-for-device; adb shell id
+          fi
+          adb shell dumpsys display | grep -i separate_timeouts || true
       - name: Probe apps
         run: bash probe/build.sh
       - name: Proof
         timeout-minutes: 45
+        env:
+          SEPARATE: ${{ matrix.separate }}
+          ROUND: ${{ matrix.round }}
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           adb logcat -G 8M; python3 probe/proof.py
@@ -59,6 +77,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: proof-${{ matrix.api }}
+          name: proof-${{ matrix.name }}
           path: out-proof
           retention-days: 7
