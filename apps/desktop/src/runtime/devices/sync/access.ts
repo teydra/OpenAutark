@@ -19,6 +19,7 @@
 import { sameSecurity } from '../../../shared/model/security-settings.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { DeviceEntry, UserEntry } from '../../numbers/types.ts';
+import { saysRemoved } from '../../company/rules.ts';
 import { asPerson, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirMaker, type StatusMove } from './employee.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
@@ -164,6 +165,7 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
   const n = Number(wire.id);
   const before = wire.k === 'users' ? numbers?.user(n) : numbers?.device(n);
   if (!before) return Boolean(wire.s) && (wire.k !== 'users' || wire.s!.role === 'member');
+  if (wire.k === 'devices' && wire.s && phoneLeft(before as DeviceEntry, wire.s, from)) return true;
   if (wire.k !== 'devices' || n !== from.device.n || !wire.s) return false;
   // Whose it is travels on its own (kinds/assigned.ts) and stays as it is here. Agents off (commOnly) is the switch of the
   // person at that PC (comm-only.ts). A row refused for it would leave every CEO's PC without it, and that PC with a newer row
@@ -179,6 +181,16 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
   // the CEO's word. Its version made by the member's PC itself (its first word) stays against it: a member never changes its own.
   const securityKept = security === undefined || held === undefined || sameSecurity(security, held) || (ceo(self.user) && madeByCeo(s, heldBy()));
   return securityKept && JSON.stringify(Object.entries(rest).sort()) === JSON.stringify(Object.entries(kept).sort());
+}
+
+/**
+ * 22.12.2026 (1.6.1): a member's device says that a phone of the same member left – paired again there, or forgotten on the
+ * phone – and nothing else of its row. Whose phone it is says the row held here, never the one that came.
+ */
+function phoneLeft(before: DeviceEntry, came: State, from: Peer): boolean {
+  if (typeof came.removedAt !== 'number' || !(came.removedAt > 0) || before.kind !== 'phone' || !saysRemoved(from.user, before)) return false;
+  const rest = ({ removedAt: _left, user: _user, securityAt: _at, ...row }: State) => JSON.stringify(Object.entries(row).sort());
+  return rest(came) === rest(JSON.parse(JSON.stringify(before)) as State);
 }
 
 /** Whether the device `id` (as a sync line names who made it) is a CEO user's. */

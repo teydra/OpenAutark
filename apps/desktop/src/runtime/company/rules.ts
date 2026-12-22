@@ -62,6 +62,14 @@ export function mayRemove(numbers: Numbers, by: string): string | undefined {
   return isCeoDevice(numbers, by) ? undefined : 'Only a device of a CEO removes devices.';
 }
 
+/**
+ * Whether a device of `user` says by the sync that `device` left (22.12.2026, 1.6.1): a CEO user's device of every one, a
+ * member's device only of that member's own phones – what it may add (mayAccept) it may also end. Signed for all is only a
+ * CEO's removal (mayRemove).
+ */
+export const saysRemoved = (user: UserEntry | undefined, device: Pick<DeviceEntry, 'kind' | 'user'>): boolean =>
+  user !== undefined && user.status !== 'removed' && (isCeo(user) || (device.kind === 'phone' && device.user === user.n));
+
 /** A refusal, or undefined: the device `by` may change roles or managers of existing users, or the Company ID. */
 export function mayLead(numbers: Numbers, by: string): string | undefined {
   return isCeoDevice(numbers, by) ? undefined : 'Only a device of a CEO changes this.';

@@ -159,9 +159,10 @@ export class PwaService {
    * `personId` (an employee's phone, picked on Accept) its row carries the person; without one it is my own phone –
    * unless `user` (whose the Accept said it is) names another user: on a member's device a new member's phone carries no
    * person, its number goes to that user (devices/repo.ts upsert). An earlier pairing of the same key here ends, so one
-   * phone never holds two accesses.
+   * phone never holds two accesses. `old`: the earlier rows it takes the place of – they still stand, and whoever accepted
+   * it ends them for the whole company once the phone has its grant (remote/accept.ts, devices/removals.ts endEverywhere).
    */
-  pairPhone(input: { id: string; name: string; publicKey: string; personId?: string; user?: number; replace?: boolean }): { deviceId: string; person?: string } {
+  pairPhone(input: { id: string; name: string; publicKey: string; personId?: string; user?: number; replace?: boolean }): { deviceId: string; person?: string; old: string[] } {
     const key = fromB64url(input.publicKey);
     if (key.length !== 32) throw new WorkforceError('bad_request', 'Not a device key.');
     const fingerprint = fingerprintOf(key);
@@ -172,15 +173,16 @@ export class PwaService {
     const name = input.name.slice(0, 60) || 'Phone';
     const id = input.id;
     const earlier = this.devices.byFingerprint(fingerprint);
-    if (earlier && earlier.kind === 'phone' && earlier.id !== id) void this.revoke(earlier.id);
     // "Replace the old …" ticked on Accept: the older rows of this phone (same name, same person, not in use) end – found
     // again here, not taken from the request, so a row that was used meanwhile stays
-    if (input.replace) for (const old of oldTwins(this.devices.list({ kinds: ['phone'] }), name, person?.id, now, id)) void this.revoke(old.id);
+    const old = input.replace ? oldTwins(this.devices.list({ kinds: ['phone'] }), name, person?.id, now, id).map((row) => row.id).filter((row) => row !== earlier?.id) : [];
     const record = this.devices.upsert({
       id, name, kind: 'phone', role: 'client', fingerprint, publicKey: input.publicKey,
       addresses: [], caps: {}, status: 'online', self: false, pairedAt: now, lastSeenAt: now, ...(person ? { personId: person.id } : {}),
       ...(input.user !== undefined ? { user: input.user } : {}),
     });
+    // after the new row is stored: the key is in use by it, so nobody hears that this key left (devices/removals.ts)
+    if (earlier && earlier.kind === 'phone' && earlier.id !== id) void this.revoke(earlier.id);
     if (person) { // as people/service.ts admit: the person is in now
       const people = new PeopleRepo(this.deps.db);
       people.save({ ...person, status: 'active', joinedAt: person.joinedAt ?? now, updatedAt: now });
@@ -188,7 +190,7 @@ export class PwaService {
     }
     this.deps.bus.emit('device.upserted', publicDevice(record));
     void this.emit();
-    return { deviceId: id, ...(person ? { person: person.name } : {}) };
+    return { deviceId: id, ...(person ? { person: person.name } : {}), old };
   }
 
   /** Rows a phone named `name` that pairs now could replace (any person; the Accept row shows those of the picked person). */
@@ -232,10 +234,11 @@ export class PwaService {
     return scope;
   }
 
-  async revoke(deviceId: string, beforeDisconnect?: () => void): Promise<void> {
+  /** Ends a phone or browser here (`at`: devices/repo.ts end); that it left reaches the other PCs by the sync (devices/removals.ts). */
+  async revoke(deviceId: string, beforeDisconnect?: () => void, at?: number): Promise<void> {
     this.tokens.revokeDevice(deviceId);
     this.deps.push.removeDevice(deviceId);
-    const record = this.devices.patch(deviceId, { status: 'revoked', revokedAt: this.deps.clock.now() });
+    const record = this.devices.end(deviceId, at, this.deps.clock.now());
     // The token is dead. Queue a self-Forget reply before notifying the listeners that close its socket.
     // No yield between the reply and the revocation event: the socket cannot dispatch another request.
     try { beforeDisconnect?.(); } finally {

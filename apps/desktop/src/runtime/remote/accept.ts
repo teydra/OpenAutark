@@ -36,7 +36,9 @@ export interface AcceptDeps {
   /** Stores a PC with its key and dials it when it dials (devices/mesh.ts add); numbered as `user`'s device. */
   addPc(info: PeerInfo, row: { personId?: string; joinedAs?: 'employee' | 'colleague'; user: number }): void;
   /** Stores a phone with its key (pwa/service.ts pairPhone): mine, or that person's; numbered as `user`'s device. */
-  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string; user: number; replace?: boolean }): { deviceId: string };
+  addPhone?(input: { id: string; name: string; publicKey: string; personId?: string; user: number; replace?: boolean }): { deviceId: string; /** the earlier rows it takes the place of */ old?: string[] };
+  /** Ends these rows for the whole company; after the grant, whose length was measured with them (refuseTooLong). */
+  endPhones?(ids: string[]): void;
   /** Makes the person Accept named (people.save) and returns their id. */
   createPerson?(person: NewPerson): string;
   /** An employee's PC was accepted here: their person is in. */
@@ -76,17 +78,20 @@ export async function acceptDevice(deps: AcceptDeps, accepted: Accepted): Promis
   const relation = relationOf(numbers, self.user, user);
   let ref = info.id;
   let phone: { deviceId: string } | undefined;
+  let old: string[] = [];
   if (info.kind === 'pc') deps.addPc(peerInfoOf(info), { ...relation, user });
   else {
     if (!deps.addPhone) throw new WorkforceError('unavailable', 'Phones cannot be added on this device.');
     const added = deps.addPhone({ id: info.id, name: info.name, publicKey: info.pub, user, ...(relation.personId ? { personId: relation.personId } : {}), ...(accepted.replace ? { replace: true } : {}) });
     phone = { deviceId: added.deviceId };
+    old = added.old ?? [];
     ref = added.deviceId;
   }
   const entry = numbers.deviceByKey(info.pub); // the certificate names the stored user: only ever the one Accept named
   if (!entry || entry.removedAt !== undefined || entry.user !== user) throw new WorkforceError('conflict', 'This device is stored here under someone else. Remove it in Settings › Devices, then ask again.');
   if (info.kind === 'pc' && relation.personId) deps.joinedPc?.(relation.personId, { id: info.id, name: info.name }); // a phone's pairing marks it itself (pwa/service.ts)
   const grant = grantFor(deps, info.pub, ref);
+  if (old.length) deps.endPhones?.(old);
   deps.linked?.({
     title: `${info.name} is now in the company`,
     body: `${info.name} joined as ${owner.name}'s ${info.kind === 'pc' ? 'device' : 'phone'} (device ${(grant.me as { device: number }).device}). Remove it in Settings › Devices.`,

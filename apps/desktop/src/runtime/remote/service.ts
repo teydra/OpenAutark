@@ -228,7 +228,7 @@ export class RemoteService {
     return acceptDevice({
       db: deps.db, log: deps.log, company: deps.company, numbers: () => deps.numbers(),
       addPc: (info, row) => { deps.mesh.add(info, { side: 'inviter', ...row }); },
-      ...(deps.addPhone ? { addPhone: deps.addPhone } : {}), ...(deps.createPerson ? { createPerson: deps.createPerson } : {}), ...(deps.joinedPc ? { joinedPc: deps.joinedPc } : {}),
+      ...(deps.addPhone ? { addPhone: deps.addPhone } : {}), ...(deps.endPhones ? { endPhones: deps.endPhones } : {}), ...(deps.createPerson ? { createPerson: deps.createPerson } : {}), ...(deps.joinedPc ? { joinedPc: deps.joinedPc } : {}),
       companyName: () => deps.companyName(), ...(deps.linked ? { linked: deps.linked } : {}), terms: (ref) => deps.terms?.of(ref),
     }, accepted);
   }

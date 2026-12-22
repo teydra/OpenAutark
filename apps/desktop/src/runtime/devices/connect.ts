@@ -59,6 +59,7 @@ import { Courier } from './rendezvous/courier.ts';
 import { PhoneLinks, phoneScope } from './phones/index.ts';
 import { rtcStun } from './rendezvous/rtc.ts';
 import { DevicesRepo } from './repo.ts';
+import { endEverywhere, endRemoved } from './removals.ts';
 import { takeLists } from './sync/lists.ts';
 import { running } from './sync/pull.ts';
 import { meetingAddress } from './meeting-address.ts';
@@ -211,7 +212,9 @@ export function createDevices(input: DevicesInput): Devices {
   const post = (address: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }) =>
     address.startsWith(RELAY_PREFIX) && meeting ? meeting.post(address, body, options) : postJson(address, body, options);
   const notify = (view: RemoteIncoming) => s.notifications.notify(connectNotice(view));
-  const company = createCompany({ s, identity, mesh, setUp: () => isSetUp(s), removePhone: (deviceId) => { void pwa.revoke(deviceId); } });
+  // One that left is ended here: its access, its push address, its link (devices/removals.ts)
+  const endHere = (record: { id: string; kind: string }) => { if (record.kind === 'pc') mesh.revoke(record.id); else void pwa.revoke(record.id); };
+  const company = createCompany({ s, identity, mesh, setUp: () => isSetUp(s), removePhone: (deviceId, at) => { void pwa.revoke(deviceId, undefined, at); } });
   const remote = new RemoteService({
     db: s.db, identity, clock: s.clock, bus: s.bus, log: s.log, company, numbers: () => s.numbers, mesh, findable, post, responder, notify,
     trustAi: () => modeOf(s.security) === 'trust', // 2.1.82: in Secure mode an agent's Accept is refused here, also from a linked PC
@@ -219,7 +222,8 @@ export function createDevices(input: DevicesInput): Devices {
     lanOpen: () => peer?.state().status === 'open', linkingWindow: () => peer?.holdFor(LINKING_WINDOW_MS),
     handed: { code: () => (isSetUp(s) ? undefined : handedCode(s.host.app)), drop: () => dropHandedCode(s.host.app) },
     alreadyHere: (key) => alreadyHere(s.host.app, key), // CEO 21.12.2026: a company once per PC
-    addPhone: (phone) => pwa.pairPhone(phone), twins: (name) => pwa.twinsOf(name),
+    addPhone: (phone) => pwa.pairPhone(phone), endPhones: (ids) => endEverywhere(ids, { company, repo: devicesRepo, numbers: () => s.numbers, end: endHere, log: s.log }),
+    twins: (name) => pwa.twinsOf(name),
     linked: (note) => s.notifications.notify({ kind: 'important', ...note }),
     companyName: () => companyName(s),
     joinedCompany: (name, person) => joinedCompany(s, name, person), terms: { of: (ref) => new PersonTerms(s).of(ref), take: (ref, record) => { new PersonTerms(s).take(ref, record); } },
@@ -267,7 +271,7 @@ export function createDevices(input: DevicesInput): Devices {
   const offScopes = s.bus.on('numbers.changed', () => {
     if (rescoping) return;
     rescoping = true;
-    queueMicrotask(() => { rescoping = false; links.rescope(); });
+    queueMicrotask(() => { rescoping = false; endRemoved(devicesRepo, endHere); links.rescope(); });
   });
   // A phone's row says whether it is linked here (as a PC's does): the devices list shows it, and the sync hears it (device.upserted)
   const offLinks = links.onChange((deviceId, online) => {
