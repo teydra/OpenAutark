@@ -306,9 +306,9 @@ export class AppPhones implements PhoneDriver {
     return this.ask(this.pick(serial), 'files', args, { by: step?.by, signal: step?.signal }, limitMs ?? (cleanup ? 3_000 : begin ? 90_000 : undefined));
   }
 
-  /** phone.status / phone.logcat over the link (app-maintenance.ts): read-only, nothing shown on the phone; with a `job` the person's ✕ stops it and 'done' reaches the phone like for every step. */
-  maintainStep(serial: string | undefined, op: 'status' | 'logcat', args: Record<string, unknown>, step?: PhoneStepOptions): Promise<unknown> {
-    return this.ask(this.pick(serial), op, args, { signal: step?.signal, job: step?.job });
+  /** phone.status / phone.logcat over the link (app-maintenance.ts): read-only, nothing shown on the phone; let_through (prompt-over-adb.ts) names its agent, like the touches it is for; with a `job` the person's ✕ stops it and 'done' reaches the phone like for every step. */
+  maintainStep(serial: string | undefined, op: 'status' | 'logcat' | 'let_through', args: Record<string, unknown>, step?: PhoneStepOptions): Promise<unknown> {
+    return this.ask(this.pick(serial), op, args, { ...(op === 'let_through' ? { by: step?.by } : {}), signal: step?.signal, job: step?.job });
   }
 
   async notifyStep(serial: string | undefined, op: 'notifications' | 'notification_action', args: Record<string, unknown>, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }> {

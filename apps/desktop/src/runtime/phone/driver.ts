@@ -106,6 +106,20 @@ export interface PhoneSecondScreen {
   onSecond?(serial: string | undefined, step?: PhoneStepOptions): Promise<boolean>;
 }
 
+/** Who gets into Android's own unlock prompt over an app (prompt-over-adb.ts): the Autark app (`hidden`: this Android may keep it out all
+ *  the same), the phone's ADB link with the prompt as it shows there, or nobody and `why`. */
+export type PromptLook = { by: 'app'; hidden: boolean } | { by: 'adb'; width: number; height: number; nodes: PhoneNode[] } | { by: 'nobody'; why: string };
+/** What the app itself sees of the prompt: its field; its sheet without one, so Android keeps it out; or neither (a fingerprint's). */
+export type PromptSeen = 'field' | 'sheet' | 'nothing';
+/** One entry of a recording into that prompt. */
+export interface PromptEntry {
+  look(seen: PromptSeen): Promise<PromptLook>;
+  /** Enters it once on the screen a look showed. */
+  enter(input: PromptInput, screen: { width: number; height: number }): Promise<void>;
+  close(): void;
+}
+export interface PhonePromptLink { overPrompt?(serial: string, step?: PhoneStepOptions): PromptEntry }
+
 export interface PhoneStroke { t: number; d: number; points: Array<{ x: number; y: number }> }
 /** What the phone compares right before a replayed gesture: the size it was planned for. The package in front, the lock and
  *  the rotation only when named (a PC before 22.12.2026 names them). */

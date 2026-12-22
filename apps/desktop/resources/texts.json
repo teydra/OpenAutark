@@ -521,13 +521,12 @@
    ]
   },
   "skills/devices/input-recordings.md": {
-   "v": 5,
-   "sha256": "ff077d71e3404e2922ac067b8ed9609ad24817bde3b48b5b8853ebde25c9317f",
+   "v": 8,
+   "sha256": "9d212ccb7a8cca4282b66805a4c9730e2e7f83cb5f757902b5b09a3d8dff9d20",
    "minApp": "0.3.77",
    "uses": [
     "phone.act",
     "phone.record_input",
-    "phone.ui_tree",
     "secrets.save"
    ]
   },

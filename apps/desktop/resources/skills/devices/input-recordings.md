@@ -46,7 +46,10 @@ takes taps, a signature drawn with a finger. The person makes it once on their o
   read that and look at the screen before I go on.
 - Still locked, or the prompt still shows: the input was wrong or something kept it out. Android makes everyone wait after
   several wrong patterns, so I find out what was off before the next try, and after a second miss I tell the person in one
-  line. Android 17 keeps apps like Autark out of its prompt inside apps; there the person enters it themselves.
-- Android's prompt that opens with the fingerprint shows the pattern after its "Use pattern" button (`phone.ui_tree` reads it).
-- It works through the Autark app, not over ADB. Settings › Secrets shows each recording's log: who recorded or entered it,
+  line.
+- Since Android 17 the prompt inside apps keeps apps like Autark out. There Autark takes the phone's ADB link by itself, when it
+  has one beside the app (Full access in its Autark app, USB or wireless debugging; page adb); the call stays
+  the same. Without it nothing is touched and the answer says so: the person sets the link up once, or enters it themselves.
+- A prompt that opens with the fingerprint is taken to its pattern or PIN first, by its own button.
+- It needs the Autark app with phone use on; a phone on ADB alone takes no recording. Settings › Secrets shows each recording's log: who recorded or entered it,
   when, where, and how it went.
