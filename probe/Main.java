@@ -26,6 +26,7 @@ public final class Main extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (getPackageName().endsWith("over")) { setShowWhenLocked(true); setTurnScreenOn(true); }
         if (getPackageName().endsWith("secure")) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);

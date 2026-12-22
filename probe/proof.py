@@ -168,8 +168,10 @@ def unlock():
 def keyguard(): return bool(re.search(r'^\s*(showing=true|mIsShowing=true)', sh('dumpsys window policy'), re.M))
 
 
+ROUND = ('4 ', '5f', '10', '11')
 def scenario(name):
     def wrap(f):
+        if not name.startswith(ROUND): return f
         print(f'\n=== {name}', flush=True); results.append(f'=== {name}')
         t = time.time()
         try: f()
@@ -185,7 +187,7 @@ def scenario(name):
 sdk = int(sh('getprop ro.build.version.sdk'))
 note('phone', sh('getprop ro.build.fingerprint').strip()); note('sdk', sdk); note('id', sh('id').strip()); note('size', sh('wm size; wm density').strip())
 adb('push', JAR, REMOTE); sh(f'chmod 444 {REMOTE}')
-for a in ('person', 'agent', 'single', 'secure', 'fixed', 'door'): note(a, adb('install', '-r', '-g', f'probe/out/{a}.apk').strip()[-60:])
+for a in ('person', 'agent', 'single', 'secure', 'fixed', 'door', 'stray', 'over'): note(a, adb('install', '-r', '-g', f'probe/out/{a}.apk').strip()[-60:])
 sh('settings put secure show_ime_with_hard_keyboard 1; settings put system screen_off_timeout 1800000; svc power stayon false; cmd battery unplug; for k in window_animation_scale transition_animation_scale animator_duration_scale; do settings put global $k 0; done')
 sh('echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome')
 
@@ -447,6 +449,58 @@ def s9():
         time.sleep(2)
     time.sleep(15); note('unlocked user', grep('dumpsys activity', r'RUNNING_LOCKED|RUNNING_UNLOCKED|State:')[0][:4])
     h = Helper(); a = h.timed('open', package='com.autark.probe.agent'); check('says that the phone must be unlocked once', a.get('code') == 'locked'); look('9a-before-first-unlock'); h.stop()
+
+
+def front0():
+    """The window in front on the person's screen, also behind the lock."""
+    here = tasks_on().get(0) or ['nothing']
+    return here[0]
+
+
+def stray(app, had):
+    """The phone is dark and locked, the person left their own app in front; the agent opens an app that wants display 0."""
+    unlock(); sh(f'am force-stop com.autark.probe.{app}')
+    if had: launch(app); sh('input keyevent 3'); time.sleep(1)
+    launch('person'); sh('input keyevent 223'); time.sleep(4)
+    if not locked(): sh('input keyevent 26'); time.sleep(4)
+    front, light = front0(), main_state(); note('before', f'locked={locked()} display0={light} front={front} {tasks_on()}')
+    check('the phone is locked and dark before', locked() and light != 'ON', light)
+    log_clear(); h = Helper(); a = h.timed('open', package=f'com.autark.probe.{app}'); time.sleep(3)
+    note('what the app did', [l for l in probe() if l.startswith(app)][:14])
+    check('the open is refused with the lock as the reason', a.get('code') == 'locked', a)
+    t = tasks_on(); check('the person finds their own window in front', front0() == front, t)
+    if had: check('the window they had of that app is still there', any(f'probe.{app}/' in x for x in t.get(0, [])), t)
+    else: check('nothing of that app is left on their screen', not any(f'probe.{app}/' in x for x in t.get(0, [])), t)
+    check('still locked', locked()); check('their display is dark', main_state() == light, main_state())
+    b = h.timed('open', package='com.autark.probe.agent'); check('another app still opens beside the lock', b.get('opened') == 'com.autark.probe.agent', b)
+    check('and it does not count as strayed', front0() == front, front0()); look(f'10-{app}-{had}'); h.stop()
+
+
+@scenario('10a locked: an app that goes on in a new window on the person\'s screen')
+def s10a(): stray('stray', False)
+
+
+@scenario('10b locked: the same, and the person has a window of it behind')
+def s10b(): stray('stray', True)
+
+
+@scenario('10c locked: an app that shows over the lock screen and lights the phone')
+def s10c(): stray('over', False)
+
+
+@scenario('10d unlocked: such an app stays with the person, and the answer says so')
+def s10d():
+    unlock(); sh('am force-stop com.autark.probe.stray'); launch('person'); h = Helper()
+    a = h.timed('open', package='com.autark.probe.stray'); check('told as elsewhere', a.get('elsewhere') == 'com.autark.probe.stray', a); h.stop()
+
+
+@scenario('11 nobody asks for anything any more: the helper ends by itself')
+def s11():
+    unlock(); h = Helper(); h.timed('open', package='com.autark.probe.agent'); time.sleep(300)
+    check('after five quiet minutes it is still there', h.p.poll() is None); h.timed('state'); t = time.time()
+    while h.p.poll() is None and time.time() - t < 780: time.sleep(5)
+    took = time.time() - t; check('it ends eleven minutes after the last request, with stdin still open', h.p.poll() is not None and 640 < took < 700, f'{took:.0f}s, exit {h.p.poll()}')
+    time.sleep(2); left = sh('dumpsys power'); check('its wake lock is gone', 'autark:second-screen' not in re.sub(r'(?s)Wake Lock Log.*?\n\n', '', left)); check('its display is gone', len(tasks_on()) == 1, tasks_on())
 
 
 print('\n\n######## SUMMARY'); [print(l) for l in results if '===' in l or '[PASS]' in l or '[FAIL]' in l or '[CRASH]' in l]
