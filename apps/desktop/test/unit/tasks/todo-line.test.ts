@@ -10,6 +10,7 @@ import { createNumbers } from '../../../src/runtime/numbers/index.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { blockTodo } from '../../../src/runtime/tasks/block-todo.ts';
+import { postLine } from '../../../src/runtime/agents/chat-line.ts';
 import { postAsk } from '../../../src/runtime/tasks/human.ts';
 import { TaskOwnership } from '../../../src/runtime/tasks/ownership.ts';
 import { agent, harness } from '../chat/harness.ts';
@@ -100,6 +101,20 @@ test('an agent\'s new words for it stand in its line too, over the same buttons;
   assert.equal(body(ask.id), `They answer until 5 pm.\n\n${block}`);
   h.tasks.update(plain.id, { title: 'Printer!' }, HUMAN_ID);
   assert.equal(body(plain.id), '**Call the printer**\n\nThey answer until 5 pm.');
+});
+
+test('a line an agent wrote itself keeps its words, also when it asks again with the block of the to-do and changes the notes later', async () => {
+  const h = tool();
+  const ask = await h.make({ title: 'Which paper?', ask: { type: 'choice', question: 'Which paper?', options: ['Matt', 'Gloss'] } });
+  const first = ask.messageId!;
+  const block = h.chats.message(first)!.body.slice(h.chats.message(first)!.body.indexOf('```ui'));
+  const words = `I asked the printer: gloss costs 40 € more and takes until Friday.\n\n${block}`;
+  const { message } = await postLine(h.s, { agentId: 'ag_tom', runId: 'run_tom', to: ask.id, target: { conversationId: ask.id, taskRoom: true }, level: 'normal', body: words, files: [] });
+  assert.equal(h.tasks.get(ask.id)!.messageId, message.id, 'the to-do is asked in the newer line');
+  const out = await h.call('ag_tom', 'tasks.save', { id: ask.id, title: 'Which paper for the bags?', notes: 'They answer until 5 pm.' });
+  assert.equal(out.error, false, out.text);
+  assert.equal(h.chats.message(message.id)!.body, words);
+  assert.equal(h.chats.message(message.id)!.editedAt, undefined);
 });
 
 test('Done is the person\'s message in the chat and wakes the agent as one; a double tap and a second device change nothing', async (t) => {
