@@ -8,7 +8,9 @@
 // Never: depends on Android, connects, or changes the company list. Every read is fresh: several lists live on the same prefs.
 package com.teydralab.autark.android;
 
+import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.Json;
+import com.teydralab.autark.android.relay.LeaveHeard;
 import com.teydralab.autark.android.relay.Membership;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import java.util.ArrayList;
@@ -59,6 +61,12 @@ final class LeaveWishes {
             List<Map<String, Object>> rows = rows();
             for (Map<String, Object> row : rows) if (id.equals(row.get("id")) && !isTold(id)) { row.put("told", true); save(rows); return; }
         }
+    }
+
+    /** A PC carries a leave of that person and company already (Companies.leftBy): the wish for it is over. */
+    void carried(Map<String, Object> left) {
+        for (Wish wish : all()) if (LeaveHeard.carried(left, wish.paired.pcs, Crypto.ed25519Public(Crypto.fromB64url(wish.paired.seed)))) told(wish.id);
+        tidy(System.currentTimeMillis());
     }
 
     boolean isTold(String id) { Wish wish = find(id); return wish != null && wish.told; }

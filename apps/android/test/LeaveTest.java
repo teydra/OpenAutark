@@ -123,10 +123,23 @@ public final class LeaveTest {
         check(between(conn, "@Override public void closed()", ";").contains("channelEnded("), "a closed channel only ends the channel");
         check(link.contains("connection.onLeft(heard -> events.left(app, company, heard));"), "the link names its own company");
         check(main.contains("@Override public void left(android.content.Context app, String company, Runnable heard) { MAIN.post(() -> leftHeard(app, company, heard)); }"), "heard with a screen open and without one");
-        String heard = between(main, "private static void leftHeard(", "/** The person left `company` on all their devices");
+        String heard = between(main, "private static void leftHeard(", "/** Main thread: a PC of the company on screen still carries");
         check(heard.indexOf("owed.begin(") > 0 && heard.indexOf("owed.begin(") < heard.lastIndexOf("heard.run();") && heard.lastIndexOf("heard.run();") < heard.indexOf("MAIN.postDelayed("), "the journal holds the deletion, then the PC hears it, then it runs");
         check(heard.contains("if (name == null || company.equals(forgetting)) { heard.run(); return; }") && heard.contains("if (forgetting != null || owed.blocks(company) || !owed.begin(company, gone, rows.deviceIdOf(company))) return;"), "gone already: the PC hears it too; what the journal cannot hold is not answered");
         check(heard.contains("CompanyLink.wishes(app).told(company);"), "a wish that runs meanwhile is over: a PC has the leave");
+
+        // A company behind the one on screen (2.1.118): looked at quietly, or named by a PC on the link on screen; the one on screen stays as it is.
+        String look = source("LeaveLook.java");
+        check(heard.contains("else if (forgetting == null) forgetBehind(app, company, gone, said);"), "not the one on screen: it goes behind it");
+        String behind = between(main, "private static void forgetBehind(", "/** The person left `company` on all their devices");
+        check(behind.contains("PhoneWeb.wipeBehind(shown, gone, (wiped) -> {") && behind.contains("settle(app, company, gone, true, wiped);") && !behind.contains("forgetLocally") && !behind.contains("open("), "in a WebView of its own, so the page on screen stays");
+        String carried = between(main, "private static void carriedHeard(", "/** The Forget of a company that is not");
+        check(carried.indexOf("if (company == null) return;") > 0 && carried.indexOf("if (company == null) return;") < carried.indexOf("heard.run();") && carried.contains("if (!company.isEmpty()) { leftHeard(app, company, heard); return; }"), "not proven: nothing is said; here and proven: as any other leave");
+        check(link.contains("connection.onOthers((left, heard) -> events.carried(app, left, heard));") && between(conn, "if (pinned(fp)) LeaveHeard.others(", ";").contains("others"), "only a pinned PC names other companies");
+        check(link.contains("connection.onLinked(() -> { events.linked(); LeaveLook.look(app, events); });") && count(main, "LeaveLook.look(this, EVENTS)") == 1, "looked at when the app comes to the front and when a PC is reached again");
+        check(look.contains("CompanyLink.sharing(paired) == null && !LeaveJob.telling(paired) && (shown == null || !LeaveWishes.oneKey(shown, paired))") && !look.contains("Notification") && !look.contains("Toast") && !look.contains(".seed"), "never beside another connection with its key; it shows nothing, and no key reaches a log");
+        String kept = between(main, "private static boolean forgetKept(", "return ForgetTargets.dropNow(");
+        check(kept.contains("if (front) ShareIn.clear();") && kept.substring(kept.indexOf("if (front) {")).contains("CallNotice.clear(context);"), "captures, notices and a running call of the company on screen stay");
 
         // "All my devices": a PC's yes first, on a thread of its own, bounded; anything but {ok:true} is no.
         String here = between(use, "public boolean leaveHere(", "static final String LEAVE_METHOD");

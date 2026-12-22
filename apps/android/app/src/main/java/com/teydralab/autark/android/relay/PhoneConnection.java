@@ -184,6 +184,7 @@ public final class PhoneConnection {
     private volatile java.util.function.Consumer<List<Paired>> found;
     /** 21.12.2026: a pinned PC said {t:'left'} – this phone's person left the company on all their devices (onLeft). */
     private volatile java.util.function.Consumer<Runnable> left;
+    private volatile java.util.function.BiConsumer<Map<String, Object>, Runnable> others;
     private volatile Runnable turnedAway;
     /** 2.1.118: the meeting server knows a device key once, a second registration ends the first. So a connection that shares
      *  its key with the one on screen uses that one's link (lender, lent), and that one pins the other's PCs as well (guests). */
@@ -301,6 +302,10 @@ public final class PhoneConnection {
      *  one showed a leave a pinned PC signed (LeaveHeard): it names this phone (its person left the company on all their
      *  devices). The listener runs what it is given once the deletion is sure to happen: that tells the PC. Never on a close code or an error. */
     public void onLeft(java.util.function.Consumer<Runnable> listener) { left = listener; }
+
+    /** Runs on the channel's thread for each leave of another company with this device key that a pinned PC still carries
+     *  (LeaveHeard.others), with what tells the PC that this phone has it. */
+    public void onOthers(java.util.function.BiConsumer<Map<String, Object>, Runnable> listener) { others = listener; }
 
     /** Runs on the connection's thread when a pinned PC that is online ended the handshake before its welcome (as for a phone it removed). */
     void onTurnedAway(Runnable listener) { turnedAway = listener; }
@@ -607,6 +612,7 @@ public final class PhoneConnection {
             @Override public void message(Map<String, Object> message) {
                 PeerChannel current = holder[0];
                 if (enrol.heard(current, message)) { nudge(); return; } // P5: the PC's answer to {t:'enrol'}, applied on the loop thread
+                if (pinned(fp)) LeaveHeard.others(message, current, others);
                 if (more.heard(current, message)) { nudge(); return; }
                 java.util.function.Consumer<Runnable> heardBy = left;
                 if (heardLeft(message, heardBy != null && (pinned(fp) || LeaveHeard.carried(message.get("left"), paired.pcs, Crypto.ed25519Public(seed)))

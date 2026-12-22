@@ -2,7 +2,8 @@
 // links to FakeMeeting: a PC takes phone.leave with the time of the wish, once; one that knows no `at` yet keeps the wish and
 // the next PC is asked; nobody there, a PC that turns the phone away, a PC that knows the leave already; the connection on
 // screen with the same device key keeps its one registration. And {t:'left'} a courier carries: the desktop's own signature
-// sample, the wrong signer, an unpinned one, another phone's, a bare frame, and the answer {t:'leftHeard'}.
+// sample, the wrong signer, an unpinned one, another phone's, a bare frame, and the answer {t:'leftHeard'}. The look at a
+// company behind the one on screen, and the leaves a PC names on the link on screen for companies with the same device key.
 // Never: a real meeting server, or what the app deletes (LeaveWishesTest and LeaveTest).
 package com.teydralab.autark.android.relay;
 
@@ -32,6 +33,8 @@ public final class LeaveTellerTest {
         oneRegistration();
         signature();
         carried();
+        look();
+        others();
         System.out.println("LeaveTellerTest: " + checks + " checks passed");
     }
 
@@ -193,6 +196,71 @@ public final class LeaveTellerTest {
             link.start();
             check(heard.poll(20, TimeUnit.SECONDS) != null, "a pinned PC's bare {t:'left'} counts as before");
             link.stop();
+        }
+    }
+
+    /** A company behind the one on screen: a short quiet connection hears its {t:'left'}, and ends by itself. */
+    private static void look() throws Exception {
+        try (FakeMeeting meeting = new FakeMeeting()) {
+            FakeMeeting.Pc left = new FakeMeeting.Pc(Crypto.newSeed()), quiet = new FakeMeeting.Pc(Crypto.newSeed()), off = new FakeMeeting.Pc(Crypto.newSeed());
+            left.says = Json.map("t", "left");
+            meeting.online(left);
+            meeting.online(quiet);
+            LinkedBlockingQueue<Runnable> heard = new LinkedBlockingQueue<>();
+            long began = System.currentTimeMillis();
+            LeaveTeller.look(paired(meeting, Crypto.newSeed(), null, left), 20_000, 1_000, () -> true, answer -> { heard.offer(answer); answer.run(); }, line -> {});
+            check(heard.size() == 1 && heardBack(left), "a company behind hears its {t:'left'} and the PC hears that");
+            check(System.currentTimeMillis() - began < 15_000 && left.calls.isEmpty(), "the look ends soon after, and asks nothing");
+            LeaveTeller.look(paired(meeting, Crypto.newSeed(), null, quiet), 20_000, 500, () -> true, heard::offer, line -> {});
+            check(heard.size() == 1 && quiet.channels.get() == 1 && quiet.calls.isEmpty() && quiet.frames.isEmpty(), "a PC with nothing to say: linked once, nothing said, nothing heard");
+            began = System.currentTimeMillis();
+            LeaveTeller.look(paired(meeting, Crypto.newSeed(), null, off), 1_000, 500, () -> true, heard::offer, line -> {});
+            long lasted = System.currentTimeMillis() - began;
+            check(heard.size() == 1 && lasted >= 1_000 && lasted < 10_000, "no PC there: it ends after its time");
+            began = System.currentTimeMillis();
+            LeaveTeller.look(paired(meeting, Crypto.newSeed(), null, off), 60_000, 500, () -> false, heard::offer, line -> {});
+            check(System.currentTimeMillis() - began < 10_000, "the company came to the front: it ends at once");
+            check(waitFor(() -> meeting.registered.get() <= 4) && meeting.replaced.get() == 0, "each look registered its own key once at most");
+        }
+    }
+
+    /** A company with the same device key as the one on screen: its leave comes on that link, from a pinned PC only. */
+    private static void others() throws Exception {
+        byte[] companySeed = Crypto.newSeed(), phoneSeed = seed(0x11);
+        String company = Crypto.b64url(Crypto.ed25519Public(companySeed)), phone = Crypto.b64url(Crypto.ed25519Public(phoneSeed));
+        Membership member = Membership.of(Json.object(Json.write(Json.map("company", Json.map("key", Json.map("pub", company, "pkcs8", "k"), "name", "Teydra Lab"), "cert", cert(companySeed, 3, phone),
+                "row", Json.map("user", Json.map("name", "Ana"), "device", Json.map("n", 3, "user", 2, "kind", "phone", "name", "Pixel", "key", phone, "ref", "dev_p", "addedAt", 1), "by", "x", "sig", "y"),
+                "me", Json.map("user", 2, "device", 3)))), phone);
+        Map<String, Object> leave = sample();
+        leave.put("company", "the other company's key");
+        for (boolean pinned : new boolean[] { true, false }) {
+            FakeMeeting.Pc shown = new FakeMeeting.Pc(Crypto.newSeed()), stranger = new FakeMeeting.Pc(Crypto.newSeed()), says = pinned ? shown : stranger;
+            stranger.cert = cert(companySeed, 2, stranger.pub);
+            shown.companies = Json.map("t", "companies", "companies", new ArrayList<Object>());
+            says.companies = Json.map("t", "companies", "companies", new ArrayList<Object>(), "left", new ArrayList<Object>(Arrays.asList(leave, "nonsense")));
+            stranger.says = pinned ? null : stranger.companies; // unasked too
+            try (FakeMeeting meeting = new FakeMeeting()) {
+                meeting.online(shown);
+                meeting.online(stranger);
+                LinkedBlockingQueue<Map<String, Object>> heard = new LinkedBlockingQueue<>();
+                LinkedBlockingQueue<Runnable> answers = new LinkedBlockingQueue<>();
+                PhoneConnection link = new PhoneConnection(paired(meeting, phoneSeed, member, shown), (text, connected) -> {});
+                link.onOthers((left, answer) -> { answers.offer(answer); heard.offer(left); });
+                link.have(Collections.singletonList(company));
+                link.start();
+                Map<String, Object> got = heard.poll(pinned ? 20 : 2, TimeUnit.SECONDS);
+                check(waitFor(() -> shown.channels.get() >= 1), "connected to the PC on screen");
+                if (!pinned) { check(got == null, "a device this phone does not pin says nothing about other companies"); link.stop(); continue; }
+                check(got != null && Json.write(got).equals(Json.write(leave)) && heard.isEmpty(), "each leave comes as the PC wrote it, anything else is passed over");
+                check(shown.frames.stream().noneMatch(frame -> "carriedHeard".equals(frame.get("t"))), "nothing is answered before the app made sure");
+                answers.poll().run();
+                check(waitFor(() -> shown.frames.stream().anyMatch(frame -> "carriedHeard".equals(frame.get("t")))), "then the PC hears it");
+                Map<String, Object> back = null;
+                for (Map<String, Object> frame : shown.frames) if ("carriedHeard".equals(frame.get("t"))) back = frame;
+                check(Json.write(back).equals("{\"t\":\"carriedHeard\",\"user\":\"per_ana0000000\",\"at\":1790000000000,\"by\":\"" + leave.get("by") + "\"}"), "naming that leave and nothing else: " + back);
+                check(meeting.registered.get() == 1 && link.pcName() != null, "without a second registration, and the link on screen stays");
+                link.stop();
+            }
         }
     }
 

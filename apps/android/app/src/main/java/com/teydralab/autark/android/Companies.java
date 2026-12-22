@@ -10,7 +10,9 @@
 // Never: depends on Android (the activity hands it two string stores), connects, or deletes web storage.
 package com.teydralab.autark.android;
 
+import com.teydralab.autark.android.relay.Crypto;
 import com.teydralab.autark.android.relay.Json;
+import com.teydralab.autark.android.relay.LeaveHeard;
 import com.teydralab.autark.android.relay.Membership;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import java.util.ArrayList;
@@ -116,6 +118,27 @@ final class Companies {
         return device == null || device.isEmpty() ? null : device;
     }
 
+    /** The companies behind the one on screen, each with its pairing (LeaveLook). */
+    Map<String, PhoneConnection.Paired> behind() {
+        Map<String, PhoneConnection.Paired> out = new java.util.LinkedHashMap<>();
+        for (Map<String, Object> row : list) if (!row.get("id").equals(current) && paired(row) != null) out.put((String) row.get("id"), paired(row));
+        return out;
+    }
+
+    /** A leave a PC carries for the company it names (relay/LeaveHeard.others): that company's id here when the leave proves
+     *  itself for it, "" when the company is not here (any more), null when it is – or may be: a pairing from before companies
+     *  had names of their own – and the leave does not. */
+    String leftBy(Map<String, Object> left) {
+        boolean unsure = false;
+        for (Map<String, Object> row : list) {
+            PhoneConnection.Paired kept = paired(row);
+            if (kept == null || (kept.company != null && !kept.company.companyPub.equals(left.get("company")))) continue;
+            byte[] own = Crypto.ed25519Public(Crypto.fromB64url(kept.seed));
+            if (LeaveHeard.carried(left, kept.pcs, own)) return (String) row.get("id");
+            unsure |= kept.company != null || (left.get("keys") instanceof List && ((List<?>) left.get("keys")).contains(Crypto.b64url(own)));
+        }
+        return unsure ? null : "";
+    }
     /** The device ids of every company except `id` (what stays paired while `id` is forgotten). */
     List<String> deviceIdsExcept(String id) {
         List<String> out = new ArrayList<>();

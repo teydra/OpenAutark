@@ -3,6 +3,7 @@
 // that carries it phone.leave {at: the time of the wish}, and how that ended. A PC that says no (one from before `at` takes
 // no such parameter) goes to the end of the row, so another PC of the person is asked next.
 // While the connection on screen has the same device key, it goes through that one's meeting-server link (`lender`).
+// The same quiet connection, asking nothing, looks whether a PC says a company behind the one on screen was left (LeaveLook).
 // Never: keeps or wipes the wish (LeaveWishes does), asks two PCs at once, or runs on once `goOn` says no.
 package com.teydralab.autark.android.relay;
 
@@ -53,6 +54,28 @@ public final class LeaveTeller {
         return away && !met ? End.TURNED_AWAY : End.LATER; // a PC that let this phone in: the company still knows it
     }
 
+    /** One look: `left` hears a {t:'left'} with what answers it (PhoneConnection.onLeft). Ends `linkedMs` after a PC was reached,
+     *  after `ms` without one, or once `goOn` says no; blocks as tell does. */
+    public static void look(PhoneConnection.Paired paired, long ms, long linkedMs, BooleanSupplier goOn, Consumer<Runnable> left, Consumer<String> log) {
+        long[] end = { System.currentTimeMillis() + ms };
+        PhoneConnection link = quiet(paired, "look: ", log);
+        link.onLinked(() -> end[0] = Math.min(end[0], System.currentTimeMillis() + linkedMs));
+        link.onLeft(answer -> { end[0] = System.currentTimeMillis() + linkedMs; left.accept(answer); });
+        link.start();
+        try { while (System.currentTimeMillis() < end[0] && goOn.getAsBoolean()) Thread.sleep(LOOK_MS); }
+        catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
+        finally { link.stop(); }
+    }
+
+    private static PhoneConnection quiet(PhoneConnection.Paired paired, String what, Consumer<String> log) {
+        PhoneConnection link = new PhoneConnection(paired, new PhoneConnection.Status() {
+            @Override public void changed(String text, boolean connected) {}
+            @Override public void log(String line) { log.accept(what + line); }
+        });
+        link.front(false);
+        return link;
+    }
+
     /** `paired` with the PCs that said no behind the others; null: every one did. */
     private static PhoneConnection.Paired lastly(PhoneConnection.Paired paired, Set<String> refused) {
         List<PhoneConnection.Pc> order = new ArrayList<>(), behind = new ArrayList<>();
@@ -63,11 +86,7 @@ public final class LeaveTeller {
     }
 
     private void run(PhoneConnection.Paired paired, Supplier<PhoneConnection> lender, Consumer<String> log) {
-        link = new PhoneConnection(paired, new PhoneConnection.Status() {
-            @Override public void changed(String text, boolean connected) {}
-            @Override public void log(String line) { log.accept("leaving: " + line); }
-        });
-        link.front(false);
+        link = quiet(paired, "leaving: ", log);
         link.through(lender);
         link.onLinked(this::ask);
         link.onLeft(answer -> { answer.run(); synchronized (lock) { told = heard = true; } end(); });

@@ -91,6 +91,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         @Override public void enrolled(String company, PhoneConnection.Paired paired) { on(shown -> { shown.companies.setCompany(company, paired); shown.sendCompanies(); }); }
         @Override public void companies(List<PhoneConnection.Paired> more) { on(shown -> { for (PhoneConnection.Paired one : more) shown.companies.addLater(one); shown.sendCompanies(); }); }
         @Override public void left(android.content.Context app, String company, Runnable heard) { MAIN.post(() -> leftHeard(app, company, heard)); }
+        @Override public void carried(android.content.Context app, java.util.Map<String, Object> left, Runnable heard) { MAIN.post(() -> carriedHeard(app, left, heard)); }
     };
 
     private WebView web;
@@ -561,6 +562,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         forgetNative(app, shown == null ? null : shown.companies, company, gone, revoked, wiped);
         if (shown == null) return;
         if (linked) shown.reopen(); // its link was the forgotten company's (a pairing finished meanwhile): the current one opens
+        else shown.sendCompanies(); // the page's list loses it
         shown.forgetNote();
     }
 
@@ -574,7 +576,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         PhoneWeb.forgetOrigin(web, gone, companies.size() == 0); // B1: the shared gate cookie only with the last company
         origin = null;
         pendingShare = null;
-        boolean kept = forgetKept(this, gone, journal(this), companies, company);
+        boolean kept = forgetKept(this, gone, journal(this), companies, company, true);
         if (!journal(this).endedWhen(saved, kept, company, gone, revoked, wiped)) Log.w("Autark", "forget: the company list or the bubble's recipient was not written; the next start finishes the Forget");
         forgetting = null;
         forgettingOrigin = null;
@@ -592,13 +594,16 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     }
 
     /** What the phone kept for the forgotten company besides its web storage; `rows` are the companies (the forgotten one may be off
-     *  the list already), `journal` still holds this Forget's device id. True once the bubble's recipient removal is on the disk. */
-    private static boolean forgetKept(android.content.Context context, String gone, ForgetJournal journal, Companies rows, String company) {
-        ShareIn.clear();
+     *  the list already), `journal` still holds this Forget's device id. `front`: it is the one on screen, so shares, captures and
+     *  notices are its; else they are another company's and stay (2.1.118: also a running call's notice). True once the bubble's recipient removal is on the disk. */
+    private static boolean forgetKept(android.content.Context context, String gone, ForgetJournal journal, Companies rows, String company, boolean front) {
+        if (front) ShareIn.clear();
         com.teydralab.autark.android.phoneuse.UseService.forgetDraft(context, gone); // written for this company (its outbox entries too): never to go out to the next one
-        CaptureFiles.clear(context); // camera files the page or bubble asked for, not uploaded yet
-        AppNotices.clear(context);
-        CallNotice.clear(context);
+        if (front) {
+            CaptureFiles.clear(context); // camera files the page or bubble asked for, not uploaded yet
+            AppNotices.clear(context);
+            CallNotice.clear(context);
+        }
         // task_244tjyzf: the bubble's recipient (chat id and title) is the company's own and goes with it. N5: only this
         // company's – another company's target stays (ForgetTargets: by the device id the Forget began with, never by prefix).
         SharedPreferences bubble = context.getSharedPreferences(com.teydralab.autark.android.phoneuse.BubbleTarget.PREFS, android.content.Context.MODE_PRIVATE);
@@ -622,10 +627,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
      * unless `wiped`; the next start wipes it (wipeLeft) before any company opens.
      */
     private static void forgetNative(android.content.Context app, Companies list, String company, String gone, boolean revoked, boolean wiped) {
-        if (link != null && company.equals(link.company)) { link.stop(app); link = null; }
+        boolean linked = link != null && company.equals(link.company);
+        if (linked) { link.stop(app); link = null; }
         SharedPreferences pairing = app.getSharedPreferences("pairing", android.content.Context.MODE_PRIVATE);
         Companies rows = list != null ? list : CompanyLink.companies(app, pairing);
-        boolean kept = forgetKept(app, gone, journal(app), rows, company);
+        boolean kept = forgetKept(app, gone, journal(app), rows, company, linked || rows.currentId() == null || company.equals(rows.currentId()));
         boolean saved = rows.removeNow(company); // B2: the pairing is off the disk before the journal ends
         PhoneWeb.forgetOriginStorage(gone, rows.size() == 0); // B1: another company's living page keeps the shared gate cookie
         if (!journal(app).endedWhen(saved, kept, company, gone, revoked, wiped)) Log.w("Autark", "forget: the company list or the bubble's recipient was not written; the next start finishes the Forget"); // the journal still names it
@@ -907,8 +913,33 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         MAIN.postDelayed(() -> {
             MainActivity now = alive();
             if (now != null && company.equals(now.companies.currentId())) now.forgetLeft(company, said);
-            else if (!company.equals(forgetting)) settle(app, company, gone, true, false);
+            else if (forgetting == null) forgetBehind(app, company, gone, said);
         }, com.teydralab.autark.android.relay.LeaveTeller.ANSWER_MS);
+    }
+
+    /** Main thread: a PC of the company on screen still carries the leave of another company with the same device key
+     *  (relay/LeaveHeard.others). Here and proven: it goes as above. Not here any more: the PC hears that, and a wish that
+     *  waits for it is over. Here and not proven: nothing is said and nothing goes. */
+    private static void carriedHeard(android.content.Context app, java.util.Map<String, Object> left, Runnable heard) {
+        MainActivity shown = alive();
+        String company = (shown != null ? shown.companies : CompanyLink.companies(app)).leftBy(left);
+        if (company == null) return;
+        if (!company.isEmpty()) { leftHeard(app, company, heard); return; }
+        CompanyLink.wishes(app).carried(left);
+        heard.run();
+    }
+
+    /** The Forget of a company that is not the one on screen: that one stays as it is, page, link and notices. With no screen
+     *  open the page storage waits for the next start (the journal lists it). */
+    private static void forgetBehind(android.content.Context app, String company, String gone, String said) {
+        forgetting = company;
+        forgettingOrigin = gone;
+        MainActivity shown = alive();
+        if (shown == null) { settle(app, company, gone, true, false); return; }
+        PhoneWeb.wipeBehind(shown, gone, (wiped) -> {
+            settle(app, company, gone, true, wiped);
+            Toast.makeText(app, said, Toast.LENGTH_LONG).show();
+        });
     }
 
     /** The person left `company` on all their devices (a PC's yes to phone.leave, or its {t:'left'}): its Forget here, without
@@ -1051,6 +1082,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         showIncomingCall();
         optional(this::offerFullScreenCalls);
         optional(() -> LeaveJob.front(this, true));
+        optional(() -> LeaveLook.look(this, EVENTS));
         if (link != null) { askForMore(); link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); optional(() -> Hotword.follow(this)); } // "Hey Autark" holds the microphone again from the front (Android 14+)
         if (web != null && !setup) { web.onResume(); port.syncFront(true); port.sendHotword(); } // the notice's Off or the microphone's answer changed it
         optional(() -> SelfUpdate.resumed(this, updates::step));

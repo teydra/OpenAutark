@@ -40,6 +40,8 @@ final class CompanyLink {
         /** Stanislaus 21.12.2026: a PC of `company` said this phone's person left it on all their devices: it goes here too;
          *  `heard` runs once that is sure to happen (the PC then hears it). `app`: it counts with no screen open too. */
         void left(Context app, String company, Runnable heard);
+        /** A PC of the company on screen still carries the leave of another company with the same device key; `heard` as above. */
+        void carried(Context app, Map<String, Object> left, Runnable heard);
     }
 
     final String company;
@@ -57,6 +59,8 @@ final class CompanyLink {
     static Companies companies(Context context, SharedPreferences pairing) {
         return new Companies(store(context.getSharedPreferences("companies", Context.MODE_PRIVATE)), store(pairing));
     }
+
+    static Companies companies(Context context) { return companies(context, context.getSharedPreferences("pairing", Context.MODE_PRIVATE)); }
 
     /** The kept wishes "All my devices", next to the company list (LeaveWishes). */
     static LeaveWishes wishes(Context context) { return new LeaveWishes(store(context.getSharedPreferences("companies", Context.MODE_PRIVATE))); }
@@ -100,10 +104,11 @@ final class CompanyLink {
             @Override public void log(String line) { android.util.Log.i("AutarkRelay", line); } // F25 p14: why and when a link or channel ended
         };
         PhoneConnection connection = new PhoneConnection(paired, status); // a stored or seen address directly, else the tunnel
-        connection.onLinked(events::linked);
+        connection.onLinked(() -> { events.linked(); LeaveLook.look(app, events); });
         connection.onEnrolled(next -> events.enrolled(company, next));
         connection.onCompanies(events::companies);
         connection.onLeft(heard -> events.left(app, company, heard));
+        connection.onOthers((left, heard) -> events.carried(app, left, heard));
         connection.guests(wishes(app).guests(paired));
         String origin = connection.start(port, gate, new UiFiles(PhoneUi.store(app)));
         live = connection;

@@ -2,7 +2,8 @@
 // and the real Forget (ForgetJournal), on stores that can fail and be opened anew as after a killed process: the wish is on
 // the disk before the company goes, the company's row, name and key are gone from everything the app shows, the wish waits
 // for weeks with its own time, a process that ends in between finishes the deletion at the next start, a pairing with the
-// same company withdraws it, the company never comes along with another, and what ends a wish wipes its keys.
+// same company withdraws it, the company never comes along with another, and what ends a wish wipes its keys. And which
+// company of the list a leave named on the link on screen means (Companies.leftBy), and which companies stand behind.
 // Never: a phone, a connection (LeaveTellerTest) or the activity's wiring (LeaveTest).
 package com.teydralab.autark.android;
 
@@ -28,6 +29,7 @@ public final class LeaveWishesTest {
         neverBackByItself();
         ends();
         oneKey();
+        named();
         System.out.println("LeaveWishesTest: " + checks + " checks passed");
     }
 
@@ -155,6 +157,42 @@ public final class LeaveWishesTest {
         check(LeaveWishes.oneKey(phone.a, twin) && !LeaveWishes.oneKey(phone.a, phone.b), "the same key at the same meeting server");
         check(wishes(phone).guests(twin).size() == 1 && wishes(phone).guests(twin).get(0).fingerprint.equals(phone.a.pcs.get(0).fingerprint) && wishes(phone).guests(phone.b).isEmpty(), "its PCs are named to the connection on screen, to no other");
         check(wishes(phone).due().size() == 1, "the wish waits though its key still serves another company");
+    }
+
+    /** A PC of the company on screen names a leave of another one with the same device key: only its own proof deletes it. */
+    private static void named() {
+        Phone phone = new Phone();
+        byte[] signer = Crypto.newSeed(), stranger = Crypto.newSeed();
+        PhoneConnection.Pc pc = new PhoneConnection.Pc(Crypto.fingerprint(Crypto.ed25519Public(signer)), Crypto.b64url(Crypto.ed25519Public(signer)), "PC", "dev_pc");
+        PhoneConnection.Paired twin = new PhoneConnection.Paired(phone.b.relay, phone.a.seed, "dev_b", Arrays.asList(pc), phone.b.company);
+        String a = phone.rows().add(phone.a);
+        check(phone.rows().behind().isEmpty(), "one company: none behind");
+        phone.rows().addLater(twin);
+        Map<String, PhoneConnection.Paired> behind = phone.rows().behind();
+        check(a.equals(phone.rows().currentId()) && behind.size() == 1 && !behind.containsKey(a), "the one on screen is not behind");
+        String b = behind.keySet().iterator().next(), key = Crypto.b64url(Crypto.ed25519Public(Crypto.fromB64url(twin.seed)));
+        Map<String, Object> leave = leave(signer, twin.company.companyPub, key);
+        check(b.equals(phone.rows().leftBy(leave)), "signed by a PC of that company for this phone's key: that company");
+        check(phone.rows().leftBy(leave(stranger, twin.company.companyPub, key)) == null, "signed by any other: it stays, and nothing is said");
+        check(phone.rows().leftBy(leave(signer, twin.company.companyPub, Crypto.b64url(Crypto.random(32)))) == null, "for another phone: the same");
+        check(phone.rows().leftBy(leave(signer, phone.a.company.companyPub, key)) == null, "under the name of the company on screen, whose PC did not sign it: the same");
+        check("".equals(phone.rows().leftBy(leave(signer, Crypto.b64url(Crypto.random(32)), key))), "a company that is not on this phone: the PC may forget the leave");
+        wishes(phone).keep(b, twin, THEN);
+        phone.rows().removeNow(b);
+        check("".equals(phone.rows().leftBy(leave)) && wishes(phone).due().size() == 1, "gone already, its wish still waits");
+        wishes(phone).carried(leave(stranger, twin.company.companyPub, key));
+        check(wishes(phone).due().size() == 1, "a leave that does not prove itself ends no wish");
+        wishes(phone).carried(leave);
+        check(phone.disk.get(LeaveWishes.KEY) == null, "a PC carries the leave: the wish is over and its key gone");
+        Phone old = new Phone(); // a pairing from before companies had names of their own
+        String bare = old.rows().add(new PhoneConnection.Paired(twin.relay, twin.seed, "dev_b", Arrays.asList(pc), null));
+        check(bare.equals(old.rows().leftBy(leave)) && old.rows().leftBy(leave(stranger, twin.company.companyPub, key)) == null, "an old pairing: its PC's signature counts, without it nothing is said");
+    }
+
+    private static Map<String, Object> leave(byte[] signer, String company, String key) {
+        String by = Crypto.b64url(Crypto.ed25519Public(signer));
+        return Json.map("company", company, "user", "per_ana0000000", "keys", Arrays.asList((Object) key), "at", THEN, "by", by,
+                "sig", Crypto.b64url(Crypto.sign(signer, Crypto.utf8("wf-left-v1|per_ana0000000|" + key + "|" + THEN + "|" + by))));
     }
 
     // ------------------------------------------------------------------ helpers

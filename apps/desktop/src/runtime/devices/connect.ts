@@ -19,7 +19,7 @@ import { localGone, watchNetwork } from './net-change.ts';
 import { cutSockets } from '../http/keepalive.ts';
 import { createCompany, createLeaving } from '../company/compose.ts';
 import type { Leaving } from '../company/leaving.ts';
-import { parcelsDir } from '../company/parcels.ts';
+import { parcelsDir, parcelsFor, phoneHeard } from '../company/parcels.ts';
 import { admitByRow } from '../company/trust.ts';
 import type { Company } from '../company/index.ts';
 import { grantFor } from '../remote/accept.ts';
@@ -282,6 +282,8 @@ export function createDevices(input: DevicesInput): Devices {
     },
     companies: (deviceId, have) => laterCompanies({ app: s.host.app, numbers: s.numbers, scope: (key) => scopeOf(s.db, key) }, devicesRepo.get(deviceId), have),
     left: (key) => company.leaves.naming(s.numbers, key), // 21.12.2026: its person left the company (company/leave.ts)
+    carried: (key) => { const dir = parcelsDir(s.host.app); return dir ? parcelsFor(dir, key, s.clock.now()) : []; }, // 22.12.2026: and other companies of this PC
+    carriedHeard: (key, said) => { const dir = parcelsDir(s.host.app); if (dir) phoneHeard(dir, key, said, s.clock.now()); },
   });
   const relayUrl = () => meetingAddress(input.relay ?? s.settings.get().devices.relay);
   const leaving = createLeaving({ s, company, mesh, tellPhones: (ids, leave) => bridge.tellLeft(ids, leave), relay: relayUrl });

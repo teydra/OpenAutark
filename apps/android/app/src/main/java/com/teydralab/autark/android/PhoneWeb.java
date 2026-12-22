@@ -12,10 +12,13 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.webkit.CookieManager;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebStorage;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.Toast;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.Entrance;
@@ -148,7 +151,30 @@ final class PhoneWeb {
         MAIN.postDelayed(tick[0], WIPE_POLL_MS);
     }
 
-    /** The empty page for a wipe that runs now (PhoneNavigation.shouldInterceptRequest), else null: the request goes its way. */
+    /** wipeOrigin for a company that is not the one on screen (2.1.118): in an empty WebView of its own that shows nothing,
+     *  loads nothing but that page and goes afterwards; the page on screen stays as it is. */
+    @SuppressLint("SetJavaScriptEnabled")
+    static void wipeBehind(Activity activity, String origin, Consumer<Boolean> done) {
+        WebView empty;
+        try {
+            empty = new WebView(activity);
+            empty.getSettings().setJavaScriptEnabled(true);
+            empty.getSettings().setDomStorageEnabled(true);
+            empty.setWebViewClient(new WebViewClient() {
+                @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                    WebResourceResponse page = forgetPage(request.getUrl());
+                    return page != null ? page : new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", new HashMap<>(), new ByteArrayInputStream(new byte[0]));
+                }
+                @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) { return true; } // not proven after WIPE_WAIT_MS
+            });
+        } catch (RuntimeException noWebView) { done.accept(false); return; }
+        wipeOrigin(empty, origin, (wiped) -> {
+            MAIN.post(empty::destroy); // never inside its own answer
+            done.accept(wiped);
+        });
+    }
+
+    /** The empty page for a wipe that runs now (PhoneNavigation.shouldInterceptRequest, wipeBehind), else null: the request goes its way. */
     static WebResourceResponse forgetPage(Uri url) {
         if (url == null || !FORGET_PATH.equals(url.getPath()) || url.getPort() < 0) return null;
         if (!WIPING.contains(url.getScheme() + "://" + url.getHost() + ":" + url.getPort())) return null;

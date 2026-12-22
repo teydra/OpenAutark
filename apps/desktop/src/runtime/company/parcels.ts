@@ -96,6 +96,19 @@ export function dropParcelsOf(dir: string, companyKey: string): void {
   for (const parcel of readParcels(dir, 0)) if (parcel.cert.company === companyKey) dropParcel(dir, parcel.leave);
 }
 
+/** The leaves still to reach the phone with `key`, each with the public key of its company. A phone uses one device key for the
+ *  companies that came to it along with another, and the meeting server knows a key once: the link of one of them says the
+ *  others' (devices/rendezvous/phone.ts). */
+export const parcelsFor = (dir: string, key: string, now: number): Array<Leave & { company: string }> =>
+  readParcels(dir, now).filter((parcel) => parcel.to.some((target) => target.kind === 'phone' && target.key === key)).map((parcel) => ({ ...parcel.leave, company: parcel.cert.company }));
+
+/** The phone with `key` has the leave it names that way: it is told no more. */
+export function phoneHeard(dir: string, key: string, said: { user?: unknown; at?: unknown; by?: unknown }, now: number): void {
+  for (const parcel of readParcels(dir, now)) {
+    if (parcel.leave.user === said.user && parcel.leave.at === said.at && parcel.leave.by === said.by) heardBy(dir, parcel.leave, key);
+  }
+}
+
 /** The device with `key` has it: it is told no more (with the first PC of another person, none of these). Those still to be told. */
 export function heardBy(dir: string, leave: Leave, key: string): ParcelTarget[] {
   const parcel = parcelNow(dir, leave);
