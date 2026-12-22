@@ -125,18 +125,18 @@ export function register(table: HandlerTable): void {
     return result;
   });
 
-  // 21.12.2026: "All my devices" in the phone app's company menu – the answer goes out once a PC keeps the leave, before
-  // this PC acts on it and the phone's channel ends (as phone.forget; runtime/company/leaving.ts forPhone).
+  // 21.12.2026: "All my devices" in the phone app's company menu – the answer goes out once this PC keeps the leave, before
+  // it acts on it and the phone's channel ends (as phone.forget; runtime/company/leaving.ts forPhone).
   table.add('phone.leave', { agent: 'setup', params: {
     type: 'object',
-    description: 'The paired phone itself ("All my devices"): its person leaves this company on every device of theirs.',
-    properties: {},
+    description: 'The paired phone itself ("All my devices"): its person leaves this company on every device of theirs. at: when they asked (epoch ms), for a wish the phone kept while no PC answered.',
+    properties: { at: { type: 'integer', minimum: 0 } },
     additionalProperties: false,
-  } }, async (_params, ctx) => {
+  } }, async (params, ctx) => {
     const key = new DevicesRepo(ctx.services.db).get(deviceOf(ctx))!.publicKey!; // deviceOf: a phone row with its key
     const result = { ok: true as const };
     const { replyNow } = ctx;
-    await ctx.extras.company.leaveForPhone(key, () => replyNow?.(result));
+    await ctx.extras.company.leaveForPhone(key, () => replyNow?.(result), params?.at);
     return result;
   });
 }

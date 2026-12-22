@@ -49,8 +49,9 @@
 // screen.stopped, each with the share's id; 'status' says screenShare:true (chat/call/phone-screen.ts).
 // AI DATA 18.12.2026: page → app ai.consent (the iPhone app shows its AI data question again); its 'status' says aiConsent:true.
 // LEAVE 21.12.2026: page → app leave {id, all} – the person asked in the profile sheet's ⋯ (shell/ProfileMenu.tsx): all false
-// is the app's Forget for that company, all true first asks a PC of it to carry the leave (phone.leave) and, when none
-// does, is that same Forget, from this phone only; the app says how it ended. 'status' says leave:true (no ⋯ on an older app).
+// is the app's Forget for that company, all true first asks a PC of it to carry the leave (phone.leave); when none
+// answers, the company goes from this phone at once, and the app keeps the wish and tells the next PC of it that it
+// reaches. The app says how it ended. 'status' says leave:true (no ⋯ on an older app).
 // SIGN-IN 22.12.2026 (2.1.110): page → app signin {id, url, port, path, state, open} – the app listens on the phone's own loopback
 // port for the answer of a plan's sign-in page and opens that page in the browser (open:false: it only listens again, a page that
 // reloaded); app → page signin.back {id, query, pc?} (replayed until the page says signin.done; pc: the PC the page rode when the

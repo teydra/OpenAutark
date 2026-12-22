@@ -5,7 +5,8 @@
 // phoneUse.request (only `say` and `done` are answered by PhoneUseResponder; its reply goes back on the call that asked, a request the
 // device asks again with the same id gets every waiting call answered); live frames go to onEvent. The same link carries the app's own
 // calls (call / request: phone.liveToken, phoneUse.control, chats.list, files.upload, tasks.addLine, messages.send …) – a link that
-// ends fails every call still waiting on it – and "Forget this phone" (phone.forget: the device ends this phone's own row).
+// ends fails every call still waiting on it –, "Forget this phone" (phone.forget: the device ends this phone's own row) and "Delete …
+// on all my devices" (phone.leave: the device takes the person out of the company everywhere).
 // Never: keeps a step beyond its answer, or sends anything outside the one link.
 import Foundation
 
@@ -108,6 +109,12 @@ public final class UseLink: RpcCaller {
     /// it answers before that ends the link). True only when it answered {ok: true} within `timeoutMs`. Never on the main thread.
     public func forgetHere(timeoutMs: Int) -> Bool {
         ((try? request(UseLink.forgetMethod, [:], timeoutMs: timeoutMs)) as? JSONObject)?["ok"] as? Bool == true
+    }
+
+    /// "Delete … on all my devices": the device the link is on takes this phone's person out of the company on all their devices. True
+    /// only when it answered {ok: true} within `timeoutMs`; otherwise the app keeps the wish (Leaving). Never on the main thread.
+    public func leaveHere(timeoutMs: Int) -> Bool {
+        ((try? request(LeaveTeller.method, [:], timeoutMs: timeoutMs)) as? JSONObject)?["ok"] as? Bool == true
     }
 
     /// The responder's answer {id, result} or {id, error: {code, message}} to the device's phoneUse.request `id` (every call that asked it).
