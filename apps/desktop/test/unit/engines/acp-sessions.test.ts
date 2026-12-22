@@ -1,13 +1,14 @@
 // Generic ACP engine sessions and processes against the scripted agent: session reuse and
 // session/load after a restart (replay dropped), session/resume, rebase when an agent cannot
 // reopen, models/efforts from the agent's offer, images and files, account checks, one process
-// per account, idle shutdown, launch failures and the registry wiring; "Stop all work" ends the agent processes (C4).
+// per account, idle shutdown, launch failures and the registry wiring; "Stop all work" ends the agent processes (C4);
+// cliChanged after an agent program update (offer forgotten, processes retired, no turn cut).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AcpEngine } from '../../../src/runtime/engines/acp/engine.ts';
 import { createEngineRegistry } from '../../../src/runtime/engines/registry.ts';
-import { acpAgent, account, fakeFinder, testSupervisor, tick, turnInput } from './fakes.ts';
+import { acpAgent, account, fakeFinder, testSupervisor, tick, turnInput, type FakeAcpOptions } from './fakes.ts';
 import { setup, until } from './acp-fixture.ts';
 
 test('acp: resume after a restart uses session/load (replay dropped, context block only); live sessions are reused', async () => {
@@ -201,5 +202,124 @@ test('acp: "Stop all work" while a stopped turn still opens its session ends it 
   const result = await running;
   assert.equal(result.stop, 'interrupted');
   assert.equal(result.error?.code, 'cancelled');
+  await engine.dispose();
+});
+
+// 22.12.2026 (Claude Opus 5.6 came out; Autark keeps the agent programs current itself, engines/cli-update.ts): once an
+// agent program was updated, engine.cliChanged() forgets the old program's offer and retires its processes – new work
+// starts the new program, and work running in an old process is never cut.
+const offer = (...models: string[]) => ({ configOptions: [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: models[0], options: models.map((value) => ({ value, name: value })) }] });
+const ended = (call: { child: { exitCode: number | null; killed: boolean } }) => call.child.exitCode !== null || call.child.killed;
+const INIT = { protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: true }, mcpCapabilities: { http: true } }, authMethods: [{ id: 'oauth', name: 'Sign in' }] };
+
+test('acp: cliChanged forgets what the old program offered; its idle process ends and the next listing asks the new program', async () => {
+  const options: FakeAcpOptions = { session: offer('pro') };
+  const { agent, engine, requests } = setup(options);
+  assert.deepEqual((await engine.listModels(account())).map((m) => m.model), ['pro']);
+  options.session = offer('pro', 'pro-2'); // the updated program offers a new model
+  assert.deepEqual((await engine.listModels(account())).map((m) => m.model), ['pro'], 'until then the offer is remembered');
+  assert.equal(requests('session/new').length, 1);
+  await engine.cliChanged();
+  await until(() => ended(agent.calls[0]));
+  assert.deepEqual((await engine.listModels(account())).map((m) => m.model), ['pro', 'pro-2']);
+  assert.equal(agent.calls.length, 2, 'the new program runs in a process of its own');
+  assert.equal(requests('session/new').length, 2);
+  await engine.dispose();
+});
+
+test('acp: a listing in flight when the program changes answers its caller, but the old program\'s offer is not kept', async () => {
+  let answer: (() => void) | undefined;
+  const options: FakeAcpOptions = {
+    session: offer('pro'),
+    handle: (msg, reply) => {
+      if (msg.method !== 'session/new' || answer) return false;
+      const result = { sessionId: 'sess_old', ...options.session }; // what the old program says
+      answer = () => reply.result(result);
+      return true;
+    },
+  };
+  const { agent, engine } = setup(options);
+  const listing = engine.listModels(account());
+  await until(() => answer !== undefined);
+  await engine.cliChanged();
+  options.session = offer('pro', 'pro-2');
+  answer!();
+  assert.deepEqual((await listing).map((m) => m.model), ['pro']);
+  await until(() => ended(agent.calls[0]));
+  assert.deepEqual((await engine.listModels(account())).map((m) => m.model), ['pro', 'pro-2'], 'the next listing asks the new program');
+  assert.equal(agent.calls.length, 2);
+  await engine.dispose();
+});
+
+test('acp: a turn running when the program changes finishes on its process, which then ends; new turns start the new program', async () => {
+  let finish: (() => void) | undefined;
+  let prompts = 0;
+  const { agent, engine } = setup({
+    onPrompt: (turn) => {
+      const go = () => { turn.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Echo: hello' } }); turn.end(); };
+      if (prompts++ === 0) finish = go; else go();
+    },
+  });
+  const running = engine.run(turnInput().input);
+  await until(() => finish !== undefined);
+  await engine.cliChanged();
+  await tick();
+  assert.ok(!ended(agent.calls[0]), 'the running turn is not cut');
+  const second = await engine.run(turnInput().input);
+  assert.equal(second.stop, 'done');
+  assert.equal(agent.calls.length, 2, 'new work goes to a new process');
+  assert.ok(!ended(agent.calls[0]));
+  finish!();
+  const first = await running;
+  assert.equal(first.stop, 'done', first.error?.message);
+  assert.equal(first.text, 'Echo: hello');
+  await until(() => ended(agent.calls[0]));
+  assert.ok(!ended(agent.calls[1]), 'the new process stays');
+  await engine.dispose();
+});
+
+test('acp: a turn still opening its session when the program changes is not cut; its process ends after that turn', async () => {
+  let open: (() => void) | undefined;
+  const { agent, engine } = setup({
+    handle: (msg, reply) => {
+      if (msg.method !== 'session/new' || open) return false;
+      open = () => reply.result({ sessionId: 'sess_slow' });
+      return true;
+    },
+  });
+  const running = engine.run(turnInput().input);
+  await until(() => open !== undefined);
+  await engine.cliChanged();
+  await tick();
+  assert.ok(!ended(agent.calls[0]));
+  open!();
+  const result = await running;
+  assert.equal(result.stop, 'done', result.error?.message);
+  assert.equal(result.text, 'Echo: hello');
+  await until(() => ended(agent.calls[0]));
+  assert.equal((await engine.run(turnInput().input)).stop, 'done');
+  assert.equal(agent.calls.length, 2);
+  await engine.dispose();
+});
+
+test('acp: a turn whose agent is still starting when the program changes runs on it; that process ends after the turn', async () => {
+  let ready: (() => void) | undefined;
+  const { agent, engine } = setup({
+    handle: (msg, reply) => {
+      if (msg.method !== 'initialize' || ready) return false;
+      ready = () => reply.result(INIT);
+      return true;
+    },
+  });
+  const running = engine.run(turnInput().input);
+  await until(() => ready !== undefined);
+  await engine.cliChanged();
+  ready!();
+  const result = await running;
+  assert.equal(result.stop, 'done', result.error?.message);
+  assert.equal(agent.calls.length, 1, 'it ran on the process it had started');
+  await until(() => ended(agent.calls[0]));
+  assert.equal((await engine.run(turnInput().input)).stop, 'done');
+  assert.equal(agent.calls.length, 2);
   await engine.dispose();
 });

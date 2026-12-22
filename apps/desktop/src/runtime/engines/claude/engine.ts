@@ -333,6 +333,16 @@ export class ClaudeEngine implements Engine {
   /** 08.12.2026 memory relief: kept processes that run nothing end (kept.ts closeIdle); a running turn is never touched. */
   async releaseIdle(): Promise<number> { return this.kept.closeIdle(); }
 
+  /**
+   * 22.12.2026 (engines/cli-update.ts): Claude Code changed – no probe of the old program answers the next listing, and kept
+   * processes without a running line end (their call's next line starts on the new one: KEPT_GONE); every turn is a process of
+   * its own and starts from the finder's new pick anyway.
+   */
+  async cliChanged(): Promise<void> {
+    this.status.forget();
+    this.kept.closeIdle(0);
+  }
+
   /** B-057: reserves a forked session of the parent; its first turn resumes the parent with --fork-session. */
   async fork(input: EngineForkInput): Promise<EngineForkResult> {
     if (!(await this.trust.trusted(input.account, input.parentRef))) throw new Error(LEGACY_SESSION);

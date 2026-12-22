@@ -10,7 +10,7 @@ import { paidOffError } from '../../../src/runtime/accounts/paid-lock.ts';
 import { CodexEngine, threadGone } from '../../../src/runtime/engines/codex/engine.ts';
 import { RpcError } from '../../../src/runtime/engines/codex/rpc.ts';
 import type { EngineEvent } from '../../../src/runtime/engines/types.ts';
-import { fakeSpawn, fakeFinder, testSupervisor, turnInput, account, tick, type FakeChild } from './fakes.ts';
+import { fakeSpawn, fakeFinder, testSupervisor, turnInput, account, tick, untilSeen, type FakeChild } from './fakes.ts';
 import { VERIFIED_CODEX_AGENT, codexHome, managedStore } from './managed-fixture.ts';
 
 /** B-049 F7: a session also names the native turn id; these tests check the thread and its generation. */
@@ -309,6 +309,83 @@ test('codex: listModels filters hidden and normalizes efforts; checkAccount read
   await e.checkAccount(account());
   assert.equal(fake.calls.length, 3, 'one more process, for the work');
   assert.equal(fake.calls[2].child.stdin.writableEnded, false, 'the readings leave a working server running');
+  await e.dispose();
+});
+
+// 22.12.2026 (engines/cli-update.ts: Codex changed on this PC while agents worked without a pause between turns).
+test('codex: after cliChanged the model list comes from the new program while a turn runs on the old one; the next turn moves over', async () => {
+  const finish = (child: FakeChild, threadId: string) => {
+    child.send({ method: 'item/completed', params: { threadId, turnId: 'turn_1', item: { id: 'm1', type: 'agentMessage', text: 'Done.' } } });
+    child.send({ method: 'turn/completed', params: { threadId, turn: { id: 'turn_1', status: 'completed' } } });
+  };
+  let turns = 0;
+  const fake = appServer({ onTurn: (child, msg) => { if (turns++ > 0) finish(child, msg.params.threadId); } }); // the first turn runs until the test ends it
+  const paths: Record<string, string | null> = { codex: '/bin/codex' };
+  const e = engine(fake.spawn, { finder: fakeFinder(paths) });
+  const person = account();
+  const turn = e.run(turnInput({ account: person }).input);
+  await untilSeen(() => fake.state.requests.some((r: any) => r.method === 'turn/start'), 'the first turn running');
+
+  paths.codex = '/programs/codex/0.180.0/codex';
+  await e.cliChanged();
+  assert.deepEqual((await e.listModels(person)).map((m) => m.model), ['gpt-x']);
+  assert.deepEqual(fake.calls.map((call) => call.command), ['/bin/codex', '/programs/codex/0.180.0/codex'], 'the list was read by the new program');
+  assert.equal(fake.calls[1].child.stdin.writableEnded, true, 'its process ended right after the list');
+  assert.equal(fake.calls[0].child.stdin.writableEnded, false, 'the running turn\'s process is left alone');
+  assert.equal(fake.calls[0].child.killed, false);
+
+  finish(fake.calls[0].child, 'thr_1');
+  assert.equal((await turn).stop, 'done', 'the turn on the old program finished');
+  const next = await e.run(turnInput({ account: person }).input);
+  assert.equal(next.stop, 'done');
+  assert.deepEqual(fake.calls.map((call) => call.command), ['/bin/codex', '/programs/codex/0.180.0/codex', '/programs/codex/0.180.0/codex'], 'between turns: the server restarted onto the new program');
+  await untilSeen(() => fake.calls[0].child.exitCode !== null, 'the old process ended');
+  await e.dispose();
+});
+
+test('codex: a turn holds its server from the moment it takes it – a restart for a changed Codex lands before it, never under its opening', async () => {
+  const fake = appServer({ onTurn: (child, msg) => {
+    child.send({ method: 'item/completed', params: { threadId: msg.params.threadId, turnId: 'turn_1', item: { id: 'm1', type: 'agentMessage', text: 'Done.' } } });
+    child.send({ method: 'turn/completed', params: { threadId: msg.params.threadId, turn: { id: 'turn_1', status: 'completed' } } });
+  } });
+  const paths: Record<string, string | null> = { codex: '/bin/codex' };
+  let gate: Promise<void> | undefined;
+  let open!: () => void;
+  let waiting = false;
+  const e = engine(fake.spawn, { finder: fakeFinder(paths), realpath: async (path: string) => { if (gate) { waiting = true; await gate; } return path; } });
+  const person = account();
+  assert.equal((await e.run(turnInput({ account: person }).input)).stop, 'done', 'a first turn: the server runs on the old program');
+
+  gate = new Promise((resolve) => { open = resolve; }); // the next turn waits on its thread's settings (a slow disk)
+  const turn = e.run(turnInput({ account: person }).input);
+  await untilSeen(() => waiting, 'the turn reading its settings');
+  paths.codex = '/programs/codex/0.180.0/codex';
+  await e.cliChanged();
+  assert.equal((await e.checkAccount(person)).state, 'ok', 'another caller meanwhile: the server restarts onto the new program');
+  open();
+  assert.equal((await turn).stop, 'done', 'the turn took its server after that restart: nothing closed under it');
+  assert.deepEqual(fake.calls.map((call) => call.command), ['/bin/codex', '/programs/codex/0.180.0/codex', '/programs/codex/0.180.0/codex'], 'the reading\'s own process, then the turn\'s: both on the new program');
+  await e.dispose();
+});
+
+test('codex: cliChanged renews every account\'s running server and starts none; without it a list reads on the running server', async () => {
+  const fake = appServer();
+  const e = engine(fake.spawn);
+  const one = account({ id: 'acc_1', home: '/data/accounts/codex/acc_1' });
+  const two = account({ id: 'acc_2', home: '/data/accounts/codex/acc_2' });
+  await e.cliChanged();
+  assert.equal(fake.calls.length, 0, 'no server yet: nothing starts');
+  await e.prewarm(one);
+  await e.prewarm(two);
+  await e.listModels(one);
+  assert.equal(fake.calls.length, 2, 'not changed: the list reads on the running server');
+
+  await e.cliChanged();
+  await e.listModels(one);
+  await e.listModels(two);
+  assert.equal(fake.calls.length, 4, 'each account\'s server is on the old program: each list from a process of the new one');
+  await e.prewarm(one); // a running server is left as it is by prewarm; the next work call restarts it (codex-server-restart.test.ts)
+  assert.equal(fake.calls.length, 4);
   await e.dispose();
 });
 

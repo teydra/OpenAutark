@@ -1,14 +1,21 @@
-// Claude Code and Codex keep themselves current (engines/cli-update.ts, Fest 22.11.2026 – before: Claude Code only). Claude by
-// `claude update`; Codex by `codex update` (standalone, brew, bun, pnpm) or, in npm's global folder, by
-// `npm install -g @openai/codex@latest`; a copy inside an app (the Codex desktop app) not at all. Only while none of that CLI's
-// processes of the runtime runs, only for a profile with an account of that CLI in use on this PC, never in a test profile or
-// the demo; "updated" means the CLI names another version afterwards, and only then the catalog lists again.
-// Owns: these assertions only. Never runs a real CLI or installer (scripted supervisor and finder).
+// Plan CLIs stay current (engines/cli-update.ts, Fest 22.11.2026; 22.12.2026: also while agents never pause). Claude Code by
+// `claude update`, also while a turn runs; Codex by `codex update` (standalone, brew, bun, pnpm) or, in npm's global folder, by
+// `npm install -g @openai/codex@latest`, only while nothing runs it – else, and for a copy inside an app (the Codex desktop
+// app), Autark's own copy of npm's latest (engines/cli-own.ts), which the finder then takes. ACP CLIs by their own updater
+// while idle. Only for a profile with an account of that CLI in use on this PC, never in a test profile or the demo;
+// "updated" means the copy Autark starts names another version, and only then the engines relist. Each outcome is logged
+// once with its versions.
+// Owns: these assertions only. Never runs a real CLI or installer (scripted supervisor; own copies in a temp folder).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cliBusy, keepClisCurrent, updateCli, type CliUpdateDeps, type UpdatedCli } from '../../../src/runtime/engines/cli-update.ts';
-import type { Executable, ExecutableFinder } from '../../../src/runtime/accounts/executables.ts';
+import { promises as fsp } from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { cliBusy, cliWatch, keepClisCurrent, updateCli, type CliUpdateDeps, type UpdatedCli } from '../../../src/runtime/engines/cli-update.ts';
+import { ExecutableFinder, type Executable, type FinderEnv } from '../../../src/runtime/accounts/executables.ts';
+import { ownPrograms, RETIRED_FILE, type OwnCli } from '../../../src/runtime/accounts/programs.ts';
+import { LOCK_STALE_MS, PRUNE_AFTER_MS } from '../../../src/runtime/engines/cli-own.ts';
 import { fakeSpawn, testSupervisor, type SpawnCall } from './fakes.ts';
 
 const LOCAL = 'C:\\Users\\p\\AppData\\Local';
@@ -27,7 +34,7 @@ const work = (call: SpawnCall) => call.args.includes('app-server') || call.args.
 
 /**
  * updateCli over a scripted PC: `--version` names the installed version, the runtime's own work runs until it is stopped,
- * any other command "installs" `next` and exits with `code` (or hangs).
+ * any other command "installs" `next` and exits with `code` (or hangs). No own copies (no programs folder).
  */
 function rig(found: Record<string, Executable | null>, options: { version?: string; next?: string; code?: number | 'hang'; accounts?: Acc[]; env?: NodeJS.ProcessEnv } = {}) {
   let version = options.version ?? '0.167.0';
@@ -45,14 +52,16 @@ function rig(found: Record<string, Executable | null>, options: { version?: stri
   const log = { infos: [] as Array<[string, unknown]>, warns: [] as string[], info(msg: string, data?: unknown) { this.infos.push([msg, data]); }, warn(msg: string) { this.warns.push(msg); } };
   const updated: UpdatedCli[] = [];
   let clears = 0;
-  const finder = { find: async (id: string) => found[id] ?? null, clear: () => { clears++; } } as unknown as ExecutableFinder;
+  const finder = {
+    find: async (id: string) => found[id] ?? null, findInstalled: async (id: string) => found[id] ?? null, forget: () => {}, clear: () => { clears++; },
+  } as unknown as ExecutableFinder;
   const accounts = options.accounts ?? [{ provider: 'codex', enabled: true }, { provider: 'claude', enabled: true }];
   const deps: CliUpdateDeps = {
     supervisor, finder, log, onUpdated: (cli) => { updated.push(cli); }, accounts: () => accounts as ReturnType<CliUpdateDeps['accounts']>,
-    env: options.env ?? { PATH: 'C:\\Windows' }, testProfile: false, platform: 'win32', cwd: 'C:\\temp',
+    env: options.env ?? { PATH: 'C:\\Windows' }, testProfile: false, platform: 'win32', cwd: 'C:\\temp', running: async () => false,
   };
   const lines = () => calls.filter((call) => !work(call)).map((call) => [call.command, ...call.args].join(' '));
-  return { deps, calls, lines, log, supervisor, updated, accounts, clears: () => clears };
+  return { deps, calls, lines, log, supervisor, updated, accounts, clears: () => clears, setVersion: (next: string) => { version = next; } };
 }
 
 test('an update to a Codex not on the verified list warns in the runtime log; a listed one does not (task_76a7vybn)', async () => {
@@ -70,7 +79,7 @@ test('a standalone Codex updates with its own `codex update`; a new version list
   assert.equal(await updateCli('codex', r.deps), 'updated');
   assert.deepEqual(r.lines(), [`${STANDALONE} --version`, `${STANDALONE} update`, `${STANDALONE} --version`]);
   assert.deepEqual(r.updated, ['codex']);
-  assert.deepEqual(r.log.infos, [['Codex updated', { from: '0.167.0', to: '0.171.0' }]]);
+  assert.deepEqual(r.log.infos, [['Codex updated', { from: '0.167.0', to: '0.171.0' }]], 'the change line only: "current" afterwards says nothing new');
   assert.equal(r.clears(), 1, 'the finder looks again');
   assert.equal(r.calls[1].options.cwd, 'C:\\temp');
 });
@@ -87,58 +96,88 @@ test('a Codex in npm\'s global folder updates by npm itself – its own updater 
   const pnpm: Executable = { command: NODE, prefixArgs: [`${LOCAL}\\pnpm\\global\\5\\node_modules\\@openai\\codex\\bin\\codex.js`], path: `${LOCAL}\\pnpm\\codex.cmd` };
   const other = rig({ codex: pnpm, npm: exe(NPM) }, { next: '0.171.0' });
   assert.equal(await updateCli('codex', other.deps), 'updated');
-  assert.equal(other.lines()[1], `${NODE} ${pnpm.prefixArgs[0]} update`, 'pnpm keeps its own place: Codex\'s own updater knows it');
+  assert.equal(other.lines()[2], `${NODE} ${pnpm.prefixArgs[0]} update`, 'pnpm keeps its own place: Codex\'s own updater knows it');
 });
 
-test('the Codex desktop app\'s own copy is left to the app: nothing runs', async () => {
+test('a copy inside an app is never updated; without npm for an own copy it stays in use, logged once as "app"', async () => {
   for (const file of [DESKTOP_COPY, 'C:\\Program Files\\WindowsApps\\OpenAI.Codex_26.1117.4957.0_x64__2p2nqsd0c76g0\\app\\resources\\codex.exe', '/Applications/Codex.app/Contents/Resources/codex']) {
     const r = rig({ codex: exe(file) }, { next: '0.171.0' });
     assert.equal(await updateCli('codex', r.deps), 'app', file);
-    assert.equal(r.calls.length, 0, file);
-    assert.deepEqual([r.updated.length, r.log.warns.length, r.log.infos.length], [0, 0, 0]);
+    assert.deepEqual(r.lines(), [`${file} --version`], file);
+    assert.deepEqual(r.log.infos, [['Codex update check: app', { version: '0.167.0', latest: null, starts: '0.167.0', why: 'app' }]], file);
+    assert.deepEqual([r.updated.length, r.log.warns.length], [0, 0]);
   }
 });
 
-test('the same version afterwards is current: no relist, no log line', async () => {
+test('the same version afterwards is current: no relist, one log line with the versions', async () => {
   const r = rig({ codex: exe(STANDALONE) }, { next: '0.167.0' });
   assert.equal(await updateCli('codex', r.deps), 'current');
   assert.equal(r.lines().length, 3);
-  assert.deepEqual([r.updated.length, r.log.infos.length, r.log.warns.length, r.clears()], [0, 0, 0, 0]);
+  assert.deepEqual(r.log.infos, [['Codex update check: current', { version: '0.167.0', latest: null, starts: '0.167.0' }]]);
+  assert.deepEqual([r.updated.length, r.log.warns.length, r.clears()], [0, 0, 0]);
 });
 
-test('a failed or stopped update is failed – one warning without output, nothing relisted', async () => {
+test('a failed or stopped update is failed – one warning without output at every attempt, nothing relisted', async () => {
   const r = rig({ codex: exe(STANDALONE) }, { code: 1, next: '0.171.0' });
-  assert.equal(await updateCli('codex', r.deps), 'failed');
+  const watch = cliWatch();
+  assert.equal(await updateCli('codex', r.deps, watch), 'failed');
   assert.deepEqual(r.log.warns, ['Codex update failed']);
   assert.equal(r.lines().length, 2, 'no version read after a failure');
+  assert.equal(await updateCli('codex', r.deps, watch), 'failed');
+  assert.deepEqual(r.log.warns, ['Codex update failed', 'Codex update failed'], 'a failure is never held back');
   const hung = rig({ claude: exe(CLAUDE) }, { code: 'hang' });
   assert.equal(await updateCli('claude', { ...hung.deps, timeoutMs: 20 }), 'failed');
   assert.deepEqual(hung.log.warns, ['Claude Code update failed']);
   assert.equal(hung.updated.length + r.updated.length, 0);
 });
 
-test('no update while a Codex app-server of the runtime runs; once it ended, the update runs and the next one starts from the new binary', async () => {
+test('without npm for an own copy, no in-place update while a Codex app-server of the runtime runs; once it ended, the update runs', async () => {
   const r = rig({ codex: exe(STANDALONE) }, { next: '0.171.0' });
   const server = r.supervisor.spawn({ command: STANDALONE, args: ['app-server', '--listen', 'stdio://'], owner: 'codex:acc_1', kind: 'heavy' });
   assert.ok(cliBusy(r.supervisor, 'codex'));
   assert.equal(cliBusy(r.supervisor, 'claude'), false, 'a Codex process does not hold Claude Code');
   assert.equal(await updateCli('codex', r.deps), 'busy');
-  assert.equal(r.lines().length, 0);
+  assert.deepEqual(r.lines(), [`${STANDALONE} --version`]);
   await server.release();
   assert.equal(await updateCli('codex', r.deps), 'updated');
   assert.deepEqual(r.updated, ['codex']);
 });
 
-test('Claude Code keeps its own `claude update`, read from the version before and after (live 2.1.303 → 2.1.321)', async () => {
+test('the same outcome is logged once with its versions and again after a day; a busy CLI does not flood the log', async () => {
+  const r = rig({ codex: exe(STANDALONE) });
+  let now = Date.UTC(2026, 11, 22, 9, 0);
+  const deps = { ...r.deps, now: () => now };
+  const watch = cliWatch();
+  const server = r.supervisor.spawn({ command: STANDALONE, args: ['app-server'], owner: 'codex:acc_1', kind: 'heavy' });
+  for (let i = 0; i < 6; i++) { assert.equal(await updateCli('codex', deps, watch), 'busy'); now += 10 * 60_000; }
+  const busy: [string, unknown] = ['Codex update check: busy', { version: '0.167.0', latest: null, starts: '0.167.0', why: 'busy' }];
+  assert.deepEqual(r.log.infos, [busy]);
+  now += 24 * 60 * 60_000;
+  assert.equal(await updateCli('codex', deps, watch), 'busy');
+  assert.deepEqual(r.log.infos, [busy, busy]);
+  await server.release();
+});
+
+test('a version another runtime, the person or the app put there is noticed at the next look: relisted and logged once', async () => {
+  const r = rig({ codex: exe(DESKTOP_COPY) });
+  const watch = cliWatch();
+  assert.equal(await updateCli('codex', r.deps, watch), 'app');
+  r.setVersion('0.178.0'); // the desktop app updated itself
+  assert.equal(await updateCli('codex', r.deps, watch), 'updated');
+  assert.deepEqual(r.updated, ['codex']);
+  assert.deepEqual(r.log.infos.map(([msg]) => msg), ['Codex update check: app', 'Codex updated', 'Codex update check: app']);
+});
+
+test('Claude Code keeps its own `claude update`, also while turns run – a running claude keeps its old files (live 2.1.303 → 2.1.321)', async () => {
   const r = rig({ claude: exe(CLAUDE) }, { version: '2.1.303', next: '2.1.321' });
   assert.equal(await updateCli('claude', r.deps), 'updated');
   assert.deepEqual(r.lines(), [`${CLAUDE} --version`, `${CLAUDE} update`, `${CLAUDE} --version`]);
   assert.deepEqual(r.log.infos, [['Claude Code updated', { from: '2.1.303', to: '2.1.321' }]]);
   assert.deepEqual(r.updated, ['claude']);
-  const busy = rig({ claude: exe(CLAUDE) });
+  const busy = rig({ claude: exe(CLAUDE) }, { version: '2.1.303', next: '2.1.354' });
   const turn = busy.supervisor.spawn({ command: CLAUDE, args: ['-p'], owner: 'claude:run_1', kind: 'heavy' });
-  assert.equal(await updateCli('claude', busy.deps), 'busy');
-  assert.equal(busy.lines().length, 0);
+  assert.equal(await updateCli('claude', busy.deps), 'updated', 'agents that never pause do not hold Claude Code back');
+  assert.ok(busy.lines().includes(`${CLAUDE} update`));
   await turn.release();
 });
 
@@ -188,7 +227,7 @@ test('one cycle per CLI: an account that arrives after the first attempt gets it
     assert.equal(r.calls.length, 0, 'no account at the first attempt');
     r.accounts.push({ provider: 'codex', enabled: true });
     for (let waited = 0; r.updated.length === 0 && waited < 3_000; waited += 10) await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.deepEqual(r.lines(),[`${STANDALONE} --version`, `${STANDALONE} update`, `${STANDALONE} --version`], 'Codex only: Claude Code has no account');
+    assert.deepEqual(r.lines(), [`${STANDALONE} --version`, `${STANDALONE} update`, `${STANDALONE} --version`], 'Codex only: Claude Code has no account');
     assert.deepEqual(r.updated, ['codex']);
   } finally { stop(); }
   const calls = r.calls.length;
@@ -197,7 +236,7 @@ test('one cycle per CLI: an account that arrives after the first attempt gets it
   assert.equal(r.calls.length, calls, 'stopped: no further attempt');
 });
 
-test('ACP plans update with their own CLI and relist only after a version change', async () => {
+test('ACP plans update with their own CLI only while none of their processes runs, and relist only after a version change', async () => {
   for (const [provider, id, args] of [
     ['antigravity', 'agy', 'update'], ['copilot', 'copilot', 'update'],
     ['grok-cli', 'grok', 'update'], ['kimi-cli', 'kimi', 'upgrade -y'],
@@ -207,7 +246,7 @@ test('ACP plans update with their own CLI and relist only after a version change
     assert.equal(await updateCli(provider, r.deps), 'busy');
     await running.release();
     assert.equal(await updateCli(provider, r.deps), 'updated');
-    assert.deepEqual(r.lines(), [id + ' --version', id + ' ' + args, id + ' --version']);
+    assert.deepEqual(r.lines(), [id + ' --version', id + ' --version', id + ' ' + args, id + ' --version']);
     assert.equal(await updateCli(provider, r.deps), 'current');
     assert.deepEqual(r.updated, [provider]);
   }
@@ -223,7 +262,7 @@ test('Gemini updates only in global npm, never over a different install', async 
   assert.equal(r.lines().filter(line => line.includes('npm install')).length, 1);
   const other = rig({ gemini: exe('gemini'), npm: exe(NPM) }, options);
   assert.equal(await updateCli('gemini-cli', other.deps), 'app');
-  assert.deepEqual(other.lines(), []);
+  assert.deepEqual(other.lines(), ['gemini --version'], 'only its version is read');
 });
 
 test('a failed turn names its CLI version change for a day afterwards (round 10)', async () => {
@@ -234,4 +273,192 @@ test('a failed turn names its CLI version change for a day afterwards (round 10)
   assert.equal(cliUpdateNote('kimi-cli', at + 60_000), '(Kimi CLI updated itself from 1.0.0 to 1.1.0 at 2026-12-16 08:00 UTC – the new version may cause this.)');
   assert.equal(cliUpdateNote('kimi-cli', at + 25 * 60 * 60_000), undefined);
   assert.equal(cliUpdateNote('claude', at + 60_000), undefined);
+});
+
+// ---- Autark's own copies: real folders in a temp dir on this OS, the real finder over them, scripted programs and npm. ----
+
+const PLATFORM = process.platform;
+const ARCH = process.arch;
+const EXE = (name: string) => (PLATFORM === 'win32' ? `${name}.exe` : name);
+
+/** A PC with one copy of the CLI at `version`, npm whose latest is `latest`, and Autark's programs folder (empty). */
+async function scriptedPc(cli: OwnCli, options: { pc: (tmp: string) => string; version: string; latest: string; pcCode?: number }) {
+  const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'autark-own-'));
+  const programs = path.join(tmp, 'programs');
+  const pcFile = options.pc(tmp);
+  await fsp.mkdir(path.dirname(pcFile), { recursive: true });
+  await fsp.writeFile(pcFile, '');
+  return {
+    cli, tmp, programs, pc: exe(pcFile), npm: exe(path.join(tmp, EXE('npm'))),
+    state: { version: options.version, latest: options.latest, pcCode: options.pcCode ?? 0, installs: [] as string[], staged: new Map<string, string>(), runs: new Set<string>(), later: 0 },
+    cleanup: () => fsp.rm(tmp, { recursive: true, force: true }),
+  };
+}
+type ScriptedPc = Awaited<ReturnType<typeof scriptedPc>>;
+
+/** One company's runtime on that PC: its own supervisor, finder and watch. */
+function runtime(pc: ScriptedPc) {
+  const { cli, state } = pc;
+  const versionAt = (file: string) => {
+    const own = /[\\/](\d+\.\d+\.\d+)[\\/]node_modules[\\/]/.exec(file)?.[1];
+    if (own) return own;
+    for (const [dir, version] of state.staged) if (file.startsWith(dir)) return version;
+    return file === pc.pc.command ? state.version : undefined;
+  };
+  const { spawn, calls } = fakeSpawn((call: SpawnCall) => {
+    if (work(call)) return;
+    setImmediate(async () => { // after runCli listens
+      if (call.args.at(-1) === '--version') {
+        const version = versionAt(call.command);
+        if (version) call.child.stdout.write(cli === 'claude' ? `${version} (Claude Code)\n` : `codex-cli ${version}\n`);
+        call.child.exit(version ? 0 : 1);
+        return;
+      }
+      if (call.args.includes('view')) { call.child.stdout.write(`${state.latest}\n`); call.child.exit(0); return; }
+      const pkg = call.args.find((arg) => /^@[^@]+@\d/.test(arg));
+      if (call.args.includes('install') && !call.args.includes('-g') && pkg) { // an own copy into its staging folder
+        const cwd = String(call.options.cwd);
+        const file = ownPrograms(cwd, cli, PLATFORM, ARCH)[0];
+        await fsp.mkdir(path.dirname(file), { recursive: true });
+        await fsp.writeFile(file, '');
+        if (cli === 'codex' && PLATFORM === 'win32') await fsp.writeFile(path.join(path.dirname(file), 'codex-code-mode-host.exe'), '');
+        state.staged.set(cwd, pkg.split('@').at(-1)!);
+        state.installs.push(pkg.split('@').at(-1)!);
+        call.child.exit(0);
+        return;
+      }
+      if (state.pcCode === 0) state.version = state.latest; // the PC copy's own updater
+      call.child.exit(state.pcCode);
+    });
+  });
+  const supervisor = testSupervisor(spawn);
+  const fs: FinderEnv['fs'] = { stat: (p) => fsp.stat(p), access: (p, mode) => fsp.access(p, mode), readdir: (p) => fsp.readdir(p, { withFileTypes: true }), readFile: (p) => fsp.readFile(p, 'utf8') };
+  const real = new ExecutableFinder({ platform: PLATFORM, env: { PATH: '' }, home: path.join(pc.tmp, 'home'), fs, programs: pc.programs, arch: ARCH });
+  const finder = {
+    // The real finder over the programs folder; past it, the scripted PC copy (not this test machine's).
+    find: async (id: string) => (id === 'npm' ? pc.npm : await real.find(id as never).then((found) => (found?.path.startsWith(pc.programs) ? found : pc.pc))),
+    findInstalled: async () => pc.pc,
+    forget: (id: string) => real.forget(id as never),
+    clear: () => real.clear(),
+  } as unknown as ExecutableFinder;
+  const log = { infos: [] as Array<[string, unknown]>, warns: [] as string[], info(msg: string, data?: unknown) { this.infos.push([msg, data]); }, warn(msg: string) { this.warns.push(msg); } };
+  const updated: UpdatedCli[] = [];
+  const watch = cliWatch();
+  const inside = (root: string, file: string) => file === root || file.startsWith(root + path.sep);
+  const deps: CliUpdateDeps = {
+    supervisor, finder, log, onUpdated: (one) => { updated.push(one); }, accounts: () => [{ provider: cli, enabled: true }],
+    env: { PATH: '' }, testProfile: false, platform: PLATFORM, arch: ARCH, cwd: pc.tmp, programs: pc.programs,
+    now: () => Date.now() + state.later, running: async (roots) => roots.some((root) => [...state.runs].some((file) => inside(root, file))),
+  };
+  const lines = () => calls.filter((call) => !work(call)).map((call) => [call.command, ...call.args].join(' '));
+  return { deps, supervisor, finder, log, updated, lines, check: () => updateCli(cli, deps, watch) };
+}
+
+const ownExe = (pc: ScriptedPc, version: string) => ownPrograms(path.join(pc.programs, pc.cli, version), pc.cli, PLATFORM, ARCH)[0];
+const exists = (file: string) => fsp.stat(file).then(() => true, () => false);
+
+test('a copy inside an app that is behind npm\'s latest gets Autark its own copy of that latest, which the finder takes (22.12.2026: Codex desktop app 0.177.4)', async () => {
+  const pc = await scriptedPc('codex', { pc: (tmp) => path.join(tmp, 'OpenAI', 'Codex', 'bin', 'f71a721e0e6193a9', 'codex.exe'), version: '0.177.4', latest: '0.179.0' });
+  try {
+    const r = runtime(pc);
+    assert.equal(await r.check(), 'updated');
+    assert.equal((await r.finder.find('codex'))?.path, ownExe(pc, '0.179.0'));
+    assert.deepEqual(pc.state.installs, ['0.179.0']);
+    assert.equal(pc.state.version, '0.177.4', 'the app\'s copy is left as it is');
+    assert.ok(!r.lines().some((line) => line.startsWith(pc.pc.command) && !line.endsWith('--version')));
+    assert.deepEqual(r.log.infos.filter(([msg]) => msg === 'Codex updated'), [['Codex updated', { from: '0.177.4', to: '0.179.0', own: true }]]);
+    assert.deepEqual(r.updated, ['codex']);
+    assert.deepEqual(await fsp.readdir(path.join(pc.programs, 'codex')), ['0.179.0'], 'no staging folder, no lock left');
+    const logged = r.log.infos.length;
+    assert.equal(await r.check(), 'current');
+    assert.deepEqual([pc.state.installs, r.log.infos.length], [['0.179.0'], logged], 'the next check installs and logs nothing new');
+  } finally { await pc.cleanup(); }
+});
+
+test('a Codex that runs for hours is never replaced under it: an own copy takes the next sessions, and the PC\'s copy is chosen again only once it is newer; the old copy goes once nothing runs from it', async () => {
+  const pc = await scriptedPc('codex', { pc: (tmp) => path.join(tmp, 'pc', EXE('codex')), version: '0.178.2', latest: '0.179.0' });
+  try {
+    const r = runtime(pc);
+    const server = r.supervisor.spawn({ command: pc.pc.command, args: ['app-server', '--listen', 'stdio://'], owner: 'codex:acc_1', kind: 'heavy' });
+    assert.equal(await r.check(), 'updated', 'busy, and still current');
+    assert.ok(!r.lines().includes(`${pc.pc.command} update`), 'not in place while it runs');
+    const own = ownExe(pc, '0.179.0');
+    assert.equal((await r.finder.find('codex'))?.path, own);
+
+    pc.state.runs.add(pc.pc.command); // the person's terminal (or another runtime) still runs the PC's copy
+    assert.equal(await r.check(), 'current');
+    assert.ok(!r.lines().includes(`${pc.pc.command} update`));
+
+    await server.release();
+    pc.state.runs.clear();
+    assert.equal(await r.check(), 'current', 'the PC\'s copy catches up in place; the same version keeps the own copy (no restart for nothing)');
+    assert.equal(pc.state.version, '0.179.0');
+    assert.equal((await r.finder.find('codex'))?.path, own);
+    assert.deepEqual(r.log.infos.at(-1), ['Codex update check: current', { version: '0.179.0', was: '0.178.2', latest: '0.179.0', starts: '0.179.0', own: true }], 'the in-place catch-up is logged with both versions');
+
+    pc.state.latest = '0.180.0';
+    pc.state.runs.add(own); // a turn in flight on the own copy
+    assert.equal(await r.check(), 'updated');
+    assert.equal((await r.finder.find('codex'))?.path, pc.pc.command, 'newer than the own copy: the PC\'s is chosen again');
+    assert.ok(await exists(path.join(pc.programs, 'codex', '0.179.0', RETIRED_FILE)));
+    assert.deepEqual(r.log.infos.filter(([msg]) => msg === 'Codex updated').at(-1), ['Codex updated', { from: '0.179.0', to: '0.180.0', own: false }]);
+
+    pc.state.later = PRUNE_AFTER_MS + 60_000;
+    await r.check();
+    assert.ok(await exists(own), 'kept while a turn runs from it');
+    pc.state.runs.clear();
+    await r.check();
+    assert.equal(await exists(path.join(pc.programs, 'codex', '0.179.0')), false, 'gone once nothing runs from it');
+    assert.deepEqual(r.log.infos.filter(([msg]) => msg === 'Codex old copies removed'), [['Codex old copies removed', { count: 1 }]]);
+  } finally { await pc.cleanup(); }
+});
+
+test('two runtimes that check at once install one copy, and both start it', async () => {
+  const pc = await scriptedPc('codex', { pc: (tmp) => path.join(tmp, 'OpenAI', 'Codex', 'bin', 'f71a721e0e6193a9', 'codex.exe'), version: '0.177.4', latest: '0.179.0' });
+  try {
+    const [a, b] = [runtime(pc), runtime(pc)];
+    const outcomes = await Promise.all([a.check(), b.check()]);
+    for (const outcome of outcomes) assert.ok(outcome === 'updated' || outcome === 'busy', outcome);
+    assert.deepEqual(pc.state.installs, ['0.179.0']);
+    assert.deepEqual(await fsp.readdir(path.join(pc.programs, 'codex')), ['0.179.0']);
+    for (const one of [a, b]) {
+      await one.check();
+      assert.equal((await one.finder.find('codex'))?.path, ownExe(pc, '0.179.0'));
+    }
+    assert.deepEqual(pc.state.installs, ['0.179.0']);
+  } finally { await pc.cleanup(); }
+});
+
+test('while another runtime holds the lock nothing is installed (busy, the next try comes sooner); a lock left by an ended runtime is taken over', async () => {
+  const pc = await scriptedPc('codex', { pc: (tmp) => path.join(tmp, 'OpenAI', 'Codex', 'bin', 'f71a721e0e6193a9', 'codex.exe'), version: '0.177.4', latest: '0.179.0' });
+  try {
+    const r = runtime(pc);
+    await fsp.mkdir(path.join(pc.programs, 'codex'), { recursive: true });
+    await fsp.writeFile(path.join(pc.programs, 'codex', '.lock'), '{}');
+    assert.equal(await r.check(), 'busy');
+    assert.deepEqual(pc.state.installs, []);
+    pc.state.later = LOCK_STALE_MS + 60_000;
+    assert.equal(await r.check(), 'updated');
+    assert.deepEqual(pc.state.installs, ['0.179.0']);
+  } finally { await pc.cleanup(); }
+});
+
+test('a Claude Code whose own updater fails gets an own copy; the folders npm left beside its package go once unused', async () => {
+  const pc = await scriptedPc('claude', { pc: (tmp) => path.join(tmp, 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe'), version: '2.1.353', latest: '2.1.354', pcCode: 1 });
+  try {
+    const scope = path.join(pc.tmp, 'npm', 'node_modules', '@anthropic-ai');
+    for (const left of ['.claude-code-x3kbzff3', '.claude-code-ab12cd34']) {
+      await fsp.mkdir(path.join(scope, left, 'bin'), { recursive: true });
+      await fsp.writeFile(path.join(scope, left, 'bin', 'claude.exe'), '');
+    }
+    const r = runtime(pc);
+    assert.equal(await r.check(), 'updated');
+    assert.deepEqual(r.log.warns.filter((msg) => msg === 'Claude Code update failed'), ['Claude Code update failed']);
+    assert.equal((await r.finder.find('claude'))?.path, ownExe(pc, '2.1.354'));
+    assert.ok(await exists(path.join(scope, '.claude-code-x3kbzff3')), 'younger than an hour: kept');
+    pc.state.runs.add(path.join(scope, '.claude-code-ab12cd34', 'bin', 'claude.exe')); // a turn still runs from npm's moved-aside folder
+    pc.state.later = PRUNE_AFTER_MS + 60_000;
+    await r.check();
+    assert.deepEqual(await fsp.readdir(scope).then((names) => names.sort()), ['.claude-code-ab12cd34', 'claude-code']);
+  } finally { await pc.cleanup(); }
 });

@@ -45,6 +45,7 @@ import { endCallsLeftOpen, finishRecordings } from './calls/wiring.ts';
 import { ensurePwsh } from './accounts/install.ts'; // B-080 wave 3
 import { startPosixShellProbe } from './engines/posix-shell.ts'; // task_ss5jx8n6
 import { keepClisCurrent } from './engines/cli-update.ts'; // a provider's new model comes with a new Claude Code or Codex
+import { programsFolder } from './root/companies.ts'; // 22.12.2026: Autark's own CLI copies (accounts/programs.ts)
 import { planFrom } from './devices/sync/employee.ts'; // 22.11.2026: a plan that came from the company this PC works for
 import { warmCatalog } from './library/catalog.ts'; // 04.12.2026: the public library's local catalogue
 
@@ -195,13 +196,18 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // Adopted logins are checked by the monitor; after detection the monitor reads any plan that is due.
   void core.refreshDetection().then(() => { core.accountMonitor.activity(); return core.catalog.refresh({ startup: true }); }).catch((error) => log.warn('initial catalog refresh failed', { error: String(error) }));
 
-  // Plan CLIs learn new models with new versions: each checks shortly after start and every 2 h, then the catalog lists again.
+  // Plan CLIs learn new models with new versions: Claude Code, Codex and Gemini CLI check shortly after start and every 30 min,
+  // the others every 2 h. When the copy Autark starts changed, its engine drops what the old one said (the Claude Code probe,
+  // the Codex app-servers, the ACP agents and their offers) before the catalog lists again.
   const offCliUpdate = keepClisCurrent({
     supervisor: core.supervisor, finder: core.finder, log, demo: options.fakeEngine, cwd: paths.temp,
+    programs: programsFolder({ dataDir: paths.data, companies: options.host.app.companies }),
     // A plan row that came from the company this PC's person works for (employee PC) is no use of the person's own CLI here: that
     // install is theirs and their terminals share it. Only the person's own plans, or this company's own, keep it current.
     accounts: () => s.accounts.list().filter((account) => planFrom(s.db, account.id) === undefined),
-    onUpdated: () => void core.catalog.refresh({ force: true }).catch(() => undefined),
+    onUpdated: (cli) => void core.engines.cliChanged(cli === 'claude' || cli === 'codex' ? cli : 'acp')
+      .catch((error: unknown) => log.warn('engine kept its old CLI answers', { cli, error: String(error) }))
+      .then(() => core.catalog.refresh({ force: true })).catch(() => undefined),
   });
 
   const powerOff = options.host.onPower((event) => afterPower(event, {

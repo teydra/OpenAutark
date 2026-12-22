@@ -154,8 +154,16 @@ export class CodexEngine implements Engine {
 
   /** A reading (the catalog lists every 30 min): the running server, else a process of its own that ends right after. */
   async listModels(account: Account): Promise<EngineModel[]> {
-    return this.server(account).reading((rpc) => listCodexModels(rpc, this.efforts));
+    const server = this.server(account);
+    if (!server.stale) return server.reading((rpc) => listCodexModels(rpc, this.efforts));
+    // 22.12.2026: a server still on the old Codex (busy with turns) would list the old models: a process of the new one reads them
+    const { finder, supervisor, cwd, version, idleMs, env, log } = this.deps;
+    const fresh = new CodexServer({ key: account.id, home: account.home, finder, supervisor, cwd, version, idleMs, env, log });
+    try { return await fresh.reading((rpc) => listCodexModels(rpc, this.efforts)); } finally { await fresh.dispose(); }
   }
+
+  /** 22.12.2026 (engines/cli-update.ts): Codex changed on this PC – each app-server moves to it between turns (CodexServer.renew). */
+  async cliChanged(): Promise<void> { for (const server of this.servers.values()) server.renew(); }
 
   /** The account and its limits – a reading that costs no process cycle (reads.ts checkCodexAccount, Einfach-Runde 2). */
   async checkAccount(account: Account, options: { details?: boolean } = {}): Promise<AccountCheck> {
@@ -187,6 +195,7 @@ export class CodexEngine implements Engine {
 
   async run(input: EngineTurnInput): Promise<EngineTurnResult> {
     if (input.session && !(input.keep && !input.mcp && !input.tools.length) && !(await this.trust.trusted(input.account, input.session.ref))) return { text: '', stop: 'error', error: ERR.rebase(LEGACY_SESSION) };
+    const threadSettings = await this.settings(input); // 22.12.2026: before the server is taken – from rpc() to the turn nothing waits unheld (held below)
     let server: CodexServer;
     let rpc;
     try {
@@ -199,7 +208,6 @@ export class CodexEngine implements Engine {
     const supported = this.efforts.get(input.model) ?? [];
     const effort = supported.length ? nearestEffort(input.effort, supported) : input.effort === 'max' ? 'xhigh' : input.effort;
     const loaded = this.loadedIn(input.account.id);
-    const threadSettings = await this.settings(input);
     let threadId: string;
     const generation = input.session?.generation ?? 1;
     const ref = input.session?.ref;
@@ -211,6 +219,7 @@ export class CodexEngine implements Engine {
     const open = untilStopped(rpc, input.signal, () => server.beginTurn()); // B-075: the turn's signal also ends the open; B-080: the server stays up meanwhile
     const mode = securityMode(this.deps.security);
     let developer: Record<string, unknown> | undefined; // the standing update as it joined the thread (withStanding)
+    const held = server.beginTurn(); // 22.12.2026: also between the open's requests – a restart for a changed Codex (renew → rpc) never lands under a starting turn
     try {
       if (ref) {
         threadId = ref;
@@ -249,7 +258,7 @@ export class CodexEngine implements Engine {
       if (input.signal.aborted) return { text: '', stop: 'interrupted', error: ERR.cancelled() }; // as a turn stopped while it opened (turn.ts)
       if (error instanceof RpcError && error.rpcCode === RPC_TIMEOUT) return { text: '', stop: 'error', error: { ...ERR.timeout(), message: 'Codex did not open the session in time.' } };
       return { text: '', stop: 'error', error: { ...ERR.unavailable('Codex could not open the session.'), ...(error instanceof RpcError ? {} : { details: { local: true } }) } }; // B-080: a closed connection is ours
-    }
+    } finally { held(); } // from here the turn's own hold (runCodexTurn takes it before its first await)
     if (loaded.has(threadId)) this.modes.set(threadId, mode); // a helper thread leaves after its turn
     if (!helper) this.trust.opened(input.account, threadId); // 0.3.19: pending until the turn's end seals it (finally below)
     const control: TurnControl = { threadId, rpc, signal: input.signal };
