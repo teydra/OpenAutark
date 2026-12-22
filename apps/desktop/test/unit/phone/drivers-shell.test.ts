@@ -142,6 +142,9 @@ test('phone.connect with phone gives an agent the serial for its own adb, off en
 
   h.phone.answer = says('off');
   assert.match(await h.say({ phone: 4 }), /switches on Full access in the settings of the Autark app/);
+  const no = 'The person does not let agents work on this phone: only they change that, there.';
+  h.phone.answer = () => ({ error: { code: 'off', message: no } });
+  assert.equal(await h.say({ phone: 4 }), no, 'the phone\'s own switch for agents, in its words');
   h.dial.here = false;
   assert.match(await h.say({ phone: 4 }), /not installed on this PC/);
   await assert.rejects(h.say({ phone: 9 }), /no phone in my device list/);
