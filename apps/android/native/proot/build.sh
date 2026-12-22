@@ -48,10 +48,15 @@ for abi in "${abis[@]}"; do
   # PROOT_UNBUNDLE_LOADER: the loader stays a file of its own (PROOT_LOADER names it at the start) – one that proot wrote out itself
   # could not be run on Android 10 and newer. -static: the same bytes run on a plain Linux too, so CI can try the arm64 build on an
   # arm64 machine, which no emulator there offers.
-  env CC="$cc" STRIP="$tools/llvm-strip" OBJCOPY="$tools/llvm-objcopy" OBJDUMP="$tools/llvm-objdump" \
-    CPPFLAGS="-DARG_MAX=131072 -DVERSION=\\\"${PROOT_VERSION}\\\" -I$work/src/talloc-${TALLOC_VERSION}" \
-    LDFLAGS="-static -L$build/talloc -Wl,-z,max-page-size=16384" \
-    make -s -C "$build/proot/src" V=0 PROOT_UNBUNDLE_LOADER=/not-set proot loader/loader
+  proot_make() {
+    env CC="$cc" STRIP="$tools/llvm-strip" OBJCOPY="$tools/llvm-objcopy" OBJDUMP="$tools/llvm-objdump" CFLAGS="$1" \
+      CPPFLAGS="-DARG_MAX=131072 -DVERSION=\\\"${PROOT_VERSION}\\\" -I$work/src/talloc-${TALLOC_VERSION}" \
+      LDFLAGS="-static -L$build/talloc -Wl,-z,max-page-size=16384" \
+      make -s -C "$build/proot/src" V=0 PROOT_UNBUNDLE_LOADER=/not-set "${@:2}"
+  }
+  # This one file calls strcmp and memset without their header, which the compiler refuses; the source stays as it was released.
+  proot_make '-include string.h' extension/ashmem_memfd/ashmem_memfd.o
+  proot_make '-w' proot loader/loader
   "$tools/llvm-strip" -o "$out/$abi/libproot.so" "$build/proot/src/proot"
   "$tools/llvm-strip" -o "$out/$abi/libproot-loader.so" "$build/proot/src/loader/loader"
   # A phone with 16 KB pages maps no program whose segments are aligned to less.
