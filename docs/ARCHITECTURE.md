@@ -1577,7 +1577,10 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   (`prepaidOnly`, `accounts/repo.ts`), which frees the key of the paid lock; so while paid use is off only the person sets it
   (`rpc/handlers/providers.ts creditsByPerson`, 3.1.44, every mode), an agent only takes it off, and a key that already has it keeps it.
   Another key behind the same account starts without it and without the person's yes (`accounts/new-key.ts`): by a new key at the
-  account, another entry in `settings.json`, or another value in the catalog entry (`secrets/service.ts observe`, `swapped`).
+  account, another entry in `settings.json`, or another value in the catalog entry (`secrets/service.ts observe`, `swapped`). A value
+  the device sync brings takes nothing (`synced`): the account's own row carries what the change meant where it was made; only a
+  first sync that puts another value in the place of this PC's own one counts as a swap. Known limit: a key read from an environment
+  variable (`auth: 'env'`) has no entry to watch, so another value in the variable keeps the mark.
 * **Model catalog** (`models/catalog.ts`): every model the accounts can run, merged with the curated priors
   (`resources/model-priors.json`, `models/priors.ts`) – the one score source. Media-only providers (ElevenLabs, fal.ai)
   come from a curated table. Each model names its `source` (16.11., `catalog-merge.ts` `sourceLabel`: "Codex",
@@ -2019,7 +2022,9 @@ decides.
   its `wf`, `settings.change` – becomes a request with "Allow paid use" and "No"; the click itself writes the setting, and no
   "Always", no open switch and no Trust AI mode answers it. With anything else in the call, or from a session that names no
   agent, it is refused with what to do instead. Switching it off is open to every agent. Known limits, without a guard: an agent
-  that edits `settings.json` as a file, or restores an old one with `system.restore` in Trust AI mode, still changes it.
+  that edits `settings.json` as a file, or restores an old one with `system.restore` in Trust AI mode, still changes it; and the
+  switch travels with `routing` between the CEO's PCs, so on a linked PC with an app older than 0.3.76-beta.3 an agent can still
+  switch it on there, and it arrives here.
 * **Topic texts** – one file per text field, `<data>/security/<mode>/<topic>.md` (`security/topics.ts`): the agent's own
   copy, else the company's file, else Autark's default (`resources/security/<mode>/`, shown in full since 21.12.2026).
   They stand on the company page of every agent and part (`context/company-page.ts`), so `resources/prompts/work-undo.md`

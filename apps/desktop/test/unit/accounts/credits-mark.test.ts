@@ -1,7 +1,8 @@
 // 3.1.44 (22.12.2026): "Plan credits" at an API key frees it of the paid lock, so while paid use is off only a person sets
 // that mark, in Secure and in Trust AI mode; an agent hears where the switch is and what it can prepare. Taking the mark off is
 // everyone's, a key marked before stays marked, and with paid use on nothing changed. The mark and the person's yes are for the
-// value they were given for: another value behind the same connection starts without them, whichever way it came in.
+// value they were given for: another value behind the same connection starts without them, whichever way it came in on this PC. A value
+// the device sync brings takes nothing: what it means for the account comes with the account's own row.
 // Owns: these assertions only. Never: a real key, provider, account or keychain.
 
 import assert from 'node:assert/strict';
@@ -131,7 +132,7 @@ test('an agent\'s new key behind a marked connection starts without the mark and
   const swaps: Record<string, (w: ReturnType<typeof world>, account: Account) => unknown> = {
     'accounts.update apiKey': (w, account) => w.update(AGENT_WF, account, { apiKey: OTHER }),
     'secrets.save': (w) => w.rpc('secrets.save', { id: 'claude-key', label: 'Claude key', kind: 'api_key', value: OTHER }, AGENT_WF),
-    'the vault itself (secrets.save as a tool, the device sync)': (w) => w.vault.save({ id: 'claude-key', label: 'Claude key', kind: 'api_key', value: OTHER }),
+    'the vault itself (secrets.save as a tool)': (w) => w.vault.save({ id: 'claude-key', label: 'Claude key', kind: 'api_key', value: OTHER }),
     'gone and made anew': async (w) => { w.vault.remove('claude-key'); await w.vault.save({ id: 'claude-key', label: 'Claude key', kind: 'api_key', value: OTHER }); },
     'another entry in settings.json': (w, account) => w.settings.update({ providers: { [account.id]: { key: 'secret://other-key' } } } as never),
   };
@@ -160,6 +161,28 @@ test('a login\'s key field counts the same; the same value again, a new name or 
   assert.deepEqual(w.row(account), account);
   await field(key.id, 'api_key', 'api_key', OTHER);
   assert.deepEqual(state(w.row(account)), NONE);
+});
+
+test('a value the device sync brings is no swap on this PC: the mark and the person\'s yes stay, for a single entry and for a login\'s field', async () => {
+  const synced = { synced: true };
+  const w = world();
+  await w.vault.save({ id: 'claude-key', label: 'Claude key', kind: 'api_key', value: KEY });
+  const single = await w.marked('claude-key');
+  await w.vault.save({ id: 'claude-key', label: 'Claude key', kind: 'api_key', value: OTHER }, synced);
+  await w.settle();
+  assert.equal(await w.vault.use('claude-key', SYSTEM_ID), OTHER);
+  assert.deepEqual([w.row(single), w.works(single)], [single, true]);
+  await w.rpc('secrets.save', { id: 'claude-key', label: 'Claude key', kind: 'api_key', value: KEY }, AGENT_WF);
+  assert.deepEqual(state(w.row(single)), NONE, 'an agent here still ends both');
+
+  const g = world();
+  const { group, fields } = await g.vault.saveGroup({ label: 'Anthropic', kind: 'login', fields: [{ field: 'api_key', kind: 'api_key', value: KEY }] });
+  const field = await g.marked(fields[0]!.id);
+  await g.vault.saveGroup({ id: group.id, fields: [{ id: fields[0]!.id, field: 'api_key', kind: 'api_key', value: OTHER }] }, synced);
+  await g.vault.save({ id: fields[0]!.id, label: 'Anthropic', kind: 'api_key', value: `${OTHER}x` }, synced);
+  await g.settle();
+  assert.equal(await g.vault.use(fields[0]!.id, SYSTEM_ID), `${OTHER}x`);
+  assert.deepEqual([g.row(field), g.works(field)], [field, true]);
 });
 
 test('the person\'s own new value keeps their yes to the key; the credits mark is about one organisation and starts anew', async () => {

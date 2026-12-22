@@ -1,7 +1,8 @@
 // Secrets between the CEO's devices through the sync (devices/sync/kinds/secrets.ts): two vaults with the fake keychain on the rig's fake mesh that passes JSON. A value arrives under the same id and
 // works there; it is never in a log, in the kv store, the change list or a call's method; a member's device gets none and
 // none is taken from it; when both devices held an id before they ever synced, the older device's entry wins and the
-// other keeps its own, when it differs, under a new id.
+// other keeps its own, when it differs, under a new id. Only that last one is a swapped key to the accounts of the PC it arrives on
+// (3.1.44): what another PC changed there comes with the account's own row.
 // Owns: these assertions. Never: a real channel or keychain.
 
 import { test } from 'node:test';
@@ -66,6 +67,40 @@ test('both devices held an id before they ever synced: the older device\'s value
     assert.equal(await pc.vault.use('sec_shared-key', 'ag_test'), 'value-of-b', `${pc.id}: B's own value stays and travels`);
   }
   for (const pc of [a, b]) assert.ok(!JSON.stringify(pc.logs).includes('value-of-b'), `${pc.id}: no value in the logs`);
+});
+
+/** The ids whose value `pc`'s accounts hear of as swapped from now on. */
+function swaps(pc: ReturnType<typeof withVault>): string[] {
+  const heard: string[] = [];
+  pc.vault.observe((id, swapped) => { if (swapped) heard.push(id); });
+  return heard;
+}
+
+test('a value that arrives is no swapped key on this PC, so its accounts keep what the person approved there; taking the place of its own other value is one', async () => {
+  const net = new Net();
+  const a = withVault(net, 'dev_a');
+  const b = withVault(net, 'dev_b');
+  for (const pc of [a, b]) await pc.vault.save({ id: 'sec_shared', label: 'Shared key', kind: 'api_key', value: `value-of-${pc.id}` });
+  for (const pc of [a, b]) pc.restart();
+  const [onA, onB] = [swaps(a), swaps(b)];
+  link(a, b);
+  for (let i = 0; i < 5; i++) await settle();
+  assert.equal(await b.vault.use('sec_shared', 'ag_test'), 'value-of-dev_a');
+  assert.ok(onB.includes('sec_shared'), 'B\'s own key gave way to another one');
+  assert.equal(onA.includes('sec_shared'), false);
+  onA.length = 0;
+  onB.length = 0;
+
+  const key = await a.vault.save({ label: 'OpenAI key', kind: 'api_key', value: KEY });
+  const login = await a.vault.saveGroup({ label: 'Shop', kind: 'login', fields: [{ field: 'username', kind: 'text', value: 'lena@example.com' }, { field: 'api_key', kind: 'api_key', value: KEY }] });
+  const field = login.fields.find((one) => one.field === 'api_key')!;
+  for (let i = 0; i < 3; i++) await settle();
+  await a.vault.save({ id: key.id, label: 'OpenAI key', kind: 'api_key', value: `${KEY}-2` });
+  await a.vault.saveGroup({ id: login.group.id, fields: [{ id: field.id, field: 'api_key', kind: 'api_key', value: `${KEY}-3` }] });
+  for (let i = 0; i < 3; i++) await settle();
+  assert.deepEqual([await b.vault.use(key.id, 'ag_test'), await b.vault.use(field.id, 'ag_test')], [`${KEY}-2`, `${KEY}-3`], 'both arrived');
+  assert.deepEqual(onB, []);
+  assert.ok(onA.includes(key.id) && onA.includes(field.id), 'the PC it was changed on hears it');
 });
 
 /** B's vault refuses (or fails on) the entry named `label` as long as `mode` is set; `tries` counts how often it was asked to store it. */

@@ -74,7 +74,8 @@ const defaultSleep = (ms: number) => new Promise<void>((resolve) => { const time
 export type SecretSaveInput = Parameters<SecretService['save']>[0];
 
 /** B-044: hears the id of a single secret, a group or a grouped field whose metadata changed or went (files.ts). `swapped`:
- *  that id now holds another value than before, whoever wrote it – never the value (accounts/new-key.ts keySwapped). */
+ *  that id now holds another value than before, whoever on this PC wrote it – never the value (accounts/new-key.ts keySwapped).
+ *  A value the device sync brought (`synced`) is no swap: what it means for an account travels with that account's own row. */
 export type SecretObserver = (id: string, swapped?: boolean) => void;
 
 export class SecretVault implements SecretService {
@@ -148,7 +149,7 @@ export class SecretVault implements SecretService {
   }
 
   /** X05: a grouped row (or `groupId` + `field`) is saved through its group – route and tags go to the GROUP. */
-  async save(input: SecretSaveInput, options?: { updateOnly: true }): Promise<SecretInfo> {
+  async save(input: SecretSaveInput, options?: { updateOnly?: true; synced?: boolean }): Promise<SecretInfo> {
     const label = input.label.trim();
     if (!label) throw new WorkforceError('bad_request', 'A secret needs a label.');
     if (label.length > 120) throw new WorkforceError('bad_request', 'A secret name may have at most 120 characters.');
@@ -164,12 +165,12 @@ export class SecretVault implements SecretService {
     const groupId = existing?.group_id ?? input.groupId;
     if (groupId) {
       const field = { id: existing?.id ?? input.id, field: existing?.field ?? input.field ?? '', kind: input.kind, value: input.value };
-      const saved = await this.saveGroup({ id: groupId, route: input.route, tags: input.tags, ...(input.source ? { source: input.source } : {}), fields: [field] });
+      const saved = await this.saveGroup({ id: groupId, route: input.route, tags: input.tags, ...(input.source ? { source: input.source } : {}), fields: [field] }, { synced: options?.synced });
       return saved.fields.find((info) => info.field === field.field)!;
     }
     const id = existing?.id ?? input.id ?? newEntryId(this.list(), this.groups(), label); // owner 29.10.2026: generated from the name
     const form = input.value ? storedForm(input.kind, input.value) : undefined;
-    const swapped = form && await this.differs(id, form.stored) ? new Set([id]) : undefined;
+    const swapped = form && !options?.synced && await this.differs(id, form.stored) ? new Set([id]) : undefined;
     const cipher = form ? await this.options.host.encrypt(form.stored) : existing?.cipher ?? null;
     if (input.createOnly) claimId(db, id); // taken while this one encrypted
     const hint = input.hint ?? form?.hint ?? existing?.hint ?? null;
@@ -197,7 +198,7 @@ export class SecretVault implements SecretService {
   }
 
   /** X05: creates or edits a group and its fields – every field is checked before anything is encrypted or written (groups.ts); a known value in the name or purpose is stored as its handle, like save(). `createdBy`: the agent creating it. */
-  async saveGroup(input: SecretGroupInput, options: { createdBy?: string; createOnly?: boolean } = {}): Promise<SecretGroupSaved> {
+  async saveGroup(input: SecretGroupInput, options: { createdBy?: string; createOnly?: boolean; synced?: boolean } = {}): Promise<SecretGroupSaved> {
     const now = this.options.clock.now();
     const text = {
       ...(input.label !== undefined ? { label: this.redact(input.label) } : {}), ...(input.description !== undefined ? { description: this.redact(input.description) } : {}),
@@ -208,7 +209,7 @@ export class SecretVault implements SecretService {
     const swapped = new Set<string>();
     for (const field of plan.fields) {
       if (field.stored === undefined) continue;
-      if (await this.differs(field.id, field.stored)) swapped.add(field.id);
+      if (!options.synced && await this.differs(field.id, field.stored)) swapped.add(field.id);
       ciphers.set(field.id, await this.options.host.encrypt(field.stored));
     }
     if (options.createOnly) claimId(this.options.db, input.id); // another import wrote it while this one encrypted (no await from here to the write)
