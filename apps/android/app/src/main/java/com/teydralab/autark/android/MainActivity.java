@@ -920,7 +920,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
      *  held for the background – without it (not allowed yet, or Android refused) the app stays, else the call would be deaf. */
     private void bubbleCall(boolean call, boolean connected) {
         DotCall.Step step = DotCall.PHONE.heard(call, connected, SystemClock.elapsedRealtime());
-        if (step == DotCall.Step.STOP) voiceStop();
+        if (step == DotCall.Step.STOP) { voiceStop(); callHome(); }
         else if (step == DotCall.Step.BACK && !paused && KeepAlive.holdsMicrophone()) {
             moveTaskToBack(true);
             com.teydralab.autark.android.phoneuse.UseService.callBack();
@@ -946,6 +946,12 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         here.keys.removeCallbacks(here.asleep); // the call before this one: its wait would hide this one's page
         here.keys.postDelayed(here.asleep, DotCall.START_MS); // no call came of it
         return true;
+    }
+
+    /** Hung up on the dot while the app was still coming up for the call: the person is back where they were (2.1.115). Main thread only. */
+    public static void callHome() {
+        MainActivity here = current;
+        if (here != null && !here.paused && DotCall.PHONE.goesHome()) here.moveTaskToBack(true);
     }
 
     /** The bubble's call was hung up, or did not come about: the page it woke sleeps again now. Main thread only. */
