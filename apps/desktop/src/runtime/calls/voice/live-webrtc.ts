@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 import type { LiveVoiceConfig, LiveVoiceEvents, LiveVoiceSession, VoiceEngineId } from '../../../shared/model/call-live.ts';
 import type { SocketFactory } from '../realtime/engine.ts';
 import { LastWords, later, type Later } from './last-words.ts';
-import { Asked, Hush, HUSH_WAIT_MS } from './live-answers.ts';
+import { Asked, Hush, HUSH_WAIT_MS, SpokeOn, spokeOnNote } from './live-answers.ts';
 import { contentText, deltaText, errorText, parseJson, turnOf } from './live-fields.ts';
 import { liveVoice } from './live-voices.ts';
 import { redactSecrets } from './login-token.ts';
@@ -153,6 +153,7 @@ export class LiveSideband implements LiveVoiceSession {
   private readonly asking = new Asked(); // a voice's answer nobody asked for is a filler of its own
   private readonly made = new Hush(); // … and what it says before the agent's answer is made up
   private madeUp = 0; // so many characters of saidText are
+  private readonly spokeOn: SpokeOn; // … and an answer the person spoke over waits
   private delegation: string | null = null;
   private informed = new Map<string, string>();
   private instructions: string;
@@ -163,6 +164,7 @@ export class LiveSideband implements LiveVoiceSession {
     this.options = options;
     this.instructions = options.instructions;
     this.quiet = options.quiet ?? false;
+    this.spokeOn = new SpokeOn(options.later ?? later, (text) => this.give(text));
     this.link = new SidebandLink({
       dial: () => options.connect(sidebandUrl(options.route.dialect, options.callId), options.route.headers),
       message: (data) => this.feed(parseJson(String(data))),
@@ -189,6 +191,7 @@ export class LiveSideband implements LiveVoiceSession {
         }
         this.asking.ask(); if (!this.heardText) { this.userFlushed = false; events.speechStarted(); }
         this.heardText += text;
+        this.spokeOn.word();
         events.heardPartial(this.heardText.trim(), 'person-mic');
         return;
       }
@@ -240,6 +243,7 @@ export class LiveSideband implements LiveVoiceSession {
         const asked = this.newHeard.includes(piece) ? this.newHeard : piece; // after a pause in a question the item holds only its last piece ("it?")
         this.newHeard = '';
         this.made.pass();
+        for (const answer of this.spokeOn.take()) this.context(spokeOnNote(answer));
         events.delegated(asked, 'now');
         if (this.last.on) this.last.end();
         return;
@@ -339,6 +343,7 @@ export class LiveSideband implements LiveVoiceSession {
   interrupt(): void {
     if (this.closed) return;
     this.made.drop();
+    this.spokeOn.take();
     this.cutAnswerOver = !this.answering;
     if (!this.cutting) {
       this.cutting = true;
@@ -357,6 +362,11 @@ export class LiveSideband implements LiveVoiceSession {
   tell(text: string): void {
     const clean = text.trim();
     if (!clean) return;
+    if (this.made.looked && /[\p{L}\p{N}]/u.test(this.heardText)) this.spokeOn.hold(clean); else this.give(clean);
+  }
+
+  private give(clean: string): void {
+    if (this.closed) return;
     this.say(this.made.answer(clean, this.saidText));
     if (this.made.on) this.cutFor(HUSH_WAIT_MS);
   }
@@ -413,6 +423,7 @@ export class LiveSideband implements LiveVoiceSession {
     if (this.closed) return;
     this.closed = true;
     this.last.end();
+    this.spokeOn.take();
     this.cutTimer?.stop();
     this.link.close(this.codex ? JSON.stringify({ type: 'session.close' }) : undefined);
     try { this.options.hangup?.(); } catch { /* best effort */ }

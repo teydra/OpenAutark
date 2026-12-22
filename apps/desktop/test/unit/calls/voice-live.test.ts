@@ -16,7 +16,7 @@ import { CodexLive } from '../../../src/runtime/calls/voice/voice-engines.ts';
 import { fallbackLine } from '../../../src/shared/model/voice-line.ts';
 import { autoEngine, engineCandidates, tryOrder, type ChoiceInput, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { chunks, CODEX_CALLS_URL, CODEX_LIVE_MODEL, createLiveCall, CUT_MAX_MS, LIVE_CHUNK_BYTES, LiveSideband, type LiveFetch, type LiveRoute } from '../../../src/runtime/calls/voice/live-webrtc.ts';
-import { HUSH_WAIT_MS } from '../../../src/runtime/calls/voice/live-answers.ts';
+import { HUSH_WAIT_MS, SPOKE_ON_MS, spokeOnNote } from '../../../src/runtime/calls/voice/live-answers.ts';
 import { LOGIN_NEEDS_SIGN_IN, readLoginToken, redactSecrets, type TokenFiles } from '../../../src/runtime/calls/voice/login-token.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import { OUTPUT_CUT } from '../../../src/shared/model/call-voice-keys.ts';
@@ -408,6 +408,47 @@ test('the second half of a question makes the agent look again: the answer the v
   c.says('Sure.');
   c.session.hush!();
   assert.deepEqual(c.cuts, [true, false, true]);
+});
+
+test('an answer the person spoke over is not read out first: their newest words go to the agent, whose next answer is the one said', () => {
+  const c = asked();
+  const hears = (delta: string) => c.socket.message({ type: 'session.input_transcript.delta', delta });
+  const texts = () => c.socket.sent.filter((one) => one.type === 'session.context.append').map((one) => String(one.content[0].text));
+  c.session.hush!();
+  hears(' What is');
+  c.session.tell('Quarterly numbers: North 41.2');
+  hears(' the code word on it?');
+  assert.deepEqual(c.told(), [], 'they are still speaking');
+  c.socket.message({ type: 'session.delegation.created', item: { id: 'item_2', content: [{ type: 'input_text', text: 'What is the code word on it?' }] } });
+  assert.deepEqual([c.told(), texts()], [[], [spokeOnNote('Quarterly numbers: North 41.2')]], 'the voice knows it and does not say it');
+  assert.ok(c.timers.filter((one) => one.ms === SPOKE_ON_MS).every((one) => one.stopped));
+  c.session.tell('WALNUT 670');
+  assert.deepEqual(c.told(), ['WALNUT 670']);
+});
+
+test('words that do not go to the agent: the answer they spoke over is said SPOKE_ON_MS after the last of them; without a look nothing waits; a stop drops it', () => {
+  const spoken = () => {
+    const c = asked();
+    const hears = (delta: string) => c.socket.message({ type: 'session.input_transcript.delta', delta });
+    c.session.hush!();
+    hears(' Ah');
+    c.session.tell('TRACTOR 316');
+    hears(' okay');
+    return { ...c, waits: () => c.timers.filter((one) => one.ms === SPOKE_ON_MS && !one.stopped) };
+  };
+  const c = spoken();
+  assert.equal(c.waits().length, 1, 'each word starts the wait again');
+  c.waits()[0]!.run();
+  assert.deepEqual(c.told(), ['TRACTOR 316']);
+
+  const stopped = spoken();
+  stopped.session.interrupt();
+  assert.deepEqual([stopped.waits(), stopped.told()], [[], []]);
+
+  const plain = asked();
+  plain.socket.message({ type: 'session.input_transcript.delta', delta: ' And' });
+  plain.session.tell('The mail is sent.');
+  assert.deepEqual(plain.told(), ['The mail is sent.']);
 });
 
 test('a look nobody asked for mutes nothing; an answer that waits comes at the latest after HUSH_WAIT_MS; a stop drops it', () => {
