@@ -60,7 +60,7 @@ const FAKE = `(() => {
       { key: 'device:desk:codex:default', provider: 'codex', where: 'other-device', device: 'Desk', cli: true, email: 'desk@example.com', off: true },
     ];
     state.planPcs = { asks: [{ device: 'mini', name: 'Mini' }], waits: ['Mini'] };
-    upsert({ id: 'acc-key', provider: 'openai', label: 'OpenAI', auth: 'api-key', state: 'ok', priority: 9, enabled: true, detected: false, createdAt: now });
+    upsert({ id: 'acc-key', provider: 'openai', label: 'OpenAI', auth: 'api_key', state: 'ok', priority: 9, enabled: true, detected: false, createdAt: now });
   };
   Object.defineProperty(window, '__wfConsent', { value: { calls, state, addColleague, addPcs } });
   const FAKED = new Set(['accounts.list', 'accounts.detect', 'accounts.update', 'accounts.useFound', 'accounts.declineFound', 'accounts.planPc', 'accounts.remove']);
