@@ -1,0 +1,144 @@
+# Autark on a phone alone
+
+Asked by the owner on 22 Dec 2026: agents should work completely on the phone, Android and iPhone, with no PC at all – several side
+by side, with Claude Code, Codex, API keys, a shell and git; if the phone lacks something, Autark brings its own Linux along.
+
+This page is the decision, what it rests on, and the way there. Numbers are measured by `.github/workflows/phone-pc.yml` unless a
+source is named; what nobody has measured yet says so.
+
+## The answer
+
+| | Without a PC | How |
+| --- | --- | --- |
+| **Android** | **Yes, all of it** | Autark's own runtime – the same one that runs on worker PCs – runs inside the app, in a small Linux the app brings along. Agents have files, a shell and git there; Claude Code runs there too. |
+| **iPhone** | **Not on the phone itself** | Apple allows neither child processes nor fetched programs, so no shell, no git program, no Claude Code, no Codex. What stays possible: the company lives in a cloud session and the iPhone is its screen, or a smaller agent inside the app that only talks to models and edits its own files. |
+
+The first stage is in the repository and proven: the Android app installs its Linux and runs whole agent turns in an emulator, without a
+PC, in the app's own user and SELinux domain. It is a build type of its own (`phonepc`); no released app contains any of it.
+
+## How it works on Android
+
+```
+Autark app (its own process, foreground service PhonePcService)
+ └─ libproot.so            from the APK: the only native program Android lets the app start
+     └─ libproot-loader.so from the APK: maps every other program into memory
+         └─ /              files/…/phonepc/root: Alpine Linux 3.25.1 (musl), in the app's private folder
+             ├─ node 26, git, bash, curl, ripgrep …   (Alpine packages, signed by Alpine)
+             ├─ /opt/autark-runtime                   the headless runtime from the APK (app/runtime-cli.mjs --data …)
+             └─ claude, codex …                       fetched from npm by the phone, when the person wants them
+```
+
+- **Why a Linux of our own.** Android has no bash, no git, no Node, and a C library (bionic) that programs built for Linux do not run on.
+- **Why proot.** An app for Android 10 or newer may not start programs from its own writable folder: the system's rule reads
+  "Block calling execve() on files in an apps home directory. This is a W^X violation" ([SELinux policy, Android 16][sepolicy]).
+  Programs that came with the APK may start, and memory may be mapped from the app's folder. proot uses exactly that: it catches each
+  start and lets its loader map the program. It also makes the folder look like `/` and the app's user like root, so Alpine's own
+  package manager works. The app tries a direct start once and logs the refusal, so the proof shows the rule is real.
+- **Why Alpine.** The base is 4 MB, its Node is current (the runtime needs 22.16 or newer), and Claude Code has an official musl build.
+- **What is pinned.** proot 5.1.107.105 and talloc 2.6.0 are built from hashed sources with the Android NDK (`apps/android/native/proot`),
+  Alpine's base by hash (`LinuxImage.java`); its packages are checked by Alpine's own signatures. No binary lies in the repository.
+- **Licences.** proot is GPL-2.0 and talloc LGPL-3.0-or-later. They are separate programs beside ours; the APK carries the notice, the
+  licence text and the addresses of the unchanged sources.
+
+## What was measured
+
+@@TABLE@@
+
+## What Android limits, and what follows
+
+- **Google Play.** "an app may not download executable code (such as dex, JAR, .so files) from a source other than Google Play"
+  ([Device and Network Abuse][play]). The way above downloads Alpine and the CLIs, so it can ship in the APK from the website, **not in
+  the Play version as built**. For Play the Linux would have to come inside the bundle, and what agents then install themselves stays
+  a question only a review answers. The `phonepc` build therefore exists for the website variant only.
+- **Background.** A foreground service of type `dataSync` may run 6 hours in 24 ([timeouts][fgs-timeout]); the page names no such limit
+  for `specialUse`, which asks for a described use and, on Play, a review ([types][fgs-types]). The service uses `specialUse`.
+- **Number of processes.** Since Android 12 the system ends child processes of apps beyond 32 in total, and ones that use much processor
+  time in the background ([how it works][phantom]). One agent turn needs the runtime plus its shell commands; several CLIs side by side,
+  each with helpers, can reach it. API-key agents all live in the one runtime process, so they are the cheap way to work in parallel.
+- **16 KB pages.** Google Play stops updates without support for them on 1 Feb 2027 ([page sizes][pages]). Our two programs are aligned
+  for it, and the build fails if they are not.
+- **Codex' sandbox** needs Linux features that an app does not get. @@CODEX@@
+- **Speed.** proot stops each program at many system calls. Calculating is as fast as without it, many small files and many short
+  programs are slower (table above).
+
+## What was looked at and not taken
+
+| Way | Why not |
+| --- | --- |
+| Programs renamed to `lib*.so` in the APK ([example][jnilibs]) | Allowed and fast, but every program and library has to be built for Android and shipped with an app update; Claude Code and Codex are not built for bionic. Right for proot itself, not for a whole Linux. |
+| Termux as the base ([its exec workaround][termux-exec]) | Its packages carry the path of Termux's own app and would all have to be rebuilt for ours. Its trick of starting programs through the system linker covers bionic programs only. |
+| Requiring the Termux app | That is how Hermes Agent, which the owner remembered, runs on Android ([its guide][hermes]). It works, but the person installs and operates a second app. |
+| Android's own Linux Terminal (a real virtual machine) | Only for apps that come with the phone: "@SystemApi and require the restricted … permission, so they are not available to third party apps" ([AVF][avf]). It also exists on few phones: Pixels, some Samsung Exynos models, one Snapdragon phone so far ([overview][terminal]). |
+| An older target version (28), where direct starts are still allowed | The app would lose what newer versions give it and could not be on Play; a step back for everyone. |
+| nodejs-mobile (Node as a library) | Its newest release is Node 18, which ended in April 2025; the runtime needs 22.16. And still no shell or git. |
+
+## iPhone, plainly
+
+- An app may not "download, install, or execute code which introduces or changes features or functionality of the app"
+  ([App Review 2.5.2][apple]), and iOS gives an app no way to start another program. Claude Code, Codex, git and a shell are programs.
+- A Linux inside an app exists: iSH emulates a processor. Its makers say it is typically "5-100x slower than native code", and Apple
+  refused them the faster way (JIT), also in the EU ([iSH, Oct 2024][ish]). Node and Claude Code are not usable at that speed, and
+  Apple threatened to remove iSH once already, in 2020 ([report][ish2020]).
+- In the background an iPhone app gets minutes, not hours, unless it plays sound, navigates or holds a call (2.5.4 forbids using those
+  for other things). Agents that work on while the phone is in a pocket cannot live there.
+
+**The best remaining way:** the company runs in a Claude Code cloud session or on any small server, and the iPhone app is its screen, as
+it is for a PC today. The runtime for that exists (`runtime-cli --cloud-bundle`, `--join`); what is missing is that the iPhone can start
+it without a PC. For the person that is "no PC, only a phone". An agent inside the app, with API keys only, can follow for quick
+questions while the app is open.
+
+## What only a real phone will show
+
+The emulator is Android's real system with its real rules, but it runs on a server's processor. The phone's processor kind (arm64) is
+tested on an arm64 Linux machine with the same proot, not inside Android. Nobody has yet measured on a phone:
+
+- heat, battery and speed over hours, and whether Samsung, Xiaomi and others end the service although Android would not;
+- arm64 and Android together: the first start of proot on a phone's own kernel (some old kernels refuse it: [Galaxy S7][ccandroid]);
+- the limit on processes with several CLIs at once, screen off;
+- signing in to Claude Code and Codex through the phone's browser.
+
+## Next stages
+
+Each is one pull request, and each gives the person something.
+
+1. **This phone as one of your PCs.** The runtime starts with `--join`, behind a switch in the website app (off). *The phone appears
+   under Devices, and agents work on it while the PC is off.*
+2. **A company that lives only on the phone.** The app shows the page of the runtime on the phone instead of a PC's; the first screen
+   offers "Start without a PC", then an API key. Keys go behind Android's Keystore (the headless runtime keeps its key in a file
+   today). *No PC needed any more.*
+3. **Claude Code and Codex on the phone.** Installed into the phone's Linux on request, with the size said beforehand, sign-in through
+   the phone's browser. *Your own plan works on the phone.*
+4. **It keeps going.** Restart after the system ended it, the question about battery saving, a cap on CLIs at once that respects
+   Android's limit, a notification with Stop. *Tasks go on with the screen off.*
+5. **Your code on the phone.** Clone, commit and push with the stored GitHub sign-in, folders reachable from the phone's Files app.
+   *Work on a repository from the train.*
+6. **iPhone without a PC.** The iPhone app starts the company in a cloud session and connects to it. *The same company, on an iPhone.*
+7. **The Play version**, once 1–4 are in use: Linux inside the bundle, and the review's answer. *The same from the Play Store.*
+
+## The proof, and how to run it
+
+`.github/workflows/phone-pc.yml` builds proot, the runtime and the app, then
+
+- starts Android 11 and 16 (API 30 and 36) and lets the installed app do everything itself (`apps/android/tools/phonepc/emulator.sh`):
+  install its Linux, one agent turn, three agents side by side, and a turn of the real Claude Code;
+- runs the same turns through the same proot on an x86_64 and an arm64 Linux machine.
+
+`turn.mjs` drives the turns. The model is a stand-in on the phone that asks for real steps – write a script, `git init` and commit, run
+it, read the result – and answers only with what the steps gave; each step is then checked on disk. No key and no account takes part,
+so the proof shows the engine, not a model's cleverness. The logs of each run are its artifacts (`phonepc-logs-api30`, `-api36`).
+
+[sepolicy]: https://android.googlesource.com/platform/system/sepolicy/+/refs/tags/android-16.0.0_r4/private/app_neverallows.te
+[play]: https://support.google.com/googleplay/android-developer/answer/16559646?hl=en
+[fgs-timeout]: https://developer.android.com/develop/background-work/services/fgs/timeout
+[fgs-types]: https://developer.android.com/develop/background-work/services/fgs/service-types
+[phantom]: https://github.com/agnostic-apollo/Android-Docs/blob/master/en/docs/apps/processes/phantom-cached-and-empty-processes.md
+[pages]: https://developer.android.com/guide/practices/page-sizes
+[jnilibs]: https://habr.com/en/articles/943188
+[termux-exec]: https://github.com/termux/termux-packages/wiki/Termux-execution-environment
+[hermes]: https://hermes-agent.nousresearch.com/docs/getting-started/termux
+[avf]: https://android.googlesource.com/platform/packages/modules/Virtualization/+/refs/heads/main/libs/framework-virtualization/README.md
+[terminal]: https://www.androidauthority.com/snapdragon-android-linux-terminal-3732212
+[apple]: https://developer.apple.com/app-store/review/guidelines/
+[ish]: https://ish.app/blog/ish-jit-and-eu
+[ish2020]: https://mjtsai.com/blog/2020/11/09/ish-and-a-shell-vs-the-app-store/
+[ccandroid]: https://github.com/ferrumclaudepilgrim/claude-code-android

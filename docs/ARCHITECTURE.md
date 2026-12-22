@@ -53,7 +53,7 @@ tells the AI.
   host can do (OS keychain encrypt/decrypt, screenshots, notifications, power events, the person's browser,
   the media analyzer, restart) it asks through `Host` (`runtime/host.ts`; `host-electron.ts` over the host bridge,
   `host-node.ts` headless). Entry points: `entry-electron.ts` (the utility process, bundled to `app/runtime.mjs`)
-  and `cli.ts` (headless, `app/runtime-cli.mjs --data <dir>`, used on worker PCs and in tests). The composition
+  and `cli.ts` (headless, `app/runtime-cli.mjs --data <dir>`, used on worker PCs and in tests; inside the Android app without a PC: first stage, [PHONE_RUNTIME.md](PHONE_RUNTIME.md)). The composition
   root is `runtime/main.ts`: `compose/services.ts` builds every service, `compose/network.ts` everything that
   serves clients, `compose/lifecycle.ts` holds the restore-before-open and the ordered stop steps.
 * **Repair runtime**: `repair/boot.ts` asks the start guard (`<data>/boot.json`); after repeated start crashes or

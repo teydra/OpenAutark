@@ -47,7 +47,7 @@ say "on disk: $(adb shell "du -sm /data/data/$app/no_backup/phonepc/root" | tr -
 # shows that the way through proot is needed and used.
 grep -q "started directly: refused.*error=13" "$out/prepare.log" || { say "a program from the app's folder started without proot, which Android should forbid"; failed=1; }
 
-run speed 300 'sh /opt/phonepc/speed.sh'
+run speed 300 'node /opt/phonepc/speed.mjs' || failed=1
 watch=turn; run turn 600 'cd /opt/phonepc && rm -rf /root/work-1 && node turn.mjs /opt/autark-runtime /root/work-1' || failed=1
 watch=turns3; run turns3 900 'cd /opt/phonepc && rm -rf /root/work-3 && node turn.mjs /opt/autark-runtime /root/work-3 3' || failed=1
 watch=clis; run clis 1200 'cd /opt/phonepc && rm -rf /root/clis && node clis.mjs /root/clis' || failed=1
