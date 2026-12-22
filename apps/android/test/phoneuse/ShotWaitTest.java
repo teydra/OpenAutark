@@ -24,6 +24,32 @@ public final class ShotWaitTest {
         return now;
     }
 
+    private static long millis(String code, String name) {
+        java.util.regex.Matcher at = java.util.regex.Pattern.compile("static final long " + name + " = ([0-9_]+);").matcher(code);
+        check(at.find(), name + " stands in the source");
+        return Long.parseLong(at.group(1).replace("_", ""));
+    }
+
+    /** The AI bar added right before the picture, as ShotHide.confirm runs it: see-through before its first frame, a picture
+     *  only once it came and that frame was drawn, none when it never came. */
+    private static void enteringBar() throws InterruptedException {
+        for (boolean comes : new boolean[]{true, false}) {
+            BubbleCapture agent = new BubbleCapture();
+            float[] alpha = {1};
+            agent.bind(a -> alpha[0] = a);
+            BubbleCapture.Shot shot = new BubbleCapture.Shot(false);
+            agent.begin(shot, false);
+            shot.confirmed(); // the to-do button
+            ShotWait.Entry entry = new ShotWait.Entry(shot::confirmed, shot::cancel);
+            check(alpha[0] == 0 && !shot.ready() && !shot.cancelled(), "a bar on its way is see-through already and holds the picture, it does not end it");
+            if (comes) entry.came();
+            entry.late(); // its limit runs out in both cases
+            entry.came();
+            check(shot.await(0) == comes && shot.cancelled() != comes, comes ? "a bar that came in time allows the picture, its limit changes nothing then" : "a bar that never came gives no picture, coming late neither");
+            agent.end(shot);
+        }
+    }
+
     private static void screenshots(boolean explicit) throws InterruptedException {
         BubbleCapture task = new BubbleCapture();
         BubbleCapture agent = new BubbleCapture();
@@ -253,6 +279,7 @@ public final class ShotWaitTest {
         covers();
         failures();
         quality();
+        enteringBar();
         screenshots(false);
         screenshots(true);
 
@@ -352,7 +379,8 @@ public final class ShotWaitTest {
         check(capture2.split("!apps\\.matches\\(apps\\(session\\)\\)", -1).length == 3 && alone.contains("new Rect(app.left, app.top, app.right, app.bottom)")
                 && alone.contains("if (!app.shaped("), "the same windows before and after, each picture at its window's place");
         check(capture2.contains("if (route == BubbleCapture.Route.DENY) throw session.denied(")
-                && !capture2.replace(alone, "").contains("return null;") && agent.contains("catch (ShotFail none) { android.util.Log.w(\"autark\", \"screenshot: \" + none.log()); full = null; }")
+                && !capture2.replace(alone, "").contains("return null;") && agent.contains("catch (ShotFail none) { android.util.Log.w(\"autark\", \"screenshot: \" + none.log()); missed = none; full = null; }")
+                && agent.contains(": missed != null ? missed.forAi() :")
                 && capture2.contains("if (route == BubbleCapture.Route.DISPLAY) {")
                 && capture2.contains("takeScreenshotOfWindow(page.id, getMainExecutor(), callback)")
                 && capture2.contains("page.fits(buffer.getWidth(), buffer.getHeight())")
@@ -377,14 +405,21 @@ public final class ShotWaitTest {
                 && capture2.indexOf("request.await(") < capture2.indexOf("takeScreenshot("), "both routes require confirmation before capture");
         check(capture2.contains("if (!request.ready()") && capture2.contains("if (!done.await(")
                 && capture2.contains("request.cancel();") && capture2.contains("hide.release();"), "reject late results and release observers");
-        check(todo.contains("hide.confirm(surface(), main)") && todo.contains("if ((look == Look.PANEL) != (next == Look.PANEL)) capture.changed()")
-                && bubble.contains("hide.confirm(view, main)") && bubble.contains("stack.typing() || editor != null"), "watch task and reply transitions");
+        check(todo.contains("hide.confirm(surface(), main, \"dot\")") && todo.contains("if ((look == Look.PANEL) != (next == Look.PANEL)) capture.changed()")
+                && bubble.contains("hide.confirm(view, main, \"bubble\")") && bubble.contains("stack.typing() || editor != null"), "watch task and reply transitions");
         String hide = source("app/src/main/java/com/teydralab/autark/android/phoneuse/ShotHide.java");
-        check(hide.contains("if (shot.keep) { shot.confirmed(); return; }")
-                && hide.indexOf("view.addOnAttachStateChangeListener(this);") < hide.indexOf("if (shot.keep)"),
-                "a kept window picture needs no frame, but a detached overlay still cancels it");
-        check(hide.contains("shot::confirmed, shot::cancel") && hide.contains("onViewDetachedFromWindow(View view) { shot.cancel(); }")
+        check(hide.contains("if (shot.keep || view.getVisibility() != View.VISIBLE) { shot.confirmed(); return; }")
+                && hide.indexOf("view.addOnAttachStateChangeListener(this);") < hide.indexOf("if (shot.keep ||"),
+                "a kept window picture or a view that shows nothing needs no frame, but a detached overlay still cancels it");
+        check(hide.contains("shot::confirmed, () -> { missing = name + \" drew no frame\"; shot.cancel(); }")
+                && hide.contains("onViewDetachedFromWindow(View view) { missing = \"an overlay went\"; shot.cancel(); }")
+                && capture2.contains("\"overlays not hidden: \" + hide.missing()")
                 && hide.contains("registerFrameCommitCallback") && hide.contains("COMMIT_LIMIT_MS") && hide.contains("SETTLE_MS"), "ShotHide waits for the frame commit, with a limit");
+        check(hide.indexOf("view.addOnAttachStateChangeListener(this);") < hide.indexOf("if (view.isAttachedToWindow()) { hidden(view, main, name); return; }")
+                && hide.contains("}), shot::cancel);") && hide.contains("main.postDelayed(entry::late, ENTER_LIMIT_MS);"),
+                "a window just added gets its time to come, watched from the start; one that never comes gives no picture");
+        check(millis(hide, "ENTER_LIMIT_MS") + millis(hide, "COMMIT_LIMIT_MS") + millis(hide, "SETTLE_MS") < 1_000,
+                "coming, its frame and the composition fit into the second the capture waits for both overlays");
         check(todo.contains("input.setGravity(Gravity.BOTTOM)") && !todo.contains("input.setGravity(Gravity.CENTER_VERTICAL)"), "plus, mic and send sit at the bottom of the input row");
         check(todo.contains("private void keepWhole() { keepSend(); }") && todo.contains("keepSend(); keepDraft();"), "text changes and menu/strip changes keep the send button");
         int say = todo.indexOf("private void say(String text)");
