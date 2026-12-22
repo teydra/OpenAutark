@@ -15,7 +15,9 @@
 // B-051: accounts.try (one tiny real turn on one account, accounts/try-turn.ts – owner only) and the sign-in
 // page an `accounts.add`/`accounts.login` hands back (never logged here). B-091: from a device both start an "away"
 // sign-in the person finishes on the phone (`code`/`paste`; nothing opens on the PC) and accounts.loginCode hands the
-// code the Claude page showed to that sign-in (never logged or echoed).
+// code the Claude page showed to that sign-in (never logged or echoed). 2.1.110: a phone app that can take the page's answer
+// itself asks with `returns`, hands that answer over with accounts.loginReturn (never logged or echoed either) and finds the
+// sign-in it started again with accounts.pendingLogin.
 // B-083: models.setPolicy for one agent (no chat): an unchanged pin keeps its origin (`pinBy`), no pin or 'auto' none; a
 // `pinBy` the caller sends is ignored. 16.12.2026: a changed pin is asked of the agent in the person's name (the profile
 // name; devices are the owner's) with their `text` – agents/model-ask.ts – and stays the agent's own until it switches. accounts.update takes `credits` (an
@@ -36,6 +38,7 @@ import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum,
 import { inTrustMode, isPersonScope } from '../../security/rpc-guard.ts';
 import { asCaller, callingAgent } from './provider-caller.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
+import { RETURN_QUERY_MAX } from '../../../shared/model/sign-in-return.ts';
 import { SessionStore } from '../../agents/sessions.ts';
 import { MAIN_THREAD } from '../../../shared/model/origin.ts';
 import { personName } from '../../agents/publishing.ts';
@@ -152,12 +155,12 @@ function tooSmall(ctx: HandlerContext, agentId: string, messageId: string): bool
 /**
  * A sign-in a phone started: the page the CLI printed opens as a tab in this PC's own pane (global) – the phone mirrors
  * that pane and works in it, and the provider's callback reaches this PC's localhost. The owner's window opens it itself.
- * B-091: an away Codex/Claude Code sign-in (`code` or `paste`) finishes on the phone itself – nothing opens on the PC.
+ * B-091: an away Codex/Claude Code sign-in (`code`, `paste` or `returns`) finishes on the phone itself – nothing opens on the PC.
  */
 async function openOnPc<T>(ctx: HandlerContext, result: T): Promise<T> {
   if (ctx.scope.kind !== 'device') return result;
-  const page = result as { url?: unknown; signInUrl?: unknown; code?: unknown; paste?: unknown } | undefined;
-  if (page?.code || page?.paste) return result;
+  const page = result as { url?: unknown; signInUrl?: unknown; code?: unknown; paste?: unknown; returns?: unknown } | undefined;
+  if (page?.code || page?.paste || page?.returns) return result;
   const url = page?.url ?? page?.signInUrl;
   const sideBrowser = ctx.services.host?.sideBrowser;
   if (typeof url !== 'string' || !/^https?:\/\//.test(url) || !sideBrowser) return result;
@@ -173,6 +176,12 @@ async function openOnPc<T>(ctx: HandlerContext, result: T): Promise<T> {
 function personOnly(ctx: HandlerContext, what: string): void {
   if (isPersonScope(ctx.scope) || (ctx.scope.kind === 'owner' && inTrustMode(ctx))) return;
   throw new WorkforceError('forbidden', `${what} is the person's own click${ctx.scope.kind === 'owner' ? ' – in Secure mode an agent or a script cannot do it for them' : ', in Autark\'s window or on their phone'}.`);
+}
+
+/** 2.1.110: which phone asks for a sign-in, and whether its app can take the page's answer itself (`returns`). */
+function awayAsk(ctx: HandlerContext, o: Record<string, unknown>): { returns?: true; device?: string } {
+  if (ctx.scope.kind !== 'device') return {};
+  return { ...(optBool(o, 'returns') ? { returns: true as const } : {}), device: ctx.scope.deviceId };
 }
 
 /** A refresh asks providers / the catalog again (every caller of these methods may: the owner and their phones). */
@@ -199,6 +208,7 @@ export function register(table: HandlerTable): void {
       envVar: { type: ['string', 'null'] },
       detected: { type: ['boolean', 'null'] },
       planAccountId: { type: ['string', 'null'], maxLength: 80 },
+      returns: { type: ['boolean', 'null'] },
     },
     additionalProperties: false,
   } }, (params, ctx) => {
@@ -218,7 +228,7 @@ export function register(table: HandlerTable): void {
       ...(planAccountId ? { planAccountId } : {}),
       // Stanislaus 20.12.2026: the person's click on a plan's sign-in button always opens a new browser – a sign-in of
       // that entry still running ends and starts again; an agent's add never ends the person's sign-in
-    }, { away: ctx.scope.kind === 'device', ...(isPersonScope(ctx.scope) ? { fresh: true } : {}), ...asCaller(ctx.scope) }).then((added) => openOnPc(ctx, added));
+    }, { away: ctx.scope.kind === 'device', ...(isPersonScope(ctx.scope) ? { fresh: true } : {}), ...awayAsk(ctx, o), ...asCaller(ctx.scope) }).then((added) => openOnPc(ctx, added));
   });
   table.add('accounts.update', { agent: 'accounts', secure: true, params: {
     type: 'object',
@@ -277,9 +287,10 @@ export function register(table: HandlerTable): void {
     return { ok: true as const };
   });
   // B-051 L4: the person's own UI gets the sign-in page the CLI printed (`url`; agent tools never do).
-  // B-091: from a device (the phone) the sign-in is "away" – finished there (code/paste), the code back via accounts.loginCode.
+  // B-091: from a device (the phone) the sign-in is "away" – finished there (code/paste), the code back via accounts.loginCode;
+  // 2.1.110: a phone app that asks with `returns` gets a page the person only confirms, its answer back via accounts.loginReturn.
   // 08.12.2026 (Vera): only the person's own call is "asking for the page" – it gets the page and starts the sign-in's wait over; an agent's never does.
-  table.add('accounts.login', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => ctx.services.accounts.login(id(input(params)), { page: isPersonScope(ctx.scope), away: ctx.scope.kind === 'device', ...(isPersonScope(ctx.scope) ? { fresh: true } : {}) }).then((started) => openOnPc(ctx, started)));
+  table.add('accounts.login', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 }, returns: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.accounts.login(id(input(params)), { page: isPersonScope(ctx.scope), away: ctx.scope.kind === 'device', ...(isPersonScope(ctx.scope) ? { fresh: true } : {}), ...awayAsk(ctx, input(params)) }).then((started) => openOnPc(ctx, started)));
   table.add('accounts.loginCode', { agent: 'accounts', secure: true, params: {
     type: 'object',
     description: 'the code the Claude sign-in page showed the person on their phone, handed to the running away sign-in; ok = the account works now.',
@@ -291,6 +302,16 @@ export function register(table: HandlerTable): void {
     if (/[\u0000-\u001f\u007f]/.test(code)) bad('code', 'a code without control characters');
     return ctx.services.accounts.loginCode?.(id(o), code) ?? notFound('Sign-in codes');
   });
+  table.add('accounts.loginReturn', { agent: 'accounts', secure: true, params: {
+    type: 'object',
+    description: 'the answer the sign-in page sent the phone\'s browser back with, handed to the program that waits for it; ok = signed in.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 }, query: { type: ['string', 'null'], maxLength: RETURN_QUERY_MAX } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const o = input(params);
+    return ctx.services.accounts.loginReturn?.(id(o), text(o, 'query', { max: RETURN_QUERY_MAX })) ?? notFound('Sign-in answers'); // never logged or echoed
+  });
+  table.add('accounts.pendingLogin', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => (ctx.scope.kind === 'device' ? ctx.services.accounts.pendingLogin?.(ctx.scope.deviceId) : undefined) ?? null);
   table.add('accounts.logout', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, async (params, ctx) => {
     await ctx.services.accounts.logout(id(input(params)));
     return { ok: true };

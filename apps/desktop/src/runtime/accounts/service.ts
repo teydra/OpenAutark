@@ -38,7 +38,7 @@ import { mergeLimits } from './limits.ts';
 import { AccountMonitor } from './monitor.ts';
 import { CliInstalls } from './cli-installs.ts';
 import { CheckReadings } from './check-result.ts';
-import { SignIns } from './sign-in.ts';
+import { SignIns, type AwayAsk } from './sign-in.ts';
 import { envKey } from './env-keys.ts';
 import { connection, handleId, vaultId } from './connect.ts';
 import { DismissedLogins, dismissalKeys, serverKey, whoseKey } from './dismissed.ts';
@@ -106,13 +106,13 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.signIns = new SignIns({
       finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), terminal: deps.terminal, cwd,
       agentRoot: temp ?? os.tmpdir(), mkdir: deps.mkdir, urlWaitMs: deps.signInUrlMs, // Copilot CLI's window: a new folder each time, never the engine folder
-      label: (provider) => PROVIDER_NAMES[provider] ?? provider, check: (id) => this.monitor.checkNow(id), state: (id) => this.repo.get(id)?.state, failed, log: deps.log,
+      label: (provider) => PROVIDER_NAMES[provider] ?? provider, check: (id) => this.monitor.checkNow(id), state: (id) => this.repo.get(id)?.state, failed, log: deps.log, version: deps.version,
     });
     this.launches = new AcpLaunches({ finder: deps.finder, supervisor: deps.supervisor, cwd, env: deps.env, promptDir: deps.enginePrompts }); // B-049 F3
     const store = {
       repo: this.repo, dismissed: this.dismissed, save: (account: Account) => this.save(account), blank: (provider: ProviderId, patch: Partial<Account>) => this.blank(provider, patch),
     };
-    this.homes = new CliHomes({ ...store, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away, fresh) => this.login(id, { page: true, away, fresh }), require: (id) => this.require(id), mkdir: deps.mkdir });
+    this.homes = new CliHomes({ ...store, accounts: deps.paths.accounts, app: deps.app, env: deps.env, homeDir: deps.homeDir, login: (id, away, fresh, ask) => this.login(id, { page: true, away, fresh, ...ask }), require: (id) => this.require(id), mkdir: deps.mkdir });
     this.adoption = new Adoption({
       ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), ownsDefault: (provider) => ownsDefault(deps.app, provider), taken: (login) => recordHome(deps.app, login), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo,
       whose: (provider, home) => whoseLogin(provider, home), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
@@ -217,7 +217,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   }
 
   /** `signInUrl` (Codex, Claude Code): the sign-in page the CLI printed within a few seconds – handed back, never stored; `away`: see login(). */
-  async add(input: AddAccountInput, options: { away?: boolean; as?: string; fresh?: boolean } = {}): Promise<Account & { signInUrl?: string } & AwaySignIn> {
+  async add(input: AddAccountInput, options: { away?: boolean; as?: string; fresh?: boolean } & AwayAsk = {}): Promise<Account & { signInUrl?: string } & AwaySignIn> {
     const provider = input.provider;
     if (!PROVIDER_NAMES[provider]) throw new WorkforceError('bad_request', 'Choose a supported provider.');
     if (input.detected) return this.adoption.addAgain(provider, PROVIDER_NAMES[provider]!);
@@ -230,7 +230,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     }
     if (CLI_PROVIDERS.has(provider) && input.envVar === undefined) {
       if (provider === 'codex' || provider === 'claude' || provider === 'gemini-cli' || provider === 'grok-cli' || provider === 'kimi-cli') await this.installs.ensure(provider); // B-051 L3 (AF-024, #28): install first, else nothing is created
-      return this.homes.add(provider, input.label?.trim() ? label : undefined, label, options.away === true, options.fresh === true);
+      return this.homes.add(provider, input.label?.trim() ? label : undefined, label, options.away === true, options.fresh === true, { returns: options.returns, device: options.device });
     }
     const plan = input.planAccountId ? this.repo.get(input.planAccountId) : undefined;
     // 15.12.2026: a key shown under one plan login – checked before its key reaches the vault; display only, no routing.
@@ -268,11 +268,12 @@ export class AccountServiceImpl implements AccountServiceContract {
    * Starts the official sign-in under the account's home (Codex/Claude/Gemini CLI open the browser, Copilot CLI/Kimi Code/Grok Build a terminal).
    * `page` (B-051 L4, only for the person's own UI – accounts.login/add): also the sign-in page the CLI printed. Agent tools
    * never ask for it: their output is stored with the run, and the page must stay in memory.
-   * B-091 `away`: the person started it on their phone and finishes it there (Codex: `code`, Claude Code: `paste` → loginCode).
+   * B-091 `away`: the person started it on their phone and finishes it there (Codex: `code`, Claude Code: `paste` → loginCode;
+   * with `returns`, the phone app that can listen: both by confirming alone → loginReturn).
    */
-  async login(id: string, options: { page?: boolean; away?: boolean; fresh?: boolean } = {}): Promise<{ started: boolean; url?: string } & AwaySignIn> {
+  async login(id: string, options: { page?: boolean; away?: boolean; fresh?: boolean } & AwayAsk = {}): Promise<{ started: boolean; url?: string } & AwaySignIn> {
     const account = await this.homes.forSignIn(this.require(id));
-    return AcpPlans.handles(account.provider) ? await this.acp.login(account, options.fresh === true) : await this.signIns.login(account, options.page === true, options.away === true, options.fresh === true);
+    return AcpPlans.handles(account.provider) ? await this.acp.login(account, options.fresh === true) : await this.signIns.login(account, options.page === true, options.away === true, options.fresh === true, { returns: options.returns, device: options.device });
   }
 
   /** The account before a linked PC's other sign-in goes into its home: never one another person may run too (cli-homes.ts). */
@@ -280,6 +281,10 @@ export class AccountServiceImpl implements AccountServiceContract {
 
   /** B-091: the code the Claude sign-in page showed the person, into the running away sign-in; ok = the account works now. */
   async loginCode(id: string, code: string): Promise<{ ok: boolean }> { this.require(id); return this.signIns.code(id, code); }
+  /** 2.1.110: the answer the sign-in page gave the phone app, on to the CLI that waits for it; ok = the account is signed in. */
+  async loginReturn(id: string, query: string): Promise<{ ok: boolean }> { this.require(id); return this.signIns.returned(id, query); }
+  /** 2.1.110: the sign-in this phone started that still waits for the person. */
+  pendingLogin(device: string): ({ id: string; url: string } & AwaySignIn) | undefined { return this.signIns.pending(device); }
 
   /**
    * Signs out through the CLI (Codex, Claude Code); ACP plans have none Workforce could start. A home of its own is the

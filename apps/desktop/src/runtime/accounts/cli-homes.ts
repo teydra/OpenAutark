@@ -34,6 +34,7 @@ import { KvRepo } from '../store/kv.ts';
 import { acpProvider } from '../engines/acp/providers.ts';
 import type { AccountRepo } from './repo.ts';
 import type { AwaySignIn } from '../../shared/api/methods-providers.ts';
+import type { AwayAsk } from './sign-in.ts';
 import { identity, loginEmail, loginIn, sameOwner, takeLogin } from './login-file.ts';
 import { writeWholeSync } from '../devices/files/writer.ts';
 
@@ -231,7 +232,7 @@ export interface CliHomeDeps {
   /** A new account row with the service's defaults (label, priority, id). */
   blank(provider: ProviderId, patch: Partial<Account>): Account;
   /** The service's sign-in; `url`: the sign-in page it printed. */
-  login(id: string, away: boolean, fresh?: boolean): Promise<{ started: boolean; url?: string } & AwaySignIn>;
+  login(id: string, away: boolean, fresh?: boolean, ask?: AwayAsk): Promise<{ started: boolean; url?: string } & AwaySignIn>;
   require(id: string): Account;
   mkdir?: (dir: string) => Promise<void>;
 }
@@ -250,13 +251,13 @@ export class CliHomes {
    * Its own home, then its sign-in – or the sign-in of the entry that never signed in (`chosenLabel` renames it); `signInUrl`: the page the sign-in printed.
    * `fresh`: the person's own click – a sign-in of that entry still running ends and a new one opens the browser again (sign-in.ts).
    */
-  async add(provider: ProviderId, chosenLabel: string | undefined, label: string, away = false, fresh = false): Promise<Account & { signInUrl?: string } & AwaySignIn> {
+  async add(provider: ProviderId, chosenLabel: string | undefined, label: string, away = false, fresh = false, ask?: AwayAsk): Promise<Account & { signInUrl?: string } & AwaySignIn> {
     const picked = this.picking.then(() => this.entry(provider, chosenLabel, label));
     this.picking = picked.catch(() => undefined);
     const account = await picked;
-    const { url, code, paste } = await this.deps.login(account.id, away, fresh);
+    const { url, code, paste, returns } = await this.deps.login(account.id, away, fresh, ask);
     const added = this.deps.require(account.id);
-    return url ? { ...added, signInUrl: url, ...(code ? { code } : {}), ...(paste ? { paste } : {}) } : added;
+    return url ? { ...added, signInUrl: url, ...(code ? { code } : {}), ...(paste ? { paste } : {}), ...(returns ? { returns } : {}) } : added;
   }
 
   private async entry(provider: ProviderId, chosenLabel: string | undefined, label: string): Promise<Account> {
