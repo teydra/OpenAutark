@@ -316,10 +316,20 @@ await step('7 Autark’s process ends, and Autark is updated', async () => {
 });
 function readApk() { return execFileSync('ls', [path.join(root, 'apps/android/app/build/outputs/apk/site/debug')], { encoding: 'utf8' }).split('\n').find((name) => name.endsWith('.apk')); }
 
+// What an agent puts into the background outlives its connection, but not the person's switch.
+const left = () => sh("ps -A -o PID,ARGS | grep '[s]leep 7001'").trim();
+const leave = async () => {
+  const serial = pcPhones()[0]?.split('\t')[0];
+  const run = await doing('leaves', [exec(`adb -s ${serial} shell 'nohup sleep 7001 </dev/null >/dev/null 2>&1 &'; echo "exit $?"`)]);
+  await until(left, 5000); check(left() !== '', `an agent left something running: ${left() || (await run.shell()).slice(0, 300)}`);
+};
+
 await step('8 the person’s switches close it at once', async () => {
   const row = await phoneRow(); await doing('link', [tool('phone.connect', { phone: row.n })]); check(pcPhones().length === 1, `open: ${pcPhones().join(', ')}`);
   for (const label of ['Agents may work on this phone', 'Use its screen and apps']) {
-    check(await agentsSwitch(label, false), `the person switches off: ${label}`); check(await until(() => pcPhones().length === 0, 8000), 'closed'); const off = await doing('agents-off', [tool('phone.connect', { phone: row.n })]); say(await off.said(0, 500)); check(/REFUSED/.test(await off.said(0)), 'and stays closed');
+    await leave();
+    check(await agentsSwitch(label, false), `the person switches off: ${label}`); check(await until(() => pcPhones().length === 0, 8000), 'closed');
+    check(await until(() => left() === '', 8000), `what the agent left running has ended ${left()}`); check(helper() !== '', 'the helper itself stays'); const off = await doing('agents-off', [tool('phone.connect', { phone: row.n })]); say(await off.said(0, 500)); check(/REFUSED/.test(await off.said(0)), 'and stays closed');
     if (label.startsWith('Use')) { await openFullAccess(); await sleep(1500); shot('page-agents-off'); say('the page:', words()); }
     check(await agentsSwitch(label, true), 'and on again'); await sleep(3000); await doing('link-again', [tool('phone.connect', { phone: row.n })]); check(pcPhones().length === 1, `open again: ${pcPhones().join(', ')}`);
   }
@@ -357,8 +367,8 @@ await step('10b more than a week away, then a restart', async () => {
 });
 
 await step('11 the person switches it off', async () => {
-  const row = await phoneRow(); await wifi(true); await online(90_000); say('held before:', sh(`dumpsys package ${APP} | grep "WRITE_SECURE_SETTINGS: granted"`)); await openFullAccess(); await sleep(1000); shot('page-on'); await tapText(/^Turn off$/); await sleep(5000); shot('page-off');
-  check(await until(() => helper() === '', 10_000), 'the helper has ended'); check(!/WRITE_SECURE_SETTINGS: granted=true/.test(sh(`dumpsys package ${APP}`)), 'the app gave back its right to settings');
+  const row = await phoneRow(); await wifi(true); await online(90_000); say('held before:', sh(`dumpsys package ${APP} | grep "WRITE_SECURE_SETTINGS: granted"`)); await doing('link-3', [tool('phone.connect', { phone: row.n })]); await leave(); await openFullAccess(); await sleep(1000); shot('page-on'); await tapText(/^Turn off$/); await sleep(5000); shot('page-off');
+  check(await until(() => helper() === '', 10_000), 'the helper has ended'); check(await until(() => left() === '', 5000), `what the agent left running has ended ${left()}`); check(!/WRITE_SECURE_SETTINGS: granted=true/.test(sh(`dumpsys package ${APP}`)), 'the app gave back its right to settings');
   say('kept in the app:', sh(`run-as ${APP} ls shared_prefs | grep -i full`) || 'nothing', sh(`run-as ${APP} cat shared_prefs/full_access.xml`).replace(/\s+/g, ' ').slice(0, 200)); say(net()); say('keys Android still knows:', sh('dumpsys adb').split('\n').filter((line) => /autark/i.test(line)).length);
   const run = await doing('after-off', [tool('phone.connect', { phone: row.n })]); say(await run.said(0, 400)); check(/REFUSED/.test(await run.said(0)) && pcPhones().length === 0, 'no agent gets ADB any more');
 });
