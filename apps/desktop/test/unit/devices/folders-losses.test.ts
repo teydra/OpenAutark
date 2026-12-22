@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { SAID } from '../../../src/runtime/devices/folders/said.ts';
 import { OWN, WHY } from '../../../src/runtime/devices/folders/source.ts';
 import { F, Net, setup, shaOf } from './folders-engine-rig.ts';
@@ -28,6 +29,25 @@ test('a renamed or moved file and a renamed folder travel as names only: no piec
   await net.calm();
   for (const pc of [a, b, c]) assert.deepEqual([pc.read('stays'), pc.read('holiday/1.jpg'), pc.conflicts()], ['one', 's', []]);
   assert.deepEqual([a.asked, b.asked, c.asked], [[], [], []]);
+});
+
+test('one slow answer does not put off the next look for minutes; a folder that is slow every time is looked at less often', async (t) => {
+  const net = new Net(t, 'a');
+  const a = net.pcs.get('a')!.write('x', 'x');
+  let ms = 0, looks = 0;
+  a.start({ ...a.source, watch: () => () => {}, list: async () => { looks++; await sleep(ms); return a.source.list(); } }, 1000);
+  /** One more look; how long the one after it is put off. */
+  const look = async () => {
+    const before = looks;
+    a.engine.look();
+    while (looks === before || a.engine['lookAt'] === Infinity) await sleep(10);
+    return a.engine['lookAt'] - performance.now();
+  };
+  await look(); await look();
+  ms = 400; // the phone was on its way from one network to the other
+  assert.ok(await look() < 10_000, 'the next look comes soon');
+  await look();
+  assert.ok(await look() > 20_000, 'slow three times: 60 times as long as a look takes');
 });
 
 test('a write-protected file is renamed, replaced and deleted like any other', async (t) => {

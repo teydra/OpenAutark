@@ -43,9 +43,9 @@ export class Pc {
     this.root = mkdtempSync(path.join(tmpdir(), `folders-engine-${name}-`));
     this.source = diskSource(this.root, async () => this.free);
   }
-  start(source: Source = this.source): void {
+  start(source: Source = this.source, everyMs = 60_000): void {
     this.engine = new Engine({
-      id: F, store: this.store.of(F, this.name), source, everyMs: 60_000, settleMs: 40, nameOf: (member) => `PC ${member}`, log: () => {},
+      id: F, store: this.store.of(F, this.name), source, everyMs, settleMs: 40, nameOf: (member) => `PC ${member}`, log: () => {},
       fetch: async (member, sha, offset) => {
         const from = this.net.pcs.get(member)!;
         if (!from.online || !this.online) return undefined;

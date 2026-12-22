@@ -268,7 +268,7 @@ export class Engine {
     const began = now();
     this.lookAt = Infinity;
     const listing = this.listing = await source.list();
-    this.took = now() - began;
+    this.took = Math.min(now() - began, 2 * this.took + 100); // one slow answer is no large folder: it counts whole only when it stays slow
     this.rested = now() + 5 * this.took;
     await this.finishNotes(listing);
 
