@@ -4,7 +4,9 @@
 // notifications are left out, and a notification with nothing to read. There is no filter on codes: what Android shows
 // (its own redaction included) is what is kept. `key` is this buffer's own id – an accessibility event carries no
 // StatusBarNotification key; `at` is the arrival time in ms and rises strictly (also across clear()), so `since` never
-// repeats or skips one. Which action a label means and what an action may be given are decided here (pick), so the refusals
+// repeats or skips one. `locked`: it came while the phone was locked, and Android kept its words back (Notices.heard); of such
+// entries without a word only the newest per app stays, so an app that posts again and again pushes no message out of the CAP.
+// Which action a label means and what an action may be given are decided here (pick), so the refusals
 // are the same for every messenger.
 // Never: reads Android (Notices does), fires an action, or writes anything anywhere.
 package com.teydralab.autark.android.phoneuse;
@@ -12,6 +14,7 @@ package com.teydralab.autark.android.phoneuse;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 
@@ -37,9 +40,12 @@ final class NoticeBuffer {
         final String big;
         final long when;
         final List<Action> actions;
-        Entry(String key, long at, String app, String label, String title, String text, String big, long when, List<Action> actions) {
-            this.key = key; this.at = at; this.app = app; this.label = label; this.title = title; this.text = text; this.big = big; this.when = when; this.actions = actions;
+        /** Android kept (part of) its words back, because the phone was locked when it came. */
+        final boolean locked;
+        Entry(String key, long at, String app, String label, String title, String text, String big, long when, List<Action> actions, boolean locked) {
+            this.key = key; this.at = at; this.app = app; this.label = label; this.title = title; this.text = text; this.big = big; this.when = when; this.actions = actions; this.locked = locked;
         }
+        boolean wordless() { return blank(title) && blank(text) && blank(big); }
     }
 
     /** A refusal the AI reads: `code` is phoneUse.reply's error code ('not_found', 'bad_request'). */
@@ -60,13 +66,20 @@ final class NoticeBuffer {
      * Keeps one notification and returns it, or null when it is left out (no app, Autark's own, nothing to read). `nowMs`: the
      * arrival time, raised past the last one when the clock stood still or went back.
      */
-    synchronized Entry add(String app, String label, String title, String text, String big, long when, List<Action> actions, long nowMs) {
+    Entry add(String app, String label, String title, String text, String big, long when, List<Action> actions, long nowMs) {
+        return add(app, label, title, text, big, when, actions, nowMs, false);
+    }
+
+    /** `locked`: Android kept its words back. It is kept without a word too, for that something came is worth knowing. */
+    synchronized Entry add(String app, String label, String title, String text, String big, long when, List<Action> actions, long nowMs, boolean locked) {
         if (app == null || app.isEmpty() || app.equals(own)) return null;
-        if (blank(title) && blank(text) && blank(big)) return null;
+        boolean wordless = blank(title) && blank(text) && blank(big);
+        if (wordless && !locked) return null;
+        if (wordless) for (Iterator<Entry> old = kept.iterator(); old.hasNext(); ) { Entry entry = old.next(); if (entry.app.equals(app) && entry.wordless()) old.remove(); }
         long at = Math.max(nowMs, last + 1);
         last = at;
         Entry entry = new Entry("n" + at, at, app, label == null || label.isEmpty() ? app : label, nz(title), nz(text), blank(big) ? "" : big, Math.max(0, when),
-                actions == null ? Collections.<Action>emptyList() : Collections.unmodifiableList(new ArrayList<>(actions)));
+                actions == null ? Collections.<Action>emptyList() : Collections.unmodifiableList(new ArrayList<>(actions)), locked);
         kept.addLast(entry);
         while (kept.size() > CAP) kept.removeFirst();
         return entry;

@@ -62,6 +62,21 @@ test('phone.code stores the newest fresh code as secret://phone-code and returns
   assert.equal((await run({})).error, true, 'a code older than 3 minutes is never taken');
 });
 
+test('phone.code: the phone was locked and Android kept the words back – it names the app and what helps, never a code that is not there', async () => {
+  const silent = (key: string, extra: Partial<PhoneNotice> = {}) => notice(key, '', { title: '', locked: true, ...extra });
+  const { saved, run } = rig([silent('l1'), silent('l2', { app: 'com.whatsapp', label: 'WhatsApp' }), silent('l3')]);
+  const got = await run({ from: 'google' });
+  assert.equal(got.error, true);
+  assert.match(got.text, /matching "google": the phone was locked when notifications came from Messages, WhatsApp, and Android keeps their words back/);
+  assert.match(got.text, /With the phone unlocked/);
+  assert.equal(saved.length, 0);
+  const old = rig([silent('l1', { at: Date.now() - 10 * 60_000 })]);
+  assert.match((await old.run({})).text, /No new one-time code/, 'an older one is not the reason');
+  const whole = rig([silent('l1'), notice('w1', 'G-482913 is your Google verification code.', { title: '', locked: true })]);
+  assert.equal((await whole.run({})).error, false, 'the line the app speaks may hold the code: then it is taken');
+  assert.equal(whole.saved[0].value, '482913');
+});
+
 test('phone.code without an Autark app phone says so', async () => {
   const tool = notificationTools({}).find((t) => t.name === 'phone.code')!;
   assert.equal((await tool.run({}, {} as ToolContext)).isError, true);

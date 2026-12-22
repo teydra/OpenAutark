@@ -566,7 +566,7 @@ final class TodoButton {
         BubbleCapture.Shot shot = hide.shot;
         capture.begin(shot, look == Look.PANEL || activity != null);
         if ((look == Look.PANEL) != (activity != null)) { shot.cancel(); return; }
-        hide.confirm(surface(), main);
+        hide.confirm(surface(), main, "dot");
     }
 
     void finishShot(BubbleCapture.Shot shot) { capture.end(shot); }

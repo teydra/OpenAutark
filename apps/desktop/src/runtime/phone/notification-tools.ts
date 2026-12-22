@@ -103,7 +103,12 @@ export function notificationTools(driver: NoticePhone): ToolDef[] {
           taken.add(`${found.serial}:${hit.key}`);
           return text(`The code from ${hit.label || hit.app} (sender "${sender}", ${new Date(hit.when || hit.at).toISOString()}) is stored as ${CODE_HANDLE}. Fill that handle into the code field; the code itself stays hidden.`);
         }
-        if (Date.now() >= until || ctx.signal.aborted) return failure(`No new one-time code${words.length ? ` matching "${args.from}"` : ''} on the phone within the last ${FRESH_MIN} minutes. Is phone use on, and was the code sent to this phone?`);
+        // Android keeps a private notification's words back while the phone is locked: say so instead of "nothing came". Only at the
+        // end of the wait: which app it is says nothing about a code in it, and the code may still come whole.
+        const over = Date.now() >= until || ctx.signal.aborted;
+        const silent = found.notices.filter((n) => n.locked && !codeIn(n) && (n.when || n.at) >= fresh).map((n) => n.label || n.app);
+        if (over && silent.length) return failure(`No code to read${words.length ? ` matching "${args.from}"` : ''}: the phone was locked when notifications came from ${[...new Set(silent)].join(', ')}, and Android keeps their words back then. With the phone unlocked (the person's recorded unlock, or the person), I have the code sent again and call phone.code once more; so it stays hidden.`);
+        if (over) return failure(`No new one-time code${words.length ? ` matching "${args.from}"` : ''} on the phone within the last ${FRESH_MIN} minutes. Is phone use on, and was the code sent to this phone?`);
         await new Promise((resolve) => setTimeout(resolve, POLL_MS));
       }
     },

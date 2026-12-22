@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class ShotHide implements View.OnAttachStateChangeListener {
     final BubbleCapture.Shot shot;
     private final ArrayList<View> watched = new ArrayList<>(2);
+    private volatile String missing = "no answer";
 
     ShotHide(boolean explicit) { this(explicit, false); }
 
@@ -24,7 +25,7 @@ final class ShotHide implements View.OnAttachStateChangeListener {
     ShotHide(boolean explicit, boolean keep) { shot = new BubbleCapture.Shot(explicit, keep); }
 
     @Override public void onViewAttachedToWindow(View view) {}
-    @Override public void onViewDetachedFromWindow(View view) { shot.cancel(); }
+    @Override public void onViewDetachedFromWindow(View view) { missing = "an overlay went"; shot.cancel(); }
 
     void release() {
         for (View view : watched) view.removeOnAttachStateChangeListener(this);
@@ -42,15 +43,18 @@ final class ShotHide implements View.OnAttachStateChangeListener {
         waitForFrame(view, main, then, () -> main.postDelayed(then, SETTLE_MS));
     }
 
+    /** What kept the picture back, for the log and the AI: "no answer" while an overlay has not said anything. */
+    String missing() { return missing; }
+
     /** A missing overlay needs no frame. A detached or uncommitted window cannot certify a screenshot. */
-    void confirm(View view, Handler main) {
+    void confirm(View view, Handler main, String name) {
         if (view == null) { shot.confirmed(); return; }
-        if (!view.isAttachedToWindow()) { shot.cancel(); return; }
+        if (!view.isAttachedToWindow()) { missing = name + " not attached"; shot.cancel(); return; }
         watched.add(view);
         view.addOnAttachStateChangeListener(this);
         // nothing changed on the screen, no frame to wait for: a window picture, or a bubble that does not show anyway (DarkCover)
         if (shot.keep || view.getVisibility() != View.VISIBLE) { shot.confirmed(); return; }
-        waitForFrame(view, main, shot::confirmed, shot::cancel);
+        waitForFrame(view, main, shot::confirmed, () -> { missing = name + " drew no frame"; shot.cancel(); });
     }
 
     private static void waitForFrame(View view, Handler main, Runnable then, Runnable timeout) {
