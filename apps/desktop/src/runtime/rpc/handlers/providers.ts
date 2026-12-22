@@ -285,6 +285,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('accounts.install', { agent: 'accounts', secure: true, params: { type: 'object', properties: { provider: { type: 'string', enum: [...INSTALLABLE_CLIS, null] } } } }, async (params, ctx) => {
     const provider = oneOf(input(params), 'provider', INSTALLABLE_CLIS);
+    if (ctx.services.host.noScreen) personOnly(ctx, 'Fetching a program of about 160 MB on this phone'); // task 2.1.101: their data plan
     await ctx.services.accounts.install(provider);
     return { ok: true };
   });

@@ -20,8 +20,8 @@
 // by name and whatever the CLI still asks answered with yes (openTurn). That lets an agent do what Trust mode lets it do on a PC;
 // "root" here is only the app's own user, so it reaches the app's Linux and nothing else of the phone.
 // Owns: the Secure-mode start arguments and settings, the can_use_tool request → GateRequest (its files and line) and the host's answers
-// (control_response; a control_cancel_request stops the wait). Never: answers without the gate, widens a Trust-mode turn,
-// or touches helper turns (they keep `--permission-prompts none`).
+// (control_response; a control_cancel_request stops the wait), and a phone's Trust-mode turn (openTurn). Never: answers a Secure-mode
+// turn without the gate, lets a Trust-mode turn do more than on a PC, or touches helper turns (they keep `--permission-prompts none`).
 
 import * as path from 'node:path';
 import type { FileScope, SecurityService } from '../../security/service.ts';

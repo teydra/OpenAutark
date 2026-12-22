@@ -100,9 +100,9 @@ async function install(cli: OwnCli, deps: PhoneInstallDeps, tell: (state: CliIns
   };
   // What it unpacks to, the download beside it (it shrinks to about half), and something left over.
   const need = Math.round((source.unpackedSize || 400e6) * 1.5 + SPARE_BYTES);
-  const own = { supervisor: deps.supervisor, programs: deps.programs, platform: 'linux' as const, arch, env, now: deps.now };
+  const own = { supervisor: deps.supervisor, programs: deps.programs, platform: 'linux' as const, arch, env, now: deps.now, alone: true };
   const placed = await withLock(own, cli, async () => {
-    // The lock is held: a staging folder here was left by an install the phone ended.
+    // The lock is held: a staging folder here was left by an install the phone ended (its lock too, withLock's `alone`).
     const folder = cliFolder(deps.programs, cli, 'linux');
     for (const name of await fsp.readdir(folder).catch(() => [])) if (STAGING.test(name)) await fsp.rm(path.posix.join(folder, name), { recursive: true, force: true });
     await room(need);
@@ -127,7 +127,8 @@ async function install(cli: OwnCli, deps: PhoneInstallDeps, tell: (state: CliIns
   });
   if (placed?.ok) return placed.exe;
   if (placed?.why === 'program') throw new WorkforceError('unavailable', `${PROVIDER_NAMES[cli]} ${version} was fetched but does not start on this phone. Nothing was kept.`);
-  throw new Error(placed ? `not installed: ${placed.why}` : 'another install of it is still running');
+  if (!placed) throw new WorkforceError('unavailable', `${PROVIDER_NAMES[cli]} is being installed or updated on this phone right now. Try again in a few minutes.`);
+  throw new Error(`not installed: ${placed.why}`);
 }
 
 /** The unpacked package into npm's place for it, where ownPrograms (accounts/programs.ts) names the program. */

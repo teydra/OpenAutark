@@ -64,6 +64,14 @@ export class CliInstalls {
     return run;
   }
 
+  /** Before a plan of it is added: its program is there, installed first where that costs nothing. On a phone a missing one is said, never fetched on the way. */
+  async forPlan(provider: InstallableCli): Promise<void> {
+    if (this.deps.phone && (provider === 'claude' || provider === 'codex') && !this.running.has(provider) && !(await this.deps.finder.find(provider, { force: true }))) {
+      throw new WorkforceError('unavailable', `${PROVIDER_NAMES[provider]} is not on this phone yet. It is a download of about 160 MB, so it is fetched on its own first: "Get" beside ${PROVIDER_NAMES[provider]} in Autark's settings on the phone.`);
+    }
+    await this.ensure(provider);
+  }
+
   /** On a phone: the makers' packages for its Linux instead of their installers for a PC; true when it was installed now. */
   private async onPhone(provider: InstallableCli, phone: NonNullable<CliInstallDeps['phone']>): Promise<boolean> {
     const { supervisor, finder, env, demo, now, progress } = this.deps;

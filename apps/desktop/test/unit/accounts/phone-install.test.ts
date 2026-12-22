@@ -68,7 +68,7 @@ function cut(data: Buffer, status: number, length: number): Response {
   let sent = false;
   return new Response(new ReadableStream({ pull(to) { if (sent) { to.error(new Error('the network went')); return; } sent = true; to.enqueue(new Uint8Array(data)); } }), { status, headers: { 'content-length': String(length) } });
 }
-const left = (dir: string) => fsp.readdir(dir).then((names) => names.sort(), () => []);
+const left = (dir: string): Promise<string[]> => fsp.readdir(dir).then((names) => names.sort(), () => []);
 
 test('Claude Code: npm\'s newest release as the musl build for this processor, in the place the finder looks first', async (t) => {
   const r = await rig(t);
@@ -142,12 +142,34 @@ test('what an install the phone ended left behind goes with the next one', async
   assert.deepEqual(await left(path.join(r.programs, 'claude')), ['2.1.354']);
 });
 
+test('a fetch Android cut off blocks nothing: the next tap takes its lock over at once, whatever process id it names', async (t) => {
+  for (const pid of [process.pid, 2 ** 30]) { // after a restart of the phone's Linux the old id is often another program's, or the runtime's own
+    const r = await rig(t);
+    await fsp.mkdir(path.join(r.programs, 'claude', '.staging-00112233'), { recursive: true });
+    await fsp.writeFile(path.join(r.programs, 'claude', '.lock'), JSON.stringify({ pid, at: new Date().toISOString(), nonce: 'of-the-ended-one' }));
+    await installOnPhone('claude', r.deps);
+    assert.deepEqual(await left(path.join(r.programs, 'claude')), ['2.1.354']);
+  }
+});
+
+test('a second install beside one that runs says so and leaves it alone', async (t) => {
+  let go = () => {};
+  const held = new Promise<void>((resolve) => { go = resolve; });
+  const r = await rig(t);
+  const fetch = r.deps.fetch!;
+  const first = installOnPhone('claude', { ...r.deps, fetch: async (url, init) => { if (url.endsWith('.tgz')) await held; return fetch(url, init); } });
+  while (!(await left(path.join(r.programs, 'claude'))).includes('.lock')) await tick();
+  await assert.rejects(installOnPhone('claude', r.deps), { code: 'unavailable', message: 'Claude Code is being installed or updated on this phone right now. Try again in a few minutes.' });
+  go();
+  await first;
+  assert.deepEqual(await left(path.join(r.programs, 'claude')), ['2.1.354']);
+});
 /** CliInstalls as a phone's runtime has it: its finder sees only Autark's own copies. */
 async function installs(t: TestContext) {
   const r = await rig(t);
   const finder = new ExecutableFinder({
     platform: 'linux', arch: 'arm64', env: {}, home: '/root', programs: r.programs,
-    fs: { stat: (file: string) => fsp.stat(file), access: async () => {}, readdir: (dir: string) => fsp.readdir(dir), readFile: (file: string) => fsp.readFile(file, 'utf8') },
+    fs: { stat: (file: string) => fsp.stat(file), access: async () => {}, readdir: (dir: string) => fsp.readdir(dir, { withFileTypes: true }), readFile: (file: string) => fsp.readFile(file, 'utf8') },
   } as unknown as ConstructorParameters<typeof ExecutableFinder>[0]);
   const { supervisor, programs, fetch, wait, free, now, progress } = r.deps;
   let rescans = 0;
@@ -162,6 +184,15 @@ test('on a phone an account check fetches nothing by itself: only the person\'s 
   assert.equal(r.asked.length, 0);
 });
 
+test('on a phone adding a plan fetches nothing: a missing program is said, one that is there passes', async (t) => {
+  const r = await installs(t);
+  await assert.rejects(r.service.forPlan('codex'), { code: 'unavailable', message: 'Codex is not on this phone yet. It is a download of about 160 MB, so it is fetched on its own first: "Get" beside Codex in Autark\'s settings on the phone.' });
+  assert.equal(r.asked.length, 0);
+  await r.service.ensure('claude');
+  const asked = r.asked.length;
+  await r.service.forPlan('claude');
+  assert.equal(r.asked.length, asked);
+});
 test('on a phone: the CLIs that do not run there yet say so', async (t) => {
   const r = await installs(t);
   await assert.rejects(r.service.ensure('kimi-cli'), /Kimi Code does not run on a phone yet\. Claude Code, Codex and API keys do\./);

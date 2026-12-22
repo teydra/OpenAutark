@@ -126,6 +126,67 @@ test('claude on a phone (2.1.101): Secure mode still asks the gate, and a helper
   assert.equal(flag(helper.cli.of('turn')[0]!.args, '--permission-prompts'), 'none');
 });
 
+// 23.12.2026, real Claude Code 2.1.356: a line that comes while an answer ends is replayed after that answer's result and answered on
+// its own; with its input ended the CLI cannot ask and refuses every step of it ("Tool permission request failed: AbortError: Stream closed").
+const done = (text: string) => ({ type: 'result', subtype: 'success', is_error: false, result: text });
+async function lateLine(lateLineMs?: number) {
+  const h = claudeSetup({ exit: false, turn: () => [ask('r1', 'Bash', { command: 'git status' })] }, { security: fakeSecurity({ gate: () => ({ ok: true }) }).lookup, lateLineMs });
+  const running = h.engine.run(input().input);
+  await until(() => responses(h.cli.of('turn')[0]?.child.lines ?? []).length === 1);
+  const { child } = h.cli.of('turn')[0]!;
+  assert.equal(await h.engine.steer('run_1', 'And write it down'), true);
+  return { h, running, child, line: child.lines.at(-1) as Record<string, unknown> };
+}
+
+test('claude secure: a line that came while the answer ended may still ask; the turn ends with its answer', async () => {
+  const { h, running, child, line } = await lateLine();
+  child.send(done('Clean.'));
+  for (let i = 0; i < 5; i++) await until(() => false, 5);
+  assert.equal(child.stdin.writableEnded, false, 'the CLI still has a line to answer');
+  assert.equal(await h.engine.steer('run_1', 'One more'), false, 'the next turn reads it');
+  child.send({ ...line, isReplay: true });
+  child.send(ask('r2', 'Write', { file_path: '/elsewhere/a.md', content: 'x' }));
+  await until(() => responses(child.lines).length === 2);
+  assert.equal(responses(child.lines)[1].response.response.behavior, 'allow');
+  child.send(done('Written.'));
+  assert.equal((await running).stop, 'done');
+});
+
+test('claude secure: a line taken before the answer ended needs no more: the input ends with that answer', async () => {
+  const { running, child, line } = await lateLine();
+  child.send({ ...line, isReplay: true });
+  child.send(done('Clean, and written down.'));
+  await until(() => child.stdin.writableEnded);
+  assert.equal(child.stdin.writableEnded, true);
+  child.exit(0);
+  assert.equal((await running).stop, 'done');
+});
+
+test('claude secure: two late lines answered in one: the input ends with that answer', async () => {
+  const { h, running, child, line } = await lateLine();
+  await h.engine.steer('run_1', 'In English');
+  const second = child.lines.at(-1) as Record<string, unknown>;
+  child.send(done('Clean.'));
+  child.send({ ...line, isReplay: true });
+  child.send({ ...second, isReplay: true });
+  child.send(done('Written, in English.'));
+  await until(() => child.stdin.writableEnded);
+  assert.equal(child.stdin.writableEnded, true);
+  child.exit(0);
+  assert.equal((await running).stop, 'done');
+});
+
+test('claude secure: a late line the CLI never takes holds the turn for a moment only, whatever else it prints', async () => {
+  const { running, child } = await lateLine(40);
+  child.send(done('Clean.'));
+  child.send({ type: 'system', subtype: 'status' });
+  await until(() => false, 5);
+  assert.equal(child.stdin.writableEnded, false);
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(child.stdin.writableEnded, true);
+  child.exit(0);
+  assert.equal((await running).stop, 'done');
+});
 test('claude secure: a helper turn keeps --permission-prompts none in Secure mode', async () => {
   const fake = fakeSecurity();
   const h = claudeSetup({}, { security: fake.lookup });

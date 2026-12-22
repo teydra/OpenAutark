@@ -229,7 +229,7 @@ export class AccountServiceImpl implements AccountServiceContract {
       return this.acp.add(provider, label, { ...options, page: true });
     }
     if (CLI_PROVIDERS.has(provider) && input.envVar === undefined) {
-      if (provider === 'codex' || provider === 'claude' || provider === 'gemini-cli' || provider === 'grok-cli' || provider === 'kimi-cli') await this.installs.ensure(provider); // B-051 L3 (AF-024, #28): install first, else nothing is created
+      if (provider === 'codex' || provider === 'claude' || provider === 'gemini-cli' || provider === 'grok-cli' || provider === 'kimi-cli') await this.installs.forPlan(provider); // B-051 L3 (AF-024, #28): install first, else nothing is created
       return this.homes.add(provider, input.label?.trim() ? label : undefined, label, options.away === true, options.fresh === true, { returns: options.returns, inside: options.inside, device: options.device });
     }
     const plan = input.planAccountId ? this.repo.get(input.planAccountId) : undefined;

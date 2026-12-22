@@ -85,6 +85,9 @@ function alive(pid: unknown): boolean {
   try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
 }
 
+/** The nonces of the locks this process holds right now (withLock's `alone`). */
+const holding = new Set<string>();
+
 /** Stale locks of a process id that lives, as this runtime first saw each: lock path → what it said and its time, when. */
 const staleSeen = new Map<string, { sign: string; at: number }>();
 
@@ -142,8 +145,9 @@ async function takeOver(lock: string, guard: string, aside: string, nonce: strin
  * while another runtime holds it. The lock names its holder (process id, a nonce of this call) and is touched every minute
  * while held; one untouched for LOCK_STALE_MS whose process is gone (or that stays unchanged LOCK_CONFIRM_MS longer) is
  * taken over (takeOver). Only the holder's own lock is removed at the end: one taken over meanwhile (the PC slept) stays.
+ * `alone`: no other runtime uses this folder (a phone's), so a lock this process does not hold was left by one that ended.
  */
-export async function withLock<T>(deps: Pick<OwnDeps, 'programs' | 'platform' | 'now'>, cli: string, work: () => Promise<T>): Promise<T | undefined> {
+export async function withLock<T>(deps: Pick<OwnDeps, 'programs' | 'platform' | 'now'> & { alone?: boolean }, cli: string, work: () => Promise<T>): Promise<T | undefined> {
   const { join } = pathOf(deps.platform);
   const folder = join(deps.programs, cli);
   await fsp.mkdir(folder, { recursive: true });
@@ -154,13 +158,15 @@ export async function withLock<T>(deps: Pick<OwnDeps, 'programs' | 'platform' | 
   let held = false;
   for (let attempt = 0; attempt < 3 && !held; attempt++) {
     try {
+      holding.add(nonce); // before anyone can read it in the lock
       await fsp.writeFile(lock, JSON.stringify({ pid: process.pid, at: new Date(deps.now()).toISOString(), nonce }), { flag: 'wx' });
       held = true;
     } catch (error) {
+      holding.delete(nonce);
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       const [text, stat] = await Promise.all([fsp.readFile(lock, 'utf8').catch(() => undefined), fsp.stat(lock).catch(() => undefined)]);
       if (!stat) continue; // released in between
-      if (text === undefined || !stale(lock, text, stat.mtimeMs, deps.now())) return undefined;
+      if (text === undefined || !(deps.alone ? !holding.has(String(lockBody(text).nonce)) : stale(lock, text, stat.mtimeMs, deps.now()))) return undefined;
       if (!(await takeOver(lock, join(folder, `${LOCK_FILE}.takeover`), aside, nonce, text, deps.now()))) return undefined;
     }
   }
@@ -173,6 +179,7 @@ export async function withLock<T>(deps: Pick<OwnDeps, 'programs' | 'platform' | 
     return await work();
   } finally {
     clearInterval(touch);
+    holding.delete(nonce);
     // Again when it cannot be moved: left behind, it names a live process and the CLI counts as busy for LOCK_STALE_MS and more.
     await soon(async () => {
       const text = await fsp.readFile(lock, 'utf8').catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? '' : undefined));

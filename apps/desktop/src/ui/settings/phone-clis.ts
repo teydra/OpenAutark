@@ -52,6 +52,8 @@ export function watchCliInstalls(): void {
 
 /** A phone changes between Wi-Fi and mobile data while it fetches: so often is a lost connection only a reason to ask again. */
 const ASKS = 20;
+/** Between two of them: twenty refused calls would else be over in a moment. */
+const ASK_PAUSE_MS = 3_000;
 
 /** Fetches and installs; `tell` gets every new line. Rejects with the runtime's own reason. */
 export async function fetchCli(provider: InstallableCli, tell: (line: string) => void): Promise<void> {
@@ -64,6 +66,7 @@ export async function fetchCli(provider: InstallableCli, tell: (line: string) =>
     for (let asked = 1; ; asked++) {
       try { await rpc.call('accounts.install', { provider }); return; } catch (error) {
         if (!connectionFailure(error) || asked >= ASKS) throw error;
+        await new Promise((resolve) => setTimeout(resolve, ASK_PAUSE_MS));
       }
     }
   } finally { stop(); }

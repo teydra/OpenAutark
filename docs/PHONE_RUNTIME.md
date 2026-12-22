@@ -127,7 +127,8 @@ Linux does not have; without a PC it is missing.
 
 ## Claude Code and Codex on the phone
 
-The phone's Linux starts without them: each is about 160 MB on somebody's data plan, so only the person's own tap fetches one.
+The phone's Linux starts without them: each is about 160 MB on somebody's data plan, so neither is ever fetched
+by itself: the person taps "Get", or in Trust mode an agent does it for them. Adding a plan only says that its program is missing.
 
 **What the person sees.** While "Run agents on this phone" is on, two rows stand beneath it, "Claude Code" and "Codex". "Get" names the
 download and what stays on the phone and asks; then the row counts the megabytes, also while the app is in the background, until it says "On this
@@ -145,7 +146,8 @@ counts. A lost connection goes on where it stopped. It lies in `home`, so a new 
 
 **What holds them.** Codex' own sandbox cannot run in an app (below), so on the phone it is off. In Secure mode both
 programs ask the person before they change a file outside the open folders and before a command (Codex skips the ones it knows as
-harmless), and after a no the step does not happen. In Trust mode neither asks. Claude Code refuses its
+harmless), and after a no the step does not happen. Where the person opened "commands", the commands of both run without asking, and with no
+sandbox the folder and web limits do not hold for them (on a PC that is so for Claude Code only). In Trust mode neither asks. Claude Code refuses its
 "allow everything" mode for root, and the user in the phone's Linux looks like root, so there Autark answers each of its questions with yes.
 Android's wall around the app stays in every case; inside it an agent reaches everything Autark keeps on the phone.
 
