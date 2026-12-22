@@ -12,12 +12,36 @@ import { WORKTREE_QUEUED_TEXT } from '../../../src/runtime/splits/results.ts';
 import { WORKTREE_LIMITS } from '../../../src/shared/model/worktrees.ts';
 import { PARENT, part, settleGit, splitAndEnd, world } from './fixture.ts';
 
-test('20.12.2026 (2.1.40): every part starts at once, but a worktree part beyond the ones git keeps open waits for one to close – it does not fail', async () => {
+test('22.12.2026 (2.1.119): while the disk has room, every worktree part gets its folder at once', async () => {
+  const w = world({ partsAtOnce: 100 });
+  w.git.roomy = true;
+  splitAndEnd(w, Array.from({ length: 30 }, (_, n) => part(`Code ${n + 1}`, { worktree: true })));
+  await settleGit();
+  assert.equal(w.git.opened.length, 30, 'more than WORKTREE_LIMITS names for a repo and in all');
+  assert.equal(w.lanes.started.length, 30);
+});
+
+test('22.12.2026 (2.1.119): the disk fills up while folders open – the part git refuses for lack of room waits for one to close', async () => {
+  const w = world({ partsAtOnce: 100 });
+  w.git.roomy = true;
+  w.git.roomFor = 2;
+  const groupId = splitAndEnd(w, [part('A', { worktree: true }), part('B', { worktree: true }), part('C', { worktree: true })]);
+  await settleGit();
+  const third = () => w.splits.list({ groupId })[0].splits[2];
+  assert.deepEqual([w.git.opened.length, third().status, third().error], [2, 'queued', WORKTREE_QUEUED_TEXT]);
+  w.git.roomFor = 3;
+  w.lanes.end(w.lanes.started[0], 'done', { answer: 'A' });
+  await settleGit();
+  await settleGit();
+  assert.deepEqual([w.git.opened.length, third().status, third().error], [3, 'running', undefined]);
+});
+
+test('20.12.2026 (2.1.40): every part starts at once, but on a full disk a worktree part beyond WORKTREE_LIMITS waits for one to close – it does not fail', async () => {
   const w = world({ partsAtOnce: 100 });
   const parts = Array.from({ length: WORKTREE_LIMITS.perRepo + 1 }, (_, n) => part(`Code ${n + 1}`, { worktree: true }));
   const groupId = splitAndEnd(w, parts);
   await settleGit();
-  assert.equal(w.git.opened.length, WORKTREE_LIMITS.perRepo, 'git opens as many folders as it keeps open in one repo');
+  assert.equal(w.git.opened.length, WORKTREE_LIMITS.perRepo, 'as many folders of one repo as open whatever the disk holds');
   const last = w.splits.list({ groupId })[0].splits.at(-1)!;
   assert.deepEqual([last.status, last.error], ['queued', WORKTREE_QUEUED_TEXT], 'the last one waits and says why');
   w.lanes.end(w.lanes.started[0], 'done', { answer: 'Changed two files' });

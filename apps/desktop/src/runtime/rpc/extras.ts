@@ -14,6 +14,7 @@ import type { ResourceState, Settings, SystemInfo } from '../../shared/model/sys
 import type { HeardSegment, HeardWord } from '../../shared/api/methods-app.ts';
 import type { SpanMark, Stamp } from '../../shared/voice/marks.ts';
 import type { MediaFilter, MediaInfo, MediaPatch } from '../../shared/model/media.ts';
+import type { MediaRelayLogin } from '../../shared/model/media-relay.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
 import type { InviteRole, InviteView, RemoteOutgoing, RemoteState } from '../../shared/model/remote.ts';
 import type { JoinerInfo } from '../devices/pair-proof.ts';
@@ -142,9 +143,10 @@ export interface RemoteApi {
   revokeInvite(id: string): number;
 }
 
-/** The meeting server (devices/rendezvous/service.ts): its state for Settings › Devices. */
+/** The meeting server (devices/rendezvous/service.ts): its state for Settings › Devices, and a login at its media relay for a call. */
 export interface RelayApi {
   state(): RelayState;
+  media(): Promise<MediaRelayLogin>;
 }
 
 /** What the composition root hands the handlers. */

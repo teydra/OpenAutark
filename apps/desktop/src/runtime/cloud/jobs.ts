@@ -13,7 +13,7 @@
 // model's text or on the clock alone, keeps a script once the machine has it, runs or reads what came back.
 
 import { againIn, PACE } from '../../shared/flow/again.ts';
-import { OPEN_JOB, type CloudFile, type CloudJob, type CloudMachine, type JobWhy } from '../../shared/model/cloud-machine.ts';
+import { limitUntil, OPEN_JOB, type CloudFile, type CloudJob, type CloudMachine, type JobWhy } from '../../shared/model/cloud-machine.ts';
 import type { Logger } from '../contracts.ts';
 import type { KvRepo } from '../store/kv.ts';
 import { CloudError, type MachineChannel } from './channel.ts';
@@ -55,7 +55,6 @@ const LATE_MS = 2 * 60_000;
 const HOLD_SECONDS = 7_000;
 /** One message is at most this long (measured: 7.4 MB goes through). */
 const MESSAGE_CHARS = 7_300_000;
-const LIMIT_MS = 30 * 60_000;
 const OFFLINE_TRIES = 6;
 export const RESULT_BYTES = 5 * 1024 * 1024;
 const KEEP_JOBS = 20;
@@ -233,7 +232,7 @@ export class CloudJobs {
 
   /** The named files a job left behind. One that is missing, too large or changed on the way says so and holds up nothing. */
   private async results(job: CloudJob, end: Marker): Promise<CloudFile[]> {
-    const left = new Map((end.fields.files === '-' ? '' : end.fields.files ?? '').split(',').filter(Boolean).map((entry) => { const [name, bytes, hash] = entry.split(':'); return [decodeURIComponent(name), { bytes: Number(bytes), hash }]; }));
+    const left = new Map((end.fields.files === '-' ? '' : end.fields.files ?? '').split(',').filter(Boolean).map((entry) => { const [name, bytes, hash] = entry.split(':'); return [plain(name), { bytes: Number(bytes), hash }]; }));
     const out: CloudFile[] = []; let room = RESULT_BYTES;
     for (const { name } of job.results) {
       const file = left.get(name);
@@ -306,7 +305,7 @@ export class CloudJobs {
       const current = this.deps.machines.get(machine.id);
       if (!current || current.key !== machine.key) throw new CloudError('gone', '');
       if (current.state === 'signed_out' || current.state === 'starting') { await this.nap(machine.id, NEVER); continue; }
-      const free = (current.freeAt ?? current.since + LIMIT_MS) - this.deps.clock.now();
+      const free = limitUntil(current) - this.deps.clock.now();
       if (current.state === 'limit' && free > 0) { await this.nap(machine.id, Math.min(free, NEVER)); continue; }
       try { return await call(current); } catch (error) {
         if (this.closed) throw new Closed();
@@ -371,6 +370,8 @@ class JobOver extends Error {
 
 /** From when on a job without a word counts as late. */
 const overAt = (job: CloudJob): number => (job.sentAt ?? job.at) + job.minutes * 60_000 + LATE_MS;
+/** A file's name out of a marker. One that is written wrong matches no name that was asked for. */
+const plain = (name: string): string => { try { return decodeURIComponent(name); } catch { return name; } };
 const ignoreSilence = (error: unknown): undefined => { if (!(error instanceof Silent)) throw error; return undefined; };
 const about = (job: string, transcript: Transcript): Marker[] => transcript.markers.filter((marker) => marker.fields.job === job);
 /** How a job ended, when it did: an end beats whatever else was said. */

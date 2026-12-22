@@ -20,11 +20,12 @@ export type AccountTry =
 
 /**
  * B-091: a sign-in started from a device away from the PC (the phone) – `code`: the one-time code the person
- * enters on the sign-in page (Codex); `paste`: the page shows a code the person hands back with accounts.loginCode (Claude);
+ * enters on the sign-in page (Codex, Copilot CLI); `paste`: the page shows a code the person hands back with accounts.loginCode (Claude
+ * Code, Google's plans); `confirm` (2.1.110: Kimi Code, Grok Build): confirming on the page is all, it holds the code already;
  * `returns` (2.1.110, only when asked for): confirming is all – the page returns to a loopback address (shared/model/sign-in-return.ts)
  * where the phone app listens, and its answer comes back with accounts.loginReturn.
  */
-export interface AwaySignIn { code?: string; paste?: true; returns?: true }
+export interface AwaySignIn { code?: string; paste?: true; confirm?: true; returns?: true }
 
 declare module '../api/methods.ts' {
   interface Methods {
@@ -40,7 +41,7 @@ declare module '../api/methods.ts' {
     'accounts.declineFound': { params: { key: string }; result: { ok: true } };
     /** 23.11.2026: "Let the AI set it up" – the personal manager's to-do for a Claude plan's monthly API credits (one open per plan). Only the person. */
     'accounts.login': { params: { id: string; returns?: boolean }; result: { started: boolean; url?: string } & AwaySignIn }; // returns (also add): the asking phone app can take the page's answer itself
-    /** B-091: the code the Claude sign-in page showed the person on their phone, handed to the running away sign-in; ok = the account works now. */
+    /** B-091: the code the sign-in page showed the person on their phone, handed to the running away sign-in; ok = the account works now. */
     'accounts.loginCode': { params: { id: string; code: string }; result: { ok: boolean } };
     /** 2.1.110: the answer the sign-in page sent the phone's browser back with (its address's query), handed to the CLI that waits for it; ok = signed in. */
     'accounts.loginReturn': { params: { id: string; query: string }; result: { ok: boolean } };

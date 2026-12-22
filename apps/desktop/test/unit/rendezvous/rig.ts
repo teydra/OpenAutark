@@ -19,9 +19,10 @@ import { fakeHost, memoryDb, recordingBus, silentLog } from '../devices/fakes.ts
 export interface RelayHandle { port: number; url: string; stats(): { connections: number; devices: number; tunnels: number; pairs: number }; close(): Promise<void> }
 
 /** The real server (TypeScript under services/, loaded by URL so the desktop typecheck stays apart; this package's `ws`). */
-export async function startRelay(port = 0): Promise<RelayHandle> {
+/** `options`: more of the relay's own (services/remote-relay/src/relay.ts RelayOptions), e.g. `turn`. */
+export async function startRelay(port = 0, options: object = {}): Promise<RelayHandle> {
   const file = path.resolve(import.meta.dirname, '../../../../../services/remote-relay/src/relay.ts');
-  const relay = await (await import(pathToFileURL(file).href)).createRelay({ port, host: '127.0.0.1', WebSocketServer });
+  const relay = await (await import(pathToFileURL(file).href)).createRelay({ port, host: '127.0.0.1', WebSocketServer, ...options });
   return { ...relay, port: relay.port, url: `ws://127.0.0.1:${relay.port}`, stats: () => relay.stats(), close: () => relay.close() };
 }
 

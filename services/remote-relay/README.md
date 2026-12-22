@@ -27,6 +27,16 @@ What it does:
   `held: "quota"`), enough for the devices to agree on a direct WebRTC path, never to carry their data.
   `RELAY_TUNNELS=off` is the emergency stop: only signalling tunnels (`held: "off"`); meeting, presence,
   Connect and direct links go on. `GET /healthz` shows `tunnelBytesToday` and `tunnelsOn`.
+- **A way for sound and video that find no direct path.** A call is a direct WebRTC connection between its people; some
+  networks (many mobile ones, strict firewalls) let none through. For those this server hands out a login for a media
+  relay (TURN) that you name. It works for four hours and goes to a device of a company, or to the host of a meeting
+  while a guest is connected to it; the host passes it on to the people it lets in. Sound and video stay encrypted
+  between them and never pass this server. Name either a hosted relay (Cloudflare Realtime TURN: `TURN_KEY_ID` and
+  `TURN_KEY_API_TOKEN`) or a relay of your own (coturn with `use-auth-secret`: `TURN_URLS`, comma-separated, such as
+  `turn:turn.example.org:3478?transport=udp`, and `TURN_SECRET`). With neither, a call goes directly or not at all.
+  `RELAY_TURN_PER_DAY` and `RELAY_TURN_PER_DAY_TOTAL` bound the logins per UTC day, `RELAY_TURN=off` stops them;
+  `GET /healthz` shows `turnToday` and `turnOn`. A hosted relay bills by traffic and has no ceiling of its own: set a
+  billing alert there too. For coturn set `total-quota`, `max-bps` and `denied-peer-ip` for private ranges.
 - **Remove is immediate.** When a PC removes another, it unpins it here: presence ends and open
   tunnels between them close. With protocol 2 a device names the fingerprints of removed devices of its company:
   those get no presence and are found under no ID.
@@ -76,7 +86,8 @@ Cloudflare address, not the PC's.
 **Inside another server.** `createRelay({ noServer: true, ... })` listens nowhere; the host program
 passes the WebSocket upgrades of one path to `relay.handleUpgrade(request, socket, head)`. The
 TeleCoding relay does this for `/autark` (`wss://telecoding-relay.onrender.com/autark`), with a copy
-of `src/relay.ts`, `src/protocol.ts`, `src/company.ts` (new with protocol 2) and `src/limits.ts` in its
+of `src/relay.ts`, `src/protocol.ts`, `src/company.ts` (new with protocol 2), `src/turn.ts` (new with the media
+relay) and `src/limits.ts` in its
 `apps/relay/src/autark/`. Every change here goes into that copy too (the files as they are) and is deployed there; `test/*.test.ts` here are the tests of both.
 
 **On one PC for tests.** `RELAY_PORT=8790 RELAY_HOST=127.0.0.1 node src/main.ts` and
@@ -93,3 +104,5 @@ of `src/relay.ts`, `src/protocol.ts`, `src/company.ts` (new with protocol 2) and
 | `RELAY_MAX_TUNNELS` | 32 | open tunnels per device |
 | `RELAY_BYTES_PER_SECOND` | 524288 | tunnel bytes per device (burst 8 s); excess pauses the sender |
 | `RELAY_CONTROL_PER_SECOND` | 20 | control messages per device (burst 3 s) |
+| `RELAY_TURN_PER_DAY` | 30 | media relay logins per device key and per client address, per UTC day |
+| `RELAY_TURN_PER_DAY_TOTAL` | 200 | media relay logins in total, per UTC day |

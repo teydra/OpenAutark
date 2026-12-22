@@ -21,7 +21,8 @@ import { ToolBoundary } from './dispatch-boundary.ts';
 import type { LiveStatus } from './dispatch-live.ts';
 import { turnEndedEarly } from './split-turn.ts'; // B-057
 import { abandonRun, armRelease, closeOpenRun, CRASH_NOTE, RELEASE_MS, settleCrash } from './dispatch-settle.ts'; // B-059 #17/#18
-import { QUEUE_WORDS, longWaitLine, type TurnMemoryGate } from './dispatch-memory.ts';
+import type { TurnMemoryGate } from './dispatch-memory.ts';
+import { QUEUE_WORDS, longWaitLine } from './wait-words.ts';
 import type { Timers } from '../flow/timers.ts';
 
 /** What a running turn needs from the composition root. */
@@ -29,7 +30,7 @@ export interface TurnDeps {
   services: () => RuntimeServices;
   executor: { execute(request: TurnRequest): Promise<TurnOutcome> };
   /** Main and split lanes share admission; their engine is not yet known when the dispatcher picks a wake. */
-  memoryGate?: Pick<TurnMemoryGate, 'acquire'>;
+  memoryGate?: Pick<TurnMemoryGate, 'acquire' | 'engineStarts'>;
   /** B-059 #18: how long an aborted main-lane turn may take to end before it is released (default RELEASE_MS; tests). */
   releaseMs?: number;
   /** The account gate's one timer (dispatch-gate.ts; tests pass fake timers). */
@@ -193,7 +194,7 @@ export class RunningTurns {
     try {
       if (!request.signal.aborted && this.deps.memoryGate) {
         let queued = false;
-        entry.releaseMemory = await this.deps.memoryGate.acquire({ runId: entry.runId, split: entry.split, person: entry.person, signal: request.signal }, (note) => {
+        entry.releaseMemory = await this.deps.memoryGate.acquire({ runId: entry.runId, split: entry.split, person: entry.person, engineLater: true, signal: request.signal }, (note) => {
           const hold = note.short === 'busy' || note.short === 'budget' ? note.short : 'memory';
           entry.queued = hold;
           if (note.waitedMs !== undefined) { this.onStatus(entry, longWaitLine(note)); return; } // a long wait, in plain words
@@ -258,6 +259,7 @@ export class RunningTurns {
   /** B-048 E4.5: the turn (re)built its route – the activity rows say so at once (only on a change). */
   private onRoute(entry: RunEntry, route: TurnRoute): void {
     if (this.running.get(entry.lane) !== entry) return;
+    this.deps.memoryGate?.engineStarts(entry.runId); // engine.run() follows at once (turn.ts)
     this.onBound?.(entry);
     const before = entry.route;
     entry.route = {

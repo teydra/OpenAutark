@@ -6,7 +6,9 @@
 // and a run's end is reported while its lane is still held (freed right after).
 // Owns: fixtures only. Never: imported by src/; no engine, no timers.
 
+import { WorkforceError } from '../../../src/shared/errors.ts';
 import { newId } from '../../../src/shared/ids.ts';
+import { NO_ROOM } from '../../../src/shared/model/worktrees.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { SplitCreateContext, SplitLane } from '../../../src/runtime/contracts/splits.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
@@ -143,7 +145,7 @@ export function world(options: WorldOptions = {}) {
   const catalog = { get: (id: string) => MODELS.find((model) => model.id === id), list: () => MODELS };
   const permissions = { budgetLeft: () => ({ usd: options.budget, warn: false }) };
   const taint: Array<{ from: string[]; to: { runId?: string; taskId?: string } }> = [];
-  const git = { refuse: undefined as string | undefined, openError: undefined as string | undefined, opened: [] as string[], finished: [] as string[], swept: 0 };
+  const git = { refuse: undefined as string | undefined, openError: undefined as string | undefined, roomy: false, roomFor: Infinity, opened: [] as string[], finished: [] as string[], swept: 0 };
   const log = { debug() {}, info() {}, warn() {}, error() {} };
   let splits: SplitServiceImpl;
   const atOnce = options.partsAtOnce ?? 4;
@@ -158,12 +160,14 @@ export function world(options: WorldOptions = {}) {
       canIsolate: async () => git.refuse,
       open: async (_s: RuntimeServices, _group: unknown, split: { id: string; idx: number }) => {
         if (git.openError) throw new Error(git.openError);
+        if (git.opened.length >= git.roomFor) throw new WorkforceError('conflict', `Part #${split.idx} got no worktree: no room`, { details: { [NO_ROOM]: true } });
         git.opened.push(split.id);
         return { cwd: `C:/work/.worktrees/repo-${split.idx}`, branch: `wf/split-part-${split.idx}` };
       },
       finish: async (_s: RuntimeServices, split: { id: string }) => { git.finished.push(split.id); return { stat: '2 files changed, +10 -1' }; },
       merge: async () => ({ outcome: 'merged' as const }),
       sweep: async () => { git.swept++; },
+      roomy: () => git.roomy,
     },
     carryTaint: (_s: RuntimeServices, from: string[], to: { runId?: string; taskId?: string }) => { taint.push({ from, to }); },
   };

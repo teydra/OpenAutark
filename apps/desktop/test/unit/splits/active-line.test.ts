@@ -129,6 +129,29 @@ test('B-080: parts beyond the agent\'s four running ones are named as not starte
   assert.deepEqual(heads(activeSplitsLine(w.services, 'ag_ava', CHAT)), [`Group ${groupId} "Review the release" – 1 of 6 done, 4 running, 1 not started yet:`]);
 });
 
+test('22.12.2026 (2.1.119): beyond three groups the others stand there with one line each, this thread\'s first; what their parts said is there too', () => {
+  const w = world({ partsAtOnce: 100 });
+  const make = (n: number, thread: string) => {
+    w.clock.advance(1000);
+    const runId = `run_g${n}`;
+    w.runs.start({ id: runId, agentId: 'ag_ava', conversationId: thread, trigger: 'message' });
+    const id = w.splits.create(w.ctx({ runId, conversationId: thread, thread }), { goal: `Goal ${n}`, parts: [part('A')] }).id;
+    w.runs.finish(runId, { status: 'done', endedAt: w.clock.now() });
+    w.splits.afterParentTurn(runId, 'done');
+    return id;
+  };
+  const here = make(0, 'ch_team');
+  const there = Array.from({ length: 17 }, (_, n) => make(n + 1, CHAT));
+  const text = activeSplitsLine(w.services, 'ag_ava', 'ch_team', 'ch_team');
+  const shown = heads(text);
+  assert.equal(shown.length, 3 + 12, 'three with their parts, twelve named');
+  assert.match(shown[0], new RegExp(`^Group ${here} "Goal 0" – 0 of 1 done, 1 running:$`), 'the oldest, but this thread\'s');
+  assert.equal(text.split('\n').filter((line) => line.startsWith('- #1 A – working')).length, 3);
+  assert.match(shown[3], new RegExp(`^Group ${there.at(-3)} "Goal 15" \\(split in ".+"\\) – 0 of 1 done, 1 running$`));
+  assert.match(text, /\n\+ 3 more groups\nagents\.split_results \{"group"\} shows one of these groups\.\n/);
+  assert.equal(w.splits.activeOn('ag_ava', 'ch_team', 1)[0].id, here, 'a bound cuts after this thread\'s groups are first');
+});
+
 test('a settled group leaves the section (its results come as the "Split results" block instead)', () => {
   const w = world();
   splitAndEnd(w, [part('A')]);
