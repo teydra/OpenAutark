@@ -20,6 +20,7 @@ import { tempDir } from '../store/helpers.ts';
 
 const SCRIPT = path.resolve(import.meta.dirname, '../../../../../scripts/model-priors/table.mts');
 const FIXTURE = path.resolve(import.meta.dirname, '../../../../../scripts/model-priors/table-fixture');
+const WORKFLOW = path.resolve(import.meta.dirname, '../../../../../.github/workflows/model-priors.yml');
 const recorded = (name: string) => readFileSync(path.join(FIXTURE, name), 'utf8');
 interface Page { num_rows_total: number; partial: boolean; rows: Array<{ row_idx: number; row: Record<string, unknown> }> }
 const page = (name: string) => JSON.parse(recorded(name)) as Page;
@@ -200,6 +201,16 @@ test("Arena's first places: board by board, its categories counted, only the boa
   assert.throws(() => FIRSTS.read(JSON.stringify({ ...boards, agent: (boards.agent as object[]).map((page) => ({ ...page, partial: true })) })), /agent is cut/);
 });
 
+test('the workflow builds the table several times a day from the last good one and runs the check on it', { skip: !existsSync(WORKFLOW) && 'a sparse checkout without .github' }, () => {
+  const text = readFileSync(WORKFLOW, 'utf8');
+  const hours = [...text.matchAll(/- cron: '\d+ ([\d,]+) \* \* \*'/g)].flatMap((match) => match[1].split(',').map(Number)).sort((a, b) => a - b);
+  assert.ok(hours.length >= 6, `only at ${hours.join(', ')}`);
+  assert.ok(hours.every((hour, index) => (index ? hour - hours[index - 1] : hour + 24 - hours.at(-1)!) <= 4), `a gap of more than four hours: ${hours.join(', ')}`);
+  const table = text.indexOf('table.mts --out'), upload = text.indexOf('wrangler r2 object put'), checked = text.indexOf('node scripts/model-priors/check.mts --table "$TABLE" --aa');
+  assert.ok(table > text.indexOf('actions/cache/restore@') && upload > table && checked > upload, 'the last good table first, then the build, the upload and the check');
+  assert.doesNotMatch(text, /upload-artifact/, "the answers kept for the check hold AA's own figures and stay on the runner");
+});
+
 test('the check: each stored raw figure beside the source now, with its link; any change, gap or unread source fails it', async () => {
   const { dir, cleanup } = tempDir('model-table-check-');
   try {
@@ -213,6 +224,21 @@ test('the check: each stored raw figure beside the source now, with its link; an
     assert.match(text, /^ {2}✔ Arena rank 1 on: agent; agent capability \(overall and all 3 categories\); .* – https:\/\/huggingface\.co\/datasets\/lmarena-ai\/leaderboard-dataset$/m);
     assert.match(text, /^ {2}✔ Artificial Analysis ".*": .* – https:\/\/openrouter\.ai\/api\/v1\/models$/m);
     assert.match(text, /✔ Every raw value matches the sources now\.$/);
+
+    // the log of a workflow run is public: there AA's lines say the same or differs, never a figure (21.12.2026)
+    const aaLines = async (table: string, env: Record<string, string>) => {
+      const lines: string[] = [];
+      const code = await check(['--table', table, '--aa', aa, '--live', FIXTURE, '--model', 'Claude Fable 5.2'], { ...NO_KEY, ...env }, (line) => lines.push(line));
+      return { code, lines: lines.filter((line) => line.includes('Artificial Analysis "')) };
+    };
+    const open = await aaLines(table, { GITHUB_ACTIONS: 'true' });
+    assert.equal(open.code, 0);
+    assert.ok(open.lines.length > 0);
+    for (const line of open.lines) assert.match(line, /^ {2}✔ Artificial Analysis "[^"]+": the same – https:\/\/openrouter\.ai\/api\/v1\/models$/);
+    const moved = compare({ aa: { date: '2026-12-20', figures: [{ name: 'Claude Fable 5.2', score: 61.5 }] } }, { aa: { date: '2026-12-21', figures: [{ name: 'Claude Fable 5.2', score: 62.5 }] } }, ['Claude Fable 5.2'], [{ key: keyOf('Claude Fable 5.2'), name: 'Claude Fable 5.2' }] as Row[], [], ['aa']);
+    assert.equal(moved.differ, 1);
+    assert.ok(moved.lines.some((line) => line.startsWith('  ✖ Artificial Analysis "Claude Fable 5.2": differs – ')), moved.lines.join('\n'));
+    assert.doesNotMatch(moved.lines.join('\n'), /6[12]\.5/);
 
     const unchecked: string[] = [];
     assert.equal(await check(['--table', table, '--live', FIXTURE, '--model', 'Claude Fable 5.2'], NO_KEY, (line) => unchecked.push(line)), 1, 'without the AA answer AA is not checked, and that fails');

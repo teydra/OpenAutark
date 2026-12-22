@@ -6,9 +6,12 @@
 // (devices.invite: id, status, expiry – never the code).
 // Before it answers, every linked PC gets one ping at once (dialed first when it has no live link; the ping waits at most
 // PROBE_MS), so `online` means it answered just now. A PC below the version floor is not pinged and says `outdated`.
+// 2.1.107: this PC's cloud machine stands apart under `cloud` – it is no device and takes only whole jobs (cloud.run).
 // Owns: devices.list. Never: stores anything.
 
 import type { DeviceCaps, LinkQuality } from '../../shared/model/devices.ts';
+import { CLOUD_TEXT, whyText } from '../../shared/text/cloud-text.ts';
+import '../contracts/cloud.ts';
 import { json, type ToolDef } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import type { DeviceLink } from './connect-tool.ts';
@@ -100,6 +103,9 @@ export function devicesList(link?: DeviceLink): ToolDef {
         ...(phone.use ? { phoneUse: phone.use === 'away' ? 'not connected right now' : phone.use } : {}),
         ...linkOf(linkQuality(phone.id)),
       }));
+      // 2.1.107: no device and no number – listed apart, so that no tool's `device` is pointed at it
+      const cloud = ctx.services.cloud;
+      const machines = (cloud?.machines.views(cloud.jobs.open()) ?? []).map((machine) => ({ name: machine.name, state: machine.state, ...(machine.why ? { why: whyText(machine) } : {}), ...(machine.jobs.length ? { jobs: machine.jobs.map((job) => job.name) } : {}) }));
       return json({
         youAreOn: self.name, ...(self.n !== undefined ? { thisDevice: self.n } : {}),
         ...(link ? { ...link.remote.ids(), ...meetingOf(link), ...invitesOf(link) } : {}),
@@ -122,6 +128,7 @@ export function devicesList(link?: DeviceLink): ToolDef {
             ...(!thisPc && device.lastSeenAt ? { lastSeen: new Date(device.lastSeenAt).toISOString() } : {}),
           };
         }),
+        ...(machines.length ? { cloud: machines, cloudNote: CLOUD_TEXT.noDevice } : {}),
         ...(phones.length ? { phones, phoneNote: `phone.* works on these phones: device takes one by its number or ADB serial, also one on a PC other than ${self.name}; without it, the Autark app phone.` } : {}),
       });
     },

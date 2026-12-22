@@ -143,7 +143,7 @@
         "cheap-chat": 0.8, "decision": 0.6, "chat": 0.4, "personal-assistant": 0.3, "coding": -0.1,
         "video-animation": -0.6, "manager-planner": -0.3
       },
-      "note": "research crawls and small cheap pieces; not building or final judgement"
+      "note": "research crawls and small cheap pieces; max makes it clearly smarter for cents a task; not building or final judgement"
     },
     {
       "match": "gemini-4-neon*", "name": "Gemini 4 Neon", "tier": "frontier", "relCost": 0.3, "smarts": 93,

@@ -1,0 +1,92 @@
+// A cloud machine: a Linux VM of a Claude Code cloud session that agents give whole jobs to (runtime/cloud/machines.ts,
+// jobs.ts). It is no device: it has no number, no key and no row in the devices table, so sync, calls and the tools with a
+// `device` cannot reach it. Its record stays on the PC that started it.
+// Owns: the shapes of a machine and a job, and shown() – what a reader sees. Never: reads, sends or stores.
+
+export type MachineState = 'starting' | 'ready' | 'working' | 'asleep' | 'failed' | 'signed_out' | 'limit';
+
+/** Why a machine is `failed`: every one has its sentence in shared/text/cloud-text.ts. */
+export type MachineWhy = 'no_answer' | 'no_session' | 'no_git' | 'window_closed' | 'gone' | 'offline' | 'setup' | 'other';
+
+export interface CloudMachine {
+  id: string; // 'cm_…'
+  name: string;
+  /** Account.id of the Claude Code plan the session belongs to. */
+  account: string;
+  session?: string; // 'session_…'; absent while starting
+  /** Proves that a marker line came from the runner of this machine. It lies in the machine's repository, so it is no secret, but no window or agent needs it. */
+  key: string;
+  startedAt: number;
+  /** What this PC knows now. working and asleep are derived (shown). */
+  state: Exclude<MachineState, 'working' | 'asleep'>;
+  since: number;
+  why?: MachineWhy;
+  /** Claude Code's own words, when it gave any. */
+  detail?: string;
+  /** When a used-up plan is free again. */
+  freeAt?: number;
+  /** The last sign of life in the session's transcript. */
+  activeAt?: number;
+}
+
+/** queued: waits here for the machine's earlier job. sent: handed over, no marker yet. running: the runner said so. */
+export type JobState = 'queued' | 'sent' | 'running' | 'done' | 'failed' | 'stopped';
+export type JobWhy = 'exit' | 'timeout' | 'changed' | 'asleep' | 'lost' | 'no_answer' | 'no_result' | 'not_sent' | 'gone' | 'refused';
+
+/** A file of a job on this PC: what goes in (path) or came out (path once it is written). */
+export interface CloudFile { name: string; path?: string; bytes?: number; problem?: string }
+
+export interface CloudJob {
+  id: string; // 'cj_…'
+  machine: string;
+  name: string;
+  agentId: string;
+  taskId?: string;
+  conversationId?: string;
+  at: number;
+  minutes: number;
+  /** Kept only until the machine has it. */
+  script?: string;
+  state: JobState;
+  sentAt?: number;
+  exit?: number;
+  why?: JobWhy;
+  detail?: string;
+  ms?: number;
+  /** Bytes the job printed, and the last 4,000 of them. */
+  out?: number;
+  tail?: string;
+  files: CloudFile[];
+  results: CloudFile[];
+  /** Its agent or the person wants it ended; the machine does not know yet. */
+  stopping?: boolean;
+  /** Its agent was woken (or nobody has to be). */
+  told?: boolean;
+}
+
+export const OPEN_JOB: ReadonlySet<JobState> = new Set(['queued', 'sent', 'running']);
+
+/** A machine with nothing to do is paused by Claude about this long after its last activity (measured 22.12.2026). */
+export const ASLEEP_AFTER_MS = 5 * 60_000;
+
+/** What a reader sees: working while a job is open, asleep once nothing happened for five minutes – from the clock, without a read. */
+export function shown(machine: Pick<CloudMachine, 'state' | 'since' | 'activeAt'>, openJobs: number, now: number): MachineState {
+  if (machine.state !== 'ready') return machine.state;
+  if (openJobs > 0) return 'working';
+  return now - (machine.activeAt ?? machine.since) >= ASLEEP_AFTER_MS ? 'asleep' : 'ready';
+}
+
+/** A machine as windows, phones and agents see it (no key). */
+export interface CloudMachineView {
+  id: string;
+  name: string;
+  state: MachineState;
+  since: number;
+  why?: MachineWhy;
+  detail?: string;
+  freeAt?: number;
+  /** The session on claude.ai. */
+  url?: string;
+  account: string;
+  jobs: Array<Pick<CloudJob, 'id' | 'name' | 'state' | 'at' | 'agentId'>>;
+}
