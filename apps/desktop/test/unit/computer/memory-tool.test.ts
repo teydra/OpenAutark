@@ -110,10 +110,11 @@ test('refused, with nothing closed: in use, unknown, switched off, another agent
 });
 
 test('the regular cleaning closes only on a clear yes, in a mode in which Autark decides, with the switch on', async (t) => {
+  const taskNotes: string[] = []; // stands in for the change of this PC's real scheduled tasks
   const run = async (change: (pc: ReturnType<typeof rig>['pc']) => void) => {
     const r = rig(t);
     change(r.pc);
-    const cleanup = createPcCleanup(r.s, r.computer);
+    const cleanup = createPcCleanup(r.s, r.computer, async (note) => { taskNotes.push(path.basename(note)); return []; });
     await cleanup.tick();
     cleanup.stop();
     return r;
@@ -130,6 +131,7 @@ test('the regular cleaning closes only on a clear yes, in a mode in which Autark
     (pc) => { pc.mode = 'secure'; },
     (pc) => { pc.free = 6 * GIB; },
   ] satisfies ((pc: ReturnType<typeof rig>['pc']) => void)[]) assert.deepEqual((await run(change)).pc.closed, []);
+  assert.deepEqual(taskNotes, ['hidden-tasks.md'], 'one look at the scheduled tasks for all these rounds');
 });
 
 function script(answer: string, platform: NodeJS.Platform = 'win32') {

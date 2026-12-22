@@ -18,7 +18,10 @@ let lastTaskSweep = -Infinity; // one sweep per runtime and SWEEP_MS (5A3)
 /** An agent that used this PC's windows less than this ago may still need them. */
 const AGENT_REST_MS = 10 * 60_000;
 
-export function createPcCleanup(s: RuntimeServices, computer: ComputerService): PcCleanup {
+const hideRealTasks = (note: string): Promise<string[]> => hideConsoleTasks({ powershell: realPowershell, user: os.userInfo().username, note: noteTo(note) });
+
+/** `hideTasks` changes this PC's real scheduled tasks; a test gives its own. */
+export function createPcCleanup(s: RuntimeServices, computer: ComputerService, hideTasks: (note: string) => Promise<string[]> = hideRealTasks): PcCleanup {
   const redact = (text: string) => s.secrets.redact(text);
   const companies = s.host.app.companies;
   const cleanup = new PcCleanup({
@@ -43,7 +46,7 @@ export function createPcCleanup(s: RuntimeServices, computer: ComputerService): 
       if (cleared.files) s.log.info('own temporary files removed', { ...cleared });
       if (computer.platform === 'win32' && s.clock.now() - lastTaskSweep >= SWEEP_MS) { // 5A3: agents' scheduled jobs without a console window
         lastTaskSweep = s.clock.now();
-        const hidden = await hideConsoleTasks({ powershell: realPowershell, user: os.userInfo().username, note: noteTo(path.join(s.paths.logs, 'hidden-tasks.md')) });
+        const hidden = await hideTasks(path.join(s.paths.logs, 'hidden-tasks.md'));
         if (hidden.length) s.log.info('scheduled tasks now run without a console window', { tasks: hidden });
       }
     },
