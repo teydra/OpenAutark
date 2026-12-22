@@ -25,9 +25,27 @@ Android 15 was not run; the source it rests on is the same there.
 | Screen times out or is switched off mid-work | – | The agent's app goes on, the phone locks as always |
 | Somebody wakes the phone meanwhile | – | They stand before the lock screen and see nothing of the agent's app |
 | Restarted and not unlocked once | Nothing is opened | Nothing is opened: app data is still encrypted |
-| Cable or Wi-Fi link gone | – | The second screen and its apps end; nothing moves to the person's screen |
+| The link gone: cable, Wi-Fi or the app's | – | The second screen and its apps end; nothing moves to the person's screen |
 
-It needs an ADB link (USB or wireless debugging). Without one the app opens in front of the person as before.
+It needs ADB, and there are two ways to it. Without either the app opens in front of the person as before.
+
+1. **Through the Autark app**, from anywhere, once the person switched on "Full access" in it (next section). It comes first.
+2. **The PC's own ADB link**: USB, or wireless debugging on the same network.
+
+## ADB through the Autark app
+
+A helper on the phone, kept by the app, speaks the phone's side of the ADB protocol. The app carries its bytes over the
+encrypted link it already has, and the PC's own `adb` gets them as a device. So the second screen, the maintenance tools and
+an agent's own `adb -s <serial> …` (`phone.connect {phone}` gives the serial) run unchanged.
+
+- The calls between PC and phone: the step `shell` in `apps/desktop/src/shared/api/methods-phone.ts`.
+- The PC's side: `apps/desktop/src/runtime/phone/app-shell.ts`, the bytes in `app-shell-stream.ts`, the choice of the way in
+  `drivers.ts`.
+- The port for `adb connect` listens on 127.0.0.1 during that one command and takes one connection.
+- It closes after ten idle minutes, when the phone leaves, when the person switches off phone use or the agents for that
+  phone, and with Autark. All that runs on it ends then.
+- The direct channel between phone and PC carries it where there is one. Through the meeting server one phone's ADB may move
+  32 MB a day, and the second screen's pictures are smaller there.
 
 What the phone itself reported while the agent typed on, locked and dark (Android 16):
 
@@ -91,7 +109,7 @@ keeps the display opened last from taking the focus, and with it the keyboard, f
 | The person opens an app that is open on the agent's screen only: it goes to them. If they have it open themselves, both keep their copy | The agent's next look finds its screen empty | tried on the emulator |
 | Sound comes out of the phone, and calls stay on the person's screen | `tel:` opens the dialer in front of them | one speaker, one microphone |
 | While the agent works in the dark, Android calls the phone awake (`isInteractive()` is true when any group is): apps are not told "screen off" and the phone does not doze | Costs battery. The PC closes the second screen after 10 minutes without a step; when the PC sleeps or is gone, the helper on the phone ends itself after 11 | [PowerManagerService][power] |
-| Samsung's Auto Blocker and Android's Advanced Protection may forbid adb | No ADB link, so the main screen | settings of the phone |
+| Samsung's Auto Blocker and Android's Advanced Protection may forbid adb | No ADB, on either way, so the main screen | settings of the phone |
 | Recorded touches, the unlock and authenticator codes of a locked phone | Belong to the person's screen | `personStep` in `step.ts` |
 | Swiping the notice away ends the second screen on 16 and 17, not on 14 | A tap ends it on all of them, and the notice says so | tried on the emulator |
 | An app goes on in a window on the person's screen, wherever it is started | Unlocked: the steps follow it there, and the answer says so. Locked: that window is taken away again, what the person left in front stays in front, and the answer says that the phone is locked | tried on the emulator |
@@ -116,7 +134,7 @@ If a step goes differently, that step and the log line `second screen` with its 
 ## The phone without a PC
 
 The helper needs somebody who can start a process as `shell`. On the phone alone that is its own wireless debugging, the way
-[Shizuku](https://shizuku.rikka.app/) and LADB take it. The helper reads one JSON request per line from its input, so the same
+[Shizuku](https://shizuku.rikka.app/) and LADB take it, and "Full access" in the Autark app does the same. The helper reads one JSON request per line from its input, so the same
 jar can be started from there; nothing in it knows of the PC.
 
 [display-flags]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android17-release/services/core/java/com/android/server/display/feature/display_flags.aconfig

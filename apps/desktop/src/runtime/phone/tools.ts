@@ -1,7 +1,6 @@
 // phone.* tools: operate an Android phone – B-078: the person's phone with the Autark app (phone use, no ADB: serial =
-// its device id, phone/drivers.ts) or one connected to a PC over ADB (USB or wireless debugging) – and connect an ADB
-// one: phone.pair with the 6-digit code from the phone's pairing dialog, phone.connect (with off it ends the link);
-// phone.status also lists phones nearby. Remote-capable: `device` names the phone, and the call runs on the PC that holds
+// its device id, phone/drivers.ts) or one connected to a PC over ADB (USB or wireless debugging); connect-tools.ts connects
+// an ADB one. phone.status also lists phones nearby. Remote-capable: `device` names the phone, and the call runs on the PC that holds
 // it (tools/placement.ts), which puts it into the arguments as `serial`. The skill devices (the app) and its page devices/adb
 // (adb) say how each is set up. phone.act (act-tool.ts) is the one tool that acts on the screen; phone.tap, swipe, type and
 // key do its work and stay callable, unlisted, like phone.disconnect. Every output of an action says to look again (no
@@ -11,16 +10,15 @@
 // the app and answers with one tap.
 // KI-Runde 17.11.2026: each description opens with what the prompt's one-line list must carry – phone.say the ask,
 // phone.act the app phone's keys with notifications (what just arrived, an SMS code), phone.ui_tree that it reads the screen.
-// Each tool carries its facts: phone.pair hides its code from the journal, and every phone tool works only while a phone
-// is linked or adb is on this PC (phone/linked.ts PHONE_LINKED).
-// Owns: schemas, summaries, output formatting. Never: repeats a pairing code in a summary or an output.
+// Every phone tool works only while a phone is linked or adb is on this PC (phone/linked.ts PHONE_LINKED).
+// Owns: schemas, summaries, output formatting. Never: connects a phone (connect-tools.ts).
 
 import type { ToolContext, ToolDef } from '../tools/types.ts';
 import { failure, json, text } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import { imageOutput } from '../computer/tools.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { pairThenConnect } from './connect.ts';
+import { connectTools } from './connect-tools.ts';
 import { phoneList } from './list.ts';
 import { leavingKey, movingKey } from './adb-args.ts';
 import type { JobScope } from '../../shared/model/security-settings.ts';
@@ -54,7 +52,6 @@ type Phone = PhoneDriver & PhoneSecondScreen & PhoneWireless & MaintenancePhone 
 const BUBBLE = { type: 'boolean', description: "true: the screen as the person sees it, with Autark's bubble and to-do button over the app; default without them." };
 /** After a secret went to the phone: the phone has the value; whatever I read back (ui_tree, a screenshot's text) shows it as its handle. */
 const MASKED = 'The phone got the stored value; phone.ui_tree shows it as its secret:// handle (masked), not as typed text.';
-const ADDRESS = { type: 'string', minLength: 3, maxLength: 260, description: 'host:port shown on the phone.' };
 const short = (value: unknown) => String(value ?? '').slice(0, 80);
 /** A say is a question with ask or with buttons. */
 const asks = (args: { ask?: boolean; buttons?: unknown }) => args.ask === true || Array.isArray(args.buttons);
@@ -103,86 +100,6 @@ export function phoneTools(adb: Phone): ToolDef[] {
     },
     // `waitFor` text, gone and window (the app in front) after any phone step.
     watches: { surface: 'phone', probe: ({ kind, value }, { args }, ctx) => phoneProbe(adb, args.serial as string | undefined, { for: kind === 'window' ? 'app' : kind as 'text' | 'gone', value }, step(ctx)) },
-  });
-
-  const pair = defineTool<{ address: string; code: string; connect?: string }>({
-    name: 'phone.pair',
-    description: 'Pairs an Android phone over wireless debugging with its pairing code, then connects to it.',
-    inputSchema: {
-      type: 'object',
-      properties: { address: { ...ADDRESS, description: "host:port from the phone's pairing dialog." }, code: { type: 'string', minLength: 6, maxLength: 20 }, connect: { ...ADDRESS, description: 'host:port under Wireless debugging; default the one found nearby.' } },
-      required: ['address', 'code'],
-      additionalProperties: false,
-    },
-    category: 'device', remote: true,
-    needs: { gate: 'phone' },
-    hideArgs: ['code'], // a one-time secret: never in the journal
-    // A pairing leaves a lasting trust on the phone that only the phone can undo.
-    describe: (args, ctx) => phone(`Pair the Android phone at ${short(args.address)} with ${where(ctx)}`, ctx, false),
-    async run(args, ctx) {
-      ctx.status('pairing the phone');
-      const result = await pairThenConnect(adb, args);
-      if (result.connected) return text(`Paired with ${result.paired} and connected to ${result.connected}. phone.status shows the phone as "device" once it is ready.`);
-      return text(`Paired with ${result.paired}, not connected yet: ${result.connectError ?? 'no connect port known'} Then call phone.connect.`);
-    },
-  });
-
-  /** Ends the wireless link of an ADB phone, and says whether it is really gone. */
-  async function endLink(serial: string) {
-    const result = await adb.disconnect(serial);
-    // adb's answer is not the truth for every serial (an mDNS-connected phone): the list is.
-    const listed = (await adb.devices().catch(() => undefined))?.some((device) => device.serial.replace(/\.$/, '') === result.serial.replace(/\.$/, ''));
-    if (listed) return text(`${result.serial} is still connected (adb did not disconnect it). The person can turn wireless debugging off on the phone.`);
-    return text(result.was ? `Disconnected ${result.serial}. The person can turn wireless debugging off on the phone.` : `${result.serial} was not connected.`);
-  }
-
-  const connect = defineTool<{ address?: string; off?: number | string }>({
-    name: 'phone.connect',
-    description: 'Connects this PC to a paired phone over wireless debugging, or with off ends that link. The address under Wireless debugging changes after the phone restarts.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        address: ADDRESS,
-        off: { anyOf: [{ type: 'integer', minimum: 1 }, { type: 'string', minLength: 1, maxLength: 120 }], description: 'In place of address: the phone to disconnect, by its number or serial.' },
-      },
-      additionalProperties: false,
-    },
-    category: 'device', remote: true,
-    needs: { gate: 'phone' },
-    describe(args, ctx) {
-      if ((args.address === undefined) === (args.off === undefined)) throw new WorkforceError('bad_request', 'phone.connect takes either address, to connect, or off, the phone to disconnect.');
-      if (args.off !== undefined) return phone(`Disconnect the Android phone ${short(args.off)} from ${where(ctx)}`, ctx, true);
-      return phone(`Connect to the Android phone at ${short(args.address)} from ${where(ctx)}`, ctx, false); // any host:port
-    },
-    // an older PC ends a link by its serial; it reads no number
-    wire: (args) => (args.off === undefined || numbered(args.off) !== undefined
-      ? { name: 'phone.connect', args: { ...args }, ...(args.off === undefined ? {} : { since: '0.3.70' }) }
-      : { name: 'phone.disconnect', args: { serial: args.off } }),
-    async run(args, ctx) {
-      if (args.off !== undefined) {
-        const n = numbered(args.off);
-        if (n === undefined) return endLink(String(args.off));
-        const listed = ctx.services.devices.list().find((device) => device.n === n);
-        if (listed?.kind !== 'phone') return failure(`${n} is no phone in my device list: phone.status lists the phones.`);
-        const serial = await adb.adbOf?.(listed.id);
-        return serial ? endLink(serial) : failure(`${n} ${listed.name} has no wireless debugging link here that is surely this phone. The link of its Autark app stays; a phone on ADB goes by its serial from phone.status.`);
-      }
-      ctx.status('connecting to the phone');
-      const result = await adb.connect(args.address!);
-      const state = (await adb.devices().catch(() => [])).find((device) => device.serial === result.address)?.state;
-      const hint = state === 'unauthorized' ? ' The phone waits for the person to unlock it and allow this PC.' : state && state !== 'device' ? ' Reconnect or pair again.' : '';
-      return text(`${result.already ? 'Already connected to' : 'Connected to'} ${result.address}${state ? ` (state: ${state})` : ''}.${hint}`);
-    },
-  });
-
-  const disconnect = defineTool<{ serial: string }>({
-    name: 'phone.disconnect',
-    description: 'Disconnects a phone on wireless debugging.',
-    inputSchema: { type: 'object', properties: { serial: { type: 'string', minLength: 3, maxLength: 120, description: 'From phone.status.' } }, required: ['serial'], additionalProperties: false },
-    category: 'device', remote: true, hidden: 'phone.connect',
-    needs: { gate: 'phone' },
-    describe: (args, ctx) => phone(`Disconnect the Android phone ${short(args.serial)} from ${where(ctx)}`, ctx, true),
-    run: (args) => endLink(args.serial),
   });
 
   const screenshot = defineTool<{ serial?: string; bubble?: boolean }>({
@@ -434,6 +351,6 @@ export function phoneTools(adb: Phone): ToolDef[] {
   return [
     ...maintenanceTools(adb, (ctx) => phoneList(adb, ctx)),
     ...notificationTools(adb),
-    ...[pair, connect, disconnect, screenshot, uiTree, act, tap, swipe, type, key, open, say, wait, files, pushMediaTool, dark, authenticatorTool(adb, inApp), askUseTool(adb)].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
+    ...[...connectTools(adb), screenshot, uiTree, act, tap, swipe, type, key, open, say, wait, files, pushMediaTool, dark, authenticatorTool(adb, inApp), askUseTool(adb)].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
   ];
 }

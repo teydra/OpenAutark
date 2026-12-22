@@ -51,8 +51,15 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * the phone locks. A run's real end is 'done' with `{over: true}` (its idle one stays `{}`; an older app takes both alike). The keys
  * 'wake' and 'lock' answer `{key, dark?, already?, noCode?, open?}`, a touch or picture that turned the display on `woke: true`, an
  * 'open' behind the lock screen `behind: true` (what each means: phone/driver.ts).
+ * ADB through the app (2.1.145): 'shell' carries the byte stream of a helper on the phone that speaks the phone's side of the ADB protocol
+ * (args `{do, …}`). 'state' answers `{state: 'on'|'waiting'|'off'|'none', why?}`: it runs; the person switched it on but it waits, after a
+ * restart, for a known Wi-Fi; not switched on; this build cannot. 'open' `{stream}` (an id the PC makes) answers `{maxData}`, the most raw
+ * bytes of one call, or 'off' / 'unavailable'. 'write' `{stream, seq, data}` (base64, seq from 0) answers `{}` once the helper has taken
+ * it. 'read' `{stream, seq, waitMs}` answers `{data}` as soon as there is some, `{data: ''}` after waitMs, `{end: true}` when the stream is
+ * over; several wait at once and are filled strictly in the order of their seq, whichever arrives first. 'close' `{stream}` answers `{}`.
+ * A call that fails ends the stream; nothing is sent twice. An older app answers "Unknown step shell.".
  */
-export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'status' | 'logcat' | 'notifications' | 'notification_action';
+export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'status' | 'logcat' | 'notifications' | 'notification_action' | 'shell';
 
 /** The longest line the bubble shows. */
 export const PHONE_SAY_MAX = 120;

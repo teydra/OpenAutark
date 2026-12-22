@@ -143,6 +143,11 @@ function BrowserRows(props: { ceo: boolean }) {
           <button type="button" class="button ghost small" onClick={() => { location.href = 'autark-app:shared-files'; }}>Manage</button>
         </Row>
       )}
+      {/\bAutarkFullAccess\/1\b/.test(navigator.userAgent) && (
+        <Row label="Full access">
+          <button type="button" class="button ghost small" onClick={() => { location.href = 'autark-app:full-access'; }}>Manage</button>
+        </Row>
+      )}
       {nativeCan('aiConsent') && (
         <Row label="AI data use" hint={AI_CONSENT_HINT}>
           <button type="button" class="button ghost small" onClick={() => { sendNative({ t: 'ai.consent' }); }}>Change</button>

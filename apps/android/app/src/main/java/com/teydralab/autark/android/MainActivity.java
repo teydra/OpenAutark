@@ -272,6 +272,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (paired != null) com.teydralab.autark.android.phoneuse.SharedFiles.open(this, paired.deviceId);
     }
 
+    @Override public void fullAccess() {
+        PhoneConnection.Paired paired = companies.current();
+        if (paired != null) com.teydralab.autark.android.shell.FullAccess.open(this, paired.deviceId);
+    }
+
     /** True while this screen is open in front of the person (the large phone-use card shows only then). */
     @Override public String company() { return companies.currentId(); }
     @Override public String device() { String id = companies.currentId(); return id == null ? null : companies.deviceIdOf(id); }
@@ -597,6 +602,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         AppNotices.clear(context);
         CallNotice.clear(context);
         com.teydralab.autark.android.phonepc.PhonePc.forget(context, company); // a phone that left the company keeps no PC in it
+        com.teydralab.autark.android.shell.FullAccess.off(context, ForgetTargets.deviceOf(journal, rows, company)); // and gives its PCs no debugging rights
         // task_244tjyzf: the bubble's recipient (chat id and title) is the company's own and goes with it. N5: only this
         // company's – another company's target stays (ForgetTargets: by the device id the Forget began with, never by prefix).
         SharedPreferences bubble = context.getSharedPreferences(com.teydralab.autark.android.phoneuse.BubbleTarget.PREFS, android.content.Context.MODE_PRIVATE);

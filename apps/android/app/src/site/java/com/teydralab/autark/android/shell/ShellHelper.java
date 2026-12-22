@@ -1,0 +1,208 @@
+package com.teydralab.autark.android.shell;
+
+// The process that has Android's debugging rights: started once through the phone's own adbd (ShellReturn), it runs as the
+// user `shell` from Autark's APK and stays when Wi-Fi and wireless debugging are off again.
+// Owns: handing its Binder to the app (ShellDoor) each time the app's process comes up, and what the app may ask of it: one
+// adb stream (AdbServer), a short command, trusting a further access point, renewing or removing the pairing, ending itself.
+// Never: a port or a socket others can reach, an answer to any other app (the caller's uid is checked on every call), or
+// starting Autark: a stopped app stays stopped. It ends itself when Autark is removed or full access is switched off.
+
+import android.annotation.SuppressLint;
+import android.app.ActivityManager;
+import android.content.AttributionSource;
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.os.Binder;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.Parcel;
+import android.os.ParcelFileDescriptor;
+import android.os.Parcelable;
+import android.os.Process;
+import android.os.SystemClock;
+import android.system.ErrnoException;
+import android.system.Os;
+import android.system.OsConstants;
+import android.util.Log;
+import java.io.ByteArrayOutputStream;
+import java.io.FileDescriptor;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+
+@SuppressLint({"PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "NewApi"}) // runs only from Android 12 on, as shell
+public final class ShellHelper extends Binder {
+    static final int OPEN = 1, RUN = 2, TRUST = 3, UNPAIR = 4, EXIT = 5, PAIR = 6, PAIRED = 7;
+    static final String HELPER = "helper", APP = "app";
+    private static final String TAG = "AutarkHelper";
+    private static final long GONE_MS = 60_000;
+
+    private final int app;
+    private final String name;
+
+    private ShellHelper(int app, String name) { this.app = app; this.name = name; }
+
+    /** The one command that starts it, for the app and for a helper that follows an update. */
+    static String start(String apk, int uid, String name) {
+        return "CLASSPATH='" + apk + "' setsid app_process / --nice-name=autark_helper " + ShellHelper.class.getName() + " " + uid + " " + name + " </dev/null >/dev/null 2>&1 &";
+    }
+
+    public static void main(String[] args) throws Exception {
+        Looper.prepareMainLooper();
+        Object thread = Class.forName("android.app.ActivityThread").getMethod("systemMain").invoke(null);
+        Context context = (Context) thread.getClass().getMethod("getSystemContext").invoke(thread);
+        ShellHelper helper = new ShellHelper(Integer.parseInt(args[0]), args[1]);
+        Thread stay = new Thread(() -> { helper.stay(context); System.exit(0); }, "stay");
+        stay.start();
+        Looper.loop();
+    }
+
+    // ---------------------------------------------------------------- reaching the app
+
+    /** Returns when the helper is no longer wanted. */
+    private void stay(Context context) {
+        String own = System.getenv("CLASSPATH");
+        long missing = 0, began = SystemClock.elapsedRealtime();
+        for (;;) {
+            ApplicationInfo now = installed(context.getPackageManager());
+            if (now == null) { // for a moment also while an update is put in
+                if (missing == 0) missing = SystemClock.elapsedRealtime();
+                if (SystemClock.elapsedRealtime() - missing > GONE_MS) return;
+            } else {
+                missing = 0;
+                if (own != null && !own.equals(now.sourceDir)) { // Autark was updated: go on with its new code
+                    try { command(start(now.sourceDir, app, name)); return; } catch (IOException failed) { Log.w(TAG, "not started anew", failed); }
+                }
+                if (running(context)) {
+                    try {
+                        IBinder there = deliver();
+                        if (there == null) return; // switched off
+                        CountDownLatch gone = new CountDownLatch(1);
+                        there.linkToDeath(gone::countDown, 0);
+                        gone.await();
+                        began = SystemClock.elapsedRealtime();
+                    } catch (Exception failed) { Log.w(TAG, "not delivered: " + cause(failed)); }
+                }
+            }
+            SystemClock.sleep(SystemClock.elapsedRealtime() - began < GONE_MS ? 2_000 : 5_000);
+        }
+    }
+
+    private ApplicationInfo installed(PackageManager packages) {
+        try {
+            ApplicationInfo info = packages.getApplicationInfo(name, 0);
+            return info.uid == app ? info : null;
+        } catch (PackageManager.NameNotFoundException none) { return null; }
+    }
+
+    private boolean running(Context context) {
+        List<ActivityManager.RunningAppProcessInfo> all = context.getSystemService(ActivityManager.class).getRunningAppProcesses();
+        if (all != null) for (ActivityManager.RunningAppProcessInfo one : all) if (one.uid == app && one.processName.equals(name)) return true;
+        return false;
+    }
+
+    /** Hands this Binder to ShellDoor; its answer is the app's own Binder, or null when full access is off. */
+    private IBinder deliver() throws Exception {
+        String authority = name + ".shell";
+        Object manager = ActivityManager.class.getMethod("getService").invoke(null);
+        IBinder token = new Binder();
+        Object holder = method(manager.getClass(), "getContentProviderExternal", 4).invoke(manager, authority, 0, token, TAG);
+        if (holder == null) throw new IllegalStateException("the app's door is not there");
+        try {
+            Object provider = holder.getClass().getField("provider").get(holder);
+            Bundle extras = new Bundle();
+            extras.putBinder(HELPER, this);
+            AttributionSource who = new AttributionSource.Builder(Process.myUid()).setPackageName("com.android.shell").build();
+            Bundle answer = (Bundle) method(Class.forName("android.content.IContentProvider"), "call", 5).invoke(provider, who, authority, HELPER, null, extras);
+            return answer == null ? null : answer.getBinder(APP);
+        } finally {
+            method(manager.getClass(), "removeContentProviderExternalAsUser", 3).invoke(manager, authority, token, 0);
+        }
+    }
+
+    private static Method method(Class<?> of, String name, int parameters) throws NoSuchMethodException {
+        for (Method one : of.getMethods()) if (one.getName().equals(name) && one.getParameterTypes().length == parameters) return one;
+        throw new NoSuchMethodException(name + "/" + parameters);
+    }
+
+    private static String cause(Throwable failed) {
+        while (failed.getCause() != null) failed = failed.getCause();
+        return failed.toString();
+    }
+
+    // ---------------------------------------------------------------- what the app may ask
+
+    @Override protected boolean onTransact(int code, Parcel in, Parcel out, int flags) {
+        if (getCallingUid() != app) throw new SecurityException("not Autark");
+        try {
+            switch (code) {
+                case OPEN: {
+                    ParcelFileDescriptor end = open();
+                    out.writeNoException();
+                    out.writeTypedObject(end, Parcelable.PARCELABLE_WRITE_RETURN_VALUE);
+                    return true;
+                }
+                case RUN: {
+                    String said = command(in.readString());
+                    out.writeNoException();
+                    out.writeString(said);
+                    return true;
+                }
+                case TRUST: trust(in.readString(), in.readString()); out.writeNoException(); return true;
+                case UNPAIR: adb("unpairDevice", in.readString()); out.writeNoException(); return true;
+                case PAIR: adb("enablePairingByQrCode", in.readString(), in.readString()); out.writeNoException(); return true;
+                case PAIRED: adb("disablePairing"); out.writeNoException(); return true;
+                case EXIT: System.exit(0); return true;
+                default: return false;
+            }
+        } catch (Exception failed) { throw new IllegalStateException(cause(failed)); } // one of the kinds a Parcel carries
+    }
+
+    /** One end of a socket pair for the app; at the other an adb server that ends with it. */
+    private static ParcelFileDescriptor open() throws ErrnoException, IOException {
+        FileDescriptor here = new FileDescriptor(), there = new FileDescriptor();
+        Os.socketpair(OsConstants.AF_UNIX, OsConstants.SOCK_STREAM, 0, here, there);
+        InputStream in = new FilterInputStream(new FileInputStream(here)) {
+            @Override public void close() { // wakes a thread that still reads or writes; the descriptor itself is closed below
+                try { Os.shutdown(here, OsConstants.SHUT_RDWR); } catch (ErrnoException already) { /* ended */ }
+            }
+        };
+        new Thread(() -> {
+            try { new AdbServer(in, new FileOutputStream(here), new AdbServerAndroid()).run(); }
+            finally { try { Os.close(here); } catch (ErrnoException already) { /* closed */ } }
+        }, "adb").start();
+        try { return ParcelFileDescriptor.dup(there); } finally { Os.close(there); }
+    }
+
+    /** A short command of the app's own (never an agent's: those run in their adb stream), at most ten seconds. */
+    private static String command(String line) throws IOException {
+        java.lang.Process running = new ProcessBuilder("/system/bin/timeout", "10", "/system/bin/sh", "-c", line).redirectErrorStream(true).start();
+        running.getOutputStream().close();
+        ByteArrayOutputStream said = new ByteArrayOutputStream();
+        byte[] some = new byte[8192];
+        try (InputStream from = running.getInputStream()) { for (int n; (n = from.read(some)) > 0; ) said.write(some, 0, n); }
+        return new String(said.toByteArray(), StandardCharsets.UTF_8).trim();
+    }
+
+    /** Android 17 also takes the network's name. Up to 16 this switches wireless debugging on, so the app switches it off again. */
+    private static void trust(String bssid, String ssid) throws Exception {
+        if (Build.VERSION.SDK_INT >= 37) adb("allowWirelessDebugging", true, bssid, ssid); else adb("allowWirelessDebugging", true, bssid);
+    }
+
+    private static void adb(String what, Object... with) throws Exception {
+        IBinder service = (IBinder) Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, "adb");
+        Object manager = Class.forName("android.debug.IAdbManager$Stub").getMethod("asInterface", IBinder.class).invoke(null, service);
+        try { method(Class.forName("android.debug.IAdbManager"), what, with.length).invoke(manager, with); }
+        catch (InvocationTargetException refused) { throw new IOException(cause(refused)); }
+    }
+}

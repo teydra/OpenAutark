@@ -1,0 +1,250 @@
+package com.teydralab.autark.android.shell;
+
+// Brings the helper (ShellHelper) up, and back after a restart: a Wi-Fi the person allowed, wireless debugging on for a few
+// seconds, Autark's paired key, the helper started, wireless debugging off again.
+// Owns: that way and when it is tried by itself, why it stands still, and what keeps it open: the pairing renewed before
+// Android's week is over, and further access points of an allowed Wi-Fi told to Android.
+// Never: tries on a Wi-Fi the person did not allow (Android would ask in the middle of something else), switches USB
+// debugging back on after the person switched it off, or circles when a phone ends the helper again and again.
+// One thread does it all. What Android allows here, with its sources: docs/PHONE_SECOND_SCREEN.md, "The phone without a PC".
+
+import android.Manifest;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
+import android.net.RouteInfo;
+import android.os.Build;
+import android.os.Process;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.util.Log;
+import java.io.IOException;
+import java.net.Inet4Address;
+import java.net.Inet6Address;
+import java.security.SecureRandom;
+import java.util.Locale;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+final class ShellReturn {
+    /** Why it stands still. WIFI: not on an allowed Wi-Fi. TAP: Android 12 asks the person again after each restart. PAIR: Android
+     *  forgot the key. SETUP: Android or the person keeps debugging off. */
+    enum Why { NOTHING, WIFI, TAP, PAIR, SETUP }
+    private enum Cause { JOINED, GONE, ASKED }
+
+    private static final String TAG = "AutarkFullAccess", WIRELESS = "adb_wifi_enabled", USB = "adb_enabled";
+    /** A helper that lives comes to a new app process within its own rounds of five seconds. */
+    private static final long COMES_MS = 12_000, SHORT_LIFE_MS = 10 * 60_000, LATER_MS = 30 * 60_000, AGAIN_MS = 60_000, RENEW_MS = 24 * 3_600_000L;
+    private static final Pattern STATUS = Pattern.compile("SSID: \"(.*?)\", BSSID: ([0-9a-fA-F:]{17})");
+
+    private static final ScheduledExecutorService WORK = Executors.newSingleThreadScheduledExecutor(run -> {
+        Thread thread = new Thread(run, "full-access");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private static Context context;
+    private static long began, tried;
+    private static volatile long came;
+    private static volatile String wifi;
+    private static volatile Why why = Why.NOTHING;
+
+    private ShellReturn() { }
+
+    /** At every start of the app's process, and when full access is first switched on. */
+    static synchronized void start(Context of) {
+        if (context != null || !FullAccess.available(of)) return;
+        if (!ShellState.any(of)) { if (ShellState.paired(of) != 0) undo(of); return; } // switched off, but the process ended in the middle
+        context = of.getApplicationContext();
+        began = SystemClock.elapsedRealtime();
+        ConnectivityManager networks = context.getSystemService(ConnectivityManager.class);
+        networks.registerNetworkCallback(new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), new ConnectivityManager.NetworkCallback() {
+            @Override public void onLinkPropertiesChanged(Network network, LinkProperties now) {
+                String print = print(now), before = wifi;
+                wifi = print;
+                if (print != null && !print.equals(before)) later(Cause.JOINED, 3_000);
+            }
+            @Override public void onLost(Network network) { wifi = null; }
+        });
+        WORK.scheduleWithFixedDelay(() -> look(Cause.JOINED), COMES_MS, 6 * 3_600_000L, TimeUnit.MILLISECONDS);
+    }
+
+    static Why why() { return why; }
+
+    static void here(Context of) {
+        came = SystemClock.elapsedRealtime();
+        why = Why.NOTHING;
+        FullAccess.settled(of);
+        later(Cause.JOINED, 5_000);
+    }
+
+    static void gone() { later(Cause.GONE, 3_000); }
+
+    /** An agent needs it now: true when the helper is there within the time. */
+    static boolean need(Context of, long ms) {
+        start(of);
+        if (ShellDoor.here()) return true;
+        Future<?> look = WORK.submit(() -> look(Cause.ASKED));
+        try { look.get(ms, TimeUnit.MILLISECONDS); }
+        catch (TimeoutException | ExecutionException still) { /* it goes on; the next question finds it */ }
+        catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+        return ShellDoor.here();
+    }
+
+    /** The person's own tap on the phone (ShellSetup): may switch USB debugging on, and Android may show its question. */
+    static void connect(Context of) throws IOException {
+        start(of);
+        try { WORK.submit(() -> { through(true); return null; }).get(); }
+        catch (ExecutionException failed) { throw failed.getCause() instanceof IOException ? (IOException) failed.getCause() : new IOException(failed.getCause()); }
+        catch (InterruptedException stopped) { Thread.currentThread().interrupt(); throw new IOException("stopped"); }
+    }
+
+    /** The last company is switched off: Android forgets Autark's key, the app gives back what it was allowed, the helper ends. */
+    static void undo(Context of) {
+        Context app = of.getApplicationContext();
+        WORK.execute(() -> {
+            if (ShellState.any(app)) return; // switched on again meanwhile
+            boolean usb = ShellState.switchedUsb(app);
+            if (ShellDoor.here()) {
+                try { if (AdbKey.kept()) ShellDoor.unpair(AdbKey.of().fingerprint()); } catch (IOException failed) { Log.w(TAG, "not unpaired", failed); }
+                try {
+                    ShellDoor.run("pm revoke " + app.getPackageName() + " " + Manifest.permission.WRITE_SECURE_SETTINGS
+                        + (usb ? "; settings put global " + USB + " 0" : "")); // debugging as the person had it; that also ends the helper
+                } catch (IOException failed) { Log.w(TAG, "not given back", failed); }
+                ShellDoor.exit();
+            } else if (usb) {
+                try { Settings.Global.putInt(app.getContentResolver(), USB, 0); } catch (SecurityException failed) { Log.w(TAG, "USB debugging stays on", failed); }
+            }
+            try { AdbKey.forget(); } catch (AdbFailure failed) { Log.w(TAG, "the key stays", failed); return; } // the next start tries again
+            ShellState.clear(app);
+        });
+    }
+
+    private static void later(Cause cause, long ms) { WORK.schedule(() -> look(cause), ms, TimeUnit.MILLISECONDS); }
+
+    // ---------------------------------------------------------------- one look, always on the one thread
+
+    private static void look(Cause cause) {
+        try {
+            if (!ShellState.any(context)) return;
+            long now = SystemClock.elapsedRealtime();
+            if (ShellDoor.await(began + COMES_MS - now)) { care(); return; }
+            if (cause == Cause.ASKED && tried != 0 && now - tried < AGAIN_MS) return;
+            if (cause == Cause.GONE && now - came < SHORT_LIFE_MS) { later(Cause.JOINED, LATER_MS); return; }
+            if (!ShellState.known(context, wifi)) { why = Why.WIFI; return; }
+            if (Build.VERSION.SDK_INT < 33) { why = Why.TAP; return; } // its list of trusted networks does not outlive a restart
+            if (Build.VERSION.SDK_INT <= 36 && Settings.Global.getInt(context.getContentResolver(), USB, 0) == 0) { why = Why.SETUP; return; } // from 17 on an app always reads 0
+            for (int left = 3; ; ) {
+                try { through(false); return; } catch (AdbFailure failed) {
+                    Log.w(TAG, "not back yet: " + failed.getMessage());
+                    why = failed.kind == AdbFailure.Kind.NOT_PAIRED ? Why.PAIR : failed.kind == AdbFailure.Kind.NOT_THERE ? Why.SETUP : Why.NOTHING;
+                    if (why != Why.NOTHING || --left == 0) return;
+                } finally { tried = SystemClock.elapsedRealtime(); }
+            }
+        } catch (IOException | RuntimeException failed) { Log.w(TAG, "the look failed", failed); }
+    }
+
+    /** Wireless debugging on, the helper started, wireless debugging as it was. */
+    private static void through(boolean person) throws IOException {
+        AdbKey key = AdbKey.of();
+        boolean was = Settings.Global.getInt(context.getContentResolver(), WIRELESS, 0) == 1 || AdbPort.find(context, AdbPort.CONNECT, 1_000) != 0;
+        if (!was) wireless(true);
+        try {
+            AdbClient adb = reach(key, person);
+            try {
+                if (!"1".equals(adb.run("settings get global " + USB, 10_000).text.trim())) {
+                    if (!person) throw new AdbFailure(AdbFailure.Kind.NOT_THERE, "USB debugging was switched off on the phone");
+                    // without it adbd, and the helper with it, ends when wireless debugging goes off
+                    ShellState.switchedUsb(context, true);
+                    try { adb.run("settings put global " + USB + " 1", 5_000); } catch (AdbFailure ended) { /* adbd starts anew */ }
+                    adb.close();
+                    SystemClock.sleep(3_000);
+                    adb = reach(key, person);
+                }
+                String name = context.getPackageName();
+                if (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED)
+                    adb.run("pm grant " + name + " " + Manifest.permission.WRITE_SECURE_SETTINGS, 10_000);
+                adb.run(ShellHelper.start(context.getApplicationInfo().sourceDir, Process.myUid(), name), 10_000);
+            } finally { adb.close(); }
+            if (!ShellDoor.await(20_000)) throw new AdbFailure(AdbFailure.Kind.TIMEOUT, "the helper did not come");
+        } finally { if (person || !was) wireless(false); }
+        trustHere(person);
+    }
+
+    private static AdbClient reach(AdbKey key, boolean person) throws AdbFailure {
+        int port = AdbPort.find(context, AdbPort.CONNECT, person ? 40_000 : 10_000); // with the person there Android may ask first
+        if (port == 0) throw new AdbFailure(AdbFailure.Kind.NOT_THERE, "wireless debugging did not come on");
+        return AdbClient.connect(port, key);
+    }
+
+    private static void wireless(boolean on) throws AdbFailure {
+        try { Settings.Global.putInt(context.getContentResolver(), WIRELESS, on ? 1 : 0); }
+        catch (SecurityException refused) { if (on) throw new AdbFailure(AdbFailure.Kind.NOT_THERE, "Android does not let the app switch wireless debugging", refused); }
+    }
+
+    // ---------------------------------------------------------------- keeping the way open
+
+    private static void care() throws IOException {
+        if (wifi == null) return;
+        trustHere(false);
+        if (System.currentTimeMillis() - ShellState.paired(context) > RENEW_MS && ShellState.known(context, wifi)) renew();
+    }
+
+    /** Android counts its week from the pairing. The helper opens a new one without a window, and the same key pairs again. */
+    private static void renew() throws IOException {
+        SecureRandom random = new SecureRandom();
+        String code = String.format(Locale.ROOT, "%06d", random.nextInt(1_000_000));
+        boolean was = AdbPort.find(context, AdbPort.CONNECT, 1_000) != 0;
+        if (!was) wireless(true);
+        try {
+            ShellDoor.pairing("autark-" + Long.toHexString(random.nextLong()), code);
+            int port = AdbPort.find(context, AdbPort.PAIR, 10_000);
+            if (port == 0) throw new AdbFailure(AdbFailure.Kind.NOT_THERE, "the pairing did not open");
+            AdbPairing.pair(port, code, AdbKey.of());
+            ShellState.pairedNow(context);
+        } finally {
+            try { ShellDoor.pairing(null, null); } finally { if (!was) wireless(false); }
+        }
+    }
+
+    /**
+     * Android keeps the access points on which wireless debugging may come on without its question. The person allowed this
+     * Wi-Fi in the set-up; a further access point of the same one is told here, so that a restart beside it needs no tap.
+     */
+    private static void trustHere(boolean person) throws IOException {
+        Matcher status = STATUS.matcher(ShellDoor.run("cmd wifi status"));
+        if (!status.find()) return;
+        String name = status.group(1), point = status.group(2);
+        if (!person && !ShellState.allowedName(context, name)) return;
+        if (person || !ShellState.told(context, point)) {
+            ShellDoor.trust(point, name);
+            SystemClock.sleep(2_000);
+            wireless(false); // up to 16 the word of trust also switches it on
+            ShellState.learnPoint(context, name, point);
+        }
+        ShellState.learn(context, wifi);
+    }
+
+    /** What tells one Wi-Fi from another without its name: its IPv4 network, then "#", then the router's own IPv6 address. */
+    private static String print(LinkProperties now) {
+        String net = null, router = "";
+        for (LinkAddress one : now.getLinkAddresses()) if (one.getAddress() instanceof Inet4Address) net = "/" + one.getPrefixLength();
+        if (net == null) return null;
+        for (RouteInfo route : now.getRoutes()) {
+            if (!route.isDefaultRoute() || route.getGateway() == null) continue;
+            if (route.getGateway() instanceof Inet4Address) net = route.getGateway().getHostAddress() + net;
+            else if (route.getGateway() instanceof Inet6Address) router = route.getGateway().getHostAddress().replaceAll("%.*", "");
+        }
+        return net + " " + now.getDomains() + "#" + router;
+    }
+}
