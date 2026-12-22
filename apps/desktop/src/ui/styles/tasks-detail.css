@@ -1,48 +1,33 @@
-/* A task's facts, first in its room's details panel (ui/tasks/TaskFacts.tsx), and the person's own tool (TodoWidget.tsx,
-   the time field of TaskEdit.tsx) wherever it stands – under the task's start message (chat.css .task-start-tool), in the
-   facts, in a part's fold. Notes' headings are never larger than the title (markdown.css .task-notes). The record
+/* A task's facts, first in its room's details panel (ui/tasks/TaskFacts.tsx), and the person's own tool (TodoWidget.tsx)
+   wherever it stands – under the task's start message (chat.css .task-start-tool) or a to-do's own line (TodoLine.tsx). The record
    widget's big teleprompter shows only while it records; before, its script reads like the notes. An ask away from its
    line is one card wherever it stands (blocks/AskCard.tsx: a list row, a held step – tasks.css .wcard frames it).
    04.12.2026 (owner: a task opens as the normal chat): the Tasks page's own task view and its rules went – a task is its
    room's chat (chat.css); its facts are the first rows of the details panel, above the chat's own sections.
-   Owns: task-facts, facts-*, detail-age, detail-label, detail-created, time-field, todo-tool, quest-* of the facts,
-   ask-card*, the list's ask-row. Never: the chat's own rules (chat.css, details.css), the widgets' internals (widgets.css),
+   22.12.2026 (2.1.103): the parts, their owners and the buttons went from there.
+   Owns: task-facts, facts-act, detail-created, todo-tool, todo-line*, ask-card*, the list's ask-row. Never: the chat's own rules (chat.css, details.css), the widgets' internals (widgets.css),
    colours outside tokens.css. */
 
 .task-facts { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
-/* Done · Give to… · ⋯ – the task's menu as buttons, the ⋯ at the row's end */
-.facts-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .facts-act { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--text); font-size: calc(13px * var(--ui-text, 1)); }
 .facts-act:hover { background: var(--hover); }
-.facts-actions > .icon-button { margin-left: auto; }
-/* a part folded open: what its own view held, under its row */
-.facts-part-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 6px 6px 12px 30px; overflow-wrap: anywhere; }
-button.task-chip.time:hover { border-color: var(--line); }
-button.task-chip.time[aria-expanded=true] { border-color: var(--focus); }
 .detail-created { margin: 0; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
-.task-facts .task-notes { color: var(--secondary); font-size: calc(13.5px * var(--ui-text, 1)); line-height: 1.55; }
+/* a person's own to-do under its line in the chat: Done or "Open browser", its time, a part's ⋯ */
+.todo-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; }
+.todo-line:empty { display: none; }
+.todo-line .todo-tool:not(.plain) { flex: 1 1 100%; }
+.todo-line .todo-tool.plain .w-actions { margin: 0; }
+.todo-line-when { color: var(--muted); font-size: calc(12.5px * var(--ui-text, 1)); }
 
 /* ---------------------------------------------------------------- the tool */
 .todo-tool { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--sidebar); }
 .todo-tool .ask-block { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
 .todo-tool.plain { padding: 0; border: 0; background: none; } /* a plain to-do or a confirmation: its Done, no box */
 .todo-tool.todo-finished { margin: 0; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); }
-.todo-decline { display: flex; flex-direction: column; gap: 8px; }
 /* the script reads like the notes until Record: the big teleprompter (widgets.css) only while it records */
 .todo-tool .w-record:not(:has(.w-record-dot)) .w-prompter-text {
   min-height: 0; padding: 8px 12px; font-size: calc(14.5px * var(--ui-text, 1)); font-weight: 400; line-height: 1.5; letter-spacing: 0;
 }
-.quest-rows { margin: 0; padding: 0; list-style: none; }
-.quest-row { display: grid; grid-template-columns: 18px 64px minmax(0, 1fr); align-items: start; gap: 6px; width: 100%; padding: 4px 6px; border-radius: 8px; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); text-align: left; }
-.quest-row:hover, .quest-row[aria-expanded=true] { background: var(--hover); }
-.quest-ck { width: 14px; height: 14px; margin-top: 2px; border: 1.5px solid var(--field); border-radius: 50%; }
-.quest-row.you:not(.done) .quest-ck { border-color: var(--warn); }
-.quest-row.done .quest-ck { border-color: var(--success); background: var(--success); }
-.quest-who { overflow: hidden; color: var(--secondary); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.quest-what { display: flex; flex-direction: column; min-width: 0; }
-.quest-title { overflow-wrap: anywhere; }
-.quest-row.dropped .quest-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--field); }
-.quest-sub { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 
 /* ---------------------------------------------------------------- an ask away from its line (blocks/AskCard.tsx) */
 /* who asks with the chat's avatar, the whole question, its context three lines high, then the block as in the chat */

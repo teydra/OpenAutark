@@ -450,7 +450,7 @@ test('F30: a swipe towards the right that starts on a message replies to it whil
   const item = readFileSync(new URL('../../../src/ui/chat/MessageItem.tsx', import.meta.url), 'utf8');
   assert.match(item, /<article class=\{`message /, 'a text message is an article.message');
   assert.match(item, /<div class="message task-message" data-message-id/, 'a task card is not');
-  assert.match(item, /<div class=\{kind\} data-message-id=\{message\.id\}>/, 'a status line is not');
+  assert.match(item, /<div class=\{kind\} data-message-id=\{message\.id\}[ >]/, 'a status line is not');
   const shell = readFileSync(new URL('../../../src/ui/shell/MobileShell.tsx', import.meta.url), 'utf8');
   assert.match(shell, /if \(message && chatSwipe\(to, message\.id, isChatAreaOpen\(chatId\)\) === 'reply' && reply\(message\)\) \{ buzz\(\); return; \}\s*setChatArea\(chatId, to === 'area'\);/, 'the reply with a tick, else the area as before');
 });

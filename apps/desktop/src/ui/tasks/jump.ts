@@ -3,10 +3,10 @@
 // and shows #/tasks/<id>, the task's room as a chat (views.ts TaskChat; from anywhere a new history entry, from one task to
 // another a replace). Back (closeTask) returns to where the person came from whenever an entry of ours stands behind it;
 // only a cold start straight into a task falls back to the Tasks page. A task – an ask asked in a chat too – always opens its own
-// room, never the chat it came from (17.12.2026: that showed the chat's whole history; "Open in chat" goes there); an ask or a
-// part opens with its line in view (focusMessage). `jumpToMessage` only names the
+// room, never the chat it came from (17.12.2026: that showed the chat's whole history; "Open the chat it came from" goes there); an ask or a
+// part opens with its line in view (focusTask, called by TaskChat, so a link, a notification and a cold start land there too), a task whose own room has unread lines at those, as any chat does. `jumpToMessage` only names the
 // line and the chat: MessageList pages older lines in until it is there (bounded) – one copy of that, for every jump.
-// Owns: openTask, closeTask, jumpToMessage, "Open in chat", the way back after a permission answer and which chats may open. Never: loads lines, copies tasks, or
+// Owns: openTask, closeTask, jumpToMessage, "Open the chat it came from", the way back after a permission answer and which chats may open. Never: loads lines, copies tasks, or
 // opens an anchor chat (the old To-do chat, the old Inbox) as a chat.
 
 import type { SystemChat } from '../../shared/model/chat.ts';
@@ -38,7 +38,7 @@ export function jumpToMessage(conversationId: string, messageId: string): void {
   if (shownConversationId.peek() !== conversationId) navigate({ view: 'chat', id: conversationId });
 }
 
-/** "Open in chat" for a task: its anchor message, else just the chat. */
+/** "Open the chat it came from": at the task's anchor message, else just the chat. */
 export function openTaskInChat(task: Pick<TaskView, 'conversationId' | 'messageId'>): void {
   const chatId = task.conversationId;
   if (!chatId || !canOpenChat(chatId)) return;
@@ -50,7 +50,7 @@ export function openTaskInChat(task: Pick<TaskView, 'conversationId' | 'messageI
  * After the person answered a permission ask (its row notes the room that asked, tasks/approval-todo.ts): that room
  * opens, because the agent's answer arrives there (09.12.2026: a first-day user stayed on "Done · Allow once"). Nothing
  * for every other to-do, or when that room is on screen already (the card in the chat itself, chat/HeldStep.tsx). The
- * ask's own view (TodoWidget, drawn in TaskFacts/TaskStart) and its row on the Tasks page (TodoRow, 11.12.2026 task
+ * ask's own view (TodoWidget, drawn in TaskStart) and its row on the Tasks page (TodoRow, 11.12.2026 task
  * 24.1.16: after "Allow once" there a tester stayed in Tasks, two taps from her chat) call this; Waiting on you and
  * Settings › Security stay where they are.
  */
@@ -65,7 +65,6 @@ export function openAskedIn(taskId: string): void {
 function showTask(id: string): void {
   const current = route.peek();
   if (current.view !== 'tasks') { navigate({ view: 'tasks', task: id }); return; }
-  if (current.task === id) return;
   navigate({ ...current, task: id }, { replace: !!current.task });
 }
 
@@ -73,18 +72,26 @@ function showTask(id: string): void {
 function lineOf(task: TaskView): { conversationId: string; messageId: string } | undefined {
   const room = roomOf(task);
   const part = room !== task.id;
+  if (!part && (conversationMap.peek().get(room)?.unread ?? 0) > 0) return undefined;
   if ((part || isAskTask(task)) && task.messageId && lineRoomOf(task) === room) return { conversationId: room, messageId: task.messageId };
   if (!part) return undefined;
   const line = messagesFor(room).peek().find((message) => message.meta?.status?.details?.taskId === task.id && message.meta.status.text.startsWith('Part: '));
   return line ? { conversationId: room, messageId: line.id } : undefined;
 }
 
-/** Opens a task – the one door (see the header). */
-export function openTask(id: string): void {
-  const task = taskViews.peek().get(id);
-  showTask(id);
-  const line = task ? lineOf(task) : undefined;
+/** Brings a task's line into view in its room; a jump to another line there that is under way goes first. */
+export function focusTask(task: TaskView): void {
+  if (focusMessage.peek()?.conversationId === roomOf(task)) return;
+  const line = lineOf(task);
   if (line) focusMessage.value = line;
+}
+
+/** Opens a task – the one door (see the header); the one on screen comes back to its line. */
+export function openTask(id: string): void {
+  const current = route.peek();
+  const task = current.view === 'tasks' && current.task === id ? taskViews.peek().get(id) : undefined;
+  if (task) focusTask(task);
+  else showTask(id);
 }
 
 /**

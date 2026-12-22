@@ -218,13 +218,7 @@ test('2.1.93: a shared agent browser takes the first click, tap and keys – the
   if ((await cell.getAttribute('aria-expanded')) === 'true') await cell.click(); // the side pane closed: nothing covers the card
   await page.evaluate((id) => { location.hash = `#/tasks/${id}`; }, todo.id);
   const openBrowser = page.getByRole('button', { name: 'Open browser', exact: true }).first();
-  try {
-    await openBrowser.waitFor({ timeout: 10_000 });
-  } catch { // the tool stands in the task's details
-    await page.locator('.chat-header .chat-title-button').first().click();
-    await openBrowser.waitFor({ timeout: 20_000 });
-  }
-  await openBrowser.click();
+  await openBrowser.click({ timeout: 20_000 }); // at the ask's line in the task's chat
   await until('Open browser to take it over', taken);
   const inline = page.locator('.workspace-screen:not(.global-pane .workspace-screen)').filter({ has: page.locator('.browser-touch') }).first();
   await inline.getByRole('button', { name: 'Hand back', exact: true }).click();

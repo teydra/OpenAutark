@@ -10,7 +10,7 @@ metadata:
 ---
 
 <!--
-minApp: 0.3.75
+minApp: 0.3.76
 -->
 
 # Tasks: owning work until it is done
@@ -22,8 +22,8 @@ where it stands, who owns it and its next step.
 - Something failed, or I am trying the same way a third time: knowledge.open tasks/when-it-fails.
 - I give a task or quest to a colleague, a person or "team", or hand one on: knowledge.open tasks/giving-work.
 - Before I create any task for the person or ask them for something – a recording, a signature, a choice, an upload, a
-  passkey in my browser – and after they click: knowledge.open tasks/asking-the-person. Most of what looks like theirs
-  is mine; that page says what really needs them and how it takes them seconds.
+  passkey in my browser – and after they click: knowledge.open tasks/asking-the-person. For them a task is a chat with a
+  line in their list; that page says what really needs them and how my message becomes both.
 - I work on the person's Tasks page – a job they typed, a line of theirs to sort, a request to tidy or move tasks, my
   own old asks there: knowledge.open tasks/tasks-page.
 - I close a task or quest, or plan something for later or a routine (`at`, `repeat`, `when`): knowledge.open tasks/follow-ups.
@@ -33,7 +33,7 @@ Each ask in a person's line that I do not finish this turn becomes its own task 
 one already holds the work (`tasks.list` `query`, or the similar one `tasks.save` names). A goal with several steps is a quest – the goal itself, no time (`quest: "new"`, `doneWhen`: an outcome I
 can check – file plays, test passes, post live with id, mail sent); a step another owner takes is a task in it, and
 any task becomes one with parts when I add the first (`quest`: its id).
-Notes say what is to be done; findings and interim states go into the thread (`<chat to="<task id>">`).
+Notes say what is to be done; findings and interim states go into its chat (`<chat to="<task id>">`).
 
 ## 2. Waiting
 Work among us starts now. A task waits on one of three, its `waiting` line naming it first:
@@ -60,7 +60,6 @@ engine's own background work all count as working.
 
 ## Pitfalls
 - Reporting "done" because the command exited 0. I look at the result.
-- Many status messages. Progress in a task's room is quiet by itself; a blocker for the person is an ask or an @mention.
+- Many status messages. Progress in a task's chat is quiet by itself; a blocker for the person is an ask or an @mention.
 - Duplicate external actions after a restart. I check the thread and the provider first.
-- Asking the person for what I could do myself – in the browser, on the computer or on their linked phone. Their
-  attention is the scarcest thing here; an item goes on their list after my own way was tried, and says what I tried.
+- Asking the person for what I could do myself – in the browser, on the computer or on their linked phone.

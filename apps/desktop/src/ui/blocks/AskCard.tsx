@@ -1,6 +1,7 @@
 // One ask wherever it stands away from its message: a list row (tasks/TodoRow.tsx) and a held step in a chat
 // (chat/HeldStep.tsx). It says who asks, about which task (a click opens it – tasks/jump.ts openTask), the whole
-// question (never cut), the context (Markdown, three lines, then "Show all") and the ask's own block. After the answer it
+// question (never cut), the context (Markdown, three lines, then "Show all") and the ask's own block. A list row shows the asker's
+// overview in place of that context (22.12.2026, tasks/overview.ts): the rest stands in the task's chat, one tap away. After the answer it
 // is its receipt in the same place. In the room the asker's message itself is the drawing (chat/MessageBody.tsx).
 // Owns: the card's markup and the context fold. Never: answers by itself (AskBlock) or cuts the question.
 
@@ -36,6 +37,8 @@ function Context(props: { text: string }) {
 export interface AskCardProps {
   view: AskView;
   now: number;
+  /** A list row: these words stand under the question instead of the whole context ('': none). */
+  overview?: string;
   /** More of the byline after the time (a row's menu button). */
   meta?: ComponentChildren;
   /** The row's answer in place of the block (an "Open" button when the block needs its room). */
@@ -50,11 +53,12 @@ export function AskCard(props: AskCardProps) {
   const target: AskTarget = { kind: 'task', taskId: view.taskId };
   const receipt = useAnswered(target);
   const about = view.about;
+  const context = props.overview ?? view.context;
   const body = receipt !== undefined
     ? <div class="ask-receipt" role="status"><Icon name="check-circle" size={16} /><span>{youAnswered(receipt)}</span></div>
     : props.controls !== undefined
       ? props.controls
-      : view.block && <AskBlock block={shownBlock(view.block, view)} target={target} authorId={view.fromId} onAnswered={props.onAnswered} />;
+      : view.block && <AskBlock block={shownBlock(view.block, { question: view.question, context })} target={target} authorId={view.fromId} onAnswered={props.onAnswered} />;
   return (
     <div class="ask-card" data-ask={view.taskId}>
       <div class="ask-card-by">
@@ -67,7 +71,7 @@ export function AskCard(props: AskCardProps) {
       {props.onOpen
         ? <button type="button" class="ask-card-q" title="Open the task" onClick={props.onOpen}>{view.question}<Icon name="caret-right" size={14} /></button>
         : <p class="ask-card-q">{view.question}</p>}
-      {view.context && <Context text={view.context} />}
+      {context && (props.overview === undefined ? <Context text={context} /> : <p class="ask-card-context">{context}</p>)}
       {body}
     </div>
   );

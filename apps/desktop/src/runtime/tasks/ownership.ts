@@ -30,6 +30,7 @@ import { approvalIdOf } from './approval-todo.ts';
 import { recoverDepends } from './depends.ts';
 import { placeTask, tell } from './give.ts';
 import { stoodStill } from './givers.ts';
+import { askerOf } from './answer-receipt.ts';
 import { postAsk } from './human.ts';
 import { handOver } from './owners.ts';
 import type { TaskServiceImpl } from './service.ts';
@@ -277,15 +278,15 @@ export class TaskOwnership implements OwnershipService {
   }
 
   /**
-   * An ask always has a line: every open ask of an agent that has none (made before asks stood as lines, or its line could
-   * not be posted) gets it now – quiet, no push. Once: the line anchors the row. Only the asker's own PC does it; a security
+   * What an agent asks of a person always has a line: every open to-do of theirs that has none (made before they stood as
+   * lines – plain ones before 22.12.2026 –, or its line could not be posted) gets it now – quiet, no push. Once: the line anchors the row. Only the asker's own PC does it; a security
    * request has no line (the service answers it).
    */
   private giveAsksTheirLine(): void {
     try {
       for (const task of this.t.repo.list({ status: ['open', 'waiting'], assigneeKind: 'human', includeSteps: true, limit: 500 })) {
-        if (!task.widget || task.messageId || isFinished(task.status)) continue;
-        const asker = task.createdBy !== HUMAN_ID && task.createdBy !== SYSTEM_ID ? task.createdBy : undefined;
+        if (task.messageId || isFinished(task.status)) continue;
+        const asker = askerOf(this.s, task);
         if (!asker || !this.active(asker) || homeElsewhere(this.s, asker) || approvalIdOf(this.s.db, task.id)) continue;
         postAsk(this.s, task.id, asker, undefined, { quiet: true });
       }

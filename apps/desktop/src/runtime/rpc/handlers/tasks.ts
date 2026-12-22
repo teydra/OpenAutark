@@ -15,6 +15,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import type { JsonSchema } from '../../tools/types.ts';
 import { answerWithSecrets } from '../../secrets/capture.ts';
 import { MAX_DECLINE_REASON, declineAnswer, removeTodo } from '../../tasks/decline.ts';
+import { askerOf } from '../../tasks/answer-receipt.ts';
 import { undoTask } from '../../files/undo.ts';
 
 import { bad, capJson, id, input, notFound, num, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text } from '../params.ts';
@@ -56,7 +57,7 @@ export function filterOf(params: unknown, keys = ['conversationId', 'kind', 'sta
   };
 }
 
-/** The person ends a task: a to-do with a widget done is answered (secret form fields stored first); everything else ends as reported. */
+/** The person ends a task: a to-do an agent asked of them is answered (secret form fields stored first) – their line in its chat; everything else ends as reported. */
 async function finish(params: unknown, ctx: HandlerContext): Promise<TaskView> {
   const o = input(params);
   onlyKeys(o, ['id', 'status', 'answer', 'note', 'clientId']);
@@ -67,7 +68,7 @@ async function finish(params: unknown, ctx: HandlerContext): Promise<TaskView> {
   const { tasks } = ctx.services;
   const task = taskOrThrow(ctx.services, taskId);
   capJson('answer', o.answer, 256 * 1024);
-  if (task.widget && status === 'done') {
+  if ((task.widget || askerOf(ctx.services, task)) && status === 'done') {
     const typed = o.answer !== undefined ? o.answer : { done: true, ...(note ? { note } : {}) };
     const view = await answerWithSecrets(ctx.services, { taskId }, typed, { secure: secureScope(ctx.scope) },
       (answer) => tasks.answer({ taskId, answer, by: HUMAN_ID, clientId }));

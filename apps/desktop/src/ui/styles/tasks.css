@@ -27,7 +27,6 @@ button.task-chip:hover { background: var(--hover); }
 .task-chip.pending, .task-chip.gone { padding-left: 8px; color: var(--secondary); }
 @media (pointer: coarse) { .task-chip { min-height: 32px; } }
 
-.task-notes { color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.6; }
 
 .wcard { padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: var(--r-xl); background: var(--surface); }
 .wcard[aria-busy=true] { opacity: var(--disabled-opacity); }
