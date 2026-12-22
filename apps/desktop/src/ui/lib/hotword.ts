@@ -2,7 +2,7 @@
 // phone): the Android app owns the switch and the listening (apps/android phoneuse/Hotword, WakeWord); Settings › General
 // shows its row here, in the app only. {t:'hotword', on?, always?} → {t:'hotword', on, available, title, text, always?, alwaysTitle?,
 // alwaysText?, locked?, lockedTitle?, lockedText?} – always (gap b1 G2): the second switch, any voice starts listening and the app
-// decides whether it was meant for it. locked (owner 22.12.2026: "im Lockscreen oder Bildschirm aus"): the third, off by default.
+// decides whether it was meant for it. locked (owner 22.12.2026: "im Lockscreen oder Bildschirm aus"): the third, turned on along with the first.
 // Owns: the switch's signal. Never: listens, records or decides the words – the app does.
 
 import { signal } from '@preact/signals';

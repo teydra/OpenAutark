@@ -10,7 +10,7 @@
 // Pure, so a host test pins it. Never: Android classes, or a note on a line sent while unlocked. Not the AI's own use of a
 // locked phone (that is another branch's matter) – only the person's bubble.
 // 22.12.2026 (task 2.1.99, "Hey Autark" on the locked phone): a stranger can say the words too, so what they may do there is
-// decided per command, and the one switch for it (Hotword.LOCKED, off by default) is the person's yes to exactly this:
+// decided per command, and the one switch for it (Hotword.LOCKED, on with "Hey Autark") is the person's yes to exactly this:
 // calling an agent or joining a meeting – yes: nothing of a chat is shown or read, but the callee is told first that it may not
 // be the owner and to read nothing aloud (CALL_TEXT; without that line there is no call, and without a call no line). A request for the agents – yes, always with
 // NOTE_TEXT, whatever the bubble's own choice is. Messages, names of chats beyond the one that was asked for, anything read
