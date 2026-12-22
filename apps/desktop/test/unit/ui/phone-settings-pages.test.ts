@@ -81,7 +81,7 @@ test('a sign-in page that runs on the PC opens in the PC\'s pane and the phone\'
 });
 
 test('a plan sign-in started from the phone keeps the one tab the runtime opened on the PC: its sheet opens, no side.open', () => {
-  // accounts.login from a device already opens its page in the PC's pane (runtime rpc/handlers/providers.ts openOnPc);
+  // accounts.login from a device already opens its page in the PC's pane (runtime rpc/handlers/sign-ins.ts openOnPc);
   // a second side.open from here put the same consent (one loopback, one state) into two tabs (finding "I found no_0")
   try {
     as(PHONE);

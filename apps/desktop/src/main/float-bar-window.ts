@@ -8,6 +8,8 @@
 // hidden window. 15.12.2026: no native pop-up menu any more – the dot's × hides it, the panel does the rest. 18.12.2026:
 // it recovers by itself – a dead page is loaded again (float-bar-watch.ts) and drawn as it was; when the screens change
 // or the PC wakes up (wake) it stands on a screen, on top and with its shortcut; closing it (Alt+F4) only closes the panel.
+// 22.12.2026, macOS: the window is of the type 'panel', which alone stands over another app's full screen and takes keys
+// without bringing Autark's own windows to the front.
 // Owns: the window, its session and the shortcut. Never: imports electron values (desktop.ts injects them) or decides
 // anything about the post.
 
@@ -73,7 +75,8 @@ export interface OpenFloatBar {
  * Opens the button. `closing`: the app quits or installs an update – then the window may be closed. `kill` ends a process
  * (default SIGKILL; a fake in tests).
  */
-export function openFloatBar(electron: FloatElectron, deps: FloatDeps & { closing?(): boolean; kill?(pid: number): void }): OpenFloatBar {
+export function openFloatBar(electron: FloatElectron, deps: FloatDeps & { closing?(): boolean; kill?(pid: number): void; mac?: boolean }): OpenFloatBar {
+  const mac = deps.mac ?? process.platform === 'darwin';
   const session = electron.fromPartition(FLOAT_PARTITION, { cache: false });
   session.setPermissionRequestHandler((_contents, permission, callback, details) => {
     const media = details as { mediaTypes?: string[] };
@@ -85,7 +88,7 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps & { closin
 
   const win = new electron.BrowserWindow({
     width: 44, height: 44, show: false, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, thickFrame: false,
-    resizable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, title: 'To-do',
+    resizable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, title: 'To-do', ...(mac ? { type: 'panel' } : {}),
     webPreferences: {
       session, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, devTools: false, spellcheck: true,
       backgroundThrottling: false, webgl: false, navigateOnDragDrop: false, safeDialogs: true,
@@ -95,7 +98,8 @@ export function openFloatBar(electron: FloatElectron, deps: FloatDeps & { closin
   win.on('focus', () => { if (!win.isAlwaysOnTop()) win.setAlwaysOnTop(true, ON_TOP); });
   win.on('blur', () => { if (!win.isAlwaysOnTop()) win.setAlwaysOnTop(true, ON_TOP); });
   win.setContentProtection(true); // out of every screenshot: the button's own and the agents'
-  win.setVisibleOnAllWorkspaces(true);
+  // Without skipTransformProcessType macOS takes Autark's Dock icon and windows away for a moment.
+  win.setVisibleOnAllWorkspaces(true, mac ? { visibleOnFullScreen: true, skipTransformProcessType: true } : undefined);
   const contents = win.webContents;
   contents.on('will-navigate', (event) => event.preventDefault());
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));

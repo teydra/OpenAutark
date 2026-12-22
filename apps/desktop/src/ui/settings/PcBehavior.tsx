@@ -14,7 +14,7 @@ import { logTime } from '../lib/format.ts';
 import { bridge, os } from '../lib/platform.ts';
 import { canEditOwnerSettings } from '../lib/session.ts';
 import { settings, systemInfo, updateSettings } from '../lib/store.ts';
-import { desktopBubble } from '../shell/DesktopBubbleHandle.tsx';
+import { BUBBLE_WHY, desktopBubble } from '../shell/DesktopBubbleHandle.tsx';
 import { bashRowView } from './bash-view.ts';
 import { BrokerRow } from './BrokerRow.tsx';
 import { cleanHint } from './clean-view.ts';
@@ -76,6 +76,7 @@ export function PcBehavior() {
       <SandboxRow />
       {bridge?.macRights ? <MacRightsRow /> : <DiskAccessRow />}
       {desktopBubble.value.wayland && <Row label="Floating bubble isn't available on Wayland yet" />}
+      {desktopBubble.value.why && <Row label="The floating bubble isn't here" hint={BUBBLE_WHY[desktopBubble.value.why]} />}
       <BrokerRow />
       {bash && <Row label={bash.label} hint={bash.hint} />}
     </Group>
