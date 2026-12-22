@@ -339,12 +339,21 @@ def s5():
     a = h.timed('open', package='com.autark.probe.agent'); time.sleep(1); note('the agent opens it again', tasks_on()); h.timed('state'); h.stop()
 
 
+@scenario('5f an app whose first screen hands over to its one main window')
+def s5f():
+    unlock(); launch('door'); time.sleep(1); note('tasks', tasks_on()); log_clear(); h = Helper()
+    a = h.timed('open', package='com.autark.probe.door'); time.sleep(1.5); note('tasks', tasks_on()); look('5f-door'); check('says that the person has it open', a.get('busy') == 'com.autark.probe.door', a)
+    m = main_xml(); check('it stands in front of the person as before', 'com.autark.probe.door' in m, re.findall(r'text="([^"]*)"', m)); note('log', probe())
+    h.stop(); time.sleep(1); m = main_xml(); check('and after the end too', 'com.autark.probe.door' in m)
+    launch('person'); h = Helper(); a = h.timed('open', package='com.autark.probe.door'); check('it opens when it lies behind', a.get('opened') == 'com.autark.probe.door', a); h.stop()
+
+
 @scenario('5e the browser: the person reads a page, the agent opens a link')
 def s5e():
     unlock(); sh('am start --display 0 -a android.intent.action.VIEW -d https://example.com/ -p com.android.chrome'); time.sleep(10); look('5e-1-person-reads'); note('tasks', tasks_on())
     h = Helper(); a = h.timed('open', url='https://www.iana.org/help/example-domains'); time.sleep(8); look('5e-2-agent-opened-link'); note('tasks', tasks_on()); h.shot('5e-2-agent-screen'); h.tree('5e-2-agent-tree'); h.timed('state')
     m = main_xml(); check('the person\'s page is still theirs', 'example.com' in m and 'iana' not in m, re.findall(r'text="([^"]{3,60})"', m)[:12])
-    a = h.timed('open', package='com.android.chrome'); time.sleep(3); note('tasks', tasks_on()); h.timed('state'); look('5e-3-agent-opened-browser'); h.stop(); time.sleep(1); look('5e-4-after-stop'); note('tasks', tasks_on())
+    a = h.timed('open', package='com.android.chrome'); time.sleep(3); note('tasks', tasks_on()); h.timed('state'); look('5e-3-agent-opened-browser'); h.stop(); time.sleep(1); look('5e-4-after-stop'); note('tasks', tasks_on()); m = main_xml(); check('and after the end too', 'example.com' in m and 'iana' not in m, re.findall(r'text="([^"]{3,60})"', m)[:12])
 
 
 @scenario('6 real apps on the second screen')
@@ -369,10 +378,19 @@ def s7():
         if m: break
     shot('7a-shade'); open(f'{OUT}/7a-shade.xml', 'w').write(x); check('the person sees it in the open shade', bool(m), f'after {i + 1} looks')
     if m:
-        y = (int(m.group(2)) + int(m.group(4))) // 2; sh(f'input swipe 200 {y} 1060 {y} 150'); time.sleep(5); shot('7b-swiped')
+        note('flags', grep('dumpsys notification --noredact', r'autark-second-screen.*flags|NO_DISMISS|^ +flags=', 4)[0])
+        for n, way in enumerate(('200 {y} 1060 {y} 150', '200 {y} 1070 {y} 500', '900 {y} 10 {y} 500', '900 {y} 10 {y} 150')):
+            x = main_xml(); m = re.search(r'text="Autark works on a second screen"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
+            if not m: break
+            y = (int(m.group(2)) + int(m.group(4))) // 2; sh('input swipe ' + way.format(y=y)); time.sleep(5); shot(f'7b-swiped-{n}'); note('swipe', way, h.p.poll(), h.events)
+            if h.p.poll() is not None: break
         check('swiping it away ends the second screen', h.p.poll() is not None and {'event': 'dismissed'} in h.events, f'{h.p.poll()} {h.events}')
-        check('its display is gone', '"Autark"' not in sh('dumpsys display'))
     sh('cmd statusbar collapse'); h.stop()
+    launch('person'); h = Helper(notice=dict(title='Autark works on a second screen', text='Your screen stays yours. Tap here to end it.', channel='Second screen')); h.timed('open', package='com.autark.probe.agent'); time.sleep(3); log_clear()
+    sh('cmd statusbar expand-notifications'); time.sleep(2.5); x = main_xml(); m = re.search(r'text="Autark works on a second screen"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
+    if m: sh(f'input tap {(int(m.group(1)) + int(m.group(3))) // 2} {(int(m.group(2)) + int(m.group(4))) // 2}')
+    time.sleep(5); shot('7c-tapped'); check('a tap on it ends the second screen', h.p.poll() is not None and {'event': 'dismissed'} in h.events, f'{bool(m)} {h.p.poll()} {h.events}')
+    check('its display is gone', '"Autark"' not in sh('dumpsys display')); note('log', probe()); sh('cmd statusbar collapse'); time.sleep(1); check('the person is where they were', 'com.autark.probe.person' in main_xml()); h.stop()
 
 
 @scenario('8 the cable comes out; two agents')
