@@ -402,10 +402,12 @@ test('a part that ended itself is done, whatever becomes of its turn after that;
   const h = setup();
   const engine = h.s.engines.get('claude') as Engine;
   const run = engine.run.bind(engine);
-  engine.run = async (input: EngineTurnInput) => ({ ...await run(input), stop: 'error', error: { code: 'internal', message: 'The connection broke.' } });
+  engine.run = async (input: EngineTurnInput) => ({ ...await run(input), ...(h.state.stop === 'error' ? { error: { code: 'internal' as const, message: 'The connection broke.' } } : {}) });
+  h.state.stop = 'error';
   let runId = '';
   h.state.onRun = async () => { journalAnswer(h.s, runId, 'The middle section is 40 seconds long.', 'internal', undefined, { id: 'call_1', wake: false }); };
   await h.runSplit(runId = 'run_broke');
+  h.state.stop = 'interrupted';
   await h.runSplit(runId = 'run_stopped', h.splitTurn(), { lastSeq: 0, steeredSeq: 0, stopKind: 'human' });
   turnEndedEarly(h.s, 'run_broke', h.splitTurn(), 'crashed');
   assert.deepEqual(h.calls.ends.map(({ end }) => [end.runId, end.status, end.retryable]), [

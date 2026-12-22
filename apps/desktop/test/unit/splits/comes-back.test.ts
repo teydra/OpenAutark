@@ -137,17 +137,17 @@ test('the part chooses: "wake" wakes its origin, "quiet" takes back its origin\'
   assert.equal(wakesOf(w), 1, 'what did not finish is never quiet');
 });
 
-test('an origin that calls a part back is woken as it asked, whatever the part chooses; an ended part is not called back', () => {
-  for (const wake of [true, false]) {
+test('an origin that calls a part back with "wake" is woken whatever the part chooses; with "quiet" the part may still wake it', () => {
+  for (const [asked, chose, wakes] of [[true, false, 1], [false, undefined, 0], [false, false, 0], [false, true, 1]] as const) {
     const w = world();
-    splitAndEnd(w, [part('Research', { notify: !wake }), part('Long')]);
+    splitAndEnd(w, [part('Research', { notify: !asked }), part('Long')]);
     const [research] = w.lanes.started;
-    assert.equal(w.splits.callBack(research, wake), true);
-    endsItself(w, research, !wake, 'Half of it so far.');
-    w.lanes.end(research, 'done');
-    assert.equal(wakesOf(w), wake ? 1 : 0);
+    assert.equal(w.splits.callBack(research, asked), true);
+    if (chose !== undefined) endsItself(w, research, chose, 'Half of it so far.');
+    w.lanes.end(research, 'done', chose === undefined ? { answer: 'Half of it so far.' } : {});
+    assert.equal(wakesOf(w), wakes, `asked ${asked}, chose ${chose}`);
     assert.match(w.splits.pendingResults('ag_ava', CHAT)!.text, /Half of it so far\./);
-    assert.equal(w.splits.callBack(research, true), false);
+    assert.equal(w.splits.callBack(research, true), false, 'an ended part has nothing to bring back early');
   }
 });
 
