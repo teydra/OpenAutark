@@ -388,6 +388,28 @@ test('a voice that only said "Sure." gets the answer at once, and it plays in th
   assert.deepEqual([c.told(), c.cuts, c.said()], [['TRACTOR 316'], [true, false], ['said:It says Tractor 316.']]);
 });
 
+test('the second half of a question makes the agent look again: the answer the voice is passing on is not cut; the next question is hushed again', () => {
+  const c = asked();
+  const asks = (text: string) => c.socket.message({ type: 'session.delegation.created', item: { id: 'item_2', content: [{ type: 'input_text', text }] } });
+  c.session.hush!();
+  c.session.tell('Mia ANCHOR 247, Kim PEPPER 665');
+  asks('What do they say?');
+  c.says(' Mia says Anchor');
+  c.session.hush!();
+  c.says(' 247, Kim says Pepper 665.');
+  c.session.tell('ANCHOR 247 and PEPPER 665');
+  c.turn('done');
+  assert.deepEqual([c.cuts, c.said()], [[true, false], ['said:Mia says Anchor 247, Kim says Pepper 665.']]);
+  c.turn('created');
+  c.says('Anchor 247, Pepper 665.');
+  c.turn('done');
+  asks('And now?');
+  c.turn('created');
+  c.says('Sure.');
+  c.session.hush!();
+  assert.deepEqual(c.cuts, [true, false, true]);
+});
+
 test('a look nobody asked for mutes nothing; an answer that waits comes at the latest after HUSH_WAIT_MS; a stop drops it', () => {
   const idle = sideband({ cut: () => assert.fail('muted') });
   idle.socket.emit('open');

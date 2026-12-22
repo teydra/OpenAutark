@@ -32,20 +32,23 @@ export function midAnswer(said: string): boolean {
 
 /**
  * From an agent's look at what the person asked about until its answer: nothing the voice says of its own is played or kept.
- * The answer waits until the voice has ended its sentence, and the sound comes back with the words after that.
+ * The answer waits until the voice has ended its sentence, and the sound comes back with the words after that. While the
+ * voice passes an agent's answer on, a further look (a question with a pause in it: "Look at Mia and Kim. What do they say?")
+ * silences nothing: those words are true (22.12.2026, real call: it was cut after "Mia's says Anchor two").
  */
 export class Hush {
   on = false;
   private passed = false;
   private told = false;
   private readonly held: string[] = [];
+  private at = -1; // from an agent's answer handed to the voice until it said it: how much it had said before
 
   /** The person's words went to the agent. */
   pass(): void { this.passed = true; }
 
   /** The agent looks; true: the voice is silent from now on. */
   begin(): boolean {
-    if (!this.passed || this.on) return false;
+    if (!this.passed || this.on || this.at >= 0) return false;
     this.on = true;
     return true;
   }
@@ -53,7 +56,7 @@ export class Hush {
   /** The agent's answer: what the voice gets now, after its words so far (`saying`). */
   answer(text: string, saying: string): string[] {
     this.passed = false;
-    if (!this.on) return [text];
+    if (!this.on) return this.hand([text], saying);
     this.held.push(text);
     return this.due(saying);
   }
@@ -62,15 +65,26 @@ export class Hush {
   due(saying: string): string[] {
     if (!this.held.length || midAnswer(saying)) return [];
     this.told = true;
-    return this.held.splice(0);
+    return this.hand(this.held.splice(0), saying);
   }
+
+  private hand(answers: string[], saying: string): string[] {
+    if (answers.length) this.at = saying.length;
+    return answers;
+  }
+
+  /** The voice's own answer ended after `said`: with words after an agent's answer it has passed that on. */
+  spoken(said: string): void { if (this.at >= 0) this.at = said.length > this.at ? -1 : 0; }
 
   /** The voice has the agent's answer: its next words are true. */
   get over(): boolean { return this.on && this.told; }
 
   /** It ends; what still waited. */
-  end(): string[] {
+  end(saying: string): string[] {
     this.on = this.told = false;
-    return this.held.splice(0);
+    return this.hand(this.held.splice(0), saying);
   }
+
+  /** A stop: an answer that waited, or is being passed on, is not wanted any more. */
+  drop(): void { this.end(''); this.at = -1; }
 }

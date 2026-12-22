@@ -298,7 +298,7 @@ export class LiveSideband implements LiveVoiceSession {
     this.cutTimer = null;
     try { this.options.cut?.(false); } catch { /* the leg's own */ }
     if (this.made.on) this.madeUp = this.saidText.length;
-    this.say(this.made.end());
+    this.say(this.made.end(this.saidText));
   }
 
   private say(words: string[]): void {
@@ -309,6 +309,7 @@ export class LiveSideband implements LiveVoiceSession {
     if (this.cutting) this.cutAnswerOver = true;
     const text = (this.madeUp ? this.saidText.slice(this.madeUp) : transcript || this.saidText).trim();
     this.madeUp = 0;
+    this.made.spoken(this.saidText || transcript);
     const was = this.answering;
     this.saidText = '';
     this.answering = false;
@@ -337,7 +338,7 @@ export class LiveSideband implements LiveVoiceSession {
    */
   interrupt(): void {
     if (this.closed) return;
-    this.made.end(); // a stop: an answer that waited is not wanted any more
+    this.made.drop();
     this.cutAnswerOver = !this.answering;
     if (!this.cutting) {
       this.cutting = true;
