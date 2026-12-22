@@ -3,10 +3,13 @@
 // rename shows at once and an old task needs nothing. One rule: the person's own words on their side, an agent's title and
 // notes with "Done when", the task's files as attachments, the person's own open to-do (and an answered ask with no chat line,
 // whose answer is nowhere else) with its tool under it; none for an
-// ask whose own line stands in the room (the asker's message with its block is the start) and none for a part (it opens
-// its task's chat); none of the maker's words when the room already holds them as their own message (wordsStand) or as the
+// ask whose own line stands in the room (the asker's message with its block is the start); none of the maker's words when
+// the room already holds them as their own message (wordsStand) or as the
 // quoted message the task was made from (quotedRequest – then the task's files stand under that message's writer).
-// Owns: startOf. Never: draws (TaskStart.tsx), or decides where the room's lines come from.
+// 22.12.2026: a part that is a person's to-do and has no line of its own there (a person gave it, or its asker's could not be
+// written) is drawn the same way in its task's chat, where it was made (partStarts) – the chat is the only place it can be read.
+// An agent's part has none: its task's chat starts with its task.
+// Owns: startOf, partStarts. Never: draws (TaskStart.tsx), or decides where the room's lines come from.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Attachment, Message } from '../../shared/model/chat.ts';
@@ -32,11 +35,13 @@ type StartTask = Pick<Task, 'id' | 'parentId' | 'kind' | 'title' | 'notes' | 'do
 
 type RoomLine = Pick<Message, 'kind' | 'authorKind' | 'authorId' | 'taskId' | 'state' | 'createdAt'> & Partial<Pick<Message, 'meta' | 'attachments'>>;
 
-/** Who wrote the message this task was made from, when the room quotes it as the request (kept-line.ts requestOf). */
-function quotedRequest(task: Pick<Task, 'id' | 'createdBy'>, lines: readonly RoomLine[]): { authorId: string } | undefined {
-  const line = lines.find((item) => requestOf(task, item) !== undefined);
-  return line?.meta?.status?.details?.quote as { authorId: string } | undefined;
-}
+/** The room's line that quotes the message this task was made from as the request (kept-line.ts requestOf). */
+const quotedRequest = <L extends RoomLine>(task: Pick<Task, 'id' | 'createdBy'>, lines: readonly L[]): L | undefined => lines.find((item) => requestOf(task, item) !== undefined);
+/** Who wrote the message such a line quotes. */
+const quotedAuthor = (line: RoomLine | undefined): string | undefined => (line?.meta?.status?.details?.quote as { authorId: string } | undefined)?.authorId;
+
+/** The message id a drawn start is found under in its room (tasks/jump.ts, MessageList.tsx). */
+export const startIdOf = (taskId: string): string => `start_${taskId}`;
 
 /** How long after its task a person's words can be written and still be the request (tasks/quick.ts writes them right after the row). */
 const WITH_THE_TASK_MS = 60_000;
@@ -47,28 +52,35 @@ const WITH_THE_TASK_MS = 60_000;
  * any. Looked at: the first line somebody wrote. A system line ('status': "the person → Manager") is nobody's words and
  * stands before them when the task was handed on as it was made (08.12.2026: looking at the room's very first line showed
  * every such request twice). Only a person's line written with the task counts: a later message is no request, and an
- * agent's task keeps its title and notes.
+ * agent's task keeps its title and notes. A part's words stand somewhere in its task's chat, not at its beginning.
  */
-export function wordsStand(task: Pick<Task, 'id' | 'createdBy' | 'createdAt'>, lines: readonly RoomLine[]): boolean {
+function wordsStand<L extends RoomLine>(task: Pick<Task, 'id' | 'parentId' | 'createdBy' | 'createdAt'>, lines: readonly L[]): L | undefined {
+  const theirs = (line: RoomLine) => line.kind === 'text' && line.authorKind === 'human' && line.authorId === task.createdBy
+    && line.taskId === task.id && line.createdAt - task.createdAt < WITH_THE_TASK_MS;
+  if (task.parentId) return lines.find(theirs);
   const first = lines.find((line) => line.kind !== 'status' && line.state !== 'sending');
-  return first !== undefined && first.kind === 'text' && first.authorKind === 'human' && first.authorId === task.createdBy
-    && first.taskId === task.id && first.createdAt - task.createdAt < WITH_THE_TASK_MS;
+  return first && theirs(first) ? first : undefined;
 }
 
 /** The start of room `roomId` for its task (see the header), or null when the room has none of its own. `lines`: the room's lines from its first on. */
 export function startOf(task: StartTask, roomId: string, lines: readonly RoomLine[] = []): TaskStartView | null {
-  if (task.parentId || task.id !== roomId) return null; // a part: its task's chat starts with its task (its own old thread with none)
+  if (task.parentId ? task.parentId !== roomId || task.assigneeKind !== 'human' : task.id !== roomId) return null; // an agent's part: its task's chat starts with its task (a part's own old thread with none)
   if (task.messageId && lineRoomOf(task) === roomId) return null; // an ask: its asker's line stands here (a tool ask names no chat)
   // An ask with no chat line (e.g. a security request, tasks/approval-todo.ts) is answered here: its tool stays and says the answer.
   const tool = isMine(task) && task.kind !== 'quest' && (!isFinished(task.status) || (madeAsAsk(task) && !task.messageId));
   const quoted = quotedRequest(task, lines);
   const typed = wordsStand(task, lines);
-  const stands = quoted !== undefined || typed;
+  const stands = quoted ?? typed;
   // A stored message carries its files, a quote holds words only: under a quote stand the task's files no line here holds.
   const files = typed && !quoted ? [] : (task.files ?? []).filter((file) => !quoted || !lines.some((line) => line.attachments?.some((held) => held.fileId === file.fileId)));
   if (stands && !tool && !files.length) return null;
   const body = stands ? '' : [task.title.trim(), task.notes.trim(), task.doneWhen?.trim() ? `**Done when:** ${task.doneWhen.trim()}` : '']
     .filter(Boolean).join('\n\n');
-  const authorId = (files.length || !typed ? quoted?.authorId : undefined) ?? task.createdBy;
-  return { authorId, own: authorId === HUMAN_ID, at: task.createdAt, body, files, tool };
+  const authorId = (files.length || !typed ? quotedAuthor(quoted) : undefined) ?? task.createdBy;
+  return { authorId, own: authorId === HUMAN_ID, at: task.parentId && stands ? stands.createdAt : task.createdAt, body, files, tool }; // a part's tool stands at its words
+}
+
+/** The parts of room `roomId` that have a start of their own there (startOf), oldest first: where each stands among the room's lines. */
+export function partStarts(parts: readonly StartTask[], roomId: string, lines: readonly RoomLine[]): Array<{ id: string; at: number }> {
+  return parts.flatMap((part) => { const start = startOf(part, roomId, lines); return start ? [{ id: part.id, at: start.at }] : []; }).sort((a, b) => a.at - b.at);
 }

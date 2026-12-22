@@ -126,6 +126,20 @@ test('a part opens its task\'s room at its line; jumpToMessage only names the li
   dropTask('tk_top');
 });
 
+test('22.12.2026: a person\'s part without a line of its own opens its task\'s room where the part is drawn; an agent\'s part names no such place', () => {
+  putTask(view('tk_top', { kind: 'quest' }));
+  putTask(view('tk_part', { parentId: 'tk_top', assigneeKind: 'human', assigneeId: undefined, notes: 'Ten are enough.' }));
+  putTask(view('tk_agents', { parentId: 'tk_top' }));
+  startAt('#/tasks');
+  openTask('tk_part');
+  focusTask(taskViews.peek().get('tk_part')!);
+  assert.deepEqual(focusMessage.value, { conversationId: 'tk_top', messageId: 'start_tk_part' });
+  focusMessage.value = null;
+  focusTask(taskViews.peek().get('tk_agents')!);
+  assert.equal(focusMessage.value, null);
+  for (const id of ['tk_agents', 'tk_part', 'tk_top']) dropTask(id);
+});
+
 test('on the page: a row opens #/tasks/<id> as a new entry (the day kept), another row replaces it, closeTask and Back close it', () => {
   startAt('#/tasks?date=2026-11-21');
   openTask(A);

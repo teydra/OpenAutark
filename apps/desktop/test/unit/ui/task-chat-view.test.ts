@@ -44,7 +44,7 @@ const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
 };
 const { answeredOf, answersInPlace, isAskTask, noteAnswered, receiptFor, shownBlock, submitAnswer, youAnswered } = await import('../../../src/ui/blocks/ask.ts');
 const { createTaskFromText } = await import('../../../src/ui/chat/composer/slash.ts');
-const { startOf } = await import('../../../src/ui/chat/task-start.ts');
+const { partStarts, startOf } = await import('../../../src/ui/chat/task-start.ts');
 const { session } = await import('../../../src/ui/lib/session.ts');
 session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
 test.after(() => f.cleanup());
@@ -136,7 +136,8 @@ test('the start message: the person\'s words on their side, an agent\'s title, n
   assert.equal(startOf(row({ createdBy: 'ag_tom', messageId: 'm_ask', conversationId: 'tk_1' }), 'tk_1'), null, 'an ask whose line is in the room: that line is the start');
   assert.equal(startOf(row({ createdBy: 'ag_tom', messageId: 'm_ask' }), 'tk_1'), null, 'a tool ask names no chat: its line is in its room too');
   assert.equal(startOf(row({ createdBy: 'ag_tom', messageId: 'm_ask', conversationId: 'ch_other' }), 'tk_1')?.tool, true, 'an ask asked in a chat: its start here carries its tool ("Can\'t do…" writes here)');
-  assert.equal(startOf(row({ parentId: 'tk_0' }), 'tk_0'), null, 'a part: its task\'s chat starts with its task');
+  assert.equal(startOf(row({ parentId: 'tk_0', assigneeKind: 'agent', assigneeId: 'ag_tom' }), 'tk_0'), null, 'an agent\'s part: its task\'s chat starts with its task');
+  assert.equal(startOf(row({ parentId: 'tk_0', createdBy: 'ag_tom', messageId: 'm_ask' }), 'tk_0'), null, 'a person\'s part with its asker\'s line there: that line');
   assert.equal(startOf(row({ parentId: 'tk_0' }), 'tk_1'), null, 'nor does a part\'s own old thread get one');
   const files = [{ fileId: 'f1', name: 'brief.pdf', mime: 'application/pdf', size: 10 }];
   assert.deepEqual(startOf(row({ files }), 'tk_1')?.files, files, 'the task\'s files as attachments');
@@ -158,11 +159,38 @@ test('the start message: the person\'s words on their side, an agent\'s title, n
   assert.equal(startOf(row({ status: 'done' }), 'tk_1', [{ ...typed, taskId: 'tk_9' }])?.body, 'Water the plants', 'a line of another task: the start stays');
   // Drawn as a message of the list (source): first, once the room's first line is loaded; the task's menu on it.
   const list = read('chat/MessageList.tsx');
-  assert.match(list, /\{room && start === 0 && complete && <TaskStart roomId=\{conversationId\} lines=\{list\} \/>\}\n\s+\{nodes\}/);
+  assert.match(list, /\{room && start === 0 && complete && <TaskStart taskId=\{conversationId\} roomId=\{conversationId\} lines=\{list\} \/>\}\n\s+\{nodes\}/);
   const start = read('chat/TaskStart.tsx');
   assert.match(start, /<MessageBody message=\{asMessage\(/, 'the chat\'s own message body');
   assert.match(start, /<AttachmentList attachments=/);
   assert.match(start, /useContextMenu\(\(\) => \(task \? menuOfTask\(task\) : \[\]\)/);
+});
+
+test('22.12.2026: a person\'s part without a line of its own is read and answered in its task\'s chat, where it was made', async () => {
+  const quest = f.tasks.create({ kind: 'quest', title: 'Bakery website', assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: HUMAN_ID });
+  const lines = () => f.chats.messages(quest.id, { limit: 50 });
+  const starts = () => partStarts(f.tasks.get(quest.id)!.steps, quest.id, lines());
+  // One person gives it to a person: no agent asks, so only the "Part: …" status line names it.
+  const given = f.tasks.create({ title: 'Pick the photos', notes: 'Ten are enough.\n\nThe folder is on the big drive.', parentId: quest.id, assigneeKind: 'human', createdBy: HUMAN_ID });
+  assert.equal(f.tasks.get(given.id)!.messageId, undefined, 'no line of its own');
+  const start = startOf(f.tasks.get(given.id)!, quest.id, lines());
+  assert.equal(start?.body, 'Pick the photos\n\nTen are enough.\n\nThe folder is on the big drive.', 'every word of it');
+  assert.equal(start?.tool, true, 'with its Done');
+  assert.deepEqual(starts(), [{ id: given.id, at: given.createdAt }]);
+  // An agent's ask has its line in the room, an agent's part is the agents' work: neither is drawn a second time.
+  await toolAsk({ quest: quest.id, title: 'Which logo goes on the bakery website?', notes: 'Both drafts are ready; I build the header with the one you pick today: blue matches the van, red the shop sign.', ask: { type: 'choice', options: ['Blue', 'Red'] } });
+  f.tasks.create({ title: 'Write the texts', parentId: quest.id, assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: 'ag_tom' });
+  assert.deepEqual(starts().map((item) => item.id), [given.id]);
+  // Typed into the task's chat with a time of its own: the words are a message there, the tool stands at them.
+  await owner.call('tasks.addLine', { text: 'Call the baker\nAsk for the logo.', quest: quest.id, slotAt: Date.now() + 3_600_000, clientId: 'up_typedpart' });
+  const typed = f.tasks.get(quest.id)!.steps.find((part) => part.title === 'Call the baker')!;
+  const words = lines().find((line) => line.taskId === typed.id && line.kind === 'text')!;
+  const drawn = startOf(f.tasks.get(typed.id)!, quest.id, lines());
+  assert.deepEqual(drawn && { body: drawn.body, tool: drawn.tool, at: drawn.at }, { body: '', tool: true, at: words.createdAt }, 'no second bubble of the words');
+  // Done: the words stay readable, the tool goes.
+  f.tasks.finish(given.id, { status: 'done', summary: 'Done' }, HUMAN_ID);
+  const over = startOf(f.tasks.get(given.id)!, quest.id, lines());
+  assert.deepEqual(over && { body: over.body, tool: over.tool }, { body: start!.body, tool: false });
 });
 
 test('22.12.2026: a task is only a chat – its details keep the time, "Only me" and who started it; no parts, no owners, no buttons', () => {
