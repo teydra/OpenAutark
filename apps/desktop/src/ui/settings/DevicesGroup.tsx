@@ -17,6 +17,7 @@ import type { RemoteState } from '../../shared/model/remote.ts';
 import { openContextMenu } from '../lib/context-menu.tsx';
 import { deviceList } from '../lib/devices.ts';
 import { listTime } from '../lib/format.ts';
+import { phonePcMayGo } from '../lib/phone-pc.ts';
 import { isPersonSession, people } from '../lib/people.ts';
 import { openExternal, platform } from '../lib/platform.ts';
 import type { MenuSection } from '../lib/popover.tsx';
@@ -29,7 +30,7 @@ import { nativeCan, sendNative } from '../pwa/native-port.ts';
 import { AddBody } from './AddPanel.tsx';
 import { BelongsTo } from './BelongsTo.tsx';
 import { useConnectState } from './connect-rows.tsx';
-import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceHint, FORGET_HINT, IDS_HELP, insideGoes, insideHint, linkHint, OWN_CODES_HINT, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
+import { AI_CONSENT_HINT, BELONGS_TO, COMM_ONLY, COMM_ONLY_OFF, deviceHint, forgetHint, IDS_HELP, insideGoes, insideHint, linkHint, OWN_CODES_HINT, phoneDot, PRIVACY_URL, pushHint } from './connect-text.ts';
 import { Group, Row, Toggle, useAsync, useInline } from './controls.tsx';
 import { canWake, keepDevices, keptDevices, ownWay, shownDevices, unreachableView, wakePc, wakesFromHere } from './device-wake.ts';
 import { InviteRows } from './InviteRows.tsx';
@@ -145,7 +146,7 @@ function BrowserRows(props: { ceo: boolean }) {
       )}
       <PhonePcRow ceo={props.ceo} />
       {isPhoneApp() && (
-        <Row label="Forget this phone" hint={FORGET_HINT}>
+        <Row label="Forget this phone" hint={forgetHint(phonePcMayGo(true))}>
           <button type="button" class="button ghost small danger" onClick={forgetThisPhone}>Forget</button>
         </Row>
       )}

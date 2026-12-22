@@ -180,8 +180,10 @@ export const ANDROID_APP_NOTIFY = 'The Autark app shows new messages itself · t
 /** The iPhone app's "AI data use" row: the app shows what goes to AI providers, and the consent can be given or withdrawn there. */
 export const AI_CONSENT_HINT = 'What this iPhone may send to the AI providers connected in your Autark';
 
-/** B-084: the "Forget this phone" row (Settings › Devices › This phone). */
-export const FORGET_HINT = 'Signs this phone out of this company · joining again needs a code and Accept on a device of the company';
+/** B-084: the "Forget this phone" row (Settings › Devices › This phone). `pc`: this phone is a PC of the company too, and that goes with it (PhonePc.forget). */
+export const forgetHint = (pc: boolean): string => (pc
+  ? 'Signs this phone out of this company and deletes its Linux with every file agents kept in it. Deleting the company from all your devices does the same. Joining again needs a code and Accept on a device of the company.'
+  : 'Signs this phone out of this company · joining again needs a code and Accept on a device of the company');
 
 /**
  * The hint under "Notifications" on a phone or browser: what reaches it once on (a person of the organisation: the new

@@ -17,7 +17,9 @@ afterEach(() => { resetNativePort(); for (const port of open.splice(0)) port.clo
 /** The app's message while nothing was ever switched on (PhonePc.state). */
 const FRESH = { t: 'phonePc', available: true, on: false, state: 'off', joined: false, here: true, installed: false, fetchMb: 45, keepMb: 120, name: 'Galaxy S23 (Linux)' };
 const state = (more: Record<string, unknown> = {}): PhonePcState => { const read = readPhonePc({ ...FRESH, ...more }); assert.ok(read); return read; };
-const pc = (more: object = {}) => ({ id: 'dev_pc', kind: 'pc' as const, status: 'online' as const, caps: { onPhone: 'dev_phone' }, ...more }) as unknown as Parameters<typeof phonePcDevice>[1][number];
+const pc = (more: object = {}) => ({ id: 'dev_pc', kind: 'pc' as const, status: 'online' as const, caps: { onPhone: 'dev_phone' }, user: 1, ...more }) as unknown as Parameters<typeof phonePcDevice>[1][number];
+
+const PHONE = pc({ id: 'dev_phone', kind: 'phone', caps: {} });
 
 test('the row follows the app\'s message, off by default, and ignores anything malformed', () => {
   const fresh = state();
@@ -34,6 +36,7 @@ test('the row follows the app\'s message, off by default, and ignores anything m
 test('the question before the first time says what is fetched, what stays and what it is called; nothing is fetched twice', () => {
   const first = phonePcQuestion(state()).body;
   assert.match(first, /45 MB/); assert.match(first, /120 MB/); assert.match(first, /Galaxy S23 \(Linux\)/); assert.match(first, /battery/);
+  assert.match(first, /also for your other companies/, 'an agent\'s shell is no wall between them');
   assert.doesNotMatch(phonePcQuestion(state({ installed: true })).body, /MB/);
 });
 
@@ -49,6 +52,7 @@ test('every state has its words, a failure says what helps', () => {
   assert.equal(hint({ on: true, state: 'failed', why: 'space', needed: 350 * 1024 * 1024, free: 120 * 1024 * 1024 }), 'Not enough free space: it needs 350 MB, 120 MB are free. Free some, then try again.');
   assert.equal(hint({ on: true, state: 'failed', why: 'join', detail: 'This code was used already.' }), 'It could not join this company: This code was used already. Try again.');
   for (const why of ['offline', 'download', 'packages', 'code', 'join', 'ended', 'other']) assert.match(hint({ on: true, state: 'failed', why }), /[Tt]ry again( in a few minutes)?\.$/, why);
+  assert.match(hint({ on: true, state: 'failed', why: 'ended' }), /again and again/);
   assert.match(hint({ joined: true }), /files stay/);
   assert.match(hint({ here: false }), /another of your companies/);
   assert.match(hint({ available: false }), /64-bit/);
@@ -65,15 +69,16 @@ test('the words match what the app can say', () => { // the Java names are the a
 
 test('removed on another device: seen once it had joined and the list is here, never while it joins or without a list', () => {
   const joined = { on: true, state: 'on', joined: true, phone: 'dev_phone' };
-  assert.equal(removedElsewhere(state(joined), [pc()]), false);
-  assert.equal(removedElsewhere(state(joined), []), true);
-  assert.equal(removedElsewhere(state(joined), [pc({ status: 'revoked' })]), true);
-  assert.equal(removedElsewhere(state(joined), [pc({ caps: { onPhone: 'dev_other' } })]), true, 'another phone\'s PC is not this one');
+  assert.equal(removedElsewhere(state(joined), [PHONE, pc()]), false);
+  assert.equal(removedElsewhere(state(joined), [PHONE]), true);
+  assert.equal(removedElsewhere(state(joined), [PHONE, pc({ status: 'revoked' })]), true);
+  assert.equal(removedElsewhere(state(joined), [PHONE, pc({ caps: { onPhone: 'dev_other' } })]), true, 'another phone\'s PC is not this one');
+  assert.equal(removedElsewhere(state(joined), [PHONE, pc({ user: 2 })]), true, 'nor is another person\'s that only says so');
   assert.equal(removedElsewhere(state(joined), undefined), false, 'no PC answers this page');
   assert.equal(removedElsewhere(state({ ...joined, state: 'joining' }), []), false);
   assert.equal(removedElsewhere(state({ ...joined, joined: false }), []), false);
   assert.equal(removedElsewhere(state({ ...joined, here: false }), []), false, 'the list is another company\'s');
-  assert.equal(phonePcDevice(state(joined), [pc({ id: 'dev_a', caps: {} }), pc()])?.id, 'dev_pc');
+  assert.equal(phonePcDevice(state(joined), [PHONE, pc({ id: 'dev_a', caps: {} }), pc()])?.id, 'dev_pc');
 });
 
 test('the goodbye says that its files go, and when its entry stays', () => {

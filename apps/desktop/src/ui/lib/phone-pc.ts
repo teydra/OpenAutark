@@ -81,11 +81,12 @@ export const stopPhonePc = (): boolean => sendNative({ t: 'phonePc', on: false }
 export const removePhonePc = (): boolean => sendNative({ t: 'phonePc', remove: true });
 export const showPhonePcLicences = (): boolean => sendNative({ t: 'phonePc', licences: true });
 
-type Listed = Pick<Device, 'id' | 'kind' | 'status' | 'caps'>;
+type Listed = Pick<Device, 'id' | 'kind' | 'status' | 'caps' | 'user'>;
 
-/** Its entry in the devices list. */
+/** Its entry in the devices list. A PC says itself on which phone it is, so it counts only as the same person's (rpc/handlers/devices.ts asks the same). */
 export function phonePcDevice<T extends Listed>(state: PhonePcState, devices: readonly T[]): T | undefined {
-  return state.phone ? devices.find((device) => device.kind === 'pc' && device.status !== 'revoked' && device.caps.onPhone === state.phone) : undefined;
+  const phone = devices.find((device) => device.id === state.phone);
+  return state.phone ? devices.find((device) => device.kind === 'pc' && device.status !== 'revoked' && device.caps.onPhone === state.phone && (!phone || device.user === phone.user)) : undefined;
 }
 
 /** It had joined, and the company's list (`devices`; undefined while it is not here) no longer has it: someone removed it on another device. */
@@ -105,6 +106,7 @@ function failure(state: PhonePcState): string {
     case 'packages': return 'Its programs could not be installed. Try again in a few minutes.';
     case 'code': return 'Joining was interrupted. Try again.';
     case 'join': return `It could not join this company${state.detail ? `: ${state.detail.replace(/[.\s]+$/, '')}` : ''}. Try again.`;
+    case 'ended': return 'It stopped again and again. Try again.';
     default: return `It stopped${state.detail ? `: ${state.detail.replace(/[.\s]+$/, '')}` : ''}. Try again.`;
   }
 }
@@ -137,8 +139,14 @@ export function phonePcQuestion(state: PhonePcState): { title: string; body: str
   const cost = state.installed ? 'Its Linux is on this phone already.' : `The app downloads about ${state.fetchMb} MB and keeps ${state.keepMb} MB on this phone.`;
   return {
     title: 'Use this phone as a PC?',
-    body: `${cost} It joins this company as “${state.name}”, and agents can run commands and keep files in its Linux. While they work it uses more battery.`,
+    body: `${cost} It joins this company as “${state.name}”, and agents can run commands and keep files in its Linux. Their commands run with the app’s own rights: they can reach what Autark keeps on this phone, also for your other companies. While they work it uses more battery.`,
   };
+}
+
+/** It is on this phone and may be the PC of that company: `open` is the company on the screen, the only one the app names it for. */
+export function phonePcMayGo(open: boolean): boolean {
+  const state = usePhonePc();
+  return Boolean(state && (state.installed || state.joined) && state.here === open);
 }
 
 /** The question before it goes. `stays`: its entry in the devices list will still be there, because nobody here can remove it. */
