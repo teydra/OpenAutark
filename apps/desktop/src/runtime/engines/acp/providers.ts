@@ -55,6 +55,7 @@ import type { CliId, Executable, ExecutableFinder } from '../../accounts/executa
 import { runCli } from '../../accounts/cli.ts';
 import { childEnv } from '../codex/server.ts';
 import { AcpProcess, type AcpLaunch } from './process.ts';
+import { quotaReader } from './quota.ts';
 import { isAuthError, type AuthMethod } from './protocol.ts';
 import { HUB_SERVER, isRecord, str } from '../shared.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -242,6 +243,8 @@ export class AcpLaunches {
     const prompt = await this.systemPrompt(spec);
     if (spec.env || Object.keys(home).length || Object.keys(prompt).length) launch.env = { ...spec.env, ...prompt, ...home };
     if (spec.silentAuth) launch.silentAuth = spec.silentAuth;
+    const quota = quotaReader(spec.provider, exe, { supervisor: this.deps.supervisor, cwd: this.deps.cwd, env: childEnv(this.deps.env ?? process.env, launch.env ?? {}) });
+    if (quota) launch.quota = quota;
     return launch;
   }
 

@@ -13,7 +13,10 @@ import { locale, relative, relativeDay, resetTime, time } from './format.ts';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-const WINDOW_LABELS: Record<string, string> = { '5h': '5-hour limit', weekly: 'Weekly', '1d': 'Daily' };
+const WINDOW_LABELS: Record<string, string> = {
+  '5h': '5-hour limit', weekly: 'Weekly', '1d': 'Daily',
+  '5h-claude-and-gpt': '5-hour limit · Claude and GPT', 'weekly-claude-and-gpt': 'Weekly · Claude and GPT', // 2.1.118: Antigravity's second quota
+};
 const dayTimeFmt = new Intl.DateTimeFormat(locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 
 /** "5-hour limit", "Weekly", "Weekly · Opus"; any other window keeps its runtime name. */

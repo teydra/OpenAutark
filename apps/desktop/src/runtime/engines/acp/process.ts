@@ -14,6 +14,7 @@ import { AcpConnection, AcpRpcError, METHOD_NOT_FOUND, initialize, type AgentInf
 import { parseConfig, type SessionConfig } from './config.ts';
 import { idleShutdown, isRecord, str } from '../shared.ts';
 import type { IdleStop } from '../../../shared/flow/lazy.ts';
+import type { AccountLimits } from '../../../shared/model/providers.ts';
 
 /** How to start one account's agent (the provider table, PR8, supplies it). */
 export interface AcpLaunch {
@@ -27,6 +28,8 @@ export interface AcpLaunch {
    * session/new without it. Without such a method (not signed in) nothing happens and session/new asks for the sign-in.
    */
   silentAuth?: RegExp;
+  /** 2.1.118: reads what is left of the plan with the CLI's own command (quota.ts); absent where it has none. */
+  quota?: () => Promise<AccountLimits | undefined>;
 }
 
 /** #28: how long the authenticate of a saved sign-in may take (it refreshes a token at most). */

@@ -1,5 +1,5 @@
 // Usage-limit normalizers (ported 1:1 in behaviour from legacy usage.cjs) into AccountLimits.
-// Owns: validation of provider limit payloads (Codex rateLimits*, Claude get_usage / rate_limit_event),
+// Owns: validation of provider limit payloads (Codex rateLimits*, Claude get_usage / rate_limit_event, Antigravity's usage),
 // naming of windows ("5h", "weekly", "weekly-opus" …) and which model a suffixed window binds;
 // B-044: Codex banked resets (`rateLimitResetCredits` of account/rateLimits/read, codex-cli 0.162 schema);
 // a count-only reading keeps the stored credit details while they still match its count (mergeLimits).
@@ -112,6 +112,41 @@ export function normalizeClaudeUsage(value: unknown, now: number): { limits?: Ac
   }
   const plan = typeof value.subscription_type === 'string' && ['pro', 'max', 'ultra', 'team', 'enterprise'].includes(value.subscription_type) ? value.subscription_type : undefined;
   return { limits: windows.length ? { windows, readAt: now, ...scopeEvidence(windows, now) } : undefined, plan };
+}
+
+/** `window` of an Antigravity quota bucket in minutes; undefined for one we do not know. */
+function antigravityMinutes(window: unknown): number | undefined {
+  if (window === 'weekly') return 10080;
+  if (window === 'daily') return 1440;
+  const [, count, unit] = (typeof window === 'string' && /^(\d{1,3})([hd])$/.exec(window)) || [];
+  return Number(count) > 0 ? Number(count) * (unit === 'h' ? 60 : 1440) : undefined;
+}
+
+/**
+ * Antigravity's `agy usage --json` (2.1.118; no published schema – the shape recorded from 1.5.25 and 1.5.29):
+ * `{command:{name:'usage', data:{groups:[{name:'Gemini Models', buckets:[{window:'weekly'|'5h', remaining_fraction?: 0..1,
+ * reset_time?: ISO}]}, {name:'Claude and GPT models', …}]}}}`. Google counts its own models and the others apart: the Gemini
+ * group (else the only one) is the plan's "5h" and "weekly", another group's windows carry its name ("weekly-claude-and-gpt").
+ * A bucket without a share (the CLI leaves it out when it does not know it) is no window, a plan without buckets no reading.
+ */
+export function normalizeAntigravityUsage(value: unknown, now: number): AccountLimits | undefined {
+  const command = isRecord(value) && isRecord(value.command) ? value.command : {};
+  const data = command.name === 'usage' && isRecord(command.data) ? command.data : {};
+  const groups = (Array.isArray(data.groups) ? data.groups : []).slice(0, 10).filter(isRecord);
+  const windows = new Map<string, LimitWindow>();
+  for (const group of groups) {
+    const label = cleanLabel(group.name)?.replace(/-models?$/, '');
+    const suffix = groups.length === 1 || label === 'gemini' ? undefined : label;
+    if (groups.length > 1 && !label) continue; // whose share it is, is not said
+    for (const bucket of (Array.isArray(group.buckets) ? group.buckets : []).slice(0, 10).filter(isRecord)) {
+      const left = bucket.remaining_fraction, minutes = antigravityMinutes(bucket.window);
+      if (minutes === undefined || typeof left !== 'number' || !(left >= 0 && left <= 1)) continue;
+      const reset = typeof bucket.reset_time === 'string' ? Date.parse(bucket.reset_time) : NaN;
+      const name = windowName(minutes, suffix);
+      if (!windows.has(name)) windows.set(name, { name, windowMinutes: minutes, usedPercent: Math.round((1 - left) * 10_000) / 100, ...(reset > 0 ? { resetsAt: reset } : {}) });
+    }
+  }
+  return windows.size ? { windows: [...windows.values()], readAt: now } : undefined;
 }
 
 /** 30.11.2026: how long a report of extra usage holds when the event names no reset (the shortest plan window). */
