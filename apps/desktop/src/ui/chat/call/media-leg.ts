@@ -15,7 +15,7 @@
 import { effect } from '@preact/signals';
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
 import { LAST_WORDS_MS, VOICE_ENDED, VOICE_RENEW } from '../../../shared/model/call-live.ts';
-import { CUT_MAX_MS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK, type PlaybackEvent } from '../../../shared/model/call-voice-keys.ts';
+import { ARRIVAL, CUT_MAX_MS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK, type PlaybackEvent } from '../../../shared/model/call-voice-keys.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import type { LiveCall } from '../../../shared/model/call.ts';
 import type { rpc } from '../../lib/rpc.ts';
@@ -52,14 +52,14 @@ export interface LegPeer {
   setLocalDescription(description: { type: string; sdp?: string }): Promise<void>;
   setRemoteDescription(description: { type: 'answer'; sdp: string }): Promise<void>;
   /** What the connection counts (playback.ts reads the samples played); absent: nothing is judged. */
-  getStats?(): Promise<{ forEach(fn: (one: { type?: string; kind?: string; totalSamplesReceived?: number }) => void): void }>;
+  getStats?(): Promise<{ forEach(fn: (one: { type?: string; kind?: string; totalSamplesReceived?: number; totalAudioEnergy?: number }) => void): void }>;
   close(): void;
 }
 
 export interface LegChannel { readonly readyState: string; send(data: string): void; close(): void }
 
 /** The audio element the voice plays on. */
-export interface LegAudio { srcObject: MediaStream | null; muted: boolean; autoplay: boolean; readonly paused?: boolean; readonly error?: unknown; play(): Promise<void>; pause(): void; setSinkId?(id: string): Promise<void> }
+export interface LegAudio { srcObject: MediaStream | null; muted: boolean; autoplay: boolean; readonly paused?: boolean; readonly error?: unknown; readonly volume?: number; play(): Promise<void>; pause(): void; setSinkId?(id: string): Promise<void> }
 
 /** Reads a stream's level 0..1 (an AnalyserNode on the tap's output, or a test's fake). */
 export { analyserMeter, METER_MS } from './speaking.ts';
@@ -135,6 +135,7 @@ export class MediaLeg {
         if (still) deps.phone?.mend('still');
       },
       repair: (step) => { void this.replay(step); },
+      counts: () => this.tell({ type: ARRIVAL }),
     });
   }
 
@@ -340,7 +341,14 @@ export class MediaLeg {
     if (one.type === VOICE_ENDED) { this.end(typeof one.reason === 'string' ? one.reason : fallbackLine('ended')); return; }
     // the runtime found the shared voice mute: offer again (a mouth is never renewed – the runtime closes it)
     if (one.type === VOICE_RENEW) { if (!agentId) void this.renew(); return; }
+    if (one.type === ARRIVAL) { void this.arrival(); return; }
     if (this.channel?.readyState === 'open') { try { this.channel.send(JSON.stringify(event)); } catch { /* closed */ } }
+  }
+
+  /** The runtime asks whether the last answer had sound here (ARRIVAL). */
+  private async arrival(): Promise<void> {
+    const ms = this.pc && this.audio && this.connected && !this.cut && !this.renewing ? await this.playback.arrived(this.pc, this.audio) : undefined;
+    if (ms !== undefined && !this.closed) this.tell({ type: ARRIVAL, ms: Math.round(ms) });
   }
 
   private mute(on: boolean): void {

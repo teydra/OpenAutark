@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { TAKEN_OVER, type LiveCall } from '../../../src/shared/model/call.ts';
 import { AUDIO_KEY, audioChoice, inputConstraints, rememberAudio, type ChoiceStore } from '../../../src/ui/chat/call/audio-devices.ts';
 import { VOICE_ENDED, VOICE_RENEW } from '../../../src/shared/model/call-live.ts';
-import { CUT_MAX_MS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
+import { ARRIVAL, CUT_MAX_MS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
 import { playMeter } from '../../../src/ui/chat/call/levels.ts';
 import { MediaLeg, type LegAudio, type LegChannel, type LegPeer, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import type { PhoneSound } from '../../../src/ui/chat/call/phone-sound.ts';
@@ -58,11 +58,13 @@ class FakePeer implements LegPeer {
   }
   /** The voice's samples the output took; unset: this browser does not count them. */
   samples?: number;
-  async getStats() { return this.samples === undefined ? [] : [{ type: 'transport' }, { type: 'inbound-rtp', kind: 'audio', totalSamplesReceived: this.samples }]; }
+  /** The energy of what arrived; unset: not counted. */
+  energy?: number;
+  async getStats() { return this.samples === undefined ? [] : [{ type: 'transport' }, { type: 'inbound-rtp', kind: 'audio', totalSamplesReceived: this.samples, ...(this.energy === undefined ? {} : { totalAudioEnergy: this.energy }) }]; }
   close() { this.closed = true; }
   state(next: string) { this.connectionState = next; this.onconnectionstatechange?.(); }
 }
-class FakeAudio implements LegAudio { srcObject: MediaStream | null = null; muted = false; autoplay = false; played = 0; paused = false; error: unknown = null; sink?: string; async play() { this.played++; this.paused = false; } pause() { this.paused = true; } async setSinkId(id: string) { this.sink = id; } }
+class FakeAudio implements LegAudio { srcObject: MediaStream | null = null; volume = 1; muted = false; autoplay = false; played = 0; paused = false; error: unknown = null; sink?: string; async play() { this.played++; this.paused = false; } pause() { this.paused = true; } async setSinkId(id: string) { this.sink = id; } }
 
 function harness(options: { answer?: () => Promise<{ sdp: string }>; transport?: 'webrtc' | 'socket'; phone?: PhoneSound } = {}) {
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -722,6 +724,40 @@ test('playback: on a phone its app takes the sound back when the voice connected
   assert.deepEqual(asked, ['connected', 'still'], 'heard again: nothing to take back');
   s.leg.stop();
   assert.equal(say, undefined);
+});
+
+test('arrival: a leg that counts what arrives offers to say so once, and says how long ago the voice\'s sound last came', async () => {
+  const s = await withSound();
+  const asked = async () => { const before = s.told().length; s.control({ type: ARRIVAL }); await settle(); return s.told().slice(before); };
+  assert.deepEqual(await asked(), [], 'this browser does not count it');
+  s.peers[0].energy = 0;
+  await s.look(true);
+  await s.look(true);
+  assert.deepEqual(s.told(), [], 'no sound yet: the count may not work in this browser');
+  s.peers[0].energy = 0.002; // speech
+  await s.look(true);
+  s.peers[0].energy += 0.002;
+  await s.look(true);
+  assert.deepEqual(s.told(), [{ type: ARRIVAL }], 'said once');
+  s.peers[0].energy += 0.000_001; // a hiss
+  await s.look(true);
+  await s.look(true);
+  assert.deepEqual(await asked(), [{ type: ARRIVAL, ms: 2 * LOOK_MS }]);
+  s.peers[0].energy += 0.002;
+  s.h.clock.now += 500;
+  assert.deepEqual(await asked(), [{ type: ARRIVAL, ms: 0 }], 'what came since the last look counts too');
+  s.audios[0].volume = 0;
+  assert.deepEqual(await asked(), [], 'turned down here: the energy says nothing');
+  s.audios[0].volume = 1;
+  s.control({ type: OUTPUT_CUT, on: true });
+  assert.deepEqual(await asked(), [], 'cut here: nothing to say');
+  s.control({ type: OUTPUT_CUT, on: false });
+  await s.look(false);
+  await s.look(false);
+  assert.equal(s.told().at(-1)?.type, PLAYBACK);
+  assert.deepEqual(await asked(), [], 'it stands still here: that is said already');
+  assert.deepEqual(s.h.peer.channels[0].channel.sent, [], 'the question never reaches the provider');
+  s.leg.stop();
 });
 
 test('playback: a mouth nobody hears goes, and the runtime lets the shared voice speak for its agent', async () => {

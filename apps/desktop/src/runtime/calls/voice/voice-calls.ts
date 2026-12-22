@@ -28,7 +28,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { StopSignal } from '../../../shared/flow/pending.ts';
-import { MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type MouthControl, type VoiceMouth, type AudioSource, type LiveVoiceConfig, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceEngineId, type VoiceEngineOffer } from '../../../shared/model/call-live.ts';
+import { ARRIVAL, MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type MouthControl, type VoiceMouth, type AudioSource, type LiveVoiceConfig, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceEngineId, type VoiceEngineOffer } from '../../../shared/model/call-live.ts';
 import { AUDIO_PORT_LEG } from '../../../shared/model/call.ts';
 import { PERSON_CAN_ACT } from '../../../shared/model/voice-line.ts';
 import type { Message } from '../../../shared/model/chat.ts';
@@ -42,6 +42,7 @@ import { CallLimits, type MeetingSeat } from './call-limits.ts';
 import { afterLastWords } from './last-words.ts';
 import { guardOutside, outsideRequest, ownerName } from './outside-leg.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
+import { answerBegins, answerEnds, neverArrived } from './arrival.ts';
 import { autoEngine, expectedLive, firstThatOpens, mouthOrder, tryOrder, type EngineCandidate } from './engine-choice.ts';
 import { liveVoice } from './live-voices.ts';
 import { cutsLeg, engineFor, type EngineLegs } from './voice-engines.ts';
@@ -205,8 +206,15 @@ export class VoiceCalls {
         continue;
       }
       if (event.type === PLAYBACK) quiet(() => this.s.log.warn('call voice playback', { callId, still: event.still === true, ms: Number(event.ms) || 0, by: String(event.by ?? '').slice(0, 20) }), undefined);
-      held.session?.feed?.(event);
+      if (event.type === ARRIVAL) this.arrived(held, event.ms); else held.session?.feed?.(event);
     }
+  }
+
+  /** The device's word on the last answer (arrival.ts): it had no sound there – the voice renews as a mute one does. */
+  private arrived(held: Held, ms: unknown): void {
+    if (!neverArrived(held, ms, this.s.clock.now())) return;
+    quiet(() => this.s.log.warn('call voice without sound', { callId: held.callId, ms }), undefined);
+    this.mute(held, held.gen);
   }
 
   /** The call ended (or its voice did, with `reason`): every session of it closes, the hub lets go of them and the listeners hear it. */
@@ -338,6 +346,8 @@ export class VoiceCalls {
     const to = <K extends keyof LiveVoiceEvents>(name: K) => ((...args: unknown[]) => {
       if (!live()) return undefined;
       if (name === 'answerStarted' || name === 'said') answered(held, this.timers);
+      if (name === 'answerStarted') answerBegins(held, this.s.clock.now());
+      if (name === 'said') answerEnds(held, String(args[0]), (args[1] as { heardChars?: number } | undefined)?.heardChars === undefined, this.timers, () => this.control(held, { type: ARRIVAL }));
       if (name === 'heard' || name === 'heardPartial') args = [args[0], held.source]; // the leg knows where its audio came from
       if (name === 'heard' || (name === 'said' && held.seat)) held.heard?.(); // in a meeting what it says itself counts too
       // what someone else on the line asks is no hand-over of the person's: said as theirs, and never "now"

@@ -24,6 +24,11 @@ export const CUT_MAX_MS = 15_000;
 export const PLAYBACK = 'autark.playback';
 /** The shape of the PLAYBACK event, inside calls.voiceEvents: `ms` it stood still, `by` what brought it back (for the log). */
 export interface PlaybackEvent { type: typeof PLAYBACK; still: boolean; ms?: number; by?: string }
+/**
+ * Did an answer have any sound on the device? calls.voiceEvents from the media leg without `ms`: it counts the sound and can be
+ * asked. calls.voiceControl to it: an answer ended, say it. calls.voiceEvents with `ms`: the last sound was that long ago.
+ */
+export const ARRIVAL = 'autark.voice_arrival';
 /** calls.voiceEvents event: how the phone's own sound stands during the call (its app's 'call.sound'), for the PC's log alone. */
 export const PHONE_SOUND = 'autark.phone_sound';
 /** What a PHONE_SOUND event may say, all short words: what else is in it is dropped. */
