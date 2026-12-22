@@ -32,7 +32,11 @@ jobs:
     # macOS minutes count tenfold: a push runs this job only when its head commit message says [macos]; workflow_dispatch always runs it.
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]')
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
     defaults:
       run:
         working-directory: apps/ios
@@ -126,116 +130,47 @@ jobs:
           xcrun simctl io "$UDID" screenshot "$SHOTS/01-release-connect-cold.png"
           xcrun simctl terminate "$UDID" com.teydralab.autark
 
-      - name: Test (XCTest on the Simulator)
-        env:
-          TEST_RUNNER_AUTARK_SNAPSHOT_DIR: ${{ github.workspace }}/screens
+      - name: Hunt the stall
         run: |
-          set -o pipefail
-          mkdir -p "$GITHUB_WORKSPACE/screens"
-          xcodebuild test \
-            -project Autark.xcodeproj -scheme Autark -configuration "$IOS_CONFIGURATION" \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath "$RUNNER_TEMP/dd" \
-            -resultBundlePath "$RUNNER_TEMP/Autark.xcresult" \
-            -only-testing:AutarkTests/LiveRenderTests -only-testing:AutarkTests/LiveTests \
-            -only-testing:AutarkTests/StoreVoicePolicyTests -only-testing:AutarkTests/UiUpdateTests \
-            -only-testing:AutarkTests/AppModelTests -only-testing:AutarkTests/PageBridgeTests -only-testing:AutarkTests/NotifierTests \
-            -only-testing:AutarkTests/LockScreenIntentTests -only-testing:AutarkTests/PhoneSignInTests \
-            CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES \
-            2>&1 | tee "$RUNNER_TEMP/test.log" | xcbeautify --renderer github-actions
-
-      - name: Count the tests
-        if: always()
-        run: |
-          {
-            echo "### iOS Simulator tests"
-            grep -E "Executed [0-9]+ tests" "$RUNNER_TEMP/test.log" | tail -1 || echo "no test summary line found"
-            echo
-            echo "Suites:"
-            grep -E "Test Suite '.*' (passed|failed)" "$RUNNER_TEMP/test.log" | sed -E "s/ at [0-9-]+ [0-9:.]+//" | sort -u | head -60
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Show the embedded extensions (widgets, share)
-        run: |
-          APP="$RUNNER_TEMP/dd/Build/Products/${IOS_CONFIGURATION}-iphonesimulator/Autark.app"
-          ls -la "$APP/PlugIns" || echo "no PlugIns folder"
-          for ext in "$APP"/PlugIns/*.appex; do echo "== $ext"; plutil -p "$ext/Info.plist" | grep -E "CFBundleIdentifier|NSExtensionPointIdentifier|MinimumOSVersion" || true; done
-
-      - name: Start the app and take screenshots of the connect screens
-        if: env.IOS_CONFIGURATION == 'Debug'
-        run: |
-          APP="$RUNNER_TEMP/dd/Build/Products/${IOS_CONFIGURATION}-iphonesimulator/Autark.app"
           UDID="${{ steps.sim.outputs.udid }}"
-          SHOTS="$GITHUB_WORKSPACE/screens"
-          mkdir -p "$SHOTS"
-          xcrun simctl ui "$UDID" appearance light || true
-          xcrun simctl uninstall "$UDID" com.teydralab.autark || true
-          xcrun simctl install "$UDID" "$APP"
-          # wave 2: the Live Activity in the real simulator, before anything asks for a permission. The app shows a sample
-          # (-AutarkLiveDemo), Settings comes to the front (the Dynamic Island shows the compact view), the device locks
-          # (Simulator's Device > Lock, Cmd-L, by UI scripting) and unlocks with Home (Cmd-Shift-H; no passcode). Run 44942711486:
-          # the first Cmd-L of a run once brought up Siri instead of the lock, and two activities ("two") showed only one in the
-          # island – so the minimal and the expanded island (a long press) are only in the rendered pictures of LiveRenderTests.
-          lock() { osascript -e 'tell application "Simulator" to activate' -e 'delay 1' -e 'tell application "System Events" to keystroke "l" using command down' || echo "UI scripting refused"; sleep 4; }
-          home() { osascript -e 'tell application "Simulator" to activate' -e 'delay 1' -e 'tell application "System Events" to keystroke "h" using {command down, shift down}' || echo "UI scripting refused"; sleep 3; }
-          live() { xcrun simctl terminate "$UDID" com.teydralab.autark || true; xcrun simctl launch "$UDID" com.teydralab.autark -AutarkLiveDemo "$1"; sleep 6; xcrun simctl launch "$UDID" com.apple.Preferences || true; sleep 4; }
-          live buttons
-          xcrun simctl io "$UDID" screenshot "$SHOTS/w2-sim-01-island-compact-asking.png"
-          lock
-          xcrun simctl io "$UDID" screenshot "$SHOTS/w2-sim-02-lock-own-buttons.png"
-          home
-          live working
-          xcrun simctl io "$UDID" screenshot "$SHOTS/w2-sim-03-island-compact-working.png"
-          lock
-          xcrun simctl io "$UDID" screenshot "$SHOTS/w2-sim-04-lock-working.png"
-          home
-          xcrun simctl terminate "$UDID" com.apple.Preferences || true
-          xcrun simctl launch "$UDID" com.teydralab.autark
-          sleep 6
-          xcrun simctl io "$UDID" screenshot "$SHOTS/01-connect-light.png"
-          xcrun simctl terminate "$UDID" com.teydralab.autark || true
-          xcrun simctl launch "$UDID" com.teydralab.autark -AutarkScreen code -AutarkPrefill 482913071
-          sleep 5
-          xcrun simctl io "$UDID" screenshot "$SHOTS/02-code-light.png"
-          xcrun simctl terminate "$UDID" com.teydralab.autark || true
-          xcrun simctl launch "$UDID" com.teydralab.autark -AutarkScreen scan
-          sleep 4
-          xcrun simctl io "$UDID" screenshot "$SHOTS/03-scan-simulator-has-no-camera.png"
-          xcrun simctl terminate "$UDID" com.teydralab.autark || true
-          xcrun simctl ui "$UDID" appearance dark
-          xcrun simctl launch "$UDID" com.teydralab.autark
-          sleep 5
-          xcrun simctl io "$UDID" screenshot "$SHOTS/04-connect-dark.png"
-          xcrun simctl terminate "$UDID" com.teydralab.autark || true
-          xcrun simctl ui "$UDID" appearance light || true
-          ls -la "$SHOTS"
+          OUT="$RUNNER_TEMP/hunt"; mkdir -p "$OUT/samples"
+          xcodebuild build-for-testing -project Autark.xcodeproj -scheme Autark -configuration "$IOS_CONFIGURATION" \
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES > "$OUT/build.log" 2>&1 || { tail -40 "$OUT/build.log"; exit 1; }
+          printf '%s\n' 'import time, datetime' 'last = time.time()' 'while True:' '    time.sleep(0.5)' '    now = time.time()' '    if now - last > 2: print(datetime.datetime.utcnow().isoformat(), "the host stood still for %.1f s" % (now - last), flush=True)' '    last = now' > "$OUT/beat.py"
+          python3 "$OUT/beat.py" > "$OUT/heartbeat.log" 2>&1 &
+          BEAT=$!
+          ( while true; do
+              PID=$(pgrep -x Autark | head -1)
+              if [ -n "$PID" ]; then
+                F="$OUT/samples/$(date -u +%H%M%S)"
+                sudo sample "$PID" 1 20 -mayDie -file "$F.raw" > /dev/null 2>&1
+                head -c 60000 "$F.raw" > "$F.txt" 2>/dev/null
+                sudo rm -f "$F.raw"
+                sleep 1
+              else sleep 0.3; fi
+            done ) &
+          SAMP=$!
+          for round in 1 2 3 4 5 6 7 8; do
+            xcrun simctl shutdown "$UDID" || true
+            xcrun simctl erase "$UDID" || true
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" -b > /dev/null
+            RC=0
+            xcodebuild test-without-building -project Autark.xcodeproj -scheme Autark -configuration "$IOS_CONFIGURATION" \
+              -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" -only-testing:AutarkTests/AppModelTests > "$OUT/round-$round.log" 2>&1 || RC=$?
+            echo "HUNT round $round exit $RC, load $(uptime | sed 's/.*averages*: //')"
+            grep -E "Test Case .*(passed|failed) \(|AppModelTests.swift:[0-9]+: error" "$OUT/round-$round.log" | sed -E "s/.*AppModelTests (test[A-Za-z]+)\]' (passed|failed) \(([0-9.]+) seconds.*/HUNT   \3 \2 \1/" || true
+          done
+          kill $BEAT $SAMP || true
+          echo "HUNT heartbeat:"; cat "$OUT/heartbeat.log"
+          (cd "$RUNNER_TEMP" && zip -qr hunt.zip hunt)
 
-      - name: Upload screenshots
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: ios-screenshots
-          path: screens/*.png
-          if-no-files-found: warn
-          retention-days: 1
-
-      - name: Zip the result bundle
-        if: always()
-        run: |
-          cd "$RUNNER_TEMP"
-          if [ -d Autark.xcresult ]; then zip -qr "$GITHUB_WORKSPACE/Autark.xcresult.zip" Autark.xcresult; fi
-
-      - name: Upload logs and result bundle
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ios-test-logs
-          path: |
-            ${{ runner.temp }}/build.log
-            ${{ runner.temp }}/test.log
-            Autark.xcresult.zip
-          if-no-files-found: warn
-          retention-days: 1
+          name: hunt-${{ matrix.n }}
+          path: ${{ runner.temp }}/hunt.zip
+          if-no-files-found: ignore
 
   # Signing and TestFlight: not here. .github/workflows/testflight.yml signs manually with an existing certificate and the three
   # App Store profiles, changes nothing at Apple and uploads; it runs only when started by hand. Steps and secrets: apps/ios/SIGNING.md.

@@ -376,3 +376,4 @@ Developer). Keine Artefakte. Die einmalige Einrichtung durch Menschen (Vereinbar
 Profile, Schlüssel, Secrets) steht in **[SIGNING.md](SIGNING.md)**, mit Quellen und den Punkten, die erst der erste echte Lauf belegt.
 Noch offen für den App Store: Associated Domains (`applinks:openautark.com`), App-Store-Datenschutzangaben (Kamera, Mikrofon).
 Das App-Symbol ist das Autark-Zeichen (`apps/website/public/img/brand/autark-app-icon-1024.png`, die Ecken mit der Kachelfarbe gefüllt: App-Store-Symbole haben keinen Alphakanal).
+
