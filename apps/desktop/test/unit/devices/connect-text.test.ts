@@ -3,16 +3,18 @@
 // sent; the ID rows' hint with the meeting server's state; what this device's own request shows in each state (the
 // 4-digit code only while it waits and once there is one; no name field anywhere); the words of a device
 // asking here ("as Anna's device" / "as a device of the company", "waits on Tower"); and a device row's hint (an
-// employee's PC names its person, a PC that said goodbye says what it does). No text names one device "the PC".
+// employee's PC names its person, a PC that said goodbye says what it does). A synced folder's words: each copy, the whole, a conflict's choices.
+// No text names one device "the PC".
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  acceptDeviceLine, awayText, codeDigits, deviceHint, groupDigits, idHint, incomingWords, inviteHint, joinCodeHint, joinLine, readCode, typedCode,
+  acceptDeviceLine, awayText, codeDigits, deviceHint, folderHint, groupDigits, idHint, incomingWords, inviteHint, joinCodeHint, joinLine, keepWords, memberNote, memberState, moreConflicts, readCode, typedCode, versionsHint,
   COMPANY_ID_HINT, ENTER_CODE_HINT, JOIN_MADE_HINT, MY_ID_HINT, UPDATE_BACK_MS,
 } from '../../../src/ui/settings/connect-text.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
+import type { FolderMember, FolderVersion } from '../../../src/shared/model/folders.ts';
 import { luhnDigit, type InviteView, type RemoteIncoming, type RemoteOutgoing } from '../../../src/shared/model/remote.ts';
 
 const CODE = `48291307${luhnDigit('48291307')}`; // a valid code: eight digits and their check digit
@@ -165,4 +167,52 @@ test('device hints after a goodbye: app closed, updating (and not back), signed 
   assert.equal(deviceHint({ ...base, away: { reason: 'session-end', at } }, () => undefined, time, at), 'PC · Signed out or shut down · 14:02');
   assert.equal(deviceHint({ ...base, status: 'online', away: { reason: 'quit', at } }, () => undefined, time, at), 'PC · Online');
   assert.equal(awayText({ status: 'offline' }, time), '');
+});
+
+const copy = (name: string, extra: Partial<FolderMember> = {}): FolderMember => ({ id: `m_${name}`, device: `dev_${name}`, name, path: `/${name}`, online: true, files: 3, waiting: 0, problems: 0, ...extra });
+
+test("a device's copy of a synced folder in a word or two: up to date only when it is there, works, has read its files and misses none", () => {
+  const says = (extra: Partial<FolderMember>) => { const { dot, text } = memberState(copy('Tower', extra)); return [dot, text]; };
+  assert.deepEqual(says({}), ['online', 'Up to date']);
+  assert.deepEqual(says({ waiting: 1 }), ['connecting', '1 file to come']);
+  assert.deepEqual(says({ waiting: 3, stuck: { files: 1, why: 'The disk is full.' } }), ['connecting', '3 files to come']);
+  assert.deepEqual(says({ waiting: 1, stuck: { files: 1, why: 'The disk is full.' } }), ['pairing', '1 file waits'], 'nothing is on its way');
+  assert.deepEqual(says({ reading: 1200, waiting: 4 }), ['connecting', 'Reading 1200 files']);
+  assert.deepEqual(says({ reading: 0 }), ['connecting', 'Getting ready']);
+  assert.deepEqual(says({ hold: 'It is gone.', waiting: 4 }), ['pairing', 'Paused']);
+  assert.deepEqual(says({ online: false, hold: 'It is gone.', reading: 9, waiting: 4 }), ['offline', 'Offline']);
+});
+
+test('what stands under a copy\'s path: why it rests, what waits for it, what cannot travel; nothing when all is well', () => {
+  assert.deepEqual([memberNote(copy('Tower')), memberNote(copy('Tower', { waiting: 4 }))], ['', '']);
+  assert.equal(memberNote(copy('Tower', { online: false, waiting: 2 })), '2 files wait for it.');
+  assert.equal(memberNote(copy('Tower', { online: false, hold: 'It is not connected.', waiting: 2 })), '2 files wait for it.', '"Offline" says the reason already');
+  assert.equal(memberNote(copy('Tower', { waiting: 1, stuck: { files: 1, why: 'The disk is full.' } })), 'The disk is full.');
+  assert.equal(memberNote(copy('Tower', { waiting: 1, stuck: { files: 1, why: 'The disk is full.' } }), [{ path: 'film.mp4', why: 'The disk is full.' }]), '', 'the file is named below with it');
+  assert.equal(memberNote(copy('Tower', { hold: 'It is gone.', waiting: 1, stuck: { files: 1, why: 'The disk is full.' } })), 'It is gone. 1 file waits for it.');
+  assert.equal(memberNote(copy('Tower', { hold: 'It is gone.', waiting: 1, problems: 1 })), 'It is gone. 1 file waits for it. 1 file cannot be synced from here.');
+});
+
+test('a synced folder in one line: what needs the person first, and up to date only when every device is', () => {
+  const says = (members: FolderMember[], conflictCount = 0) => folderHint({ id: 'f', name: 'Notes', members, conflicts: [], conflictCount, problems: [] });
+  const off = copy('Pixel', { online: false, files: 1 });
+  assert.equal(says([copy('Tower'), copy('Pixel')]), 'Up to date on both devices · 3 files');
+  assert.equal(says([copy('Tower'), copy('Pixel'), copy('Mac', { files: 1 })]), 'Up to date on all 3 devices · 3 files');
+  assert.equal(says([copy('Tower'), off]), 'Pixel offline, catches up later · 3 files');
+  assert.equal(says([copy('Tower', { waiting: 1 }), off]), 'Syncing · 3 files');
+  assert.equal(says([copy('Tower', { hold: 'It is gone.' }), copy('Mac', { waiting: 1 }), off]), 'Paused on Tower · 3 files');
+  const full = copy('Mac', { waiting: 2, stuck: { files: 2, why: 'The disk is full.' } });
+  assert.equal(says([copy('Tower'), full, off]), '2 files wait · 3 files', 'not "Syncing" while nothing moves');
+  assert.equal(says([copy('Tower', { waiting: 1 }), full]), 'Syncing · 3 files');
+  assert.equal(says([copy('Tower', { hold: 'It is gone.' }), off], 2), '2 files to decide · 3 files');
+});
+
+test("a conflict's versions and choices: keep one, delete it, both or all; nothing to keep twice when only one still has the file", () => {
+  const one = (name: string, extra: Partial<FolderVersion> = {}): FolderVersion => ({ keep: `m_${name}`, devices: [name], size: 5, at: 1, ...extra });
+  const gone = one('Pixel', { deleted: true, size: 0 });
+  assert.equal(versionsHint([one('Tower'), gone], (ms) => `t${ms}`, (bytes) => `${bytes} B`), 'Two versions, which one stays? · Tower: 5 B, t1 · Pixel: deleted, t1');
+  assert.deepEqual(keepWords([one('Tower'), one('Pixel')]).map(({ keep, label }) => [keep, label]), [['m_Tower', 'Keep Tower'], ['m_Pixel', 'Keep Pixel'], ['both', 'Keep both']]);
+  assert.deepEqual(keepWords([one('Tower'), one('Pixel'), one('Mac')]).at(-1), { keep: 'both', label: 'Keep all' });
+  assert.deepEqual(keepWords([one('Tower'), gone]).map(({ label }) => label), ['Keep Tower', 'Delete it']);
+  assert.equal(moreConflicts(3), '3 more to decide after these');
 });

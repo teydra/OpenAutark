@@ -1,7 +1,8 @@
 // Owns: the phone's way back from the tunnel to direct (08.12.2026: the owner's S23 fell to the tunnel at 01:22 after a
 // short Wi-Fi drop and stayed there for the night) on a host JVM – DirectAgain's steps; a page on the tunnel moving to a
 // direct channel with no resume and no network change (a real pinned handshake against a loopback stand-in of the PC's
-// /peer/phone, the tunnel closed after, the page told nothing: no reload for a better way to the same PC); and the phone's
+// /peer/phone, the tunnel closed after, the page told nothing: no reload for a better way to the same PC), and a call the PC sends the
+// moment that channel stands, answered (2.1.121: it was lost, and a synced folder stood still for ten minutes); and the phone's
 // own network first in the PC's address list (DirectPipe.nearFirst), so a live LAN address behind six that never answer
 // still wins inside the 1.5 s window.
 // Never: a test against a real PC, Wi-Fi or mobile data (a phone does that).
@@ -140,6 +141,8 @@ public final class DirectAgainTest {
                 @Override public void frame(Map<String, Object> frame) {}
                 @Override public void state(boolean up, String name) { states.add(up + ":" + name); }
             });
+            BlockingQueue<Object> served = new ArrayBlockingQueue<>(4);
+            connection.pageLink().serve("phoneUse.request", (params, reply) -> { served.offer(String.valueOf(params.get("op"))); reply.result(Json.map("ok", true)); });
             connection.settleNow();
             check(connection.used() == tunnel && !tunnel.direct(), "the page rides the tunnel");
             connection.front(false);
@@ -154,6 +157,7 @@ public final class DirectAgainTest {
                 Thread.sleep(300); // anything the loop still tells the page after the move would be here by now
                 check(states.equals(Arrays.asList("false:null", "true:PC A")), "a better way to the same PC says nothing to the page – no reload: " + states);
                 check("ok".equals(seen.poll(5, TimeUnit.SECONDS)), "the PC's LAN listener ran the pinned handshake");
+                check("files".equals(served.poll(2, TimeUnit.SECONDS)), "a call the PC sends the moment the channel stands is served, not lost");
             } finally {
                 connection.stop();
                 DirectAgain.steps = steps;
@@ -161,8 +165,15 @@ public final class DirectAgainTest {
         }
     }
 
-    /** The PC's /peer/phone: hello → signed welcome (protocol 3), auth checked; then it keeps the socket open. */
+    /** pcSideNow, while the phone's thread that dialed is held where Route notes the address: the PC's first call arrives before that thread has the channel. */
     private static String pcSide(FakeWs server, byte[] pcSeed, byte[] pcPub) throws Exception {
+        java.lang.reflect.Field won = Route.class.getDeclaredField("WON");
+        won.setAccessible(true);
+        return pcSideNow(server, pcSeed, pcPub, won.get(null));
+    }
+
+    /** The PC's /peer/phone: hello → signed welcome (protocol 3), auth checked, one call at once; then it keeps the socket open. */
+    private static String pcSideNow(FakeWs server, byte[] pcSeed, byte[] pcPub, Object dialing) throws Exception {
         for (int i = 0; i < 400 && server.last == null; i++) Thread.sleep(25);
         Socket socket = server.last;
         if (socket == null) return "no socket";
@@ -177,9 +188,15 @@ public final class DirectAgainTest {
         byte[][] mine = Crypto.x25519Pair();
         byte[] hash = Crypto.sha256(Crypto.concat(Crypto.utf8("wf-peer-v1"), pub, eph, nonce, pcPub, mine[1]));
         String welcome = Json.write(Json.map("t", "welcome", "v", 1, "p", PeerChannel.PROTOCOL, "id", "dev_a", "pub", Crypto.b64url(pcPub), "eph", Crypto.b64url(mine[1]), "sig", Crypto.b64url(Crypto.sign(pcSeed, Crypto.concat(Crypto.utf8("server"), hash)))));
-        FakeWs.send(socket, 0x1, welcome.getBytes(StandardCharsets.UTF_8));
-        Map<String, Object> auth = Json.object(new String(FakeWs.read(in, op), StandardCharsets.UTF_8));
-        if (!Crypto.verify(pub, Crypto.concat(Crypto.utf8("client"), hash), Crypto.fromB64url(Json.str(auth, "sig")))) return "bad auth";
+        synchronized (dialing) {
+            FakeWs.send(socket, 0x1, welcome.getBytes(StandardCharsets.UTF_8));
+            Map<String, Object> auth = Json.object(new String(FakeWs.read(in, op), StandardCharsets.UTF_8));
+            if (!Crypto.verify(pub, Crypto.concat(Crypto.utf8("client"), hash), Crypto.fromB64url(Json.str(auth, "sig")))) return "bad auth";
+            byte[] toPhone = Arrays.copyOfRange(Crypto.hkdf(Crypto.x25519(mine[0], eph), hash, "wf-peer-v1 keys", 64), 32, 64);
+            byte[] call = Json.write(Json.map("id", 1, "method", "phoneUse.request", "params", Json.map("op", "files"))).getBytes(StandardCharsets.UTF_8);
+            FakeWs.send(socket, 0x2, Crypto.concat(new byte[8], Crypto.seal(toPhone, 0, call)));
+            Thread.sleep(300); // it is there, and the phone's own thread still is not
+        }
         Thread drain = new Thread(() -> { try { for (;;) FakeWs.read(in, new int[1]); } catch (IOException closing) { /* test ends */ } }, "fake-pc-drain");
         drain.setDaemon(true);
         drain.start();
