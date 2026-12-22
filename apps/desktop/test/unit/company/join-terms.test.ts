@@ -17,6 +17,8 @@ async function join(code: (a: Dev) => string, records: Record<string, TermsRecor
   const a = await world.add('Alpha', 'http://10.0.0.1:47812', { terms: book(records).terms });
   const mine = book();
   const b = await world.add('Beta', 'http://10.0.0.2:47812', { setUp: false, terms: mine.terms });
+  a.company.ids(); // worked out from the first time they are asked for
+  await settle();
   await world.ask(b, code(a), name);
   await a.remote.decide(a.remote.state().incoming[0]!.id, true);
   await settle(20);

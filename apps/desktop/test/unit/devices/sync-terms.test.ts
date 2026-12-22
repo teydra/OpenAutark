@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PersonTerms } from '../../../src/runtime/people/terms.ts';
-import { storedTerms, storeTerms } from '../../../src/runtime/root/terms.ts';
+import { storedTerms, storeTerms, TERMS_FILE } from '../../../src/runtime/root/terms.ts';
 import { POSITION_NS } from '../../../src/runtime/devices/sync/position.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { link, makePc, Net, relink, settle, type Pc } from './sync-net.ts';
@@ -77,17 +77,17 @@ test('newer terms win, and of the same terms the first acceptance, whichever arr
 test('after the update a PC asks once for what its older app left out', async () => {
   const net = new Net();
   const [desk, laptop] = ['desk', 'laptop'].map((id) => pcOf(net, id)) as [Pc, Pc];
+  terms(desk).take('human', { version: 1, at: 40 });
   link(desk, laptop);
   await settle();
   // As an app from before the kind left it: the line that arrived was dropped, the position went past it, no mark.
-  laptop.detach();
-  terms(desk).take('human', { version: 1, at: 40 });
-  await settle();
+  rmSync(path.join(laptop.h.services.host.app.dataDir, TERMS_FILE));
+  laptop.h.db.run("DELETE FROM feed WHERE kind = 'terms'");
   const kv = new KvRepo(laptop.h.db);
   const { terms: _asked, ...older } = kv.get<Record<string, unknown>>(POSITION_NS, 'desk')!;
-  kv.set(POSITION_NS, 'desk', { ...older, after: desk.sync.core.feed.get('terms', 'human')!.seq }, 1);
-  assert.equal(terms(laptop).of('human'), undefined);
+  kv.set(POSITION_NS, 'desk', older, 1);
   laptop.restart();
+  assert.equal(terms(laptop).of('human'), undefined);
   relink(net);
   await settle();
   assert.deepEqual(terms(laptop).of('human'), { version: 1, at: 40 });

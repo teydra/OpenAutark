@@ -44,10 +44,12 @@ test('a phone asks for the terms once, before the company, and only when its per
 
   // What the phone's PC says: `answer(method, params)` gives a result, an Error (its message goes out) or 'away' (no socket).
   let answer = () => undefined;
+  let push = () => {}; // an event, as the PC sends one
   const said = [];
   await app.context().routeWebSocket(/\/ws$/, (ws) => {
     if (answer('connect') === 'away') { ws.close(); return; }
     const server = ws.connectToServer();
+    push = (event, data) => ws.send(JSON.stringify({ event, data }));
     ws.onMessage((raw) => {
       let frame;
       try { frame = JSON.parse(String(raw)); } catch { /* binary */ }
@@ -112,15 +114,15 @@ test('a phone asks for the terms once, before the company, and only when its per
   await page.emulateMedia({ colorScheme: 'light' });
 
   // a call rings over it
-  await page.evaluate((id) => localStorage.setItem('autark.demoCall', JSON.stringify({ ring: 'sound', chat: id })), chat.id);
-  await page.reload();
+  push('calls.live', { calls: [{ callId: 'ring-1', rowId: 'ring-1-row', conversationId: chat.id, state: 'ringing', agentName: 'Ava', why: 'The build is ready', until: Date.now() + 40_000 }] });
   const ringing = page.locator('.incoming-call.phone');
   await ringing.waitFor({ timeout: 15_000 });
-  await card.waitFor({ timeout: 10_000 });
+  assert.equal(await card.count(), 1);
   const top = await page.evaluate(() => Boolean(document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('.incoming-call')));
   assert.equal(top, true, 'the call lies over the question');
   await page.screenshot({ path: path.join(shots, 'phone-terms-call-over-it.png') });
-  await page.evaluate(() => localStorage.removeItem('autark.demoCall'));
+  push('calls.live', { calls: [] });
+  await ringing.waitFor({ state: 'detached', timeout: 5_000 });
 
   // closed at the card and started without the PC: the card at once; the Accept holds and goes to the PC later
   const online = answer;
