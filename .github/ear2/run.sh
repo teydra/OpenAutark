@@ -109,6 +109,16 @@ real) # real: a word that real people recorded, one clip a person, from Speech C
   space; venv ear numpy scipy soundfile; mkdir -p down/sc
   get https://storage.googleapis.com/download.tensorflow.org/data/speech_commands_v0.02.tar.gz -o down/sc/s.tar.gz
   echo "6b74f3901214cb2c2934e98196829835  down/sc/s.tar.gz" | md5sum -c -; go ear others.py real "$W/down/sc/s.tar.gz" "$W/out"; ls -la out ;;
+old) # old: the calls of the measurement before this one, made by its own unchanged script and words
+  space; say; say/bin/pip -q install soundfile; O=$W/before; mkdir -p "$O" down/{musan,vf} sets people out/old
+  git -C "$REPO" fetch -q --depth 1 origin ci/hey-autark-ear-1; git -C "$REPO" archive FETCH_HEAD apps/android/hotword .github/ear | tar -x -C "$O"
+  P="say/bin/python -I $O/.github/ear/prep.py"; F=$HF/datasets/google/fleurs/resolve/main/data
+  for l in de:de_de en:en_us; do get "$F/${l#*:}/audio/dev.tar.gz" -o "down/vf/${l%:*}.tgz"; $P fleurs people "${l%:*}" 100 < "down/vf/${l%:*}.tgz"; done
+  slr 17/musan.tar.gz down/musan/m.tar.gz; $P musan sets 0 < down/musan/m.tar.gz; rm down/musan/m.tar.gz; lap sound there
+  for v in kerstin:de/de_DE/kerstin/medium/de_DE-kerstin-medium:de vctk:en/en_GB/vctk/medium/en_GB-vctk-medium:en libritts:en/en_US/libritts/high/en_US-libritts-high:en; do
+    IFS=: read -r n url l <<< "$v"; voice "$n" "$HF/rhasspy/piper-voices/resolve/main/$url"
+    say/bin/python -I "$O/.github/ear/voices.py" "$O/apps/android/hotword" "$W/down/voices/$n" "$n" 150 "$W/out/old" "$W/people/$l.raw" "$W/sets/music.raw"
+  done; ls out/old | wc -l; du -sh out ;;
 reads) # reads <most of each set> <artifact of voices or turn>...: what the recognizer understands of training clips
   MOST=$2; shift 2; space; venv ear sherpa-onnx numpy scipy soundfile
   model https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1 parakeet
@@ -122,6 +132,9 @@ measure) # measure <choose|final> <de|en|both> <most calls of a voice set> <hour
   ears
   BACK=$(grep -oP 'BACK_MS = \K[0-9_]+' "$REPO/apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java" | tr -d _); export BACK
   cp "$REPO/apps/android/app/src/main/res/raw/hey_autark.bin" nets/old.bin; cp trained/hey_autark.bin nets/new.bin
+  { head -c 1920000 /dev/zero; tail -c +45 "$REPO/apps/android/test/phoneuse/hotword/kerstin-1.wav"; head -c 160000 /dev/zero; } > known.raw # a minute of silence, a call
+  for n in old new; do ear stream nets/$n.bin "$BACK" 2500 known.raw "$W/takes/known-$n" > known-$n.tsv; echo "known clip, $n: $(awk '$1 == "raw" { printf "%.2f s ", $2 / 16000 }' known-$n.tsv)"; done
+  [ "$(grep -c '^raw' known-old.tsv)" = 1 ]; if awk '$1 == "raw" && $2 <= 960000' known-old.tsv known-new.tsv | grep .; then echo "heard something in silence"; exit 1; fi
   one() { d=$(mktemp -d "$W/down/t.XXXX"); f=$d/$(basename "$2"); get "$2" -o "$f"; go ear measure.py hours "$f" "$W/hours/$1.raw" "$3"; rm "$f"; }; export -f one
   go ear split.py talk "$PART" | grep -E -- "-($L)-" | awk -v h="$H" '{ print $0, h }' | xargs -P 3 -L 1 bash -c 'set -e; one "$@"' _
   for f in hours/*.raw; do ln -s "$W/$f" "sound/talk-$(basename "$f" .raw).pcm"; done

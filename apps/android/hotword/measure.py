@@ -66,6 +66,13 @@ def calls(voices, sounds, part, work, most):
                         np.clip(np.round(y * 32768), -32768, 32767).astype("<i2").tofile(f"{work}/clips/{clip}.raw")
                         to.write("\t".join(map(str, (clip, name, who, kind, how, begin + said, f"{name}-{kind}-{k}", read.get(int(k), "")))) + "\n")
             print(name, "in its rooms", flush=True)
+        for path in sorted(glob.glob(f"{voices}/old/*.tsv")):  # the clips of the measurement before this one, as they were
+            voice = os.path.basename(path)[:-4]
+            name = ("de" if voice == "kerstin" else "en") + "-old." + voice
+            for clip, end, _, who, _ in lines(path):
+                os.replace(f"{voices}/old/{clip}.raw", f"{work}/clips/{clip}.raw")
+                to.write("\t".join((clip, name, who, "yes", clip.rsplit("-", 1)[1], end, clip.rsplit("-", 1)[0], "")) + "\n")
+            print(name, "as before", flush=True)
 
 
 def hours(path, out, most):
@@ -170,6 +177,7 @@ def count(work, out):
                 n[0] += 1; n[1] += first is not None; n[2] += first is not None and kept
                 continue
             early = 1 if "-real" in name else EARLY  # a real microphone hisses on after the word, so where that ends is a guess there
+            heard = first is not None and -early * RATE <= first - int(end) <= LATE * RATE
             for which in ("all", "clear") if key in clear else ("all",):
                 n = voices[which, name, how].setdefault(net, [0, 0, 0])
                 n[0] += 1; n[1] += not heard; n[2] += not (heard and kept)
