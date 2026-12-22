@@ -1471,7 +1471,8 @@ public final class UseService extends AccessibilityService {
             await(done, lengthMs + 3_000);
             int landed = cover == null ? 0 : cover.landed();
             if (ok.get() && landed == 0) return Went.THROUGH;
-            if (cover != null) Log.i("AutarkRelock", (ok.get() ? "a gesture ended" : "Android cancelled a gesture") + ", on the cover: " + landed + " of " + fingers + ", go " + go);
+            // never how many: for a PIN that is its length, and phone.logcat shows this line to an agent
+            if (cover != null) Log.i("AutarkRelock", (ok.get() ? "a gesture ended" : "Android cancelled a gesture") + ", on the cover: " + (landed == 0 ? "none" : landed < fingers ? "some" : "all") + ", go " + go);
             if (landed < fingers || go == GESTURE_GOES || !state.acting()) return Went.CANCELLED;
             cover.slower();
             notLate();
