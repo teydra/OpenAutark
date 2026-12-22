@@ -99,6 +99,8 @@ export interface ToolContext {
   modelId?: string;
   /** X08: set when this PC runs the call for a linked PC (its name; devices/tools.ts runRemoteTool). */
   fromPc?: string;
+  /** 22.12.2026: set when this company runs the call for an agent of another company on this PC (its name; tools/guest.ts). */
+  fromCompany?: string;
   /** The registry's id of this call (set by ToolRegistry.call): a tool that waits names it to the turn's tool boundary. */
   callId?: string;
   /** B-054: what started the run (the turn's wake group); a chat-free tool call creates its work with this origin. */
@@ -200,7 +202,7 @@ export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   localAgentOnly?: true | ((args: Record<string, unknown>) => boolean);
   /** What a call needs from the security gate (security/needs.ts); every Autark tool declares it, a connector's gets appNeeds. */
   needs?: ToolNeeds;
-  /** Arguments the journal never shows (a pairing code, private facts); a vault argument is hidden as well (journal.ts hiddenArgs). */
+  /** Arguments the journal never shows (a pairing code, private facts); a vault argument is hidden as well (journal.ts hiddenArgs). '*': every one. */
   hideArgs?: readonly string[];
   /** Arguments that go straight into the vault: the leak guard (secrets/guard.ts) leaves them as given. */
   vaultArgs?: readonly string[];

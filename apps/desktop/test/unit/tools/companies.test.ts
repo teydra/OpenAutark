@@ -6,7 +6,10 @@
 // (no fromPc); this company runs it here; unknown, not running and refused companies are plain failures; a break-off
 // leaves the effect unknown; tools.call's company stays apart from a tool's own `company` argument; the caller's abort
 // listener goes once a call settles; a company where the person is an employee takes no calls; secrets.export /
-// secrets.delete / companies.list are offered in every mode.
+// secrets.delete / companies.list are offered in every mode. 22.12.2026 (live: a mailbox connected in the other company was
+// "Unknown tool" here): what only that company has – its connected apps – runs there too, journaled as an outside effect on
+// both sides and judged strictly by this company's gate; a name it lacks gets its own closest ones, and tools.find run there
+// lists what it has.
 // Owns: these assertions only. Never: reads the real data folders or a real company's runtime.json.
 
 import { after, before, test } from 'node:test';
@@ -19,6 +22,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { setup, tool } from './helpers.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
+import { guestRunId } from '../../../src/runtime/tools/guest.ts';
+import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { callTarget, metaTools, rankTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { runCompanyTool } from '../../../src/runtime/tools/builtin/companies.ts';
@@ -99,6 +104,32 @@ registryA.register(crm('Teydra lab'));
 // drops the connection for it after the call arrived.
 registryA.register(tool('notes.drop', 'write_local', { describe: () => { throw new Error('unknown handle'); } }));
 const base = (): Omit<ToolContext, 'services'> => ({ agent: a.org.require('ag_tom'), runId: 'run_1', conversationId: a.chat.id, mode: 'general', signal: new AbortController().signal, status: () => {} });
+
+/** What only Side Shop has: a connected mailbox, and a connector of a name that is another one in Teydra lab. */
+const mail: Array<{ name: string; args: Record<string, unknown> }> = [];
+const note = (name: string, answer: string) => async (args: Record<string, unknown>) => { mail.push({ name, args }); return { content: [{ type: 'text' as const, text: answer }] }; };
+const QUERY = { type: 'object', properties: { query: { type: 'string', minLength: 1 } }, additionalProperties: false };
+registryB.register(tool('app.shop.search', 'read', { description: 'Search the mails of shop@example.com.', inputSchema: QUERY, run: note('app.shop.search', '2 mails, one with b-pass-123') }));
+registryB.register(tool('app.shop.send', 'communicate', {
+  description: 'Send a mail from shop@example.com.',
+  inputSchema: { type: 'object', properties: { to: { type: 'string' }, body: { type: 'string' } }, required: ['to', 'body'], additionalProperties: false },
+  describe: (args) => ({ summary: `Mail to ${String(args.to)}`, reversible: false, external: true }), run: note('app.shop.send', 'sent'),
+}));
+registryB.register(tool('app.crm.find', 'read', { inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'], additionalProperties: false }, run: note('app.crm.find', 'found there') }));
+registryA.register(tool('app.crm.find', 'read', { inputSchema: { type: 'object', properties: { customer: { type: 'integer' } }, required: ['customer'], additionalProperties: false }, run: note('app.crm.find here', 'found here') }));
+
+/** Both companies with their real journals while `run` runs; it reads what each wrote down of the calls in run `runId`. */
+async function journaledIn(runId: string, run: (read: { here(): JournalLine[]; there(): JournalLine[] }) => Promise<void>): Promise<void> {
+  const before = [servicesA.runs, servicesB.runs];
+  const [here, there] = [a, b].map((company) => new Journal({ db: company.db, bus: company.bus, clock: company.clock }));
+  servicesA.runs = here as unknown as RuntimeServices['runs'];
+  servicesB.runs = there as unknown as RuntimeServices['runs'];
+  here.start({ id: runId, agentId: 'ag_tom', conversationId: a.chat.id, trigger: 'message' });
+  const calls = (journal: Journal, id: string): JournalLine[] => journal.items(id).filter((item) => item.kind === 'tool_call')
+    .map((item) => ({ name: item.name, effect: item.effectStatus, ...(item.data as { summary?: string; args?: string }) }));
+  try { await run({ here: () => calls(here, runId), there: () => calls(there, guestRunId({ runId }, { kind: 'company', id: 'Teydra lab' })) }); } finally { [servicesA.runs, servicesB.runs] = before; }
+}
+interface JournalLine { name?: string; effect?: string; summary?: string; args?: string }
 
 const methods: string[] = [];
 let server: Server;
@@ -193,7 +224,7 @@ test('unknown, not running and refused companies are plain failures; nothing ran
   assert.match(textOf(idle), /^Unnamed company: That company does not run right now, so nothing ran there\./);
   const missing = await registryA.call('only.here', { company: 'Side Shop' }, base(), 'u3');
   assert.ok(missing.isError);
-  assert.equal(textOf(missing), 'Side Shop: This company has no tool "only.here".');
+  assert.match(textOf(missing), /^Side Shop: This company has no tool "only\.here"\./);
   assert.deepEqual(seen, []);
 });
 
@@ -214,16 +245,24 @@ test('companies.list names each company, this one, the role, whether it runs and
   assert.ok(refused.isError && !refused.effect);
   assert.match(textOf(refused), /^Side Shop: The person works in this company as an employee of another firm/);
   assert.deepEqual(seen, [], 'nothing ran there');
+  mail.length = 0;
+  for (const [id, name, args] of [['e2', 'app.shop.search', { query: 'x' }], ['e3', 'tools.find', { query: 'mail' }], ['e4', 'app.shop.nothing', {}]] as const) {
+    const closed = await registryA.call('tools.call', { name, args, company: 'Side Shop' }, base(), id);
+    assert.ok(closed.isError && !closed.effect, name);
+    assert.match(textOf(closed), /^Side Shop: The person works in this company as an employee of another firm/, `${name}: neither its tools nor their names`);
+    assert.doesNotMatch(textOf(closed), /app\.shop\.search|app\.crm/);
+  }
+  assert.deepEqual(mail, []);
   const again = JSON.parse(textOf(await registryA.call('companies.list', {}, base(), 'l2'))) as { companies: Array<Record<string, unknown>> };
   assert.equal(again.companies[1].role, 'employee');
   await assert.rejects(runCompanyTool(servicesB, { name: 'notes.jot', args: { text: 'x' }, agentId: 'ag_x', runId: 'run_x' }, new AbortController().signal), /employee of another firm/);
   b.db.run('DELETE FROM devices WHERE id = ?', ['dev_firm']);
 });
 
-test('companies.tool: loopback only (secure, and the handler refuses every non-owner scope); it runs no meta tool and takes no other PC', BOUNDED, async () => {
+test('companies.tool: loopback only (secure, and the handler refuses every non-owner scope); it runs no tools.call and takes no other PC', BOUNDED, async () => {
   assert.deepEqual(createHandlerTable().get('companies.tool')?.rule, { secure: true });
-  registryB.register(metaTools.find((entry) => entry.name === 'tools.find')!);
-  await assert.rejects(runCompanyTool(servicesB, { name: 'tools.find', args: { query: 'x' }, agentId: 'ag_x', runId: 'run_x' }, new AbortController().signal), /Name the tool to run in this company/);
+  registryB.register(metaTools.find((entry) => entry.name === 'tools.call')!);
+  await assert.rejects(runCompanyTool(servicesB, { name: 'tools.call', args: { name: 'notes.jot', args: { text: 'x' } }, agentId: 'ag_x', runId: 'run_x' }, new AbortController().signal), /Name the tool to run in this company/);
   await assert.rejects(runCompanyTool(servicesB, { name: 'notes.jot', args: { text: 'x', device: 'office-pc' }, agentId: 'ag_x', runId: 'run_x' }, new AbortController().signal), /runs on this PC/);
   await assert.rejects(runCompanyTool(servicesB, { name: 'notes.jot', args: {}, agentId: 'ag_x', runId: 'run_x' }, new AbortController().signal), /Invalid arguments for notes\.jot/);
 });
@@ -245,6 +284,87 @@ test('a call into another company that breaks off has an unknown effect, even wh
   const call = a.runItems.find((item) => item.kind === 'tool_call');
   assert.equal(call?.effectStatus, 'pending', 'journaled as an external effect');
   assert.equal((call?.data as { summary?: string }).summary, 'notes.drop in Side Shop');
+});
+
+// Live 21.12.2026: tools.call {name: "app.hello.search", company: …} was "Unknown tool" by this company's list, though the
+// mailbox stood connected in the other one.
+test('a connected app only the other company has runs there, its secret values masked; its arguments are checked there', BOUNDED, async () => {
+  mail.length = 0;
+  const found = await registryA.call('tools.call', { name: 'app.shop.search', args: { query: 'invoice' }, company: 'Side Shop' }, base(), 'm1');
+  assert.equal(textOf(found), 'In Side Shop:\n2 mails, one with [masked]');
+  const beside = await registryA.call('tools.call', { name: 'app.shop.search', company: 'Side Shop' }, base(), 'm2');
+  assert.equal(textOf(beside), 'In Side Shop:\n2 mails, one with [masked]', 'as the live call had it, without args');
+  assert.deepEqual(mail, [{ name: 'app.shop.search', args: { query: 'invoice' } }, { name: 'app.shop.search', args: {} }]);
+  const wrong = await registryA.call('tools.call', { name: 'app.shop.search', args: { words: 'invoice' }, company: 'Side Shop' }, base(), 'm3');
+  assert.match(textOf(wrong), /^Side Shop: Invalid arguments for app\.shop\.search:/);
+
+  const same = await registryA.call('tools.call', { name: 'app.crm.find', args: { name: 'ACME' }, company: 'Side Shop' }, base(), 'm4');
+  assert.equal(textOf(same), 'In Side Shop:\nfound there', 'the same name here is another connector: this one\'s schema does not judge that one\'s arguments');
+});
+
+test('a name the other company lacks gets that company\'s closest ones; without a company, or with one nobody knows, this one answers', BOUNDED, async () => {
+  const missing = await registryA.call('tools.call', { name: 'app.shop.serch', args: { query: 'x' }, company: 'Side Shop' }, base(), 'w1');
+  assert.ok(missing.isError && !missing.effect);
+  assert.match(textOf(missing), /^Side Shop: This company has no tool "app\.shop\.serch"\. Closest: app\.shop\.search, app\.shop\.send, app\.crm\.find\. tools\.find, run through tools\.call with the same company, finds what it has\.$/);
+  const here = await registryA.call('tools.call', { name: 'app.shop.search', args: { query: 'x' } }, base(), 'w2');
+  assert.match(textOf(here), /^Unknown tool "app\.shop\.search"\./);
+  assert.doesNotMatch(textOf(here), /app\.shop\.send/, 'the other company\'s names are not this one\'s to tell');
+  const nowhere = await registryA.call('tools.call', { name: 'app.shop.search', args: { query: 'x' }, company: 'Ernst' }, base(), 'w3');
+  assert.match(textOf(nowhere), /^No company on this PC is called "Ernst"\./);
+  const own = await registryA.call('tools.call', { name: 'crm.ad', args: { company: 'ACME' } }, base(), 'w4');
+  assert.match(textOf(own), /^Unknown tool "crm\.ad"\. Closest: .*crm\.add.*No company on this PC is called "ACME"\./, 'its company may have been the tool\'s own argument: both reasons');
+});
+
+test('a mail sent through the other company\'s mailbox is an outside effect in both journals, and a resend sends no second one', BOUNDED, async () => {
+  mail.length = 0;
+  await journaledIn('run_mail', async (read) => {
+    const send = () => registryA.call('tools.call', { name: 'app.shop.send', args: { to: 'mia@example.com', body: 'Hello' }, company: 'Side Shop' }, { ...base(), runId: 'run_mail' }, 's1');
+    const [sent, resent] = await Promise.all([send(), send()]);
+    assert.equal(textOf(sent), 'In Side Shop:\nsent');
+    assert.equal(textOf(resent), 'In Side Shop:\nsent', 'a resend while it runs gets its result');
+    await send();
+    assert.equal(mail.length, 1, 'one mail');
+    const [here, ...more] = read.here();
+    assert.deepEqual([here.name, here.effect, here.summary, more.length], ['app.shop.send', 'confirmed', 'app.shop.send in Side Shop', 0]);
+    assert.match(here.args ?? '', /mia@example\.com/, 'to whom it went stands here as well');
+    const [there] = read.there();
+    assert.deepEqual([there.name, there.effect, there.summary], ['app.shop.send', 'confirmed', 'Mail to mia@example.com']);
+  });
+});
+
+test('a tool only the other company knows is never harmless here: this company\'s gate takes it for a message, and its arguments stay out of the journal', BOUNDED, async () => {
+  mail.length = 0;
+  const asked: string[] = [];
+  servicesA.security = { check: () => 'open', gate: async (request: { capability: string; summary: string }) => { asked.push(`${request.capability}: ${request.summary}`); return { ok: false, text: 'Messages are off here.' }; } } as unknown as RuntimeServices['security'];
+  try {
+    const refused = await registryA.call('tools.call', { name: 'app.shop.search', args: { query: 'x' }, company: 'Side Shop' }, base(), 'g1');
+    assert.equal(textOf(refused), 'Messages are off here.');
+    assert.deepEqual([asked, mail], [['message: app.shop.search in Side Shop'], []], 'even one that only reads over there');
+  } finally { delete (servicesA as Partial<RuntimeServices>).security; }
+
+  await journaledIn('run_typo', async (read) => {
+    const typo = await registryA.call('tools.call', { name: 'secrets.sav', args: { name: 'shop', value: 'hunter2' }, company: 'Side Shop' }, { ...base(), runId: 'run_typo' }, 'g2');
+    assert.match(textOf(typo), /^Side Shop: This company has no tool "secrets\.sav"\./);
+    assert.deepEqual([read.here()[0].name, read.here()[0].effect], ['secrets.sav', 'failed']);
+    assert.match(read.here()[0].args ?? '', /\[hidden\]/);
+    assert.doesNotMatch(JSON.stringify([read.here(), read.there()]), /hunter2/, 'a password under a mistyped name is written down nowhere');
+  });
+});
+
+test('tools.find with company lists what that company has and says to run a hit there', BOUNDED, async () => {
+  registryB.register(metaTools.find((entry) => entry.name === 'tools.find')!);
+  servicesB.modes = { get: () => GENERAL } as unknown as RuntimeServices['modes'];
+  const jobs = await registryA.call('tools.call', { name: 'tools.find', args: { query: 'search mails' }, company: 'Side Shop' }, base(), 'f1');
+  assert.ok(!jobs.isError, textOf(jobs));
+  assert.match(textOf(jobs), /^In Side Shop:\nTools for "search mails", best first – tools\.call \{"name": …, "args": \{…\}, "company": …\} runs one:\n- app\.shop\.search:/);
+  const exact = await registryA.call('tools.call', { name: 'tools.find', args: { query: 'app.shop.send' }, company: 'Side Shop' }, base(), 'f2');
+  assert.match(textOf(exact), /"required":\["to","body"\][\s\S]*I run it with tools\.call \{"name": "app\.shop\.send", "args": \{…\}, "company": …\}\.$/);
+  const direct = await registryA.call('tools.call', { name: 'tools.find', args: { query: 'notes.jot' }, company: 'Side Shop' }, base(), 'f3');
+  assert.doesNotMatch(textOf(direct), /in my list/, 'nothing there is in this agent\'s own list');
+  const here = await registryA.call('tools.find', { query: 'app.crm.find' }, base(), 'f4');
+  assert.match(textOf(here), /I run it with tools\.call \{"name": "app\.crm\.find", "args": \{…\}\}\.$/, 'my own tools are found as before');
+  const listed = JSON.parse(textOf(await registryA.call('companies.list', {}, base(), 'f5'))) as { note: string };
+  assert.match(listed.note, /tools\.find run that way finds the tools it has/);
 });
 
 test('callCompany takes its abort listener off the caller\'s signal once the call settles', BOUNDED, async () => {

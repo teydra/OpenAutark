@@ -2,7 +2,7 @@
 // core-sets.ts). shell.exec starts in the CLI engines' env (engines/wf-shim.ts agentEnv).
 // Owns: registration (remote tools get the optional `device` argument, acting ones `waitFor`: waits/step.ts, run on the
 // PC that runs the step), the per-agent/per-mode offer (sorted, for prompt
-// caching) and the one call path: can it work here → company placement (placement.ts placeCompany) → coerce + validate →
+// caching) and the one call path: company placement (placement.ts placeCompany) → can it work here → coerce + validate →
 // device placement → leak redactor (secrets/guard.ts: a stored secret value arrives as its handle) → idempotency by
 // (run, call id): a resend while it runs gets its result, one cut off before its result is told so → run here, on a
 // linked PC or in another company on this PC → cut and redact (outputs.ts) → journal (journal.ts). Each call with an id
@@ -28,6 +28,9 @@
 // (security/tool-gate.ts) – open, my refusal, or an approval request the call waits for (≤ 2 min); a refused call is
 // journaled like any refusal. The receiving PC or company gates the call again with its own settings (identity-sync P2: a
 // linked PC from before that did links only for its update). A closed tool stays offered.
+// 22.12.2026: a call is placed before its tool is judged, because which tools another company has, and whether one works
+// there, is that company's to say (live: its connected mailbox was "Unknown tool" here). What only it can describe goes
+// there as a stand-in (placement.ts toolElsewhere).
 // Never: retries external effects, puts secret values or hidden arguments into outputs or the journal, or forwards a call
 // to a revoked, unknown or non-PC device.
 
@@ -40,14 +43,14 @@ import { compareAppVersions } from '../../shared/model/devices.ts';
 import type { ActionDescription, Guest, GuestCall, SurfaceWatch, ToolContext, ToolDef, ToolOutput, ToolSpec, WorksWhen } from './types.ts';
 import { DEVICE_ARG, failure, localAgentId } from './types.ts';
 import { admit, forGuest, guestContext, guestGate } from './guest.ts'; // Einfach-Runde 2, point 24
-import { inCompany, isRecord, onPc, place, placeCompany, safeSelfId, takenSchema, withDeviceArg, type CompanyTarget } from './placement.ts';
+import { inCompany, isRecord, onPc, place, placeCompany, safeSelfId, takenSchema, toolElsewhere, withDeviceArg, type CompanyTarget } from './placement.ts';
 import { coerce, validate } from './validate.ts';
 import { finalizeOutput, preview, redactOutput, safeRedact } from './outputs.ts';
 import { cachedResult, hiddenArgs, journalArgs, journalResult, journaled, safeItem, safeUpdate } from './journal.ts';
 import type { OfferEngine } from './core-sets.ts';
-import { CALL_TOOL, beyondOffer, chatToolSpec, coreNames } from './core-sets.ts';
+import { CALL_TOOL, META_TOOLS, appTool, beyondOffer, chatToolSpec, coreNames } from './core-sets.ts';
 import { chatToolOn } from '../agents/chat-tool.ts';
-import { callRefusal, callTarget, cannotWork, unknownTool } from './builtin/tools-meta.ts';
+import { callTarget, cannotWork, unknownTool } from './builtin/tools-meta.ts';
 import { nowLine, todaysCall, type TodaysCall } from './old-names.ts';
 import { withoutSecretValues } from '../secrets/guard.ts';
 import { gateToolCall, verdictOf } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
@@ -138,6 +141,12 @@ export class Registry implements ToolRegistry {
   /** The call in today's form (old-names.ts). */
   private today(name: string, args: unknown): TodaysCall {
     return todaysCall((asked) => this.get(asked), name, args);
+  }
+
+  /** Why a name reaches nothing here, with the closest of what this agent can use (`guest`: another company's agent asked). */
+  private unknown(name: string, agent: Agent, mode: ModeInfo | undefined, guest = false): string {
+    const specs = mode ? this.specsFor(agent, mode) : this.all().filter((tool) => !tool.hidden);
+    return unknownTool(name, specs.filter((spec) => !META_TOOLS.includes(spec.name)), guest);
   }
 
   /** The watch of a surface, from the one tool that declares it (waits/step.ts). */
@@ -240,7 +249,7 @@ export class Registry implements ToolRegistry {
   /** The one call path (see the file header): a call of this runtime's agent, or a guest's (`guest`: never placed elsewhere). */
   private async pipeline(asked: string, askedArgs: unknown, base: Omit<ToolContext, 'services'>, callId: string, through: { company?: unknown; guest?: Guest }): Promise<ToolOutput> {
     const { company, guest } = through;
-    const { name, args, tool, was } = this.today(asked, askedArgs);
+    const { name, args, tool: mine, was } = this.today(asked, askedArgs);
     const services = this.options.services();
     const ctx: ToolContext = { ...base, services, callId: callId || undefined }; // a nested call never inherits its caller's id
     let refusal: 'bad_request' | 'forbidden' = 'bad_request'; // a guest hears a refusal as one: nothing ran (a gate's is 'forbidden')
@@ -249,9 +258,8 @@ export class Registry implements ToolRegistry {
       if (guest) throw new WorkforceError(refusal, safeRedact(services.secrets, reason));
       return output;
     };
-    if (!tool) return refuse(unknownTool(name, this.all().filter((one) => !one.hidden)));
     // Verify the caller before placement, joining an in-flight call or replaying a result.
-    const localOnly = typeof tool.localAgentOnly === 'function' ? tool.localAgentOnly(isRecord(args) ? args : {}) : tool.localAgentOnly === true;
+    const localOnly = typeof mine?.localAgentOnly === 'function' ? mine.localAgentOnly(isRecord(args) ? args : {}) : mine?.localAgentOnly === true;
     if (localOnly && (guest || !localAgentId(ctx))) {
       refusal = 'forbidden';
       return refuse(`${name} requires a verified agent of this company.`);
@@ -259,11 +267,15 @@ export class Registry implements ToolRegistry {
 
     let mode: ModeInfo | undefined;
     try { mode = services.modes.get(ctx.mode); } catch { mode = undefined; }
-    if (mode && !this.allowed(tool, ctx.agent, mode)) return refuse(cannotWork(name, tool));
 
-    const placedIn = guest ? { input: args } : placeCompany(services, tool, args, company); // B-075: `company` – another company of this PC runs it; a guest's never travels on
-    if ('error' in placedIn) return refuse(placedIn.error);
+    const placedIn = guest ? { input: args } : placeCompany(services, mine, args, company); // B-075: `company` – another company of this PC runs it; a guest's never travels on
+    // For a tool nobody here knows, a `company` among the arguments may be that tool's own: then both reasons.
+    if ('error' in placedIn) return refuse(mine || company !== undefined ? placedIn.error : `${this.unknown(name, ctx.agent, mode)} ${placedIn.error}`);
     if (localOnly && placedIn.target) return refuse(`${name} runs only in this company.`);
+    const tool = placedIn.target && (!mine || appTool(name)) ? toolElsewhere(name) : mine;
+    if (!tool) return refuse(this.unknown(name, ctx.agent, mode, guest !== undefined));
+    const judged = placedIn.target ? { ...tool, worksWhen: undefined } : tool; // whether it works there is that company's to say, my agent's mode is mine
+    if (mode && !this.allowed(judged, ctx.agent, mode)) return refuse(cannotWork(name, judged));
     const takes = takenSchema(tool);
     const given = coerce(placedIn.input, takes); // B-080: "2" where a number fits, an enum value in another case
     const errors = validate(given, takes);
@@ -321,16 +333,13 @@ export class Registry implements ToolRegistry {
 
   /**
    * tools.call: its target runs through call() under the target's own name and this call id – the same validation,
-   * journal and result as a direct call (tools-meta.ts callRefusal); a target that succeeded and is in no core set (also
+   * refusals, journal and result as a direct call; a target that succeeded and is in no core set (also
    * not the file and web tools an engine without its own gets) is noted for when its session next starts anew (learned.ts).
    */
   private async callThrough(args: unknown, base: Omit<ToolContext, 'services'>, callId: string): Promise<ToolOutput> {
     const services = this.options.services();
     const target = callTarget(args);
     if ('error' in target) return this.failed.note(base.runId, CALL_TOOL, args, callId, this.refuse(services, base, CALL_TOOL, args, callId, target.error));
-    const today = this.today(target.name, target.args);
-    const refused = callRefusal({ ...base, services, callId: callId || undefined }, today.name);
-    if (refused) return this.failed.note(base.runId, CALL_TOOL, args, callId, this.refuse(services, base, today.name, today.args, callId, refused)); // refused here, so call() never counts it too
     return this.call(target.name, target.args, base, callId, target.company);
   }
 

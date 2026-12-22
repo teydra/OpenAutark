@@ -933,14 +933,18 @@ rewords every scheduled message – an agent's too, still posted under its name 
   whether it runs, its linked PCs (asked from that runtime, 5 s). Any tool call can name `company` (a name or folder
   from `companies.list`; `tools.call` takes it beside name and args, and a tool's own `company` argument stays its own):
   the registry forwards it runtime to runtime – loopback `POST /rpc` `companies.tool` with the owner token from that
-  company's `runtime.json`, main not in the path. The calling run journals "<summary> in <company>" as an external
+  company's `runtime.json`, main not in the path. Which tools exist there is that company's to say (22.12.2026): a name
+  only it has – its connected apps, `app.<id>.<tool>` – goes over unchecked by this company's list and schemas, counts here
+  as a step that writes and sends (`placement.ts` `toolElsewhere`: journal, delivery, this company's gate; a mistyped
+  name's arguments are hidden in the journal), and is judged there by its own schema, category and gate; a name it lacks
+  comes back with its own closest ones, and `tools.find` with `company` finds what it has. The calling run journals "<summary> in <company>" as an external
   effect, and the result starts with "In <company>:". The target runs it like its own agent's call through the
   registry's guest door (Einfach-Runde 2, point 24: `runCompanyTool` → `registry.callAsGuest`, `tools/guest.ts` – the same
   pipeline as a linked PC's `tools.call`: a stand-in "<name> (<company>)", mode, coerced arguments, its secret values
   masked in what goes back, journaled there in one guest run per caller run, written `done` and never `running`, its
   idempotency key that run and the caller's call id) and refuses
-  where the person is an employee (`forbidden`) and, as a bad request, `tools.find`/`tools.call` and any device but
-  this PC. A company that
+  where the person is an employee (`forbidden`) and, as a bad request, `tools.call` (a guest passes no call on) and any
+  device but this PC. A company that
   does not run is not started for an agent: nothing runs, and the call says so.
 * **Modes** (`modes/service.ts`, `resources/modes/*.md`, own ones in `<data>/modes`): a mode bundles tool patterns,
   skills and a prompt for one kind of work (general, manager, secretary, research, writing, web, video, social,
