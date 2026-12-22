@@ -170,7 +170,7 @@ def s_cover():
     note('pattern through the cover', ask('draw', 'GESTURE', draw_arg(points(b)))); time.sleep(2.5); note('unlocked under the cover?', where()); note('events', ' ;; '.join(l for l in lines()[-14:] if l.startswith('BROADCAST')))
     note('open an app', ask('open', '^OPEN', f'--es pkg {APP}')); time.sleep(3)
     note('tree of the app', ask('tree', r'^TREE')); note('window shot of the app', ask('wshot', r'^WSHOT', '--es name cover-wshot-app')); note('type', ask('text', '^TEXT', '--es value hello')); note('what the eye sees', lit('cover-eye-app'))
-    time.sleep(45); note('after 45 s without a touch', where())
+    time.sleep(45); note('after 45 s without a touch', where()); note('what the eye sees', lit('cover-eye-45'))
     before = len(lines()); sh(f'input tap {W // 2} {H // 2}'); time.sleep(2.5); note('a finger on it', ' ;; '.join(lines()[before:])); note('then', where())
     unlock(); note('person unlocks by hand', where()); note('events', ' ;; '.join(l for l in lines()[-8:]))
 
@@ -224,12 +224,13 @@ def s_second():
         a = h.brief('open', package=pkg); time.sleep(3); cell('open', 'off', f'second screen: {name}', f'{a} tree {h.brief("tree")} shot {h.brief("shot", edge=800)} | {where()}')
         if name == 'probe':
             cell('type', 'off', 'second screen', h.brief('type', text='hello')); time.sleep(1); note('typed', h.brief('tree')); note('the app sees', [l for l in lines() if l.startswith('RESUMED')][-2:])
-            cell('tap', 'off', 'second screen', h.brief('tap', x=300, y=900)); cell('swipe', 'off', 'second screen', h.brief('swipe', points=[300, 1500, 300, 600], ms=300)); cell('key back', 'off', 'second screen', h.brief('key', code=4))
+            cell('tap', 'off', 'second screen', h.brief('tap', x=300, y=900)); cell('swipe', 'off', 'second screen', h.brief('swipe', points=[[300, 1500], [300, 600]], ms=300)); cell('key back', 'off', 'second screen', h.brief('key', code=4))
+    sh(f'am start --display 2 -n {APP}/.Secure'); time.sleep(3); cell('protected window', 'off', 'second screen', f'{h.brief("tree")} shot {h.brief("shot", edge=800)} | app sees {[l for l in lines() if l.startswith("RESUMED")][-1:]}')
     sh('dumpsys battery unplug'); note('doze', sh('dumpsys deviceidle force-idle')); h.brief('open', package='com.android.settings')
     for minute in range(1, 7):
         time.sleep(60); a = h.ask('shot', edge=1600)
         if a.get('jpeg'): open(f'{OUT}/second-{minute}.jpg', 'wb').write(base64.b64decode(a['jpeg']))
-        cell(f'second screen after {minute} min in Doze', 'off', 'helper', f'{h.brief("tree")} swipe {h.brief("swipe", points=[300, 1500, 300, 700], ms=300)} | idle={sh("dumpsys deviceidle get deep")} {where()}')
+        cell(f'second screen after {minute} min in Doze', 'off', 'helper', f'{h.brief("tree")} swipe {h.brief("swipe", points=[[300, 1500], [300, 700]], ms=300)} | idle={sh("dumpsys deviceidle get deep")} {where()}')
     sh('dumpsys deviceidle unforce; dumpsys battery reset'); h.p.stdin.close(); time.sleep(3); note('after the end', where())
 
 
@@ -245,7 +246,7 @@ def main():
     service(True); note('bouncer picture (service)', ask('shot', '^SHOT', '--es name bouncer-svc')); note('bouncer tree (service)', ask('tree', '^TREE')); service(False)
     if not BOX: BOX = (round(W * .13), round(H * .52), round(W * .87), round(H * .52 + W * .74)); note('guessed box', BOX)
     unlock(); note('unlocked', where())
-    for fn in (s_off, s_lock, s_open, s_cover, s_ends, s_second): section(fn)
+    for fn in (s_cover, s_second): section(fn)
     adb('pull', f'/sdcard/Android/data/{APP}/files', f'{OUT}/service', timeout=120)
     open(f'{OUT}/table.json', 'w').write(json.dumps([dict(action=a, way=w, state=s, value=v) for (a, w, s), v in table.items()], indent=1, ensure_ascii=False))
     open(f'{OUT}/log.txt', 'w').write('\n'.join(results)); open(f'{OUT}/probe-lines.txt', 'w').write('\n'.join(lines()))

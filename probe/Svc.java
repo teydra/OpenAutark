@@ -31,6 +31,7 @@ public class Svc extends AccessibilityService {
     static void log(String s) { Main.log(s); }
     private View cover;
     private WindowManager.LayoutParams coverParams;
+    private PowerManager.WakeLock lit;
 
     private boolean locked() { return getSystemService(KeyguardManager.class).isKeyguardLocked(); }
     private boolean on() { return getSystemService(PowerManager.class).isInteractive(); }
@@ -139,7 +140,7 @@ public class Svc extends AccessibilityService {
         startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); log("OPEN sent on=" + on() + " locked=" + locked());
     }
 
-    private void wake() { startActivity(new Intent(this, Wake.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION)); log("WAKE sent"); }
+    private void wake() { startActivity(new Intent(this, Wake.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION)); if (lit != null && !lit.isHeld()) lit.acquire(180_000); log("WAKE sent"); }
 
     private void text(String value) {
         AccessibilityNodeInfo root = getRootInActiveWindow(), field = root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
@@ -158,6 +159,7 @@ public class Svc extends AccessibilityService {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON, PixelFormat.OPAQUE);
         coverParams.gravity = Gravity.TOP | Gravity.START; coverParams.screenBrightness = 0f; coverParams.setTitle("probe cover");
         if (Build.VERSION.SDK_INT >= 30) { coverParams.setFitInsetsTypes(0); coverParams.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS; }
+        lit = getSystemService(PowerManager.class).newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "probe:lit");
         getSystemService(WindowManager.class).addView(cover, coverParams); log("COVER up on=" + on() + " locked=" + locked());
     }
 
@@ -168,6 +170,7 @@ public class Svc extends AccessibilityService {
 
     private void uncover() {
         if (cover != null) getSystemService(WindowManager.class).removeView(cover);
+        if (lit != null && lit.isHeld()) lit.release();
         cover = null; log("COVER down");
     }
 

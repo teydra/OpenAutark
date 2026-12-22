@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.autark.lockprobe" android:versionCode="1" android:versionName="1">
   <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
-  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/><uses-permission android:name="android.permission.WAKE_LOCK"/>
   <queries><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent></queries>
   <application android:label="Lock probe" android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
     <activity android:name=".Main" android:exported="true" android:launchMode="singleTop">
