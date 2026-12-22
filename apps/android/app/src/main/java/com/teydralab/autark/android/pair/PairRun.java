@@ -15,7 +15,7 @@ import java.util.function.Consumer;
 public final class PairRun {
     private PairRun() {}
 
-    /** Starts the pairing (accounts: the ones on this phone, to pick from when the code is a Company ID; have: the companies it holds, Companies.known); done gets the pairing on the main thread, or null when it failed (PairScreens then shows why). */
+    /** Starts the pairing (accounts: the ones on this phone, to pick from when the code is a Company ID; have: the companies it holds, HeldCompanies); done gets the pairing on the main thread, or null when it failed (PairScreens then shows why). */
     public static PhoneConnection.Pairing start(Activity activity, String code, List<String> accounts, List<String> have, Consumer<PhoneConnection.Paired> done) {
         PhoneConnection.Pairing running = new PhoneConnection.Pairing();
         running.have = have;

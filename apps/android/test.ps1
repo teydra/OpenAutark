@@ -24,7 +24,7 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/Companies.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/ForgetJournal.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/ForgetTargets.java') +
-    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/LeaveWishes.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/LeaveWishes.java') + (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/HeldCompanies.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/DiskCommit.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/PartFiles.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/OpenTypes.java') +

@@ -406,7 +406,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (pairing != null) { pairing.cancel(); pairing = null; }
         if (id == null) return;
         PhoneConnection.Pairing[] running = new PhoneConnection.Pairing[1];
-        running[0] = pairing = PairRun.start(this, id, companies.users(), companies.known(), (paired) -> {
+        running[0] = pairing = PairRun.start(this, id, companies.users(), HeldCompanies.keys(companies, CompanyLink.wishes(this)), (paired) -> {
             if (pairing != running[0]) return;
             pairing = null;
             if (paired != null) {

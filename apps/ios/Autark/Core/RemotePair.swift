@@ -64,15 +64,20 @@ public final class RemotePair {
 
     private let transport: Transport
     private let seed: Bytes
+    private let have: [String]
+    private let mark: String?
     let info: JSONObject
     private let lock = NSLock()
     /// What cancel() takes back: known from remote1's answer on, nil again once the other device was told.
     private var open: (session: String, key: Bytes)?
 
-    /// `deviceId` "dev_…" and `name` (≤ 60 UTF-16 units) as the company will store them; `seed` the phone's Ed25519 key.
-    public init(transport: @escaping Transport, seed: Bytes, deviceId: String, name: String?) {
+    /// `deviceId` "dev_…" and `name` (≤ 60 UTF-16 units) as the company will store them; `seed` the phone's Ed25519 key; `have`: the
+    /// keys of the companies this phone holds already, `mark`: its device mark (AboutPhone).
+    public init(transport: @escaping Transport, seed: Bytes, deviceId: String, name: String?, have: [String] = [], mark: String? = nil) {
         self.transport = transport
         self.seed = seed
+        self.have = have
+        self.mark = mark
         var label = ""
         var units = 0
         for scalar in (name ?? "").unicodeScalars {
@@ -127,8 +132,10 @@ public final class RemotePair {
 
     /// remote3 until a person decides on a device of the company (each wait ≤ 55 s there); accepted: the grant, opened and checked.
     public func awaitAccept(_ asked: Asked, cancelled: () -> Bool) throws -> Accepted {
+        var wait: JSONObject = ["kind": "remote3", "session": asked.session, "parts": true, "mac": RemotePair.mac(key: asked.key, label: "remote-wait", parts: [asked.session])]
+        if let about = AboutPhone.seal(sessionKey: asked.key, transcript: asked.transcript, have: have, mark: mark) { wait["about"] = about }
         while !cancelled() {
-            let reply = try step(["kind": "remote3", "session": asked.session, "parts": true, "mac": RemotePair.mac(key: asked.key, label: "remote-wait", parts: [asked.session])] as JSONObject, RemotePair.waitMs)
+            let reply = try step(wait, RemotePair.waitMs)
             let status = Json.str(reply, "status")
             if status == "pending" { continue }
             if status == "declined" { throw AutarkError(Json.str(reply, "reason") ?? "The other device declined.") }
