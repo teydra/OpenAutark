@@ -1,13 +1,13 @@
 // The browser side of people-audio.ts, run from the shell (watchPeopleAudio, once per app start) – for
 // every running call this window talks in (calls.live + the window's voice/realtime sessions), whatever view is open, it asks the runtime whom it hears (calls.peers, again whenever the call's devices change), hands the
-// event calls.signal in and sends with calls.signal. The peer connection is Chromium's own, with the settings' STUN
-// servers (settings.devices.stun; none while the direct way is off – then only the same network or VPN works); the
+// event calls.signal in and sends with calls.signal. The peer connection is Chromium's own, with media-relay.ts's servers; the
 // microphone is lib/microphone.ts (echo cancellation, noise suppression, auto gain, the desktop's media gate armed), and
 // each peer plays in its own audio element. Mute follows mute.ts.
 // The first read of the peers is right at the start; refresh() follows every change of the call's devices.
 // The same connections carry this window's camera or screen (call-view.ts's one share, only in a
 // room or group chat) and the agents' live voice it plays (voice-out.ts); what comes back is for the meeting screen:
-// peopleVideo, peopleSpeaking, peopleHeard (whose sound plays here – the screen shows each of them), and tileKey that names
+// peopleVideo, peopleSpeaking, peopleHeard (whose sound plays here – the screen shows each of them), peopleUnlinked (whom
+// this window has no connection to yet) and tileKey that names
 // a roster member the way they all do.
 // Owns: that glue and its lifetime, and those signals. Never: negotiation (people-audio.ts) or who is in the call (the
 // runtime).
@@ -16,7 +16,6 @@ import { effect, signal, type ReadonlySignal } from '@preact/signals';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { LEG_PERSON, type CallMember, type CallPeer, type LiveCall } from '../../../shared/model/call.ts';
 import type { CallShareKind } from '../../../shared/model/call-share.ts';
-import { DEFAULT_STUN } from '../../../shared/model/relay.ts';
 import { joinsDirectly } from '../../calls/calls-list-model.ts';
 import { openMicrophone, type Microphone } from '../../lib/microphone.ts';
 import { rpc } from '../../lib/rpc.ts';
@@ -24,8 +23,9 @@ import { can } from '../../lib/session.ts';
 import { conversationMap, settings } from '../../lib/store.ts';
 import { soundArrived } from './call-sound.ts';
 import { callShare } from './call-view.ts';
+import { askMediaRelay, iceServers, mediaRelayServers, withMediaRelay } from './media-relay.ts';
 import { callMuted } from './mute.ts';
-import { PeopleAudio, type PeerLike, type PeopleAudioDeps } from './people-audio.ts';
+import { PeopleAudio, type LinkState, type PeerLike, type PeopleAudioDeps } from './people-audio.ts';
 import type { Outgoing, PeerMedia } from './people-media.ts';
 import { analyserMeter, METER_MS, Speaking } from './speaking.ts';
 import { peerVoiced, voiceOut } from './voice-out.ts';
@@ -43,6 +43,7 @@ const videos = signal<ReadonlyArray<PersonVideo>>([]);
 const heard = signal<ReadonlyArray<PersonHeard>>([]);
 const speaking = signal<ReadonlySet<string>>(new Set());
 const mutedPeople = signal<ReadonlySet<string>>(new Set());
+const unlinked = signal<ReadonlyMap<string, Unlinked>>(new Map());
 /** The cameras and screens the other people in this window's calls show now. */
 export const peopleVideo: ReadonlySignal<ReadonlyArray<PersonVideo>> = videos;
 /** The other people whose received microphone is above speech level now (personId as tileKey names them). */
@@ -51,6 +52,10 @@ export const peopleSpeaking: ReadonlySignal<ReadonlySet<string>> = speaking;
 export const peopleHeard: ReadonlySignal<ReadonlyArray<PersonHeard>> = heard;
 /** The other people whose microphone is muted, as their own window says (personId as tileKey names them). */
 export const peopleMuted: ReadonlySignal<ReadonlySet<string>> = mutedPeople;
+/** A person this window can neither hear nor see yet: the connection is being made, or none came about so far. */
+export type Unlinked = Exclude<LinkState, 'connected'>;
+/** Everybody of this window's calls it has no connection to (personId as tileKey names them); one standing device of theirs is enough. */
+export const peopleUnlinked: ReadonlySignal<ReadonlyMap<string, Unlinked>> = unlinked;
 
 /**
  * The key peopleVideo and peopleSpeaking use for a member of calls.live's roster, as this PC reads it: its own person is
@@ -79,6 +84,7 @@ export class PeopleSeen {
   private readonly voiced = new Map<string, string>();
   private readonly mute = new Map<string, string>();
   private readonly playing = new Map<string, PersonHeard>();
+  private readonly links = new Map<string, { personId: string; state: LinkState }>();
   private readonly speech = new Speaking();
   private timer: ReturnType<typeof setInterval> | undefined;
 
@@ -97,6 +103,12 @@ export class PeopleSeen {
     const chats = new Set(this.voiced.values());
     const now = peerVoiced.peek();
     if (chats.size !== now.size || [...chats].some((chat) => !now.has(chat))) peerVoiced.value = chats;
+  }
+
+  /** How the link to the peer `key` of a person stands (null: it left). */
+  link(key: string, personId: string, state: LinkState | null): void {
+    if (state) this.links.set(key, { personId, state }); else this.links.delete(key);
+    unlinked.value = unlinkedOf(this.links.values());
   }
 
   /** The sound of the peer `key` plays here as `person` from now (null: no longer). */
@@ -122,6 +134,18 @@ export class PeopleSeen {
   }
 }
 
+/** Whom none of these links reaches, with the best of their states. */
+export function unlinkedOf(links: Iterable<{ personId: string; state: LinkState }>): Map<string, Unlinked> {
+  const out = new Map<string, Unlinked>();
+  const reached = new Set<string>();
+  for (const { personId, state } of links) {
+    if (state === 'connected') reached.add(personId);
+    else if (state === 'connecting' || !out.has(personId)) out.set(personId, state);
+  }
+  for (const personId of reached) out.delete(personId);
+  return out;
+}
+
 const seen = new PeopleSeen();
 let ears: AudioContext | null = null;
 
@@ -130,12 +154,6 @@ function meterOf(stream: MediaStream): (() => number) | null {
   try { ears ??= new AudioContext(); } catch { return null; }
   void ears.resume().catch(() => undefined);
   return analyserMeter(ears, stream);
-}
-
-function iceServers(): RTCIceServer[] {
-  const devices = settings.peek()?.devices;
-  const stun = devices?.rtc === false ? [] : devices?.stun ?? DEFAULT_STUN;
-  return stun.length ? [{ urls: [...stun] }] : [];
 }
 
 /** VP8 alone (with its retransmission): the SDP stays small enough for a signal. */
@@ -184,6 +202,11 @@ export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): 
   };
   const audio = new PeopleAudio({
     peer: () => new RTCPeerConnection({ iceServers: iceServers(), bundlePolicy: 'max-bundle' }) as unknown as PeerLike,
+    relayed: () => mediaRelayServers().length > 0,
+    state: (peerId, state) => {
+      seen.link(key(peerId), person(peerId), state);
+      if (state === 'connecting' && !input.guests) void askMediaRelay(); // a login that ran out is there again for the next try
+    },
     mic: async () => {
       const opened = await openMicrophone();
       if (stopped) opened.close(); else mic = opened;
@@ -247,11 +270,22 @@ function startPeopleAudio(conversationId: string, callId: string): { refresh(): 
     side: { open: (peerId, send) => memberLines?.open(line(peerId), send), message: (peerId, text) => memberLines?.message(line(peerId), text) },
   });
   const off = rpc.on('calls.signal', (event) => { if (event.callId === callId && event.conversationId === conversationId) audio.receive(event.from, event.data); });
+  let asked = 0;
+  let taken = 0;
+  let again = false;
   const refresh = (relinked = false) => {
     if (!can('calls.peers')) return;
+    const round = ++asked;
+    again ||= relinked;
     rpc.call('calls.peers', { conversationId, callId }).then(({ me, peers }) => {
       for (const peer of peers) known.set(peer.id, peer);
-      audio.update(me, peers, relinked);
+      const update = (late: boolean) => {
+        if (round < taken) return; // a newer answer was there first
+        taken = round;
+        audio.update(me, peers, again || late);
+        again = false;
+      };
+      if (peers.some((peer) => peer.id !== me)) void withMediaRelay(update); else update(false);
     }, () => undefined);
   };
   const reopened = rpc.onOpen(() => refresh(true));

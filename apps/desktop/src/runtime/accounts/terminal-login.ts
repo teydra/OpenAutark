@@ -14,10 +14,11 @@
 //             `sh -c` with the command as separate arguments; it waits for Enter before closing.
 // A program that says what we need only on its console (`claude --cloud`: the session it made) is started with `keep`: its
 // last lines go to a file, and the window closes by itself when they hold what was wanted. Windows reads the console's own
-// buffer afterwards, macOS and Linux run it under `script`.
+// buffer afterwards, macOS and Linux run it under `script`. Those lines hold what the person typed there too, as the
+// console showed it: whoever asks for them takes what it needs and deletes the file (cloud/claude/channel.ts).
 // Owns: building and starting the launch (a light supervisor lease that ends when the window
-// closes – on macOS and gnome-terminal when the launcher returns). Never: reads what the person
-// types, logs the command or its environment, or builds a shell string from unquoted input.
+// closes – on macOS and gnome-terminal when the launcher returns). Never: reads or keeps
+// a console without `keep`, logs the command or its environment, or builds a shell string from unquoted input.
 
 import * as path from 'node:path';
 import { promises as fsp, constants as fsConstants } from 'node:fs';
@@ -37,7 +38,7 @@ export interface TerminalRequest {
   title: string;
   /** Folder the launcher and the window it opens start in (macOS: `cd` first) – never the workspace. */
   cwd?: string;
-  /** Write the end of what the program showed to `file` once it ended; no wait for Enter when `done` (a pattern .NET and grep -E read alike) is in it. */
+  /** Write the end of what the program showed to `file` once it ended (macOS and Linux: an empty one when the window was closed first); no wait for Enter when `done` (a pattern .NET and grep -E read alike) is in it. */
   keep?: { file: string; done: string };
 }
 
@@ -99,7 +100,8 @@ const LAUNCH_SCRIPT = [
 /** `sh -c` bodies: run "$@", then wait for Enter so the person can read the result; the second keeps what `script` wrote to $1.tmp. */
 const SH_WAIT = `printf '\\n%s ' ${shellQuote(`${CLOSE_PROMPT}.`)}; read -r _`;
 const SH_SCRIPT = `"$@"; ${SH_WAIT}`;
-const SH_KEEP = `keep=$1; want=$2; shift 2; "$@"; mv "$keep.tmp" "$keep"; grep -Eq "$want" "$keep" && exit 0; ${SH_WAIT}`;
+const SH_CLOSED = 'if grep -Eqs "$want" "$keep.tmp"; then mv "$keep.tmp" "$keep"; else rm -f "$keep.tmp"; : > "$keep"; fi; exit 1'; // a closed window ends the shell with HUP
+const SH_KEEP = `keep=$1; want=$2; shift 2; trap '${SH_CLOSED}' HUP TERM; "$@"; trap - HUP TERM; mv "$keep.tmp" "$keep"; grep -Eq "$want" "$keep" && exit 0; ${SH_WAIT}`;
 
 /** The program as it runs in a POSIX terminal: as given, or under `script` when its last lines are to be kept. */
 function posixCommand(platform: NodeJS.Platform, program: string[], keep: TerminalRequest['keep']): string[] {

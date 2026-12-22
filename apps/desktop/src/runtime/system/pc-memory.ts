@@ -33,6 +33,8 @@ export const STALE_MS = 3 * HEARTBEAT_MS;
 export const MEASURE_MS = 60_000;
 /** … and twice as often while Autark is over its budget, so waiting parts start soon after memory is back. */
 const MEASURE_OVER_MS = 30_000;
+/** … and at every beat while memory is critical: a command can use up what is left within seconds (agents/runaway.ts). */
+const MEASURE_CRITICAL_MS = BEAT_MS / 2;
 /** Another company's listing that is older than this was given up. */
 const LISTING_MS = LIST_TIMEOUT_MS + 5_000;
 
@@ -40,6 +42,12 @@ const LISTING_MS = LIST_TIMEOUT_MS + 5_000;
 export function budgetOf(total: number): number {
   return Math.max(MEMORY_LEAST_GB * GIB, total / 2);
 }
+
+/**
+ * A command that holds this much alone may be the one that takes the PC down (agents/runaway.ts). It was half the budget until
+ * 22.12.2026: 3 GB on a 12 GB PC, where two commands of 2.1 and 2.5 GB used up Windows' commit unseen and Autark's runtime died.
+ */
+export const heavyFrom = (budget: number): number => budget / 4;
 
 export interface PcLook { turns: number[]; use?: { bytes: number; ageMs: number; budget: number } }
 
@@ -71,9 +79,11 @@ export interface PcMemoryDeps {
   relieve: () => Promise<unknown>;
   /** What the whole PC uses now, in the unit `measure` counts; undefined: unknown. */
   inUse: () => number | undefined;
+  /** Programs may die of missing memory now (agents/runaway.ts criticalMemory). */
+  critical?: () => boolean;
   /** What the companies with these runtimes hold (pc-usage.ts usageOf). */
   measure: (runtimes: number[]) => Promise<PcUsage | undefined>;
-  /** A new measurement: what below this runtime may be a command of at least half the budget (also none). */
+  /** A new measurement: what below this runtime may be a heavy command (heavyFrom; also none). */
   onHeavy?: (heavy: HeavyCommand[], budget: number) => void;
 }
 
@@ -150,11 +160,15 @@ export class PcMemory implements PcTurns {
       void this.deps.relieve().catch(() => undefined);
     }
     const used = this.newest(others);
-    if (used && used.at > this.seen) {
-      this.seen = used.at;
-      if (now - used.at <= MEASURE_OVER_MS) this.deps.onHeavy?.(used.heavy.filter((one) => one.runtime === this.own.pid), this.budget);
-    }
+    this.hear(used);
     this.measure(now, used, others);
+  }
+
+  /** A measurement not looked at yet: what in it may be a heavy command of this company. */
+  private hear(used: Measured | undefined): void {
+    if (!used || used.at <= this.seen) return;
+    this.seen = used.at;
+    if (this.deps.now() - used.at <= MEASURE_OVER_MS) this.deps.onHeavy?.(used.heavy.filter((one) => one.runtime === this.own.pid), this.budget);
   }
 
   private measure(now: number, used: Measured | undefined, others: Entry[]): void {
@@ -162,13 +176,13 @@ export class PcMemory implements PcTurns {
     const { budget } = this;
     const inUse = this.deps.inUse(); // at every beat: the reading the runaway guard compares stays fresh
     if (inUse !== undefined && inUse < budget) return;
-    const every = used && used.bytes > budget ? MEASURE_OVER_MS : MEASURE_MS;
+    const every = this.deps.critical?.() ? MEASURE_CRITICAL_MS : used && used.bytes > budget ? MEASURE_OVER_MS : MEASURE_MS;
     if (now - Math.max(used?.at ?? -Infinity, this.listedAt) < every) return; // listedAt: a failed try counts too
     void this.alone(async () => {
       const usage = await this.deps.measure([this.own.pid, ...others.map((entry) => entry.pid)]);
-      if (usage) this.own.used = { bytes: usage.bytes, heavy: usage.heavy.filter((one) => one.bytes >= budget / 2), at: this.deps.now() };
+      if (usage) this.own.used = { bytes: usage.bytes, heavy: usage.heavy.filter((one) => one.bytes >= heavyFrom(budget)), at: this.deps.now() };
       return usage;
-    });
+    }).then((usage) => { if (usage) this.hear(this.own.used); }); // its own at once, the other companies' at the next beat
   }
 
   /**

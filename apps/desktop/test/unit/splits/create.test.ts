@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SPLIT_LIMITS, type SplitPartInput, type SplitTurn } from '../../../src/shared/model/splits.ts';
-import { PARENT, part, splitAndEnd, world } from './fixture.ts';
+import { CHAT, PARENT, part, splitAndEnd, world } from './fixture.ts';
 
 const refusal = (fn: () => unknown): { code?: string; message: string } => {
   try { fn(); } catch (error) { return { code: (error as { code?: string }).code, message: (error as Error).message }; }
@@ -100,13 +100,16 @@ test('stored as given: trimmed texts, catalog ids for a model name, after sorted
   assert.match(one.id, /^spl_/);
 });
 
-test('at most activeGroupsPerAgent pending or running groups per agent', () => {
-  const w = world();
-  for (let n = 0; n < SPLIT_LIMITS.activeGroupsPerAgent; n++) w.splits.create(w.ctx(), { goal: `Goal ${n}`, parts: [part('A')] });
-  const found = refusal(() => w.splits.create(w.ctx(), { goal: 'One more', parts: [part('A')] }));
-  assert.equal(found.code, 'conflict');
-  assert.equal(found.message, '3 groups of my parts are still at work (at most 3). I wait for their results, or stop one with agents.split_tell {to: "all", stop: true}.');
-  assert.equal(w.splits.create(w.ctx({ agentId: 'ag_ben' }), { goal: 'Ben', parts: [part('A')] }).agentId, 'ag_ben', 'per agent');
+test('22.12.2026 (2.1.119): groups kept open by a last running part refuse no new one – the running parts are what is bounded', () => {
+  const w = world({ partsAtOnce: 5 });
+  for (let n = 0; n < 4; n++) w.splits.create(w.ctx(), { goal: `Goal ${n}`, parts: [part('A')] });
+  w.splits.create(w.ctx(), { goal: 'One more', parts: [part('A'), part('B')] });
+  w.runs.finish(PARENT, { status: 'done', endedAt: w.clock.now() });
+  w.splits.afterParentTurn(PARENT, 'done');
+  assert.equal(w.lanes.started.length, 5, 'the parts of all five groups run side by side up to the bound');
+  assert.equal(w.splits.activeOn('ag_ava', CHAT).length, 5);
+  w.lanes.end(w.lanes.started[0], 'done', { answer: 'A' });
+  assert.equal(w.lanes.started.length, 6, 'the sixth starts as soon as one ends');
 });
 
 test('an archived or unknown agent cannot split', () => {

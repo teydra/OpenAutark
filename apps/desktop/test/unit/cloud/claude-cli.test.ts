@@ -12,6 +12,8 @@ import type { Account } from '../../../src/shared/model/providers.ts';
 import { ClaudeChannel } from '../../../src/runtime/cloud/claude/channel.ts';
 import { classify, cloudEnv, readText, resetsAt, sendText } from '../../../src/runtime/cloud/claude/cli.ts';
 import { Supervisor } from '../../../src/runtime/system/supervisor.ts';
+import { hello } from '../../../src/runtime/cloud/messages.ts';
+import { quoteArg } from '../../../src/shared/windows-args.ts';
 import { machineRow } from './fake.ts';
 
 const SESSION = 'session_01TestTestTestTestTestTest';
@@ -126,20 +128,20 @@ async function start(t: TestContext, said: string | undefined): Promise<{ sessio
     return { exited, child: { once() {}, on() {} } };
   } };
   const channel = new ClaudeChannel({ ...deps, supervisor: supervisor as never, account: () => account, terminal: { platform: 'win32' }, pollMs: 10, startMs: 5_000 });
-  const session = channel.start(machineRow({ name: 'Cloud machine' }), root, 'the first message');
+  const session = channel.start(machineRow({ name: 'Cloud machine' }), root, hello());
   return { session, asked, dir: path.join(root, 'cloud') };
 }
 
 test('the session is read from the window the person answered in', async (t) => {
   const { session, asked, dir } = await start(t, `Created cloud session\nView: https://claude.ai/code/${SESSION}?m=0\nResume with: claude --teleport ${SESSION}\n`);
   assert.equal(await session, SESSION);
-  assert.match(asked[0], /--cloud "the first message" --model haiku --effort low -n "Cloud machine"/);
+  assert.ok(asked[0].includes(`--cloud ${quoteArg(hello())} --model haiku --effort low -n "Cloud machine"`), asked[0]);
   assert.equal(asked[1], '1');
   assert.deepEqual(readdirSync(dir), ['cwd']); // what the window showed does not stay
 });
 
 test('a window without a session says why: closed, signed out, or what Claude Code said', async (t) => {
-  await assert.rejects((await start(t, undefined)).session, { fault: 'other', why: 'window_closed' });
+  for (const nothing of [undefined, '']) await assert.rejects((await start(t, nothing)).session, { fault: 'other', why: 'window_closed' });
   await assert.rejects((await start(t, 'Error: Cloud sessions require a claude.ai sign-in.\n')).session, { fault: 'signed_out' });
   await assert.rejects((await start(t, 'Session not started.\n')).session, { fault: 'other', why: 'no_session', message: 'Session not started.' });
 });

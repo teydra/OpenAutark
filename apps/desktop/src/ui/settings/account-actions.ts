@@ -1,9 +1,8 @@
 // What the account rows and the model setup share: starting an official sign-in and following a terminal sign-in or
 // sign-out until it shows (re-checked whenever this window gets focus again, at most 30 min, then a toast), and what
-// fixes or removes an account. A Codex or Claude Code sign-in opens the browser itself; one started from the phone
-// opens the sign-in sheet instead (away-sign-in.ts). 16.11.2026: the page of another sign-in started from the phone is already
-// in the PC's pane (the runtime opens it there – its answer returns to the PC) and the phone's pane sheet opens on it; a
-// terminal or window it opened on the PC says so.
+// fixes or removes an account. A Codex or Claude Code sign-in opens the browser itself; a plan's sign-in started from the
+// phone opens the sign-in sheet instead (away-sign-in.ts). 16.11.2026: where that page still opened in the PC's pane (its
+// answer returns to the PC), the phone's pane sheet opens on it; a terminal or window it opened on the PC says so.
 // Owns: these flows and texts. Never: reads or shows tokens, or decides account state (the runtime does).
 
 import type { AwaySignIn } from '../../shared/api/methods-providers.ts';
@@ -15,7 +14,7 @@ import { askText, confirm } from '../lib/dialog.tsx';
 import { pushToast } from '../lib/toasts.ts';
 import { clearPlanSignInError } from '../onboarding/plan-status.ts';
 import { showOpenedOnPc } from '../workspace/phone-tabs.ts';
-import { awayAsk, openAwaySignIn } from './away-sign-in.ts';
+import { awayAsk, isAway, openAwaySignIn } from './away-sign-in.ts';
 import { act } from './controls.tsx';
 import { SIGN_IN, signInHint } from './providers.ts';
 
@@ -106,12 +105,12 @@ export function signInStarted(id: string, provider: ProviderId | undefined, resu
 /** B-051 L4: CLIs whose headless sign-in opens the browser itself (runtime accounts/sign-in.ts) – the page they printed is a link to offer, never a second tab. */
 const OPENS_OWN_BROWSER: ReadonlySet<ProviderId> = new Set<ProviderId>(['codex', 'claude']);
 
-/** Starts the official sign-in for an existing account; opens a returned URL the CLI does not open itself, and returns the result. */
+/** Starts the official sign-in for an existing account; opens a returned URL that neither the CLI nor the phone's sheet opens, and returns the result. */
 export async function startLogin(id: string, provider = findAccount(id)?.provider): Promise<({ started: boolean; url?: string } & AwaySignIn) | undefined> {
   forgetSignInFailure(id);
   clearPlanSignInError(id);
   const result = await act(() => rpc.call('accounts.login', { id, ...awayAsk() }), 'Could not start sign-in');
-  if (result?.url && !(provider && OPENS_OWN_BROWSER.has(provider))) {
+  if (result?.url && !isAway(result) && !(provider && OPENS_OWN_BROWSER.has(provider))) {
     // 16.11.2026: from the phone the runtime already opened the page in the PC's pane (its answer returns to the PC) – one tab, the sheet shows it
     if (!showOpenedOnPc()) openExternal(result.url);
   }

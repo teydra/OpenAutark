@@ -30,6 +30,23 @@ test('direct through the address the server saw: no tunnel when the peer port an
   assert.equal(relay.stats().tunnels, 0, 'no tunnel');
 });
 
+test('the media relay\'s login: a PC gets it checked; none at the server, or none for this PC, is an error', async (t) => {
+  reset();
+  let servers: unknown[] = [];
+  const relay = await startRelay(0, { turn: async () => servers });
+  t.after(() => relay.close());
+  const laptop = await makePc('Laptop', relay.url);
+  t.after(() => stopAll([laptop]));
+  laptop.meeting.start();
+  await until(() => laptop.meeting.state().status, (status) => status === 'connected', 'connected');
+  await assert.rejects(laptop.meeting.mediaRelay(), /refused this \(forbidden\)/, 'a device of no company gets none');
+  const client = (laptop.meeting as unknown as { relay: { turn(): Promise<object> } }).relay;
+  client.turn = async () => ({ servers, ttl: 14_400 });
+  await assert.rejects(laptop.meeting.mediaRelay(), /no media relay/);
+  servers = [{ urls: ['turn:relay.test:3478?transport=udp', 'http://relay.test'], username: 'login', credential: 'word' }, { urls: ['stun:relay.test'] }];
+  assert.deepEqual(await laptop.meeting.mediaRelay(), { servers: [{ urls: ['turn:relay.test:3478?transport=udp'], username: 'login', credential: 'word' }], ttl: 14_400 });
+});
+
 test('blocked direct addresses: the link runs through a tunnel; revoke cuts it', async (t) => {
   reset();
   const relay = await startRelay();

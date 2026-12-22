@@ -15,7 +15,7 @@ import { parsedArgs, stepLabel, type StepLabel } from '../../../shared/text/step
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import { quiet } from '../call-row.ts';
-import { QUEUE_WORDS } from '../../agents/dispatch-memory.ts';
+import { QUEUE_WORDS } from '../../agents/wait-words.ts';
 import { voiceFor, type CallLive } from './hub.ts';
 
 /** A status push to the voice at most this often per agent. */

@@ -91,7 +91,7 @@ während eines Gesprächs), `wake` `{id, key, name}` (Antwort `woken`; `status` 
 die iPhone-App), `notify.enable` und `signin` `{id, url, port, path, state, open}` (Anmeldung bei einem KI-Abo, 22.12.2026: `PhoneSignIn` lauscht mit
 `Core/SignInReturn` auf dem Port, zu dem der Anbieter den Browser zurückschickt, öffnet dessen Seite als `ASWebAuthenticationSession` – mit den
 Anmeldungen von Safari – und schließt sie nach der Bestätigung von selbst; Antwort `signin.back` `{id, query}` oder `{id, error}`, bei jeder neuen Seite
-erneut bis `signin.done` `{id}`; `status` trägt `signIn: true`); zur Seite gehen `status` (`connected`, `pc`, `wake`, `online`/`total`, `limit` während das Tageskontingent des
+erneut bis `signin.done` `{id}`; ohne `port` öffnet die App nur die Seite, und `signin.done` schließt sie; `status` trägt `signIn: true` und `signInPage: true`); zur Seite gehen `status` (`connected`, `pc`, `wake`, `online`/`total`, `limit` während das Tageskontingent des
 Treffpunkts erschöpft ist), `companies`, `resume`, `woken`, `push.token` und `notice.answer`. Androids `speak`, `shot`, `hear`, `clip`, `mix.*`, `bubble.*`,
 `usage`, `phoneAudio` gibt es hier nicht (ignoriert). Eine angetippte Benachrichtigung bringt die Seite über ihren Hash an die Stelle.
 
