@@ -41,7 +41,7 @@ interface LiveTurn {
   emit(event: EngineEvent): void; model: string; effort: Effort; state: ClaudeTurnState;
   asked?: { id: string; model: string; calls: number };
   /** uuid → `taken` of each steered line the CLI has not replayed yet. */
-  waiting: Map<string, () => void>;
+  waiting: Map<string, (() => void) | undefined>;
   /** Its first answer is out and only lines it already has are answered yet: no line is taken any more. */
   closing?: true;
 }
@@ -92,7 +92,7 @@ export class ClaudeTurns {
     const stdin = this.running.get(runId)?.child.stdin;
     if (!stdin || stdin.destroyed || stdin.writableEnded || this.live.get(runId)?.closing) return false; // the turn already answered: the next turn reads it
     const uuid = this.deps.uuid(); // the CLI replays the line under it once it takes it (--replay-user-messages)
-    this.live.get(runId)?.waiting.set(uuid, taken ?? (() => {}));
+    this.live.get(runId)?.waiting.set(uuid, taken);
     stdin.write(`${JSON.stringify({ type: 'user', uuid, message: { role: 'user', content: [{ type: 'text', text }] } })}\n`);
     this.steered.set(runId, (this.steered.get(runId) ?? 0) + 1);
     return true;
@@ -185,7 +185,8 @@ export class ClaudeTurns {
         if (ended !== undefined) { if (stdin && !stdin.destroyed && !stdin.writableEnded) stdin.write(ended); return; }
         if (isRecord(message) && message.type === 'user' && message.isReplay === true && typeof message.uuid === 'string') {
           const taken = turn.waiting.get(message.uuid);
-          if (taken) { ready.push(taken); turn.waiting.delete(message.uuid); clearTimeout(late); } // the CLI is on it: its result decides
+          if (turn.waiting.delete(message.uuid)) clearTimeout(late); // the CLI is on it: its result decides
+          if (taken) ready.push(taken);
         }
         const calls = parser.state.modelCalls;
         parser.push(message);
@@ -243,7 +244,8 @@ export class ClaudeTurns {
         durationMs: backgroundWaitMs, waits: backgroundWaits, interrupted, streamEnded: broken,
       });
       // Written, never replayed: the next turn reads them again. A CLI that stops echoing our uuid would show only here.
-      if (turn.waiting.size) this.deps.lifecycle?.('claude steered lines never replayed', { count: turn.waiting.size, interrupted, streamEnded: broken });
+      const unread = [...turn.waiting.values()].filter(Boolean).length;
+      if (unread) this.deps.lifecycle?.('claude steered lines never replayed', { count: unread, interrupted, streamEnded: broken });
       await bodies?.look(); // a request the API refused or a Stop cut off had no answer to be read at
       void lease.exited.then(() => bodies?.remove()); // the engine removes it at the turn's end; a CLI still ending may write once more
     }
