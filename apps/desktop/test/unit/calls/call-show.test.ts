@@ -175,11 +175,11 @@ test('a picture ends with the video, with a person\'s Stop, with the agent\'s pl
   assert.ok(f.lines().includes('Ava was stopped from showing the source screen.'));
 
   await again();
-  f.live.hub.setRole(f.callId, 'ag_ava', 'listening', 'human');
+  f.live.hub.setRole(f.callId, 'ag_ava', 'listening', 'person');
   await settle();
   assert.equal(showing(), false, 'who only listens is not seen');
 
-  f.live.hub.setRole(f.callId, 'ag_ava', 'in', 'human');
+  f.live.hub.setRole(f.callId, 'ag_ava', 'in', 'person');
   await again();
   await f.owner.call('calls.end', { callId: f.callId });
   await settle();

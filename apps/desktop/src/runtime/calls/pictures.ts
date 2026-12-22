@@ -11,7 +11,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { PICTURE_LEG } from '../../shared/model/call.ts';
 import type { LegPeople, PictureOver, PictureSource } from '../../shared/model/call-picture.ts';
-import type { RuntimeHost } from '../host.ts';
+import type { Host } from '../host.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { rtcStun } from '../devices/rendezvous/rtc.ts';
 import type { CallLog } from './call-log.ts';
@@ -40,7 +40,7 @@ export interface PictureState { shown: string; linked: string[]; devices: number
 
 export interface PictureDeps {
   log: CallLog;
-  window: NonNullable<RuntimeHost['picture']>;
+  window: NonNullable<Host['picture']>;
   warn: (text: string, details: Record<string, unknown>) => void;
 }
 
