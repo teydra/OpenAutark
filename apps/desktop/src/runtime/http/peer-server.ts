@@ -28,7 +28,7 @@ import type { Bus } from '../bus.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { globalIpv6, lanAddresses, MAX_PEER_ADDRESSES, peerAddresses, type InterfacesFn } from '../pwa/urls.ts';
 import { KvRepo } from '../store/kv.ts';
-import { isBusy, listenOn, validPort } from './listen.ts';
+import { isBusy, listenOn, reportPort, validPort } from './listen.ts';
 import { PeerRoutes, type PeerListenMode, type PhoneAccept } from './peer.ts';
 import type { Pinhole } from './pinhole.ts';
 import { PortKeeper, type PortMap } from './portmap.ts';
@@ -265,12 +265,12 @@ export class PeerServer {
     if (!hosts.length) return this.fail(mode, key, 'NO_TAILNET');
     const log = this.deps.log();
     try {
-      const { servers, port } = await this.bind(hosts, configured, mode);
+      const { servers, port, busy } = await this.bind(hosts, configured, mode);
       if (this.closed) { for (const server of servers) server.close(); return; }
       this.open = { mode, port, key, servers };
       this.lastPort = port;
       this.failedKey = undefined;
-      if (configured > 0 && port !== configured) log.warn('peer port busy; using another port', { configured, port });
+      reportPort(log, 'peer listener', configured, { port, busy });
       log.info('peer listener open', { hosts, port });
       this.set({ status: 'open', mode, port });
       // Only the gap of the mapping: no public IPv4 (DS-Lite, carrier NAT, no NAT-PMP/UPnP) leaves the IPv6 way.
@@ -290,15 +290,17 @@ export class PeerServer {
    * first; configured first had the companies swap 47812 and their fallbacks on every restart, and a phone or PC dialing
    * the port it stored reached another company's listener.
    */
-  private async bind(hosts: string[], configured: number, mode: PeerListenMode): Promise<{ servers: Server[]; port: number }> {
+  private async bind(hosts: string[], configured: number, mode: PeerListenMode): Promise<{ servers: Server[]; port: number; busy: number[] }> {
     const remembered = configured > 0 ? this.deps.remember?.get(configured) : undefined;
     const ports = [...new Set([remembered ?? configured, configured, configured > 0 ? 0 : configured])];
     let first: { server: Server; port: number } | undefined;
     let lastError: unknown;
+    const busy: number[] = [];
     for (const port of ports) {
       try { first = await this.listenRetrying(hosts[0], port, mode); break; } catch (error) {
         if (!isBusy(error)) throw error;
         lastError = error;
+        busy.push(port);
       }
     }
     if (!first) throw lastError;
@@ -312,7 +314,7 @@ export class PeerServer {
         this.deps.log().warn('peer listener skipped an address', { host, code: codeOf(error) });
       }
     }
-    return { servers, port: first.port };
+    return { servers, port: first.port, busy };
   }
 
   /** One port; the port this listener just gave up gets a few short retries (it is still closing). */

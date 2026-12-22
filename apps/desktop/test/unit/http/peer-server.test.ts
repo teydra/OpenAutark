@@ -22,7 +22,7 @@ import { validateSettings } from '../../../src/runtime/settings/validate.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
 import { DEFAULT_RELAY } from '../../../src/shared/model/relay.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
-import { silentLog } from '../devices/fakes.ts';
+import { MemoryLogger } from '../fakes.ts';
 import { openSocket, request } from './fixture.ts';
 
 type Interfaces = NodeJS.Dict<os.NetworkInterfaceInfo[]>;
@@ -45,12 +45,13 @@ function fixture(options: { mode?: PeerMode; port?: number; linked?: boolean; ho
   };
   const pairing = options.pairing ?? (() => fake);
   const accepted: SocketLike[] = [];
+  const log = new MemoryLogger();
   const remembered: number[] = options.remembered ? [options.remembered] : [];
   const stored: number[] = [];
   const server = new PeerServer({
     pairing: { wellKnown: () => pairing().wellKnown(), handle: (body, remote) => pairing().handle(body, remote) },
     mesh: { accept: async (socket) => { accepted.push(socket); return 'dev_peer00000001'; } },
-    log: () => silentLog,
+    log: () => log,
     bus,
     config: () => config,
     linked: () => linked,
@@ -68,6 +69,8 @@ function fixture(options: { mode?: PeerMode; port?: number; linked?: boolean; ho
   server.onOpened(() => { opened++; });
   return {
     server, bus, config, pairCalls, accepted, stored, states,
+    /** What the log says of the port it got. */
+    portLines: () => log.entries.filter((entry) => /\bport\b/.test(entry.message)).map(({ level, message, data }) => [level, message, data]),
     setLinked(value: boolean) { linked = value; },
     get opened() { return opened; },
     get hostCalls() { return hostCalls; },
@@ -224,6 +227,7 @@ test('a taken port falls back to another free port and remembers it; a remembere
     assert.ok(chosen > 0 && chosen !== busy);
     assert.deepEqual(f.stored, [chosen], 'the fallback is remembered (linked PCs stored it)');
     await f.server.close();
+    assert.deepEqual(f.portLines(), [['warn', 'peer listener port busy; using another port', { configured: busy, busy: [busy], port: chosen }]]);
 
     const remembered = await freePort();
     const g = fixture({ port: busy, linked: true, remembered });
@@ -260,6 +264,8 @@ test('29.11.2026 two companies on one PC keep their own peer port whichever star
     assert.equal(secondAgain.server.port(), fallback, 'the second company keeps its fallback although the configured port was free');
     assert.equal(firstAgain.server.port(), configured, 'the first company keeps the configured port');
     assert.deepEqual([...secondAgain.stored, ...firstAgain.stored], [], 'nothing new to remember');
+    assert.deepEqual(secondAgain.portLines(), [['info', 'peer listener keeps the port it chose before', { configured, port: fallback }]], '22.12.2026: nothing was busy, so nothing warns');
+    assert.deepEqual(firstAgain.portLines(), []);
   } finally {
     await firstAgain.server.close();
     await secondAgain.server.close();

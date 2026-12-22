@@ -27,13 +27,15 @@ export interface DeviceRow {
   employer?: true;
   /** 2.1.83 (migration 151): the PC's security as the list carries it (security/pc-security.ts); absent: not said yet. */
   security?: PcSecurity;
+  /** When a CEO set it (migration 152, ms); absent: that PC's own word, or not known here. */
+  securityAt?: number;
 }
 
 interface RawUser { n: number; ref: string; kind: string; added_at: number; added_by: number | null; facts?: string | null }
 interface RawDevice {
   id: string; n: number | null; user_n: number | null; kind: string; name: string; public_key: string | null; fingerprint: string;
   self: number; comm_only: number; added_by: number | null; added_at: number | null; paired_at: number | null; revoked_at: number | null; allow: string;
-  security?: string | null;
+  security?: string | null; security_at?: number | null;
 }
 
 const user = (row: RawUser): UserRow => {
@@ -73,33 +75,35 @@ const device = (row: RawDevice): DeviceRow => {
     ...(row.added_by !== null ? { addedBy: Number(row.added_by) } : {}), ...(row.added_at !== null ? { addedAt: Number(row.added_at) } : {}),
     ...(row.paired_at !== null ? { pairedAt: Number(row.paired_at) } : {}), ...(row.revoked_at !== null ? { removedAt: Number(row.revoked_at) } : {}),
     ...(typeof personId === 'string' && personId ? { personId } : {}), ...(joinedAs === 'employee' ? { employer: true as const } : {}),
-    ...securityOfRow(row.security),
+    ...securityOfRow(row),
   };
 };
 
-const securityOfRow = (text: string | null | undefined): { security?: PcSecurity } => {
+const securityOfRow = ({ security: text, security_at: at }: RawDevice): { security?: PcSecurity; securityAt?: number } => {
   const security = text ? pcSecurityOf(json<unknown>(text, null)) : undefined;
-  return security ? { security } : {};
+  return security ? { security, ...(typeof at === 'number' ? { securityAt: at } : {}) } : {};
 };
 
 const DEVICE_BASE = 'id, n, user_n, kind, name, public_key, fingerprint, self, comm_only, added_by, added_at, paired_at, revoked_at, allow';
-/** The columns a devices row is read with (`security` since migration 151 – migration 121 runs this island on an older schema). */
-const deviceColumns = (db: Db): string => (hasSecurity(db) ? `${DEVICE_BASE}, security` : DEVICE_BASE);
-/** Databases whose devices table has `security` (once there, it stays: only a yes is kept). */
+/** The columns a devices row is read with (`security` and `security_at` since migrations 151 and 152 – migration 121 runs this island on an older schema). */
+const deviceColumns = (db: Db): string => (hasSecurity(db) ? `${DEVICE_BASE}, security, security_at` : DEVICE_BASE);
+/** Databases whose devices table has both (once there, they stay: only a yes is kept). */
 const withSecurity = new WeakSet<Db>();
 export function hasSecurity(db: Db): boolean {
   if (withSecurity.has(db)) return true;
-  if (!db.all<{ name: string }>('PRAGMA table_info(devices)').some((column) => column.name === 'security')) return false;
+  if (!db.all<{ name: string }>('PRAGMA table_info(devices)').some((column) => column.name === 'security_at')) return false;
   withSecurity.add(db);
   return true;
 }
 
 /**
  * Device `n`'s security as the list carries it (2.1.83, security/pc-security.ts): `security` whole, or kept when it is
- * undefined (an entry from a PC before 151 never clears it). True when the row changed.
+ * undefined (an entry from a PC before 151 never clears it). `at`: when a CEO set it; without one the row keeps the time it
+ * holds. True when the security changed.
  */
-export function writeSecurity(db: Db, n: number, security: PcSecurity | undefined): boolean {
+export function writeSecurity(db: Db, n: number, security: PcSecurity | undefined, at?: number): boolean {
   if (!security || !hasSecurity(db)) return false;
+  if (at !== undefined) db.run('UPDATE devices SET security_at = ? WHERE n = ?', [at, n]);
   const text = JSON.stringify(security);
   return db.run('UPDATE devices SET security = ? WHERE n = ? AND COALESCE(security, \'\') <> ?', [text, n, text]).changes > 0;
 }

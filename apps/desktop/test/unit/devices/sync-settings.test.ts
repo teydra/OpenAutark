@@ -200,6 +200,19 @@ test('the patch: a later copy makes the section equal; at the first sync the joi
     'calls.stopWords': null, 'calls.resumeWords': null, 'calls.floor': null, 'meetings.addresses': null }, 'B-078: the notes are a unit of their own, the profile looks as before (main 266c38ee: a section added after BASE travels as null while unset)');
 });
 
+test('2.1.100: the person\'s own texts for models travel, one taken out goes everywhere; at the first link both PCs\' texts stay', async () => {
+  const net = new Net();
+  const a = withStore(net, 'dev_a', { profile: { name: 'Alex' }, routing: { work: 'auto', notes: { opus: 'code' } } });
+  const b = withStore(net, 'dev_b', { profile: { name: 'Alex' }, routing: { work: 'auto', notes: { astra: 'songs' } } });
+  const notesOf = (pc: SettingsPc) => pc.store.current.routing.notes;
+  link(a, b);
+  await settled();
+  for (const pc of [a, b]) assert.deepEqual(notesOf(pc), { opus: 'code', astra: 'songs' }, `${pc.id}: both`);
+  edit(b, { routing: { notes: { opus: null, astra: 'songs and films' } } }, 10);
+  await settled();
+  for (const pc of [a, b]) assert.deepEqual(notesOf(pc), { astra: 'songs and films' }, `${pc.id}: the one taken out does not come back`);
+});
+
 test('the security section stays on each PC; units of an older PC for it change nothing here and travel on as they came', async () => {
   const trust = { mode: 'trust', read: 'all', readFolders: [], money: 'yes' };
   const net = new Net();

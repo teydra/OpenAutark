@@ -31,9 +31,9 @@ export function hiddenArgs(tool: Pick<ToolDef, 'hideArgs' | 'vaultArgs'>): reado
   return hidden.length ? hidden : undefined;
 }
 
-/** The call's arguments as the journal shows them: `hidden` keys (hiddenArgs) read '[hidden]'. */
+/** The call's arguments as the journal shows them: `hidden` keys (hiddenArgs; '*': every key) read '[hidden]'. */
 export function journalArgs(input: Record<string, unknown>, hidden: readonly string[] | undefined): Record<string, unknown> {
-  return hidden ? Object.fromEntries(Object.entries(input).map(([key, value]) => [key, hidden.includes(key) ? '[hidden]' : value])) : input;
+  return hidden ? Object.fromEntries(Object.entries(input).map(([key, value]) => [key, hidden.includes(key) || hidden.includes('*') ? '[hidden]' : value])) : input;
 }
 
 interface JournalEntry {

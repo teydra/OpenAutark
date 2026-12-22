@@ -20,6 +20,7 @@ import { MEETING_ADDRESS_LIMITS } from '../../shared/model/meeting-addresses.ts'
 import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
 import { SECURITY_SECTION } from './security-keys.ts';
 import { CALLS_SECTION, VOICE_ENGINE_KEY } from './call-keys.ts';
+import { MODEL_NOTES_MAX, MODEL_NOTE_CHARS } from '../routing/uses-settings.ts';
 
 export type Plain = Record<string, unknown>;
 type Literal = string | number | boolean;
@@ -167,7 +168,10 @@ export const SECTIONS: readonly SectionDef[] = [
     choice('costMode', 'How models are chosen: economy saves, best takes the strongest', ['economy', 'balanced', 'best'], 'balanced'),
     // 30.11.2026 (feedback 3EF84743): a hard lock, until then "an API key runs only when no plan or local model can" (runtime/accounts/paid-lock.ts)
     flag('allowPaidFallback', 'Paid fallback: false blocks pay-per-use keys (including mixed credits) and starts plans only when reported quota is left. For absolute protection, turn off extra usage at the provider. True lets paid accounts compete with plans.', false),
-    flag('standIn', 'True: while the model an agent has cannot run, another model of the same maker and at least its tier takes the turn. False: the turn waits for its model.', false) ] },
+    flag('standIn', 'True: while the model an agent has cannot run, another model of the same maker and at least its tier takes the turn. False: the turn waits for its model.', false),
+    { key: 'notes', about: 'Your own text for a model: agents read it in their model table and in models.list in place of Autark\'s note', type: 'object',
+      allowed: `{ "<name or id from models.list>": "<one line, up to ${MODEL_NOTE_CHARS} characters>" } for up to ${MODEL_NOTES_MAX} models, or null (none)`,
+      schema: { maxProperties: MODEL_NOTES_MAX, additionalProperties: { type: 'string', minLength: 1, maxLength: MODEL_NOTE_CHARS } } } ] },
   { key: 'providers', title: 'Providers – the API connections', optional: true, free: true, keys: [], notes: providerNotes() },
   { key: 'day', title: 'Your day – working hours and the Tasks line', keys: [
     clock('workStart', 'Start of your working hours', DEFAULT_DAY_SETTINGS.workStart),
