@@ -57,7 +57,8 @@ final class BubbleOver extends ScrollView {
                 setScaleX(BubbleTyping.SMALL);
                 setScaleY(BubbleTyping.SMALL);
                 setAlpha(BubbleTyping.SMALL);
-                animate().scaleX(1).scaleY(1).alpha(1).setDuration(BubbleTyping.GROW_MS).setInterpolator(BubbleTyping.OUT);
+                animate().scaleX(1).scaleY(1).alpha(1).setDuration(BubbleTyping.GROW_MS).setInterpolator(BubbleTyping.OUT)
+                        .withEndAction(() -> postDelayed(() -> getRootView().invalidate(), 64)); // once more whole: the last frame could miss a side
                 BubbleTyping.circle(BubbleOver.this, at, true, BubbleTyping.GROW_MS, BubbleTyping.OUT);
                 return true;
             }

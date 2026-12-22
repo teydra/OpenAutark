@@ -60,7 +60,7 @@ public final class BubbleTyping extends Activity {
     private static Panel waiting;
     private static BubbleTyping open;
     private EditText focusOnOpen;
-    private Runnable onFocus;
+    private final java.util.ArrayList<Runnable> onFocus = new java.util.ArrayList<>();
     private Panel owner;
     private int[] corner = new int[4];
     private int width, height;
@@ -219,14 +219,14 @@ public final class BubbleTyping extends Activity {
      *  screens, never: then it goes on without). */
     void whenFocused(Runnable then) {
         if (hasWindowFocus()) { then.run(); return; }
-        onFocus = then;
+        onFocus.add(then);
         content.postDelayed(this::focusCame, 600);
     }
 
     private void focusCame() {
-        Runnable then = onFocus;
-        onFocus = null;
-        if (then != null && open == this) then.run();
+        Runnable[] now = onFocus.toArray(new Runnable[0]);
+        onFocus.clear();
+        for (Runnable then : now) if (open == this) then.run();
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {

@@ -218,7 +218,7 @@ public final class BubbleTarget {
         List<Map<?, ?>> found = new ArrayList<>();
         if (list instanceof List) {
             for (Object entry : (List<?>) list) {
-                if (entry instanceof Map && callable(((Map<?, ?>) entry).get("id"), entry)) found.add((Map<?, ?>) entry);
+                if (entry instanceof Map && callable(((Map<?, ?>) entry).get("id"), entry) && own((Map<?, ?>) entry)) found.add((Map<?, ?>) entry);
             }
         }
         found.sort((a, b) -> Long.compare(newest(b), newest(a)));
@@ -233,6 +233,18 @@ public final class BubbleTarget {
         Map<?, ?> chat = (Map<?, ?>) summary;
         if (!chatId.equals(chat.get("id")) || !shown(chat)) return false;
         return setting(chat, "room") || BubbleChat.target((String) chatId, chat) != null || peopleIn(chat);
+    }
+
+    /** Whether it is the person's own chat or a room, as in the app – not the agents' talk among themselves (shared/text/chat-sections.ts). */
+    private static boolean own(Map<?, ?> chat) {
+        if (setting(chat, "room")) return true;
+        if (setting(chat, "hiddenFromList")) return false;
+        Object members = chat.get("members");
+        if (!(members instanceof List)) return false;
+        for (Object entry : (List<?>) members) {
+            if (entry instanceof Map && "human".equals(((Map<?, ?>) entry).get("kind")) && ((Map<?, ?>) entry).get("leftAt") == null) return true;
+        }
+        return false;
     }
 
     /** Whether the app's chat list has it: not archived, not a task's room (04.12.2026: a stamped one carries task: true), not one of Autark's own. */

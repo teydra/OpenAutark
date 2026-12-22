@@ -790,6 +790,12 @@ public final class UseService extends AccessibilityService {
         return -1;
     }
 
+    /** The same, asked of Android anew: its own copy of the window list can still hold a keyboard that went. */
+    boolean keyboardNow() {
+        if (Build.VERSION.SDK_INT >= 33) clearCache();
+        return keyboardVisible();
+    }
+
     /** A finger's short press at (x, y) – what the person's own tap does, in every app. `onTodo` (bubble_tap): the to-do
      *  button takes it; the app's field under that point is then no target for typing. */
     private void tap(UseState.Run step, float x, float y, boolean onTodo) throws UseError {

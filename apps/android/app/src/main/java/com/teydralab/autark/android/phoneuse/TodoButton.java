@@ -443,6 +443,11 @@ final class TodoButton {
     /** What waits for the app window to be back (inWindow), and whether it still has to use it: the window stays until then. */
     private Runnable onAttach;
     private boolean windowWanted;
+    /** The keyboard is up for the panel's app window, by the window list (ownKeyboard). */
+    private boolean keysUp;
+    /** The panel's picture in the bubble's own window, over the app window that comes: it has the focus before Android shows it. */
+    private BubbleOver picture;
+    private static final int SHOWN_MS = 120;
     private final Runnable settling = this::settle;
     private static final int SETTLE_WINDOW_MS = 250;
     /** While the panel is open: whether the app below answers a touch beside it. */
@@ -1039,7 +1044,7 @@ final class TodoButton {
             }
             activity = folding = null;
             onAttach = null;
-            windowWanted = false;
+            windowWanted = keysUp = false;
             if (over != null) return; // the panel goes on over the app (standOver); the keyboard's going moves it (appKeyboard)
             typing = false;
             imeBottom = 0;
@@ -1074,7 +1079,7 @@ final class TodoButton {
     private void unanswered() {
         if (answer == null || !answer.waiting()) return;
         answer.done();
-        if (over != null && service.keyboardVisible()) return; // the person types in the app: a key is a touch beside the panel too
+        if (over != null && service.keyboardNow()) return; // the person types in the app: a key is a touch beside the panel too
         fold();
     }
 
@@ -1109,10 +1114,11 @@ final class TodoButton {
         if (window == null || root == null || params == null) return false;
         if (shelf.leaveWindow()) showMenu(false); // Google's picker lives in that window only
         BubbleOver next = new BubbleOver(service, windows);
-        android.graphics.Bitmap picture = BubbleOver.picture(panel);
+        android.graphics.Bitmap still = BubbleOver.picture(panel);
         over = next; // from here on ended() keeps the panel
         left = window;
-        window.leave(picture);
+        window.leave(still);
+        dropPicture();
         standIn(next);
         root.setVisibility(View.VISIBLE);
         update();
@@ -1162,20 +1168,20 @@ final class TodoButton {
 
     private void settle() {
         if (activity == null || over != null || look != Look.PANEL || folding != null || closed || locked()) return;
-        if (windowWanted || typing || camera != null || cameraOnAttach || shelf.inWindow()) return;
+        if (windowWanted || typing || keysUp || camera != null || cameraOnAttach || shelf.inWindow()) return;
         if (busy || shooting) { settleSoon(); return; } // a picture under way belongs to this window's session
         standOver();
     }
 
-    /** The app window is back (host.attach): the panel moves in, and its picture stands over it until it has drawn. */
+    /** The app window is back (host.attach): the panel moves in, and its picture stands over it until Android shows it. */
     private void comeBack(BubbleTyping window) {
         capture.changed();
         answered();
         activity = window;
-        BubbleOver gone = over;
+        picture = over;
         over = null;
         overWords = null;
-        gone.leavePicture();
+        picture.leavePicture();
         editorSlot.removeAllViews();
         BubbleCaret.Edit restored = BubbleCaret.restore(draft, draftStart, draftCaret);
         addEditor(window);
@@ -1184,19 +1190,31 @@ final class TodoButton {
         field.setSelection(restored.start, restored.end);
         fitPanel();
         keepSend();
-        ShotHide.afterFrame(panel, main, () -> {
-            if (root == null) return;
-            root.removeView(gone);
-            if (look == Look.PANEL && over == null) root.setVisibility(View.GONE);
-        });
+        BubbleOver mine = picture;
+        window.whenFocused(() -> main.postDelayed(() -> { if (picture == mine) dropPicture(); }, SHOWN_MS));
         Runnable then = onAttach;
         onAttach = null;
         if (then != null) then.run();
     }
 
+    private void dropPicture() {
+        if (picture == null || root == null) return;
+        root.removeView(picture);
+        picture = null;
+        if (look == Look.PANEL && over == null) root.setVisibility(View.GONE);
+    }
+
+    /** The panel's own keyboard, by the window list: Android 16 tells a small window nothing of a keyboard that does not touch it. */
+    private void ownKeyboard() {
+        if (look != Look.PANEL) return;
+        if (service.keyboardVisible()) { if (activity.hasWindowFocus()) { keysUp = true; windowWanted = false; } } // else the app's, on its way out
+        else if (keysUp) { keysUp = false; typingEnded(); }
+    }
+
     /** The app's own keyboard came or went under the panel: the panel stands above it, as above the one it opens itself. */
     private void appKeyboard() {
-        if (over == null || activity != null) return;
+        if (activity != null) { ownKeyboard(); return; }
+        if (over == null) return;
         int under = over.keyboard(service.keyboardTop());
         if ((under > 0) != typing || under != imeBottom) host.keyboard(under > 0, under);
     }
@@ -1211,7 +1229,7 @@ final class TodoButton {
         dropLeft();
         if (root == null) return;
         if (over != null) { editorSlot.removeAllViews(); typing = false; imeBottom = 0; }
-        over = null;
+        over = picture = null;
         overWords = null;
         for (int i = root.getChildCount() - 1; i >= 0; i--) {
             if (!(root.getChildAt(i) instanceof BubbleOver)) continue;
@@ -1293,6 +1311,7 @@ final class TodoButton {
         if (y == params.y) return;
         if (yBeforeKeyboard < 0) yBeforeKeyboard = params.y;
         params.y = y;
+        dropPicture(); // it stands where the panel was
         update();
     }
 
@@ -2128,7 +2147,7 @@ final class TodoButton {
                 List<String[]> rows = null;
                 String problem = null;
                 try {
-                    rows = BubbleTarget.pickable(link.request("chats.list", Json.map(), QUICK_MS));
+                    rows = BubbleTarget.pickable(link.request("chats.list", Json.map("includeHidden", true), QUICK_MS)); // the rooms are left out otherwise
                 } catch (UseLink.Refused refused) {
                     problem = refused.late ? ("Autark did not answer.") : refused.getMessage();
                 } catch (InterruptedException stop) {

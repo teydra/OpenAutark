@@ -86,13 +86,18 @@ public final class BubbleFoldTest {
                 "both windows count the panel's place from the same corner");
         check(shows.contains("if (!locked() && !cameraOnAttach) { over = new BubbleOver(service, windows); standIn(over); }")
                 && shows.contains("if (over == null) { BubbleTyping.begin(service, host); return; }\n        over.grow(closeIcon);\n        turnMark(true, BubbleTyping.GROW_MS);"), "it opens there, out of the mark");
-        check(part(button, "private void settle() {", "private void comeBack(").contains("if (windowWanted || typing || camera != null || cameraOnAttach || shelf.inWindow()) return;")
+        check(part(button, "private void settle() {", "private void comeBack(").contains("if (windowWanted || typing || keysUp || camera != null || cameraOnAttach || shelf.inWindow()) return;")
+                && part(button, "void popupsChanged() {", "private boolean popupOverPlace()").contains("appKeyboard();")
+                && part(button, "private void ownKeyboard() {", "private void appKeyboard() {").contains("else if (keysUp) { keysUp = false; typingEnded(); }")
                 && part(button, "private void typingEnded() {", "private View makeDot() {").contains("settleSoon();")
                 && part(button, "private void cameraGone() {", "private void restoreButtons() {").contains("settleSoon();"), "the app window goes when nothing needs it any more");
+        // no blink: the panel's picture stays until the app window that takes over is on the screen, and never where the panel no longer is
+        check(part(button, "private void comeBack(BubbleTyping window) {", "private void dropPicture() {").contains("window.whenFocused(() -> main.postDelayed(() -> { if (picture == mine) dropPicture(); }, SHOWN_MS));")
+                && part(button, "private void keepAboveKeyboard() {", "private String currentText()").contains("dropPicture();"), "the picture goes once the window is seen");
         // a tap beside the panel reaches the app below; the panel stays when a button there took it, else it folds (BubbleAnswerTest)
         check(part(button, "@Override public boolean outside(float x, float y) {", "@Override public void keyboard(").contains("if (look != Look.PANEL) return false;\n            if (camera != null && camera.covers(x, y)) return true;\n            cameraOff();\n            beside();\n            return true;"), "a tap beside asks the app below, one on the camera's preview stays the camera's");
         check(part(button, "private void beside() {", "private void answered()").contains("!standOver())) { fold(); return; }"), "a panel that cannot go on over the app folds");
-        check(part(button, "private void unanswered() {", "private void answered()").contains("if (over != null && service.keyboardVisible()) return;"), "typing in the app below never folds it");
+        check(part(button, "private void unanswered() {", "private void answered()").contains("if (over != null && service.keyboardNow()) return;"), "typing in the app below never folds it");
         check(typing.contains("if (owner == null || !owner.outside(event.getRawX(), event.getRawY())) finish();") &&typing.contains("FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH"), "the outside touch goes to the owner and on to the app");
         check(panel.contains("if (folding != null) return true;"), "a folding panel takes no tap");
         String fold = part(button, "private void fold() {", "private void collapse() {");

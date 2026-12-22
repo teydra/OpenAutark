@@ -52,6 +52,10 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
         </intent>
+        <!-- Google's own gallery inside the bubble's panel (SystemGallery): without this line Android hides it from the app. -->
+        <intent>
+            <action android:name="com.android.photopicker.core.embedded.EmbeddedService.BIND" />
+        </intent>
         <!-- Android 11+ shows TextToSpeech only the engines named here (PhoneSpeech, the call's phone voice). -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />

@@ -114,12 +114,20 @@ public final class BubbleTargetTest {
         check(BubbleTarget.pickable(list).size() == 43, "none is cut off");
         Map<String, Object> room = chat("ch_room", "Daily", 20, false), people = chat("ch_people", "Anna", 19, false), own = chat("ch_own", "Notes", 18, false), system = chat("ch_sys", "System", 21, true);
         room.put("settings", map("room", true));
-        people.put("members", Arrays.asList(map("kind", "person", "memberId", "human"), map("kind", "person", "memberId", "per_anna")));
+        people.put("members", Arrays.asList(map("kind", "human", "memberId", "human"), map("kind", "human", "memberId", "per_anna")));
         system.put("settings", map("system", true));
         List<String[]> joined = BubbleTarget.pickable(Arrays.asList(own, people, system, room));
         check(joined.size() == 2 && "ch_room".equals(joined.get(0)[0]) && "ch_people".equals(joined.get(1)[0]), "a meeting room and a chat with a person, not one's own notes or Autark's own");
+        // asked with includeHidden, or the PC leaves the rooms out (isHidden); what else that brings stays out here
+        Map<String, Object> team = chat("ch_team", "Agents among themselves", 30, true), hidden = chat("ch_hidden", "Hidden", 31, true), left = chat("ch_left", "Left", 32, true);
+        team.put("members", Arrays.asList(map("kind", "agent", "memberId", "ag_1", "role", "lead"), map("kind", "agent", "memberId", "ag_2")));
+        hidden.put("settings", map("hiddenFromList", true));
+        left.put("members", Arrays.asList(map("kind", "human", "memberId", "human", "leftAt", 5), map("kind", "agent", "memberId", "ag_1", "role", "lead")));
+        room.put("members", new ArrayList<>());
+        List<String[]> asked = BubbleTarget.pickable(Arrays.asList(team, hidden, left, archived, room, people));
+        check(asked.size() == 2 && "ch_room".equals(asked.get(0)[0]) && "ch_people".equals(asked.get(1)[0]), "a room without anybody, but no chat the agents have among themselves");
         check(BubbleTarget.callable("ch_room", room) && !BubbleTarget.callable("ch_other", room) && !BubbleTarget.callable("ch_a", archived) && !BubbleTarget.callable("ch_a", null), "a call goes to that chat while it is there");
-        people.put("members", Arrays.asList(map("kind", "person", "memberId", "human"), map("kind", "person", "memberId", "per_anna", "leftAt", 5)));
+        people.put("members", Arrays.asList(map("kind", "human", "memberId", "human"), map("kind", "human", "memberId", "per_anna", "leftAt", 5)));
         check(!BubbleTarget.callable("ch_people", people), "nobody there any more");
 
         // the name a chat goes by is the PC's (displayTitle), so it is the app's own
