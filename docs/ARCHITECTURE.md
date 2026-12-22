@@ -1792,9 +1792,9 @@ of the last two only the hits that carry the question's words count, 22.12.), an
 it names a search page to read with `web.fetch` or open in the browser. Measured on 01.11.: 8 of 8 queries answered
 via Bing; DuckDuckGo, Mojeek, Startpage and Brave answered every query with a bot check.
 
-**Know-how from outside** (2.1.113, 22.12.; `runtime/know-how/`): `knowledge.find {query, public: true}` asks how others do a kind
-of work, live. `search.ts` sends the question to the web search above and to GitHub's repository search (`github.ts`, no login)
-at once, drops the places on the "left out" list, puts those on the good list first (`places.ts`), reads each page once and
+**Know-how from outside** (2.1.113, 22.12.; `runtime/know-how/`): `knowledge.find {query, wrong, public: true}` asks how others do a
+kind of work and what those tell for whom it went wrong, live. `search.ts` sends both questions to the web search above and the first
+to GitHub's repository search too (`github.ts`, no login), all at once, drops the places on the "left out" list, puts those on the good list first (`places.ts`), reads each page once and
 lists it with what it says about itself and its headings; `knowledge.open {id: "https://…"}` (`open.ts`) gives one as text
 (`page.ts`: the main part; `read.ts`: GitHub's own file, Stack Exchange's answers by votes). Both lists stand in the skill page
 `resources/skills/skills/places.md`, so they come with the signed texts feed. Only these two calls pass the web switch; a bot
@@ -1804,7 +1804,8 @@ search page's words. An agent recommends a good place with
 `feedback.report {site, topic, text}`, where feedback may go: one fixed form of three lines (`report.ts`) that the receiving
 company keeps in `<data>/feedback/good-places.tsv` instead of making a task of it. Measured blind on 50 everyday tasks: the best
 text came from here in 45, from the 20,000-entry catalogue in 5; mean 1.63 against 0.44 of 3. As whole lists, two judges
-preferred this one in 40 and 44 of the 50, the catalogue's in 3 and 5.
+preferred this one in 40 and 44 of the 50, the catalogue's in 3 and 5. The second question is there because the first alone found a page
+about an AI doing the work in none of the 50 tasks; "used ChatGPT for …, it …" found one in 34.
 
 ### 7.2 Connectors are files plus a skill
 

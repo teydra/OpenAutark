@@ -49,6 +49,7 @@ function context(over: Record<string, unknown> = {}): ToolContext {
 }
 const textOf = (out: ToolOutput): string => out.content.map((part) => ('text' in part ? part.text : '')).join('');
 const QUERY = 'recurring wall crack after painting repair: causes, mistakes';
+const WRONG = 'followed ChatGPT to fix a wall crack, it came back';
 
 test('one question: listed places first, left-out ones gone, two per place, each hit with what its page says; one that opens at once', async () => {
   const w = web({
@@ -66,7 +67,7 @@ test('one question: listed places first, left-out ones gone, two per place, each
   });
   const [find, open] = findToolsWith(w);
   const ctx = context();
-  const list = textOf(await find.run({ query: QUERY, public: true }, ctx));
+  const list = textOf(await find.run({ query: QUERY, wrong: WRONG, public: true }, ctx));
   assert.deepEqual([...list.matchAll(/^\d+\. (.+)$/gm)].map((m) => m[1]), [
     'Branch one', 'Branch two', 'Cracks explained', 'a/wall-crack-skill (GitHub, 1.5k★)',
   ]);
@@ -86,13 +87,32 @@ test('one question: listed places first, left-out ones gone, two per place, each
   assert.equal(w.asked.length, before, 'the page looked at for the list is not asked for again');
 });
 
+test('every search asks a second question for those it went wrong for: a list of its own, no page twice; without it the call says what is missing', async () => {
+  const both = (bad: string | (() => Response)) => web({
+    'https://html.duckduckgo.com/html/?q=followed*': bad, 'https://html.duckduckgo.com/*': ddg([['Guide', 'https://guide.example/a'], ['Shared', 'https://shared.example/b']]),
+    ...Object.fromEntries(['guide.example/a', 'shared.example/b', 'told.example/c'].map((at) => [`https://${at}`, article(`Page ${at.slice(-1)}`)])),
+  });
+  const w = both(ddg([['Shared', 'https://shared.example/b'], ['Told', 'https://told.example/c']]));
+  const [find] = findToolsWith(w);
+  const list = textOf(await find.run({ query: QUERY, wrong: WRONG, public: true }, context()));
+  assert.match(list, /1\. Page a[\s\S]*2\. Page b[\s\S]*For whom it went wrong \("followed ChatGPT to fix a wall crack, it came back"\):\n3\. Page c/);
+  assert.equal(list.split('shared.example/b').length, 2, 'a page both questions found stands once');
+  assert.equal(w.asked.filter((url) => url.includes('api.github.com')).length, 1, 'GitHub is asked for the craft alone');
+  const none = textOf(await findToolsWith(both(() => new Response('anomaly-modal', { status: 202 })))[0].run({ query: QUERY, wrong: WRONG, public: true }, context()));
+  assert.match(none, /1\. Page a[\s\S]*No one for whom it went wrong was found/, 'the first list stands, and the answer says what is not in it');
+  const before = w.asked.length, missing = await find.run({ query: QUERY, public: true }, context());
+  assert.equal(missing.isError, true);
+  assert.match(textOf(missing), /^`wrong` is missing/);
+  assert.equal(w.asked.length, before, 'nothing goes out until both are there');
+});
+
 test('a hit and its redirects never reach this PC or its network; a search that fails says why', async () => {
   assert.deepEqual(['192.168.1.1', '127.0.0.1', 'localhost', 'nas.local', 'router.lan', '[::1]', 'example.com', 'docs.example.co.uk'].map(publicName), [false, false, false, false, false, false, true, true]);
   const w = web({
     'https://html.duckduckgo.com/*': ddg([['Router', 'http://192.168.1.1/reboot'], ['Moves in', 'https://moves.example/x']]),
     'https://moves.example/x': () => new Response('', { status: 302, headers: { location: 'http://192.168.1.1/reboot' } }),
   });
-  const list = textOf(await findToolsWith(w)[0].run({ query: QUERY, public: true }, context()));
+  const list = textOf(await findToolsWith(w)[0].run({ query: QUERY, wrong: WRONG, public: true }, context()));
   assert.ok(!w.asked.some((url) => url.includes('192.168')), w.asked.join(' '));
   assert.match(list, /Nothing readable/);
   const thin = web({
@@ -100,8 +120,8 @@ test('a hit and its redirects never reach this PC or its network; a search that 
     'https://www.bing.com/*': '<li class="b_algo"><h2><a href="https://one.example/a">Recurring wall crack repair: causes</a></h2><p>painting mistakes</p></li>',
     'https://one.example/a': article('Only one'),
   });
-  assert.match(textOf(await findToolsWith(thin)[0].run({ query: QUERY, public: true }, context())), /1\. Only one[\s\S]*Thinner than usual \(DuckDuckGo: a bot check[^)]*\)[^\n]*may find more/);
-  const down = await findToolsWith({ ...web({}), fetch: async () => { throw new Error('offline'); } })[0].run({ query: QUERY, public: true }, context());
+  assert.match(textOf(await findToolsWith(thin)[0].run({ query: QUERY, wrong: WRONG, public: true }, context())), /1\. Only one[\s\S]*Thinner than usual \(DuckDuckGo: a bot check[^)]*\)[^\n]*may find more/);
+  const down = await findToolsWith({ ...web({}), fetch: async () => { throw new Error('offline'); } })[0].run({ query: QUERY, wrong: WRONG, public: true }, context());
   assert.equal(down.isError, true);
   assert.match(textOf(down), /^Nobody outside answered: /);
 });
@@ -117,7 +137,7 @@ test('a name does not tell: fritz.box, a public name for a private address and a
     'https://leads.example/x': () => new Response('', { status: 302, headers: { location: 'http://fritz.box/reboot' } }),
   }, names);
   const [find, open] = findToolsWith(w);
-  const list = textOf(await find.run({ query: QUERY, public: true }, context()));
+  const list = textOf(await find.run({ query: QUERY, wrong: WRONG, public: true }, context()));
   assert.deepEqual(w.asked.filter((url) => url.endsWith('/reboot')), []);
   assert.match(list, /Nothing readable/);
   assert.doesNotMatch(list, /reboot|leads\.example/, 'no address into the network at home, not even as one that was not read');
@@ -134,7 +154,7 @@ test('a page that does not answer stays with the search page\'s words; a secret 
     'https://html.duckduckgo.com/*': ddg([['Slow blog', 'https://late.example/a'], ['Slow and known', 'https://www.ifixit.com/late']]),
     'https://late.example/a': () => { throw new Error('The operation was aborted due to timeout'); }, 'https://www.ifixit.com/late': () => { throw new Error('ECONNRESET'); },
   });
-  const list = textOf(await findToolsWith(w)[0].run({ query: `${QUERY} sk-live-1`, public: true }, context()));
+  const list = textOf(await findToolsWith(w)[0].run({ query: `${QUERY} sk-live-1`, wrong: `${WRONG} sk-live-1`, public: true }, context()));
   assert.match(list, /1\. Slow and known\n {3}https:\/\/www\.ifixit\.com\/late \[a place that knows this field\]\n {3}Snippet of Slow and known\n2\. Slow blog\n {3}https:\/\/late\.example\/a\n {3}Snippet of Slow blog/);
   assert.doesNotMatch(list, /Not read/);
   assert.ok(!w.asked.some((url) => url.includes('sk-live-1')), w.asked.join(' '));
@@ -150,7 +170,7 @@ test('only a question outside and a page of the web pass the web switch; in Secu
   assert.deepEqual(needs(open, { id: 'https://www.example.com/a' }), [{ capability: 'web', site: 'example.com' }]);
   const w = web({ 'https://html.duckduckgo.com/*': ddg([['Closed', 'https://closed.example/a']]), 'https://closed.example/a': article('Closed page') });
   const security = { current: () => ({ mode: 'secure', web: 'ask', webDomains: [] }), check: () => 'ask' };
-  const list = textOf(await findToolsWith(w)[0].run({ query: QUERY, public: true }, context({ security })));
+  const list = textOf(await findToolsWith(w)[0].run({ query: QUERY, wrong: WRONG, public: true }, context({ security })));
   assert.match(list, /1\. Closed\n {3}https:\/\/closed\.example\/a\n {3}Snippet of Closed/);
   assert.ok(!w.asked.includes('https://closed.example/a'));
 });

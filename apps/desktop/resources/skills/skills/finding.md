@@ -21,17 +21,21 @@ whoever comes next.
   and my home project's. A hit I open (knowledge.open)
   before I start: read after the first draft, it can only argue with what the draft already fixed. A hit `skill:<skill>/<page>` is one page of a skill – the
 case my words matched –, and knowledge.open opens it the same way.
-- **Outside.** Where none of ours covers the work, knowledge.find with `public` asks the web and GitHub in a few seconds. Its
-  `query` holds the craft in the words of those who do it, then what I want of it: "recurring wall crack after painting repair:
-  causes, mistakes professionals name", "Angebot Badsanierung Installateur: Aufbau, Fehler". Each hit shows what its page
+- **Outside.** Where none of ours covers the work, knowledge.find with `public` asks the web and GitHub in a few seconds, two
+  questions at once. `query` holds the craft in the words of those who do it, then what I want of it: "recurring wall crack after
+  painting repair: causes, mistakes professionals name", "Angebot Badsanierung Installateur: Aufbau, Fehler". `wrong` holds the
+  same work gone wrong, as somebody would tell it (below). Each hit shows what its page
   says about itself and the headings it is made of; knowledge.open reads one. I pick by the heading that names a mistake
   or a number I did not know, and read two that never read each other. Who knows a field, and which places come first: skills/places.
   Without a `query`, `public` lists what other teams shared in the public library, best rated first, as `library:<id>`.
 
 **What went wrong for others.** People who had an AI do this kind of work often describe where it came out flat and what
 changed it. That is worth as much to me as any guide, because the AI they write about is one like me. The mistakes people make
-in it themselves count just as much: I learned from their writing and would make the same ones. So one of my questions asks
-for exactly that: "LinkedIn posts written with AI: why nobody read them, what changed it". Whoever's field, readers and
+in it themselves count just as much: I learned from their writing and would make the same ones. Guides rarely hold such a case,
+so every search asks for it in a question of its own (`wrong`), worded the way it is told and not the way it is taught: "used
+ChatGPT for my pitch deck, investors noticed", "Kündigung mit ChatGPT geschrieben, Fitnessstudio hat sie nicht akzeptiert". Where
+nobody would give this work to an AI, or nothing comes, I ask for the one who did it by hand: "quoted a bathroom too low, lost
+money". Whoever's field, readers and
 situation resemble mine usually has more to tell me than a bigger name from elsewhere, and their text shows how close they
 are: the customers they talk about, the numbers they name, what they take for normal. I read for what they noticed and why
 it happened, the way I would listen to a coach, and then judge my own case freely. What is worth keeping is a thought I would not

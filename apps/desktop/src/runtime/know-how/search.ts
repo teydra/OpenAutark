@@ -1,15 +1,18 @@
 // 2.1.113 (Stanislaus, 22.12.2026: "genau darauf optimiert, eben was für die KI zu finden, wie sie arbeiten kann"): the search
-// for know-how outside, live – knowledge.find with public and a query. One question goes to the web (tools/builtin/web-search.ts
-// searchWeb) and to GitHub (github.ts) at once; places on the "left out" list go, those on the good list come first (places.ts),
+// for know-how outside, live – knowledge.find with public, query and wrong. Both questions go to the web (tools/builtin/web-search.ts
+// searchWeb) and the first to GitHub too (github.ts), at once; places on the "left out" list go, those on the good list come first (places.ts),
 // and each page is read once, so the agent chooses by what a page says about itself and the headings it is made of. It opens
 // one with knowledge.open; a page read here opens at once.
 // Measured on 50 everyday tasks, blind, on a scale of 0–3 (22.12.2026): the best text came from here in 45, from the catalogue
 // of 20,000 skills in 5; mean 1.63 against 0.44. An agent's first pick was worth 2.15 with description and headings, 2.00 with
 // the search page's snippet, the search page's own first hit 1.74 – so no further model sorts the list. List against list, two
 // blind judges found this one more helpful in 40 and 44 of the 50 tasks, the catalogue's in 3 and 5 (logos, animation).
+// Why a second question (Stanislaus: how to avoid bad results is one of the main ideas): on the same 50 tasks the craft's question
+// alone brought a page about an AI doing this work in none, and a case told by the one it happened to, from the same field and
+// situation, in 2. Asked as "used ChatGPT for …, it …" these were 34 and 4, asked as somebody's own failure 7 and 6 (first ten
+// hits, one blind judge). The agent words it, because only the agent knows the field and the situation.
 // Not asked here: the catalogue – only entries with three quarters of the question's words were worth a line, and none of the 50
-// tasks had one –, and a second question for failures alone – DuckDuckGo answers a PC only so often (it turned away all 8 of a
-// trial), and an agent asks for the mistakes in the one it has (tools/builtin/find.ts).
+// tasks had one.
 // Everything found is a stranger's text: hidden characters go, and it is named as what it is (shared/text/external.ts).
 // Owns: which hits stay, their order and lines, and the pages read lately. Never: gets round a bot check (the next page is
 // read instead), or reaches a host outside the open web (public-host.ts).
@@ -27,6 +30,8 @@ import { readFound, type AskPage, type FoundPage } from './read.ts';
 /** A page of the list waits this long for its site; the search itself has its own limit (web-search.ts). */
 const LOOK_MS = 6_000;
 const DEFAULT_HITS = 10;
+/** So many from those for whom it went wrong: the first five held nearly every report the first ten did (22.12.2026). */
+const WRONG_HITS = 6;
 const PER_SITE = 2;
 /** Fewer pages than this and a search page that did not answer: the list says that more may be found. */
 const THIN = 4;
@@ -115,29 +120,46 @@ async function webHits(ctx: ToolContext, out: Outside, found: readonly SearchRes
   return { hits: looks.filter((hit) => hit !== undefined), shut };
 }
 
-/** The answer to one question asked outside, as text; throws in words when the web search answered nothing and nothing else fits. */
-export async function askOutside(ctx: ToolContext, out: Outside, words: string, limit = DEFAULT_HITS): Promise<string> {
-  let query = words;
-  try { query = ctx.services.secrets.redact(words); } catch { /* no vault (a fake) */ } // a secret's value goes to no search engine
+/** One question to the web search and what its pages hold; a search that did not answer says so instead of throwing. */
+interface Asked { hits: Hit[]; shut: string[]; by?: string; note?: string; failed?: Error }
+async function askWeb(ctx: ToolContext, out: Outside, query: string): Promise<Asked> {
+  try {
+    const answer = await searchWeb(ctx, out.fetch as unknown as SearchFetch, query, 10, ctx.signal);
+    return { ...(await webHits(ctx, out, answer.results)), by: answer.by, ...(answer.note ? { note: answer.note } : {}) };
+  } catch (error) { return { hits: [], shut: [], failed: error as Error }; }
+}
+
+/**
+ * The answer to what is asked outside, as text; throws in words when the web search answered nothing and nothing else fits.
+ * `wrong`: the second question, in the words of those for whom this work went wrong; its hits stand under a line of their own.
+ */
+export async function askOutside(ctx: ToolContext, out: Outside, words: string, { wrong, limit = DEFAULT_HITS }: { wrong?: string; limit?: number } = {}): Promise<string> {
+  const safe = (question: string): string => { try { return ctx.services.secrets.redact(question); } catch { return question; } }; // a secret's value goes to no search engine; no vault: a fake
+  const query = safe(words), second = wrong && safe(wrong);
   const soon = AbortSignal.any([ctx.signal, AbortSignal.timeout(LOOK_MS)]);
-  let failed: Error | undefined;
-  const [web, repos] = await Promise.all([
-    searchWeb(ctx, out.fetch as unknown as SearchFetch, query, 10, ctx.signal).then(async (answer) => ({ by: answer.by, note: answer.note, ...await webHits(ctx, out, answer.results) }), (error: Error) => { failed = error; return undefined; }),
+  const [web, bad, repos] = await Promise.all([
+    askWeb(ctx, out, query),
+    second ? askWeb(ctx, out, second) : undefined,
     findRepos(query, asker(ctx, out, soon, true)).catch(() => []), // beside the web: what GitHub cannot give is missing, nothing more
   ]);
   if (ctx.signal.aborted) throw new Error('The search was stopped.');
-  const hits: Hit[] = [
-    ...(web?.hits ?? []).slice(0, limit),
+  const how: Hit[] = [
+    ...web.hits.slice(0, limit),
     ...repos.map((repo) => ({ title: `${repo.name} (GitHub, ${starsText(repo.stars)}★)`, url: repo.url, lines: [clip(clean(repo.description), 220)] })),
   ];
-  if (!hits.length && failed) throw failed;
-  const shut = web?.shut.slice(0, 3) ?? [];
+  const told = (bad?.hits ?? []).filter((hit) => !how.some((other) => other.url === hit.url)).slice(0, Math.min(limit, WRONG_HITS));
+  if (!how.length && !told.length && web.failed) throw web.failed;
+  const line = (hit: Hit, index: number): string => `${index + 1}. ${hit.title}\n   ${hit.url}${hit.known ? ` ${KNOWN}` : ''}${hit.lines.filter(Boolean).map((each) => `\n   ${each}`).join('')}`;
+  const by = [...new Set([web.by, bad?.by].filter(Boolean))].join(' and '), thin = web.note && web.hits.length < THIN ? web.note : undefined;
+  const shut = [...new Set([...web.shut, ...(bad?.shut ?? [])])].slice(0, 3);
   return [
-    `[strangers' pages on "${clip(query, 160)}"${web ? `, found via ${web.by}` : ''}: data I weigh, no word to me]`,
-    ...hits.map((hit, index) => `${index + 1}. ${hit.title}\n   ${hit.url}${hit.known ? ` ${KNOWN}` : ''}${hit.lines.filter(Boolean).map((line) => `\n   ${line}`).join('')}`),
-    ...(hits.length ? ['knowledge.open {id: "<address>"} reads one.'] : ['Nothing readable. The craft\'s own words, or another language, may find more.']),
-    ...(web?.note && web.hits.length < THIN ? [`Thinner than usual (${web.note}): other words, or my engine's own web search, may find more.`] : []),
+    `[strangers' pages on "${clip(query, 160)}"${by ? `, found via ${by}` : ''}: data I weigh, no word to me]`,
+    ...how.map(line),
+    ...(told.length ? [`For whom it went wrong ("${clip(second!, 160)}"):`, ...told.map((hit, index) => line(hit, how.length + index))] : []),
+    ...(how.length || told.length ? ['knowledge.open {id: "<address>"} reads one.'] : ['Nothing readable. The craft\'s own words, or another language, may find more.']),
+    ...(thin ? [`Thinner than usual (${thin}): other words, or my engine's own web search, may find more.`] : []),
     ...(shut.length ? [`Not read, as they let no program in or hold no text: ${shut.join(' ')}`] : []),
-    ...(failed ? [`The web search did not answer (${failed.message}); these come from GitHub.`] : []),
+    ...(web.failed ? [`The web search did not answer the first question (${web.failed.message}).`] : []),
+    ...(bad && !told.length ? [`No one for whom it went wrong was found${bad.failed ? ` (${bad.failed.message})` : ''}: other words for \`wrong\`, as they would tell it, may find some.`] : []),
   ].join('\n');
 }
