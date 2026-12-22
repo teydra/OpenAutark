@@ -309,6 +309,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       read: vaultReader((id, agentId) => secrets.use(id, agentId), SYSTEM_ID, (id) => { const entry = secrets.entry(id); return entry !== undefined && isPayment(entry); }), // for an agent (`as`) the vault judges it like any tool's handle; card data is never a model key
       remove: (id) => secrets.remove(id),
       has: (id) => db.get('SELECT 1 AS present FROM secrets WHERE id = ?', [id]) !== undefined, // Konrad #1453: a key account whose entry is gone
+      observe: (listener) => secrets.observe(listener), // a new value under a key account's entry (accounts/new-key.ts)
     },
   });
   s.accounts = accounts;

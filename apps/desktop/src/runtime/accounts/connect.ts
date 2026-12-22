@@ -19,6 +19,8 @@ export interface SecretPort {
   remove(id: string): void;
   /** Konrad #1453: whether the catalog holds this entry now (synchronous; absent: not known, nothing is passed over). */
   has?(id: string): boolean;
+  /** Hears every catalog change; `swapped`: that entry holds another value now (new-key.ts keySwapped). */
+  observe?(listener: (id: string, swapped?: boolean) => void): () => void;
 }
 
 export interface ConnectionInput { provider: ProviderId; label: string; apiKey?: string; baseUrl?: string; envVar?: string }

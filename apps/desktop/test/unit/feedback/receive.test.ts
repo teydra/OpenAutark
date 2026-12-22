@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { receiveFeedback, SERVICE_ACCOUNT_IDS } from '../../../src/runtime/feedback/receive.ts';
@@ -56,6 +56,22 @@ test('a report becomes one task with its screenshot, once, and is deleted in Fir
   assert.equal(tasks[0]!.title, 'Feedback: Phone link breaks');
   assert.match(tasks[0]!.notes ?? '', /after a day[\s\S]*Android app/);
   assert.equal(deleted.length, 2);
+});
+
+test('a recommended place becomes a line of the list, not a task, and leaves Firebase', async (t) => {
+  const { h, s, save } = company(t);
+  await save(SERVICE_ACCOUNT_IDS[0]);
+  const deleted: string[] = [];
+  const doc = { name: 'projects/p/databases/(default)/documents/feedback/r-7', fields: { text: { stringValue: 'Good place: wko.at\nTopic: invoices in Austria\nWhy: Names every line an invoice needs.' }, at: { integerValue: '1700000000000' } } };
+  const run = (async (url: string, init: { method: string }) => {
+    if (url.includes('oauth2')) return new Response(JSON.stringify({ access_token: 'token' }));
+    if (init.method === 'DELETE') { deleted.push(url.slice(url.lastIndexOf('/') + 1)); return new Response('{}'); }
+    return new Response(JSON.stringify({ documents: [doc] }));
+  }) as unknown as typeof fetch;
+  await receiveFeedback(s, run);
+  assert.equal(h.tasks.list().length, 0);
+  assert.deepEqual(deleted, ['r-7']);
+  assert.equal(readFileSync(path.join(s.paths.data, 'feedback', 'good-places.tsv'), 'utf8'), '2023-11-14\twko.at\tinvoices in Austria\tNames every line an invoice needs.\tr-7\n');
 });
 
 test('a report that cannot be stored stays in Firebase and does not hold back the ones after it', async (t) => {

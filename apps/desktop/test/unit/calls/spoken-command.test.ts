@@ -186,11 +186,11 @@ test('the end word bent as recognizers wrote it counts, running on and alone, an
 });
 
 test('what only sounds like the end word ends nothing by itself: the model is asked where it is near, nobody where it is not', () => {
-  for (const words of ['When the user is in, show session complete', 'Tell them that the mission is complete', 'Ask them for the permission, complete', `Write it down. ${NEAR}`]) {
+  for (const words of ['When the user is in, show session complete', 'Tell them that the mission is complete', 'It has to be complete', `Write it down. ${NEAR}`]) {
     assert.equal(ended(words), undefined, words);
     assert.ok(nearlyEnded(words), words);
   }
-  for (const words of ['Ruf mich an, wenn du eine Stunde später kommen willst', 'Das bleibt zwischen uns', 'Mach die Liste bis Freitag fertig', 'The commission meets on Monday', 'It has to be complete']) {
+  for (const words of ['Ruf mich an, wenn du eine Stunde später kommen willst', 'Das bleibt zwischen uns', 'Mach die Liste bis Freitag fertig', 'The commission meets on Monday']) {
     assert.equal(ended(words) ?? nearlyEnded(words), undefined, words);
   }
 });

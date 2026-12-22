@@ -53,7 +53,8 @@ export function waitingText(request: StoredRequest, name: string, pc: string, se
     ? `The request stays in ${name}'s to-dos, also after my turn – when they tap "${once}", I'm woken and the same step goes through.`
     : `The request stays in ${name}'s to-dos while I keep working in this turn – if they tap "${once}" meanwhile, I'm woken and the same step goes through – and it ends with my turn.`;
   const line = stays ? `that it goes on once ${name} taps "${once}" in their to-dos` : `that I do it when ${name} says yes (the app then asks once more)`;
-  return `${BLOCKED} ${secureReason ? `${secureReason} ` : ''}${SECURITY_LABELS[request.capability]} is closed on ${pc}, so the app asked ${name} for "${request.summary}". ${name} has not answered yet. ${after} This step did not run and I never report it as done. I work on what is open; if my answer still needs this step, it says in one plain line what I could not do and ${line}.`;
+  const closed = request.click ? `Paid use is off and only ${name} switches it on` : `${SECURITY_LABELS[request.capability]} is closed on ${pc}`;
+  return `${BLOCKED} ${secureReason ? `${secureReason} ` : ''}${closed}, so the app asked ${name} for "${request.summary}". ${name} has not answered yet. ${after} This step did not run and I never report it as done. I work on what is open; if my answer still needs this step, it says in one plain line what I could not do and ${line}.`;
 }
 
 /**

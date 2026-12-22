@@ -9,14 +9,21 @@
 // withinPlan) and again right before every external call or job start (assertChargeAllowed), which reads the setting that
 // holds now – a route, a stored session or a choice from before it was switched off is no way around it.
 // 14.12.2026 (the CEO: a plan at its limit goes on with the included API credit by itself): a key with plan credits whose
-// organisation has no payment method (Account.prepaidOnly – the person's or an agent's mark after checking the Console)
-// cannot spend beyond what it holds, so it is no paid key; routing takes it after the plans (account-order.ts).
+// organisation has no payment method (Account.prepaidOnly – the mark somebody sets after checking the Console) cannot spend
+// beyond what it holds, so it is no paid key; routing takes it after the plans (account-order.ts). Since 22.12.2026 (3.1.44)
+// only the person sets that mark while paid use is off, as only their click switches paid use on: the setting is their no to
+// spending, so no agent takes either way round it, in Trust AI mode too (rpc/handlers/providers.ts, security/person-click.ts).
 // A used-up balance cools it like every credits key (engines/http/common.ts creditError, a day). Paid use on: unchanged.
+// 22.12.2026 (2.1.112): a key a person entered here themselves pays for the agents' own work (turns, helper calls, the call
+// voice) without a second yes – entering it was the yes; plans still go first (routing/router.ts). "Off" is said at the key:
+// its account switched off, or its connection kept to other uses. A key an agent connected or swapped, settings.json brought
+// or nobody recorded keeps the lock until the person switches it on at the key. workCause is that rule; what a plan would bill on its
+// own (extra usage), a CLI signed in with a key, an account nobody can classify, media and speech keep the lock as it was.
 // Owns: this rule, its error (code 'unavailable', details.reason paid_fallback_off) and its words. Never: I/O, picks an
 // account, reads a key, or changes the setting.
 
 import type { Account, AccountLimits } from '../../shared/model/providers.ts';
-import { accountCharge, extraUsageOf, PROVIDER_EXTRA_USAGE_GUIDE } from '../../shared/model/charge.ts';
+import { accountCharge, enteredKey, extraUsageOf, PROVIDER_EXTRA_USAGE_GUIDE } from '../../shared/model/charge.ts';
 import { windowApplies } from '../../shared/model/plan-quota.ts';
 import { WorkforceError, type WorkforceErrorData } from '../../shared/errors.ts';
 import { cleanLabel } from './plan-hold.ts';
@@ -76,6 +83,11 @@ export function paidCause(account: Account | undefined, now: number, model?: str
   return undefined;
 }
 
+/** The same for the agents' own work: a key a person entered here themselves (charge.ts enteredKey) is meant for it. */
+export function workCause(account: Account | undefined, now: number, model?: string): PaidCause | undefined {
+  return account && enteredKey(account) ? undefined : paidCause(account, now, model);
+}
+
 /** The accounts a call on `model` may use under the setting as it stands now. */
 export function withinPlan<T extends Account>(settings: PaidSettings | undefined, accounts: readonly T[], now: number, model?: string): T[] {
   return paidAllowed(settings) ? [...accounts] : accounts.filter((account) => paidCause(account, now, model) === undefined);
@@ -110,8 +122,10 @@ export function paidOffError(what: string, details: PaidDetails = {}, retryAfter
   });
 }
 
-/** The moment of a check, the provider's model id and what the refusal's details carry besides. */
-export interface PaidCheck { now: number; model?: string; details?: Pick<PaidDetails, 'fallback'> }
+/** The moment of a check, the provider's model id and what the refusal's details carry besides; `work`: the agents' own work (workCause). */
+export interface PaidCheck { now: number; model?: string; details?: Pick<PaidDetails, 'fallback'>; work?: true }
+
+const causeAt = (account: Account | undefined, at: PaidCheck): PaidCause | undefined => (at.work ? workCause : paidCause)(account, at.now, at.model);
 
 /** The refusal for one account (its label without e-mail addresses; never a key). */
 export function accountPaidError(account: Account | undefined, cause: PaidCause, purpose: string, at: PaidCheck): WorkforceError {
@@ -127,7 +141,7 @@ export function accountPaidError(account: Account | undefined, cause: PaidCause,
  */
 export function assertChargeAllowed(settings: PaidSettings | undefined, account: Account | undefined, purpose: string, at: PaidCheck): void {
   if (paidAllowed(settings)) return;
-  const cause = paidCause(account, at.now, at.model);
+  const cause = causeAt(account, at);
   if (cause) throw accountPaidError(account, cause, purpose, at);
 }
 
@@ -136,7 +150,7 @@ export function assertChargeAllowed(settings: PaidSettings | undefined, account:
  * usage, or about to be – while paid use is off. Undefined = it goes on.
  */
 export function paidSince(settings: PaidSettings | undefined, account: Account, limits: AccountLimits, at: PaidCheck): PaidCause | undefined {
-  return paidAllowed(settings) ? undefined : paidCause({ ...account, limits: mergeLimits(account.limits, limits) }, at.now, at.model);
+  return paidAllowed(settings) ? undefined : causeAt({ ...account, limits: mergeLimits(account.limits, limits) }, at);
 }
 
 /** An error (or a turn result's error) that is this lock's refusal. */

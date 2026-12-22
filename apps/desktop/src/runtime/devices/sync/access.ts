@@ -24,6 +24,7 @@ import { DevicesRepo } from '../repo.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { areaIn, areaKey, areaOut, theirOwn } from './kinds/area.ts';
 import { ASSIGNED, isRights } from './kinds/assigned.ts';
+import { CALLS_CLEARED } from './kinds/calls-cleared.ts';
 import { TABLE } from './tables.ts';
 import { planShared } from './plan-peers.ts';
 import { homePeers } from '../files/index.ts';
@@ -39,6 +40,9 @@ const ORIGIN_KINDS = new Set(['conversations', 'tasks', 'agents', 'accounts']);
 const CEO_PCS: ReadonlySet<string> = new Set(['secrets', 'settings', 'file', 'model_request', 'push', 'vapid']);
 /** Kinds only an agent's homes exchange: its home project and its browser sign-ins (key '<agent>…'). */
 const HOMES: ReadonlySet<string> = new Set(['home', 'browser']);
+
+/** Kinds of the person's own PCs: the side pane, the calendar's writer record and notices, the synced folders, the calls taken out of their list. */
+const OWN_PCS: ReadonlySet<string> = new Set(['tabs', 'calendar_writer', 'calendar_noticed', 'folders', 'folder_files', CALLS_CLEARED]);
 
 const ceo = (user: UserEntry) => user.role === 'ceo';
 const same = (a: Side, b: Side) => a.user.n === b.user.n;
@@ -58,7 +62,7 @@ function beside(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id'>, a: Side, b: Pe
   if (wire.k === 'reads') return same(a, b); // the owner's read marks: their own devices only (B-078)
   if (HOMES.has(wire.k)) return !windowed(a.device) && !windowed(b.device) && homePeers(s, wire.id.split(/[:@]/)[0]).includes(b.id); // an agent's homes, both ways (files/roots.ts)
   if (CEO_PCS.has(wire.k)) return ceo(a.user) && ceo(b.user) && !windowed(a.device) && !windowed(b.device);
-  if (wire.k === 'tabs' || wire.k === 'calendar_writer' || wire.k === 'calendar_noticed') return same(a, b) && !windowed(a.device) && !windowed(b.device); // the calendar's writer record and notices: the person's own PCs
+  if (OWN_PCS.has(wire.k)) return same(a, b) && !windowed(a.device) && !windowed(b.device);
   if (wire.k === 'readings' || wire.k === 'logins') return !windowed(a.device) && !windowed(b.device) && planShared(s.db, s.accounts.get(wire.id), a, b);
   return undefined;
 }

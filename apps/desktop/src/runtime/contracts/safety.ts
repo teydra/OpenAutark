@@ -29,9 +29,10 @@ export interface SecretService {
    * from – provenance only, never a restriction; kept on edits. Owner 29.10.2026 (a catalog like a skill): `route`
    * the catalog area (absent: kept, or chosen automatically – autoSecretRoute), `tags` usage tags (information only).
    * There is no site restriction of any kind: nobody – neither the app nor the person – ties a secret to sites.
-   * In-process renewal uses `updateOnly` to replace an existing standalone entry without ever creating one.
+   * In-process renewal uses `updateOnly` to replace an existing standalone entry without ever creating one. `synced`: the device sync
+   * brings the value from the CEO's other PC, so no account here takes it for a swapped key (3.1.44).
    */
-  save(input: { id?: string; label: string; kind: SecretInfo['kind']; value?: string; hint?: string; groupId?: string; field?: string; description?: string; conversationId?: string; createdBy?: string; source?: string; route?: string; tags?: string[]; createOnly?: boolean }, options?: { updateOnly: true }): Promise<SecretInfo>;
+  save(input: { id?: string; label: string; kind: SecretInfo['kind']; value?: string; hint?: string; groupId?: string; field?: string; description?: string; conversationId?: string; createdBy?: string; source?: string; route?: string; tags?: string[]; createOnly?: boolean }, options?: { updateOnly?: true; synced?: boolean }): Promise<SecretInfo>;
   remove(id: string): void;
   /**
    * Decrypts for in-process use by a tool at the last moment; never logged. Owner 29.10.2026: a secret works everywhere – any site, command, header or app; `domain` (where it
@@ -50,8 +51,8 @@ export interface SecretService {
   redact(text: string): string;
   // --- X05: grouped secrets (logins, cards) – metadata only; each field keeps its own handle
   groups(): SecretGroup[];
-  /** Checks every field (names, kinds, 2FA key) before anything is written; an empty value keeps the stored one. `createdBy`: the agent creating a new group (never from an RPC). `createOnly`: fails with 'conflict' when `input.id` is already taken (the import's new entries – two imports at once must not write one id). */
-  saveGroup(input: SecretGroupInput, options?: { createdBy?: string; createOnly?: boolean }): Promise<SecretGroupSaved>;
+  /** Checks every field (names, kinds, 2FA key) before anything is written; an empty value keeps the stored one. `createdBy`: the agent creating a new group (never from an RPC). `createOnly`: fails with 'conflict' when `input.id` is already taken (the import's new entries – two imports at once must not write one id). `synced`: as in save(). */
+  saveGroup(input: SecretGroupInput, options?: { createdBy?: string; createOnly?: boolean; synced?: boolean }): Promise<SecretGroupSaved>;
   removeGroup(id: string): void;
   /**
    * 29.10.2026: the ids of stored secrets `agentId` may use whose value is exactly `value` (not a 2FA key; any
@@ -64,8 +65,8 @@ export interface SecretService {
    */
   /** values: the print of every stored value that is not a 2FA key (one decrypt pass; a .env import's duplicate check, B-072). */
   loginPrints?(): Promise<{ print: (value: string) => string; logins: Array<{ id: string; source?: string; username?: string; password?: string }>; values?: ReadonlySet<string> }>;
-  /** B-044: hears the id of every entry whose metadata changed or went (the metadata files); optional so simple fakes stay valid. */
-  observe?(listener: (id: string) => void): () => void;
+  /** B-044: hears the id of every entry whose metadata changed or went (the metadata files), `swapped` when it holds another value now; optional so simple fakes stay valid. */
+  observe?(listener: (id: string, swapped?: boolean) => void): () => void;
   /** The device sync: an entry this PC cannot read moves to a new id (returned) as it is stored, so the arriving one takes its place and nothing is lost. */
   setAside?(id: string): string;
 }

@@ -10,17 +10,20 @@
 //   calls.recent – the Calls page: the newest call rows of every chat, with who was in and the end verdict; since 3.1.91
 //     also each call's item (its row id), its ring and the devices in it – fields added in place, the name kept, so a phone
 //     that talks to an older PC still gets its list (a renamed method would answer 'Unknown method' there).
+//   calls.clear – the person takes one chat's calls, or all, out of that list (calls/cleared.ts, 1.1.33): theirs alone, on all
+//     their devices; a running or ringing call stays, and the calls, the chats and what was said are untouched.
 // The person's own devices only (this PC's window and their paired devices – callDevice), as every calls.* method.
 // Owns: those methods' params and scope. Never: the Gate's or the ring policy's logic (runtime/calls/live).
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { callDeviceNames, callRecord, callState } from '../../../shared/model/call.ts';
 import type { CallInviteResult, RecentCall } from '../../../shared/model/call-live.ts';
+import { clearCalls, listedCallIds } from '../../calls/cleared.ts';
 import { activeAgents, mayJoin } from '../../calls/live/calls-chat.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { floorOf } from '../../calls/live/live-wiring.ts';
 import { ringColleague } from '../../calls/live/ring-person.ts';
-import { input, oneOf, optNum, optStrings, text } from '../params.ts';
+import { bad, input, oneOf, optNum, optStrings, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { callDevice } from './calls.ts';
 
@@ -40,13 +43,11 @@ function running(ctx: Pick<HandlerContext, 'services'>, callId: string) {
   return state;
 }
 
-/** The newest call rows (any chat), newest first – what the Calls page lists. */
+/** The newest call rows (any chat), newest first – what the Calls page lists, without what the person took out. */
 export function recentCalls(services: HandlerContext['services'], limit: number): RecentCall[] {
-  const rows = quiet(() => services.db.all<{ id: string }>(
-    `SELECT id FROM messages WHERE kind = 'status' AND json_extract(meta, '$.call.lines') IS NOT NULL ORDER BY created_at DESC LIMIT ?`, [limit]), []);
   const now = services.clock.now();
   const out: RecentCall[] = [];
-  for (const { id } of rows) {
+  for (const id of quiet(() => listedCallIds(services, limit), [])) {
     const message = quiet(() => services.chats.message(id), undefined);
     const record = message ? callRecord(message) : undefined;
     if (!message || !record) continue;
@@ -155,5 +156,18 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     callDevice(ctx);
     return { calls: recentCalls(ctx.services, optNum(o, 'limit', { min: 1, max: RECENT_MAX }) ?? 30) };
+  });
+  table.add('calls.clear', { agent: 'open', params: {
+    type: 'object',
+    description: 'The person takes the calls of one chat (conversationId) or of every chat (all) out of their list of calls; the calls and chats themselves stay.',
+    properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, all: { type: ['boolean', 'null'] } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const o = input(params);
+    callDevice(ctx);
+    const conversationId = optText(o, 'conversationId', { max: 128 });
+    if ((conversationId !== undefined) === (o.all === true)) bad('conversationId', 'one chat, or all: true'); // a missing chat never clears the whole list
+    clearCalls(ctx.services, conversationId);
+    return { ok: true };
   });
 }
