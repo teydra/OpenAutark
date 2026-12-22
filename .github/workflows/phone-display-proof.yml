@@ -55,7 +55,8 @@ jobs:
           sleep 20; adb shell getprop ro.build.fingerprint
           if [ "$SEPARATE" = on ]; then
             # What the Galaxy S23 Ultra shows with Android 17: every virtual display lands in the person's own screen group.
-            adb root; sleep 3; adb wait-for-device
+            for i in 1 2 3 4 5 6; do adb root && break; echo "adb root: again"; sleep 10; timeout 60 adb wait-for-device; done
+            sleep 5; timeout 120 adb wait-for-device; adb shell id | grep -q "uid=0"
             adb shell setprop persist.sys.com.android.server.display.feature.flags.separate_timeouts-override true
             adb reboot; sleep 10; timeout 300 adb wait-for-device
             for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
