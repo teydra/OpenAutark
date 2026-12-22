@@ -610,8 +610,8 @@
    "minApp": "0.3.27"
   },
   "skills/head-of-staff/SKILL.md": {
-   "v": 7,
-   "sha256": "59d0073c62d20d66abcdb0a3d55483ab9e7a662b0240d4e948ebab2f6f0ea008",
+   "v": 8,
+   "sha256": "1b6a3a2de4381496917e8e2725684ca7b5deb0811220fc28ab38bb5f6ee25320",
    "uses": [
     "agents.create",
     "agents.list",
@@ -935,8 +935,8 @@
    ]
   },
   "skills/team/personal-double.md": {
-   "v": 1,
-   "sha256": "b97b8ce6a77ad4bb3bfe3f52620af34761d78590c67eebcabe55738089337129",
+   "v": 2,
+   "sha256": "8dd78c22df3d044a5196ee2fea13f6aafae7b0a6d59939c4f81e0e39ebb58749",
    "minApp": "0.3.76",
    "uses": [
     "agents.create",
@@ -959,8 +959,8 @@
    ]
   },
   "skills/team/setting-up-a-team.md": {
-   "v": 2,
-   "sha256": "a5a987af1776316f2059cc7f8b69e7b5539918c29b30e2c6fdab04c2a9a050dc",
+   "v": 3,
+   "sha256": "99c85a93c18c3a3abc6abd837d7728802bb36f1b72a43439c16e3b25473116c9",
    "minApp": "0.3.76",
    "uses": [
     "agents.create",

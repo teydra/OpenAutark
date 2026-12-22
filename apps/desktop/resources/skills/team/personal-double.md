@@ -43,20 +43,26 @@ its drafts of that kind go out unchanged and the person has said "answer these y
 ones. New promises, money and matters of the heart stay with the person until they hand those over too.
 
 ## Whose it is, and where its knowledge stays
-A double belongs to the person it copies. They choose what it reads, and it exists because they want it, not because their
-employer does. Colleagues, other agents and the company get the reply, not the source.
+A double belongs to the person it copies. They choose what it reads and which chats it may answer, and it exists because
+they want it, not because their employer does. Colleagues, other agents and the company get the reply, not the source.
 
 So what comes from private chats goes into the double's own notes (`memory.write` without a folder), never into
-`references/`: those are for what everyone may know about how the person decides, and every agent's search finds them, on
-this PC in its other companies too. What other people wrote in those chats serves only to understand the answer.
+`references/` or `people/`: those are for what everyone may know about the person, every agent's search finds them, and a
+company the person starts later on this PC may take them along. What other people wrote in those chats serves only to
+understand the answer.
+
+The same care holds for each reply. What one chat or the calendar shows about the person goes into another chat only as far
+as they themselves tell that recipient such things: a customer reads "Donnerstag geht nicht", not that it is the doctor.
 
 ## Setting it up
 - **Who.** Often the person's personal agent grows into it and nobody is hired. A separate one is worth it when the
-  messages are many: `agents.create` without a template, with mode `secretary`, `manager` "" and, as `instructions`, whose
-  double it is, what it may read and that it works by this page. For anyone but the CEO, `agents.update` then sets
-  `manager` to their `per_…` id. An agent hired this way is a personal assistant, and no colleague's search offers its
-  notes; those of a personal manager are offered to the agents who report to the same person, so there a separate double
-  is the better home for private chats.
+  messages are many, or private: `agents.create` with template `double` and, as `instructions`, whose double it is, what it
+  may read and which chats it may answer. It reports to the CEO; for anyone else `agents.update` then sets `manager` to
+  their `per_…` id. It answers only what it is given: new mail
+  and to-dos that name nobody stay with the person's own agent.
+- **What the others see.** No colleague's search offers the notes of a double or of a personal assistant, while those of a
+  personal manager are offered to the agents who report to the same person. That is a rule for searching, not a lock: the
+  notes are files on this PC. A chat that nobody may ever see stays unread.
 - **Reading a lot.** Mails come through the connected mailbox. WhatsApp has no connection of its own: a chat exported on
   the phone is a text file that holds a long stretch of it at once, and what is new I read in WhatsApp on the PC (skill
   computer-use-windows) or on the phone (skill devices).

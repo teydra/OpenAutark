@@ -29,6 +29,18 @@ test('an assistant that reports to another agent is not: nothing goes to it by i
   assert.equal(personalAssistant({ org: f.org as never }, HUMAN_ID)?.id, 'ag_mgr');
 });
 
+test('a double of the person is not their assistant, in any mode and however old: mail and to-dos that name nobody stay where they were', () => {
+  for (const mode of ['general', 'secretary']) {
+    const f = dayFixture();
+    f.org.add(agent('ag_double', 'Dana', { template: 'double', mode, createdAt: 0 }));
+    f.org.add(manager());
+    assert.equal(ownAssistant(f.org.list(), HUMAN_ID), undefined);
+    assert.equal(personalAssistant({ org: f.org as never }, HUMAN_ID)?.id, 'ag_mgr', 'the personal manager stands in');
+    f.org.add(assistant());
+    assert.equal(personalAssistant({ org: f.org as never }, HUMAN_ID)?.id, 'ag_twin', 'an assistant hired later is the assistant');
+  }
+});
+
 test('the personal manager: the top of the org first, then the manager template, then the oldest', () => {
   const head = agent('ag_head', 'Hana', { template: 'head', createdAt: 1 });
   const top = agent('ag_mgr', 'Max', { template: 'manager', createdAt: 2 });

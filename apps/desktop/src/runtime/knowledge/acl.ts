@@ -1,12 +1,12 @@
 // Which memory folders are an agent's: company, its branch, its own folder, its chats, the references, every free top folder, and –
 // so that agents under one manager find each other's knowledge without asking – the folders of its teammates in the same branch
-// (same manager or person, its own reports, its manager; not a personal assistant beside it). Never another branch's folder.
+// (same manager or person, its own reports, its manager; not a personal assistant or a double beside it). Never another branch's folder.
 // Relevance, not a permission: it decides what a search offers.
 // Owns: that rule. Never: ranking or writing.
 
 import type { Db } from '../db/database.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { isAssistant } from '../../shared/model/agent-kind.ts';
+import { keepsPrivateNotes } from '../../shared/model/agent-kind.ts';
 
 /** Branch and chat memberships of an agent. */
 export function agentReach(db: Db, agentId: string): { spaceId?: string; conversations: string[] } {
@@ -19,7 +19,7 @@ export function agentReach(db: Db, agentId: string): { spaceId?: string; convers
 /**
  * The teammates whose notes a search offers too: id → name. 22.12.2026: "same manager" counts a person too – the agents of
  * two people share nothing (manager_id is empty for both, person_manager_id names whose they are; empty or 'human' is this
- * PC's person) –, and a personal assistant's notes hold its person's private life, so no colleague beside it finds them.
+ * PC's person) –, and a personal assistant's or a double's notes hold its person's private life, so no colleague beside it finds them.
  */
 export function teammates(db: Db, agentId: string): Map<string, string> {
   const me = db.get<{ space_id: string | null; manager_id: string | null; person: string }>(
@@ -30,7 +30,7 @@ export function teammates(db: Db, agentId: string): Map<string, string> {
        AND ((manager_id IS ? AND COALESCE(person_manager_id, '${HUMAN_ID}') = ?) OR manager_id = ? OR id = ?)`,
     [agentId, me.space_id, me.manager_id, me.person, agentId, me.manager_id]);
   const beside = (row: (typeof rows)[number]) => row.manager_id !== agentId && row.id !== me.manager_id;
-  return new Map(rows.filter((row) => !(beside(row) && isAssistant({ template: row.template ?? undefined, mode: row.mode }))).map((row) => [row.id, row.name]));
+  return new Map(rows.filter((row) => !(beside(row) && keepsPrivateNotes({ template: row.template ?? undefined, mode: row.mode }))).map((row) => [row.id, row.name]));
 }
 
 /** Does the memory note `rel` belong to what `agentId` reaches? */

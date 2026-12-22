@@ -1,7 +1,7 @@
 // CEO 22.12.2026: the built-in skill team explains how a good team is set up and how an agent writes and decides like one
 // person, and the one search finds both pages from the words a person would use, over every skill Autark ships. What such
-// a double learned from private chats stays with it: no colleague's search offers a personal assistant's notes, nor the
-// notes of an agent that works for another person.
+// a double learned from private chats stays with it: no colleague's search offers its notes or a personal assistant's, nor
+// the notes of an agent that works for another person.
 // Owns: these assertions only. Never: real models.
 
 import { test } from 'node:test';
@@ -48,19 +48,21 @@ test('the two team pages are found from the words a person would use', async (t)
   }
 });
 
-test('teammates: the agents of two people share no notes, and a personal assistant\'s notes are offered to no colleague beside it', (t) => {
+test('teammates: the agents of two people share no notes, and the notes of an assistant or a double are offered to no colleague beside it', (t) => {
   const { h } = world(t, [
     { id: 'ag_boss', template: 'manager', mode: 'manager' },
     { id: 'ag_head', template: 'head', mode: 'manager', person: 'human' },
     { id: 'ag_doer', manager: 'ag_head' },
-    { id: 'ag_double', mode: 'secretary' },
+    { id: 'ag_double', template: 'double' },
+    { id: 'ag_switched', template: 'double', mode: 'manager' },
+    { id: 'ag_assistant', mode: 'secretary' },
     { id: 'ag_helper', manager: 'ag_double' },
     { id: 'ag_anna', mode: 'manager', person: 'per_anna' },
-    { id: 'ag_annas', mode: 'secretary', person: 'per_anna' },
+    { id: 'ag_annas', template: 'double', person: 'per_anna' },
   ]);
   const of = (id: string) => [...teammates(h.db, id).keys()].filter((mate) => mate !== 'ag_tom').sort();
   assert.deepEqual(of('ag_boss'), ['ag_head'], 'the CEO\'s own agents, written with and without his id, still find each other');
-  assert.deepEqual(of('ag_head'), ['ag_boss', 'ag_doer'], 'its reports and the manager beside it, not the CEO\'s double');
+  assert.deepEqual(of('ag_head'), ['ag_boss', 'ag_doer'], 'its reports and the manager beside it, not the CEO\'s doubles or assistant, whatever mode they work in');
   assert.deepEqual(of('ag_double'), ['ag_boss', 'ag_head', 'ag_helper'], 'the double itself still finds what the team knows');
   assert.deepEqual(of('ag_helper'), ['ag_double'], 'a helper of the double works from its notes');
   assert.deepEqual(of('ag_anna'), [], 'nothing of the CEO\'s agents, nothing of her double');

@@ -1,13 +1,14 @@
 // kindOf (shared/model/agent-kind.ts): the one rule for what kind of agent this is.
 // - the template decides: manager and head lead, secretary and ceo-assistant assist, whatever mode the agent works in;
 // - without a template the mode says (the seed when its template is missing, agents from before templates);
+// - a double is a worker in any mode, yet keeps private notes like an assistant does;
 // - an active report makes any other agent a manager, an archived one does not; an assistant stays one with reports;
 // - the call sites ask this rule: the Manager of the chat layer, who signs in, the lead of a chat.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isAssistant, isManager, kindOf } from '../../../src/shared/model/agent-kind.ts';
+import { isAssistant, isManager, keepsPrivateNotes, kindOf } from '../../../src/shared/model/agent-kind.ts';
 import { managerAgent } from '../../../src/shared/text/manager-chat.ts';
 import { signInAgent } from '../../../src/runtime/accounts/relogin.ts';
 import { pickLead } from '../../../src/runtime/chat/lead.ts';
@@ -31,6 +32,15 @@ test('without a template the mode says', () => {
   assert.equal(kindOf(agent('a', { mode: 'manager' }), []), 'manager');
   assert.equal(kindOf(agent('a', { mode: 'secretary' }), []), 'assistant');
   assert.equal(kindOf(agent('a', { mode: 'research' }), []), 'worker');
+});
+
+test('a double answers like its person and is not their assistant; its notes stay private in any mode', () => {
+  for (const mode of ['general', 'secretary', 'manager']) {
+    const double = agent('d', { template: 'double', mode });
+    assert.deepEqual([kindOf(double, []), isAssistant(double), keepsPrivateNotes(double)], ['worker', false, true], mode);
+  }
+  assert.deepEqual([{ template: 'secretary' }, { mode: 'secretary' }, { template: 'head' }, { template: 'writer', mode: 'secretary' }].map((extra) => keepsPrivateNotes(agent('a', extra))),
+    [true, true, false, false]);
 });
 
 test('an active report makes a manager; an archived one, a missing one and an assistant\'s do not change a kind they should not', () => {

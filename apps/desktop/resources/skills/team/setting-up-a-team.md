@@ -25,7 +25,8 @@ of work has an obvious owner.
   them.
 - **A doer** under a head, for work that comes back every week with its own accounts, skills or voice. One-off or
   parallel pieces are splits (`agents.split`), not hires: a fixed agent works one thing at a time.
-- **A double of a person**, where their communication should run by itself: knowledge.open team/personal-double.
+- **A double of a person** (template `double`), where their communication should run by itself: knowledge.open
+  team/personal-double.
 
 People talk to whomever they like: to their own agent, or straight to a head. Agents do the same. When Anna from sales
 wants a change on the website, her agent asks the head of programming directly and tells her how it ended. Nothing has to
