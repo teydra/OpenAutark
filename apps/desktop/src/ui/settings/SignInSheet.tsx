@@ -36,18 +36,15 @@ export function SignInSheet() {
   };
   return (
     <Dialog open={!!sheet} onClose={close} title={label ? `Sign in to ${label}` : 'Sign in'} width={400} class="sign-in-sheet">
-      {sheet?.returns ? (
+      {sheet?.returns || sheet?.confirm ? (
         <>
           <p class="sign-in-hint" role="status">{sheet.confirming ? 'Confirmed – signing in…' : 'Confirm in the browser. Autark then signs in by itself.'}</p>
-          <Button variant="primary" class="sign-in-open" busy={sheet.confirming || busy === 'open'} disabled={busy === 'code'} onClick={() => void run('open', openReturnPage)}>Open sign-in</Button>
-          <DialogActions message={sheet.failed ? RETURN_FAILED : ''}>
-            <Button variant="ghost" class="small" busy={busy === 'code'} disabled={sheet.confirming || busy === 'open'} onClick={() => void run('code', () => switchToCode(sheet.id))}>Use a code instead</Button>
-          </DialogActions>
-        </>
-      ) : sheet?.confirm ? (
-        <>
-          <p class="sign-in-hint">Confirm in the browser. Autark then signs in by itself.</p>
-          <DialogActions><Button variant="primary" class="small" onClick={() => openSignInPage(sheet)}>Open sign-in</Button></DialogActions>
+          <Button variant="primary" class="sign-in-open" busy={sheet.confirming || busy === 'open'} disabled={busy === 'code'} onClick={() => (sheet.returns ? void run('open', openReturnPage) : openSignInPage(sheet))}>Open sign-in</Button>
+          {sheet.returns && (
+            <DialogActions message={sheet.failed ? RETURN_FAILED : ''}>
+              <Button variant="ghost" class="small" busy={busy === 'code'} disabled={sheet.confirming || busy === 'open'} onClick={() => void run('code', () => switchToCode(sheet.id))}>Use a code instead</Button>
+            </DialogActions>
+          )}
         </>
       ) : sheet?.code ? (
         <>
