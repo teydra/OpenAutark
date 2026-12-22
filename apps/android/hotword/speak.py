@@ -152,6 +152,8 @@ def turn(folder, voices, source, name, copies, out, seconds):
     text = types.ModuleType("openvoice.text")  # only its text side needs these packages
     text.text_to_sequence = None
     sys.modules["openvoice.text"] = text
+    if not hasattr(torch.jit, "script"):  # gone from newer torch; the converter used it for speed alone
+        torch.jit.script = lambda f, *a, **k: f
     from openvoice.api import OpenVoiceBaseClass
     from openvoice.mel_processing import spectrogram_torch
     torch.set_num_threads(int(os.environ.get("THREADS", 1)))
