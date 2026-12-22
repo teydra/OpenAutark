@@ -30,6 +30,8 @@ public interface WakeWord {
     /** The take begins a moment before the words, so a word or two may come first ("Okay. Hey Autark, …"): the words count
      *  when their greeting is one of the text's first LEAD words. */
     int LEAD = 5;
+    /** The name in at most this many words ("auto ark", "oh tar"). */
+    int NAME_WORDS = 3;
 
     /** `text` without the "Hey Autark" near its start, and what came before it; as it is when the words are not there. The
      *  words were heard already (WordEar), so the name may be three letters off. */
@@ -43,15 +45,42 @@ public interface WakeWord {
         return rest.isEmpty() ? rest : rest.substring(0, 1).toUpperCase(Locale.ROOT) + rest.substring(1);
     }
 
+    /** The same when the take's first seconds were heard on their own before (`checked`, their text; null: not yet): two
+     *  hearings of one sound differ, and a text that lost the words ("Hier au da, ruft Thomas an.") is cut where the first
+     *  one goes on behind them ("He, autark, ruft Thomas an."). */
+    static String after(String text, String checked) {
+        int end = checked == null || wordsEnd(text) >= 0 ? -1 : wordsEnd(checked);
+        Matcher next = WORD.matcher(end < 0 ? "" : plain(checked));
+        if (end < 0 || !next.find(end)) return after(text);
+        Matcher word = WORD.matcher(plain(text));
+        for (int n = 0; n < LEAD + NAME_WORDS && word.find(); n++) {
+            if (!sameWord(word.group(), next.group())) continue;
+            String rest = text.substring(word.start());
+            return rest.substring(0, 1).toUpperCase(Locale.ROOT) + rest.substring(1);
+        }
+        return text;
+    }
+
+    /** One word in two hearings: the same, or one with an ending more ("ruf", "ruft"). */
+    private static boolean sameWord(String one, String other) {
+        return one.equals(other) || Math.min(one.length(), other.length()) >= 3 && (one.startsWith(other) || other.startsWith(one));
+    }
+
     /** Whether the text of a take's first seconds holds the words near its start: somebody called, it was no wrong reaction. */
     static boolean heard(String text) { return wordsEnd(text) >= 0; }
 
-    /** Where in `text` the words end, -1 when they are not near its start. */
-    private static int wordsEnd(String text) {
-        StringBuilder plain = new StringBuilder(text.length()); // letter by letter, so the places stay those of `text`
+    /** `text` in small letters without accents, letter by letter, so the places stay those of `text`. */
+    private static String plain(String text) {
+        StringBuilder plain = new StringBuilder(text.length());
         for (int i = 0; i < text.length(); i++) {
             plain.append(Normalizer.normalize(text.substring(i, i + 1), Normalizer.Form.NFD).toLowerCase(Locale.ROOT).charAt(0));
         }
+        return plain.toString();
+    }
+
+    /** Where in `text` the words end, -1 when they are not near its start. */
+    private static int wordsEnd(String text) {
+        String plain = plain(text);
         Matcher word = WORD.matcher(plain);
         for (int n = 0; n < LEAD && word.find(); n++) {
             int end = wordsEnd(plain, word.start(), n == 0);
@@ -71,11 +100,12 @@ public interface WakeWord {
         int end = -1;
         Matcher word = WORD.matcher(plain);
         StringBuilder name = new StringBuilder();
-        for (int n = 0; n < (greeted ? 3 : 1) && word.find(from); n++) {
+        for (int n = 0; n < (greeted ? NAME_WORDS : 1) && word.find(from); n++) {
             if (n > 0 && stopBetween(plain, from, word.start())) break;
             from = word.end();
             name.append(word.group());
-            int off = off(name.toString()) + n; // one word rather than two
+            int off = off(name.toString(), "autark") + n; // one word rather than two
+            if (greeted && soundsRight(name.toString())) off = Math.min(off, 3); // the least sure of those that count
             if (name.length() >= 4 && name.length() <= 9 && off < best) { best = off; end = from; }
         }
         return end;
@@ -86,9 +116,16 @@ public interface WakeWord {
         return false;
     }
 
-    /** How many letters `word` is off "autark". */
-    private static int off(String word) {
-        String name = "autark";
+    /** An English recognizer writes the name as English spells it ("Hey-oh-tar", "Hey Ortaque"): many letters off, but one
+     *  sound at most. Two would let "hey, other" and "eh, oder" in. */
+    private static boolean soundsRight(String word) {
+        String sound = word.replaceAll("que?$", "k").replaceAll("ck|qu|[cqg]", "k").replaceAll("th|dt|d", "t")
+                .replaceAll("au|aw|ou|ow|oa|oh|or(?=t)", "o").replaceAll("(.)\\1+", "$1");
+        return sound.length() >= 4 && off(sound, "otark") <= 1;
+    }
+
+    /** How many letters `word` is off `name`. */
+    private static int off(String word, String name) {
         int[] row = new int[name.length() + 1];
         for (int j = 0; j <= name.length(); j++) row[j] = j;
         for (int i = 1; i <= word.length(); i++) {
