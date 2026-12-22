@@ -52,6 +52,8 @@ const KEY_CODES: Record<string, number> = {
 
 const WHERE = 'the agent\'s second screen, not the one the person holds';
 const AGAIN = 'phone.open opens the app again.';
+/** Keys for the phone itself: its light and its lock. */
+const PHONE_KEYS: ReadonlySet<string> = new Set(['wake', 'wakeup', 'lock']);
 const DISMISSED = 'The person ended the second screen from its notification. I leave the phone alone for the rest of this turn and tell them what is still open.';
 const NO_ADB = 'This phone has no certain ADB link to this PC (USB or wireless debugging), which a second screen needs.';
 const PROTECTED = 'This app is protected: on a second screen Android shows it black and lets no touch or key into it. phone.ui_tree still reads it; phone.open with screen "main" opens it in front of the person.';
@@ -367,6 +369,8 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
       await use(seat, 'act', (display) => display.call('type', { text: value }, { signal: step?.signal }));
     },
     async key(serial, name, step) {
+      // The light and the lock are the phone's own, whatever runs on the second screen.
+      if (PHONE_KEYS.has(name.trim().toLowerCase())) { const seat = await find(serial, step); return phones.key(seat ? nameOf(seat) : serial, name, step); }
       const { seat, serial: to } = await turn(serial, step, 'act');
       if (!seat) return phones.key(to, name, step);
       const key = code(name);

@@ -346,9 +346,9 @@ public final class ShotWaitTest {
         check(todo.contains("hide.confirm(surface(), main)") && todo.contains("if ((look == Look.PANEL) != (next == Look.PANEL)) capture.changed()")
                 && bubble.contains("hide.confirm(view, main)") && bubble.contains("stack.typing() || editor != null"), "watch task and reply transitions");
         String hide = source("app/src/main/java/com/teydralab/autark/android/phoneuse/ShotHide.java");
-        check(hide.contains("if (shot.keep) { shot.confirmed(); return; }")
-                && hide.indexOf("view.addOnAttachStateChangeListener(this);") < hide.indexOf("if (shot.keep)"),
-                "a kept window picture needs no frame, but a detached overlay still cancels it");
+        check(hide.contains("if (shot.keep || view.getVisibility() != View.VISIBLE) { shot.confirmed(); return; }")
+                && hide.indexOf("view.addOnAttachStateChangeListener(this);") < hide.indexOf("if (shot.keep ||"),
+                "a kept window picture or a view that shows nothing needs no frame, but a detached overlay still cancels it");
         check(hide.contains("shot::confirmed, shot::cancel") && hide.contains("onViewDetachedFromWindow(View view) { shot.cancel(); }")
                 && hide.contains("registerFrameCommitCallback") && hide.contains("COMMIT_LIMIT_MS") && hide.contains("SETTLE_MS"), "ShotHide waits for the frame commit, with a limit");
         check(todo.contains("input.setGravity(Gravity.BOTTOM)") && !todo.contains("input.setGravity(Gravity.CENTER_VERTICAL)"), "plus, mic and send sit at the bottom of the input row");

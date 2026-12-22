@@ -121,15 +121,17 @@ test('commands are argument arrays with the selected device; text and keys are e
   await assert.rejects(phone.tap('R58N123', 1, 1), (error: unknown) => error instanceof WorkforceError && /accept the debugging prompt/.test(error.message));
 });
 
-test('ADB open skips the foreground app, refuses a known lock, and still opens on an unknown state', async () => {
+test('ADB open skips the foreground app, opens behind a known lock and says so, and still opens on an unknown state', async () => {
   const active = fakeAdb([(args) => stateDump(args)]);
   assert.deepEqual(await active.phone.open(undefined, { package: 'com.example' }), { opened: 'com.example', already: true });
   const locked = fakeAdb([(args) => stateDump(args, 'mWakefulness=Awake\nisKeyguardShowing=true')]);
-  await assert.rejects(locked.phone.open(undefined, { package: 'com.example' }), /Nothing was opened.*locked/);
+  assert.deepEqual(await locked.phone.open(undefined, { package: 'com.example' }), { opened: 'com.example', behind: true });
+  const prompt = fakeAdb([(args) => stateDump(args, 'mWakefulness=Awake\n  KeyguardServiceDelegate\n   showing=false\nAutarkWindowFocus:\nmCurrentFocus=Window{abc u0 BiometricPrompt}')]);
+  await assert.rejects(prompt.phone.open(undefined, { package: 'com.example' }), /Nothing was opened/);
   const unknown = fakeAdb();
   assert.deepEqual(await unknown.phone.open(undefined, { package: 'com.example' }), { opened: 'com.example', stateUnknown: true });
-  for (const { calls } of [active, locked]) assert.equal(calls.some((call) => call.includes('monkey')), false);
-  assert.equal(unknown.calls.filter((call) => call.includes('monkey')).length, 1);
+  for (const { calls } of [active, prompt]) assert.equal(calls.some((call) => call.includes('monkey')), false);
+  for (const { calls } of [locked, unknown]) assert.equal(calls.filter((call) => call.includes('monkey')).length, 1);
   const failingDump = fakeAdb([(args) => stateDump(args) && { code: 1, stderr: 'dump timed out' }]);
   const open = phoneTools(failingDump.phone).find((tool) => tool.name === 'phone.open')!;
   const result = await open.run({ package: 'com.example' }, { status() {} } as unknown as ToolContext);

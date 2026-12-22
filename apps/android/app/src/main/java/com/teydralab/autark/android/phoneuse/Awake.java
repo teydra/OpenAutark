@@ -1,7 +1,7 @@
 // Owns: the two wake locks of phone use (25.11.2026, owner: the AI should reach and wake the phone while it is closed).
 // `reach` keeps the processor awake after the screen went off (AwakeRule), so the connection to the PC answers – without
 // it the S918B dropped out of phone.status right after the screen went off. `lit` keeps a screen the AI woke (phone.act
-// press wakeup, WakeActivity) on between its steps. Both end by themselves; UseService starts and stops this with the service.
+// press wakeup, WakeActivity) on between its steps, or under the black cover until Relock ends it. Both end by themselves; UseService starts and stops this with the service.
 // Never: turns the screen on by itself, or holds anything while phone use is not agreed.
 package com.teydralab.autark.android.phoneuse;
 
@@ -50,6 +50,9 @@ final class Awake {
 
     /** The AI just woke the screen: it stays on until the run is done or AwakeRule.LIT_MS pass without a step. */
     void keepLit() { lit.acquire(AwakeRule.LIT_MS); }
+
+    /** Under the black cover (Relock) the display stays on until Relock ends it; `ms` is only its own end if that never comes. */
+    void keepLit(long ms) { lit.acquire(ms); }
 
     /** The AI's run is over: the screen follows the phone's own timeout again. */
     void done() { release(lit); }

@@ -48,7 +48,8 @@ final class ShotHide implements View.OnAttachStateChangeListener {
         if (!view.isAttachedToWindow()) { shot.cancel(); return; }
         watched.add(view);
         view.addOnAttachStateChangeListener(this);
-        if (shot.keep) { shot.confirmed(); return; } // nothing changed on the screen, no frame to wait for
+        // nothing changed on the screen, no frame to wait for: a window picture, or a bubble that does not show anyway (DarkCover)
+        if (shot.keep || view.getVisibility() != View.VISIBLE) { shot.confirmed(); return; }
         waitForFrame(view, main, shot::confirmed, shot::cancel);
     }
 

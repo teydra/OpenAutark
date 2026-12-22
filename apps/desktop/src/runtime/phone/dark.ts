@@ -1,7 +1,8 @@
 // 8-1.2 + 8-1.21 (owner, "kaputtes Display … Muss alles komplett aus sein"): a phone whose screen stays dark. Per phone – its
 // Autark app device id or its ADB serial – the PC keeps the flag `screenDark` in <data>/phone-dark.json; phone.screen_dark
-// sets it, phone.status shows it. While it is on, nothing an agent sends lights that screen: no wake or power key, and no
-// screenshot (a dark screen has no picture to give) – the agent reads the screen through phone.ui_tree (the accessibility tree).
+// sets it, phone.status shows it. While it is on, nothing an agent sends shows light to the person: no key that lights the screen,
+// and over ADB no screenshot (a dark screen has no picture to give) – the agent reads it through phone.ui_tree. What the Autark app
+// does under its black cover (`covered`, 2.1.98: the wake key, a screenshot) shows nothing and goes through.
 // Owns: the flag and its file, and the refusal text. Never: sends anything to a phone.
 
 import fs from 'node:fs';
@@ -12,19 +13,22 @@ import type { PhoneDriver } from './driver.ts';
 export const DARK_FILE = 'phone-dark.json';
 
 /** Keys that turn a screen on: refused on a dark phone (KEYCODE_* or the bare name, any case, or their numbers). */
-const LIGHTING: ReadonlySet<string> = new Set(['WAKEUP', 'POWER', 'SLEEP', 'CAMERA', 'MENU', '224', '26', '223', '27', '82']);
+const LIGHTING: ReadonlySet<string> = new Set(['WAKE', 'WAKEUP', 'POWER', 'CAMERA', 'MENU', '224', '26', '27', '82']);
 export const lightsScreen = (key: string): boolean => LIGHTING.has(key.trim().toUpperCase().replace(/^KEYCODE_/, ''));
 
 export const DARK_REFUSAL = (serial: string, what: string): string =>
-  `${serial} is set to keep its screen dark (phone.status: screenDark). ${what} would light it or needs a picture, so nothing was sent. I read this phone with phone.ui_tree; phone.screen_dark with on: false lifts it when the person says so.`;
+  `${serial} is set to keep its screen dark (phone.status: screenDark). ${what} would light it or needs it lit, so nothing was sent. I read this phone with phone.ui_tree; phone.screen_dark with on: false lifts it when the person says so.`;
 
-/** The dark phone a lighting step would reach – the one named, or without a name any listed one (I pass device then). */
-export async function darkTarget(adb: Pick<PhoneDriver, 'devices'>, serial: string | undefined, ctx: Pick<ToolContext, 'services'>): Promise<string | undefined> {
+/** The dark phone a lighting step would reach – the one named, or without a name any listed one (I pass device then). `covered`: the
+ *  Autark app does this step under its cover, so a phone with the app is none. */
+export async function darkTarget(adb: Pick<PhoneDriver, 'devices'>, serial: string | undefined, ctx: Pick<ToolContext, 'services'>, covered = false): Promise<string | undefined> {
   let dark: ScreenDark;
   try { dark = darkOf(ctx.services.paths.data); } catch { return undefined; }
   if (!dark.list().length) return undefined;
-  if (serial) return dark.has(serial) ? serial : undefined;
-  return (await adb.devices().catch(() => [])).find((device) => dark.has(device.serial))?.serial;
+  if (serial && (!covered || !dark.has(serial))) return dark.has(serial) ? serial : undefined;
+  const listed = (await adb.devices().catch(() => [])).filter((device) => (serial ? device.serial === serial : dark.has(device.serial)));
+  const lit = listed.find((device) => !covered || device.transport !== 'autark-app')?.serial;
+  return lit ?? (listed.length ? undefined : serial); // not listed now: nothing is known of a cover there
 }
 
 export interface ScreenDark { has(serial: string | undefined): boolean; set(serial: string, on: boolean): void; list(): string[] }

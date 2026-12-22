@@ -637,11 +637,15 @@ final class TodoButton {
 
     // ------------------------------------------------------------------ window
 
+    /** The phone does not look dark any more (main thread). */
+    void darkened() { sync(); }
+
     private void sync() {
         if (closed) return;
         boolean locked = locked();
-        if (UseLink.linked() != null && !place.getBoolean(HIDDEN, false) && BubbleLock.shows(lockChoiceNow(), locked)) {
-            boolean fresh = root == null;
+        boolean fresh = root == null;
+        // a dot that came while the phone looks dark (DarkCover) would lie on the black; darkened() brings it afterwards
+        if (UseLink.linked() != null && !place.getBoolean(HIDDEN, false) && BubbleLock.shows(lockChoiceNow(), locked) && !(fresh && service.dark())) {
             ensure();
             refreshLanguage();
             sendOutbox(); // the link stands (again): what waits goes out now

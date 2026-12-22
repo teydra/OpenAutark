@@ -5,7 +5,8 @@
 // on 19.11.2026), swipe (a curved, jittered finger path, Gestures), type (ACTION_SET_TEXT on the focused field, Enter
 // between lines; answers what the field reads afterwards, TypedText.readback), key (wakeup – the dark screen goes on,
 // WakeActivity, below Android 14 a short wake lock when the screen stayed dark; Awake keeps the phone reachable and a
-// woken screen lit –, back, home, recents, notifications,
+// woken screen lit –, wake – the same under a black cover, so the phone still looks dark (DarkCover; 22.12.2026) –, lock –
+// the display goes off and the phone locks –, back, home, recents, notifications,
 // quick_settings, enter), open (an app by its package or by the name under its icon – AppNames –, or a link) and say
 // (16.11.2026: the AI's short line in the
 // bubble, or with ask its question with ✓ and ✕ – {answer: yes|no|none}, none after ASK_MS; a ✓ makes the job active;
@@ -13,6 +14,8 @@
 // with the tapped label (SayChoices); KI-Runde 17.11.2026: the question also vibrates once and, with the screen off or
 // the app not in front, is a notification whose buttons answer it the same way – AskNotice, answerAsk) and done (owner
 // 19.11.2026: the PC's run is over – the bubble goes at once instead of lingering).
+// On the lock screen and with the display off the AI works too (22.12.2026): a tap, a swipe or a picture that needs the display
+// turns it on under the cover first, and a phone the AI opened is locked again when its run ends or falls silent (Relock).
 // Each step shows the bubble (UseBubble, naming the request's agent `by`; what the person types there goes to the exact run
 // that holds the phone (UseState.Run, the step's `job`) as one phoneUse.line – no chat line – and ends that run's open question
 // or its phone.wait – personWrote); the AI's screenshot leaves it out and its own
@@ -93,6 +96,8 @@ public final class UseService extends AccessibilityService {
     private volatile TodoButton todo;
     private final Object shooting = new Object();
     private volatile Awake awake;
+    /** Locks a phone the AI opened again, and its black cover; null while the service is off. */
+    private volatile Relock relock;
     /** The notifications heard while phone use is on (Messages, 3.1.216); null while the service is off. */
     private volatile Notices notices;
 
@@ -148,11 +153,46 @@ public final class UseService extends AccessibilityService {
             UseBubble shown = bubble;
             if (shown != null) shown.finished();
             Awake hold = awake;
-            if (hold != null) {
+            Relock lock = relock; // under the cover the display stays on until the run really ends: this may only be a quiet while
+            if (hold != null && (lock == null || !lock.held())) {
                 try { hold.done(); }
                 catch (RuntimeException error) { Log.w("autark", "phone-use wake release failed: " + error.getClass().getSimpleName()); }
             }
         });
+    }
+
+    /** The run `job` really ended: a phone it opened is locked again (any thread). */
+    void over(String job) {
+        Relock lock = relock;
+        if (lock != null) lock.over(job);
+    }
+
+    /** The PC says `job` still works (any thread). True: a phone it opened stays open only as long as the PC says so. */
+    boolean alive(String job) {
+        Relock lock = relock;
+        return lock != null && lock.alive(job);
+    }
+
+    // What Relock needs of the service: the display's wake lock, the lock screen lit for the person, and who stands on the cover.
+    void stayLit() { Awake hold = awake; if (hold != null) hold.keepLit(RelockRule.SILENT_MS + 5_000); }
+
+    void letDark() { Awake hold = awake; if (hold != null) hold.done(); }
+
+    void light() {
+        try { startActivity(new Intent(this, WakeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        catch (RuntimeException refused) { Log.w("autark", "the lock screen was not lit: " + refused.getClass().getSimpleName()); }
+    }
+
+    /** The cover went up or away (main thread). */
+    void covered(boolean on) {
+        if (bubble != null) bubble.darkened();
+        if (!on && todo != null) todo.darkened();
+    }
+
+    /** The phone looks dark although its display is on. */
+    boolean dark() {
+        Relock lock = relock;
+        return lock != null && lock.cover().up();
     }
 
     /** The socket that sent steps ended, or its replacement answered attach (any thread). */
@@ -196,9 +236,10 @@ public final class UseService extends AccessibilityService {
     @Override protected void onServiceConnected() {
         BubbleTyping.connect(this);
         bubble = new UseBubble(this, new UseBubble.Person() {
-            @Override public void pause() { synchronized (state) { if (state.pause()) show(); } }
+            @Override public void pause() { synchronized (state) { if (state.pause()) show(); } release("Pause"); }
             @Override public void resume() { synchronized (state) { if (state.resume()) show(); } }
-            @Override public void end() { synchronized (state) { state.end(); bubble.close(); } }
+            @Override public void end() { synchronized (state) { state.end(); bubble.close(); } release("ended by the person"); }
+            private void release(String why) { Relock lock = relock; if (lock != null) lock.end(why); }
             @Override public boolean mayWrite() { return todo != null && todo.mayWrite(); }
             @Override public void wrote(UseState.Run holder, String words) { personWrote(holder, words); }
             @Override public void moved() { TodoButton button = todo; if (button != null) button.dodgeAgent(); }
@@ -206,6 +247,7 @@ public final class UseService extends AccessibilityService {
         current = this;
         notices = new Notices(this);
         awake = new Awake(this);
+        relock = new Relock(this);
         startButton();
         // Turned on by hand in Android's settings without the in-app disclosure: show it now (on "Not now" it switches itself off).
         if (!UseConsent.agreed(this)) {
@@ -230,6 +272,9 @@ public final class UseService extends AccessibilityService {
         Notices kept = notices;
         notices = null; // phone use is off: the notifications and their actions go with it
         if (kept != null) kept.clear();
+        Relock lock = relock;
+        if (lock != null) lock.close(); // while the service can still lock
+        relock = null;
         synchronized (state) {
             if (awake != null) { awake.close(); awake = null; }
             if (bubble != null) bubble.close();
@@ -334,6 +379,8 @@ public final class UseService extends AccessibilityService {
             state.present(step, sameJob -> bubble.stepFrom(by, step, sameJob));
             Awake hold = awake;
             if (hold != null) hold.step();
+            Relock lock = relock;
+            if (lock != null) lock.step(job);
             if (say) {
                 if (question) return beginAsk(step, line, buttons);
                 bubble.said(line);
@@ -342,12 +389,29 @@ public final class UseService extends AccessibilityService {
             }
             show();
         }
-        return () -> runStep(step, op, args);
+        return () -> {
+            boolean locked = locked();
+            return kept(job, locked, runStep(step, op, args));
+        };
+    }
+
+    /** The step's answer, with `relock` while the phone is held open for `job`, or may be in a moment (the step met the lock
+     *  screen): the PC then keeps saying that the run still works (UseLink: alive). */
+    @SuppressWarnings("unchecked") private Object kept(String job, boolean locked, Object answer) {
+        Relock lock = relock;
+        if (lock != null && answer instanceof Map && (locked || lock.holds(job))) ((Map<String, Object>) answer).put("relock", true);
+        return answer;
     }
 
     private Object runStep(UseState.Run step, String op, Map<String, Object> args) throws UseError {
         TodoButton button = todo;
         if (button != null) button.clearAgent(); // an open panel moves below the AI's bubble (it would cover its buttons)
+        // An unlock while such a step runs is the AI's, also one by the person's face as the display goes on under the cover.
+        // wakeup shows the person their phone, so there it is theirs.
+        boolean touches = RecordRule.TOUCHING.contains(op) && !RecordSession.busy() && !"wakeup".equals(Json.str(args, "key"))
+                || "screenshot".equals(op) && !interactive();
+        Relock lock = touches ? relock : null;
+        if (lock != null) lock.touches(locked());
         try {
             // The person's own touches go to the phone while a recording is open (21.12.2026): no other link's touch mixes in.
             String recording = RecordRule.whileRecording(RecordSession.busy() && RecordRule.TOUCHING.contains(op), "touching the phone");
@@ -355,15 +419,19 @@ public final class UseService extends AccessibilityService {
             switch (op) {
                 case "ui_tree": return tree(step, Boolean.TRUE.equals(args.get("bubble")));
                 case "screenshot": return screenshot(step, Boolean.TRUE.equals(args.get("bubble")));
-                case "tap": tap(step, num(args, "x"), num(args, "y"), false); return Json.map();
+                case "tap": { Map<String, Object> on = needsDisplay(step); tap(step, num(args, "x"), num(args, "y"), false); return on; }
                 // An op of its own: an app that does not know it touches nothing, where an unknown argument would tap the app below.
                 case "bubble_tap": tap(step, num(args, "x"), num(args, "y"), true); return Json.map();
-                case "swipe": swipe(num(args, "x1"), num(args, "y1"), num(args, "x2"), num(args, "y2"), (long) num(args, "durationMs"), args.get("via")); return Json.map();
+                case "swipe": {
+                    Map<String, Object> on = needsDisplay(step);
+                    swipe(num(args, "x1"), num(args, "y1"), num(args, "x2"), num(args, "y2"), (long) num(args, "durationMs"), args.get("via"));
+                    return on;
+                }
                 case "type": { String now = type(step, Json.str(args, "text")); return now == null ? Json.map() : Json.map("text", now); }
-                case "key": return Json.map("key", key(step, Json.str(args, "key")));
+                case "key": return pressed(step, Json.str(args, "key"));
                 case "open": return open(Json.str(args, "url"), Json.str(args, "package"), Json.str(args, "app"));
                 case "record": return record(Json.num(args, "seconds", RECORD_SECONDS));
-                case "gesture": replay(args); return Json.map();
+                case "gesture": { Map<String, Object> on = needsDisplay(step); replay(args); return on; }
                 case "notification_action": {
                     try { return noticesNow().fire(Json.str(args, "key"), Json.str(args, "action"), Json.str(args, "text")); }
                     catch (NoticeBuffer.Refused refused) { throw new UseError(refused.code, refused.getMessage()); }
@@ -371,6 +439,7 @@ public final class UseService extends AccessibilityService {
                 default: throw new UseError("bad_request", "Unknown step " + op + ".");
             }
         } finally {
+            if (lock != null) lock.touched();
             synchronized (state) { if (state.presenting(step)) show(); }
         }
     }
@@ -466,7 +535,8 @@ public final class UseService extends AccessibilityService {
             if (type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && type != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
             AccessibilityNodeInfo root = window.getRoot();
             if (root == null || !getPackageName().equals(str(root.getPackageName()))) continue;
-            if (getResources().getResourceName(R.id.autark_flash).equals(root.getViewIdResourceName())) continue; // a light for a moment, no control
+            String id = root.getViewIdResourceName(); // a light for a moment and the black cover are no control
+            if (getResources().getResourceName(R.id.autark_flash).equals(id) || getResources().getResourceName(R.id.autark_cover).equals(id)) continue;
             Wrapped node = new Wrapped(root);
             if (type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) out.add(node);
             else if (panel == null && ScreenTree.isPanel(node, getPackageName(), BubbleTyping.class.getName())) panel = node;
@@ -496,22 +566,34 @@ public final class UseService extends AccessibilityService {
         if (Build.VERSION.SDK_INT < 30) throw new UseError("unavailable", "Screenshots need Android 11 or newer; phone.ui_tree reads the screen.");
         BubbleCapture.Session session = BubbleTyping.session();
         TypeTarget.Screenshot observation = new TypeTarget.Screenshot(screenshotField(null));
+        // dark, or a lock screen after typing in the bubble: a picture of the display would show nothing, or is not allowed
+        boolean unseen = !asSeen && (dark() || !interactive() || Build.VERSION.SDK_INT >= 34 && session.exposed && locked());
+        boolean woke = false;
         Bitmap full;
-        try { full = capture(session, Long.MAX_VALUE, false, asSeen, false, observation); }
+        try {
+            full = unseen ? coverShot(session, observation) : capture(session, Long.MAX_VALUE, false, asSeen, false, observation);
+            if (full == null && !interactive()) {
+                woke = needsDisplay(step).containsKey("woke");
+                full = coverShot(session, observation);
+            }
+            if (full == null && dark()) full = clearShot(session, observation);
+        }
         catch (InterruptedException error) { Thread.currentThread().interrupt(); throw new UseError("conflict", "The step was interrupted on the phone."); }
         catch (ShotFail none) { android.util.Log.w("autark", "screenshot: " + none.log()); full = null; }
         if (full == null) throw new UseError("unavailable", BubbleTyping.session().exposed
                 ? "No safe screenshot is available after Bubble editing. Use phone.ui_tree."
+                : unseen ? "The phone is dark and the page on it gives no picture. phone.ui_tree reads it as it is."
                 : "Android did not hand over a screenshot right now (at most one per second).");
         int width = Math.min(SHOT_WIDTH, full.getWidth());
         int height = Math.round(full.getHeight() * (width / (float) full.getWidth()));
-        Bitmap scaled = checkedImage(full, width, height);
+        Bitmap scaled = unseen ? Bitmap.createScaledBitmap(full, width, height, true) : checkedImage(full, width, height);
         ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
         if (scaled == null || !scaled.compress(Bitmap.CompressFormat.JPEG, 70, jpeg) || jpeg.size() == 0)
             throw new UseError("unavailable", "No usable screenshot is available. Use phone.ui_tree.");
         Map<String, Object> out = Json.map("data", Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP), "mime", "image/jpeg", "width", width, "height", height,
                 "screen", Json.map("width", full.getWidth(), "height", full.getHeight()));
         if (asSeen) out.put("bubble", true);
+        if (woke) out.put("woke", true);
         TypeTarget.Field after = screenshotField(null);
         synchronized (state) {
             notLate();
@@ -520,6 +602,27 @@ public final class UseService extends AccessibilityService {
             target.captured(step, observation, after);
         }
         return out;
+    }
+
+    /** The windows below the cover, or of a display that is off (CoverShot, Android 14+); null: nothing to see. */
+    private Bitmap coverShot(BubbleCapture.Session session, TypeTarget.Screenshot observation) throws InterruptedException, ShotFail {
+        if (Build.VERSION.SDK_INT < 34) return null;
+        if (session.starting || session.editing) throw ShotFail.of(ShotFail.Why.TYPING);
+        int[] size = screen();
+        synchronized (shooting) {
+            observation.dispatch(screenshotField(null));
+            try { return CoverShot.take(this, size[0], size[1]); }
+            catch (RuntimeException unavailable) { throw ShotFail.of(ShotFail.Why.REFUSED, unavailable.getClass().getName()); }
+        }
+    }
+
+    /** Below Android 14, and where newer ones keep the lock screen's window back: the cover is clear for the moment of the picture,
+     *  still at the lowest light. */
+    private Bitmap clearShot(BubbleCapture.Session session, TypeTarget.Screenshot observation) throws InterruptedException, ShotFail {
+        Relock lock = relock;
+        if (lock != null) lock.cover().clear(true);
+        try { return CoverShot.lit(capture(session, Long.MAX_VALUE, false, false, false, observation)); }
+        finally { if (lock != null) lock.cover().clear(false); }
     }
 
     /** One attempt per attachment, never null: no picture is a ShotFail with its reason. A delayed retry could capture a different page. */
@@ -643,7 +746,8 @@ public final class UseService extends AccessibilityService {
                     || getResources().getResourceName(R.id.autark_flash).equals(id)
                     // our camera preview and the drop target (20.12.2026): own overlays, a window picture leaves them out
                     || getResources().getResourceName(R.id.autark_camera).equals(id)
-                    || getResources().getResourceName(R.id.autark_drop_bin).equals(id));
+                    || getResources().getResourceName(R.id.autark_drop_bin).equals(id)
+                    || getResources().getResourceName(R.id.autark_cover).equals(id));
         }
         if (type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
             android.view.inputmethod.InputMethodInfo ime = getSystemService(android.view.inputmethod.InputMethodManager.class)
@@ -776,6 +880,41 @@ public final class UseService extends AccessibilityService {
         return "wakeup";
     }
 
+    /** phone.act press wake: the display goes on under the black cover, so the phone still looks dark and locked. Already on: nothing
+     *  changes, whoever looks at it keeps seeing it. */
+    private void wakeDark(UseState.Run step) throws UseError {
+        if (interactive()) return;
+        Relock lock = relock;
+        if (lock == null || !lock.goDark()) throw new UseError("unavailable", "Android did not take the black cover, so the display stays off; wakeup turns it on for everyone to see.");
+        try { wake(step); }
+        catch (UseError dark) { lock.bare(); throw dark; }
+        stayLit(); // longer than wake() asks for: no display time of the phone may end it before Relock does
+    }
+
+    /** Before a step that does nothing on a display that is off: it goes on under the cover. The answer says so (`woke`). */
+    private Map<String, Object> needsDisplay(UseState.Run step) throws UseError {
+        if (interactive()) return Json.map();
+        wakeDark(step);
+        return Json.map("woke", true);
+    }
+
+    /** phone.act press lock (Android 9+): the display goes off and the phone locks at once, whatever its own delay is. */
+    private Map<String, Object> lock() throws UseError {
+        if (Build.VERSION.SDK_INT < 28) throw new UseError("unavailable", "Before Android 9 an app cannot lock the phone; its display goes off by itself.");
+        Map<String, Object> out = Json.map("key", "lock");
+        if (!getSystemService(android.app.KeyguardManager.class).isDeviceSecure()) out.put("noCode", true); // no PIN or pattern: whoever wakes it is in
+        if (locked() && !interactive()) { out.put("already", true); return out; }
+        notLate();
+        if (!state.acting()) throw interrupted();
+        Relock held = relock;
+        if (held != null) held.end("the AI's lock key");
+        if (!performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)) throw new UseError("conflict", "Android did not lock the phone.");
+        for (int i = 0; i < 20 && (interactive() || !locked()); i++) SystemClock.sleep(100);
+        if (interactive()) throw new UseError("conflict", "Android did not turn the display off.");
+        if (!locked()) out.put("open", true);
+        return out;
+    }
+
     private static void waitInteractive(android.os.PowerManager power, long ms) {
         for (long i = 0; i < ms / 100 && !power.isInteractive(); i++) SystemClock.sleep(100);
     }
@@ -844,11 +983,25 @@ public final class UseService extends AccessibilityService {
         return ok;
     }
 
-    private String key(UseState.Run step, String name) throws UseError {
+    /** A key and what came of it: `dark` – the phone looks dark, its display is on under the cover. */
+    private Map<String, Object> pressed(UseState.Run step, String name) throws UseError {
         String key = name == null ? "" : name.trim().toLowerCase(java.util.Locale.ROOT);
+        if ("lock".equals(key)) return lock();
+        if ("wake".equals(key)) wakeDark(step);
+        else key = key(step, key);
+        Map<String, Object> out = Json.map("key", key);
+        if (dark()) out.put("dark", true);
+        return out;
+    }
+
+    private String key(UseState.Run step, String key) throws UseError {
         int action;
         switch (key) {
-            case "wakeup": return wake(step);
+            case "wakeup": {
+                Relock lock = relock;
+                if (lock != null) lock.bare(); // for the person: the lock screen shows, a phone the AI opened stays dark
+                return wake(step);
+            }
             case "back": action = GLOBAL_ACTION_BACK; break;
             case "home": action = GLOBAL_ACTION_HOME; break;
             case "recents": case "app_switch": action = GLOBAL_ACTION_RECENTS; break;
@@ -863,7 +1016,7 @@ public final class UseService extends AccessibilityService {
                 enter(field);
                 return "enter";
             }
-            default: throw new UseError("bad_request", "Through the Autark app the keys are wakeup, back, home, recents, notifications, quick_settings and enter.");
+            default: throw new UseError("bad_request", "Through the Autark app the keys are wake, wakeup, lock, back, home, recents, notifications, quick_settings and enter.");
         }
         notLate(); // p22: a step the deadline gave up on presses nothing afterwards
         if (!state.acting()) throw interrupted();
@@ -871,12 +1024,12 @@ public final class UseService extends AccessibilityService {
         return key;
     }
 
-    private boolean locked() {
+    boolean locked() {
         android.app.KeyguardManager manager = getSystemService(android.app.KeyguardManager.class);
         return manager == null || manager.isKeyguardLocked();
     }
 
-    private boolean interactive() {
+    boolean interactive() {
         android.os.PowerManager manager = getSystemService(android.os.PowerManager.class);
         return manager != null && manager.isInteractive();
     }
@@ -977,9 +1130,8 @@ public final class UseService extends AccessibilityService {
         } else {
             throw new UseError("bad_request", "Give an http(s) or tel: link, a package name or an app's name.");
         }
-        if (locked()) throw new UseError("conflict", "Nothing was opened. The phone is locked; the person unlocks it on the phone.");
-        if (!interactive()) throw new UseError("conflict", "Nothing was opened. The screen is off; the person turns it on.");
-        if (authenticationPrompt()) throw new UseError("conflict", "Nothing was opened. Android is showing an authentication prompt; the person confirms or dismisses it on the phone.");
+        boolean lockScreen = locked();
+        if (!lockScreen && authenticationPrompt()) throw new UseError("conflict", "Nothing was opened. Android is showing an authentication prompt; the person confirms or dismisses it on the phone.");
         if (pkg != null && !pkg.isEmpty()) {
             AccessibilityNodeInfo root = front();
             if (root != null && pkg.equals(str(root.getPackageName()))) return Json.map("opened", pkg, "already", true);
@@ -987,6 +1139,7 @@ public final class UseService extends AccessibilityService {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         notLate();
         if (!state.acting()) throw interrupted();
+        if (lockScreen) return openLocked(intent, pkg != null && !pkg.isEmpty() ? pkg : url, pkg);
         cameUp = null;
         watchingFront = pkg != null && !pkg.isEmpty();
         try {
@@ -996,6 +1149,17 @@ public final class UseService extends AccessibilityService {
             watchingFront = false;
         }
         return Json.map("opened", pkg != null && !pkg.isEmpty() ? pkg : url, "biometric", authenticationPrompt());
+    }
+
+    /** On a locked phone an app starts behind the lock screen (`behind`), unless it may show over it, as the camera or a clock may. */
+    private Map<String, Object> openLocked(Intent intent, String opened, String pkg) throws UseError {
+        try { startActivity(intent); } catch (RuntimeException error) { throw new UseError("conflict", "Android did not open it: " + error.getMessage()); }
+        for (int i = 0; i < 20 && pkg != null; i++) {
+            AccessibilityNodeInfo root = front();
+            if (root != null && pkg.equals(str(root.getPackageName()))) return Json.map("opened", opened);
+            SystemClock.sleep(100);
+        }
+        return Json.map("opened", opened, "behind", true);
     }
 
     /** How long phone.open waits for its app to come to the front (StepDeadline's 15 s hold this and one tree read). */
@@ -1148,6 +1312,8 @@ public final class UseService extends AccessibilityService {
         TodoButton button = onTodo ? null : todo;
         bubble.passThrough(true); // the AI's own finger lands on the app below, never on Pause or ✕ – nor on the to-do dot unless asked (onTodo)
         if (button != null) button.passThrough(true);
+        DarkCover cover = coverNow();
+        if (cover != null) cover.passThrough(true);
         BubbleTyping.aiGesture(stroke.durationMs + 1_000); // its touch is no reason to end the person's typing
         try {
             boolean sent = dispatchGesture(description, new GestureResultCallback() {
@@ -1160,8 +1326,14 @@ public final class UseService extends AccessibilityService {
         } finally {
             bubble.passThrough(false);
             if (button != null) button.passThrough(false);
+            if (cover != null) cover.passThrough(false);
         }
-        if (!ok.get()) throw state.acting() ? new UseError("conflict", CANCELLED) : interrupted();
+        if (!ok.get() || cover != null && cover.caught()) throw state.acting() ? new UseError("conflict", CANCELLED) : interrupted();
+    }
+
+    private DarkCover coverNow() {
+        Relock lock = relock;
+        return lock == null ? null : lock.cover();
     }
 
     // ------------------------------------------------------------------ input secrets (owner 06.12.2026)
@@ -1189,8 +1361,11 @@ public final class UseService extends AccessibilityService {
     private Map<String, Object> record(long askedSeconds) throws UseError {
         RecordSession session = new RecordSession();
         if (!RecordSession.open(session)) throw new UseError("conflict", RecordSession.ALREADY_OPEN);
-        try { return record(session, Math.max(5, Math.min(RECORD_SECONDS, askedSeconds))); }
-        finally { RecordSession.release(session); }
+        Relock lock = relock;
+        try {
+            if (lock != null && !lock.bare()) throw new UseError("conflict", "The phone looks dark while I work on it, so the person has nothing to touch. Nothing was recorded. Press lock first; then the person opens the phone.");
+            return record(session, Math.max(5, Math.min(RECORD_SECONDS, askedSeconds)));
+        } finally { RecordSession.release(session); }
     }
 
     private Map<String, Object> record(RecordSession session, long seconds) throws UseError {
@@ -1405,6 +1580,8 @@ public final class UseService extends AccessibilityService {
         TodoButton button = todo;
         if (shown != null) shown.passThrough(true);
         if (button != null) button.passThrough(true);
+        DarkCover cover = coverNow();
+        if (cover != null) cover.passThrough(true);
         BubbleTyping.aiGesture(end + 1_000);
         long started = SystemClock.uptimeMillis();
         try {
@@ -1430,11 +1607,12 @@ public final class UseService extends AccessibilityService {
                 }, null);
                 if (!sent) throw new UseError(from == 0 ? "conflict" : "unavailable", from == 0 ? "Android did not take the gesture. Nothing was touched." : "Android did not take the rest of the gesture.");
                 await(done, length + 3_000);
-                if (!ok.get()) throw state.acting() ? new UseError("unavailable", "Android cancelled the replay part-way (a finger on the glass?).") : interrupted();
+                if (!ok.get() || cover != null && cover.caught()) throw state.acting() ? new UseError("unavailable", "Android cancelled the replay part-way (a finger on the glass?).") : interrupted();
             }
         } finally {
             if (shown != null) shown.passThrough(false);
             if (button != null) button.passThrough(false);
+            if (cover != null) cover.passThrough(false);
         }
     }
 

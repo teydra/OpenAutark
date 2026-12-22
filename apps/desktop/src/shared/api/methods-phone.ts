@@ -46,8 +46,13 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * text?}`) fires that action's own PendingIntent – `text` only for an action with a text input (RemoteInput) – and answers `{ok: true}`,
  * or 'not_found' (the key is gone, or the label is unknown: the message lists them) / 'bad_request' (text on an action without input,
  * or an action that needs text without it). An older app answers "Unknown step notifications." / "Unknown step notification_action.".
+ * A phone found locked (2.1.98): a step's answer then carries `relock: true` – the phone locks itself again. From then on the PC sends
+ * 'alive' (args `{}`, with `job`) while that run goes on, answered at once with `{relock}` and shown nowhere; after a minute without one
+ * the phone locks. A run's real end is 'done' with `{over: true}` (its idle one stays `{}`; an older app takes both alike). The keys
+ * 'wake' and 'lock' answer `{key, dark?, already?, noCode?, open?}`, a touch or picture that turned the display on `woke: true`, an
+ * 'open' behind the lock screen `behind: true` (what each means: phone/driver.ts).
  */
-export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'files' | 'record' | 'gesture' | 'status' | 'logcat' | 'notifications' | 'notification_action';
+export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'status' | 'logcat' | 'notifications' | 'notification_action';
 
 /** The longest line the bubble shows. */
 export const PHONE_SAY_MAX = 120;

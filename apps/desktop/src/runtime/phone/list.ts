@@ -30,7 +30,7 @@ export async function phoneList(adb: Lister, ctx: ToolContext): Promise<ToolOutp
   const dark = darkStore(ctx);
   const lines = list.map((d) => {
     const n = d.transport === 'autark-app' ? numberOf(d.serial, ctx) : undefined;
-    return `- ${d.serial} · ${d.state} · ${d.transport === 'autark-app' ? 'Autark app' : 'ADB'}${d.model ? ` · ${d.model}` : ''}${n ? ` · number ${n}` : ''}${dark?.has(d.serial) ? ' · screenDark (no wake key, no screenshot: phone.ui_tree reads it)' : ''}${d.state === 'phone use off' ? USE_OFF_HINT : ''}`;
+    return `- ${d.serial} · ${d.state} · ${d.transport === 'autark-app' ? 'Autark app' : 'ADB'}${d.model ? ` · ${d.model}` : ''}${n ? ` · number ${n}` : ''}${dark?.has(d.serial) ? ' · screenDark (nothing may light it: phone.ui_tree reads it)' : ''}${d.state === 'phone use off' ? USE_OFF_HINT : ''}`;
   });
   const near = nearby.map((n) => `- ${n.address} · ${n.service === 'pairing' ? 'pairing dialog open (phone.pair with the code shown there)' : 'paired phone ready to connect (phone.connect)'}`);
   if (!lines.length && !near.length) return text("No phone is connected. The person's phone joins with the Autark app (knowledge.open devices/phone-app); another one with wireless debugging (knowledge.open devices/adb, then phone.pair).");

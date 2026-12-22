@@ -422,7 +422,7 @@ public final class TodoTest {
         check(startup.contains("if (todo != null || !UseConsent.agreed(this)) return;")
                 && startup.indexOf("UseConsent.agreed") < startup.indexOf("todo.start()") && service.contains("service.startButton();"));
         check(service.contains("shown.prepareShot(hide)") && service.contains("button.prepareShot(hide)") && service.indexOf("button.prepareShot(hide)") < service.indexOf("takeScreenshot("));
-        check(service.contains("full = capture(session, Long.MAX_VALUE, false, asSeen, false, observation);") && service.split("takeScreenshot\\(", -1).length == 2); // one screenshot path
+        check(service.contains(": capture(session, Long.MAX_VALUE, false, asSeen, false, observation);") && service.split("takeScreenshot\\(", -1).length == 2); // one screenshot path
         // The overlays are in a picture only when the AI asks for them: a display picture hides them, the person's own one
         // is the app's window alone where it can be (20.12.2026), and then they stay on the screen.
         check(service.contains("capture(session, deadline, waitForKeyboard, false, true, null)") && button.contains("service.capture(session, Long.MAX_VALUE, false)")

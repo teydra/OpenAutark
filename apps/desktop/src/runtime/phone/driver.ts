@@ -42,7 +42,7 @@ export interface PhoneStepOptions {
 export interface PhoneSaid { serial: string; answer?: PhoneSayAnswer; wrote?: true }
 
 /** `where`: said when it is not the screen the person holds. */
-export interface PhoneShot { serial: string; data: Uint8Array; mime: string; width: number; height: number; scale: number; screen: { width: number; height: number }; where?: string }
+export interface PhoneShot { serial: string; data: Uint8Array; mime: string; width: number; height: number; scale: number; screen: { width: number; height: number }; where?: string; woke?: boolean; off?: boolean }
 export interface PhoneTree { serial: string; text: string; count: number; truncated: boolean; nodes: PhoneNode[]; screen?: { width: number; height: number }; where?: string }
 
 export interface PhoneState {
@@ -58,8 +58,17 @@ export interface PhoneState {
 /** An app as the security gate names it: its package, its visible name where the phone tells it, `home`: the home screen. */
 export interface PhoneApp { pkg: string; label?: string; home?: true }
 
-/** `screen`: where it opened, told where a second screen was tried; `why`: why it is not there but in front of the person. */
-export type PhoneOpened = string | { opened: string; already?: boolean; biometric?: boolean; stateUnknown?: boolean; screen?: 'second' | 'main'; why?: string };
+/** What a touch tells besides being done. `woke` (also of a picture): the display was off, and the phone turned it on for this step under
+ *  its black cover (the Autark app). */
+export type PhoneTouched = { woke?: boolean } | void;
+
+/** A key, with what the phone tells about it. `dark`: the display is on, but black to whoever stands there. Of lock – `already`: the phone
+ *  was locked and dark before; `noCode`: it has no PIN or pattern, so whoever wakes it is in; `open`: its display is off, but it is not locked. */
+export type PhonePressed = string | { key: string; dark?: boolean; already?: boolean; noCode?: boolean; open?: boolean };
+
+/** `behind`: it started behind the lock screen and shows only once the phone is unlocked. `screen`: where it opened, told where a second
+ *  screen was tried; `why`: why it is not there but in front of the person. */
+export type PhoneOpened = string | { opened: string; already?: boolean; biometric?: boolean; stateUnknown?: boolean; behind?: boolean; screen?: 'second' | 'main'; why?: string };
 
 export interface PhoneDriver {
   available(): Promise<boolean>;
@@ -69,13 +78,13 @@ export interface PhoneDriver {
   appFor?(serial?: string, open?: { app?: string; package?: string }, step?: PhoneStepOptions): Promise<PhoneApp | undefined>;
   screenshot(serial?: string, step?: PhoneStepOptions): Promise<PhoneShot>;
   uiTree(serial?: string, step?: PhoneStepOptions): Promise<PhoneTree>;
-  tap(serial: string | undefined, x: number, y: number, step?: PhoneStepOptions): Promise<void>;
+  tap(serial: string | undefined, x: number, y: number, step?: PhoneStepOptions): Promise<PhoneTouched>;
   /** `via`: points between `from` and `to` that one unlifted finger passes (a lock pattern; the Autark app only). */
-  swipe(serial: string | undefined, from: { x: number; y: number }, to: { x: number; y: number }, durationMs?: number, step?: PhoneStepOptions, via?: Array<{ x: number; y: number }>): Promise<void>;
+  swipe(serial: string | undefined, from: { x: number; y: number }, to: { x: number; y: number }, durationMs?: number, step?: PhoneStepOptions, via?: Array<{ x: number; y: number }>): Promise<PhoneTouched>;
   /** Types into the focused field; resolves to what the field reads afterwards when the phone tells it (the Autark app). */
   type(serial: string | undefined, value: string, step?: PhoneStepOptions): Promise<string | void>;
   /** Presses a key; returns the key code it sent. */
-  key(serial: string | undefined, name: string, step?: PhoneStepOptions): Promise<string>;
+  key(serial: string | undefined, name: string, step?: PhoneStepOptions): Promise<PhonePressed>;
   /** A link, an app by its package, or (the Autark app) an app by the name under its icon. */
   open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<PhoneOpened>;
   /** My line in the phone's bubble; with `buttons` a question the person answers with one of them or ✕ (waits for it;

@@ -10,13 +10,15 @@
 // startDisplay(): puts the second screen's helper on the phone and starts it. It is the one command that stays open, as long as
 // that screen lives; what it says and when it ends is second-screen-helper.ts (docs/PHONE_SECOND_SCREEN.md).
 // phone.say has no bubble here and says so (the Autark app's driver has one).
+// A phone found locked is read and touched as whoever holds it can, and is locked again after the run (adb-relock.ts, 2.1.98).
 // The test profile WORKFORCE_ADB=none (adbOverride) finds no adb anywhere.
-// Never: runs adb through a shell on this PC, sends keys that lock or power off the phone,
+// Never: runs adb through a shell on this PC, sends keys that power off the phone,
 // or accepts raw commands from an agent (fixed maintenance: maintenance.ts, SDK: sdk-tools.ts).
 
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import os from 'node:os';
+import type { Bus } from '../bus.ts';
 import type { Logger } from '../contracts.ts';
 import type { CliId, Executable } from '../accounts/executables.ts';
 import type { Lease, Supervisor } from '../system/supervisor.ts';
@@ -27,13 +29,16 @@ import { isPng, pngSize, shrinkPng } from '../computer/png.ts';
 import { parseDevices, parseDump, parseWmSize, renderDump, screenOf, type PhoneDevice } from './uiautomator.ts';
 import { spawnAdb, type AdbExec, type ExecResult } from './adb-exec.ts';
 import { connectPhone, disconnectPhone, discoverPhones, pairPhone, type AdbRun } from './connect.ts';
-import { inputText, keycode, sdkCandidates, shQuote } from './adb-args.ts';
+import { inputText, keycode, KEYS, sdkCandidates, shQuote } from './adb-args.ts';
+import { AdbRelock } from './adb-relock.ts';
 import { parseAdbState, parseFrontApp } from './adb-state.ts';
 import { lockLine } from './wait.ts';
 import { phoneLink } from './link.ts';
 import { maintain, type CheckPhone, type Maintenance } from './maintenance.ts';
 import { SdkTools, type EmulatorArgs } from './sdk-tools.ts';
-import type { PhoneApp, PhoneDriver, PhoneOpened,PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneTree, PhoneWireless } from './driver.ts';
+import type { PhoneApp, PhoneDriver, PhoneOpened,PhoneOpenTarget, PhonePressed, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneTree, PhoneWireless } from './driver.ts';
+import type { Timers } from '../../shared/flow/timers.ts';
+import { realTimers } from '../flow/timers.ts';
 
 export type { AdbExec, ExecResult } from './adb-exec.ts';
 
@@ -55,6 +60,9 @@ export interface AdbDeps {
   now?: () => number;
   /** The serials attached here changed (devices/connect.ts announces this PC's caps). */
   changed?: () => void;
+  /** Tells when a run is over: the phones it found locked are locked then. */
+  bus?: Pick<Bus, 'on'>;
+  timers?: Timers;
 }
 
 const DUMP_PATH = '/data/local/tmp/workforce-ui.xml';
@@ -79,6 +87,9 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
   private found = false;
   private readonly now: () => number;
   private readonly sdk: SdkTools;
+  private readonly timers: Timers;
+  private readonly relock: AdbRelock;
+  private readonly off: (() => void) | undefined;
   private readonly exec: AdbExec = (command, args, opts) => this.deps.exec
     ? this.deps.exec(command, args, opts)
     : spawnAdb(this.deps.supervisor, command, args, opts);
@@ -89,7 +100,12 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     this.sdk = new SdkTools({
       ...deps, exec: this.exec, devices: () => this.devices(), adbAvailable: () => this.available(),
     });
+    this.timers = deps.timers ?? realTimers;
+    this.relock = new AdbRelock(async (device, command) => text((await this.shell(device, [command])).stdout), this.timers);
+    this.off = deps.bus?.on('run.upserted', (run) => this.relock.over(run));
   }
+
+  stop(): void { this.off?.(); this.relock.close(); }
 
   /** Is adb installed on this PC? */
   async available(): Promise<boolean> {
@@ -140,7 +156,7 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
 
   async screenshot(serial?: string, step?: PhoneStepOptions, selected?: { transport: string; check(): void }): Promise<PhoneShot> {
     const device = selected && serial ? serial : await this.pick(serial);
-    this.admit(step);
+    this.admit(step, device);
     const target = selected ? ['-t', selected.transport] : ['-s', device];
     const result = await this.run([...target, 'exec-out', 'screencap', '-p'], { timeoutMs: 30_000, maxBytes: 64 * 1024 * 1024 }, selected?.check);
     if (!isPng(result.stdout)) throw new WorkforceError('unavailable', 'The phone returned no screenshot (screen off, locked, or a protected app is open – those show black by design).');
@@ -148,7 +164,9 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     this.sizes.set(device, { ...size, exact: true });
     const small = shrinkPng(result.stdout, MAX_EDGE);
     const out = pngSize(small.data) ?? size;
-    return { serial: device, data: small.data, mime: 'image/png', width: out.width, height: out.height, scale: small.scale, screen: size };
+    // One colour all over packs this small: a display that is off gives black, and the agent hears why.
+    const black = step?.job && result.stdout.length < size.width * size.height / 100 && (await this.state(device, step).catch(() => undefined))?.interactive === false;
+    return { serial: device, data: small.data, mime: 'image/png', width: out.width, height: out.height, scale: small.scale, screen: size, ...(black ? { off: true } : {}) };
   }
 
   async state(serial?: string, step?: PhoneStepOptions): Promise<PhoneState> {
@@ -171,7 +189,7 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
 
   async uiTree(serial?: string, step?: PhoneStepOptions): Promise<PhoneTree> {
     const device = await this.pick(serial);
-    this.admit(step);
+    this.admit(step, device);
     const dump = await this.run(['-s', device, 'shell', 'uiautomator', 'dump', DUMP_PATH], { timeoutMs: 30_000, allowFailure: true });
     const message = `${text(dump.stdout)} ${dump.stderr}`;
     if (dump.code !== 0 || /ERROR|null root node|could not get idle state/i.test(message)) {
@@ -200,7 +218,7 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     const b = await this.checkPoint(device, to.x, to.y);
     const ms = Math.round(finite(durationMs, 'durationMs'));
     if (ms < 50 || ms > 10_000) throw new WorkforceError('bad_request', 'durationMs must be between 50 and 10000.');
-    await this.input(device, ['input', 'swipe', String(a.x), String(a.y), String(b.x), String(b.y), String(ms)], step);
+    await this.input(device, ['input', 'swipe', String(a.x), String(a.y), String(b.x), String(b.y), String(ms)], step, ms);
   }
 
   async type(serial: string | undefined, value: string, step?: PhoneStepOptions): Promise<void> {
@@ -215,11 +233,19 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     }
   }
 
-  async key(serial: string | undefined, name: string, step?: PhoneStepOptions): Promise<string> {
+  async key(serial: string | undefined, name: string, step?: PhoneStepOptions): Promise<PhonePressed> {
     const device = await this.pick(serial);
     const code = keycode(name);
+    const before = code === KEYS.lock ? await this.state(device, step).catch(() => undefined) : undefined;
+    if (before?.locked && !before.interactive) return { key: 'lock', already: true };
     await this.input(device, ['input', 'keyevent', code], step);
-    return code;
+    if (!before) return code;
+    // Whether it really locked: a phone may turn dark at once and lock only later (its own setting).
+    for (let look = 0; look < 4; look++) {
+      await new Promise<void>((done) => { this.timers.set(done, 500); });
+      if ((await this.state(device, step)).locked) return { key: 'lock' };
+    }
+    return { key: 'lock', open: true };
   }
 
   async open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<PhoneOpened> {
@@ -230,32 +256,33 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
       const action = url.startsWith('tel:') ? 'android.intent.action.DIAL' : 'android.intent.action.VIEW'; // never CALL
       const before = await this.beforeOpen(device, step);
       await this.input(device, ['am', 'start', '-a', action, '-d', shQuote(url)], step);
-      return this.afterOpen(device, url, !before, step);
+      return this.afterOpen(device, url, before, step);
     }
     const pkg = target.package?.trim() ?? '';
     if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(pkg)) throw new WorkforceError('bad_request', 'Give a URL or an app package name like com.whatsapp.');
     const before = await this.beforeOpen(device, step);
-    if (before?.front?.pkg === pkg) return { opened: pkg, already: true };
-    this.admit(step);
+    if (before?.front?.pkg === pkg && !before.locked) return { opened: pkg, already: true };
+    this.admit(step, device);
     const result = await this.run(['-s', device, 'shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1'], { timeoutMs: 20_000, allowFailure: true });
     if (/No activities found|monkey aborted/i.test(`${text(result.stdout)} ${result.stderr}`)) throw new WorkforceError('not_found', `The app ${pkg} is not installed or has no launcher screen.`);
     if (result.code !== 0) throw new WorkforceError('unavailable', `The app ${pkg} could not be opened.`);
-    return this.afterOpen(device, pkg, !before, step);
+    return this.afterOpen(device, pkg, before, step);
   }
 
   private async beforeOpen(serial: string, step?: PhoneStepOptions): Promise<PhoneState | undefined> {
     // Older vendor builds may not expose these dump fields. Preserve their existing launch behavior.
     const before = await this.state(serial, step).catch(() => undefined);
     this.admit(step); // a cancelled preflight must not become a launch
-    const blocked = before?.locked || before?.biometric ? lockLine(before) : undefined;
-    if (blocked) throw new WorkforceError('conflict', 'Nothing was opened. ' + blocked);
+    // On a locked phone an app starts behind the lock screen, as from a notification there.
+    if (before?.biometric && !before.locked) throw new WorkforceError('conflict', `Nothing was opened. ${lockLine(before)}`);
     return before;
   }
 
-  private async afterOpen(serial: string, opened: string, stateUnknown: boolean, step?: PhoneStepOptions): Promise<PhoneOpened> {
+  private async afterOpen(serial: string, opened: string, before: PhoneState | undefined, step?: PhoneStepOptions): Promise<PhoneOpened> {
     const after = await this.state(serial, step).catch(() => undefined);
+    if (after?.locked && (before?.locked || !before)) return { opened, behind: true };
     if (after?.biometric) return { opened, biometric: true };
-    return stateUnknown ? { opened, stateUnknown: true } : opened;
+    return before ? opened : { opened, stateUnknown: true };
   }
 
   /** ADB has no bubble on the phone: a line or question for the person goes only through the Autark app. */
@@ -296,15 +323,19 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
 
   // ------------------------------------------------------------------ internals
 
-  /** A stopped step sends nothing more. */
-  private admit(step: PhoneStepOptions | undefined): void {
+  /** A stopped step sends nothing more. One that goes to `device` keeps the run's hold on it (adb-relock.ts). */
+  private admit(step: PhoneStepOptions | undefined, device?: string): void {
     if (step?.signal?.aborted) throw step.signal.reason instanceof Error ? step.signal.reason : new WorkforceError('cancelled', 'The phone step was stopped.');
+    if (device && step?.job) this.relock.after(device, step.job);
   }
 
-  /** One input command (tap, swipe, text, key, link). */
-  private async input(device: string, args: string[], step: PhoneStepOptions | undefined): Promise<ExecResult> {
+  /** One input command (tap, swipe, text, key, link); `ms`: how long it takes. On a locked phone a run's step starts the watch first. */
+  private async input(device: string, args: string[], step: PhoneStepOptions | undefined, ms = 0): Promise<ExecResult> {
     this.admit(step);
-    return this.shell(device, args);
+    if (!step?.job) return this.shell(device, args);
+    const result = await this.shell(device, [this.relock.watched(args.join(' '), ms)]);
+    this.relock.after(device, step.job, text(result.stdout));
+    return result;
   }
 
   /** The device to use: the given serial (must be ready), or the only connected one. */
