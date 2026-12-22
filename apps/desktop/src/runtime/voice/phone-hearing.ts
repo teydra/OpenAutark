@@ -5,26 +5,15 @@
 // Owns: that choice and text. Never: the login (plan-transcribe.ts), a request, or a pay-per-use key.
 
 import type { RuntimeServices } from '../contracts.ts';
-import type { Account, ModelInfo } from '../../shared/model/providers.ts';
+import type { Account } from '../../shared/model/providers.ts';
 import { CONTEXT_CHARS, RETAKE_SYSTEM } from '../../shared/voice/retake-prompt.ts';
-import { listenOptions } from '../decision/listener.ts';
-import { tierRank } from '../routing/pool.ts';
+import { planHearingModel } from './plan-hear.ts';
 import { retakeChoice } from './retake.ts';
 
 export interface PhoneHearing { model: string; system: string }
 
-type Hears = Pick<RuntimeServices, 'accounts' | 'catalog' | 'settings'>;
-
-/** The strongest model that hears on this plan login, or undefined when none does. */
-export function planHearingModel(s: Hears, account: Pick<Account, 'id' | 'provider'>): ModelInfo | undefined {
-  let models: readonly ModelInfo[];
-  try { models = listenOptions(s, 'stt').models; } catch { return undefined; }
-  return models.filter((model) => model.provider === account.provider && (!model.accounts.length || model.accounts.includes(account.id)))
-    .sort((a, b) => tierRank(b.tier) - tierRank(a.tier) || a.id.localeCompare(b.id))[0];
-}
-
 /** The model and the system text for the phone; undefined: hearing again is off, or no model of this plan hears. */
-export function phoneHearing(s: Hears, account: Pick<Account, 'id' | 'provider'>): PhoneHearing | undefined {
+export function phoneHearing(s: Pick<RuntimeServices, 'accounts' | 'catalog' | 'settings'>, account: Pick<Account, 'id' | 'provider'>): PhoneHearing | undefined {
   if (retakeChoice(s) === 'off') return undefined;
   const model = planHearingModel(s, account);
   if (!model) return undefined;

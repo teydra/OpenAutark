@@ -45,6 +45,7 @@ import { createListener, hearsInTurn, listenOptions, type Listener } from '../de
 import { dictated } from '../media/dictation.ts';
 import { storedForAgent, storeHearing } from './hear-file.ts';
 import { LISTEN_TIMEOUT_MS, listenSkip, listenWords } from './listen-transcribe.ts';
+import { planFirst } from './plan-hear.ts';
 import { sameWords, spokenOf, typedOf, type Spoken, type Take } from './spoken-takes.ts';
 
 /** A message older than this is not heard again (rows a linked PC brings later, old edits). */
@@ -357,14 +358,14 @@ export class VoiceRetake {
   }
 
   /**
-   * The one hearing-again (a voice message's, a draft take's and a recording's): the listener at low effort, the strongest
-   * model that hears first (2.1.84), no pay-per-use key.
+   * The one hearing-again (a voice message's, a draft take's and a recording's): the plan's hearing model in one direct
+   * request (plan-hear.ts), else the listener at low effort, the strongest model that hears first (2.1.84), no pay-per-use key.
    */
   private async listenTo(s: RuntimeServices, fileId: string, ask: Ask): Promise<Heard> {
     const file = s.files.get(fileId)!;
     const context = this.context(s, ask);
     const avoid = retakeAvoid(s) ?? [];
-    const listen = this.listener ?? createListener({ engines: s.engines, router: s.router, accounts: s.accounts, catalog: s.catalog, paths: s.paths, clock: s.clock, settings: s.settings, notifications: s.notifications, timeoutMs: LISTEN_TIMEOUT_MS });
+    const listen = this.listener ?? planFirst(s, createListener({ engines: s.engines, router: s.router, accounts: s.accounts, catalog: s.catalog, paths: s.paths, clock: s.clock, settings: s.settings, notifications: s.notifications, timeoutMs: LISTEN_TIMEOUT_MS }));
     let inline: string;
     try {
       // 2.1.84: an answer about the recording is no text unless the fast one says the same – then the fast one stays

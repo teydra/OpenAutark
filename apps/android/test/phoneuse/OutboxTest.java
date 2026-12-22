@@ -487,7 +487,7 @@ public final class OutboxTest {
     /** TodoButton: Send and the hold put an entry, one loop sends it with the waiting rule, no ping, a late answer reconnects. */
     private static void wiring(String button, String link) throws Exception {
         check(button.contains("entry = put(company, text, post, page, new ArrayList<>(), choice, wasLocked, to);")
-                && button.contains("entry = put(company, text, new TodoPost(), page, voice, choice, wasLocked, null);"), "Send and the hold put an entry, the hold always a task");
+                && button.contains("entry = put(company, text, said, page, voice, choice, wasLocked, null);"), "Send and the hold put an entry, the hold always a task");
         check(button.contains("Outbox.Round round = outbox.round(wire(link), link.origin());") && button.contains("main.postDelayed(outboxRound, Again.againIn(outboxTries, Again.SEND));"), "one loop with the waiting rule");
         check(button.contains("sendOutbox(); // the link stands (again)") && link.contains("tellLinked(); // the link stands (again)"), "a link that stands again starts a round");
         check(button.contains("if (refused.late) link.reconnect();") && !button.contains("alive(") && !link.contains("boolean alive(") && !link.contains("todos.speechLanguage"), "no ping; a socket that answered nothing is dropped");
