@@ -318,12 +318,12 @@ export class AppPhones implements PhoneDriver {
   // ---------------------------------------------------------------- internals
 
   private pick(serial: string | undefined): string {
-    if (serial && !this.attached.has(serial)) throw new WorkforceError('not_found', `Phone ${serial} is not connected through the Autark app right now. ${NOT_SENT}`);
+    if (serial && !this.attached.has(serial)) throw new WorkforceError('not_found', `Phone ${serial} is not connected through the Autark app right now; phone.status says since when and what brings it back. ${NOT_SENT}`);
     if (serial) return serial;
     const all = this.serials();
     if (all.length === 1) return all[0];
     if (all.length > 1) throw new WorkforceError('conflict', `Several phones are connected (${all.join(', ')}); pass one as device.`);
-    throw new WorkforceError('unavailable', `No phone is connected through the Autark app right now. ${NOT_SENT}`);
+    throw new WorkforceError('unavailable', `No phone is connected through the Autark app right now; phone.status says since when and what brings it back. ${NOT_SENT}`);
   }
 
   /** One step on the phone: the request on the bus, its answer (or the timeout – `limitMs`, else the step limit – / the run's cancel). */

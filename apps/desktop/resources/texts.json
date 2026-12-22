@@ -543,13 +543,14 @@
    ]
   },
   "skills/devices/phone-app.md": {
-   "v": 3,
-   "sha256": "18b398123d05505b6acb80e8ccc7775fff90d31f809eec6c003c89fedddbd563",
+   "v": 4,
+   "sha256": "91a22e9858181d2b3e51a0bba1bc912e232ea7ee570fca108190db0cb4c1d8b9",
    "minApp": "0.3.76",
    "uses": [
     "devices.decide",
     "devices.requests",
-    "knowledge.open"
+    "knowledge.open",
+    "phone.status"
    ]
   },
   "skills/devices/phone-calls.md": {

@@ -281,6 +281,7 @@ public final class UseService extends AccessibilityService {
         Runnable listener = changed;
         if (listener != null) listener.run();
         AgentsHere.tell();
+        com.teydralab.autark.android.MainActivity.linkBehind(this); // Android binds phone use by itself after a restart, an update or an ended process: the link comes back with it
     }
 
     /** Main thread, both when already agreed and when the disclosure returns while connected. */

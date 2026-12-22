@@ -8,7 +8,8 @@
 // own "running in the background" notice instead). The connection's state shows in the app's own status line, never here. It
 // holds no socket of its own – it only keeps the app's process alive with the screen off, so the connection
 // (relay/PhoneConnection) and the background socket with its notifications (phoneuse/UseLink, AppNotices) go on.
-// MainActivity starts it once paired (a plain start while on screen, which then goes foreground); while it runs, start()
+// MainActivity starts it once paired (a plain start, which then goes foreground), with its screen or, after a restart of the
+// phone, an update or an ended process, without one (linkBehind); while it runs, start()
 // does nothing, so a notice the person swiped away (Android 13+) stays away. "Forget this phone" stops it.
 // Owner 19.11.2026 ("der Call soll weitergehen", the same for dictation): while the page's voice is live (NativePort
 // 'voice.live', MainActivity → voice()) the service is also of type microphone – the page starts its voice while on
@@ -104,14 +105,19 @@ public final class KeepAlive extends Service {
     private PowerManager.WakeLock awake;
     private AudioFocusRequest focus;
 
-    /** Starts the service (from the app on screen); nothing while it runs already. */
+    /** Starts the service (from the app on screen, or from MainActivity.linkBehind); nothing while it runs already. */
     public static void start(Context context) {
         if (running) return;
         Context app = context.getApplicationContext();
-        // A plain start from the app on screen: a refused startForeground below then only ends the service. After
+        // A plain start: from the app on screen, from a bound accessibility service, and since Android 12 for the seconds in which a
+        // receiver of BOOT_COMPLETED or MY_PACKAGE_REPLACED may start services. A refused startForeground below then only ends the service. After
         // startForegroundService the same refusal would be a crash nothing can catch ("did not then call startForeground").
         try { app.startService(new Intent(app, KeepAlive.class)); }
-        catch (RuntimeException refused) { /* started from the background: the next time the app is open starts it */ }
+        catch (RuntimeException refused) {
+            // Android 8 to 11 refuse a receiver the plain start and allow every app the other one, and nothing there refuses the
+            // startForeground that must follow. Later versions: the next time the app is open starts it.
+            if (Build.VERSION.SDK_INT < 31) app.startForegroundService(new Intent(app, KeepAlive.class));
+        }
     }
 
     /** "Forget this phone": no connection is left to keep. */
