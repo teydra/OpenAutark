@@ -18,9 +18,11 @@ import { READING_SCHEMA, READING_SYSTEM, readingInput, readingOf, type ReadingAs
 export type ReadSpoken = (ask: ReadingAsk) => Promise<SpokenReading | undefined>;
 
 const PURPOSE = 'spoken';
-/** All of it, a second under what the phone waits. */
-const TOTAL_MS = 9_000;
+/** All of one request, however often it reads (ReadingAsk.by), a second under what the phone waits. */
+export const TOTAL_MS = 9_000;
 const LEAN_MS = 6_000;
+/** With less time left nothing is asked any more. */
+const LEAST_MS = 1_000;
 /** Asked once more when no answer came by then: nearly every answer is there (p95 1.7 s, 22.12.2026). */
 const HEDGE_MS = 2_500;
 
@@ -34,16 +36,17 @@ const TITLE_CHARS = 90;
 export function spokenModel(s: RuntimeServices): ReadSpoken {
   const helper = createEngineRunner(s);
   return async (ask) => {
-    const started = s.clock.now();
+    const by = ask.by ?? s.clock.now() + TOTAL_MS;
     const input = readingInput(ask);
     try {
-      if (leanDecides(s, PURPOSE)) {
-        const answer = await leanCodex(s, { system: READING_SYSTEM, input, schema: READING_SCHEMA, tier: LEAN_DECISIONS.get(PURPOSE), effort: 'low', purpose: PURPOSE, timeoutMs: LEAN_MS, hedgeMs: HEDGE_MS });
+      const soon = Math.min(LEAN_MS, by - s.clock.now());
+      if (soon >= LEAST_MS && leanDecides(s, PURPOSE)) {
+        const answer = await leanCodex(s, { system: READING_SYSTEM, input, schema: READING_SCHEMA, tier: LEAN_DECISIONS.get(PURPOSE), effort: 'low', purpose: PURPOSE, timeoutMs: soon, hedgeMs: HEDGE_MS });
         const reading = answer && readingOf(answer.text, ask);
         if (reading) return reading;
       }
-      const left = TOTAL_MS - (s.clock.now() - started);
-      if (left < 1_000 || !s.decisions.available()) return undefined;
+      const left = by - s.clock.now();
+      if (left < LEAST_MS || !s.decisions.available()) return undefined;
       const answer = await helper({ purpose: 'decision', system: READING_SYSTEM, prompt: input, schema: READING_SCHEMA, effort: 'low', deadlineMs: left, signal: AbortSignal.timeout(left), allowPaid: false });
       return readingOf(answer.structured === undefined ? answer.text : JSON.stringify(answer.structured), ask);
     } catch (error) {

@@ -16,12 +16,13 @@ export interface SpokenAsk { action: 'call' | 'join' | 'tell'; among: string[]; 
  * person says so; `send`: the end word was said; `note`: something to note, to do or to pass on that needs no end word, sent like
  * `send` once the person stays quiet. `to` and `at` (epoch ms, a reminder's moment) come only to a phone that said `places`;
  * without `to` the team's router finds who it is for. A call at the end of a longer dictation brings what was said before it
- * (`text`), so nothing is lost. */
+ * (`text`), so nothing is lost; so does a stop at the end of one that only the model heard, and the phone keeps it as a draft. */
 export type SpokenCommand =
   | { kind: 'call' | 'join'; conversationId: string; name: string; text?: string }
   | { kind: 'ask'; action: SpokenAsk['action']; among: { conversationId: string; name: string }[]; text?: string }
   | { kind: 'send' | 'note' | 'request'; text: string; to?: SpokenTo; at?: number }
-  | { kind: 'stop' | 'more' };
+  | { kind: 'stop'; text?: string }
+  | { kind: 'more' };
 
 declare module '../api/methods.ts' {
   interface Methods {

@@ -95,7 +95,7 @@ final class SpokenTurn {
     private int asks;
     private String action;
     private List<String> among = Collections.emptyList();
-    private String about = ""; // the words the question back is about
+    private String about = ""; // the words the question back is about, or that a stop left over: they wait in the bubble's line
     private boolean called; // a call was started, and "stopp" still ends it
     private long chance = STOP_MS; // how long the stop word has
     private boolean ends; // the line being said is the last one
@@ -164,6 +164,7 @@ final class SpokenTurn {
         String kind = String.valueOf(read.get("kind"));
         if (kind.equals("stop")) {
             if (called) phone.hangUp();
+            else if (string(read.get("text")) != null) about = (String) read.get("text"); // only the model heard a stop there: a longer dictation is kept
             leave(line("Stopped.", "Abgebrochen."));
             return;
         }
@@ -261,7 +262,7 @@ final class SpokenTurn {
         close();
     }
 
-    /** Over without a deed: what a question back was about is not lost, it waits in the bubble's line. */
+    /** Over without a deed: what a question back was about, or a stop left over, is not lost: it waits in the bubble's line. */
     private void leave(String line) {
         boolean waits = !about.isEmpty() && phone.keeps();
         finish(waits ? line + " " + line("Your words wait in the bubble.", "Deine Worte warten in der Blase.") : line, waits ? about : null);

@@ -123,6 +123,17 @@ public final class SpokenTurnTest {
         f.speak(1_600).quiet(1_400).answer(thomas()).spoken().told();
         check(f.speak(SpokenTurn.STOP_MAX_MS - 400).told().isEmpty() && f.speak(600).told().equals("over"), "talk without a pause is the call's own: it listens no longer");
 
+        // a stop only the model heard at the end of a longer dictation: it is over, and the dictation is kept
+        Object left = said("stop", "text", "Build it. Laisse tomber.");
+        for (boolean locked : new boolean[] { true, false }) {
+            f = new Fake(false, locked);
+            check(f.speak(9_000).quiet(1_400).answer(left).told().endsWith("say Stopped. Your words wait in the bubble."), "it says where the words are");
+            check(f.spoken().told().equals("over kept:Build it. Laisse tomber."), "and keeps them");
+        }
+        f = new Fake(false, true);
+        f.sure = false;
+        check(f.speak(9_000).quiet(1_400).answer(left).told().endsWith("say Stopped.") && f.spoken().told().equals("over"), "locked and unchecked: the room's talk is not kept");
+
         // a call at the end of a longer dictation: what was said before it stays, with the call and with stopp
         Object after = said("call", "conversationId", "c1", "name", "Thomas", "text", "Build it.");
         f = new Fake(false, true);

@@ -98,6 +98,15 @@ export function threadOf(s: ThreadDeps, taskId: string, by: string = SYSTEM_ID):
   });
 }
 
+/** Whether somebody else than the owner reads what is written to task `taskId`: who is in its room, and whom the next line there brings in (threadOf). */
+export function othersRead(s: ThreadDeps, taskId: string): boolean {
+  const task = s.tasks.get(taskId);
+  if (!task) return false;
+  const top = task.parentId ? s.tasks.get(task.parentId) : undefined;
+  const here = s.chats.members(roomOf(task)).filter((member) => member.kind !== 'agent' && member.leftAt === undefined).map((member) => member.memberId);
+  return [...here, ...peopleOf(s, task), ...(top ? peopleOf(s, top) : [])].some((id) => id !== HUMAN_ID);
+}
+
 /** The room a task's work happens in: a top task's own, a part's its top task's (one log per task, P4). */
 export function roomOf(task: Pick<Task, 'id' | 'parentId'>): string {
   return task.parentId ?? task.id;
