@@ -8,6 +8,7 @@
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { CallMember } from '../../shared/model/call.ts';
 import type { CallShareKind } from '../../shared/model/call-share.ts';
+import type { MediaRelay } from '../../shared/model/media-relay.ts';
 import { DEFAULT_STUN } from '../../shared/model/relay.ts';
 import { microphoneConstraints, openCapture } from '../../shared/voice/capture.ts';
 import { PeopleAudio, type PeerLike } from '../chat/call/people-audio.ts';
@@ -25,7 +26,8 @@ export interface GuestMedia {
   openMic(lost: () => void): Promise<void>;
   openCamera(): Promise<MediaStream>;
   openScreen(): Promise<MediaStream>;
-  peer(): PeerLike;
+  /** `relays`: the media relay's servers, for somebody there is no direct way to. */
+  peer(relays: readonly MediaRelay[]): PeerLike;
   videoCodecs(): unknown[];
   /** Plays what `key` sends (null: stops). */
   play(key: string, stream: MediaStream | null): void;
@@ -74,6 +76,10 @@ export class GuestRoom {
   private asks = 0;
   private settled = 0;
   private readonly far = new Map<string, PeerMedia>();
+  /** Whom this page has no connection to: it is being made, or none came about so far. */
+  private readonly links = new Map<string, 'connecting' | 'failed'>();
+  /** The media relay this guest may use, as the host hands it out (guest-link.ts). */
+  private relays: readonly MediaRelay[] = [];
   private shares: string[] = [];
   private readonly speech = new Speaking();
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -109,7 +115,7 @@ export class GuestRoom {
       pictures, shareOrder: this.shares,
       speakingPeople: new Set([...speaking, ...agents]),
       mutedPeople: new Set([...this.far].filter(([, media]) => media.muted).map(([id]) => id)),
-      guests: others.filter((person) => person.guest),
+      guests: others.filter((person) => person.guest), links: this.links,
       selfSpeaking: speaking.has(HUMAN_ID), selfMuted: muted || legacy,
     });
   }
@@ -137,6 +143,7 @@ export class GuestRoom {
         people: (people) => { if (mine()) this.roster(people); },
         recording: (name) => { if (mine()) this.set({ recording: name || undefined }); },
         signal: (from, signal) => { if (mine()) this.audio?.receive(from, signal); },
+        relay: (servers) => { if (mine()) this.relayed(servers); },
         line: (line) => { if (mine()) this.set({ lines: [...this.state.lines.slice(-199), { ...line, key: `${++this.said}`, own: !!this.you && line.from === this.you }] }); },
         ended: (why) => { if (mine()) this.over(why); },
       }, { fragment, name }, this.relay);
@@ -156,7 +163,12 @@ export class GuestRoom {
   private connect(): void {
     const voice = this.media.voice();
     const audio = new PeopleAudio({
-      peer: () => this.media.peer(),
+      peer: () => this.media.peer(this.relays),
+      relayed: () => this.relays.length > 0,
+      state: (id, state) => {
+        if (!state || state === 'connected') this.links.delete(id); else this.links.set(id, state);
+        this.changed();
+      },
       mic: () => Promise.resolve(voice),
       play: (id, stream) => { this.media.play(id, stream); this.hear(id, stream); },
       media: (id, media) => this.received(id, media),
@@ -170,7 +182,18 @@ export class GuestRoom {
 
   private roster(people: GuestPerson[]): void {
     this.set({ people });
-    this.audio?.update(this.you, people.filter((person) => person.media && person.id !== this.you).map(({ id, name }) => ({ id, name })));
+    this.follow();
+  }
+
+  /** `late`: the relay came after the first connections began, so they are offered again with it. */
+  private follow(late = false): void {
+    this.audio?.update(this.you, this.state.people.filter((person) => person.media && person.id !== this.you).map(({ id, name }) => ({ id, name })), late);
+  }
+
+  private relayed(servers: readonly MediaRelay[]): void {
+    const late = !this.relays.length && servers.length > 0;
+    this.relays = servers;
+    if (late) this.follow(true);
   }
 
   private received(id: string, media: PeerMedia | null): void {
@@ -275,6 +298,7 @@ export class GuestRoom {
     for (const track of this.state.picture?.stream.getTracks() ?? []) track.stop();
     this.release();
     this.shares = [];
+    this.relays = [];
     this.set({ phase: 'over', gone, picture: undefined, people: [], recording: undefined, speaking: new Set(), problem: undefined });
   }
 }
@@ -305,7 +329,7 @@ export function browserMedia(): GuestMedia {
     },
     openCamera: () => navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false }),
     openScreen: () => navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }),
-    peer: () => new RTCPeerConnection({ iceServers: [{ urls: [...DEFAULT_STUN] }], bundlePolicy: 'max-bundle' }) as unknown as PeerLike,
+    peer: (relays) => new RTCPeerConnection({ iceServers: [{ urls: [...DEFAULT_STUN] }, ...relays], bundlePolicy: 'max-bundle' }) as unknown as PeerLike,
     videoCodecs: () => RTCRtpReceiver.getCapabilities?.('video')?.codecs.filter((codec) => /\/(vp8|rtx)$/i.test(codec.mimeType)) ?? [],
     play(key, stream) {
       const player = players.get(key) ?? (stream ? new Audio() : undefined);

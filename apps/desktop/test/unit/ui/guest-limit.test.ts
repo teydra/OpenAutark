@@ -51,14 +51,14 @@ test('a guest that asks the host for chats, files or settings gets nothing back'
 
   const link = Promise.withResolvers<string>();
   const hostLines: GuestLine[] = [];
-  const host = await hostGuests({ ready: link.resolve, guests() {}, signal() {}, line(line) { hostLines.push(line); }, ended() {} }, relay.url);
+  const host = await hostGuests({ ready: link.resolve, guests() {}, signal() {}, relay() {}, line(line) { hostLines.push(line); }, ended() {} }, relay.url);
   sessions.push(host);
   host.direct(true);
   const inside = Promise.withResolvers<void>();
   const first = Promise.withResolvers<void>();
   const marker = Promise.withResolvers<void>();
   const guest = await joinAsGuest({
-    waiting() {}, inside: () => inside.resolve(), people() {}, recording() {}, signal() {}, ended() {},
+    waiting() {}, inside: () => inside.resolve(), people() {}, recording() {}, relay() {}, signal() {}, ended() {},
     line(line) { first.resolve(); if (line.text === 'marker') marker.resolve(); },
   }, { fragment: new URL(await link.promise).hash.slice(1), name: 'Jo' }, relay.url);
   sessions.push(guest);
