@@ -34,7 +34,7 @@ import { realInside } from '../tools/builtin/files.ts';
 import { PHONE_LINKED } from './linked.ts';
 import type { MaintenancePhone } from './drivers.ts';
 import { maintenanceTools } from './maintenance-tools.ts';
-import { lockLine, phoneProbe, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
+import { lockLine, PROMPT_LINE, phoneProbe, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
 import { waitLine } from '../waits/engine.ts';
 import { actTool } from './act-tool.ts';
 import { phone, phoneStep, VERIFY } from './step.ts';
@@ -43,6 +43,9 @@ import type { NoticePhone } from './notifications.ts';
 import { DARK_REFUSAL, darkOf, darkTarget, lightsScreen } from './dark.ts';
 import { authenticatorTool } from './authenticator.ts';
 import { askUseTool } from './ask-use.ts';
+import { describeEntry, enterOnPhone } from './input-tools.ts';
+import { BOX_SCHEMA, recordingIn } from '../secrets/input-replay.ts';
+import type { Area } from '../secrets/input-place.ts';
 
 type Phone = PhoneDriver & PhoneSecondScreen & PhoneWireless & MaintenancePhone & NoticePhone & { fileStep?: PhoneFileStep };
 
@@ -208,13 +211,15 @@ export function phoneTools(adb: Phone): ToolDef[] {
     async run(args, ctx) {
       ctx.status('reading the phone screen');
       const sample = await adb.state(args.serial, withBubble(ctx, args.bubble)).catch(() => undefined);
-      const blocked = sample && lockLine(sample);
+      const prompt = sample?.biometric && !sample.locked ? PROMPT_LINE : undefined;
+      const blocked = sample && !prompt && lockLine(sample);
       // 8-1.2: a phone kept dark is read with its screen off (the tree is all an agent gets of it); a lock still stops the read.
       const darkRead = sample && !sample.locked && !sample.interactive && await darkTarget(adb, sample.serial ?? args.serial, ctx);
       if (blocked && !darkRead) return text(blocked);
-      const tree = await adb.uiTree(sample?.serial ?? args.serial, withBubble(ctx, args.bubble));
+      const tree = await adb.uiTree(sample?.serial ?? args.serial, withBubble(ctx, args.bubble)).catch((error) => { if (prompt) return undefined; throw error; });
+      if (!tree) return text(`${prompt} Its elements cannot be read.`);
       const head = `Phone ${tree.serial}${tree.where ? ` (${tree.where})` : ''}${tree.screen ? ` · ${tree.screen.width}×${tree.screen.height}` : ''} · ${tree.count} elements${tree.truncated ? ' (truncated)' : ''}. Format: class "text" (description) #id (actions) @x,y`;
-      return text(`${head}\n${tree.text || '(nothing readable – the app may draw its own UI; phone.screenshot shows it)'}`);
+      return text(`${prompt ? `${prompt}\n` : ''}${head}\n${tree.text || '(nothing readable – the app may draw its own UI; phone.screenshot shows it)'}`);
     },
   });
 
@@ -258,14 +263,16 @@ export function phoneTools(adb: Phone): ToolDef[] {
     },
   });
 
-  const type = defineTool<{ text: string; serial?: string }>({
+  const type = defineTool<{ text: string; box?: Area; serial?: string }>({
     name: 'phone.type',
     description: 'Types text into the focused field on the phone. Over ADB only ASCII, through the Autark app any text.',
-    inputSchema: { type: 'object', properties: { text: { type: 'string', minLength: 1, maxLength: 2000, description: 'Newlines press Enter.' } }, required: ['text'], additionalProperties: false },
+    inputSchema: { type: 'object', properties: { text: { type: 'string', minLength: 1, maxLength: 2000, description: 'Newlines press Enter.' }, box: BOX_SCHEMA }, required: ['text'], additionalProperties: false },
     category: 'device', remote: true, onPhone: true, hidden: 'phone.act',
     needs: { gate: 'phone' }, waitsOn: 'phone',
-    describe: (args, ctx) => phone(`Type ${args.text.length} characters on the phone`, ctx, false),
+    describe: (args, ctx) => (recordingIn(ctx, args.text) ? describeEntry(ctx, args.text) : phone(`Type ${args.text.length} characters on the phone`, ctx, false)),
     async run(args, ctx) {
+      // Task 2.1.74: the handle of an input recording is entered as the touches it holds, in `box` when one is given.
+      if (args.box || recordingIn(ctx, args.text)) return enterOnPhone(adb, ctx, { secret: args.text, box: args.box, serial: args.serial });
       ctx.status('typing on the phone');
       const typed = await typedText(ctx, args.text); // secret://<id> → the value, now (secrets/handles.ts)
       const field = await adb.type(args.serial, typed.text, step(ctx));
@@ -337,7 +344,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
       const named = link !== undefined && link.text !== args.url;
       const result = typeof opened === 'string' ? { opened } : opened;
       const note = result.already ? 'Already in front – not reopened.' : result.biometric
-        ? 'Android is showing an authentication prompt. The person confirms or dismisses it on the phone; do not reopen the app.' : result.stateUnknown ? 'Screen state unknown – look before the next step.' : VERIFY;
+        ? `${PROMPT_LINE} Do not reopen the app.` : result.stateUnknown ? 'Screen state unknown – look before the next step.' : VERIFY;
       return json({ ...result, opened: named ? args.url : result.opened, ...(named ? { masked: MASKED } : {}), note });
     },
   });

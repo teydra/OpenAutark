@@ -1349,10 +1349,10 @@ public final class UseService extends AccessibilityService {
     }
 
     /**
-     * phone.enter_input: the strokes of a stored recording (already checked and placed by the PC), once – only while
-     * `expect` still holds here: the app in front (or the lock screen), the screen's size and rotation. Each stroke is its
-     * own finger at its own start; more strokes than Android takes in one gesture go in several. The bubble and the to-do
-     * dot let them through.
+     * The strokes of a stored recording (placed by the PC on this screen), once. `expect` names what the PC planned them for:
+     * the screen's size always, the app in front, the lock and the rotation only from a PC before 22.12.2026 (task 2.1.74:
+     * a recording goes in on any screen). Each stroke is its own finger at its own start; more strokes than Android takes
+     * in one gesture go in several. The bubble and the to-do dot let them through.
      */
     @SuppressWarnings("unchecked")
     private void replay(Map<String, Object> args) throws UseError {

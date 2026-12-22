@@ -53,7 +53,7 @@ export function recording(): RawRecording {
   };
 }
 
-export interface Screen { app: string; locked: boolean; w: number; h: number; nodes: PhoneNode[]; interactive: boolean }
+export interface Screen { app: string; locked: boolean; w: number; h: number; nodes: PhoneNode[]; interactive: boolean; biometric?: boolean }
 
 export function setup(options: { works?: (strokes: PhoneStroke[]) => boolean; answer?: 'yes' | 'no' | 'none'; record?: () => RawRecording; adbOnly?: boolean; onWake?: (screen: Screen) => void; onSwipe?: (screen: Screen) => void; onTree?: (screen: Screen) => void } = {}) {
   const db = new Db(':memory:');
@@ -67,7 +67,7 @@ export function setup(options: { works?: (strokes: PhoneStroke[]) => boolean; an
   const aborted = new AbortController();
   const phone = {
     devices: async () => [{ serial: SERIAL, state: 'device', transport: 'autark-app', model: 'Galaxy S9' }],
-    state: async () => ({ serial: SERIAL, interactive: screen.interactive, locked: screen.locked, biometric: false, front: { pkg: screen.app } }),
+    state: async () => ({ serial: SERIAL, interactive: screen.interactive, locked: screen.locked, biometric: screen.biometric === true, front: { pkg: screen.app } }),
     uiTree: async () => (options.onTree?.(screen), { serial: SERIAL, text: '(tree text)', count: screen.nodes.length, truncated: false, nodes: screen.nodes, screen: { width: screen.w, height: screen.h } }),
     say: async (_serial: unknown, line: string) => { asked.push(line); return { serial: SERIAL, answer: options.answer ?? 'yes' }; },
     type: async (_serial: unknown, value: string) => { typed.push(value); },
@@ -79,7 +79,7 @@ export function setup(options: { works?: (strokes: PhoneStroke[]) => boolean; an
         gestures.push({ strokes, expect });
         calls.push('gesture');
         // A working entry moves on; on the lock screen it unlocks the phone too.
-        if ((options.works ?? (() => true))(strokes)) { screen.app = 'com.example.home'; screen.nodes = [{ index: 0, depth: 0, parent: -1, cls: 'FrameLayout', bounds: [0, 0, W, H] }]; if (expect.locked) screen.locked = false; }
+        if ((options.works ?? (() => true))(strokes)) { screen.app = 'com.example.home'; screen.nodes = [{ index: 0, depth: 0, parent: -1, cls: 'FrameLayout', bounds: [0, 0, W, H] }]; screen.locked = false; screen.biometric = false; }
       },
     }),
   };
