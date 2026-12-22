@@ -1,7 +1,8 @@
 // What the phone proofs share (turn.mjs, join.mjs): a stand-in for the model that answers from here, starting the real headless
 // runtime, and calling its methods.
-// Owns: the stand-in (OpenAI Chat Completions, streamed) that walks a list of tool calls named in the person's line, the runtime's
-// start and its last error lines. Never: uses a key or a real model, or prints the runtime's token.
+// Owns: the stand-in (OpenAI Chat Completions, streamed) that walks a list of tool calls named in the person's line and closes the
+// app's own tasks, its book of every turn and what each step gave, the runtime's start and its last error lines.
+// Never: uses a key or a real model, prints the runtime's token, or takes an older line of a chat for the one a turn is about.
 
 import { spawn } from 'node:child_process';
 import http from 'node:http';
@@ -15,16 +16,27 @@ export function logger() {
   return (text) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1).padStart(6)}s] ${text}`);
 }
 
-/** The newest `NAME=value` in the messages (their JSON doubles a path's backslashes). */
-const mark = (text, name) => [...text.matchAll(new RegExp(`\\b${name}=((?:[^\\s"\\\\]|\\\\\\\\)+)`, 'g'))].at(-1)?.[1].replaceAll('\\\\', '\\');
+/** What the turn is about: its last words from outside the model. A to-do of the app's own that came due (context/quest-text.ts names
+ *  it), or the person's newest line with its marks, which stand side by side – so none is taken from an older line. */
+const TASK = /^## Current (?:to-do|quest)\n(\S+) ·/m;
+const LINE = /\bCHAT=([\w.-]+) WORKDIR=([^\s"]+)(?: TAG=([\w-]+))?(?: DEVICE=(\d+))?/g;
+function subject(text) {
+  const task = TASK.exec(text)?.[1];
+  if (task) return { task };
+  const line = [...text.matchAll(LINE)].at(-1);
+  return line && { chat: line[1], dir: line[2], tag: line[3], device: line[4] ? Number(line[4]) : undefined };
+}
+/** A model that can draw nothing says so and closes the task; left open, the runtime rightly wakes the agent for it again (tasks/ownership.ts). */
+const closing = (id) => [{ tool: /tasks.?.?save$/, args: { id, status: 'dropped', result: 'This stand-in for a model can draw no portrait.' }, gives: new RegExp(id.replaceAll('.', '\\.')) }];
 
 /**
- * /v1/models and /v1/chat/completions. The person's line carries what the turn is about as marks (`WORKDIR=… CHAT=…`): with a
- * WORKDIR the stand-in makes the calls of `plan(marks)` one after another, each step seeing the results so far, and then says
- * DONE into the chat. A request without it or without tools (a title, a weighing) gets one word.
+ * /v1/models and /v1/chat/completions. The person's line carries what the turn is about as marks (`CHAT=… WORKDIR=…`): with them the
+ * stand-in makes the calls of `plan(marks)` one after another, each step seeing the results so far, and then says DONE into the
+ * chat, or FAILED when a step did not give what it `gives`. A request without marks or without tools (a title, a weighing) gets one word.
+ * `seen.turns` is its book: one entry for every turn that began, with what it is about, its results and whether each was right.
  */
 export function standIn({ plan, log, host = '127.0.0.1' }) {
-  const seen = { requests: 0 };
+  const seen = { requests: 0, turns: [] };
   const words = (content) => (typeof content === 'string' ? content : JSON.stringify(content));
   const server = http.createServer((req, res) => {
     if (req.method === 'GET') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ object: 'list', data: [{ id: MODEL, object: 'model' }] })); return; }
@@ -34,22 +46,28 @@ export function standIn({ plan, log, host = '127.0.0.1' }) {
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       seen.requests += 1;
       const tools = (body.tools ?? []).map((tool) => tool.function?.name ?? '');
-      const text = JSON.stringify(body.messages);
-      const marks = { dir: mark(text, 'WORKDIR'), chat: mark(text, 'CHAT'), device: Number(mark(text, 'DEVICE')) || undefined, tag: mark(text, 'TAG') };
-      const lastPerson = body.messages.findLastIndex((message) => message.role === 'user');
-      const results = body.messages.slice(lastPerson + 1).filter((message) => message.role === 'tool');
-      const step = marks.dir ? plan(marks)[results.length] : undefined;
+      const last = body.messages.findLastIndex((message) => message.role === 'user');
+      const about = tools.length ? subject(words(body.messages[last]?.content ?? '')) : undefined;
+      const results = body.messages.slice(last + 1).filter((message) => message.role === 'tool').map((message) => words(message.content));
+      const steps = !about ? [] : about.task ? closing(about.task) : plan(about);
+      const step = steps[results.length];
       const name = step && tools.find((tool) => step.tool.test(tool));
-      if (marks.dir && results.length) log(`  step ${results.length} gave: ${clip(words(results.at(-1).content), 500)}`);
-      log(`model request ${seen.requests}: ${tools.length} tools, ${results.length} results -> ${name ? `${name} ${clip(JSON.stringify(step.args), 260)}` : step && tools.length ? 'no such tool' : `words (tools offered: ${tools.length ? 'yes' : 'no'})`}`);
+      const wrong = results.flatMap((result, at) => (steps[at] && !steps[at].gives.test(result) ? [at + 1] : []));
+      if (about) {
+        const key = about.task ? `task ${about.task}` : about.tag ?? about.dir;
+        if (!results.length) { seen.turns.push({ about: key }); log(`TURN ${seen.turns.filter((turn) => turn.about === key).length} about ${key} begins`); }
+        Object.assign(seen.turns.findLast((turn) => turn.about === key) ?? {}, { results, wrong, ended: !step });
+        if (results.length) log(`  step ${results.length} of ${key} gave${wrong.includes(results.length) ? ' something else than it should' : ''}: ${clip(results.at(-1), 500)}`);
+      }
+      log(`model request ${seen.requests}: ${tools.length} tools, ${results.length} results -> ${name ? `${name} ${clip(JSON.stringify(step.args), 260)}` : step ? 'no such tool' : `words (tools offered: ${tools.length ? 'yes' : 'no'})`}`);
       let delta; let finish = 'stop';
       if (step && name) {
         delta = { role: 'assistant', content: null, tool_calls: [{ index: 0, id: `call_${results.length + 1}_${Date.now()}`, type: 'function', function: { name, arguments: JSON.stringify(step.args) } }] };
         finish = 'tool_calls';
-      } else if (step && tools.length) {
+      } else if (step) {
         delta = { role: 'assistant', content: `STOPPED: no tool like ${step.tool} among ${tools.join(', ')}` };
       } else {
-        delta = { role: 'assistant', content: marks.dir ? `<chat to="${marks.chat}">DONE after ${results.length} tool calls. The file says: ${clip(words(results.at(-1)?.content ?? ''), 300)}</chat>` : 'ok' };
+        delta = { role: 'assistant', content: about?.dir ? `<chat to="${about.chat}">${wrong.length ? `FAILED in step ${wrong.join(', ')} of` : 'DONE after'} ${results.length} tool calls. The last one gave: ${clip(results.at(-1) ?? '', 300)}</chat>` : 'ok' };
       }
       const base = { id: `chatcmpl-${seen.requests}`, object: 'chat.completion', created: Math.floor(Date.now() / 1000), model: MODEL };
       const usage = { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 };

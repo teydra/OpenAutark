@@ -5,6 +5,8 @@
 //                 company's side of it without Android, for a quick look and on any system
 // What it goes through: join, an agent of the PC works on the phone (file, git commit, read back), an agent moved to the phone,
 // the PC off (who goes on, who waits, who can use the phone's screen), the PC back, the phone's PC off and on again, removed.
+// A turn counts only when each of its steps gave what it should and its own file lies on the phone; every message and every task
+// of the app's own must have started exactly one turn in the end, whatever was switched off, killed or restarted in between.
 // Owns: the company's side, the order of the steps, what must hold after each, and the summary. Never: a real company, account,
 // model or meeting server; never prints a join code or a token.
 // Run: node join.mjs --runtime <folder with app/> --relay <services/remote-relay> --out <empty folder> (--apk <apk> | --process)
@@ -119,25 +121,28 @@ class ProcessPhone {
   async remove() { await this.leave({ leave: true }); }
   /** Its methods, with the token any program on that device can read (never the person's own). */
   async rpc() { const { port, token } = JSON.parse(readFileSync(path.join(this.data, 'runtime.json'), 'utf8')); return rpcTo(port, token); }
-  readFile(name) { return readFileSync(path.join(this.dir, name), 'utf8'); }
+  /** What that file holds; undefined when there is none. */
+  readFile(name) { const file = path.join(this.dir, name); return existsSync(file) ? readFileSync(file, 'utf8') : undefined; }
   async extra() { /* what only Android has */ }
   async close() { if (this.child?.exitCode === null) this.child.kill('SIGKILL'); }
 }
 
 // ---- the agents' work -----------------------------------------------------------------------------------------------------
 
-/** What the stand-in does: a file, a git commit and the file read back. On another PC (`device`, its number) the file is written
- *  by a command, because files.write works only on the PC the agent runs on; the folder is new the first time. TAG=screen: it
- *  opens Android's settings on the screen of the phone `device` and reads them. */
+const wrote = (tag) => `written-by-an-agent-${tag}`;
+/** What the stand-in does and what each step must give: a file, a git commit and the file read back. On another PC (`device`, its
+ *  number) the file is written by a command, because files.write works only on the PC the agent runs on; the folder is new the
+ *  first time. TAG=screen: it opens Android's settings on the screen of the phone `device` and reads them. */
 const plan = (machine) => ({ dir, device, tag }) => {
-  if (tag === 'screen') return [['phone.open', { app: 'Settings', device }], ['phone.wait', { for: 'text', value: 'Network', timeoutS: 30, device }], ['phone.ui_tree', { device }]].map(([name, args]) => ({ tool: /tools.?.?call$/, args: { name, args } }));
+  if (tag === 'screen') return [['phone.open', { app: 'Settings', device }, /"opened"/], ['phone.wait', { for: 'text', value: 'Network', timeoutS: 30, device }, /it came/], ['phone.ui_tree', { device }, /\d+ elements/]].map(([name, args, gives]) => ({ tool: /tools.?.?call$/, args: { name, args }, gives }));
   const at = device ? { device } : {};
   const file = `${dir}${dir.includes('\\') ? '\\' : '/'}note-${tag}.txt`;
   return [
-    device ? { tool: /shell.?.?exec$/, args: { command: `mkdir ${dir} ; cd ${dir} ; echo written-by-an-agent-${tag} > note-${tag}.txt`, ...at } }
-      : { tool: /files.?.?write$/, args: { path: file, content: `written-by-an-agent-${tag}\n` } },
-    { tool: /shell.?.?exec$/, args: { command: `git init -q . ; git add . ; git -c user.name=Agent -c user.email=agent@example.invalid commit -q -m ${tag} ; git log --oneline ; ${machine}`, cwd: dir, ...at } },
-    { tool: /files.?.?read$/, args: { path: file, ...at } },
+    device ? { tool: /shell.?.?exec$/, args: { command: `mkdir ${dir} ; cd ${dir} ; echo ${wrote(tag)} > note-${tag}.txt`, ...at }, gives: /^exit 0\b/ }
+      : { tool: /files.?.?write$/, args: { path: file, content: `${wrote(tag)}\n` }, gives: /"ok":\s*true/ },
+    // the newest commit is this turn's own: its name stands first in the log
+    { tool: /shell.?.?exec$/, args: { command: `git init -q . ; git add . ; git -c user.name=Agent -c user.email=agent@example.invalid commit -q -m ${tag} ; git log --oneline ; ${machine}`, cwd: dir, ...at }, gives: new RegExp(`^exit 0\\s+[0-9a-f]{7,} ${tag}\\r?\\n`) },
+    { tool: /files.?.?read$/, args: { path: file, ...at }, gives: new RegExp(`${wrote(tag)}(?![\\w-])`) },
   ];
 };
 
@@ -198,15 +203,33 @@ async function main() {
   const chats = { manager: (await pc.call('chats.create', { title: 'Manager', agentIds: [manager.id] })).id, mobile: (await pc.call('chats.create', { title: 'Mobile', agentIds: [mobile.id] })).id };
   log(`the company: one PC "Office PC", agents ${manager.name} and Mobile, models ${models.join(', ')}`);
 
-  /** The agent on the phone does a whole turn there, asked by the PC; the seconds it took. */
-  const work = async (tag) => {
-    const since = Date.now(), before = await known(pc.call, chats.mobile);
-    await send(pc.call, chats.mobile, phone.dir, tag);
-    const said = await answer(pc.call, chats.mobile, mobile.id, before, 240_000);
-    need(/^DONE after 3 tool calls/.test(said ?? ''), `no finished turn: ${said ?? await whatStands(pc.call, chats.mobile, mobile.id)}`);
-    need(phone.readFile(`note-${tag}.txt`).includes(tag), 'its file is not on the phone');
+  /** Every message sent so far, by its tag: each may start one turn and no second one. */
+  const sent = [];
+  const turnsAbout = (about) => model.seen.turns.filter((turn) => turn.about === about);
+  /** One turn about it, gone through to its end, every step right. */
+  const once = (about) => {
+    const turns = turnsAbout(about);
+    need(turns.length === 1, `${about} started ${turns.length} turns instead of one`);
+    need(turns[0].ended, `the turn about ${about} did not come to its end`);
+    need(!turns[0].wrong.length, `${about}: step ${turns[0].wrong.join(', ')} gave something else than it should: ${clip(turns[0].results[turns[0].wrong[0] - 1], 300)}`);
+  };
+  /** A message to that agent, asked at `call`, and its whole turn: the answer, one turn with every step right, and on the phone the
+   *  file it wrote, where there was none before. `meanwhile` happens between the message and the answer. The seconds it took. */
+  const wholeTurn = async (call, who, tag, { device, ms = 240_000, meanwhile } = {}) => {
+    const chat = chats[who], agent = who === 'manager' ? manager.id : mobile.id, note = tag === 'screen' ? undefined : `note-${tag}.txt`;
+    if (note) need(phone.readFile(note) === undefined, `${note} is on the phone before anybody wrote it`);
+    const since = Date.now(), before = await known(call, chat);
+    sent.push(tag);
+    await send(call, chat, phone.dir, tag, device);
+    await meanwhile?.(before);
+    const said = await answer(call, chat, agent, before, ms);
+    need(/^DONE after 3 tool calls/.test(said ?? ''), `no finished turn: ${said ?? await whatStands(call, chat, agent)}`);
+    once(tag);
+    if (note) need(phone.readFile(note)?.trim() === wrote(tag), `${note} on the phone holds ${clip(JSON.stringify(phone.readFile(note)) ?? 'nothing', 200)}`);
     return Math.round((Date.now() - since) / 1000);
   };
+  /** The agent on the phone does a whole turn there, asked by the PC. */
+  const work = (tag) => wholeTurn(pc.call, 'mobile', tag);
 
   let row;
   await step('the phone becomes a PC of the company', async () => {
@@ -219,12 +242,8 @@ async function main() {
   }, true);
 
   await step('an agent of the PC works on the phone', async () => {
-    const since = Date.now(), before = await known(pc.call, chats.manager);
-    await send(pc.call, chats.manager, phone.dir, 'from-the-pc', row.n);
-    const said = await answer(pc.call, chats.manager, manager.id, before, 240_000);
-    need(/^DONE after 3 tool calls/.test(said ?? '') && said.includes('written-by-an-agent-from-the-pc'), `no finished turn: ${said ?? await whatStands(pc.call, chats.manager, manager.id)}`);
-    need(phone.readFile('note-from-the-pc.txt').includes('from-the-pc'), 'the file is not on the phone');
-    fact(`an agent of the PC wrote a file on the phone, committed it and read it back (${Math.round((Date.now() - since) / 1000)} s); the file is on the phone's disk`);
+    const seconds = await wholeTurn(pc.call, 'manager', 'from-the-pc', { device: row.n });
+    fact(`an agent of the PC wrote a file on the phone, committed it and read it back (${seconds} s); the file is on the phone's disk`);
   });
 
   await step('an agent moved to the phone', async () => {
@@ -238,21 +257,16 @@ async function main() {
     const list = await until(() => there('devices.list'), (devices) => devices.some?.((device) => device.id === self.id && device.status === 'offline'), 'the phone to see the PC offline', 120_000);
     fact(`with the PC off, the phone's PC lists: ${list.filter((device) => device.status !== 'revoked').map((device) => `${device.name} (${device.status})`).join('; ')}`);
     await phone.withPcOff?.();
-    let before = await known(there, chats.mobile);
-    await send(there, chats.mobile, phone.dir, 'pc-off');
-    const mobileSaid = await answer(there, chats.mobile, mobile.id, before, 240_000);
-    fact(`PC off, agent on the phone: ${/^DONE after 3/.test(mobileSaid ?? '') ? 'goes on, whole turn with file and git' : `no finished turn – ${mobileSaid ?? await whatStands(there, chats.mobile, mobile.id)}`}`);
-    await phone.shows?.(chats.mobile, 'written-by-an-agent-pc-off', 'pc-off-goes-on');
-    before = await known(there, chats.manager);
-    await send(there, chats.manager, phone.dir, 'waiting');
-    const waited = await answer(there, chats.manager, manager.id, before, 60_000);
-    fact(`PC off, agent of the PC: ${waited ? `answered: ${clip(waited, 200)}` : `no answer within 60 s; what stands there: ${await whatStands(there, chats.manager, manager.id)}`}`);
-    await phone.shows?.(chats.manager, 'message waits', 'pc-off-waits');
-    try {
+    fact(`PC off, agent on the phone: goes on, whole turn with file and git (${await wholeTurn(there, 'mobile', 'pc-off')} s)`);
+    await phone.shows?.(chats.mobile, wrote('pc-off'), 'pc-off-goes-on');
+    await wholeTurn(there, 'manager', 'waiting', { ms: 120_000, meanwhile: async (before) => {
+      const waited = await answer(there, chats.manager, manager.id, before, 60_000);
+      need(!waited && !turnsAbout('waiting').length, `the agent of the PC that is off answered: ${waited}`);
+      fact(`PC off, agent of the PC: no answer within 60 s; what stands there: ${await whatStands(there, chats.manager, manager.id)}`);
+      await phone.shows?.(chats.manager, 'message waits', 'pc-off-waits');
       await there('agents.update', { id: manager.id, patch: { deviceId: row.id } });
-      const moved = await answer(there, chats.manager, manager.id, before, 120_000);
-      fact(`PC off, that agent moved to the phone by command: ${moved ? `goes on: ${clip(moved, 160)}` : `no answer within 120 s; ${await whatStands(there, chats.manager, manager.id)}`}`);
-    } catch (error) { fact(`PC off, moving that agent to the phone: refused – ${clip(error.message, 300)}`); }
+    } });
+    fact('PC off, that agent moved to the phone by command: the waiting message went through its whole turn there');
   });
 
   // Working the phone's screen needs nothing of the PC either: the app's phone use hangs on the one link the app has, and with the
@@ -263,12 +277,8 @@ async function main() {
     await phone.screenUse(true);
     try {
       await until(() => there('devices.list'), (devices) => devices.some?.((device) => device.self && device.caps?.appPhones?.includes(screen.id)), 'the app’s phone use at the phone’s own PC', 60_000);
-      const since = Date.now(), before = await known(there, chats.mobile);
-      await send(there, chats.mobile, phone.dir, 'screen', screen.n);
-      const said = await answer(there, chats.mobile, mobile.id, before, 180_000);
-      await phone.picture('agent-at-the-screen');
-      need(/^DONE after 3 tool calls/.test(said ?? '') && /\d+ elements/.test(said), `no finished turn: ${said ?? await whatStands(there, chats.mobile, mobile.id)}`);
-      fact(`PC off, an agent on the phone opened Android's settings on the phone's screen and read them (${Math.round((Date.now() - since) / 1000)} s): ${clip(said, 260)}`);
+      const seconds = await wholeTurn(there, 'mobile', 'screen', { device: screen.n, ms: 180_000 }).finally(() => phone.picture('agent-at-the-screen'));
+      fact(`PC off, an agent on the phone opened Android's settings on the phone's screen and read them (${seconds} s): ${clip(turnsAbout('screen')[0].results[2], 260)}`);
     } finally { await phone.screenUse(false); }
   });
 
@@ -294,6 +304,26 @@ async function main() {
   });
 
   await step('what Android does to it', () => phone.extra(pc, row, work));
+
+  // The app gives every agent one task of its own, a face and a voice, some minutes after the first answer: a real turn that nobody
+  // wrote a message for. It is waited for, so that it too is counted, on whichever PC its agent lives by now.
+  await step('every message and every task started one turn', async () => {
+    const faces = async () => (await pc.call('tasks.list', { limit: 200 })).filter((task) => task.origin?.label === 'Face and voice');
+    const own = await until(faces, (list) => list.length >= 2 && list.every((task) => ['done', 'dropped'].includes(task.status)), 'the agents’ own tasks to be closed', 12 * 60_000, 2000);
+    await sleep(20_000); // time for a turn too many
+    const tasks = new Set([...own.map((task) => `task ${task.id}`), ...model.seen.turns.map((turn) => turn.about).filter((about) => about.startsWith('task '))]);
+    fact(`turns: ${[...sent, ...tasks].map((about) => `${about} ${turnsAbout(about).length}`).join(', ')}`);
+    const wrong = [];
+    for (const about of [...sent, ...tasks]) {
+      // only a turn that something cut off is taken up again; no message was on its way when that happened, a task may have been
+      const cut = tasks.has(about) ? turnsAbout(about).filter((turn) => !turn.ended).length : 0;
+      if (cut) fact(`${about}: cut off ${cut} time(s) and taken up again`);
+      if (turnsAbout(about).length - cut !== 1) wrong.push(`${about} started ${turnsAbout(about).length} turns, ${cut} of them cut off`);
+    }
+    for (const agent of [manager, mobile]) { const got = own.filter((task) => task.assigneeId === agent.id).length; if (got !== 1) wrong.push(`${agent.name} got ${got} tasks for a face and a voice`); }
+    need(!wrong.length, wrong.join('; '));
+    fact(`exactly one turn for each of ${sent.length} messages and ${tasks.size} tasks of the app's own`);
+  });
 
   await step('removed', async () => {
     await phone.remove();

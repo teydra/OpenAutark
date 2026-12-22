@@ -274,7 +274,12 @@ export class EmulatorPhone {
     const { port, token } = JSON.parse(await adb('exec-out', `cat ${PRIVATE}/home/.autark/runtime.json`));
     return rpcTo(Number(await adb('forward', 'tcp:0', `tcp:${port}`)), token);
   }
-  readFile(name) { return String(execFileSync('adb', ['exec-out', `cat ${PRIVATE}/home/autark-proof/${name}`])); }
+  /** What that file holds; undefined when there is none: `exec-out` hands over an error's words like a file's, so the shell says first. */
+  readFile(name) {
+    const said = String(execFileSync('adb', ['exec-out', `f=${PRIVATE}/home/autark-proof/${name}; if [ -f "$f" ]; then echo there; cat "$f"; else echo none; fi`]));
+    if (!/^(?:there|none)\r?\n/.test(said)) throw new Error(`reading ${name} on the phone: ${clip(said, 200)}`);
+    return said.startsWith('there') ? said.slice(said.indexOf('\n') + 1) : undefined;
+  }
 
   /** The company's only other PC is off: what Devices shows then. Whether the page still gets through is told by `shows`, with a
    *  message that was written meanwhile. */
@@ -320,9 +325,8 @@ export class EmulatorPhone {
         const idle = await shell('dumpsys deviceidle get deep');
         await sleep(60_000);
         const status = (await pc.phonePc())?.status;
-        const took = await work('doze').then((seconds) => `a whole turn took ${seconds} s`, (error) => `no finished turn: ${clip(error.message, 200)}`);
-        this.fact(`deep sleep forced (${idle}) for 60 s: the PC sees it ${status}; ${took}`);
-        await shell('dumpsys deviceidle unforce; dumpsys battery reset; input keyevent WAKEUP; wm dismiss-keyguard');
+        try { this.fact(`deep sleep forced (${idle}) for 60 s: the PC sees it ${status}; a whole turn took ${await work('doze')} s`); }
+        finally { await shell('dumpsys deviceidle unforce; dumpsys battery reset; input keyevent WAKEUP; wm dismiss-keyguard'); }
         await online('the phone’s PC online after the deep sleep');
       }],
       ['Stop in the notice', async () => {

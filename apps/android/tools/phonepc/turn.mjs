@@ -24,10 +24,10 @@ mkdirSync(data, { recursive: true });
 
 /** What the stand-in model does with the tools it is given, one call per step; each step sees the results so far. */
 const plan = ({ dir }) => [
-  { tool: /files.?.?write$/, args: { path: path.join(dir, 'hello.sh'), content: '#!/bin/sh\necho "hello from $(uname -m), $(. /etc/os-release && echo $PRETTY_NAME)"\n' } },
-  { tool: /shell.?.?exec$/, args: { command: 'git init -q . && chmod +x hello.sh && git add hello.sh && git -c user.name=Agent -c user.email=agent@example.invalid commit -q -m "First commit from the phone" && git log --stat --oneline', cwd: dir } },
-  { tool: /shell.?.?exec$/, args: { command: './hello.sh | tee result.txt && uname -sr && id -u && git status --short', cwd: dir } },
-  { tool: /files.?.?read$/, args: { path: path.join(dir, 'result.txt') } },
+  { tool: /files.?.?write$/, args: { path: path.join(dir, 'hello.sh'), content: '#!/bin/sh\necho "hello from $(uname -m), $(. /etc/os-release && echo $PRETTY_NAME)"\n' }, gives: /"ok":\s*true/ },
+  { tool: /shell.?.?exec$/, args: { command: 'git init -q . && chmod +x hello.sh && git add hello.sh && git -c user.name=Agent -c user.email=agent@example.invalid commit -q -m "First commit from the phone" && git log --stat --oneline', cwd: dir }, gives: /^exit 0\b[^]*First commit from the phone/ },
+  { tool: /shell.?.?exec$/, args: { command: './hello.sh | tee result.txt && uname -sr && id -u && git status --short', cwd: dir }, gives: /^exit 0\b[^]*hello from / },
+  { tool: /files.?.?read$/, args: { path: path.join(dir, 'result.txt') }, gives: /^\s*(?:\d+\s+)?hello from / },
 ];
 
 /** VmRSS of a process and everything under it, in MB, from /proc (Linux only; elsewhere empty). */
