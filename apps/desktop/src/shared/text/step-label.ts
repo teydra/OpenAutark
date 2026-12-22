@@ -170,10 +170,11 @@ export function isCommandText(step: StepLabel): boolean {
 }
 
 /** B-057: the split tools – "Split into 3 parts" / "Splitting into 3 parts", "Read split results",
- *  "Merged split part #2" / "Discarded split part #2" (by its action, else its summary "Discard part #2 …"); B-083 "Told my origin" / "Told my parts".
+ *  "Merged split part #2" / "Discarded split part #2" (by its action, else its summary "Discard part #2 …"); B-083 "Told my origin" / "Told my parts", with `end` "Brought back my result" / "Called back my parts".
  *  The count comes from the call's parts, else from its summary ("Split into 3 parts: …"). */
 function splitStep(n: string, a: Record<string, unknown>, told: string | undefined): StepLabel | undefined {
   if (n === 'agents.split_results') return label('agent', 'Read', 'Reading', 'split results');
+  if (n === 'agents.split_tell' && a.end) return a.to === 'origin' ? label('agent', 'Brought back', 'Bringing back', 'my result') : label('agent', 'Called back', 'Calling back', a.to === 'all' ? 'my parts' : 'my part');
   if (n === 'agents.split_tell') return label('agent', 'Told', 'Telling', a.to === 'origin' ? 'my origin' : 'my parts'); // B-083
   if (n === 'agents.split_merge') {
     const discard = a.action === 'discard' || (a.action === undefined && /^\s*discard\b/i.test(told ?? ''));

@@ -111,3 +111,21 @@ test('tell: a refused note whose turn ends without it goes to onLost – never d
   assert.equal(lost, 1, 'its turn ended without it: handed on once');
   assert.equal(h.executor.calls.length, 1);
 });
+
+// 22.12.2026: a part's result told to a running turn (splits/gather.ts arrive) counts as read only once a request has it.
+test('tell: onTold runs once the turn has the text – confirmed where its engine confirms; the text is read at each try', async () => {
+  const { h, call, runId } = await lane();
+  let told = 0;
+  const onTold = () => { told += 1; };
+  assert.equal(await h.dispatcher.tell('ag_tom', runId, () => 'A part came back.', undefined, onTold), 'all');
+  assert.equal(told, 1, 'an engine whose intake is reading');
+  const offered: Array<{ taken?: () => void; aside?: boolean }> = [];
+  call.request.control.engine = { id: 'claude', steerConfirms: true, steer: async (_runId: string, _text: string, taken?: () => void, aside?: boolean) => { offered.push({ taken, aside }); return true; } } as unknown as Engine;
+  assert.equal(await h.dispatcher.tell('ag_tom', runId, () => 'Another came back.', undefined, onTold), 'all');
+  assert.equal(told, 1, 'offered is not read');
+  assert.equal(offered[0].aside, true, 'calls the model already chose still run');
+  offered[0].taken!();
+  assert.equal(told, 2);
+  assert.equal(await h.dispatcher.tell('ag_tom', runId, () => '', undefined, onTold), 'held', 'nothing left to say');
+  assert.equal(offered.length, 1);
+});

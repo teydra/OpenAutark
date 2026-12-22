@@ -29,8 +29,10 @@ test('phone: the one-line list carries the ask and the notification key', () => 
 });
 
 test('splits: a note from a part wakes the origin for a whole turn; the brief names what it carries; a part runs on my model; 12,000 characters', () => {
-  assert.match(def('agents.split_tell').description, /reaches the one who split me and wakes it for a whole turn/);
-  assert.match(def('agents.split').description, /their last words reach me together; notify brings one back early/);
+  assert.match(def('agents.split_tell').description, /Without end it is a note that wakes my origin for a whole turn, or ends its wait/);
+  assert.match(def('agents.split_tell').description, /"wake" wakes my origin now, .* "quiet" leaves it for its next step or turn/); // 22.12.2026: the part chooses
+  assert.match(def('agents.split').description, /twelve pieces are twelve parts, not three with four each/);
+  assert.match(def('agents.split').description, /Each comes back on its own when done: it wakes me or is there at my next step/);
   const part = (prop('agents.split', 'parts') as { items: { properties: Record<string, { description?: string; maxLength?: number }> } }).items.properties;
   assert.match(String(part.brief.description), /for whom and why, what good looks like, what is known and decided, how it checks its result itself/);
   assert.equal(part.needs, undefined);

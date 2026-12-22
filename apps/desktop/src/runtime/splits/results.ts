@@ -35,6 +35,8 @@ export const QUEUED_TEXT = "All the parts its agent can run at once are running;
 /** 2.1.40: the reason of a ready worktree part that waits because the disk has no room for one more worktree (WORKTREE_LIMITS). */
 export const WORKTREE_QUEUED_TEXT = 'The disk has too little free room for one more worktree; it starts as soon as one closes.';
 const DEFAULT_RETURNS = 'a concise result my origin can merge';
+/** To a part its origin marked notify. */
+const WANTS_IT = 'My origin waits for this one: my end wakes it, unless I end with "quiet".';
 const RESULTS_TITLE = '# Split results';
 const RESULTS_LEAD = 'Parts of me have ended and come back: their last words, and what they did on the way, step by step as their record kept it. '
   + 'This is mine again – I merge it into my work and carry on from it; what they already posted in chats is there. '
@@ -55,11 +57,20 @@ function itemsOf(runs: Pick<RunJournal, 'items'>, run: Pick<Run, 'id'> | undefin
   try { return runs.items(run.id); } catch { return []; }
 }
 
+/** A run's final text; for a part that ended itself (agents.split_tell {end}) the text it last did so with, whatever it said after it. */
 function answerIn(items: readonly RunItem[]): string | undefined {
-  const parts = items.filter((item) => item.kind === 'note' && item.name === ANSWER_ITEM && item.data.answer !== false)
+  const all = items.filter((item) => item.kind === 'note' && item.name === ANSWER_ITEM && item.data.answer !== false);
+  const closing = all.findLast((item) => item.data.closing)?.data.closing;
+  const parts = all.filter((item) => !closing || item.data.closing === closing)
     .sort((a, b) => Number(a.data.part ?? 0) - Number(b.data.part ?? 0) || a.seq - b.seq);
   const text = parts.map((item) => String(item.data.text ?? '')).join('').trim();
   return text || undefined;
+}
+
+/** How a part ended itself in this run (agents.split_tell {end}); its last such call holds. Undefined: it did not. */
+export function endedItself(runs: Pick<RunJournal, 'items'>, run: Pick<Run, 'id'> | undefined): { wake: boolean } | undefined {
+  const last = itemsOf(runs, run).findLast((item) => item.kind === 'note' && item.name === ANSWER_ITEM && item.data.closing);
+  return last && { wake: last.data.wake === true };
 }
 
 /** The run item a part's note to its origin is journaled as (tools/builtin/agents-split-tell.ts), whole. */
@@ -333,7 +344,7 @@ export function fullResults(runs: RunJournal, group: SplitGroup, splits: readonl
 export function workerNotes(runs: RunJournal, group: SplitGroup, split: Split, splits: readonly Split[]): Array<{ text: string; at: number }> {
   // CEO 19.12.2026: what the part works from, never how its session began – that only made agents tell the person about it.
   const start = split.context === 'brief' ? 'I work from my brief' : 'what came before is me up to my agents.split call; from here on I am this part';
-  const part = `I have just split myself: ${start}.\nMy part #${split.idx} of ${split.of} – ${split.title}\n${split.brief}\nI bring back: ${split.returns ?? DEFAULT_RETURNS}`;
+  const part = `I have just split myself: ${start}.\nMy part #${split.idx} of ${split.of} – ${split.title}\n${split.brief}\nI bring back: ${split.returns ?? DEFAULT_RETURNS}${split.notify ? `\n${WANTS_IT}` : ''}`;
   const notes = [{ text: part, at: group.startedAt ?? split.createdAt }];
   const before = splits.filter((other) => split.after.includes(other.idx)).sort((a, b) => a.idx - b.idx);
   if (!before.length) return notes;
