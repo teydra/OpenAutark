@@ -30,7 +30,7 @@ export function PictureRow(props: { label: string; field: 'avatarFileId' | 'logo
   const own = props.field === 'avatarFileId' ? companyList.items.value.find((entry) => entry.current)?.profile : undefined;
   const save = async (fileId: string | typeof CLEAR) => {
     await updateSettings({ profile: { [props.field]: fileId } });
-    if (own?.name && fileId === CLEAR) await rpc.call('profiles.save', { name: own.name, photo: null }); // removed: the account's older photo does not come back
+    if (own?.name && fileId === CLEAR) await rpc.call('profiles.save', { photo: null }); // removed: the account's older photo does not come back
     if (platform === 'desktop') companyList.reload(); // the profile menu shows the same picture
   };
   const pick = () => {
