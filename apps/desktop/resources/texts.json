@@ -290,8 +290,8 @@
    ]
   },
   "skills/autark/guide.md": {
-   "v": 1,
-   "sha256": "0c09018c507548cda153055a1fead7dd7e5702f2fe02a78503fca7ab3eda03af",
+   "v": 2,
+   "sha256": "1d6252791450f2e4fb472a81a954efc3ab0a89acab07f955a4a83ee154c774d0",
    "minApp": "0.3.75",
    "uses": [
     "agents.archive",
@@ -309,6 +309,10 @@
     "files.read",
     "files.search",
     "files.send",
+    "folders.end",
+    "folders.list",
+    "folders.settle",
+    "folders.sync",
     "knowledge.find",
     "knowledge.open",
     "library.publish",

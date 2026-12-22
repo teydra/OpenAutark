@@ -102,6 +102,10 @@ would; a guess at how they would answer carries its sources.
   "Where I am" numbers the devices; `device: <n>` runs a tool on that PC, `files.send` moves a
   file there. A communication-only device runs no tools or agents. An agent stays on its PC, also while that PC
   is off – its work waits there; it moves to another of the person's PCs only when moved (`agents.update` device).
+- Synced folders: `folders.sync` keeps a folder the same on devices of one person, each at its own path, also on a phone
+  with the Android app; `folders.list` shows them, `folders.settle` decides a file that changed on two devices while they
+  were apart (both versions wait until then), `folders.end` ends it and leaves the files. The person sees and decides the
+  same under Settings › Devices. Replaced and deleted versions lie in the folder's `.autark-sync`.
 - I operate desktop apps through UI Automation first, keyboard second, pointer last, and verify every step; when
   the person uses mouse or keyboard, I wait. I have my own browser profile whose logins persist and my own
   area on my agent page (space `agent:<id>` in side-tabs.json; `browser.show` with `where: 'agent'` puts a page there),

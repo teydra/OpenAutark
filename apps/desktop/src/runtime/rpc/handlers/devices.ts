@@ -7,6 +7,7 @@
 // main's own link only (the goodbye before a deliberate stop, away.ts, and the wake helper's file for main to start it –
 // pinning my own PCs and phones, wake.ts).
 // devices.give/giveBack/given (18.12.2026, company/give.ts) answer the owner's own window, and a local agent in Trust AI mode; no phone of theirs (atThisDevice).
+// folders.list/settle/end (19.12.2026): the synced folders as the person sees and decides them; setting one up is the AI's tool.
 // Everything else (pwa.state/enable, computer.preview) is owner-only; a phone or browser is removed with devices.revoke.
 // Never: implements mesh/PWA behaviour.
 
@@ -20,6 +21,7 @@ import { stillHere } from '../actor.ts';
 import type { MeshApi } from '../extras.ts';
 import { AWAY_REASONS } from '../../devices/away.ts';
 import type { DeviceMesh } from '../../devices/mesh.ts';
+import { foldersOf } from '../../devices/folders/service.ts';
 import { wakeSafeCaps, writeWakeFile } from '../../devices/wake.ts';
 import { currentWakeFile } from '../../devices/wake-keeper.ts';
 import { fromMain } from './security.ts';
@@ -194,6 +196,34 @@ export function register(table: HandlerTable): void {
     if (!wake) throw new WorkforceError('unavailable', 'Waking PCs is not available on this PC.');
     const answer: { packet?: boolean } | void = await wake.call(ctx.extras.mesh, id(o));
     return { ok: true, ...(answer?.packet ? { packet: true } : {}) }; // packet: a Wake-on-LAN packet went too (wol.ts)
+  });
+
+  // ---------------------------------------------------------------- synced folders
+  table.add('folders.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => foldersOf(ctx.services).list());
+  table.add('folders.settle', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: "Decides a synced folder's conflict as it was shown, for all its devices: keep a version's id, or 'both'. Agents use the folders.settle tool.",
+    properties: { folder: { type: 'string', maxLength: 64 }, path: { type: 'string', maxLength: 4096 }, shown: { type: 'string', maxLength: 200 }, keep: { type: 'string', maxLength: 64 } },
+    required: ['folder', 'path', 'shown', 'keep'],
+    additionalProperties: false,
+  } }, async (params, ctx) => {
+    const o = input(params);
+    onlyKeys(o, ['folder', 'path', 'shown', 'keep']);
+    if (typeof o.path !== 'string' || !o.path || o.path.length > 4096) bad('path', "the file's path as it was shown"); // as it is: a name may begin or end with a space
+    await foldersOf(ctx.services).settle({ folder: text(o, 'folder', { max: 64 }), path: o.path as string, shown: text(o, 'shown', { max: 200 }), keep: text(o, 'keep', { max: 64 }) });
+    return { ok: true };
+  });
+  table.add('folders.end', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: "Ends a synced folder, or with device (its id) only that device's part in it; the files stay everywhere. Agents use the folders.end tool.",
+    properties: { folder: { type: 'string', maxLength: 64 }, device: { type: 'string', maxLength: 128 } },
+    required: ['folder'],
+    additionalProperties: false,
+  } }, async (params, ctx) => {
+    const o = input(params);
+    onlyKeys(o, ['folder', 'device']);
+    await foldersOf(ctx.services).end(text(o, 'folder', { max: 64 }), optText(o, 'device', { max: 128 }));
+    return { ok: true };
   });
 
   // ---------------------------------------------------------------- phone / browser access

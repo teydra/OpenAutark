@@ -9,6 +9,7 @@
 // "Forget this phone". 2.1.87: the "Join code" rows (a code for a cloud PC, each made code's state).
 // Owns: these pure formatters (test/unit/devices/connect-text.test.ts, test/unit/ui/push-hint.test.ts). Never: RPC or rendering.
 
+import type { FolderVersion, FolderView } from '../../shared/model/folders.ts';
 import type { DeviceGift } from '../../shared/api/methods-devices.ts';
 import { LINK_STALE_MS, type Device } from '../../shared/model/devices.ts';
 import { validRemoteId, type InviteView, type RemoteIncoming, type RemoteOutgoing } from '../../shared/model/remote.ts';
@@ -272,3 +273,37 @@ export function linkHint(device: Pick<Device, 'kind' | 'status' | 'link'>, now =
   const time = link.rttMs < 1000 ? `${link.rttMs} ms` : `${(link.rttMs / 1000).toFixed(1)} s`;
   return link.slow ? `Slow connection · ${time}` : time;
 }
+
+// ---------------------------------------------------------------- synced folders (SyncedFolders.tsx)
+
+const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** A synced folder in one line: each device with its path and what holds it up, then what cannot travel; "In sync" when all is well. */
+export function folderHint(view: FolderView): string {
+  const states = view.members.map(({ online, hold, waiting }) => hold ?? (!online ? 'offline' : waiting ? `${count(waiting, 'file', 'files')} to come` : ''));
+  const places = view.members.map(({ name, path }, index) => `${name}: ${path}${states[index] ? ` (${states[index]})` : ''}`);
+  const stuck = view.members.reduce((sum, { problems }) => sum + problems, 0);
+  const first = view.problems[0];
+  return [
+    ...places,
+    view.conflictCount ? `${count(view.conflictCount, 'file', 'files')} to decide` : '',
+    stuck ? `${count(stuck, 'file', 'files')} cannot travel${first ? ` (${first.path}: ${first.why})` : ''}` : '',
+    !view.conflictCount && !stuck && states.every((state) => !state) ? 'In sync' : '',
+  ].filter(Boolean).join(' · ');
+}
+
+/** A conflict's versions: where each is, how big, from when. */
+export function versionsHint(versions: readonly FolderVersion[], when: (ms: number) => string, size: (bytes: number) => string): string {
+  return versions.map(({ devices, size: bytes, at, deleted }) => `${devices.join(', ')}: ${deleted ? 'deleted' : size(bytes)}, ${when(at)}`).join(' · ');
+}
+
+/** The choices of a conflict: each version, and both (all) when more than one still has a file. */
+export function keepWords(versions: readonly FolderVersion[]): Array<{ keep: string; label: string }> {
+  const living = versions.filter(({ deleted }) => !deleted).length;
+  return [
+    ...versions.map(({ keep, devices, deleted }) => ({ keep, label: deleted ? 'Delete it' : `Keep ${devices.join(', ')}` })),
+    ...(living > 1 ? [{ keep: 'both', label: living > 2 ? 'Keep all' : 'Keep both' }] : []),
+  ];
+}
+
+export const moreConflicts = (n: number): string => `${n} more to decide after these`;
