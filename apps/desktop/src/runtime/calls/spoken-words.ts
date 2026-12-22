@@ -27,7 +27,7 @@ const TALK = new Set(['talk', 'speak', 'reden', 'sprechen']);
 const JOIN = new Set(['join', 'beitreten', 'tritt', 'trete', 'enter']);
 const MEETING = new Set(['meeting', 'meetings', 'besprechung', 'konferenz', 'raum', 'room', 'standup', 'daily']);
 /** Words around a name that say nothing of their own. */
-export const FILLER = new Set([...CALL, ...JOIN, ...MEETING, 'please', 'bitte', 'mal', 'jetzt', 'now', 'an', 'the', 'a', 'den', 'die', 'das', 'dem', 'der', 'ich', 'i', 'will',
+export const FILLER = new Set([...CALL, ...JOIN, ...MEETING, 'please', 'bitte', 'mal', 'jetzt', 'now', 'an', 'the', 'a', 'den', 'die', 'das', 'dem', 'der', 'ein', 'eine', 'einen', 'einer', 'ich', 'i', 'will',
   'want', 'to', 'mochte', 'mit', 'with', 'can', 'could', 'you', 'kannst', 'du', 'me', 'mich', 'in', 'ins', 'bei', 'dann', 'then', 'so', 'okay', 'ok', 'und', 'and', 'would', 'like', 'zu', 'zum', 'zur', 'im', 'hey', 'autark']);
 
 /** "ruf", "tritt", "call", "join" and the stop words as they were heard, or a sound beside it. */
@@ -41,9 +41,9 @@ const TASK = /^(tasks?|tasc|tusk|aufgaben?)$/;
 const OTHERS = new Set(['adac', 'autor', 'autorin', 'altar', 'auftrag']);
 
 const SEND = '(?:send(?:e|en|et|s)?|sent|cent|schick(?:e|en|t|s|[\'’]s)?|abschicken|absenden)';
-const NAME = '\\p{L}+(?:[\\s-]\\p{L}+)?';
+const NAME = '\\p{L}+(?:[\\s-]\\p{L}+){0,2}';
 /** The words end with "send (it) to <to>", "an <an> senden" or "als Aufgabe senden". */
-const SENDS = new RegExp(`^(?<text>.*?)[\\s.,;:!?–-]*\\b(?:und\\s+|and\\s+)?(?:${SEND}\\s+(?:(?:it|this|that|es|das|dies|sie)\\s+)?(?<by>to|two|too|tu|an|zu|als|as|ein|einen)\\s+(?:(?<the>the|a|den|die|eine)\\s+)?(?<to>${NAME})`
+const SENDS = new RegExp(`^(?<text>.*?)[\\s.,;:!?–-]*\\b(?:und\\s+|and\\s+)?(?:${SEND}\\s+(?:(?:it|this|that|es|das|dies|sie)\\s+)?(?<by>to|two|too|tu|an|zu|als|as|ein|einen)[\\s,]+(?:(?<the>the|a|den|die|eine)\\s+)?(?<to>${NAME})`
   + `|(?:an\\s+(?<an>${NAME})|als\\s+(?<als>aufgabe))\\s+(?:senden|schicken|abschicken))$`, 'isu');
 /** The last few words from a send word on, whatever follows it. */
 const SEND_TAIL = new RegExp(`[\\s.,;:!?–-]*(?:\\b(?:und|and)\\s+)?\\b${SEND}(?:[\\s,'’-]+[\\p{L}\\p{N}]+){0,5}[\\s.!?…]*$`, 'iu');
@@ -65,7 +65,7 @@ export function soundOf(word: string): string {
 
 /** One letter per sound; a, e and o for all vowels, no h: the phone's WakeWord.sound, so both sides forgive the same. */
 function coarse(word: string): string {
-  return word.replace(/que?$/, 'k').replace(/sch/g, 's').replace(/ch|ck|qu|[cqgx]/g, 'k').replace(/th|dt|d/g, 't').replace(/ph/g, 'f').replace(/h/g, '')
+  return word.replace(/gh(?=t)/g, '').replace(/que?$/, 'k').replace(/sch/g, 's').replace(/ch|ck|qu|[cqgx]/g, 'k').replace(/th|dt|d/g, 't').replace(/ph/g, 'f').replace(/h/g, '')
     .replace(/au|aw|ou|ow|oa|oo|u/g, 'o').replace(/ei|ey|ay|ai|ee|ie|ea(?!r)|[iy]/g, 'e').replace(/(.)\1+/g, '$1');
 }
 
@@ -73,7 +73,7 @@ const vowel = (sound: string): boolean => 'aeo'.includes(sound);
 /** What one sound too many or too few counts. */
 const weight = (sound: string): number => (sound === 'r' || sound === 'l' ? 1 : vowel(sound) ? 3 : 4);
 
-/** How far two words sound apart: what hearings mix up or drop (r, l, a for o) counts little, the rest much (WakeWord.soundOff). */
+/** How far two words sound apart: what hearings mix up or drop (r, l for r, a for o) counts little, the rest much (WakeWord.soundOff). */
 function soundsOff(word: string, like: string): number {
   const name = coarse(like);
   let row = [0];
@@ -82,7 +82,7 @@ function soundsOff(word: string, like: string): number {
     const next = [row[0] + weight(sound)];
     for (let j = 1; j <= name.length; j++) {
       const other = name[j - 1];
-      const swap = sound === other ? 0 : 'ao'.includes(sound) && 'ao'.includes(other) ? 1 : vowel(sound) === vowel(other) ? 3 : 7;
+      const swap = sound === other ? 0 : (sound === 'l' && other === 'r') || ('ao'.includes(sound) && 'ao'.includes(other)) ? 1 : vowel(sound) === vowel(other) ? 3 : 7;
       next.push(Math.min(row[j] + weight(sound), next[j - 1] + weight(other), row[j - 1] + swap));
     }
     row = next;
@@ -90,8 +90,8 @@ function soundsOff(word: string, like: string): number {
   return row[name.length];
 }
 
-/** "autark" as recognizers spell it: autark, autarc, auto arc, otark, au tark. */
-const isAutark = (word: string): boolean => /^(au|o|ou|au?to|h?au)t{0,2}h?(ark|arc|ak|arg|arch|aark|arck|arks)$/.test(word) || word === 'autarkt';
+/** "autark" as recognizers spell it: autark, autarc, auto arc, otark, au tark, Autotag. */
+const isAutark = (word: string): boolean => /^(au|o|ou|au?to|h?au)t{0,2}h?(ark|arc|ak|ag|arg|arch|aark|arck|arks)$/.test(word) || word === 'autarkt';
 
 /** A word that sounds like "autark" ("Orta", "Outtag"), but not one that is as close to a name in `names`, and no other word for certain. */
 function soundsAutark(word: string, names: readonly string[], limit: number): boolean {

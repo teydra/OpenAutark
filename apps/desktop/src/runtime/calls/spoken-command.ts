@@ -41,23 +41,26 @@ const SEND = 'Send: the request before is complete, the last words only tell the
 const STOP = 'Stop: the last word tells the phone to drop all of it';
 const QUESTION = 'What do the last words ask the phone for?';
 const INSTRUCTIONS = 'The person spoke to their phone after its wake word; a speech recognizer wrote it down, so names and command words may be misspelled ("Kruft Thomas an" is "Ruf Thomas an", "Send to Orta" is "Send to Autark", "Abwischen" is "Abbrechen"). Pick the chat they want to call or the meeting they want to join: an agent they name, a group they name or describe (e.g. "the programmers"), a meeting room. Pick the request when they want something done and a person or a command word is only part of it ("call Thomas back tomorrow and send him the offer", "write the offer and send it to the customer", "when that is done, call Thomas and tell him"). Last words that are nothing but a command, in a sentence of their own, are said to the phone, whatever was dictated before them: "Call Thomas." is that call, "Abwischen." is Stop. Pick "not finished" when the sentence plainly breaks off. Answer none when you would have to guess between two chats: calling the wrong person is worse than asking.';
-/** The names said as whole words, by their sound: each target with where its name stands. */
-function heardNames(said: readonly string[], targets: readonly CallTarget[]): { target: CallTarget; from: number; count: number }[] {
-  const sounds = said.map(soundOf);
-  const hits: { target: CallTarget; from: number; count: number }[] = [];
+/** The names that were said, by their sound: each target with where its name stands (`count` words from `from` on) and how many of the name's words that is. */
+function heardNames(said: readonly string[], targets: readonly CallTarget[]): { target: CallTarget; from: number; count: number; full: number }[] {
+  const hits: { target: CallTarget; from: number; count: number; full: number }[] = [];
   for (const target of targets) {
-    const name = plain(target.name).map(soundOf);
-    if (!name.length || name.join('').length < 2) continue;
-    // a full name is also called by its first word: "Thomas" for "Thomas Berger"
-    for (const count of new Set([name.length, 1])) {
-      if (count === 1 && (name[0].length < 3 || FILLER.has(plain(target.name)[0]))) continue;
-      const from = sounds.findIndex((_, at) => name.slice(0, count).every((sound, n) => sounds[at + n] === sound));
-      if (from >= 0) { hits.push({ target, from, count }); break; }
+    const name = plain(target.name);
+    const whole = soundOf(name.join(''));
+    if (whole.length < (name.length === 1 && !FILLER.has(name[0]) ? 2 : 3)) continue;
+    // the whole name, also written together or apart ("Annammeier"), else one word of it: "Thomas" or "Berger" for "Thomas Berger"
+    for (let count = 1; count <= name.length + 1 && hits.at(-1)?.target !== target; count++) {
+      const from = said.findIndex((_, at) => at + count <= said.length && soundOf(said.slice(at, at + count).join('')) === whole);
+      if (from >= 0) hits.push({ target, from, count, full: name.length });
     }
+    if (hits.at(-1)?.target === target || name.length === 1) continue;
+    const words = name.filter((word) => word.length > 2 && !FILLER.has(word)).map(soundOf);
+    const from = said.findIndex((word) => words.includes(soundOf(word)));
+    if (from >= 0) hits.push({ target, from, count: 1, full: 1 });
   }
   // "Thomas Berger" said in full is not also a hit for the "Thomas" beside him
-  const most = Math.max(0, ...hits.map((hit) => hit.count));
-  return hits.filter((hit) => hit.count === most);
+  const most = Math.max(0, ...hits.map((hit) => hit.full));
+  return hits.filter((hit) => hit.full === most);
 }
 
 /** `before`: what was dictated ahead of it, for the phone to keep. */

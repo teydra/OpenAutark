@@ -35,8 +35,8 @@ public interface WakeWord {
     /** How far the first words may sound off "hey autark" (soundOff). At 6 none of the 56 wrong wakes in 15 hours of speech
      *  and music got through, and 44 of 71,600 beginnings cut from read sentences would have; at 7 it was one and 270. */
     int SOUND_OFF = 6;
-    /** … right before a word that calls or joins: still none of the wakes and no more of the beginnings. At 9 "let us call" gets through, at 10 "dann ruf". */
-    int SOUND_COMMAND = 8;
+    /** … right before a word that calls or joins: still none of the wakes and no more of the beginnings. At 8 "you should join" gets through, at 10 "dann ruf". */
+    int SOUND_COMMAND = 7;
     /** … inside a word, where the name runs into the next one ("Heotagbuch einen Tisch"). */
     int SOUND_GLUED = 3;
     /** "call", "ruf", "join", "tritt" as recognizers write them; the PC reads what they ask for (spoken-words.ts). */
@@ -101,8 +101,8 @@ public interface WakeWord {
 
     /** Where the words end by the sound of the text's first words taken together, -1 when that is another sound. A hearing
      *  that knows no Autark writes some real words for it, and seldom the greeting ("Ihr Otak", "Geotac", "E Attack, ruf …"):
-     *  by the letters more than half of the real calls were thrown away (22.12.2026, 1,086 in computer voices), by the sound a
-     *  quarter. Only at the very start: a sentence the ear mistook for the words comes from its middle. */
+     *  by the letters more than half of the real calls were thrown away (22.12.2026, 1,086 in computer voices), by the sound
+     *  about a fifth. Only at the very start: a sentence the ear mistook for the words comes from its middle. */
     private static int soundEnd(String plain) {
         Matcher word = WORD.matcher(plain);
         StringBuilder said = new StringBuilder();
@@ -124,11 +124,11 @@ public interface WakeWord {
 
     /** `word` as it sounds, in either language: one letter per sound, a, e and o for all vowels, no h. */
     private static String sound(String word) {
-        return word.replaceAll("que?$", "k").replace("sch", "s").replaceAll("ch|ck|qu|[cqgx]", "k").replaceAll("th|dt|d", "t").replace("ph", "f").replace("h", "")
+        return word.replaceAll("gh(?=t)", "").replaceAll("que?$", "k").replace("sch", "s").replaceAll("ch|ck|qu|[cqgx]", "k").replaceAll("th|dt|d", "t").replace("ph", "f").replace("h", "")
                 .replaceAll("au|aw|ou|ow|oa|oo|u", "o").replaceAll("ei|ey|ay|ai|ee|ie|ea(?!r)|[iy]", "e").replaceAll("(.)\\1+", "$1");
     }
 
-    /** How far a sound is off "hey autark": what hearings mix up or drop (r, l, a for o) counts little, the t and the k much. */
+    /** How far a sound is off "hey autark": what hearings mix up or drop (r, l for r, a for o) counts little, the t and the k much. */
     private static int soundOff(String sound) {
         String name = "eotark";
         int[] row = new int[name.length() + 1];
@@ -140,7 +140,7 @@ public interface WakeWord {
             for (int j = 1; j <= name.length(); j++) {
                 int up = row[j];
                 char other = name.charAt(j - 1);
-                int swap = c == other ? 0 : "ao".indexOf(c) >= 0 && "ao".indexOf(other) >= 0 ? 1 : VOWELS.indexOf(c) >= 0 == VOWELS.indexOf(other) >= 0 ? 3 : 7;
+                int swap = c == other ? 0 : c == 'l' && other == 'r' || "ao".indexOf(c) >= 0 && "ao".indexOf(other) >= 0 ? 1 : VOWELS.indexOf(c) >= 0 == VOWELS.indexOf(other) >= 0 ? 3 : 7;
                 row[j] = Math.min(Math.min(up + weight(c), row[j - 1] + weight(other)), corner + swap);
                 corner = up;
             }

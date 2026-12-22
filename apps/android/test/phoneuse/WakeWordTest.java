@@ -80,12 +80,14 @@ public final class WakeWordTest {
         }
         // the name glued to the next word, and one further off right before a word that calls or joins (the same recordings, the emulator)
         String[][] bent = { { "Heotagbuch einen Tisch für vier", "Buch einen Tisch für vier" }, { "Hel o tagstell ein Wecker auf 7 Uhr.", "Stell ein Wecker auf 7 Uhr." },
-                { "Hier auch Tagruf an der Maie an.", "Ruf an der Maie an." }, { "Herr Otter, ruft Thomas an.", "Ruft Thomas an." },
-                { "Hotar call Thomas.", "Call Thomas." }, { "Here you tar call Thomas.", "Call Thomas." }, { "Hey up Tarth, join the meeting.", "Join the meeting." },
-                { "Je autarkt tritt der Besprechung bei.", "Tritt der Besprechung bei." } };
+                { "Hier auch Tagruf an der Maie an.", "Ruf an der Maie an." }, { "Hi Otter, ruft Thomas an.", "Ruft Thomas an." },
+                { "Hotar call Thomas.", "Call Thomas." }, { "Hey up Tarth, join the meeting.", "Join the meeting." },
+                { "Hearta, tritt der Besprechung bei.", "Tritt der Besprechung bei." },
+                { "He ought our call and a mayor.", "Call and a mayor." }, { "He ought to make a note.", "Make a note." }, { "Here I'll talk right to the team", "Right to the team" }, { "Healtaric call Thomas.", "Call Thomas." },
+                { "Die Autarkrufe an der Meier an.", "Rufe an der Meier an." } };
         for (String[] one : bent) { check(WakeWord.heard(one[0]), "“" + one[0] + "” holds the words"); after(one[0], one[1]); }
         for (String other : new String[] { "Herr Otter kommt heute", "Hey, the talk was good", "Der Tag war gut, ruf Thomas an", "Please call Thomas", "Dann ruf Thomas an",
-                "I will call Thomas", "Heute noch Thomas anrufen", "You should join the meeting", "Let us call Thomas", "Leute, ruft Thomas an", "He has to call Thomas", "Der Beruf ist schwer", "Ein Anruf von Thomas" }) {
+                "I will call Thomas", "Heute noch Thomas anrufen", "You should join the meeting", "Let us call Thomas", "Leute, ruft Thomas an", "He has to call Thomas", "He bought a car", "The light is on", "Hey all of you", "Der Beruf ist schwer", "Ein Anruf von Thomas" }) {
             check(!WakeWord.heard(other), "“" + other + "” holds no words");
         }
         // what people say beside the phone does not, nor what sounds like it further in

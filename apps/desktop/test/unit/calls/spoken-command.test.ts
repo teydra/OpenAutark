@@ -153,6 +153,10 @@ test('command words bent by a metre of air still count right after "Hey Autark" 
     assert.deepEqual(await read(words), { kind: 'join', conversationId: 'c-monday', name: 'Montagsrunde' }, words);
   }
   for (const words of ['Abwischen.', 'Cunts.']) assert.deepEqual(await read(words), { kind: 'stop' }, words);
+  for (const words of ['Rufe Annammeier an.', 'Ruf eine Meier an.', 'Rufe an der Meier an.']) { // the name in one word, or only its end
+    assert.deepEqual(await read(words), { kind: 'ask', action: 'call', among: [{ conversationId: 'c-meyer', name: 'Anna Meyer' }, { conversationId: 'c-maier', name: 'Anna Maier' }] }, words);
+  }
+  for (const words of ['Schreib das auf. Schickt es an, au-ta-c.', 'Schreib das auf. Schickt es einen Autotag.']) assert.deepEqual(await read(words), { kind: 'send', text: 'Schreib das auf' }, words);
   assert.deepEqual(await read('-k, ich brauche eine Übersicht über alle offenen Rechnungen. Schickt es einen Outtag.'), { kind: 'send', text: 'ich brauche eine Übersicht über alle offenen Rechnungen' });
   assert.deepEqual(await read('I need an overview of the open invoices. Send to Orta.'), { kind: 'send', text: 'I need an overview of the open invoices' });
   assert.deepEqual(await read({ words: 'It is cold, Thomas is ill', final: true }, picks('No command')), { kind: 'request', text: 'It is cold, Thomas is ill' }, 'a bent word in a sentence is only a word');
