@@ -68,16 +68,13 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_17_X64"
           sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSitePhonepc
           apk="$(find app/build/outputs/apk -name '*.apk')"
-          cp "$apk" "$RUNNER_TEMP/phonepc.apk"
-          ls -l "$RUNNER_TEMP/phonepc.apk"; unzip -lv "$RUNNER_TEMP/phonepc.apk" | grep -E 'lib/|phonepc/|classes'
+          out="$RUNNER_TEMP/out"; mkdir -p "$out"; cp "$apk" "$out/phonepc.apk"
+          cp -r "$RUNNER_TEMP/proot" "$RUNNER_TEMP/classes" ../desktop/dist/autark-runtime-linux-x64.tar.gz "$out/"
+          ls -l "$out"; unzip -lv "$out/phonepc.apk" | grep -E 'lib/|phonepc/|classes'
       - uses: actions/upload-artifact@v4
         with:
           name: phonepc
-          path: |
-            ${{ runner.temp }}/phonepc.apk
-            ${{ runner.temp }}/proot
-            ${{ runner.temp }}/classes
-            apps/desktop/dist/autark-runtime-linux-x64.tar.gz
+          path: ${{ runner.temp }}/out
           retention-days: 7
           if-no-files-found: error
 

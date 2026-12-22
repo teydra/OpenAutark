@@ -13,7 +13,7 @@ failed=0
 say() { echo "=== $*" | tee -a "$out/summary.txt"; }
 
 adb wait-for-device
-adb install -r "$apk"
+adb install -r "$apk" || { say 'the app was not installed'; exit 1; }
 adb root >/dev/null; sleep 3; adb wait-for-device
 say "Android $(adb shell getprop ro.build.version.release) (API $(adb shell getprop ro.build.version.sdk)), $(adb shell getprop ro.product.cpu.abi), SELinux $(adb shell getenforce), $(adb shell getconf PAGE_SIZE) byte pages"
 adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS 2>/dev/null
