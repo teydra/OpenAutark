@@ -52,6 +52,12 @@ export function quoteOf(message: Pick<Message, 'kind' | 'body' | 'meta'>): KeptL
   };
 }
 
+/** The recordings of the takes a line's words were dictated in (meta.marks, 2.1.114): its microphone mark shows them, not its files. */
+export function takesOf(message: Pick<Message, 'meta' | 'attachments'>): Attachment[] {
+  const named = message.meta.marks?.dictated?.map((span) => span.file) ?? [];
+  return message.attachments.filter((file) => named.includes(file.fileId));
+}
+
 /** A voice message's recording: the file its words were heard from (meta.dictation), when there are words and the file is still there. */
 export function spokenFile(message: Pick<Message, 'body' | 'meta' | 'attachments'>): Attachment | undefined {
   const dictation = message.meta.dictation as { fileId?: unknown; failed?: unknown } | undefined;

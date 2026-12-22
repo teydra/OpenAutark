@@ -28,6 +28,8 @@ export interface DeviceCaps {
   wakeKey?: string;
   /** 20.12.2026 (8-L3): that PC's own network cards' MACs (aa:bb:cc:dd:ee:ff), for a Wake-on-LAN packet while it sleeps (runtime/devices/wol.ts). */
   macs?: string[];
+  /** 22.12.2026 (2.1.101): this PC runs inside that phone's Autark app (the phone's device id): a Linux without a screen or a browser. */
+  onPhone?: string;
 }
 
 /**

@@ -54,7 +54,7 @@ final class TarGz {
             String prefix = text(header, 345, 155);
             String name = pax.containsKey("path") ? pax.get("path") : (prefix.isEmpty() || !text(header, 257, 5).equals("ustar") ? "" : prefix + "/") + text(header, 0, 100);
             String target = pax.containsKey("linkpath") ? pax.get("linkpath") : text(header, 157, 100);
-            if (pax.containsKey("size")) size = Long.parseLong(pax.get("size"));
+            if (pax.containsKey("size")) size = decimal(pax.get("size"));
             pax.clear();
             int mode = (int) octal(header, 100, 8) & 0777;
             String path = safe(name);
@@ -113,6 +113,12 @@ final class TarGz {
         String digits = text(from, at, length).trim();
         try { return digits.isEmpty() ? 0 : Long.parseLong(digits, 8); }
         catch (NumberFormatException e) { throw new IOException("bad number in a tar header"); }
+    }
+
+    /** A pax size: digits only, because a negative one would read as "nothing left" and take the entries out of step. */
+    private static long decimal(String digits) throws IOException {
+        if (!digits.matches("[0-9]{1,18}")) throw new IOException("bad size");
+        return Long.parseLong(digits);
     }
 
     private static String text(byte[] from, int at, int length) {

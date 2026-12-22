@@ -166,7 +166,7 @@ public final class HeldAudioTest {
         check(found.size() == 3 && found.words().isEmpty() && found.pieces().get(2).read()[4] == 3, "nothing heard yet: all the sound is found");
 
         take.hear((bytes, before) -> { if (bytes[4] == 2) throw new HeldAudio.Unheard("down"); return "Grüße, one"; }, take.words());
-        check(names(folder).equals(List.of("p000002.wav", "p000003.wav", "words.txt")), "a heard piece's file goes once its words stand: " + names(folder));
+        check(names(folder).equals(List.of("h000001.wav", "p000002.wav", "p000003.wav", "words.txt")), "a heard piece waits no more once its words stand; its sound stays for the words' owner: " + names(folder));
         found = only(HeldAudio.left(died(root)));
         check("Grüße, one".equals(found.words()) && found.size() == 2 && found.pieces().get(0).read()[4] == 2, "the words so far and the sound after them are found");
 

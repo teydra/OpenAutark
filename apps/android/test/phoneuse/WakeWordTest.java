@@ -172,6 +172,7 @@ public final class WakeWordTest {
         String says = part(talk, "    @Override public void say(String line) {", "    private void voiceEnded() {"), tells = part(talk, "    static void tell(", "PhoneSpeech[] one");
         check(says.indexOf("if (!aloud) {") >= 0 && says.indexOf("if (!aloud) {") < says.indexOf("voice.speak(") && says.contains("if (locked) WakeLine.show(context, line);")
                 && tells.contains("if (!WakeLine.aloud(context)) { WakeLine.show("), "a silenced phone shows its line and says nothing");
+        check(button.contains("if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) WakeLine.again(service);"), "what a silenced phone answered in the dark stands there when the screen comes on");
         check(part(talk, "    @Override public void ready() {", "ToneGenerator tone").contains("if (!WakeLine.rings(context)) WakeLine.buzz("), "and vibrates where the tone would come");
         check(hotword.contains("the 2.5 seconds before and what ") && hotword.contains("BACK_MS = 2_500") && hotword.contains("also when it was wrong"), "the switch says what leaves the phone, also after a wrong reaction");
         check(part(button, "    private void sendLocked(", "    // ----").contains("new TodoPost(), null, new ArrayList<>(), BubbleLock.NOTE, true, null)"), "nor a request");

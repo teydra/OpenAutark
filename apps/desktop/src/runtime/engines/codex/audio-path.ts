@@ -6,7 +6,7 @@
 // For a turn whose model hears, each recording goes as a copy <tempDir>/codex-audio-<uuid>.<ext> (the extension of its
 // type, else of its name), removed after the turn; what a crash leaves goes with own-leftovers.ts. A path that already ends
 // in one of those extensions (lower case) goes as it is; so does one whose format nobody can tell or whose copy fails (Codex
-// then says so, and voice/not-transcript.ts keeps such an answer out of a message) – except a recording that carries its
+// then says so, and shared/voice/not-transcript.ts keeps such an answer out of a message) – except a recording that carries its
 // words (`instead`, a turn's voice message whose line shows only its ends): that one goes as its words then.
 // Owns: a recording's extension for Codex and its copy. Never: converts audio or decides who hears (reads.ts codexHearsAudioNow).
 

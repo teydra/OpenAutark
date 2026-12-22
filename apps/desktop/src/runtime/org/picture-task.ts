@@ -14,6 +14,7 @@ import { managerAgent } from '../../shared/text/manager-chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { firstAnswered } from '../onboarding/first-answer.ts';
+import { TaskRepo } from '../tasks/repo.ts';
 import { FACE_START_MS, FACE_WAIT_WHY } from './own-face.ts';
 
 export type PictureServices = Pick<RuntimeServices, 'tasks' | 'org' | 'db' | 'log' | 'clock' | 'settings'>;
@@ -50,6 +51,8 @@ export function givePictureTask(s: PictureServices): string | undefined {
     if (!missing.photo && !missing.logo) return undefined;
     const manager = managerAgent(s.org.list());
     if (!manager || !firstAnswered(s) || homeElsewhere(s, manager.id)) return undefined;
+    const known = new TaskRepo(s.db).onceOnly(ORIGINS.pictures, SYSTEM_ID)[0]; // also one the Manager brought from another PC: its key stayed there
+    if (known) return known.id;
     const keys = [missing.photo ? 'profile.avatarFileId' : '', missing.logo ? 'profile.logoFileId' : ''].filter(Boolean).join(' and ');
     const view = s.tasks.create({
       title: pictureTaskTitle(missing), notes: pictureTaskNotes(missing), createdBy: SYSTEM_ID,

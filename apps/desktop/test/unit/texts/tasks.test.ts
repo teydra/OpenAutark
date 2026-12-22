@@ -12,6 +12,8 @@ import { FEED_FRAME, FEED_ORIGIN, FEED_REPORT, giveFeedTasks, taskParts } from '
 import { sha256 } from '../../../src/runtime/texts/manifest.ts';
 import { Texts } from '../../../src/runtime/texts/service.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { TaskRepo } from '../../../src/runtime/tasks/repo.ts';
+import type { Task } from '../../../src/shared/model/tasks.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { clock, memoryDb, tempDir } from '../store/helpers.ts';
 
@@ -64,6 +66,22 @@ test('a task published after the company began reaches the Manager once, marked 
   assert.deepEqual(input.origin, FEED_ORIGIN);
   assert.ok(String(input.notes).startsWith(FEED_FRAME) && String(input.notes).endsWith('Compare each agent\'s own copy with it.'));
   assert.equal(options.clientId, 'feed:tasks/2026-12-03-check-standard.md');
+});
+
+test('a task the Manager brought from the PC it lived on before is not given again there', (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  f.ship('tasks/2026-12-03-check-standard.md', '# Check the new standard\nCompare each agent\'s own copy with it.');
+  f.ship('tasks/2026-12-04-next.md', '# The next one');
+  // as the sync writes it: the row without its client id, and no record of the giving
+  const at = f.time.now();
+  new TaskRepo(f.s.db).insert({
+    id: '1.2.7', kind: 'todo', title: 'Check the new standard', notes: '', status: 'done', assigneeKind: 'agent', assigneeId: 'ag_boss', createdBy: 'system',
+    origin: FEED_ORIGIN, priority: 0, ledger: {}, sort: 0, rev: 1, createdAt: at, updatedAt: at,
+  } as unknown as Task);
+  giveFeedTasks(f.s);
+  giveFeedTasks(f.s);
+  assert.deepEqual(f.created.map((item) => item.input.title), ['The next one'], 'the one that came along is enough, a new one is given as ever');
 });
 
 test('a company set up after the task was published, or an app outside its window, never gets it', (t) => {

@@ -32,9 +32,16 @@ function linkOf(link: LinkQuality | undefined): { link?: Omit<LinkQuality, 'at'>
 }
 
 /** What a PC can do as the list says it: its app phones are listed apart by number, its wake key is no fact for the AI. */
-function shownCaps(caps: DeviceCaps): Omit<DeviceCaps, 'appPhones' | 'wakeKey'> & { wakeable?: true } {
-  const { appPhones: _phones, ...rest } = wakeSafeCaps(caps); // main 63d926cd: no wake helper key, only that it can be woken
+function shownCaps(caps: DeviceCaps): Omit<DeviceCaps, 'appPhones' | 'wakeKey' | 'onPhone'> & { wakeable?: true } {
+  const { appPhones: _phones, onPhone: _inside, ...rest } = wakeSafeCaps(caps); // main 63d926cd: no wake helper key, only that it can be woken
   return rest;
+}
+
+/** 22.12.2026: a PC inside a phone's Autark app names that phone, so nobody takes the two entries for two devices or asks this one for a screen. */
+export function insideOf(onPhone: string | undefined, devices: ReadonlyArray<{ id: string; n?: number; name: string }>): { insidePhone?: { n?: number; name?: string; note: string } } {
+  if (!onPhone) return {};
+  const phone = devices.find((device) => device.id === onPhone);
+  return { insidePhone: { ...(phone?.n !== undefined ? { n: phone.n } : {}), ...(phone ? { name: phone.name } : {}), note: 'A Linux inside that phone\'s Autark app: shell, files and git; no screen, no browser. phone.* takes the phone itself.' } };
 }
 
 /** The meeting server in one word ('error' retries, so it is still connecting) and why while it is not up. */
@@ -112,6 +119,7 @@ export function devicesList(link?: DeviceLink): ToolDef {
           const homeFor = named((place) => place.homes.includes(device.id));
           return {
             n: device.n, name: device.name, ...(thisPc ? { thisPc: true } : {}), ...(device.commOnly ? { agentsOff: true } : {}), online, ...(online ? {} : { status: device.status === 'online' ? 'offline' : device.status }), caps: shownCaps(device.caps),
+            ...insideOf(device.caps.onPhone, service.list()),
             ...(agents.length ? { agents } : {}), ...(homeFor.length ? { homeFor } : {}),
             ...('runs' in load ? { load } : {}), ...(security ? { security } : {}),
             ...(device.user !== undefined ? { user: device.user } : {}),

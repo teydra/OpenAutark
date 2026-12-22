@@ -28,13 +28,16 @@
 // 16.12.2026 (task 2.1.29): 'hotword' {on?} sets the phone's "Hey Autark" switch (phoneuse/Hotword) and {t:'hotword', on,
 // available, title, text, always, alwaysTitle, alwaysText, locked, lockedTitle, lockedText} goes to every new page ({always} the second
 // switch, b1 G2; {locked} the third, 22.12.2026: also while the phone is locked), as the answer and when the app comes to the front (Settings › General).
+// 22.12.2026 (this phone as a PC, docs/PHONE_RUNTIME.md; the website's app only): 'phonePc' {on:true, code?} with a join code of this company,
+// {on:false}, {remove:true} or {licences:true}, and {t:'phonePc', on, state, joined, …} (phonepc/PhonePc.state) goes to every new page, as the
+// answer and on every change (Settings › Devices). The code is only handed on: never kept, never logged.
 // 19.12.2026 (beta versions): 'beta' {on} hands over the person's switch (Settings › About), which UpdateCheck keeps, and is
 // answered 'beta' {on} – so the page knows that this app follows it.
 // 28.11.2026 (task_ce8270pp, "Include phone audio"): 'phoneAudio' {on?} sets the phone's switch (phoneuse/PhoneAudio) and
 // {t:'phoneAudio', on, available, title, text} goes to every new page and as the answer (Settings › General); the page's
 // dictation with the switch on sends 'mix.start' {id} – Android's question for the take (PhoneAudioAsk), then the
 // microphone with other apps' sound (MixedMic) as 16 kHz mono PCM16, base64 little-endian, in 'mix.pcm' {id, data}
-// blocks, after 'mix.started' {id, phone, problem?} ('mix.failed' {id, problem} when the microphone did not open: the
+// blocks, after 'mix.started' {id, phone, problem?, mic?} ('mix.failed' {id, problem} when the microphone did not open: the
 // page records itself), 'mix.alone' {id, problem} when the phone's sound stops, 'mix.lost' {id} when the microphone does;
 // 'mix.stop' {id}, a newer 'mix.start' and a page that goes end it.
 // 19.12.2026 (the phone's screen in a call): 'screen.start' {id} – Android's question, then 'screen.started' {id} or 'screen.failed'
@@ -80,6 +83,7 @@ import android.webkit.WebView;
 import java.io.ByteArrayOutputStream;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import com.teydralab.autark.android.phonepc.PhonePc;
 import com.teydralab.autark.android.phoneuse.BubblePull;
 import com.teydralab.autark.android.phoneuse.MixedMic;
 import com.teydralab.autark.android.phoneuse.Hotword;
@@ -123,6 +127,9 @@ final class NativePort {
         void voiceLive(boolean on, String kind, boolean connected);
         void updateIdle(long request, boolean ready);
         boolean inFront();
+        /** The company on the screen, null without one, and this phone's device id in it. */
+        String company();
+        String device();
     }
 
     private static final String TAG = "AutarkPort";
@@ -174,6 +181,7 @@ final class NativePort {
     private final ShareWait shareWait;
     private final Runnable shareEnds;
     /** The bubble's state to the page ('bubble.state'). */
+    private final Runnable phonePc = this::sendPhonePc;
     private final BubblePull.State bubble = (available, out) -> {
         try { send(new JSONObject().put("t", "bubble.state").put("available", available).put("out", out)); } catch (JSONException ignored) { /* never for booleans */ }
     };
@@ -214,6 +222,8 @@ final class NativePort {
         attachLink(mine);
         sendPhoneAudio();
         sendHotword();
+        sendPhonePc();
+        PhonePc.listen(phonePc);
         BubblePull.listen(activity, bubble); // sends the current state to this page at once
         sendCrash();
         sendFeedbackOpen();
@@ -261,6 +271,12 @@ final class NativePort {
                 .put("always", Hotword.always(activity)).put("alwaysTitle", Hotword.alwaysTitle()).put("alwaysText", Hotword.alwaysText())
                 .put("locked", Hotword.locked(activity)).put("lockedTitle", Hotword.lockedTitle()).put("lockedText", Hotword.lockedText()));
         } catch (JSONException ignored) { /* never for these values */ }
+    }
+
+    /** 22.12.2026: "This phone as a PC" as it stands, for its row in Settings › Devices; the Play version has none and says nothing. */
+    private void sendPhonePc() {
+        java.util.Map<String, Object> pc = PhonePc.state(activity, listener.company());
+        if (pc != null) send(new JSONObject(pc));
     }
 
     /** 28.11.2026: the phone's "Include phone audio" switch and its words to the page (Settings › General), in English like the page. */
@@ -338,6 +354,7 @@ final class NativePort {
                 JSONObject started = new JSONObject().put("t", "mix.started").put("id", id).put("phone", source.phoneOn());
                 String line = PhoneAudioText.line(why);
                 if (line != null) started.put("problem", line);
+                if (source.name() != null) started.put("mic", source.name()); // told to the model that hears the take
                 send(started);
             } catch (JSONException ignored) { /* never for these values */ }
         };
@@ -416,7 +433,7 @@ final class NativePort {
      */
     void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor) {
         try {
-            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("clip", true).put("audioRoute", true).put("callPc", true).put("screenShare", true).put("leave", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT);
+            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("hearBest", true).put("clip", true).put("audioRoute", true).put("callPc", true).put("screenShare", true).put("leave", true).put("signIn", true).put("signInPage", true).put("saveMax", PhoneDownloads.LIMIT);
             if (pc != null) status.put("pc", pc);
             if (total > 0) status.put("online", online).put("total", total);
             status.put("dictationMic", true);
@@ -501,6 +518,7 @@ final class NativePort {
     /** The page is gone (renderer gone, forget, onDestroy): ends the port, the voice and a half-received file. */
     void dispose() {
         BubblePull.unlisten(bubble);
+        PhonePc.unlisten(phonePc);
         PhoneSignIn.pageGone(signIn);
         leave();
         speech.shutdown();
@@ -563,7 +581,7 @@ final class NativePort {
                 if (in.has("on") && in.optBoolean("set")) UsageCount.set(activity, in.optBoolean("on"));
                 sendUsage();
                 break;
-            case "hear": hear(text(in, "id"), text(in, "data"), text(in, "mime"), text(in, "language")); break;
+            case "hear": hear(text(in, "id"), text(in, "data"), text(in, "mime"), text(in, "language"), text(in, "prompt")); break;
             case "voice.live": voice(in.optBoolean("on"), text(in, "kind"), in.optBoolean("connected")); break;
             case "call.audioRoute": send(CallAudioRoute.set(activity, text(in, "route"))); break;
             case "call.audioRoutes": send(CallAudioRoute.message(activity, null)); break;
@@ -577,6 +595,12 @@ final class NativePort {
                 break;
             case "hotword": if (in.has("locked")) Hotword.setLocked(activity, in.optBoolean("locked"));
                 if (in.has("always")) Hotword.setAlways(activity, in.optBoolean("always")); if (in.has("on")) Hotword.set(activity, in.optBoolean("on")); sendHotword(); break; // always: b1 G2
+            case "phonePc":
+                if (in.optBoolean("remove")) PhonePc.remove(activity);
+                else if (in.optBoolean("licences")) PhonePc.licences(activity);
+                else if (in.has("on")) { if (in.optBoolean("on")) PhonePc.on(activity, listener.company(), listener.device(), text(in, "code")); else PhonePc.off(activity); }
+                sendPhonePc();
+                break;
             case "mic.start": micStart(text(in, "id")); break;
             case "mix.start": mixStart(text(in, "id")); break;
             case "mix.stop": mixStop(text(in, "id")); break;
@@ -645,8 +669,9 @@ final class NativePort {
         listener.voiceLive(on, kind, connected);
     }
 
-    /** A dictation piece heard by the person's plan from this phone (a thread of its own); answered 'heard' by id. */
-    private void hear(String id, String data, String mime, String language) {
+    /** A dictation piece heard by the person's plan from this phone (a thread of its own); answered 'heard' by id. With a
+     *  `prompt` (2.1.114) the plan's hearing model writes the take's better words instead. */
+    private void hear(String id, String data, String mime, String language, String prompt) {
         if (id == null) return;
         UseLink link = UseLink.linked();
         if (link == null || data == null || data.length() > HEAR_CHARS) { send(message("heard", "id", id, "error", "missed")); return; }
@@ -654,9 +679,9 @@ final class NativePort {
             JSONObject answer;
             try {
                 byte[] audio = Base64.decode(data, Base64.DEFAULT);
-                answer = message("heard", "id", id, "text", link.hearing().hear(audio, mime, language));
+                answer = message("heard", "id", id, "text", prompt == null ? link.hearing().hear(audio, mime, language) : link.hearing().best(audio, mime, prompt));
             } catch (PlanHearing.Missed missed) {
-                Log.i(TAG, "dictation goes over the PC: " + missed.getMessage()); // a reason, never a value
+                Log.i(TAG, (prompt == null ? "dictation goes over the PC: " : "no better words from the plan: ") + missed.getMessage()); // a reason, never a value
                 answer = message("heard", "id", id, "error", "missed");
             } catch (InterruptedException stopped) {
                 Thread.currentThread().interrupt();
@@ -665,6 +690,7 @@ final class NativePort {
                 answer = message("heard", "id", id, "error", "missed");
             }
             send(answer);
+            if (prompt == null) try { link.hearing().upToDate(); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
         }, "autark-hear");
         worker.setDaemon(true);
         worker.start();

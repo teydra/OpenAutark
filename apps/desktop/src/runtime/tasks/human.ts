@@ -25,7 +25,7 @@ import { ringAt } from '../../shared/model/day-settings.ts';
 import { dayZone, daySettings } from '../day/clock.ts';
 import type { TaskService } from '../contracts.ts';
 import type { TaskServiceImpl } from './service.ts';
-import { answerText, oneLine } from '../../shared/blocks/answer-text.ts';
+import { answerText, bringsWork, oneLine } from '../../shared/blocks/answer-text.ts';
 import { answerFiles, fileNames } from './answer-files.ts';
 import { releaseAppFiles } from './app-files.ts';
 import { askerOf, evidenceFor, postAnswer } from './answer-receipt.ts';
@@ -101,6 +101,7 @@ export function postAsk(s: AskLineDeps, taskId: string, by: string, runId?: stri
     if (!body) return undefined;
     const room = threadOf(s, task.id, by).id;
     const message = s.chats.send({ // a plain to-do's line is silent: tellGiven rings for it
+      clientId: `ask:${task.id}:${by}`, // cut off before the to-do names it, the repair finds this line instead of writing a second (3.1.32)
       conversationId: room, body, authorId: by, authorKind: 'agent', taskId: task.id, priority: 'normal', silent: !task.widget || options.quiet === true, ...(runId ? { runId } : {}),
       ...(options.quiet ? { deliver: false } : {}), // 22.12.2026: the repair writes every old to-do's line at once – an @name in old notes rings nobody and wakes no agent
     });
@@ -233,7 +234,13 @@ export class HumanTodos {
       releaseAppFiles(s, block, []); // a mini-app's stored takes go to the clean-up
       return cancelled;
     }
-    if (task && isFinished(task.status)) return this.t.views([task])[0]; // 22.12.2026: its agent ended it itself – no late "Done" line, no wake; the tap gets what stands
+    // 22.12.2026: its agent ended it itself – the tap gets what stands, with no late "Done" line and no wake; what the person
+    // typed, filled in or recorded still reaches the agent as their line (3.1.32).
+    const ended = task && isFinished(task.status) ? this.t.views([task])[0] : undefined;
+    if (ended && !bringsWork(block, input.answer)) {
+      releaseAppFiles(s, block, []);
+      return ended;
+    }
     // A block without a to-do ("todo": false) is read from its message, so its line says what was picked too.
     const asked = block ?? (message && input.blockIndex !== undefined ? uiBlocksOf(message.body).find((item) => item.index === input.blockIndex)?.block : undefined);
     const files = answerFiles(s, input.answer, asked); // stored files only: attached to the person's line
@@ -242,7 +249,7 @@ export class HumanTodos {
     const text = input.by === SYSTEM_ID && asked?.deadline // tasks/due.ts: the deadline answered it
       ? `No answer by the deadline, so the recommended option counts: ${picked}. Reply here to change it.` : picked;
 
-    let view: TaskView | undefined;
+    let view = ended;
     let receiptKey = blockKey;
     let first = true;
     if (task?.ledger.repeat) { // done for now (service.ts nextRound): each Done has its own receipt, the author wakes on the first
@@ -250,7 +257,7 @@ export class HumanTodos {
       first = count === 1;
       receiptKey = `${blockKey}@${count}`;
     }
-    if (task) view = this.t.finish(task.id, { status: 'done', summary, evidence: evidenceFor(summary, files, input.answer), answer: input.answer }, input.by);
+    if (task && !ended) view = this.t.finish(task.id, { status: 'done', summary, evidence: evidenceFor(summary, files, input.answer), answer: input.answer }, input.by);
     // The person's line (with the answer's files; only in a chat) and, for the first answer, the author's wake.
     const question = asked ? titleForBlock(asked) : task?.title; // review fix: which ask this line answers
     postAnswer({ ...s, tasks: this.t }, { conversationId, text, summary, question, by: input.by, message, task, blockKey, receiptKey, clientId: input.clientId, files, wake: first });

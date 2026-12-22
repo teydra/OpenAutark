@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { swPrecacheDefines } from './sw-precache.mjs';
+import { addLicences } from './bundle-licences.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'app');
@@ -73,8 +74,12 @@ const targets = {
   runtime: () => build({ ...calendarRuntime, entryPoints: ['src/runtime/entry-electron.ts'], outfile: 'app/runtime.mjs', platform: 'node', format: 'esm', target: 'node24', external: nodeExternal, banner: esmBanner }),
   // node22: the headless runtime also runs on a plain Node 22.16+ (cloud PCs, scripts/runtime-tarball.mjs), not only
   // Electron's – with the DisposableStack that Node 22 lacks (scripts/runtime-node22-shim.mjs).
-  cli: () => build({ ...calendarRuntime, entryPoints: ['src/runtime/cli.ts'], outfile: 'app/runtime-cli.mjs', platform: 'node', format: 'esm', target: 'node22', external: nodeExternal,
-    banner: { js: `${esmBanner.js}\n${readFileSync(path.join(root, 'scripts/runtime-node22-shim.mjs'), 'utf8')}` } }),
+  // Passed on alone as well (Linux PCs, the phone's own Linux), so the licences of what is inside go beside it (bundle-licences.mjs).
+  cli: async () => {
+    const built = await build({ ...calendarRuntime, entryPoints: ['src/runtime/cli.ts'], outfile: 'app/runtime-cli.mjs', platform: 'node', format: 'esm', target: 'node22', external: nodeExternal, metafile: true,
+      banner: { js: `${esmBanner.js}\n${readFileSync(path.join(root, 'scripts/runtime-node22-shim.mjs'), 'utf8')}` } });
+    await addLicences(built.metafile, 'app/runtime-cli.mjs', root);
+  },
   // C7: the wf terminal client – self-contained (node: builtins and the global WebSocket only).
   wf: () => build({ ...common, entryPoints: ['src/runtime/wf-cli/wf.ts'], outfile: 'app/wf.mjs', platform: 'node', format: 'esm', target: 'node24' }),
   // The meeting server (services/remote-relay) in one file, so a PC with a public address runs it from the app
