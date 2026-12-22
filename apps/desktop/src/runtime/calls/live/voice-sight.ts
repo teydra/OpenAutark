@@ -1,8 +1,9 @@
 // The chosen videos on the live voice's own line (22.12.2026): the window that holds its connection sends them
 // (ui/chat/call/voice-sight.ts) and says so (calls.voiceVideo). OpenAI documents live video for gpt-live-1.2 on its paid API;
-// ChatGPT's route accepts the video line and takes the frames, but on 22.12.2026 its voice named nothing they showed. So a voice
-// counts as seeing only once it says the two words that stand in the picture and are told to it nowhere else. Until then
-// the agent answers, who looks in any case (tool call.look). The log says which of the two it was ("call video: …").
+// ChatGPT's route accepts the video line and takes the frames under that name and its own (…-codex), but on 22.12.2026 its
+// voice named nothing they showed. So a voice counts as seeing only once it says the two words that stand in the picture and are
+// told to it nowhere else. Until then the agent answers, who looks in any case (tool call.look). The log says which of the two
+// it was ("call video: …").
 // Owns: whether the voice gets and sees the videos, on the call's live state, and those log lines. Never: a picture, or whose
 // video is chosen (seen.ts).
 

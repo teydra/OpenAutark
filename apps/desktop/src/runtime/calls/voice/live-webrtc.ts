@@ -36,7 +36,7 @@ export interface LiveRoute {
 }
 
 /** ChatGPT's route opens a call for any id and never names the model that speaks (18.12.2026, real runs). */
-export const CODEX_LIVE_MODEL = 'gpt-live-1.2'; // the id OpenAI names for live video (22.12.2026)
+export const CODEX_LIVE_MODEL = 'gpt-live-1.2-codex';
 export const GPT_LIVE_MODEL = 'gpt-live-1.2';
 export const CODEX_CALLS_URL = 'https://chatgpt.com/backend-api/codex/realtime/calls?intent=quicksilver&architecture=avas';
 export const LIVE_SESSIONS_URL = 'https://api.openai.com/v1/live/sessions';
