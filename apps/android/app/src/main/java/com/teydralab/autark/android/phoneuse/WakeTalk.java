@@ -32,7 +32,7 @@ final class WakeTalk implements SpokenTurn.Phone {
         /** "Stopp": that call ends. */
         void hangUp();
         /** A finished request. `sent` hears whether it is kept for the agents; only the locked phone says so aloud. */
-        void send(String text, Consumer<Boolean> sent);
+        void send(SpokenTurn.Request request, Consumer<Boolean> sent);
         /** The turn is over. `keep`: what was said waits as a draft; else nothing of it stays. */
         void over(boolean keep);
     }
@@ -108,15 +108,19 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     // ------------------------------------------------------------------ SpokenTurn.Phone
 
-    @Override public void look(boolean last, String action, List<String> among) {
+    @Override public void look(boolean last, String action, List<String> among, String about) {
         take.soFar((words) -> {
             if (over) return;
             if (words == null) { answer(null); return; } // the PC did not hear all of it now
             heard = words.length();
             String since = words.substring(Math.min(from, heard)).trim();
             if (since.codePoints().noneMatch(Character::isLetterOrDigit)) { answer(Json.map("kind", "request", "text", "")); return; }
-            Map<String, Object> params = Json.map("words", since, "final", last);
-            if (action != null) params.put("asked", Json.map("action", action, "among", among));
+            Map<String, Object> params = Json.map("words", since, "final", last, "places", true);
+            if (action != null) {
+                Map<String, Object> asked = Json.map("action", action, "among", among);
+                if (!about.isEmpty()) asked.put("text", about);
+                params.put("asked", asked);
+            }
             try {
                 reader.execute(() -> {
                     Object said = null;
@@ -175,8 +179,8 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     @Override public void hangUp() { host.hangUp(); }
 
-    @Override public void send(String text) {
-        host.send(text, (kept) -> { if (!over) turn.sent(kept); });
+    @Override public void send(SpokenTurn.Request request) {
+        host.send(request, (kept) -> { if (!over) turn.sent(kept); });
     }
 
     @Override public boolean keeps() { return SpokenTurn.keeps(locked, take.sure()); }

@@ -189,7 +189,8 @@ public final class WakeWordTest {
                 && tells.contains("if (!WakeLine.aloud(context)) { WakeLine.show("), "a silenced phone shows its line and says nothing");
         check(part(talk, "    @Override public void ready() {", "ToneGenerator tone").contains("if (!WakeLine.rings(context)) WakeLine.buzz("), "and vibrates where the tone would come");
         check(hotword.contains("the 2.5 seconds before and what ") && hotword.contains("BACK_MS = 2_500") && hotword.contains("also when it was wrong"), "the switch says what leaves the phone, also after a wrong reaction");
-        check(part(button, "    private void sendLocked(", "    // ----").contains("new TodoPost(), null, new ArrayList<>(), BubbleLock.NOTE, true, null)"), "nor a request");
+        String unseen = part(button, "    private void sendLocked(", "    // ----");
+        check(unseen.contains("{ sendWords(request, BubbleLock.NOTE, true, sent); }") && unseen.contains("new TodoPost(), null, new ArrayList<>(), choice, wasLocked, request.to, request.at)"), "nor a request");
         // second review of PR 837, finding B: every look goes through the pace, so the switch, a new screen-on and Autark in
         // front start a lost microphone's pause anew (WakePaceTest), before a switched-off look returns
         int pace = follow.indexOf("boolean may = wakePace.may(SystemClock.elapsedRealtime(), on, state.may(), appFront);");
