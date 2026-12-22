@@ -611,10 +611,10 @@ final class TodoButton {
 
     void showAfterShot() { main.post(() -> capture.hide(false)); }
 
-    /** task_244tjyzf (S9 B1): the screen y the open panel stays below – the AI's bubble's end and a small gap – or 0 (main thread). */
+    /** task_244tjyzf (S9 B1): the y, in the panel's room, the open panel stays below – the AI's bubble's end and a small gap – or 0 (main thread). */
     private int agentFloor() {
         int bottom = service.agentBottom();
-        return bottom > 0 ? bottom + dp(4) : 0;
+        return bottom > 0 ? Math.max(0, bottom + dp(4) - room()[1]) : 0;
     }
 
     /** The AI's bubble (its stack) came, changed or went (main thread): the resting dot lies below it – or hides when there is no
@@ -717,9 +717,11 @@ final class TodoButton {
 
     private int dp(int value) { return Math.round(value * density); }
 
+    /** The open panel's room (BubbleTyping.room): its place counts from the corner of it, the dot's and the tab's from the screen's. */
+    private int[] room() { return activity != null ? activity.room() : over != null ? over.room() : BubbleTyping.room(service, windows); }
+
     private int[] screen() {
-        if (activity != null) return activity.room();
-        if (over != null) return over.room();
+        if (activity != null || over != null) return new int[] { room()[2], room()[3] };
         if (Build.VERSION.SDK_INT >= 30) {
             android.graphics.Rect bounds = windows.getCurrentWindowMetrics().getBounds();
             return new int[] { bounds.width(), bounds.height() };
@@ -919,7 +921,7 @@ final class TodoButton {
         }
         if (opening) {
             hearApp();
-            if (!locked() && !cameraOnAttach) { over = BubbleOver.open(service, windows); standIn(over); }
+            if (!locked() && !cameraOnAttach) { over = new BubbleOver(service, windows); standIn(over); }
         }
         root.setVisibility((next == Look.PANEL && over == null) || (dodging && next == Look.TAB) ? View.GONE : View.VISIBLE); // the dodge: hidden in the open app
         refreshLanguage(); // the speech language may have changed on the PC since the link began (due again after SpeechLang.STALE_MS)
@@ -947,7 +949,8 @@ final class TodoButton {
             root.post(this::dodgeAgent); // under the AI's bubble stack: below it
         } else {
             if (opening) closeAt(TodoPlace.left(params.x, dp(DOT_DP), screen[0])); // params: still the dot's place
-            int[] at = TodoPlace.panel(params.x, params.y, dp(DOT_DP), dp(PANEL_DP), panelHeight(), screen[0], screen[1]);
+            int[] room = opening ? room() : new int[2];
+            int[] at = TodoPlace.panel(params.x - room[0], params.y - room[1], dp(DOT_DP), dp(PANEL_DP), panelHeight(), screen[0], screen[1]);
             params.x = at[0];
             params.y = TodoPlace.below(at[1], panelHeight(), agentFloor(), screen[1]);
         }
@@ -1105,7 +1108,7 @@ final class TodoButton {
         BubbleTyping window = activity;
         if (window == null || root == null || params == null) return false;
         if (shelf.leaveWindow()) showMenu(false); // Google's picker lives in that window only
-        BubbleOver next = new BubbleOver(service, window.corner(), window.room());
+        BubbleOver next = new BubbleOver(service, windows);
         android.graphics.Bitmap picture = BubbleOver.picture(panel);
         over = next; // from here on ended() keeps the panel
         left = window;
@@ -3129,12 +3132,9 @@ final class TodoButton {
     }
 
     /** The preview's place for the panel where it stands now, clear of the phone's own bars. */
-    @SuppressWarnings("deprecation") // the stable insets are there on every Android
     private int[] cameraSpot(BubbleCamera at) {
-        int[] screen = screen();
-        android.view.WindowInsets bars = activity == null ? null : activity.getWindow().getDecorView().getRootWindowInsets();
-        int top = bars == null ? 0 : bars.getStableInsetTop(), bottom = bars == null ? 0 : bars.getStableInsetBottom();
-        return at.beside(params.x, params.y, panelWidth(), panelHeight(), screen[0], screen[1], top, screen[1] - bottom);
+        int[] room = room();
+        return at.beside(room[0] + params.x, room[1] + params.y, panelWidth(), panelHeight(), room[0] + room[2], room[1] + room[3], room[1], room[1] + room[3]);
     }
 
     /** The camera goes, its two buttons are the draft's again and the panel is whole. */

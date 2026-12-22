@@ -62,6 +62,7 @@ public final class BubbleTyping extends Activity {
     private EditText focusOnOpen;
     private Runnable onFocus;
     private Panel owner;
+    private int[] corner = new int[4];
     private int width, height;
     private int availableHeight = Integer.MAX_VALUE;
     private ScrollView content;
@@ -202,6 +203,10 @@ public final class BubbleTyping extends Activity {
                 info.setClassName(BubbleTyping.class.getName());
             }
         });
+        // the panel's place counts from the room between the phone's bars (place), so Android moves nothing for them itself
+        WindowManager.LayoutParams at = window.getAttributes();
+        TodoButton.inScreen(at);
+        window.setAttributes(at);
         setContentView(content);
         measureRoom();
         if (applyLock(false)) owner.attach(this);
@@ -244,19 +249,21 @@ public final class BubbleTyping extends Activity {
         }
     }
 
-    int[] room() { return new int[] { width, height }; }
+    int[] room() { return new int[] { corner[0], corner[1], width, height }; }
 
-    /** The room's corner on the screen: the panel's place (place) is counted from it. */
-    int[] corner() {
+    /** The panel's room between the phone's own bars: its corner on the screen (left, top), its width and height. One measure for
+     *  this window and the bubble's own (BubbleOver), so the panel stays where it is when it goes from one to the other. */
+    static int[] room(Context context, WindowManager windows) {
         if (Build.VERSION.SDK_INT < 30) {
-            int[] at = new int[2];
-            getWindow().getDecorView().getLocationOnScreen(at);
-            WindowManager.LayoutParams now = getWindow().getAttributes();
-            return new int[] { at[0] - now.x, at[1] - now.y };
+            android.util.DisplayMetrics metrics = context.getResources().getDisplayMetrics(); // without the navigation bar
+            int id = context.getResources().getIdentifier("status_bar_height", "dimen", "android");
+            int bar = id == 0 ? 0 : context.getResources().getDimensionPixelSize(id);
+            return new int[] { 0, bar, metrics.widthPixels, Math.max(1, metrics.heightPixels - bar) };
         }
-        android.view.WindowMetrics metrics = getWindowManager().getCurrentWindowMetrics();
+        android.view.WindowMetrics metrics = windows.getCurrentWindowMetrics();
+        Rect all = metrics.getBounds();
         android.graphics.Insets bars = metrics.getWindowInsets().getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-        return new int[] { metrics.getBounds().left + bars.left, metrics.getBounds().top + bars.top };
+        return new int[] { all.left + bars.left, all.top + bars.top, Math.max(1, all.width() - bars.left - bars.right), Math.max(1, all.height() - bars.top - bars.bottom) };
     }
 
     /** The panel goes on in the bubble's own window (BubbleOver): its owner is told that this one ended, and `picture` stands
@@ -268,17 +275,15 @@ public final class BubbleTyping extends Activity {
     }
 
     private void measureRoom() {
-        if (Build.VERSION.SDK_INT < 30) {
-            width = getResources().getDisplayMetrics().widthPixels;
-            height = getResources().getDisplayMetrics().heightPixels;
-            return;
-        }
+        int[] room = room(this, getWindowManager());
+        corner = room;
+        width = room[2];
+        height = room[3];
+        if (Build.VERSION.SDK_INT < 30) return;
         // Window metrics cover the task. Insets delivered to the small panel alone can miss the IME.
         android.view.WindowMetrics metrics = getWindowManager().getCurrentWindowMetrics();
         WindowInsets insets = metrics.getWindowInsets();
         android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-        width = Math.max(1, metrics.getBounds().width() - bars.left - bars.right);
-        height = Math.max(1, metrics.getBounds().height() - bars.top - bars.bottom);
         boolean visible = insets.isVisible(WindowInsets.Type.ime());
         int bottom = visible ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0;
         int available = TodoPlace.keyboardRoom(height, bars.bottom, bottom);
@@ -372,8 +377,8 @@ public final class BubbleTyping extends Activity {
         at.gravity = source.gravity;
         at.width = width;
         at.height = WindowManager.LayoutParams.WRAP_CONTENT;
-        at.x = source.x;
-        at.y = source.y;
+        at.x = source.x + corner[0];
+        at.y = source.y + corner[1];
         int flags = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
         at.flags = (at.flags & ~flags) | (source.flags & flags);
         window.setAttributes(at);

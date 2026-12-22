@@ -82,7 +82,9 @@ public final class BubbleFoldTest {
         // the panel stands in the bubble's own window, so the app below stays in front and gets the touches (AOSP ActivityRecordInputSink
         // swallows them beside an activity); its app window comes for the keyboard, the camera, the menu, and goes right after them
         String shows = part(button, "private void show(Look next) {", "private void closeAt(boolean left) {");
-        check(shows.contains("if (!locked() && !cameraOnAttach) { over = BubbleOver.open(service, windows); standIn(over); }")
+        check(typing.contains("at.y = source.y + corner[1];") && source("BubbleOver").contains("room = BubbleTyping.room(getContext(), windows);"),
+                "both windows count the panel's place from the same corner");
+        check(shows.contains("if (!locked() && !cameraOnAttach) { over = new BubbleOver(service, windows); standIn(over); }")
                 && shows.contains("if (over == null) { BubbleTyping.begin(service, host); return; }\n        over.grow(closeIcon);\n        turnMark(true, BubbleTyping.GROW_MS);"), "it opens there, out of the mark");
         check(part(button, "private void settle() {", "private void comeBack(").contains("if (windowWanted || typing || camera != null || cameraOnAttach || shelf.inWindow()) return;")
                 && part(button, "private void typingEnded() {", "private View makeDot() {").contains("settleSoon();")
