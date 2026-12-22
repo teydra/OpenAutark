@@ -409,7 +409,7 @@ public final class PhoneDisplay {
         String said = command(command);
         if (said.contains("Error") || said.contains("Exception")) throw new Refusal("unavailable", "The app was not opened: " + said.replaceAll("\\s+", " ").trim());
         Task last = null;
-        for (int i = 0; i < 40; i++) {
+        for (int i = 0, unfocused = 0; i < 40; i++) {
             List<Task> now = tasks();
             Task top = top(now, id);
             // Locked, nobody sees an app come to the front of the person's screen, or it lights up over the lock screen.
@@ -431,8 +431,9 @@ public final class PhoneDisplay {
             // (Calendar went on to Google's sign-in and was reported as not opened, 22.12.2026).
             boolean other = top != null && (first == null || top.id != first.id || !top.activity.equals(first.activity));
             boolean came = top != null && (top.pkg.equals(target.packageName) || other && (!url.isEmpty() || i >= 10));
-            // seen twice: a first activity may only hand over to the next, in a window elsewhere
-            if (came && last != null && last.id == top.id && last.activity.equals(top.activity)) {
+            // Seen twice: a first activity may only hand over to the next, in a window elsewhere. And with the focus, for which
+            // it gets two more seconds: until then a key would still go to the app before it.
+            if (came && last != null && last.id == top.id && last.activity.equals(top.activity) && (focused(top) || ++unfocused > 8)) {
                 return new JSONObject().put("ok", true).put("opened", top.pkg).put("activity", top.activity);
             }
             last = came ? top : null;
@@ -578,18 +579,31 @@ public final class PhoneDisplay {
      * While one app gives way to the next, a protected window of the one before still counts as visible (Settings, just
      * opened, was called protected on Android 14 and 17, 22.12.2026). A window is known by the head of its section only: the
      * last section also holds what the service prints after its list, and that names the window in focus again as the
-     * keyboard's (an earlier protected app stood last there, Android 14 and 16, 22.12.2026).
+     * keyboard's (an earlier protected app stood last there, Android 14 and 16, 22.12.2026). Once no further try follows, a
+     * protected window of `whoever` counts: a dialog may be of another app than the one below it.
      */
-    private boolean guardedInFocus() throws Exception {
+    private boolean guardedInFocus(boolean whoever) throws Exception {
         Task here = top(tasks(), id);
-        for (String screen : command(Arrays.asList("/system/bin/dumpsys", "window", "displays")).split("\n *Display: mDisplayId=")) {
-            Matcher focus = FOCUS.matcher(screen);
-            if (!screen.matches("(?s)" + id + "\\b.*") || !focus.find() || here == null || !focus.group(2).equals(here.pkg)) continue;
-            for (String window : command(Arrays.asList("/system/bin/dumpsys", "window", "windows")).split("\n +Window #")) {
-                if (window.matches("(?s)\\d+ Window\\{" + focus.group(1) + " .*") && SECURE.matcher(window).find()) return true;
-            }
+        Matcher focus = focus();
+        if (focus == null || !whoever && (here == null || !focus.group(2).equals(here.pkg))) return false;
+        for (String window : command(Arrays.asList("/system/bin/dumpsys", "window", "windows")).split("\n +Window #")) {
+            if (window.matches("(?s)\\d+ Window\\{" + focus.group(1) + " .*") && SECURE.matcher(window).find()) return true;
         }
         return false;
+    }
+
+    private boolean focused(Task task) throws Exception {
+        Matcher focus = focus();
+        return focus != null && focus.group(2).equals(task.pkg);
+    }
+
+    /** The window in focus on this display, (1) its name and (2) its app, or null while none has it. */
+    private Matcher focus() throws Exception {
+        for (String screen : command(Arrays.asList("/system/bin/dumpsys", "window", "displays")).split("\n *Display: mDisplayId=")) {
+            Matcher focus = FOCUS.matcher(screen);
+            if (screen.matches("(?s)" + id + "\\b.*") && focus.find()) return focus;
+        }
+        return null;
     }
     private static final Pattern FOCUS = Pattern.compile("(?m)^ *mCurrentFocus=Window\\{(\\w+) \\w+ ([\\w.]+)");
 
@@ -713,7 +727,8 @@ public final class PhoneDisplay {
             if ((boolean) InputManager.class.getMethod("injectInputEvent", InputEvent.class, int.class).invoke(input, event, 2 /* wait for finish */)) return;
             boolean dropped = SystemClock.uptimeMillis() - at < 1_000; // at Android's own time limit it may have arrived: never twice
             boolean last = !dropped || i >= tries;
-            if (last ? guarded() : guardedInFocus()) throw guardedApp();
+            // A key goes to the window in focus alone, so no other one says why it was refused.
+            if (event instanceof KeyEvent ? guardedInFocus(last) : guarded()) throw guardedApp();
             if (last) throw new Refusal("unavailable", "Android did not take the input on the second screen.");
             SystemClock.sleep(100);
         }
@@ -763,12 +778,27 @@ public final class PhoneDisplay {
         return new JSONObject().put("ok", true);
     }
 
+    /**
+     * Android can take the press and drop the release, when the focus moves on between the two (Android 14, 22.12.2026). The
+     * window that had the press then gets it cancelled. BACK acts on its release only, so it is offered whole again; other
+     * keys act on the press and are done.
+     */
     private void press(int code) throws Exception {
-        long now = SystemClock.uptimeMillis();
-        for (int action : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
-            send(new KeyEvent(now, SystemClock.uptimeMillis(), action, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD),
-                    action == KeyEvent.ACTION_DOWN ? KEY_TRIES : 1);
+        for (int i = 1; ; i++) {
+            long now = SystemClock.uptimeMillis();
+            send(key(now, KeyEvent.ACTION_DOWN, code), KEY_TRIES);
+            try {
+                send(key(now, KeyEvent.ACTION_UP, code));
+                return;
+            } catch (Refusal moved) {
+                if (code != KeyEvent.KEYCODE_BACK) return;
+                if (i == 3) throw moved;
+            }
         }
+    }
+
+    private static KeyEvent key(long down, int action, int code) {
+        return new KeyEvent(down, SystemClock.uptimeMillis(), action, code, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD);
     }
 
     private JSONObject key(int code) throws Exception {
