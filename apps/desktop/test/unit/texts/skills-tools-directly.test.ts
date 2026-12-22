@@ -7,7 +7,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { RESOURCES } from '../store/helpers.ts';
 
 const NO_TOOL = new Set([
-  'accounts.add', 'accounts.detect', 'accounts.test', 'accounts.try', 'models.uses', 'models.setUse',
+  'accounts.add', 'accounts.detect', 'accounts.test', 'accounts.try', 'models.uses', 'models.setUse', 'models.setPolicy',
   'models.list', // only for {"refresh":true}: the tool has no refresh
   'agents.get', 'rpc.methods',
   'voice.localModels', 'voice.pullLocal',

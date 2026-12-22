@@ -126,7 +126,7 @@ test('one time limit covers both attempts: each attempt follows the same time li
 
   const slow = await world(async (input, call) => {
     if (call !== 1) return undefined;
-    await new Promise((resolve) => input.signal?.addEventListener('abort', resolve, { once: true }));
+    if (!input.signal?.aborted) await new Promise((resolve) => input.signal?.addEventListener('abort', resolve, { once: true })); // on a busy PC the 30 ms are over before this
     return unavailable('Codex is not installed or could not start.'); // a CLI that started too slowly
   }, { timeoutMs: 30 });
   await assert.rejects(slow.runner({ purpose: 'compact', system: 'S', prompt: 'P' }), /could not start/);

@@ -165,7 +165,7 @@ export function leanLimits(headers: Pick<Headers, 'get'>, now: number): AccountL
 export async function askLean(s: LeanServices, account: Account, model: ModelInfo, body: string, signal: AbortSignal, deps: LeanDeps): Promise<Said> {
   for (let attempt = 0; ; attempt++) {
     const login = (deps.readToken ?? readLoginToken)({ provider: account.provider, home: account.home ?? defaultHome('codex') });
-    assertChargeAllowed(s.settings, s.accounts.get(account.id) ?? account, 'helper call', { now: s.clock.now(), model: model.model });
+    assertChargeAllowed(s.settings, s.accounts.get(account.id) ?? account, 'helper call', { now: s.clock.now(), model: model.model, work: true });
     const response = await (deps.fetch ?? fetch)(LEAN_URL, {
       method: 'POST', redirect: 'error', signal, body,
       headers: {

@@ -1,17 +1,18 @@
-// Feedback 96AFD12B / D032C4C3 (24.11.2026): a start model that only a pay-per-use key could run (allowPaidFallback off, a plan
-// connected) is replaced by a stand-in – as before (B-080/D3) – but the reason now says why, and the same key marked as a
-// plan's credits remain blocked until paid use is explicitly allowed.
+// Feedback 96AFD12B / D032C4C3 (24.11.2026), owner 22.12.2026: a chosen model that only an entered key runs simply runs on it –
+// the person put the key there to be used, with or without a plan's credits, and is not asked a second time. Only a CLI
+// signed in with an API key still needs paid use allowed; until then another connected model stands in.
 // Owns: these assertions only. Never: real engines, accounts or network.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { T0, account, agent, mode, setup } from '../models/harness.ts';
+import { T0, account, agent, entered, mode, setup } from '../models/harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import { creditsPossible } from '../../../src/shared/model/charge.ts';
 import type { EngineId } from '../../../src/shared/model/providers.ts';
 
 const QWEN = 'compatible:qwen3.8-max';
+const SOL = 'codex:gpt-6.1-sol';
 const caps = { vision: true, tools: true, structuredOutput: true };
 const PRIORS = Priors.parse({
   version: 'test-pinned-paid', categories: {},
@@ -25,7 +26,7 @@ async function world(credits: boolean) {
   const h = setup({ priors: PRIORS });
   h.settings.update({ routing: { allowPaidFallback: false } });
   h.accounts.upsert(account('acc_codex', 'codex', { limits: { readAt: T0, windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 10 }] } }), false);
-  h.accounts.upsert(account('acc_qwen', 'compatible', { baseUrl: 'https://token-plan.example/v1', ...(credits ? { credits: true } : {}) }), false);
+  h.accounts.upsert(entered('acc_qwen', 'compatible', { baseUrl: 'https://token-plan.example/v1', ...(credits ? { credits: true } : {}) }), false);
   h.accounts.candidates = (engine: EngineId, model?: string) => selectCandidates(h.accounts.accounts, engine, h.clock.now(), model);
   h.engine('codex').lists.set('codex', [{ model: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ['low', 'medium', 'high'] }]);
   h.engine('compatible').lists.set('compatible', [{ model: 'qwen3.8-max', name: 'Qwen 3.8 Max', efforts: ['low', 'medium', 'high'] }]);
@@ -35,17 +36,21 @@ async function world(credits: boolean) {
   return { ...h, route: () => h.router.route({ agent: pinned, mode: mode('chat'), conversationId: 'ch_1' }) };
 }
 
-test("my model on a pay-per-use key waits while paid use is off – no other model takes its place", async () => {
-  const h = await world(false);
-  await assert.rejects(h.route(), /Waiting for Qwen 3\.8 Max: no plan can run it now/);
+for (const credits of [false, true]) test(`my model on a key I entered${credits ? ' with plan credits' : ''} runs while paid use is off – nobody is asked twice`, async () => {
+  const got = await (await world(credits)).route();
+  assert.deepEqual([got.modelId, got.by, got.accountId, got.standIn], [QWEN, 'pin', 'acc_qwen', undefined], got.reason);
 });
 
-test('a key with credits still waits without paid consent, and runs my model after consent', async () => {
-  const h = await world(true);
-  await assert.rejects(h.route(), /Waiting for Qwen 3\.8 Max/);
+test('a CLI signed in with an API key still needs paid use allowed: until then another model stands in', async () => {
+  const h = await world(false);
+  h.accounts.remove('acc_codex');
+  h.accounts.upsert(account('acc_codex', 'codex', { plan: 'api' }), false);
+  const route = () => h.router.route({ agent: agent('ag_2', { modelPolicy: { pin: SOL } }), mode: mode('chat') });
+  const instead = await route();
+  assert.deepEqual([instead.modelId, instead.standIn], [QWEN, true]);
+  assert.match(instead.reason, /^GPT-6\.1 Sol cannot run now \(billed per use, and paid use is off\) – Qwen 3\.8 Max stands in, billed per use$/);
   h.settings.update({ routing: { allowPaidFallback: true } });
-  const allowed = await h.route();
-  assert.deepEqual([allowed.modelId, allowed.by, allowed.accountId], [QWEN, 'pin', 'acc_qwen'], allowed.reason);
+  assert.deepEqual([(await route()).modelId, (await route()).by], [SOL, 'pin']);
 });
 test('an OpenAI-compatible key can hold plan credits; a keyless endpoint and a pure gateway stay as they were', () => {
   assert.equal(creditsPossible(account('a', 'compatible')), true);

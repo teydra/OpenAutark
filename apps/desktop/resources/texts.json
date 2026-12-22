@@ -334,8 +334,8 @@
    ]
   },
   "skills/autark/models-and-providers.md": {
-   "v": 3,
-   "sha256": "9cb6ef9a50cbbf88d7a711247a56b3e305bdc5244611e902e41a084d8e5dacc8",
+   "v": 5,
+   "sha256": "bbd570fd09c68c25d0085421590bde7d96a023c9c2fb1734987e4ffa40bdac59",
    "minApp": "0.3.76",
    "uses": [
     "app.status",

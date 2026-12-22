@@ -41,6 +41,7 @@ button.profile-row:hover, .profile-report:hover, .profile-portrait:hover { backg
 textarea.input.inline { border-color: var(--line); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.5; }
 .profile-field { justify-content: space-between; }
 .profile-field small { color: var(--muted); }
+.profile-why { padding: 0 5px 6px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.4; overflow-wrap: anywhere; }
 .profile-field .set-select { margin-inline-start: auto; min-width: 0; max-width: 70%; }
 /* a person's IDs (Profile.tsx PersonIds): the id selectable at the end of its row, Copy beside it */
 .profile-ids { margin-bottom: 8px; }
