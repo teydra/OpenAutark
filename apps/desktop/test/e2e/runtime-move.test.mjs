@@ -159,6 +159,13 @@ test('an agent\'s record mirrors, moves, is taken over and merges between two li
     t.diagnostic(`1: ${maraOnA.length} rows (${[...new Set(maraOnA.map((row) => row.kind))].join(', ')}); B equal ${Date.now() - started} ms after the last turn ended`);
   });
 
+  await t.test('1b the model of her next turn: B asks A, which knows the session she is on (2.1.172)', async () => {
+    const onA = await live.a.client.call('routing.preview', { agentId: mara.id });
+    assert.equal(onA.by, 'previous', `A goes on with her session's model (${onA.reason})`); // B holds no session of hers: worked out there it would be 'rules'
+    assert.deepEqual(await live.b.client.call('routing.preview', { agentId: mara.id }), onA);
+    t.diagnostic(`1b: B shows ${onA.modelId}, by ${onA.by}, as A does`);
+  });
+
   // ---- 2. Move by RPC (agents.update patch.deviceId – the app's "Works on"; the tool goes through the same org.update)
   await t.test('2 move: after agents.update deviceId = B the next turn runs on B and continues A\'s ids', async () => {
     maraOnA ??= recordOf(dirA, mara.id);
