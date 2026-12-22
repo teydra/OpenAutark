@@ -54,11 +54,10 @@ declare module '../contracts/splits.ts' {
     /** B-083: a note for a part that has not started yet – it reads it with its input at its start; false when it runs or ended. Optional for fakes. */
     noteFor?(splitId: string, text: string): boolean;
     /**
-     * How a live part comes back when it ends: waking its origin (`wake`), or quietly – its result is there at the origin's
-     * next step or turn. `by` the part itself as it ends, or its origin calling it back – woken by that one it is in any
-     * case. False when the part ended already. Optional for fakes.
+     * Its origin called this live part back (agents.split_tell {end}): its end wakes the origin (`wake`), or is quiet unless
+     * the part chooses "wake" itself (ended.ts wakesOrigin). False when the part ended already. Optional for fakes.
      */
-    comesBack?(splitId: string, wake: boolean, by: 'part' | 'origin'): boolean;
+    callBack?(splitId: string, wake: boolean): boolean;
     /** B-083: a live part's model, effort, temperature from now on (agents.split_tell; checked like agents.split's). Throws WorkforceError. Optional for fakes. */
     tune?(splitId: string, change: { model?: string; effort?: string; temperature?: number }): Split | undefined;
     /** Decision 10: holds the calling turn until those parts ended, `limit` passed or `signal` aborts; its result is what they brought back. Optional for fakes. */
@@ -240,11 +239,11 @@ export class SplitServiceImpl implements SplitService {
     return true;
   }
 
-  comesBack(splitId: string, wake: boolean, by: 'part' | 'origin'): boolean {
+  callBack(splitId: string, wake: boolean): boolean {
     const split = this.core.repo.getSplit(splitId);
     if (!split || !LIVE_SPLITS.includes(split.status)) return false;
-    if (by === 'origin' && wake) this.core.calledBack.add(splitId);
-    this.core.repo.updateSplit(splitId, { notify: wake || this.core.calledBack.has(splitId) });
+    this.core.calledBack.set(splitId, wake);
+    this.core.repo.updateSplit(splitId, { notify: wake });
     this.core.emit([split.groupId]);
     return true;
   }

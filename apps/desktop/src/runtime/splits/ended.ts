@@ -4,10 +4,12 @@
 //                  by itself; its origin decides (agents.split_tell, a new part, or it takes the rest over);
 //   goes on      – compacting was the last thing it did: it wrote a handover to work on from, so its next turn starts
 //                  from that. Last words that open with "Finished" end it all the same. GOES_ON turns at most.
-// And which ends wake the origin while the siblings still work (comesAtOnce): a part that chose so as it ended itself
-// (agents.split_tell {to: "origin", end: "wake"}) or that its origin marked notify and that chose nothing else, one that
-// failed, one that somebody else stopped. What the origin stopped itself is no news to it. Every other end is quiet: its
-// result lies ready for the origin's next step or turn, whatever that turn is about (gather.ts).
+// A part that ended itself (agents.split_tell {to: "origin", end}) is finished with what it said there, also when its turn
+// fails, crashes or is cut off after that call: it does not run again. The person's Stop still stops it.
+// And which ends wake the origin while the siblings still work (comesAtOnce): a part that chose so as it ended itself, or
+// that its origin marked notify and that chose nothing else (wakesOrigin), one that failed, one that somebody else
+// stopped. What the origin stopped itself is no news to it. Every other end is quiet: its result lies ready for the
+// origin's next step or turn, whatever that turn is about (gather.ts).
 // Owns: those rules. Never: a row, a wake or a turn (runner.ts, gather.ts, reconcile.ts and agents/split-turn.ts act on them).
 
 import type { RunJournal } from '../contracts.ts';
@@ -15,7 +17,7 @@ import type { Db } from '../db/database.ts';
 import type { RunItem } from '../../shared/model/runs.ts';
 import { splitThread, type Split } from '../../shared/model/splits.ts';
 import { foldPending, readFold } from '../agents/compact.ts';
-import { resultOf } from './results.ts';
+import { endedItself, resultOf } from './results.ts';
 import { runsBySplit } from './views.ts';
 
 export const SELF_STOPPED = 'Stopped by its agent.';
@@ -26,9 +28,19 @@ export const GOES_ON = 20;
 const TOO_OFTEN = `Not finished: it ended ${GOES_ON} turns with a compaction and no result.`;
 const REASON_CHARS = 300;
 
-/** Does this part's end wake its origin, while its siblings still work? `notify`: its origin's wish, or – once it ended itself – its own choice. */
+/** Does the end of this part wake its origin, while its siblings still work? `notify` of an ended part: what wakesOrigin said. */
 export function comesAtOnce(split: Pick<Split, 'notify' | 'status' | 'error'>): boolean {
-  return split.notify === true || split.status === 'failed' || (split.status === 'stopped' && split.error !== SELF_STOPPED);
+  if (split.status === 'stopped') return split.error !== SELF_STOPPED;
+  return split.notify === true || split.status === 'failed';
+}
+
+/**
+ * Whose word on waking holds as a part ends: its origin's, when it called the part back with "wake" (`called`); else what
+ * the part chose in the run it ended itself in; else its origin's wish (`notify` on its row – an attempt that ran before
+ * changes nothing there).
+ */
+export function wakesOrigin(runs: Pick<RunJournal, 'items'>, split: Pick<Split, 'notify'>, runId: string, called?: boolean): boolean {
+  return called === true || (endedItself(runs, { id: runId })?.wake ?? split.notify === true);
 }
 
 /** The first line of a part's last words, without Markdown marks. */
@@ -53,7 +65,7 @@ export function partEnd(deps: { runs: RunJournal; db: Db }, part: { agentId: str
   const text = resultOf(deps.runs, { id: runId });
   let items: RunItem[] = [];
   try { items = deps.runs.items(runId); } catch { /* judged by its words */ }
-  if (!/^finished\b/i.test(opening(text)) && compactedLast(deps.db, part.agentId, part.splitId, items)) {
+  if (!endedItself(deps.runs, { id: runId }) && !/^finished\b/i.test(opening(text)) && compactedLast(deps.db, part.agentId, part.splitId, items)) {
     return (runsBySplit(deps.runs, [part.splitId]).get(part.splitId) ?? []).length < GOES_ON ? { goesOn: true } : { unfinished: TOO_OFTEN };
   }
   const line = notFinished(text);

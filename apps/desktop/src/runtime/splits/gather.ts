@@ -237,7 +237,6 @@ export function markGathered(core: SplitCore, runId: string, splitIds: readonly 
     if (!split || !waiting(split)) continue;
     core.repo.updateSplit(id, { gatheredAt: now });
     core.shown.delete(id);
-    core.calledBack.delete(id);
     touched.add(split.groupId);
   }
   if (!touched.size) return [];

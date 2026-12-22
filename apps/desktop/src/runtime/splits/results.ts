@@ -67,6 +67,12 @@ function answerIn(items: readonly RunItem[]): string | undefined {
   return text || undefined;
 }
 
+/** How a part ended itself in this run (agents.split_tell {end}); its last such call holds. Undefined: it did not. */
+export function endedItself(runs: Pick<RunJournal, 'items'>, run: Pick<Run, 'id'> | undefined): { wake: boolean } | undefined {
+  const last = itemsOf(runs, run).findLast((item) => item.kind === 'note' && item.name === ANSWER_ITEM && item.data.closing);
+  return last && { wake: last.data.wake === true };
+}
+
 /** The run item a part's note to its origin is journaled as (tools/builtin/agents-split-tell.ts), whole. */
 export const TOLD_ITEM = 'To my origin';
 

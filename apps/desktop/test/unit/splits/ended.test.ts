@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { splitThread } from '../../../src/shared/model/splits.ts';
 import { applyFold } from '../../../src/runtime/agents/compact.ts';
+import { journalAnswer } from '../../../src/runtime/agents/publishing.ts';
 import { FROM_HANDOVER, GOES_ON, SELF_STOPPED, comesAtOnce, notFinished, partEnd } from '../../../src/runtime/splits/ended.ts';
 import { CHAT_REMOVED } from '../../../src/runtime/splits/service.ts';
 import { CHAT, HANDOVER, part, splitAndEnd, world, type World } from './fixture.ts';
@@ -39,6 +40,16 @@ test('what reaches the origin while siblings work: notify, a failure, a stop fro
   assert.equal(comesAtOnce({ status: 'failed', error: 'x' }), true);
   assert.equal(comesAtOnce({ status: 'stopped', error: 'Stopped by the person.' }), true);
   assert.equal(comesAtOnce({ status: 'stopped', error: SELF_STOPPED }), false);
+  assert.equal(comesAtOnce({ status: 'stopped', error: SELF_STOPPED, notify: true }), false);
+});
+
+test('a part that ended itself is over, also when it compacted after that', () => {
+  const w = world();
+  splitAndEnd(w, [part('A')]);
+  const [a] = w.lanes.started;
+  assert.equal(journalAnswer(w.services, runOf(w, a), 'All five files are checked.', 'internal', undefined, { id: 'c0', wake: true }), true);
+  compacts(w, a);
+  assert.equal(partEnd(w.deps, { agentId: 'ag_ava', splitId: a }, runOf(w, a)), undefined);
 });
 
 test('a part whose turn ended right after it compacted goes on from its handover: no attempt used, nobody woken', () => {

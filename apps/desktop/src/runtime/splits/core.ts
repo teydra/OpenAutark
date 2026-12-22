@@ -61,8 +61,8 @@ export class SplitCore {
   readonly read = new Map<string, string[]>();
   /** Ended parts a turn has in its input ("Split results") and that are not gathered yet: a running turn is not told them again. */
   readonly shown = new Set<string>();
-  /** Parts their origin called back: they come at once, also when they would end quietly. */
-  readonly calledBack = new Set<string>();
+  /** Parts at work that their origin called back (agents.split_tell {end}), and whether with "wake". */
+  readonly calledBack = new Map<string, boolean>();
 
   constructor(deps: SplitServiceDeps) {
     this.deps = deps;

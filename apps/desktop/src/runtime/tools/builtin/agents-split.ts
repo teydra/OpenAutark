@@ -57,7 +57,7 @@ const PART_SCHEMA = {
     effort: { type: 'string', enum: [...EFFORT_ORDER] },
     temperature: { type: 'number', minimum: 0, maximum: TEMPERATURE_MAX },
     after: { type: 'array', items: { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall - 1 }, maxItems: SPLIT_LIMITS.partsPerCall - 1, description: 'The parts it waits for, by their place in this list, counted from 1.' },
-    notify: { type: 'boolean', description: 'true: I need its result first, so its end wakes me, or ends my wait, while the others work. Without it the part chooses.' },
+    notify: { type: 'boolean', description: 'true: I need its result first. The part sees that, and its end wakes me, or ends my wait, while the others work, unless it chooses "quiet".' },
     worktree: { type: 'boolean', description: 'true: its own git worktree for file changes; agents.split_merge brings them in.' },
     chat: { type: 'string', minLength: 1, maxLength: 80, description: 'The chat its work is for.' },
   },

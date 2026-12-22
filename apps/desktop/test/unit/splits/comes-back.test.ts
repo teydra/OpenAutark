@@ -1,7 +1,7 @@
 // Each part comes back on its own the moment it ended (22.12.2026, splits/gather.ts): a quiet result is in the origin's
 // next turn while the siblings work, a running turn of the origin reads it once at its next step, the part's own choice
-// (comesBack) decides about the wake and outlives a restart, its origin's call with "wake" holds over it, a part that did
-// not finish always wakes – and no result is lost or given twice.
+// decides about the wake and outlives a restart, its origin's call back holds over it, a part that did not finish always
+// wakes, one that ended itself never runs again – and no result is lost or given twice.
 // Owns: these checks over the real split service (fixture.ts). Never: an engine or the real dispatcher.
 
 import { test } from 'node:test';
@@ -28,6 +28,8 @@ function atWork(w: World) {
 }
 
 const wakesOf = (w: World) => w.wakes.list('ag_ava').length;
+/** The part ends itself with its result, as agents.split_tell {to: "origin", end} journals it. */
+const endsItself = (w: World, id: string, wake: boolean, text: string) => journalAnswer(w.services, w.lanes.lanes.get(id)!.runId, text, 'internal', undefined, { id: 'call_1', wake });
 
 test('a quiet result is in the next turn while the long sibling works, and wakes nobody', () => {
   const w = world();
@@ -121,51 +123,94 @@ test('the part chooses: "wake" wakes its origin, "quiet" takes back its origin\'
   const w = world();
   splitAndEnd(w, [part('Opens the next piece'), part('Marked', { notify: true }), part('Breaks'), part('Long')]);
   const [opens, marked, breaks] = w.lanes.started;
-  assert.equal(w.splits.comesBack(marked, false, 'part'), true);
-  w.lanes.end(marked, 'done', { answer: 'Only counts with the rest.' });
+  endsItself(w, marked, false, 'Only counts with the rest.');
+  w.lanes.end(marked, 'done');
   assert.equal(wakesOf(w), 0, 'it chose quiet');
-  assert.equal(w.splits.comesBack(opens, true, 'part'), true);
-  w.lanes.end(opens, 'done', { answer: 'Go on with this.' });
+  endsItself(w, opens, true, 'Go on with this.');
+  w.lanes.end(opens, 'done');
   assert.equal(wakesOf(w), 1, 'it chose wake');
   const next = w.splits.pendingResults('ag_ava', CHAT)!;
   assert.deepEqual(next.splitIds, [opens, marked], 'the quiet one comes along');
   w.splits.markGathered('run_next', next.splitIds);
   assert.equal(wakesOf(w), 0);
-  w.splits.comesBack(breaks, false, 'part');
   w.lanes.end(breaks, 'failed', { error: 'The engine broke.' });
   assert.equal(wakesOf(w), 1, 'what did not finish is never quiet');
-  assert.equal(w.splits.comesBack(opens, true, 'part'), false, 'an ended part has nothing to choose');
 });
 
-test('an origin that calls a part back with "wake" is woken, whatever the part chooses', () => {
+test('an origin that calls a part back is woken as it asked, whatever the part chooses; an ended part is not called back', () => {
+  for (const wake of [true, false]) {
+    const w = world();
+    splitAndEnd(w, [part('Research', { notify: !wake }), part('Long')]);
+    const [research] = w.lanes.started;
+    assert.equal(w.splits.callBack(research, wake), true);
+    endsItself(w, research, !wake, 'Half of it so far.');
+    w.lanes.end(research, 'done');
+    assert.equal(wakesOf(w), wake ? 1 : 0);
+    assert.match(w.splits.pendingResults('ag_ava', CHAT)!.text, /Half of it so far\./);
+    assert.equal(w.splits.callBack(research, true), false);
+  }
+});
+
+test('a part called back that says "Not finished" brought what it had: what builds on it goes on; without the call it failed', () => {
+  for (const called of [true, false]) {
+    const w = world();
+    splitAndEnd(w, [part('Research'), part('Report', { after: [1] }), part('Long')]);
+    const [research, long] = w.lanes.started;
+    if (called) w.splits.callBack(research, false);
+    w.lanes.end(research, 'failed', { answer: 'Not finished: two of five sources are read.', unfinished: true, error: 'Not finished: two of five sources are read.' });
+    assert.equal(w.splits.get(research)!.split.status, called ? 'done' : 'failed');
+    assert.equal(w.lanes.started.length, called ? 3 : 2, called ? 'the report started' : 'nothing builds on a failure');
+    assert.equal(wakesOf(w), called ? 0 : 1);
+    assert.notEqual(w.lanes.started[2], long);
+  }
+});
+
+test('a part that never ran because the one before it failed is told to the running turn as well', () => {
   const w = world();
-  splitAndEnd(w, [part('Research'), part('Long')]);
-  const [research] = w.lanes.started;
-  w.splits.comesBack(research, true, 'origin');
-  w.splits.comesBack(research, false, 'part');
-  w.lanes.end(research, 'done', { answer: 'Half of it so far.' });
-  assert.equal(wakesOf(w), 1);
+  splitAndEnd(w, [part('Breaks'), part('Builds on it', { after: [1] }), part('Long')]);
+  const offered = atWork(w);
+  w.lanes.end(w.lanes.started[0], 'failed', { error: 'The engine broke.' });
+  const told = offered.map((entry) => { const text = entry.read(); entry.take(); return text; }).join('\n');
+  assert.match(told, /### #1 Breaks – failed/);
+  assert.match(told, /### #2 Builds on it – skipped/);
+  w.splits.afterParentTurn(LATER, 'done');
+  assert.equal(w.splits.pendingResults('ag_ava', CHAT), undefined, 'both read');
 });
 
-test('a restart keeps the choice and the unread result', () => {
+test('a part its own origin stopped wakes nobody, also when its result was wanted first', () => {
   const w = world();
-  const groupId = splitAndEnd(w, [part('Short'), part('Chose', {}), part('Long')]);
-  const [short, chose] = w.lanes.started;
-  w.lanes.end(short, 'done', { answer: 'The short one is done.' });
-  w.splits.comesBack(chose, true, 'part');
-  const again = w.restart();
-  assert.equal(again.splits.list({ groupId })[0].splits[1].notify, true, 'on its row');
-  assert.deepEqual(again.splits.pendingResults('ag_ava', CHAT)?.splitIds, [short]);
+  splitAndEnd(w, [part('Marked', { notify: true }), part('Long')]);
+  w.splits.stop({ splitId: w.lanes.started[0] }, 'ag_ava');
+  assert.equal(wakesOf(w), 0);
 });
 
+test('a restart keeps the unread result, and a part that had ended itself stays ended: it wakes as it chose and never runs twice', () => {
+  for (const wake of [true, false]) {
+    const w = world();
+    const groupId = splitAndEnd(w, [part('Short'), part('Chose', { notify: !wake }), part('Long')]);
+    const [short, chose, long] = w.lanes.started;
+    w.lanes.end(short, 'done', { answer: 'The short one is done.' });
+    endsItself(w, chose, wake, 'My result.'); // the app stops before its turn ended
+    const again = w.restart();
+    again.splits.reconcile();
+    const parts = again.splits.list({ groupId })[0].splits;
+    assert.equal(parts[1].status, 'done');
+    assert.ok(!again.lanes.started.includes(chose), 'no second run');
+    assert.ok(again.lanes.started.includes(long), 'the cut one runs again');
+    assert.equal(wakesOf(w), wake ? 1 : 0);
+    const next = again.splits.pendingResults('ag_ava', CHAT)!;
+    assert.deepEqual([...next.splitIds].sort(), [short, chose].sort());
+    assert.match(next.text, /My result\./);
+  }
+});
 test('a part\'s closing text is its result, whatever it says after it; the last closing text holds', () => {
   const w = world();
   splitAndEnd(w, [part('Closes'), part('Long')]);
   const [closes] = w.lanes.started;
   const { runId } = w.lanes.lanes.get(closes)!;
   const long = `${'A finding of some length. '.repeat(400)}The end.`; // over one journal item
-  assert.equal(journalAnswer(w.services, runId, 'A first try.', 'internal', undefined, 'call_1'), true);
-  assert.equal(journalAnswer(w.services, runId, long, 'internal', undefined, 'call_2'), true);
+  assert.equal(journalAnswer(w.services, runId, 'A first try.', 'internal', undefined, { id: 'call_1', wake: false }), true);
+  assert.equal(journalAnswer(w.services, runId, long, 'internal', undefined, { id: 'call_2', wake: false }), true);
   w.lanes.end(closes, 'done', { answer: 'Done.' });
   const { text } = w.splits.pendingResults('ag_ava', CHAT)!;
   assert.match(text, /A finding of some length\.[\s\S]*The end\./);

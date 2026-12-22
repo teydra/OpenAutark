@@ -21,6 +21,7 @@ import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import { PART_STANDS, ULTRA_NOTE } from '../../../src/runtime/context/split-section.ts';
 import { NOTHING_BACK, turnEndedEarly } from '../../../src/runtime/agents/split-turn.ts';
 import { applyFold } from '../../../src/runtime/agents/compact.ts';
+import { journalAnswer } from '../../../src/runtime/agents/publishing.ts';
 import { FROM_HANDOVER } from '../../../src/runtime/splits/ended.ts';
 import { DID_LEAD, TOLD_ITEM } from '../../../src/runtime/splits/results.ts';
 import { SplitServiceImpl } from '../../../src/runtime/splits/service.ts';
@@ -392,8 +393,23 @@ test('a part whose words say it did not finish fails with them; one that compact
   };
   await h.runSplit('run_compacted');
   assert.deepEqual(h.calls.ends.map((entry) => entry.end), [
-    { runId: 'run_open', status: 'failed', error: 'Not finished: the cut list is missing.' },
+    { runId: 'run_open', status: 'failed', unfinished: true, error: 'Not finished: the cut list is missing.' },
     { runId: 'run_compacted', status: 'failed', retryable: true, goesOn: true, error: FROM_HANDOVER },
+  ]);
+});
+
+test('a part that ended itself is done, whatever becomes of its turn after that; only a person\'s Stop stops it', async () => {
+  const h = setup();
+  const engine = h.s.engines.get('claude') as Engine;
+  const run = engine.run.bind(engine);
+  engine.run = async (input: EngineTurnInput) => ({ ...await run(input), stop: 'error', error: { code: 'internal', message: 'The connection broke.' } });
+  let runId = '';
+  h.state.onRun = async () => { journalAnswer(h.s, runId, 'The middle section is 40 seconds long.', 'internal', undefined, { id: 'call_1', wake: false }); };
+  await h.runSplit(runId = 'run_broke');
+  await h.runSplit(runId = 'run_stopped', h.splitTurn(), { lastSeq: 0, steeredSeq: 0, stopKind: 'human' });
+  turnEndedEarly(h.s, 'run_broke', h.splitTurn(), 'crashed');
+  assert.deepEqual(h.calls.ends.map(({ end }) => [end.runId, end.status, end.retryable]), [
+    ['run_broke', 'done', undefined], ['run_stopped', 'stopped', undefined], ['run_broke', 'done', undefined],
   ]);
 });
 

@@ -11,10 +11,10 @@
 //     the part is told what changed and from when; stop ends a part (SplitService.stop) – the origin's to "all" with stop
 //     and no groupId ends every active group of this thread;
 //   end (22.12.2026, Stanislaus: "ein Part soll sich selbst beenden können … auch der Hauptzweig") – a part's last step:
-//     its text is its result (kept as its run's Answer, splits/results.ts) and its turn ends with the call where the engine
-//     can (agents/chat-tool.ts askEnd). It chooses how it comes back (SplitService.comesBack): "wake" wakes its origin,
-//     "quiet" leaves the result for its origin's next step or turn. From the origin to a working part, end calls that part
-//     back: it reads at its next step that it ends now with what it has, and comes back that way.
+//     its text is its result (kept with its choice as its run's Answer, splits/results.ts) and its turn ends with the call
+//     where the engine can (agents/chat-tool.ts askEnd). It chooses how it comes back (splits/ended.ts wakesOrigin): "wake"
+//     wakes its origin, "quiet" leaves the result for its origin's next step or turn. From the origin to a working part, end
+//     calls that part back (SplitService.callBack): it reads at its next step that it ends now with what it has.
 // A part's note to another part is framed "My other part #n “title” tells me:" (08.12.2026: clearly another part of me).
 // A part's note to its origin is journaled with the summary "To my origin: …" (TOLD_ORIGIN) – "My parts" shows the last –
 // and whole as its own run item (splits/results.ts TOLD_ITEM), the part's result when it ends without last words.
@@ -26,6 +26,7 @@
 import type { ToolContext } from '../types.ts';
 import { failure, json } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
+import { newId } from '../../../shared/ids.ts';
 import { threadKey } from '../../../shared/model/origin.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { SPLIT_LIMITS, SPLIT_TERMINAL, TOLD_ORIGIN, type Split, type SplitGroupView, type SplitView } from '../../../shared/model/splits.ts';
@@ -99,7 +100,7 @@ async function callBack(ctx: ToolContext, part: SplitView, end: End, text?: stri
   const note = `My origin calls me back now${text ? `: ${text}` : '.'}\nI start nothing new and end at once: agents.split_tell {to: "origin", end: "${end}", text}, with what I have so far first, then what is still open.`;
   const told = await notePart(ctx, part.id, note);
   if (!told) return { idx: part.idx, error: 'Its engine takes nothing while it works: it comes back when it is done. stop: true ends it now.' };
-  ctx.services.splits?.comesBack?.(part.id, end === 'wake', 'origin');
+  ctx.services.splits?.callBack?.(part.id, end === 'wake');
   return { idx: part.idx, note: `${told}, ends and comes back` };
 }
 
@@ -150,7 +151,7 @@ export const tellTool = defineTool<Args>({
   inputSchema: {
     type: 'object',
     properties: {
-      to: { anyOf: [{ type: 'string', enum: ['origin', 'all'] }, { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall }], description: '"origin" (from a part), a part\'s number, or "all".' },
+      to: { anyOf: [{ type: 'string', enum: ['origin', 'all'] }, { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall }], description: 'origin (from a part), a part\'s number, or all.' },
       group: { type: 'string', minLength: 1, maxLength: 80, description: "Default this thread's newest group; from a part, its own." },
       text: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.resultChars, description: `Read at its next step, or at its start; up to ${NOTE_CHARS} characters. With end from a part: the whole result.` },
       end: { type: 'string', enum: ['wake', 'quiet'], description: 'From a part: I am done, and this is how I come back. To a part: it ends now with what it has and comes back so.' },
@@ -181,8 +182,8 @@ export const tellTool = defineTool<Args>({
       const own = myGroup(ctx, self.groupId);
       if (!own) return failure('My group is no longer at work.');
       if (args.end) {
-        if (!journalAnswer(ctx.services, ctx.runId, text, 'internal', undefined, ctx.callId ?? ctx.runId)) return failure('My result could not be kept. I end with it as my last words instead.');
-        ctx.services.splits.comesBack?.(self.splitId, args.end === 'wake', 'part');
+        const closing = { id: ctx.callId ?? newId('ri'), wake: args.end === 'wake' };
+        if (!journalAnswer(ctx.services, ctx.runId, text, 'internal', undefined, closing)) return failure('My result could not be kept. I end with it as my last words instead.');
         return askEnd(ctx.runId) ? json({ ok: true, ended: true }) : json({ ok: true, ended: true, next: 'My origin has this text as my result once my turn is over: I end it now with one word.' });
       }
       try { ctx.services.runs.item(ctx.runId, { kind: 'note', name: TOLD_ITEM, effectStatus: 'none', data: { text: ctx.services.secrets.redact(text) } }); } catch { /* the note still goes */ }
