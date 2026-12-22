@@ -150,7 +150,8 @@ public final class DotCallTest {
         check(button.contains("if (DotCall.PHONE.active()) endCall(); else if (!aiTap()) call(); });"), "the open panel's call button ends its call");
         check(button.contains("view.setOnClickListener((v) -> { if (DotCall.PHONE.active()) endCall(); else open(); });"), "a tap on the dot during the call ends it");
         String end = method(button, "private void endCall()");
-        check(end.contains("aiTap()") && end.contains("DotCall.PHONE.end()") && end.contains("KeepAlive.end(service)"), "the person's tap, through the notice's own End");
+        String hangUp = method(button, "private void hangUp()");
+        check(end.contains("aiTap()") && end.contains("hangUp();") && hangUp.contains("DotCall.PHONE.end()") && hangUp.contains("KeepAlive.end(service)"), "the person's tap, through the notice's own End");
         String look = method(button, "private void renderCall()");
         check(look.contains("DotCall.PHONE.dot()") && look.contains("ORANGE") && look.contains("callInitial"), "the dot shows the agent's letter in a live ring");
         check(method(button, "private boolean engaged()").contains("DotCall.PHONE.active()"), "the dot does not step aside during a call");

@@ -98,16 +98,17 @@ public final class Hotword {
     /** The bubble's service, which the listener lives in, is on and agreed to. */
     private static boolean there(Context context) { return UseService.current() != null && UseConsent.agreed(context); }
 
-    /** The row's words: where it listens, what leaves the phone and what it costs – or what is missing. */
+    /** The row's words: where it listens, what to say, what leaves the phone and what it costs – or what is missing. */
     public static String text(Context context) {
         if (!supported()) return "Needs Android 10 or newer.";
         if (!hasMicrophone(context)) return "This phone has no microphone.";
         if (on(context) && !Mic.allowed(context)) return "Not listening yet: allow the microphone for Autark. Turning this on asks for it.";
         if (on(context) && !there(context)) return "Not listening yet: “Use this phone” is off in Android's Accessibility settings. Turning this on takes you there.";
-        return (on(context) && !locked(context) ? "Listens while the phone is unlocked, whichever app is open; the switch below adds the locked phone. "
-                : "Listens all the time: in every app, without the bubble, and with the phone locked or its screen off. ")
-                + "The phone waits for the words itself (similar words can set it off); the 2.5 seconds before them and what follows go to the "
-                + "speech recognition you chose. The microphone stays on, with a notice, and uses noticeably more battery.";
+        String where = on(context) && !locked(context) ? "Listens while the phone is unlocked, in every app; the switch below adds the locked phone. "
+                : "Listens all the time: in every app, without the bubble, with the phone locked or its screen off. ";
+        return where + "Say “Hey Autark, call Thomas”, or what you need and end with “" + SpokenTurn.END_WORD + "”. This phone waits for the words "
+                + "itself (similar words can set it off); what follows and 2.5 seconds before go to the speech recognition you chose. "
+                + "The microphone stays on, with a notice, and uses noticeably more battery.";
     }
 
     /** The page's switch (in front): kept, what is missing asked for – the microphone first (asked) –, the service follows. */
@@ -158,12 +159,13 @@ public final class Hotword {
 
     /** A new listener, its microphone not open yet (WakeEar over the bubble's Mic, WordEar hears the words). */
     static WakeWord listener(Context context, boolean locked) {
-        WakeEar.Spotter ear = anyVoice(context, locked) ? new VoiceStart() : new WordEar(net(context), locked ? WordEar.LOCKED : 0); // b1 G2: any voice, else the words
+        WakeEar.Spotter ear = anyVoice(context, locked) ? new VoiceStart() : new WordEar(net(context, R.raw.hey_autark), locked ? WordEar.LOCKED : 0); // b1 G2: any voice, else the words
         return new WakeEar(new Mic(context, true), ear, SpokenAudio.samples(BACK_MS));
     }
 
-    private static byte[] net(Context context) {
-        try (InputStream in = context.getResources().openRawResource(R.raw.hey_autark); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+    /** One of the app's own small nets, as WordEar and VoiceEar read it. */
+    static byte[] net(Context context, int file) {
+        try (InputStream in = context.getResources().openRawResource(file); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             byte[] part = new byte[16_384];
             for (int count; (count = in.read(part)) > 0; ) out.write(part, 0, count);
             return out.toByteArray();

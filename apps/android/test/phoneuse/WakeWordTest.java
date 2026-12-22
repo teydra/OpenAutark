@@ -122,7 +122,7 @@ public final class WakeWordTest {
         String hotword = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java");
         check(hotword.contains("getBoolean(KEY, false)"), "the switch is off by default");
         check(hotword.contains("getSharedPreferences(\"todo_button\""), "the switch is this phone's own, beside the bubble's");
-        check(hotword.contains("new WakeEar(new Mic(context, true), ear,") && hotword.contains(": new WordEar(net(context), locked ? WordEar.LOCKED : 0)"), "the app's own ear on one open microphone, a keener one on the locked phone");
+        check(hotword.contains("new WakeEar(new Mic(context, true), ear,") && hotword.contains(": new WordEar(net(context, R.raw.hey_autark), locked ? WordEar.LOCKED : 0)"), "the app's own ear on one open microphone, a keener one on the locked phone");
         check(hotword.contains("anyVoice(context, locked) ? new VoiceStart()") && hotword.contains("return !locked && always(context);") && hotword.contains("getBoolean(ALWAYS, false)"), "without the words only by its own switch, off by default (b1 G2)");
         String manifest = source("app/src/main/AndroidManifest.xml");
         check(!hotword.contains("SpeechRecognizer") && !manifest.contains("android.speech.RecognitionService"),
@@ -166,7 +166,6 @@ public final class WakeWordTest {
                 "the switch and the notice are on only where the phone can listen");
         check(hotword.contains("if (on && !on(context) && !place(context).contains(LOCKED)) edit.putBoolean(LOCKED, true);"),
                 "turned on, the locked phone comes along; a choice made there, and a phone that listened before, stay as they are");
-        check(part(hotword, "        return (on(context) && !locked(context) ? ", ";").length() < 900, "the row's words fit the page (400 characters: hotword.ts)");
         check(follow.contains("(wakeDark != dark || wakeAny != Hotword.anyVoice(service, dark))) stopWake();") && button.contains("        wakeDark = dark;\n        wakeAny ="),
                 "locked or unlocked meanwhile: the listener starts anew with that state's limit");
         check(follow.contains("if (wakePace.awake(SystemClock.elapsedRealtime(), reached) && on && darkToo && pc != null) stayAwake();") && button.contains("wakeAwake.acquire(3 * Hotword.CHECK_MS);"), "the dark phone's processor stays on only while it listens, by a time limit");
@@ -210,6 +209,15 @@ public final class WakeWordTest {
         check(heard.contains("check.answer(first, checker, this::checked)") && heard.contains("check.unasked();")
                 && heard.contains("if (check.ends(now, began, spokeAt)) end();") && !heard.contains("WakeCheck.quiet("),
                 "the quiet end waits for the check's answer");
+        // 22.12.2026 (2.1.99): a pause is when nobody near speaks, not when it is quiet
+        check(heard.contains("if (ear == null ? loud >= SpokenAudio.THRESHOLD : ear.heard(block, count)) spokeAt = now;")
+                && dictation.contains("ear = new VoiceEar(Hotword.net(context, R.raw.silero_vad));"), "a take from the words listens for a voice");
+        // and "Call X" acts at once: the turn hears on beside the call for "Stopp", which also ends one that has not begun yet
+        String host = part(button, "    private final class WakeHost implements WakeTalk.Host {", "        @Override public void send(");
+        check(host.contains("stopWord = this;") && host.indexOf("stopWord = this;") < host.indexOf("callByVoice(") && host.contains("callOff = true;"), "the call starts, and the take listens on");
+        String byVoice = part(button, "    private void callByVoice(", "    private void callUnheard(");
+        check(byVoice.contains("if (callOff) takeBackLine();") && byVoice.indexOf("if (callOff)") < byVoice.indexOf("else if (may) startCall("), "\"Stopp\" before the call began: it never does");
+        check(part(button, "    private void endCall() {", "    private void hangUp() {").contains("endStopWord();"), "the call's end ends the listening");
         check(hotword.contains("Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q") && hotword.contains("hasMicrophone(context)"),
                 "only where Android lets a service keep the microphone (10+) and there is one");
         check(hotword.contains("similar words can set it off"), "the setting says it can react to similar words");

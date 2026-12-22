@@ -1,7 +1,7 @@
 # The ear that hears "Hey Autark"
 
 Owns: how `app/src/main/res/raw/hey_autark.bin` is made, what it was made from, and how well it hears. The phone runs it
-in `phoneuse/WordEar.java`; nothing here is in the app. Never: sound or voices in the repository beyond the test clips.
+in `phoneuse/WordEar.java`; nothing here is in the app. The last section is about the second small net, `silero_vad.bin`. Never: sound or voices in the repository beyond the test clips.
 
 Tested on computer voices and recorded reading only. **No person's recording of "Hey Autark" was available**: how well it
 hears a real person on a real phone is not measured.
@@ -93,3 +93,45 @@ python train.py data 6000 hey_autark.bin 2
 `train.py` prints hits and false alarms of the held-out voices every 1,000 steps. The limit is the float at byte 4 of the file;
 it was chosen on FLEURS `dev`, never on `test`. Then `test/phoneuse/WordEarTest.java` (in `test.ps1`) checks the file with the app's
 own code on twelve clips of voices it was not trained on.
+
+## The word that ends a dictation
+
+"Mission complete", the same in every language (`END_WORD` in `shared/model/call-spoken.ts`; chosen 22.12.2026). The PC compares the last
+words of what the recognizer wrote with it by sound (`ended`, `runtime/calls/spoken-words.ts` in apps/desktop).
+
+By chance: in 1.46 billion words of film subtitles in nine languages it stands 35 times, none in 226 million German words, 34 in 335 million
+English ones, 8 of them as a line of its own. In 20 hours of other people's speech (VoxPopuli, German and English, 21,186 sentences as
+three recognizers wrote them) nothing ended a dictation wrongly; nine sentences would have been put to the helper model. The candidates at the same limit (12), found at
+the end of a running sentence / said alone, and wrong endings per 10 hours:
+
+| | German found | wrong | English found | wrong |
+|---|---|---|---|---|
+| **mission complete** | 69 / 77 % | 0 | 99 / 100 % | 0 |
+| basta finito | 77 / 81 % | 0 | 85 / 84 % | 0 |
+| presto | 90 / 92 % | 874 | 96 / 98 % | 1,142 |
+| touchdown | 90 / 88 % | 832 | 99 / 98 % | 743 |
+| finito | 95 / 93 % | 907 | 97 / 93 % | 835 |
+
+With the app's own rule (a bent form has to begin with m or n) it is 67 / 77 % in German and 96 / 96 % in English, computer voices, quiet and
+with music, heard by Whisper, Parakeet, Canary and, in German, FastConformer. Another 19 % of the German running ones are put to the helper model.
+A miss sends nothing: the phone goes on listening, so the word can be said again.
+
+## When the person stops speaking
+
+After "Hey Autark" a pause makes the phone act. Until 22.12.2026 a pause was sound below a loudness, so beside a fan or a television
+there often was none. Now `phoneuse/VoiceEar.java` runs Silero VAD 6.3 (MIT, `res/raw/silero_vad.bin`, 486 KB, about 21 million
+multiplications a second, only while such a take runs): a voice, and at least a fifth as loud as the person's loudest lately.
+
+Measured on 200 takes per language (Piper voices, a sentence with a pause after it, the noise that many dB below the voice): how many
+pauses in 100 were found within 6 s, and in brackets how many takes had one too early, inside the sentence.
+
+| | quiet | fan −12 | fan −6 | music −12 | music −6 | television −12 | television −6 |
+|---|---|---|---|---|---|---|---|
+| German, loudness | 90 (6) | 60 | 30 | 63 | 32 | 68 | 34 |
+| German, `VoiceEar` | 91 (6) | 91 | 91 | 90 | 86 | 94 | 39 |
+| English, loudness | 87 (12) | 63 | 32 | 64 | 40 | 78 | 55 |
+| English, `VoiceEar` | 80 (18) | 81 | 82 | 82 | 84 | 94 | 64 |
+
+So a television nearly as loud as the person still hides the pause, and an English sentence with a soft end gets one too early a
+little more often; too early costs one more look, the phone listens on. `silero.py` writes the file from the published one;
+`test/phoneuse/VoiceEarTest.java` checks the app's code against the published net's own numbers (`voice.txt`).

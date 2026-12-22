@@ -19,6 +19,8 @@
 // is the same.
 // 19.12.2026 (review of PR 837): a take that "Hey Autark" started (called) has its first seconds heard once more on their
 // own – no words in them, and its owner cancels it as a wrong reaction – and it ends by itself on quiet (WakeCheck).
+// 22.12.2026 (task 2.1.99): in such a take a pause is when nobody near speaks (VoiceEar), not when it is quiet – beside a fan or
+// a television it never was. Any other take keeps the loudness: the person ends it with a tap.
 // Never: loses what was said, sends a piece twice, or answers twice.
 package com.teydralab.autark.android.phoneuse;
 
@@ -27,6 +29,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.widget.Toast;
+import com.teydralab.autark.android.R;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -68,6 +71,8 @@ final class Dictation {
     /** Its first seconds held the words. */
     private volatile boolean confirmed;
     private volatile boolean patient, deaf;
+    /** Whether the person speaks (a take from the words; the Mic's thread once it runs). */
+    private VoiceEar ear;
     private volatile long began;
     private final HeldAudio.Hearer checker;
     /** What the check heard in the first seconds: where the words end when the whole take's text lost them (WakeWord.after). */
@@ -129,6 +134,7 @@ final class Dictation {
      *  hear them is a wrong too – else every voice in the room would record unchecked. */
     void called(Runnable sure, Runnable wrong, boolean always) {
         if (always) check.always();
+        ear = new VoiceEar(Hotword.net(context, R.raw.silero_vad));
         called = true;
         this.sure = sure;
         this.wrong = wrong;
@@ -156,7 +162,7 @@ final class Dictation {
     }
 
     /** The take does not end on quiet by itself: its owner knows when the person is finished (SpokenTurn). Before start(). */
-    void patient() { patient = true; }
+    void patient() { patient = true; check.patient(); }
 
     /** The phone itself speaks: what the microphone hears now is not the person, and no part of the take. */
     void deaf(boolean on) { deaf = on; }
@@ -265,11 +271,14 @@ final class Dictation {
         double loud = count == 0 ? 0 : Math.sqrt((double) sum / count);
         level = (float) (loud / 32768);
         long now = SystemClock.elapsedRealtime();
-        if (loud >= SpokenAudio.THRESHOLD) spokeAt = now;
+        if (ear == null ? loud >= SpokenAudio.THRESHOLD : ear.heard(block, count)) spokeAt = now;
         if (take.heard(block, count)) end();
         if (!called) return;
         short[] first = check.heard(block, count);
-        if (first != null && !run(() -> check.answer(first, checker, this::checked))) check.unasked();
+        if (first != null && !run(() -> {
+            if (confirmed) check.unasked(); // a pause was heard meanwhile and held the words: not the same seconds once more
+            else check.answer(first, checker, this::checked);
+        })) check.unasked();
         if (patient) return; // SpokenTurn knows when the person is finished, not ten quiet seconds
         // nobody speaks any more: the owner finishes it the usual way – once the check said whether it was a wrong reaction
         if (check.ends(now, began, spokeAt)) end();

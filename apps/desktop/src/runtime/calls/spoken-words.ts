@@ -1,22 +1,27 @@
 // The command words after "Hey Autark" as recognizers write them (Stanislaus, 22.12.2026: "Hey Autark, call Thomas … Join
-// Meeting so und so … Send to Task oder Send to Autark"). From a metre away the words come back bent: "Kruft Thomas an" for
-// "Ruf Thomas an", "Dritte Montagsrunde bei", "Schickt es einen Outtag", "Send to Orta", "Abwischen" for "Abbrechen" (the
-// emulator's runs of 22.12.2026). So a word counts by its sound, but a bent one only where hardly anything else can stand: in
-// the verb's whole frame ("… an", "… bei"), right before an exact name, or behind "send to". A chat's name is never "Autark".
-// Owns: the lists, the sounds, and where the send words start. Never: the chats, the model, or what the words lead to
+// Meeting so und so", and one end word, the same for everyone, that finishes a dictation). From a metre away the words come back
+// bent: "Kruft Thomas an" for "Ruf Thomas an", "Dritte Montagsrunde bei", "Abwischen" for "Abbrechen" (the emulator's runs of
+// 22.12.2026). So a word counts by its sound, but a bent one only where hardly anything else can stand: in the verb's whole frame
+// ("… an", "… bei") or right before an exact name. The end word is two long words for that: hardly anything sounds like both.
+// Owns: the lists, the sounds, and whether the end word was said. Never: the chats, the model, or what the words lead to
 // (spoken-command.ts).
+
+import { END_WORD } from '../../shared/model/call-spoken.ts';
 
 /** A command is short; what is longer is a request, whatever verb stands in it. */
 export const COMMAND_WORDS = 14;
 /** The verb stands near the start ("could you please call …") or at the very end ("ich will Thomas anrufen"). */
 const LEAD = 5;
-/** How far a word may sound off "autark" behind "send to": as far as the wake word may (apps/android, WakeWord.SOUND_OFF). */
-const SOUND_OFF = 6;
-/** … where the words around it fit less well: "einen" for "an", an article, two words. */
-const SOUND_NEAR = 3;
-/** A chat's name this close to the word is meant instead ("Otto", "Olta" for "Orta"; not yet "Anna"). */
-const NAME_NEAR = 4;
-
+/** The end word as endings() gives the last words: small letters, in one piece. */
+const END = plain(END_WORD).join('');
+/**
+ * How far the last words may sound off it (soundsOff; measured 22.12.2026, apps/android/hotword/README.md). Up to END_SURE they
+ * are it, "Mischen komplett" (6): in 20 hours of other speech nothing came nearer than 15. Up to END_NEAR the helper model says.
+ */
+const END_SURE = 12;
+const END_NEAR = 18;
+/** A recognizer writes it in up to so many pieces; three only as a reason to ask ("the mission is complete"). */
+const END_PARTS = 3;
 /** "Oh no cancel": a sentence that may be the stop word's. A longer one that ends with it is a request ("… and if it fails, stop"). */
 const STOP_WORDS = 3;
 
@@ -36,21 +41,6 @@ const TRITT = /^(3|[bdt]?r[ei]t+(e|en|er|es|s|st)?)$/;
 const COL = /^[ck](a|o|oa|oo|au)(l|ll|le|hl|ld|lled|lls|lling)$/;
 const JOI = /^(joi?n(s|ed|ing)?|joh?n|joan|coin|gin)$/;
 const STOP_LIKE = /^(s(ch)?to[bp]+(t|ed)?|a[bp]+\p{L}{0,4}chen|[ck][aou]u?n(t?s|c)[aei]*[lr]?s?)$/u;
-const TASK = /^(tasks?|tasc|tusk|aufgaben?)$/;
-/** Words that sound close to "autark" and are something else that is sent, or that things are sent to. */
-const OTHERS = new Set(['adac', 'autor', 'autorin', 'altar', 'auftrag']);
-
-const SEND = '(?:send(?:e|en|et|s)?|sent|cent|schick(?:e|en|t|s|[\'’]s)?|abschicken|absenden)';
-const NAME = '\\p{L}+(?:[\\s-]\\p{L}+){0,2}';
-/** The words end with "send (it) to <to>", in one word too ("Santa Orta"), "an <an> senden" or "als Aufgabe senden". */
-const SENDS = new RegExp(`^(?<text>.*?)[\\s.,;:!?–-]*\\b(?:und\\s+|and\\s+)?(?:${SEND}\\s+(?:(?:it|this|that|es|das|dies|sie)\\s+)?(?<by>to|two|too|tu|an|zu|als|as|ein|einen)[\\s,]+(?:(?<the>the|a|den|die|eine)\\s+)?(?<to>${NAME})`
-  + `|(?:an\\s+(?<an>${NAME})|als\\s+(?<als>aufgabe))\\s+(?:senden|schicken|abschicken)|(?:s[ae]nt|cent)(?:a|er)\\s+(?<one>${NAME}))$`, 'isu');
-/** "send to" as an English recognizer also writes it ("Center Order", "sensible of arc"): a reason to ask the model, no more. */
-const SEND_LIKE = '(?:s[ae]nt|cent)(?:er|re|a|ar)|sender|sensible';
-/** The last few words from a send word on, whatever follows it. */
-const SEND_TAIL = new RegExp(`[\\s.,;:!?–-]*(?:\\b(?:und|and)\\s+)?\\b(?:${SEND}|${SEND_LIKE})(?:[\\s,'’-]+[\\p{L}\\p{N}]+){0,5}[\\s.!?…]*$`, 'iu');
-const SEND_WORD = new RegExp(`^${SEND}$`, 'iu');
-const SENT_LIKE = new RegExp(`^(?:${SEND_LIKE})$`, 'u');
 
 export function plain(text: string): string[] {
   return text.toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/\p{M}+/gu, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -93,36 +83,44 @@ function soundsOff(word: string, like: string): number {
   return row[name.length];
 }
 
-/** "autark" as recognizers spell it: autark, autarc, auto arc, otark, au tark, Autotag. */
-const isAutark = (word: string): boolean => /^(au|o|ou|au?to|h?au)t{0,2}h?(ark|arc|ak|ag|arg|arch|aark|arck|arks)$/.test(word) || word === 'autarkt';
-
-/** A word that sounds like "autark" ("Orta", "Outtag"), but not one that is as close to a name in `names`, and no other word for certain. */
-function soundsAutark(word: string, names: readonly string[], limit: number): boolean {
-  if (isAutark(word)) return true;
-  if (OTHERS.has(word) || !/^h?[aeiou]/.test(word) || !/[rkgcq]/.test(word)) return false; // "Uta", "Otto", "Dirk"
-  const off = soundsOff(word, 'autark');
-  return off <= limit && !names.some((name) => plain(name).some((part) => part.length > 2 && !isAutark(part) && soundsOff(word, part) <= Math.min(off, NAME_NEAR)));
+/** Those of the last words, one to END_PARTS of them, that sound most like the end word, and what stands before them. */
+function ending(words: string): { heard: string; pieces: number; off: number; before: string } | undefined {
+  const said = [...words.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
+  return said.slice(-END_PARTS).reverse().map((part, at) => {
+    const heard = plain(words.slice(part.index)).join('');
+    return { heard, pieces: at + 1, off: soundsOff(heard, END), before: words.slice(0, part.index).replace(/[\s.,;:!?…–-]+$/u, '').trim() };
+  }).sort((a, b) => a.off - b.off)[0];
 }
 
 /**
- * The words end with "send to Autark" / "send to task" ("schick das an Autark", "als Aufgabe senden"): what stands before them, else
- * undefined. Phrases that hardly end a request by themselves. `names`: the chats', which a bent word is never taken from.
+ * The last thing said is the end word: what was said before it ('': nothing yet), else undefined. Bent, it still begins with its
+ * m ("session complete" may be part of the request), and it is no chat's name in `names`.
  */
-export function sendWords(words: string, names: readonly string[] = []): string | undefined {
-  const groups = SENDS.exec(words.trim().replace(/[\s.!?…,;:–-]+$/u, ''))?.groups;
-  if (!groups) return undefined;
-  const heard = plain(groups.to ?? groups.an ?? groups.als ?? groups.one ?? '');
-  const to = heard.join('');
-  const ein = /^ein/i.test(groups.by ?? '');
-  return (!ein && !groups.one && TASK.test(to)) || soundsAutark(to, names, ein || groups.the || heard.length > 1 ? SOUND_NEAR : SOUND_OFF) ? groups.text.trim() : undefined;
+export function ended(words: string, names: readonly string[] = []): string | undefined {
+  const end = ending(words);
+  if (!end || end.off > END_SURE) return undefined;
+  const bent = end.pieces < END_PARTS && /^[mn]/.test(end.heard) && !names.some((name) => soundOf(name) === soundOf(end.heard));
+  return end.heard === END || bent ? end.before : undefined;
 }
 
-/** What stands before the last send word near the end, for send words only the model understood; all of it when there is none. */
-export function beforeSend(words: string): string {
-  const at = words.search(SEND_TAIL);
-  return (at < 0 ? words : words.slice(0, at)).replace(/[\s.,;:!?…–-]+$/u, '').trim();
+/** What stands before last words that only sound like the end word: a reason to ask the model, no more. */
+export function nearlyEnded(words: string): string | undefined {
+  const end = ending(words);
+  return end && end.off <= END_NEAR && end.before ? end.before : undefined;
 }
 
+/** A thought to keep, asked for right after "Hey Autark" ("notiere dir …", "schreib dir auf, dass …", "remind me …"; "notiert ihr" is how a recognizer bends it). */
+const NOTE = /^(n[aou]t+i*e*r(e|en|t|st)?|notiz|merk[et]? (dir|ihr|mir)|schreib[et]? ((dir|ihr|mir|das|es|bitte|mal|doch) )*auf|schreib[et]? (dir|ihr|mir)(?= .+ auf$)|(mach[et]?|nimm|neue) ((dir|ihr|mir|bitte|mal|eine) )*notiz|erinner(e|st|t)? mich|note|(make|take) a note|write ((this|that|it) )?down|remember (that|to)|remind me)\b/;
+const POLITE = /^((bitte|kannst|du|dir|mir|das|please|can|could|you) )+/;
+/** Words that are not the thought yet: "notiere dir das …" goes on. */
+const NO_THOUGHT = new Set([...FILLER, 'dir', 'ihr', 'mir', 'mal', 'dass', 'es', 'folgendes', 'that', 'this', 'it', 'down', 'of', 'dran', 'daran', 'following']);
+
+/** The words ask to note something and say what: they need no end word, a quiet moment ends them (SpokenTurn.NOTE_MS). */
+export function notes(words: string): boolean {
+  const said = plain(words).join(' ').replace(POLITE, '');
+  const asks = NOTE.exec(said);
+  return !!asks && said.slice(asks[0].length).split(' ').some((word) => word && !NO_THOUGHT.has(word));
+}
 /** The words up to the last sentence, and that sentence. */
 export function lastSentence(words: string): { before: string; last: string } {
   const at = Math.max(0, words.search(/[^.!?…\n]+[.!?…\s]*$/u));
@@ -154,12 +152,11 @@ export function verb(said: readonly string[], names: readonly number[] = []): { 
   return undefined;
 }
 
-/** What the last words may be meant as: a command word stands in them, though it may as well belong to a request ("… and send it to Thomas"). */
-export function mayMean(last: readonly string[], names: readonly string[]): { call: boolean; send: boolean; stop: boolean } {
+/** What the last words may be meant as: a command word stands in them, though it may as well belong to a request ("… and call Thomas"). */
+export function mayMean(last: readonly string[]): { call: boolean; stop: boolean } {
   const end = last.at(-1) ?? '';
   return {
     call: last.some((word) => CALL.has(word) || JOIN.has(word) || TALK.has(word)),
-    send: last.some((word) => SEND_WORD.test(word)) || last.slice(-4).some((word) => SENT_LIKE.test(word)) || TASK.test(end) || soundsAutark(end, names, SOUND_NEAR),
     stop: (last.length <= STOP_WORDS && STOP.has(end)) || (last.length === 1 && STOP_LIKE.test(end)),
   };
 }
