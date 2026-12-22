@@ -32,8 +32,8 @@ export const KEY_PATTERNS: readonly KeyPattern[] = [
   { pattern: /\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g, name: 'Slack token', kind: 'token', mark: '[token]' },
   { pattern: /\bAKIA[0-9A-Z]{16}\b/g, name: 'AWS key', kind: 'api_key', mark: '[key]' },
   { pattern: /\bAIza[0-9A-Za-z_-]{30,}\b/g, name: 'Google API key', kind: 'api_key', mark: '[key]' },
-  // Only near the start of its run ("id-eyJ…" too): from every eyJ in a run without a dot it would look on to the run's end.
-  { pattern: /eyJ(?<=(?<![\w-])(?:\w{0,32}-){0,3}eyJ)[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, name: 'Token', kind: 'token', mark: '[token]' },
+  // Only near the start of its run (behind a name or a UUID too): from every eyJ in a run without a dot it would look on to the run's end.
+  { pattern: /eyJ(?<=(?<![\w-])(?:\w{0,32}-){0,8}eyJ)[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, name: 'Token', kind: 'token', mark: '[token]' },
   {
     pattern: /(?<=\b(?:Bearer|Basic)\s{1,8})[A-Za-z0-9._~+/=-]{12,}/gi,
     chat: /(?<=\bBearer[ \t]{1,8})[A-Za-z0-9._~+/=-]{20,}|(?<=\bBasic[ \t]{1,8})[A-Za-z0-9+/]{16,}={0,2}(?![\w-])/g, name: 'Token', kind: 'token', mark: '[token]',

@@ -173,7 +173,7 @@ test('one thing repeated over a whole output does not hold the masking up, and a
   assert.equal(findKeys(`Authorization: Bearer    ${'a1B2c3D4e5'.repeat(3)}`).length, 1);
   // a token whose first part carries a certificate chain, and one behind a short name of its own
   const token = (header: number) => `eyJ${'x5C2'.repeat(header / 4)}.eyJzdWIiOiIx.${'a1B2c3D4e5'.repeat(3)}`;
-  for (const [text, value] of [[`x ${token(6_000)}`, token(6_000)], [`my-login-id-${token(40)}`, token(40)]] as const) assert.deepEqual(findKeys(text).map((key) => key.value), [value]);
+  for (const [text, value] of [[`x ${token(6_000)}`, token(6_000)], [`my-login-id-${token(40)}`, token(40)], [`3f2b8c1e-5d4a-4b7c-9e21-7a6d5c4b3a29-${token(40)}`, token(40)]] as const) assert.deepEqual(findKeys(text).map((key) => key.value), [value]);
 });
 
 test("saving a key leaves an app's own fence as written (secrets.fromMessage and secrets.save with seq)", async (t) => {
