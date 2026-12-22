@@ -20,7 +20,8 @@ import { compareVersions, OWN_PACKAGES, ownPrograms, RELEASE, type OwnCli } from
 import { childEnv } from './codex/server.ts';
 import { verifiedCli } from './managed-path.ts';
 import { noteCliUpdate } from './cli-update-note.ts';
-import { installOwn, ownVersions, programRuns, pruneOwn, retireOwn, runningTest, versionOf as askVersion, withLock, type OwnDeps, type RunningTest } from './cli-own.ts';
+import { installOwn, ownVersions, pruneLeftovers, pruneOwn, retireOwn, versionOf as askVersion, withLock, type LeftoversSeen, type OwnDeps } from './cli-own.ts';
+import { processes, programRuns, runningTest, type Processes, type RunningTest } from './cli-running.ts';
 import type { Account } from '../../shared/model/providers.ts';
 
 export type UpdatedCli = 'claude' | 'codex' | AcpPlanProvider;
@@ -47,6 +48,8 @@ export interface CliUpdateDeps {
   now?: () => number;
   /** Whether a program of these folders runs on this PC (default cli-own.ts runningTest). */
   running?: RunningTest;
+  /** This PC's processes (default cli-own.ts processes): whether npm installs right now, and the running test's list. */
+  processes?: Processes;
 }
 
 /**
@@ -55,13 +58,17 @@ export interface CliUpdateDeps {
  */
 export type CliUpdateOutcome = 'updated' | 'current' | 'busy' | 'missing' | 'unused' | 'failed' | 'app';
 
-/** What one CLI's checks remember between them: the copy last started, what was last logged, the own install that failed last. */
+/**
+ * What one CLI's checks remember between them: the copy last started, what was last logged, the own install that failed
+ * last, npm's leftovers beside the PC's copy as first seen (cli-own.ts pruneLeftovers: their own time says nothing).
+ */
 export interface CliWatch {
   seen: Map<UpdatedCli, { path: string; version?: string }>;
   logged: Map<UpdatedCli, { key: string; at: number }>;
   ownFailed: Map<OwnCli, { version: string; at: number }>;
+  leftovers: LeftoversSeen;
 }
-export const cliWatch = (): CliWatch => ({ seen: new Map(), logged: new Map(), ownFailed: new Map() });
+export const cliWatch = (): CliWatch => ({ seen: new Map(), logged: new Map(), ownFailed: new Map(), leftovers: new Map() });
 
 const UPDATE_TIMEOUT_MS = 10 * 60_000;
 const VERSION_TIMEOUT_MS = 30_000;
@@ -111,6 +118,26 @@ async function globalNpm(exe: Executable, pkg: string, platform: NodeJS.Platform
   return [exe.command, ...exe.prefixArgs].some((part) => part.toLowerCase().startsWith(own)) ? dir : undefined;
 }
 
+/**
+ * The package folder (…/node_modules/@anthropic-ai/claude-code) the PC's copy runs from, where npm leaves the folders it moved
+ * aside; undefined for any other copy (a native install, inside an app, Autark's own). Off Windows by the real path of what
+ * the finder named (a link in npm's bin folder).
+ */
+async function npmPackage(exe: Executable, pkg: string, platform: NodeJS.Platform, programs: string): Promise<string | undefined> {
+  if (inApp(exe)) return undefined;
+  const win = platform === 'win32';
+  const sep = win ? '\\' : '/';
+  const fold = (text: string) => (win ? text.toLowerCase() : text);
+  const marker = fold(`${sep}node_modules${sep}${pkg.split('/').join(sep)}${sep}`);
+  const parts = win ? [exe.command, ...exe.prefixArgs, exe.path] : [await realpath(exe.path).catch(() => exe.path), ...exe.prefixArgs];
+  const own = fold(programs.endsWith(sep) ? programs : programs + sep);
+  for (const part of parts) {
+    const at = fold(part).indexOf(marker);
+    if (at >= 0 && !fold(part).startsWith(own)) return part.slice(0, at + marker.length - 1);
+  }
+  return undefined;
+}
+
 /** How this install updates in place (see the header); undefined for a copy inside an app or one without a known updater. */
 async function updateRoute(cli: UpdatedCli, exe: Executable, deps: Pick<CliUpdateDeps, 'finder' | 'platform'>, env: NodeJS.ProcessEnv): Promise<(InstallRoute & { check?: InstallRoute }) | undefined> {
   if (inApp(exe)) return undefined;
@@ -142,15 +169,16 @@ function nameOf(cli: UpdatedCli): string {
 }
 
 /**
- * Logs an outcome with its versions once, and again only when it or a version changes, or after a day; failures always.
- * `quiet`: only remembered – the change line just said it ("Codex updated").
+ * Logs an outcome with its versions once, and again only when it or a version changes, or after a day – a failure too (npm
+ * that cannot be reached all day is one warning, not one every half hour). `quiet`: only remembered – the change line just
+ * said it ("Codex updated").
  */
 function report(cli: UpdatedCli, outcome: CliUpdateOutcome, data: Record<string, unknown>, deps: CliUpdateDeps, watch: CliWatch, quiet = false): void {
   if (outcome === 'unused' || outcome === 'missing' || outcome === 'updated') return; // 'updated' is the change line itself (noticed)
   const now = (deps.now ?? Date.now)();
   const key = JSON.stringify([outcome, data]);
   const last = watch.logged.get(cli);
-  if (outcome !== 'failed' && last && last.key === key && now - last.at < RELOG_MS) return;
+  if (last && last.key === key && now - last.at < RELOG_MS) return;
   watch.logged.set(cli, { key, at: now });
   if (quiet) return;
   if (outcome === 'failed') deps.log.warn(`${nameOf(cli)} update failed`, data);
@@ -202,7 +230,8 @@ async function latestOf(cli: OwnCli, npm: Executable | null, deps: CliUpdateDeps
 /** Claude Code and Codex: in place where that is safe, else Autark's own copy beside it (see the header). */
 async function updateOwnable(cli: OwnCli, deps: CliUpdateDeps, watch: CliWatch, env: NodeJS.ProcessEnv): Promise<CliUpdateOutcome> {
   const platform = deps.platform ?? process.platform;
-  const running = deps.running ?? runningTest(deps.supervisor, platform);
+  const list = deps.processes ?? processes(deps.supervisor, platform);
+  const running = deps.running ?? runningTest(deps.supervisor, platform, list);
   const arch = deps.arch ?? process.arch;
   // No own copy where npm's package brings no program for this PC (Codex has no build for every platform): as without the folder.
   const own: OwnDeps | undefined = deps.programs && ownPrograms(deps.programs, cli, platform, arch).length ? {
@@ -272,8 +301,14 @@ async function updateOwnable(cli: OwnCli, deps: CliUpdateDeps, watch: CliWatch, 
   if (own) {
     await retireOwn(cli, installed, own); // an own copy the PC's caught up with, or an older own one, is no longer chosen
     ownInUse = (await ownVersions(own, cli)).some((one) => !one.retired);
-    const gone = await pruneOwn(cli, own).catch(() => []); // only Autark's own: npm's folders beside a global package stay npm's
-    if (gone.length) deps.log.info(`${nameOf(cli)} old copies removed`, { count: gone.length });
+    // Under the lock: no install of this runtime or another company's runs meanwhile (npm's own leftovers have more guards).
+    const pkg = other ? await npmPackage(other, OWN_PACKAGES[cli], platform, own.programs) : undefined;
+    const works = async () => Boolean(other && await versionOf(cli, other, deps, env));
+    const gone = await lock(async () => [
+      ...await pruneOwn(cli, own).catch(() => []),
+      ...(pkg ? await pruneLeftovers(pkg, OWN_PACKAGES[cli], watch.leftovers, works, { ...own, processes: list }).catch(() => []) : []),
+    ]);
+    if (gone?.length) deps.log.info(`${nameOf(cli)} old copies removed`, { count: gone.length });
   }
   const end = await look(cli, deps, env, other ? { exe: other, version: installed } : undefined);
   changed = noticed(cli, end, deps, watch, own ? ownInUse : undefined) || changed;
@@ -343,7 +378,7 @@ export function keepClisCurrent(deps: CliUpdateDeps & { firstAfterMs?: number; e
     if (stopped) return;
     const timer = setTimeout(() => {
       void updateCli(cli, deps, watch)
-        .catch((error: unknown) => { deps.log.warn(`${nameOf(cli)} update failed`, { why: error instanceof Error ? error.message.slice(0, 200) : 'error' }); return 'failed' as const; })
+        .catch((error: unknown) => { report(cli, 'failed', { why: error instanceof Error ? error.message.slice(0, 200) : 'error' }, deps, watch); return 'failed' as const; })
         .then((outcome) => plan(cli, outcome === 'busy' || outcome === 'unused' ? deps.retryMs ?? RETRY_MS : deps.everyMs ?? (OFTEN.has(cli) ? OFTEN_MS : EVERY_MS)));
     }, ms);
     timer.unref?.();
