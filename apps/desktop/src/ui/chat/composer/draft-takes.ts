@@ -12,6 +12,7 @@ import type { Attachment } from '../../../shared/model/chat.ts';
 import type { MarkedText, TextMarks } from '../../../shared/voice/marks.ts';
 import { putSpan } from '../../../shared/voice/span-text.ts';
 import { bestWords, type BestWords, type TakeSound } from '../../lib/best-words.ts';
+import { otherPeople } from '../../lib/chat-naming.ts';
 import type { TakeFile } from '../../lib/dictation.ts';
 import { spokenFrom } from '../../lib/spoken-from.ts';
 import { conversationMap } from '../../lib/store.ts';
@@ -76,15 +77,18 @@ export function renameTakes(marks: TextMarks | undefined, names: ReadonlyMap<str
   return { ...marks, dictated: marks.dictated.map(({ file, ...span }) => { const name = file && names.get(file); return name ? { ...span, file: name } : span; }) };
 }
 
-/** An agent reads this chat (or the page does not know it yet): between people a dictated text is a text, its sound stays here. */
-const agentReads = (chat: string): boolean => conversationMap.peek().get(chat)?.members.some((member) => member.kind === 'agent') ?? true;
+/** Only agents read this chat besides me (or the page does not know it yet): to another person a dictated text is a text, its sound stays here. */
+function soundGoes(id: string): boolean {
+  const chat = conversationMap.peek().get(id);
+  return !chat || (!otherPeople(chat).length && chat.members.some((member) => member.kind === 'agent'));
+}
 
 /** The recordings that go along with a line whose words carry `marks`: its files, the sound of those no PC has, and each one's name from now on. */
 export function takesToSend(chat: string, marks: TextMarks | undefined): { files: Attachment[]; held?: Record<string, Blob>; names: Map<string, string> } {
   const files: Attachment[] = [];
   const names = new Map<string, string>();
   let held: Record<string, Blob> | undefined;
-  for (const { file: name } of agentReads(chat) ? marks?.dictated ?? [] : []) {
+  for (const { file: name } of soundGoes(chat) ? marks?.dictated ?? [] : []) {
     const take = name === undefined || names.has(name) ? undefined : takes.get(name);
     if (name === undefined || !take) continue;
     const file = take.uploaded ?? take.file;

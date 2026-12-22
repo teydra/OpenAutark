@@ -111,6 +111,7 @@ test('better words: they replace the first ones in the chat\'s field and the tas
   await rpc.call('settings.update', { onboarding: { step: 'done' } });
   await rpc.call('accounts.add', { provider: 'vllm', label: 'Local models', baseUrl: `http://127.0.0.1:${speech.port}/v1` });
   await rpc.call('models.list', { refresh: true });
+  await rpc.call('settings.update', { routing: { stt: 'vllm:whisper-1' } }); // the first words come from the plain service, as on a ChatGPT plan
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
   const chat = await rpc.call('chats.create', { title: 'Parcel', agentIds: [manager.id] });
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);

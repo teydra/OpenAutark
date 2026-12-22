@@ -405,7 +405,7 @@ public final class TodoTest {
         String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
         check(sendTap.contains("captureAtSend()") && sendTap.indexOf("captureAtSend()") < sendTap.indexOf("finishDictation()"));
         check(button.contains("put(company, text, post, page, new ArrayList<>(), choice, wasLocked, to)")
-                && button.contains("put(company, text, new TodoPost(), page, voice, choice, wasLocked, null)")
+                && button.contains("put(company, text, said, page, voice, choice, wasLocked, null)")
                 && button.contains("NoPicture(ShotFail why) { super(why.atSend()); }"));
         check(button.contains("if (!aiTap() && withoutScreenshot.isShown()) submit(true);")
                 && sendTap.contains("omitPage ? post.withoutScreenshot() : null") && sendTap.contains("if (omitPage && explicit == null) return;")

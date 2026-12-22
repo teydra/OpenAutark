@@ -34,6 +34,7 @@ const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
 const { conversations, messagesFor } = await import('../../../src/ui/lib/store.ts');
 const { session } = await import('../../../src/ui/lib/session.ts');
 session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
+rpc.status.value = 'open'; // the PC is there
 
 function stored(conversationId: string, id: string, body: string): Message {
   return { id, conversationId, seq: 1, authorId: 'human', authorKind: 'human', kind: 'text', body, attachments: [], mentions: [], priority: 'normal', state: 'final', silent: false, meta: {}, createdAt: 1 };
@@ -204,11 +205,15 @@ test('a refused line comes back with its takes: no chip in the field, and the ne
   assert.equal((line.marks as TextMarks).dictated![0]!.file, (line.attachments as Array<{ fileId: string }>)[0]!.fileId);
 });
 
-test('between people a dictated text is a text: its recording stays on this device', async () => {
-  conversations.value = [{ id: 'ch_people', members: [{ id: 'human', kind: 'human' }, { id: 'per_1', kind: 'human' }] } as never];
-  type('ch_people', 'Hello,');
-  take('ch_people', 'see you at eight');
-  assert.equal(await send('ch_people'), true);
-  assert.equal(sent.at(-1)!.attachments, undefined);
-  assert.deepEqual((sent.at(-1)!.marks as TextMarks).dictated, [{ start: 7, end: 23 }]);
+test('where another person reads, a dictated text is a text: its recording stays on this device, also beside an agent', async () => {
+  const [me, ben, eva] = [{ memberId: 'human', kind: 'human' }, { memberId: 'per_1', kind: 'human' }, { memberId: 'ag_eva', kind: 'agent' }];
+  conversations.value = [{ id: 'ch_people', members: [me, ben] }, { id: 'ch_mixed', members: [me, ben, eva] }, { id: 'ch_left', members: [me, { ...ben, leftAt: 5 }, eva] }] as never;
+  for (const [id, files] of [['ch_people', 0], ['ch_mixed', 0], ['ch_left', 1]] as const) {
+    type(id, 'Hello,');
+    take(id, 'see you at eight');
+    assert.equal(await send(id), true);
+    assert.equal((sent.at(-1)!.attachments as unknown[] | undefined)?.length ?? 0, files, id);
+    const [span] = (sent.at(-1)!.marks as TextMarks).dictated!;
+    assert.deepEqual([span.start, span.end, !!span.file], [7, 23, files > 0], id);
+  }
 });
