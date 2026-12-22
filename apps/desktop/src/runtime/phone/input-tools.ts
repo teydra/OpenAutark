@@ -25,6 +25,8 @@ import { darkTarget } from './dark.ts';
 const SECRET = { type: 'string', minLength: 10, maxLength: 200, description: 'The secret://… handle of the recording.' };
 /** The wake and the look after it: the lock screen needs a moment before it takes a swipe, then it is looked at every LOOK_MS up to LOCK_WAIT_MS. */
 const WAKE_MS = 600, LOOK_MS = 500, LOCK_WAIT_MS = 5_000;
+/** A phone busy waking up can drop the swipe: once more after this long, on a lock screen that can be read and shows no field. */
+const SWIPE_AGAIN_MS = 2_000;
 /** Before a replay is planned the screen is read every STILL_EVERY_MS until two reads agree, at most STILL_MAX_MS. */
 export const STILL_EVERY_MS = 300, STILL_MAX_MS = 3_000;
 
@@ -154,10 +156,12 @@ export async function enterOnPhone(adb: PhoneDriver, ctx: ToolContext, args: { s
         if (await there()) return undefined;
       }
       const { w, h } = value.screen;
-      await adb.swipe(serial, { x: Math.round(w / 2), y: Math.round(h * 0.8) }, { x: Math.round(w / 2), y: Math.round(h * 0.3) }, 300, step(ctx));
+      const up = () => adb.swipe(serial, { x: Math.round(w / 2), y: Math.round(h * 0.8) }, { x: Math.round(w / 2), y: Math.round(h * 0.3) }, 300, step(ctx));
+      await up();
       for (let waited = 0; waited < LOCK_WAIT_MS; waited += LOOK_MS) {
         await this.pause(LOOK_MS);
         if (await there()) return undefined;
+        if (waited + LOOK_MS === SWIPE_AGAIN_MS && (await this.screen(value).catch(() => undefined))?.readable) await up();
       }
       return undefined; // not seen: it goes to its recorded place, and the answer says so (input-place.ts facts)
     },

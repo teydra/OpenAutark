@@ -111,6 +111,23 @@ for (const [version, view] of [['up to Android 16', LOCK_VIEW], ['of Android 17'
   assert.match(text(out), /The phone is unlocked now\. This time the phone was locked; it was recorded in /, 'what was and what is do not contradict each other');
 });
 
+test('a phone busy waking up drops the swipe: Autark swipes once more, and the pattern waits for its field', async () => {
+  const lockBox: [number, number, number, number] = [140, 1200, 940, 2000];
+  let swipes = 0;
+  const f = setup({
+    record: lockRecording,
+    onWake: (screen) => { screen.interactive = true; screen.nodes = [ROOT]; },
+    onSwipe: (screen) => { if (++swipes === 2) screen.nodes = [ROOT, { index: 1, depth: 1, parent: 0, ...LOCK_VIEW, pkg: 'com.android.systemui', bounds: lockBox }]; },
+  });
+  const { secret } = await recorded(f);
+  Object.assign(f.screen, { interactive: false, locked: true, app: '', nodes: [] });
+  f.calls.length = 0;
+  const out = await f.run('phone.act', { action: 'type', value: secret });
+  assert.deepEqual(f.calls, ['key:wakeup', 'swipe', 'swipe', 'gesture']);
+  assert.deepEqual(f.gestures[0].strokes[0].points, dotsOn(lockBox));
+  assert.match(text(out), /The phone is unlocked now\./);
+});
+
 test('phone.ui_tree reads Android\'s prompt and says how it is answered', async () => {
   const f = setup();
   Object.assign(f.screen, { app: '', biometric: true, nodes: prompt() });
