@@ -1,12 +1,14 @@
 // Owns: the RPC of the security texts (runtime/rpc/handlers/security-mode.ts): security.topics for every session that
 // reads settings, security.saveTopic for the person (owner marked `person`, their secure phone; FX1: never runtime.json's token) – an agent's wf
-// hears in its own words that the texts are the person's – and the person's save is logged with their name.
+// hears in its own words that the texts are the person's – and the person's save is logged with their name; 22.12.2026
+// (task 2.1.91): over the real server a changed text is told to the window and every phone, and a save on an older text is refused.
 // Never: the files themselves (topics.test.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { HandlerTable, scopeDenial, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
+import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { register, SAVE_TOPIC_PERSON_ONLY } from '../../../src/runtime/rpc/handlers/security-mode.ts';
 import { phoneScope } from '../../../src/runtime/devices/phones/scope.ts';
 import { securityTopics } from '../../../src/runtime/security/topics.ts';
@@ -17,7 +19,10 @@ import { readSecurityChanges } from '../../../src/runtime/settings/security-log.
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { mayReceive } from '../../../src/runtime/rpc/scopes.ts';
+import { topicOf } from '../../../src/shared/api/events.ts';
 import { harness } from '../chat/harness.ts';
+import { OWNER, TestClient, rpcFixture, settle } from '../rpc/s1-helpers.ts';
 import { tempDir } from '../store/helpers.ts';
 
 const RESOURCES = path.resolve(import.meta.dirname, '../../../resources');
@@ -93,4 +98,46 @@ test('the person\'s own phone reads every security text in full, the same as the
     assert.equal(topics.text('trust', 'publish'), 'Ask Ada before every post.', 'what agents read');
     assert.ok(topics.text('trust', 'money').startsWith('Money spent is gone'), 'an unsaved topic: the agents get the default the page shows');
   } finally { r.done(); }
+});
+
+// 22.12.2026 (task 2.1.91): a text saved on the phone stayed old on the PC's open page, whose next save wrote over it.
+test('a text saved on one device is told to the window and every phone at once; a save there on the older text is refused with the new one', async (t) => {
+  const f = rpcFixture({ table: createHandlerTable() });
+  t.after(f.cleanup);
+  Object.assign(f.services, { paths: { ...f.paths, resources: RESOURCES } });
+  const window = new TestClient(f.server, OWNER);
+  const phone = new TestClient(f.server, PHONE);
+  const plain = new TestClient(f.server, { kind: 'device', deviceId: 'd2', secure: false }); // reads, does not save
+  const all = [window, phone, plain];
+  for (const client of all) await client.call('events.subscribe', { topics: ['system'] });
+  const money = async (client: TestClient) => (await client.call<TopicText[]>('security.topics', { mode: 'trust' })).find((entry) => entry.topic === 'money')!;
+
+  const before = (await money(window)).text;
+  await phone.call('security.saveTopic', { mode: 'trust', topic: 'money', text: 'Saved on the phone.', base: before });
+  await settle();
+  for (const client of all) assert.deepEqual(client.events('securityTexts.changed').map((frame) => frame.data), [{ mode: 'trust' }], 'the mode only, no text');
+  assert.equal((await money(window)).text, 'Saved on the phone.', 'what the window reads then');
+
+  const stale = await window.request('security.saveTopic', { mode: 'trust', topic: 'money', text: 'Typed in the window.', base: before });
+  assert.equal(stale.error?.code, 'conflict');
+  assert.deepEqual(stale.error?.details, { now: { topic: 'money', text: 'Saved on the phone.', isDefault: false, hasDefault: true } });
+  assert.equal((await money(phone)).text, 'Saved on the phone.', 'nothing written');
+  assert.equal((await window.request('security.saveTopic', { mode: 'trust', topic: 'money', text: 'x', base: 7 })).error?.code, 'bad_request');
+
+  // a linked PC's copy is told once it lies in its place: whoever reads on the event reads the new text
+  let read = '';
+  const topics = securityTopics(f.services);
+  f.bus.on('securityTexts.changed', ({ mode }) => { read = topics.text(mode, 'publish'); });
+  topics.acceptSynced('security/trust/publish.md', 'From my other PC.');
+  mkdirSync(path.join(f.paths.data, 'security', 'trust'), { recursive: true });
+  writeFileSync(path.join(f.paths.data, 'security', 'trust', 'publish.md'), 'From my other PC.\n');
+  await settle();
+  assert.equal(read, 'From my other PC.');
+});
+
+test('securityTexts.changed travels on system; a linked PC, an agent and an employee\'s device do not hear it', () => {
+  assert.equal(topicOf('securityTexts.changed', { mode: 'trust' }), 'system');
+  for (const scope of [
+    { kind: 'peer', deviceId: 'pc2' }, { kind: 'agent', agentId: 'ag_1', runId: 'r' }, { kind: 'person', personId: 'per_2', deviceId: 'd2', tokenId: 't2', secure: true },
+  ] as ClientScope[]) assert.ok(!mayReceive(scope, 'system', 'securityTexts.changed'), scope.kind);
 });

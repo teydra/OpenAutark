@@ -1966,7 +1966,9 @@ given on another PC reaches the PC that holds the request (`client_id` of an app
   line in "# Where I am" (`security/agreements.ts securityLine`), so a changed switch reaches the next turn. Agents edit
   `security/trust/*` in Trust mode (their text: only when the person clearly wants it); everything else there is put back
   when changed on disk outside the app. Critical texts and the mode (and Trust's money switch) need Edit → "Yes, change it"
-  every time.
+  every time. Every change of a text is told as `securityTexts.changed` (its mode, no text), so a page open on another device
+  reads again; a page's save names the text it was written from (`base`) and is refused with the text of now when that
+  changed meanwhile, so no device writes over another's words unseen (22.12.2026, task 2.1.91).
 * **The person** is told apart from an agent's shell by an in-memory person token from main (never on disk); the
   launch token in `runtime.json` gives owner scope without the person-only methods.
 * Honest limits: a shell running as the same Windows user can read any file; Codex reads cannot be limited; PCs on

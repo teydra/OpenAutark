@@ -4,11 +4,13 @@
 // (runtime/security/topics.ts over the shipped resources/security defaults) – each field shows its whole default, an edit
 // saves on leaving the field and reaches what agents read, "Reset to default" brings the default back, and a read that
 // fails says so in one plain line with no field under it – for a member's session, that only the owner sees these texts.
+// 2.1.91 (22.12.2026): a text changed elsewhere – another device, a second window, its file – shows on the open page through
+// securityTexts.changed; typed text is never replaced, and saving it over a text changed meanwhile is the person's decision.
 // Owns: these assertions. Never: the switches (security-model.test.ts), layout (the window test).
 
 import { build, test } from '../../helpers/esbuild-gate.ts';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
@@ -26,8 +28,13 @@ const RESOURCES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 /** The page and what it is made of run as they are; every other module under src/ui is a stub. */
 const REAL = new Set(['settings/SecurityPage.tsx', 'settings/security-fields.tsx', 'settings/security-model.ts', 'settings/controls.tsx']);
 const STUBS: Record<string, string> = {
-  'lib/rpc.ts': `export const rpc = { call: (method, params) => lab.call(method, params), on: () => () => {} };
+  'lib/rpc.ts': `export class RpcError extends Error { constructor(data) { super(data.message); this.data = data; this.code = data.code; } }
+    export const rpc = {
+      call: (method, params) => lab.call(method, params).catch((error) => { throw error.code ? new RpcError({ code: error.code, message: error.message, details: error.details }) : error; }),
+      on: (event, listener) => lab.on(event, listener),
+    };
     export const errorText = (cause) => cause instanceof Error ? cause.message : String(cause?.message ?? cause);`,
+  'lib/toasts.ts': 'export const toastError = (error, title) => { lab.toasts.push(title + ": " + error.message); }; export const pushToast = () => undefined;',
   'lib/store.ts': 'export const settings = { get value() { return lab.settings; } }; export const updateSettings = async () => undefined;',
   'lib/session.ts': `export const can = (method) => lab.can(method); export const canEditOwnerSettings = () => lab.can('security.saveTopic');
     export const settingsLockNote = () => "";`,
@@ -97,10 +104,23 @@ function app(mode: SecurityMode, options: { refuse?: string; member?: boolean } 
   const kv: LogKv = { get: <T>(ns: string, key: string) => store.get(`${ns}/${key}`) as T | undefined, set: (ns, key, value) => { store.set(`${ns}/${key}`, value); } };
   const settings = { profile: { name: 'Ada', company: 'Teydra' }, security: securityDefaults(mode) } as unknown as Settings;
   const silent = { debug() {}, info() {}, warn() {}, error() {} } as never;
-  const topics = new SecurityTopics({ dataDir: temp.dir, resourcesDir: RESOURCES, settings: { get: () => settings }, kv, clock: clock(), log: silent });
+  const listeners = new Map<string, Set<(data: unknown) => void>>();
+  const wire = { cut: false }; // cut: an event does not arrive (a phone asleep, a save in the same moment)
+  const topics = new SecurityTopics({
+    dataDir: temp.dir, resourcesDir: RESOURCES, settings: { get: () => settings }, kv, clock: clock(), log: silent,
+    // as securityTopics() puts it on the bus
+    onChange: (changed) => { if (!wire.cut) for (const listener of listeners.get('securityTexts.changed') ?? []) listener({ mode: changed }); },
+  });
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+  const toasts: string[] = [];
   const lab = {
     settings,
+    toasts,
+    on: (event: string, listener: (data: unknown) => void) => {
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event)!.add(listener);
+      return () => { listeners.get(event)!.delete(listener); };
+    },
     can: (method: string) => !(options.member && ['security.topics', 'security.saveTopic'].includes(method)),
     call: async (method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
@@ -108,11 +128,12 @@ function app(mode: SecurityMode, options: { refuse?: string; member?: boolean } 
         if (options.refuse) throw new Error(options.refuse);
         return topics.list(params.mode as SecurityMode);
       }
-      if (method === 'security.saveTopic') return topics.save(params.mode as SecurityMode, params.topic as SecurityTopic, params.text as string | null, { kind: 'person', name: 'Ada' });
+      if (method === 'security.saveTopic') return topics.save(params.mode as SecurityMode, params.topic as SecurityTopic, params.text as string | null, { kind: 'person', name: 'Ada' }, params.base as string | undefined);
       return [];
     },
   };
-  const context = vm.createContext({ lab, document: tinyDocument, setTimeout, clearTimeout, queueMicrotask, console, navigator: {} });
+  const doc = { ...tinyDocument, activeElement: null as Node | null };
+  const context = vm.createContext({ lab, document: doc, setTimeout, clearTimeout, queueMicrotask, console, navigator: {} });
   vm.runInContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   const { page } = context as unknown as { page: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
   const root = new Node('main');
@@ -121,8 +142,33 @@ function app(mode: SecurityMode, options: { refuse?: string; member?: boolean } 
   const value = (field: Node) => String((field as unknown as { value?: string }).value ?? field.attributes.value ?? '');
   const field = (topic: SecurityTopic) => fields()[ORDER[mode].indexOf(topic)]!;
   const seen = () => `${fields().length} fields [${fields().map((area) => value(area).slice(0, 24)).join(' | ')}] ${root.textContent.slice(0, 400)}`;
-  return { root, topics, calls, fields, value, field, seen, file: (topic: string) => path.join(temp.dir, 'security', mode, `${topic}.md`), done: () => { page.render(null, root); temp.cleanup(); } };
+  const box = (topic: SecurityTopic): Node => { // the topic's box, whose focus leaving saves (security-fields.tsx TopicField)
+    let at: Node | null = field(topic);
+    while (at && !/(^|\s)sec-topic(\s|$)/.test(at.attributes.class ?? '')) at = at.parentNode;
+    assert.ok(at, `the box of ${topic}`);
+    return at;
+  };
+  return {
+    root, topics, calls, toasts, wire, fields, value, field, box, seen,
+    file: (topic: string) => path.join(temp.dir, 'security', mode, `${topic}.md`),
+    /** The person clicks into a field, types (it then holds `text`), leaves it. */
+    enter: (topic: SecurityTopic) => { doc.activeElement = field(topic); },
+    type: async (topic: SecurityTopic, text: string) => {
+      doc.activeElement = field(topic);
+      field(topic).fire('Input', { currentTarget: { value: text } });
+      await until('the field holds what was typed', () => value(field(topic)) === text, seen);
+    },
+    leave: (topic: SecurityTopic) => { doc.activeElement = null; box(topic).fire('focusout', { relatedTarget: null }); },
+    button: (topic: SecurityTopic, label: string) => box(topic).all('button').find((button) => button.textContent === label),
+    /** Another device's save of the same company's text (null: its reset). */
+    elsewhere: (topic: SecurityTopic, text: string | null) => { topics.save(mode, topic, text, { kind: 'phone', name: 'Ada' }); },
+    saves: () => calls.filter((call) => call.method === 'security.saveTopic').length,
+    done: () => { page.render(null, root); temp.cleanup(); },
+  };
 }
+
+/** Long enough for a read or a save of this page to have come and gone. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
 
 for (const mode of ['trust', 'secure'] as const) {
   test(`${mode}: every text field shows its whole default, editable, and a text with a default is never an "(optional)" note`, async () => {
@@ -173,16 +219,11 @@ test('an edit saves on leaving the field and is what agents read; "Reset to defa
   const shown = app('trust');
   try {
     await until('the texts are read', () => shown.value(shown.field('publish')) === shipped('trust', 'publish') && shipped('trust', 'publish') !== '', shown.seen);
-    const area = shown.field('publish');
-    area.fire('Input', { currentTarget: { value: 'Ask Ada before every post.' } });
-    await until('the field holds what was typed', () => shown.value(shown.field('publish')) === 'Ask Ada before every post.', shown.seen);
-    let box: Node | null = area; // the topic's box, whose focus leaving saves (security-fields.tsx TopicField)
-    while (box && !/(^|\s)sec-topic(\s|$)/.test(box.attributes.class ?? '')) box = box.parentNode;
-    assert.ok(box, 'the topic box');
-    box.fire('focusout', { relatedTarget: null });
+    await shown.type('publish', 'Ask Ada before every post.');
+    shown.leave('publish');
     await until('saved', () => existsSync(shown.file('publish')), shown.seen);
     const saves = shown.calls.filter((call) => call.method === 'security.saveTopic').map((call) => call.params);
-    assert.deepEqual(JSON.parse(JSON.stringify(saves)), [{ mode: 'trust', topic: 'publish', text: 'Ask Ada before every post.' }]); // the page's objects come from the vm's realm
+    assert.deepEqual(JSON.parse(JSON.stringify(saves)), [{ mode: 'trust', topic: 'publish', text: 'Ask Ada before every post.', base: shipped('trust', 'publish') }]); // the page's objects come from the vm's realm
     assert.equal(shown.topics.text('trust', 'publish'), 'Ask Ada before every post.', 'what agents read');
     await until('the field shows the saved text', () => shown.value(shown.field('publish')) === 'Ask Ada before every post.');
 
@@ -193,5 +234,87 @@ test('an edit saves on leaving the field and is what agents read; "Reset to defa
     await until('the default shows again', () => shown.value(shown.field('publish')) === shipped('trust', 'publish'));
     assert.equal(shown.topics.text('trust', 'publish'), shipped('trust', 'publish'));
     assert.equal(reset(), undefined, 'no reset while the default stands');
+  } finally { shown.done(); }
+});
+
+test('a text saved, reset or edited in its file elsewhere shows on the open page, also in a field the person only clicked into', async () => {
+  const shown = app('trust');
+  try {
+    await until('the texts are read', () => shown.value(shown.field('publish')) === shipped('trust', 'publish'), shown.seen);
+    shown.elsewhere('publish', 'Post on Fridays only.');
+    await until('the other device\'s text shows', () => shown.value(shown.field('publish')) === 'Post on Fridays only.', shown.seen);
+    shown.elsewhere('publish', null);
+    await until('its reset shows', () => shown.value(shown.field('publish')) === shipped('trust', 'publish'), shown.seen);
+    shown.elsewhere('publish', 'Post on Fridays only.');
+    writeFileSync(shown.file('publish'), 'Post on Mondays only.\n'); // an agent or an editor; the data folder's watcher calls reconcile
+    shown.topics.reconcile();
+    await until('the edited file shows', () => shown.value(shown.field('publish')) === 'Post on Mondays only.', shown.seen);
+
+    shown.enter('publish');
+    shown.elsewhere('publish', 'Post on Sundays only.');
+    await until('a field nothing was typed in follows too', () => shown.value(shown.field('publish')) === 'Post on Sundays only.', shown.seen);
+    shown.leave('publish');
+    await settle();
+    assert.equal(shown.saves(), 0, 'leaving it writes nothing back');
+    assert.equal(shown.topics.text('trust', 'publish'), 'Post on Sundays only.');
+  } finally { shown.done(); }
+});
+
+for (const heard of [true, false]) {
+  test(`a text changed elsewhere while the person types (${heard ? 'the page hears of it' : 'the event is lost'}): the typed text stays, saving it does not overwrite the other one, the person decides`, async () => {
+    const shown = app('trust');
+    const NOTE = 'This text was changed elsewhere meanwhile';
+    try {
+      await until('the texts are read', () => shown.value(shown.field('publish')) === shipped('trust', 'publish'), shown.seen);
+      shown.wire.cut = !heard;
+      await shown.type('publish', 'Mine.');
+      shown.elsewhere('publish', 'Theirs.');
+      await settle();
+      assert.equal(shown.value(shown.field('publish')), 'Mine.', 'never replaced under the person\'s fingers');
+
+      shown.leave('publish');
+      await until('the save came', () => shown.saves() === 1);
+      await settle();
+      assert.equal(shown.topics.text('trust', 'publish'), 'Theirs.', 'the other device\'s text is not overwritten');
+      assert.equal(shown.value(shown.field('publish')), 'Mine.', 'and the typed one is still there');
+      await until('the field says so', () => shown.box('publish').textContent.includes(NOTE), shown.seen);
+      assert.deepEqual(shown.toasts, [], 'said at the field, not as a failure');
+
+      shown.enter('publish'); // looks into it again and leaves: still nobody's decision
+      shown.leave('publish');
+      await settle();
+      assert.equal(shown.topics.text('trust', 'publish'), 'Theirs.');
+
+      if (heard) {
+        shown.button('publish', 'Save mine')!.fire('Click');
+        await until('the person\'s own text is saved', () => shown.topics.text('trust', 'publish') === 'Mine.', shown.seen);
+      } else {
+        shown.button('publish', 'Use the new text')!.fire('Click');
+        await until('the other text stands in the field', () => shown.value(shown.field('publish')) === 'Theirs.', shown.seen);
+        shown.leave('publish');
+        await settle();
+        assert.equal(shown.topics.text('trust', 'publish'), 'Theirs.');
+      }
+      await until('the note goes', () => !shown.box('publish').textContent.includes(NOTE), shown.seen);
+      assert.equal(shown.value(shown.field('publish')), shown.topics.text('trust', 'publish'));
+    } finally { shown.done(); }
+  });
+}
+
+test('"Reset to default" on a page that missed a change does not remove the newer text; the field shows it first', async () => {
+  const shown = app('trust');
+  try {
+    await until('the texts are read', () => shown.value(shown.field('publish')) === shipped('trust', 'publish'), shown.seen);
+    shown.elsewhere('publish', 'First.');
+    await until('the text shows', () => shown.value(shown.field('publish')) === 'First.', shown.seen);
+    shown.wire.cut = true;
+    shown.elsewhere('publish', 'Second.');
+    shown.button('publish', 'Reset to default')!.fire('Click');
+    await until('the field shows the newer text', () => shown.value(shown.field('publish')) === 'Second.', shown.seen);
+    assert.equal(shown.topics.text('trust', 'publish'), 'Second.');
+    assert.equal(shown.toasts.length, 1, 'the person hears why');
+    await settle();
+    shown.button('publish', 'Reset to default')!.fire('Click');
+    await until('the second click resets the text that is shown', () => shown.topics.text('trust', 'publish') === shipped('trust', 'publish'), shown.seen);
   } finally { shown.done(); }
 });
