@@ -20,7 +20,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { forgetRemoved, rememberRemoved, removedKeys, storedKey } from '../../remote/company-keys.ts';
 import { FOLLOW_FILE } from '../../remote/profile-pc.ts';
-import { profileEntries, createForProfile, joinProfile, saveProfile } from '../../root/profiles.ts';
+import { profileEntries, createForProfile, joinProfile, localProfile, saveProfile } from '../../root/profiles.ts';
 import '../../../shared/model/companies.ts'; // the method shapes (module augmentation)
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isCompanyId, isCompanyStart, type CompanyEntry } from '../../../shared/model/companies.ts';
@@ -63,17 +63,19 @@ export function register(table: HandlerTable): void {
   const desktop = (ctx: HandlerContext) => ctx.scope.kind === 'owner' && ctx.scope.desktop;
   table.add('profiles.save', { agent: 'person-secure', secure: true, params: {
     type: 'object',
-    description: 'Renames the profile this company belongs to on this PC, or changes its picture, in all its companies. From an agent only in Trust AI mode, when the person asked for it.',
+    description: 'Renames the profile this company belongs to on this PC, or changes its picture, in all its companies; what is left out stays. From an agent only in Trust AI mode, when the person asked for it.',
     properties: {
       name: { type: 'string', maxLength: 120 }, photo: { type: ['string', 'null'], maxLength: 48000 },
       photoOf: { type: 'string', pattern: '^[0-9a-f]{64}$', description: 'The file of profile.avatarFileId the photo was made from.' },
-    }, required: ['name'], additionalProperties: false,
+    }, additionalProperties: false,
   } }, (params, ctx) => {
     if (!atThisPc(ctx)) throw new WorkforceError('forbidden', 'Edit profiles on the PC.');
+    const { app } = ctx.services.host;
+    const name = params.name ?? localProfile(app)?.name ?? ''; // 22.12.2026: a picture alone keeps the name in force
     // A thumbnail of a picture that is no longer this company's (a slow window) does not replace the current one's.
     const stale = params.photoOf !== undefined && params.photoOf !== ctx.services.settings.get().profile?.avatarFileId;
-    const saved = stale ? saveProfile(ctx.services.host.app, params.name) : saveProfile(ctx.services.host.app, params.name, params.photo, params.photoOf);
-    ctx.services.settings.update({ profile: { name: saved.name } });
+    const saved = stale ? saveProfile(app, name) : saveProfile(app, name, params.photo, params.photoOf);
+    if (params.name !== undefined) ctx.services.settings.update({ profile: { name: saved.name } });
     return saved;
   });
   table.add('profiles.join', { agent: 'person-secure', secure: true, params: {

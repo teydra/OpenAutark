@@ -16,7 +16,7 @@ import {
   changedAgents, elapsedText, groupCounts, groupDone, groupForCall, isLiveGroup,
   partLabel, partOf, runGroups, splitDuration, splitIconKind, splitModelText, splitRunKeys, tokensText,
 } from '../../../src/ui/splits/split-text.ts';
-import { applyGroup, applyGroups, findSplit, groupsOfRun, loadSplits, splitGroups } from '../../../src/ui/splits/split-model.ts';
+import { applyGroup, applyGroups, findSplit, groupsOfRun, loadSplits, splitGroups, wireSplits } from '../../../src/ui/splits/split-model.ts';
 import { liveStatus } from '../../../src/ui/chat/live-text.ts';
 import { formatRoute, parseRoute } from '../../../src/ui/lib/router.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
@@ -177,6 +177,33 @@ test('the store: groups by id, a split with its group, a parent run\'s groups; r
   assert.deepEqual(await loadSplits({ agentId: 'ag_mira' }), [], 'an error reads as nothing');
 });
 
+test('a part that ends while its agent\'s groups are being read is read once more, after that read', async (t) => {
+  const [oldSession, oldActivity, oldCall] = [session.value, activity.value, (rpc as unknown as { call: unknown }).call];
+  t.after(() => { session.value = oldSession; activity.value = oldActivity; (rpc as unknown as { call: unknown }).call = oldCall; });
+  session.value = { kind: 'owner', allowedMethods: [], capabilities: [] } as unknown as SessionInfo;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const answers: Array<(list: SplitGroupView[]) => void> = [];
+  (rpc as unknown as { call: unknown }).call = () => new Promise<SplitGroupView[]>((resolve) => { answers.push(resolve); });
+  const settle = () => new Promise<void>((resolve) => { setImmediate(resolve); });
+  splitGroups.value = new Map();
+  activity.value = [];
+  wireSplits();
+
+  activity.value = [splitEntry('run_s1', 'sg_1', 1), splitEntry('run_s2', 'sg_1', 2)];
+  t.mock.timers.tick(250);
+  assert.equal(answers.length, 1, 'the parts started: one read');
+  activity.value = [splitEntry('run_s1', 'sg_1', 1)];
+  t.mock.timers.tick(250);
+  assert.equal(answers.length, 1, 'never two reads of one agent side by side');
+  answers[0]!([group('sg_1', { splits: [split(1, 'running'), split(2, 'running')] })]); // answered before #2 ended
+  await settle();
+  assert.equal(answers.length, 2, 'the change came after that read began: read again');
+  answers[1]!([group('sg_1', { splits: [split(1, 'running'), split(2, 'done')] })]);
+  await settle();
+  assert.equal(findSplit('sp_2')?.split.status, 'done');
+  assert.equal(answers.length, 2, 'and no further read');
+});
+
 test('the split route: #/team/<agentId>/split/<splitId>', () => {
   assert.deepEqual(parseRoute('#/team/ag_mira/split/sp_3'), { view: 'team', agentId: 'ag_mira', splitId: 'sp_3' });
   assert.equal(formatRoute({ view: 'team', agentId: 'ag_mira', splitId: 'sp_3' }), '#/team/ag_mira/split/sp_3');
@@ -190,6 +217,8 @@ const read = (file: string) => readFileSync(path.join(ui, file), 'utf8');
 test('wiring and fixed boxes: the step; no Ultra cell (B-083)', () => {
   assert.match(read('team/run-steps.tsx'), /entry\.call\.name === SPLIT_TOOL && entry\.result\?\.data\.ok !== false\) return <SplitStep /, 'a refused split call stays an ordinary line');
   assert.match(read('lib/store-events.ts'), /wireSplits\(\);/);
+  // 22.12.2026: a known group was not read as the live bar opened, so a part that had ended could stay "running" there.
+  assert.match(read('splits/SplitRows.tsx'), /function SplitGroupRows[^]*?useEffect\(\(\) => watchSplits\(\{ groupId: props\.groupId \}\), \[props\.groupId\]\);/);
   // B-083 (owner 08.11.2026: "Die soll es einfach selbst erkennen"): the composer has no Ultra switch – the agent splits
   // itself when it pays; an older message that carried the hint still shows its marker.
   assert.doesNotMatch(read('chat/Composer.tsx'), /UltraCell|ultraOffered/, 'no Ultra cell in the composer');
