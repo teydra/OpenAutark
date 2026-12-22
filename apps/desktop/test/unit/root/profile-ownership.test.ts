@@ -573,7 +573,7 @@ type Accounts = ReturnType<typeof accountsOf>;
 /** What sync runs on in company `n`. */
 const servicesOf = (p: ReturnType<typeof pc>, n: number, h: Accounts) => {
   const quiet = () => {};
-  return { accounts: h.service, db: h.db, bus: h.bus, paths: { accounts: p.logins }, host: { app: p.company(n) }, log: { debug: quiet, info: quiet, warn: quiet, error: quiet } } as never;
+  return { accounts: h.service, db: h.db, bus: h.bus, clock: { now: () => 1 }, paths: { accounts: p.logins }, host: { app: p.company(n) }, log: { debug: quiet, info: quiet, warn: quiet, error: quiet } } as never;
 };
 /** A sign-in of account `id` arrives in company `n` from a linked PC. */
 const arrive = (p: ReturnType<typeof pc>, n: number, h: Accounts, id: string, provider: string, name: string, json: unknown, at = 1893456000000) =>

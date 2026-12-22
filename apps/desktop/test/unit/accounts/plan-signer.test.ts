@@ -23,7 +23,6 @@ const login = (refresh: string) => JSON.stringify({ claudeAiOauth: { accessToken
 /** One person's PC with two companies, `work` (where plans are made or arrive) and `side` (which looks for offers). */
 function pc(t: { after(fn: () => void): void }) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'plan-signer-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
   const work = path.join(root, 'first');
   const side = path.join(root, 'company-2');
   const companies = { dir: root, first: work };
@@ -34,14 +33,15 @@ function pc(t: { after(fn: () => void): void }) {
   }
   const db = new Db(path.join(work, 'workforce.db'));
   migrate(db);
-  t.after(() => db.close());
+  t.after(() => { db.close(); rmSync(root, { recursive: true, force: true }); }); // Windows removes no folder with an open database
+  let number = 0;
   const app = { dataDir: work, companies };
   const accounts = profileLogins(app)!;
   return {
     db, app,
     /** Another user's (or this person's own) device in the list of `work`. */
     device: (id: string, user: number, { self = 0, removed = null as number | null, kind = 'pc' } = {}) =>
-      db.run('INSERT INTO devices (id, name, kind, role, fingerprint, public_key, status, self, paired_at, revoked_at, n, user_n) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [id, id, kind, 'peer', `fp-${id}`, `key-${id}`, 'offline', self, 1, removed, user * 10 + self, user]),
+      db.run('INSERT INTO devices (id, name, kind, role, fingerprint, public_key, status, self, paired_at, revoked_at, n, user_n) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [id, id, kind, 'peer', `fp-${id}`, `key-${id}`, 'offline', self, 1, removed, ++number, user]),
     /** A plan of `work`: signed in here, or `synced` – it came from a linked PC. */
     plan: (id: string, synced = false) => {
       const home = claimHome(app, accounts, 'claude', id, synced);
