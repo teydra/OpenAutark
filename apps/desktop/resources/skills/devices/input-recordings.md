@@ -12,9 +12,8 @@ takes taps, a signature drawn with a finger. The person makes it once on their o
 - Use it when a step needs such input again and again. Text goes with `secrets.save` and `phone.act` `type`, a 2FA code with a
   stored TOTP key. Drawing a pattern myself with `phone.act` `swipe` from what I saw is wrong: then I know it.
 - Recording: I ask the person once, then call `phone.record_input {name, description}`. The phone shows a small red bar
-  in English (they can drag it up or down). It records nothing until they tap Start when the code is in front of
-  them; then they enter it and tap Save (Pause holds the recording until Resume, "Try again" goes back to Start, ✕
-  cancels). Their touches work normally while it records: buttons, scrolling and the keypad answer as usual. They have
+  in English. It records nothing until they tap Start when the code is in front of them; then they enter it and tap
+  Save (Pause holds the recording until Resume, "Try again" goes back to Start, ✕ cancels). Their touches work normally while it records: buttons, scrolling and the keypad answer as usual. They have
   90 s to tap Start and a fresh 90 s from Start to tap Save (180 s in all). For an unlock pattern or PIN I ask them to lock the phone first: it
   is entered on the lock screen, and the bar shows over it. I also ask them to unlock with the pattern or PIN alone while
   it records: no finger on the fingerprint sensor, and not looking at the phone for face unlock. There the bar has no "Try again". A wrong pattern, or a wrong PIN sent with the
