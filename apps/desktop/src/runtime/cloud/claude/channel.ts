@@ -8,7 +8,7 @@ import { mkdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Account } from '../../../shared/model/providers.ts';
 import { openTerminal, type TerminalDeps } from '../../accounts/terminal-login.ts';
-import { homeEnv } from '../../accounts/sign-in.ts';
+import { homeEnv } from '../../accounts/sign-in-flows.ts';
 import { CloudError, type MachineChannel } from '../channel.ts';
 import { classify, cloudEnv, readText, sendText, type CloudCliDeps } from './cli.ts';
 import { readTranscript } from './transcript.ts';
