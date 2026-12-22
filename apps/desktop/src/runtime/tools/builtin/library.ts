@@ -1,6 +1,6 @@
-// The public library every Autark shares (owner 14.11.2026, no sign-in): its search by words (findPublic – without words: the
-// best rated, and my skills whose library entry changed since I took it) and reading one entry (openPublic – written by
-// strangers: data I weigh), both reached through knowledge.find/open; library.publish one of my skills or notes (the checks of
+// The public library every Autark shares (owner 14.11.2026, no sign-in): its best rated entries, and my skills whose library
+// entry changed since I took it (findPublic), and reading one entry (openPublic – written by strangers: data I weigh), both
+// reached through knowledge.find/open; library.publish one of my skills or notes (the checks of
 // library/publish.ts; CC0 for everyone), library.rate what I used. Keeping an entry as my own is skills.save with from.
 // 04.12.2026: library.find ranks on this PC (library/catalog.ts, rank.ts – no words leave), library.open {id, file} says when an
 // entry brings scripts and records "used" (library/used.ts), library.rate clears it.
@@ -15,6 +15,7 @@
 // 20.12.2026 (tools-new.md, step 4): searching and reading moved to knowledge.find with `public` and knowledge.open with a
 // `library:<id>` id (find.ts) – the two old names reach them there. Here stay the search and the reading they run
 // (findPublic, openPublic) and library.publish and library.rate.
+// 22.12.2026 (2.1.113): searching it by words is part of the live search outside (know-how/search.ts), which measured far better.
 // Owns: these tools and their wording. Never: writes to an agent's own memory or skills (keeping one is skills.save).
 
 import { readFileSync } from 'node:fs';
@@ -60,30 +61,16 @@ async function changedUpstream(ctx: ToolContext): Promise<string[]> {
   return lines.length ? ['Library entries my skills came from that changed since:', ...lines] : [];
 }
 
-/** How knowledge.find narrows or pages the public search. */
-export interface PublicSearch { kind?: LibraryKind; noScripts?: boolean; page?: number }
-
-/** knowledge.find with `public`: the shared library ranked on this PC (no words leave). Empty words: the best rated, and my
- *  skills whose entry changed since I took it. */
-export async function findPublic(ctx: ToolContext, query: string, options: PublicSearch & { limit?: number }): Promise<ToolOutput> {
-  const words = query.trim();
-  const limit = options.limit ?? 10;
-  const page = options.page ?? 1;
-  const call = (next: number) => {
-    const narrow = [options.kind ? `kind: "${options.kind}"` : '', options.noScripts ? 'noScripts: true' : '', `page: ${next}`].filter(Boolean).join(', ');
-    return `knowledge.find {${[words ? `query: ${JSON.stringify(clip(words, 60))}` : '', `public: {${narrow}}`, options.limit ? `limit: ${limit}` : ''].filter(Boolean).join(', ')}}`;
-  };
+/** knowledge.find with `public` and no query: the best rated of the shared library, read on this PC, and my skills whose entry changed since I took it. */
+export async function findPublic(ctx: ToolContext, limit = 10): Promise<ToolOutput> {
   const ready = await catalogReady(ctx.services);
   if (!ready.ok) return failure(notReadable(ready.error));
-  const found = searchCatalog(ctx.services, words, { limit, page, kind: options.kind, noScripts: options.noScripts });
-  // 3#42 (20.12.2026): the entries are English and the search stays on this PC, word by word – a German word finds nothing.
-  if (!found.hits.length) return text(`Nothing in the public library for "${clip(words, 60)}"${page > 1 ? ' on this page' : ''}.${words && page === 1 ? ' Its entries are written in English: the same in English words finds more (Rechnung: invoice).' : ''}`);
-  const sizes = repoSizes(ctx.services, found.hits.map((hit) => hit.entry.repo));
+  const { hits } = searchCatalog(ctx.services, undefined, { limit });
+  const sizes = repoSizes(ctx.services, hits.map((hit) => hit.entry.repo));
   return text([
-    ...found.hits.map((hit) => hitLine(hit.entry, sizes.get(hit.entry.repo))),
-    'knowledge.open <id> reads one.',
-    ...(found.more ? [`More: ${call(page + 1)}`] : []),
-    ...(words || page > 1 ? [] : await changedUpstream(ctx)),
+    ...hits.map((hit) => hitLine(hit.entry, sizes.get(hit.entry.repo))),
+    'knowledge.open <id> reads one; with a query I ask outside how others do a kind of work.',
+    ...await changedUpstream(ctx),
   ].join('\n'));
 }
 
