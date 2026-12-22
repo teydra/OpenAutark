@@ -1,7 +1,8 @@
 // Native caption geometry, then left/right/both/absent caption fixtures in the real renderer; with the browser open at
 // its default width (and in a narrower wide window) its tab strip is its first line under the row – no room for three
 // titled tabs beside the caption controls –, on a wide pane it lies in the row, clear of the caption and the frame's
-// cells, and the chat's cells stay left of the pane.
+// cells, and the chat's cells stay left of the pane. No control of the top row lies in the area that moves the window
+// (1.1.30: on the Mac that area swallowed the bubble's icon).
 // Owns: one-row headers and control clearance across desktop/compact/PWA layouts.
 // Never: touches the person's profile or claims to emulate native macOS/Linux button rendering.
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
@@ -78,12 +79,34 @@ test('caption edges share the existing header row', { timeout: 180_000 }, async 
         const b = el.getBoundingClientRect();
         return b.left < l - 0.5 || b.right > innerWidth - r + 0.5;
       }).map((el) => ({ label: el.getAttribute('aria-label') ?? el.textContent, x: el.getBoundingClientRect().x, right: el.getBoundingClientRect().right }));
-      return { boxes, under, width: innerWidth, overflow: document.documentElement.scrollWidth > innerWidth };
+      // Electron's window area: every box that has app-region, in document order, a pseudo-element after its element's
+      // children; the last one over a point decides, whatever z-index says.
+      const regions = [];
+      const add = (style, x, y, w, h) => {
+        const kind = style.getPropertyValue('app-region') || style.getPropertyValue('-webkit-app-region');
+        if ((kind === 'drag' || kind === 'no-drag') && w > 0 && h > 0) regions.push({ drag: kind === 'drag', x, y, right: x + w, bottom: y + h });
+      };
+      const walk = (el) => {
+        const style = getComputedStyle(el), box = el.getBoundingClientRect();
+        if (style.display === 'none') return;
+        if (style.visibility !== 'hidden') add(style, box.x, box.y, box.width, box.height);
+        for (const child of el.children) walk(child);
+        const after = getComputedStyle(el, '::after');
+        if (after.content !== 'none' && after.position === 'absolute') add(after, box.x + parseFloat(after.left), box.y + parseFloat(after.top), parseFloat(after.width), parseFloat(after.height));
+      };
+      walk(document.body);
+      const swallowed = buttons.filter((el) => el.matches('button, a[href], input')).filter((el) => {
+        const b = el.getBoundingClientRect(), x = b.x + b.width / 2, y = b.y + b.height / 2;
+        return regions.filter((one) => x >= one.x && x < one.right && y >= one.y && y < one.bottom).at(-1)?.drag;
+      }).map((el) => el.getAttribute('aria-label') ?? el.className);
+      return { boxes, under, swallowed, regions: regions.length, width: innerWidth, overflow: document.documentElement.scrollWidth > innerWidth };
     }, [left, right]);
     assert.ok(state.boxes.length > 0, `${where}: top header exists`);
     assert.ok(state.boxes.every((b) => b.y === 0 && b.height === 48), `${where}: one row at the top: ${JSON.stringify(state.boxes)}`);
     assert.ok(state.boxes.every((b) => b.titleWidth > 0 && b.titleLeft >= left && b.titleRight <= state.width - right), `${where}: title fits the usable row: ${JSON.stringify(state.boxes)}`);
     assert.deepEqual(state.under, [], `${where}: no control under caption edges`);
+    assert.ok(state.regions > 0, `${where}: the window can be moved`);
+    assert.deepEqual(state.swallowed, [], `${where}: no control in the area that moves the window`);
     assert.equal(state.overflow, false, `${where}: no horizontal page scroll`);
   };
   await size(1280, 800);
