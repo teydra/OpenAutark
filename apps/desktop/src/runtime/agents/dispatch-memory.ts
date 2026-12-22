@@ -60,7 +60,8 @@ export const BUSY_MAX_MS = 4 * 60_000;
 export const CRITICAL_BYTES = 1024 * MIB;
 /**
  * The mark for RAM where the commit is known: nothing dies of little RAM there, Windows pages idle programs out. 22.12.2026, 50 min
- * measured on a 12 GB PC: with 0.5–1 GiB free the taskbar answered within 25 ms in 95 of 100 seconds, with 1–2 GiB within 14 ms.
+ * measured on a 12 GB PC: with 0.5–1 GiB free the taskbar answered within 25 ms in 95 of 100 seconds, with 1–2 GiB within 14–17
+ * ms. The slowest of 100 took 51–97 ms above this mark and 84–254 ms below it.
  */
 export const CRITICAL_RAM_BESIDE_COMMIT = 512 * MIB;
 /** Memory is low, not critical, below this many times those marks: from there on a part has to fit into the budget. */
