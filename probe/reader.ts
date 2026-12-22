@@ -1,0 +1,239 @@
+// THROWAWAY: the real hearing and the real reading for the emulator run of task 2.1.169. It runs on the PC that holds the ChatGPT
+// login, because the runner has none: the shipped request code, the login read from its own file for each request, and the answer
+// back – never the login. The tunnel's address stands in a public branch, so everybody may knock: only a job of this repository, on
+// this branch, in this workflow gets in, shown by the token GitHub signs for it (OIDC), checked before a byte of the body is read.
+// Two shapes and nothing else: /hear takes a short WAV, /read takes a ReadingAsk; what the model is told is built here.
+//
+//   node probe/reader.ts --audience <word> --ref refs/heads/ci/hey-understands-1 [--port 8130] [--home ~/.codex] [--hours 5]
+//
+// Its log says what kind of request came, how long it took and why one was refused: no words, no token, no account.
+import http from 'node:http';
+import path from 'node:path';
+import { homedir } from 'node:os';
+import { createPublicKey, verify, type JsonWebKey } from 'node:crypto';
+import { leanBody, leanRead, LEAN_URL } from '../apps/desktop/src/runtime/engines/lean-codex.ts';
+import { readLoginToken } from '../apps/desktop/src/runtime/calls/voice/login-token.ts';
+import { READING_SCHEMA, READING_SYSTEM, readingInput, readingOf, type ReadingAsk, type SpokenPlace, type SpokenReading } from '../apps/desktop/src/runtime/calls/spoken-reading.ts';
+import { endpointHeard } from '../apps/desktop/src/runtime/voice/transcribe-endpoint.ts';
+import { PLAN_TRANSCRIBE_URL, tokenExpiry } from '../apps/desktop/src/runtime/voice/plan-transcribe.ts';
+import { serviceLanguage } from '../apps/desktop/src/runtime/voice/local/service.ts';
+import type { ModelInfo } from '../apps/desktop/src/shared/model/providers.ts';
+
+export const ISSUER = 'https://token.actions.githubusercontent.com';
+export const REPOSITORY = 'teydra/OpenAutark';
+export const WORKFLOW = '.github/workflows/hey-spoken.yml';
+const ZONE = 'Europe/Vienna';
+
+// ---------------------------------------------------------------- who may ask
+export type Keys = (kid: string) => Promise<JsonWebKey | undefined>;
+export interface Rules { audience: string; ref: string; keys: Keys; now?: () => number }
+
+/** Why this Authorization header is refused; undefined when it is a token of our own job. */
+export async function refusal(header: string | undefined, rules: Rules): Promise<string | undefined> {
+  const token = /^Bearer ([\w-]{1,2000}\.[\w-]{1,8000}\.[\w-]{1,2000})$/i.exec(header ?? '')?.[1];
+  if (!token) return 'no token';
+  const [head, body, signature] = token.split('.');
+  let top: Record<string, unknown>, claims: Record<string, unknown>;
+  try {
+    top = JSON.parse(Buffer.from(head, 'base64url').toString('utf8'));
+    claims = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+  } catch { return 'malformed'; }
+  if (!top || typeof top !== 'object' || !claims || typeof claims !== 'object') return 'malformed';
+  if (top.alg !== 'RS256' || typeof top.kid !== 'string') return 'algorithm';
+  const jwk = await rules.keys(top.kid);
+  if (jwk?.kty !== 'RSA') return 'unknown key';
+  try {
+    if (!verify('RSA-SHA256', Buffer.from(`${head}.${body}`), createPublicKey({ key: jwk, format: 'jwk' }), Buffer.from(signature, 'base64url'))) return 'signature';
+  } catch { return 'signature'; }
+  const now = (rules.now?.() ?? Date.now()) / 1000;
+  if (claims.iss !== ISSUER) return 'issuer';
+  if (claims.aud !== rules.audience) return 'audience';
+  if (typeof claims.exp !== 'number' || claims.exp <= now) return 'expired';
+  if (typeof claims.nbf !== 'number' || claims.nbf > now + 60) return 'not valid yet';
+  if (claims.repository !== REPOSITORY) return 'repository';
+  if (claims.ref !== rules.ref) return 'ref';
+  if (claims.event_name !== 'push') return 'event';
+  if (claims.workflow_ref !== `${REPOSITORY}/${WORKFLOW}@${rules.ref}`) return 'workflow';
+  return undefined;
+}
+
+/** GitHub's published keys, kept; an unknown key id looks again, at most once a minute. */
+export function githubKeys(): Keys {
+  let known = new Map<string, JsonWebKey>(), looked = 0;
+  return async (kid) => {
+    if (!known.has(kid) && Date.now() - looked > 60_000) {
+      looked = Date.now();
+      try {
+        const reply = await fetch(`${ISSUER}/.well-known/jwks`, { redirect: 'error', signal: AbortSignal.timeout(10_000) });
+        const { keys } = await reply.json() as { keys: Array<JsonWebKey & { kid: string }> };
+        known = new Map(keys.map((key) => [key.kid, key]));
+      } catch { looked = 0; }
+    }
+    return known.get(kid);
+  };
+}
+
+// ---------------------------------------------------------------- what may be asked
+const MAX_SECONDS = 40;
+export const MAX_WAV = 44 + 1024 + MAX_SECONDS * 32_000;
+export const MAX_ASK = 64 * 1024;
+
+/** The seconds of a 16 kHz mono 16-bit WAV of at most 40 s; undefined for anything else. */
+export function wavSeconds(bytes: Buffer): number | undefined {
+  if (bytes.length < 44 || bytes.length > MAX_WAV || bytes.toString('latin1', 0, 4) !== 'RIFF' || bytes.toString('latin1', 8, 12) !== 'WAVE') return undefined;
+  let form = false;
+  for (let at = 12; at + 8 <= bytes.length; ) {
+    const name = bytes.toString('latin1', at, at + 4), size = bytes.readUInt32LE(at + 4), from = at + 8;
+    if (name === 'fmt ') {
+      if (size < 16 || from + 16 > bytes.length) return undefined;
+      form = bytes.readUInt16LE(from) === 1 && bytes.readUInt16LE(from + 2) === 1 && bytes.readUInt32LE(from + 4) === 16_000 && bytes.readUInt16LE(from + 14) === 16;
+    }
+    if (name === 'data') {
+      const seconds = Math.min(size, bytes.length - from) / 32_000;
+      return form && seconds > 0 && seconds <= MAX_SECONDS ? seconds : undefined;
+    }
+    at = from + size + (size % 2);
+  }
+  return undefined;
+}
+
+const line = (value: unknown, most: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= most;
+
+/** A ReadingAsk built anew from what came, field by field; undefined when it is anything else. */
+export function askOf(text: string): ReadingAsk | undefined {
+  let came: Record<string, unknown>;
+  try { came = JSON.parse(text); } catch { return undefined; }
+  if (!came || typeof came !== 'object' || !line(came.words, 1_600) || !Array.isArray(came.places) || came.places.length > 60) return undefined;
+  if (typeof came.now !== 'number' || !(came.now > 1.7e12 && came.now < 2e12) || came.zone !== ZONE) return undefined;
+  if (came.question !== undefined && !line(came.question, 300)) return undefined;
+  const places: SpokenPlace[] = [];
+  for (const one of came.places as Array<Record<string, unknown> | null>) {
+    if (!one || (one.kind !== 'chat' && one.kind !== 'task') || !line(one.id, 60) || !line(one.name, 120) || !line(one.label, 200)) return undefined;
+    places.push({ kind: one.kind, id: one.id, name: one.name, label: one.label, ...(one.people === true ? { people: true } : {}) });
+  }
+  return { words: came.words, final: came.final === true, ...(came.question ? { question: came.question as string } : {}), places, now: came.now, zone: ZONE };
+}
+
+// ---------------------------------------------------------------- the two services, as the app asks them
+export interface Services {
+  hear(wav: Buffer, language: string): Promise<{ text: string; hint: string }>;
+  read(ask: ReadingAsk): Promise<SpokenReading | undefined>;
+}
+
+/** spoken-model.ts LEAN_MS and HEDGE_MS. Its last resort, the decisions' model, is not here: no answer then is no answer. */
+const LEAN_MS = 6_000, HEDGE_MS = 2_500;
+const luna = { model: 'gpt-6-luna', efforts: ['low', 'medium', 'high'] } as unknown as ModelInfo;
+
+export function planServices(home: string): Services {
+  const login = () => readLoginToken({ provider: 'codex', home } as never);
+  const system = Intl.DateTimeFormat().resolvedOptions().locale;
+  return {
+    async hear(wav, language) {
+      const { token, accountId } = login();
+      const hint = serviceLanguage(language, system);
+      const heard = await endpointHeard({ url: PLAN_TRANSCRIBE_URL, key: token, headers: { 'ChatGPT-Account-Id': accountId }, ...(hint ? { language: hint } : {}), dictation: true, fetch, timeoutMs: 20_000 },
+        { count: 1, piece: () => ({ bytes: wav, mime: 'audio/wav', name: 'dictation.wav' }) });
+      return { text: heard.text, hint: hint ?? '' };
+    },
+    async read(ask) {
+      const { token, accountId } = login();
+      const body = JSON.stringify(leanBody({ system: READING_SYSTEM, input: readingInput(ask), schema: READING_SCHEMA, effort: 'low' as never }, luna));
+      const over = new AbortController();
+      const timer = setTimeout(() => over.abort(), LEAN_MS);
+      const once = async () => {
+        const reply = await fetch(LEAN_URL, {
+          method: 'POST', redirect: 'error', signal: over.signal, body,
+          headers: { Authorization: `Bearer ${token}`, 'chatgpt-account-id': accountId, 'Content-Type': 'application/json', Accept: 'text/event-stream', originator: 'autark' },
+        });
+        const text = await reply.text();
+        if (!reply.ok) throw new Error(`HTTP ${reply.status}`);
+        return leanRead(text).text;
+      };
+      let hedge: NodeJS.Timeout | undefined;
+      try {
+        const first = once();
+        const second = new Promise<string>((resolve, reject) => { hedge = setTimeout(() => once().then(resolve, reject), HEDGE_MS); });
+        // a first request that fails at once does not wait for the second one's turn: the caller sees the failure
+        const text = await Promise.race([first, second]);
+        return readingOf(text, ask);
+      } finally { clearTimeout(hedge); clearTimeout(timer); over.abort(); }
+    },
+  };
+}
+
+// ---------------------------------------------------------------- the door
+export interface Limits { requests: number; atOnce: number }
+
+export function door(rules: Rules, services: Services, limits: Limits, log: (line: string) => void): http.Server {
+  let served = 0, busy = 0;
+  const server = http.createServer(async (request, response) => {
+    const end = (status: number, body: unknown) => {
+      if (response.headersSent) return;
+      const text = JSON.stringify(body);
+      response.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text), ...(status === 200 ? {} : { Connection: 'close' }) });
+      response.end(text);
+      if (status !== 200) request.resume();
+    };
+    const started = Date.now();
+    try {
+      const url = new URL(request.url ?? '/', 'http://reader');
+      const why = await refusal(request.headers.authorization, rules);
+      if (why) { log(`refused: ${why}`); end(401, { error: 'refused' }); return; }
+      const what = request.method === 'POST' ? { '/hear': 'hear', '/read': 'read' }[url.pathname] : undefined;
+      if (!what) { log('refused: no such thing here'); end(404, { error: 'nothing here' }); return; }
+      const language = url.searchParams.get('lang') ?? '';
+      if (what === 'hear' && !/^[a-z]{2}$/.test(language)) { log('refused: language'); end(400, { error: 'language' }); return; }
+      if (served >= limits.requests) { log('refused: this run has had its requests'); end(429, { error: 'enough' }); return; }
+      if (busy >= limits.atOnce) { log('refused: too many at once'); end(503, { error: 'busy' }); return; }
+      served++; busy++;
+      try {
+        const most = what === 'hear' ? MAX_WAV : MAX_ASK;
+        const parts: Buffer[] = [];
+        let size = 0;
+        for await (const part of request) {
+          size += (part as Buffer).length;
+          if (size > most) { log(`refused: ${what} too large`); end(413, { error: 'too large' }); request.destroy(); return; }
+          parts.push(part as Buffer);
+        }
+        const body = Buffer.concat(parts);
+        if (what === 'hear') {
+          const seconds = wavSeconds(body);
+          if (seconds === undefined) { log('refused: not such a recording'); end(400, { error: 'recording' }); return; }
+          const heard = await services.hear(body, language);
+          const ms = Date.now() - started;
+          log(`hear ${language}, hint ${heard.hint || 'none'}: ${seconds.toFixed(1)} s of sound in ${ms} ms, ${heard.text.length} characters`);
+          end(200, { ...heard, ms });
+        } else {
+          const ask = askOf(body.toString('utf8'));
+          if (!ask) { log('refused: not such a question'); end(400, { error: 'question' }); return; }
+          const reading = await services.read(ask);
+          const ms = Date.now() - started;
+          log(`read: ${reading ? reading.want : 'not the form'} in ${ms} ms`);
+          end(200, { reading: reading ?? null, ms });
+        }
+      } finally { busy--; }
+    } catch (error) {
+      // the shipped code's own sentences and "HTTP 429" hold no secret; anything longer is not passed on
+      const words = error instanceof Error && /^(HTTP \d+|The [\w ]+\.[\w .›:()-]*|Could not reach [\w ]+\.)$/.test(error.message) ? error.message : 'failed';
+      log(`failed after ${Date.now() - started} ms: ${words}`);
+      end(502, { error: words });
+    }
+  });
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 30_000;
+  server.maxConnections = 60;
+  return server;
+}
+
+if (import.meta.main) {
+  const arg = (name: string, fallback = ''): string => { const at = process.argv.indexOf(`--${name}`); return at >= 0 ? process.argv[at + 1] ?? fallback : fallback; };
+  const audience = arg('audience'), ref = arg('ref'), home = arg('home', path.join(homedir(), '.codex')), port = Number(arg('port', '8130')), hours = Number(arg('hours', '5'));
+  const log = (text: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${text}`);
+  if (!/^[\w-]{12,80}$/.test(audience) || !/^refs\/heads\/ci\/hey-understands-\d+$/.test(ref)) { console.error('--audience and --ref are needed'); process.exit(2); }
+  const expiry = tokenExpiry(readLoginToken({ provider: 'codex', home } as never).token);
+  if (expiry !== undefined && expiry < Date.now() + 60_000) { console.error('this login has run out: use Codex once with it, or name another --home'); process.exit(3); }
+  if (expiry !== undefined && expiry < Date.now() + hours * 3_600_000) log(`the login's token runs out in ${((expiry - Date.now()) / 3_600_000).toFixed(1)} h; Codex renews it only when it is used`);
+  const server = door({ audience, ref, keys: githubKeys() }, planServices(home), { requests: 1_500, atOnce: 12 }, log);
+  server.listen(port, '127.0.0.1', () => log(`the reader stands on 127.0.0.1:${port} for ${ref}, pid ${process.pid}, for at most ${hours} h`));
+  setTimeout(() => { log('its time is over'); process.exit(0); }, hours * 3_600_000);
+}

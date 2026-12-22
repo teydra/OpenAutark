@@ -20,7 +20,7 @@ from piper.config import SynthesisConfig
 
 voice = PiperVoice.load(VOICE + '/v.onnx')
 SPEAKERS = [None] if voice.config.num_speakers < 2 else [99, 101, 103, 105, 107]
-HEY = {'de': ['[[ hˈɛɪ ˈaʊtaɾk ]]', '[[ hˈeɪ aʊtˈaɾk ]]', '[[ hˈɛɪ aʊtˈaːɾk ]]'], 'en': ['[[ hˈeɪ ˈɔːtɑːɹk ]]', '[[ hˈeɪ ˈaʊtɑːɹk ]]', '[[ hˈeɪ ɔːtˈɑːɹk ]]']}[LANG]
+HEY = {'de': ['[[ hˈɛɪ ˈaʊtaɾk ]]', '[[ hˈeɪ aʊtˈaɾk ]]', '[[ hˈɛɪ aʊtˈaːɾk ]]'], 'en': ['[[ hˈeɪ ˈɔːtɑːɹk ]]', '[[ hˈeɪ ˈaʊtɑːɹk ]]', '[[ hˈeɪ ɔːtˈɑːɹk ]]']}.get(LANG, [])  # spoken.py has the other languages
 
 
 # ---------------------------------------------------------------- the room

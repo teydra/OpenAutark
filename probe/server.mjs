@@ -1,28 +1,106 @@
-// THROWAWAY: the PC's side of the emulator proof. The words are read by the shipped apps/desktop/src/runtime/calls/spoken-command.ts;
-// everything around it (people, rooms, files, hearing) is a stand-in. Every call the phone makes is one line in out/calls.txt.
+// THROWAWAY: the PC's side of the spoken-sentence proof (task 2.1.169). The words are read by the shipped
+// apps/desktop/src/runtime/calls/spoken-command.ts with the world of test/live/spoken-reading-eval.ts around it: the same chats, room and
+// open tasks under the same ids, and the same evening, 22.12.2026 21:40 in Vienna. All people are made up, a call is a loopback in the
+// app's test page, a line sent is a line in out/calls.txt. Hearing and reading are real: probe/reader.ts on the PC that has the login
+// answers both behind a tunnel, and lets in only this job, by the token GitHub signs for it. That token is never written anywhere.
+//
+//   node probe/server.mjs <language of the profile> <out> [run.json]      – run.json: { address, audience }
 import net from 'node:net';
 import http from 'node:http';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { spokenCommand } from '../apps/desktop/src/runtime/calls/spoken-command.ts';
+import { wallOf, wallTime } from '../apps/desktop/src/shared/text/when.ts';
 
 const lang = process.argv[2] ?? 'de', out = process.argv[3] ?? 'out';
-const HEAR = 'http://127.0.0.1:8125/';
-const chat = (id, title, agents, extra = {}) => ({
-  id, title, displayTitle: title, unread: 0, openTasks: 0, updatedAt: 1, lastMessageAt: 1, kind: 'direct',
-  members: [{ memberId: 'human', kind: 'human' }, ...agents.map((memberId) => ({ memberId, kind: 'agent' }))], ...extra,
-});
-const chats = [
-  chat('c-manager', 'Manager', ['manager'], { lastMessageAt: 9 }),
-  chat('c-thomas', 'Thomas', ['thomas']), chat('c-meyer', 'Anna Meyer', ['anna1']), chat('c-berger', 'Anna Berger', ['anna2']),
-  chat('c-hanna', 'Hanna', ['hanna']), chat('c-dev', lang === 'de' ? 'Programmierer' : 'Programmers', ['otto', 'mia']),
-  chat('c-room', lang === 'de' ? 'Montagsrunde' : 'Blue room', [], { settings: { room: true } }),
-];
+const { address, audience } = JSON.parse(readFileSync(process.argv[4] ?? new URL('run.json', import.meta.url), 'utf8'));
+const ZONE = 'Europe/Vienna';
+const NOW = wallTime('2026-12-22', 21 * 60 + 40, ZONE);
+const local = (at) => { const wall = wallOf(at, ZONE); return `${wall.date}T${String(Math.floor(wall.minutes / 60)).padStart(2, '0')}:${String(wall.minutes % 60).padStart(2, '0')}`; };
+
 const began = Date.now();
 function log(line) {
   const text = `${((Date.now() - began) / 1000).toFixed(2)} ${line}`;
   console.log(text);
   appendFileSync(out + '/calls.txt', `${Date.now()} ${line}\n`);
 }
+
+// ---------------------------------------------------------------- the world of the eval
+const agents = {
+  thomas: { name: 'Thomas', role: 'sales and offers' }, builder: { name: 'Builder', role: 'builds the phone app' },
+  clara: { name: 'Clara', role: 'social media and videos' }, meyer: { name: 'Anna Meyer', role: 'bookkeeping' },
+  maier: { name: 'Anna Maier', role: 'travel' }, tester: { name: 'Tester', role: 'tests the phone app' },
+};
+const chat = (id, title, members, extra = {}) => ({
+  id, title, displayTitle: title, unread: 0, openTasks: 0, updatedAt: 1, lastMessageAt: 1, kind: 'direct',
+  members: [{ memberId: 'human', kind: 'human' }, ...members.map((memberId) => ({ memberId: 'ag_' + memberId, kind: 'agent' }))], ...extra,
+});
+const chats = [
+  ...['thomas', 'builder', 'clara', 'meyer', 'maier'].map((id) => chat(id, agents[id].name, [id])),
+  chat('devs', 'Programmers', ['builder', 'tester'], { kind: 'group' }),
+  chat('monday', 'Monday round', [], { kind: 'group', settings: { room: true } }),
+];
+const tasks = [
+  { id: 'phone', title: 'Lock screen of the phone app stays black' },
+  { id: 'site', title: 'New website: texts for the start page' },
+  { id: 'tax', title: 'Collect the tax papers for 2026' },
+].map((one, n) => ({ ...one, status: 'open', assigneeId: 'ag_builder', updatedAt: 9 - n }));
+const services = {
+  chats: {}, decisions: { available: () => false },
+  org: { get: (id) => { const one = agents[String(id).replace(/^ag_/, '')]; return one && { id, ...one }; } },
+  tasks: { list: () => [...tasks], todos: () => [] },
+  clock: { now: () => NOW },
+  settings: { get: () => ({ profile: { name: 'Alex', timezone: ZONE } }) },
+  log: { warn: (line, more) => log(`WARN ${line} ${JSON.stringify(more ?? {})}`) },
+};
+
+// ---------------------------------------------------------------- the real hearing and reading
+let token = '', until = 0, asking;
+/** This job's token for the reader, a new one before the old one runs out. */
+async function mine() {
+  if (Date.now() < until - 60_000) return token;
+  asking ??= (async () => {
+    const reply = await fetch(`${process.env.ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${encodeURIComponent(audience)}`, {
+      headers: { Authorization: `bearer ${process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` }, signal: AbortSignal.timeout(10_000),
+    });
+    if (!reply.ok) throw Object.assign(new Error('no token'), { name: `GitHub gives no token, HTTP ${reply.status}` });
+    token = (await reply.json()).value;
+    until = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')).exp * 1000;
+  })().finally(() => { asking = undefined; });
+  await asking;
+  return token;
+}
+
+/** One request to the reader. What the tunnel loses is the rig's fault, not the app's: asked once more, and every loss is a RIG line. */
+async function reader(path, body, type, patience) {
+  for (let turn = 1; ; turn++) {
+    let why, final = turn === 2;
+    try {
+      const reply = await fetch(address + path, {
+        method: 'POST', body, headers: { Authorization: `Bearer ${await mine()}`, 'Content-Type': type }, signal: AbortSignal.timeout(patience),
+      });
+      const text = await reply.text();
+      let said;
+      try { said = JSON.parse(text); } catch { /* the tunnel's own page */ }
+      if (reply.ok && said) return said;
+      why = said?.error ? `${reply.status} ${said.error}` : `${reply.status} from the tunnel`;
+      if (said && reply.status !== 503) final = true; // the reader itself said no: asking again changes nothing
+    } catch (error) { why = String(error.cause?.code ?? error.name); }
+    log(`RIG ${path.split('?')[0]} ${why}${final ? '' : ', once more'}`);
+    if (final) throw new Error(why);
+  }
+}
+
+const model = async (ask) => {
+  try {
+    const { reading, ms } = await reader('/read', JSON.stringify(ask), 'application/json', 12_000);
+    log('MODEL ' + JSON.stringify(reading
+      ? { want: reading.want, place: reading.place?.id, second: reading.second?.id, at: reading.at === undefined ? undefined : local(reading.at), sure: reading.sure, ms, final: ask.final }
+      : { want: null, ms }));
+    return reading ?? undefined;
+  } catch { return undefined; } // the RIG line says why
+};
+
+// ---------------------------------------------------------------- what the phone asks its PC
 const files = new Map();
 let deaf = '', away = 0; // what the PC cannot do now (driver)
 let phone, next = 0, draft = { store: 'probe', rev: 0, text: '', attachments: [] };
@@ -30,12 +108,13 @@ let phone, next = 0, draft = { store: 'probe', rev: 0, text: '', attachments: []
 async function answer(method, params) {
   switch (method) {
     case 'todos.speechLanguage': return { language: lang };
-    case 'ui.state': return { lastChatId: 'c-manager' };
+    case 'ui.state': return { lastChatId: 'builder' };
     case 'chats.list': return chats;
     case 'chats.get': { const one = chats.find((c) => c.id === params.id); if (!one) throw new Error('No such chat'); return one; }
+    case 'chats.thread': return { id: params.taskId };
     case 'messages.list': return { messages: [], hasMore: false };
     case 'tasks.now': return { rows: [], tasks: [] };
-    case 'agents.get': return { id: params.id, name: params.id };
+    case 'agents.get': { const one = services.org.get(params.id); if (!one) throw new Error('No such agent'); return one; }
     case 'calls.live': return [];
     case 'tasks.draft': return draft;
     case 'tasks.saveDraft': // like runtime/tasks/draft.ts: saved from the state it was made from, else the line as it is
@@ -47,12 +126,15 @@ async function answer(method, params) {
     case 'voice.transcribe': {
       if (deaf === 'transcribe') throw new Error('no hearing now');
       const wav = files.get(params.fileId);
-      const reply = await fetch(HEAR + '?lang=' + lang, { method: 'POST', body: wav });
-      const heard = await reply.json();
-      log(`HEARD ${JSON.stringify({ seconds: +((wav.length - 44) / 32000).toFixed(1), before: params.before?.slice(-40), text: heard.text, ms: heard.ms })}`);
+      if (!wav) throw new Error('No such file');
+      const heard = await reader('/hear?lang=' + (/^[a-z]{2}/.exec(params.language ?? '')?.[0] ?? lang), wav, 'audio/wav', 25_000);
+      log(`HEARD ${JSON.stringify({ seconds: +((wav.length - 44) / 32000).toFixed(1), hint: heard.hint, text: heard.text, ms: heard.ms })}`);
       return { text: heard.text };
     }
-    case 'calls.said': if (deaf === 'said') throw new Error('no reading now'); if (deaf === 'late') return new Promise(() => {}); return spokenCommand({ chats: {}, decisions: { available: () => false }, log: { warn: (line) => log('WARN ' + line) } }, params, chats, new Set());
+    case 'calls.said':
+      if (deaf === 'said') throw new Error('no reading now');
+      if (deaf === 'late') return new Promise(() => {});
+      return spokenCommand(services, params, chats, new Set(), model);
     case 'messages.send': return { id: 'msg_' + ++next, message: { id: 'msg_' + next } };
     case 'tasks.addLine': return { ok: true, tasks: [{ id: 'task_' + ++next, title: 'x' }] };
     default: return {};
@@ -74,9 +156,10 @@ net.createServer((socket) => {
       if (!line.trim()) continue;
       const said = JSON.parse(line);
       if (said.log !== undefined) { log('PHONE ' + said.log); continue; }
-      const shown = said.method === 'files.upload' ? { name: said.params.name, bytes: said.params.dataBase64.length } : said.params;
-      if (said.method !== 'files.upload') log(`CALL ${said.method} ${JSON.stringify(shown)}`);
-      answer(said.method, said.params ?? {}).then(
+      const params = said.params ?? {};
+      if (typeof params.slotAt === 'number') log('AT ' + local(params.slotAt)); // before the line it belongs to
+      if (said.method !== 'files.upload') log(`CALL ${said.method} ${JSON.stringify(params)}`);
+      answer(said.method, params).then(
         (result) => { if (said.method === 'calls.said') log('READ ' + JSON.stringify(result)); socket.write(JSON.stringify({ id: said.id, result }) + '\n'); },
         (error) => { log(`REFUSED ${said.method} ${error.message}`); socket.write(JSON.stringify({ id: said.id, error: error.message }) + '\n'); });
     }
