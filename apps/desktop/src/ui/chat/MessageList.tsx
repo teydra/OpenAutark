@@ -15,7 +15,8 @@
 // room starts with its start message (TaskStart.tsx) once its first line is loaded. A list that cannot scroll up to its older
 // lines – a short room, or a chat whose newest rows fold into one call item – fetches them by itself (list-fill.ts).
 // 21.12.2026 (2.1.88): any move up off the end leaves the bottom, and a finger on the list holds it – no stick moves it under the
-// finger; away from the newest line the window keeps its oldest line while new ones arrive.
+// finger; away from the newest line the window keeps its oldest line while new ones arrive. 22.12.2026: also not a change of the
+// list's box (the live bar opening or closing) in the frame of the finger's first move.
 // Owns: windowing, scroll anchoring, paging to a jump's line, the divider's place and the pill count.
 // Never: message markup (MessageItem), the grouping into rows (message-rows.ts) or what counts as new (catch-up.ts).
 
@@ -265,8 +266,11 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     if (!el) return;
     const moved = el.scrollTop - lastTop.current;
     lastTop.current = el.scrollTop;
-    // the box changed size since the observer last saw it: the layout moved the offset, not the person
-    if (atBottom.current && box.current && box.current !== `${el.clientWidth}x${el.clientHeight}`) { scrollTo(el, el.scrollHeight); return; }
+    // the box changed size since the observer last saw it: the layout moved the offset, not the person – unless a finger is on
+    // the list. 22.12.2026: the live bar closing as an answer landed (the list 50 px taller) in the frame of the finger's first
+    // scroll stuck the list to the newest line under the finger – 1123 px at once on CI (PR 922, 925); under a finger the move
+    // is measured like any other below.
+    if (atBottom.current && !touching.current && box.current && box.current !== `${el.clientWidth}x${el.clientHeight}`) { scrollTo(el, el.scrollHeight); return; }
     // Content that grew below (a live tool row, a streamed line) before the stick ran is no reason to leave the bottom, nor
     // content that shrank (the offset stays at the end). Only the person moves the list up and off the end – wheel, keys, the
     // scrollbar, a finger – and by any amount: a slow finger on a phone moves under a pixel per event, and near the end
