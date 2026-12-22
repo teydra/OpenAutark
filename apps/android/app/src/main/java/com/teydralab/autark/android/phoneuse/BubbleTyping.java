@@ -2,6 +2,7 @@
 // Only a launch number crosses the activity boundary. The service owns the draft.
 // The panel grows out of the bubble's spot and folds back into it (grow, fold). Only this window's own content view moves,
 // never the panel: its alpha belongs to BubbleCapture, which hides it for a screenshot at any moment.
+// A touch in the app below stops this window; the panel then goes on in the bubble's own one (leave, BubbleOver).
 package com.teydralab.autark.android.phoneuse;
 
 import android.animation.Animator;
@@ -10,6 +11,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
@@ -21,6 +23,7 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -47,7 +50,7 @@ public final class BubbleTyping extends Activity {
         default void keyboard(boolean visible, int bottom) { }
         /** A touch beside the panel, which also reaches the app below (or the app's own overlay there, the camera's preview).
          *  x, y: screen px – Android gives them only for the app's own windows, 0, 0 for another app's. True: the owner
-         *  closes it its own way (folding) or keeps it (a touch on its own overlay). */
+         *  takes the panel out (leave), closes it its own way (folding) or keeps it (a touch on its own overlay). */
         default boolean outside(float x, float y) { return false; }
     }
 
@@ -226,6 +229,27 @@ public final class BubbleTyping extends Activity {
 
     int[] room() { return new int[] { width, height }; }
 
+    /** The room's corner on the screen: the panel's place (place) is counted from it. */
+    int[] corner() {
+        if (Build.VERSION.SDK_INT < 30) {
+            int[] at = new int[2];
+            getWindow().getDecorView().getLocationOnScreen(at);
+            WindowManager.LayoutParams now = getWindow().getAttributes();
+            return new int[] { at[0] - now.x, at[1] - now.y };
+        }
+        android.view.WindowMetrics metrics = getWindowManager().getCurrentWindowMetrics();
+        android.graphics.Insets bars = metrics.getWindowInsets().getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+        return new int[] { metrics.getBounds().left + bars.left, metrics.getBounds().top + bars.top };
+    }
+
+    /** The panel goes on in the bubble's own window (BubbleOver): its owner is told that this one ended, and `picture` stands
+     *  here in its place until the owner finishes this window, so nothing blinks. */
+    void leave(Bitmap picture) {
+        release();
+        content.animate().scaleX(1).scaleY(1).alpha(1).setDuration(0);
+        if (picture != null) show(BubbleOver.still(this, picture));
+    }
+
     private void measureRoom() {
         if (Build.VERSION.SDK_INT < 30) {
             width = getResources().getDisplayMetrics().widthPixels;
@@ -254,9 +278,9 @@ public final class BubbleTyping extends Activity {
 
     /** Fluid, not slow (Stanislaus, 20.12.2026: it unfolds out of the bubble): the keyboard, a take and a Send never wait for it. */
     static final int GROW_MS = 280, FOLD_MS = 190;
-    private static final float SMALL = 0.88f;
+    static final float SMALL = 0.88f;
     // Material's emphasized curves: it leaves the bubble fast and settles softly, and goes back in with a quick end.
-    private static final Interpolator OUT = new PathInterpolator(0.2f, 0f, 0f, 1f), IN = new PathInterpolator(0.3f, 0f, 0.8f, 0.15f);
+    static final Interpolator OUT = new PathInterpolator(0.2f, 0f, 0f, 1f), IN = new PathInterpolator(0.3f, 0f, 0.8f, 0.15f);
     private Animator clip;
 
     /** The panel opens out of `spot` (the bubble's mark, where the bubble was) as a circle that widens to its corners, from the
@@ -287,7 +311,9 @@ public final class BubbleTyping extends Activity {
         return true;
     }
 
-    private Rect pivot(View spot) {
+    private Rect pivot(View spot) { return pivot(content, spot); }
+
+    static Rect pivot(ViewGroup content, View spot) {
         Rect at = new Rect(0, 0, spot.getWidth(), spot.getHeight());
         content.offsetDescendantRectToMyCoords(spot, at);
         content.setPivotX(at.exactCenterX());
@@ -298,15 +324,20 @@ public final class BubbleTyping extends Activity {
     /** The visible part of the panel is a circle around the mark: from the mark's own size to the farthest corner, or back. */
     private void circle(Rect at, boolean opening, int ms, Interpolator curve) {
         if (clip != null) clip.cancel();
-        clip = null;
+        clip = circle(content, at, opening, ms, curve);
+    }
+
+    static Animator circle(View content, Rect at, boolean opening, int ms, Interpolator curve) {
         float x = at.exactCenterX(), y = at.exactCenterY(), small = Math.max(1f, at.width() / 2f);
         float far = (float) Math.hypot(Math.max(x, content.getWidth() - x), Math.max(y, content.getHeight() - y)) + 1;
+        Animator round;
         try {
-            clip = ViewAnimationUtils.createCircularReveal(content, Math.round(x), Math.round(y), opening ? small : far, opening ? far : small);
-        } catch (RuntimeException detached) { return; } // not on a window (yet): the scale and the fade alone
-        clip.setDuration(ms);
-        clip.setInterpolator(curve);
-        clip.start();
+            round = ViewAnimationUtils.createCircularReveal(content, Math.round(x), Math.round(y), opening ? small : far, opening ? far : small);
+        } catch (RuntimeException detached) { return null; } // not on a window (yet): the scale and the fade alone
+        round.setDuration(ms);
+        round.setInterpolator(curve);
+        round.start();
+        return round;
     }
 
     EditText editor() {
@@ -336,7 +367,7 @@ public final class BubbleTyping extends Activity {
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
-        // NOT_TOUCH_MODAL hands the same touch to the app below: one tap beside the panel closes it there and acts there.
+        // NOT_TOUCH_MODAL hands the same touch to the app below: a tap beside the panel acts there, and the owner is told.
         if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE && event.getEventTime() > aiUntil) {
             if (owner == null || !owner.outside(event.getRawX(), event.getRawY())) finish();
             return true;

@@ -15,6 +15,14 @@
     <item type="id" name="autark_action_flash" />
     <item type="id" name="autark_action_switch_camera" />
     <item type="id" name="autark_action_close_camera" />
+    <item type="id" name="autark_action_timer" />
+    <item type="id" name="autark_action_shape" />
+    <item type="id" name="autark_action_size" />
+    <item type="id" name="autark_action_camera_settings" />
+    <item type="id" name="autark_action_brightness" />
+    <item type="id" name="autark_action_white_balance" />
+    <item type="id" name="autark_action_scene" />
+    <item type="id" name="autark_action_grid" />
     <item type="id" name="autark_action_more_files" />
     <!-- Static action names for the explicit bubble tree. No editor or recipient labels. -->
     <item type="id" name="autark_action_bubble_settings" />

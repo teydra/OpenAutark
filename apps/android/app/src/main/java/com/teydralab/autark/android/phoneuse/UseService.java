@@ -194,6 +194,8 @@ public final class UseService extends AccessibilityService {
     }
 
     @Override protected void onServiceConnected() {
+        android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
+        plainEvents = info == null ? 0 : info.eventTypes;
         BubbleTyping.connect(this);
         bubble = new UseBubble(this, new UseBubble.Person() {
             @Override public void pause() { synchronized (state) { if (state.pause()) show(); } }
@@ -266,10 +268,28 @@ public final class UseService extends AccessibilityService {
         }
         RecordWatch watch = recordWatch; // its own event types, switched on from the person's Start to the end only
         if (watch != null) watch.heard(event);
+        TodoButton open = todo; // the app's answer to a touch beside the bubble's open panel (hearAnswers)
+        if (open != null && event != null) open.heard(event);
         // nothing else is read until a request asks: only phone.open's own wait notes which app's window came up
         if (!watchingFront || event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
         CharSequence pkg = event.getPackageName();
         if (pkg != null && !getPackageName().contentEquals(pkg)) cameUp = pkg.toString();
+    }
+
+    /** The event types this service always hears (res/xml/accessibility_service.xml). */
+    private int plainEvents;
+
+    /** What the app below does with a touch beside the bubble's open panel (BubbleAnswer): heard while the panel is open and only
+     *  then. An open recording keeps its own types. Main thread. */
+    void hearAnswers(boolean on) {
+        try {
+            android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
+            if (info == null || plainEvents == 0) return;
+            int types = plainEvents | (on ? BubbleAnswer.TYPES : 0) | (recordWatch != null ? RecordWatch.TYPES : 0);
+            if (types == info.eventTypes) return;
+            info.eventTypes = types;
+            setServiceInfo(info);
+        } catch (RuntimeException refused) { Log.w("autark", "panel events not switched: " + refused.getClass().getSimpleName()); }
     }
 
     @Override public void onConfigurationChanged(android.content.res.Configuration changed) {
@@ -700,11 +720,17 @@ public final class UseService extends AccessibilityService {
     }
 
     /** A keyboard window is on the screen (also TodoButton's watch on Android 10 and older, which give no keyboard insets). */
-    boolean keyboardVisible() {
+    boolean keyboardVisible() { return keyboardTop() >= 0; }
+
+    /** Where the keyboard starts, in screen px from the top, or -1 without one. */
+    int keyboardTop() {
+        android.graphics.Rect at = new android.graphics.Rect();
         for (AccessibilityWindowInfo window : getWindows()) {
-            if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) return true;
+            if (window.getType() != AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue;
+            window.getBoundsInScreen(at);
+            return Math.max(0, at.top);
         }
-        return false;
+        return -1;
     }
 
     /** A finger's short press at (x, y) – what the person's own tap does, in every app. `onTodo` (bubble_tap): the to-do
@@ -950,7 +976,7 @@ public final class UseService extends AccessibilityService {
     }
 
     /** The default home screen's package, or null ("android" is Android's chooser: no default). */
-    private String homePackage() {
+    String homePackage() {
         Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
         android.content.pm.ResolveInfo info = getPackageManager().resolveActivity(home, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
         String pkg = info == null || info.activityInfo == null ? null : info.activityInfo.packageName;
@@ -1332,6 +1358,8 @@ public final class UseService extends AccessibilityService {
             PatternPad shownPad = padLayer.get(); // the pad first: nothing that fails after it may leave it on the lock screen (PR 910, N2)
             if (shownPad != null) shownPad.close();
             watch.close();
+            TodoButton panel = todo; // the recording put back the types from before it; the panel may have opened or closed since
+            if (panel != null) panel.hearAgain();
             RecordOverlay shownBar = layer.get();
             if (shownBar != null) shownBar.close();
             if (shown != null) { shown.passThrough(false); shown.showAfterShot(); }

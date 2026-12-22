@@ -8,8 +8,8 @@
 // (shots and photos as small pictures, recordings and files as chips; a tap removes one), then one composer as in the app's chat: the
 // text (1 line up to 4) and under it [screenshot: one more shot of the screen, at most TodoPost.MAX; only where Android can, 11+]
 // [camera: the bubble's own preview beside the panel (BubbleCamera; Stanislaus 20.12.2026: never the camera app) – the panel stays,
-// see-through, and its mark is the shutter meanwhile: several photos and videos, flash, lens and zoom on the preview; only the first
-// time Android asks for the camera through BubblePick] [attach] … [mic: dictate]
+// see-through; this button is the shutter meanwhile and attach beside it the x that closes the camera (22.12.2026): several photos and
+// videos, the settings on the preview (CameraBar); only the first time Android asks for the camera through BubblePick] [attach] … [mic: dictate]
 // [send] – and one short status line. Attach opens a small menu above the composer: a row of small pictures – the clipboard's and
 // the gallery's newest (BubbleGallery; a tap adds or takes one out, where the build may read photos) –, Audio (AudioNote records the
 // sound as a file – sent as audio, never transcribed; the paperclip turns into a red stop, which attaches it), File (Android's picker
@@ -55,7 +55,9 @@
 // follows it; while it is out there is no second one, and the page's icon hears out() through BubblePull.changed).
 // Holding the dot starts recording without hiding it. Lifting the finger takes the screenshot and ends recording;
 // after transcription both go into the outbox – words that stop mid-sentence stay in the draft instead (HoldWords). Cancel aborts. A failed attempt keeps any words and says why.
-// Only the dot and tab live in the non-focusable overlay. BubbleTyping hosts the panel and native editor.
+// The dot and tab live in the non-focusable overlay. BubbleTyping hosts the panel and native editor. A tap in the app below stops
+// that window, so the panel then goes on in the overlay (Stanislaus, 20.12.2026: work in the app with the bubble open; beside,
+// BubbleOver): a button there leaves it open, a tap on empty space folds it (BubbleAnswer), a tap on its words brings the editor back.
 // The screen stays on while the person uses the bubble (owner 29.11.2026: on the lock screen it went off 3 s after a
 // touch): ScreenAwake says when – 15 s after the last touch or key, and while the finger holds the dot, a dictation take
 // records or an audio recording runs – and the window carries it as FLAG_KEEP_SCREEN_ON (keepAwake). The open panel can be
@@ -398,6 +400,7 @@ final class TodoButton {
             boolean off = Intent.ACTION_SCREEN_OFF.equals(intent.getAction());
             if (off) { holdCut(); closeCamera(); } // no camera behind a dark screen; a video so far stays in the draft
             BubbleTyping.lockChanged(off);
+            if (over != null && access(off) == BubbleLock.Access.CLOSE) collapse(); // as BubbleTyping's window would
             main.post(TodoButton.this::sync);
         }
     };
@@ -427,6 +430,18 @@ final class TodoButton {
     private View closeIcon;
     /** The panel's window while it folds into the dot's spot; its touches do nothing any more. */
     private BubbleTyping folding;
+    /** The open panel in the bubble's own window while the person works in the app below it (standOver), else null. */
+    private BubbleOver over;
+    private boolean foldingOver;
+    /** The draft's words in the editor's place there; a tap on them brings the app window and its editor back. */
+    private TextView overWords;
+    /** The app window the panel left, until the bubble's own one has drawn. */
+    private BubbleTyping left;
+    /** What waits for the app window to be back (inWindow). */
+    private Runnable onAttach;
+    /** While the panel is open: whether the app below answers a touch beside it. */
+    private BubbleAnswer answer;
+    private final Runnable unanswered = this::unanswered;
     private volatile int draftEpoch; // invalidated by Forget and service close
     /** The quick area above the panel (BubbleNow): its view, its arrow, the first question and what it shows now. It stands open
      *  until the person closes it (its own key: "quick_open" was the choice for the important messages it showed before). */
@@ -568,8 +583,8 @@ final class TodoButton {
         flash.end();
         glow.end();
         BubbleCapture.Shot shot = hide.shot;
-        capture.begin(shot, look == Look.PANEL || activity != null);
-        if ((look == Look.PANEL) != (activity != null)) { shot.cancel(); return; }
+        capture.begin(shot, activity != null || (look == Look.PANEL && over == null));
+        if ((look == Look.PANEL) != (activity != null || over != null)) { shot.cancel(); return; }
         hide.confirm(surface(), main);
     }
 
@@ -615,6 +630,7 @@ final class TodoButton {
         main.post(() -> {
             if (params == null) return;
             if (activity != null) resizePanel();
+            else if (over != null) { over.turned(windows); resizePanel(); }
             else if (look == Look.DOT) {
                 params.x = TodoPlace.clamp(params.x, dp(DOT_DP), screen()[0]);
                 update();
@@ -697,6 +713,7 @@ final class TodoButton {
 
     private int[] screen() {
         if (activity != null) return activity.room();
+        if (over != null) return over.room();
         if (Build.VERSION.SDK_INT >= 30) {
             android.graphics.Rect bounds = windows.getCurrentWindowMetrics().getBounds();
             return new int[] { bounds.width(), bounds.height() };
@@ -709,6 +726,10 @@ final class TodoButton {
         if (root != null) return;
         root = new FrameLayout(service) {
             @Override public boolean dispatchTouchEvent(MotionEvent event) {
+                if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { // only while the panel stands here (BubbleOver.at)
+                    if (over != null && !BubbleTyping.aiTouch()) beside();
+                    return true;
+                }
                 touched(); // any touch on the dot or tab; a finger held still sends nothing – the hold counts itself
                 return super.dispatchTouchEvent(event);
             }
@@ -804,6 +825,7 @@ final class TodoButton {
     /** The windows on the screen changed (main thread): the resting button steps aside while an app's popup (the copy menu,
      *  a dropdown: a child window) lies over its place. Only window frames are looked at, nothing in them. */
     void popupsChanged() {
+        appKeyboard();
         boolean now = popupOverPlace();
         if (now == popup) return;
         popup = now;
@@ -854,6 +876,7 @@ final class TodoButton {
         dropRow();
         dropSentPage();
         BubbleTyping.end(host);
+        dropOver();
         try { windows.removeView(root); } catch (RuntimeException ignored) { /* already gone */ }
         capture.bind();
         root = null;
@@ -872,7 +895,7 @@ final class TodoButton {
             if (open != null) open.move(cameraSpot(open)); // the preview follows the panel
             return;
         }
-        try { windows.updateViewLayout(root, params); } catch (RuntimeException gone) { /* removed meanwhile */ }
+        try { windows.updateViewLayout(root, over == null ? params : over.at(params, panelWidth())); } catch (RuntimeException gone) { /* removed meanwhile */ }
     }
 
     /** One look at a time; typing ends with the panel. */
@@ -884,10 +907,12 @@ final class TodoButton {
         if (next != Look.PANEL) {
             endTyping();
             BubbleTyping.end(host);
+            dropOver();
             if (wakeTake) stopWake();
             dropSentPage();
         }
-        root.setVisibility(next == Look.PANEL || (dodging && next == Look.TAB) ? View.GONE : View.VISIBLE); // the dodge: hidden in the open app
+        if (opening) hearApp();
+        root.setVisibility((next == Look.PANEL && over == null) || (dodging && next == Look.TAB) ? View.GONE : View.VISIBLE); // the dodge: hidden in the open app
         refreshLanguage(); // the speech language may have changed on the PC since the link began (due again after SpeechLang.STALE_MS)
         if (next != Look.TAB) dodging = false; // only the dodge itself calls show(TAB) with dodging set
         dot.setVisibility(next == Look.DOT ? View.VISIBLE : View.GONE);
@@ -950,6 +975,7 @@ final class TodoButton {
         @Override public TodoButton policy() { return TodoButton.this; }
 
         @Override public void attach(BubbleTyping window) {
+            if (over != null) { comeBack(window); return; }
             capture.changed();
             activity = window;
             BubbleCaret.Edit restored = BubbleCaret.restore(draft, draftStart, draftCaret);
@@ -966,13 +992,13 @@ final class TodoButton {
 
         @Override public void resized() { resizePanel(); }
 
-        // A tap beside the panel is the mark's tap (Stanislaus, 20.12.2026); the app below gets the same touch. A touch on
-        // the camera's preview (its buttons, its pinch) is the camera's own; anywhere else the camera closes with the panel.
+        // A tap beside the panel: the app below gets the same touch, and what it does with it says whether the panel stays
+        // (beside). A touch on the camera's preview (its buttons, its pinch) is the camera's own; any other closes the camera.
         @Override public boolean outside(float x, float y) {
             if (look != Look.PANEL) return false;
             if (camera != null && camera.covers(x, y)) return true;
             closeCamera();
-            fold();
+            beside();
             return true;
         }
 
@@ -994,12 +1020,164 @@ final class TodoButton {
                 editorSlot.removeAllViews();
             }
             activity = folding = null;
+            onAttach = null;
+            if (over != null) return; // the panel goes on over the app (standOver); the keyboard's going moves it (appKeyboard)
             typing = false;
             imeBottom = 0;
             yBeforeKeyboard = -1;
             if (look == Look.PANEL) collapse();
         }
     };
+
+    // ------------------------------------------------------------------ the open panel over the app the person works in
+
+    /** The panel opened: what the app below does with a touch beside it is heard from now on (BubbleAnswer). */
+    private void hearApp() {
+        String keyboard = android.provider.Settings.Secure.getString(service.getContentResolver(), android.provider.Settings.Secure.DEFAULT_INPUT_METHOD);
+        answer = new BubbleAnswer(service.getPackageName(), service.homePackage(), "com.android.systemui", keyboard == null ? null : keyboard.split("/")[0]);
+        service.hearAnswers(true);
+    }
+
+    /** Another listener put the service's events back (any thread): the panel's are switched as it stands now. */
+    void hearAgain() { main.post(() -> service.hearAnswers(answer != null)); }
+
+    /** A touch beside the open panel, which the app below gets too: the panel goes on over the app (Android stops its own window
+     *  now) and folds only when nothing there answers the touch. */
+    private void beside() {
+        if (look != Look.PANEL || folding != null || foldingOver) return;
+        boolean keyboard = typing || service.keyboardVisible();
+        if (answer == null || locked() || (over == null && !standOver())) { fold(); return; }
+        answer.touched(SystemClock.uptimeMillis(), keyboard);
+        main.removeCallbacks(unanswered);
+        main.postDelayed(unanswered, BubbleAnswer.WAIT_MS);
+    }
+
+    private void unanswered() {
+        if (answer == null || !answer.waiting()) return;
+        answer.done();
+        if (over != null && service.keyboardVisible()) return; // the person types in the app: a key is a touch beside the panel too
+        fold();
+    }
+
+    /** The person's touch is settled: it went into the panel, or the app answered it. */
+    private void answered() {
+        main.removeCallbacks(unanswered);
+        if (answer != null) answer.done();
+    }
+
+    /** An event of an app while the panel is open (main thread): only whether it answers the touch beside the panel. */
+    void heard(android.view.accessibility.AccessibilityEvent event) {
+        if (answer == null || event.getPackageName() == null) return;
+        int type = event.getEventType();
+        boolean click = type == BubbleAnswer.CLICKED || type == BubbleAnswer.LONG_CLICKED;
+        if (click && !answer.waiting()) return;
+        if (answer.heard(type, event.getPackageName().toString(), event.getEventTime(), click && takesClicks(event), event.getContentChangeTypes())) answered();
+    }
+
+    /** A web page reports a click on plain text too: what was clicked, or something around it, must be made for it. */
+    private static boolean takesClicks(android.view.accessibility.AccessibilityEvent event) {
+        android.view.accessibility.AccessibilityNodeInfo node = event.getSource();
+        if (node == null) return true; // gone with the click, as a menu's row is
+        for (int up = 0; node != null && up < 6; up++, node = node.getParent()) {
+            if (node.isClickable() || node.isLongClickable() || node.isEditable() || node.isCheckable()) return true;
+        }
+        return false;
+    }
+
+    /** From the app window into the bubble's own, at the same place and without a blink. False: it cannot go. */
+    private boolean standOver() {
+        BubbleTyping window = activity;
+        if (window == null || root == null || params == null) return false;
+        BubbleOver next = new BubbleOver(service, window.corner(), window.room());
+        android.graphics.Bitmap picture = BubbleOver.picture(panel);
+        over = next; // from here on ended() keeps the panel
+        left = window;
+        window.leave(picture);
+        overWords = new TextView(service);
+        dress(overWords);
+        overWords.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE); // as the editor breaks its lines
+        overWords.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
+        overWords.setText(draft);
+        overWords.setOnClickListener(v -> inWindow(() -> { if (activity != null && field != null) activity.focusOnOpen(field); }));
+        editorSlot.addView(overWords, new FrameLayout.LayoutParams(-1, -2));
+        next.hold(panel);
+        root.addView(next, new FrameLayout.LayoutParams(-1, -2));
+        root.setVisibility(View.VISIBLE);
+        update();
+        ShotHide.afterFrame(root, main, this::dropLeft);
+        return true;
+    }
+
+    private void dropLeft() {
+        BubbleTyping window = left;
+        left = null;
+        if (window != null) window.finish();
+    }
+
+    /** What needs the panel's app window (the editor, the clipboard, the camera): at once, or as soon as it is back. */
+    private void inWindow(Runnable then) {
+        if (over == null) { then.run(); return; }
+        if (foldingOver || closed) return;
+        answered();
+        BubbleTyping.begin(service, host);
+        onAttach = then; // after begin: a launch still under way ends first, and with it what waited for it
+    }
+
+    /** The app window is back (host.attach): the panel moves in, and its picture stands over it until it has drawn. */
+    private void comeBack(BubbleTyping window) {
+        capture.changed();
+        answered();
+        activity = window;
+        BubbleOver gone = over;
+        over = null;
+        overWords = null;
+        gone.leavePicture();
+        editorSlot.removeAllViews();
+        BubbleCaret.Edit restored = BubbleCaret.restore(draft, draftStart, draftCaret);
+        addEditor(window);
+        window.show(panel);
+        field.requestFocus();
+        field.setSelection(restored.start, restored.end);
+        fitPanel();
+        keepSend();
+        ShotHide.afterFrame(panel, main, () -> {
+            if (root == null) return;
+            root.removeView(gone);
+            if (look == Look.PANEL && over == null) root.setVisibility(View.GONE);
+        });
+        Runnable then = onAttach;
+        onAttach = null;
+        if (then != null) then.run();
+    }
+
+    /** The app's own keyboard came or went under the panel: the panel stands above it, as above the one it opens itself. */
+    private void appKeyboard() {
+        if (over == null || activity != null) return;
+        int under = over.keyboard(service.keyboardTop());
+        if ((under > 0) != typing || under != imeBottom) host.keyboard(under > 0, under);
+    }
+
+    /** The panel closed: its place in the bubble's own window goes with it, and the apps are heard no more. */
+    private void dropOver() {
+        answered();
+        answer = null;
+        service.hearAnswers(false);
+        onAttach = null;
+        foldingOver = false;
+        dropLeft();
+        if (root == null) return;
+        if (over != null) { editorSlot.removeAllViews(); typing = false; imeBottom = 0; }
+        over = null;
+        overWords = null;
+        for (int i = root.getChildCount() - 1; i >= 0; i--) {
+            if (!(root.getChildAt(i) instanceof BubbleOver)) continue;
+            ((BubbleOver) root.getChildAt(i)).removeAllViews(); // the panel is free for its next window
+            root.removeViewAt(i);
+        }
+    }
+
+    /** The words' place in the open panel: the editor, or its stand-in over the app; null while the panel is closed. */
+    private TextView words() { return field != null ? field : overWords; }
 
     private void resizePanel() {
         yBeforeKeyboard = -1;
@@ -1010,7 +1188,7 @@ final class TodoButton {
     }
 
     private void fitPanel() {
-        if (activity == null) return;
+        if (activity == null && over == null) return;
         int[] size = screen();
         params.x = TodoPlace.clamp(params.x, panelWidth(), size[0]);
         params.y = TodoPlace.below(params.y, panelHeight(), agentFloor(), size[1]);
@@ -1102,6 +1280,7 @@ final class TodoButton {
     }
 
     private void endTyping() {
+        if (over != null && activity == null) return; // a keyboard there is the app's, not the panel's
         if (activity != null) activity.hideKeyboard();
         typingEnded();
     }
@@ -1544,15 +1723,8 @@ final class TodoButton {
 
     private void addEditor(BubbleTyping window) {
         field = window.editor();
-        field.setTextColor(Color.WHITE);
-        field.setHintTextColor(Color.argb(150, 255, 255, 255));
-        field.setHint("Write a task");
-        field.setTextSize(14);
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        field.setMinLines(1);
-        field.setMaxLines(4);
-        field.setPadding(dp(8), dp(6), dp(8), dp(6));
-        field.setBackground(null); // the composer around it is the one surface
+        dress(field);
         if (Build.VERSION.SDK_INT < 30) {
             field.setOnClickListener(v -> { typing = true; keepAboveKeyboard(); keyboardSeen = false; keyboardLooks = 0; watchKeyboard(); });
         }
@@ -1577,10 +1749,24 @@ final class TodoButton {
         editorSlot.addView(field, new FrameLayout.LayoutParams(-1, -2));
     }
 
+    /** The words' look, the same in the editor and in its stand-in over the app: nothing moves when one follows the other. */
+    private void dress(TextView words) {
+        words.setTextColor(Color.WHITE);
+        words.setHintTextColor(Color.argb(150, 255, 255, 255));
+        words.setHint(openRow == null ? "Write a task" : "Write a message");
+        words.setTextSize(14);
+        words.setMinLines(1);
+        words.setMaxLines(4);
+        words.setPadding(dp(8), dp(6), dp(8), dp(6));
+        words.setBackground(null); // the composer around it is the one surface
+    }
+
     private LinearLayout makePanel() {
         LinearLayout view = new LinearLayout(service) {
             @Override public boolean dispatchTouchEvent(MotionEvent event) {
                 touched();
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) answered(); // the person goes on in the panel
+                if (foldingOver) return true;
                 if (folding != null) return true; // on its way out: no button of it takes a second tap
                 return super.dispatchTouchEvent(event);
             }
@@ -1681,7 +1867,8 @@ final class TodoButton {
         ImageView page = icon(R.id.autark_action_screenshot, R.drawable.ic_todo_screen, "Screenshot of this page", () -> { showMenu(false); shoot(); });
         if (Build.VERSION.SDK_INT < 30) page.setImageAlpha(102); // grey for good, whatever setBusy does to the button; a tap says why
         input.addView(page);
-        input.addView(icon(R.id.autark_action_photo, R.drawable.ic_todo_camera, "Take a photo", () -> { if (!busy && recording == null) { showMenu(false); takePhoto(); } }));
+        shutter = icon(R.id.autark_action_photo, R.drawable.ic_todo_camera, "Take a photo", this::cameraTapped);
+        input.addView(shutter);
         attach = icon(R.id.autark_action_attach, R.drawable.ic_todo_attach, "Attach", this::attachTapped);
         input.addView(attach);
         waves = new TakeWaves(service, ORANGE);
@@ -1864,7 +2051,8 @@ final class TodoButton {
         String to = openRow == null ? BubbleChat.destination() : BubbleChat.destination(BubbleNow.name(openRow));
         headLabel.setText(to);
         headLabel.setContentDescription(to);
-        if (field != null) field.setHint(openRow == null ? "Write a task" : "Write a message");
+        TextView words = words();
+        if (words != null) words.setHint(openRow == null ? "Write a task" : "Write a message");
         if (sendIcon != null) sendIcon.setContentDescription(openRow == null ? "Send task" : "Send message");
         renderCallIcon();
     }
@@ -2319,11 +2507,28 @@ final class TodoButton {
         if (Hotword.available(service)) quick.addView(quickRow(Hotword.row(service), this::toggleHotword, true));
     }
 
-    /** The "Hey Autark" row: on or off; on without the microphone right opens the app, which asks for it. */
+    /** The "Hey Autark" row: on or off; on without the microphone right, Android asks for it. */
     private void toggleHotword() {
         boolean ask = Hotword.toggle(service);
         renderQuick();
-        if (ask) { say("Allow the microphone in the app."); openApp(); } // else no explaining sentence (Stanislaus, 20.12.2026)
+        if (!ask) return; // no explaining sentence (Stanislaus, 20.12.2026)
+        withMic(() -> {
+            try { Hotword.follow(service); } catch (RuntimeException refused) { /* the app's next front sets it */ }
+        });
+    }
+
+    /** Does `then` with the microphone. Without the right Android asks for it over the app below, and the bubble goes on where
+     *  the tap was (Stanislaus, 20.12.2026: it never opens the Autark app for that). */
+    private void withMic(Runnable then) {
+        if (Mic.allowed(service)) { then.run(); return; }
+        int epoch = draftEpoch;
+        collapse();
+        BubblePick.microphone(service, dp(THUMB_DP), (none, problem) -> {
+            if (closed || root == null) return;
+            if (look != Look.PANEL) show(Look.PANEL);
+            if (problem != null) say(problem);
+            else if (epoch == draftEpoch && Mic.allowed(service)) main.post(then);
+        });
     }
 
     /** The phone-audio row: on or off for the next dictation take (the app's Settings show the same switch); on says what it means. */
@@ -2490,9 +2695,10 @@ final class TodoButton {
 
     /** The paperclip: opens or closes the menu; while audio records it is the red stop, which attaches the recording. */
     private void attachTapped() {
+        if (camera != null) { cameraOff(); return; } // its x now
         if (busy) return;
         if (recording != null) { stopAudio(true); return; }
-        showMenu(menu != null && menu.getVisibility() != View.VISIBLE);
+        inWindow(() -> showMenu(menu != null && menu.getVisibility() != View.VISIBLE)); // the clipboard is only the front window's to see
     }
 
     private void showMenu(boolean on) {
@@ -2674,6 +2880,10 @@ final class TodoButton {
     /** Android is asked for the camera (BubblePick): it opens when the panel is back. */
     private boolean cameraAgain, cameraOnAttach;
     private static final float PANEL_UNDER_CAMERA = 0.6f;
+    /** The camera button; while the camera is open it is the shutter, so the finger stays where it opened it. */
+    private ImageView shutter;
+    /** What stood open above the head when the camera came: it makes room for the picture and comes back after it. */
+    private final List<View> asideForCamera = new ArrayList<>();
     private static final int SHUTTER_RED = Color.rgb(229, 57, 53);
     /** Shots that came while a Send read the draft; they join when it is done, in the draft they were taken for. */
     private final List<BubblePick.Got> cameraLater = new ArrayList<>();
@@ -2693,7 +2903,15 @@ final class TodoButton {
         for (BubblePick.Got got : later) { if (same) joinTaken(got); else got.file.delete(); }
     }
 
-    /** The camera button: the bubble's own preview opens beside the panel; the first time Android asks for the camera. */
+    /** The camera button: opens the camera, and is its shutter while it is open. */
+    private void cameraTapped() {
+        if (camera != null) { camera.press(); return; }
+        if (busy || recording != null) return;
+        showMenu(false);
+        takePhoto();
+    }
+
+    /** The bubble's own preview opens beside the panel; the first time Android asks for the camera. */
     private void takePhoto() {
         if (camera != null || busy) return; // like every other way to attach
         if (!BubbleCamera.allowed(service) || BubblePick.micToAsk(service)) { // the microphone once too: a video's sound
@@ -2702,16 +2920,26 @@ final class TodoButton {
             if (!busy) cameraAgain = false; // the pick did not start (the draft is full)
             return;
         }
-        openCamera();
+        inWindow(this::openCamera); // Android gives the camera only to an app in front
     }
 
     private void openCamera() {
         if (camera != null || activity == null || look != Look.PANEL || root == null || closed) return;
         if (post.files().size() >= TodoPost.FILES_MAX) { say(refusedLine(TodoPost.TOO_MANY)); return; }
         endTyping();
+        asideForCamera.clear();
+        for (View part : new View[] { ask, quick, pick }) {
+            if (part == null || part.getVisibility() != View.VISIBLE) continue;
+            asideForCamera.add(part);
+            grow(part, false);
+        }
+        renderArrow();
         BubbleCamera opened = new BubbleCamera(service, windows, dp(THUMB_DP), cameraListener());
         camera = opened;
-        if (!opened.open(cameraSpot(opened))) { camera = null; restoreMark(); say("No camera opened."); return; }
+        if (!opened.open(cameraSpot(opened))) { camera = null; cameraGone(); say("No camera opened."); return; }
+        attach.setId(R.id.autark_action_close_camera);
+        attach.setImageResource(R.drawable.ic_todo_close);
+        attach.setContentDescription("Close camera");
         restPanel();
         keepAwake();
     }
@@ -2725,30 +2953,51 @@ final class TodoButton {
         if (!capture.off(1)) panel.animate().alpha(panelRest()).setDuration(BubbleTyping.FOLD_MS);
     }
 
-    /** The preview's place for the panel where it stands now: above or below it, the panel's width. */
+    /** The preview's place for the panel where it stands now, clear of the phone's own bars. */
+    @SuppressWarnings("deprecation") // the stable insets are there on every Android
     private int[] cameraSpot(BubbleCamera at) {
         int[] screen = screen();
-        return at.beside(params.x, params.y, panelWidth(), panelHeight(), screen[0], screen[1]);
+        android.view.WindowInsets bars = activity == null ? null : activity.getWindow().getDecorView().getRootWindowInsets();
+        int top = bars == null ? 0 : bars.getStableInsetTop(), bottom = bars == null ? 0 : bars.getStableInsetBottom();
+        return at.beside(params.x, params.y, panelWidth(), panelHeight(), screen[0], screen[1], top, screen[1] - bottom);
     }
 
-    /** The camera goes, the mark is the bubble's again and the panel whole. */
+    /** The camera goes, its two buttons are the draft's again and the panel is whole. */
     private void closeCamera() {
         BubbleCamera open = camera;
         if (open == null) return;
         camera = null;
         open.close();
-        restoreMark();
+        restoreButtons();
         keepAwake();
     }
 
-    private void restoreMark() {
-        if (closeIcon instanceof ImageView) {
-            ImageView mark = (ImageView) closeIcon;
-            mark.setId(R.id.autark_action_collapse);
-            mark.setImageResource(R.drawable.ic_stat_autark);
-            mark.setContentDescription("Collapse");
-            mark.setBackground(markRound(MARK_BG, MARK_RIM, 1));
-            mark.setRotation(look == Look.PANEL && activity != null && folding == null ? MARK_TURN : 0);
+    /** The camera goes and the panel stays: what made room for it is back. */
+    private void cameraOff() {
+        if (camera == null) return;
+        closeCamera();
+        cameraGone();
+    }
+
+    private void cameraGone() {
+        restoreButtons();
+        boolean other = ask.getVisibility() == View.VISIBLE || quick.getVisibility() == View.VISIBLE || pick.getVisibility() == View.VISIBLE;
+        if (!other && look == Look.PANEL) for (View part : asideForCamera) grow(part, true); // one part at a time above the head
+        asideForCamera.clear();
+        renderArrow();
+    }
+
+    private void restoreButtons() {
+        if (shutter != null) {
+            shutter.setId(R.id.autark_action_photo);
+            shutter.setImageResource(R.drawable.ic_todo_camera);
+            shutter.setContentDescription("Take a photo");
+            shutter.setBackground(null);
+        }
+        if (attach != null && recording == null) {
+            attach.setId(R.id.autark_action_attach);
+            attach.setImageResource(R.drawable.ic_todo_attach);
+            attach.setContentDescription("Attach");
         }
         restPanel();
     }
@@ -2761,17 +3010,14 @@ final class TodoButton {
         return round;
     }
 
-    /** While the camera is open the mark is its shutter: a white disc (photo), a red one (video), a red one with a stop (recording). */
-    private void shutter(int next) {
-        if (!(closeIcon instanceof ImageView)) return;
-        ImageView mark = (ImageView) closeIcon;
-        mark.animate().cancel();
-        mark.setRotation(0);
-        if (next == BubbleCamera.RECORDING) mark.setImageResource(R.drawable.ic_todo_stop);
-        else mark.setImageDrawable(null);
-        mark.setBackground(markRound(next == BubbleCamera.PHOTO ? Color.WHITE : SHUTTER_RED, next == BubbleCamera.PHOTO ? MARK_BG : Color.WHITE, 3));
-        mark.setId(next == BubbleCamera.PHOTO ? R.id.autark_action_shutter : R.id.autark_action_record_video);
-        mark.setContentDescription(next == BubbleCamera.PHOTO ? "Take a photo" : next == BubbleCamera.VIDEO ? "Record a video" : "Stop the video");
+    /** While the camera is open its button is the shutter: a white disc (photo), a red one (video), a red one with a stop (recording). */
+    private void dressShutter(int next) {
+        if (shutter == null) return;
+        if (next == BubbleCamera.RECORDING) shutter.setImageResource(R.drawable.ic_todo_stop);
+        else shutter.setImageDrawable(null);
+        shutter.setBackground(markRound(next == BubbleCamera.PHOTO ? Color.WHITE : SHUTTER_RED, next == BubbleCamera.PHOTO ? MARK_BG : Color.WHITE, 3));
+        shutter.setId(R.id.autark_action_shutter);
+        shutter.setContentDescription(next == BubbleCamera.PHOTO ? "Take a photo" : next == BubbleCamera.VIDEO ? "Record a video" : "Stop the video");
     }
 
     private BubbleCamera.Listener cameraListener() {
@@ -2786,11 +3032,13 @@ final class TodoButton {
                 joinTaken(got);
             }
 
-            @Override public void mode(int next) { if (camera != null) shutter(next); }
+            @Override public void mode(int next) { if (camera != null) dressShutter(next); }
+
+            @Override public void moved() { if (camera != null) camera.move(cameraSpot(camera)); }
 
             @Override public void closed(String problem) {
                 camera = null;
-                restoreMark();
+                cameraGone();
                 keepAwake();
                 if (problem != null) say(problem);
             }
@@ -2875,11 +3123,7 @@ final class TodoButton {
     private void recordAudio() {
         if (busy || recording != null) return;
         if (DotCall.PHONE.active()) { say("The call has the microphone."); return; }
-        if (!Mic.allowed(service)) {
-            collapse();
-            openApp(); // the app asks for the microphone where the person sees why
-            return;
-        }
+        if (!Mic.allowed(service)) { withMic(this::recordAudio); return; }
         if (dictation != null) finishDictation(); // one microphone at a time: the dictated words still come
         endTyping();
         stopWake();
@@ -2953,13 +3197,23 @@ final class TodoButton {
     /** The x, and a task that was sent: the panel folds into the dot's spot, then it closes. The clock ends it, not the
      *  animation, so it closes without frames too. Whatever needs the page under it at once calls collapse(). */
     private void fold() {
-        if (camera != null) { camera.press(); return; } // the mark is the camera's shutter while it is open
+        closeCamera(); // a running video is kept
+        if (over != null && activity == null) { foldOver(); return; }
         BubbleTyping window = activity;
         if (window != null && window == folding) return;
         if (window == null || !window.fold(closeIcon)) { collapse(); return; }
         turnMark(false, BubbleTyping.FOLD_MS);
         folding = window;
         main.postDelayed(() -> { if (activity == window) collapse(); }, BubbleTyping.FOLD_MS);
+    }
+
+    private void foldOver() {
+        BubbleOver window = over;
+        if (foldingOver) return;
+        if (!window.fold(closeIcon)) { collapse(); return; }
+        turnMark(false, BubbleTyping.FOLD_MS);
+        foldingOver = true;
+        main.postDelayed(() -> { if (over == window) collapse(); }, BubbleTyping.FOLD_MS);
     }
 
     /** Back to the dot; the text, the shots and the files stay for the next opening (gone only with the service);
@@ -3055,7 +3309,7 @@ final class TodoButton {
     private FutureTask<TodoPost.Shot> captureAtSend() {
         // The keyboard of the person's typing closes first (it is not part of the page); the deadline gives it ShotWait.KEYBOARD_MS.
         // 650 ms for everything were too short for that: the first Send tap with the keyboard open said "no screenshot" (29.11.2026).
-        boolean keyboardWasOurs = typing;
+        boolean keyboardWasOurs = typing && over == null;
         long deadline = ShotWait.deadline(SystemClock.elapsedRealtime(), keyboardWasOurs);
         endTyping();
         BubbleCapture.Session session = BubbleTyping.session();
@@ -3261,7 +3515,7 @@ final class TodoButton {
         wakeFrom = look;
         main.postDelayed(wakeLate, WAKE_MS);
         if (look != Look.PANEL) open(); // its window says when the field is there (attach)
-        else if (field != null) wakeDictate();
+        else if (words() != null) wakeDictate();
     }
 
     /** The panel is there: the listener's running microphone becomes the take, with all that was said since the words. */
@@ -3295,19 +3549,15 @@ final class TodoButton {
     /** `said`: the microphone "Hey Autark" left open, which is the take's then, at once and alone – Android's question for the
      *  phone's sound would come between the words and the take. */
     private void dictate(MicSource said) {
-        if (busy || asking || field == null) return;
+        if (busy || asking || words() == null) return;
         if (dictation != null) { finishDictation(); return; } // a second tap ends the take
         if (DotCall.PHONE.active()) { say("The call has the microphone."); return; } // the panel stays open during it
         stopAudio(true); // one microphone at a time: a running recording is attached first
-        if (!Mic.allowed(service)) {
-            collapse();
-            openApp(); // the app asks for the microphone where the person sees why
-            return;
-        }
+        if (!Mic.allowed(service)) { withMic(() -> dictate(null)); return; }
         UseLink link = UseLink.linked();
         if (link == null) { say(UseLink.UNLINKED); return; }
         // Detaching a native editor can end selection action mode. Snapshot before hiding the IME.
-        int start = field.getSelectionStart(), end = field.getSelectionEnd();
+        int start = field != null ? field.getSelectionStart() : draftStart, end = field != null ? field.getSelectionEnd() : draftCaret;
         endTyping();
         if (said != null || !PhoneAudio.on(service)) { startDictation(link, null, null, said); return; }
         // 28.11.2026 "Include phone audio": Android asks for this take first (the panel folds to the dot meanwhile, as for a photo)
@@ -3524,13 +3774,13 @@ final class TodoButton {
     private void submit() { submit(false); }
 
     private void submit(boolean omitPage) {
-        if (busy || shooting || asking || field == null) return;
+        if (busy || shooting || asking || words() == null) return;
         TodoPost.Page explicit = omitPage ? post.withoutScreenshot() : null;
         if (omitPage && explicit == null) return;
         boolean wasRecording = recording != null;
         stopAudio(true); // Send while audio records: the recording goes along
         showMenu(false);
-        String text = field.getText().toString().trim();
+        String text = currentText().trim();
         if (dictation == null && text.isEmpty() && post.bare()) {
             if (!wasRecording) say("Type or say something.");
             return;
@@ -3705,7 +3955,7 @@ final class TodoButton {
             sentTo(taken.get(i));
             if (!round.sent.get(i).id.equals(awaiting)) continue;
             awaiting = null;
-            if (awaitingHold) holdSent(); else if (look == Look.PANEL && field != null && field.getText().length() == 0 && post.bare()) sent();
+            if (awaitingHold) holdSent(); else if (look == Look.PANEL && words() != null && draftEmpty()) sent();
         }
         for (int i = 0; i < round.refused.size(); i++) {
             if ("line".equals(round.refused.get(i).kind)) {
@@ -3724,7 +3974,7 @@ final class TodoButton {
         if (round.waiting) {
             outboxTries++;
             main.postDelayed(outboxRound, Again.againIn(outboxTries, Again.SEND));
-            if (awaiting != null && !awaitingHold && look == Look.PANEL && field != null && field.getText().length() == 0) {
+            if (awaiting != null && !awaitingHold && look == Look.PANEL && words() != null && currentText().isEmpty()) {
                 say(clockLine());
                 main.postDelayed(pageOver, sentPage.rest(SystemClock.elapsedRealtime())); // the panel stays open here: seen, then gone
             }
@@ -3919,6 +4169,7 @@ final class TodoButton {
         if (closed) return;
         String text = field != null ? field.getText().toString() : draft;
         int caret = field != null ? field.getSelectionEnd() : draftCaret;
+        if (overWords != null && !text.contentEquals(overWords.getText())) { overWords.setText(text); keepSend(); }
         if (post.missingPage() && text.isEmpty() && post.bare()) offerWithoutScreenshot(false);
         if (!busy && !draftEmpty()) dropSentPage(); // the next words are a new draft
         kept.changed(text, caret, headDevice, headId, shared.state());
@@ -3948,6 +4199,7 @@ final class TodoButton {
             say("Unlock the phone before calling.");
             return;
         }
+        if (!Mic.allowed(service)) { withMic(() -> { autoOnce = skipAuto; call(); }); return; }
         UseLink link = UseLink.linked();
         if (link == null || !link.reachable()) {
             String line = UseLink.UNLINKED;
@@ -3955,7 +4207,7 @@ final class TodoButton {
             if (link != null) callFailure(link.origin(), headId, "device unreachable");
             return;
         }
-        if (!skipAuto && field != null && Mic.allowed(service)
+        if (!skipAuto && words() != null && Mic.allowed(service)
                 && BubbleTarget.listensFirst(autoOn(link.deviceId()), currentText(), dictation != null || recording != null || asking)) { listenForCall(link); return; }
         if (!skipAuto && BubbleTarget.asksAuto(autoOn(link.deviceId()), currentText())) { callAuto(link, currentText().trim()); return; } // Auto: the words say whom
         if (BubbleTarget.seekFirst(headId, headGone)) { callWhenChat(link); return; } // no chat yet: the PC's last chat is asked for and the call goes on with it
@@ -4041,7 +4293,8 @@ final class TodoButton {
     private void callCompact(boolean on) {
         if (editorSlot == null) return;
         int before = look == Look.PANEL && params != null ? panelHeight() : -1;
-        if (field != null) field.setMaxLines(on ? 1 : 4);
+        TextView words = words();
+        if (words != null) words.setMaxLines(on ? 1 : 4);
         editorSlot.setVisibility(on && currentText().trim().isEmpty() ? View.GONE : View.VISIBLE);
         if (before >= 0) moveBy(before);
     }
@@ -4093,7 +4346,7 @@ final class TodoButton {
                     seeking = false;
                     if (closed) return;
                     if (BubbleTarget.asksBack(spoken, chat)) {
-                        if (field != null && words.equals(field.getText().toString().trim())) field.setText(""); // else the next tap would not listen
+                        if (words() != null && words.equals(currentText().trim())) setText(""); // else the next tap would not listen
                         say(BubbleTarget.whom(words));
                         if (pick != null && pick.getVisibility() != View.VISIBLE) togglePick();
                         return;
@@ -4102,7 +4355,7 @@ final class TodoButton {
                         headId = chat[0];
                         if (chat[1] != null) headTitle = chat[1];
                         headGone = false;
-                        if (field != null && words.equals(field.getText().toString().trim())) field.setText(""); // they are in that chat now
+                        if (words() != null && words.equals(currentText().trim())) setText(""); // they are in that chat now
                     }
                     autoOnce = true;
                     call();

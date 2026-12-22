@@ -80,33 +80,32 @@ public final class BubbleMediaTest {
     }
 
     private static void preview() {
-        float[] wide = BubbleMedia.fill(1000, 1000, 1000, 500);
-        check(wide[0] == 2f && wide[1] == 1f, "a wide picture in a square view is cut at the sides: " + Arrays.toString(wide));
-        float[] tall = BubbleMedia.fill(1000, 500, 500, 1000);
-        check(tall[0] == 1f && tall[1] == 4f, "a tall picture in a wide view is cut at the top and bottom: " + Arrays.toString(tall));
-        float[] same = BubbleMedia.fill(600, 800, 300, 400);
-        check(same[0] == 1f && same[1] == 1f, "the same shape fills as it is");
-        float[] none = BubbleMedia.fill(0, 800, 300, 400);
-        check(none[0] == 1f && none[1] == 1f, "no size yet: unscaled");
-
+        float wide = 16f / 9f, tall = 4f / 3f;
         int[] w = {4000, 1920, 1280, 640, 1440};
         int[] h = {3000, 1080, 720, 480, 1080};
-        equal(1, BubbleMedia.size(w, h, 1920), "the largest 16:9 within the bound");
-        equal(1, BubbleMedia.size(new int[] {4000, 1440, 640}, new int[] {3000, 1080, 480}, 1920), "no 16:9: the largest within");
-        equal(1, BubbleMedia.size(new int[] {4000, 3000}, new int[] {3000, 2000}, 1920), "nothing within: the smallest");
-        equal(-1, BubbleMedia.size(new int[0], new int[0], 1920), "no sizes");
-        equal(0, BubbleMedia.size(new int[] {1080, 0}, new int[] {1920, 1080}, 1920), "upright 16:9 counts, a broken size not");
+        equal(1, BubbleMedia.size(w, h, 1920, wide), "the largest 16:9 within the bound");
+        equal(4, BubbleMedia.size(w, h, 1920, tall), "the largest 4:3 within the bound, though a 16:9 is larger");
+        equal(1, BubbleMedia.size(new int[] {4000, 1440, 640}, new int[] {3000, 1080, 480}, 1920, wide), "no 16:9: the largest within");
+        equal(1, BubbleMedia.size(new int[] {4000, 3000}, new int[] {3000, 2000}, 1920, wide), "nothing within: the smallest");
+        equal(-1, BubbleMedia.size(new int[0], new int[0], 1920, wide), "no sizes");
+        equal(0, BubbleMedia.size(new int[] {1080, 0}, new int[] {1920, 1080}, 1920, wide), "upright 16:9 counts, a broken size not");
 
-        // the panel low on the screen: the preview stands above it, as wide as the panel, at most 4:3 upright
-        equal(new int[] {40, 76, 900, 1200},BubbleMedia.beside(40, 1300, 900, 700, 1080, 2340, 24, 300), "above a low panel");
+        // the panel low on the screen: the preview stands above it, as wide as the panel and as tall as the whole picture
+        equal(new int[] {40, 76, 900, 1200}, BubbleMedia.beside(40, 1300, 900, 700, 1080, 0, 2340, 24, 300, 300, tall), "above a low panel");
+        equal(new int[] {40, 24, 900, 1252}, BubbleMedia.beside(40, 1300, 900, 700, 1080, 0, 2340, 24, 300, 300, wide), "a longer picture takes the room there is");
         // the panel high on the screen: below it
-        equal(new int[] {40, 724, 900, 1200}, BubbleMedia.beside(40, 100, 900, 600, 1080, 2340, 24, 300), "below a high panel");
-        // a short space is filled, never more
-        int[] tight = BubbleMedia.beside(40, 600, 900, 1300, 1080, 2340, 24, 300);
-        check(tight[1] + tight[3] <= 600 - 24 && tight[1] >= 0 && tight[3] < 1200, "a short room above is filled, not passed: " + Arrays.toString(tight));
+        equal(new int[] {40, 724, 900, 1200}, BubbleMedia.beside(40, 100, 900, 600, 1080, 0, 2340, 24, 300, 300, tall), "below a high panel");
+        // the status bar and the navigation bar stay free
+        equal(new int[] {40, 90, 900, 486}, BubbleMedia.beside(40, 600, 900, 1300, 1080, 90, 2340, 24, 300, 300, tall), "a short room above is filled up to the status bar, not passed");
+        int[] over = BubbleMedia.beside(40, 100, 900, 1000, 1080, 90, 2200, 24, 300, 300, tall);
+        check(over[1] == 1124 && over[1] + over[3] <= 2200 - 24, "below, it ends above the navigation bar: " + Arrays.toString(over));
+        // a wide screen: beside the panel, and level with its foot
+        equal(new int[] {24, 24, 1352, 1014}, BubbleMedia.beside(1400, 100, 900, 900, 2340, 0, 1080, 24, 300, 300, 1 / tall), "left of a panel on the right");
+        int[] right = BubbleMedia.beside(40, 100, 900, 900, 2340, 0, 1080, 24, 300, 300, 1 / tall);
+        check(right[0] == 964 && right[0] + right[2] <= 2340 - 24, "right of a panel on the left: " + Arrays.toString(right));
         // no room anywhere: at the top over the see-through panel
-        equal(new int[] {24, 24, 1032, 1170}, BubbleMedia.beside(0, 200, 1080, 2000, 1080, 2340, 24, 300), "no room: the top, over the panel");
-        int[] edge = BubbleMedia.beside(900, 1300, 900, 700, 1080, 2340, 24, 300);
+        equal(new int[] {24, 24, 1032, 1170}, BubbleMedia.beside(0, 200, 1080, 2000, 1080, 0, 2340, 24, 300, 300, tall), "no room: the top, over the panel");
+        int[] edge = BubbleMedia.beside(900, 1300, 900, 700, 1080, 0, 2340, 24, 300, 300, tall);
         check(edge[0] + edge[2] <= 1080 - 24 && edge[0] >= 24, "never over the screen's edge: " + Arrays.toString(edge));
     }
 
@@ -128,7 +127,15 @@ public final class BubbleMediaTest {
                 "the microphone is asked once for a video's sound, also when the camera was allowed before");
         check(camera.contains("if (rolling) stopVideo(true); return;") && camera.contains("|| opening ||") && camera.contains("main.postDelayed(photoLate, PHOTO_LATE_MS)"),
                 "the shutter waits for a running video, a lens switch waits for the lens, a lost photo frees the shutter");
-        check(button.contains("if (camera != null) { camera.press(); return; }"), "the mark is the shutter while the camera is open");
+        // Stanislaus, 22.12.2026: the camera button is the shutter, the x beside it closes, the mark folds as always
+        check(button.contains("shutter = icon(R.id.autark_action_photo, R.drawable.ic_todo_camera, \"Take a photo\", this::cameraTapped);")
+                && button.contains("if (camera != null) { camera.press(); return; }"), "the camera button is the shutter while the camera is open");
+        check(button.contains("if (camera != null) { cameraOff(); return; } // its x now") && button.contains("attach.setId(R.id.autark_action_close_camera);")
+                && button.contains("attach.setId(R.id.autark_action_attach);"), "attach beside it is the x meanwhile, and attach again after it");
+        check(button.contains("@Override public void moved() { if (camera != null) camera.move(cameraSpot(camera)); }"),
+                "another shape finds its own place beside the panel");
+        check(button.contains("for (View part : new View[] { ask, quick, pick })") && button.contains("asideForCamera.add(part);"),
+                "what stands open above the head makes room for the picture");
         check(button.contains("if (camera != null && camera.covers(x, y)) return true;"), "a touch on the preview is the camera's, not a tap beside");
     }
 }

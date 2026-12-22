@@ -79,8 +79,10 @@ public final class BubbleFoldTest {
         check(turn.contains("float to = open ? MARK_TURN : 0;") && turn.contains("closeIcon.animate().rotation(to)") && button.contains("MARK_TURN = 90f;"), "the mark stands a quarter turned while open");
         check(part(button, "@Override public void attach(BubbleTyping window) {", "@Override public void resized()").contains("window.grow(closeIcon);\n            turnMark(true, BubbleTyping.GROW_MS);")
                 && part(button, "private void fold() {", "private void collapse() {").contains("turnMark(false, BubbleTyping.FOLD_MS);"), "it turns with the grow and back with the fold");
-        // a tap beside the panel is the mark's tap, and the same touch still reaches the app below
-        check(part(button, "@Override public boolean outside(float x, float y) {", "@Override public void keyboard(").contains("if (look != Look.PANEL) return false;\n            if (camera != null && camera.covers(x, y)) return true;\n            closeCamera();\n            fold();\n            return true;"), "a tap beside folds, one on the camera's preview stays the camera's");
+        // a tap beside the panel reaches the app below; the panel stays when a button there took it, else it folds (BubbleAnswerTest)
+        check(part(button, "@Override public boolean outside(float x, float y) {", "@Override public void keyboard(").contains("if (look != Look.PANEL) return false;\n            if (camera != null && camera.covers(x, y)) return true;\n            closeCamera();\n            beside();\n            return true;"), "a tap beside asks the app below, one on the camera's preview stays the camera's");
+        check(part(button, "private void beside() {", "private void answered()").contains("!standOver())) { fold(); return; }"), "a panel that cannot go on over the app folds");
+        check(part(button, "private void unanswered() {", "private void answered()").contains("if (over != null && service.keyboardVisible()) return;"), "typing in the app below never folds it");
         check(typing.contains("if (owner == null || !owner.outside(event.getRawX(), event.getRawY())) finish();") &&typing.contains("FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH"), "the outside touch goes to the owner and on to the app");
         check(panel.contains("if (folding != null) return true;"), "a folding panel takes no tap");
         String fold = part(button, "private void fold() {", "private void collapse() {");
@@ -91,7 +93,7 @@ public final class BubbleFoldTest {
         check(part(button, "private void sent() {", "DONE_MS);").contains("if (look == Look.PANEL) fold();"), "a sent task folds the panel too");
         check(button.contains("activity = folding = null;"), "a closed window leaves no fold behind");
         // whoever needs the page under the panel at once (the camera, the files, the app itself) never waits for an animation
-        check(part(button, "private void pick(Picker picker) {", "private BubblePick.Done pickResult()").contains("collapse();") && button.split("[^.]fold\\(\\);", -1).length == 3, "only a tap beside and a sent task fold, besides the mark");
+        check(part(button, "private void pick(Picker picker) {", "private BubblePick.Done pickResult()").contains("collapse();") && button.split("[^.]fold\\(\\);", -1).length == 4, "only a tap on nothing beside it and a sent task fold, besides the mark");
         check(button.contains("if (look == Look.PANEL) collapse();\n        }\n    };"), "a window that went by itself closes at once");
 
         // the animation: the window's own content view only, from the x, and none when the person turned animations off

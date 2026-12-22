@@ -2,8 +2,9 @@
 // Zwischenablage und der Galerie als kleine Vorschau, kein Sprung in eine App"; "Kamera als Vorschau über der App, nie
 // die Kamera-App, mehrere Fotos und Videos, Blitz, Linse wechseln, Zoom"): whether the gallery row may read the phone's
 // pictures, may ask Android first or stays away; the flash's next setting; the zoom's bounds and the sensor's crop for a
-// zoom on Androids without a zoom ratio; a video's name in the draft; how a photo is turned upright, how the preview
-// fills its window, which of the lens's sizes is taken and where the preview stands beside the panel.
+// zoom on Androids without a zoom ratio; a video's name in the draft; how a photo is turned upright, which of the lens's
+// sizes is taken and where the preview stands beside the panel (never over it while there is room). The camera's settings
+// are CameraSettings.
 // Pure, so a host test pins it. Never: Android classes.
 package com.teydralab.autark.android.phoneuse;
 
@@ -72,49 +73,49 @@ final class BubbleMedia {
     }
 
     /**
-     * The preview's scale on x and y about its middle so the upright picture (`contentWidth` x `contentHeight`) fills the
-     * view without being squeezed – what stands out over the edge is cut (a TextureView stretches the picture to its own size).
+     * Of the lens's sizes (`widths[i]` x `heights[i]`) the largest in this shape (`ratio`, long side by short side) whose
+     * longest side is at most `longest`; else the largest at most `longest`; else the smallest. -1 without sizes.
      */
-    static float[] fill(int viewWidth, int viewHeight, int contentWidth, int contentHeight) {
-        if (viewWidth <= 0 || viewHeight <= 0 || contentWidth <= 0 || contentHeight <= 0) return new float[] { 1f, 1f };
-        float s = Math.max(viewWidth / (float) contentWidth, viewHeight / (float) contentHeight);
-        return new float[] { contentWidth * s / viewWidth, contentHeight * s / viewHeight };
-    }
-
-    /**
-     * Of the lens's sizes (`widths[i]` x `heights[i]`) the largest wide one (16:9) whose longest side is at most `longest`;
-     * else the largest at most `longest`; else the smallest. -1 without sizes.
-     */
-    static int size(int[] widths, int[] heights, int longest) {
-        int wide = -1, any = -1, small = -1;
+    static int size(int[] widths, int[] heights, int longest, float ratio) {
+        int fitting = -1, any = -1, small = -1;
         for (int i = 0; i < widths.length && i < heights.length; i++) {
             int w = widths[i], h = heights[i], area = w * h, side = Math.max(w, h);
             if (w <= 0 || h <= 0) continue;
             if (small < 0 || area < widths[small] * heights[small]) small = i;
             if (side > longest) continue;
             if (any < 0 || area > widths[any] * heights[any]) any = i;
-            boolean sixteenNine = Math.abs(Math.max(w, h) * 9 - Math.min(w, h) * 16) <= Math.max(w, h) / 50;
-            if (sixteenNine && (wide < 0 || area > widths[wide] * heights[wide])) wide = i;
+            boolean shaped = Math.abs(side / (float) Math.min(w, h) - ratio) < 0.03f;
+            if (shaped && (fitting < 0 || area > widths[fitting] * heights[fitting])) fitting = i;
         }
-        return wide >= 0 ? wide : any >= 0 ? any : small;
+        return fitting >= 0 ? fitting : any >= 0 ? any : small;
     }
 
     /**
-     * Where the camera's preview stands (screen px, left, top, width, height): as wide as the panel, above or below it
-     * where more room is, never over it while at least `least` high fits, at most 4:3 upright; with no such room it
-     * stands at the top over the see-through panel.
+     * Where the camera's preview stands (screen px, left, top, width, height): above or below the panel and as wide, or
+     * left or right of it (a wide screen) – where the whole picture (`tall`: its height by its width) shows largest –,
+     * between `top` and `bottom` (the status bar's and the navigation bar's edge), never over the panel while the least
+     * preview fits somewhere. With no such room it stands at the top over the see-through panel.
      */
-    static int[] beside(int panelX, int panelY, int panelWidth, int panelHeight, int screenWidth, int screenHeight, int margin, int least) {
-        int width = Math.max(1, Math.min(panelWidth, screenWidth - 2 * margin));
+    static int[] beside(int panelX, int panelY, int panelWidth, int panelHeight, int screenWidth, int top, int bottom,
+            int margin, int leastWidth, int leastHeight, float tall) {
+        int first = Math.max(top, margin), last = bottom - margin, panelRight = panelX + panelWidth, panelBottom = panelY + panelHeight;
+        int width = Math.max(1, Math.min(Math.max(panelWidth, leastWidth), screenWidth - 2 * margin));
         int x = Math.max(margin, Math.min(panelX, screenWidth - margin - width));
-        int tallest = width * 4 / 3;
-        int above = panelY - 2 * margin, below = screenHeight - (panelY + panelHeight) - 2 * margin;
-        if (Math.max(above, below) >= least) {
-            int height = Math.min(tallest, Math.max(above, below));
-            int y = above >= below ? panelY - margin - height : panelY + panelHeight + margin;
-            return new int[] { x, y, width, height };
+        int[] wide = { width, width, panelX - 2 * margin, screenWidth - panelRight - 2 * margin }; // above, below, left, right
+        int[] high = { panelY - margin - first, last - panelBottom - margin, last - first, last - first };
+        int best = -1;
+        float most = 0;
+        for (int i = 0; i < 4; i++) {
+            if (wide[i] < Math.min(leastWidth, width) || high[i] < leastHeight) continue;
+            float shown = Math.min(wide[i], high[i] / tall);
+            if (shown > most) { most = shown; best = i; }
         }
-        int height = Math.max(1, Math.min(tallest, screenHeight / 2));
-        return new int[] { x, margin, width, height };
+        if (best < 0) return new int[] { x, first, width, Math.max(1, Math.min(Math.round(width * tall), (bottom - top) / 2)) };
+        if (best > 1) width = Math.max(leastWidth, Math.min(wide[best], Math.round(high[best] / tall)));
+        int height = Math.max(leastHeight, Math.min(high[best], Math.round(width * tall)));
+        if (best == 0) return new int[] { x, panelY - margin - height, width, height };
+        if (best == 1) return new int[] { x, panelBottom + margin, width, height };
+        int y = Math.max(first, Math.min(panelBottom, last) - height);
+        return new int[] { best == 2 ? panelX - margin - width : panelRight + margin, y, width, height };
     }
 }

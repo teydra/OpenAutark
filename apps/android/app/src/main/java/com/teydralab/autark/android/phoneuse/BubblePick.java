@@ -5,9 +5,11 @@
 // Android once for the camera (and the microphone for a video's sound) or for the photos (the gallery row), reads the
 // clipboard's picture (only a focused window may), or starts Android's document picker (ACTION_OPEN_DOCUMENT, any type,
 // several at once) and copies what came back into the app's cache (cache/bubble/) while the read grant still holds – a
-// file as it is, at most TodoPost.FILE_MAX_BYTES. A photo from BubbleCamera is turned upright and at most PHOTO_PX on its
-// longest side (JPEG 85) here too. Done hears once on the main thread: the files with a small picture for images, and
-// one line for the person when something did not come (null when the person just went back or only answered Android).
+// file as it is, at most TodoPost.FILE_MAX_BYTES. The microphone is asked here too (22.12.2026: a tap that needs it no
+// longer opens the Autark app); a right Android no longer asks for opens its page in the phone's settings, the one place
+// left for it. A photo from BubbleCamera is turned upright and at most as long as CameraSettings says on its longest side
+// (JPEG 85) here too. Done hears once on the main thread: the files with a small picture for images, and one line for the
+// person when something did not come (null when the person just went back or only answered Android).
 // Files left in cache/bubble/ longer than KEEP_MS go at the next pick.
 // Never: shows anything itself, starts the camera app, reads a file the person did not pick, or keeps a picked file
 // outside cache/bubble/.
@@ -32,7 +34,9 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.Window;
 import android.view.WindowManager;
@@ -70,27 +74,36 @@ public final class BubblePick extends Activity {
         }
     }
 
-    /** A photo's longest side (enough for an agent to read a sign or a screen, a tenth of a camera's file). */
-    private static final int PHOTO_PX = 2048;
     private static final long KEEP_MS = 3L * 24 * 60 * 60_000;
     private static final int FILES = 62, ASK = 63;
     private static Done waiting;
-    private enum Action { CAMERA, FILES, CLIPBOARD, PHOTOS }
+    /** An answer sooner than any finger: Android refused by itself, without its question on the screen. */
+    private static final long NO_QUESTION_MS = 400;
+    private enum Action { CAMERA, FILES, CLIPBOARD, PHOTOS, MIC }
     private static Action wanted;
     private static volatile int thumbPx = 96; // also written from the bubble camera's worker
     private final Handler main = new Handler(Looper.getMainLooper());
     private Done done;
     private Action action;
     private boolean clipboardStarted;
+    private long askedAt;
 
     /** Android's question for the camera (and the microphone, for a video's sound); nothing comes back but a line when refused –
      *  the bubble opens its own camera then (BubbleCamera). `thumb`: the small picture's height in px. */
     static void photo(Context context, int thumb, Done to) { start(context, thumb, to, Action.CAMERA); }
 
-    /** A photo from the bubble's own camera, turned upright and sized like every photo of the draft; the raw file goes. */
-    static Got photo(Context context, File shot, int thumb) {
+    /** A photo from the bubble's own camera, upright, at most `longest` px (CameraSettings) and, when asked, only the square in
+     *  its middle; the raw file goes. A phone without the memory for a large one gets it at the usual size. */
+    static Got photo(Context context, File shot, int thumb, int longest, boolean square) {
         thumbPx = Math.max(16, thumb);
-        return photoFrom(context, shot);
+        try {
+            for (int px = longest; ; px = CameraSettings.PHOTO_USUAL) {
+                try { return photoFrom(context, shot, px, square); }
+                catch (OutOfMemoryError large) { if (px <= CameraSettings.PHOTO_USUAL) return null; }
+            }
+        } finally {
+            if (shot != null) shot.delete();
+        }
     }
 
     /** The phone's file picker; the files come back to `to`. */
@@ -105,6 +118,10 @@ public final class BubblePick extends Activity {
         thumbPx = Math.max(16, thumb);
         Intent intent = new Intent(context, BubblePick.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+        if (action == Action.MIC) { // dictation and audio are there on the lock screen too: the person unlocks for the question
+            if (!UnlockThen.open(context, intent)) { waiting = null; to.picked(Collections.emptyList(), "Android did not ask for the microphone."); }
+            return;
+        }
         try { context.startActivity(intent); }
         catch (RuntimeException failed) {
             waiting = null;
@@ -152,8 +169,14 @@ public final class BubblePick extends Activity {
         else if (action == Action.PHOTOS) {
             String photos = BubbleGallery.permission(this);
             if (photos == null || checkSelfPermission(photos) == PackageManager.PERMISSION_GRANTED) end(Collections.emptyList(), null);
-            else requestPermissions(new String[] { photos }, ASK);
-        } else askCamera();
+            else ask(photos);
+        } else if (action == Action.MIC) ask(Manifest.permission.RECORD_AUDIO);
+        else askCamera();
+    }
+
+    private void ask(String... rights) {
+        askedAt = SystemClock.uptimeMillis();
+        requestPermissions(rights, ASK);
     }
 
     /** The camera, and the microphone with it when it is missing (a video's sound); granted before: back at once. */
@@ -165,7 +188,7 @@ public final class BubblePick extends Activity {
             asked(this).edit().putBoolean(MIC_ASKED, true).apply();
         }
         if (ask.isEmpty()) { end(Collections.emptyList(), null); return; }
-        requestPermissions(ask.toArray(new String[0]), ASK);
+        ask(ask.toArray(new String[0]));
     }
 
     private static final String MIC_ASKED = "camera_mic_asked";
@@ -221,6 +244,9 @@ public final class BubblePick extends Activity {
     /** Android's question for the photos (the panel's gallery row); nothing is picked, the panel comes back. */
     static void allowPhotos(Context context, int thumb, Done to) { start(context, thumb, to, Action.PHOTOS); }
 
+    /** Android's question for the microphone, over the app below; the line only when it was refused. */
+    static void microphone(Context context, int thumb, Done to) { start(context, thumb, to, Action.MIC); }
+
     private void openFiles() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
                 .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
@@ -231,10 +257,18 @@ public final class BubblePick extends Activity {
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
-        if (code != ASK) return;
-        if (action == Action.PHOTOS) { end(Collections.emptyList(), null); return; } // the panel's row shows what Android allowed
-        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) end(Collections.emptyList(), null);
-        else end(Collections.emptyList(), "Camera not allowed – allow it for Autark in the phone's settings.");
+        if (code != ASK || permissions.length == 0) { if (code == ASK) end(Collections.emptyList(), null); return; } // cut off: nothing was answered
+        String right = action == Action.MIC ? Manifest.permission.RECORD_AUDIO : action == Action.CAMERA ? Manifest.permission.CAMERA : permissions[0];
+        boolean allowed = checkSelfPermission(right) == PackageManager.PERMISSION_GRANTED;
+        if (!allowed && SystemClock.uptimeMillis() - askedAt < NO_QUESTION_MS && !shouldShowRequestPermissionRationale(right)) {
+            try {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (RuntimeException none) { /* the line says where */ }
+        }
+        // the photos: the panel's row shows what Android allowed
+        end(Collections.emptyList(), allowed || action == Action.PHOTOS ? null
+                : (action == Action.MIC ? "Microphone" : "Camera") + " not allowed – allow it for Autark in the phone's settings.");
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
@@ -266,9 +300,9 @@ public final class BubblePick extends Activity {
         if (uri != null && "content".equals(uri.getScheme()) && !into.contains(uri)) into.add(uri);
     }
 
-    /** The camera's JPEG upright (its EXIF turn) and at most PHOTO_PX, as JPEG 85 in cache/bubble/; the camera's own file goes. Null: nothing usable. */
-    private static Got photoFrom(Context context, File shot) {
-        if (shot == null || shot.length() == 0) { if (shot != null) shot.delete(); return null; }
+    /** The camera's JPEG upright (its EXIF turn) and at most `most` px, as JPEG 85 in cache/bubble/. Null: nothing usable. */
+    private static Got photoFrom(Context context, File shot, int most, boolean square) {
+        if (shot == null || shot.length() == 0) return null;
         try {
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
@@ -277,7 +311,7 @@ public final class BubblePick extends Activity {
             if (longest <= 0) return null;
             BitmapFactory.Options read = new BitmapFactory.Options();
             read.inSampleSize = 1;
-            while (longest / (read.inSampleSize * 2) >= PHOTO_PX) read.inSampleSize *= 2;
+            while (longest / (read.inSampleSize * 2) >= most) read.inSampleSize *= 2;
             Bitmap bitmap = BitmapFactory.decodeFile(shot.getPath(), read);
             if (bitmap == null) return null;
             Matrix turn = new Matrix();
@@ -285,9 +319,11 @@ public final class BubblePick extends Activity {
             if (orientation == ExifInterface.ORIENTATION_ROTATE_90) turn.postRotate(90);
             else if (orientation == ExifInterface.ORIENTATION_ROTATE_180) turn.postRotate(180);
             else if (orientation == ExifInterface.ORIENTATION_ROTATE_270) turn.postRotate(270);
-            float scale = Math.min(1f, PHOTO_PX / (float) Math.max(bitmap.getWidth(), bitmap.getHeight()));
+            int width = bitmap.getWidth(), height = bitmap.getHeight(), side = Math.min(width, height);
+            float scale = Math.min(1f, most / (float) Math.max(width, height));
             if (scale < 1f) turn.postScale(scale, scale);
-            Bitmap upright = turn.isIdentity() ? bitmap : Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), turn, true);
+            Bitmap upright = square ? Bitmap.createBitmap(bitmap, (width - side) / 2, (height - side) / 2, side, side, turn, true)
+                    : turn.isIdentity() ? bitmap : Bitmap.createBitmap(bitmap, 0, 0, width, height, turn, true);
             File file = newFile(context, "photo", "jpg");
             try (OutputStream out = new FileOutputStream(file)) {
                 if (!upright.compress(Bitmap.CompressFormat.JPEG, 85, out)) { file.delete(); return null; }
@@ -295,8 +331,6 @@ public final class BubblePick extends Activity {
             return new Got(TodoPost.Item.PHOTO, file, null, "image/jpeg", thumb(upright));
         } catch (IOException | RuntimeException failed) {
             return null;
-        } finally {
-            shot.delete();
         }
     }
 
