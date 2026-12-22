@@ -79,6 +79,12 @@ public final class SignInReturnTest {
         try (Socket idle = new Socket(InetAddress.getByName("127.0.0.1"), listener.port())) {
             get(listener.port(), "GET /callback?code=x&state=" + STATE + " HTTP/1.1");
             check(heard.poll(5, TimeUnit.SECONDS) != null && idle.isConnected(), "an idle connection does not keep the answer waiting");
+            // a browser that tries https first hears "no" at once, not after the socket's own patience
+            try (Socket tls = new Socket(InetAddress.getByName("127.0.0.1"), listener.port())) {
+                tls.setSoTimeout(5_000);
+                tls.getOutputStream().write(0x16);
+                check(tls.getInputStream().read() == 'H', "a handshake is answered at once");
+            }
         } finally { listener.close(); }
     }
 

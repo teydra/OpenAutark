@@ -145,6 +145,7 @@ public final class SignInReturn {
         while (matched < 4) {
             int b = in.read();
             if (b < 0 || head.size() >= HEAD_MAX) return null;
+            if (head.size() == 0 && b != 'G') return null; // a browser that tries https first hears "no" at once and comes back with http
             head.write(b);
             matched = (b == (matched % 2 == 0 ? '\r' : '\n')) ? matched + 1 : (b == '\r' ? 1 : 0);
         }

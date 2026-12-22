@@ -75,6 +75,8 @@ final class AppModel: ObservableObject {
     static let forgetNotOnPc = "Forgotten on this phone. No device of the company confirmed it: remove this phone there too (Settings › Devices on a device of the company)."
 
     let bridge = PageBridge()
+    /// A plan's sign-in in this phone's browser, for the page.
+    private lazy var signIn = PhoneSignIn(origin: { [weak self] in self?.bridge.origin }, send: { [weak self] in self?.bridge.send($0) })
     private let store: StringStore
     private let companies: Companies
     private let connector: WebSocketConnector
@@ -118,6 +120,7 @@ final class AppModel: ObservableObject {
         bridge.onMessage = { [weak self] type, message in self?.fromPage(type, message) }
         bridge.onOffline = { [weak self] reason in self?.pageOffline(reason) }
         bridge.onForgetAddress = { [weak self] in self?.askForget = true }
+        bridge.onHello = { [weak self] in self?.signIn.tell() }
         if let notices = notices {
             let notifier = Notifier(center: notices)
             notifier.onOpen = { [weak self] url in onMain { self?.bridge.open(url: url) } }
@@ -515,6 +518,8 @@ final class AppModel: ObservableObject {
         case "refused": connection?.refused()
         case "wake": wakePc(message)
         case "notify.enable": enableNotifications()
+        case "signin": signIn.ask(message)
+        case "signin.done": signIn.done(Json.str(message, "id"))
         case "frame": // P8: an ```app frame the page fetched over the link – the entrance serves it at /sandbox/frame/<key>
             let key = Json.str(message, "key")
             let path = connection?.frame(key: key, html: Json.str(message, "html"), policy: Json.str(message, "policy"))
@@ -547,8 +552,8 @@ final class AppModel: ObservableObject {
         connected = isConnected
         // wake: the page may send {t:'wake'} (device-wake.ts); online/total: how many of the company's PCs have a channel (the page words it);
         // limit: while the meeting server's daily limit holds, when it ends at the latest (shell/connection-line.ts); aiConsent: the page
-        // may send {t:'ai.consent'} (settings/DevicesGroup.tsx)
-        var status: [String: Any] = ["t": "status", "connected": isConnected, "wake": true, "aiConsent": true]
+        // may send {t:'ai.consent'} (settings/DevicesGroup.tsx); signIn: a plan's sign-in ends in this phone's browser (PhoneSignIn)
+        var status: [String: Any] = ["t": "status", "connected": isConnected, "wake": true, "aiConsent": true, "signIn": true]
         if isConnected, let pc = connection?.pcName { status["pc"] = pc }
         if let link = connection {
             if !link.pcs.isEmpty { status["online"] = link.linkedCount; status["total"] = link.pcs.count }
@@ -603,9 +608,11 @@ final class AppModel: ObservableObject {
 #if APP_STORE
         storeDraftReview.visibility(phase, model: self)
 #endif
+        if phase == .background { signIn.behind() }
         connection?.front(phase == .active) // in front the link's tries stay at most 2 s apart (Android's onResume/onPause)
         if phase == .active {
             connection?.check() // iOS ended the sockets in the background: the link proves itself and comes back at once
+            signIn.front()
             running?.resumed() // a pairing whose code is shown: a dead meeting-server socket ends now, its wait registers again
             push?.deliverPending()
             // a newer interface that a look found ready loads now – not while the page's voice is live (Android's onResume)
