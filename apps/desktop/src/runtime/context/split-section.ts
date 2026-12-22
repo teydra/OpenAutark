@@ -62,7 +62,7 @@ export function splitSection(facts: SplitFacts): string {
     `## My part #${split.idx} of ${split.of}`,
     `This turn is a part of me that owns ${piece}${group?.goal ? ` (the whole: ${excerpt(group.goal, 400)})` : ''}; my origin${others.length ? ' and my other parts carry' : ' carries'} the rest. ${PART_STANDS}`,
     ...(others.length ? [`My other parts: ${others.join('; ')}.`] : []),
-    'What would change another\'s piece I tell them as soon as I see it (`agents.split_tell`). My last words go back to my origin on their own: finished, with what shows it, or not finished, with what is missing. What a chat should see now I post there myself.',
+    'What would change another\'s piece I tell them as soon as I see it (`agents.split_tell`). My result goes back to my origin the moment I end, also while my other parts still work: finished, with what shows it, or not finished, with what is missing. My last step is `agents.split_tell` {to: "origin", end, text}: end "wake" when my result lets my origin start or decide something now, "quiet" when it only counts beside the others. What a chat should see now I post there myself.',
     split.worktree
       ? `I work in my own git worktree${split.branch?.name ? ` (branch ${split.branch.name})` : ''} and leave my changes uncommitted: the app commits them on that branch when I end, and my origin merges it.`
       : 'We share the working folder, so I keep to the files of my part.',
@@ -70,8 +70,8 @@ export function splitSection(facts: SplitFacts): string {
 }
 
 export const ACTIVE_HEADER = '## My parts';
-export const ACTIVE_TAIL = 'Questions reach me right away. Parts marked notify, and parts that did not finish, return early, the rest together. '
-  + 'agents.split_tell talks to them, agents.split_results {lastSteps} shows more of what one does.';
+export const ACTIVE_TAIL = 'Each comes back on its own when it ends: at my next step while I work, else with my next turn, or it wakes me. What a result opens up I hand on at once, without waiting for the rest. '
+  + 'agents.split_tell talks to them or calls one back early (end), agents.split_results {lastSteps} shows more of what one does.';
 const LINE_CHARS = 640;
 /** A working part's newest steps shown here (owner 13.11.2026: "was die gerade sagen … nicht Kontext überfüllt"). */
 export const RECENT_STEPS = 3;
