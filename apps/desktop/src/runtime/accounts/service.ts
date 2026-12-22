@@ -29,7 +29,7 @@
 import os from 'node:os';
 import type { AccountService as AccountServiceContract } from '../contracts.ts';
 import { DECISION_PROVIDER, KEY_GONE, MEDIA_ONLY_PROVIDERS, PROVIDER_NAMES, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type InstallableCli, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
-import { newKey } from './new-key.ts';
+import { keyYes, newKey } from './new-key.ts';
 import { AccountRepo } from './repo.ts';
 import { detect as scan, programsChanged } from './detect.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
@@ -263,6 +263,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     return saved;
   }
   replaceKey(id: string, apiKey: string): Promise<Account> { return newKey({ env: this.env(), secrets: this.deps.secrets, file: this.file, get: (x) => this.require(x), save: (a) => this.save(a), check: (x) => void this.monitor.checkNow(x) }, id, apiKey); } // 24.4.82
+  keyByPerson(id: string, yes: boolean): Account { const account = this.require(id); const next = keyYes(account, yes); return next === account ? account : this.save(next); } // 2.1.112
 
   /**
    * Starts the official sign-in under the account's home (Codex/Claude/Gemini CLI open the browser, Copilot CLI/Kimi Code/Grok Build a terminal).

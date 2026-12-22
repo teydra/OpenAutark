@@ -4,13 +4,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { choose } from '../../../src/runtime/routing/router.ts';
+import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import { createPolicyApi } from '../../../src/runtime/routing/policies.ts';
 import { SYSTEM_ID } from '../../../src/shared/ids.ts';
 import type { AccountLimits } from '../../../src/shared/model/providers.ts';
 import type { RouteRequest } from '../../../src/runtime/contracts.ts';
 import type { EngineModel } from '../../../src/runtime/engines/types.ts';
-import { account, agent, mode, setup, T0 } from '../models/harness.ts';
+import { account, agent, entered, mode, setup, T0 } from '../models/harness.ts';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -108,7 +109,7 @@ test('whoever leads gets the strongest that runs, the others good value; a sessi
 });
 
 test('what the company excludes never stands in, is never best, named, pinned or a helper – set by maker, connection or model', async () => {
-  const { h, route } = await mac({ claude: { state: 'needs_login' }, more: [account('gpt_key', 'openai')] });
+  const { h, route } = await mac({ claude: { state: 'needs_login' }, more: [entered('gpt_key', 'openai')] });
   h.engine('openai').lists.set('openai', listed('gpt-6.1-sol'));
   await h.catalog.refresh({ force: true });
   const everyWay: Array<[ReturnType<typeof agent>, Partial<RouteRequest>]> = [
@@ -118,7 +119,7 @@ test('what the company excludes never stands in, is never best, named, pinned or
   assert.equal((await route()).engine, 'codex', 'without the exclusion it stands in');
   createPolicyApi(() => h.services).set({}, { avoid: ['codex', 'openai', 'gpt'] });
   for (const [who, more] of everyWay) await assert.rejects(route(who, more), (error: Error) => !/stands in/.test(error.message), `${who.id} ${JSON.stringify(more)}`);
-  h.accounts.upsert(account('grok_key', 'xai'));
+  h.accounts.upsert(entered('grok_key', 'xai'));
   await h.catalog.refresh({ force: true });
   for (const [who, more] of everyWay.filter(([, more]) => !more.needs)) assert.equal((await route(who, more)).accountId, 'grok_key', `${who.id} ${JSON.stringify(more)}`);
   assert.match((await route(agent('ag_x'), { model: SOL })).reason, /^GPT-6\.1 Sol is excluded for this company – Grok 4\.7 stands in, billed per use$/);
@@ -127,7 +128,7 @@ test('what the company excludes never stands in, is never best, named, pinned or
 });
 
 test('a key a person entered runs the chosen model with no second consent – after the plans, and not when it is switched off or kept for another use', async () => {
-  const key = account('own_key', 'anthropic');
+  const key = entered('own_key', 'anthropic');
   const { h, route } = await mac({ claude: { limits: week(100, T0 + 3 * DAY) }, more: [key] });
   assert.equal((await route()).engine, 'codex', 'a plan that can stand in goes first');
   for (const id of ['codex_1', 'codex_2']) h.accounts.updateLimits(id, week(100, T0 + DAY));
@@ -135,10 +136,14 @@ test('a key a person entered runs the chosen model with no second consent – af
   assert.deepEqual([own.modelId, own.accountId, own.standIn], [API_OPUS, 'own_key', undefined]);
   h.accounts.upsert({ ...key, enabled: false });
   await assert.rejects(route(), /Waiting for Claude Opus 5\.5/);
+  h.accounts.upsert({ ...key, personKey: undefined }); // an agent connected it, or it is from before anybody kept who did
+  await assert.rejects(route(), /Waiting for Claude Opus 5\.5/, 'nobody agreed to its bill');
+  h.accounts.upsert({ ...key, secretId: 'sec_other' });
+  await assert.rejects(route(), /Waiting for Claude Opus 5\.5/, 'nor to the one that took its place');
 });
 
 test('a strong model on an entered key goes before a weak one on a plan, unless that key is kept for another use', async () => {
-  const { h, route } = await mac({ claude: { state: 'needs_login' }, more: [account('grok_key', 'xai')] });
+  const { h, route } = await mac({ claude: { state: 'needs_login' }, more: [entered('grok_key', 'xai')] });
   h.engine('codex').lists.set('codex', listed('gpt-6-luna'));
   await h.catalog.refresh({ force: true });
   const got = await route();
@@ -177,7 +182,7 @@ test('a plan whose quota is being read is waited for a moment, not switched away
 });
 
 test('a picture for a chosen model that reads none goes to one that does; none there says so', async () => {
-  const { h, route } = await mac({ claude: { state: 'needs_login' }, more: [account('grok_key', 'xai')], routing: { work: 'xai:grok-4.7' } });
+  const { h, route } = await mac({ claude: { state: 'needs_login' }, more: [entered('grok_key', 'xai')], routing: { work: 'xai:grok-4.7' } });
   assert.equal((await route()).modelId, 'xai:grok-4.7');
   assert.equal((await route(undefined, { needs: { vision: true } })).engine, 'codex');
   for (const id of ['codex_1', 'codex_2']) h.accounts.markUnavailable(id, 'needs_login');
@@ -190,7 +195,7 @@ test('nothing chosen, or only a plan: the best connected model runs, whichever p
 });
 
 test('nothing chosen: a session keeps its model – one that only stood in goes back to the best once that runs, one on a key back to a plan', async () => {
-  const { h, route } = await mac({ claude: { limits: week(100, T0 + DAY) }, routing: { work: 'auto' }, more: [account('grok_key', 'xai')] });
+  const { h, route } = await mac({ claude: { limits: week(100, T0 + DAY) }, routing: { work: 'auto' }, more: [entered('grok_key', 'xai')] });
   h.engine('codex').lists.set('codex', listed('gpt-6.1-terra', 'gpt-6-luna'));
   await h.catalog.refresh({ force: true });
   const runs: Array<{ status: string; model: string; route: { standIn?: true } }> = [];
@@ -206,6 +211,26 @@ test('nothing chosen: a session keeps its model – one that only stood in goes 
   runs[0]!.route = {};
   assert.equal((await route(undefined, { on: TERRA })).modelId, TERRA, 'a session that chose it itself stays');
   assert.equal((await route(undefined, { on: 'xai:grok-4.7' })).modelId, OPUS, 'a plan can run again: off the key');
+});
+
+test('nothing chosen: an agent that split after its stand-in goes back too – the turns of its parts are not its own', async () => {
+  const { h, route } = await mac({ claude: { limits: week(100, T0 + DAY) }, routing: { work: 'auto' } });
+  h.db.run("INSERT INTO agents (id, name, role, avatar, created_by, created_at, updated_at) VALUES ('ag_x', 'x', '', '{}', 'human', 0, 0)");
+  const runs = new Journal({ db: h.db, bus: h.bus, clock: h.clock });
+  Object.assign(h.services, { runs });
+  let turn = 0;
+  const ran = (standIn: boolean, splitId?: string) => {
+    h.clock.set(h.clock.now() + 1000);
+    const { id } = runs.start({ id: `run_${++turn}`, agentId: 'ag_x', trigger: 'message', model: TERRA, ...(splitId ? { splitId } : {}), route: { modelId: TERRA, reason: 'test', ...(standIn ? { standIn: true } : {}) } });
+    runs.finish(id, { status: 'done' });
+  };
+  ran(true); // its own turn stood in …
+  for (let part = 0; part < 30; part++) ran(false, `sp_${part}`); // … and split; the parts were started on that model by name
+  h.clock.set(T0 + DAY + MIN);
+  h.accounts.updateLimits('claude_1', { ...week(0, T0 + 8 * DAY), readAt: h.clock.now() });
+  assert.equal((await route(undefined, { on: TERRA })).modelId, OPUS);
+  ran(false);
+  assert.equal((await route(undefined, { on: TERRA })).modelId, TERRA, 'its own later turn on it counts');
 });
 
 test('only when nothing connected can run does the turn wait, for whichever is back first', async () => {

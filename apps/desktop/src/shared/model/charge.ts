@@ -23,9 +23,18 @@ const PAID_AUTH: ReadonlySet<string> = new Set(['api_key', 'env']);
  *  plain failure, so a used-up login would never cool and stay the routed work plan). */
 const CREDIT_PROVIDERS: ReadonlySet<string> = new Set(['anthropic', 'openai', 'compatible']);
 
-/** A key someone entered as a model account (or its environment variable): it is there to be used, so work runs on it without a
- *  second yes (owner 22.12.2026). A key Autark merely found is no account until a person adds it. */
-export const enteredKey = (account: Pick<Account, 'auth'>): boolean => PAID_AUTH.has(account.auth);
+/** The key an account runs on now – its catalog entry or its environment variable –, as Account.personKey names it. */
+export function keyOf(account: Pick<Account, 'auth' | 'envVar' | 'secretId'>): string | undefined {
+  if (!PAID_AUTH.has(account.auth)) return undefined;
+  return account.auth === 'env' ? account.envVar : account.secretId?.replace(/^secret:\/\//, '');
+}
+
+/** A key a person entered here themselves: it is there to be used, so work runs on it without a second yes (owner 22.12.2026).
+ *  Any other key – an agent connected or swapped it, settings.json brought it, it is from before that was kept – is not. */
+export function enteredKey(account: Pick<Account, 'auth' | 'envVar' | 'secretId' | 'personKey'>): boolean {
+  const key = keyOf(account);
+  return key !== undefined && account.personKey === key;
+}
 
 export function accountCharge(account: Pick<Account, 'auth' | 'provider' | 'plan' | 'credits'> | undefined): AccountCharge {
   if (!account) return 'plan';

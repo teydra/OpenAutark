@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { T0, account, agent, mode, setup } from '../models/harness.ts';
+import { T0, account, agent, entered, mode, setup } from '../models/harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import { RouterImpl } from '../../../src/runtime/routing/router.ts';
@@ -36,7 +36,7 @@ const week = (usedPercent: number, resetsAt?: number) => ({ readAt: T0, windows:
 async function live(options: { paid?: boolean; used?: number } = {}) {
   const h = setup({ priors: PRIORS });
   h.settings.update({ routing: { allowPaidFallback: options.paid === true } });
-  h.accounts.upsert(account('acc_key', 'anthropic'), false);
+  h.accounts.upsert(entered('acc_key', 'anthropic'), false);
   h.accounts.upsert(account('acc_plan', 'claude', { limits: week(options.used ?? 10, T0 + 86_400_000) }), false);
   h.accounts.candidates = (engine: EngineId, model?: string) => selectCandidates(h.accounts.accounts as Account[], engine, h.clock.now(), model);
   const efforts: Effort[] = ['low', 'medium', 'high'];

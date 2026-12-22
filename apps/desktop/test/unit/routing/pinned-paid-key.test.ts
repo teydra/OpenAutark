@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { T0, account, agent, mode, setup } from '../models/harness.ts';
+import { T0, account, agent, entered, mode, setup } from '../models/harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import { creditsPossible } from '../../../src/shared/model/charge.ts';
@@ -26,7 +26,7 @@ async function world(credits: boolean) {
   const h = setup({ priors: PRIORS });
   h.settings.update({ routing: { allowPaidFallback: false } });
   h.accounts.upsert(account('acc_codex', 'codex', { limits: { readAt: T0, windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 10 }] } }), false);
-  h.accounts.upsert(account('acc_qwen', 'compatible', { baseUrl: 'https://token-plan.example/v1', ...(credits ? { credits: true } : {}) }), false);
+  h.accounts.upsert(entered('acc_qwen', 'compatible', { baseUrl: 'https://token-plan.example/v1', ...(credits ? { credits: true } : {}) }), false);
   h.accounts.candidates = (engine: EngineId, model?: string) => selectCandidates(h.accounts.accounts, engine, h.clock.now(), model);
   h.engine('codex').lists.set('codex', [{ model: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ['low', 'medium', 'high'] }]);
   h.engine('compatible').lists.set('compatible', [{ model: 'qwen3.8-max', name: 'Qwen 3.8 Max', efforts: ['low', 'medium', 'high'] }]);

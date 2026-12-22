@@ -22,6 +22,9 @@
 // accounts.add `detected` ("Add again"), accounts.update `extraUsage: true` (the provider bills it) and `thisPcOnly` (whether the team gets the plan too) – is the person's click:
 // the desktop window or the phone (secure, 'settings'); in Secure mode an agent's `wf`, a script with the launch token and a `wf` by hand are refused,
 // in Trust AI mode they do it (14.12.2026 for this company's agents, 20.12.2026 for a session that names none, e.g. `wf --data`).
+// 22.12.2026 (2.1.112): a key runs agents without paid use on only when the person entered it: their own accounts.add, new key or
+// switching on says so (keyByPerson), their switching off ends it. An agent may connect or switch a key in every mode; it
+// never becomes that yes, in Trust AI neither.
 // Never: business logic, and never echoes or logs API keys –
 // `accounts.add` hands the key straight to the account service, which stores it encrypted (an
 // environment key arrives as its variable's name only).
@@ -187,17 +190,19 @@ export function register(table: HandlerTable): void {
     const envVar = optOneOf(o, 'envVar', ENV_KEY_NAMES);
     const detected = optBool(o, 'detected');
     if (detected) personOnly(ctx, 'Adding a found sign-in again');
+    const apiKey = optText(o, 'apiKey', { max: 4096 });
+    const ownKey = isPersonScope(ctx.scope) && Boolean(apiKey || envVar);
     return ctx.services.accounts.add({
       provider: oneOf(o, 'provider', PROVIDERS),
       label: optText(o, 'label', { max: 80 }),
-      apiKey: optText(o, 'apiKey', { max: 4096 }),
+      apiKey,
       baseUrl: baseUrlOf(o),
       ...(envVar ? { envVar } : {}),
       ...(detected ? { detected } : {}),
       ...(planAccountId ? { planAccountId } : {}),
       // Stanislaus 20.12.2026: the person's click on a plan's sign-in button always opens a new browser – a sign-in of
       // that entry still running ends and starts again; an agent's add never ends the person's sign-in
-    }, { away: ctx.scope.kind === 'device', ...(isPersonScope(ctx.scope) ? { fresh: true } : {}), ...awayAsk(ctx, o), ...asCaller(ctx.scope) }).then((added) => openOnPc(ctx, added));
+    }, { away: ctx.scope.kind === 'device', ...(isPersonScope(ctx.scope) ? { fresh: true } : {}), ...awayAsk(ctx, o), ...asCaller(ctx.scope) }).then((added) => openOnPc(ctx, ownKey ? { ...added, ...ctx.services.accounts.keyByPerson?.(added.id, true) } : added));
   });
   table.add('accounts.update', { agent: 'accounts', secure: true, params: {
     type: 'object',
@@ -231,7 +236,9 @@ export function register(table: HandlerTable): void {
     const thisPcOnly = optBool(o, 'thisPcOnly'); // 17.11.2026: a plan login stays on this PC, or goes to the company's PCs (the person's choice either way)
     if (thisPcOnly !== undefined) { personOnly(ctx, 'Choosing where a sign-in is used'); patch.thisPcOnly = thisPcOnly; }
     if (apiKey !== undefined) await ctx.services.accounts.replaceKey?.(id(o), apiKey);
-    return ctx.services.accounts.update(id(o), patch);
+    const saved = ctx.services.accounts.update(id(o), patch);
+    if (!isPersonScope(ctx.scope) || (apiKey === undefined && enabled === undefined)) return saved;
+    return ctx.services.accounts.keyByPerson?.(saved.id, saved.enabled) ?? saved;
   });
   // 17.11.2026: a plan login on offer (accounts.detect → found) is used here only after the person's "Use"; "Not here" keeps it out
   table.add('accounts.useFound', { agent: 'accounts', secure: true, params: {

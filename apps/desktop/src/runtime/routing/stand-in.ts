@@ -19,13 +19,17 @@ const NEAR = 10;
 
 export const smartsOf = (model: Pick<ModelInfo, 'smarts' | 'scores'>): number => model.smarts ?? model.scores?.overall ?? -1;
 
-/** How many of the agent's turns are looked through for the last one on a model. */
+/** How many of the agent's own turns are looked through for the last one on a model. */
 const TURNS = 20;
 
-/** The agent's last turn on `model` only stood in for another: with nothing chosen it does not stay there, it goes back to the best. */
+/** The agent's last own turn on `model` only stood in for another: with nothing chosen it does not stay there, it goes back to the
+ *  best. The turns of its parts do not count: one split starts more of them than are looked through. */
 export function stoodIn(s: Pick<RuntimeServices, 'runs'>, agentId: string, model: Pick<ModelInfo, 'model'>): boolean {
   const same = (id: string | undefined) => id?.slice(id.indexOf(':') + 1) === model.model; // over any connection
-  try { return s.runs.list(agentId, TURNS).find((run) => run.status === 'done' && same(run.model))?.route?.standIn === true; } catch { return false; }
+  try {
+    const own = s.runs.listTopLevel?.(agentId, TURNS) ?? s.runs.list(agentId, TURNS).filter((run) => !run.splitId);
+    return own.find((run) => run.status === 'done' && same(run.model))?.route?.standIn === true;
+  } catch { return false; }
 }
 
 export interface StandInFor {

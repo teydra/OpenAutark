@@ -12,9 +12,10 @@
 // organisation has no payment method (Account.prepaidOnly – the person's or an agent's mark after checking the Console)
 // cannot spend beyond what it holds, so it is no paid key; routing takes it after the plans (account-order.ts).
 // A used-up balance cools it like every credits key (engines/http/common.ts creditError, a day). Paid use on: unchanged.
-// 22.12.2026 (2.1.112): a key a person entered as a model account pays for the agents' own work (turns, helper calls, the
-// call voice) without a second yes – entering it was the yes; plans still go first (routing/router.ts). "Off" is said at the
-// key: its account switched off, or its connection kept to other uses. workCause is that rule; what a plan would bill on its
+// 22.12.2026 (2.1.112): a key a person entered here themselves pays for the agents' own work (turns, helper calls, the call
+// voice) without a second yes – entering it was the yes; plans still go first (routing/router.ts). "Off" is said at the key:
+// its account switched off, or its connection kept to other uses. A key an agent connected or swapped, settings.json brought
+// or nobody recorded keeps the lock until the person switches it on at the key. workCause is that rule; what a plan would bill on its
 // own (extra usage), a CLI signed in with a key, an account nobody can classify, media and speech keep the lock as it was.
 // Owns: this rule, its error (code 'unavailable', details.reason paid_fallback_off) and its words. Never: I/O, picks an
 // account, reads a key, or changes the setting.
@@ -80,7 +81,7 @@ export function paidCause(account: Account | undefined, now: number, model?: str
   return undefined;
 }
 
-/** The same for the agents' own work: a key someone entered here (auth api_key or env; one Autark merely found is no account) is meant for it. */
+/** The same for the agents' own work: a key a person entered here themselves (charge.ts enteredKey) is meant for it. */
 export function workCause(account: Account | undefined, now: number, model?: string): PaidCause | undefined {
   return account && enteredKey(account) ? undefined : paidCause(account, now, model);
 }

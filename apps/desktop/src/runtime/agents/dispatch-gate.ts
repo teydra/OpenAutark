@@ -141,7 +141,7 @@ export class AccountGate {
     queueMicrotask(() => {
       this.telling = false;
       if (!this.offs.length) return;
-      for (const id of this.held) { const why = this.waits(id); if (why) sayHeld(this.services(), id, why); }
+      sayHeld(this.services(), [...this.held].flatMap((agentId) => { const held = this.waits(agentId); return held ? [{ agentId, held }] : []; }));
       this.changed();
     });
   }

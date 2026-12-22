@@ -126,6 +126,8 @@ export interface AccountService {
   remove(id: string, options?: { synced?: boolean }): Promise<void>;
   /** 24.4.82: a new key for a key connection – the same account, checked at once. */
   replaceKey?(id: string, apiKey: string): Promise<Account>;
+  /** 22.12.2026 (2.1.112): the person's own yes to the key the account runs on now (agents work on it without paid use on), or its end. */
+  keyByPerson?(id: string, yes: boolean): Account;
   install(provider: InstallableCli): Promise<void>;
   /** Healthy accounts able to run `engine`, best first (plans before paying keys, the week that resets first, priority, headroom). */
   candidates(engine: EngineId, model?: string): Account[];

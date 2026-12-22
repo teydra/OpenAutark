@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from '../context/fixture.ts';
-import { account, mode, setup as models } from '../models/harness.ts';
+import { account, entered as ownKey, mode, setup as models } from '../models/harness.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { AccountGate } from '../../../src/runtime/agents/dispatch-gate.ts';
 import { normalizeClaudeUsage } from '../../../src/runtime/accounts/limits.ts';
@@ -32,7 +32,7 @@ async function world(planUsedUp: boolean, prepaidOnly = true, testSend = false) 
   const m = models();
   m.accounts.upsert(account('acc_claude', 'claude', { plan: 'max' }), false);
   m.accounts.upsert(account('acc_key', 'openai'), false); // a stored pay-per-use key
-  m.accounts.upsert(account('acc_prepaid', 'anthropic', { credits: true, prepaidOnly }), false); // the plan's API credits, no payment method
+  m.accounts.upsert((prepaidOnly ? account : ownKey)('acc_prepaid', 'anthropic', { credits: true, prepaidOnly }), false); // the plan's API credits, no payment method
   m.engine('anthropic').lists.set('anthropic', [{ model: 'claude-opus-5-5', name: 'Claude Opus 5.5', efforts: ['low', 'medium', 'high'] }]);
   m.engine('claude').lists.set('claude', [{ model: 'claude-opus-5-5', name: 'Claude Opus 5.5', efforts: ['low', 'medium', 'high'] }]);
   m.engine('openai').lists.set('openai', [{ model: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ['low', 'medium', 'high'] }]);

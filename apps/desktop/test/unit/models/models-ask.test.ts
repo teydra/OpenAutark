@@ -10,7 +10,7 @@
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { account, agent, setup } from './harness.ts';
+import { account, agent, entered, setup } from './harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { asListed, modelMatches, resolvePin } from '../../../src/runtime/routing/pins.ts';
 import { catalogModel } from '../../../src/runtime/agents/next-route.ts';
@@ -41,7 +41,7 @@ const PRIVATE = 'PRIVATE-PROFILE-NOTE-7f3a';
 /** A catalog with OpenRouter (a pay-per-use key: Grok, Gemini) and a Codex plan (Luna); every engine turn is recorded. */
 async function harness(options: { paid?: boolean; openrouter?: string[]; codex?: string } = {}) {
   const h = setup({ priors: PRIORS });
-  h.accounts.upsert(account('acc_openrouter', 'openrouter'), false);
+  h.accounts.upsert(entered('acc_openrouter', 'openrouter'), false);
   h.accounts.upsert(account('acc_codex', 'codex', { ...(options.codex ? { plan: options.codex } : {}), limits: { readAt: 0, windows: [{ name: 'week', windowMinutes: 10080, usedPercent: 10 }] } }), false);
   h.engine('compatible').lists.set('openrouter', (options.openrouter ?? ['x-ai/grok-4.2', 'x-ai/grok-3-mini', 'google/gemini-3.8-flash']).map((model) => ({ model, name: model, efforts: ['none'] })));
   h.engine('codex').lists.set('codex', [{ model: 'gpt-6-luna', name: 'GPT-6 Luna', efforts: ['low', 'medium'] }]);

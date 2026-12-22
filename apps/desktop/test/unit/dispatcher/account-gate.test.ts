@@ -157,6 +157,24 @@ test('held work says so once in the chat, in the system\'s words with what to do
   await h.dispatcher.stop();
 });
 
+test('several held agents in one chat share one line, and a second message adds none', async () => {
+  const h = rig(['ag_tom', 'ag_eva', 'ag_ben']);
+  h.state.accounts = [account('acc_cc2', 'claude', { label: 'Claude Code 2', ...usedUp(h.clock.now() + 7 * HOUR) })];
+  const chat = h.chats.create({ agentIds: ['ag_tom', 'ag_eva', 'ag_ben'], createdBy: 'human' });
+  const held = () => h.chats.messages(chat.id, { limit: 50 }).filter((message) => message.meta.status?.details?.noModel !== undefined);
+  h.dispatcher.start();
+  h.chats.send({ conversationId: chat.id, body: 'What is open for each of you?', authorId: 'human' });
+  await flush();
+  assert.equal(h.executor.calls.length, 0);
+  assert.equal(held().length, 1);
+  const [, a, b, c] = /^(\w+), (\w+) and (\w+) cannot answer yet\. .*Claude Code 2 used up until /.exec(held()[0]!.body) ?? [];
+  assert.deepEqual([a, b, c].sort(), ['ben', 'eva', 'tom']);
+  h.chats.send({ conversationId: chat.id, body: 'And what is next?', authorId: 'human' });
+  await flush();
+  assert.equal(held().length, 1);
+  await h.dispatcher.stop();
+});
+
 test('a pause of a few minutes says nothing in the chat: the turn goes on by itself', async () => {
   const h = rig();
   h.state.accounts = [account('acc_cc', 'claude', { state: 'cooling', coolingUntil: h.clock.now() + 3 * MIN })];

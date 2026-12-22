@@ -168,5 +168,6 @@ test('08.12.2026: a serving login billed per use is all there is and paid use is
   assert.equal(aiNotice(input({ accounts: [account(), key], models: [model()], routing: off }), () => undefined), null, 'a plan beside it answers');
   assert.equal(aiNotice(input({ accounts: [account({ provider: 'anthropic', auth: 'api_key', state: 'error' })], routing: off }), () => undefined)?.text, AI_NOTICE_TEXT, 'a broken key: nothing answers, not a question of paying');
   assert.equal(aiNotice(input({ accounts: [key], models: [model()], routing: off, tasks: false, chat: true }), () => undefined), null, 'the Tasks page only');
-  assert.equal(aiNotice(input({ accounts: [account({ provider: 'anthropic', auth: 'api_key' })], models: [model()], routing: off }), () => undefined), null, 'a key the person entered: the team runs on it');
+  assert.equal(aiNotice(input({ accounts: [account({ provider: 'anthropic', auth: 'api_key', secretId: 'sec_1', personKey: 'sec_1' })], models: [model()], routing: off }), () => undefined), null, 'a key the person entered: the team runs on it');
+  assert.equal(aiNotice(input({ accounts: [account({ provider: 'anthropic', auth: 'api_key', secretId: 'sec_1' })], models: [model()], routing: off }), () => undefined)?.text, PAID_NOTICE_TEXT, 'a key no person entered here: asked first');
 });
