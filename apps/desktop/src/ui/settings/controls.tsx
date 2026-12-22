@@ -36,7 +36,7 @@ export function Group(props: { title?: string; id?: string; children: ComponentC
 
 const NO_MENU = (): MenuSection[] => [];
 
-/** A question a row asks in its own place before a step that destroys something: `yes` names the step, `run` does it. `calm`: it destroys nothing, so the yes is not red. */
+/** A question a row asks in its own place before a step that destroys something: `yes` names the step, `run` does it. `calm`: it destroys nothing, so neither the question nor the yes is red. */
 export interface Ask { title: string; body?: string; yes: string; calm?: boolean; run: () => Promise<unknown> }
 
 /**
@@ -68,7 +68,7 @@ export function useInline(): Inline {
 }
 
 function inlineHint(inline: Inline): ComponentChildren {
-  if (inline.asking) return <span class="set-asking" role="alert">{[inline.asking.title, inline.asking.body].filter(Boolean).join(' ')}</span>;
+  if (inline.asking) return <span class={inline.asking.calm ? undefined : 'set-asking'} role="alert">{[inline.asking.title, inline.asking.body].filter(Boolean).join(' ')}</span>;
   if (inline.error) return <Note tone="error">{inline.error}</Note>;
   return inline.done ? <Note tone="ok">{inline.done}</Note> : undefined;
 }

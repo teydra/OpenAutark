@@ -121,8 +121,8 @@ export class ComputerService {
 
   get platform(): NodeJS.Platform { return this.deps.platform ?? process.platform; }
 
-  /** Can this PC be controlled (not just viewed)? A platform with a driver (computer/drivers.ts). */
-  canControl(): boolean { return driverFor(this.platform) !== undefined; }
+  /** Can this PC be controlled (not just viewed)? A platform with a driver (computer/drivers.ts), and a screen it could have. */
+  canControl(): boolean { return !this.deps.host.noScreen && driverFor(this.platform) !== undefined; }
   /** Screenshots through the helper (Windows); elsewhere the host captures the screen. */
   private helperShots(): boolean { return this.platform === 'win32'; }
 
@@ -362,6 +362,7 @@ export class ComputerService {
 
   private requireWindows(feature: string): void {
     if (this.canControl()) return;
+    if (this.deps.host.noScreen) throw new WorkforceError('unavailable', `${feature} is not possible here: this PC is Autark's Linux on a phone and has no screen. Shell, files and git work.`);
     throw new WorkforceError('unavailable', `${feature} is only available on Windows, Linux and macOS for now (this PC runs ${platformName(this.platform)}). Screenshots work.`);
   }
 

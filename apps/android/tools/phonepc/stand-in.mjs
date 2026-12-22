@@ -64,7 +64,7 @@ export function standIn({ plan, log, host = '127.0.0.1' }) {
   return new Promise((resolve) => server.listen(0, host, () => resolve({ port: server.address().port, seen, close: () => { server.close(); server.closeAllConnections(); } })));
 }
 
-/** The real headless runtime; `says` gets every JSON line it prints. `ready` is its first one, or why there was none. */
+/** The real headless runtime; `says` gets every JSON line it prints, anything else goes to its log. `ready` is its first one, or why there was none. */
 export function startRuntime({ appRoot, data, cwd, args = [], env = {}, stdin = 'ignore', says = () => {} }) {
   const child = spawn(process.execPath, [path.join(appRoot, 'app', 'runtime-cli.mjs'), '--data', data, '--resources', path.join(appRoot, 'resources'), '--port', '0', ...args],
     { cwd, stdio: [stdin, 'pipe', 'pipe'], env: { ...process.env, AUTARK_NO_COUNT: '1', ...env } });
@@ -77,8 +77,8 @@ export function startRuntime({ appRoot, data, cwd, args = [], env = {}, stdin = 
       const lines = (rest + chunk).split('\n');
       rest = lines.pop();
       for (const line of lines) {
-        if (!line.trim().startsWith('{')) continue;
-        const said = JSON.parse(line);
+        let said;
+        try { said = JSON.parse(line); } catch { if (line.trim()) stderr += `[stdout] ${line}\n`; continue; }
         clearTimeout(timer);
         resolve(said);
         says(said);

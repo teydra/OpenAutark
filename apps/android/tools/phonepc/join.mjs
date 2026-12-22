@@ -139,12 +139,15 @@ const plan = (machine) => ({ dir, device, tag }) => {
   ];
 };
 
-/** The agent's final line after `since` in that chat, asked at `call`; undefined after `ms`. */
-async function answer(call, chat, agent, since, ms) {
+/** The messages a chat has already. A new one is told by its id, never by its time: the clocks of the two machines differ. */
+const known = async (call, chat) => new Set((await call('messages.list', { conversationId: chat, limit: 50 })).map((message) => message.id));
+
+/** The agent's final line in that chat that is not among `before`, asked at `call`; undefined after `ms`. */
+async function answer(call, chat, agent, before, ms) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     const messages = await call('messages.list', { conversationId: chat, limit: 50 }).catch(() => []);
-    const last = messages.findLast((message) => message.authorId === agent && message.state === 'final' && message.kind === 'text' && message.createdAt >= since);
+    const last = messages.findLast((message) => message.authorId === agent && message.state === 'final' && message.kind === 'text' && !before.has(message.id));
     if (last) return last.body;
     await sleep(1000);
   }
@@ -195,9 +198,9 @@ async function main() {
 
   /** The agent on the phone does a whole turn there, asked by the PC; the seconds it took. */
   const work = async (tag) => {
-    const since = Date.now();
+    const since = Date.now(), before = await known(pc.call, chats.mobile);
     await send(pc.call, chats.mobile, phone.dir, tag);
-    const said = await answer(pc.call, chats.mobile, mobile.id, since, 240_000);
+    const said = await answer(pc.call, chats.mobile, mobile.id, before, 240_000);
     need(/^DONE after 3 tool calls/.test(said ?? ''), `no finished turn: ${said ?? await whatStands(pc.call, chats.mobile, mobile.id)}`);
     need(phone.readFile(`note-${tag}.txt`).includes(tag), 'its file is not on the phone');
     return Math.round((Date.now() - since) / 1000);
@@ -214,9 +217,9 @@ async function main() {
   }, true);
 
   await step('an agent of the PC works on the phone', async () => {
-    const since = Date.now();
+    const since = Date.now(), before = await known(pc.call, chats.manager);
     await send(pc.call, chats.manager, phone.dir, 'from-the-pc', row.n);
-    const said = await answer(pc.call, chats.manager, manager.id, since, 240_000);
+    const said = await answer(pc.call, chats.manager, manager.id, before, 240_000);
     need(/^DONE after 3 tool calls/.test(said ?? '') && said.includes('written-by-an-agent-from-the-pc'), `no finished turn: ${said ?? await whatStands(pc.call, chats.manager, manager.id)}`);
     need(phone.readFile('note-from-the-pc.txt').includes('from-the-pc'), 'the file is not on the phone');
     fact(`an agent of the PC wrote a file on the phone, committed it and read it back (${Math.round((Date.now() - since) / 1000)} s); the file is on the phone's disk`);
@@ -233,19 +236,19 @@ async function main() {
     const list = await until(() => there('devices.list'), (devices) => devices.some?.((device) => device.id === self.id && device.status === 'offline'), 'the phone to see the PC offline', 120_000);
     fact(`with the PC off, the phone's PC lists: ${list.filter((device) => device.status !== 'revoked').map((device) => `${device.name} (${device.status})`).join('; ')}`);
     await phone.withPcOff?.();
-    let since = Date.now();
+    let before = await known(there, chats.mobile);
     await send(there, chats.mobile, phone.dir, 'pc-off');
-    const mobileSaid = await answer(there, chats.mobile, mobile.id, since, 240_000);
+    const mobileSaid = await answer(there, chats.mobile, mobile.id, before, 240_000);
     fact(`PC off, agent on the phone: ${/^DONE after 3/.test(mobileSaid ?? '') ? 'goes on, whole turn with file and git' : `no finished turn – ${mobileSaid ?? await whatStands(there, chats.mobile, mobile.id)}`}`);
     await phone.shows?.(chats.mobile, 'written-by-an-agent-pc-off', 'pc-off-goes-on');
-    since = Date.now();
+    before = await known(there, chats.manager);
     await send(there, chats.manager, phone.dir, 'waiting');
-    const waited = await answer(there, chats.manager, manager.id, since, 60_000);
+    const waited = await answer(there, chats.manager, manager.id, before, 60_000);
     fact(`PC off, agent of the PC: ${waited ? `answered: ${clip(waited, 200)}` : `no answer within 60 s; what stands there: ${await whatStands(there, chats.manager, manager.id)}`}`);
     await phone.shows?.(chats.manager, 'message waits', 'pc-off-waits');
     try {
       await there('agents.update', { id: manager.id, patch: { deviceId: row.id } });
-      const moved = await answer(there, chats.manager, manager.id, since, 120_000);
+      const moved = await answer(there, chats.manager, manager.id, before, 120_000);
       fact(`PC off, that agent moved to the phone by command: ${moved ? `goes on: ${clip(moved, 160)}` : `no answer within 120 s; ${await whatStands(there, chats.manager, manager.id)}`}`);
     } catch (error) { fact(`PC off, moving that agent to the phone: refused – ${clip(error.message, 300)}`); }
   });

@@ -56,6 +56,8 @@ export interface Host {
   openExternal(url: string): Promise<void>;
   openPath(path: string, reveal?: boolean): Promise<void>;
   capture?: HostCapture; // missing on headless hosts without a display
+  /** 22.12.2026: a PC that can never have a screen (Autark's Linux on a phone): it offers no agent its mouse and keyboard, whatever its platform has a driver for. */
+  noScreen?: true;
   /** MM4: missing on hosts without app windows (headless) – media.view fails clearly there for a video. */
   media?: HostMedia;
   /** B-055: an agent works in the person's side browser (shared/model/side-browser.ts; main/side-driver answers); missing on headless hosts. */

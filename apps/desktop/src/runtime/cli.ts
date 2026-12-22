@@ -88,11 +88,13 @@ async function main(): Promise<void> {
   const say = (message: AttendedSay) => { process.stdout.write(`${JSON.stringify(message)}\n`); };
   if (attended) {
     tolerateHiddenInterfaces();
+    console.log = console.info = console.debug = console.error; // stdout is the wire to the app: a library's debug line has no place in it
     process.stdout.on('error', () => undefined); // the app is gone; the end of stdin stops this runtime in order
   }
+  const phone = attended ? arg('phone')?.trim() : undefined;
   const host = createNodeHost({
     dataDir: path.resolve(dataDir), resourcesDir, version, power, onNotify: (input) => console.error(`[notify] ${input.title}: ${input.body}`),
-    ...(join || attended ? { start: 'join' as const } : {}), ...(attended ? { keepAwake: awakeHolds((awake) => say({ awake })) } : {}),
+    ...(join || attended ? { start: 'join' as const } : {}), ...(attended ? { keepAwake: awakeHolds((awake) => say({ awake })) } : {}), ...(phone ? { noScreen: true as const } : {}),
   });
   const runtime = await createRuntime({
     host, dataDir: path.resolve(dataDir), resourcesDir, staticDir, launchToken: token, personToken, version,
@@ -115,7 +117,6 @@ async function main(): Promise<void> {
   const { mesh } = runtime.core;
   const self = mesh.self();
   const name = arg('name')?.trim().slice(0, 60);
-  const phone = arg('phone')?.trim();
   if (phone) mesh.updateSelf({ caps: { onPhone: phone } });
   if (name && self.name === defaultPcName()) mesh.rename(self.id, name); // a person's own name for it stays
   await remote.keyReady?.().catch(() => false); // a joined runtime's key, before its Company ID is read
@@ -128,7 +129,7 @@ async function main(): Promise<void> {
   await attend({
     lines: createInterface({ input: process.stdin }), say, join: joinWith, leave: () => mesh.bye(LEFT), reconnect: () => power.resume(), log: (text) => console.error(text),
   });
-  await mesh.bye('quit').catch(() => undefined); // switched off: the other devices say so at once, not "not reachable" half a minute later
+  await mesh.bye('quit').catch(() => undefined); // switched off: the other devices know why it is away
   stop();
 }
 

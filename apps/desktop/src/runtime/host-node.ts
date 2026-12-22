@@ -81,6 +81,8 @@ export interface NodeHostOptions {
   power?: PowerWatch;
   /** 22.12.2026: whoever started this runtime keeps the device awake for it (cli.ts --attended); default nobody does. */
   keepAwake?(reason: string): () => void;
+  /** 22.12.2026: this PC can never have a screen (cli.ts --phone). */
+  noScreen?: true;
 }
 
 export function createNodeHost(options: NodeHostOptions): Host {
@@ -114,6 +116,7 @@ export function createNodeHost(options: NodeHostOptions): Host {
     idleSeconds: async () => 3600, // nobody sits at a headless runtime
     keepAwake: options.keepAwake ?? (() => () => {}),
     ...(options.keepAwake ? { guestsKeepAwake: true as const } : {}),
+    ...(options.noScreen ? { noScreen: true as const } : {}),
     app: { version: options.version, packaged: false, resourcesDir: options.resourcesDir, dataDir: options.dataDir, executable: process.execPath, ...(options.start ? { start: options.start } : {}) },
   };
 }

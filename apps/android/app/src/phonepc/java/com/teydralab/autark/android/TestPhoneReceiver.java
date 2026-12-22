@@ -4,6 +4,8 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.TrafficStats;
+import android.os.Process;
 import android.util.Log;
 import android.webkit.WebView;
 import com.teydralab.autark.android.phonepc.PhonePc;
@@ -17,7 +19,8 @@ import java.nio.file.Files;
 /**
  * What the emulator test of "This phone as a PC" (tools/phonepc/emulator-phone.mjs) cannot do by tapping (build type phonepc; no
  * store and no website carries it): pair with a company behind another meeting server than Autark's, point the phone's runtime to
- * that server too, open the page to the test, and – where Android's WebView is too old for Autark's page – flip the switch.
+ * that server too, open the page to the test, say how much the app received, and – where Android's WebView is too old for Autark's
+ * page – flip the switch.
  * One broadcast per step, `do` names it and `no` numbers it; what came of it is a line in logcat under TAG with that number.
  * Never: is reachable for another app (not exported: root's `am` alone), or writes a code to the log.
  */
@@ -37,6 +40,7 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
             case "off": PhonePc.off(app); said(no, "asked"); return;
             case "remove": PhonePc.remove(app); said(no, "asked"); return;
             case "state": said(no, Json.write(PhonePc.state(app, companies.currentId()))); return;
+            case "received": said(no, String.valueOf(TrafficStats.getUidRxBytes(Process.myUid()))); return;
             default: said(no, "failed: unknown");
         }
     }

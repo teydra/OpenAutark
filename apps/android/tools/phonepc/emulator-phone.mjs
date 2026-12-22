@@ -200,8 +200,9 @@ export class EmulatorPhone {
     await adb('reverse', `tcp:${this.relayPort}`, `tcp:${this.cablePort}`);
     await adb('reverse', `tcp:${this.modelPort}`, `tcp:${this.modelPort}`);
   }
-  /** Bytes the device received over its networks; loopback is left out. */
-  async received() { return (await shell('cat /proc/net/dev')).split('\n').map((line) => /^\s*([^:\s]+):\s*(\d+)/.exec(line)).filter((match) => match && match[1] !== 'lo').reduce((sum, match) => sum + Number(match[2]), 0); }
+  /** Bytes the app and its Linux received, by Android's own count, and the whole device over its networks (loopback left out). */
+  async received() { return { app: Number(await this.tell('received')), device: await this.deviceReceived() }; }
+  async deviceReceived() { return (await shell('cat /proc/net/dev')).split('\n').map((line) => /^\s*([^:\s]+):\s*(\d+)/.exec(line)).filter((match) => match && match[1] !== 'lo').reduce((sum, match) => sum + Number(match[2]), 0); }
 
   async switchOn(pc) {
     const before = await this.received(), began = Date.now();
@@ -222,8 +223,9 @@ export class EmulatorPhone {
       if (!shot && state.state === 'setup') { shot = true; await this.picture('sets-up'); }
       return state;
     }, (state) => state?.state === 'failed' || state?.state === 'on', 'the switch to say it is on', 600_000, 1500).then((state) => { if (state.state === 'failed') throw new Error(`the switch failed: ${JSON.stringify(state)}`); });
-    const size = await shell(`du -sm ${PRIVATE} | cut -f1; du -sm ${PRIVATE}/root | cut -f1`);
-    this.fact(`from the tap to "on" ${Math.round((Date.now() - began) / 1000)} s; the device received ${((await this.received() - before) / 1e6).toFixed(1)} MB meanwhile; on the phone's disk ${size.split('\n')[0]} MB, its Linux alone ${size.split('\n')[1]} MB`);
+    const size = (await shell(`du -sm ${PRIVATE} ${PRIVATE}/* ${PRIVATE}/root/* ${PRIVATE}/home/.autark/* | sort -rn | head -16`)).replaceAll(`${PRIVATE}/`, '').split('\n').map((line) => line.split(/\s+/).reverse().join(' ')).slice(1);
+    const got = await this.received();
+    this.fact(`from the tap to "on" ${Math.round((Date.now() - began) / 1000)} s; the app received ${((got.app - before.app) / 1e6).toFixed(1)} MB meanwhile (the whole device ${((got.device - before.device) / 1e6).toFixed(1)}); on the phone's disk ${await shell(`du -sm ${PRIVATE} | cut -f1`)} MB: ${size.join(', ')}`);
     this.fact(`on the way the row said: ${seen.map((line) => line.replace(TITLE, '').trim()).join(' | ')}`);
     await sleep(1500); await this.picture('on');
     this.fact(`Android's notice: ${await this.notice()}`);
