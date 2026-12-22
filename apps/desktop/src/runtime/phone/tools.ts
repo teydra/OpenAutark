@@ -329,7 +329,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
       additionalProperties: false,
     },
     category: 'device', remote: true, onPhone: true,
-    wire: (args) => ({ name: 'phone.open', args: { ...args }, ...(args.screen === undefined ? {} : { since: '0.3.76' }) }),
+    wire: (args) => ({ name: 'phone.open', args: { ...args }, ...(args.screen === undefined ? {} : { since: '0.3.76-beta.1' }) }),
     // an open is a use in the app it opens
     needs: { gate: 'phone', job: (args) => (args.url === undefined ? 'use' : undefined), scope: async (args, ctx) => {
       const named = { ...(typeof args.package === 'string' && args.package ? { package: args.package } : {}), ...(typeof args.app === 'string' && args.app ? { app: args.app } : {}) };
