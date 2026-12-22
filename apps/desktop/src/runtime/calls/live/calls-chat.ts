@@ -14,6 +14,7 @@
 import { quiet } from '../call-row.ts';
 import type { Agent } from '../../../shared/model/org.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
+import { forUnnamedWork } from '../../../shared/model/agent-kind.ts';
 import { personCanJoinCall } from '../../../shared/model/call.ts';
 import type { CallRole, CallRoleBy } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -53,7 +54,7 @@ export function activeAgents(services: Pick<RuntimeServices, 'org'>): Array<{ id
 
 /** Who leads a whole-system call: the personal manager, else the first agent that reports to the person, else the first agent. */
 export function systemLead(services: Pick<RuntimeServices, 'org'>): string | undefined {
-  const agents = activeAgents(services);
+  const agents = forUnnamedWork(activeAgents(services));
   return (agents.find((agent) => agent.template === 'manager' && !agent.managerId) ?? agents.find((agent) => !agent.managerId) ?? agents[0])?.id;
 }
 

@@ -64,7 +64,8 @@ as they themselves tell that recipient such things: a customer reads "Donnerstag
   nothing before that answer shows it reports to them. It answers only what it is given: new mail and to-dos that name
   nobody stay with the person's own agent.
 - **What the others see.** No colleague's search offers the notes of a double or of a personal assistant, while those of a
-  personal manager are offered to the agents who report to the same person. That is a rule for searching, not a lock: the
+  personal manager are offered to the agents who report to the same person. An agent the double hires below itself does find
+  them: it does the double's work. That is a rule for searching, not a lock: the
   notes are files on this PC. A chat that nobody may ever see stays unread.
 - **Reading a lot.** Mails come through the connected mailbox. WhatsApp has no connection of its own: a chat exported on
   the phone is a text file that holds a long stretch of it at once, and what is new I read in WhatsApp on the PC (skill
