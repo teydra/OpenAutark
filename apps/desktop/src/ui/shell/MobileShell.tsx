@@ -8,6 +8,7 @@
 // any navigation closes it. Destination tabs are always there; one this connection may not read shows its empty body.
 // In a chat a sideways swipe switches messages and area or replies to a message (workspace/phone-swipe.ts); Back goes
 // layer by layer (pwa/back.ts); a pull down on a tab root refreshes (pwa/pull-refresh.ts).
+// Until a phone's person accepted the terms, their card is the whole frame (pwa/phone-terms.ts).
 // Owns: the phone frame, its top row, the tab bar and the global sheet. Never: view content or which view a route shows.
 
 import { useEffect, useRef } from 'preact/hooks';
@@ -31,6 +32,7 @@ import { refresh, rpc } from '../lib/rpc.ts';
 import { isChatAreaOpen, setChatArea } from '../lib/shell-state.ts';
 import { phonePane } from '../workspace/phone-tabs.ts';
 import { WorkspacePane } from '../workspace/WorkspacePane.tsx';
+import { TermsCard, termsAsked } from '../onboarding/TermsCard.tsx';
 import { ProfileButton } from './ProfileMenu.tsx';
 import { UpdateButton } from './UpdateButton.tsx';
 import { StatusLine } from './StatusLine.tsx';
@@ -104,15 +106,16 @@ export function MobileShell() {
   useEffect(() => (main.current && platform !== 'desktop' ? watchPullRefresh(main.current, refresh, rpc.onOpen) : undefined), []); // phones only (pwa/pull-refresh.ts)
   // every screen with Back has no tab bar: the pushed ones and the frame's rows with Back – the settings list (Back to
   // Tasks) and a settings section (Back to all settings)
-  const deep = view.pushed || !!view.back;
+  const terms = termsAsked.value; // the question alone, nothing of the company beside it; a call still rings over it (Shell.tsx Overlays)
+  const deep = view.pushed || !!view.back || terms;
   useEffect(() => { if (navOrder.peek().includes('calls')) watchCalls(); }, []);
   return (
     <div class={`mobile-shell${deep ? ' pushed' : ''}${view.pushed ? ' own-header' : ''}`}>
-      {!view.pushed && <TopRow key={view.key} view={view} />}
+      {!view.pushed && !terms && <TopRow key={view.key} view={view} />}
       <StatusLine />
       {!iosStoreTextOnly() && <CallPillRow />} {/* Calls rebuilt: the shrunk call's pill, in its own row like the status line */}
       <main class="mobile-main" id="main" ref={main}>
-        {view.body}
+        {terms ? <TermsCard /> : view.body}
       </main>
       {!deep && (
         <nav class="tab-bar" aria-label="Main" style={{ '--tabs': String(navOrder.value.length) }}>

@@ -16,8 +16,8 @@ public final class AiConsent {
 
     /// What passes without consent, checked against the desktop's contract (src/shared/api). None of these hands new content to an agent.
     static let free: Set<String> = [
-        // the link, this phone's own row, notifications
-        "rpc.methods", "session.info", "events.subscribe", "events.unsubscribe", "feed.pull", "sync.receipts", "sync.seen",
+        // the link, the terms of use, this phone's own row, notifications
+        "rpc.methods", "session.info", "terms.state", "terms.accept", "events.subscribe", "events.unsubscribe", "feed.pull", "sync.receipts", "sync.seen",
         "phone.forget", "phone.leave", "phone.liveToken", "phoneUse.attach", "phoneUse.attached", "phoneUse.control",
         "pwa.state", "pwa.pushConfig", "pwa.pushSubscribe", "pwa.pushUnsubscribe",
         "devices.list", "devices.bye", "devices.rename", "devices.revoke", "devices.wake", "devices.commOnly",

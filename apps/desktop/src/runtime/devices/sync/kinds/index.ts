@@ -23,6 +23,7 @@ import { rowKinds } from './rows.ts';
 import { secretKind } from './secrets.ts';
 import { settingsKind } from './settings.ts';
 import { tabsKind } from './tabs.ts';
+import { termsKind } from './terms.ts';
 
 export interface KindOptions { files?: FileOptions; logins?: LoginDeps; home?: HomeOptions }
 
@@ -35,7 +36,7 @@ export function syncKinds(s: RuntimeServices, numbers: Numbers, options: KindOpt
     ...(has('secrets') ? [secretKind(s)] : []),
     ...(has('settings') ? [settingsKind(s)] : []),
     ...(has('paths') ? [tabsKind(s)] : []),
-    calendarWriterKind(s), calendarNoticedKind(s),
+    calendarWriterKind(s), calendarNoticedKind(s), termsKind(s),
     modelRequestKind(s),
     ...(has('accounts') ? [readingsKind(s), loginsKind(s, options.logins)] : []),
     ...(has('paths') ? [filesKind(s, options.files), homeKind(s, numbers, options.home)] : []),

@@ -2170,7 +2170,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   status change runs the task service's path, their line is delivered like one from their phone); a user or device entry
   from a member's device only when it is new or renames that device (§3.2). A chat a member joins sends its units once
   (`backfill.ts`, per device, chat and join). A phone keeps a window (recent lines, open tasks) and forwards only its own
-  entries (P8 builds its link). Wakes for an agent that runs elsewhere go in that device's queue after its link-up
+  entries (P8 builds its link). Who accepted the terms (2.1.118, `people/terms.ts`) goes between that person's PCs and the
+  CEOs' PCs, and with the grant to a PC that joins as theirs; a phone asks by call (`terms.state`), so nobody is asked
+  twice. Wakes for an agent that runs elsewhere go in that device's queue after its link-up
   (`wakes.ts`, as `{ wakes }` on `feed.changed`) – never ahead of the line they are for. A row written without its event (an import, a
   repair) is stamped at the next link-up. The sync runs while the numbers island knows this device and another one.
   **Lists first** (with P4): a link-up between devices of one company begins with both numbers lists (`sync.lists`,
