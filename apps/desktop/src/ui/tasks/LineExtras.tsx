@@ -1,7 +1,9 @@
 // The one field's + (review R2.8/R2.4): a click picks files – they go with the new task, on its first log line and its row. While a take
 // records or is transcribed the + is the × that cancels it (chat/composer/PlusCancel.tsx). The picked files and kept recordings show as removable chips in the field's one chip row ("Uploading…" while one goes up); a recording has "Transcribe again".
 // 04.12.2026: the owner removed the field's "task with parts" mode (its mark went); the receiver decides whether a line needs parts.
-// Owns: the file pick and the file chips. Never: sends the line (TaskInput.tsx) or routes it.
+// 22.12.2026 (owner: "aus Zwischenablage … Bilder"): a picture pasted into the field or files dropped on it go up
+// here as well (addLineFiles), the same way a picked file does.
+// Owns: the file pick, the upload of pasted and dropped files, and the file chips. Never: sends the line (TaskInput.tsx) or routes it.
 
 import type { Attachment } from '../../shared/model/chat.ts';
 import { PlusCancel } from '../chat/composer/PlusCancel.tsx';
@@ -13,8 +15,8 @@ import { Icon } from '../lib/ui.tsx';
 import type { Line } from './page-state.ts';
 import type { FieldDictation } from './use-dictation.ts';
 
-/** Uploads the picked files one by one (`onBusy` +1 / −1 around each: the field's Add waits while any goes up). */
-async function addFiles(line: Line, list: File[], onBusy: (delta: number) => void): Promise<void> {
+/** Uploads picked, pasted or dropped files one by one (`onBusy` +1 / −1 around each: the field's Give waits while any goes up). */
+export async function addLineFiles(line: Line, list: File[], onBusy: (delta: number) => void): Promise<void> {
   for (const file of list) {
     onBusy(1);
     try { const up = await uploadFile(file); line.files.value = [...line.files.peek(), up]; } catch (error) { toastError(error, 'Upload failed'); } // the chips as they are now: a file removed meanwhile stays removed
@@ -26,7 +28,7 @@ async function addFiles(line: Line, list: File[], onBusy: (delta: number) => voi
 export function LinePlus(props: { line: Line; mic: FieldDictation; onBusy: (delta: number) => void }) {
   const { line } = props;
   const pickLineFiles = async () => {
-    if (!bridge) { void pickFiles({ multiple: true }).then((list) => addFiles(line, list, props.onBusy)); return; }
+    if (!bridge) { void pickFiles({ multiple: true }).then((list) => addLineFiles(line, list, props.onBusy)); return; }
     try {
       const refs = await bridge.files.pick('files');
       if (refs.length) line.files.value = [...line.files.peek(), ...refs.map(toAttachment)];
