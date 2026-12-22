@@ -103,13 +103,14 @@ test('after the person clicks No the answer carries the same Secure reason line 
   assert.ok(second.includes(secureAgainText('commands')), second);
 });
 
-// 2.1.82 (CEO 21.12.2026): the switch to Trust AI takes Trust's Yes on the three Trust switches (enterMode), so Secure's Ask is Secure's reason.
-test('a switch the person set to ask in Trust AI mode keeps its text: no Secure reason; the same Ask in Secure mode names Secure mode', async () => {
+// 2.1.82 (CEO 21.12.2026): the switch to Trust AI takes Trust's Yes on the three Trust switches (enterMode), so Secure's Ask is
+// Secure's reason; 3.1.17 (CEO 21.12.2026): in Trust AI mode an Ask stored from earlier holds nothing, so there is no text at all.
+test('an Ask in Secure mode names Secure mode; the same Ask stored in Trust AI mode lets the step run', async () => {
   const secure = setup('secure', { message: 'ask' });
   const text = await textOf(secure.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
   assert.match(text, /Secure mode/, 'Trust AI would send it');
   const trust = setup('trust', { message: 'ask' });
-  assert.doesNotMatch(await textOf(trust.sec, step({ capability: 'message', summary: 'Send a mail to Anna' })), /Secure mode/);
+  assert.equal((await trust.sec.gate(step({ capability: 'message', summary: 'Send a mail to Anna' }))).ok, true);
 });
 
 test('a step Secure mode refuses outright names Secure mode in the "Blocked" line and gives the agent the reason', async () => {

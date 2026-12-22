@@ -92,7 +92,7 @@ test('the choices per switch, the values\' words and the lists', () => {
   assert.deepEqual(switchChoices('read').map((choice) => choice.label), ['Everywhere', 'Chosen folders']);
   assert.deepEqual(switchChoices('computer').map((choice) => choice.value), ['yes', 'chosen', 'ask']);
   assert.deepEqual(switchChoices('money').map((choice) => choice.label), ['Yes', 'Ask']);
-  assert.deepEqual(switchChoices('feedback').map((choice) => choice.label), ['Yes', 'Ask', 'No']);
+  assert.deepEqual(switchChoices('feedback').map((choice) => choice.label), ['Yes', 'No']); // 21.12.2026: nothing asks in Trust AI
   assert.equal(choiceLabel('computer', 'chosen'), 'Chosen apps');
   assert.deepEqual([listKey('read'), listKey('write'), listKey('computer'), listKey('web'), listKey('commands')], ['readFolders', 'writeFolders', 'computerApps', 'webDomains', undefined]);
   // 25.11.2026: the web switch – all sites, the chosen ones (a new one asks once), or ask each time

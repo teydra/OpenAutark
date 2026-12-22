@@ -71,7 +71,7 @@ export function rowChange(current: SecuritySettings, change: Partial<SecuritySet
 
 /** The Security page's two-line explanation of the mode in force (the row's reserved hint). */
 export const MODE_TEXT: Readonly<Record<SecurityMode, string>> = {
-  trust: 'The team works everywhere and decides itself, guided by what you write below. A switch set to Ask waits for you.',
+  trust: 'The team works everywhere and decides itself, guided by what you write below. The app holds none of its steps for you.', // CEO 21.12.2026: no Allow once in Trust AI
   secure: 'The app asks you first for everything set to Ask, so the AI works noticeably worse.', // ≤ 120: two lines at phone width
 };
 
@@ -120,7 +120,8 @@ export const MONEY_CLOSED_HINT = 'The app blocks your stored cards and the pay b
 export interface Choice { value: string; label: string }
 
 const YES_ASK: readonly Choice[] = [{ value: 'yes', label: 'Yes' }, { value: 'ask', label: 'Ask' }];
-const YES_ASK_NO: readonly Choice[] = [...YES_ASK, { value: 'no', label: 'No' }];
+/** Feedback, in both modes: Yes or No – its Ask went 21.12.2026 (Trust AI holds nothing; shared/model/security-settings.ts feedbackOf). */
+const YES_NO: readonly Choice[] = [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }];
 
 /** The choices a switch offers in Secure mode (files: everywhere or chosen folders; apps: all, chosen or ask). */
 export function switchChoices(key: RowKey): readonly Choice[] {
@@ -129,7 +130,7 @@ export function switchChoices(key: RowKey): readonly Choice[] {
   if (key === 'computer') return [{ value: 'yes', label: 'All apps' }, { value: 'chosen', label: 'Chosen apps' }, { value: 'ask', label: 'Ask' }];
   // 25.11.2026: searching stays open; a site not on the list asks ("Allow once" is one call), "Always: this site" adds it
   if (key === 'web') return [{ value: 'yes', label: 'All sites' }, { value: 'chosen', label: 'Chosen sites' }, { value: 'ask', label: 'Ask' }];
-  return key === 'feedback' ? YES_ASK_NO : YES_ASK;
+  return key === 'feedback' ? YES_NO : YES_ASK;
 }
 
 /** The value's word ("Ask", "Chosen folders"), for a read-only row and the Changes group. */
@@ -198,8 +199,9 @@ const CONFIRM_TOPIC: Partial<Record<SecurityTopic, string>> = {
 
 /**
  * What a mode switch on the Security page (and a permission card's "Switch to Trust AI") writes: the person's own
- * values stay – Trust mode reads only its three switches, so Secure mode's values wait there for the way back – and
- * those three start at the new mode's defaults (enterMode, CEO 21.12.2026: Trust AI does it, Secure asks again).
+ * values stay – Trust mode reads none of them but feedback (CEO 21.12.2026: Trust AI holds nothing), so Secure mode's
+ * values wait there for the way back – and money, publish and message start at the new mode's defaults (enterMode:
+ * Secure asks again).
  * A company that has only ever been in Trust AI mode holds Trust's open values everywhere; switching it to Secure
  * starts from Secure's defaults instead, so "Secure" never arrives with everything open.
  */
