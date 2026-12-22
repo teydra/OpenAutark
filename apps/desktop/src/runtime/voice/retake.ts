@@ -9,7 +9,7 @@
 // The message's delivery waits for it up to a minute (chat/delivery.ts DictationWait, DICTATION_WAIT_MS). A model that hears gets the
 // recording itself besides (context/voice-input.ts). An answer that says the same as an earlier line of the chat and not
 // what the plain service heard is that line, not this recording (a model that got no sound wrote its context): the plain
-// text stays (echoesContext). A take over 10 MB (about 5 min 27 s of a dictation) is not heard again: its line says so. settings.voice.retake: 'auto' (default) hears
+// text stays (echoesContext). A take over 10 MB (about 5 min 27 s of a dictation) or in another format is heard in pieces (hear-pieces.ts). settings.voice.retake: 'auto' (default) hears
 // again on any free or plan account, a $20 plan too (owner 21.12.2026: "auch im 20-Dollar-Plan"); 'off' never. A stored
 // 'on' (the old "also on $20 plans") is 'auto' now.
 // The same rule holds for every other recording (owner 20.12.2026): an attached sound file, a task's or an answer's recording,
@@ -30,6 +30,7 @@ import { existsSync } from 'node:fs';
 import type { Message } from '../../shared/model/chat.ts';
 import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
 import { cleanMarks, spansFromInline, type MarkedText } from '../../shared/voice/marks.ts';
+import { piecePrompt } from '../../shared/voice/pieces.ts';
 import { doubtedWords, isNotTranscript } from '../../shared/voice/not-transcript.ts';
 import { echoesContext, RETAKE_SYSTEM, retakePrompt, sureMarksOff, type RetakeContext } from '../../shared/voice/retake-prompt.ts';
 import { putSpan } from '../../shared/voice/span-text.ts';
@@ -41,9 +42,11 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { paidAllowed, paidCause } from '../accounts/paid-lock.ts';
-import { createListener, hearsInTurn, listenOptions, type Listener } from '../decision/listener.ts';
+import { createListener, hearsInTurn, listenOptions, type ListenInput, type Listener } from '../decision/listener.ts';
+import { isCallTranscript } from '../calls/recording-text.ts';
 import { dictated } from '../media/dictation.ts';
-import { storedForAgent, storeHearing } from './hear-file.ts';
+import { storedForAgent, storedHearing, storeHearing } from './hear-file.ts';
+import { heardAs, inPieces, TOO_LONG } from './hear-pieces.ts';
 import { LISTEN_TIMEOUT_MS, listenSkip, listenWords } from './listen-transcribe.ts';
 import { planFirst } from './plan-hear.ts';
 import { sameWords, spokenOf, typedOf, type Spoken, type Take } from './spoken-takes.ts';
@@ -85,8 +88,8 @@ export function retakeAvoid(s: Retakes): string[] | undefined {
 export const QUOTA_READ_MS = 8_000;
 
 /**
- * 2.1.84: plan accounts of models that hear, kept out only because their quota reading is missing or old (paid-lock.ts
- * 'extra_usage_unverified' while paid use is off) – a fresh reading may let them hear; [] when none, or no way to read.
+ * 2.1.84: plan accounts that hear, kept out only for a missing or old quota reading (paid-lock.ts 'extra_usage_unverified'
+ * while paid use is off) – a fresh one may let them hear; [] when none, or no way to read.
  */
 export function unreadPlans(s: Retakes & Partial<Pick<RuntimeServices, 'clock'>>, readable = true): string[] {
   if ((readable && !s.accounts.checkNow) || paidAllowed(s.settings)) return [];
@@ -197,9 +200,11 @@ export class VoiceRetake {
       const file = s.files.get(fileId);
       // only the PC the recording was made on hears it again: its bytes are here
       if (!file || !existsSync(s.files.path(fileId))) return 'the recording is not on this PC';
-      const skip = listenSkip(s, file, false);
-      // 2.1.84 review: say what happened – a plan whose quota was not read is no pay-per-use key; a long take is too large
-      if (skip === 'recording too large') return 'the recording is larger than 10 MB (about 5 min 27 s of dictation), more than the hearing model takes – the plain text stays';
+      const as = heardAs(s, file);
+      if (!as) return 'this PC cannot decode the recording';
+      if (as === 'pieces' && isCallTranscript(storedHearing(s.db, fileId))) return 'a call\'s recording: its transcript was heard turn by turn and knows who spoke';
+      const skip = listenSkip(s, as === 'whole' ? file : { mime: 'audio/wav', name: 'piece.wav', size: 1 }, false);
+      // 2.1.84 review: say what happened – a plan whose quota was not read is no pay-per-use key
       if (skip) return !/pay-per-use/.test(skip) ? skip : unreadPlans(s, false).length ? QUOTA_UNREAD : 'only a pay-per-use key hears, and hearing again never bills one';
       if (!retakeAvoid(s)) return unreadPlans(s, false).length ? QUOTA_UNREAD : 'no free or plan account may hear it';
       return undefined; // 2.1.84 review: also when every agent of the chat hears – the text is the hearing model's there too
@@ -269,10 +274,9 @@ export class VoiceRetake {
 
   /**
    * Rule 3 for a recording that is no voice message (owner 20.12.2026: "the same voice system applies everywhere"): a file
-   * a person attached, a to-do's or an answer's recording, the float bar's takes, a meeting's sound. Cheap, no network:
-   * it would be heard again here and now – being heard, or not yet tried, not part of a line's words (start() hears those),
-   * its bytes on this PC, a format and size the listener takes (WAV/MP3 ≤ 10 MB), a free or plan account allowed. Whether
-   * its reader hears audio is the caller's check (context/attachments.ts, media.transcribe).
+   * a person attached, a to-do's or an answer's recording, the float bar's takes. Cheap, no network: it would be heard again
+   * here and now – being heard, or not yet tried, not part of a line's words (start() hears those), its bytes on this PC, a
+   * format it decodes (hear-pieces.ts), a free or plan account allowed. Its reader's ears are the caller's check (context/attachments.ts).
    */
   wantsFile(fileId: string): boolean {
     const s = this.services();
@@ -293,12 +297,11 @@ export class VoiceRetake {
   }
 
   /**
-   * 2.1.114 (owner 20.12.2026: a take ended with Stop gets the hearing model's words in the text field too): the better words
-   * of a take that stands in a draft or a task's line, with their marks; no `better`: the plain ones stay. The line sent with
-   * it later finds the same hearing (jobs) and never asks again. `missed`: nothing here could hear it now (no plan free, no
-   * network) – the person's phone may still ask by itself; not when the model heard no speech or hearing again is off.
+   * 2.1.114 (owner 20.12.2026: a take ended with Stop gets the hearing model's words in the field too): the better words of a
+   * take in a draft or a task's line, with their marks; no `better`: the plain ones stay. The line sent later finds this
+   * hearing (jobs). `missed`: nothing here could hear it now – the person's phone may still ask; not for silence or 'off'.
    */
-  async best(fileId: string, ask: Pick<Ask, 'fast' | 'conversationId' | 'typed' | 'from'>): Promise<{ better?: MarkedText; missed?: true }> {
+  async best(fileId: string, ask: Pick<Ask, 'fast' | 'conversationId' | 'typed' | 'from' | 'what'>): Promise<{ better?: MarkedText; missed?: true }> {
     const s = this.services();
     if (this.skip(s, fileId) === QUOTA_UNREAD) await this.quota(s);
     const { inline, reason } = await this.worded(s, fileId, ask);
@@ -358,37 +361,44 @@ export class VoiceRetake {
   }
 
   /**
-   * The one hearing-again (a voice message's, a draft take's and a recording's): the plan's hearing model in one direct
-   * request (plan-hear.ts), else the listener at low effort, the strongest model that hears first (2.1.84), no pay-per-use key.
+   * The one hearing-again (a voice message's, a draft take's, a recording's; a long one in pieces): the plan's hearing model
+   * directly (plan-hear.ts), else the listener at low effort, the strongest model that hears first, no pay-per-use key.
    */
   private async listenTo(s: RuntimeServices, fileId: string, ask: Ask): Promise<Heard> {
     const file = s.files.get(fileId)!;
     const context = this.context(s, ask);
     const avoid = retakeAvoid(s) ?? [];
     const listen = this.listener ?? planFirst(s, createListener({ engines: s.engines, router: s.router, accounts: s.accounts, catalog: s.catalog, paths: s.paths, clock: s.clock, settings: s.settings, notifications: s.notifications, timeoutMs: LISTEN_TIMEOUT_MS }));
-    let inline: string;
-    try {
-      // 2.1.84: an answer about the recording is no text unless the fast one says the same – then the fast one stays
-      inline = sureMarksOff(await listenWords(listen, {
-        audio: { path: await s.files.local(fileId), name: file.name, mime: file.mime }, allowPaid: false, use: 'stt', avoid, effort: 'low', best: true,
-        system: RETAKE_SYSTEM, prompt: retakePrompt(context),
-      }, ask.fast));
-    } catch (error) {
-      const doubted = ask.fast.trim() ? undefined : doubtedWords(error); // nothing heard before: words a person may have said stand
-      if (doubted === undefined) {
-        const details = error instanceof WorkforceError ? error.details ?? {} : {};
-        return { reason: isNotTranscript(error) ? 'the hearing model gave no transcript' : FAILED, data: {
-          fileId, error: String((error as Error)?.message ?? error).slice(0, 160), code: (error as WorkforceError)?.code,
-          ...(typeof details.modelId === 'string' ? { modelId: details.modelId } : {}), ...(typeof details.accountId === 'string' ? { accountId: details.accountId } : {}),
-          ...(Array.isArray(details.tried) ? { tried: details.tried } : {}),
-        } };
+    const hear = async (audio: ListenInput['audio'], prompt: string): Promise<string> => {
+      let inline: string;
+      try {
+        // 2.1.84: an answer about the recording is no text unless the fast one says the same – then the fast one stays
+        inline = sureMarksOff(await listenWords(listen, { audio, allowPaid: false, use: 'stt', avoid, effort: 'low', best: true, system: RETAKE_SYSTEM, prompt }, ask.fast));
+      } catch (error) {
+        const doubted = ask.fast.trim() ? undefined : doubtedWords(error); // nothing heard before: words a person may have said stand
+        if (doubted === undefined) throw error;
+        inline = doubted;
       }
-      inline = doubted;
+      // before it is stored: an echo of the chat is neither the line's words nor the file's (review n2)
+      if (echoesContext(spansFromInline(inline).text, context.lines, ask.fast)) throw new WorkforceError('unavailable', ECHOED);
+      return inline;
+    };
+    try {
+      const prompt = retakePrompt(context);
+      const inline = heardAs(s, file) === 'pieces'
+        ? await inPieces(s, fileId, ({ audio, index, before }) => hear(audio, piecePrompt(prompt, index, before)))
+        : await hear({ path: await s.files.local(fileId), name: file.name, mime: file.mime }, prompt);
+      return spansFromInline(inline).text.trim() ? { inline } : { reason: SILENT };
+    } catch (error) {
+      const said = String((error as Error)?.message ?? error);
+      if (said === ECHOED || said === TOO_LONG) return { reason: said };
+      const details = error instanceof WorkforceError ? error.details ?? {} : {};
+      return { reason: isNotTranscript(error) ? 'the hearing model gave no transcript' : FAILED, data: {
+        fileId, error: said.slice(0, 160), code: (error as WorkforceError)?.code,
+        ...(typeof details.modelId === 'string' ? { modelId: details.modelId } : {}), ...(typeof details.accountId === 'string' ? { accountId: details.accountId } : {}),
+        ...(Array.isArray(details.tried) ? { tried: details.tried } : {}),
+      } };
     }
-    const { text } = spansFromInline(inline);
-    if (!text.trim()) return { reason: SILENT };
-    // before it is stored: an echo of the chat is neither the line's words nor the file's (review n2)
-    return echoesContext(text, context.lines, ask.fast) ? { reason: ECHOED } : { inline };
   }
 
   /** What helps the listener: the chat's last lines before `beforeSeq` (the newest without), its people, the learned words. */

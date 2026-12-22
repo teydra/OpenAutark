@@ -14,8 +14,8 @@ import { nativeCan, onNative, sendNative } from '../pwa/native-port.ts';
 
 /** How long the app may take for one piece (its own request ends at 45 s, a fresh login adds up to 20 s). */
 export const DIRECT_WAIT_MS = 70_000;
-/** The largest piece that goes this way (a 90 s WAV is 2.9 MB; the endpoint takes 25 MB). */
-const DIRECT_MAX_BYTES = 8 * 1024 * 1024;
+/** The largest piece that goes this way (a 90 s WAV is 2.9 MB; the endpoint takes 25 MB). A longer take: best-direct.ts cuts it. */
+export const DIRECT_MAX_BYTES = 8 * 1024 * 1024;
 const FORMATS = /^audio\/wav$/; // Einfach-Runde 29.11.2026: WAV only, the one format every hearing stage reads
 
 /** What the page hears a piece with, without the PC; undefined: not here or it failed – the PC's way follows. */

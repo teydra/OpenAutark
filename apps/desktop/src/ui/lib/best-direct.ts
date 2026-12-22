@@ -3,21 +3,26 @@
 // a page cannot call that endpoint). It is told what the PC would tell it, from what this phone holds: the chat's last lines,
 // its people and its title, what was typed around the take, and what it was recorded with; the learned words and the rules came
 // with the login (runtime/voice/phone-hearing.ts). The answer passes the PC's own checks (shared/voice/retake-prompt.ts).
+// A take over what the app takes at once goes in pieces, one after another (shared/voice/pieces.ts).
 // Asked only when the PC is away or could not hear the take (ui/lib/best-words.ts). An iPhone has no such way: its page
 // cannot reach the plan, and its app holds no plan login.
 // Owns: that context and call. Never: a login, a word in a text field, or a notice when nothing came.
 
 import type { Message } from '../../shared/model/chat.ts';
 import type { MarkedText } from '../../shared/voice/marks.ts';
+import { joinPieces, piecePrompt, wavPieces } from '../../shared/voice/pieces.ts';
 import { betterText, retakePrompt, type RetakeContext } from '../../shared/voice/retake-prompt.ts';
+import { spokenText } from '../../shared/voice/not-transcript.ts';
 import type { SpokenFrom } from '../../shared/voice/spoken-from.ts';
 import { messagesFor } from './chat-lines.ts';
 import { memberName, taskTitle } from './chat-naming.ts';
-import { directBest, type AskBest } from './dictation-direct.ts';
+import { DIRECT_MAX_BYTES, directBest, type AskBest } from './dictation-direct.ts';
 import { conversationMap, settings } from './store.ts';
 
 /** The chat lines the hearing model reads as context, as on the PC (runtime/voice/retake.ts). */
 const CONTEXT_LINES = 6;
+/** One piece of a long take: four minutes of 16 kHz PCM16 are 7.7 MB, below DIRECT_MAX_BYTES. */
+const PIECE_MS = 4 * 60_000;
 
 export interface HeardTake { fast: string; chatId?: string; typed?: string; from?: SpokenFrom }
 
@@ -38,6 +43,18 @@ export function contextHere({ fast, chatId, typed, from }: HeardTake): RetakeCon
 export async function bestHere(blob: Blob, take: HeardTake, ask: AskBest | undefined = directBest()): Promise<MarkedText | undefined> {
   if (!ask || settings.peek()?.voice?.retake === 'off') return undefined;
   const context = contextHere(take);
-  const answer = await ask(blob, retakePrompt(context));
+  const prompt = retakePrompt(context);
+  const answer = blob.size > DIRECT_MAX_BYTES ? await askPieces(ask, blob, prompt, take.fast) : await ask(blob, prompt);
   return answer ? betterText(answer, context) : undefined;
+}
+
+/** A long take's answer, heard piece by piece; undefined when it cannot be cut or one piece was not heard: no text with a hole. */
+async function askPieces(ask: AskBest, blob: Blob, prompt: string, fast: string): Promise<string | undefined> {
+  const texts: string[] = [];
+  for (const [index, piece] of (wavPieces(new Uint8Array(await blob.arrayBuffer()), PIECE_MS) ?? []).entries()) {
+    const answer = await ask(new Blob([piece as BlobPart], { type: 'audio/wav' }), piecePrompt(prompt, index, joinPieces(texts)));
+    if (answer === undefined) return undefined;
+    try { texts.push(spokenText(answer, fast)); } catch { return undefined; }
+  }
+  return joinPieces(texts) || undefined;
 }

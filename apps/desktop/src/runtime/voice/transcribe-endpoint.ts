@@ -14,6 +14,7 @@ import type { HeardSegment, HeardWord } from '../../shared/api/methods-app.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { NO_TEXT } from '../../shared/voice/not-transcript.ts';
+import { pieceEnds } from '../../shared/voice/pieces.ts';
 import { encodeWav } from '../../shared/voice/wav.ts';
 import { hearFormat, hostDecodes, pcmOf, type HeardPcm, type HearServices } from '../media/hear-any.ts';
 import { readUpTo } from '../../shared/bytes.ts';
@@ -23,8 +24,6 @@ export type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 export const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 /** The longest decoded piece one request uploads: 10 minutes of 16 kHz PCM16 are 19.2 MB, below MAX_AUDIO_BYTES. */
 export const PIECE_MS = 10 * 60_000;
-/** A piece ends at the quietest 50 ms of its last this-many ms (no word cut in half where a pause is near). */
-const QUIET_MS = 10_000;
 const MAX_ANSWER_BYTES = 1024 * 1024;
 const MAX_TEXT = 100_000;
 /** G8: OpenAI's gpt-transcribe models take `languages[]` (developers.openai.com speech-to-text). */
@@ -68,26 +67,6 @@ export function partialNote(part: HeardPart): string {
   const whole = Math.round(part.durationMs / 60_000);
   const span = heard === 1 ? 'first minute' : `first ${heard} minutes`;
   return `[Only the ${span} of this ${whole > heard ? `${whole}-minute ` : ''}recording ${heard === 1 ? 'is' : 'are'} transcribed.]`;
-}
-
-/** Where the pieces of `samples` end: at most `max` samples each, each cut at the quietest 50 ms of its last QUIET_MS. */
-export function pieceEnds(samples: Float32Array, rate: number, max: number): number[] {
-  const ends: number[] = [];
-  const frame = Math.max(1, Math.round(rate * 0.05));
-  const search = Math.min(Math.round((QUIET_MS / 1000) * rate), Math.floor(max / 4)); // ≤ a quarter: every piece moves on
-  for (let from = 0; samples.length - from > max;) {
-    let best = from + max;
-    let quietest = Infinity;
-    for (let at = from + max - search; at + frame <= from + max; at += frame) {
-      let energy = 0;
-      for (let i = at; i < at + frame; i++) energy += samples[i] * samples[i];
-      if (energy < quietest) { quietest = energy; best = at + Math.floor(frame / 2); }
-    }
-    ends.push(best);
-    from = best;
-  }
-  ends.push(samples.length);
-  return ends;
 }
 
 /** One request's file. */

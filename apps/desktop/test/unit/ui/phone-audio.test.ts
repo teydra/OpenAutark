@@ -11,6 +11,7 @@ import { loadSession, session } from '../../../src/ui/lib/session.ts';
 import { PieceCutter } from '../../../src/ui/lib/take-pieces.ts';
 import { AndroidPieces } from '../../../src/ui/lib/android-pieces.ts';
 import { phoneAudio, openPhoneMix, pcmSamples, withPhoneAudio, type MixPort } from '../../../src/ui/lib/phone-audio.ts';
+import { noteMicrophone, spokenFrom } from '../../../src/ui/lib/spoken-from.ts';
 import { Dictation, dictationLive, TakeNotTranscribed, type DictationDeps } from '../../../src/ui/lib/dictation.ts';
 
 function fakePort(answers = true) {
@@ -48,6 +49,7 @@ test('PCM16 little-endian in base64 becomes samples in -1..1', () => {
 test('a take asks with its id, hears its blocks after mix.started at 16 kHz, and close() stops just that take', async () => {
   const app = fakePort();
   const heard: Array<{ samples: number[]; rate: number }> = [];
+  noteMicrophone('Headset (Jabra)');
   const opening = openPhoneMix((samples, rate) => heard.push({ samples: [...samples], rate }), never, app.port);
   const start = app.sent[0]!;
   assert.equal(start.t, 'mix.start');
@@ -57,6 +59,7 @@ test('a take asks with its id, hears its blocks after mix.started at 16 kHz, and
   app.deliver({ t: 'mix.started', id: 'other', phone: true });
   app.deliver({ t: 'mix.started', id, phone: false, problem: 'Phone audio not allowed – recording the microphone only.' });
   const mic = await opening;
+  assert.equal(spokenFrom('field').mic, undefined, '2.1.114: an app that names no microphone leaves none from the take before');
   assert.deepEqual(app.notices, ['Phone audio not allowed – recording the microphone only.'], 'the reason once, as the app said it');
   app.deliver({ t: 'mix.pcm', id, data: pcm([16384, -16384]) });
   app.deliver({ t: 'mix.pcm', id: 'other', data: pcm([1]) });

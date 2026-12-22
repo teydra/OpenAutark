@@ -13,6 +13,7 @@ import { bestWords, type TakeSound } from '../../../src/ui/lib/best-words.ts';
 import { messagesFor } from '../../../src/ui/lib/chat-lines.ts';
 import { directBest, type DirectPort } from '../../../src/ui/lib/dictation-direct.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
+import { encodeWav } from '../../../src/shared/voice/wav.ts';
 import { allAgents, conversations, settings } from '../../../src/ui/lib/store.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 
@@ -109,4 +110,18 @@ test('the span of words the phone got itself says so, and keeps saying it throug
   const next = putSpan('schreib dem thomas, bitte', undefined, { start: 0, end: 18, file: 'file_1', best: true }, { text: 'Schreib dem Tomasz' });
   assert.deepEqual(next.marks?.dictated, [{ start: 0, end: 18, file: 'file_1', best: true }]);
   assert.deepEqual(cleanMarks('abc', { dictated: [{ start: 0, end: 3, best: 'yes' }] })?.dictated, [{ start: 0, end: 3 }]);
+});
+
+test('a take too long for one request (over 8 MB, about 4 min 20 s) goes in pieces; one that is not heard leaves the first words', async () => {
+  pc('away');
+  const long: TakeSound = { name: 'take.wav', blob: new Blob([encodeWav(new Float32Array(6 * 60 * 16_000).fill(0.1), 16_000) as BlobPart], { type: 'audio/wav' }) };
+  const asked: Array<{ size: number; prompt: string }> = [];
+  const best = await bestWords(long, said, async (blob, prompt) => { asked.push({ size: blob.size, prompt }); return asked.length === 1 ? 'Schreib dem ⟦?Tomasz|70%|Thomas 30%⟧' : 'dass wir am Montag kommen.'; });
+  assert.equal(best?.text, 'Schreib dem Tomasz dass wir am Montag kommen.');
+  assert.equal(best?.marks?.uncertain?.length, 1);
+  assert.equal(asked.length, 2);
+  assert.ok(asked.every((one) => one.size <= 8 * 1024 * 1024), 'each fits the app\'s way');
+  assert.match(asked[1]!.prompt, /later piece of a longer recording[\s\S]*Tomasz/);
+  let tries = 0;
+  assert.equal(await bestWords(long, said, async () => (++tries === 1 ? 'Schreib dem Tomasz' : undefined)), undefined);
 });

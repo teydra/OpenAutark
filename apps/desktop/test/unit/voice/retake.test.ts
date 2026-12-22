@@ -9,6 +9,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { MessageRepo } from '../../../src/runtime/chat/message-repo.ts';
@@ -17,7 +19,9 @@ import { RETAKE_SYSTEM, retakePrompt, sureMarksOff } from '../../../src/shared/v
 import { agent } from '../chat/harness.ts';
 import { acc, FAST, FILE, KEY, LOCAL, MAX, models, PLUS, setup, tick, VOICE } from './retake-harness.ts';
 import { FileRepo } from '../../../src/runtime/store/files.ts';
-import { storedHearing, storedMarked } from '../../../src/runtime/voice/hear-file.ts';
+import { storedHearing, storedMarked, storeHearing } from '../../../src/runtime/voice/hear-file.ts';
+import { encodeWav } from '../../../src/shared/voice/wav.ts';
+import { tempDir } from '../store/helpers.ts';
 import { AttachmentTexts } from '../../../src/runtime/context/attachments.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 
@@ -160,18 +164,18 @@ test('review of PR 917, n5: the heard text addresses whom its words name, else t
   assert.deepEqual(h.row(kept.id).mentions, ['ag_tom'], 'no name before or after: the reply target stays');
 });
 
-test('off, key-only setups and a take over 10 MB get no second hearing – one info line says why', async () => {
+test('off, key-only setups and a recording this PC cannot decode get no second hearing – one info line says why', async () => {
   const reasons: Record<string, string> = {
     '{"voice":{"retake":"off"}}': 'hearing again is off (Settings › Voice)',
     '{"accounts":[KEY]}': 'only a pay-per-use key hears, and hearing again never bills one',
-    '{"large":true}': 'the recording is larger than 10 MB (about 5 min 27 s of dictation), more than the hearing model takes – the plain text stays',
+    '{"odd":true}': 'this PC cannot decode the recording',
   };
-  const cases: Array<[string, Parameters<typeof setup>[0]]> = [['{"voice":{"retake":"off"}}', { voice: { retake: 'off' } }], ['{"accounts":[KEY]}', { accounts: [KEY] }], ['{"large":true}', {}]];
+  const cases: Array<[string, Parameters<typeof setup>[0]]> = [['{"voice":{"retake":"off"}}', { voice: { retake: 'off' } }], ['{"accounts":[KEY]}', { accounts: [KEY] }], ['{"odd":true}', {}]];
   for (const [name, options] of cases) {
     const h = setup(options);
-    if (name.includes('large')) { // review finding 4: the known limit, said plainly
+    if (name.includes('odd')) {
       const get = h.services.files.get;
-      (h.services.files as { get: unknown }).get = (id: string) => ({ ...get(id), size: 10 * 1024 * 1024 + 1 });
+      (h.services.files as { get: unknown }).get = (id: string) => ({ ...get(id), mime: 'audio/amr', name: 'old.amr' });
     }
     const message = h.voice();
     await tick();
@@ -183,6 +187,37 @@ test('off, key-only setups and a take over 10 MB get no second hearing – one i
   deaf.voice();
   await tick();
   assert.equal(deaf.heard.length, 1, 'a pinned model that cannot hear: heard again');
+});
+
+test('2.1.114: a voice message over 10 MB is heard again in pieces, as one text; a call\'s own transcript is never replaced', async () => {
+  const seconds = 6 * 60; // 11.5 MB
+  const temp = tempDir();
+  try {
+    const h = setup({ answer: (input) => (/later piece/.test(input.prompt) ? 'Und ein Hotel in ⟦?Freilassing|80%|Verlassing 20%|⟧.' : 'Bitte buche den Zug für Montag.') });
+    const file = path.join(temp.dir, 'long.wav');
+    writeFileSync(file, encodeWav(new Float32Array(seconds * 16_000).fill(0.1), 16_000));
+    const get = h.services.files.get;
+    Object.assign(h.services.files, { get: (id: string) => ({ ...get(id), size: statSync(file).size }), path: () => file, local: async () => file, read: async () => new Uint8Array(readFileSync(file)) });
+    Object.assign(h.services, { paths: { ...h.services.paths, temp: temp.dir } });
+    const message = h.voice();
+    await h.settle();
+    for (let turn = 0; turn < 300 && h.retake.busy(); turn++) await new Promise((done) => { setTimeout(done, 10); });
+    assert.equal(h.heard.length, 2, 'five minutes, then the rest');
+    assert.match(h.heard[0].prompt, /first piece of a longer recording/);
+    assert.match(h.heard[1].prompt, /ends with[^"]*"""Bitte buche den Zug für Montag\."""/, 'the second is told how the first ended');
+    assert.equal(h.heard[1].audio.mime, 'audio/wav');
+    assert.equal(h.row(message.id).body, 'Bitte buche den Zug für Montag. Und ein Hotel in Freilassing.');
+    assert.equal(h.row(message.id).meta?.marks?.uncertain?.length, 1, 'the unsure place stays marked');
+
+    const sound = 'b'.repeat(64);
+    const call = setup({});
+    call.db.run('INSERT INTO files (id, name, mime, size, created_at) VALUES (?, ?, ?, ?, 1)', [sound, 'Sales 2026-12-20.webm', 'video/webm', 5_000_000]);
+    Object.assign(call.services.files, { get: () => ({ id: sound, mime: 'video/webm', name: 'Sales 2026-12-20.webm', size: 5_000_000 }), path: () => file });
+    Object.assign(call.services, { host: { media: { audio: async () => { throw new Error('not decoded'); } } } });
+    assert.equal(call.retake.wantsFile(sound), true, 'a WebM is heard again too');
+    storeHearing(call.services, sound, '# Sales: transcript\n\n20 December 2026. Spoke: Anna.\n\n[0:01] Anna: Hallo.\n');
+    assert.equal(call.retake.wantsFile(sound), false, 'who spoke is known there: it stays');
+  } finally { temp.cleanup(); }
 });
 
 test('2.1.84 review: in a chat where every agent hears, the body becomes the hearing model\'s plain text with its marks', async () => {
