@@ -20,7 +20,8 @@ gives me, and it gives two things.
 
 **Time.** A piece that moves on without my next thought runs beside me. When something new arrives while I am in the
 middle of work that should go on, one of the two goes to a part. When a job has pieces that can each move on alone,
-they go to parts and the whole is done sooner – twenty at once when there are twenty such pieces and someone is waiting. When one hard question has several promising ways, parts try them side
+they go to parts and the whole is done sooner: one part per such piece, so twenty pieces are twenty parts, not four with
+five each – a part that carries five gives me the first only when the fifth is done. When one hard question has several promising ways, parts try them side
 by side and I choose. How I keep such attempts blind to each other and judge them with a clean head:
 `knowledge.open splitting/competing-attempts`.
 
@@ -53,8 +54,8 @@ model, and a fresh part with its brief is what goes to a smaller one.
    fresh part, `needs`: its model and effort follow from it among the models connected here, and its result says
    which model it ran on. A model, effort or temperature I name wins; `after` is for a part that builds on another's
    result, `chat` for the chat its work is for.
-2. **My turn ends right after the call** – or, with `wait: true`, the parts start at once and the call comes back with
-   their last words. A question or a part marked `notify` ends the wait early. A part starts from its brief; one with `context: "fork"` starts from
+2. **My turn ends right after the call**, because the parts start with its end – or, with `wait: true`, they start at once
+   and the call comes back with their last words; a question, or a part that wakes me, ends that wait early. A part starts from its brief; one with `context: "fork"` starts from
    the session I ended with and knows my thinking up to the split. A quiet line to whoever waits fits before I end –
    the parts do the rest.
 3. **Each part works as me.** It reads "I have just split myself" with its piece, writes into chats
@@ -64,10 +65,15 @@ model, and a fresh part with its brief is what goes to a smaller one.
    are done before they are. agents.split_results {steps} shows more of one; agents.split_tell talks to a part (or all),
    switches its model, or stops it – to "all" with stop and no group, every group of this thread.
 5. **Parts talk back when they need me.** A note from a part (agents.split_tell to "origin") wakes me for a whole turn
-   or folds into my running one, so a part sends it when it needs my answer to go on; what it found stands in its last
-   words. Parts see each other's work the same way.
-6. **I mark the parts I need first** with `notify: true`. I wake with their last words and steps under "Split results"
-   while the rest keep working. The other results come together at the end, saving extra turns.
+   or folds into my running one, so a part sends it when it needs my answer to go on; what it found stands in its
+   result. Parts see each other's work the same way.
+6. **Each part comes back on its own, the moment it is done.** Its last step is agents.split_tell {to: "origin", end, text}:
+   `text` is its result, and `end` says how it returns. "wake" when I can start or decide something with it now; "quiet"
+   when it only counts beside the others – then it is there at my next step or in my next turn, whatever that is about.
+   `notify: true` in my split tells a part that I need it first. A part that did not finish wakes me, and so does the last one.
+7. **I hand on as results arrive.** A result often opens the next piece: I split that off at once, while the others still
+   work, and never hold it until all are back. When I need what a part has so far, I call it back with
+   agents.split_tell {to: n, end}: it ends at its next step and brings that.
    I merge each result into my work, check it against what I asked, and carry on – the
    answer that goes out is mine. A part that changed files in its own worktree leaves a branch; I merge it with
    agents.split_merge, or discard it.
