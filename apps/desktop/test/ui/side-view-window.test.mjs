@@ -94,7 +94,7 @@ test('a watched side tab in real Electron: frames at most ten a second, a mapped
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const page = `http://127.0.0.1:${server.address().port}/remote`;
   const app = await electron.launch({
-    executablePath: path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron'),
+    executablePath: process.env.ELECTRON_BIN ?? path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron'),
     args: [harness], cwd: dir, timeout: 60_000,
     env: { ...process.env, SIDE_TEST_DATA: path.join(dir, 'data'), SIDE_BUNDLE: bundle, SIDE_PAGE: page },
   });
