@@ -4,7 +4,7 @@
 // each had their own restore, their own watcher and their own 4403 rule). On a phone or in a browser it keeps
 //  - the app snapshot (key `offline`): the frame and everything store.loadAll loaded – the session, settings, chats list (rows
 //    without any line: a chat's lines are its own copy), agents, the tasks (the window's one task map, lib/task-map.ts: all
-//    open work and to-dos and the newest TASKS_KEEP others), accounts, drafts, the PC's system info and the calendar window;
+//    open work and to-dos and the newest TASKS_KEEP others), accounts and their last usage readings, drafts, the PC's system info and the calendar window;
 //  - each chat's lines (key `chat-lines:<id>`; owner: "eine Datei von dem Chat auf jedem Endgerät … der User klickt
 //    drauf und innerhalb von Millisekunden ist der ganze Chat da"), never a line on its way (the outbox holds those).
 // At the next start, before a PC answers, the snapshot and the chats come back (store `cachedAt` marks the data as
@@ -17,11 +17,11 @@
 // everything and writes nothing.
 // phone-local 02.12.2026 – one store in a phone app: there the chats, their lines, the tasks, the agents and the people are the
 // units of its window (pwa/units.ts), which the page reads (pwa/local-page.ts) – so this copy keeps only what no unit carries
-// (the session, settings, the PC's system info, accounts, drafts, the calendar window): no chat list, no agents, no tasks and no
+// (the session, settings, the PC's system info, accounts, usage, drafts, the calendar window): no chat list, no agents, no tasks and no
 // chat lines are written there, the restore at start reads the units into the page (and the rest from the snapshot), and the
 // 4403 handler forgets the units with everything else. A browser outside a phone app keeps its copy as before.
 // Owns: the copy's shapes and their check on reading, applying them to the signals and keeping them current. Never: holds tokens
-// or secret values (settings and accounts carry secret ids only; a line that waits for a PC is the outbox's), files, who works
+// or secret values (settings and accounts carry secret ids only; a line that waits for a PC is the outbox's), files (profile pictures: kept-pictures.ts), who works
 // (agent.activity is live only: an offline phone never shows "working" from an old copy), or writes while the shown data is
 // the copy itself, or runs in the desktop window (its runtime is local).
 
@@ -29,7 +29,7 @@ import { batch, effect } from '@preact/signals';
 import type { SessionInfo } from '../../shared/api/methods.ts';
 import type { Attachment, ConversationSummary, Message } from '../../shared/model/chat.ts';
 import type { Agent } from '../../shared/model/org.ts';
-import type { Account } from '../../shared/model/providers.ts';
+import type { Account, UsageSummary } from '../../shared/model/providers.ts';
 import type { Settings, SystemInfo } from '../../shared/model/system.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { calendarWindow } from '../lib/day-store.ts';
@@ -38,12 +38,13 @@ import { rpc } from '../lib/rpc.ts';
 import { session } from '../lib/session.ts';
 import {
   accounts, allAgents, cachedAt, conversations, isSending, loaded, messages, onListChange,
-  restoreList, settings, systemInfo,
+  restoreList, settings, systemInfo, usage,
 } from '../lib/store.ts';
 import { heldTasks, replaceTasks, taskRows } from '../lib/task-map.ts';
 import { heldDrafts, seedDrafts } from '../chat/composer/draft.ts';
 import { readLocal, readsLocal } from '../lib/local-store.ts';
 import { localPage, type LocalPage } from './local-page.ts';
+import { forgetPictures } from './kept-pictures.ts';
 import { idbDelete, idbEntries, idbGet, idbSet, idbSweep } from './idb.ts';
 
 /** Bumped when any shape changes: an older record is then not used (and is removed). 5: Einfach-Runde 2 (30.11.2026) – one task
@@ -70,6 +71,8 @@ export interface AppCopy {
   /** The rows of the one task map (lib/task-map.ts heldTasks): a quest's steps are rows of their own. */
   tasks: TaskView[];
   accounts: Account[];
+  /** The plans' last readings (shell/QuotaRail.tsx): without them every plan vanished at a start without a PC. */
+  usage: UsageSummary[];
   /** The chats' drafts as their fields held them (composer/draft.ts heldDrafts), in ui.state's shape. */
   drafts: Record<string, string>;
   secretDrafts: Record<string, string[]>;
@@ -91,7 +94,7 @@ export function currentCopy(at: number): AppCopy {
     v: COPY_VERSION, at,
     session: session.peek(), settings: settings.peek(), systemInfo: systemInfo.peek(),
     conversations: local ? [] : conversations.peek(), agents: local ? [] : allAgents.peek(),
-    tasks: local ? [] : heldTasks(TASKS_KEEP), accounts: accounts.peek(),
+    tasks: local ? [] : heldTasks(TASKS_KEEP), accounts: accounts.peek(), usage: usage.peek(),
     ...heldDrafts(), calendarWindow: calendarWindow.peek(),
   };
 }
@@ -123,6 +126,7 @@ export function readAppCopy(value: unknown): AppCopy | null {
     conversations: list(value.conversations), agents: list(value.agents),
     tasks: list<TaskView>(value.tasks).filter((task) => isObject(task) && typeof task.id === 'string' && typeof task.rev === 'number'),
     accounts: list(value.accounts),
+    usage: list<UsageSummary>(value.usage).filter((entry) => isObject(entry) && typeof entry.accountId === 'string' && typeof entry.label === 'string'),
     drafts: record(value.drafts), secretDrafts: record(value.secretDrafts), draftFiles: record(value.draftFiles),
     calendarWindow: readWindow(value.calendarWindow),
   };
@@ -153,6 +157,7 @@ export function applyCopy(copy: AppCopy): boolean {
       replaceTasks([copy.tasks], false);
     }
     accounts.value = copy.accounts;
+    usage.value = copy.usage;
     seedDrafts(copy); // a draft changed on this page meanwhile stays
     calendarWindow.value = copy.calendarWindow;
     cachedAt.value = copy.at;
@@ -178,7 +183,7 @@ export const idbCopyStore: CopyStore = {
   writeApp: (copy) => idbSet(APP_KEY, copy),
   writeChat: (id, copy) => idbSet(CHAT_PREFIX + id, copy),
   removeChat: (id) => idbDelete(CHAT_PREFIX + id),
-  forget: async () => { await idbDelete(APP_KEY); await idbSweep(CHAT_PREFIX, () => true); },
+  forget: async () => { await idbDelete(APP_KEY); await idbSweep(CHAT_PREFIX, () => true); await forgetPictures(); },
 };
 
 /**
@@ -250,7 +255,7 @@ export function keepDeviceCopy(options: KeepOptions = {}): () => void {
   };
 
   const stopData = effect(() => {
-    void [session.value, settings.value, systemInfo.value, accounts.value, heldDrafts(), calendarWindow.value, loaded.value, cachedAt.value, rpc.status.value];
+    void [session.value, settings.value, systemInfo.value, accounts.value, usage.value, heldDrafts(), calendarWindow.value, loaded.value, cachedAt.value, rpc.status.value];
     if (!local) void [conversations.value, allAgents.value, taskRows.value];
     if (fromPc() && rpc.status.peek() === 'open') changed = true;
     else saveApp(); // the connection went: the PC's last data is kept now – a phone put away after that has nothing new to write

@@ -18,7 +18,8 @@ import { isHumanActor } from '../../shared/model/people.ts';
 import { externalName } from '../../shared/model/external-contacts.ts';
 import { personLabel } from './chat-naming.ts';
 import { avatarInitials, distinctLooks } from '../../shared/text/avatar-looks.ts';
-import { useFileUrl } from './files.ts';
+import { appCard } from './app-card.ts';
+import { usePictureUrl } from './files.ts';
 import { agents, knownAgentMap, settings } from './store.ts';
 import { peopleMap } from './people.ts';
 import { selfIdentity } from './self-identity.ts';
@@ -46,6 +47,8 @@ export interface AvatarProps {
   class?: string;
   /** Who it is is not known yet (the settings not loaded): an empty, neutral place instead of a stand-in's initials. */
   pending?: boolean;
+  /** A small picture this device holds of the same one (lib/app-card.ts): drawn while the picture is not here or, with `pending`, not known yet. */
+  standIn?: string;
 }
 
 /** How long a picture still loading keeps its place empty before the initials stand in (a picture that does not come). */
@@ -69,7 +72,8 @@ export function Avatar(props: AvatarProps) {
   const look = props.seed && (!avatar || avatar.kind === 'initials') ? agentLooks.value.get(props.seed) : undefined;
   const color = look?.color ?? avatar?.color ?? paletteIndex(props.seed ?? props.name);
   const fileId = avatar?.kind === 'image' ? avatar.value : null;
-  const image = useFileUrl(fileId);
+  const loaded = usePictureUrl(fileId);
+  const image = loaded ?? (fileId !== null || props.pending ? props.standIn ?? null : null);
   // Stanislaus 21.12.2026: no coloured initials flash before a picture – its place stays empty while it loads (or, with
   // `pending`, while the caller does not know yet who it is); initials only for a picture that does not come.
   const gaveUp = useWaited(image ? null : fileId, PICTURE_WAIT_MS);
@@ -111,14 +115,17 @@ export function AgentAvatar(props: { agentId: string; size?: number; working?: b
 export function HumanAvatar(props: { size?: number; onClick?: (event: MouseEvent) => void }) {
   const self = selfIdentity(settings.value?.profile, peopleMap.value.get('human'));
   // Before the settings came, "You" in yellow would stand where the person's own picture belongs (Stanislaus 21.12.2026).
-  return <Avatar name={self.name} avatar={self.avatar} size={props.size} onClick={props.onClick} class="human" pending={!settings.value} />;
+  // The phone app holds the own picture too: it stands in then, and for a picture that does not load (22.12.2026).
+  const held = appCard.value;
+  return <Avatar name={(!settings.value && held?.person) || self.name} avatar={self.avatar} size={props.size} onClick={props.onClick} class="human" pending={!settings.value} standIn={held?.avatar} />;
 }
 
 /** CEO 17.12.2026: the company's own logo (profile.logoFileId), a rounded square; its first letter while it has none. */
 export function CompanyLogo(props: { size?: number }) {
   const profile = settings.value?.profile;
-  const name = profile?.company?.trim() || 'Company';
-  return <Avatar name={name} avatar={profile?.logoFileId ? { kind: 'image', value: profile.logoFileId } : undefined} size={props.size} agent class="company-logo" />;
+  const held = appCard.value;
+  const name = profile?.company?.trim() || (!settings.value && held?.name) || 'Company';
+  return <Avatar name={name} avatar={profile?.logoFileId ? { kind: 'image', value: profile.logoFileId } : undefined} size={props.size} agent class="company-logo" pending={!settings.value} standIn={held?.logo} />;
 }
 
 /** Agent members of a chat (active only). */

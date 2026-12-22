@@ -18,7 +18,8 @@ import type { AppCopy, ChatCopy, CopyStore } from '../../../src/ui/pwa/device-co
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { can, session } from '../../../src/ui/lib/session.ts';
 import { calendarWindow } from '../../../src/ui/lib/day-store.ts';
-import { cachedAt, conversations, forgetChat, loaded, messages, messagesFor, putMessage, settings, todos } from '../../../src/ui/lib/store.ts';
+import type { UsageSummary } from '../../../src/shared/model/providers.ts';
+import { cachedAt, conversations, forgetChat, loaded, messages, messagesFor, putMessage, settings, todos, usage } from '../../../src/ui/lib/store.ts';
 import { putTasks, replaceTasks, taskViews } from '../../../src/ui/lib/task-map.ts';
 import { draftFor, draftText, seedDrafts } from '../../../src/ui/chat/composer/draft.ts';
 
@@ -67,6 +68,19 @@ function reset(): void {
   rpc.status.value = 'connecting';
   rpc.refused.value = null;
 }
+
+test('the plans stay at a start without a PC: their last readings are in the copy', () => {
+  reset();
+  const plan = { accountId: 'acc_1', provider: 'codex', label: 'Work', active: true, weeklyRemainingPercent: 40 } as unknown as UsageSummary;
+  usage.value = [plan];
+  const copy = readAppCopy(JSON.parse(JSON.stringify(currentCopy(5))))!;
+  usage.value = [];
+  assert.equal(applyCopy(copy), true);
+  assert.deepEqual(usage.value, [plan]);
+  assert.deepEqual(readAppCopy(stored())!.usage, [], 'a copy from before has none and still reads');
+  usage.value = [];
+  reset();
+});
 
 test('readAppCopy: only a copy of this version with a time; broken parts read as empty; no line of a chat is carried', () => {
   assert.equal(readAppCopy(undefined), null);
