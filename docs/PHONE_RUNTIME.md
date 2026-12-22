@@ -130,7 +130,7 @@ memory on a server with x86_64 processors, so times on a phone will differ; size
 | Claude Code, on request | 153 MB to fetch, 302 MB on the phone (arm64: 157 and 326 MB) |
 | Codex, on request | 154 MB to fetch, 413 MB on the phone |
 
-The switch, from the join proof (run 51035503116, 22 Dec 2026; in other runs that day Android 16 took 24 to 42 s to join):
+The switch, from the join proof (run 51035503116, 22 Dec 2026; in other runs that day Android 16 took 24 to 44 s to join):
 
 | | Android 11 | Android 16 |
 | --- | --- | --- |
