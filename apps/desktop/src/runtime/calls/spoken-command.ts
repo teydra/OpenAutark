@@ -4,7 +4,9 @@
 // what was said so far (`final` false) and once more after a long silence (`final`).
 // The order is what is sure first: the stop word, the end word as the last one, an exact name with nothing else around it – each
 // also as a recognizer bends it (spoken-words.ts). The rest goes to the company's small helper model (the decision hub, purpose
-// 'route'), with the people and rooms in front of it; at a pause only when a name or a command word was heard. Right after "Hey
+// 'route'), with the people and rooms in front of it; at a pause only when a name or a command word was heard. A thought to note
+// ("notiere dir, dass …"; Stanislaus, 22.12.2026: he says it into the room and it is noted) is no call, whatever it names, and
+// needs no end word: the phone sends it once it stays quiet (SpokenTurn.NOTE_MS). Right after "Hey
 // Autark" a command is one; at the end of a longer dictation it may as well belong to the request, so there the model alone
 // decides, and without one it stays part of the request. What is not sure is asked back, never guessed: the wrong phone would ring.
 // Names that sound alike: the words come from a recognizer, which writes "Tomas" for Thomas and knows no Maier from Meyer.
@@ -17,7 +19,7 @@ import type { ConversationSummary } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { NameDeps } from '../chat/titles.ts';
 import { callTargets, type CallTarget } from './auto-target.ts';
-import { COMMAND_WORDS, ended, FILLER, lastSentence, mayMean, nearlyEnded, opened, plain, soundOf, stops, verb } from './spoken-words.ts';
+import { COMMAND_WORDS, ended, FILLER, lastSentence, mayMean, nearlyEnded, notes, opened, plain, soundOf, stops, verb } from './spoken-words.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log'>>;
 
@@ -78,6 +80,7 @@ export async function spokenCommand(s: S, input: SpokenInput, chats: readonly Co
   const sent = ended(words, all.map((target) => target.name));
   const rest: SpokenCommand = input.final ? { kind: 'request', text: sent ?? words } : { kind: 'more' };
   if (sent !== undefined) return sent ? { kind: 'send', text: sent } : rest;
+  if (notes(words)) return { kind: 'note', text: words };
   const whole = plain(words);
   if (!whole.length) return rest;
   const short = whole.length <= COMMAND_WORDS;

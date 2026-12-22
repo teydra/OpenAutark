@@ -109,6 +109,18 @@ export function nearlyEnded(words: string): string | undefined {
   return end && end.off <= END_NEAR && end.before ? end.before : undefined;
 }
 
+/** A thought to keep, asked for right after "Hey Autark" ("notiere dir …", "schreib dir auf, dass …", "remind me …"; "notiert ihr" is how a recognizer bends it). */
+const NOTE = /^(n[aou]t+i*e*r(e|en|t|st)?|notiz|merk[et]? (dir|ihr|mir)|schreib[et]? ((dir|ihr|mir|das|es|bitte|mal|doch) )*auf|schreib[et]? (dir|ihr|mir)(?= .+ auf$)|(mach[et]?|nimm|neue) ((dir|ihr|mir|bitte|mal|eine) )*notiz|erinner(e|st|t)? mich|note|(make|take) a note|write ((this|that|it) )?down|remember (that|to)|remind me)\b/;
+const POLITE = /^((bitte|kannst|du|dir|mir|das|please|can|could|you) )+/;
+/** Words that are not the thought yet: "notiere dir das …" goes on. */
+const NO_THOUGHT = new Set([...FILLER, 'dir', 'ihr', 'mir', 'mal', 'dass', 'es', 'folgendes', 'that', 'this', 'it', 'down', 'of', 'dran', 'daran', 'following']);
+
+/** The words ask to note something and say what: they need no end word, a quiet moment ends them (SpokenTurn.NOTE_MS). */
+export function notes(words: string): boolean {
+  const said = plain(words).join(' ').replace(POLITE, '');
+  const asks = NOTE.exec(said);
+  return !!asks && said.slice(asks[0].length).split(' ').some((word) => word && !NO_THOUGHT.has(word));
+}
 /** The words up to the last sentence, and that sentence. */
 export function lastSentence(words: string): { before: string; last: string } {
   const at = Math.max(0, words.search(/[^.!?…\n]+[.!?…\s]*$/u));

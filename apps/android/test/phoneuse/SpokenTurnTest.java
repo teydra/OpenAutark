@@ -189,6 +189,37 @@ public final class SpokenTurnTest {
         f.turn.spoken(f.now, false);
         check(f.quiet(SpokenTurn.STOP_MS + 1_000).told().isEmpty() && f.quiet(1_600).told().equals("over"), "shown, not said: time to read it and to say stopp");
 
+        // a cough, a door or an empty reading in that time takes nothing off it
+        for (Object noise : new Object[] { said("more"), null }) {
+            f = new Fake(true, true);
+            f.speak(1_600).quiet(1_400).answer(thomas()).told();
+            f.turn.spoken(f.now, false);
+            check(f.speak(200).quiet(800).told().equals("look") && f.answer(noise).told().isEmpty() && f.quiet(SpokenTurn.STOP_SHOWN_MS - 1_200).told().isEmpty(), "a sound that is no stopp leaves the whole wait");
+            check(f.speak(400).quiet(800).told().equals("look") && f.answer(said("stop")).told().equals("hangUp | say Abgebrochen."), "and stopp after it still ends the call");
+        }
+
+        // a thought to note, said into the room (Stanislaus, 22.12.2026): no end word, it goes once he stays quiet
+        Object note = said("note", "text", "Notiere dir Milch");
+        f = new Fake(true, true);
+        check(f.speak(3_000).quiet(1_400).answer(note).told().equals("look") && f.quiet(SpokenTurn.NOTE_MS - 1_600).told().isEmpty(), "a pause is not the end of it");
+        check(f.quiet(400).told().equals("send Notiere dir Milch"), "five seconds are");
+        f.turn.sent(true);
+        check(f.told().equals("say Gesendet.") && f.spoken().told().equals("over"), "and the locked phone says so");
+        f = new Fake(true, false);
+        check(f.speak(3_000).quiet(1_400).answer(note).quiet(SpokenTurn.NOTE_MS).told().equals("look | send Notiere dir Milch | over"), "unlocked the panel shows it");
+        f = new Fake(true, true);
+        f.speak(3_000).quiet(1_400).answer(note).quiet(2_000).told();
+        check(f.speak(2_000).told().isEmpty() && f.quiet(1_400).told().equals("look"), "going on speaking goes on with it");
+        check(f.quiet(SpokenTurn.NOTE_MS).told().isEmpty() && f.answer(said("note", "text", "Notiere dir Milch und Brot")).quiet(200).told().equals("send Notiere dir Milch und Brot"), "only the whole of it is sent, also when the PC took long");
+        f = new Fake(true, true);
+        check(f.speak(3_000).quiet(1_400).answer(note).quiet(1_000).speak(1_000).quiet(1_400).answer(said("send", "text", "Notiere dir Milch")).told().equals("look | look | send Notiere dir Milch"), "with the end word at once");
+        f = new Fake(true, true);
+        f.speak(3_000).quiet(1_400).answer(null).quiet(SpokenTurn.END_MS).told();
+        check(f.answer(note).told().equals("send Notiere dir Milch"), "read only at the long quiet: sent then");
+        f = new Fake(true, true);
+        f.sure = false;
+        check(f.speak(3_000).quiet(1_400).answer(note).quiet(SpokenTurn.NOTE_MS + 2_000).told().equals("look"), "locked, and nobody could hear Hey Autark: the room's talk is not sent");
+
         // silent (0) and do not disturb (filter 2 and up): no voice; ringing (2) and vibrate (1) speak
         check(SpokenTurn.aloud(2, 1, 5) && SpokenTurn.aloud(1, 1, 1) && SpokenTurn.aloud(2, 0, 5), "it speaks");
         check(!SpokenTurn.aloud(0, 1, 5) && !SpokenTurn.aloud(2, 2, 5) && !SpokenTurn.aloud(2, 3, 5) && !SpokenTurn.aloud(1, 4, 5) && !SpokenTurn.aloud(2, 1, 0), "silent, do not disturb or no volume: it does not");

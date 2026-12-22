@@ -4,6 +4,8 @@
 // (calls.said). Only what is sure acts there: a call, a meeting, the end word, stop. Everything else goes on listening, and
 // only a long quiet (END_MS) ends it: thinking for ten seconds is no end. Words that came while the PC looked make its answer
 // old – "Call Thomas … back tomorrow" – so it is dropped and the next pause looks again.
+// A thought to note ("notiere dir das und das", said into the room; Stanislaus, 22.12.2026) needs no end word: it goes out once
+// the person stays quiet for NOTE_MS, and going on speaking goes on with it.
 // A call or a joined meeting starts at once, and the phone says meanwhile whom it understood (Stanislaus, 22.12.2026: "Call X"
 // acts at once); until then it waited for the line and the stop word first. When the line was said the microphone listens on
 // for STOP_MS beside the call: "stopp" hangs up, anything else lets it go on. What the PC is not sure of it asks back, ASKS
@@ -56,6 +58,8 @@ final class SpokenTurn {
     static final long NOTHING_MS = 8_000;
     /** The person began and is quiet: as long as somebody thinks about the next sentence. */
     static final long END_MS = 20_000;
+    /** After a thought to note: longer than a breath, shorter than anybody waits for "noted". */
+    static final long NOTE_MS = 5_000;
     /** After a question back: an answer comes sooner. */
     static final long REPLY_MS = 8_000;
     /** After the line that says whom it calls: the stop word's chance, while the call already starts. */
@@ -81,6 +85,7 @@ final class SpokenTurn {
     private long chance = STOP_MS; // how long the stop word has
     private boolean ends; // the line being said is the last one
     private String kept;
+    private String noted; // a thought to note, read and not sent yet: the person may go on
 
     SpokenTurn(Phone phone, boolean german, boolean locked) {
         this.phone = phone;
@@ -121,12 +126,14 @@ final class SpokenTurn {
         long end = action != null ? REPLY_MS : talked ? END_MS : NOTHING_MS;
         if (spokeAt > looked && quiet >= PAUSE_MS) look(now, action != null); // an answer to a question is short: read whole at once
         else if (first && !spoke && quiet >= FIRST_MS) look(now, false);
+        else if (noted != null && spokeAt <= looked && quiet >= NOTE_MS) send(noted);
         else if (quiet >= end) look(now, true);
     }
 
     private void look(long now, boolean end) {
         looking = true;
         looked = now;
+        noted = null;
         last = end;
         phone.look(end, action, among);
     }
@@ -155,15 +162,10 @@ final class SpokenTurn {
             phase = Phase.SAYING;
             phone.say(kind.equals("join") ? line("Joining " + name + ".", "Ich gehe in " + name + ".") : line("Calling " + name + ".", "Ich rufe " + name + " an."));
             phone.call(chat, name, text.isEmpty() ? null : text); // while the line is said; one that follows from the call comes after it
-        } else if (kind.equals("send") && !text.isEmpty()) {
-            if (!locked) { // the panel shows what becomes of it, as after a tap on Send
-                phase = Phase.OVER;
-                phone.send(text);
-                phone.over(null);
-                return;
-            }
-            phase = Phase.SAYING;
-            phone.send(text);
+        } else if (!text.isEmpty() && (kind.equals("send") || last && kind.equals("note") && phone.keeps())) {
+            send(text);
+        } else if (!last && kind.equals("note") && phone.keeps()) {
+            noted = text.isEmpty() ? null : text;
         } else if (kind.equals("ask")) {
             ask(read, now);
         } else if (last) { // quiet for long, and nothing that acts
@@ -173,6 +175,12 @@ final class SpokenTurn {
             else if (text.isEmpty()) finish(talked ? sorry() : null, null);
             else finish(locked ? line("Not sent. It waits in the bubble. End with: " + END_WORD + ".", "Nicht gesendet. Es wartet in der Blase. Ende mit: " + END_WORD + ".") : null, text);
         } else if (only && !talked && kind.equals("request") && text.isEmpty()) phone.ready();
+    }
+
+    private void send(String text) {
+        phase = locked ? Phase.SAYING : Phase.OVER; // unlocked the panel shows what becomes of it, as after a tap on Send
+        phone.send(text);
+        if (!locked) phone.over(null);
     }
 
     /** The locked phone's request is kept for the agents (Outbox), or the phone had no room for it: then it stays a draft. */

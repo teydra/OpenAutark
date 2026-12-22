@@ -223,3 +223,14 @@ test('without a helper model a command word in a longer dictation stays part of 
   assert.deepEqual(await spokenCommand(s, { words: 'It is cold, Thomas is ill', final: true }, chats, new Set()), { kind: 'request', text: 'It is cold, Thomas is ill' });
   assert.deepEqual(await spokenCommand(s, { words: 'Schreib dem Team, dass ich später komme. Abwischen.', final: true }, chats, new Set()), { kind: 'request', text: 'Schreib dem Team, dass ich später komme. Abwischen.' });
 });
+
+test('a thought to note is one without the end word, and calls nobody – German and English', async () => {
+  for (const words of ['Notiere dir, dass die Tür im Keller klemmt.', 'Notiert ihr, dass die Tür klemmt', 'Notiere: Milch kaufen', 'Bitte notier dir mal Milch', 'Kannst du dir notieren, dass morgen Regen kommt?', 'Schreib dir auf, dass ich Thomas anrufen muss.',
+    'Schreib mir Milch und Brot auf', 'Merk dir den blauen Raum', 'Mach dir eine Notiz: Angebot an Berger', 'Erinnere mich daran, Thomas anzurufen', 'Note that the cellar door is stuck.', 'Take a note: call Thomas tomorrow', 'Write down milk and bread', 'Please remember that Hanna is away', 'Remind me to call Thomas']) {
+    for (const final of [false, true]) assert.deepEqual(await read({ words, final }), { kind: 'note', text: words }, words);
+    assert.deepEqual(await read(`${words} ${End}.`), { kind: 'send', text: words.replace(/[.?]$/, '') }, 'with the end word at once');
+  }
+  for (const words of ['Notiere dir', 'Notiere dir, dass', 'Take a note', 'Schreib dir auf', 'Die Notizen sind fertig', 'Schreib dem Berger eine Mail', 'Ich merke mir das', 'The note is in the kitchen']) {
+    assert.deepEqual(await read(words), { kind: 'more' }, words);
+  }
+});
