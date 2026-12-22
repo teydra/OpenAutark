@@ -145,6 +145,9 @@ test('a phone is connected while it signs in or answers over its connection; one
   assert.deepEqual(state({ ...phone, lastSeenAt: NOW - PHONE_IN_USE_MS }), ['offline', 'Last seen 14:02']);
   assert.deepEqual(state({ ...phone, lastSeenAt: 1, link: { rttMs: 20, at: NOW - 15_000 } }), ['online', 'Connected now'], 'connected for hours: its last answer counts, not its sign-in');
   assert.deepEqual(state(phone), ['offline', 'Not seen yet']);
+  assert.deepEqual(state({ ...phone, lastSeenAt: 1, via: 'direct' }, { open: true }), ['online', 'Connected now'], 'linked, however long');
+  assert.deepEqual(state({ ...phone, lastSeenAt: 1, via: 'direct' }, { open: false }), ['offline', 'Last seen 14:02'], 'the kept list knows no link of now');
+  assert.deepEqual(state({ ...phone, status: 'online', lastSeenAt: 1 }), ['offline', 'Last seen 14:02'], 'paired but never linked: the stored status is not believed');
 });
 
 test('the device in the hand is connected exactly while its page is', () => {

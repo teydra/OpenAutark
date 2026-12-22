@@ -237,7 +237,8 @@ export function deviceState(device: Device, time: (at: number) => string, page: 
   if (page.here) return page.open === false ? { dot: 'offline', text: 'Not connected' } : connected;
   if (device.kind !== 'pc') {
     const seen = contactAt(device);
-    if (seen && phoneDot({ lastSeenAt: seen }, now) === 'online') return connected;
+    // its live link says it (via), never the stored status: a phone that was paired and never linked keeps 'online' there; in a kept list a link is past
+    if ((device.via && page.open !== false) || (seen && phoneDot({ lastSeenAt: seen }, now) === 'online')) return connected;
     return { dot: 'offline', text: `${seen ? `Last seen ${time(seen)}` : 'Not seen yet'}${behind}` };
   }
   // identity-sync P2: below the version floor its link carries only its update (runtime/devices/floor.ts)
