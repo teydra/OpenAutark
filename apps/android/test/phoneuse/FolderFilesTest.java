@@ -56,6 +56,7 @@ public final class FolderFilesTest {
             puts(root, own);
             parts(root, own);
             lists(root);
+            states(root, own);
         } finally {
             try (java.util.stream.Stream<Path> all = Files.walk(home)) { for (Path path : all.sorted(Comparator.reverseOrder()).toArray(Path[]::new)) Files.delete(path); }
         }
@@ -180,6 +181,28 @@ public final class FolderFilesTest {
             at = page.get("at"); after = page.get("after"); pages++;
         } while (at != null);
         test(got.equals(want) && pages > 1);
+    }
+
+    /** The folder's sum: the same while nothing changes and whatever .autark-sync holds, another one after any change at any depth. */
+    private static void states(Path root, Path own) throws Exception {
+        Path deep = root.resolve("deep/er/one.txt");
+        write(deep, "one");
+        Object last = step("state").get("state");
+        test(last instanceof String && ((String) last).length() == 64 && last.equals(step("state").get("state")));
+        write(own.resolve("replaced/x"), "x");
+        test(last.equals(step("state").get("state")));
+        for (Call change : new Call[]{
+            () -> Files.write(deep, "other".getBytes(StandardCharsets.UTF_8)),
+            () -> Files.setLastModifiedTime(deep, java.nio.file.attribute.FileTime.fromMillis(1_600_000_000_000L)),
+            () -> Files.move(deep, deep.resolveSibling("two.txt")),
+            () -> Files.createDirectory(root.resolve("empty")),
+            () -> { Files.delete(root.resolve("deep/er/two.txt")); return null; },
+        }) {
+            change.run();
+            Object now = step("state").get("state");
+            test(!last.equals(now));
+            last = now;
+        }
     }
 
 }

@@ -76,6 +76,10 @@ export class Engine {
   /** Why a version could not be brought or placed. */
   private troubles = new Map<string, string>();
   private wrote = false;
+  /** Linked anew, and not every file has been read since. */
+  private fresh = false;
+  /** How long the last look took. */
+  private took = 0;
   /** Contents others' versions still want here, and where one of them was set aside a moment ago. */
   private wants: ReadonlySet<string> = new Set();
   private spare = new Map<string, string>();
@@ -175,7 +179,7 @@ export class Engine {
         if (!this.listing || now() >= Math.max(this.lookAt, this.rested)) await this.lookNow();
         await this.act();
         await this.remark();
-        this.lookAt = Math.min(this.lookAt, now() + (this.pending.size ? this.settleMs : this.o.everyMs));
+        this.lookAt = Math.min(this.lookAt, now() + (this.pending.size ? this.settleMs : Math.max(this.o.everyMs, 60 * this.took)));
         if (this.troubles.size) this.actAt = Math.min(this.actAt, now() + RETRY_MS);
       } else this.lookAt = now() + RETRY_MS;
     } catch (error) { // a source that broke off: what it left is put right by the next look
@@ -191,7 +195,7 @@ export class Engine {
   private say(): void {
     let bytes = 0;
     for (const rel of this.pending.keys()) bytes += this.listing?.files.get(rel)?.size ?? 0;
-    const reading = !this.hold && (this.pending.size > MUCH.files || bytes > MUCH.bytes) ? this.pending.size : 0;
+    const reading = !this.hold && (this.fresh || this.pending.size > MUCH.files || bytes > MUCH.bytes) ? this.pending.size : 0;
     try {
       this.o.store.say({ ...(this.hold ? { hold: this.hold } : {}), ...(this.away ? { away: true } : {}), ...(reading ? { reading } : {}), problems: this.problems().size });
     } catch (error) { this.o.log('folder sync: its state was not written', { error: errorText(error) }); } // a full disk: said with the next pass
@@ -231,6 +235,7 @@ export class Engine {
     this.counted = this.newCount(); // the rows go, so every file is born once more
     this.o.store.relink({ marks: [mark] });
     this.pending.clear();
+    this.fresh = true;
     this.listing = undefined;
     this.lookAt = 0;
   }
@@ -261,7 +266,8 @@ export class Engine {
     const began = now();
     this.lookAt = Infinity;
     const listing = this.listing = await source.list();
-    this.rested = now() + 5 * (now() - began);
+    this.took = now() - began;
+    this.rested = now() + 5 * this.took;
     await this.finishNotes(listing);
 
     const mine = store.mine();
@@ -295,6 +301,7 @@ export class Engine {
       }
       next.delete(rel);
     }
+    if (!next.size) this.fresh = false;
   }
 
   /** What was found at a path is this member's version now. */

@@ -289,10 +289,10 @@ export function memberState({ online, hold, reading, waiting }: FolderMember): F
   return waiting ? { dot: 'connecting', text: `${count(waiting, 'file', 'files')} to come` } : { dot: 'online', text: 'Up to date' };
 }
 
-/** What a device's row says under its path: why it is paused or away, what it will get, what cannot travel from it. */
+/** What a device's row says under its path: why it is paused, what it will get, what cannot travel from it. */
 export function memberNote({ online, hold, waiting, problems }: FolderMember): string {
   return [
-    hold ?? '',
+    online && hold ? hold : '',
     !online || hold ? (waiting ? `${count(waiting, 'file waits', 'files wait')} for it.` : '') : '',
     problems ? `${count(problems, 'file cannot', 'files cannot')} be synced from here.` : '',
   ].filter(Boolean).join(' ');

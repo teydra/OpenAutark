@@ -1,9 +1,9 @@
 // A phone as a member of a synced folder (devices/folders/phone-source.ts, service.ts): PC a holds it, PC b syncs with it
-// through a. The stand-in answers the steps as the app does (apps/android …/phoneuse/FolderFiles.java; its own rules are tested
+// through a, and it may move over to b. The stand-in answers the steps as the app does (apps/android …/phoneuse/FolderFiles.java; its own rules are tested
 // there, test/phoneuse/FolderFilesTest.java), with a throwaway folder as its shared storage and pages of two entries.
 
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -23,6 +23,8 @@ class Phone {
   readonly id = 'phone';
   readonly storage: string;
   use: 'on' | 'off' | undefined = 'on';
+  /** The PCs that hold its link: one, or for a moment also one whose link is dead already. */
+  private holders: Device[];
   /** What every step ends with instead. */
   refuses: Error | undefined;
   readonly steps: string[] = [];
@@ -30,11 +32,24 @@ class Phone {
   constructor(dir: string, holder: Device, ...others: Device[]) {
     this.storage = path.join(dir, 'storage');
     mkdirSync(this.storage);
-    for (const device of [holder, ...others]) device.pc.repo.upsert(record(this.id, { kind: 'phone', role: 'client', name: 'Pixel', status: 'offline' }));
-    holder.pc.h.services.phones = {
-      useOf: (id) => (id === this.id ? this.use : undefined),
-      files: async (_id, args) => JSON.parse(JSON.stringify(await this.step(JSON.parse(JSON.stringify(args))))),
-    };
+    this.holders = [holder];
+    for (const device of [holder, ...others]) {
+      device.pc.repo.upsert(record(this.id, { kind: 'phone', role: 'client', name: 'Pixel', status: 'offline' }));
+      device.pc.h.services.phones = {
+        useOf: (id) => (id === this.id && this.holders.includes(device) ? this.use : undefined),
+        files: async (_id, args) => {
+          if (this.holders[0] !== device) throw new WorkforceError('unavailable', 'the link is dead');
+          return JSON.parse(JSON.stringify(await this.step(JSON.parse(JSON.stringify(args)))));
+        },
+      };
+    }
+  }
+  /** The app connects to another PC. The one before hears of it now, or (`dead`) goes on believing it holds the phone. */
+  goTo(device: Device, dead = false): void {
+    const [before] = this.holders;
+    this.holders = dead ? [device, before] : [device];
+    if (!dead) before.pc.h.services.bus.emit('phoneUse.attached', { deviceId: this.id, on: false });
+    device.pc.h.services.bus.emit('phoneUse.attached', { deviceId: this.id, on: true });
   }
   get root(): string { return path.join(this.storage, 'Notes'); }
   file(rel: string): string { return path.join(this.root, rel); }
@@ -79,6 +94,10 @@ class Phone {
           }
         }
         return { rows, unread };
+      }
+      case 'state': {
+        const all = existsSync(root) ? readdirSync(root, { recursive: true }).map(String).filter((one) => !one.startsWith(OWN)).sort() : [];
+        return { state: createHash('sha256').update(JSON.stringify(all.map((one) => [one, kind(path.join(root, one)), row(path.join(root, one))]))).digest('hex') };
       }
       case 'kinds': return { kinds: args.paths.map((one: string) => kind(path.join(root, OWN, one))) };
       case 'hash': { const found = await disk.hash(args.rel); return found ? { sha: found.sha, entry: row(path.join(root, args.rel)), fresh: found.entry.stamp === '' } : {}; }
@@ -199,6 +218,93 @@ test('a phone that comes back is looked at at once, not with the next regular lo
   a.pc.h.services.bus.emit('phoneUse.attached', { deviceId: 'phone', on: true });
   for (let i = 0; i < 200 && b.read('plan.md') !== 'two'; i++) await sleep(25);
   assert.equal(b.read('plan.md'), 'two');
+});
+
+const runner = (device: Device) => [...[...device.folders.store.folders().values()][0].values()].find((one) => one.device === 'phone')!.through;
+
+test('the phone connects to another PC: that one goes on where the first left off – no question, no deleted file back, and only what changed is read', async (t) => {
+  const { net, a, b, phone } = withPhone(t);
+  phone.write('photo.jpg', randomBytes(PIECE)).write('gone.txt', 'g').write('list.txt', 'one');
+  a.write('from-a.md', 'a').write('plan.md', 'one');
+  await a.folders.set({ name: 'Notes', places: [...places(a, b), onPhone()] });
+  await calm(a, b);
+
+  for (const [to, other] of [[b, a], [a, b]] as const) {
+    phone.goTo(to);
+    phone.steps.length = 0;
+    await calm(a, b);
+    assert.deepEqual([runner(a), runner(b)], [to.id, to.id], 'both know who runs it');
+    assert.ok(!phone.steps.some((step) => step === 'hash' || step === 'setMark'), `nothing is read again or linked anew: ${phone.steps}`);
+    assert.deepEqual([shown(a).online, shown(b).online, hold(a), hold(b)], [true, true, undefined, undefined]);
+    assert.deepEqual([other.engines.length, to.engines.length], [1, 2]);
+    phone.write('list.txt', `on the phone at ${to.id}`);
+    other.write('plan.md', `made on ${other.id}`);
+    await calm(a, b);
+    for (const one of [a, b, phone]) assert.deepEqual([one.read('list.txt'), one.read('plan.md')], [`on the phone at ${to.id}`, `made on ${other.id}`]);
+  }
+
+  // The PCs are apart, a is out of reach: the phone at b, with what was changed and deleted on it on the way.
+  down(net);
+  phone.goTo(b);
+  phone.write('list.txt', 'on the way'); rmSync(phone.file('gone.txt'));
+  await calm(a, b);
+  assert.deepEqual([b.read('list.txt'), b.read('gone.txt'), b.conflicts()], ['on the way', undefined, []]);
+  assert.deepEqual([a.read('list.txt'), a.read('gone.txt')], ['on the phone at a', 'g'], 'a knows nothing of it yet');
+  up(net);
+  await calm(a, b);
+  assert.deepEqual([a.tree(), a.conflicts(), b.conflicts()], [b.tree(), [], []]);
+  assert.deepEqual(a.tree(), phone.tree());
+});
+
+test('the phone was at both PCs while they were apart: afterwards the one it is at runs it, and no edit is lost', async (t) => {
+  const { net, a, b, phone } = withPhone(t);
+  a.write('list.txt', 'one').write('plan.md', 'one').write('stays.md', 's');
+  await a.folders.set({ name: 'Notes', places: [...places(a, b), onPhone()] });
+  await calm(a, b);
+  down(net);
+  phone.goTo(b);
+  phone.write('list.txt', 'at b');
+  b.write('plan.md', 'made on b');
+  await calm(a, b);
+  assert.equal(phone.read('plan.md'), 'made on b');
+  phone.goTo(a);
+  phone.write('list.txt', 'at b, then at a').write('new.txt', 'new');
+  await calm(a, b);
+  assert.deepEqual([a.read('new.txt'), a.read('plan.md')], ['new', 'made on b'], 'the phone brought it along');
+  up(net);
+  await calm(a, b);
+  assert.deepEqual([runner(a), runner(b), hold(a)], ['a', 'a', undefined]);
+  const wrote = [a, b, phone].map((one) => one.read('list.txt'));
+  assert.ok(wrote.includes('at b, then at a'), 'the newest edit is there');
+  assert.ok(wrote.every((text) => text === 'at b, then at a') || a.conflicts().includes('list.txt'), 'the same everywhere, or asked');
+  for (const one of [a, b, phone]) assert.deepEqual([one.read('new.txt'), one.read('plan.md'), one.read('stays.md')], ['new', 'made on b', 's']);
+});
+
+test('the PC before still believes it holds the phone: the two do not take it from each other in turns', async (t) => {
+  const { a, b, phone } = withPhone(t);
+  a.write('list.txt', 'one');
+  await a.folders.set({ name: 'Notes', places: [...places(a, b), onPhone()] });
+  await calm(a, b);
+  phone.goTo(b, true);
+  await calm(a, b);
+  assert.deepEqual([runner(a), runner(b), a.engines.length], ['b', 'b', 1]);
+  phone.write('list.txt', 'two');
+  await calm(a, b);
+  assert.equal(a.read('list.txt'), 'two');
+});
+
+test('an unchanged folder on the phone is looked at with one short answer, its list travels only when something changed', async (t) => {
+  const { a, b, phone } = withPhone(t);
+  for (let i = 0; i < 9; i++) phone.write(`${i}.txt`, String(i));
+  await a.folders.set({ name: 'Notes', places: [...places(a, b), onPhone()] });
+  await calm(a, b);
+  phone.steps.length = 0;
+  await calm(a, b);
+  assert.deepEqual([...new Set(phone.steps)].sort(), ['mark', 'state']);
+  phone.write('3.txt', 'changed');
+  await calm(a, b);
+  assert.ok(phone.steps.includes('list'));
+  assert.equal(b.read('3.txt'), 'changed');
 });
 
 test('a phone\'s place is checked before anything is made, and one place holds one synced folder', async (t) => {

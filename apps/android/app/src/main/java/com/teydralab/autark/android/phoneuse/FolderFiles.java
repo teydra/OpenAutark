@@ -73,6 +73,7 @@ final class FolderFiles {
             case "mark": return mark();
             case "setMark": return setMark(text("text"));
             case "list": return list(strings("dirs"), (int) number("at"), Json.str(args, "after"));
+            case "state": return state();
             case "kinds": return kinds(strings("paths"));
             case "hash": return hash(text("rel"));
             case "read": return read(text("rel"), number("offset"));
@@ -135,6 +136,26 @@ final class FolderFiles {
             }
         }
         return Json.map("rows", rows, "unread", unread);
+    }
+
+    /** One short sum of all that lies in the folder: the same as the last time, so nothing changed and no list need travel. */
+    private Object state() {
+        MessageDigest sum = hasher();
+        sum(root, sum);
+        return Json.map("state", hex(sum.digest()));
+    }
+
+    private void sum(Path dir, MessageDigest into) {
+        List<String> names;
+        try { names = names(dir); } catch (IOException | RuntimeException error) { into.update((byte) 1); return; }
+        Collections.sort(names);
+        for (String name : names) {
+            if (dir.equals(root) && name.equals(OWN)) continue;
+            Info info;
+            try { info = look(dir.resolve(name)); } catch (IOException | RuntimeException error) { info = null; }
+            into.update((name + '/' + (info == null ? "?" : info.kind + " " + info.size + ' ' + info.at + ' ' + info.changed) + '/').getBytes(StandardCharsets.UTF_8));
+            if (info != null && info.kind == 'd') { sum(dir.resolve(name), into); into.update((byte) 0); }
+        }
     }
 
     private Object kinds(List<String> paths) throws IOException {
@@ -352,14 +373,21 @@ final class FolderFiles {
     }
 
     private static String sha256(Path file) throws IOException {
-        MessageDigest hash;
-        try { hash = MessageDigest.getInstance("SHA-256"); } catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
+        MessageDigest hash = hasher();
         byte[] bytes = new byte[256 * 1024];
         try (InputStream in = Files.newInputStream(file)) {
             for (int n; (n = in.read(bytes)) > 0;) hash.update(bytes, 0, n);
         }
+        return hex(hash.digest());
+    }
+
+    private static MessageDigest hasher() {
+        try { return MessageDigest.getInstance("SHA-256"); } catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
+    }
+
+    private static String hex(byte[] bytes) {
         StringBuilder text = new StringBuilder(64);
-        for (byte b : hash.digest()) text.append(Character.forDigit((b >> 4) & 15, 16)).append(Character.forDigit(b & 15, 16));
+        for (byte b : bytes) text.append(Character.forDigit((b >> 4) & 15, 16)).append(Character.forDigit(b & 15, 16));
         return text.toString();
     }
 

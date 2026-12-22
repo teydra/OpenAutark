@@ -55,6 +55,8 @@ export function phoneSource(root: string, step: PhoneStep): Source {
     }
     return out;
   }
+  /** The last listing with the state the phone's folder had then. */
+  let last: { state: string; listing: Listing } | undefined;
   const names = async (folder: string): Promise<string[]> => ((await entries([`${OWN}/${folder}`]))[0] ?? []).map((row) => row[1]);
 
   return {
@@ -67,6 +69,8 @@ export function phoneSource(root: string, step: PhoneStep): Source {
     },
     async setMark(text) { await ask('setMark', { text }); },
     async list() {
+      const { state } = await ask('state', {}, LONG_MS); // first, so what changes meanwhile shows at the next look
+      if (last && last.state === state) return last.listing;
       const out: Listing = { files: new Map(), unread: [], problems: new Map() };
       const queue = [{ rel: '', dir: '' }];
       while (queue.length) {
@@ -81,6 +85,7 @@ export function phoneSource(root: string, step: PhoneStep): Source {
         });
         if (out.files.size > MAX_FILES) throw new Error(`The folder holds more than ${MAX_FILES.toLocaleString('en')} files.`);
       }
+      last = typeof state === 'string' ? { state, listing: out } : undefined;
       return out;
     },
     async hash(rel) {

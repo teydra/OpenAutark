@@ -1,6 +1,7 @@
 // What this device knows of the synced folders: their members (a name, a path per device), the row of every member at every
 // path (table folder_files), and for the members it runs itself the folder's marks and the placements begun. Members, their
-// state and their rows travel (sync/kinds/folders.ts); the rest stays here.
+// state and their rows travel (sync/kinds/folders.ts); the rest stays here. A phone's copy is run by the PC the phone hangs off,
+// so of that one the marks and the read stamps travel too: the next PC goes on where this one left off (takeOver).
 // A row and its line in the change list are written in one transaction, so no change is known here and never sent.
 // Owns: these records. Never: decides, or touches a file.
 
@@ -14,8 +15,8 @@ export const FILES = 'folder_files';
 
 /** One device's copy of a folder: where it lies; `through`: the PC that reaches it (a phone's). Every set-up makes a member with an id of its own, so what was known of an earlier one never counts again. */
 export interface Member { name: string; device: string; path: string; through?: string }
-/** How a member's own device sees it: why it rests (`hold`; `away`: its phone is not connected), how many files it still has to read while that takes a while, and how many paths cannot travel from there. */
-export interface MemberState { hold?: string; away?: true; reading?: number; problems: number }
+/** How a member's own device sees it: why it rests (`hold`; `away`: its phone is not connected), how many files it still has to read while that takes a while, how many paths cannot travel from there, and of a phone's copy the marks of its root. */
+export interface MemberState { hold?: string; away?: true; reading?: number; problems: number; marks?: string[] }
 /** A placement that has begun: the row it makes, what was there before and where that went. */
 export interface Note extends Row { expect: string; aside: string }
 /** The marks a member's root may carry (two only while a new one is written). */
@@ -89,6 +90,21 @@ export class FolderStore {
     return [...this.kv.list('folders.member').map(({ key }) => key), ...this.kv.list('folders.state').map(({ key }) => `${key}/state`)];
   }
 
+  /**
+   * The phone of this member hangs off `me` now: from here on this device runs it, from the marks the PC before left off at
+   * (without any the folder is linked anew). What was begun here in an earlier time is over.
+   */
+  takeOver(folder: string, member: string, me: string): void {
+    const key = `${folder}/${member}`;
+    const marks = this.state(folder, member)?.marks;
+    this.db.tx(() => {
+      this.setMember(folder, member, { ...this.member(folder, member)!, through: me });
+      this.changed(MEMBERS, key);
+      if (marks) this.kv.set('folders.link', key, { marks }, this.now()); else this.kv.delete('folders.link', key);
+      for (const note of this.kv.list('folders.note', `${key}/`)) this.kv.delete('folders.note', note.key);
+    });
+  }
+
   /** A member left: all that is known of it goes, its files stay where they are. */
   dropMember(folder: string, member: string): void {
     const key = `${folder}/${member}`;
@@ -105,6 +121,12 @@ export class FolderStore {
   row(folder: string, member: string, rel: string): Row | undefined {
     const line = this.db.get<Line>('SELECT * FROM folder_files WHERE folder = ? AND rel = ? AND member = ?', [folder, rel, member]);
     return line && rowOf(line);
+  }
+
+  /** A row as it travels: a phone's with the stamp it was last read with, so another PC need not read the file again. */
+  sent(folder: string, member: string, rel: string): (Row & { seen?: string }) | undefined {
+    const line = this.db.get<Line & { seen: string }>('SELECT * FROM folder_files WHERE folder = ? AND rel = ? AND member = ?', [folder, rel, member]);
+    return line && { ...rowOf(line), ...(line.seen && this.member(folder, member)?.through ? { seen: line.seen } : {}) };
   }
 
   setRow(folder: string, member: string, rel: string, row: Row, seen = ''): void {
@@ -174,7 +196,9 @@ export class FolderStore {
       }),
       notes: () => new Map(this.kv.list<Note>('folders.note', `${key}/`).map((note) => [note.key.slice(key.length + 1), note.value])),
       note: (rel, note) => { if (note) write(() => this.kv.set('folders.note', `${key}/${rel}`, note, this.now())); else this.kv.delete('folders.note', `${key}/${rel}`); },
-      say: (state) => write(() => {
+      say: (how) => write(() => {
+        const marks = this.member(folder, me)?.through && this.kv.get<Link>('folders.link', key)?.marks;
+        const state = marks ? { ...how, marks } : how;
         if (JSON.stringify(this.state(folder, me)) === JSON.stringify(state)) return;
         this.setState(folder, me, state);
         this.changed(MEMBERS, `${key}/state`);

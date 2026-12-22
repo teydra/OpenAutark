@@ -37,9 +37,10 @@ function memberOf(state: State): Member {
 }
 
 function stateOf(state: State): MemberState {
-  const { hold, away, reading, problems } = state;
-  if (!whole(problems) || (hold !== undefined && !text(hold, 1000)) || (reading !== undefined && !whole(reading))) throw new Refused('no state of a synced folder');
-  return { ...(hold ? { hold } : {}), ...(away === true ? { away } : {}), ...(reading ? { reading } : {}), problems };
+  const { hold, away, reading, problems, marks } = state;
+  if (!whole(problems) || (hold !== undefined && !text(hold, 1000)) || (reading !== undefined && !whole(reading))
+    || (marks !== undefined && !(Array.isArray(marks) && marks.length < 9 && marks.every((mark) => text(mark, 200))))) throw new Refused('no state of a synced folder');
+  return { ...(hold ? { hold } : {}), ...(away === true ? { away } : {}), ...(reading ? { reading } : {}), problems, ...(marks ? { marks: marks as string[] } : {}) };
 }
 
 /** A path arrives from another system: nothing in it may lead elsewhere or name what never travels. */
@@ -69,6 +70,7 @@ export function folderKinds(s: RuntimeServices, options?: FolderOptions): Kind[]
       if (own) {
         if (folders.runs(folder, member)) return 'kept';
         store.setState(folder, member, stateOf(state));
+        if (state.away === true) void folders.reconcile(); // its phone may be at this PC
         return undefined;
       }
       store.setMember(folder, member, memberOf(state));
@@ -85,7 +87,7 @@ export function folderKinds(s: RuntimeServices, options?: FolderOptions): Kind[]
     listen: (changed) => folders.listen(changed),
   }, {
     name: FILES,
-    read: (key) => store.row(...parts(FILE, key)) as State | undefined,
+    read: (key) => store.sent(...parts(FILE, key)) as State | undefined,
     has: (key) => Boolean(store.row(...parts(FILE, key))),
     keys: () => store.rowKeys(),
     skips: (key) => { const [folder, member] = parts(FILE, key); return store.left(folder, member); },
@@ -93,7 +95,7 @@ export function folderKinds(s: RuntimeServices, options?: FolderOptions): Kind[]
       const [folder, member, rel] = parts(FILE, key);
       if (folders.runs(folder, member)) return 'kept';
       carried(rel);
-      store.setRow(folder, member, rel, rowOf(state));
+      store.setRow(folder, member, rel, rowOf(state), text(state.seen, 200) ? state.seen : '');
       folders.poke(folder);
       return undefined;
     },

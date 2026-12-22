@@ -184,6 +184,7 @@ test("a device's copy of a synced folder in a word or two: up to date only when 
 test('what stands under a copy\'s path: why it rests, what waits for it, what cannot travel; nothing when all is well', () => {
   assert.deepEqual([memberNote(copy('Tower')), memberNote(copy('Tower', { waiting: 4 }))], ['', '']);
   assert.equal(memberNote(copy('Tower', { online: false, waiting: 2 })), '2 files wait for it.');
+  assert.equal(memberNote(copy('Tower', { online: false, hold: 'It is not connected.', waiting: 2 })), '2 files wait for it.', '"Offline" says the reason already');
   assert.equal(memberNote(copy('Tower', { hold: 'It is gone.', waiting: 1, problems: 1 })), 'It is gone. 1 file waits for it. 1 file cannot be synced from here.');
 });
 

@@ -6,6 +6,7 @@
 // - A place is refused where a delete must not reach either (files/delete-zones.ts: company data, logins, the app, browser
 //   profiles, a whole disk), over another synced folder, and for an agent where it may not write. A phone checks its own place
 //   (its app's FolderFiles.java), and the person allows synced folders there, once.
+// - A phone's copy is run by the PC the phone hangs off now; when it comes to another one, that one takes over (takePhones).
 // - Setting up again, or at another path, makes a new member: nothing known of the old one counts. Ending leaves all files.
 // Owns: this service, one per runtime. Never: compares versions (core.ts), reads or writes a synced file.
 
@@ -34,8 +35,8 @@ import { FolderStore, MEMBERS, type Member } from './store.ts';
 
 /** The folder is watched; this look finds what a watch missed. */
 const LOOK_MS = 5 * 60_000;
-/** A phone's cannot be watched. */
-const PHONE_LOOK_MS = 2 * 60_000;
+/** A phone's cannot be watched. Its link carries a ping every 30 s anyway, and a look at an unchanged folder is one short answer. */
+const PHONE_LOOK_MS = 60_000;
 /** How a phone's paths compare: slashes, no difference between upper and lower case. */
 const PHONE_PATHS = 'darwin';
 const ASK_MS = 60_000;
@@ -69,6 +70,8 @@ export class FolderSync {
   /** "<folder>/<member>" → what keeps it in step. */
   private readonly engines = new Map<string, Engine>();
   private readonly asking = new Set<string>();
+  /** Phones that came to this PC since the last match. */
+  private readonly came = new Set<string>();
   private turn: Promise<void> = Promise.resolve();
   private on = false;
 
@@ -84,7 +87,8 @@ export class FolderSync {
     this.store.changed = changed;
     this.on = true;
     const off = this.s.bus.on('numbers.changed', ({ list }) => { if (list === 'devices') void this.reconcile(); });
-    const offPhones = this.s.bus.on('phoneUse.attached', ({ deviceId }) => { // it came or went: no waiting for the next look
+    const offPhones = this.s.bus.on('phoneUse.attached', ({ deviceId, on }) => { // it came or went: no waiting for the next look
+      if (on) { this.came.add(deviceId); void this.reconcile(); }
       for (const [key, engine] of this.engines) if (this.store.member(...key.split('/') as [string, string])?.device === deviceId) engine.look();
     });
     void this.reconcile();
@@ -294,7 +298,23 @@ export class FolderSync {
     return undefined;
   }
 
+  /**
+   * A phone's copies are run by the PC it hangs off: the one it just came to takes them over, or the one it is at while the
+   * other says it is away. Never only because it is here: for a moment two PCs can both hold its link, and would take turns.
+   */
+  private takePhones(): void {
+    const me = selfId(this.s.db);
+    for (const [folder, members] of this.store.folders()) {
+      for (const [id, { device, through }] of members) {
+        if (!through || through === me || !this.s.phones?.useOf(device)) continue;
+        if (this.came.has(device) || this.store.state(folder, id)?.away) this.store.takeOver(folder, id, me);
+      }
+    }
+    this.came.clear();
+  }
+
   private async match(): Promise<void> {
+    if (this.on) this.takePhones();
     const want = this.on ? this.wanted() : new Map<string, Member>();
     const me = selfId(this.s.db);
     const over = [...this.engines].filter(([key]) => !want.has(key));
