@@ -34,6 +34,13 @@ model() { # model <address without .tar.bz2> <sha256> <to>: a folder of sherpa-o
   mkdir -p down/m; get "$1.tar.bz2" -o down/m.tar.bz2; echo "$2  down/m.tar.bz2" | sha256sum -c -
   tar -xjf down/m.tar.bz2 -C down/m; mv "down/m/$(basename "$1")" "$3"; rm -r down/m down/m.tar.bz2; ls "$3"
 }
+ears() { # the app's own Java, as the function ear, and what its text check says of read texts
+  javac -encoding UTF-8 -d "$W/classes" -sourcepath "$REPO/apps/android/app/src/main/java" "$HOT/Ear.java"
+  ear() { java -Xmx1g -cp "$W/classes" com.teydralab.autark.android.phoneuse.Ear "$@"; }; export -f ear
+}
+share() { # share <folder>: how many clips of each <name>.txt the text check takes for the words
+  local f; for f in "$1"/*.txt; do echo "$(basename "$f" .txt): the words in $(ear words < "$f" | grep -c 'true$' || true) of $(wc -l < "$f")"; done
+}
 say() { venv say 'piper-tts[alignment]' numpy scipy onnxruntime; }
 
 case "$1" in
@@ -97,14 +104,18 @@ others) # others <supertonic|kokoro|chatterbox> <lang> [<people> <seconds>]: the
     go ear speak.py people "$W/down/cv/t.tsv" "$W/down/cv/a.tar" "$W/people" "$4"; rm down/cv/a.tar ;;
   esac; lap engine there
   if [ $K = chatterbox ]; then go box others.py chatterbox "$W/people" "$L" "$W/out" "$5"; else go ear others.py $K "$W/engine" "$L" "$W/out"; fi; lap spoken
-  go ear others.py read "$W/parakeet" "$W/out"; lap read; ls -la out ;;
+  go ear others.py read "$W/parakeet" "$W/out"; ears; share out; lap read; ls -la out ;;
+reads) # reads <most of each set> <artifact of voices or turn>...: what the recognizer understands of training clips
+  MOST=$2; shift 2; space; venv ear sherpa-onnx numpy scipy soundfile
+  model https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1 parakeet
+  mkdir -p dry; for a in "$@"; do fetch "$a" dry; done; ears
+  go ear others.py read "$W/parakeet" "$W/dry/train" "$MOST"; share dry/train; cp dry/train/*.txt out/ ;;
 measure) # measure <choose|final> <de|en|both> <most calls of a voice set> <hours of each archive> <artifact of train> <artifact with the limits, or -> <artifact of others>...
   space; PART=$2; L=$3; MOST=$4; H=$5; NEW=$6; LIMITS=$7; shift 7; [ "$L" != both ] || L='de|en'
   venv ear sherpa-onnx numpy scipy soundfile pyarrow
   model https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1 parakeet
   fetch base sound; fetch "$NEW" trained; mkdir -p said hours nets work/{scores/old,scores/new,hits}; for a in "$@"; do fetch "$a" said; done; lap fetched
-  javac -encoding UTF-8 -d classes -sourcepath "$REPO/apps/android/app/src/main/java" "$HOT/Ear.java"
-  ear() { java -Xmx1g -cp "$W/classes" com.teydralab.autark.android.phoneuse.Ear "$@"; }; export -f ear
+  ears
   BACK=$(grep -oP 'BACK_MS = \K[0-9_]+' "$REPO/apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java" | tr -d _); export BACK
   cp "$REPO/apps/android/app/src/main/res/raw/hey_autark.bin" nets/old.bin; cp trained/hey_autark.bin nets/new.bin
   one() { d=$(mktemp -d "$W/down/t.XXXX"); f=$d/$(basename "$2"); get "$2" -o "$f"; go ear measure.py hours "$f" "$W/hours/$1.raw" "$3"; rm "$f"; }; export -f one

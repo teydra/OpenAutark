@@ -5,7 +5,7 @@ Never: a voice of the training (speak.py), rooms and noise (sounds.py), or the c
 others.py supertonic <model folder> <de|en> <out folder>
 others.py kokoro <model folder> en <out folder>
 others.py chatterbox <folder of speak.py people> <de|en> <out folder> <seconds of work>   real people's voices, cloned
-others.py read <recognizer folder> <out folder>     <name>.txt beside each -yes and -near: clip number TAB what was understood
+others.py read <recognizer folder> <out folder> [<most of each>]   <name>.txt beside each -yes and -near: clip number TAB what was understood
 
 Writes <lang>-<engine>-yes, -near and -tell as speak.py does (.pcm and .npy). -tell is what the same voice says afterwards.
 """
@@ -123,7 +123,7 @@ def chatterbox(folder, lang, out, seconds):
     all_of.close()
 
 
-def read(engine, out):
+def read(engine, out, most=10 ** 6):
     import sherpa_onnx
     ear = sherpa_onnx.OfflineRecognizer.from_transducer(
         encoder=f"{engine}/encoder.int8.onnx", decoder=f"{engine}/decoder.int8.onnx", joiner=f"{engine}/joiner.int8.onnx",
@@ -131,13 +131,13 @@ def read(engine, out):
     for path in sorted(glob.glob(f"{out}/*-yes.npy") + glob.glob(f"{out}/*-near.npy")):
         sound, about = clips(path[:-4])
         with open(path[:-4] + ".txt", "w", encoding="utf-8") as to:
-            for k, (a, n, _, who) in enumerate(about):
+            for k, (a, n, _, who) in enumerate(about[:int(most)]):
                 stream, quiet = ear.create_stream(), np.zeros(RATE // 2, np.float32)
                 stream.accept_waveform(RATE, np.concatenate([quiet, sound[a:a + n].astype(np.float32) / 32768, quiet]))
                 ear.decode_stream(stream)
                 text = " ".join(stream.result.text.split())
                 to.write(f"{k}\t{text}\n")
-                if k < 40:
+                if k < 30:
                     print(os.path.basename(path)[:-4], who, round(n / RATE, 2), "s |", text, flush=True)
 
 
