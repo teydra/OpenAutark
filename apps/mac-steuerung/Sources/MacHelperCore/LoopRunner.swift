@@ -2,6 +2,7 @@
 // Besitzt: stdin/stdout, Zeilenformat, Fehlerumsetzung (jede Ausnahme wird zur Fehlerzeile, nie zum Absturz). Nie: Operationen
 // selbst (Service.swift). Auf stdout steht ausschließlich Protokoll; Diagnose geht nach stderr.
 
+import CoreGraphics
 import Foundation
 
 public enum LoopRunner {
