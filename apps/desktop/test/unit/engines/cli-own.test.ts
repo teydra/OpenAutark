@@ -19,7 +19,7 @@ import { Supervisor } from '../../../src/runtime/system/supervisor.ts';
 import {
   installOwn, LOCK_CONFIRM_MS, LOCK_STALE_MS, PRUNE_AFTER_MS, pruneLeftovers, pruneOwn, removeDir, withLock, type LeftoversSeen, type OwnDeps,
 } from '../../../src/runtime/engines/cli-own.ts';
-import { programRuns, runningTest, type ProcessInfo } from '../../../src/runtime/engines/cli-running.ts';
+import { processes, programRuns, runningTest, type ProcessInfo } from '../../../src/runtime/engines/cli-running.ts';
 import { ownPrograms, RETIRED_FILE } from '../../../src/runtime/accounts/programs.ts';
 import { fakeOs, fakeSpawn, testSupervisor, type SpawnCall } from './fakes.ts';
 
@@ -36,9 +36,9 @@ async function temp(t: TestContext): Promise<string> {
 /** The runtime's own supervisor as it runs (real processes: PowerShell for the Windows process list). */
 const realSupervisor = () => new Supervisor({ os: fakeOs(process.platform), killTree: async () => {}, reapOrphans: async () => 0 });
 
-/** Starts a copy of this test's Node.js program from `file` that runs until it is killed. */
-async function runFrom(t: TestContext, file: string) {
-  const child = nodeSpawn(file, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore', windowsHide: true });
+/** Starts a copy of this test's Node.js program from `file` (or a bare name on `env`'s PATH) that runs until it is killed. */
+async function runFrom(t: TestContext, file: string, env = process.env) {
+  const child = nodeSpawn(file, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore', windowsHide: true, env });
   const exited = once(child, 'exit');
   t.after(() => { child.kill('SIGKILL'); });
   await once(child, 'spawn');
@@ -97,6 +97,47 @@ test('a copy that really runs is found running and kept; once it ended, it goes 
   assert.deepEqual(await fsp.readdir(path.join(programs, 'claude')), [], 'gone whole: no half folder, nothing left aside');
 });
 
+test('macOS, Linux: a program started by its bare name (codex from Homebrew) is found by its file, in a folder "Jörg" and after a rename too', { skip: WIN, timeout: 120_000 }, async (t) => {
+  const { dir, exe } = await retiredCopy(path.join(await temp(t), 'Jörg ü'));
+  const running = runningTest(realSupervisor(), process.platform);
+  assert.equal(await running([dir]), false);
+  const copy = await runFrom(t, path.basename(exe), { ...process.env, PATH: `${path.dirname(exe)}:/usr/bin:/bin` });
+  assert.equal(await running([dir]), true);
+  const aside = `${dir}.trash-0123abcd`;
+  await fsp.rename(dir, aside);
+  assert.equal(await running([aside]), true, 'by where its file lies now');
+  await copy.stop();
+  await untilIdle(running, [aside]);
+  assert.equal(await running([aside], false, [dir]), false);
+});
+
+test('macOS: ps names the start, lsof the file; a list without the whole answer of lsof counts as running', async () => {
+  const comm = '    1 /sbin/launchd\n  700 codex\n  701 /old/2.1.0/bin/claude.exe\n';
+  const command = '    1 /sbin/launchd\n  700 codex exec\n  701 /old/2.1.0/bin/claude.exe -p\n';
+  const whole = `p700\nftxt\nn/opt/codex/bin/codex\nftxt\nn/usr/lib/dyld\np${process.pid}\nftxt\nn/usr/local/bin/node\n`;
+  const mac = (lsof: string, code = 0) => {
+    const { spawn, calls } = fakeSpawn((call: SpawnCall) => {
+      setImmediate(() => {
+        const files = call.command === '/usr/sbin/lsof';
+        call.child.stdout.write(files ? lsof : call.args.at(-1) === 'pid=,comm=' ? comm : command);
+        call.child.exit(files ? code : 0);
+      });
+    });
+    const supervisor = testSupervisor(spawn);
+    return { running: runningTest(supervisor, 'darwin', processes(supervisor, 'darwin')), calls };
+  };
+  const { running, calls } = mac(whole);
+  assert.equal(await running(['/opt/codex']), true, 'ps shows only "codex", lsof where it lies');
+  assert.equal(await running(['/new/2.1.0'], false, ['/old/2.1.0']), true, 'renamed: ps still names the path it was started with');
+  assert.equal(await running(['/opt/other']), false);
+  const { LC_ALL: _locale, ...rest } = process.env;
+  for (const call of calls) assert.deepEqual({ ...call.options.env }, { ...rest, LC_ALL: 'en_US.UTF-8' }, 'a folder "Jörg" stays readable');
+  assert.equal(await mac(whole, 1).running(['/opt/other']), false, 'exit 1: one process it could not tell about');
+  assert.equal(await mac('', 1).running(['/opt/other']), true, 'no answer');
+  assert.equal(await mac('p700\nftxt\nn/opt/codex/bin/codex\n').running(['/opt/other']), true, 'not even this runtime in it');
+  assert.equal(await mac(whole, 2).running(['/opt/other']), true, 'failed');
+});
+
 test('Windows: a read-only program (no busy file to tell) is judged by the process list, by its long path too', { skip: !WIN, timeout: 120_000 }, async (t) => {
   const programs = path.join(await temp(t), 'programs');
   const { dir, exe } = await retiredCopy(programs);
@@ -125,6 +166,18 @@ test('Windows: a program the process list cannot be read for counts as running; 
   assert.equal(await named([dir]), true, 'by its program file, in any case');
   const other = runningTest(testSupervisor(fakeSpawn().spawn), 'win32', async () => [{ name: 'claude.exe', exe: 'C:\\Other\\claude.exe' }]);
   assert.equal(await other([dir]), false, 'the same name elsewhere is another program');
+});
+
+test('Windows: of a folder renamed aside the list is asked for its old name too; a list it cannot read counts as running', { skip: !WIN }, async (t) => {
+  const { dir, exe } = await retiredCopy(path.join(await temp(t), 'programs'), false);
+  const aside = `${dir}.trash-0123abcd`;
+  await fsp.chmod(exe, 0o444);
+  await fsp.rename(dir, aside);
+  t.after(() => fsp.chmod(path.join(aside, path.relative(dir, exe)), 0o666).catch(() => undefined));
+  const listed = (list: ProcessInfo[] | undefined) => runningTest(testSupervisor(fakeSpawn().spawn), 'win32', async () => list);
+  assert.equal(await listed([{ name: 'claude.exe', exe }])([aside], false, [dir]), true, 'listed by the path it was started with');
+  assert.equal(await listed([{ name: 'claude.exe', exe: 'C:\\Other\\claude.exe' }])([aside], false, [dir]), false);
+  assert.equal(await listed(undefined)([aside], false, [dir]), true);
 });
 
 test('removeDir: renamed aside first and back again when something runs from it there or it is no longer the folder judged', async (t) => {
@@ -178,7 +231,7 @@ test('removeDir: a program that started just before the rename is listed under t
   }
 });
 
-test('removeDir: a rename back that fails for a moment is tried again; one that keeps failing leaves a folder no later look deletes while it is used', async (t) => {
+test('removeDir: a rename back that fails for a moment is tried again; one that keeps failing leaves a folder that gets its name back at a later look while it is used', async (t) => {
   const programs = await temp(t);
   const { dir } = await retiredCopy(programs, false);
   const folder = path.dirname(dir);
@@ -198,10 +251,15 @@ test('removeDir: a rename back that fails for a moment is tried again; one that 
   assert.match(aside!, /^2\.1\.0\.trash-[0-9a-f]{8}$/);
   // The process is still listed under the path it was started with; nothing names the folder it lies in now.
   let runs = true;
-  const running = async (roots: string[]) => runs && roots.includes(dir);
+  const running = async (_roots: string[], _live?: boolean, was: string[] = []) => runs && was.includes(dir);
   const deps = { programs, platform: process.platform, now: () => Date.now(), running };
+  await fsp.mkdir(dir);
   await pruneOwn('claude', deps);
-  assert.deepEqual(await fsp.readdir(folder), [aside], 'in use under its old name: kept');
+  assert.deepEqual((await fsp.readdir(folder)).sort(), ['2.1.0', aside], 'in use under its old name, which another folder has by now: kept aside');
+  await fsp.rmdir(dir);
+  await pruneOwn('claude', deps);
+  assert.deepEqual(await fsp.readdir(folder), ['2.1.0'], 'in use: under its name again');
+  assert.ok(await exists(path.join(dir, RETIRED_FILE)), 'and still retired');
   runs = false;
   await pruneOwn('claude', deps);
   assert.deepEqual(await fsp.readdir(folder), []);
@@ -254,7 +312,7 @@ test('pruneOwn: what an earlier removal left aside goes once nothing runs from i
   let busy = true;
   const deps = { programs, platform: process.platform, now: () => Date.now(), running: async () => busy };
   assert.deepEqual(await pruneOwn('codex', deps), []);
-  assert.deepEqual((await fsp.readdir(folder)).sort(), ['.staging-01234567', '.staging-89abcdef', '0.179.0.trash-0123abcd']);
+  assert.deepEqual((await fsp.readdir(folder)).sort(), ['.staging-01234567', '.staging-89abcdef', '0.179.0.trash-0123abcd'], 'in use, but half deleted (no mark): it never gets its name back');
   busy = false;
   assert.deepEqual(await pruneOwn('codex', deps), [staging]);
   assert.deepEqual(await fsp.readdir(folder), ['.staging-01234567'], 'a staging folder of an install that may still run stays');
@@ -337,6 +395,28 @@ test('a takeover guard keeps a second runtime out; one left by an ended runtime 
   await fsp.utimes(guard, new Date(now - 120_000), new Date(now - 120_000));
   assert.equal(await withLock(lockDeps(programs), 'claude', async () => 'ran'), undefined, 'the left guard goes; the next look decides');
   assert.equal(await exists(guard), false);
+  assert.equal(await withLock(lockDeps(programs), 'claude', async () => 'ran'), 'ran');
+  assert.deepEqual(await fsp.readdir(folder), []);
+});
+
+test('a left guard that cannot be read goes by its time (kept, it would block every later takeover)', async (t) => {
+  const programs = await temp(t);
+  const folder = path.join(programs, 'claude');
+  const now = Date.now();
+  await oldLock(folder, await deadPid(), now - LOCK_STALE_MS - 60_000);
+  const guard = path.join(folder, '.lock.takeover');
+  await fsp.writeFile(guard, 'left');
+  const real = fsp.readFile;
+  t.mock.method(fsp, 'readFile', async (file: string, options?: 'utf8') => {
+    if (file === guard || /^\.lock-[0-9a-f]{16}$/.test(path.basename(file))) throw Object.assign(new Error('EACCES: permission denied, open'), { code: 'EACCES' });
+    return real(file, options as 'utf8');
+  });
+  assert.equal(await withLock(lockDeps(programs), 'claude', async () => 'ran'), undefined);
+  assert.ok(await exists(guard), 'fresh: another runtime takes it over right now');
+  await fsp.utimes(guard, new Date(now - 120_000), new Date(now - 120_000));
+  assert.equal(await withLock(lockDeps(programs), 'claude', async () => 'ran'), undefined);
+  assert.equal(await exists(guard), false, 'a minute old: gone');
+  t.mock.restoreAll();
   assert.equal(await withLock(lockDeps(programs), 'claude', async () => 'ran'), 'ran');
   assert.deepEqual(await fsp.readdir(folder), []);
 });

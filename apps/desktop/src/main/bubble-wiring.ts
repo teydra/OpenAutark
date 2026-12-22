@@ -1,13 +1,14 @@
 // One company's side of the floating bubble, for desktop.ts (its own file since 18.12.2026): whether this company has the
 // bubble – one per person on this PC, the company with the lock (bubble-owner.ts) –, its opening and closing with it, and
 // what the tray, the app's page, its rail icon and the PC's wake-up tell it. CEO 15.12.2026: the icon shows in every
-// company; a click or pull on it here, while another company has the bubble, brings it here.
+// company; a click or pull on it here, while another company has the bubble, brings it here – a pull comes under the
+// pointer, also when it was let go meanwhile. 22.12.2026: when nothing comes, the state says why (icon, Settings).
 // Owns: the open bubble of this company and the lock it waits for. Never: imports electron values (desktop.ts injects
 // them), draws or moves the bubble (float-bar*.ts) or decides who gets the lock.
 
-import type { BubbleCall, BubbleHandleState } from '../shared/api/desktop.ts';
+import type { BubbleCall, BubbleHandleState, BubbleWhy } from '../shared/api/desktop.ts';
 import { IPC } from '../shared/api/desktop.ts';
-import { bubbleLockAddress, holdBubbleLock, type BubbleLock } from './bubble-owner.ts';
+import { BUBBLE_TAKE_MS, bubbleLockAddress, holdBubbleLock, type BubbleLock } from './bubble-owner.ts';
 import type { FloatBar } from './float-bar.ts';
 import { startFloatBar, type OpenFloatBar } from './float-bar-window.ts';
 
@@ -21,6 +22,8 @@ export interface BubbleWiringDeps extends Omit<BarDeps, 'home' | 'window'> {
   first: boolean;
   wayland: boolean;
   testMode: boolean;
+  /** The lock itself (default holdBubbleLock; a fake in tests). */
+  hold?: typeof holdBubbleLock;
 }
 
 export interface BubbleWiring {
@@ -33,7 +36,7 @@ export interface BubbleWiring {
   /** The rail icon was clicked or pulled, and where its middle is in the page. */
   handle(step: Parameters<FloatBar['handle']>[0]): void;
   home(at: Point | null): void;
-  /** For the rail icon and Settings' Wayland line. */
+  /** For the rail icon and Settings' lines. */
   state(): BubbleHandleState;
   /** The PC woke up or was unlocked. */
   wake(): void;
@@ -45,12 +48,38 @@ export function wireBubble(electron: Parameters<typeof startFloatBar>[0], deps: 
   let opened: OpenFloatBar | null = null;
   let lock: BubbleLock | null = null;
   let homeAt: Point | null = null;
-  let wanted = false; // asked for here while another company has it: it shows as soon as it is ours
+  let asked: 'show' | 'pull' | 'park' | Point | null = null; // asked for here before it is ours: a click, a pull, or how a pull ended (on the icon, or there)
+  let why: BubbleWhy | undefined;
+  let waiting: ReturnType<typeof setTimeout> | undefined;
 
-  const take = () => { if (lock?.take()) wanted = true; };
+  const state = (): BubbleHandleState => ({ available: !!opened || !!lock, out: !!opened?.bar.shown, ...(wayland ? { wayland } : {}), ...(why ? { why } : {}) });
+  const tell = (next: BubbleWhy | undefined) => { why = next; deps.renderer.send(IPC.bubbleState, state()); };
+  const take = (how: 'show' | 'pull') => {
+    if (!lock) return;
+    if (why === 'first') { tell(why); return; } // it cannot change while this app runs
+    clearTimeout(waiting);
+    if (why) tell(undefined); // the same reason again is news again
+    asked = how;
+    if (!lock.take()) { asked = null; return; }
+    if (opened || why) return; // here at once, or it failed at once
+    waiting = setTimeout(() => {
+      const how = asked;
+      asked = null;
+      if (!opened && how && how !== 'park') tell(lock?.held ? 'other' : 'failed');
+    }, BUBBLE_TAKE_MS + 500);
+  };
   const open = () => {
-    opened ??= startFloatBar(electron, { ...deps, home: () => deps.window.pageToScreen(homeAt) });
-    if (wanted) { wanted = false; opened.bar.setHidden(false); }
+    const how = asked;
+    asked = null;
+    clearTimeout(waiting);
+    try {
+      opened ??= startFloatBar(electron, { ...deps, home: () => deps.window.pageToScreen(homeAt) });
+    } catch (error) { tell('failed'); throw error; }
+    if (how === 'show') opened.bar.handle('press');
+    else if (how === 'park') opened.bar.setHidden(true);
+    else if (how === 'pull') opened.bar.handle('pull');
+    else if (how) { opened.bar.handle('pull', how); opened.bar.handle('drop', how); }
+    if (why) tell(undefined);
   };
   const lose = () => {
     opened?.close();
@@ -69,14 +98,20 @@ export function wireBubble(electron: Parameters<typeof startFloatBar>[0], deps: 
       // No lock address (not Windows, Linux or macOS) or a macOS file system without locks: the first company alone.
       const address = bubbleLockAddress(deps.lock);
       if (!address) { if (first) open(); return; }
-      lock = holdBubbleLock({ address, onOwn: open, onUnsupported: () => { if (first) open(); }, onLose: lose, log: deps.log });
+      lock = (deps.hold ?? holdBubbleLock)({ address, onOwn: open, onUnsupported: () => { if (first) open(); else why = 'first'; }, onLose: lose, log: deps.log });
     },
-    show: (show) => { if (opened) opened.bar.setHidden(!show); else if (show) take(); },
+    show: (show) => { if (opened) opened.bar.setHidden(!show); else if (show) take('show'); },
     call: (call) => opened?.bar.setCall(call),
-    handle: (step) => { if (opened) opened.bar.handle(step); else if (step === 'pull' || step === 'press') take(); },
+    handle: (step) => {
+      if (opened) opened.bar.handle(step);
+      else if (step === 'press') take('show');
+      else if (step === 'pull') take('pull');
+      else if (asked === 'pull' && step === 'drop') asked = electron.screen.getCursorScreenPoint();
+      else if (asked === 'pull' && step === 'park') asked = 'park';
+    },
     home: (at) => { homeAt = at; },
-    state: () => ({ available: !!opened || !!lock, out: !!opened?.bar.shown, ...(wayland ? { wayland } : {}) }),
+    state,
     wake: () => opened?.wake(),
-    close: () => { opened?.close(); lock?.dispose(); },
+    close: () => { clearTimeout(waiting); opened?.close(); lock?.dispose(); },
   };
 }

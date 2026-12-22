@@ -50,6 +50,11 @@
 // is the app's Forget for that company, all true first asks a PC of it to carry the leave (phone.leave); when none
 // answers, the company goes from this phone at once, and the app keeps the wish and tells the next PC of it that it
 // reaches. The app says how it ended. 'status' says leave:true (no ⋯ on an older app).
+// SIGN-IN 22.12.2026 (2.1.110): page → app signin {id, url, port, path, state, open} – the app listens on the phone's own loopback
+// port for the answer of a plan's sign-in page and opens that page in the browser (open:false: it only listens again, a page that
+// reloaded); app → page signin.back {id, query, pc?} (replayed until the page says signin.done; pc: the PC the page rode when the
+// sign-in began) or signin.back {id, error: 'listen' | 'open'}; page → app signin.done {id} – stop listening and forget the
+// answer. 'status' says signIn:true (settings/away-sign-in.ts, settings/sign-in-back.ts).
 // Owns: the port, parsing and dispatch, and SHELL. Never: what a message means (phone-companies.ts, share.ts, … decide).
 
 /** The lowest bridge number of the phone app this interface needs (owner 27.11.2026: an app takes a fetched interface
@@ -65,7 +70,7 @@ let port: MessagePort | null = null;
 let started = false;
 const handlers = new Map<string, Set<Handler>>();
 const last = new Map<string, NativeMessage>();
-const REPLAYED = new Set(['companies', 'status', 'crash', 'feedback.open', 'usage', 'link.state', 'phoneAudio', 'hotword', 'call.native', 'bubble.state']);
+const REPLAYED = new Set(['companies', 'status', 'crash', 'feedback.open', 'usage', 'link.state', 'phoneAudio', 'hotword', 'call.native', 'bubble.state', 'signin.back']);
 
 /** True once the app handed the page its port. */
 export function hasNativePort(): boolean {
