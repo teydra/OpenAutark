@@ -37,7 +37,7 @@ import { isPaused } from '../../shared/model/tasks.ts';
 import type { Dispatcher } from '../contracts.ts';
 import type { SplitRunEnd } from '../contracts/splits.ts';
 import { BUSY_GROUPS, LIVE_SPLITS, isTerminal, type SplitCore } from './core.ts';
-import { SELF_STOPPED } from './ended.ts';
+import { SELF_STOPPED, wakesOrigin } from './ended.ts';
 import { cancelSplitWakes, groupEnded, returned, settle } from './gather.ts';
 import { MOVED_AGAIN, MOVED_NOTE, PUT_BACK, RESTART_NOTE, mayPutBack, putBack, putBackByRestart } from './reconcile.ts';
 import { SplitHolds, WAIT_TEXT } from './holds.ts';
@@ -127,7 +127,7 @@ export class SplitRunner {
         if (!patch) continue;
         const next = this.core.repo.updateSplit(split.id, patch);
         if (next) byIdx.set(next.idx, next);
-        if (next?.status === 'skipped' && next.notify) returned(this.core, next.id);
+        if (next?.status === 'skipped') returned(this.core, next.id);
         moved = true;
       }
     }
@@ -283,16 +283,24 @@ export class SplitRunner {
     this.holds.clear(splitId); // it ended for good
     this.restarts.delete(splitId);
     this.core.release([split]); // nothing resumes its session: it leaves its engine now, while its siblings still run
-    const outcome = end.status === 'done' ? { status: 'done' as const }
+    // A part its origin called back was asked to stop with what it has: "Not finished" is no failure then, and what builds on it goes on.
+    const outcome = end.status === 'done' || (end.unfinished === true && this.core.calledBack.has(splitId)) ? { status: 'done' as const }
       : { status: end.status === 'stopped' ? 'stopped' as const : 'failed' as const, error: end.error ?? (end.status === 'stopped' ? 'Stopped.' : 'The part failed.') };
-    if (this.folders.has(splitId)) { this.finishThenEnd(split, outcome); return; }
-    this.core.repo.updateSplit(splitId, { status: outcome.status, endedAt: now, error: 'error' in outcome ? outcome.error : undefined });
+    if (this.folders.has(splitId)) { this.finishThenEnd(split, end.runId, outcome); return; }
+    this.core.repo.updateSplit(splitId, { status: outcome.status, endedAt: now, error: 'error' in outcome ? outcome.error : undefined, notify: this.wakes(split, end.runId) });
     returned(this.core, splitId);
     this.after(split.groupId);
   }
 
+  /** Whether this part's end wakes its origin (ended.ts wakesOrigin) – asked once, as it ends: its call back is used up then. */
+  private wakes(split: Split, runId: string): boolean {
+    const called = this.core.calledBack.get(split.id);
+    this.core.calledBack.delete(split.id);
+    return wakesOrigin(this.core.deps.runs, split, runId, called);
+  }
+
   /** A worktree part's work is committed on its branch (with its diff stat) before the part counts as ended (also at boot). */
-  finishThenEnd(split: Split, outcome: { status: SplitStatus; error?: string }): void {
+  finishThenEnd(split: Split, runId: string, outcome: { status: SplitStatus; error?: string }): void {
     const done = this.commit(split).then(({ stat, failed }) => {
       this.finishing.delete(split.id);
       this.folders.delete(split.id);
@@ -300,7 +308,7 @@ export class SplitRunner {
       if (now && !isTerminal(now.status)) {
         const lost = failed !== undefined && outcome.status === 'done';
         this.core.repo.updateSplit(split.id, {
-          status: lost ? 'failed' : outcome.status, endedAt: this.core.now(),
+          status: lost ? 'failed' : outcome.status, endedAt: this.core.now(), notify: this.wakes(now, runId),
           error: lost ? `Its work could not be committed on ${now.branch?.name ?? 'its branch'}: ${failed}` : outcome.error,
           ...(stat && now.branch ? { branch: { ...now.branch, stat } } : {}),
         });
@@ -367,7 +375,9 @@ export class SplitRunner {
       // Nothing ran yet, or the person stopped the whole group: it ends here, its origin told once. Otherwise it ends normally.
       if ((group.status === 'pending' && (whole || ended)) || (group.status === 'running' && whole && !self && !committing)) {
         this.core.repo.updateGroup(group.id, { status: 'stopped', endedAt: this.core.now() });
-        this.core.release(this.core.repo.listSplits({ groupId: group.id }));
+        const parts = this.core.repo.listSplits({ groupId: group.id });
+        for (const part of parts) this.core.shown.delete(part.id); // a stopped group is never gathered
+        this.core.release(parts);
         cancelSplitWakes(this.core, group);
         if (!self && !how.quiet && by !== SYSTEM_ID) groupEnded(this.core, group, why, how.chatGone);
         changed.add(group.id);
@@ -388,6 +398,7 @@ export class SplitRunner {
     }
     this.core.repo.updateSplit(split.id, { status: 'stopped', endedAt: this.core.now(), error: why });
     this.restarts.delete(split.id);
+    this.core.calledBack.delete(split.id);
     if (split.status === 'running') return; // its lane's late end releases its session (onRunEnd)
     if (this.folders.has(split.id)) this.closeFolder(split); // opened, never started
     this.core.release([split]); // a waiting retry's session from its earlier attempt
