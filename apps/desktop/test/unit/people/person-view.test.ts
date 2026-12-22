@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { peopleRig } from './rig.ts';
 import { findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
-import { DEFAULT_ROOM_ID, ensureDefaultRoom } from '../../../src/runtime/chat/default-room.ts';
+import { COMPANY_ROOM_ID, createCompanyRoom } from '../../../src/runtime/chat/company-room.ts';
 import { viewSummary } from '../../../src/runtime/people/perspective.ts';
 import { roomList } from '../../../src/ui/calls/calls-list-model.ts';
 import type { ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
@@ -62,22 +62,22 @@ test("a person's to-do from an ask names its chat as she sees it – in the owne
   assert.ok(seen!.conversationTitle, 'named after the owner');
 });
 
-test("a meeting reaches a second person as a meeting: in her Meetings with its link and what is unread, the company room first and marked", async (t) => {
+test("a meeting reaches a second person as a meeting: in her Meetings with its link and what is unread, the company room among them like any other", async (t) => {
   const r = peopleRig();
   t.after(() => r.cleanup());
   const anna = await r.join('Anna Berg');
-  ensureDefaultRoom(r.chats);
+  createCompanyRoom(r);
   const link = 'https://meet.google.com/abc-defg-hij';
   const weekly = r.chats.create({ title: 'Weekly', agentIds: [], createdBy: 'human', settings: { room: true, outsideLink: link, notifications: 'off' } }).id;
-  for (const id of [weekly, DEFAULT_ROOM_ID]) r.chats.setMembers(id, { add: [anna.person.id] }, 'human');
+  for (const id of [weekly, COMPANY_ROOM_ID]) r.chats.setMembers(id, { add: [anna.person.id] }, 'human');
   r.chats.send({ conversationId: weekly, authorId: 'human', authorKind: 'human', body: 'The agenda is in the notes' });
   const rows = await anna.client.call<ConversationSummary[]>('chats.list');
   const meetings = roomList(rows, { query: '', title: (chat) => chat.title });
-  assert.deepEqual(meetings.map((chat) => chat.id), [DEFAULT_ROOM_ID, weekly], 'both are in her Meetings, the company room first');
-  assert.deepEqual(meetings[1].settings, { room: true, outsideLink: link }, 'nothing of the owner\'s own choices comes along');
-  assert.ok(meetings[1].unread > 0, 'her unread lines stand on the meeting');
+  assert.deepEqual(meetings.map((chat) => chat.id), [weekly, COMPANY_ROOM_ID], 'both are in her Meetings, in the chat list\'s order: the one with a newer line first');
+  assert.deepEqual(meetings[0].settings, { room: true, outsideLink: link }, 'nothing of the owner\'s own choices comes along');
+  assert.ok(meetings[0].unread > 0, 'her unread lines stand on the meeting');
   const seen = (id: string) => viewSummary(anna.person.id, r.chats.summary(id), { unread: 0, from: 0 }).settings;
-  assert.deepEqual(seen(DEFAULT_ROOM_ID), { room: true, defaultRoom: true }, 'the room that always stays offers her no Archive or Delete');
+  assert.deepEqual(seen(COMPANY_ROOM_ID), { room: true, everyone: true }, 'she sees that everyone is invited');
   const plain = findOrCreateDirect(r.services, 'human', anna.person.id, { createdBy: 'human' });
   assert.equal('room' in seen(plain), false, 'a chat stays a chat');
 });

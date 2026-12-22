@@ -38,8 +38,8 @@ export function realId(self: string, id: string | undefined): string | undefined
 
 /**
  * Chat settings a person sees: the shared look and history rule, (B-050 K1/K2) the default-1:1 mark with its pair in
- * their view and (B-078) where a sub-chat sits (parentId), and (C35) that a chat is a meeting (room; defaultRoom: the
- * company room, which always stays) with its guests and its own link, nothing of the owner's choices.
+ * their view and (B-078) where a sub-chat sits (parentId), and (C35) that a chat is a meeting (room; everyone: the
+ * whole company is in it) with its guests and its own link, nothing of the owner's choices.
  */
 function sharedSettings(self: string, settings: ConversationSettings): ConversationSettings {
   const out: ConversationSettings = {};
@@ -49,7 +49,7 @@ function sharedSettings(self: string, settings: ConversationSettings): Conversat
   if (settings.hiddenFromList) out.hiddenFromList = true;
   if (settings.parentId) out.parentId = settings.parentId;
   if (settings.room) out.room = true;
-  if (settings.defaultRoom) out.defaultRoom = true;
+  if (settings.everyone) out.everyone = true;
   if (settings.guests) out.guests = settings.guests;
   if (settings.outsideLink) out.outsideLink = settings.outsideLink;
   if (settings.outsideAgents) out.outsideAgents = [...settings.outsideAgents];
