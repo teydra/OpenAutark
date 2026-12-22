@@ -12,7 +12,7 @@ def words(path, lang):
     want = ("autark", "autarke", "autarken", "hey", "hei", "firefox", "marvin", "computer", "alexa", "auto", "arthur", "sheila", "hallo", "hello")
     seen = collections.defaultdict(lambda: collections.defaultdict(set))
     count = collections.Counter()
-    with tarfile.open(path, "r|gz") as tar:
+    with tarfile.open(path, "r:gz") as tar:
         for item in tar:
             if not item.name.endswith(".csv"):
                 continue
@@ -27,6 +27,22 @@ def words(path, lang):
         if "hey" in by:
             for w in by:
                 print(lang, part, "hey and", w, "by the same person:", len(by["hey"] & by[w]))
+
+
+def pitch(x, rate):
+    """The middle pitch of a voice in hertz: the strongest repeat of each loud 40 ms."""
+    n, found = int(rate * .04), []
+    top = np.sqrt(np.mean(x ** 2))
+    for at in range(0, len(x) - 2 * n, n):
+        a = x[at:at + 2 * n] - np.mean(x[at:at + 2 * n])
+        if np.sqrt(np.mean(a ** 2)) < top:
+            continue
+        same = np.fft.irfft(np.abs(np.fft.rfft(a, 4 * n)) ** 2)[:2 * n]
+        low, high = int(rate / 400), int(rate / 65)
+        k = low + int(np.argmax(same[low:high]))
+        if same[k] > .4 * same[0]:
+            found.append(rate / k)
+    return float(np.median(found)) if len(found) > 8 else 0.
 
 
 def people(tsv, tar, out, count):
@@ -46,19 +62,27 @@ def people(tsv, tar, out, count):
             x = x if x.ndim == 1 else x[:, 0]
             if not 3.5 < len(x) / rate < 11 or np.sqrt(np.mean(x ** 2)) < .005:
                 continue
-            kind = "woman" if "fem" in r["gender"] else "man" if "male" in r["gender"] else "unknown"
-            if kinds[kind] >= int(count) // 2 + 1 or (kind == "unknown" and kinds[kind] >= int(count) // 5):
+            f = pitch(x, rate)  # most people leave the gender blank, so the voice itself says high or low
+            kind = "high" if f > 165 else "low"
+            if not 70 < f < 330 or kinds[kind] >= (int(count) + 1) // 2:
                 continue
             kinds[kind] += 1
             name = f"p{len(done):04d}"
             done.add(r["client_id"])
             soundfile.write(f"{out}/{name}.wav", resample_poly(x, 24000 // 1000, rate // 1000), 24000)
-            about.write("\t".join((name, kind, r["age"], r["accents"], r["sentence"])) + "\n")
+            about.write("\t".join((name, kind, str(round(f)), r["gender"], r["age"], r["accents"], r["sentence"])) + "\n")
     print("kept", dict(kinds), flush=True)
 
 
 def moss(folder, out, lang, count):
-    import torch
+    import soundfile, torch, torchaudio
+    # torchaudio reads and writes only through torchcodec now; these are plain wav files
+
+    def read(path, *_, **__):
+        x, rate = soundfile.read(path, dtype="float32", always_2d=True)
+        return torch.from_numpy(x.T.copy()), rate
+    torchaudio.load = read
+    torchaudio.save = lambda path, x, rate, *_, **__: soundfile.write(str(path), x.detach().cpu().float().numpy().T, rate, format="WAV")
     from transformers import AutoModelForCausalLM
     torch.set_num_threads(4)
     model = AutoModelForCausalLM.from_pretrained("OpenMOSS-Team/MOSS-TTS-Nano", trust_remote_code=True)

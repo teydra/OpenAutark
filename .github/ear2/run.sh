@@ -10,7 +10,7 @@ venv() { python3 -m venv "$W/$1"; local p=$W/$1/bin/pip; shift; "$p" -q install 
 
 case "$1" in
 words) # which words real people have said
-  venv plain numpy
+  venv plain numpy; mkdir -p down/check; plain/bin/python -I "$HERE/check.py" "$HERE/probe.py" "$W/down/check/s.tar.gz" | tee -a out/words.txt
   for l in de en; do
     mkdir -p "down/words-$l"; get "$HF/datasets/MLCommons/ml_spoken_words/resolve/main/data/splits/$l/splits.tar.gz" -o "down/words-$l/s.tar.gz"
     plain/bin/python -I "$HERE/probe.py" words "$W/down/words-$l/s.tar.gz" $l | tee -a out/words.txt; rm "down/words-$l/s.tar.gz"
@@ -25,7 +25,7 @@ clone) # clone <engine> <lang> <count>: a few voices of real people, timed and r
   P=$W/$E/bin/python; sudo apt-get -qq install -y ffmpeg libsndfile1 >/dev/null
   if [ "$E" = moss ]; then
     venv moss --extra-index-url https://download.pytorch.org/whl/cpu 'torch' 'torchaudio' 'transformers==4.57.1' sentencepiece soundfile scipy numpy accelerate einops
-  else venv chatterbox --extra-index-url https://download.pytorch.org/whl/cpu chatterbox-tts soundfile scipy; fi
+  else venv chatterbox --extra-index-url https://download.pytorch.org/whl/cpu chatterbox-tts soundfile scipy 'setuptools<81'; fi
   "$W/$E/bin/pip" list 2>/dev/null | grep -iE '^(torch|transformers|chatterbox|numpy)'
   mkdir -p down/cv; get "$CV/transcript/$L/dev.tsv" -o down/cv/t.tsv; get "$CV/audio/$L/dev/${L}_dev_0.tar" -o down/cv/a.tar
   $P -I "$HERE/probe.py" people "$W/down/cv/t.tsv" "$W/down/cv/a.tar" "$W/people" "$N"; rm down/cv/a.tar
