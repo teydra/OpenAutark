@@ -5,6 +5,7 @@
 import type { Clock, EngineRegistry, Logger, Paths } from '../contracts.ts';
 import type { Bus } from '../bus.ts';
 import type { Db } from '../db/database.ts';
+import type { Numbers } from '../numbers/types.ts';
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import type { Supervisor } from '../system/supervisor.ts';
 import type { AwaySignIn, ResetOutcome } from '../../shared/api/methods-providers.ts';
@@ -63,6 +64,8 @@ export interface AccountServiceDeps {
   db: Db; bus: Bus; clock: Clock; paths: Pick<Paths, 'accounts'> & Partial<Pick<Paths, 'data' | 'temp'>>; log?: Logger;
   engines: () => EngineRegistry; // lazy: the registry also depends on this service (apiKey)
   finder: ExecutableFinder; supervisor: Supervisor; secrets: SecretPort;
+  /** Users and devices by number: whose device a login was signed in on (signer.ts); absent (tests): this person's. */
+  numbers?: Numbers;
   /** settings.json: its `providers` section is where API connections live (provider-file.ts); absent (tests): they stay in the table. */
   settings?: ProviderSettings;
   detectDeps?: Partial<DetectDeps>;

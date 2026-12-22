@@ -95,6 +95,9 @@ export interface SignInDeps {
   check(id: string): Promise<void>;
   /** A headless sign-in ended without the account working: account.sign_in_failed with its reason (service.ts). */
   failed?(id: string, message: string): void;
+  /** Who signs in to this account's home (signer.ts): a sign-in starts; it ended, done once the person is through (`device`: who asked for it last) – not while a newer one runs. */
+  signing?(account: Account): void;
+  signed?(account: Account, done: boolean, device?: string): void;
   /** One line per sign-in start and end: account id, provider and the outcome – never the page, a code or who signs in. */
   log?: Logger;
   state(id: string): Account['state'] | undefined;
@@ -178,6 +181,7 @@ export class SignIns {
     for (let way = asked; ; way = 'code') {
       const lease = await this.start(account, flow, 'login', exe, way).catch((error: unknown) => {
         this.note(account, 'failed', checkReason(String(error)));
+        if (!this.running.has(account.id)) this.deps.signed?.(account, false);
         throw error;
       });
       const entry = this.running.get(account.id);
@@ -338,6 +342,7 @@ export class SignIns {
     const title = `${this.deps.label(account.provider)} ${action === 'login' ? 'sign-in' : 'sign-out'}`;
     const cwd = flow.agent ? await this.agentFolder() : this.deps.cwd ?? os.tmpdir();
     const args = far?.args ?? flow[action] ?? [];
+    if (action === 'login') this.deps.signing?.(account); // before the CLI can write its login
     const page = action === 'login' && !windowed; // B-051 L4: a headless sign-in prints its page
     const lease = windowed
       ? await openTerminal({ supervisor: this.deps.supervisor, ...this.deps.terminal }, { exe, args, env, extra, title, cwd }, owner)
@@ -363,6 +368,7 @@ export class SignIns {
         if (entry.handed) this.answered.set(account.id, entry);
       }
       const state = !this.disposed && (action === 'login' || windowed) ? await this.settle(account.id) : undefined;
+      if (action === 'login' && !this.running.has(account.id)) this.deps.signed?.(account, (exit === 0 || entry.taken === true) && !entry.stopped && (state === 'ok' || state === 'cooling'), entry.device);
       if (action === 'login' && !this.disposed) {
         if (state === 'ok' || state === 'cooling') this.note(account, 'ok');
         else if (entry.stopped === 'cancelled') this.note(account, 'cancelled');

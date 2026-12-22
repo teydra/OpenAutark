@@ -17,6 +17,7 @@
 // A plan the person signed out of here takes no login until one is made here again; one login is checked and written at a
 // time; the account is checked when it is not signed in yet. 16.11.2026: a plan's home is this PC's one home of that
 // login, shared by every company here – each company's kind reads and writes the same file whole, the newer login wins.
+// With it travels which device it was signed in on, so a plan somebody else shares is never taken for the person's own.
 // Owns: reading and writing these files as units. Never: logs, journals or returns their content, or shows them to an
 // agent, a tool or the UI.
 
@@ -29,6 +30,7 @@ import type { RuntimeServices } from '../../../contracts.ts';
 import type { Account } from '../../../../shared/model/providers.ts';
 import { loginDir, loginFiles, onePerPc, sharedLogins, signedOut } from '../../../accounts/cli-homes.ts';
 import { homeKey } from '../../../accounts/company-homes.ts';
+import { markAgain, markArrived, signerOf } from '../../../accounts/signer.ts';
 import { loginStores } from '../../../system/paths.ts';
 import { loginTime, parseLogin, refreshToken, sameOwner, signedIn, type Json } from '../../../accounts/login-file.ts';
 import { ROOTS, newerToken, writeWhole } from '../../files/index.ts';
@@ -39,8 +41,8 @@ import { unref } from '../../basics.ts';
 const LOGINS = ROOTS.logins;
 
 interface LoginFile { name: string; data: string }
-/** One account's login as it travels (`data`: the file's bytes, base64); `own` (AF-024): the sender's account has a home of its own. */
-export interface Login { provider: string; email?: string; at: number; files: LoginFile[]; own?: boolean }
+/** One account's login as it travels (`data`: the file's bytes, base64); `own` (AF-024): the sender's account has a home of its own; `signer`: the public key of the device it was signed in on (accounts/signer.ts). */
+export interface Login { provider: string; email?: string; at: number; files: LoginFile[]; own?: boolean; signer?: string }
 
 export interface LoginDeps {
   platform?: NodeJS.Platform;
@@ -61,7 +63,7 @@ function loginOf(state: State): Login | undefined {
   const ok = typeof login.provider === 'string' && typeof login.at === 'number' && Array.isArray(login.files) && login.files.length > 0 && login.files.length <= 4
     && login.files.every((file) => typeof file?.name === 'string' && LOGINS.carries(file.name) && typeof file.data === 'string' && file.data.length <= LOGINS.maxBytes * 2)
     && new Set(login.files.map((file) => file.name)).size === login.files.length;
-  return ok ? login : undefined;
+  return ok && (login.signer === undefined || typeof login.signer === 'string') ? login : undefined;
 }
 
 export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
@@ -115,7 +117,8 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
       files.push({ name, data: bytes.toString('base64') });
     }
     const own = account.provider === 'gemini-cli' && account.home ? { own: true } : {};
-    return { provider: account.provider, ...(account.email ? { email: account.email } : {}), at, files, ...own };
+    const signer = signerOf(s.db, s.numbers, account);
+    return { provider: account.provider, ...(account.email ? { email: account.email } : {}), at, files, ...own, ...(signer ? { signer } : {}) };
   };
 
   /** The login file in the home here with its time (0: no login in it, e.g. emptied). */
@@ -149,6 +152,9 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     const here = await loginHere(target, path.join(home, names[0]));
     const same = sameOwner(target.provider, here?.json, first);
     const verdict = newerToken(here?.at, login.at, same);
+    const arrived = { signer: login.signer, from: ctx.from.user.n };
+    const token = refreshToken(target.provider, first);
+    if (verdict === 'older' && here && token && refreshToken(target.provider, here.json) === token) markAgain(s.db, s.numbers, target, arrived, s.clock.now());
     if (verdict === 'older') return here && here.at > login.at && target.id === id && same !== false ? 'kept' : undefined; // newer here: it goes back, another user's never
     if (verdict === 'other') { s.log.info('login of another account kept', { account: target.id }); return undefined; }
     const twin = await heldElsewhere(target, first);
@@ -159,8 +165,10 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
       home = homeOf(target)!;
     }
     await mkdir(home, { recursive: true });
+    markArrived(s.db, s.numbers, target, arrived, same === true, s.clock.now()); // before the login is there, so it is never offered under the mark of the one before
     // AF-024: a new .gemini folder is watched from the next account change, which the check below brings
-    for (const file of files) await writeWhole(path.join(home, file.name), file.bytes, { mode: 0o600 });
+    try { for (const file of files) await writeWhole(path.join(home, file.name), file.bytes, { mode: 0o600 }); }
+    catch (error) { markArrived(s.db, s.numbers, target, { signer: '', from: 0 }, false, s.clock.now()); throw error; } // which login is there now is unclear until it comes again
     s.log.info('login taken from a linked device', { account: target.id });
     if (home !== before || !SETTLED.has(target.state)) void s.accounts.checkNow?.(target.id); // moved: what it shows was the login it left
     return undefined;

@@ -6,7 +6,7 @@
 // shared by every company on this PC that has the same local profile (personLogins). sharedLogins lists them, whichever company made them (accounts/adoption.ts adopts
 // one a company has no row for); removing an account drops only its row – the home is the login's, not the row's; signing
 // out signs that login out for every company. Each home carries the app's own note (.autark-login.json): the login's
-// e-mail and the sign-out mark. One e-mail can hold two plans (a personal and a business workspace): where the homes say
+// e-mail, the sign-out mark and who signed in (signer.ts). One e-mail can hold two plans (a personal and a business workspace): where the homes say
 // whose login they hold (whoseLogin), two that name different ones are two logins. It also names each CLI's default home
 // and the files that hold its login there (devices/sync/kinds/logins.ts copies those between PCs).
 // Codex runs only in homes of its own, so nothing of the person's own Codex set-up (config.toml, AGENTS.md, skills, MCP
@@ -16,7 +16,7 @@
 // tokens, so after one side refreshed the other copy fails): never one known to be another's, and where another person may
 // run either home only one proven to be the same (take). The default home is only ever read.
 // Owns: creating these homes, which entry an add signs in to, the login copies from the default home, those names, the
-// homes' notes, whose login a home holds and the sign-out marks. Never: signs in itself (the service's login does), deletes a home or writes into a
+// homes' notes, whose login a home holds and the sign-out marks. Never: decides who signed in (signer.ts), signs in itself (the service's login does), deletes a home or writes into a
 // CLI's default home.
 
 import os from 'node:os';
@@ -35,6 +35,7 @@ import { acpProvider } from '../engines/acp/providers.ts';
 import type { AccountRepo } from './repo.ts';
 import type { AwaySignIn } from '../../shared/api/methods-providers.ts';
 import type { AwayAsk, SignInStart } from './sign-in-flows.ts';
+import { surelyOwn } from './signer.ts';
 import { identity, loginEmail, loginIn, sameOwner, takeLogin } from './login-file.ts';
 import { writeWholeSync } from '../devices/files/writer.ts';
 
@@ -42,8 +43,8 @@ import { writeWholeSync } from '../devices/files/writer.ts';
 export const SIGNED_OUT = 'accounts.signed-out';
 const NOTE = '.autark-login.json';
 
-/** The app's own note in a home of its own: whose login it is and when the person signed out of it. */
-export interface HomeNote { email?: string; signedOut?: number }
+/** The app's own note in a home of its own: whose login it is, when the person signed out of it, and whether this person or somebody else signed in ('open': a sign-in runs – signer.ts). */
+export interface HomeNote { email?: string; signedOut?: number; signer?: 'own' | 'other' | 'open' }
 
 export function readNote(home: string): HomeNote {
   try {
@@ -51,6 +52,7 @@ export function readNote(home: string): HomeNote {
     return {
       ...(typeof value?.email === 'string' && value.email ? { email: value.email } : {}),
       ...(typeof value?.signedOut === 'number' ? { signedOut: value.signedOut } : {}),
+      ...(value?.signer === 'own' || value?.signer === 'other' || value?.signer === 'open' ? { signer: value.signer } : {}),
     };
   } catch { return {}; }
 }
@@ -84,7 +86,7 @@ export const signedOut = {
 };
 
 /** A plan login in this PC's logins folder, whichever company made it; `signedIn` undefined: its login is no file here (macOS Keychain). */
-export interface SharedLogin { provider: 'codex' | 'claude'; id: string; home: string; email?: string; signedIn?: boolean; company?: string }
+export interface SharedLogin { provider: 'codex' | 'claude'; id: string; home: string; email?: string; signedIn?: boolean; signer?: HomeNote['signer']; company?: string }
 
 /** The Codex and Claude Code homes in <accounts>/<provider>/<id> with their notes and whether their login file is signed in. */
 export function sharedLogins(accounts: string, platform: NodeJS.Platform = process.platform): SharedLogin[] {
@@ -101,7 +103,7 @@ export function sharedLogins(accounts: string, platform: NodeJS.Platform = proce
       const note = readNote(home);
       const file = loginFiles(provider, platform)[0];
       const signedIn = note.signedOut !== undefined ? false : file ? (loginIn(provider, home, file)?.at ?? 0) > 0 : undefined;
-      found.push({ provider, id, home, ...(note.email ? { email: note.email } : {}), ...(signedIn !== undefined ? { signedIn } : {}) });
+      found.push({ provider, id, home, ...(note.email ? { email: note.email } : {}), ...(signedIn !== undefined ? { signedIn } : {}), ...(note.signer ? { signer: note.signer } : {}) });
     }
   }
   return found;
@@ -317,12 +319,19 @@ export class CliHomes {
     const mine = personLogins(this.deps.accounts, this.deps.app).find((shared) => shared.provider === 'codex' && sameEmail(shared.email, login && loginEmail('codex', login))
       && !used.has(homeKey(shared.home)) && sameOwner('codex', login, loginIn('codex', shared.home, loginFiles('codex')[0])?.json) !== false);
     const home = mine?.home ?? this.homeFor('codex', account.id);
-    if (!this.take(home) && !mine) void this.mkdir(home).catch(() => undefined); // its sign-in runs there
+    if (this.take(home)) writeNote(home, { signer: 'own' }); // this PC's own sign-in, which only this person is offered (home-access.ts ownsDefault)
+    else if (!mine) void this.mkdir(home).catch(() => undefined); // its sign-in runs there
     return { ...account, home, detected: true };
   }
 
-  /** Current plan homes are profile-wide. Older companies can still hold their own under accounts/. */
+  /** The logins to offer this company: only those its person signed in to, whoever else shares theirs with a company here (signer.ts). */
   shared(): SharedLogin[] {
+    const { app } = this.deps;
+    return this.inReach().filter((login) => login.signer === 'own' || (!login.signer && (!app?.companies || surelyOwn(app, login.home))));
+  }
+
+  /** Current plan homes are profile-wide. Older companies can still hold their own under accounts/. */
+  private inReach(): SharedLogin[] {
     const { app } = this.deps;
     const logins = personLogins(this.deps.accounts, app);
     if (!app?.companies) return logins;

@@ -62,6 +62,7 @@ import { engineCwd } from '../system/paths.ts';
 import { newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { applySwitches } from './switches.ts';
+import { SignerMarks } from './signer.ts';
 import { claimDefault, ownsDefault, recordHome, sharedWithOthers, withdrawHome } from './home-access.ts';
 
 export type { SecretPort } from './connect.ts';
@@ -90,6 +91,8 @@ export class AccountServiceImpl implements AccountServiceContract {
   private readonly signingOut = new Set<string>();
   /** Accounts that took the default home's newer login and wait for the check that reads it: their sign-out reports are stale. */
   private readonly retaking = new Set<string>();
+  /** Who signed in to the homes a sign-in runs for (signer.ts). */
+  private readonly signers = new SignerMarks();
   private merging = false;
   /** Keeps plan readings current (started by the runtime; explicit calls work without it). */
   readonly monitor: AccountMonitor;
@@ -106,6 +109,13 @@ export class AccountServiceImpl implements AccountServiceContract {
       finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), terminal: deps.terminal, cwd,
       agentRoot: temp ?? os.tmpdir(), mkdir: deps.mkdir, urlWaitMs: deps.signInUrlMs, // Copilot CLI's window: a new folder each time, never the engine folder
       label: (provider) => PROVIDER_NAMES[provider] ?? provider, check: (id) => this.monitor.checkNow(id), state: (id) => this.repo.get(id)?.state, failed, log: deps.log, version: deps.version,
+      signing: (account) => this.signers.start(account),
+      signed: (account, done, device) => {
+        if (!done || this.disposed) return this.signers.stopped(account.id);
+        this.signers.done(deps.db, deps.numbers, account, device, this.now());
+        const now = this.repo.get(account.id);
+        if (now) this.save(now); // its login travels once more, now with who signed in
+      },
     });
     this.launches = new AcpLaunches({ finder: deps.finder, supervisor: deps.supervisor, cwd, env: deps.env, promptDir: deps.enginePrompts }); // B-049 F3
     const store = {
