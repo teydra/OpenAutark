@@ -39,6 +39,7 @@ import { captionView, knockingAgents, paidOffNote, titleLine } from './in-call-m
 import { KnockChip } from './KnockChip.tsx';
 import { askPhoneRoutes, audioControlLabel, phoneRoutes } from './phone-route.ts';
 import { Roster } from './Roster.tsx';
+import { AgentPictures } from './AgentPicture.tsx';
 import { ShareStrip } from './ShareStrip.tsx';
 import { StopBanner } from './StopBanner.tsx';
 import { FloorQueue } from './FloorQueue.tsx';
@@ -92,6 +93,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
       {paid && <p class="in-call-notice in-call-paid" role="status">{paid}{can('settings.update') && <> <button type="button" class="text-button" onClick={() => void updateSettings({ routing: { allowPaidFallback: true } })}>Allow</button></>}</p>}
       <p class="call-ai-voice in-call-notice">{AI_VOICE_NOTICE}{state.voice?.mode === 'quiet' ? ' · the voice listens quietly' : ''}</p>
       <ShareStrip conversationId={state.conversationId} />
+      <AgentPictures conversationId={state.conversationId} />
       <div class="in-call-body">
         <Roster state={state} now={now} compact={props.layout === 'panel'} />
         {knocking.map((agent) => <KnockChip key={agent.agentId} callId={state.callId} agent={agent} />)}

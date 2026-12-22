@@ -56,6 +56,7 @@ export function scaleDown(kind: CallShareKind, size: { width?: number; height?: 
 export class PeerSlots {
   private readonly pc: SlotPeer;
   private readonly codecs: () => unknown[];
+  private readonly sendOnly: boolean;
   private voice?: SlotLike;
   private camera?: SlotLike;
   private screen?: SlotLike;
@@ -66,9 +67,10 @@ export class PeerSlots {
   private selected: 'camera' | 'screen' | 'off' = 'off';
   private heard: { voice?: MediaStream; camera?: MediaStream; screen?: MediaStream } = {};
 
-  constructor(pc: SlotPeer, codecs: () => unknown[] = () => []) {
+  constructor(pc: SlotPeer, codecs: () => unknown[] = () => [], sendOnly = false) {
     this.pc = pc;
     this.codecs = codecs;
+    this.sendOnly = sendOnly;
   }
 
   /** The offerer's side: makes the three slots, after the microphone's, before the offer. */
@@ -85,7 +87,8 @@ export class PeerSlots {
     // before the first description the offerer's slots have no mid yet: they are the last three made
     const negotiated = all.filter((slot) => slot.mid !== null);
     [this.voice, this.camera, this.screen] = negotiated.length ? [negotiated[1], negotiated[2], negotiated[3]] : [all.at(-3), all.at(-2), all.at(-1)];
-    for (const slot of [this.voice, this.camera, this.screen]) if (slot) slot.direction = 'sendrecv';
+    if (this.sendOnly) for (const slot of all) slot.direction = 'sendonly'; // the microphone's too
+    else for (const slot of [this.voice, this.camera, this.screen]) if (slot) slot.direction = 'sendrecv';
     const codecs = this.codecs();
     if (codecs.length) for (const slot of [this.camera, this.screen]) try { slot?.setCodecPreferences?.(codecs); } catch { /* use browser defaults */ }
   }

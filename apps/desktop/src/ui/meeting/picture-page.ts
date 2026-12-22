@@ -37,6 +37,7 @@ function circle(key: (id: string) => string, name: (id: string) => string | unde
   const audio = new PeopleAudio({
     peer: () => new RTCPeerConnection({ iceServers: servers, bundlePolicy: 'max-bundle' }) as unknown as PeerLike,
     mic: async () => sound.stream.clone(), // a circle stops its own when it closes
+    sendOnly: true,
     play: () => undefined,
     videoCodecs: vp8Codecs,
     state: (id, state) => {

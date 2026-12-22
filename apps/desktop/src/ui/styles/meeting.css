@@ -30,7 +30,10 @@
 .meeting-tile.busy { padding-bottom: 22px; } /* the face and its line stay clear of the name */
 .meeting-tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .meeting-tile video.mirrored { transform: scaleX(-1); }
-.meeting-tile.screen video { object-fit: contain; }
+.meeting-tile:is(.screen, .agent) video { object-fit: contain; }
+.meeting-agent-screen { position: relative; display: flex; }
+.meeting-agent-screen > .meeting-tile { flex: 1 1 0; min-width: 0; }
+.meeting-agent-screen > .stop-picture { position: absolute; top: 8px; right: 8px; }
 .meeting-tile.listening > :is(.meeting-face, .meeting-name, .meeting-doing) { opacity: .6; } /* present, not speaking */
 .meeting-face { display: grid; place-items: center; flex: none; }
 /* the one speaking signal, for people and agents alike: the tile's border */

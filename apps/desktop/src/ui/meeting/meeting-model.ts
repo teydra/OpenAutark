@@ -4,7 +4,8 @@
 // (CallLiveState, only there) adds what its agents do – and in which order (this device's person first as "You", the other
 // people, then the agents, those in before those listening) – whoever is heard here has one, also while the roster does not
 // name them –, what a device that is not in says beside Join about whom it hears, which
-// shared screen takes the stage (the newest; any other one is a tile), how many columns the grid has and how large a tile
+// shared screen takes the stage (the newest; any other one is a tile; what an agent shows takes it only while no person
+// shares, else it is in the agent's own tile), how many columns the grid has and how large a tile
 // is (the layout chooses itself from the tile count and the stage's size – no layout menu), and the Meetings page's line
 // of a room ("3 here").
 // Owns: these rules. Never: reads stores, signals or the clock (callers pass them), renders, touches media.
@@ -17,8 +18,8 @@ import { digestLine } from '../calls/digest-line.ts';
 
 export type PictureKind = 'camera' | 'screen';
 
-/** One picture somebody shows: another person's (peopleVideo) or this device's own (callShare, personId HUMAN_ID). */
-export interface Picture<S = unknown> { personId: string; kind: PictureKind; stream: S }
+/** One picture somebody shows: another person's (peopleVideo), an agent's (agentPictures, `personId` its id in `members`, `shown` what it is) or this device's own (callShare, personId HUMAN_ID). */
+export interface Picture<S = unknown> { personId: string; kind: PictureKind; stream: S; shown?: string }
 
 export interface MeetingTile<S = unknown> {
   key: string;
@@ -41,7 +42,7 @@ export interface MeetingTile<S = unknown> {
   doing?: string;
   /** This device neither hears nor sees them yet: the connection is being made, or none came about so far. */
   link?: 'connecting' | 'failed';
-  /** The camera picture (a person's tile) or the shared screen (a screen tile). */
+  /** The camera picture (a person's tile), the shared screen (a screen tile) or what an agent shows (its tile). */
   stream?: S;
 }
 
@@ -81,6 +82,9 @@ export interface MeetingScene<S = unknown> {
 }
 
 export const shareKey = (personId: string): string => `screen:${personId}`;
+
+/** "Manager shows the window “Budget” (1280×720)". */
+export const showsLine = (name: string, shown?: string): string => (shown ? `${name} shows ${shown}` : `${name}'s picture`);
 
 /** The shared screens in the order they appeared: those still shown keep their place, new ones go last. */
 export function trackShares(before: readonly string[], now: readonly string[]): string[] {
@@ -156,9 +160,16 @@ export function meetingScene<S>(input: MeetingInput<S>): MeetingScene<S> {
     .sort((a, b) => Number(a.listening) - Number(b.listening));
 
   const screens: MeetingTile<S>[] = [];
+  const shows: MeetingTile<S>[] = []; // what agents show
   for (const key of input.shareOrder) {
     const picture = input.pictures.find((one) => one.kind === 'screen' && shareKey(one.personId) === key);
     if (!picture) continue;
+    const agent = agents.find((one) => one.id === picture.personId);
+    if (agent) {
+      agent.stream = picture.stream;
+      shows.push({ key, kind: 'screen', id: agent.id, name: showsLine(agent.name, picture.shown), self: false, speaking: false, muted: false, listening: false, stream: picture.stream });
+      continue;
+    }
     const self = picture.personId === HUMAN_ID;
     const owner = persons.find((person) => person.id === picture.personId);
     screens.push({
@@ -166,7 +177,8 @@ export function meetingScene<S>(input: MeetingInput<S>): MeetingScene<S> {
       ...(owner?.guest ? { guest: true as const } : {}), stream: picture.stream,
     });
   }
-  const stage = screens.pop(); // the newest takes the stage
+  const stage = screens.pop() ?? shows.pop(); // the newest takes the stage, a person's before an agent's
+  for (const agent of agents) if (stage && agent.stream === stage.stream) delete agent.stream; // one picture, one place
   const people = withoutAgentGuests(persons, agents);
   return { ...(stage ? { stage } : {}), tiles: [...people, ...screens, ...agents], count: people.length + agents.length };
 }

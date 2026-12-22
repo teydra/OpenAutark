@@ -168,6 +168,13 @@
 .call-share-strip small { display: block; font-size: calc(12px * var(--ui-text, 1)); font-weight: 400; }
 .call-share-strip .call-share-stop { flex: none; background: var(--call-on-fill); border-color: var(--call-on-fill); color: var(--call-stop-ink); }
 
+/* what an agent shows (AgentPicture.tsx) */
+.in-call-picture { display: flex; flex: none; flex-direction: column; margin: 0; overflow: hidden; border-radius: 10px; background: #000; color: #fff; }
+.in-call-picture > video { display: block; width: 100%; max-height: min(40vh, 360px); aspect-ratio: 16 / 9; object-fit: contain; }
+.in-call-picture > figcaption { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: calc(13px * var(--ui-text, 1)); }
+.in-call-picture > figcaption > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stop-picture { flex: none; }
+
 .in-call-volume { display: flex; align-items: center; gap: 8px; padding: 0 4px; font-size: calc(12px * var(--ui-text, 1)); } /* 8-1.18 */
 .in-call-volume input[type="range"] { flex: 1; min-width: 0; accent-color: currentColor; }
 .in-call-volume .tabular { flex: none; min-width: 4ch; text-align: right; }

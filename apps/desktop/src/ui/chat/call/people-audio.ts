@@ -71,6 +71,8 @@ export interface PeopleAudioDeps {
   state?(peerId: string, state: LinkState | null): void;
   /** The microphone (opened once, with echo cancellation, noise suppression, auto gain); a rejection: receive only. */
   mic(): Promise<MediaStream>;
+  /** This side only sends: nobody's sound or picture comes here, so nobody encodes one for it (an agent's picture). */
+  sendOnly?: boolean;
   /** Plays a peer's audio (null: stops it). */
   play(peerId: string, stream: MediaStream | null): void;
   /** What a peer sends beside its microphone, on every change (null: its connection is gone). */
@@ -221,7 +223,7 @@ export class PeopleAudio {
   private async open(id: string, offerer: boolean, tries = 0): Promise<Link | undefined> {
     this.drop(id);
     const pc = this.deps.peer();
-    const link: Link = { pc, offerer, tries, slots: new PeerSlots(pc, () => this.deps.videoCodecs?.() ?? []), saidMuted: false, farMuted: false };
+    const link: Link = { pc, offerer, tries, slots: new PeerSlots(pc, () => this.deps.videoCodecs?.() ?? [], this.deps.sendOnly), saidMuted: false, farMuted: false };
     this.links.set(id, link);
     this.stand(id, 'connecting');
     const bind = (channel: MediaChannel) => {
