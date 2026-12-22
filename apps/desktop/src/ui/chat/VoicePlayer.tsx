@@ -24,7 +24,7 @@ export function VoicePlayer(props: { attachment: Attachment; url: string; bytes?
   const [levels, setLevels] = useState<number[] | null>(null);
   const [on, setOn] = useState(false);
   const [at, setAt] = useState(0);
-  const [length, setLength] = useState(0);
+  const [length, setLength] = useState((attachment.durationMs ?? 0) / 1000); // the player's own measure replaces it
   const dragging = useRef(false);
 
   useEffect(() => {

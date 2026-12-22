@@ -194,7 +194,7 @@ const INTERNAL: ReadonlySet<string> = new Set([
   'call.phone', // its default action only reads; set needs setup (calls/phone-policy.test.ts)
   'folders.end', // only the company's records of the folder: every file stays (devices/folders-service.test.ts)
   'folders.settle', 'folders.sync', // the files lie on several devices: each asks its own write switch for its path (devices/folders-tools.test.ts)
-  'media.describe', 'media.image', 'media.music', 'media.segments', 'media.sound', 'media.speak', 'media.video', // into the company's file store
+  'media.describe', 'media.image', 'media.music', 'media.segments', 'media.sound', 'media.speak', 'media.video', // into the company's file store; media.speak with send also into a chat of its own, as chat.send
   'skills.save', // my own skill (a shared one: setup, tested above)
 ]);
 const CHANGING = new Set(['write_local', 'write_system', 'delete', 'account', 'secret', 'agents', 'publish', 'communicate']);
