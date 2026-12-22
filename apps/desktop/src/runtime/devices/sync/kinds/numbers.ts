@@ -64,8 +64,8 @@ export function numberKinds(s: RuntimeServices, numbers: Numbers): Kind[] {
       const entry = deviceOf(key, state);
       const here = entry.key ? numbers.deviceByKey(entry.key) : undefined;
       // 2.1.83: a security held here changes by a CEO user's device only. A member's PC's row that access.ts took with
-      // another one (its rename made before the CEO's word reached it) keeps it, and 'kept' sends it back as this
-      // device's newer change – that PC takes the CEO's word from it, and the next round finds both the same.
+      // another one (its rename or agents switch made before the CEO's word reached it) keeps it, and 'kept' sends it back
+      // as this device's newer change – that PC takes the CEO's word from it, and the next round finds both the same.
       const held = here?.security;
       const kept = held !== undefined && entry.security !== undefined && ctx.from.user.role !== 'ceo' && !sameSecurity(entry.security, held);
       numbers.put({ list: 'devices', entry: { ...entry, ...(here ? { user: here.user } : {}), ...(kept ? { security: held } : {}) } });
