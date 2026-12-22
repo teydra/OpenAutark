@@ -1958,9 +1958,11 @@ given on another PC reaches the PC that holds the request (`client_id` of an app
   client id `apr:<id>`, origin `security`) – the Tasks page's For you and a push on PC and phone; Settings › Security lists
   them last. Answers: once (one identical call of that agent), always that setting, always that place (folder or app),
   decline. An answer after the call gave up wakes the agent in its chat or task.
-* **Topic texts** – one file per text field, `<data>/security/<mode>/<topic>.md` (`security/topics.ts`), and only what
-  a person here wrote: Autark ships none since 19.12.2026, its general thought stands once in `resources/prompts/work-undo.md`.
-  What was written stands on the company page (`context/company-page.ts`); what the mode and its switches really do is one live
+* **Topic texts** – one file per text field, `<data>/security/<mode>/<topic>.md` (`security/topics.ts`): the agent's own
+  copy, else the company's file, else Autark's default (`resources/security/<mode>/`, shown in full since 21.12.2026).
+  They stand on the company page of every agent and part (`context/company-page.ts`), so `resources/prompts/work-undo.md`
+  keeps only what no topic of every mode says (spending, passwords out of chats and a step resting on a guess are the
+  topics' alone; review of PR 920). What the mode and its switches really do is one live
   line in "# Where I am" (`security/agreements.ts securityLine`), so a changed switch reaches the next turn. Agents edit
   `security/trust/*` in Trust mode (their text: only when the person clearly wants it); everything else there is put back
   when changed on disk outside the app. Critical texts and the mode (and Trust's money switch) need Edit → "Yes, change it"

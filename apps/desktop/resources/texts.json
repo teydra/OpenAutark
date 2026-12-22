@@ -95,8 +95,8 @@
    "minApp": "0.3.69"
   },
   "prompts/work-undo.md": {
-   "v": 7,
-   "sha256": "521ec3bfc8f0ea64a6b3d626d665b81e5e651c2e71be0e970f382b2a3943315a",
+   "v": 8,
+   "sha256": "27618543d0ae649126723900683047cf09c294e134cf09f80f6886ac7b48b00f",
    "minApp": "0.3.75"
   },
   "prompts/work.md": {
@@ -189,8 +189,8 @@
    ]
   },
   "security/trust/money.md": {
-   "v": 1,
-   "sha256": "3313f86c2701c3400810a4e40f72349eebba152992a40052a700ed1a8b1fbe3d",
+   "v": 3,
+   "sha256": "7cfb22d1bc31f9e79ba00ce67eb08b244b01b3e874b439ba1d8522218cfc78cf",
    "minApp": "0.3.74",
    "uses": [
     "{{name}}"

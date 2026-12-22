@@ -6,12 +6,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
 import { HandlerTable, scopeDenial, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register } from '../../../src/runtime/rpc/handlers/full-autark.ts';
 import { register as registerSystem } from '../../../src/runtime/rpc/handlers/system.ts';
 import { fullAutark, inFullAutark, leads, strokesOf } from '../../../src/runtime/security/full-autark.ts';
 import { aroundSection } from '../../../src/runtime/context/environment.ts';
 import { companyPage } from '../../../src/runtime/context/company-page.ts';
+import { cleanTemplate, HOW_FILES } from '../../../src/runtime/context/templates.ts';
+import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
 import { drawnEnough, FULL_AUTARK_WORDS, MAX_POINTS, MAX_STROKES, type FullAutarkState } from '../../../src/shared/model/full-autark.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -165,5 +168,34 @@ test('the company page by mode: the bot check passed in Trust AI and Full Autark
     const secure = page('ag_head');
     assert.match(BOT.exec(secure)?.[1] ?? '', /^I don't solve checks like "I'm not a robot"/);
     assert.doesNotMatch(secure, /I do solve|pass them myself/);
+  } finally { r.done(); }
+});
+
+// Review of PR 920, finding 2: "What cannot be undone" (resources/prompts/work-undo.md) no longer repeats what the security
+// texts of every mode say, and loses nothing – each rule stands once in what an agent reads, in Trust AI, Full Autark and Secure.
+test('a step that cannot be undone: each rule once beside How I work, in every mode – the floor for Secure stays in How I work', async () => {
+  const r = rig();
+  try {
+    const how = HOW_FILES.map((name) => cleanTemplate(readFileSync(path.join(RESOURCES, 'prompts', `${name}.md`), 'utf8'))).join('\n\n');
+    const templates = { renderText: () => '', text: () => '' } as never;
+    const mode = { key: 'work', name: 'Work', source: 'builtin', instructions: '', description: '' } as never;
+    const reads = (agentId: string) => {
+      const agent = r.services.org.get(agentId)!;
+      return [how, companyPage(r.services, templates, { agent, mode }, {}), aroundSection(r.services, { agent, split: false })].join('\n\n');
+    };
+    const times = (text: string, words: string) => text.split(words).length - 1;
+    const BOTH = ['Passwords and codes stay out of chats, files and logs', 'travel as handles I need not see', 'On a device a person also uses', 'I look for no way around it', 'A copy first often turns such a step'];
+    const TRUST = [...BOTH, 'rests only on a guess I prepare to the last click', 'what I spent I name in my report', 'including anything that repeats'];
+    const trust = reads('ag_head');
+    for (const words of TRUST) assert.equal(times(trust, words), 1, `Trust AI, once: ${words}`);
+    await r.call('security.signFullAutark', { signature: DRAWN }, PERSON);
+    const full = reads('ag_head');
+    for (const words of TRUST) assert.equal(times(full, words), 1, `Full Autark, once: ${words}`);
+    assert.match(full, /also where I would otherwise prepare it to the last click/, 'what it may take beyond the last click');
+    await r.call('settings.update', { security: securityDefaults('secure') }, PERSON);
+    const secure = reads('ag_head');
+    for (const words of [...BOTH, 'all I have is a guess, I ask them first']) assert.equal(times(secure, words), 1, `Secure, once: ${words}`);
+    assert.match(secure, /Spending money is closed/);
+    assert.doesNotMatch(secure, /I spend|one-off amount|I prepare the step to the last click/, 'no spending, a guess is asked first');
   } finally { r.done(); }
 });
