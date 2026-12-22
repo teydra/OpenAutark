@@ -198,11 +198,13 @@ test('an agent\'s own session never answers a request; Settings answers end the 
   assert.throws(() => h.sec.answer(request.id, 'once'), /no longer waiting/);
 });
 
-test('Trust AI mode: only its switches ask; fileScope is all', async () => {
+test('Trust AI mode: nothing asks, also with an old Ask stored (CEO 21.12.2026); fileScope is all', async () => {
   const h = setup();
-  h.settings.update({ security: { ...securityDefaults('trust'), money: 'ask' } } as never);
+  h.settings.update({ security: { ...securityDefaults('trust'), money: 'ask', message: 'ask', publish: 'ask' } } as never);
   assert.equal((await h.sec.gate(req())).ok, true);
-  assert.equal(h.sec.check({ agentId: 'ag_tom', capability: 'money', fingerprint: 'f' }), 'ask');
+  for (const capability of ['money', 'message', 'publish'] as const) assert.equal(h.sec.check({ agentId: 'ag_tom', capability, fingerprint: 'f' }), 'open', capability);
+  assert.equal((await h.sec.gate(req({ capability: 'money', fingerprint: 'fp_pay', summary: 'Pay the invoice' }))).ok, true, 'a payment goes through');
+  assert.equal(h.todos().length, 0, 'no to-do asks the CEO');
   const scope = h.sec.fileScope('ag_tom');
   assert.equal(scope.read, 'all');
   assert.deepEqual(scope.closed, []);

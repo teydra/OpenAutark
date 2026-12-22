@@ -1735,8 +1735,8 @@ validate → place → leak guard → security gate → run → redact → journ
 schema (`validate.ts`); placement decides the company on this PC (`company`, §5) and the PC (`placement.ts`, §8); every
 string argument passes the secrets leak guard (`secrets/guard.ts`: a stored secret value becomes its handle, so it never
 lands in a note, file or message); the security gate (§7.6) asks only what the tool itself declares it needs
-(`ToolDef.needs`) – in Trust AI mode everything is open but its three switches, so a call there meets no approval step
-unless the person set one of those to Ask; the output is redacted and bounded (`outputs.ts`); the journal (`journal.ts`)
+(`ToolDef.needs`) – in Trust AI mode everything is open but a feedback switch set to No, so a call there meets no
+approval step (CEO 21.12.2026: no "Allow once" in Trust AI); the output is redacted and bounded (`outputs.ts`); the journal (`journal.ts`)
 records the call with an idempotency key (a resend of a running call id gets its result). There is no other permission
 or judgment step.
 
@@ -1911,8 +1911,11 @@ from an agent (`devices/receive-file.ts`), remote paths (`devices/sync/paths.ts 
 Its texts name the device ("Agents may not work on this device, Tower (2): … Nothing ran here."). An approval answer
 given on another PC reaches the PC that holds the request (`client_id` of an app-made `apr:` to-do travels, soft;
 `security/answer-relay.ts`, peer `security.answer`, CEO links only, first answer wins).
-* **Trust AI** (`mode:'trust'`) is the open system of before: no gate except the three switches `money`, `publish`,
-  `message` (Yes/Ask, default Yes; Ask makes the app ask the person before each such step).
+* **Trust AI** (`mode:'trust'`) is the open system of before: the app holds no step for an answer, payments, posts and
+  messages included (CEO 21.12.2026: "Da gibt's kein Allow Once … Das ist automatisch immer erlaubt"). Only `feedback`
+  (Yes/No, default Yes) still counts there; an Ask stored on `money`, `publish` or `message` from earlier is not read
+  (`effective()` in `shared/model/security-settings.ts`), and a stored feedback Ask reads as No. What guides the agents
+  are the agreement texts (`security/agreements.ts`). `enterMode` still closes those three switches on the way into Secure.
 * **Secure** (`mode:'secure'`): switches `read`/`write` (all | chosen + folder list), `commands`, `web`, `computer`
   (yes | chosen apps | ask), `phone`, `message`, `publish`, `accounts`, `setup`, `team` (yes | ask). The company's own
   folders are always open (`security/policy.ts`). Hard-closed, no request opens them: spending money (stored card data
