@@ -10,8 +10,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.media.AudioManager;
+import android.os.SystemClock;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.service.notification.StatusBarNotification;
 import com.teydralab.autark.android.AppNotices;
 
 final class WakeLine {
@@ -23,6 +25,8 @@ final class WakeLine {
     static final long BUZZ_MS = 250, READY_MS = 80;
     /** Somebody who looks at the phone a little later still reads what became of it. */
     private static final long OLD_MS = 10 * 60_000;
+    private static String shown;
+    private static long shownAt;
 
     /** Whether the phone may speak now. */
     static boolean aloud(Context context) { return SpokenTurn.aloud(ringer(context), filter(context), volume(context)); }
@@ -33,6 +37,24 @@ final class WakeLine {
     /** The line for the lock screen, with one vibration. */
     static void show(Context context, String line) {
         buzz(context, BUZZ_MS);
+        shown = line;
+        shownAt = SystemClock.elapsedRealtime();
+        post(context, line, OLD_MS);
+    }
+
+    /** The screen came on: on do not disturb Android keeps what came while it was dark off the lock screen (emulator, Android 12), so
+     *  the line is put there once more, unless he swiped it away or it is old. No vibration. */
+    static void again(Context context) {
+        long left = shownAt + OLD_MS - SystemClock.elapsedRealtime();
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (shown == null || left <= 0 || manager == null) return;
+        try {
+            for (StatusBarNotification one : manager.getActiveNotifications()) if (one.getId() == ID) { post(context, shown, left); return; }
+        } catch (RuntimeException error) { /* the list is not to be had: it stays as it is */ }
+        shown = null;
+    }
+
+    private static void post(Context context, String line, long left) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
         NotificationChannel channel = new NotificationChannel(CHANNEL, "“Hey Autark” on silent", NotificationManager.IMPORTANCE_DEFAULT);
@@ -42,7 +64,7 @@ final class WakeLine {
         manager.createNotificationChannel(channel);
         Notification.Builder builder = AppNotices.branded(new Notification.Builder(context, CHANNEL));
         builder.setContentTitle("Hey Autark").setContentText(line).setStyle(new Notification.BigTextStyle().bigText(line))
-                .setCategory(Notification.CATEGORY_STATUS).setVisibility(Notification.VISIBILITY_PUBLIC).setShowWhen(true).setTimeoutAfter(OLD_MS);
+                .setCategory(Notification.CATEGORY_STATUS).setVisibility(Notification.VISIBILITY_PUBLIC).setShowWhen(true).setTimeoutAfter(left);
         try { manager.notify(ID, builder.build()); } catch (RuntimeException error) { /* notifications not allowed: the vibration remains */ }
     }
 

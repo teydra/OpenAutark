@@ -403,6 +403,7 @@ final class TodoButton {
             if (off) { holdCut(); closeCamera(); } // no camera behind a dark screen; a video so far stays in the draft
             BubbleTyping.lockChanged(off);
             main.post(TodoButton.this::sync);
+            if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) WakeLine.again(service);
         }
     };
     /** BubbleSettings (or the panel's question) changed the lock-screen choice: the bubble follows at once. Held here: the
