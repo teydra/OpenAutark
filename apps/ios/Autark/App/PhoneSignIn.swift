@@ -4,7 +4,8 @@
 // the page, again to every new document until it says 'signin.done' {id}. 'signin' with open: false only listens again (the
 // page came back). What did not work is said once: 'signin.back' {id, error: 'listen'|'open'}. iOS takes the sockets of an app
 // it suspends (the person fetched a code from another app), so the phone listens anew when it is in front again. The Android
-// twin is PhoneSignIn.java; here no 'pc' goes with the answer, because this app cannot move the page to another PC.
+// twin is PhoneSignIn.java; here no 'pc' goes with the answer, because this app cannot move the page to another PC. Without a `port`
+// (Kimi Code, Grok Build: the PC hears of the confirmation itself) it only opens the page, and 'signin.done' closes it.
 // Never: the answer in a log or a file, an answer for another company's page, or one kept longer than `keep`.
 import AuthenticationServices
 import UIKit
@@ -50,15 +51,16 @@ final class PhoneSignIn {
 
     /// The page's 'signin'.
     func ask(_ message: [String: Any]) {
-        guard let origin = origin(), let id = Json.str(message, "id"), !id.isEmpty, let state = Json.str(message, "state"), let path = Json.str(message, "path"),
+        guard let origin = origin(), let id = Json.str(message, "id"), !id.isEmpty,
               let url = Json.str(message, "url").flatMap({ URL(string: $0) }), url.scheme == "https" else { return }
-        let port = Json.num(message, "port", 0), opens = message["open"] as? Bool != false
+        let port = Json.num(message, "port", 0), state = Json.str(message, "state") ?? "", path = Json.str(message, "path") ?? ""
+        let opens = message["open"] as? Bool != false
         late?.invalidate()
         late = Timer.scheduledTimer(withTimeInterval: PhoneSignIn.keep, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.end() } }
         if let run = run, run.origin == origin, run.id == id, run.state == state, run.path == path, run.port == port {
             if opens { run.answer = nil; run.url = url } // the person starts over in the browser: the earlier answer is spent
             run.opens = run.opens || opens
-            if run.listener != nil { show(run) }
+            if run.listener != nil || port == 0 { show(run) }
             tell()
             return
         }
@@ -66,7 +68,7 @@ final class PhoneSignIn {
         let next = Run(origin: origin, id: id, state: state, path: path, port: port, url: url)
         next.opens = opens
         run = next
-        listen(next)
+        if port == 0 { show(next) } else { listen(next) }
     }
 
     /// The page has its port: an answer it has not taken yet goes to it (again).

@@ -1,7 +1,7 @@
 // RPC handlers: the sign-in of a plan's CLI (accounts.login, and what a phone answers with: loginCode, loginReturn, pendingLogin) –
 // registered by handlers/providers.ts, whose accounts.add hands its sign-in page on the same way (openOnPc, awayAsk).
 // Owns: param checks for these methods, and where a sign-in page opens. B-091: from a device a sign-in is "away": the person
-// finishes it on the phone (`code`/`paste`; nothing opens on the PC) and accounts.loginCode hands the code the Claude page showed to
+// finishes it on the phone (`code`/`paste`/`confirm`; nothing opens on the PC) and accounts.loginCode hands the code the page showed to
 // it. 2.1.110: a phone app that can take the page's answer itself asks with `returns`, hands that answer over with
 // accounts.loginReturn and finds the sign-in it started again with accounts.pendingLogin.
 // Never: logs or echoes a sign-in page, a code or an answer.
@@ -15,12 +15,12 @@ import type { HandlerContext, HandlerTable } from '../table.ts';
 /**
  * A sign-in a phone started: the page the CLI printed opens as a tab in this PC's own pane (global) – the phone mirrors
  * that pane and works in it, and the provider's callback reaches this PC's localhost. The owner's window opens it itself.
- * B-091: an away Codex/Claude Code sign-in (`code`, `paste` or `returns`) finishes on the phone itself – nothing opens on the PC.
+ * B-091: an away sign-in (`code`, `paste`, `confirm` or `returns`) finishes on the phone itself – nothing opens on the PC.
  */
 export async function openOnPc<T>(ctx: HandlerContext, result: T): Promise<T> {
   if (ctx.scope.kind !== 'device') return result;
-  const page = result as { url?: unknown; signInUrl?: unknown; code?: unknown; paste?: unknown; returns?: unknown } | undefined;
-  if (page?.code || page?.paste || page?.returns) return result;
+  const page = result as { url?: unknown; signInUrl?: unknown; code?: unknown; paste?: unknown; confirm?: unknown; returns?: unknown } | undefined;
+  if (page?.code || page?.paste || page?.confirm || page?.returns) return result;
   const url = page?.url ?? page?.signInUrl;
   const sideBrowser = ctx.services.host?.sideBrowser;
   if (typeof url !== 'string' || !/^https?:\/\//.test(url) || !sideBrowser) return result;
@@ -40,13 +40,13 @@ export function awayAsk(ctx: HandlerContext, o: Record<string, unknown>): { retu
 
 export function registerSignIns(table: HandlerTable): void {
   // B-051 L4: the person's own UI gets the sign-in page the CLI printed (`url`; agent tools never do).
-  // B-091: from a device (the phone) the sign-in is "away" – finished there (code/paste), the code back via accounts.loginCode;
+  // B-091: from a device (the phone) the sign-in is "away" – finished there (code/paste/confirm), the code back via accounts.loginCode;
   // 2.1.110: a phone app that asks with `returns` gets a page the person only confirms, its answer back via accounts.loginReturn.
   // 08.12.2026 (Vera): only the person's own call is "asking for the page" – it gets the page and starts the sign-in's wait over; an agent's never does.
   table.add('accounts.login', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 }, returns: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.accounts.login(id(input(params)), { page: isPersonScope(ctx.scope), away: ctx.scope.kind === 'device', ...(isPersonScope(ctx.scope) ? { fresh: true } : {}), ...awayAsk(ctx, input(params)) }).then((started) => openOnPc(ctx, started)));
   table.add('accounts.loginCode', { agent: 'accounts', secure: true, params: {
     type: 'object',
-    description: 'the code the Claude sign-in page showed the person on their phone, handed to the running away sign-in; ok = the account works now.',
+    description: 'the code the sign-in page showed the person on their phone, handed to the running away sign-in; ok = the account works now.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 }, code: { type: ['string', 'null'], maxLength: 4096 } },
     additionalProperties: false,
   } }, (params, ctx) => {

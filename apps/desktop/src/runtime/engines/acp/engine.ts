@@ -141,8 +141,9 @@ export class AcpEngine implements Engine {
     try {
       probed = await this.probe(account);
       // #28: an agent that reads its saved sign-in only when it starts (AcpLaunch.silentAuth) sees a sign-in made since
-      // then only in a new process: one that asks for it is stopped, and one that already ran is asked again, fresh.
-      if (probed.proc.launch.silentAuth && isAuthError(probed.error)) {
+      // then only in a new process: one that asks for it is stopped, and one that already ran is asked again, fresh. So is
+      // any other idle one that already ran: the sign-in may have been the CLI's own, from the phone (2.1.110).
+      if (isAuthError(probed.error) && (probed.proc.launch.silentAuth || (reused && !probed.proc.busy))) {
         await probed.proc.dispose().catch(() => undefined);
         if (reused) probed = await this.probe(account);
       }

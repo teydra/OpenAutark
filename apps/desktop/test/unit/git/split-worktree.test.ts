@@ -10,9 +10,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { saveRecord, splitRecordOf } from '../../../src/runtime/git/records.ts';
 import { canIsolate, finishSplitWorktree, mergeSplit, openSplitWorktree } from '../../../src/runtime/git/split-worktree.ts';
+import { roomyDisk } from '../../../src/runtime/git/worktree.ts';
 import { agentIdentity, commitWork } from '../../../src/runtime/git/worktree-ops.ts';
 import { SplitRepo } from '../../../src/runtime/store/splits.ts';
+import type { WorkforceError } from '../../../src/shared/errors.ts';
 import type { Split, SplitGroup, SplitStatus } from '../../../src/shared/model/splits.ts';
+import { NO_ROOM } from '../../../src/shared/model/worktrees.ts';
 import { GIT_SKIP, git, gitCode, makeRepo, worktreeFixture } from './helpers.ts';
 
 const skip = GIT_SKIP;
@@ -175,7 +178,8 @@ test("caps: a part over the cap fails clearly; an ended part's leftover folder i
     const two = f.part(g, 2, 'Second');
     const w1 = await openSplitWorktree(f.services, g, one, caps);
     writeFileSync(path.join(w1.cwd, 'a.txt'), 'first\n');
-    await assert.rejects(openSplitWorktree(f.services, g, two, caps), /^WorkforceError: Part #2 got no worktree: site already has 1 open worktrees\. Finish or cancel a task there first\.$/);
+    await assert.rejects(openSplitWorktree(f.services, g, two, caps), /^WorkforceError: Part #2 got no worktree: site already has 1 open worktrees, and the disk has too little free room for more\. Finish or cancel a task there first\.$/);
+    await assert.rejects(openSplitWorktree(f.services, g, two, { ...caps, roomy: () => false }), (error: WorkforceError) => error.details?.[NO_ROOM] === true, 'marked, so the part waits');
     assert.ok(!f.hasBranch('wf/split-second-100002'));
 
     f.end(one, 'failed'); // ended without finish (a crash): the next open closes its folder, its work committed
@@ -184,6 +188,18 @@ test("caps: a part over the cap fails clearly; an ended part's leftover folder i
     assert.equal(splitRecordOf(f.db, one.id)?.state, 'closed');
     assert.ok(!existsSync(w1.cwd));
     assert.equal(git(f.site, ['show', `${w1.branch}:a.txt`], f.env), 'first\n');
+  } finally { await f.settled(); f.cleanup(); }
+});
+
+test('22.12.2026 (2.1.119): beyond the caps one more worktree opens while the disk has room; a disk that cannot be read has none', { skip }, async () => {
+  const f = setup();
+  try {
+    const caps = { perRepo: 1, total: 1, roomy: () => true };
+    const g = f.group(f.site);
+    const opened = [];
+    for (let n = 1; n <= 3; n++) opened.push(await openSplitWorktree(f.services, g, f.part(g, n, `Piece ${n}`), caps));
+    assert.equal(new Set(opened.map((one) => one.cwd)).size, 3);
+    assert.equal(roomyDisk(path.join(f.paths.workspace, 'no-such-folder')), false);
   } finally { await f.settled(); f.cleanup(); }
 });
 

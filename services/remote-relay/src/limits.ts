@@ -37,6 +37,10 @@ export interface Limits {
   tunnelBytesPerDay: number;
   /** Tunnel bytes of all devices together per UTC day: the cost ceiling (meeting and direct links go on above it). */
   tunnelBytesPerDayTotal: number;
+  /** Logins for the media relay (turn.ts) one device key, and also one client source, may get per UTC day. */
+  turnPerDay: number;
+  /** Those logins for all devices together per UTC day: what bounds the relay's bill. */
+  turnPerDayTotal: number;
 }
 
 export const DEFAULT_LIMITS: Limits = {
@@ -58,6 +62,8 @@ export const DEFAULT_LIMITS: Limits = {
   pingIntervalMs: 30_000,
   tunnelBytesPerDay: 256 * 1024 * 1024,
   tunnelBytesPerDayTotal: 10 * 1024 * 1024 * 1024,
+  turnPerDay: 30,
+  turnPerDayTotal: 200,
 };
 
 const ENV: Record<keyof Limits, string> = {
@@ -79,6 +85,8 @@ const ENV: Record<keyof Limits, string> = {
   pingIntervalMs: 'RELAY_PING_INTERVAL_MS',
   tunnelBytesPerDay: 'RELAY_TUNNEL_BYTES_PER_DAY',
   tunnelBytesPerDayTotal: 'RELAY_TUNNEL_BYTES_PER_DAY_TOTAL',
+  turnPerDay: 'RELAY_TURN_PER_DAY',
+  turnPerDayTotal: 'RELAY_TURN_PER_DAY_TOTAL',
 };
 
 /** Defaults with positive integer overrides from the environment (invalid values are ignored). */
@@ -110,7 +118,7 @@ export function tunnelsFromEnv(env: Record<string, string | undefined>): boolean
   return (env.RELAY_TUNNELS ?? '').trim().toLowerCase() !== 'off';
 }
 
-/** Bytes per key within the current UTC day; a new day starts every count at 0. Bounded: a flood of keys clears it. */
+/** An amount (bytes, logins) per key within the current UTC day; a new day starts every count at 0. Bounded: a flood of keys clears it. */
 export class DayCounter {
   private readonly counts = new Map<string, number>();
   private day = '';
@@ -125,10 +133,10 @@ export class DayCounter {
 
   get(key: string): number { this.roll(); return this.counts.get(key) ?? 0; }
 
-  add(key: string, bytes: number): number {
+  add(key: string, amount: number): number {
     this.roll();
     if (this.counts.size > 100_000 && !this.counts.has(key)) this.counts.clear();
-    const next = (this.counts.get(key) ?? 0) + bytes;
+    const next = (this.counts.get(key) ?? 0) + amount;
     this.counts.set(key, next);
     return next;
   }

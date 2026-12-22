@@ -1,14 +1,15 @@
 // Team-Call 21.11.2026: the negotiation of people audio (src/ui/chat/call/people-audio.ts) with fake peer connections –
 // the smaller id offers, the larger says hello (and a hello makes the smaller offer anew); a signal from a window that is no
 // peer is left alone; an offer is answered; the SDP goes out with Opus mono, FEC, DTX and the bitrate cap; a peer that
-// leaves the list is closed with bye; a failed connection is offered again; mute and leaving reach the microphone.
+// leaves the list is closed with bye; a failed connection is offered again; how each link stands is said until it is
+// connected; with a relay the SDP waits for its candidate; mute and leaving reach the microphone.
 // Owns: these assertions only. Never: a real browser or network.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CallSignal } from '../../../src/shared/model/call.ts';
 import { peopleCalls } from '../../../src/ui/chat/call/people-call.ts';
-import { AUDIO_MAX_BPS, PeopleAudio, RETRIES, tunedOpus } from '../../../src/ui/chat/call/people-audio.ts';
+import { AUDIO_MAX_BPS, CONNECT_MS, PeopleAudio, RETRIES, tunedOpus } from '../../../src/ui/chat/call/people-audio.ts';
 import { FakePeer, SDP } from '../../helpers/fake-rtc.ts';
 
 function rig(options: { mic?: boolean; lost?: () => boolean } = {}) {
@@ -68,7 +69,7 @@ test('the smaller id offers with its microphone and the capped SDP; the answer c
   assert.deepEqual([b.peers[0].remote[0].type, b.sent.at(-1)?.[1].op], ['offer', 'answer']);
 });
 
-test('a hello makes the smaller offer anew; a peer gone from the list is closed with bye; a failed connection is offered again a few times', async () => {
+test('a hello makes the smaller offer anew; a peer gone from the list is closed with bye; a failed connection is offered again as long as the peer is there', async () => {
   const { audio, peers, sent, settle } = rig();
   audio.update('pc_a/device:pc', [{ id: 'pc_b/device:pc', name: 'Momo' }]);
   await settle();
@@ -81,7 +82,7 @@ test('a hello makes the smaller offer anew; a peer gone from the list is closed 
     current.onconnectionstatechange?.();
     await settle();
   }
-  assert.equal(peers.length, 2 + RETRIES, `offered again ${RETRIES} times, then it stops`);
+  assert.equal(peers.length, 2 + RETRIES + 2, 'offered again each time');
   audio.update('pc_a/device:pc', []);
   assert.deepEqual([peers.at(-1)!.closed, sent.at(-1)], [true, ['pc_b/device:pc', { op: 'bye' }]]);
 });
@@ -100,6 +101,97 @@ test('a connection that stood starts its tries over: a call with many short brea
     await settle();
     assert.equal(peers.length, 1 + round);
   }
+});
+
+/** A rig whose waits end when the test says so; `stands`: what is said about each link. */
+function watched(options: { relayed?: boolean; peer?: () => FakePeer } = {}) {
+  const peers: FakePeer[] = [];
+  const sent: Array<[string, CallSignal]> = [];
+  const stands: Array<[string, string | null]> = [];
+  const waits: Array<{ ms: number; end(): void }> = [];
+  const audio = new PeopleAudio({
+    peer: () => { const peer = options.peer?.() ?? new FakePeer(); peers.push(peer); return peer; },
+    mic: async () => ({ getAudioTracks: () => [], getTracks: () => [] }) as unknown as MediaStream,
+    play: () => undefined, send: async (to, data) => { sent.push([to, data]); return true; },
+    state: (id, stand) => { stands.push([id, stand]); }, relayed: () => options.relayed === true,
+    wait: (ms) => new Promise((end) => { waits.push({ ms, end }); }),
+  });
+  const settle = async () => { for (let round = 0; round < 10; round++) await new Promise<void>((resolve) => setTimeout(resolve, 0)); };
+  /** Ends every wait of `ms` that runs now. */
+  const pass = async (ms: number) => {
+    const due = waits.filter((one) => one.ms === ms);
+    waits.splice(0, waits.length, ...waits.filter((one) => one.ms !== ms));
+    for (const one of due) one.end();
+    await settle();
+  };
+  return { audio, peers, sent, stands, pass, settle };
+}
+
+test('how a link stands: being made, none came about, there again – and nothing more once the peer is gone', async () => {
+  const { audio, peers, stands, pass, settle } = watched();
+  audio.update(A, [{ id: B, name: 'Momo' }]);
+  await settle();
+  assert.deepEqual(stands, [[B, 'connecting']]);
+  await pass(CONNECT_MS);
+  assert.deepEqual(stands.slice(1), [[B, 'failed']], 'said after a while');
+  state(peers.at(-1)!, 'failed');
+  await pass(1_000);
+  assert.ok(peers.length > 1, 'offered again');
+  assert.deepEqual(stands.slice(2), [], 'the next try is no news');
+  state(peers.at(-1)!, 'connected');
+  state(peers.at(-1)!, 'disconnected');
+  state(peers.at(-1)!, 'connected');
+  assert.deepEqual(stands.slice(2), [[B, 'connected'], [B, 'connecting'], [B, 'connected']]);
+  await pass(CONNECT_MS);
+  assert.equal(stands.length, 5, 'a link that stands is not watched');
+  audio.update(A, []);
+  await pass(CONNECT_MS);
+  assert.deepEqual(stands.slice(5), [[B, null]]);
+  audio.close();
+});
+
+test('a peer that never answers is greeted again until it does', async () => {
+  const { audio, sent, stands, pass, settle } = watched();
+  audio.update(B, [{ id: A, name: 'Dominik' }]);
+  await settle();
+  await pass(CONNECT_MS);
+  await pass(CONNECT_MS);
+  assert.deepEqual(sent, Array.from({ length: 3 }, () => [A, { op: 'hello' }]));
+  assert.deepEqual(stands, [[A, 'connecting'], [A, 'failed']]);
+  audio.receive(A, { op: 'bye' });
+  await pass(CONNECT_MS);
+  assert.deepEqual([sent.length, stands.at(-1)], [3, [A, null]], 'it left');
+  audio.close();
+});
+
+test('with a relay the offer waits for the relay\'s candidate, and goes out without it in the end', async () => {
+  const RELAY = 'a=candidate:9 1 udp 1 10.0.0.9 49000 typ relay raddr 0.0.0.0 rport 0';
+  const slow = () => Object.assign(new FakePeer(), { iceGatheringState: 'gathering' });
+  const { audio, peers, sent, pass, settle } = watched({ relayed: true, peer: slow });
+  audio.update(A, [{ id: B, name: 'Momo' }]);
+  await settle();
+  await pass(1_500);
+  await pass(250);
+  assert.equal(sent.length, 0, 'the relay has not answered yet');
+  peers[0].localDescription!.sdp += `\r\n${RELAY}\r\n`;
+  await pass(250);
+  assert.match((sent[0][1] as { sdp: string }).sdp, /typ relay/);
+  audio.close();
+
+  const none = watched({ relayed: true, peer: slow });
+  none.audio.update(A, [{ id: B, name: 'Momo' }]);
+  await none.settle();
+  await none.pass(1_500);
+  for (let step = 0; step < 14; step++) await none.pass(250);
+  assert.equal(none.sent[0]?.[1].op, 'offer');
+  none.audio.close();
+
+  const direct = watched({ peer: slow });
+  direct.audio.update(A, [{ id: B, name: 'Momo' }]);
+  await direct.settle();
+  await direct.pass(1_500);
+  assert.equal(direct.sent[0]?.[1].op, 'offer', 'nothing to wait for without a relay');
+  direct.audio.close();
 });
 
 test('a signal that did not go out is sent again, a few times, and no longer once the peer is gone', async () => {

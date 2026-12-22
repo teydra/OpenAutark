@@ -13,7 +13,7 @@ import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import { FIRST_FOLDER } from '../../shared/model/companies.ts';
 import { addAppNote } from '../agents/app-notes.ts';
 import { relieveMemory } from '../agents/memory-relief.ts';
-import { criticalMemory, RunawayGuard } from '../agents/runaway.ts';
+import { criticalMemory, RunawayGuard, spentMemory } from '../agents/runaway.ts';
 import { MEMORY_FOLDER, PcMemory } from '../system/pc-memory.ts';
 import { listProcesses, usageOf } from '../system/pc-usage.ts';
 import { shellCommands } from '../system/shell-job.ts';
@@ -25,6 +25,7 @@ export function createPcMemory(s: RuntimeServices, deps: { readings: MemoryReadi
     now: () => Date.now(),
     runtime: process.pid,
     critical: () => criticalMemory(readings),
+    spent: () => spentMemory(readings),
     leases: () => supervisor.leases(),
     shells: shellCommands,
     runs: () => s.dispatcher.activity(),
@@ -41,6 +42,7 @@ export function createPcMemory(s: RuntimeServices, deps: { readings: MemoryReadi
     total: totalmem(),
     relieve: () => relieveMemory(s),
     inUse: () => readings.inUse(),
+    critical: () => criticalMemory(readings),
     measure: async (runtimes) => { const list = await listProcesses(); return list && usageOf(list, runtimes); },
     onHeavy: (heavy, budget) => void guard.saw(heavy, budget).catch((error: unknown) => s.log.warn('a heavy command could not be handled', { error: String(error) })),
   });
