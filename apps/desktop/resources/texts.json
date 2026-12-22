@@ -561,8 +561,8 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 3,
-   "sha256": "a65f5578284c076250414c50a0900db8220f31c4c20fae8f6efd8001f435ecc6",
+   "v": 4,
+   "sha256": "36966a04284b6c8afc23e83548973391c5c1d2dd97efbec4014c5151eff5a99a",
    "minApp": "0.3.76",
    "uses": [
     "knowledge.open",
