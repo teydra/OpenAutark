@@ -181,11 +181,12 @@ final class NativePort {
     /** How long a shared screen outlives its call's voice or link (main thread), and what happens then. */
     private final ShareWait shareWait;
     private final Runnable shareEnds;
-    private final Runnable phonePc = this::sendPhonePc, agents = this::sendAgents;
     /** The bubble's state to the page ('bubble.state'). */
     private final BubblePull.State bubble = (available, out) -> {
         try { send(new JSONObject().put("t", "bubble.state").put("available", available).put("out", out)); } catch (JSONException ignored) { /* never for booleans */ }
     };
+    /** The phone's own switch for agents and its row for running them, to the page. */
+    private final Runnable phonePc = this::sendPhonePc, agents = this::sendAgents;
 
     NativePort(Activity activity, Supplier<String> origin, Supplier<PhoneConnection> connection, Listener listener) {
         this.activity = activity;
