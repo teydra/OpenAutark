@@ -27,7 +27,14 @@
 
 /* ---------------------------------------------------------------- frame */
 .app { position: relative; display: grid; grid-template-rows: minmax(0, 1fr); height: 100%; background: var(--chrome); }
-.shell { display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); min-height: 0; }
+.shell { position: relative; display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); min-height: 0; }
+/* With window controls on the left (macOS) the rail's corner button stands beside them, over the first zone's header. Drag
+   regions add up in document order, whatever z-index says: that later header swallowed the button's clicks, drags and
+   hover (1.1.30). This hole comes after the frame and hands the button's place back to it. */
+.shell::after {
+  content: ''; position: absolute; pointer-events: none; app-region: no-drag;
+  top: calc((var(--header-h) - 44px) / 2); left: calc(var(--caption-left) + (var(--rail-w) - 44px) / 2); width: 44px; height: 44px;
+}
 
 .shell > .app-frame {
   /* The sidebar keeps the chat ≥ 340 px beside an open global pane. An open chat panel reserves

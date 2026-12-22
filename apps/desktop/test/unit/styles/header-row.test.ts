@@ -216,3 +216,9 @@ test('caption space follows either edge of the measured overlay; ordinary browse
   assert.match(mac, /--caption-right-fallback:\s*0px/);
   assert.doesNotMatch(mac, /--caption-(?:left|reserve):/, 'macOS uses the same geometry with different fallback edges');
 });
+
+test('the rail\'s corner button is cut out of the area that moves the window, after the header that lies over it on a Mac (1.1.30)', () => {
+  const hole = rule(css('shell.css'), '.shell::after');
+  for (const line of ['app-region: no-drag', 'position: absolute', 'pointer-events: none', 'left: calc(var(--caption-left)', 'width: 44px', 'height: 44px']) assert.ok(hole.includes(line), line);
+  assert.match(rule(css('shell.css'), '.shell'), /position: relative/);
+});
