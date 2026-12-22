@@ -24,8 +24,11 @@ import { failure } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { NoWay, tryWays, type Way } from '../../flow/ways.ts';
 import { matchedWords, queryWords } from '../../library/rank.ts';
+import { decodeEntities } from '../../apps/mail/mime-text.ts';
 import { defineTool } from './util.ts';
 import { readUpTo } from '../../../shared/bytes.ts';
+
+export { decodeEntities };
 
 export type SearchFetch = (url: string, init: { signal: AbortSignal; headers: Record<string, string>; redirect: 'follow'; method?: 'GET' | 'POST'; body?: string }) => Promise<Response>;
 
@@ -45,17 +48,6 @@ const CHALLENGE = /anomaly-modal|bots use duckduckgo|captcha|challenge-form/i;
 const PROVIDER_NAMES: Record<ProviderKind | 'duckduckgo' | 'bing' | 'seznam', string> = { brave: 'Brave Search', tavily: 'Tavily', keenable: 'Keenable', searxng: 'SearXNG', duckduckgo: 'DuckDuckGo', bing: 'Bing', seznam: 'Seznam' };
 /** The search page named when every source failed (web.fetch or browser.open reads it). */
 export const searchPage = (query: string): string => `https://www.bing.com/search?q=${encodeURIComponent(query)}`;
-
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-export function decodeEntities(value: string): string {
-  return value.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, code: string) => {
-    if (code[0] === '#') {
-      const point = code[1]?.toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
-      return Number.isFinite(point) && point > 0 && point < 0x110000 ? String.fromCodePoint(point) : ' ';
-    }
-    return ENTITIES[code.toLowerCase()] ?? match;
-  });
-}
 
 /** Markup's tags → a space: a tag starts with a letter, "/", "!" or "?" – "<" before a space or digit is a comparison and stays. */
 export const stripTags = (html: string): string => html.replace(/<[/!?]?[a-z][^<>]*>|<[!?][^<>]*>/gi, ' ');

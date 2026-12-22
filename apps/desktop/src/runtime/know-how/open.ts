@@ -44,7 +44,7 @@ export async function openPage(ctx: ToolContext, doFetch: FetchFn, address: stri
   const at = Math.min(Math.max(1, part), parts.length);
   return [
     externalMarker({ kind: 'page', site: siteOfUrl(address) || url.hostname }),
-    `# ${stripInvisible(found.title).text.replace(/\s+/g, ' ').trim() || address}\n${address}`,
+    text.startsWith('# ') ? address : `# ${stripInvisible(found.title).text.replace(/\s+/g, ' ').trim()}\n${address}`,
     ...(removed ? ['Hidden characters were removed from it.'] : []),
     parts[at - 1].trim(),
     ...(parts.length > 1 ? [`(page ${at} of ${parts.length})`] : []),

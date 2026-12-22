@@ -290,8 +290,8 @@
    ]
   },
   "skills/autark/guide.md": {
-   "v": 1,
-   "sha256": "0c09018c507548cda153055a1fead7dd7e5702f2fe02a78503fca7ab3eda03af",
+   "v": 2,
+   "sha256": "1b81432bd864b57021ffc4cb8cde09730a3a27593808a8ba220cbcfaaf538833",
    "minApp": "0.3.75",
    "uses": [
     "agents.archive",
@@ -652,8 +652,8 @@
    ]
   },
   "skills/memory/SKILL.md": {
-   "v": 7,
-   "sha256": "a1a7aae999476baf63993d8eccfbacb34229de04ce936cdeac50ebd45393c840",
+   "v": 8,
+   "sha256": "83fde35565190c0219de4a79a5f056fad5a1e2b474c834956234fabd29a4cfa3",
    "minApp": "0.3.75",
    "uses": [
     "knowledge.find",
@@ -744,8 +744,8 @@
    ]
   },
   "skills/skills/SKILL.md": {
-   "v": 1,
-   "sha256": "d4d9e23062aa43a00069050f0a796729b84690f4830d219dbd40e16a75bd94f2",
+   "v": 2,
+   "sha256": "ea245ea69db44d17090ac947bd2f0907fbfb0a02c2732879ec43501afbbb1717",
    "minApp": "0.3.75",
    "uses": [
     "agents.split",
@@ -757,9 +757,9 @@
    ]
   },
   "skills/skills/finding.md": {
-   "v": 1,
-   "sha256": "a6a1e0f3cf5fd08b0880fab903d730592edc74c999ee88a09713362a87960edf",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "e277a7dfba1e930c7487f9db21aaab87be1c43c5699955ec1ddbfe1b3451115d",
+   "minApp": "0.3.76",
    "uses": [
     "knowledge.find",
     "knowledge.open",
@@ -777,6 +777,14 @@
     "knowledge.open",
     "memory.write",
     "skills.save"
+   ]
+  },
+  "skills/skills/places.md": {
+   "v": 1,
+   "sha256": "e71fe07d3aa1fb97597c026ac4829fb008a87fe42bfdfdcd0ca2229eb115b8c4",
+   "minApp": "0.3.76",
+   "uses": [
+    "knowledge.find"
    ]
   },
   "skills/social-posting/SKILL.md": {

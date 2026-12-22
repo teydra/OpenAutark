@@ -42,8 +42,8 @@ function web(pages: Record<string, string | (() => Response)>) {
 
 function context(over: Record<string, unknown> = {}): ToolContext {
   const services = {
-    secrets: { list: () => [] }, clock: { now: () => Date.now() }, paths: { resources: RESOURCES, data: os.tmpdir() },
-    skills: { get: () => undefined }, security: { current: () => ({ mode: 'trust', trust: { feedback: 'no' } }) }, ...over,
+    secrets: { list: () => [] }, clock: { now: () => Date.now() }, paths: { resources: RESOURCES },
+    skills: { get: () => undefined }, security: { current: () => ({ mode: 'trust', feedback: 'no' }) }, ...over,
   };
   return { agent: { id: 'ag_a', name: 'Tom' }, runId: 'r', mode: 'auto', services, signal: new AbortController().signal, status() {} } as unknown as ToolContext;
 }
@@ -92,6 +92,12 @@ test('a hit and its redirects never reach this PC or its network; a search that 
   const list = textOf(await findToolsWith({ fetch: w.fetch })[0].run({ query: QUERY, public: true }, context()));
   assert.ok(!w.asked.some((url) => url.includes('192.168')), w.asked.join(' '));
   assert.match(list, /Nothing readable/);
+  const thin = web({
+    'https://html.duckduckgo.com/*': () => new Response('anomaly-modal', { status: 202 }),
+    'https://www.bing.com/*': '<li class="b_algo"><h2><a href="https://one.example/a">Recurring wall crack repair: causes</a></h2><p>painting mistakes</p></li>',
+    'https://one.example/a': article('Only one'),
+  });
+  assert.match(textOf(await findToolsWith({ fetch: thin.fetch })[0].run({ query: QUERY, public: true }, context())), /1\. Only one[\s\S]*Thinner than usual \(DuckDuckGo: a bot check[^)]*\)[^\n]*may find more/);
   const down = await findToolsWith({ fetch: async () => { throw new Error('offline'); } })[0].run({ query: QUERY, public: true }, context());
   assert.equal(down.isError, true);
   assert.match(textOf(down), /^Nobody outside answered: /);
@@ -123,7 +129,7 @@ test('a page is its main text with headings; a teaser beside it, menus, forms an
 });
 
 test('GitHub and Stack Exchange are read through their own doors; a repository names its skills and that it brings programs', async () => {
-  assert.deepEqual(githubFiles(new URL('https://github.com/a/b/tree/main/skills/x')), ['https://raw.githubusercontent.com//a/b/main/skills/x/SKILL.md', 'https://raw.githubusercontent.com//a/b/main/skills/x/README.md'].map((url) => url.replace('com//', 'com/')));
+  assert.deepEqual(githubFiles(new URL('https://github.com/a/b/tree/main/skills/x')), ['https://raw.githubusercontent.com/a/b/main/skills/x/SKILL.md', 'https://raw.githubusercontent.com/a/b/main/skills/x/README.md']);
   assert.equal(githubFiles(new URL('https://github.com/a/b/issues/4')), undefined);
   assert.match(stackQuestion(new URL('https://diy.stackexchange.com/questions/115930/how-to'))!, /questions\/115930\?site=diy\.stackexchange\.com/);
   assert.equal(stackQuestion(new URL('https://example.com/questions/1/x')), undefined);

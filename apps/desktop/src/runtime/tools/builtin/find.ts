@@ -56,7 +56,7 @@ const findTool = (doFetch: FetchFn): ToolDef => defineTool<{ query?: string; lim
   inputSchema: {
     type: 'object',
     properties: {
-      query: { type: 'string', minLength: 1, maxLength: 1000, description: "The words of the job or the thing, as I would say them. With public: the craft in its own practitioners' words, then what I want of it (mistakes, checklist, how professionals do it), in the language where most of them write; the country's own where law, tax or custom decide." },
+      query: { type: 'string', minLength: 1, maxLength: 1000, description: "The words of the job or the thing, as I would say them. With public: the craft in its own practitioners' words, a colon, then what I want of it, e.g. 'bathroom renovation quote: structure, mistakes that lose the job'. In the language where most of them write; the country's own where law, tax or custom decide." },
       public: { type: 'boolean', description: 'true: how the best outside do it, in place of my own knowledge.' },
       limit: { type: 'integer', minimum: 1, maximum: MAX_LIMIT },
     },

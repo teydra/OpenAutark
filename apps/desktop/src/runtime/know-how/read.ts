@@ -29,7 +29,7 @@ export function githubFiles(url: URL): string[] | undefined {
   if (!/^(www\.)?github\.com$/.test(url.hostname)) return undefined;
   const [owner, repo, kind, ref, ...rest] = url.pathname.split('/').filter(Boolean);
   if (!owner || !repo) return undefined;
-  const at = (path: readonly string[]): string => [GITHUB_RAW, owner, repo, ...path].join('/');
+  const at = (path: readonly string[]): string => `${GITHUB_RAW}${[owner, repo, ...path].join('/')}`;
   if (!kind) return ['SKILL.md', 'README.md'].map((file) => at(['HEAD', file]));
   if (!ref) return undefined;
   if (kind === 'blob' || kind === 'raw') return [at([ref, ...rest])];
