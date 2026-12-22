@@ -101,6 +101,7 @@ public final class WakeEarTest {
         lateStop();
         stoppedMeanwhile();
         goesAway();
+        fallsSilent();
         System.out.println("WakeEarTest: " + assertions + " assertions passed");
     }
 
@@ -219,6 +220,39 @@ public final class WakeEarTest {
         await(back, "a stop inside the callback comes back");
         for (int i = 0; i < 200 && phone.openNow() > 0; i++) sleep(5);
         check(phone.openNow() == 0, "and the recorder goes");
+    }
+
+    /** The emulator's Android 16 (run 51156563294) and a phone whose microphone is switched off in the quick settings: it was heard,
+     *  then only zeros came, for minutes, and the notice said "Listening". */
+    private static void fallsSilent() {
+        MicSource.Sink[] to = { null };
+        MicSource mic = new MicSource() {
+            @Override public boolean start(Sink sink, Runnable lost) { to[0] = sink; return true; }
+            @Override public void stop() { }
+            @Override public String why() { return null; }
+            @Override public String name() { return null; }
+        };
+        WakeEar ear = new WakeEar(mic, (block, count) -> false, LiveMic.BLOCK);
+        ear.start(() -> { }, () -> { });
+        short[] silence = new short[LiveMic.BLOCK], quiet = new short[LiveMic.BLOCK];
+        quiet[LiveMic.BLOCK - 1] = -1;
+        int blocks = WakeEar.MUTE / LiveMic.BLOCK;
+        check(!ear.sounds() && !ear.mute(), "just opened: nothing known yet");
+        to[0].heard(quiet, LiveMic.BLOCK);
+        check(ear.sounds() && !ear.mute(), "it hears");
+        for (int i = 0; i < blocks; i++) to[0].heard(silence, LiveMic.BLOCK);
+        check(ear.sounds() && !ear.mute() && ear.why() == null, "not yet half a minute of zeros");
+        to[0].heard(quiet, LiveMic.BLOCK);
+        for (int i = 0; i < blocks; i++) to[0].heard(silence, LiveMic.BLOCK);
+        check(ear.sounds() && !ear.mute(), "the quietest room is never all zeros: it counts anew");
+        to[0].heard(silence, LiveMic.BLOCK);
+        check(ear.mute() && !ear.sounds() && "fell silent".equals(ear.why()), "half a minute of zeros: open, and deaf");
+        to[0].heard(quiet, LiveMic.BLOCK);
+        check(!ear.mute() && ear.sounds() && ear.why() == null, "sound again: it hears");
+        for (int i = 0; i <= blocks; i++) to[0].heard(silence, LiveMic.BLOCK);
+        ear.stop();
+        ear.start(() -> { }, () -> { });
+        check(!ear.mute() && !ear.sounds(), "a new start knows nothing of the old one");
     }
 
     private static void goesAway() throws Exception {

@@ -3260,13 +3260,18 @@ final class TodoButton {
         if (micWatch.call(audio != null && audio.getMode() != AudioManager.MODE_NORMAL)) wakePace.free(); // a call is over: the microphone is there again
         WakeWhen state = WakeWhen.now(on, Mic.allowed(service), pc != null, dark, darkToo, reached, micBusy());
         // the switch off, a new screen-on or Autark coming to the front start the pause anew: it tries at once
+        if (wakeSeenDark && !dark) wakePace.free();
+        wakeSeenDark = dark;
+        boolean mute = wake != null && !wakeTake && wake.mute();
+        if (mute && !micWatch.others()) wakeLost(wake); // open and deaf, and nobody else has the sound
         boolean may = wakePace.may(SystemClock.elapsedRealtime(), on, state.may(), appFront);
         if (!state.may()) stopWake();
         else if (!wakeTake) { // else its microphone waits for the panel, at most WAKE_MS
             if (state == WakeWhen.BUSY) stopWake();
             else if (wake == null && may) listen();
         }
-        wakeNow(state.heard(wake != null), dark);
+        if (wake != null && wake.sounds()) wakeDeaf = false;
+        wakeNow(mute && wake != null ? WakeWhen.BUSY : state.heard(wake != null && !wakeDeaf), dark);
         if (wakePace.awake(SystemClock.elapsedRealtime(), reached) && on && darkToo && pc != null) stayAwake();
         if (on || summoned && root != null) main.postDelayed(wakeCheck, Hotword.CHECK_MS);
     }
@@ -3302,6 +3307,8 @@ final class TodoButton {
     }
 
     private PowerManager.WakeLock wakeAwake;
+    private boolean wakeSeenDark; // at the last look
+    private boolean wakeDeaf; // its microphone went: the notice says "Listening" again only once a new one gives sound
     private boolean wakeDark; // the running listener was started for the locked phone (its limit is another: Hotword.listener)
 
     private void listen() {
@@ -3320,6 +3327,7 @@ final class TodoButton {
      *  not go on and off. */
     private void wakeLost(WakeWord listener) {
         String why = listener.why();
+        wakeDeaf = true;
         stopWake();
         long pause = wakePace.lost(SystemClock.elapsedRealtime());
         android.util.Log.w("autark", "Hey Autark: the microphone " + (why != null ? why : "went") + " (service holds microphone: " + KeepAlive.micTypeHeld()

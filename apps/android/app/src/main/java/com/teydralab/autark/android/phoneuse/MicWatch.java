@@ -31,6 +31,9 @@ final class MicWatch {
         return ended;
     }
 
+    /** Another app or the page records now: Android gives a listener digital silence meanwhile, and the sound back after it. */
+    boolean others() { return !known.isEmpty(); }
+
     /** Each look: whether a phone or internet call goes on; true when it just ended. */
     boolean call(boolean on) {
         boolean ended = talking && !on;
