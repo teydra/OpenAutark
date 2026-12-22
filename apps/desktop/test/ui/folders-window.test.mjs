@@ -75,8 +75,10 @@ test('Settings › Devices: a synced folder at a glance – up to date, offline,
   const mine = (await rpc.call('remote.state')).self;
   const laptopId = (await laptop.client.call('remote.state')).self.deviceId;
   await connectYes(laptop.client, mine.myId);
-  const [incoming] = await until(() => rpc.call('remote.state').then((state) => state.incoming), (list) => list.length === 1, 'the request');
-  await rpc.call('remote.decide', { id: incoming.id, accept: true });
+  await until(() => rpc.call('remote.state').then((state) => state.incoming), (list) => list.length === 1, 'the request');
+  await page.evaluate(() => { location.hash = '#/settings/devices'; }); // only the person's own screen may say yes
+  await page.getByRole('button', { name: 'Accept…' }).click({ timeout: 15_000 });
+  await page.locator('.remote-accept').getByRole('button', { name: 'Accept', exact: true }).click({ timeout: 15_000 });
   const linked = (client, id, what) => until(() => client.call('devices.list').then((list) => list.find((device) => device.id === id)), (device) => device?.status === 'online' && device.n !== undefined, what, 90_000);
   const laptopThere = await linked(rpc, laptopId, 'Laptop to be online');
   await linked(laptop.client, mine.deviceId, 'this device to be online for Laptop');
