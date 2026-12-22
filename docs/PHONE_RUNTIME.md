@@ -55,9 +55,18 @@ Autark app (its own process, foreground service PhonePcService)
 
 ## The switch: this phone as one of your PCs
 
-**What the person sees.** In Settings › Devices stands "This phone as a PC", off. Turning it on says how much the phone fetches and keeps
+**One place for agents on this phone.** On the phone, Settings › Devices begins with "Agents on this phone". Its first row, "Agents may
+work on this phone", decides for the whole phone; beneath it stand "Use its screen and apps", the shared files and "Run agents on this
+phone", the switch this page is about. Off on top ends all of them on the phone itself, also when the PC is off, unreachable or older and
+still believes it is allowed: `AgentsRule` says what holds, `AgentsHere` keeps the person's word, and `UseLink` asks it before every
+step. What was on beneath comes back when the top one goes on again. Every PC the phone is paired with hears of it (`phoneUse.agents`)
+and shows it in its own list as the phone's switch, without a second one. Until the person taps it, everything stands as before the
+update. Only the website's full version has this place; Lite and Play show none of its rows. What it cannot do: refuse a PC that holds
+the phone over a debugging cable. There the PC refuses, once it has heard of the switch.
+
+**What the person sees.** "Run agents on this phone" is off. Turning it on says how much the phone fetches and keeps
 and asks; then the row shows each step, and in the end "On as … (Linux)". The phone's PC is a device of its own beside the phone, with
-shell, files and git, without a screen and without a browser. While it is on Android shows a notice with Stop. Off stops the runtime and
+shell, files and git, without a screen and without a browser. While it is on Android shows a notice, "Agents on this phone", with Stop. Off stops the runtime and
 keeps everything; on again needs no download and no code. "Remove" in the row's menu says goodbye to the company, then takes the Linux,
 the company's keys and the agents' files off the phone. "Licences" in the same menu opens the notices that lie in the APK.
 
@@ -293,6 +302,10 @@ anywhere else in the Linux.
   the switch goes on, the phone's PC joins, and an agent of the PC writes a file there, commits it and reads it back. Then the PC goes
   off, an agent on the phone works on there and on the phone's screen, the PC comes back, the switch goes off and on, the app is
   killed, the network goes, the phone restarts, and the PC is removed;
+- on Android 16, the switch on top (`switch.mjs`): an agent of the PC looks at the phone's screen while the switch is tapped on the
+  phone's page. Off refuses the look on the phone although the PC was made to allow it, on lets it through, and both survive the app's
+  end. With `--before` (an app without the switch), `--runtime-before` (an older PC) and `--without` (Lite, Play) it also shows
+  the update, the older PC and that those versions have none of it; the workflow runs it without these three;
 - runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
   installation, healed, rebuilt around people's work, removed, and set up on a disk that fills up on the way – and then the same turn in it.
 
