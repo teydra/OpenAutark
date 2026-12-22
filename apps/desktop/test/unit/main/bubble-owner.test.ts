@@ -2,7 +2,7 @@
 // is the same for every company of one person and product and different for another person or a development run; on
 // macOS it is a file in the person's Library, elsewhere (but Windows and Linux) there is none; of several companies
 // starting at once exactly one holds it; when the holder lets go (a normal quit) or its process is killed (a crash) the
-// next one waiting takes it over, one at a time; a waiter that quits never takes it; a holder whose bubble fails to open
+// next one waiting takes it over, one at a time; a click there brings it over at once; a waiter that quits never takes it; a holder whose bubble fails to open
 // lets the lock go to a waiting company. Real locks on a test-only address (a named pipe on Windows, an abstract socket
 // on Linux, an flock on a file in a fresh temp folder on macOS) and real child processes for the abrupt end – nothing
 // touches the address of a running company or the person's own Library. macOS alone: the flock is one another program
@@ -13,7 +13,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -155,16 +155,17 @@ test('the bubble fails to open: the lock goes to a waiting company, and the fail
   }
 });
 
-test('a click in a waiting company takes the bubble over (CEO 15.12.2026: the icon in every company); and back again', { skip: mac ? 'macOS flock: no hand-over' : noLock }, async () => {
+test('a click in a waiting company takes the bubble over (CEO 15.12.2026: the icon in every company); and back again', { skip: noLock }, async () => {
   const address = testAddress();
   const own = { a: 0, b: 0 }, lost = { a: 0, b: 0 };
-  const make = (who: 'a' | 'b') => holdBubbleLock({ address, log: () => undefined, retryMs: 400, onOwn: () => { own[who]++; }, onLose: () => { lost[who]++; } });
+  const make = (who: 'a' | 'b') => holdBubbleLock({ address, log: () => undefined, retryMs: 400, pollMs: POLL, onOwn: () => { own[who]++; }, onLose: () => { lost[who]++; } });
   const a = make('a');
   await until(() => a.owned, 5000, 'a first');
   const b = make('b');
   try {
     await pause(300);
     assert.equal(b.owned, false, 'b waits');
+    assert.deepEqual([a.held, b.held], [false, true], 'b knows that another company has it');
     assert.equal(a.take(), false, 'the holder has nothing to take');
     assert.equal(b.take(), true);
     await until(() => b.owned, 5000, 'b taking it over');
@@ -172,6 +173,7 @@ test('a click in a waiting company takes the bubble over (CEO 15.12.2026: the ic
     assert.equal(lost.a, 1, 'a closed its bubble');
     await pause(1200); // a retries every 400 ms: it waits, it never takes it back by itself
     assert.equal(b.owned, true);
+    assert.deepEqual([a.held, b.held], [true, false]);
     assert.equal(own.a, 1);
     assert.equal(a.take(), true);
     await until(() => a.owned, 5000, 'a taking it back');
@@ -233,6 +235,30 @@ test('macOS: O_EXLOCK is XNU\'s 0x20, and the lock is a real flock another progr
   }
   assert.equal(probe(), 'free', 'dispose let it go');
   assert.equal(existsSync(address), true, 'the file stays: nothing is removed');
+});
+
+test('macOS: a holder that never answers (Autark before 0.3.76) keeps it, and the asker knows; once it goes the asker has it', { skip: notMac }, async () => {
+  const address = testAddress();
+  mkdirSync(path.dirname(address), { recursive: true });
+  const holder = openSync(address, constants.O_RDWR | constants.O_CREAT | constants.O_NONBLOCK | O_EXLOCK, 0o600);
+  const asker = lock(address);
+  let open = true;
+  try {
+    assert.equal(asker.take(), true);
+    await pause(900);
+    assert.deepEqual([asker.owned, asker.held], [false, true]);
+    assert.match(readFileSync(`${address}.ask`, 'utf8'), new RegExp(`^${process.pid} \\d+\\n$`), 'the request stands beside the lock');
+    assert.equal(statSync(`${address}.ask`).mode & 0o077, 0, 'the person\'s alone');
+    closeSync(holder);
+    open = false;
+    await until(() => asker.owned, 5000, 'the free lock');
+    assert.equal(asker.held, false);
+    await pause(1200);
+    assert.equal(asker.owned, true, 'its own old request is no request to it');
+  } finally {
+    asker.dispose();
+    if (open) closeSync(holder);
+  }
 });
 
 test('macOS: no child process inherits it – a killed holder\'s long-lived child does not keep the bubble', { skip: notMac }, async () => {

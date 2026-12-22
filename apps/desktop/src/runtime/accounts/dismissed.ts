@@ -89,6 +89,15 @@ export class DismissedLogins {
     this.kv.set(NS, KEY, [...this.local().filter((entry) => entry !== key), key].slice(-LOCAL_MAX), this.now());
   }
 
+  /**
+   * A removed account ("Add again" undoes it): the keys detection would adopt it by, and – unless another row keeps the login
+   * (no `login`) – whose login it is, not only its folder: another home of it is not offered as new; `everywhere`: on every PC.
+   */
+  addAccount(account: Account, login?: { who: () => string | undefined; everywhere: boolean }): void {
+    for (const key of dismissalKeys(account)) this.add(key);
+    if (login && account.auth === 'cli' && account.email) this.add(whoseKey(account.provider, account.email, login.who()), login.everywhere);
+  }
+
   /** True when the key was dismissed (and is not any more) – on this PC and, for a "Not here", on every PC of the company. */
   delete(key: string): boolean {
     const local = this.local();

@@ -1,5 +1,5 @@
-// Electron window check of B-091's sign-in sheet (settings/SignInSheet.tsx + away-sign-in.ts, mounted by the model
-// setup in Settings › Models; it shows in the window's one fixed panel area): a plan sign-in started from the phone returns Codex's one-time code (`code`) or Claude
+// Electron window check of B-091's sign-in sheet (settings/SignInSheet.tsx + away-sign-in.ts, mounted once by the
+// shell; opened here from Settings › Models, it shows in the window's one fixed panel area): a plan sign-in started from the phone returns Codex's one-time code (`code`) or Claude
 // Code's `paste`, and the sheet shows it – Codex: the code large and one button "Copy code and sign in" (copies the code,
 // opens the page); Claude Code: "Open sign-in", the field "Code from the page" and Done; a code that did not work shows
 // "That code did not work – open sign-in again." in the footer's reserved line without moving anything (expectStable),

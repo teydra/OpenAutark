@@ -2,7 +2,7 @@
 // sign-in it starts opens its page as a tab in the PC's own pane – and the phone-use handlers (phoneUse.attach /
 // only for the device itself, its PCs list); identity-sync P8: a step is a call on the phone's own link, never an event.
 // B-091: a Codex/Claude Code sign-in the phone starts is "away" (finished on the phone, nothing opens on the PC) and
-// accounts.loginCode hands the Claude page's code on.
+// accounts.loginCode hands the Claude page's code on. 2.1.110: accounts.loginReturn hands the page's own answer on.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -95,7 +95,7 @@ test('B-091: the phone\'s Codex/Claude Code sign-in is away – finished on the 
   await call('accounts.add', { provider: 'claude' }, OWNER);
   await call('accounts.add', { provider: 'claude' }, { kind: 'owner', agentId: 'agt_1' });
   assert.deepEqual(asked, [
-    ['login', 'acc_1', { page: true, away: true, fresh: true }], ['add', { provider: 'claude', label: undefined, apiKey: undefined, baseUrl: undefined }, { away: true, fresh: true }],
+    ['login', 'acc_1', { page: true, away: true, fresh: true, device: PHONE.deviceId }], ['add', { provider: 'claude', label: undefined, apiKey: undefined, baseUrl: undefined }, { away: true, fresh: true, device: PHONE.deviceId }],
     ['login', 'acc_1', { page: true, away: false, fresh: true }], ['add', { provider: 'claude', label: undefined, apiKey: undefined, baseUrl: undefined }, { away: false, fresh: true }],
     ['add', { provider: 'claude', label: undefined, apiKey: undefined, baseUrl: undefined }, { away: false, as: 'agt_1' }],
   ], 'the PC window signs in at the PC; the person\'s add starts a fresh sign-in, an agent\'s never ends theirs (Stanislaus 20.12.2026)');
@@ -107,6 +107,36 @@ test('B-091: the phone\'s Codex/Claude Code sign-in is away – finished on the 
     await rejects(call('accounts.loginCode', params, PHONE), 'bad_request');
   }
   assert.equal(codes.length, 1);
+});
+
+test('2.1.110: a phone app that can take the page\'s answer asks with returns, hands it over with loginReturn and finds its own sign-in again', async () => {
+  const PAGE = 'https://claude.com/cai/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A40123%2Fcallback&state=s';
+  const asked: unknown[] = [];
+  const answers: unknown[][] = [];
+  const { call, opened, warnings } = setup({
+    login: async (_id: string, options: unknown) => { asked.push(options); return { started: true, url: PAGE, returns: true }; },
+    add: async (_input: unknown, options: unknown) => { asked.push(options); return { id: 'acc_2', signInUrl: PAGE, returns: true }; },
+    loginReturn: async (...args: unknown[]) => { answers.push(args); return { ok: true }; },
+    pendingLogin: (device: string) => (device === PHONE.deviceId ? { id: 'acc_1', url: PAGE, returns: true } : undefined),
+  });
+  assert.equal((await call('accounts.login', { id: 'acc_1', returns: true }, PHONE)).returns, true);
+  assert.equal((await call('accounts.add', { provider: 'claude', returns: true }, PHONE)).returns, true);
+  assert.deepEqual(opened, [], 'nothing opens in the PC\'s pane');
+  await call('accounts.login', { id: 'acc_1', returns: true }, OWNER);
+  const phone = { away: true, fresh: true, returns: true, device: PHONE.deviceId };
+  assert.deepEqual(asked, [{ page: true, ...phone }, phone, { page: true, away: false, fresh: true }], 'the PC\'s own window opens the page beside the CLI: nothing to hand back');
+
+  assert.deepEqual(await call('accounts.loginReturn', { id: 'acc_1', query: 'code=a%23b&state=s' }, PHONE), { ok: true });
+  assert.deepEqual(answers, [['acc_1', 'code=a%23b&state=s']]);
+  await rejects(call('accounts.loginReturn', { id: 'acc_1', query: 'code=a&state=s' }, LAN), 'forbidden');
+  for (const params of [{ id: 'acc_1', query: '' }, { id: 'acc_1', query: 'a\nb' }, { id: 'acc_1', query: 'x'.repeat(8193) }, { id: 'acc_1', query: 'a', extra: 1 }]) await rejects(call('accounts.loginReturn', params, PHONE), 'bad_request');
+  assert.equal(answers.length, 1);
+  assert.deepEqual(warnings, [], 'nothing about it is logged');
+
+  assert.deepEqual(await call('accounts.pendingLogin', undefined, PHONE), { id: 'acc_1', url: PAGE, returns: true });
+  assert.equal(await call('accounts.pendingLogin', undefined, { ...PHONE, deviceId: 'dev_other0000001' } as ClientScope), null, 'another phone\'s is not shown');
+  assert.equal(await call('accounts.pendingLogin', undefined, OWNER), null);
+  await rejects(call('accounts.pendingLogin', undefined, LAN), 'forbidden');
 });
 
 test('phoneUse.attach: only the device itself; it is reachable until its socket closes; the answer lists my PCs only', async () => {

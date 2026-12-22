@@ -83,7 +83,9 @@ export function bubbleHomeOf(value: unknown): BubbleHome | null {
   return at && Number.isFinite(at.x) && Number.isFinite(at.y) ? { x: at.x, y: at.y } : null;
 }
 /** What the rail icon needs: this PC has the floating bubble (first company only), and whether it is out on the screen. */
-export interface BubbleHandleState { available: boolean; out: boolean; wayland?: boolean /* no bubble on this session (Settings says so) */ }
+export interface BubbleHandleState { available: boolean; out: boolean; wayland?: boolean /* no bubble on this session (Settings says so) */; why?: BubbleWhy }
+/** Why the bubble does not come here: another company's Autark has it and did not answer, it did not open, or this disk takes no lock (then the first company alone has it). */
+export type BubbleWhy = 'other' | 'failed' | 'first';
 /** The global shortcut that opens or closes the floating bubble (Electron accelerator syntax; main registers it, the window lists it). */
 export const FLOAT_KEYS = 'CommandOrControl+Alt+N';
 

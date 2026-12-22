@@ -80,6 +80,8 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
     /// The page's document did not load: why, for the offline screen; nil when a page loaded.
     var onOffline: ((String?) -> Void)?
     private var mainFrameRefused = false
+    /// The page was handed its port (again): what the app still holds for it may go now.
+    var onHello: (() -> Void)?
     /// The page asked for "Forget this phone" through its address autark-app:forget.
     var onForgetAddress: (() -> Void)?
 
@@ -230,6 +232,7 @@ final class PageBridge: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMe
         if let status = lastStatus { post(status) }
         if let state = lastLinkState { post(state) }
         if let token = lastPushToken { post(token) }
+        onHello?()
     }
 
     /// A tapped notice's route ("/#/chat/<id>"): the page routes to its hash like the PC's worker does on a tap (wf.navigate); a route that
