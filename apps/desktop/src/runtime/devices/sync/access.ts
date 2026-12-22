@@ -6,10 +6,10 @@
 // member's device); the side pane a person's own PCs; plan readings and logins the PCs that share the plan; an agent's
 // home project and browser sign-ins only its homes (`beside`, one rule both ways). `taken`: what arrives from a member's
 // device is checked here like a line from their phone – their own lines, chats they started with company agents, their
-// tasks (employee.ts takenFrom) – and a user or device entry only when it is new or the sender renames itself (removals,
-// and what kinds/assigned.ts carries – whose a device is, roles, rights, managers – only from a CEO user; a member's device
-// is told whose a device is and the roles; a member's PC's security is a CEO's word after its first, kept against its
-// own later rows on a CEO's device).
+// tasks (employee.ts takenFrom) – and a user or device entry only when it is new or the sender changes its own name or its
+// switch "Agents may work on this device" (removals, and what kinds/assigned.ts carries – whose a device is, roles, rights,
+// managers – only from a CEO user; a member's device is told whose a device is and the roles; a member's PC's security is
+// a CEO's word after its first, kept against its own later rows on a CEO's device).
 // The person's perspective (people/perspective.ts: 'human' is the person there, the CEO is 'owner') is swapped on the way
 // to a member's device and back (employee.ts asPerson): every id is kept for ever, and in a row 'human' is the person of
 // the device that holds it. The users and devices lists are the one place in company terms on every device.
@@ -150,7 +150,7 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, he
 
 /**
  * §3.2 Authority for a user or device entry from a member's device: a new entry (Accept – a new user only as a member,
- * roles come from a CEO user), or the sender renaming itself.
+ * roles come from a CEO user), or the sender's own name and agents switch.
  */
 function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, heldBy: HeldBy): boolean {
   if (ceo(from.user)) return true;
@@ -159,14 +159,17 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
   const before = wire.k === 'users' ? numbers?.user(n) : numbers?.device(n);
   if (!before) return Boolean(wire.s) && (wire.k !== 'users' || wire.s!.role === 'member');
   if (wire.k !== 'devices' || n !== from.device.n || !wire.s) return false;
-  const { name: _name, user: _user, security, ...rest } = wire.s; // whose it is travels on its own (kinds/assigned.ts) and stays as it is here
-  const { name: _before, user: _owner, security: held, ...kept } = JSON.parse(JSON.stringify(before)) as State;
+  // Whose it is travels on its own (kinds/assigned.ts) and stays as it is here. Agents off (commOnly) is the switch of the
+  // person at that PC (comm-only.ts). A row refused for it would leave every CEO's PC without it, and that PC with a newer row
+  // of its own that no older word of a CEO on its security gets past (3.1.25).
+  const { name: _name, user: _user, commOnly: _off, security, ...rest } = wire.s;
+  const { name: _before, user: _owner, commOnly: _was, security: held, ...kept } = JSON.parse(JSON.stringify(before)) as State;
   // 2.1.83: a member's PC says its own security once, while its row holds none (security/pc-security.ts); after that it is
   // a CEO's word. Without it (a PC before 151) the row keeps what it holds (numbers/lists.ts put). Its own change of the
-  // row (a rename) can still carry an older security – made before the CEO's word reached it, yet later by logical time.
-  // A CEO user's device whose version here a CEO's device made takes it all the same: the devices kind keeps the CEO's
-  // security and sends the row back as this device's newer change (kinds/numbers.ts), so that PC ends on the CEO's word.
-  // Its version made by the member's PC itself (its first word) stays against it: a member never changes its own.
+  // row (a rename, its agents switch) can still carry an older security – made before the CEO's word reached it, yet later
+  // by logical time. A CEO user's device whose version here a CEO's device made takes it all the same: the devices kind
+  // keeps the CEO's security and sends the row back as this device's newer change (kinds/numbers.ts), so that PC ends on
+  // the CEO's word. Its version made by the member's PC itself (its first word) stays against it: a member never changes its own.
   const securityKept = security === undefined || held === undefined || sameSecurity(security, held) || (ceo(self.user) && madeByCeo(s, heldBy()));
   return securityKept && JSON.stringify(Object.entries(rest).sort()) === JSON.stringify(Object.entries(kept).sort());
 }
