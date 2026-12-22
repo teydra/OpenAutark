@@ -2,15 +2,19 @@ package com.teydralab.autark.android.phonepc;
 
 /**
  * The small Linux the phone's agents live in (docs/PHONE_RUNTIME.md): Alpine's minimal root file system, 4 MB, one per processor.
- * Owns: the pinned address, size and SHA-256 of each, the packages the agents need on top, and the fingerprint that says
- * whether an unpacked one is still the right one. Alpine's own package tool checks every package's signature with the keys in this
- * pinned base, so the hash here carries the whole chain.
+ * Owns: the pinned version, size and SHA-256 of each, the servers that have it, the packages the agents need on top, and the
+ * fingerprint that says whether an unpacked one is still the right one. Alpine's own package tool checks every package's signature
+ * with the keys in this pinned base, so the hash here carries the whole chain, whichever server a file came from.
  * Never: follows a "latest" address.
  */
 final class LinuxImage {
     static final String VERSION = "3.25.1";
     /** Node runs Autark's runtime; the rest is what agents reach for in a shell on any PC. */
     static final String[] PACKAGES = { "nodejs", "git", "bash", "ca-certificates", "curl", "ripgrep" };
+    /** Alpine's own, then three from its list of mirrors (dl-cdn.alpinelinux.org/alpine/MIRRORS.txt) that answer over https, which Android wants. */
+    static final String[] SERVERS = { "https://dl-cdn.alpinelinux.org/alpine", "https://mirrors.edge.kernel.org/alpine", "https://mirror.leaseweb.com/alpine", "https://ftp.halifax.rwth-aachen.de/alpine" };
+    /** Raised when LinuxHome fills an unpacked base differently, so phones build theirs again. */
+    private static final int LAYOUT = 1;
 
     final String arch;
     final long bytes;
@@ -30,11 +34,13 @@ final class LinuxImage {
         return null;
     }
 
-    String url() {
-        String branch = VERSION.substring(0, VERSION.lastIndexOf('.'));
-        return "https://dl-cdn.alpinelinux.org/alpine/v" + branch + "/releases/" + arch + "/alpine-minirootfs-" + VERSION + "-" + arch + ".tar.gz";
-    }
+    String url(String server) { return branch(server) + "/releases/" + arch + "/alpine-minirootfs-" + VERSION + "-" + arch + ".tar.gz"; }
 
-    /** Written once everything is in place; another base, package list or runtime makes a new one. */
-    String stamp(String runtimeSha256) { return VERSION + " " + arch + " " + String.join(",", PACKAGES) + " " + runtimeSha256; }
+    /** /etc/apk/repositories for that server. */
+    static String repositories(String server) { return branch(server) + "/main\n" + branch(server) + "/community\n"; }
+
+    private static String branch(String server) { return server + "/v" + VERSION.substring(0, VERSION.lastIndexOf('.')); }
+
+    /** Written once everything is in place; another base or package list makes a new one. */
+    String stamp() { return LAYOUT + " " + VERSION + " " + arch + " " + String.join(",", PACKAGES); }
 }

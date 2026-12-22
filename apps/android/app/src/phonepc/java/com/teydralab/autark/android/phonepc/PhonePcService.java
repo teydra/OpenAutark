@@ -41,7 +41,7 @@ public final class PhonePcService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
-        home = new LinuxHome(this);
+        try { home = AndroidPhone.linux(this); } catch (IOException e) { throw new IllegalStateException(e); }
         getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL, "Autark on this phone", NotificationManager.IMPORTANCE_LOW));
         awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "autark:phonepc");
         awake.setReferenceCounted(false);
@@ -70,7 +70,7 @@ public final class PhonePcService extends Service {
         exit.delete();
         String code;
         try {
-            home.prepare(line -> append(new File(home.logs, "prepare.log"), line + "\n"));
+            home.prepare((step, done, total) -> { });
             code = String.valueOf(home.run(Arrays.asList("/bin/sh", "-c", command), log));
         } catch (IOException | InterruptedException | RuntimeException e) {
             StringWriter text = new StringWriter();
