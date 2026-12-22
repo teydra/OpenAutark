@@ -158,7 +158,7 @@ public final class WakeEarTest {
             MicRun next = phone.mic();
             Heard take = new Heard();
             check(next.start(take, () -> { }), "the next one opens");
-            sleep(20);
+            for (int wait = 0; take.samples() == 0 && wait < 400; wait++) sleep(5); // a busy PC may give its thread no turn for a while
             next.stop();
             check(phone.most() == 1 && take.samples() > 0 && take.whole(), "never two at once: " + phone.most());
         }
