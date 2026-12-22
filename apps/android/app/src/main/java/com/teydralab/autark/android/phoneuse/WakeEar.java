@@ -2,8 +2,8 @@
 // words were not heard – Android's recognizer opened and closed the microphone for every utterance and was deaf in between).
 // The sound of the last moment stays in memory only; once the Spotter hears the words, the SAME running microphone becomes
 // the take's source (take()): it first hands on what was said since, then goes on live. So nothing said right after the words
-// is lost, and there is never a second recorder to wait for. stop() returns once the microphone is released: whatever opens
-// it next finds it free.
+// is lost, and there is never a second recorder to wait for. Until the words the microphone is read a few times a second only,
+// from then on at once (LiveMic, quick). stop() returns once the microphone is released: whatever opens it next finds it free.
 // Never: sends or keeps sound, touches Android, or closes a take's microphone by a late stop() of the listener.
 package com.teydralab.autark.android.phoneuse;
 
@@ -81,6 +81,7 @@ final class WakeEar implements WakeWord {
             if (phase != Phase.LISTENING) return;
             phase = Phase.HEARD;
         }
+        mic.quick(); // what is said now is a take's
         heard.run();
     }
 

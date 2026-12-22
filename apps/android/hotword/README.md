@@ -10,7 +10,30 @@ hears a real person on a real phone is not measured.
 
 One row of 40 numbers every 20 ms (`front.py`; `WordEar` must give the same bytes), a net of 31,233 weights that looks back
 about 1.6 s (`train.py`), and one likelihood per row. The mean of the last three rows over the limit in the file: heard.
-About 1.5 million multiplications a second, 61 KB in the app. It knows two words and writes down nothing.
+About 1.5 million multiplications a second while it runs, 61 KB in the app. It knows two words and writes down nothing.
+
+## When it runs
+
+All day, so it should cost next to nothing (23 December 2026). The sound is fetched four times a second instead of a hundred
+(`LiveMic.REST_MS`), so the words are heard up to a quarter of a second later. The 40 numbers are made for every row; the net gets
+them only while something stands out from the room, and for 0.8 s after (`SoundGate`). When it starts again it first gets the rows
+it was spared, so it answers as if it had run on. Any net in this file format fits, whatever its width, depth and limit.
+
+Measured on a PC with the app's own classes. Net runs a minute, 3,000 without the gate; loudness as the RMS of 16-bit samples:
+
+| Room | soft (15; hiss 20) | 60 | loud (300; hiss 600) |
+|---|---|---|---|
+| steady hiss, like a still room or a fan | 0 | 0 | 2,733 |
+| a washing room | 0 | 836 | 2,056 |
+| an office | 156 | 1,433 | 2,807 |
+| a living room in use | 1,900 | 2,837 | 2,922 |
+| somebody reading aloud | – | – | 2,987 to 2,997 |
+
+So it rests in a still room, and hardly ever beside a loud fan or a television. 144 clips of the Windows voices
+Hedda, Katja, Stefan and Zira, near and with a room's echo, from 10 dB above to 3 dB below the noise, in hiss and in the three
+rooms, 13 scenes at both limits: every clip heard without the gate was heard with it, in the same 64 ms (1,626 at 0.85, 1,691 at
+0.7). A row costs 29 µs for the numbers and 53 for the net on that PC. The rooms are DEMAND's (Zenodo 1227121, CC BY-SA 3.0),
+used to measure only. Not measured: a phone's battery, and a real voice in a real room.
 
 ## How well it hears
 

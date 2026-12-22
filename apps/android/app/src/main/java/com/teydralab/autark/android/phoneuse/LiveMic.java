@@ -4,8 +4,13 @@
 // each time after a longer wait, at most TRIES times in a row. A live microphone is never exactly zero for that long, however
 // quiet the room. Silence after it was heard is left alone: another app has the microphone then, and Android gives it back.
 // ("Hey Autark"'s listener is asked for that silence too, WakeEar.mute: half a minute of it with nobody else recording is deaf.)
+// A take is read every 10 ms. The listener runs all day (22.12.2026, owner: almost no battery): it sleeps REST_MS and then reads
+// everything that came in, until quick() – the words were heard, and the take goes on with this microphone. A sleep, because a
+// waiting read is woken by Android for every few ms of sound (AudioTrackShared.cpp, releaseBuffer), a position notice on two threads.
 // Never: touches Android (Mic does), opens a second recorder beside the first, or hands on a block after stop().
 package com.teydralab.autark.android.phoneuse;
+
+import java.util.concurrent.locks.LockSupport;
 
 final class LiveMic {
     /** One open recorder. */
@@ -23,6 +28,8 @@ final class LiveMic {
     interface Clock {
         long now();
         void pause(long ms) throws InterruptedException;
+        /** A long pause, which stop() may cut short (LockSupport.unpark). */
+        default void rest(long ms) throws InterruptedException { pause(ms); }
     }
 
     static final int BLOCK = 1_024;
@@ -32,6 +39,8 @@ final class LiveMic {
     /** The wait before a recorder that broke, or could not be had, is opened again. */
     private static final long BROKEN_MS = 300;
     private static final long POLL_MS = 10;
+    /** The listener's sleep: four wake-ups a second; the words are heard so much later at most. Mic's recorder keeps far more. */
+    static final long REST_MS = 250;
 
     private final Opener opener;
     private final Sink sink;
@@ -40,6 +49,9 @@ final class LiveMic {
     /** "Hey Autark"'s listener: silence since every try is a microphone it cannot have (review of PR 837: it stayed open, deaf). */
     private final boolean listener;
     private volatile boolean running = true;
+    /** Read seldom, all of it at once: the listener, until the words were heard. */
+    private volatile boolean seldom;
+    private volatile Thread reader;
     private volatile String why;
 
     /** `lost` runs once when the microphone cannot be brought back. */
@@ -54,15 +66,23 @@ final class LiveMic {
         this.lost = lost;
         this.clock = clock;
         this.listener = listener;
+        this.seldom = listener;
     }
 
-    void stop() { running = false; }
+    void stop() {
+        running = false;
+        LockSupport.unpark(reader); // it may be resting, and whoever stops it waits for it (MicRun); null is fine
+    }
+
+    /** From now on sound is handed on as it comes, as a take needs it. */
+    void quick() { seldom = false; }
 
     /** Why the microphone was lost, for the log ("gave only silence", "gave no sound", "could not be opened", "broke"); null before. */
     String why() { return why; }
 
     /** Reads `first` (open already) until stop(); the Mic's own thread. */
     void run(Recorder first) {
+        reader = Thread.currentThread();
         Recorder mic = first;
         short[] block = new short[BLOCK];
         int filled = 0;
@@ -72,7 +92,8 @@ final class LiveMic {
         long last = opened;
         try {
             while (running) {
-                int count = mic == null ? -1 : mic.read(block, filled, BLOCK - filled);
+                int room = BLOCK - filled;
+                int count = mic == null ? -1 : mic.read(block, filled, room);
                 long now = clock.now();
                 if (count > 0) {
                     last = now;
@@ -83,11 +104,13 @@ final class LiveMic {
                         if (running) sink.heard(block, BLOCK);
                     }
                 }
+                if (seldom && count == room) continue; // more may wait behind it: judged is only a recorder read empty, however late this woke
                 long wait = DEAD_MS << tries;
                 boolean gone = count < 0 || now - last >= wait;
                 boolean silent = !live && now - opened >= wait && (tries < TRIES || listener); // a take records the last silence on
                 if (!gone && !silent) {
-                    if (count == 0) clock.pause(POLL_MS);
+                    if (seldom) clock.rest(REST_MS);
+                    else if (count == 0) clock.pause(POLL_MS);
                     continue;
                 }
                 if (tries == TRIES) {
