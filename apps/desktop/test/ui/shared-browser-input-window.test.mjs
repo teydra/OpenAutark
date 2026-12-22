@@ -166,7 +166,8 @@ test('2.1.93: a shared agent browser takes the first click, tap and keys – the
 
   // ---- the PC: the CEO's pane shows it live; the first click presses the button, no Take over first
   const cell = page.locator('.frame-workspace-cell button');
-  if ((await cell.getAttribute('aria-expanded')) !== 'true') await cell.click();
+  // the shown browser opens the pane by itself (workspace/pages.ts); a click of the test's own could close it again
+  await page.locator('.frame-workspace-cell button[aria-expanded="true"]').waitFor();
   const pane = page.locator('.global-pane');
   const picture = pane.locator('.browser-touch img');
   try {
