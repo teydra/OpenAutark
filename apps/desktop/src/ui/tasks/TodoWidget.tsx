@@ -24,6 +24,7 @@ import { isAskTask, shownBlock, targetKey } from '../blocks/ask.ts';
 import { discardTake, heldTakes } from '../blocks/ui/media-devices.ts';
 import { dayZone } from '../lib/day-store.ts';
 import { rpc } from '../lib/rpc.ts';
+import { pushToast } from '../lib/toasts.ts';
 import { Button, confirm } from '../lib/ui.tsx';
 import { BrowserTodo, BrowserTodoNote, handBackQuietly, useBrowserTodo } from './BrowserTodo.tsx';
 import { openAskedIn } from './jump.ts';
@@ -72,7 +73,8 @@ function PlainDone(props: { task: Task }) {
   const [busy, setBusy] = useState(false);
   const done = async () => {
     setBusy(true);
-    await act(() => rpc.call('tasks.finish', { id: props.task.id, clientId: newId('up') }), 'Could not complete');
+    const view = await act(() => rpc.call('tasks.finish', { id: props.task.id, clientId: newId('up') }), 'Could not complete');
+    if (view?.status === 'dropped') pushToast({ title: `This was already over: ${view.result?.summary || 'Dropped'}` }); // its agent withdrew it before this tap
     setBusy(false);
   };
   return <div class="w-actions"><Button variant="primary" busy={busy} onClick={() => void done()}>Done</Button></div>;

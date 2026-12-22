@@ -118,6 +118,26 @@ test('Done is the person\'s message in the chat and wakes the agent as one; a do
   assert.deepEqual(wakes().map((wake) => [wake.reason, wake.conversation_id]), [['message', task.id]], 'one wake, as for a typed line');
 });
 
+test('a to-do its agent ended itself is over: a late Done, however often, says nothing in the chat and wakes nobody', async (t) => {
+  const { f, make, answers, wakes, pc, phone } = desk(t);
+  const choice = { type: 'choice', question: 'Which paper?', options: ['Matt', 'Gloss'] };
+  for (const [extra, status] of [[{}, 'done'], [{}, 'dropped'], [{ widget: choice }, 'done']] as const) {
+    const task = make(extra);
+    f.tasks.finish(task.id, { status, summary: 'I reached them myself' }, 'ag_ava');
+    f.db.run('DELETE FROM wakes');
+    const lines = f.chats.messages(task.id).length;
+    for (const [client, clientId] of [[pc, 'late-1'], [pc, 'late-2'], [phone, 'late-3']] as const) {
+      const view = await client.call<TaskView>('tasks.finish', { id: task.id, clientId: `${task.id}-${clientId}`, ...(task.widget ? { answer: { choice: 'Matt' } } : {}) });
+      assert.equal(view.status, status);
+      assert.match(view.result!.summary, /I reached them myself$/, 'the tap gets what stands');
+    }
+    if (task.widget) await pc.call('blocks.answer', { messageId: task.messageId!, blockIndex: 0, answer: { choice: 'Gloss' }, clientId: `${task.id}-late-4` });
+    assert.equal(answers(task.id).length, 0, `${status}: no line of the person`);
+    assert.equal(f.chats.messages(task.id).length, lines);
+    assert.deepEqual(wakes(), []);
+  }
+});
+
 test('a repeating to-do: one tap is one round, the next day\'s Done is the next', async (t) => {
   const { f, make, answers, pc, phone } = desk(t);
   const task = make({ at: f.clock.now() - 60_000, repeat: 'daily' });

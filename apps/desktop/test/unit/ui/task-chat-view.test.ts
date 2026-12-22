@@ -60,6 +60,23 @@ async function toolAsk(args: Record<string, unknown> = {}): Promise<string> {
   return String((JSON.parse(text) as { taskId: string }).taskId);
 }
 
+test('22.12.2026: a pick on an ask its agent already ended comes back with what stands; one that counts comes back with nothing', async () => {
+  const pick = { choice: 'Sectigo OV' };
+  const late = async (title: string, status: 'done' | 'dropped') => {
+    const id = await toolAsk({ title });
+    f.tasks.finish(id, { status, summary: 'I took DigiCert' }, 'ag_tom');
+    return [
+      await submitAnswer({ kind: 'task', taskId: id }, pick),
+      await submitAnswer({ kind: 'block', messageId: f.tasks.get(id)!.messageId!, blockIndex: 0 }, pick),
+    ];
+  };
+  assert.deepEqual(await late('Which certificate for the old build?', 'done'), ['I took DigiCert', 'I took DigiCert']);
+  assert.deepEqual(await late('Which certificate for the test build?', 'dropped'), ['Dropped by Tom: I took DigiCert', 'Dropped by Tom: I took DigiCert']);
+  const open = await toolAsk({ title: 'Which certificate for the new build?' });
+  assert.equal(await submitAnswer({ kind: 'task', taskId: open }, pick), undefined);
+  assert.equal(f.tasks.get(open)!.result?.summary, 'Sectigo OV');
+});
+
 test('the card of a tool ask says who asks, the whole question and its context; the block under it does not repeat them', async () => {
   const id = await toolAsk();
   const task = f.tasks.get(id)!;

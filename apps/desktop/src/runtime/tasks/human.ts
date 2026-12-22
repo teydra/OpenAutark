@@ -232,6 +232,7 @@ export class HumanTodos {
       releaseAppFiles(s, block, []); // a mini-app's stored takes go to the clean-up
       return cancelled;
     }
+    if (task && isFinished(task.status)) return this.t.views([task])[0]; // 22.12.2026: its agent ended it itself – no late "Done" line, no wake; the tap gets what stands
     // A block without a to-do ("todo": false) is read from its message, so its line says what was picked too.
     const asked = block ?? (message && input.blockIndex !== undefined ? uiBlocksOf(message.body).find((item) => item.index === input.blockIndex)?.block : undefined);
     const files = answerFiles(s, input.answer, asked); // stored files only: attached to the person's line
