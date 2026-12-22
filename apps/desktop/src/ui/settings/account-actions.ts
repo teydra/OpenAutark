@@ -15,7 +15,7 @@ import { askText, confirm } from '../lib/dialog.tsx';
 import { pushToast } from '../lib/toasts.ts';
 import { clearPlanSignInError } from '../onboarding/plan-status.ts';
 import { showOpenedOnPc } from '../workspace/phone-tabs.ts';
-import { openAwaySignIn } from './away-sign-in.ts';
+import { awayAsk, openAwaySignIn } from './away-sign-in.ts';
 import { act } from './controls.tsx';
 import { SIGN_IN, signInHint } from './providers.ts';
 
@@ -110,7 +110,7 @@ const OPENS_OWN_BROWSER: ReadonlySet<ProviderId> = new Set<ProviderId>(['codex',
 export async function startLogin(id: string, provider = findAccount(id)?.provider): Promise<({ started: boolean; url?: string } & AwaySignIn) | undefined> {
   forgetSignInFailure(id);
   clearPlanSignInError(id);
-  const result = await act(() => rpc.call('accounts.login', { id }), 'Could not start sign-in');
+  const result = await act(() => rpc.call('accounts.login', { id, ...awayAsk() }), 'Could not start sign-in');
   if (result?.url && !(provider && OPENS_OWN_BROWSER.has(provider))) {
     // 16.11.2026: from the phone the runtime already opened the page in the PC's pane (its answer returns to the PC) – one tab, the sheet shows it
     if (!showOpenedOnPc()) openExternal(result.url);
