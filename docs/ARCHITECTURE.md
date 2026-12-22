@@ -2057,6 +2057,22 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   nothing to do; otherwise it tries for 3 minutes while the maker's device is not reachable, says why, and never prints
   the code; a refused code ("expired", "used already", "not valid") ends at once with that reason and the runtime stays
   up. A runtime started with a code makes no Manager of its own (`start: 'join'`). See *Cloud PC / headless Linux* (§15).
+* **Claude cloud machine** (2.1.107, 22.12.2026; `runtime/cloud/*`, `shared/model/cloud-machine.ts`, `ui/settings/CloudMachineRows.tsx`):
+  a Linux VM of a Claude Code cloud session that takes whole jobs. It is **no device**: no number, no key, no `devices` row, so
+  sync, calls and tools with a `device` cannot reach it. Its record (kv `cloud.machines`) and jobs (kv `cloud.jobs`, the last 20
+  ended ones) stay on the PC that started it. *Channel* (`cloud/claude/channel.ts`, behind the interface `cloud/channel.ts`):
+  `claude --cloud` in a window starts it, because Claude Code's folder and upload questions are the person's; `claude -p --cloud
+  <session>` with the message on stdin sends; `claude -p --teleport <session>` reads the transcript, calls no model and wakes
+  nothing. *Proof*: the session starts from a small repository Autark writes (`job-bundle.ts`, `resources/cloud/runner.mjs`). Its
+  hooks do what the `<autark-job>` blocks of a message say, in the prompt's place, so no model reads a script or a file, and
+  answer with one signed line (`marker.ts`, HMAC with the machine's key). Every state and result comes from such a line, never
+  from what a model wrote. *A job* (`jobs.ts`): files, then the script; a model turn that only runs a waiting command keeps the
+  VM awake (idle, it sleeps after five minutes and a running job is lost); at the end the named files come back in pieces,
+  each checked by its sha256, below `cloud/<job>/` of the workspace. The job's id makes a second delivery harmless; a job
+  that failed is not repeated. Asleep is read off the clock. The machine is looked at only while it starts, while a job is open,
+  or on Check again. *Agents*: `cloud.run` and `cloud.job` (`cloud/tools.ts`), which refuse handles, stored secrets, keys and
+  kept folders; the job's agent is woken once at its end, and until then the job counts as its task's coming wake
+  (`tasks/ownership.ts`). Limits: 25 MB in, 5 MB out, no live screen.
 * **Roles**: joining as **CEO** (default) means everything is the same as on the CEO's own PCs – they reach every
   method, and agents use tools on each other's PC. Joining as **employee** binds the PC to a person
   (`Device.personId`); that PC may only call `ping`, `device.caps`, `device.addresses` and the version-vector sync (which takes

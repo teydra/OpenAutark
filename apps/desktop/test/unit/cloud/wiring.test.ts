@@ -30,7 +30,7 @@ function app(t: TestContext, seed?: (kv: KvRepo, now: number) => void) {
   let calls = 0;
   Object.assign(f.services, { accounts: { list: () => accounts, get: (id: string) => accounts.find((one) => one.id === id) }, secrets: { redact: (text: string) => text } });
   seed?.(new KvRepo(f.services.db), f.clock.now());
-  createCloud(f.services, { supervisor: {} as never, finder: { find: async () => { calls += 1; return undefined; } } });
+  createCloud(f.services, { supervisor: {} as never, finder: { find: async () => { calls += 1; return null; } } });
   t.after(() => { stopCloud(f.services); f.cleanup(); });
   return { ...f, accounts, calls: () => calls };
 }

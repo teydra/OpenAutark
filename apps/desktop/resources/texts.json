@@ -460,10 +460,11 @@
    ]
   },
   "skills/devices/SKILL.md": {
-   "v": 2,
-   "sha256": "386511fdbbf6e3e6acf44f2cec4c4dbd9fc9ed821ce0636dfd6bbab256319e48",
-   "minApp": "0.3.76",
+   "v": 3,
+   "sha256": "0d5742e127914073e2fdb70d0e6ee080db2d44d941627f8cc29273b69c85a175",
+   "minApp": "0.3.77",
    "uses": [
+    "cloud.run",
     "devices.decide",
     "devices.list",
     "devices.requests",
@@ -493,6 +494,16 @@
     "phone.status",
     "phone.ui_tree",
     "phone.wait"
+   ]
+  },
+  "skills/devices/cloud-machine.md": {
+   "v": 1,
+   "sha256": "9508590be7971625e67389324e70c8e3e3839bb4505c290cbf918accf23bf24d",
+   "minApp": "0.3.77",
+   "uses": [
+    "cloud.job",
+    "cloud.run",
+    "devices.list"
    ]
   },
   "skills/devices/forwarding.md": {
