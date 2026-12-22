@@ -13,7 +13,8 @@ import { test } from 'node:test';
 import { agent } from '../chat/harness.ts';
 import { flush, setup } from '../dispatcher/fakes.ts';
 import { DispatcherImpl } from '../../../src/runtime/agents/dispatcher.ts';
-import { CRITICAL_BYTES, LONG_WAIT_MS, RELIEF_MS, TurnMemoryGate, longWaitLine, systemTurnMemory, type MemoryDeps, type WaitNote } from '../../../src/runtime/agents/dispatch-memory.ts';
+import { CRITICAL_BYTES, LONG_WAIT_MS, RELIEF_MS, TurnMemoryGate, systemTurnMemory, type MemoryDeps, type WaitNote } from '../../../src/runtime/agents/dispatch-memory.ts';
+import { longWaitLine } from '../../../src/runtime/agents/wait-words.ts';
 import { relieveMemory } from '../../../src/runtime/agents/memory-relief.ts';
 import { criticalMemory } from '../../../src/runtime/agents/runaway.ts';
 import { HeavyApps, MemoryReadings, biggest, commitOf, parsePs, parsePsiFull, parseTasklist, type HeavyApp } from '../../../src/runtime/system/memory-reading.ts';
@@ -93,9 +94,9 @@ test('Windows: turns are held only below 1 GiB of commit still available (not at
   assert.deepEqual(started, ['first'], 'less than 1 GiB of commit is left');
   assert.equal(gate.state()?.short, 'commit');
 
-  available = CRITICAL_BYTES + 400 * MIB; // 2.6 GB were held before 17.12.2026 (10 % of the limit); now 1.4 GB start a turn
+  available = CRITICAL_BYTES + 200 * MIB; // 2.6 GB were held before 17.12.2026 (10 % of the limit); now 1.2 GB start a turn
   await later(); // 'first' is in the reading by now: 'second' fits
-  const third = run('third'); // 'second' just started: 420 MiB of the 400 MiB to spare are its own
+  const third = run('third'); // 'second' just started: the 200 MiB to spare are its own
   await flush();
   assert.deepEqual(started, ['first', 'second']);
   await later();

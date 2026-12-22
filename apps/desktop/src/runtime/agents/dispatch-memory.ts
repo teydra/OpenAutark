@@ -4,8 +4,8 @@
 // part even under pressure, one split at a time (split turns cannot themselves wait this way).
 // 08.12.2026 (Stanislaus: "das muss wirklich darum voll kämpfen, dass die Agenten weiterarbeiten können"; 07.12.2026 turns
 // waited 53 agent-hours, up to 90 min each, and the app died at 18:36 with Windows' commit charge used up):
-// - short memory is critical memory only (17.12.2026, no switch): available RAM or Windows' commit still available below
-//   CRITICAL_BYTES, or the system's own critical signal on Linux/macOS (system/memory-reading.ts); merely low memory holds nothing;
+// - short memory is critical memory only (17.12.2026, no switch): Windows' commit or available RAM below its mark (short()),
+//   or the system's own critical signal on Linux/macOS (system/memory-reading.ts); merely low memory holds nothing;
 // - before any turn waits, Autark frees its own memory (relieve: idle engine processes, hidden browser tabs –
 //   agents/memory-relief.ts), every RELIEF_MS at most (PARKED_RELIEF_MS while only the budget holds parts), then checks the queue;
 // - a waiting turn starts by itself as soon as memory is back (re-check every RECHECK_MS, never a timeout that drops it);
@@ -14,25 +14,32 @@
 // 10.12.2026 (3.4.56: 40 turns at work, the runtime's one thread so far behind that engines timed out connecting to
 // Autark's tools): the same queue also holds a further turn while Autark itself is behind ('busy': BUSY_FLOOR turns at
 // work and the event loop late, system/loop-lag.ts) – never a person's turn, and none longer than BUSY_MAX_MS.
+// 22.12.2026 (2.1.119, measured on a 12 GB PC with 30 engines): thirteen parts waited with 2.6 GiB of RAM and 12.9 GiB of
+// commit free. So a recent start counts with what an engine takes, commit and RAM each against its own reading; beside enough
+// commit little RAM holds nothing; and the budget holds a part only while memory is low as well.
 // 18.12.2026 (Stanislaus: "Die App muss ihre eigenen Claude Codes oder sich selbst begrenzen … Sie frisst so viel wie sie kann"):
 // each company has its own queue, and five of them knew nothing of each other. Through MemoryDeps.pc (system/pc-memory.ts)
 // - critical memory counts for the whole PC: the other companies' turns at work and their recent starts hold a turn here too –
 //   a company without a turn of its own for OTHERS_MAX_MS, then one company after the other starts, so none is ever stuck;
-// - over the budget all companies share ('budget') further parts wait, the ones neither a person nor their parent waits for,
-//   until there is room or BUDGET_MAX_MS passed. Every other turn starts as before, and a waiting part is in nobody's way;
+// - over the budget all companies share ('budget') and with memory low, further parts wait, the ones neither a person nor their
+//   parent waits for, until one of the two is over or BUDGET_MAX_MS passed. Every other turn starts, a waiting part is in nobody's way;
 // - a turn a person waits on never waits for memory, however short it is: it starts first, and relief is asked for beside it.
 // Owns: deciding when the next dispatched turn may start (this PC's memory, Autark's own lateness and budget), and asking for relief.
 // Never: selects engines, caps engine memory, stops a running turn or closes another program.
-import { MemoryReadings, appText, type HeavyApp } from '../system/memory-reading.ts';
+import { MemoryReadings, type HeavyApp } from '../system/memory-reading.ts';
 import type { PcLook, PcTurns } from '../system/pc-memory.ts';
 
 const MIB = 1024 ** 2;
-// A cold Claude CLI was measured around 290–350 MiB of RAM, and it takes more in Windows commit. Debit recent starts until
-// the OS reading is likely to reflect them: START_COST where the commit limit is known, RAM_START_COST where only RAM is
-// read (Linux, macOS, headless Windows).
-const START_COST = 420 * MIB;
-const RAM_START_COST = 350 * MIB;
+// What one more engine takes until the readings show it (measured 22.12.2026, one to eight Claude CLIs side by side): 150–165 MiB
+// of commit and up to 75 MiB for a command it runs; 45–55 MiB of RAM on Windows, at most 150 MiB on Linux, program file included.
+const START_COMMIT = 240 * MIB;
+const START_RAM = 150 * MIB;
 const START_WINDOW_MS = 5000;
+/**
+ * … from its engine's start, which comes this long after the admission at most (else it waits for something, an account's turn):
+ * after a restart with 27 parts the engines came 12 s after it, and all the parts were let in before one of them showed (22.12.2026).
+ */
+const START_LATE_MS = 30_000;
 const RECHECK_MS = 3000;
 
 /** Autark is behind: this many turns at work or more, and its event loop this late … */
@@ -44,13 +51,20 @@ const BUSY_START_MS = 30;
 export const BUSY_MAX_MS = 4 * 60_000;
 
 /**
- * The one threshold: a further turn waits only while less than this is left – of available RAM, and on Windows of the commit
- * still available – after the starts of the last START_WINDOW_MS. 17.12.2026 (Stanislaus: agents waited far too long, all the
- * time): the old targets held at 15 % of RAM (4.8 GB on a 32 GB PC) and 10 % of the commit limit – memory that was merely low.
- * 1 GiB is critical: a cold engine takes 300–420 MiB, running ones still grow, and when Windows' commit runs out it refuses
- * allocations and programs die (07.12.2026, 98.9 %); a 1 GiB commit floor held teydra-server at a peak of 96.7 % (08.12.2026).
+ * The threshold: a further turn waits only while less than this is left – on Windows of the commit still available, elsewhere of
+ * available RAM – after the starts of the last START_WINDOW_MS. 17.12.2026 (Stanislaus: agents waited far too long, all the
+ * time): the old targets held at 15 % of RAM and 10 % of the commit limit – memory that was merely low. 1 GiB is critical:
+ * running engines still grow, and when Windows' commit runs out it refuses allocations and programs die (07.12.2026, 98.9 %);
+ * a 1 GiB commit floor held teydra-server at a peak of 96.7 % (08.12.2026).
  */
 export const CRITICAL_BYTES = 1024 * MIB;
+/**
+ * The mark for RAM where the commit is known: nothing dies of little RAM there, Windows pages idle programs out. 22.12.2026, 50 min
+ * measured on a 12 GB PC: with 0.5–1 GiB free the taskbar answered within 25 ms in 95 of 100 seconds, with 1–2 GiB within 14 ms.
+ */
+export const CRITICAL_RAM_BESIDE_COMMIT = 512 * MIB;
+/** Memory is low, not critical, below this many times those marks: from there on a part has to fit into the budget. */
+const LOW = 2;
 
 /** While memory is critical Autark frees its own (agents/memory-relief.ts) at most this often. */
 export const RELIEF_MS = 60_000;
@@ -128,6 +142,8 @@ interface Admission {
   split?: { splitId: string; parentRunId: string };
   /** A person waits on this turn: first in the queue, and never held – not by memory, not because Autark is busy. */
   person?: boolean;
+  /** Its engine starts later, and engineStarts() says when; without it the admission counts as the start. */
+  engineLater?: boolean;
   signal: AbortSignal;
 }
 
@@ -185,9 +201,11 @@ interface Waiter {
 
 interface Reading { free: number; commit?: number; pressured: boolean }
 
+const ramMark = (reading: Reading) => (reading.commit === undefined ? CRITICAL_BYTES : CRITICAL_RAM_BESIDE_COMMIT);
+
 export class TurnMemoryGate {
   private readonly queue = new Set<Waiter>();
-  private readonly active = new Map<string, { startedAt: number; split: boolean; person: boolean }>();
+  private readonly active = new Map<string, { startedAt: number; engineAt?: number; engineLater: boolean; split: boolean; person: boolean }>();
   /** When a turn last started only because it had waited BUSY_MAX_MS. */
   private overdueAt?: number;
   /** The parts only the budget holds (the last check), and when one last started only because it had waited BUDGET_MAX_MS. */
@@ -223,6 +241,12 @@ export class TurnMemoryGate {
     return promise;
   }
 
+  /** This turn's engine starts now (again after a switch to another one). */
+  engineStarts(runId: string): void {
+    const turn = this.active.get(runId);
+    if (turn) turn.engineAt = this.deps.now();
+  }
+
   /** The waits now; undefined while no turn waits. */
   state(): MemoryWaitState | undefined {
     if (!this.queue.size) return undefined;
@@ -254,13 +278,13 @@ export class TurnMemoryGate {
   }
 
   /**
-   * Why one more start on top of `reserved` would make memory critical, or undefined when it fits: RAM or Windows commit below
-   * CRITICAL_BYTES, or the system's own critical signal. The one place the threshold is compared – the live line and STATUS.md
-   * read its answer (WaitNote.short).
+   * Why memory is critical once the `recent` starts are counted, or undefined when one more fits: Windows' commit or RAM below
+   * its mark (`times` LOW: merely low), or the system's own critical signal. The one place the marks are compared – the live
+   * line and STATUS.md read its answer (WaitNote.short).
    */
-  private short(reading: Reading, reserved: number): MemoryShort | undefined {
-    if (reading.commit !== undefined && reading.commit - reserved < CRITICAL_BYTES) return 'commit';
-    if (reading.free - reserved < CRITICAL_BYTES) return 'ram';
+  private short(reading: Reading, recent: number, times = 1): MemoryShort | undefined {
+    if (reading.commit !== undefined && reading.commit - recent * START_COMMIT < times * CRITICAL_BYTES) return 'commit';
+    if (reading.free - recent * START_RAM < times * ramMark(reading)) return 'ram';
     return reading.pressured ? 'pressure' : undefined;
   }
 
@@ -340,23 +364,24 @@ export class TurnMemoryGate {
     if (!this.queue.size) { this.longTold = false; return; }
     const now = this.deps.now();
     const reading = this.read();
-    const cost = reading.commit !== undefined ? START_COST : RAM_START_COST;
+    const cost = reading.commit !== undefined ? START_COMMIT : START_RAM; // the budget's measurement is of the same kind (system/pc-usage.ts)
     const pc = this.deps.pc?.look();
     const others = pc?.turns ?? [];
     const newest = Math.min(...others);
-    const own = [...this.active.values()].map((active) => now - active.startedAt);
-    let reserved = cost * [...own, ...others].filter((age) => age < START_WINDOW_MS).length;
+    // How long each engine runs; 0 while it is still to come.
+    const own = [...this.active.values()].map(({ startedAt, engineAt, engineLater }) => (engineAt === undefined && engineLater && now - startedAt < START_LATE_MS ? 0 : now - (engineAt ?? startedAt)));
+    let recent = [...own, ...others].filter((age) => age < START_WINDOW_MS).length;
     let starts = own.filter((age) => age < START_WINDOW_MS).length;
     let splitActive = [...this.active.values()].some((active) => active.split);
     let room = this.room(pc?.use, [...own, ...others], cost);
-    if (this.short(reading, reserved)) this.relieve(now);
+    if (this.short(reading, recent)) this.relieve(now);
     while (this.queue.size) {
       let next = this.head();
       if (!next) break;
       const waited = now - next.at;
       const atWork = this.active.size > 0 || (others.length > 0 && (waited < OTHERS_MAX_MS || (newest < OTHERS_MAX_MS && waited < LONG_WAIT_MS)));
       const person = this.forPerson(next.turn);
-      let held = Boolean(!person && atWork && this.short(reading, reserved));
+      let held = Boolean(!person && atWork && this.short(reading, recent));
       let overdue = false;
       if (!held && !person && this.busy(starts)) {
         // Waited long enough: it starts anyway, one per recheck so they do not all arrive at once.
@@ -368,16 +393,16 @@ export class TurnMemoryGate {
         // never be the reason its parent cannot finish and give somebody else a turn.
         next = splitActive ? undefined : [...this.queue].find((waiter) => this.awaited(waiter.turn));
         if (!next) break;
-      } else if (atWork && room < cost && this.budgetHolds(next, now)) {
+      } else if (atWork && room < cost && this.short(reading, recent, LOW) && this.budgetHolds(next, now)) {
         this.parked.add(next);
         continue;
       }
       const { turn, cancel, resolve } = next;
       this.queue.delete(next);
       turn.signal.removeEventListener('abort', cancel);
-      this.active.set(turn.runId, { startedAt: now, split: Boolean(turn.split), person: this.forPerson(turn) });
+      this.active.set(turn.runId, { startedAt: now, engineLater: turn.engineLater === true, split: Boolean(turn.split), person: this.forPerson(turn) });
       if (overdue) this.overdueAt = now;
-      reserved += cost;
+      recent += 1;
       room -= cost;
       starts += 1;
       splitActive ||= Boolean(turn.split);
@@ -386,9 +411,10 @@ export class TurnMemoryGate {
     if (!this.queue.size) { this.longTold = false; this.lastShort = undefined; return; }
     if (this.parked.size) this.relieve(now, wasParked ? PARKED_RELIEF_MS : RELIEF_MS); // over the budget: idle engines and hidden pages go before a part waits long
     this.stopCheck = this.deps.schedule(() => this.drain());
-    this.lastShort = this.parked.size === this.queue.size ? 'budget' : this.short(reading, reserved) ?? (this.busy(starts) ? 'busy' : undefined);
+    this.lastShort = this.parked.size === this.queue.size ? 'budget' : this.short(reading, recent) ?? (this.busy(starts) ? 'busy' : undefined);
+    const ram = this.lastShort === 'ram';
     const note: WaitNote = {
-      freeMiB: Math.round(reading.free / MIB), reservedMiB: reserved / MIB, targetMiB: CRITICAL_BYTES / MIB,
+      freeMiB: Math.round(reading.free / MIB), reservedMiB: (recent * (ram ? START_RAM : cost)) / MIB, targetMiB: (ram ? ramMark(reading) : CRITICAL_BYTES) / MIB,
       ...(reading.commit !== undefined ? { commitFreeMiB: Math.round(reading.commit / MIB) } : {}),
       ...(reading.pressured ? { pressured: true as const } : {}),
       ...(this.lastShort ? { short: this.lastShort } : {}),
@@ -414,35 +440,4 @@ export class TurnMemoryGate {
     }
     if (first) { try { this.deps.longWait?.(); } catch { /* best effort */ } }
   }
-}
-
-/**
- * The gate's wait words for a turn held and not started – the status line (dispatch-runs.ts), the live card and the call voice
- * (calls/live/digest.ts) and the long-wait line below read them here (11.12.2026: three copies, one table). `line` is the
- * status text, `why` the reason as a sentence.
- */
-export const QUEUE_WORDS: Record<'memory' | 'busy' | 'budget', { line: string; why: string }> = {
-  memory: { line: 'Waiting for available memory', why: 'this PC is short of free memory' },
-  busy: { line: 'Waiting – Autark is busy', why: 'Autark is busy with many turns on the PC where it works' },
-  budget: { line: 'Waiting – Autark uses all the memory it may', why: 'Autark already uses all the memory it may on the PC where it works' },
-};
-
-/**
- * The live line of a turn that waits long – plain words for the person (07.12.2026: "Waiting on memory" for an hour said nothing).
- * "Waiting 12 min for free memory – the PC where it works is full (0.8 GB free). Autark closed 2 idle engine processes. It starts by itself.
- * Closing chrome (2.4 GB) would help." The GB are those of the limit that holds the turn (WaitNote.short); Autark's own relief is
- * named only when it freed something during this wait.
- */
-export function longWaitLine(note: WaitNote): string {
-  const minutes = Math.max(1, Math.round((note.waitedMs ?? 0) / 60_000));
-  if (note.short === 'busy') return `Waiting ${minutes} min – ${QUEUE_WORDS.busy.why}. It starts by itself.`;
-  if (note.short === 'budget') {
-    const numbers = note.usedMiB !== undefined && note.budgetMiB !== undefined ? ` (${(note.usedMiB / 1024).toFixed(1)} of ${(note.budgetMiB / 1024).toFixed(1)} GB)` : '';
-    return `Waiting ${minutes} min – ${QUEUE_WORDS.budget.why}${numbers}. It starts by itself.`;
-  }
-  const freeMiB = note.short === 'commit' && note.commitFreeMiB !== undefined ? note.commitFreeMiB : note.freeMiB;
-  const free = note.short === 'pressure' ? '' : ` (${(Math.max(0, freeMiB) / 1024).toFixed(1)} GB free)`;
-  const relieved = note.relieved ? ` Autark closed ${note.relieved}.` : '';
-  const close = note.apps?.length ? ` Closing ${note.apps.slice(0, 2).map(appText).join(' or ')} would help.` : '';
-  return `Waiting ${minutes} min for free memory – the PC where it works is full${free}.${relieved} It starts by itself.${close}`;
 }

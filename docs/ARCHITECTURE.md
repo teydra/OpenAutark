@@ -314,21 +314,22 @@ watcher's ring and morning-pass timers §4.3).
   line and a task group always keep a turn of their own, so each gets its answer in its own chat.
   At most one running turn per agent on its main lane and up to `PARTS_AT_ONCE` (100, no setting since 20.12.2026; `shared/model/splits.ts`) splits per agent;
   there is no fixed global slot count. A turn a person waits on never waits for memory. The dispatcher holds other additional
-  main/split turns only while memory is critical:
-  available RAM or (Windows) commit still available below 1 GiB (`CRITICAL_BYTES`, with a short reserve for recent starts),
-  or the system's own critical signal (Linux PSI, macOS). Held turns are re-checked every 3 s and start as soon as memory
+  main/split turns only while memory is critical: on Windows the commit still available below 1 GiB (`CRITICAL_BYTES`) or RAM
+  below 512 MiB (`CRITICAL_RAM_BESIDE_COMMIT`), elsewhere available RAM below 1 GiB or the system's own critical signal (Linux
+  PSI, macOS). A start counts until its engine has run 5 s, with what an engine takes (240 MiB of commit, 150 MiB of RAM – measured
+  22.12.2026), commit and RAM each against its own reading. Held turns are re-checked every 3 s and start as soon as memory
   is back. One turn still starts when none runs, and a parent waiting for parts can start one needed part at a time under
   pressure. Every company on the PC has a gate of its own; they share a ledger, one small file per company in
   `<companies>/.memory` (`system/pc-memory.ts`): critical memory counts for the whole PC (another company's turns hold one of a
   company without any for a minute, then the held companies start a minute apart, each after five minutes at most), and relief
   one company asks for, every company gives.
   All of Autark has one memory budget per PC: half of the RAM, 3 GB at least; it is automatic, there is no setting for it.
-  Over it only further splits nobody waits for are held, ten minutes at most; a person's turn, an agent's own turn and an awaited
-  split start; while parts are held, relief is asked for every five minutes. What Autark holds is measured along its process
+  Over it, and only while memory is low too (below twice those marks), further splits nobody waits for are held, ten minutes
+  at most; a person's turn, an agent's own turn and an awaited split start; while parts are held, relief is asked for every five minutes. What Autark holds is measured along its process
   trees (`system/pc-usage.ts`) by one company at a time, at most twice a minute, and only while turns work and the PC uses more
   than the budget. No engine, no turn and no App's server is stopped for memory. Only a command that a turn's engine started in a
-  shell, or the shell tool's own, goes when it holds half the budget while memory is critical: its turn hears it first, and 30 s
-  to 2 min later it is ended if a fresh process list still shows it that big below this runtime; an older warning is given anew
+  shell, or the shell tool's own, goes when it holds a quarter of the budget (`heavyFrom`) while memory is critical: its turn
+  hears it first, and 30 s to 2 min later it is ended if a fresh process list still shows it that big below this runtime; an older warning is given anew
   (`agents/runaway.ts`). Low disk space is information in the agent's
   volatile environment (`context/environment.ts`, below 2 GB), so it can keep working and make room. Actual write
   failures follow the normal error paths. An agent homed on another linked CEO PC runs its turns there: `pump()`/`idle()` skip it
@@ -684,7 +685,7 @@ have no next note. The watcher never completes, blocks or escalates a task by it
 An agent can split itself into parallel parts and stay one being ("Ultra", `runtime/splits`, `contracts/splits.ts`;
 B-083: the agent's own ability – the composer switch is gone, an older message's `meta.ultra` keeps its marker and a
 short context note). The standing text carries the principle (`resources/prompts/work-handing-over.md`). `agents.split` (since
-B-092 in the base core set beside `agents.split_tell`; 1–12 parts with title, brief – for whom and why, what good looks
+B-092 in the base core set beside `agents.split_tell`; 1–100 parts with title, brief – for whom and why, what good looks
 like, what is known, how they check it, at most 12,000 characters –, optional `after`, and model, effort, temperature per
 part: the model the hardest step of the piece needs; unset, a part runs on the origin's model, a fresh part on the strong
 tier's best value when the origin is above it, `routing/router.ts`). Parts start when the splitting turn ends (the native
@@ -715,12 +716,16 @@ Claude Code's fork carries (`agents/split-turn.ts seedSplit`).
 A part is the agent: its section opens "I am <name> – this part of me takes …" (`context/split-section.ts`); it writes in
 chats, switches its model inside its turn
 (`models.set` → `dispatcher.continueNow` on its lane; it stores no next-step request) and a part's `agents.split` adds parts
-to its own group (they start at once; depth 1, ≤ 12 parts). `agents.split_tell` (`tools/builtin/agents-split-tell.ts`):
+to its own group (they start at once; depth 1, ≤ `SPLIT_LIMITS.partsPerCall` parts a call). `agents.split_tell` (`tools/builtin/agents-split-tell.ts`):
 a part's note folds into the origin's running turn on the group's thread or wakes it there (`Dispatcher.tell` with
 `onLost` → wake, never lost); the origin's note, model/effort/temperature change or stop reaches a working part
 (`dispatch-lanes.ts` `tellRun`, `switchLane`). The origin sees "## My parts" (status, the model · effort · temperature
 the part's turn runs on, last step, last note, first line of its result) and a working part's last steps through
-`agents.split_results {steps}`. In a git repository a part may get its own worktree (`git/split-worktree.ts`); `shell.exec`
+`agents.split_results {steps}`. How many groups an agent has at work is not limited, only its running parts are
+(`PARTS_AT_ONCE` over all groups); its prompt shows three groups with their parts and the others by one line each
+(`context/split-section.ts`). In a git repository a part may get its own worktree (`git/split-worktree.ts`): 8 per repository
+and 20 in all always, more while the disk keeps 10 GiB free (`shared/model/worktrees.ts`), else the part waits for one to
+close; `shell.exec`
 and `secrets.run` without `cwd` run in the part's folder (`ToolContext.split.cwd`, `tools/builtin/files.ts commandCwd`). A
 part that hits a usage limit waits without using an attempt while no account can run it – at the dispatcher's account gate (`splits/holds.ts`). When all parts ended, the origin gets one
 wake (counts) and the "# Split results" block on its next turn on that thread (`splits/gather.ts`); that merge answers
@@ -1578,8 +1583,9 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   borrows its family's best, a gateway copy its sibling's), older versions below with `ModelInfo.newer` (the model select on an
   agent's page and the picker on a too-small card list each model once – a dated id is its own, as for the router –, the newest of each family, older ones under "Older versions":
   `ui/lib/model-fit.ts` `modelChoices`). New models
-  arrive by themselves: a started catalog lists every account again every 30 min (cooling ones too – listing costs no
-  quota), a version newer than every curated one takes its predecessor's prior without name and prices
+  arrive by themselves: a started catalog lists every account again every 2 h (cooling ones too – listing costs no
+  quota; a start works from the stored lists and asks only an account without one, the rest when due, 10 min in at the
+  earliest: each CLI listing is a process), a version newer than every curated one takes its predecessor's prior without name and prices
   (`Priors.forNewer`, family parse in `shared/model/family.ts`), and Claude Code and Codex – which learn models only with new
   versions – update themselves shortly after start and every 6 h when no process of that CLI runs (`engines/cli-update.ts`,
   one timer per CLI; "updated" = `--version` changed: `claude update`; Codex standalone and pnpm/bun/brew `codex update`,

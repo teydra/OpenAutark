@@ -34,8 +34,9 @@ export const SPLIT_LIMITS = { partsPerCall: 100, attempts: 2,
 export const PARTS_AT_ONCE: number = SPLIT_LIMITS.partsPerCall;
 
 /**
- * This many groups an agent's own turn shows part by part in "My parts"; the others stand there with one line each. 22.12.2026 (2.1.119): no limit on groups at work – three groups, each kept open by its last
- * part, held ten jobs back; what a PC carries are running parts, and PARTS_AT_ONCE bounds those across all groups.
+ * This many groups an agent's own turn shows part by part in "My parts"; the others stand there with one line each.
+ * 22.12.2026 (2.1.119): no limit on groups at work – three groups, each kept open by its last part, held ten jobs back; what a
+ * PC carries are running parts, and PARTS_AT_ONCE bounds those across all groups.
  */
 export const ACTIVE_SHOWN = 3;
 

@@ -59,7 +59,7 @@ test('17.12.2026: one threshold, 1 GiB – merely low memory holds nothing; belo
 });
 
 test('enough RAM starts turns immediately, with a debit for recent starts', async () => {
-  const f = fixture(CRITICAL_BYTES + 350 * MIB);
+  const f = fixture(CRITICAL_BYTES + 150 * MIB);
   const a = await f.run('a');
   const b = await f.run('b');
   const c = f.run('c');
