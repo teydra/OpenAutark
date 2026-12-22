@@ -79,6 +79,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.HashSet;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class PhoneDisplay {
@@ -500,6 +501,24 @@ public final class PhoneDisplay {
     }
     private static final Pattern SECURE = Pattern.compile("\\bfl=[^\\n]*\\bSECURE\\b");
 
+    /**
+     * The same for a key that may only have come too early: the protected window has the focus here and is of the app on top.
+     * While one app gives way to the next, a protected window of the one before still counts as visible (Settings, just
+     * opened, was called protected on Android 14 and 17, 22.12.2026).
+     */
+    private boolean guardedInFocus() throws Exception {
+        Task here = top(tasks(), id);
+        for (String screen : command(Arrays.asList("/system/bin/dumpsys", "window", "displays")).split("\n *Display: mDisplayId=")) {
+            Matcher focus = FOCUS.matcher(screen);
+            if (!screen.matches("(?s)" + id + "\\b.*") || !focus.find() || here == null || !focus.group(2).equals(here.pkg)) continue;
+            for (String window : command(Arrays.asList("/system/bin/dumpsys", "window", "windows")).split("\n +Window #")) {
+                if (window.contains("Window{" + focus.group(1) + " ") && SECURE.matcher(window).find()) return true;
+            }
+        }
+        return false;
+    }
+    private static final Pattern FOCUS = Pattern.compile("(?m)^ *mCurrentFocus=Window\\{(\\w+) \\w+ ([\\w.]+)");
+
     private static Refusal guardedApp() {
         return new Refusal("protected", "This app is protected: on the second screen Android shows it black and lets no touch or key into it.");
     }
@@ -545,11 +564,14 @@ public final class PhoneDisplay {
             StringBuilder xml = new StringBuilder();
             int[] count = {0};
             // Right after typing a window may name its bare frame for a moment (Android 17), or all but one of its fields
-            // (Android 14, both 22.12.2026). So it is read until two looks in a row find the same number of nodes.
-            for (int i = 0, before = -1; i < 7 && (count[0] <= windows.size() || count[0] != before); i++) {
+            // (Android 14, both 22.12.2026). So it is read until two looks in a row find the same number of nodes. Each look
+            // asks for the windows anew: one that was replaced meanwhile answers nothing, however often it is asked.
+            for (int i = 0, before = -1; i < (count[0] == 0 ? 20 : 7) && (count[0] <= windows.size() || count[0] != before); i++) {
                 if (i > 0) {
                     SystemClock.sleep(100);
                     automation.clearCache();
+                    windows = automation.getWindowsOnAllDisplays().get(id);
+                    if (windows == null) windows = new ArrayList<>();
                 }
                 before = count[0];
                 count[0] = 0;
@@ -616,8 +638,9 @@ public final class PhoneDisplay {
             long at = SystemClock.uptimeMillis();
             if ((boolean) InputManager.class.getMethod("injectInputEvent", InputEvent.class, int.class).invoke(input, event, 2 /* wait for finish */)) return;
             boolean dropped = SystemClock.uptimeMillis() - at < 1_000; // at Android's own time limit it may have arrived: never twice
-            if (guarded()) throw guardedApp();
-            if (!dropped || i >= tries) throw new Refusal("unavailable", "Android did not take the input on the second screen.");
+            boolean last = !dropped || i >= tries;
+            if (last ? guarded() : guardedInFocus()) throw guardedApp();
+            if (last) throw new Refusal("unavailable", "Android did not take the input on the second screen.");
             SystemClock.sleep(100);
         }
     }
