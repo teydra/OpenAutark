@@ -1,8 +1,8 @@
 // 22.12.2026: whether something on this PC runs a program from a folder (an own CLI copy, npm's leftover, the PC's CLI),
 // for engines/cli-own.ts and engines/cli-update.ts: nothing is removed or replaced while any process runs from it – any
 // runtime, the person's own terminal. Windows by the process list and, before a removal, by the file a running program keeps
-// busy; Linux by /proc; macOS by ps. Folders and programs count also by their real path (a link on the way). Anything this
-// cannot read counts as running.
+// busy; Linux by /proc; macOS by ps and lsof. Folders and programs count also by their real path (a link on the way).
+// Anything this cannot read counts as running.
 // Owns: the process list, the "something runs from here" test. Never: removes, installs or decides anything.
 
 import { promises as fsp } from 'node:fs';
@@ -14,8 +14,10 @@ import { runCli } from '../accounts/cli.ts';
 /**
  * True when a process runs a program from inside one of these folders or files (any runtime, any user process of this PC).
  * `live`: a copy anything may start right now, not one about to be removed: asking must not get in the way of that start.
+ * `was`: the names a renamed folder had before: a process may be listed there still. Only the list is asked for them, because
+ * another copy may stand there by now.
  */
-export type RunningTest = (roots: string[], live?: boolean) => Promise<boolean>;
+export type RunningTest = (roots: string[], live?: boolean, was?: string[]) => Promise<boolean>;
 
 /** A process of this PC: its name, its program file where the system names it, its command line. */
 export interface ProcessInfo { name?: string; exe?: string; line?: string }
@@ -47,10 +49,16 @@ async function programsIn(roots: string[], max = 2_000): Promise<string[] | unde
 const PROCESS_LINES = "$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); Get-CimInstance Win32_Process | ForEach-Object { '{0}|{1}|{2}' -f $_.Name, $_.ExecutablePath, ($_.CommandLine -replace '[\\r\\n]+', ' ') }; 'END'";
 const LIST_BYTES = 16 * 1024 * 1024;
 
-/** This PC's processes: Windows by PowerShell, Linux from /proc, macOS by ps (both through the supervisor). */
+/**
+ * macOS: the files each process runs and loads, by where they lie now (-d txt; -b: it never waits for a disk that hangs).
+ * Without root it names this user's processes only: another user's program started by its bare name stays unseen.
+ */
+const LSOF = ['-nP', '-b', '-w', '-d', 'txt', '-Fpn'];
+
+/** This PC's processes: Windows by PowerShell, Linux from /proc, macOS by ps and lsof (all but /proc through the supervisor). */
 export function processes(supervisor: Supervisor, platform: NodeJS.Platform = process.platform): Processes {
-  const run = (command: string, args: string[], timeoutMs: number) => runCli(supervisor, program(command), args, { timeoutMs, owner: 'cli-prune', maxBytes: LIST_BYTES }).then(
-    (result) => (result.code === 0 && !result.timedOut && result.stdout.length < LIST_BYTES ? result.stdout : undefined), () => undefined);
+  const run = (command: string, args: string[], timeoutMs: number, options: { env?: NodeJS.ProcessEnv; codes?: number[] } = {}) => runCli(supervisor, program(command), args, { timeoutMs, owner: 'cli-prune', maxBytes: LIST_BYTES, env: options.env }).then(
+    (result) => ((options.codes ?? [0]).includes(result.code ?? -1) && !result.timedOut && result.stdout.length < LIST_BYTES ? result.stdout : undefined), () => undefined);
   return async () => {
     if (platform === 'win32') {
       const text = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', PROCESS_LINES], 60_000);
@@ -77,8 +85,17 @@ export function processes(supervisor: Supervisor, platform: NodeJS.Platform = pr
       }
       return list.length ? list : undefined;
     }
-    const [comm, command] = await Promise.all(['comm', 'command'].map((field) => run('/bin/ps', ['-axww', '-o', `pid=,${field}=`], 10_000)));
+    // ps names a program as it was started: by its bare name ("codex" from Homebrew) without a folder, and by its old path
+    // once the folder was renamed. So lsof is asked too. Both write a name like "Jörg" readably only in a UTF-8 locale, which
+    // an app started from the Finder does not have (measured on macOS 15, 22.12.2026).
+    const env = { ...process.env, LC_ALL: 'en_US.UTF-8' };
+    const [comm, command, files] = await Promise.all([
+      ...['comm', 'command'].map((field) => run('/bin/ps', ['-axww', '-o', `pid=,${field}=`], 10_000, { env })),
+      run('/usr/sbin/lsof', LSOF, 10_000, { env, codes: [0, 1] }), // 1: one process it could not tell about
+    ]);
     if (!comm || !command) return undefined;
+    const open = files?.split('\n') ?? [];
+    if (!open.includes(`p${process.pid}`)) return undefined; // a list without this runtime itself is not whole
     const byPid = new Map<string, ProcessInfo>();
     const each = (text: string, put: (one: ProcessInfo, value: string) => void) => {
       for (const line of text.split('\n')) {
@@ -91,7 +108,7 @@ export function processes(supervisor: Supervisor, platform: NodeJS.Platform = pr
     };
     each(comm, (one, value) => { one.exe = value; one.name = path.posix.basename(value); });
     each(command, (one, value) => { one.line = value; });
-    return byPid.size ? [...byPid.values()] : undefined;
+    return [...byPid.values(), ...open.filter((line) => line.startsWith('n/')).map((line) => ({ exe: line.slice(1) }))];
   };
 }
 
@@ -112,14 +129,14 @@ async function withReal(roots: string[]): Promise<string[]> {
  * runs; for such files the list decides: a process whose file it does not name, by its name, and for a library one that names
  * these folders on its command line.
  */
-async function runsOnWindows(roots: string[], list: Processes, live: boolean): Promise<boolean> {
+async function runsOnWindows(roots: string[], list: Processes, live: boolean, was: string[]): Promise<boolean> {
   const files = await programsIn(roots);
   if (!files) return true;
-  if (!files.length && !live) return false; // `live` may name a folder that was renamed: only the list knows it
+  if (!files.length && !live) return false;
   const found = await list().catch(() => undefined);
   const lower = (text: string) => text.toLowerCase();
   // Each also by its long real path: a folder named in short form (C:\Users\RUNNER~1\…) is listed by its long one.
-  const folders = (await withReal(roots)).map(lower);
+  const folders = [...await withReal(roots), ...was].map(lower);
   const inside = (file: string) => folders.some((root) => file === root || file.startsWith(`${root}\\`));
   if (found?.some((one) => one.exe !== undefined && inside(lower(one.exe)))) return true;
   const unnamed = (programs: string[]) => {
@@ -143,14 +160,15 @@ async function runsOnWindows(roots: string[], list: Processes, live: boolean): P
 
 /**
  * Windows: see runsOnWindows. Linux: a process's /proc/<pid>/exe (always the real path) lies inside a folder; macOS: ps names
- * a program from inside it. The folders count also by their real path. Anything this cannot read counts as running.
+ * a program from inside it, or lsof a file it runs or loads. The folders count also by their real path. Anything this cannot
+ * read counts as running.
  */
 export function runningTest(supervisor: Supervisor, platform: NodeJS.Platform = process.platform, list: Processes = processes(supervisor, platform)): RunningTest {
-  return async (roots, live = false) => {
-    if (platform === 'win32') return runsOnWindows(roots, list, live);
+  return async (roots, live = false, was = []) => {
+    if (platform === 'win32') return runsOnWindows(roots, list, live, was);
     const found = await list().catch(() => undefined);
     if (!found) return true;
-    const all = await withReal(roots);
+    const all = [...await withReal(roots), ...was];
     const inside = (file: string) => all.some((root) => file === root || file.startsWith(root.endsWith('/') ? root : `${root}/`));
     return found.some((one) => one.exe !== undefined && inside(one.exe));
   };
