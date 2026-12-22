@@ -95,6 +95,7 @@ export class AcpEngine implements Engine {
   }
 
   private remember(account: Account, proc: AcpProcess, config: SessionConfig): void {
+    if (proc.retired) return; // 22.12.2026: what an outdated program says (an answer in flight at cliChanged) is not kept
     this.offers.set(account.id, { config, label: proc.launch.name, vision: proc.info.images, audio: proc.info.audio, at: this.now() });
   }
 
@@ -112,6 +113,17 @@ export class AcpEngine implements Engine {
     } catch (error) {
       return { proc, error };
     } finally { end(); }
+  }
+
+  /**
+   * 22.12.2026: an agent program was updated – what the old one offered is forgotten, and its processes leave the map
+   * (new work starts the new program); each ends now when idle, else after its last turn (AcpProcess.retire).
+   */
+  async cliChanged(): Promise<void> {
+    this.offers.clear();
+    const pending = [...this.processes.values()];
+    this.processes.clear();
+    for (const started of pending) void started.then((proc) => proc.retire(), () => undefined);
   }
 
   async listModels(account: Account): Promise<EngineModel[]> {
@@ -217,6 +229,13 @@ export class AcpEngine implements Engine {
     let proc: AcpProcess;
     try { proc = await this.process(input.account); }
     catch (error) { return { text: '', stop: 'error', error: ERR.unavailable(error instanceof StartFailure ? error.message : `${input.account.label} could not start.`) }; }
+    // 22.12.2026: held from here, not only from runAcpTurn on – a program update (cliChanged → retire) while the turn still
+    // opens its session ended the process under it ("The agent was stopped."); now that process ends after this turn.
+    const end = proc.hold();
+    try { return await this.turn(proc, input); } finally { end(); }
+  }
+
+  private async turn(proc: AcpProcess, input: EngineTurnInput): Promise<EngineTurnResult> {
     const ref = input.session?.ref;
     let session = ref ? proc.sessions.get(ref) : undefined;
     const fresh = !ref;

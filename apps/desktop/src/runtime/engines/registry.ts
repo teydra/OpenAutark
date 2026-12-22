@@ -58,6 +58,11 @@ export class EngineRegistry implements EngineRegistryContract {
     return (Object.keys(this.factories) as EngineId[]).map((id) => this.get(id));
   }
 
+  /** 22.12.2026: the copy of a plan CLI Autark starts changed (engines/cli-update.ts) – its engine, if built, drops what the old one said. */
+  async cliChanged(id: EngineId): Promise<void> {
+    await this.engines.get(id)?.cliChanged?.();
+  }
+
   async dispose(): Promise<void> {
     await Promise.allSettled([...this.engines.values()].map((engine) => engine.dispose()));
     this.engines.clear();

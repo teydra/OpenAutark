@@ -27,11 +27,13 @@ const DEVICE_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/;
 export const LOGINS_FOLDER = 'logins';
 /** The folder beside the companies that keeps the person's notes PC-wide (runtime/knowledge/pc-memory.ts): never a company. */
 export const PC_MEMORY_FOLDER = 'person-memory';
+/** The folder beside the companies that holds this PC's own copies of the plan CLIs, shared by all of them (runtime/accounts/programs.ts): never a company. */
+export const PROGRAMS_FOLDER = 'programs';
 /**
  * 21.12.2026 (a runtime ran in person-memory, listed as "Unnamed company (person-memory)", and its wake helper kept
  * starting it): the folders beside the companies that hold no company. No list, start, wake or sweep takes one for one.
  */
-export const RESERVED_FOLDERS: ReadonlySet<string> = new Set([LOGINS_FOLDER, PC_MEMORY_FOLDER]);
+export const RESERVED_FOLDERS: ReadonlySet<string> = new Set([LOGINS_FOLDER, PC_MEMORY_FOLDER, PROGRAMS_FOLDER]);
 /** The choice of an account is local to this PC and must never arrive via a restore. */
 export const LOCAL_PROFILE_FILE = '.local-profile.json';
 

@@ -111,6 +111,8 @@ export class ClaudeStatus {
   private readonly cache = new Map<string, { at: number; ttl: number; value: ClaudeProbe }>();
   private readonly lastInit = new Map<string, ClaudeInit>();
   private readonly inflight = new Map<string, Promise<ClaudeProbe>>();
+  /** Counts forget(): a probe started before one keeps its result out of the cache. */
+  private generation = 0;
   /** The last `auth status` per account that said signed in (not Free), and when. */
   private readonly signedIn = new Map<string, { at: number; status: ClaudeAuthStatus }>();
   private readonly env: NodeJS.ProcessEnv;
@@ -201,7 +203,8 @@ export class ClaudeStatus {
     if (cached && this.now() - cached.at < cached.ttl) return Promise.resolve(cached.value);
     let running = this.inflight.get(account.id);
     if (!running) {
-      running = this.read(exe, account).then((raw) => {
+      const generation = this.generation;
+      const started: Promise<ClaudeProbe> = running = this.read(exe, account).then((raw) => {
         const value: ClaudeProbe = { usage: raw.usage === undefined ? {} : normalizeClaudeUsage(raw.usage, this.now()) };
         const parsed = raw.init === undefined ? undefined : parseInitialize(raw.init);
         if (parsed?.models.length) this.lastInit.set(account.id, parsed);
@@ -210,12 +213,23 @@ export class ClaudeStatus {
         const init = parsed?.models.length || !last ? parsed : { models: last.models, account: parsed?.account ?? last.account };
         if (init) value.init = init;
         if (!raw.initAnswered) value.failed = true;
-        this.cache.set(account.id, { at: this.now(), ttl: value.failed ? this.retryMs : this.throttleMs, value });
+        if (generation === this.generation) this.cache.set(account.id, { at: this.now(), ttl: value.failed ? this.retryMs : this.throttleMs, value });
         return value;
-      }).finally(() => { this.inflight.delete(account.id); });
+      }).finally(() => { if (this.inflight.get(account.id) === started) this.inflight.delete(account.id); });
       this.inflight.set(account.id, running);
     }
     return running;
+  }
+
+  /**
+   * 22.12.2026 (Opus 5.6 stayed unlisted after Claude Code was updated): the program changed, so no reading of the old one
+   * answers again – the cached probes go, and one still running is not shared or kept. The last good model list stays as the
+   * stand-in for a probe that lists none.
+   */
+  forget(): void {
+    this.generation++;
+    this.cache.clear();
+    this.inflight.clear();
   }
 
   /** Raw `initialize` and `get_usage` payloads of one probe process (successful responses only); `initAnswered` also counts an error response. */
