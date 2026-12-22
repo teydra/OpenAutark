@@ -54,6 +54,9 @@ jobs:
           F=apps/desktop/src/runtime/engines/fake.ts
           sed -i 's#for (const match of source.matchAll(TOOL)) {#for (const match of source.matchAll(TOOL)) { if (input.signal.aborted) return;#; s#^    await tools(fresh);#    await tools(fresh); if (input.signal.aborted) return stopped();#' $F
           test "$(grep -c 'input.signal.aborted) return;\|await tools(fresh); if' $F)" = 2
+          R=apps/desktop/src/runtime/phone/input-tools.ts
+          sed -i "s#raw = await adb.record(state?.serial ?? args.serial, step(ctx));#raw = { ...JSON.parse((await import('node:fs')).readFileSync('/tmp/proof-recording.json', 'utf8')), serial: state?.serial ?? args.serial };#" $R
+          grep -q 'proof-recording' $R
           grep -q 'runtimeToken' apps/ios/Tools/e2e-pc.mjs && grep -q '127.0.0.1:18080' $A/ConnectionAddress.java
       - name: The PC
         run: |

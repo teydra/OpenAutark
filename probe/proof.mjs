@@ -97,7 +97,9 @@ async function start(label, steps) {
   const id = `${++count}`, file = (gate) => path.join(GATES, `${id}-${gate}`);
   const wait = (command) => tool('shell.exec', { command, timeoutSeconds: 115 }), over = file('stop');
   const body = steps.map((step) => (step.startsWith('gate:') ? wait(`touch ${file(step.slice(5))}.at; until test -e ${file(step.slice(5))} || test -e ${over}; do sleep 0.3; done`)
-    : step.startsWith('pause:') ? wait(`for i in $(seq ${Math.round(step.slice(6) * 4)}); do test -e ${over} && break; sleep 0.25; done`) : step)).join('\n');
+    : step.startsWith('pause:') ? wait(`for i in $(seq ${Math.round(step.slice(6) * 4)}); do test -e ${over} && break; sleep 0.25; done`) : step))
+    // each line once in the whole proof: after a stopped run the fake engine drops the lines it already received
+    .map((line, i) => `${line} (${id}.${i})`).join('\n');
   await owner.call('messages.send', { conversationId: pc.chatId, body });
   const upserts = () => owner.events.filter((frame) => frame.event === 'run.upserted').map((frame) => frame.data);
   const run = await until(() => upserts().find((one) => !seenRuns.has(one.id) && one.agentId === agent.id && (one.conversationId === undefined || one.conversationId === pc.chatId)), 30_000, 100);
@@ -193,6 +195,13 @@ const cell = async (state, name, steps, wait = 1500) => {
     sh(`am force-stop ${SETTINGS}`);
   } catch (error) { failures += 1; say('FAIL cell', state, name, String(error.message).slice(0, 200)); }
 };
+/** The app comes back after it was ended: Android binds the service again by itself, but only the opened app joins its PC. */
+async function appAgain() {
+  sh(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`);
+  const back = await until(async () => (await owner.call('devices.list')).some((device) => device.kind === 'phone' && device.status === 'online'), 60_000, 1000);
+  await serviceOn(); await sleep(4000); sh('input keyevent 3'); await sleep(1500);
+  return !!back;
+}
 /** The steps go to the person's screen again, and the second one is closed. */
 async function noSecond() {
   const back = await start('back-to-main', [tool('phone.open', { package: SETTINGS, screen: 'main' })]); await back.ended();
@@ -320,6 +329,7 @@ if (WITH_APP) {
     if (sh('id -u') !== '0') { say('no root here, left out'); return; }
     const { run, from } = await opened('app-killed'); const pid = sh(`pidof ${APP}`); sh(`kill -9 ${pid}`); await sleep(300); const there = now('app-killed-now'); say('right after:', there.text, 'pid', pid, '→', sh(`pidof ${APP}`) || 'gone');
     await lockedWithin('app-killed', 60_000, from); await run.stop(); await run.ended(20_000); await sleep(8000);
+    await byHand(); check(await appAgain(), 'app-killed: opened again it is linked again');
   });
 }
 await step('2 quiet: no step for minutes', async () => {
@@ -329,6 +339,23 @@ await step('2 quiet: no step for minutes', async () => {
   const ok = await until(locked, 260_000, 1000); check(ok && run.status() === 'running', `quiet: locked after ${((Date.now() - began) / 1000).toFixed(0)} s on the clock while the run goes on (${run.status()}) · ${now('quiet-end').text}${WITH_APP ? ` · log: ${since(from)}` : ''}`);
   await run.stop(); await run.ended(20_000);
 });
+if (WITH_APP) await step('2 a recorded PIN on the dark phone', async () => {
+  // the person's recording, as the phone reports one: the pad's keys with their labels, one short touch each (the workflow hands this file in)
+  const keys = [...PIN].map((d) => ({ at: KEYS[d], label: d })).concat({ at: KEYS.enter, label: 'Enter' });
+  writeFileSync('/tmp/proof-recording.json', JSON.stringify({ screen: { w: W, h: H, rotation: 0, density: 420 }, app: 'com.android.systemui', locked: true, changed: true, clickables: [],
+    elements: keys.map(({ at, label }) => ({ cls: 'android.view.View', id: `com.android.systemui:id/${label === 'Enter' ? 'key_enter' : `key${label}`}`, b: [at.x - 90, at.y - 90, at.x + 90, at.y + 90], label })),
+    strokes: keys.map(({ at }, i) => ({ t: i * 500, d: 80, p: [[at.x, at.y, 0, i]] })) }));
+  const made = await start('record', [tool('phone.record_input', { name: 'Emulator PIN', description: 'Lock screen of the emulator, its PIN keypad.' })]); await made.ended();
+  const said = await made.said(0, 600), handle = /secret:\/\/[\w-]+/.exec(said)?.[0];
+  if (!check(!!handle, `a recording is stored: ${said.replace(/secret:\/\/\S+/, 'secret://…').slice(0, 160)}`)) return;
+  for (const kept of [false, true]) {
+    await be('off'); const from = relockLines().length, name = kept ? 'recording-kept-dark' : 'recording';
+    const run = await start(name, [...(kept ? [tool('phone.screen_dark', { on: true })] : []), act({ action: 'type', value: handle }), 'gate:g']); await run.at('g'); const there = now(name);
+    check(!there.locked && there.awake && there.eye === 0, `${name}: it opens the dark phone and nobody beside it sees that · ${there.text}`); say('steps said:', await run.all(900));
+    run.go('g'); await run.ended(); await lockedWithin(name, 8000, from);
+    if (kept) { const off = await start('kept-off', [tool('phone.screen_dark', { on: false })]); await off.ended(); }
+  }
+});
 if (MODE === 'both') await step('3 the second screen of a locked, dark phone', async () => {
   await be('off'); const from = relockLines().length;
   const run = await start('second', [tool('phone.open', { package: SETTINGS }), pause(2), tree, picture, act({ action: 'swipe', x: W >> 1, y: Math.round(H * 0.7), toX: W >> 1, toY: Math.round(H * 0.3) }), 'gate:a', press('lock'), tree, 'gate:b', press('wake'), pause(1), 'gate:c', press('lock'), tree, 'gate:d']);
@@ -336,7 +363,7 @@ if (MODE === 'both') await step('3 the second screen of a locked, dark phone', a
     if (!(await run.at(gate))) { check(false, `second screen: no gate ${gate}: ${run.status()}`); break; }
     const there = now(`second-${gate}`); check(there.locked && there.eye === 0 && (gate === 'c') === there.awake, `second screen, ${what}: ${there.text}`); run.go(gate);
   }
-  await run.ended(); say('steps said:', await run.all(260)); await sleep(4000); const after = now('second-after'); check(after.locked && !after.awake, `second screen, afterwards: ${after.text} · ${since(from)}`);
+  await run.ended(); say('steps said:', await run.all(1200)); await sleep(4000); const after = now('second-after'); check(after.locked && !after.awake, `second screen, afterwards: ${after.text} · ${since(from)}`);
 });
 if (MODE !== 'app') await step('3 wake leads from an empty second screen to the lock screen', async () => {
   await be('off'); const from = relockLines().length;
@@ -344,7 +371,7 @@ if (MODE !== 'app') await step('3 wake leads from an empty second screen to the 
   if (!(await run.at('a'))) { check(false, `from second: no gate a: ${run.status()} ${await run.all(200)}`); return; }
   sh(`am force-stop ${SETTINGS}`); await sleep(1000); run.go('a');
   if (await run.at('b')) { const there = now('from-second-open'); check(!there.locked && (!WITH_APP || there.eye === 0), `from the empty second screen the agent opens the locked phone with the PIN: ${there.text}`); run.go('b'); }
-  if (await run.at('c')) { say('steps said:', await run.all(260)); run.go('c'); }
+  if (await run.at('c')) { say('steps said:', await run.all(1200)); run.go('c'); }
   await run.ended(); await lockedWithin('from-second', WITH_APP ? 8000 : 20_000, from); await noSecond();
 });
 await step('4 nothing of the PIN stands in a log', async () => {
@@ -361,7 +388,7 @@ if (WITH_APP) await step('5 the phone restarts in the middle of the work', async
   const relay = new URL(pc.relay).port; adb('reverse', 'tcp:18080', `tcp:${relay}`); adb('reverse', `tcp:${relay}`, `tcp:${relay}`);
   const there = now('restarted'); check(there.locked, `restarted: locked · ${there.text}`);
   check(await byHand(), 'the person unlocks it after the start'); await sleep(20_000); const after = now('restarted-open'); check(!after.locked, `restarted: it stays open for the person · ${after.text} · ${since(0)}`);
-  await until(async () => (await owner.call('devices.list')).some((device) => device.kind === 'phone' && device.status === 'online'), 60_000, 2000);
+  check(await appAgain(), 'restarted: the opened app is linked again');
   const run = await start('back', [tree]); await run.ended(); say('the agent after the restart:', await run.said(0));
 });
 await step('6 the PC is gone', async () => {
@@ -372,6 +399,7 @@ await step('6 the PC is gone', async () => {
   if (!WITH_APP) say('watch files left:', sh('ls /data/local/tmp | grep autark-relock') || 'none', '· watch running:', sh('ps -ef | grep autark-relock | grep -v grep') || 'no');
 }).catch(() => undefined);
 say('AutarkRelock, all:', relockLines().length, 'lines');
+try { writeFileSync(path.join(out, 'logcat.txt'), adb('logcat', '-d', '-v', 'threadtime').split('\n').filter((line) => !line.includes(PIN)).join('\n')); } catch { /* the other files stand */ }
 writeFileSync(path.join(out, 'relock.log'), relockLines().join('\n')); writeFileSync(path.join(out, 'proof.txt'), written.join('\n'));
 say(failures ? `RESULT ${failures} failed` : 'RESULT all passed');
 writeFileSync(path.join(out, 'proof.txt'), written.join('\n'));
