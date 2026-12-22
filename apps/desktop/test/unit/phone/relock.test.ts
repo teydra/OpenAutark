@@ -10,7 +10,7 @@ import { BEAT_MS, HeldPhones, QUIET_BEATS } from '../../../src/runtime/phone/rel
 import type { PhoneUseRequest } from '../../../src/shared/api/methods-phone.ts';
 import { recordingBus } from '../devices/fakes.ts';
 import { MemoryLogger } from '../fakes.ts';
-import { DEVICES } from './fakes.ts';
+import { DEVICES, sentTo } from './fakes.ts';
 
 const PHONE = 'dev_phone0000001';
 const PIXEL = '192.168.1.20:37099';
@@ -125,7 +125,8 @@ function adbRig() {
   const clock = new Clock();
   const at = { locked: true, watch: true, awake: true, lockIn: 0 };
   const shell: string[] = [];
-  const exec = async (_command: string, args: string[]): Promise<ExecResult> => {
+  const exec = async (_command: string, line: string[], options?: { stdin?: string }): Promise<ExecResult> => {
+    const args = sentTo(line, options);
     const out = (text: string) => ({ code: 0, stdout: Buffer.from(text), stderr: '' });
     if (args[0] === 'devices') return out(DEVICES);
     const command = args.slice(3).join(' ');

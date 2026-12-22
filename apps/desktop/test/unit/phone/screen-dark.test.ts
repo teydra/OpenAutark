@@ -13,13 +13,15 @@ import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 
 const S9 = '414537364e473098';
 
-function rig(t: { after(fn: () => void): void }, transport = '3') {
+/** `twin`: the same phone's ADB entry beside its Autark app; `other`: one more phone. */
+function rig(t: { after(fn: () => void): void }, transport = '3', { twin, other }: { twin?: string; other?: string } = {}) {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-dark-'));
   t.after(() => fs.rmSync(data, { recursive: true, force: true }));
   const sent: string[] = [];
   const driver = {
     available: async () => true,
-    devices: async () => [{ serial: S9, state: 'device', model: 'SM G960U', transport }],
+    devices: async () => [{ serial: S9, state: 'device', model: 'SM G960U', transport }, ...[twin, other].flatMap((serial) => (serial ? [{ serial, state: 'device', model: 'SM G960U', transport: '4' }] : []))],
+    ...(twin ? { adbLink: async (serial?: string) => (serial === undefined || serial === S9 || serial === twin ? { shown: S9, adb: twin } : { adb: serial }) } : {}),
     discover: async () => [],
     key: async (_serial: string | undefined, key: string) => { sent.push(`key ${key}`); return key.toUpperCase(); },
     screenshot: async () => { sent.push('screenshot'); throw new Error('no picture in this test'); },
@@ -74,6 +76,31 @@ test('under the Autark app\'s cover the wake key and a screenshot go through; wh
   darkOf(overAdb.data).set(S9, true);
   for (const serial of [undefined, S9]) assert.match(JSON.stringify(await overAdb.tool('phone.key').run({ key: 'wake', serial }, overAdb.ctx)), /screenDark/, 'ADB has no cover');
   assert.deepEqual(overAdb.sent, []);
+});
+
+test('a phone linked through its app and ADB is one phone: the flag holds for both names, whichever a step gives', async (t) => {
+  const cable = 'R58N123';
+  const { data, sent, ctx, tool } = rig(t, 'autark-app', { twin: cable });
+  assert.match(JSON.stringify(await tool('phone.screen_dark').run({ on: true }, ctx)), /keeps its screen dark/, 'no question which one');
+  assert.deepEqual(darkOf(data).list().sort(), [S9, cable].sort());
+  for (const serial of [undefined, S9, cable]) {
+    assert.match(JSON.stringify(await tool('phone.key').run({ key: 'wakeup', serial }, ctx)), /screenDark/);
+    await tool('phone.key').run({ key: 'wake', serial }, ctx);
+  }
+  assert.deepEqual(sent.splice(0), ['key wake', 'key wake', 'key wake'], 'under the app\'s cover');
+  await tool('phone.screen_dark').run({ on: false, serial: cable }, ctx);
+  assert.deepEqual(darkOf(data).list(), []);
+  darkOf(data).set(cable, true); // set before the app was linked
+  assert.match(JSON.stringify(await tool('phone.key').run({ key: 'wakeup' }, ctx)), /screenDark/);
+});
+
+test('a second phone beside it: phone.screen_dark asks which one', async (t) => {
+  const { data, ctx, tool } = rig(t, 'autark-app', { twin: 'R58N123', other: 'PIXEL' });
+  assert.match(JSON.stringify(await tool('phone.screen_dark').run({ on: true }, ctx)), /Several phones are here/);
+  await tool('phone.screen_dark').run({ on: true, serial: 'PIXEL' }, ctx);
+  assert.deepEqual(darkOf(data).list(), ['PIXEL']);
+  await tool('phone.key').run({ key: 'wakeup' }, ctx); // goes to the phone with the app, which may light
+  assert.match(JSON.stringify(await tool('phone.key').run({ key: 'wakeup', serial: 'PIXEL' }, ctx)), /screenDark/);
 });
 
 test('a phone with its screen off or locked is read, and the head of its tree says so', async (t) => {

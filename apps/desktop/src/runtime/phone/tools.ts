@@ -40,7 +40,7 @@ import { actTool } from './act-tool.ts';
 import { phone, phoneStep, VERIFY } from './step.ts';
 import { notificationTools } from './notification-tools.ts';
 import type { NoticePhone } from './notifications.ts';
-import { DARK_REFUSAL, darkOf, darkTarget, lightsScreen } from './dark.ts';
+import { DARK_REFUSAL, darkOf, darkTarget, lightsScreen, phoneNames } from './dark.ts';
 import { authenticatorTool } from './authenticator.ts';
 import { askUseTool } from './ask-use.ts';
 import { BEHIND, BLACK, howItIs, pressedLine, WOKE } from './lock-words.ts';
@@ -306,9 +306,11 @@ export function phoneTools(adb: Phone): ToolDef[] {
     describe: (args, ctx) => phone(args.on ? 'Keep the phone screen dark' : 'Let the phone screen light again', ctx, true),
     async run(args, ctx) {
       const listed = await adb.devices().catch(() => []);
-      const serial = args.serial ?? (listed.length === 1 ? listed[0].serial : undefined);
+      let { names } = await phoneNames(adb, args.serial);
+      if (!args.serial && listed.some((device) => !names.includes(device.serial))) names = listed.length === 1 ? [listed[0].serial] : [];
+      const [serial] = names;
       if (!serial) return failure(listed.length ? 'Several phones are here: pass the one as device (phone.status lists them).' : 'No phone is connected here: phone.status lists them.');
-      darkOf(ctx.services.paths.data).set(serial, args.on);
+      for (const name of names) darkOf(ctx.services.paths.data).set(name, args.on);
       return text(args.on ? `${serial} keeps its screen dark: nothing that would light it is sent; I read it with phone.ui_tree.` : `${serial} may light its screen again (wakeup and screenshots work).`);
     },
   });

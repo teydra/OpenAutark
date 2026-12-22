@@ -179,7 +179,7 @@ public final class UseService extends AccessibilityService {
     void letDark() { Awake hold = awake; if (hold != null) hold.done(); }
 
     void light() {
-        try { startActivity(new Intent(this, WakeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        try { wakeActivity(); }
         catch (RuntimeException refused) { Log.w("autark", "the lock screen was not lit: " + refused.getClass().getSimpleName()); }
     }
 
@@ -856,17 +856,16 @@ public final class UseService extends AccessibilityService {
      * flag needs a permission apps do not get, so there the activity is the only way.
      */
     private String wake(UseState.Run step) throws UseError {
-        android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
-        if (!power.isInteractive()) {
+        if (!interactive()) {
             RuntimeException blocked = null;
-            try { startActivity(new Intent(this, WakeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+            try { wakeActivity(); }
             catch (RuntimeException error) { blocked = error; }
-            if (blocked == null) waitInteractive(power, 3_000);
-            if (!power.isInteractive() && Build.VERSION.SDK_INT < 34) {
-                wakeByLock(power);
-                waitInteractive(power, 3_000);
+            if (blocked == null) waitInteractive(3_000);
+            if (!interactive() && Build.VERSION.SDK_INT < 34) {
+                wakeByLock(getSystemService(android.os.PowerManager.class));
+                waitInteractive(3_000);
             }
-            if (!power.isInteractive()) {
+            if (!interactive()) {
                 throw new UseError("conflict", blocked != null
                         ? "Android did not turn the screen on: " + blocked.getClass().getSimpleName()
                         : "Android did not turn the screen on.");
@@ -909,14 +908,20 @@ public final class UseService extends AccessibilityService {
         Relock held = relock;
         if (held != null) held.end("the AI's lock key");
         if (!performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)) throw new UseError("conflict", "Android did not lock the phone.");
-        for (int i = 0; i < 20 && (interactive() || !locked()); i++) SystemClock.sleep(100);
+        for (int i = 0; i < 30 && (interactive() || !locked()); i++) SystemClock.sleep(100);
         if (interactive()) throw new UseError("conflict", "Android did not turn the display off.");
         if (!locked()) out.put("open", true);
         return out;
     }
 
-    private static void waitInteractive(android.os.PowerManager power, long ms) {
-        for (long i = 0; i < ms / 100 && !power.isInteractive(); i++) SystemClock.sleep(100);
+    private void waitInteractive(long ms) {
+        for (long i = 0; i < ms / 100 && !interactive(); i++) SystemClock.sleep(100);
+    }
+
+    /** On the phone's own screen, also while a second one is open. */
+    private void wakeActivity() {
+        startActivity(new Intent(this, WakeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                android.app.ActivityOptions.makeBasic().setLaunchDisplayId(android.view.Display.DEFAULT_DISPLAY).toBundle());
     }
 
     /** Below Android 14: the screen goes on through a wake lock that ends by itself (WAKE_ON_MS); Awake keeps it lit afterwards. */
@@ -1029,10 +1034,8 @@ public final class UseService extends AccessibilityService {
         return manager == null || manager.isKeyguardLocked();
     }
 
-    boolean interactive() {
-        android.os.PowerManager manager = getSystemService(android.os.PowerManager.class);
-        return manager != null && manager.isInteractive();
-    }
+    /** The phone's own display is on, whatever a second screen does. */
+    boolean interactive() { return PhoneReport.lit(this); }
 
     /** A UI hint, not an assertion that authentication succeeded when the prompt goes away. Reads IDs, not text. */
     private boolean authenticationPrompt() {
@@ -1307,8 +1310,7 @@ public final class UseService extends AccessibilityService {
         path.moveTo(stroke.points[0], stroke.points[1]);
         for (int i = 2; i < stroke.points.length; i += 2) path.lineTo(stroke.points[i], stroke.points[i + 1]);
         GestureDescription description = new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path, 0, stroke.durationMs)).build();
-        CountDownLatch done = new CountDownLatch(1);
-        AtomicBoolean ok = new AtomicBoolean(false);
+        Went went;
         TodoButton button = onTodo ? null : todo;
         bubble.passThrough(true); // the AI's own finger lands on the app below, never on Pause or ✕ – nor on the to-do dot unless asked (onTodo)
         if (button != null) button.passThrough(true);
@@ -1316,20 +1318,45 @@ public final class UseService extends AccessibilityService {
         if (cover != null) cover.passThrough(true);
         BubbleTyping.aiGesture(stroke.durationMs + 1_000); // its touch is no reason to end the person's typing
         try {
-            boolean sent = dispatchGesture(description, new GestureResultCallback() {
-                @Override public void onCompleted(GestureDescription gesture) { ok.set(true); done.countDown(); }
-                // Android cancels an injected gesture when a real finger comes down at the same moment.
-                @Override public void onCancelled(GestureDescription gesture) { done.countDown(); }
-            }, null);
-            if (!sent) throw new UseError("conflict", "Android did not take the gesture.");
-            await(done, stroke.durationMs + 3_000);
+            went = send(description, stroke.durationMs, cover);
         } finally {
             bubble.passThrough(false);
             if (button != null) button.passThrough(false);
             if (cover != null) cover.passThrough(false);
         }
-        if (!ok.get() || cover != null && cover.caught()) throw state.acting() ? new UseError("conflict", CANCELLED) : interrupted();
+        if (went == Went.REFUSED) throw new UseError("conflict", "Android did not take the gesture.");
+        if (went == Went.CANCELLED) throw state.acting() ? new UseError("conflict", CANCELLED) : interrupted();
     }
+
+    private enum Went { THROUGH, CANCELLED, REFUSED }
+
+    /**
+     * One gesture of `lengthMs`, while the bubble and the cover let touches pass. When every finger of it landed on the cover
+     * (DarkCover: Android lets touches pass a little later than it says), the page below got nothing, so it goes out again.
+     */
+    private Went send(GestureDescription description, long lengthMs, DarkCover cover) throws UseError {
+        int fingers = description.getStrokeCount();
+        for (int go = 1; ; go++) {
+            CountDownLatch done = new CountDownLatch(1);
+            AtomicBoolean ok = new AtomicBoolean(false);
+            boolean sent = dispatchGesture(description, new GestureResultCallback() {
+                @Override public void onCompleted(GestureDescription gesture) { ok.set(true); done.countDown(); }
+                // Android cancels an injected gesture when a real finger comes down at the same moment.
+                @Override public void onCancelled(GestureDescription gesture) { done.countDown(); }
+            }, null);
+            if (!sent) return Went.REFUSED;
+            await(done, lengthMs + 3_000);
+            int landed = cover == null ? 0 : cover.landed();
+            if (ok.get() && landed == 0) return Went.THROUGH;
+            if (cover != null) Log.i("AutarkRelock", (ok.get() ? "a gesture ended" : "Android cancelled a gesture") + ", on the cover: " + landed + " of " + fingers + ", go " + go);
+            if (landed < fingers || go == GESTURE_GOES || !state.acting()) return Went.CANCELLED;
+            cover.slower();
+            notLate();
+            BubbleTyping.aiGesture(lengthMs + 1_000);
+        }
+    }
+
+    private static final int GESTURE_GOES = 3;
 
     private DarkCover coverNow() {
         Relock lock = relock;
@@ -1599,15 +1626,11 @@ public final class UseService extends AccessibilityService {
                     builder.addStroke(new GestureDescription.StrokeDescription(paths.get(i), start, times.get(i)[1]));
                     length = Math.max(length, start + times.get(i)[1]);
                 }
-                CountDownLatch done = new CountDownLatch(1);
-                AtomicBoolean ok = new AtomicBoolean(false);
-                boolean sent = dispatchGesture(builder.build(), new GestureResultCallback() {
-                    @Override public void onCompleted(GestureDescription gesture) { ok.set(true); done.countDown(); }
-                    @Override public void onCancelled(GestureDescription gesture) { done.countDown(); }
-                }, null);
-                if (!sent) throw new UseError(from == 0 ? "conflict" : "unavailable", from == 0 ? "Android did not take the gesture. Nothing was touched." : "Android did not take the rest of the gesture.");
-                await(done, length + 3_000);
-                if (!ok.get() || cover != null && cover.caught()) throw state.acting() ? new UseError("unavailable", "Android cancelled the replay part-way (a finger on the glass?).") : interrupted();
+                long began = SystemClock.uptimeMillis();
+                Went went = send(builder.build(), length, cover);
+                if (went == Went.REFUSED) throw new UseError(from == 0 ? "conflict" : "unavailable", from == 0 ? "Android did not take the gesture. Nothing was touched." : "Android did not take the rest of the gesture.");
+                if (went == Went.CANCELLED) throw state.acting() ? new UseError("unavailable", "Android cancelled the replay part-way (a finger on the glass?).") : interrupted();
+                started += Math.max(0, SystemClock.uptimeMillis() - began - length); // a second go moves the rest, so its pauses stay
             }
         } finally {
             if (shown != null) shown.passThrough(false);

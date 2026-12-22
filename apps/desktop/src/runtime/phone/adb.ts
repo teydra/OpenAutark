@@ -332,8 +332,8 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
   /** One input command (tap, swipe, text, key, link); `ms`: how long it takes. On a locked phone a run's step starts the watch first. */
   private async input(device: string, args: string[], step: PhoneStepOptions | undefined, ms = 0): Promise<ExecResult> {
     this.admit(step);
-    if (!step?.job) return this.shell(device, args);
-    const result = await this.shell(device, [this.relock.watched(args.join(' '), ms)]);
+    if (!step?.job) return this.quiet(device, args.join(' '));
+    const result = await this.quiet(device, this.relock.watched(args.join(' '), ms));
     this.relock.after(device, step.job, text(result.stdout));
     return result;
   }
@@ -369,11 +369,17 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     return this.run(['-s', device, 'shell', ...args], { timeoutMs: 20_000 });
   }
 
-  private async run(args: string[], options: { timeoutMs: number; maxBytes?: number; allowFailure?: boolean }, check?: () => void): Promise<ExecResult> {
+  /** One command the phone's shell reads from its stdin: a command line stands in the phone's log (Android 17's adbd writes each
+   *  one there), and a step's holds the typed text or the places of a PIN. */
+  private quiet(device: string, command: string): Promise<ExecResult> {
+    return this.run(['-s', device, 'shell', 'sh'], { timeoutMs: 20_000, stdin: `{ ${command}\n} </dev/null\nexit\n` });
+  }
+
+  private async run(args: string[], options: { timeoutMs: number; maxBytes?: number; allowFailure?: boolean; stdin?: string }, check?: () => void): Promise<ExecResult> {
     const adb = await this.locate();
     if (!adb) throw new WorkforceError('unavailable', 'adb (Android platform tools) is not installed on this PC. Install "Android SDK Platform-Tools" (winget install Google.PlatformTools – knowledge.open devices/adb) and put adb on the PATH.');
     check?.();
-    const result = await this.exec(adb, args, { timeoutMs: options.timeoutMs, maxBytes: options.maxBytes ?? 4 * 1024 * 1024 });
+    const result = await this.exec(adb, args, { timeoutMs: options.timeoutMs, maxBytes: options.maxBytes ?? 4 * 1024 * 1024, ...(options.stdin === undefined ? {} : { stdin: options.stdin }) });
     if (result.code !== 0 && !(options.allowFailure && result.code !== null)) {
       const stderr = result.stderr.trim().split(/\r?\n/).slice(-2).join(' ').slice(0, 300);
       if (/unauthorized/i.test(stderr)) throw new WorkforceError('unavailable', 'The phone has not allowed this PC yet: unlock it and accept the "Allow USB debugging" prompt.');
