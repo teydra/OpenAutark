@@ -19,9 +19,11 @@
 - `runtime/host-electron.ts` - Electron host adapter: forwards host capabilities to main over parentPort
 - `runtime/host.ts` - interface of capabilities only the host process can provide (notify, power, encryption, open)
 - `runtime/offers` - the one card Autark shows by itself (browser passwords), to somebody new to Autark only
-- `runtime/host-node.ts` - headless host: file-key secret encryption, OS opener, inert notify/power answers
+- `runtime/host-node.ts` - headless host: file-key secret encryption, OS opener, inert notify, power events from host-node-power.ts
+- `runtime/host-node-power.ts` - headless host's power events: a clock watch that reports a suspend/resume or clock jump, plus resume() for SIGUSR2
 - `runtime/notes` - one shared Markdown note per chat, last write wins, versioned with update event
-- `runtime/cli.ts` - headless runtime launcher for worker PCs, dev and e2e tests
+- `runtime/cli.ts` - headless runtime launcher for worker PCs, cloud VMs, dev and e2e tests; --cloud-bundle writes a cloud session's folder
+- `runtime/cloud` - the folder a Claude Code cloud session starts from: the runtime, its SessionStart hook and .claude/settings.json
 - `runtime/idle` - derives agent presence (paused/working/open/idle) on demand and the lead's team-now section | worth a look: name "idle" is misleading; overlaps work-presence/ (service.ts:1) and chat/live presence
 - `runtime/spend` - spend table ledger: writes model cost entries and formats money
 - `runtime/bus.ts` - in-process typed event bus with synchronous fan-out and error isolation

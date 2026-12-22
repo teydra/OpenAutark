@@ -67,6 +67,8 @@ export interface RuntimeOptions {
   consoleLog?: boolean;
   /** Peer listener mode for this process (CLI `--peer lan|tailscale|off`); default settings.devices.peer. */
   peer?: 'lan' | 'tailscale' | 'off';
+  /** 2.1.87: the meeting server for this process (CLI `--relay`, AUTARK_RELAY; '' = off); default settings.devices.relay. */
+  relay?: string;
 }
 
 export interface Runtime {
@@ -114,7 +116,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     if (current.name !== name || initial.company) s.settings.update({ profile: { name, ...initial } });
   }, () => log.warn('Could not read the local profile'));
   const offOwnPicture = startOwnPicture({ app: options.host.app, files: s.files, settings: s.settings, bus: s.bus, log }); // 21.12.2026: one picture in all the person's companies
-  const network = createNetwork({ core, staticDir: options.staticDir, launchToken: options.launchToken, personToken: options.personToken, startedAt, port: options.port, peer: options.peer });
+  const network = createNetwork({ core, staticDir: options.staticDir, launchToken: options.launchToken, personToken: options.personToken, startedAt, port: options.port, peer: options.peer, relay: options.relay });
 
   // Linked PCs share chats, tasks, agents, settings, files and secrets (devices/sync) – idle while no PC is linked. Its
   // listeners come first, so what the reconciliation changes (a run's row stopped or removed) travels like any change;
