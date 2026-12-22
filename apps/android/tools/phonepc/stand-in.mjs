@@ -108,11 +108,11 @@ export function startRuntime({ appRoot, data, cwd, args = [], env = {}, stdin = 
   return { child, ready, stderr: () => stderr };
 }
 
-/** The runtime's methods over its HTTP door on this machine. */
+/** The runtime's methods over its HTTP door on this machine; a connection per call: a machine that stands still for 5 s drops the kept ones, with the call on them. */
 export function rpcTo(port, token) {
   let id = 0;
   return async (method, params = {}) => {
-    const res = await fetch(`http://127.0.0.1:${port}/rpc`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ id: ++id, method, params }) });
+    const res = await fetch(`http://127.0.0.1:${port}/rpc`, { method: 'POST', headers: { authorization: `Bearer ${token}`, connection: 'close' }, body: JSON.stringify({ id: ++id, method, params }) });
     const answer = await res.json();
     if (answer.error) throw new Error(`${method}: ${answer.error.code ?? ''} ${answer.error.message ?? JSON.stringify(answer.error)}`);
     return answer.result;
