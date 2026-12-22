@@ -30,9 +30,10 @@
 // running pairing live on out of sight, closing the feedback form shows them again, and a pairing that finished meanwhile
 // opens its company then.
 // Leaving a company (Stanislaus 21.12.2026): the company list's Delete… (NativePort 'leave') is that company's Forget for "Only
-// this phone"; "All my devices" asks a PC of it first (phone.leave), and without its yes (no PC reached, or none kept it in
-// time) it is that same Forget, said as "from this phone only" – deleting here never depends on a PC. A pinned PC's
-// {t:'left'} (this phone's person left on another device) forgets the company here too, without asking a PC.
+// this phone"; "All my devices" is kept as a wish first (LeaveWishes, 2.1.118), then asks a PC of it (phone.leave), and without
+// its yes (no PC reached, or none kept it in time) the company goes here all the same and LeaveJob tells a PC later –
+// deleting here never depends on a PC. A PC's {t:'left'} (this phone's person left on another device) forgets the company
+// here too, without asking a PC; the PC hears that once the journal holds it.
 // Never: needs a VPN or a reachable PC address, reads the UI's storage, or runs agents.
 package com.teydralab.autark.android;
 
@@ -89,7 +90,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         @Override public void pcs(String company, List<PhoneConnection.Pc> pcs) { on(shown -> { shown.companies.setPcs(company, pcs); shown.sendCompanies(); }); }
         @Override public void enrolled(String company, PhoneConnection.Paired paired) { on(shown -> { shown.companies.setCompany(company, paired); shown.sendCompanies(); }); }
         @Override public void companies(List<PhoneConnection.Paired> more) { on(shown -> { for (PhoneConnection.Paired one : more) shown.companies.addLater(one); shown.sendCompanies(); }); }
-        @Override public void left(String company) { on(shown -> shown.leftHeard(company)); }
+        @Override public void left(android.content.Context app, String company, Runnable heard) { MAIN.post(() -> leftHeard(app, company, heard)); }
     };
 
     private WebView web;
@@ -168,6 +169,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         ForgetJournal owed = journal(this);
         String left = forgetting == null ? owed.leftover() : null;
         if (left != null) forgetNative(this, companies, left, owed.leftoverOrigin(), false, false);
+        // 2.1.118: a confirmed "All my devices" whose process ended before its Forget began goes now, before its company opens
+        for (LeaveWishes.Wish wish : CompanyLink.wishes(this).unfinished())
+            if (forgetting == null && !wish.id.equals(deleting)) leaveUnseen(getApplicationContext(), companies, wish.id, wish.told, !wish.told);
         List<String> live = new ArrayList<>();
         for (int used : companies.ports()) live.add(Entrance.originOf(used));
         List<String> wipes = owed.due(live, forgettingOrigin);
@@ -573,6 +577,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (!journal(this).endedWhen(saved, kept, company, gone, revoked, wiped)) Log.w("Autark", "forget: the company list or the bubble's recipient was not written; the next start finishes the Forget");
         forgetting = null;
         forgettingOrigin = null;
+        LeaveJob.tell(this);
         reopen();
     }
 
@@ -626,6 +631,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (company.equals(forgetting)) { forgetting = null; forgettingOrigin = null; }
         if (link == null) optional(() -> KeepAlive.stop(app));
         if (rows.size() == 0) pairing.edit().remove("gate").apply();
+        LeaveJob.tell(app);
     }
 
     /** What a Forget could not confirm, said once on this screen (it waits in the journal while none can show it). */
@@ -758,11 +764,12 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
      *  the yes, so no second one here). The company comes to the front (a Forget is the current company's), then – once its link
      *  reaches a PC, or after LEAVE_LINK_MS – only this phone: its Forget; all my devices: a PC of it takes the person out on all
      *  their devices first (phone.leave), and its yes, or a PC's {t:'left'} meanwhile, starts the same Forget without phone.forget.
-     *  Without either the phone leaves alone (leaveAlone): deleting it here never depends on a PC, only taking it off the PCs does. */
+     *  Without either it goes here all the same (leaveAlone), and the wish – on the disk before anything else – waits for a PC. */
     @Override public void leave(String id, boolean all) {
         if (forgetting != null || deleting != null || companies.portOf(id) < 0) return;
         if (!id.equals(companies.currentId())) switchTo(id);
         if (!id.equals(companies.currentId())) return; // the switch did not happen
+        if (all && !CompanyLink.wishes(this).keep(id, companies.current(), System.currentTimeMillis())) { told(leaveNotKept(companies.nameOf(id))); return; }
         deleting = id;
         deletingAll = all;
         deletingAsked = false;
@@ -791,16 +798,17 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         String id = deleting;
         deleting = null;
         if (id == null || deletingAsked || deletingApp == null) return;
-        leaveUnseen(deletingApp, id, false, deletingAll);
+        leaveUnseen(deletingApp, null, id, false, deletingAll);
     }
 
     /** A confirmed Delete… with no screen open: the Forget without one (forgetNative) – the journal on the disk first (N5),
-     *  the page storage wiped at the next start, which also says how it ended. `revoked`: a PC kept the leave; `alone`: "All
-     *  my devices" that no PC carried. Limit: a process that ends before this (within the 20 + 15 s) leaves the company here,
-     *  and the person sees it at the next start and deletes it again. */
-    private static void leaveUnseen(android.content.Context app, String id, boolean revoked, boolean alone) {
+     *  the page storage wiped at the next start, which also says how it ended. `list`: a starting screen's, else read from the
+     *  prefs; `revoked`: a PC kept the leave; `alone`: "All my devices" that no PC took yet. A process that ends before this
+     *  (within the 20 + 15 s) leaves "Only this phone" undone – the person sees the company and deletes it again –, while "All my
+     *  devices" goes at the next start (LeaveWishes.unfinished). */
+    private static void leaveUnseen(android.content.Context app, Companies list, String id, boolean revoked, boolean alone) {
         if (forgetting != null) return; // a Forget runs: it is this one's (it says its end), or another's blocks the journal anyway
-        Companies rows = CompanyLink.companies(app, app.getSharedPreferences("pairing", android.content.Context.MODE_PRIVATE));
+        Companies rows = list != null ? list : CompanyLink.companies(app, app.getSharedPreferences("pairing", android.content.Context.MODE_PRIVATE));
         int port = rows.portOf(id);
         if (port < 0) return; // already gone: its Forget spoke
         String gone = Entrance.originOf(port);
@@ -826,7 +834,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         String name = companies.nameOf(id);
         if (forgetting != null || !id.equals(companies.currentId()) || name == null) {
             deleting = null;
-            if (deletingAll && name != null && !id.equals(forgetting)) told(leaveNotKept(name)); // another company came in front meanwhile
+            if (deletingAll && name != null && !id.equals(forgetting)) notLeft(id, name);
             return;
         }
         if (!deletingAll) { deleting = null; forgetConfirmed(); return; }
@@ -840,45 +848,66 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** Main thread, after the PC's answer to phone.leave (or none in time): its yes starts the Forget here; without it the
      *  phone leaves alone (leaveAlone) – unless a PC's {t:'left'} started the Forget meanwhile. With no screen open it goes
      *  without one (leaveUnseen), a yes as a PC's leave, a no as alone. */
-    private static void leaveAnswered(String id, String name, boolean kept) {
+    private static void leaveAnswered(String id, String name, boolean yes) {
         deleting = null;
         deletingAsked = false;
+        LeaveWishes wishes = CompanyLink.wishes(deletingApp);
+        if (yes) wishes.told(id);
+        boolean kept = yes || wishes.isTold(id); // a PC's {t:'left'} ended the question
         MainActivity shown = alive();
-        if (shown == null) { if (deletingApp != null) leaveUnseen(deletingApp, id, kept, !kept); return; }
+        if (shown == null) { leaveUnseen(deletingApp, null, id, kept, !kept); return; }
         if (kept) shown.forgetLeft(id, "You left " + name + " on all your devices.");
         else if (!id.equals(forgetting)) shown.leaveAlone(id, name);
     }
 
     /** Stanislaus 21.12.2026 ("wenn es keine Geräte gibt, die es gerade bestätigen können, meldet sich das Ding einfach so ab
-     *  und löscht die Daten"): "All my devices" that no PC of the company carried – none reached (its PCs are off, or gone for
-     *  good), or none kept the leave in time – still deletes it here. Leaving on this phone never waits on a PC: this is the
-     *  Forget of "Only this phone" (phone.forget too, while a PC is linked), and its end says the PCs keep the company. */
+     *  und löscht die Daten"): "All my devices" that no PC of the company took – none reached (its PCs are off, or gone for
+     *  good), or none kept the leave in time – still deletes it here, and the wish waits for a PC (LeaveJob). No phone.forget:
+     *  a PC that removed this phone would not hear the wish any more. */
     private void leaveAlone(String id, String name) {
         if (companies.portOf(id) < 0) return; // already gone (a PC's {t:'left'} meanwhile): its Forget said how it ended
         if (forgetting != null || !id.equals(companies.currentId())) {
-            if (!id.equals(forgetting)) told(leaveNotKept(name)); // another company came in front meanwhile: nothing changed
+            if (!id.equals(forgetting)) notLeft(id, name);
             return;
         }
-        Toast.makeText(this, "No PC of yours in " + name + " confirmed, so it goes from this phone only…", Toast.LENGTH_LONG).show();
-        forgetConfirmed(true, name);
+        Toast.makeText(this, "Deleting " + name + " from this phone…", Toast.LENGTH_SHORT).show();
+        forgetConfirmed(false, name);
     }
 
-    /** "All my devices" that could not even start here (another company came in front meanwhile): nothing changed. */
+    /** Another company came in front meanwhile: nothing changed, and the wish goes with it. */
+    private void notLeft(String id, String name) { CompanyLink.wishes(this).drop(id); told(leaveNotKept(name)); }
+
+    /** "All my devices" that could not even start here (another company came in front meanwhile, or the wish could not be saved): nothing changed. */
     static String leaveNotKept(String name) {
         return "Nothing changed: " + name + " is still on this phone. Open it and try again.";
     }
 
-    /** The end of leaveAlone: the company went from this phone only; a PC of it still has it. */
+    /** The end of leaveAlone: the company went from this phone; the kept wish takes it off the others. */
     static String leftAlone(String name) {
-        return name + " is deleted from this phone. None of your PCs confirmed it, so a PC that still has " + name + " keeps it – delete it there too.";
+        return name + " is deleted from this phone. Your other devices delete it as soon as they can be reached.";
     }
 
-    /** A pinned PC of `company` said {t:'left'} (relay/PhoneConnection.onLeft): this phone's person left it on all their devices. */
-    private void leftHeard(String company) {
-        String name = companies.nameOf(company);
-        if (name == null) return;
-        forgetLeft(company, company.equals(deleting) ? "You left " + name + " on all your devices."
-                : "You left " + name + " on another device, so it is removed from this phone too.");
+    /** Main thread, also with no screen open: a PC of `company` said {t:'left'} (relay/PhoneConnection.onLeft) – this phone's
+     *  person left it on all their devices. First the journal holds the Forget, so it happens even if the process ends now;
+     *  then the PC hears that (`heard`), which gets LeaveTeller.ANSWER_MS to go out before the Forget ends the link. Where the
+     *  journal cannot hold it (another Forget is open, the disk) nothing is answered and nothing goes: a later link says it again. */
+    private static void leftHeard(android.content.Context app, String company, Runnable heard) {
+        MainActivity shown = alive();
+        Companies rows = shown != null ? shown.companies : CompanyLink.companies(app, app.getSharedPreferences("pairing", android.content.Context.MODE_PRIVATE));
+        String name = rows.nameOf(company);
+        if (name == null || company.equals(forgetting)) { heard.run(); return; } // gone, or its Forget is in the journal already
+        String gone = Entrance.originOf(rows.portOf(company));
+        ForgetJournal owed = journal(app);
+        if (forgetting != null || owed.blocks(company) || !owed.begin(company, gone, rows.deviceIdOf(company))) return;
+        CompanyLink.wishes(app).told(company);
+        heard.run();
+        String said = company.equals(deleting) ? "You left " + name + " on all your devices."
+                : "You left " + name + " on another device, so it is removed from this phone too.";
+        MAIN.postDelayed(() -> {
+            MainActivity now = alive();
+            if (now != null && company.equals(now.companies.currentId())) now.forgetLeft(company, said);
+            else if (!company.equals(forgetting)) settle(app, company, gone, true, false);
+        }, com.teydralab.autark.android.relay.LeaveTeller.ANSWER_MS);
     }
 
     /** The person left `company` on all their devices (a PC's yes to phone.leave, or its {t:'left'}): its Forget here, without
@@ -1020,6 +1049,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> AppNotices.clear(this));
         showIncomingCall();
         optional(this::offerFullScreenCalls);
+        optional(() -> LeaveJob.front(this, true));
         if (link != null) { askForMore(); link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); optional(() -> Hotword.follow(this)); } // "Hey Autark" holds the microphone again from the front (Android 14+)
         if (web != null && !setup) { web.onResume(); port.syncFront(true); port.sendHotword(); } // the notice's Off or the microphone's answer changed it
         optional(() -> SelfUpdate.resumed(this, updates::step));
@@ -1031,7 +1061,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         // Owner 27.11.2026: a newer interface fetched file by file loads now, unless the page's voice is live (PhoneUi).
         optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) web.reload(); PhoneUi.resumed(this); });
     }
-    @Override protected void onPause() { paused = true; if (port != null) port.syncFront(false); optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); UsageCount.paused(); FeedbackSend.paused(); AppNotices.resumed(false); CallNotice.appLeft(this); if (web != null) { if (!voiceLive) web.onPause(); CookieManager.getInstance().flush(); } super.onPause(); }
+    @Override protected void onPause() { paused = true; if (port != null) port.syncFront(false); optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); optional(() -> LeaveJob.front(this, false)); UsageCount.paused(); FeedbackSend.paused(); AppNotices.resumed(false); CallNotice.appLeft(this); if (web != null) { if (!voiceLive) web.onPause(); CookieManager.getInstance().flush(); } super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         String place = web == null || setup ? null : PhoneRoutes.place(web.getUrl());

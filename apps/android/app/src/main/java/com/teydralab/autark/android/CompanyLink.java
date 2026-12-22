@@ -37,14 +37,17 @@ final class CompanyLink {
         void enrolled(String company, PhoneConnection.Paired paired);
         /** A PC let this phone into more companies of its account: the caller stores them. */
         void companies(List<PhoneConnection.Paired> more);
-        /** Stanislaus 21.12.2026: a pinned PC of `company` said this phone's person left it on all their devices: it goes here too. */
-        void left(String company);
+        /** Stanislaus 21.12.2026: a PC of `company` said this phone's person left it on all their devices: it goes here too;
+         *  `heard` runs once that is sure to happen (the PC then hears it). `app`: it counts with no screen open too. */
+        void left(Context app, String company, Runnable heard);
     }
 
     final String company;
     final String origin;
     final PhoneConnection connection;
     private final UseLink use;
+    /** The connection on screen, for a kept wish that shares its device key (sharing). */
+    private static volatile PhoneConnection live;
 
     private CompanyLink(String company, String origin, PhoneConnection connection, UseLink use) {
         this.company = company; this.origin = origin; this.connection = connection; this.use = use;
@@ -53,6 +56,16 @@ final class CompanyLink {
     /** The company list on SharedPreferences ('companies'; 'pairing' holds 0.3.x's single record to move and the gate). */
     static Companies companies(Context context, SharedPreferences pairing) {
         return new Companies(store(context.getSharedPreferences("companies", Context.MODE_PRIVATE)), store(pairing));
+    }
+
+    /** The kept wishes "All my devices", next to the company list (LeaveWishes). */
+    static LeaveWishes wishes(Context context) { return new LeaveWishes(store(context.getSharedPreferences("companies", Context.MODE_PRIVATE))); }
+
+    /** The connection on screen while it registers at the same meeting server with the same device key as `paired` (one PC let
+     *  this phone into both: MoreCompanies), else null. */
+    static PhoneConnection sharing(PhoneConnection.Paired paired) {
+        PhoneConnection now = live;
+        return now != null && LeaveWishes.oneKey(now.paired(), paired) ? now : null;
     }
 
     /** The local entrance's secret cookie value (one for all companies' origins), made once. */
@@ -90,8 +103,10 @@ final class CompanyLink {
         connection.onLinked(events::linked);
         connection.onEnrolled(next -> events.enrolled(company, next));
         connection.onCompanies(events::companies);
-        connection.onLeft(() -> events.left(company));
+        connection.onLeft(heard -> events.left(app, company, heard));
+        connection.guests(wishes(app).guests(paired));
         String origin = connection.start(port, gate, new UiFiles(PhoneUi.store(app)));
+        live = connection;
         UseLink use = new UseLink(app, origin, paired.deviceId, Crypto.fromB64url(paired.seed), (pcs) -> {
             connection.updatePcs(pcs);
             events.pcs(company, connection.paired().pcs);
@@ -104,6 +119,7 @@ final class CompanyLink {
     /** Ends the network callback's target and the local entrance at once (its port is free for the same company opened
      *  again, e.g. after "Pair again"), the connection and phone-use socket on their own thread – nothing waits for it. */
     void stop(Context context) {
+        if (live == connection) live = null;
         NetworkWake.register(context, null);
         connection.closeEntrance();
         Thread closer = new Thread(() -> {
@@ -132,7 +148,7 @@ final class CompanyLink {
 
     /** Stanislaus 21.12.2026: "Delete › All my devices" asks the device the link is on to take this phone's person out of the
      *  company everywhere (phone.leave over the link) on a thread of its own; `done` hears true once a PC kept the leave,
-     *  false when it refused, was not reached or not within `ms` – then the phone leaves alone (MainActivity.leaveAlone). */
+     *  false when it refused, was not reached or not within `ms` – then the kept wish is told later (LeaveJob). */
     void leaveOnPc(long ms, java.util.function.Consumer<Boolean> done) {
         Thread asker = new Thread(() -> {
             boolean kept = false;

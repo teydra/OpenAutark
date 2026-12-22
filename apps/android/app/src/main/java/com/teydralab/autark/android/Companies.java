@@ -6,6 +6,7 @@
 // stay); one fixed local port per company (47920, 47921, …, never reused) so each company has its own origin; a new
 // pairing of the same company (same company key, or a shared PC fingerprint) replaces that company's record; the list the
 // page shows ({id, name, avatar?, person?, logo?, current, pc?} – the company's own name when the page gave none; never a key).
+// 2.1.118: a pairing withdraws the kept wish to leave that company (LeaveWishes); while one is kept, the company never comes along with another.
 // Never: depends on Android (the activity hands it two string stores), connects, or deletes web storage.
 package com.teydralab.autark.android;
 
@@ -150,8 +151,10 @@ final class Companies {
             PhoneConnection.Paired kept = paired(row);
             if (kept != null && kept.company != null && kept.company.companyPub.equals(paired.company.companyPub)) same = row;
         }
-        // An extra grant must never take over an existing origin, even by listing one of its PCs.
-        if (extra && same != null) return null;
+        LeaveWishes wishes = new LeaveWishes(store);
+        // An extra grant must never take over an existing origin, even by listing one of its PCs, or bring back a company the person is leaving.
+        if (extra && (same != null || wishes.leaves(paired))) return null;
+        if (!extra) wishes.withdraw(paired);
         if (same != null) {
             Map<String, Object> updated = record((String) same.get("id"), (int) num(same.get("port"), FIRST_PORT), paired);
             updated.put("name", same.get("name"));

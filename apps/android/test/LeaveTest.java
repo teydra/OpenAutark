@@ -1,7 +1,8 @@
 // Owns: host checks of leaving a company from the phone (Stanislaus 21.12.2026): the company list's Delete… ('leave' {id, all}
 // from the page) is the Forget for "Only this phone"; "All my devices" asks a PC of the company (phone.leave) and only its yes
 // – or a pinned PC's {t:'left'} – forgets the company here, without a second phone.forget; without a yes the phone still
-// deletes it here (Stanislaus 21.12.2026: leaving on this phone never waits on a PC) and says its PCs keep it.
+// deletes it here (Stanislaus 21.12.2026: leaving on this phone never waits on a PC), and the wish, on the disk before
+// anything else, is told to a PC later (2.1.118: LeaveWishesTest, relay/LeaveTellerTest; LeaveJob's wiring here).
 // The negative cases: another frame, a close of the channel or a refusal is never heard as a PC's leave. PhoneConnection.heardLeft
 // and Companies.nameOf run for real; the activity's wiring is read from the sources, as ForgetWipeTest does.
 // Never: claims what a phone did – a real device shows the dialogs, the wipe and the PC's answer.
@@ -64,7 +65,7 @@ public final class LeaveTest {
         check("c1".equals(later.leftover()), "the Forget is still owed at the next start");
         check(later.takeNote() == null && "Teydra Lab".equals(disk.get(ForgetJournal.ALONE)), "before its end nothing is said and the name stays");
         check(later.endedWhen(true, true, "c1", "http://127.0.0.1:41001", true, true), "it ends");
-        check(ForgetJournal.NOTE_ALONE.equals(later.takeNote()), "its end says it went from this phone only, even with the PC's row removed and the storage wiped");
+        check(ForgetJournal.NOTE_ALONE.equals(later.takeNote()), "its end says it went from this phone and the others follow, even with the PC's row removed and the storage wiped");
         check("Teydra Lab".equals(later.takeAlone()) && later.takeAlone() == null && later.takeNote() == null, "the name is said once");
 
         ForgetJournal plain = new ForgetJournal(memory());
@@ -116,12 +117,16 @@ public final class LeaveTest {
 
         // Only a pinned PC's authenticated channel says {t:'left'}; a close or an error never does.
         String channel = between(conn, "public void message(Map<String, Object> message)", "@Override public void closed()");
-        check(channel.contains("if (heardLeft(message, pinned(fp) ? left : null)) return;") && channel.indexOf("heardLeft(") < channel.indexOf("pageLink.fromPc("), "{t:'left'} is taken on the channel before the page's frames");
-        check(between(conn, "private boolean pinned(String fp)", "return false;").contains("for (Pc pc : paired.pcs) if (pc.fingerprint.equals(fp)) return true;"), "only a pinned PC's {t:'left'} starts it, never an unpinned mate's (keyOf's fallback)");
-        check(count(conn, "heardLeft(") == 2 && count(conn, "? left : null)") == 1 && !conn.contains("left.run"), "nothing else in the connection starts it (no close code, no refusal)");
+        check(channel.contains("if (heardLeft(message, heardBy != null && (pinned(fp) || LeaveHeard.carried(message.get(\"left\"), paired.pcs, Crypto.ed25519Public(seed)))") && channel.indexOf("heardLeft(") < channel.indexOf("pageLink.fromPc("), "{t:'left'} is taken on the channel before the page's frames: a pinned PC's, or one a pinned PC signed for this phone's key (LeaveTellerTest)");
+        check(between(conn, "private boolean pinned(String fp)", "return false;").contains("for (Pc pc : paired.pcs) if (pc.fingerprint.equals(fp)) return true;"), "pinned is this phone's own list, never an unpinned mate (keyOf's fallback)");
+        check(count(conn, "heardLeft(") == 2 && count(conn, "heardBy.accept(answer)") == 1 && !conn.contains("left.accept"), "nothing else in the connection starts it (no close code, no refusal)");
         check(between(conn, "@Override public void closed()", ";").contains("channelEnded("), "a closed channel only ends the channel");
-        check(link.contains("connection.onLeft(() -> events.left(company));"), "the link names its own company");
-        check(main.contains("@Override public void left(String company) { on(shown -> shown.leftHeard(company)); }"), "the activity on screen hears it");
+        check(link.contains("connection.onLeft(heard -> events.left(app, company, heard));"), "the link names its own company");
+        check(main.contains("@Override public void left(android.content.Context app, String company, Runnable heard) { MAIN.post(() -> leftHeard(app, company, heard)); }"), "heard with a screen open and without one");
+        String heard = between(main, "private static void leftHeard(", "/** The person left `company` on all their devices");
+        check(heard.indexOf("owed.begin(") > 0 && heard.indexOf("owed.begin(") < heard.lastIndexOf("heard.run();") && heard.lastIndexOf("heard.run();") < heard.indexOf("MAIN.postDelayed("), "the journal holds the deletion, then the PC hears it, then it runs");
+        check(heard.contains("if (name == null || company.equals(forgetting)) { heard.run(); return; }") && heard.contains("if (forgetting != null || owed.blocks(company) || !owed.begin(company, gone, rows.deviceIdOf(company))) return;"), "gone already: the PC hears it too; what the journal cannot hold is not answered");
+        check(heard.contains("CompanyLink.wishes(app).told(company);"), "a wish that runs meanwhile is over: a PC has the leave");
 
         // "All my devices": a PC's yes first, on a thread of its own, bounded; anything but {ok:true} is no.
         String here = between(use, "public boolean leaveHere(", "static final String LEAVE_METHOD");
@@ -132,6 +137,7 @@ public final class LeaveTest {
 
         String leave = between(main, "@Override public void leave(String id, boolean all)", "/** The Delete… the page confirmed");
         check(leave.contains("forgetting != null || deleting != null || companies.portOf(id) < 0) return;"), "a second Delete…, a running Forget or an unknown company change nothing");
+        check(leave.contains("if (all && !CompanyLink.wishes(this).keep(id, companies.current(), System.currentTimeMillis())) { told(leaveNotKept(companies.nameOf(id))); return; }") && leave.indexOf(".keep(id,") > leave.indexOf("switchTo(id)") && leave.indexOf(".keep(id,") < leave.indexOf("deleting = id;"), "all my devices: the wish is on the disk before a PC is asked or anything goes; only this phone keeps none");
         check(leave.indexOf("switchTo(id)") < leave.indexOf("deleting = id;") && leave.contains("if (!id.equals(companies.currentId())) return;"), "another company comes to the front first; a refused switch changes nothing");
         check(main.contains("static final long LEAVE_PC_MS = 15_000;") && main.contains("static final long LEAVE_LINK_MS = 20_000;"), "bounded waits");
         String now = between(main, "private void deleteNow()", "/** Main thread, after the PC's answer to phone.leave");
@@ -139,21 +145,22 @@ public final class LeaveTest {
         check(now.contains("if (asked == null) { deleting = null; leaveAlone(id, name); return; }") && now.indexOf("leaveAlone(id, name); return; }") < now.indexOf("leaveOnPc("), "no PC reached: the phone leaves alone");
         check(now.contains("asked.leaveOnPc(LEAVE_PC_MS, (kept) -> MAIN.post(() -> leaveAnswered(id, name, kept)));") && !now.contains("forgetConfirmed(false") && !now.contains("forgetLeft("), "all my devices with a linked PC forgets nothing before its answer");
         String answered = between(main, "private static void leaveAnswered(", "/** Stanislaus 21.12.2026 (\"wenn es keine");
+        check(answered.contains("if (yes) wishes.told(id);") && answered.contains("boolean kept = yes || wishes.isTold(id);"), "a PC's yes ends the wish: no PC is told a second time");
         check(answered.contains("if (kept) shown.forgetLeft(id, ") && answered.contains("else if (!id.equals(forgetting)) shown.leaveAlone(id, name);"), "a yes leaves everywhere; a no or no answer leaves this phone alone (unless a PC's {t:'left'} started the Forget)");
         String alone = between(main, "private void leaveAlone(String id, String name)", "/** \"All my devices\" that could not even start here");
-        check(alone.indexOf("if (companies.portOf(id) < 0) return;") >= 0 && alone.indexOf("if (companies.portOf(id) < 0) return;") < alone.indexOf("told(leaveNotKept(name))"), "a company already gone (a PC's {t:'left'} meanwhile) is never said to be still here");
-        check(alone.contains("if (forgetting != null || !id.equals(companies.currentId())) {") && alone.contains("if (!id.equals(forgetting)) told(leaveNotKept(name));"), "leaving alone only for the company in front; else nothing changed and said so");
+        check(alone.indexOf("if (companies.portOf(id) < 0) return;") >= 0 && alone.indexOf("if (companies.portOf(id) < 0) return;") < alone.indexOf("notLeft(id, name);"), "a company already gone (a PC's {t:'left'} meanwhile) is never said to be still here");
+        check(alone.contains("if (forgetting != null || !id.equals(companies.currentId())) {") && alone.contains("if (!id.equals(forgetting)) notLeft(id, name);") && main.contains("private void notLeft(String id, String name) { CompanyLink.wishes(this).drop(id); told(leaveNotKept(name)); }"), "leaving alone only for the company in front; else nothing changed, said so, and no wish stays");
         // A confirmed Delete is never dropped: with no screen open it goes without one.
-        check(main.contains("if (shown != null) shown.deleteNow(); else deleteUnseen(); };") && main.contains("leaveUnseen(deletingApp, id, false, deletingAll);"), "the wait ends with no screen: it still goes");
-        check(answered.contains("if (shown == null) { if (deletingApp != null) leaveUnseen(deletingApp, id, kept, !kept); return; }"), "the PC's answer with no screen: a yes as a leave, a no as alone");
+        check(main.contains("if (shown != null) shown.deleteNow(); else deleteUnseen(); };") && main.contains("leaveUnseen(deletingApp, null, id, false, deletingAll);"), "the wait ends with no screen: it still goes");
+        check(answered.contains("if (shown == null) { leaveUnseen(deletingApp, null, id, kept, !kept); return; }"), "the PC's answer with no screen: a yes as a leave, a no as alone");
         check(leave.contains("deletingApp = getApplicationContext();"), "the app is kept for it");
         String unseen = between(main, "private static void leaveUnseen(", "/** A waiting Delete… goes once");
         check(unseen.indexOf("if (port < 0) return;") < unseen.indexOf("owed.begin(") && unseen.indexOf("owed.begin(") < unseen.indexOf("owed.alone(") && unseen.indexOf("owed.alone(") < unseen.indexOf("forgetNative(app, rows, id, gone, revoked, false);"), "no screen: gone stays gone; the journal first, then alone, then the Forget without a screen");
         check(unseen.contains("if (owed.blocks(id) || !owed.begin(id, gone, rows.deviceIdOf(id)))") && unseen.contains("forgetting = id;"), "it never overwrites another company's Forget, and counts as the running one");
-        check(alone.contains("forgetConfirmed(true, name);") && alone.indexOf("Toast.makeText(") < alone.indexOf("forgetConfirmed(true, name);"), "it is the Forget of only this phone (phone.forget while linked), with its name for the end");
+        check(alone.contains("forgetConfirmed(false, name);") && alone.indexOf("Toast.makeText(") < alone.indexOf("forgetConfirmed(false, name);"), "it goes here without phone.forget (a PC that removed this phone could not hear the wish), with its name for the end");
         check(between(main, "static String leaveNotKept(", "/** The end of leaveAlone").contains("Nothing changed"), "a leave that could not start says nothing changed");
-        String end = between(main, "static String leftAlone(", "/** A pinned PC");
-        check(end.contains(" is deleted from this phone. ") && end.contains("delete it there too"), "the end says it is deleted here and the PCs keep it");
+        String end = between(main, "static String leftAlone(", "/** Main thread, also with no screen open");
+        check(end.contains(" is deleted from this phone. ") && end.contains("Your other devices delete it as soon as they can be reached."), "the end says it is deleted here and the other devices follow");
         String note = between(main, "private void forgetNote()", "/** At a start:");
         check(note.contains("contains(',' + ForgetJournal.NOTE_ALONE + ',') ? owed.takeAlone() : null;") && note.contains("alone != null ? leftAlone(alone)"), "the end note names it only with NOTE_ALONE (a running Forget's name stays)");
         check(main.contains("boolean linked = link != null && id.equals(link.company) && link.pcName() != null;") && main.contains("if (!linked) Toast.makeText(this, \"Looking for a PC of yours in "), "the wait for a PC is shown");
@@ -161,13 +168,25 @@ public final class LeaveTest {
         // The Forget without phone.forget, only for the current company, only from a yes or a PC's {t:'left'}.
         String left = between(main, "private void forgetLeft(", "private void told(");
         check(left.contains("if (forgetting != null || !company.equals(companies.currentId()) || companies.portOf(company) < 0) return;") && left.contains("forgetConfirmed(false, null);"), "a leave forgets the current company once");
-        check(count(main, "forgetConfirmed(false, null)") == 1 && count(main, "forgetConfirmed(false") == 1 && count(main, "forgetLeft(") == 3, "forgetLeft is reached only from the PC's yes and from {t:'left'}");
-        check(count(main, "forgetConfirmed(true, name)") == 1, "the alone Forget is reached only from leaveAlone");
+        check(count(main, "forgetConfirmed(false, null)") == 1 && count(main, "forgetConfirmed(false") == 2 && count(main, "forgetLeft(") == 3, "forgetLeft is reached only from the PC's yes and from {t:'left'}");
+        check(count(main, "forgetConfirmed(false, name)") == 1, "the alone Forget is reached only from leaveAlone");
         String start = between(main, "private void forgetConfirmed(boolean askPc, String alone)", "private static void pcAnswered(");
         check(start.indexOf("owed.begin(") < start.indexOf("owed.alone(alone);") && start.indexOf("owed.alone(alone);") < start.indexOf("forgetOnPc("), "the journal keeps \"alone\" once the Forget began, before the PC is asked");
         check(start.indexOf("owed.begin(") < start.indexOf("if (!askPc) { pcAnswered(app, company, gone, true); return; }") && start.indexOf("if (!askPc)") < start.indexOf("forgetOnPc("), "the journal holds it first; no phone.forget after a leave (no \"remove it there too\")");
         check(main.contains("private void forgetConfirmed() { forgetConfirmed(true, null); }"), "the Forget menu still asks the PC");
         check(main.contains("if (deleting == null && !id.equals(companies.currentId())) switchTo(id);"), "no switch while a Delete… waits for its PC");
+
+        // 2.1.118: when the kept wish is told, and what a process that ended in between still does.
+        String unfinished = between(main, "for (LeaveWishes.Wish wish : CompanyLink.wishes(this).unfinished())", "List<String> live = new ArrayList<>();");
+        check(unfinished.contains("if (forgetting == null && !wish.id.equals(deleting)) leaveUnseen(getApplicationContext(), companies, wish.id, wish.told, !wish.told);"), "a start deletes what a process that ended left standing, before its company opens");
+        check(count(main, "LeaveJob.tell(") == 2 && between(main, "private void forgetCurrent(", "private void reopen()").contains("LeaveJob.tell(this);") && between(main, "private static void forgetNative(", "private void forgetNote()").contains("LeaveJob.tell(app);"), "told as soon as the company is off this phone");
+        check(count(main, "LeaveJob.front(this, true)") == 1 && count(main, "LeaveJob.front(this, false)") == 1, "and whenever the app comes to the front");
+        String job = source("LeaveJob.java"), teller = source("relay/LeaveTeller.java");
+        String manifest = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android", "."), "app/src/main/AndroidManifest.xml")), StandardCharsets.UTF_8);
+        check(job.contains("setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)") && job.contains("setPersisted(true)") && job.contains("BACKOFF_POLICY_EXPONENTIAL") && manifest.contains("android.permission.RECEIVE_BOOT_COMPLETED")
+                && manifest.contains("<service android:name=\".LeaveJob\" android:exported=\"false\" android:permission=\"android.permission.BIND_JOB_SERVICE\" />"), "with no company left one job of Android's waits for the network, also over a restart, with growing pauses");
+        check(!job.contains("Notification") && !job.contains("startForeground") && !job.contains("getMessage()") && !teller.contains(".seed"), "it shows nothing, and no key reaches a log");
+        check(job.contains("if (due.isEmpty()) { if (RUNNING.isEmpty()) rest(app, false); return; }") && job.contains("cancel(ID)"), "without a wish no job stays");
     }
 
     private static Companies.Store memory() {
