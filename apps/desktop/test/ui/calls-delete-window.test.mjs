@@ -212,7 +212,8 @@ test('calls: one entry or the whole list leaves the Meetings page, the chats sta
   assert.equal(await badge.count(), 0, 'a missed call that was taken out is not counted');
 
   await go('#/calls', '.calls-page .calls-entry');
-  await edit('Edit').click();
+  const button = await edit('Edit').boundingBox();
+  await page.mouse.click(button.x + button.width / 2, button.y - 8); // a finger that lands a little too high still hits it
   assert.equal(await page.locator('.calls-delete').count(), 2, 'not at the running call');
   await shot('phone-4-edit');
   await edit('Clear list').click();
