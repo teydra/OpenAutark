@@ -24,14 +24,31 @@ const PACKAGES = {
   codex: { name: '@openai/codex', version: '0.179.0-linux-' + process.arch },
 };
 
+/** The registry sometimes answers with an error page for a moment (seen in CI, 22 Dec 2026): four tries, then its own words. */
+async function fromRegistry(url, read) {
+  for (let tries = 1; ; tries += 1) {
+    try {
+      const answer = await fetch(url);
+      if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
+      return await read(answer);
+    } catch (error) {
+      if (tries === 4) throw new Error(`${url}: ${error.message}`);
+      say(`the registry's answer was no use (${error.message.slice(0, 80)}), once more in ${tries * 3} s`);
+      await new Promise((later) => setTimeout(later, tries * 3000));
+    }
+  }
+}
+
 async function install(id) {
   const { name, version } = PACKAGES[id];
-  const meta = await (await fetch(`https://registry.npmjs.org/${name}/${version}`)).json();
+  const meta = await fromRegistry(`https://registry.npmjs.org/${name}/${version}`, (answer) => answer.json());
   const file = join(work, id + '.tgz');
-  const digest = createHash('sha512');
   const from = Date.now();
-  await pipeline(Readable.fromWeb((await fetch(meta.dist.tarball)).body), async function* (chunks) { for await (const chunk of chunks) { digest.update(chunk); yield chunk; } }, createWriteStream(file));
-  if ('sha512-' + digest.digest('base64') !== meta.dist.integrity) throw new Error(`${name}: the download is not what the registry names`);
+  await fromRegistry(meta.dist.tarball, async (answer) => {
+    const digest = createHash('sha512');
+    await pipeline(Readable.fromWeb(answer.body), async function* (chunks) { for await (const chunk of chunks) { digest.update(chunk); yield chunk; } }, createWriteStream(file));
+    if ('sha512-' + digest.digest('base64') !== meta.dist.integrity) throw new Error(`${name}: the download is not what the registry names`);
+  });
   const got = Date.now();
   const folder = join(work, id);
   mkdirSync(folder, { recursive: true });

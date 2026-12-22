@@ -22,7 +22,7 @@ PC, in the app's own user and SELinux domain. It is a build type of its own (`ph
 Autark app (its own process, foreground service PhonePcService)
  └─ libproot.so            from the APK: the only native program Android lets the app start
      └─ libproot-loader.so from the APK: maps every other program into memory
-         └─ /              files/…/phonepc/root: Alpine Linux 3.25.1 (musl), in the app's private folder
+         └─ /              no_backup/phonepc/root: Alpine Linux 3.25.1 (musl), in the app's private folder
              ├─ node 26, git, bash, curl, ripgrep …   (Alpine packages, signed by Alpine)
              ├─ /opt/autark-runtime                   the headless runtime from the APK (app/runtime-cli.mjs --data …)
              └─ claude, codex …                       fetched from npm by the phone, when the person wants them
@@ -42,7 +42,42 @@ Autark app (its own process, foreground service PhonePcService)
 
 ## What was measured
 
-@@TABLE@@
+Runs 50980135664 and 50981129569, 22 Dec 2026; a range is the lowest and highest of both. The emulators have 4 processors and 6 GB of
+memory on a server with x86_64 processors, so times on a phone will differ; sizes hardly.
+
+| Inside the app, no PC | Android 11 | Android 16 |
+| --- | --- | --- |
+| Linux installed, first command answered (one run) | 12 s | 33 s |
+| Starting a program directly, without proot | refused, error 13 | refused, error 13 |
+| Runtime up | 0.9–1.2 s | 0.9–1.4 s |
+| One agent turn: script written, git commit, script run, result read | 1.1–2.1 s | 0.5–1.1 s |
+| Three agents side by side, until the last one answered | 2.5–2.9 s | 1.6–1.8 s |
+| Memory, runtime and its programs: one agent / three | 141–255 / 256–288 MB | 129–140 / 266–272 MB |
+| Claude Code 2.1.354, one real turn with a shell command | 0.7–0.8 s, 139 MB | 0.3–0.4 s, 140 MB |
+| Codex 0.179.0 | starts; own sandbox refused | starts; own sandbox refused |
+
+| Size | |
+| --- | --- |
+| Added to the APK | 3.6 MB (runtime 2.9 MB, proot for two processors 0.7 MB) |
+| Alpine with Node, git, bash, curl and ripgrep | 118 MB on the phone |
+| Claude Code, on request | 153 MB to fetch, 302 MB on the phone (arm64: 157 and 326 MB) |
+| Codex, on request | 154 MB to fetch, 413 MB on the phone |
+
+What proot costs, in milliseconds (`speed.mjs`; the first two columns are the same server, with and without it):
+
+| | Alpine alone | through proot | in the app, Android 11 | in the app, Android 16 |
+| --- | --- | --- | --- | --- |
+| Calculating in Node | 4584 | 4602 | 4526 | 8958 |
+| Starting Node | 39 | 53 | 90 | 141 |
+| 200 short programs | 66 | 194 | 294 | 1505 |
+| Writing 1000 small files | 72 | 112 | 463 | 811 |
+| `git add`, 1000 files | 206 | 872 | 1676 | 1508 |
+| `git commit` | 18 | 169 | 469 | 765 |
+| `git status` | 6 | 65 | 165 | 254 |
+| ripgrep over them | 10 | 58 | 77 | 250 |
+
+Android 16 was probably still busy with its own first start while these ran: calculating, which proot does not touch, took twice as
+long too. Read its column as an upper bound. The arm64 Linux machine finishes the same turn through proot in 0.5 s.
 
 ## What Android limits, and what follows
 
@@ -57,9 +92,13 @@ Autark app (its own process, foreground service PhonePcService)
   each with helpers, can reach it. API-key agents all live in the one runtime process, so they are the cheap way to work in parallel.
 - **16 KB pages.** Google Play stops updates without support for them on 1 Feb 2027 ([page sizes][pages]). Our two programs are aligned
   for it, and the build fails if they are not.
-- **Codex' sandbox** needs Linux features that an app does not get. @@CODEX@@
-- **Speed.** proot stops each program at many system calls. Calculating is as fast as without it, many small files and many short
-  programs are slower (table above).
+- **Codex' sandbox** needs Linux features (namespaces of its own) that an app does not get: Codex starts in the app, but `codex sandbox`
+  ends with "cannot establish app-server socket mount isolation". A plain container without proot refuses it as well. So on the
+  phone Codex would have to work with its own sandbox switched off (not tried yet); what then holds it is Android's wall around the app,
+  and inside that wall it reaches everything Autark keeps there. Stage 3 has to settle that first.
+- **Speed.** proot stops each program at many system calls. Calculating is as fast as without it, short programs take about three times
+  as long, git over many files four to eleven times (table above). With 1000 files that is a second or two; a very large repository will be
+  felt.
 
 ## What was looked at and not taken
 
@@ -93,7 +132,8 @@ The emulator is Android's real system with its real rules, but it runs on a serv
 tested on an arm64 Linux machine with the same proot, not inside Android. Nobody has yet measured on a phone:
 
 - heat, battery and speed over hours, and whether Samsung, Xiaomi and others end the service although Android would not;
-- arm64 and Android together: the first start of proot on a phone's own kernel (some old kernels refuse it: [Galaxy S7][ccandroid]);
+- arm64 and Android together. One trap is already closed: Android on arm64 refuses programs whose thread memory is aligned to less than
+  64 bytes, which the x86_64 emulator never shows; `tls_align.c` and a check in the build see to it. Open is the first start of proot on a phone's own kernel (some old kernels refuse it: [Galaxy S7][ccandroid]);
 - the limit on processes with several CLIs at once, screen off;
 - signing in to Claude Code and Codex through the phone's browser.
 
@@ -107,7 +147,8 @@ Each is one pull request, and each gives the person something.
    offers "Start without a PC", then an API key. Keys go behind Android's Keystore (the headless runtime keeps its key in a file
    today). *No PC needed any more.*
 3. **Claude Code and Codex on the phone.** Installed into the phone's Linux on request, with the size said beforehand, sign-in through
-   the phone's browser. *Your own plan works on the phone.*
+   the phone's browser. Claude Code already works in the app, so this is the installer, the sign-in and the question of Codex' sandbox.
+   *Your own plan works on the phone.*
 4. **It keeps going.** Restart after the system ended it, the question about battery saving, a cap on CLIs at once that respects
    Android's limit, a notification with Stop. *Tasks go on with the screen off.*
 5. **Your code on the phone.** Clone, commit and push with the stored GitHub sign-in, folders reachable from the phone's Files app.

@@ -14,8 +14,6 @@ on:
       - apps/android/tools/phonepc/**
       - apps/desktop/scripts/runtime-tarball.mjs
       - .github/workflows/phone-pc.yml
-  push:
-    branches: ['ci/phone-pc-*']
   workflow_dispatch:
 
 permissions:
