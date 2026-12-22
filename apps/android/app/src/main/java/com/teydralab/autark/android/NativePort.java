@@ -266,7 +266,7 @@ final class NativePort {
     /** 16.12.2026 (task 2.1.29): the phone's "Listen for 'Hey Autark'" switch and its words to the page (Settings › General). */
     void sendHotword() {
         try {
-            send(new JSONObject().put("t", "hotword").put("on", Hotword.on(activity)).put("available", Hotword.available(activity))
+            send(new JSONObject().put("t", "hotword").put("on", Hotword.ready(activity)).put("available", Hotword.available(activity))
                 .put("title", Hotword.title()).put("text", Hotword.text(activity))
                 .put("always", Hotword.always(activity)).put("alwaysTitle", Hotword.alwaysTitle()).put("alwaysText", Hotword.alwaysText())
                 .put("locked", Hotword.locked(activity)).put("lockedTitle", Hotword.lockedTitle()).put("lockedText", Hotword.lockedText()));

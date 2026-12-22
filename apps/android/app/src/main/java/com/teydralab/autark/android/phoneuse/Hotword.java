@@ -3,11 +3,13 @@
 // on every phone), its words for the page's row (NativePort 'hotword', Settings › General) and the listener: WakeEar, one
 // microphone that stays open, with the app's own small net (WordEar) – no recognizer of the phone, whose one utterance at a
 // time opened and closed the microphone and was deaf in between (CEO 19.12.2026). While the switch is on, the service
-// holds the microphone with its notice and an Off (KeepAlive.hotword, set while the app is in front, as Android 14+ wants);
-// TodoButton runs the listener while the bubble shows on a lit screen outside the app and no take uses the microphone, and
-// WakeTalk does what is said after the words. 22.12.2026 (task 2.1.99, Stanislaus: "wenn dieses Hey Autark auch funktionieren würde,
-// wenn das Ding im Lockscreen oder Bildschirm aus ist"): a switch of its own for the locked phone (LOCKED), off by default –
-// it costs battery day and night, and anybody near the phone can say the words (what they may do there: BubbleLock).
+// holds the microphone with its notice and an Off (KeepAlive.hotword); TodoButton runs the listener in every state (WakeWhen,
+// 22.12.2026, Stanislaus: with the bubble closed it was "auch nicht da. Das soll auch nicht so sein") unless a take uses the
+// microphone, and WakeTalk does what is said after the words. It lives in the accessibility service, so the switch shows as on
+// only where that is there and the microphone is allowed (ready), and turning it on asks for what is missing. The locked phone (task
+// 2.1.99, Stanislaus: "wenn dieses Hey Autark auch funktionieren würde, wenn das Ding im Lockscreen oder Bildschirm aus ist") comes
+// with the switch when it is turned on, and has one of its own to leave it out (LOCKED): it costs battery day and night, and anybody
+// near the phone can say the words (what they may do there: BubbleLock). A phone that listened before that keeps what it had.
 // Weighed and not taken: becoming the phone's default assistant (VoiceInteractionService) – it would take the person's own
 // assistant from the side key, and Android gives its hardware listener only to apps the phone's maker installed.
 // Never: the microphone open while the switch is off, sound that leaves the phone before the net heard the words (then the
@@ -31,7 +33,7 @@ public final class Hotword {
     /** Gap b1 G2: the second switch, "Without the words" – any voice starts a take and its first seconds decide whether it was
      *  meant for me (VoiceStart, WakeCheck with Addressed). Off by default; only while KEY is on. */
     static final String ALWAYS = "hotword_always";
-    /** The third switch, "Also while the phone is locked". Off by default; only while KEY is on. */
+    /** The third switch, "Also while the phone is locked": comes with KEY being turned on, until the person chose here; only while KEY is on. */
     static final String LOCKED = "hotword_locked";
     /** MainActivity's request code for the microphone the switch needs. */
     public static final int MIC_REQUEST = 49;
@@ -52,7 +54,7 @@ public final class Hotword {
     public static boolean on(Context context) { return available(context) && place(context).getBoolean(KEY, false); }
 
     /** Android 10 and newer: before it, an app that keeps the microphone open keeps every other app from it (the phone's own
-     *  assistant, a voice message, a video) while the bubble shows (review of PR 837). */
+     *  assistant, a voice message, a video) all the time (review of PR 837). */
     public static boolean available(Context context) { return supported() && hasMicrophone(context); }
 
     private static boolean supported() { return Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q; }
@@ -90,34 +92,56 @@ public final class Hotword {
     /** The page's third switch (in front); TodoButton follows it at once. */
     public static void setLocked(Context context, boolean on) { place(context).edit().putBoolean(LOCKED, on).apply(); }
 
-    /** The row's one line: what it costs, or what is missing. */
+    /** On, and nothing is missing: what the page's switch shows – never on while the phone is deaf. */
+    public static boolean ready(Context context) { return on(context) && Mic.allowed(context) && there(context); }
+
+    /** The bubble's service, which the listener lives in, is on and agreed to. */
+    private static boolean there(Context context) { return UseService.current() != null && UseConsent.agreed(context); }
+
+    /** The row's words: where it listens, what leaves the phone and what it costs – or what is missing. */
     public static String text(Context context) {
         if (!supported()) return "Needs Android 10 or newer.";
         if (!hasMicrophone(context)) return "This phone has no microphone.";
-        if (on(context) && !Mic.allowed(context)) return "Allow the microphone for Autark to listen.";
-        return "While the bubble shows, the microphone stays on with a notice and uses noticeably more battery. Recognised on this phone; "
-                + "similar words can set it off now and then, and it stops again by itself.";
+        if (on(context) && !Mic.allowed(context)) return "Not listening yet: allow the microphone for Autark. Turning this on asks for it.";
+        if (on(context) && !there(context)) return "Not listening yet: “Use this phone” is off in Android's Accessibility settings. Turning this on takes you there.";
+        return (on(context) && !locked(context) ? "Listens while the phone is unlocked, whichever app is open; the switch below adds the locked phone. "
+                : "Listens all the time: in every app, without the bubble, and with the phone locked or its screen off. ")
+                + "The phone waits for the words itself (similar words can set it off); the 2.5 seconds before them and what follows go to the "
+                + "speech recognition you chose. The microphone stays on, with a notice, and uses noticeably more battery.";
     }
 
-    /** The page's switch (in front): kept, the microphone asked for where it is missing, the service follows. */
+    /** The page's switch (in front): kept, what is missing asked for – the microphone first (asked) –, the service follows. */
     public static void set(Activity activity, boolean on) {
-        place(activity).edit().putBoolean(KEY, on).apply();
+        keep(activity, on);
         if (on && !Mic.allowed(activity)) activity.requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, MIC_REQUEST);
+        else asked(activity);
         follow(activity);
+    }
+
+    /** The microphone's question is answered (MIC_REQUEST), or there was none: the bubble's service is offered where it is missing. */
+    public static void asked(Activity activity) {
+        if (on(activity) && Mic.allowed(activity) && !there(activity)) BubblePull.enable(activity);
+    }
+
+    /** Turned on, it listens everywhere: the locked phone comes along unless the person chose there. */
+    private static void keep(Context context, boolean on) {
+        android.content.SharedPreferences.Editor edit = place(context).edit().putBoolean(KEY, on);
+        if (on && !on(context) && !place(context).contains(LOCKED)) edit.putBoolean(LOCKED, true);
+        edit.apply();
     }
 
     /** The bubble's gear strip (R27, a service, not in front): the switch flipped and kept. True when it is now on but the
      *  microphone is not allowed – the caller opens the app, which asks for it and follows on resume. Android 14+ may refuse
      *  the microphone type from the background: the listener then waits for the app's next resume. */
     public static boolean toggle(Context context) {
-        boolean on = !on(context);
-        place(context).edit().putBoolean(KEY, on).apply();
+        boolean on = !ready(context);
+        keep(context, on);
         try { follow(context); } catch (RuntimeException refused) { /* the front sets it (MainActivity.onResume) */ }
         return on && !Mic.allowed(context);
     }
 
     /** The gear strip's row: the switch in a few words. */
-    static String row(Context context) { return "Hey Autark: " + (on(context) ? "On" : "Off"); }
+    static String row(Context context) { return "Hey Autark: " + (!ready(context) ? "Off" : locked(context) ? "On" : "On while unlocked"); }
 
     /** The notice's Off (any context). */
     public static void off(Context context) {
@@ -125,10 +149,9 @@ public final class Hotword {
         follow(context);
     }
 
-    /** The service holds the microphone while the switch is on and allowed (main thread; MainActivity in front, the switch). */
-    public static void follow(Context context) {
-        KeepAlive.hotword(context, on(context) && Mic.allowed(context));
-    }
+    /** The service holds the microphone while the switch is on and nothing is missing (main thread; MainActivity in front, the
+     *  switch, the listener's start, the bubble's service going). */
+    public static void follow(Context context) { KeepAlive.hotword(context, ready(context)); }
 
     /** Whether any voice starts it now: never on the locked phone, where nobody sees what it does with a television's. */
     static boolean anyVoice(Context context, boolean locked) { return !locked && always(context); }

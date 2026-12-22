@@ -81,10 +81,11 @@
 // it stays; in On with a note every line sent while locked carries the note for the agent, and calls need On. The first
 // opening asks once in the panel, never while locked; while locked the quick area shows only how many important lines
 // wait, and nothing changes the choice.
-// "Hey Autark" (task 2.1.29, 16.12.2026; Hotword): with the phone's switch on, a WakeWord listens while the bubble shows on a lit
-// screen outside the app and nothing else uses the microphone (followWake); at the words light runs out from the bubble (WakeGlow),
-// the panel opens and the listener's own open microphone becomes the mic's take (wakeDictate), so what is said right after them
-// is in it. One recorder at a time: whoever opens another calls stopWake first, which returns once the listener's is released.
+// "Hey Autark" (task 2.1.29, 16.12.2026; Hotword): with the phone's switch on, a WakeWord listens in every state (WakeWhen,
+// 22.12.2026), whether or not the bubble shows, unless something else of Autark uses the microphone (followWake); at the words light
+// runs out from the bubble (WakeGlow), the panel opens and the listener's own open microphone becomes the mic's take (wakeDictate),
+// so what is said right after them is in it. A bubble that was put away comes out for that alone (`summoned`) and goes again.
+// One recorder at a time: whoever opens another calls stopWake first, which returns once the listener's is released.
 // Never: keeps the person's text or shots anywhere but this panel, its outbox entry (the app's own files) and the RPC, or
 // shows in the AI's screenshot.
 package com.teydralab.autark.android.phoneuse;
@@ -101,6 +102,8 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
+import android.media.AudioRecordingConfiguration;
 import android.media.projection.MediaProjection;
 import android.os.Build;
 import android.os.Handler;
@@ -136,10 +139,12 @@ import java.nio.charset.StandardCharsets;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -370,6 +375,22 @@ final class TodoButton {
     private final WakePace wakePace = new WakePace();
     /** How the bubble looked before the words opened the panel: a wrong reaction folds back to it. */
     private Look wakeFrom = Look.PANEL;
+    /** The bubble was put away and "Hey Autark" called it out: it goes again when nothing of that is left (putAway). */
+    private boolean summoned;
+    /** The take the words began, until its words are there. */
+    private Dictation wakeWords;
+    /** What the listener did at the last look, as the phone's log has it. */
+    private String wakeLine = "";
+    /** Whether Autark's page records, and when another recording ended. */
+    private final MicWatch micWatch = new MicWatch();
+    private final AudioManager.AudioRecordingCallback recordings = new AudioManager.AudioRecordingCallback() {
+        @Override public void onRecordingConfigChanged(List<AudioRecordingConfiguration> all) {
+            Set<Integer> others = new HashSet<>();
+            for (AudioRecordingConfiguration one : all) if (!Mic.own(one.getClientAudioSessionId())) others.add(one.getClientAudioSessionId());
+            if (micWatch.records(SystemClock.elapsedRealtime(), others)) wakePace.free();
+            followWake();
+        }
+    };
     private final Runnable wakeLate = this::stopWake;
     private final Runnable wakeCheck = this::followWake;
 
@@ -524,6 +545,8 @@ final class TodoButton {
             android.util.Log.w("autark", "lock screen broadcasts unavailable: " + error.getClass().getName());
         }
         place.registerOnSharedPreferenceChangeListener(lockChoice);
+        AudioManager audio = service.getSystemService(AudioManager.class);
+        if (audio != null) audio.registerAudioRecordingCallback(recordings, main);
         sync();
     }
 
@@ -544,6 +567,8 @@ final class TodoButton {
             draftEpoch++;
             if (watchingLock) { try { service.unregisterReceiver(lockChanged); } catch (RuntimeException ignored) { /* gone */ } watchingLock = false; }
             place.unregisterOnSharedPreferenceChangeListener(lockChoice);
+            AudioManager audio = service.getSystemService(AudioManager.class);
+            if (audio != null) audio.unregisterAudioRecordingCallback(recordings);
             main.removeCallbacks(wakeCheck); stopWake();
             stopAudio(true); main.removeCallbacks(recover); main.removeCallbacks(outboxRound); main.removeCallbacks(draftRound); main.removeCallbacks(awakeCheck); dropDictation(); dropHold(); remove();
         });
@@ -643,8 +668,9 @@ final class TodoButton {
 
     private void sync() {
         if (closed) return;
+        if (UseLink.linked() == null && Hotword.on(service)) MainActivity.linkBehind(service); // after a restart or an update nobody opened the app yet
         boolean locked = locked();
-        if (UseLink.linked() != null && !place.getBoolean(HIDDEN, false) && BubbleLock.shows(lockChoiceNow(), locked)) {
+        if (UseLink.linked() != null && (!place.getBoolean(HIDDEN, false) || summoned) && BubbleLock.shows(lockChoiceNow(), locked)) {
             boolean fresh = root == null;
             ensure();
             refreshLanguage();
@@ -893,6 +919,7 @@ final class TodoButton {
             BubbleTyping.end(host);
             if (wakeTake) stopWake();
             dropSentPage();
+            main.post(() -> putAway());
         }
         root.setVisibility(next == Look.PANEL || (dodging && next == Look.TAB) ? View.GONE : View.VISIBLE); // the dodge: hidden in the open app
         refreshLanguage(); // the speech language may have changed on the PC since the link began (due again after SpeechLang.STALE_MS)
@@ -1305,6 +1332,8 @@ final class TodoButton {
     /** The dot dropped on the red x (DropBin): it keeps its place and stays away until the person pulls it out in the app;
      *  one short line says where it is. */
     private void hide() {
+        summoned = false;
+        wakeWords = null;
         place.edit().putBoolean(HIDDEN, true).apply();
         sync();
         Toast.makeText(service, "Bubble hidden – the round icon in the Autark app brings it back.", Toast.LENGTH_SHORT).show();
@@ -1312,6 +1341,8 @@ final class TodoButton {
 
     /** Pushed back onto the app's icon: the bubble goes where it was before the pull (no toast – the icon is right there). */
     void park() {
+        summoned = false;
+        wakeWords = null;
         place.edit().putBoolean(HIDDEN, true).apply();
         sync();
     }
@@ -1326,6 +1357,7 @@ final class TodoButton {
         SharedPreferences.Editor edit = place.edit().putBoolean(HIDDEN, false).putBoolean("tab", false);
         if (x >= 0) edit.putInt("x", x - dp(DOT_DP) / 2).putInt("y", y - dp(DOT_DP) / 2);
         edit.apply();
+        summoned = false;
         sync();
         settleDodge();
         if (root == null) Toast.makeText(service, UseLink.UNLINKED, Toast.LENGTH_SHORT).show();
@@ -3212,27 +3244,50 @@ final class TodoButton {
 
     // ------------------------------------------------------------------ "Hey Autark"
 
-    /** Hotword: the listener runs while the switch is on and the bubble shows on a lit screen outside the app with the microphone
-     *  free, and while the phone is locked or dark if the person switched that on too – then whether or not the bubble shows there, but only
-     *  while the PC can be reached: it reads what was said, and calls, meetings and agents are there, so a dark phone alone could do nothing; looked at again every Hotword.CHECK_MS while the switch is on (a take ended, a call went, the screen came on). */
+    /** Hotword: the listener runs while the switch is on, whatever is on the screen, and while the phone is locked or dark if the
+     *  person switched that on too – then only while the PC can be reached: it reads what was said, and calls, meetings and agents
+     *  are there, so a dark phone alone could do nothing (WakeWhen names what keeps it from listening). Looked at again every
+     *  Hotword.CHECK_MS while the switch is on (a take ended, a call went, the screen came on); each change is one line in the
+     *  phone's log, and the notice says it too. */
     private void followWake() {
         main.removeCallbacks(wakeCheck);
-        boolean dark = locked();
-        boolean on = !closed && Hotword.on(service);
+        if (putAway()) return; // sync came by here
+        boolean dark = locked(), on = !closed && Hotword.on(service);
         UseLink pc = UseLink.linked();
-        boolean wanted = dark && Hotword.locked(service) && pc != null && !place.getBoolean(HIDDEN, false), reached = pc != null && pc.reachable();
-        boolean shown = dark ? wanted && reached : root != null;
+        boolean darkToo = dark && Hotword.locked(service), reached = pc != null && pc.reachable();
         if (wake != null && !wakeTake && (wakeDark != dark || wakeAny != Hotword.anyVoice(service, dark))) stopWake(); // locked or unlocked meanwhile: the other ear
-        // the switch off, a new screen-on or Autark in front start the pause anew: the bubble tries at once when it shows again
-        boolean may = wakePace.may(SystemClock.elapsedRealtime(), on, shown, appFront);
-        if (!on) { stopWake(); return; }
-        if (!shown) stopWake();
+        AudioManager audio = service.getSystemService(AudioManager.class);
+        if (micWatch.call(audio != null && audio.getMode() != AudioManager.MODE_NORMAL)) wakePace.free(); // a call is over: the microphone is there again
+        WakeWhen state = WakeWhen.now(on, Mic.allowed(service), pc != null, dark, darkToo, reached, micBusy());
+        // the switch off, a new screen-on or Autark coming to the front start the pause anew: it tries at once
+        boolean may = wakePace.may(SystemClock.elapsedRealtime(), on, state.may(), appFront);
+        if (!state.may()) stopWake();
         else if (!wakeTake) { // else its microphone waits for the panel, at most WAKE_MS
-            if (appFront || micBusy()) stopWake();
+            if (state == WakeWhen.BUSY) stopWake();
             else if (wake == null && may) listen();
         }
-        if (wakePace.awake(SystemClock.elapsedRealtime(), reached) && wanted) stayAwake();
-        main.postDelayed(wakeCheck, Hotword.CHECK_MS);
+        wakeNow(state.heard(wake != null), dark);
+        if (wakePace.awake(SystemClock.elapsedRealtime(), reached) && on && darkToo && pc != null) stayAwake();
+        if (on || summoned && root != null) main.postDelayed(wakeCheck, Hotword.CHECK_MS);
+    }
+
+    /** What the listener does now, for the phone's log (once per change) and the notice. */
+    private void wakeNow(WakeWhen state, boolean dark) {
+        String line = state == WakeWhen.OFF ? "" : state.line(dark, appFront, root != null);
+        if (line.equals(wakeLine)) return;
+        wakeLine = line;
+        if (state == WakeWhen.OFF) return;
+        android.util.Log.i("autark", "Hey Autark: " + line);
+        KeepAlive.hears(state.notice);
+    }
+
+    /** A bubble the words called out goes again once nothing of that is left: no take, no call, nothing on its way, no draft. */
+    private boolean putAway() {
+        if (!summoned || closed || wakeTake || root == null || look == Look.PANEL || engaged() || transcribing || asking
+                || awaiting != null || !draftEmpty()) return false;
+        summoned = false;
+        sync();
+        return true;
     }
 
     /** The dark phone's processor stays on from one look to the next: while it listens, during a turn, and in the moment between the
@@ -3256,7 +3311,7 @@ final class TodoButton {
         wakeDark = dark;
         wakeAny = Hotword.anyVoice(service, dark);
         // both come from the microphone's thread: a listener that was stopped meanwhile has nothing to say any more
-        if (listener.start(() -> main.post(() -> { if (wake == listener) woke(); }), () -> main.post(() -> { if (wake == listener) wakeLost(listener); }))) wake = listener;
+        if (listener.start(() -> main.post(() -> { if (wake == listener) woke(); }), () -> main.post(() -> { if (wake == listener) { wakeLost(listener); followWake(); } }))) wake = listener;
         else wakeLost(listener);
     }
 
@@ -3274,7 +3329,13 @@ final class TodoButton {
     /** Something of the bubble or the page uses the microphone, or is about to. */
     private boolean micBusy() {
         return dictation != null || transcribing || asking || holdTake != null || hold.active() || recording != null || busy
-                || DotCall.PHONE.active() || KeepAlive.holdsMicrophone();
+                || DotCall.PHONE.active() || KeepAlive.voiceLive() || micWatch.page(SystemClock.elapsedRealtime());
+    }
+
+    /** Autark's page is given the microphone now (main thread): it goes first, and the listener comes back after it. */
+    void microphone() {
+        micWatch.given(SystemClock.elapsedRealtime());
+        stopWake();
     }
 
     /** The listener ends; its microphone is released when this returns (WakeEar.stop). One a take took over stays the take's. */
@@ -3290,15 +3351,29 @@ final class TodoButton {
     private void woke() {
         if (wakeTake) return;
         boolean dark = locked();
-        if (closed || (root == null && !dark) || micBusy()) { stopWake(); return; }
-        if (root != null) glow.show(look == Look.PANEL ? mic : look == Look.TAB ? tab : dot);
+        if (closed || micBusy()) { stopWake(); return; }
+        if (!dark && root == null) { // put away: it comes out for what is said now
+            summoned = true;
+            ensure();
+            if (root == null) { summoned = false; stopWake(); return; }
+        }
+        if (root != null) wakeLight();
         wakeTake = true;
         wakePace.heard();
         if (dark) { wakeDictate(); return; } // by voice alone: no panel on a locked phone
-        wakeFrom = look;
+        wakeFrom = dodging && !place.getBoolean("tab", false) ? Look.DOT : look;
         main.postDelayed(wakeLate, WAKE_MS);
         if (look != Look.PANEL) open(); // its window says when the field is there (attach)
         else if (field != null) wakeDictate();
+    }
+
+    /** The light from the bubble – or, while it hides in the open app or only comes out now, from its place. */
+    private void wakeLight() {
+        View from = look == Look.PANEL ? mic : look == Look.TAB ? tab : dot;
+        if (from.isShown() && from.getWidth() > 0) { glow.show(from); return; }
+        int[] screen = screen();
+        glow.show(TodoPlace.clamp(place.getInt("x", screen[0] - dp(DOT_DP + 8)), dp(DOT_DP), screen[0]) + dp(DOT_DP) / 2f,
+                TodoPlace.clamp(place.getInt("y", screen[1] / 3), dp(DOT_DP), screen[1]) + dp(DOT_DP) / 2f);
     }
 
     /** The panel is there: the listener's running microphone becomes the take, with all that was said since the words. */
@@ -3361,6 +3436,7 @@ final class TodoButton {
             take.cancel(); // its words were the command, and the call needs the microphone
             wakeEnded();
             if (before != null) putWords(before);
+            if (dark && place.getBoolean(HIDDEN, false)) summoned = true; // unlocked, he sees the call and can end it
             callByVoice(link, chat, name, dark);
         }
 
@@ -3452,6 +3528,7 @@ final class TodoButton {
         if (talks) mine[0].patient();
         if (!mine[0].start()) { source.stop(); say("The microphone did not open."); return; }
         dictation = mine[0];
+        wakeWords = said != null ? mine[0] : null;
         transcribing = false;
         keepAwake();
         if (mic != null) mic.setColorFilter(ORANGE); // Autark orange while it records
@@ -3501,6 +3578,11 @@ final class TodoButton {
         attach(take.kept());
         post.spoken(take.spoken(), text);
         afterDraft(take::taken);
+        if (take == wakeWords) { // said to a phone whose bubble is put away: what stays as a draft is seen, now or once it is unlocked
+            wakeWords = null;
+            if (place.getBoolean(HIDDEN, false) && !draftEmpty()) summoned = true;
+            if (summoned && root == null) sync();
+        }
         if (take == callTake) { // the words for the call: they say whom (Auto), or the head's chat when none came
             endCallTake();
             if (sendAfter == null) { // Send tapped meanwhile: they are a task after all (below)

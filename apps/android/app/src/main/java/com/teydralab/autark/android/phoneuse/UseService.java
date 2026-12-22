@@ -116,6 +116,13 @@ public final class UseService extends AccessibilityService {
         if (button != null) button.callBack();
     }
 
+    /** Autark's page is given the microphone now (PhoneChrome): "Hey Autark" lets go of it first. Main thread. */
+    public static void microphone() {
+        UseService service = current;
+        TodoButton button = service == null ? null : service.todo;
+        if (button != null) button.microphone();
+    }
+
     /** MainActivity came to the front or left it: the resting to-do button is hidden in the open app and returns after it (DotDodge). */
     public static void appFront(boolean front) {
         appFront = front;
@@ -235,6 +242,7 @@ public final class UseService extends AccessibilityService {
             if (bubble != null) bubble.close();
         }
         if (todo != null) { todo.close(); todo = null; }
+        Hotword.follow(this); // nothing listens without the bubble: the microphone and its notice go
         Runnable listener = changed;
         if (listener != null) listener.run();
         return super.onUnbind(intent);

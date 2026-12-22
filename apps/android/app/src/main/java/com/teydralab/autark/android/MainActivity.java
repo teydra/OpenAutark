@@ -17,6 +17,7 @@
 // company's next PC (CompanyLink). The old company's link closes off the main thread.
 // W (19.11.2026): the page's 'wake' goes to CompanyLink.wake.
 // Owner 19.11.2026: with the page's voice live ('voice.live') a pause leaves the WebView running, KeepAlive the microphone.
+// 22.12.2026 (task 2.1.99): the link can stand before this screen – linkBehind, for "Hey Autark" after a restart or an update.
 // A call the to-do bubble asked for (phoneuse/DotCall) opens here and, once the page says it is connected, the app steps back
 // behind what the person was doing; the call button inside the app is unchanged.
 // Owner/Konrad 24.11.2026 (#821): the AI's request to use the phone is an ongoing notification until tapped (PhoneUseAsk)
@@ -86,9 +87,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private static final CompanyLink.Events EVENTS = new CompanyLink.Events() {
         @Override public void status(String text, boolean connected) { on(shown -> { shown.linkStatus(connected); shown.floorUpdate(); }); }
         @Override public void linked() { on(shown -> shown.port.resume()); }
-        @Override public void pcs(String company, List<PhoneConnection.Pc> pcs) { on(shown -> { shown.companies.setPcs(company, pcs); shown.sendCompanies(); }); }
-        @Override public void enrolled(String company, PhoneConnection.Paired paired) { on(shown -> { shown.companies.setCompany(company, paired); shown.sendCompanies(); }); }
-        @Override public void companies(List<PhoneConnection.Paired> more) { on(shown -> { for (PhoneConnection.Paired one : more) shown.companies.addLater(one); shown.sendCompanies(); }); }
+        @Override public void pcs(String company, List<PhoneConnection.Pc> pcs) { stored(rows -> rows.setPcs(company, pcs)); }
+        @Override public void enrolled(String company, PhoneConnection.Paired paired) { stored(rows -> rows.setCompany(company, paired)); }
+        @Override public void companies(List<PhoneConnection.Paired> more) { stored(rows -> { for (PhoneConnection.Paired one : more) rows.addLater(one); }); }
         @Override public void left(String company) { on(shown -> shown.leftHeard(company)); }
     };
 
@@ -303,6 +304,35 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         loadPage();
         optional(() -> AppNotices.askOnce(this, preferences));
         optional(this::offerFullScreenCalls);
+    }
+
+    /** The app, while its link may stand without a screen (linkBehind). */
+    private static android.content.Context app;
+
+    /** The current company's link without this screen (main thread): after a restart, an update or an ended process Android brings
+     *  only the bubble's service back, and "Hey Autark" would stay deaf until somebody opens the app. The screen takes the link
+     *  over (open). Not while a Forget is owed, and not right after a crash. */
+    public static void linkBehind(android.content.Context context) {
+        if (link != null || current != null || forgetting != null) return;
+        app = context.getApplicationContext();
+        if (journal(app).leftover() != null || CrashReport.recent(app)) return;
+        SharedPreferences pairing = app.getSharedPreferences("pairing", MODE_PRIVATE);
+        Companies rows = CompanyLink.companies(app, pairing);
+        PhoneConnection.Paired paired = rows.current();
+        if (paired == null) return;
+        try { link = CompanyLink.open(app, rows.currentId(), paired, rows.port(), CompanyLink.gate(pairing), EVENTS); }
+        catch (IOException | IllegalArgumentException error) { Log.w("Autark", "no link behind the screen: " + error.getClass().getName()); return; }
+        link.connection.front(false);
+        optional(() -> KeepAlive.start(app));
+    }
+
+    /** What a PC said about the companies is kept: by the screen, which shows it too, or without one (linkBehind) in the stored list. */
+    private static void stored(Consumer<Companies> change) {
+        MAIN.post(() -> {
+            MainActivity shown = current;
+            if (shown != null && !shown.isDestroyed()) { change.accept(shown.companies); shown.sendCompanies(); }
+            else if (app != null) change.accept(CompanyLink.companies(app, app.getSharedPreferences("pairing", MODE_PRIVATE)));
+        });
     }
 
     /** The open link's page takes the screen. */
@@ -1106,6 +1136,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         super.onRequestPermissionsResult(code, permissions, results);
         if (code == NativePort.DICTATION_PERMISSION && port != null) port.micPermissionResult();
         if (code == AppNotices.REQUEST_NOTIFICATIONS) optional(this::offerFullScreenCalls);
+        if (code == Hotword.MIC_REQUEST) optional(() -> Hotword.asked(this));
         if (!PairScreens.onPermissionResult(code, results) && chrome != null) chrome.permissionResult(code);
     }
     @Override protected void onActivityResult(int code, int result, Intent data) {

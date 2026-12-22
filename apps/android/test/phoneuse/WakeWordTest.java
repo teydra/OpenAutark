@@ -143,17 +143,33 @@ public final class WakeWordTest {
 
         String button = source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java");
         String follow = part(button, "    private void followWake() {", "    private void listen() {");
-        check(follow.contains("boolean on = !closed && Hotword.on(service);")
-                && follow.contains("if (!on) { stopWake(); return; }") && follow.indexOf("if (!on)") < follow.indexOf("listen();"),
-                "switched off the microphone is not opened");
-        check(follow.contains("if (!shown) stopWake();") && follow.contains("if (appFront || micBusy()) stopWake();"),
-                "no listening without the bubble, in the app or with the microphone busy");
-        check(follow.contains("boolean wanted = dark && Hotword.locked(service) && pc != null && !place.getBoolean(HIDDEN, false), reached = pc != null && pc.reachable();")
-                && follow.contains("boolean shown = dark ? wanted && reached : root != null;"),
-                "locked or dark only with that switch, never for a bubble the person put away, and not without a PC that could act on it");
+        check(follow.contains("on = !closed && Hotword.on(service);") && follow.contains("if (!state.may()) stopWake();") && follow.indexOf("if (!state.may())") < follow.indexOf("listen();"),
+                "switched off, or the phone in a state it may not listen in (WakeWhenTest): the microphone is not opened");
+        check(follow.contains("WakeWhen.now(on, Mic.allowed(service), pc != null, dark, darkToo, reached, micBusy());") && follow.contains("if (state == WakeWhen.BUSY) stopWake();"),
+                "whoever else uses the microphone goes first");
+        check(!follow.contains("HIDDEN") && !follow.contains("if (appFront"), "a bubble that is put away, or Autark in front, leaves it listening (22.12.2026)");
+        check(follow.contains("boolean darkToo = dark && Hotword.locked(service), reached = pc != null && pc.reachable();"),
+                "locked or dark only with that switch");
+        // Autark's own page goes first with the microphone: before Android hands it out, and for as long as its voice lives
+        String chrome = source("app/src/main/java/com/teydralab/autark/android/PhoneChrome.java");
+        check(chrome.contains("UseService.microphone();") && chrome.indexOf("UseService.microphone();") < chrome.indexOf("request.grant(resources)")
+                && part(button, "    void microphone() {", "\n    }").contains("stopWake();") && part(button, "    private boolean micBusy() {", "\n    }").contains("KeepAlive.voiceLive() || micWatch.page("),
+                "the page's voice: the listener lets go first");
+        // put away, the bubble comes out for the words alone and goes again; a restart leaves nobody deaf until the app is opened
+        String away = part(button, "    private boolean putAway() {", "\n    }");
+        check(away.contains("if (!summoned") && away.contains("engaged()") && away.contains("awaiting != null") && away.contains("!draftEmpty()"),
+                "a called-out bubble stays while anything of the person's is in it");
+        check(part(button, "    private void sync() {", "boolean locked").contains("if (UseLink.linked() == null && Hotword.on(service)) MainActivity.linkBehind(service);"),
+                "after a restart the link stands without the app's screen");
+        check(hotword.contains("public static boolean ready(Context context) { return on(context) && Mic.allowed(context) && there(context); }")
+                && port.contains("put(\"on\", Hotword.ready(activity))") && hotword.contains("KeepAlive.hotword(context, ready(context));"),
+                "the switch and the notice are on only where the phone can listen");
+        check(hotword.contains("if (on && !on(context) && !place(context).contains(LOCKED)) edit.putBoolean(LOCKED, true);"),
+                "turned on, the locked phone comes along; a choice made there, and a phone that listened before, stay as they are");
+        check(part(hotword, "        return (on(context) && !locked(context) ? ", ";").length() < 900, "the row's words fit the page (400 characters: hotword.ts)");
         check(follow.contains("(wakeDark != dark || wakeAny != Hotword.anyVoice(service, dark))) stopWake();") && button.contains("        wakeDark = dark;\n        wakeAny ="),
                 "locked or unlocked meanwhile: the listener starts anew with that state's limit");
-        check(follow.contains("if (wakePace.awake(SystemClock.elapsedRealtime(), reached) && wanted) stayAwake();") && button.contains("wakeAwake.acquire(3 * Hotword.CHECK_MS);"), "the dark phone's processor stays on only while it listens, by a time limit");
+        check(follow.contains("if (wakePace.awake(SystemClock.elapsedRealtime(), reached) && on && darkToo && pc != null) stayAwake();") && button.contains("wakeAwake.acquire(3 * Hotword.CHECK_MS);"), "the dark phone's processor stays on only while it listens, by a time limit");
         // on the locked phone it may not be the owner (BubbleLock): the callee hears so before the call, the agents with the request
         String voice = part(button, "    private void callByVoice(", "    private boolean spokenCall;");
         String dark = voice.substring(voice.indexOf("if (!dark)"));
@@ -177,8 +193,8 @@ public final class WakeWordTest {
         check(part(button, "    private void sendLocked(", "    // ----").contains("new TodoPost(), null, new ArrayList<>(), BubbleLock.NOTE, true, null)"), "nor a request");
         // second review of PR 837, finding B: every look goes through the pace, so the switch, a new screen-on and Autark in
         // front start a lost microphone's pause anew (WakePaceTest), before a switched-off look returns
-        int pace = follow.indexOf("boolean may = wakePace.may(SystemClock.elapsedRealtime(), on, shown, appFront);");
-        check(pace >= 0 && pace < follow.indexOf("if (!on)") && follow.contains("else if (wake == null && may) listen();"),
+        int pace = follow.indexOf("boolean may = wakePace.may(SystemClock.elapsedRealtime(), on, state.may(), appFront);");
+        check(pace >= 0 && pace < follow.indexOf("if (!state.may())") && follow.contains("else if (wake == null && may) listen();"),
                 "the person's remedies let the listener try at once");
         check(!button.contains("wakeLosses") && !button.contains("wakeNot"), "no second count of losses beside the pace");
         // review of PR 837: a lost microphone is said in the log with its reason, and tried again ever later (15 s, 1 min, 5 min)
@@ -203,7 +219,8 @@ public final class WakeWordTest {
         check(wrong.contains("take.cancel();") && wrong.contains("if (dictation != take || transcribing) return;"),
                 "a take whose first seconds hold no words ends unsent; one the person already sent stays");
         String woke = part(button, "    private void woke() {", "    // ----");
-        check(woke.contains("glow.show(") && woke.indexOf("glow.show(") < woke.indexOf("open();"), "the words are answered on the screen at once");
+        check(woke.contains("wakeLight();") && woke.indexOf("wakeLight();") < woke.indexOf("open();") && woke.contains("glow.show("), "the words are answered on the screen at once");
+        check(woke.contains("summoned = true;") && woke.indexOf("ensure();") < woke.indexOf("wakeLight();"), "with the bubble put away it comes out for them");
         check(woke.contains("wake.take()") && woke.contains("dictate(said);"), "the take gets the listener's microphone");
         check(button.contains("if (wakeTake) wakeDictate();"), "as soon as the panel's field is there");
         String start = part(button, "    private void startDictation(", "    private void showWaves(");

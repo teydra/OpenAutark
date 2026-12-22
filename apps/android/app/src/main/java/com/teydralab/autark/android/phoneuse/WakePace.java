@@ -1,9 +1,9 @@
 // Owns: when the "Hey Autark" listener may open its microphone again after it lost it (TodoButton.followWake, main thread).
 // Each loss in a row waits longer (again), so its green dot does not go on and off (review of PR 837, finding 5). Anything
-// the person does to bring it back – the switch off and on, a new screen-on, Autark in front (where Android 14+ gives the
-// service its microphone type back, MainActivity) – starts anew, so the listener tries at once when the bubble shows again
-// (second review of PR 837, finding B: up to 5 minutes of words that did nothing). And how long the dark phone stays awake for
-// a PC that went away (awake). Never: the microphone itself.
+// the person does to bring it back – the switch off and on, a new screen-on, Autark coming to the front (where Android 14+ gives
+// the service its microphone type back, MainActivity) – starts anew, so the listener tries at once (second review of PR 837,
+// finding B: up to 5 minutes of words that did nothing), and so does the end of the call or recording it lost it to (free).
+// And how long the dark phone stays awake for a PC that went away (awake). Never: the microphone itself.
 package com.teydralab.autark.android.phoneuse;
 
 final class WakePace {
@@ -16,13 +16,18 @@ final class WakePace {
 
     private int losses;
     private long not, seen = -AWAY_MS;
+    private boolean front;
 
-    /** Each look (`now`: SystemClock.elapsedRealtime): whether the listener may open now. `on`: the switch; `shown`: the bubble
-     *  on a lit, unlocked screen; `appFront`: Autark in front. */
-    boolean may(long now, boolean on, boolean shown, boolean appFront) {
-        if (!on || !shown || appFront) { losses = 0; not = 0; }
+    /** Each look (`now`: SystemClock.elapsedRealtime): whether the listener may open now. `on`: the switch; `allowed`: the
+     *  phone's state lets it listen (WakeWhen); `appFront`: Autark in front, where it listens too – only coming there counts. */
+    boolean may(long now, boolean on, boolean allowed, boolean appFront) {
+        if (!on || !allowed || appFront && !front) free();
+        front = appFront;
         return now >= not;
     }
+
+    /** Whatever had the microphone is over: the next look tries at once, and a loss is a first one again. */
+    void free() { losses = 0; not = 0; }
 
     /** The listener lost its microphone at `now`: the pause before the next try, which grows with each loss in a row. */
     long lost(long now) {

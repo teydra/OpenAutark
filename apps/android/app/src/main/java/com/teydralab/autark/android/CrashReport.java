@@ -52,6 +52,9 @@ public final class CrashReport extends Application {
         try { return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8); } catch (Exception unreadable) { file.delete(); return null; }
     }
 
+    /** The app crashed within the last ten minutes: what starts by itself (MainActivity.linkBehind) waits, so it cannot crash on and on. */
+    static boolean recent(Context context) { return System.currentTimeMillis() - new File(context.getFilesDir(), FILE).lastModified() < 10 * 60_000L; }
+
     /** The report was handed to the page (or the person chose Continue): it goes. */
     static void clear(Context context) { new File(context.getFilesDir(), FILE).delete(); }
 
