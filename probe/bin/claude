@@ -1,0 +1,67 @@
+#!/usr/bin/env node
+// A stand-in for Claude Code 2.1.354 for the emulator proof: the control protocol its own sign-in answers with (claude_authenticate,
+// claude_oauth_wait_for_completion), its own listener on this PC, `auth status` and the printed page with a code. No real account.
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const home = process.env.CLAUDE_CONFIG_DIR || path.join(require('node:os').homedir(), '.claude');
+const mark = path.join(home, 'mock-signed-in');
+const args = process.argv.slice(2);
+const log = (line) => { if (process.env.MOCK_LOG) fs.appendFileSync(process.env.MOCK_LOG, `${new Date().toISOString().slice(11, 23)} ${line}\n`); };
+const signedIn = () => fs.existsSync(mark);
+const signIn = () => { fs.mkdirSync(home, { recursive: true }); fs.writeFileSync(mark, '1'); };
+const account = { email: 'proof@example.com', subscriptionType: 'max' };
+
+if (args.includes('--version')) { console.log('2.1.354 (Claude Code)'); process.exit(0); }
+if (args[0] === 'auth' && args[1] === 'status') {
+  console.log(JSON.stringify(signedIn() ? { loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', ...account } : { loggedIn: false, authMethod: 'none' }));
+  process.exit(signedIn() ? 0 : 1);
+} else if (args[0] === 'auth' && args[1] === 'logout') { fs.rmSync(mark, { force: true }); process.exit(0); }
+else if (args[0] === 'auth' && args[1] === 'login') {
+  log('auth login (the way with a code)');
+  console.log("Opening browser to sign in…\nIf the browser didn't open, visit: https://claude.ai/oauth/authorize?code=true&client_id=proof&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&state=" + crypto.randomBytes(24).toString('base64url') + '\nPaste code here if prompted > ');
+  process.stdin.on('data', (chunk) => {
+    const ok = String(chunk).trim().startsWith('proof-code');
+    log(`auth login got a code ok=${ok}`);
+    if (ok) { signIn(); console.log('Login successful.'); process.exit(0); }
+    console.log('Login failed: Invalid code'); process.exit(1);
+  });
+} else if (args.includes('stream-json')) {
+  let finish; const done = new Promise((resolve) => { finish = resolve; });
+  const answer = (id, response) => process.stdout.write(`${JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: id, response } })}\n`);
+  const refuse = (id, error) => process.stdout.write(`${JSON.stringify({ type: 'control_response', response: { subtype: 'error', request_id: id, error } })}\n`);
+  let server;
+  let text = '';
+  process.stdin.on('data', (chunk) => {
+    text += chunk;
+    for (let end; (end = text.indexOf('\n')) >= 0;) {
+      const line = text.slice(0, end); text = text.slice(end + 1);
+      if (!line.trim()) continue;
+      const { request_id: id, request } = JSON.parse(line);
+      if (request?.subtype === 'initialize') answer(id, { models: signedIn() ? [{ value: 'opus', displayName: 'Opus', description: 'Opus 5.6' }, { value: 'haiku', displayName: 'Haiku', description: 'Haiku 4.5' }] : [], account: signedIn() ? account : {} });
+      else if (request?.subtype === 'get_usage') answer(id, { subscription_type: signedIn() ? 'max' : null, rate_limits_available: false });
+      else if (request?.subtype === 'claude_authenticate') {
+        const state = crypto.randomBytes(32).toString('base64url');
+        server = http.createServer((incoming, outgoing) => {
+          const url = new URL(incoming.url, 'http://localhost');
+          const right = url.pathname === '/callback' && url.searchParams.get('state') === state;
+          const code = url.searchParams.get('code');
+          log(`listener: ${incoming.method} ${url.pathname} state=${right} code=${code ? 'yes' : 'no'}`);
+          if (!right) { outgoing.writeHead(400).end('Invalid state parameter'); return; }
+          if (code === 'proof-mock') signIn();
+          outgoing.writeHead(302, { location: 'https://claude.ai/oauth/code/success?app=claude-code' }).end();
+          finish(code === 'proof-mock');
+        });
+        server.listen(0, '127.0.0.1', () => {
+          const port = server.address().port;
+          log(`page asked, listener on ${port}`);
+          const page = (redirect) => `https://claude.ai/oauth/authorize?code=true&client_id=proof&response_type=code&redirect_uri=${encodeURIComponent(redirect)}&scope=user%3Ainference&state=${state}`;
+          answer(id, { manualUrl: page('https://platform.claude.com/oauth/code/callback'), automaticUrl: page(`http://localhost:${port}/callback`) });
+        });
+      } else if (request?.subtype === 'claude_oauth_wait_for_completion') void done.then((ok) => { log(`wait ended ok=${ok}`); if (ok) answer(id, { account }); else refuse(id, 'sign-in failed'); });
+      else refuse(id, 'unknown subtype');
+    }
+  });
+  process.stdin.on('end', () => { server?.close(); setTimeout(() => process.exit(0), 50); });
+} else { console.error('unknown arguments'); process.exit(2); }
