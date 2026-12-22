@@ -6,12 +6,15 @@
 
 import { cleanSpeakerName, isPlaceholder, speakerRule } from './speaker.ts';
 
-/** One turn at the microphone: 16 kHz PCM16 mono, its first seconds. */
+/** One turn at the microphone: 16 kHz PCM16 mono, a long one's first and last seconds (ui/chat/call/turn-feed.ts). */
 export interface VoiceTurn { turn: number; pcm: Uint8Array }
 /** A turn whose voice is known. */
 export interface KnownVoice { label: string; pcm: Uint8Array }
 
 export interface VoicesAsk { system: string; input: string; pieces: Array<{ text: string; pcm: Uint8Array }>; schema: Record<string, unknown> }
+
+/** What came of an ask: the model's answer; 'none': no plan login hears now, asking again is no use; 'failed': this request only. */
+export type VoicesAnswer = { text: string } | 'none' | 'failed';
 
 /** What a new turn turned out to be. No `speaker`: the model could not tell, or nobody spoke. */
 export interface VoiceSaid { turn: number; words: string; speaker?: string; was?: string }
@@ -29,7 +32,7 @@ export function voicesAsk(known: readonly KnownVoice[], fresh: readonly VoiceTur
   const labels = [...new Set(known.map((one) => one.label))];
   return {
     system: [
-      'I hear pieces of one microphone in a call; several people may sit around it. Each piece is one turn, cut after its first seconds.',
+      'I hear pieces of one microphone in a call; several people may sit around it. Each piece is one turn; of a long one only its first and its last seconds, with a short silence between them.',
       'Task: for each new piece, who speaks in it, and the words I hear in it, exactly as spoken and in their language.',
       'I tell the voices apart by how they sound (pitch, timbre, way of speaking), never by what they talk about. The known pieces say whose they are. The same voice keeps its label.',
       speakerRule(false),
