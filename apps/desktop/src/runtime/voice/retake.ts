@@ -346,7 +346,7 @@ export class VoiceRetake {
   private async hear(message: Message): Promise<Message | undefined> {
     const s = this.services();
     const spoken = this.open(message)!;
-    const ask = { conversationId: message.conversationId, beforeSeq: message.seq, typed: spoken.whole ? '' : typedOf(message), from: message.meta?.speech?.from };
+    const ask = { conversationId: message.conversationId, beforeSeq: message.seq, typed: spoken.whole ? '' : typedOf(message), from: message.meta?.speech?.from ?? (message.meta?.via === 'phone' ? { way: 'bubble' as const } : undefined) };
     const heard = await Promise.all(spoken.takes.map(async (take) => ({ take, ...await this.once(s, take.fileId, { ...ask, fast: take.words }) })));
     const missed = heard.find((one) => one.inline === undefined);
     if (missed) this.untaken(s, message.id, missed.reason ?? FAILED, missed.data);

@@ -322,10 +322,10 @@ final class Outbox {
     private Object toChat(Entry entry, Wire wire) throws Waiting, Refused, IOException, InterruptedException {
         String chat = Json.str(entry.fields, "chat");
         if (Boolean.TRUE.equals(entry.fields.get("task"))) wire.call("chats.thread", Json.map("taskId", chat));
-        try { return wire.call("messages.send", BubbleChat.chatLine(chat, entry.text, entry.clientId, attachments(entry, wire))); }
+        try { return wire.call("messages.send", BubbleChat.chatLine(chat, entry.text, entry.clientId, attachments(entry, wire), entry.fields.get("spoken"))); }
         catch (Refused refused) {
             if (!staleFiles(refused, entry)) throw refused;
-            return wire.call("messages.send", BubbleChat.chatLine(chat, entry.text, entry.clientId, attachments(entry, wire)));
+            return wire.call("messages.send", BubbleChat.chatLine(chat, entry.text, entry.clientId, attachments(entry, wire), entry.fields.get("spoken")));
         }
     }
 

@@ -107,6 +107,7 @@ public final class OutboxTest {
             agreement(new File(root, "agreement"));
             toChat(new File(root, "chat"));
             toChatFiles(new File(root, "chat-files"));
+        spokenInChat(new File(root, "chat-spoken"));
             pieces();
             wiring(source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java"),
                     source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java"));
@@ -313,6 +314,29 @@ public final class OutboxTest {
         broken.mkdirs();
         Files.write(new File(broken, "entry.json").toPath(), Json.write(Json.map("place", HERE, "clientId", "c", "text", "t", "at", 9, "kind", "chat", "fields", Json.map("name", "x"), "files", List.of())).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         check(outbox.entries().isEmpty(), "a line without its chat never goes anywhere else");
+    }
+
+    /** 2.1.114: spoken words in a chat line name the recording they were heard from, whatever id it gets; words a person changed name none. */
+    private static void spokenInChat(File folder) throws Exception {
+        Outbox outbox = new Outbox(folder);
+        String name = BubbleChat.dictationName(2000, 1), line = "Bitte schreib dem thomas, danke";
+        Map<String, Object> mia = BubbleNow.to(BubbleNow.Row.chat("ch_1", "Mia", "", 1));
+        mia.put("spoken", List.of(BubbleChat.spokenAt(line, "schreib dem thomas", name)));
+        check(BubbleChat.spokenAt("Schreib dem Tommy", "schreib dem thomas", name) == null, "changed words are the person's");
+        outbox.put(HERE, line, List.of(new Outbox.Part("Plan.pdf", "application/pdf", new byte[] {1}), new Outbox.Part(name, "audio/wav", new byte[] {2})), 1, mia);
+        List<Map<String, Object>> sent = new ArrayList<>();
+        int[] ids = { 0 };
+        Outbox.Round round = new Outbox(folder).round((method, params) -> { // a new process: the takes are in the entry on the disk
+            if (method.equals("messages.send")) { sent.add(params); return Json.map("id", "m1"); }
+            return Json.map("received", 1, "file", Json.map("id", "file_" + ++ids[0]));
+        }, HERE);
+        check(round.sent.size() == 1, "it went out");
+        Map<?, ?> marks = (Map<?, ?>) sent.get(0).get("marks");
+        Map<?, ?> take = (Map<?, ?>) ((List<?>) marks.get("dictated")).get(0);
+        check("file_2".equals(take.get("file")), "the recording, not the other file");
+        check(line.substring(((Number) take.get("start")).intValue(), ((Number) take.get("end")).intValue()).equals("schreib dem thomas"), "exactly the spoken words");
+        check("phone".equals(sent.get(0).get("via")), "still said to come from the phone");
+        check(!BubbleChat.chatLine("ch_1", "typed", "c", List.<String[]>of(new String[] { "f", "a.pdf" })).containsKey("marks"), "a typed line has none");
     }
 
     /** Files of a chat line: an id Autark no longer knows goes up again once; more than one line takes go behind it in the same chat. */
