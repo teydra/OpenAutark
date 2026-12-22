@@ -2553,7 +2553,11 @@ source and in total (`RELAY_TUNNEL_BYTES_PER_DAY` 256 MiB, `…_TOTAL` 10 GiB) a
 minute), so direct paths can still be agreed on. The client marks this as `RelayState.held`; Settings › Devices ›
 Connection says how devices connect, links openautark.com/privacy/#meeting-server, and "Your own meeting server"
 (`ui/settings/own-server.tsx`) gives the line that runs the shipped `app/meet.mjs` and the container from the public
-source. No agent list or event carries an agent's SYSTEM.md (the agent page reads it with `agents.instructions`), and
+source. Sound and pictures of a call that find no direct way go through a media relay (TURN) the server's operator names; the
+server only hands out a login that ends by itself (its `turn.ts`; `calls.relay`, `shared/model/media-relay.ts`): to a device
+of a company, or to the host of a meeting while a guest is on its line, which passes it on to those it lets in
+(`ui/meeting/guest-link.ts`). Logins count per key, source and day (`RELAY_TURN_PER_DAY`, `…_TOTAL`; `RELAY_TURN=off` stops
+them). No agent list or event carries an agent's SYSTEM.md (the agent page reads it with `agents.instructions`), and
 running work never changes an agent: a step travels in `agent.activity` only (the running runs, §4.2) – a per-step
 `agent.upserted` once resent ~27 KB per step, ~1 GB a day to one phone.
 
