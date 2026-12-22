@@ -238,8 +238,8 @@
    ]
   },
   "skills/autark/SKILL.md": {
-   "v": 1,
-   "sha256": "2e86fe88ddcd2a3200314e700c951ac3793831abcd9ec7e0e0608fbe466038e8",
+   "v": 2,
+   "sha256": "607a8ea060b0232bd5fd6ce3c59e9f011a7020d73c0452030c85332582f11383",
    "minApp": "0.3.75",
    "uses": [
     "app.status",
@@ -334,10 +334,11 @@
    ]
   },
   "skills/autark/models-and-providers.md": {
-   "v": 4,
-   "sha256": "bbd570fd09c68c25d0085421590bde7d96a023c9c2fb1734987e4ffa40bdac59",
+   "v": 5,
+   "sha256": "34903ab70b6219d4ca04e35ac88cb35d0738c29001da077b2a0a667e6c95bd30",
    "minApp": "0.3.76",
    "uses": [
+    "accounts.update",
     "app.status",
     "knowledge.find",
     "media.listen",

@@ -11,7 +11,9 @@
 //   the tasks/todos methods – it ends with the person's answer (REVIEW-2 11);
 // - every other method that changes something passes the switch it declares (a tool call of its kind passes the same):
 //   an agent's `wf` through the same gate (open, or the approval request and its wait, or closed); a session without an
-//   agent's name has nobody to ask for, so only what is open passes. In Trust AI mode the gate opens everything but a feedback set to no.
+//   agent's name has nobody to ask for, so only what is open passes. In Trust AI mode the gate opens everything but a feedback set to no;
+// - paid use switched on (settings.update) is the person's click in every mode while it is off: an agent's `wf` puts the
+//   request to them, a session without an agent's name is refused (22.12.2026, 3.1.44; person-click.ts).
 // 02.12.2026 (task_52zcqqxn): while a running turn of the calling agent works on a task someone else ended or gave away
 // (tasks/taken.ts), its `wf` makes no change that is not open – the same stop as the tool registry's (tools/task-taken.ts):
 // in Demo Workshop the key went into the vault and the account was added by `wf call` after the to-do was dropped.
@@ -26,6 +28,7 @@ import { SECURITY_LABELS, type ApprovalAnswer } from '../../shared/model/securit
 import { securityOf } from '../../shared/model/system.ts';
 import type { HandlerContext } from '../rpc/table.ts';
 import type { SecurityActor } from '../../shared/model/security-log.ts';
+import { clickDue, clickRefusal, PAID_STEP } from './person-click.ts';
 import { fingerprintOf, modeOf, personName } from './policy.ts';
 import { resolveNeed, type RpcNeed } from './rpc-needs.ts';
 import { approvalIdOf } from '../tasks/approval-todo.ts';
@@ -114,15 +117,18 @@ export async function checkCall(method: string, declared: RpcNeed, params: unkno
   // A guest (an agent of a linked PC or of another company, settings.change) never takes them: Trust AI opens this company's own agents.
   if (need.kind === 'person' && (need.always || ctx.scope.guest || modeOf(security) !== 'trust')) throw new WorkforceError('forbidden', personOnlyText(method, name));
   if (need.kind === 'person') return;
+  const click = clickDue(need.click, ctx.services?.settings);
+  const noClick = click && clickRefusal(click, Boolean(agentId && security), name);
+  if (noClick) throw new WorkforceError('forbidden', noClick);
   if (!security) return; // a runtime without the security service (narrow test rigs): nothing to gate by
-  const summary = method === 'settings.update' ? `Change settings: ${Object.keys(p).join(', ') || 'none'}` : `wf ${method}${need.path ? ` ${need.path}` : ''}`;
+  const summary = click ? PAID_STEP : method === 'settings.update' ? `Change settings: ${Object.keys(p).join(', ') || 'none'}` : `wf ${method}${need.path ? ` ${need.path}` : ''}`;
   const fingerprint = fingerprintOf(method, params);
   if (!agentId) {
     const verdict = security.check({ agentId: '', capability: need.capability, ...(need.path ? { path: need.path } : {}), fingerprint });
     if (verdict !== 'open') throw new WorkforceError('forbidden', `${SECURITY_LABELS[need.capability]} is closed on this PC for a call that names no agent (a wf without its agent, a script with the token from runtime.json): there is nobody the app could ask ${name} for. An agent's own wf asks ${name}; ${name} does it in Autark.`);
     return;
   }
-  const result = await security.gate({ agentId, capability: need.capability, summary, ...(need.path ? { path: need.path } : {}), ...(need.ask ? { ask: need.ask } : {}), fingerprint, signal: ctx.signal });
+  const result = await security.gate({ agentId, ...(ctx.scope.agentName ? { agentName: ctx.scope.agentName } : {}), capability: need.capability, summary, ...(need.path ? { path: need.path } : {}), ...(need.ask ? { ask: need.ask } : {}), ...(click ? { click: 'paid' as const } : {}), fingerprint, signal: ctx.signal });
   if (!result.ok) throw new WorkforceError('forbidden', result.text);
 }
 

@@ -64,8 +64,8 @@ export interface SecretService {
    */
   /** values: the print of every stored value that is not a 2FA key (one decrypt pass; a .env import's duplicate check, B-072). */
   loginPrints?(): Promise<{ print: (value: string) => string; logins: Array<{ id: string; source?: string; username?: string; password?: string }>; values?: ReadonlySet<string> }>;
-  /** B-044: hears the id of every entry whose metadata changed or went (the metadata files); optional so simple fakes stay valid. */
-  observe?(listener: (id: string) => void): () => void;
+  /** B-044: hears the id of every entry whose metadata changed or went (the metadata files), `swapped` when it holds another value now; optional so simple fakes stay valid. */
+  observe?(listener: (id: string, swapped?: boolean) => void): () => void;
   /** The device sync: an entry this PC cannot read moves to a new id (returned) as it is stored, so the arriving one takes its place and nothing is lost. */
   setAside?(id: string): string;
 }

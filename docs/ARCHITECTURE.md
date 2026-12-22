@@ -1573,7 +1573,11 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   (Claude Max/Ultra, ChatGPT Pro/Business) carries `Account.credits` (migration 095; the account row's "Plan credits"
   toggle, `accounts.update credits`): it counts as a plan (`shared/model/charge.ts`), candidates put paying accounts
   behind it (`accounts/candidates.ts`), and "credit balance is too low" / `insufficient_quota` cool it for 24 h
-  (`engines/http/common.ts`) – the next billing month may refill it. No balance call exists; the paid lock treats these keys as potentially spending beyond credits.
+  (`engines/http/common.ts`) – the next billing month may refill it. No balance call exists. On an API key the mark also says "no payment method there"
+  (`prepaidOnly`, `accounts/repo.ts`), which frees the key of the paid lock; so while paid use is off only the person sets it
+  (`rpc/handlers/providers.ts creditsByPerson`, 3.1.44, every mode), an agent only takes it off, and a key that already has it keeps it.
+  Another key behind the same account starts without it and without the person's yes (`accounts/new-key.ts`): by a new key at the
+  account, another entry in `settings.json`, or another value in the catalog entry (`secrets/service.ts observe`, `swapped`).
 * **Model catalog** (`models/catalog.ts`): every model the accounts can run, merged with the curated priors
   (`resources/model-priors.json`, `models/priors.ts`) – the one score source. Media-only providers (ElevenLabs, fal.ai)
   come from a curated table. Each model names its `source` (16.11., `catalog-merge.ts` `sourceLabel`: "Codex",
@@ -1696,7 +1700,8 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   per use) next to `costMode` and `allowPaidFallback` (no row in Settings; the AI sets it). Since 30.11.2026 (feedback
   3EF84743) false – the default – is a hard lock (`accounts/paid-lock.ts`): nothing billed beyond a plan runs – no
   pay-per-use key (since 22.12.2026 except for agents' own work on a key the person entered, `workCause`), no CLI signed in with an API key (`accountCharge` 'paid'), no plan's paid extra usage (Claude Code,
-  Codex past a used-up or unverified window), no account of unknown billing; API keys marked as plan credits can still spend paid credit and are blocked. The accounts are
+  Codex past a used-up or unverified window), no account of unknown billing; an API key marked as plan credits runs (B-083 above). Who
+  may switch it on: §7.6 Approval requests, the person's click. The accounts are
   filtered where they are chosen (router pool and pins, function models, media, speech, listening, realtime,
   decisions, helpers) and checked again with the current setting right before every external request or job start; a
   supported local running turns are cancelled when the setting is switched off or the provider reports extra usage; a provider may already have billed a dispatched call. Helper runOnce does not subscribe to setting changes. With no allowed account the
@@ -2009,6 +2014,12 @@ decides.
   client id `apr:<id>`, origin `security`) – the Tasks page's For you and a push on PC and phone; Settings › Security lists
   them last. Answers: once (one identical call of that agent), always that setting, always that place (folder or app),
   decline. An answer after the call gave up wakes the agent in its chat or task.
+  **The person's click** (`security/person-click.ts`, 22.12.2026, 3.1.44): switching paid use on (`routing.allowPaidFallback`)
+  is theirs in every mode while it is off, for the off is their no to spending. An agent's `settings.update` with exactly that –
+  its `wf`, `settings.change` – becomes a request with "Allow paid use" and "No"; the click itself writes the setting, and no
+  "Always", no open switch and no Trust AI mode answers it. With anything else in the call, or from a session that names no
+  agent, it is refused with what to do instead. Switching it off is open to every agent. Known limits, without a guard: an agent
+  that edits `settings.json` as a file, or restores an old one with `system.restore` in Trust AI mode, still changes it.
 * **Topic texts** – one file per text field, `<data>/security/<mode>/<topic>.md` (`security/topics.ts`): the agent's own
   copy, else the company's file, else Autark's default (`resources/security/<mode>/`, shown in full since 21.12.2026).
   They stand on the company page of every agent and part (`context/company-page.ts`), so `resources/prompts/work-undo.md`

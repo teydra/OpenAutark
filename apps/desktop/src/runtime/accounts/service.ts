@@ -23,13 +23,12 @@
 // reportSignedOut → the sign-in work, relogin.ts); login/add `away` and loginCode let the person finish it on the phone.
 // CLI homes are PC-local and shared across companies; sign-out is shared and twin rows merge (twins.ts).
 // Owns: the accounts table (via AccountRepo) and account.upserted / account.removed / usage.updated.
-// Never: reads provider tokens itself (cli-homes.ts and logins.ts copy login files), stores key values (SecretService does),
-// deletes a plan's home, or rotates mid-turn.
+// Never: reads provider tokens itself (cli-homes.ts, logins.ts copy login files), stores key values, deletes a plan's home, or rotates mid-turn.
 
 import os from 'node:os';
 import type { AccountService as AccountServiceContract } from '../contracts.ts';
 import { DECISION_PROVIDER, KEY_GONE, MEDIA_ONLY_PROVIDERS, PROVIDER_NAMES, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type InstallableCli, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
-import { keyYes, newKey } from './new-key.ts';
+import { keySwapped, keyYes, newKey } from './new-key.ts';
 import { AccountRepo } from './repo.ts';
 import { detect as scan, programsChanged } from './detect.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
@@ -144,6 +143,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     });
     keys.match();
     deps.bus.on('secrets.changed', () => keys.match());
+    deps.secrets.observe?.((id, swapped) => { if (swapped) for (const account of keySwapped(this.repo.list(), id)) this.save(account); }); // 3.1.44
   }
 
   /** One login, one plan (twins.ts): a twin row goes on this PC only, the kept one runs on the home with the newest login. */
@@ -246,7 +246,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     return account;
   }
 
-  /** `credits` (B-083) marks a plan's monthly API credits; it grants no exemption from the paid lock. */
+  /** `credits` (B-083): a plan's monthly API credits; on an API key it frees the key of the paid lock (repo.ts), so rpc/handlers/providers.ts decides who sets it. */
   update(id: string, patch: Partial<Pick<Account, 'label' | 'priority' | 'enabled' | 'credits' | 'extraUsage' | 'thisPcOnly'>>): Account {
     const account = this.require(id);
     const next: Account = { ...account };

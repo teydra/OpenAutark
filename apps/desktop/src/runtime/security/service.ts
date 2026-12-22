@@ -27,6 +27,8 @@
 // for the rest of the run (approvals.ts allowJob) – a navigating one only in the app it named (Vera, same day; JobScope);a step a hard rule forbids is refused before the gate (tools/types.ts
 // refusedNow). A request lives as long as its run: when the run ends, or the app starts again, nobody waits for it, so
 // its to-do ends quietly ("No longer needed – the job has ended") and the agent, whose turn is over, is not woken.
+// 22.12.2026 (3.1.44): a request for the person's click (`click`, person-click.ts: paid use switched on) asks in every mode;
+// "once" does the thing itself, and nothing else but the thing being so – paid use on – releases it.
 
 import { statSync } from 'node:fs';
 import path from 'node:path';
@@ -49,6 +51,9 @@ import { BLOCKED, declinedText, neverReportDone, secureAgainText, secureReasonTe
 import { closeApprovalTodo, openApprovalTodo } from '../tasks/approval-todo.ts';
 import { actingAs } from '../settings/security-log.ts';
 import { refuseOnMemberPc } from './pc-security.ts';
+import { allowPaidUse, checkClickAnswer, PAID_ON } from './person-click.ts';
+import { isPersonScope } from './rpc-guard.ts';
+import { paidAllowed } from '../accounts/paid-lock.ts';
 
 export { WAIT_MS } from './approvals.ts';
 export { BLOCKED, declinedText, neverReportDone, secureAgainText, secureReasonText } from './gate-words.ts';
@@ -88,7 +93,7 @@ export class Security implements SecurityService {
 
   async gate(req: GateRequest): Promise<GateResult> {
     const decision = decide(this.current(), this.places(), req);
-    if (decision.verdict === 'open') return { ok: true };
+    if (decision.verdict === 'open' && !req.click) return { ok: true };
     const name = this.personName();
     if (decision.verdict === 'closed') {
       const where = this.whereFrom(req);
@@ -100,14 +105,14 @@ export class Security implements SecurityService {
     const store = this.approvals();
     if (req.job && store.jobAllowed(req.runId, req.agentId, decision.capability, req.job, req.scope?.id)) return { ok: true }; // allowed for this job already
     if (allowsLateGrant(req) && store.take(req.agentId, req.fingerprint)) return { ok: true, note: heldEarlierText(name) };
-    const secure = this.bySecure(req, 'ask');
+    const secure = !req.click && this.bySecure(req, 'ask');
     const request = store.find(req.agentId, req.fingerprint, req.runId) ?? this.open(req, decision.capability, secure, stepOf(req));
     const answer = await store.wait(request.id, this.waitMs, req.signal);
     if (answer === 'decline') return { ok: false, text: declinedText(request.summary, name, secure ? this.reasonFor(req, decision.capability, name) : undefined) };
     if (answer === 'waiting') return { ok: false, text: waitingText(request, name, this.pcName(), secure ? this.reasonFor(req, decision.capability, name) : undefined) };
-    if (answer === 'spent' && req.job && store.jobAllowed(req.runId, req.agentId, decision.capability, req.job, req.scope?.id)) return { ok: true, held: true }; // a job's "once" is for every step of it
+    if (answer === 'spent' && (req.click || (req.job && store.jobAllowed(req.runId, req.agentId, decision.capability, req.job, req.scope?.id)))) return { ok: true, held: true }; // a job's "once" is for every step of it; a click did the thing for both
     if (answer === 'spent') return { ok: false, text: `${name} allowed "${request.summary}" once, and that one time went to the same step running alongside this one; this call did not run.` };
-    return { ok: true, held: true, note: answer === 'opened' ? waitedText(name, `${name}'s security settings allowed it`) : waitedText(name, `${name} clicked "${answerWords(request, answer)}"`) };
+    return { ok: true, held: true, note: answer === 'opened' ? waitedText(name, req.click ? 'paid use was switched on' : `${name}'s security settings allowed it`) : waitedText(name, `${name} clicked "${answerWords(request, answer)}"`) };
   }
 
   fileScope(agentId: string): FileScope {
@@ -133,7 +138,7 @@ export class Security implements SecurityService {
       ...shown,
       // a request kept from before it had them (the kv table survives an update)
       sentence: shown.sentence || plainSentence({ capability: shown.capability }), detail: shown.detail || shown.summary,
-      ...(step && this.trustVerdict({ agentId: shown.agentId, capability: shown.capability, ...step }) === 'open' ? { trustOpens: true as const } : {}),
+      ...(step && !shown.click && this.trustVerdict({ agentId: shown.agentId, capability: shown.capability, ...step }) === 'open' ? { trustOpens: true as const } : {}),
     }));
   }
 
@@ -144,7 +149,9 @@ export class Security implements SecurityService {
     const request = store.get(id);
     if (!request) throw new WorkforceError('not_found', 'This request is no longer waiting.', { details: { id } });
     if (answer === 'place' && !request.place) throw new WorkforceError('bad_request', 'This request names no place.');
+    if (request.click) checkClickAnswer(answer, caller, isPersonScope);
     const s = this.services();
+    if (request.click && answer === 'once') allowPaidUse(s.settings); // the click is the change: the agent's call finds it done
     if (answer === 'setting' || answer === 'place') {
       const patch = { security: securityChange(opened(securityOf(s.settings.get()), request.capability, answer === 'place' ? request.place : undefined)) } as Parameters<typeof s.settings.update>[0];
       refuseOnMemberPc(s, patch); // 2.1.83: a member's PC answers once or no, its switches are a CEO's word
@@ -154,7 +161,7 @@ export class Security implements SecurityService {
     if (!settled) return;
     // Only the still-waiting step can authorize a job. A late yes must not authorize a resumed run.
     if (answer === 'once' && settled.waited && request.job && request.runId) store.allowJob(request.runId, request.agentId, request.capability, request.job, request.scope?.id);
-    if (answer === 'once' && !settled.waited && allowsLateGrant(request)) store.grant(request.agentId, request.fingerprint);
+    if (answer === 'once' && !settled.waited && !request.click && allowsLateGrant(request)) store.grant(request.agentId, request.fingerprint);
     if (answer !== 'decline' && request.capability === 'computer' && request.place?.kind === 'app') this.onceApps.set(request.place.value, s.clock.now());
     if (request.todoId) closeApprovalTodo(s, request.todoId, answer, answerWords(request, answer));
     if (answer === 'decline') this.blockedLine(request.chatId, request.agentId, request.sentence || request.summary, blockedWhy({ declined: this.personName() }), request.agentName);
@@ -227,14 +234,15 @@ export class Security implements SecurityService {
     for (const request of held) {
       // a request without its step is from before 0.3.42 (or a confirm of 20.12.2026): Secure mode never guesses at it, it
       // expires; in Trust AI mode its switch alone decides – a feedback set to No still holds it
-      if ((!request.step && !trust) || decide(settings, places, { agentId: request.agentId, capability: request.capability, ...(request.step ?? {}) }).verdict !== 'open') continue;
+      // a request for the person's click: no mode and no switch answers it, only paid use being on
+      if (request.click ? !paidAllowed(s.settings) : (!request.step && !trust) || decide(settings, places, { agentId: request.agentId, capability: request.capability, ...(request.step ?? {}) }).verdict !== 'open') continue;
       const settled = store.settle(request.id, 'setting', 'opened'); // no click: a waiting call hears the settings did it
       if (!settled) continue;
       released += 1;
-      if (request.todoId) closeApprovalTodo(s, request.todoId, 'setting', label);
+      if (request.todoId) closeApprovalTodo(s, request.todoId, 'setting', request.click ? 'Paid use is on now' : label);
       if (settled.waited) continue; // a call is still waiting: it goes on by itself, nobody is woken
       if (!request.step) continue; // its call gave up long since: what it was is not known exactly, so nobody is sent to redo it
-      const key = `${request.agentId}\u0000${request.chatId ?? ''}\u0000${request.taskId ?? ''}`;
+      const key = `${request.agentId}\u0000${request.chatId ?? ''}\u0000${request.taskId ?? ''}\u0000${request.click ?? ''}`;
       woken.set(key, [...(woken.get(key) ?? []), request]);
     }
     for (const requests of woken.values()) this.wakeAfterSettings(requests, trust, why);
@@ -261,7 +269,7 @@ export class Security implements SecurityService {
       sentence: this.sentence(req, capability, isFolder, place),
       detail: this.redact(detailOf(req.ask, summary)),
       ...(place ? { place } : {}), ...(where.chatId ? { chatId: where.chatId } : {}), fingerprint: req.fingerprint, ...(where.taskId ? { taskId: where.taskId } : {}),
-      ...(req.noLateGrant ? { noLateGrant: true } : {}), ...(bySecure ? { bySecure } : {}), ...(step ? { step } : {}), ...(req.runId ? { runId: req.runId } : {}), ...(req.job ? { job: req.job } : {}), ...(req.scope ? { scope: req.scope } : {}),
+      ...(req.noLateGrant ? { noLateGrant: true } : {}), ...(bySecure ? { bySecure } : {}), ...(step ? { step } : {}), ...(req.runId ? { runId: req.runId } : {}), ...(req.job ? { job: req.job } : {}), ...(req.scope ? { scope: req.scope } : {}), ...(req.click ? { click: req.click } : {}),
     };
     const store = this.approvals();
     for (const old of store.add(request)) if (old.todoId) closeApprovalTodo(s, old.todoId, 'decline', 'No longer waiting');
@@ -320,7 +328,7 @@ export class Security implements SecurityService {
     const name = this.personName();
     const note = answer === 'decline'
       ? declinedText(request.summary, name, request.bySecure ? this.reasonFor(request, request.capability, name) : undefined)
-      :`${name} answered my request "${request.summary}": ${answerWords(request, answer)}. ${answer === 'once' && !allowsLateGrant(request)
+      :`${name} answered my request "${request.summary}": ${answerWords(request, answer)}. ${request.click ? `Paid use is on now. ${PAID_ON}` : answer === 'once' && !allowsLateGrant(request)
         ? `The old Yes did not run or authorize the step. I ask again only if I still need it.`
         : `The same step goes through now${answer === 'once' ? ' – once' : ''}.`}`;
     this.wakeWith(request, note);
@@ -348,7 +356,7 @@ export class Security implements SecurityService {
     const head = why === 'start'
       ? `Autark started again, and Trust AI mode now allows ${steps} – held until now for ${name}'s answer – so nothing asks any more.`
       : `${name} changed the security settings: ${trust ? 'Trust AI mode' : 'the new setting'} now allows ${steps} – held until now for ${name}'s answer – so nothing asks any more.`;
-    const note = `${head} If I already did ${them} since, or ${them === 'it' ? 'it is' : 'they are'} no longer needed, I do not run ${them} again; otherwise I do ${them} now.`;
+    const note = requests[0]!.click ? `Paid use is on now, so ${steps} needs no answer any more. ${PAID_ON}` : `${head} If I already did ${them} since, or ${them === 'it' ? 'it is' : 'they are'} no longer needed, I do not run ${them} again; otherwise I do ${them} now.`;
     this.wakeWith(requests[0], note);
   }
 

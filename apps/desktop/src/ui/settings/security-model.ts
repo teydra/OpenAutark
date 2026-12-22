@@ -254,11 +254,9 @@ export function addTo(list: readonly string[], entry: string): string[] | null {
 export interface AnswerOption { answer: ApprovalAnswer; label: string; title?: string }
 
 /** The answers a waiting request offers, in the to-do's order and words (3.4.26, shared/text/permission-words.ts). */
-export function answerOptions(request: Pick<ApprovalRequest, 'capability' | 'place'>): AnswerOption[] {
-  const options: AnswerOption[] = [
-    { answer: 'once', label: answerWords(request, 'once') },
-    { answer: 'setting', label: answerWords(request, 'setting') },
-  ];
+export function answerOptions(request: Pick<ApprovalRequest, 'capability' | 'place' | 'click'>): AnswerOption[] {
+  const options: AnswerOption[] = [{ answer: 'once', label: answerWords(request, 'once') }];
+  if (!request.click) options.push({ answer: 'setting', label: answerWords(request, 'setting') }); // a request for the person's click has no "Always"
   if (request.place) options.push({ answer: 'place', label: answerWords(request, 'place', placeName(request.place)), title: request.place.value });
   options.push({ answer: 'decline', label: answerWords(request, 'decline') });
   return options;

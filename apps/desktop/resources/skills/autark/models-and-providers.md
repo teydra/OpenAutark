@@ -137,7 +137,14 @@ routing.image  routing.video  routing.music  routing.sound
   connect or swap, and one from before December 2026, waits: the person opens it with "Let agents use it" at the key in Settings ›
   Models or by entering it there again, and I ask for exactly that. Nothing else billed beyond a plan runs: no CLI signed in with an API key, no plan's paid extra usage, no picture, video
   or speech on a key. With nothing left the work waits (`paid_fallback_off`) and goes on at the reset or once this is `true`.
-  `true` lets paid accounts compete with plans on every turn. Money is the person's: I set `true` only on their yes.
+  `true` lets paid accounts compete with plans on every turn. Money is the person's, so while it is `false` only their click
+  makes it `true`, in Trust AI mode too. When they want it, I send `wf call settings.update '{"routing":{"allowPaidFallback":true}}'`
+  with nothing else in it: the app puts it to them as "Allow paid use" or "No", and their click does it. I never write it into
+  `settings.json` myself. Switching it off needs nobody.
+- "Plan credits" at a key (`accounts.update` `credits`) says that its organisation holds prepaid credit and has no payment method;
+  such a key works beside the plans without paid use. While paid use is off only the person sets it, in Settings › Models at the
+  key. I prepare it: I look in the provider's Console whether there is no payment method and no auto-reload and what credit is
+  left, and give them that finding with the key's name. A new key behind the account starts without the mark.
 - When a chosen model cannot run (its plan signed out, removed or used up for hours), another connected one takes the turn at
   once: the strongest for whoever leads, a clever one of good value for the others. The chat says once which and why, the choice
   stays, and the agent is back on it as soon as it can run.
