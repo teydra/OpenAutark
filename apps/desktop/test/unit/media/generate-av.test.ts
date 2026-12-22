@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { DEADLINE_MS, generateMedia, generationPhase, mediaTarget, type GenerateServices } from '../../../src/runtime/media/generate.ts';
 import { MediaRepo } from '../../../src/runtime/media/repo.ts';
 import type { GenerationKind } from '../../../src/runtime/media/providers/types.ts';
-import { png } from './fixtures.ts';
+import { mp4, png } from './fixtures.ts';
 import { account, call, fakeAdapter, model, services, textOf, tool, toolSetup } from './generate-fixture.ts';
 
 const FAL = account('acc_fal', 'api_key', 'https://queue.fal.run', 'fal');
@@ -113,6 +113,18 @@ test('a video from a stored image the agent may read: the flow reads the bytes; 
     assert.equal(refused.isError, true);
     assert.match(textOf(refused), /only animate media of chats I am a member of/);
     assert.equal(t.fake.calls.length, 1, 'nothing sent for it');
+  } finally { t.temp.cleanup(); }
+});
+
+test('a made video keeps the library\'s own look at it: width, height and length, also when the provider names the length', async () => {
+  const bytes = mp4({ durationMs: 4000, video: { width: 640, height: 360 } });
+  const t = avSetup(fakeAdapter(KINDS, async () => ({ bytes, mime: 'video/mp4', extension: 'mp4', durationMs: 4000 })));
+  try {
+    const { out } = await call('media.video', { prompt: 'a calm sea' }, t.ctx());
+    assert.equal(out.isError, undefined, textOf(out));
+    await t.media.idle(); // measured
+    const row = new MediaRepo(t.h.db).get((out.structured as { fileId: string }).fileId)!;
+    assert.deepEqual([row.kind, row.width, row.height, row.durationMs], ['video', 640, 360, 4000]);
   } finally { t.temp.cleanup(); }
 });
 
