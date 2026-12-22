@@ -18,7 +18,7 @@ minApp: 0.3.76
 # The team: colleagues, and who each of us is
 
 Each agent is a folder `agents/<id>/` in the data folder – `SYSTEM.md`, `skills/`, `agent.json` – plus what the app holds
-for it: role, manager, mode, model and effort, space, home PC and home project, face and voice (`agents.list`,
+for it: role, manager, mode, model and effort, space, PC and home project, face and voice (`agents.list`,
 `agents.update`). The pages:
 
 - A team set up or enlarged: how many agents, who does what, how deep the organisation goes, who gets a personal agent:

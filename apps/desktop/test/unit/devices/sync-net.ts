@@ -66,7 +66,6 @@ export class FakeNumbers implements Numbers {
     this.deviceList.set(n, { ...device, security, ...(at !== undefined ? { securityAt: at } : {}) });
     this.bus.emit('numbers.changed', { list: 'devices', n });
   }
-  legend() { return ''; }
   put(input: { list: 'users'; entry: UserEntry } | { list: 'devices'; entry: DeviceEntry }): void {
     if (input.list === 'users') this.userList.set(input.entry.n, input.entry); else this.deviceList.set(input.entry.n, input.entry);
     this.bus.emit('numbers.changed', { list: input.list, n: input.entry.n });

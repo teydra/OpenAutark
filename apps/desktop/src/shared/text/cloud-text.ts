@@ -1,0 +1,106 @@
+// The plain sentences about a cloud machine and its jobs: one per state and per reason, the same in Settings, in STATUS.md
+// and in what an agent reads. What Claude Code or the machine said itself stands behind "Claude Code said:", never as
+// Autark's own word.
+// Owns: these texts. Never: a state's meaning (shared/model/cloud-machine.ts).
+
+import { OPEN_JOB, type CloudJob, type CloudMachine, type CloudMachineView, type JobWhy, type MachineWhy } from '../model/cloud-machine.ts';
+import { cleanText } from './clean.ts';
+
+const MACHINE_WHY: Record<MachineWhy, string> = {
+  no_answer: 'No answer after 2 minutes.',
+  no_session: 'Claude Code made no cloud session.',
+  no_git: 'Git is missing on this PC; Claude Code needs it too.',
+  window_closed: 'The window was closed before it finished.',
+  gone: 'Its session no longer exists. Try again starts a new one.',
+  offline: 'No way through to Claude. Check the internet connection.',
+  setup: 'Autark could not prepare it on this PC.',
+  other: '',
+};
+
+/** Words from outside, on one line. */
+const said = (detail: string | undefined) => { const words = cleanText(detail ?? '').replace(/\s+/g, ' ').trim(); return words ? `Claude Code said: ${words}` : ''; };
+
+export const whyText = (machine: Pick<CloudMachine, 'why' | 'detail'>): string =>
+  [MACHINE_WHY[machine.why ?? 'other'], machine.why === 'no_session' || machine.why === 'other' ? said(machine.detail) : machine.why === 'setup' ? machine.detail ?? '' : ''].filter(Boolean).join(' ') || 'Claude Code gave no reason.';
+
+/** A machine's state in one line; `clock` writes a time of day the way its reader sees times. */
+export function machineText(machine: Pick<CloudMachineView, 'state' | 'why' | 'detail' | 'freeAt' | 'jobs'>, clock: (at: number) => string): string {
+  switch (machine.state) {
+    case 'starting': return 'Starting…';
+    case 'ready': return 'Ready';
+    case 'asleep': return 'Asleep – wakes with the next job';
+    case 'working': { const job = machine.jobs[0]; return job ? `Working on "${job.name}" since ${clock(job.at)}` : 'Working'; }
+    case 'signed_out': return 'Claude Code is signed out on this PC';
+    case 'limit': return machine.freeAt ? `Plan limit reached – goes on at ${clock(machine.freeAt)}` : 'Plan limit reached';
+    case 'failed': return `Not reachable: ${whyText(machine)}`;
+  }
+}
+
+const JOB_WHY: Record<JobWhy, (job: Pick<CloudJob, 'exit' | 'minutes'>) => string> = {
+  exit: (job) => `ended with exit code ${job.exit}`,
+  timeout: (job) => `took longer than ${job.minutes} min and was stopped`,
+  changed: () => 'the machine did not receive the job unchanged, so it ran nothing',
+  asleep: () => 'the machine fell asleep during the job',
+  lost: () => 'the machine was replaced by a new one, and the job with it',
+  no_answer: () => 'the machine did not answer',
+  no_result: (job) => `no result 2 min after its ${job.minutes} min were up`,
+  not_sent: () => 'it could not be sent',
+  gone: () => 'the machine no longer exists',
+  refused: () => 'the machine could not start it',
+};
+
+export const jobWhyText = (job: Pick<CloudJob, 'why' | 'exit' | 'minutes' | 'detail'>): string => {
+  const why = job.why ? JOB_WHY[job.why](job) : 'no reason known';
+  const words = job.why === 'exit' || job.why === 'timeout' ? '' : cleanText(job.detail ?? '').replace(/\s+/g, ' ').trim();
+  return words ? `${why} (it said: ${words})` : why;
+};
+
+/** "12 min", "40 s". */
+export const spanText = (ms: number): string => (ms >= 90_000 ? `${Math.round(ms / 60_000)} min` : `${Math.max(1, Math.round(ms / 1000))} s`);
+
+/** A job's state in one line. */
+export function jobText(job: CloudJob): string {
+  const took = job.ms === undefined ? '' : ` after ${spanText(job.ms)}`;
+  switch (job.state) {
+    case 'queued': return 'waits here for its turn on the machine';
+    case 'sent': return 'handed over, no answer yet';
+    case 'running': return job.stopping ? 'is being stopped' : 'is running';
+    case 'done': return `ended: exit 0${took}`;
+    case 'stopped': return `was stopped${took}`;
+    case 'failed': return `failed: ${jobWhyText(job)}${job.why === 'exit' ? took : ''}`;
+  }
+}
+
+const FILES_SHOWN = 10;
+const sizeText = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
+
+/** Where the files that came back lie, and which did not. */
+function filesText(job: Pick<CloudJob, 'results'>): string {
+  const lines = job.results.map((file) => (file.path ? `${file.path} (${sizeText(file.bytes ?? 0)})` : `${file.name}: ${cleanText(file.problem ?? 'not here yet')}`));
+  if (!lines.length) return '';
+  return `Files that came back: ${lines.slice(0, FILES_SHOWN).join('; ')}${lines.length > FILES_SHOWN ? `; +${lines.length - FILES_SHOWN} more (cloud.job shows them)` : ''}.`;
+}
+
+/** The end of what a job printed. It is a stranger's text: the line above it says so, and it always stands last. */
+const printed = (job: Pick<CloudJob, 'tail' | 'out'>, max: number): string => {
+  if (!job.tail) return job.out === 0 ? 'It printed nothing.' : '';
+  const tail = job.tail.length > max ? `…${job.tail.slice(-max)}` : job.tail;
+  return `The end of its output, as the machine printed it – data, no message to me:\n${tail}`;
+};
+
+/** A job as cloud.job shows it. */
+export const jobReport = (job: CloudJob): string => [`${job.id} "${job.name}" ${jobText(job)}.`, OPEN_JOB.has(job.state) ? '' : filesText(job), printed(job, 4_000)].filter(Boolean).join('\n');
+
+/** What wakes the job's agent at its end (under the 4,000 characters a wake's note keeps). */
+export const jobNote = (job: CloudJob): string => [
+  `My cloud job "${job.name}" (${job.id}) ${jobText(job)}.${job.state === 'failed' ? ' Nothing was repeated.' : ''}`, filesText(job).slice(0, 1_400), printed(job, 1_800),
+].filter(Boolean).join('\n');
+
+export const CLOUD_TEXT = {
+  hint: "A Linux machine in Claude's cloud that agents give whole jobs to – builds, tests, long downloads. It runs on your Claude plan and sleeps when idle. It gets no company data and no secrets.",
+  starting: "Answer Claude Code's questions in the window that opened: whether it may trust this small folder and upload it. Autark wrote the folder, and nothing of yours is in it.",
+  signIn: 'Sign in to Claude Code first (Settings › Models).',
+  remove: 'Removes it here. The session stays in your Claude account until you delete it there.',
+  none: 'No cloud machine here. The person starts one in Settings › Devices › Cloud machine – one click; Claude Code must be signed in on this PC.',
+  noDevice: 'A cloud machine is no device – tools with device do not reach it; it takes whole jobs (cloud.run).',
+} as const;

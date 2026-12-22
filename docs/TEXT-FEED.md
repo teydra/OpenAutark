@@ -5,8 +5,8 @@ update – but only texts its maker signed. The security texts (`resources/secur
 release and never through the feed. The scripts do not sign one, and an app passes over one that is in a signed list. This
 page is the setup and the daily way; how the app reads the feed is in the headers of `apps/desktop/src/runtime/texts/*.ts`.
 
-**State: on from the release that ships the key.** `apps/desktop/src/runtime/texts/feed-keys.ts` holds one key (id
-`f85014e9360990ff`, 20.12.2026). An app built without a key asks nothing and uses the texts it was built with.
+**State: every app since 0.3.73 holds the key** (`apps/desktop/src/runtime/texts/feed-keys.ts`, id `f85014e9360990ff`,
+20.12.2026) and takes the feed as soon as there is one. An app built without a key asks nothing and uses its own texts.
 
 ## Who can sign
 
@@ -61,9 +61,9 @@ published. Signing runs on that PC, from a checkout of its own (the *signing che
    the private half into the secrets catalog, the file deleted, the printed public line into `FEED_KEYS`.
 2. **The signing checkout:** a clone of its own on the signing PC, used for nothing else. It moves to main only after the
    changes to the signing code (`release` names them) were read.
-3. **The first feed, before the release with the key goes out:** `release`, then `release --commit`. The release build reads
-   the newest signed serial from `texts-feed` and puts it into the app, so a fresh install refuses a feed older than its own
-   release.
+3. **The first feed:** `release`, then `release --commit`; the branch comes into being with it. From then on each release
+   build reads the newest signed serial from `texts-feed` and puts it into the app, so a fresh install refuses a feed older
+   than its own release.
 4. **The branch:** Settings → Rules → Rulesets → New branch ruleset for `texts-feed`: tick **Restrict deletions** and **Block
    force pushes**. The newest serial is read from that branch's history.
 

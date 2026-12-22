@@ -113,5 +113,4 @@ export class FakeNumbers implements Numbers {
     return this.take({ users: [], devices: theirs.devices });
   }
 
-  legend(): string { return ''; }
 }

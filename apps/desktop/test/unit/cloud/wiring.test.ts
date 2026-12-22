@@ -1,0 +1,108 @@
+// The cloud machine in the running app: compose/cloud.ts (what starts and what stops), the cloud.* methods and who may call
+// them, STATUS.md's line, the devices list and the task whose agent waits for a job.
+
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { cloudAccount, createCloud, stopCloud } from '../../../src/runtime/compose/cloud.ts';
+import { stopSteps } from '../../../src/runtime/compose/lifecycle.ts';
+import type { Network } from '../../../src/runtime/compose/network.ts';
+import type { Core } from '../../../src/runtime/compose/services.ts';
+import { devicesList } from '../../../src/runtime/devices/list-tool.ts';
+import { statusFacts, statusLines } from '../../../src/runtime/root/status.ts';
+import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import type { ToolContext } from '../../../src/runtime/tools/types.ts';
+import type { ClientScope } from '../../../src/shared/api/protocol.ts';
+import type { CloudMachineView } from '../../../src/shared/model/cloud-machine.ts';
+import type { Account } from '../../../src/shared/model/providers.ts';
+import { OWNER, rpcFixture, TestClient } from '../rpc/s1-helpers.ts';
+import { jobRow, machineRow } from './fake.ts';
+
+const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone', secure: true };
+const AGENT: ClientScope = { kind: 'owner', agentId: 'ag_one' };
+
+/** The app's services with what this wiring reads; no Claude Code is on this PC, and any call of it is counted. */
+function app(t: TestContext, seed?: (kv: KvRepo, now: number) => void) {
+  const f = rpcFixture({ table: createHandlerTable() });
+  const accounts: Partial<Account>[] = [];
+  let calls = 0;
+  Object.assign(f.services, { accounts: { list: () => accounts, get: (id: string) => accounts.find((one) => one.id === id) }, secrets: { redact: (text: string) => text } });
+  seed?.(new KvRepo(f.services.db), f.clock.now());
+  createCloud(f.services, { supervisor: {} as never, finder: { find: async () => { calls += 1; return null; } } });
+  t.after(() => { stopCloud(f.services); f.cleanup(); });
+  return { ...f, accounts, calls: () => calls };
+}
+
+const claude = (id: string, more: Partial<Account> = {}): Partial<Account> => ({ id, provider: 'claude', auth: 'cli', state: 'ok', enabled: true, priority: 1, ...more });
+
+test('with no machine nothing runs: no program is looked for, no folder is made; the stop comes before the engines', async (t) => {
+  const f = app(t);
+  await f.services.cloud!.jobs.idle();
+  assert.deepEqual([f.calls(), existsSync(path.join(f.paths.data, 'cloud'))], [0, false]);
+  const steps = stopSteps({ services: new Proxy({}, { get: () => ({}) }) } as unknown as Core, new Proxy({}, { get: () => undefined }) as unknown as Network).map((step) => step.name);
+  assert.ok(steps.indexOf('cloud') > 0 && steps.indexOf('cloud') < steps.indexOf('engines'), steps.join(', '));
+});
+
+test('a machine is started, renamed and removed by the person alone; a phone sees it and starts none', async (t) => {
+  const f = app(t, (kv, now) => kv.set('cloud.machines', 'cm_one', machineRow({ since: now, activeAt: now }), now));
+  const [person, phone, agent] = [OWNER, PHONE, AGENT].map((scope) => new TestClient(f.server, scope));
+  const seen = await phone.call<CloudMachineView[]>('cloud.list');
+  assert.deepEqual(seen.map((one) => [one.name, one.state, one.url]), [['Cloud machine', 'ready', 'https://claude.ai/code/session_fake']]);
+  assert.doesNotMatch(JSON.stringify(seen), /fake-key/);
+  assert.match((await phone.request('cloud.start')).error!.message, /Start it in Autark on the PC/);
+  for (const [method, params] of [['cloud.start', undefined], ['cloud.rename', { id: 'cm_one', name: 'X' }], ['cloud.remove', { id: 'cm_one' }]] as const) {
+    assert.equal((await agent.request(method, params)).error?.code, 'forbidden', method);
+  }
+  await person.call('events.subscribe', { topics: ['system'] });
+  assert.equal((await person.call<CloudMachineView>('cloud.rename', { id: 'cm_one', name: ' Rechner ' })).name, 'Rechner');
+  assert.deepEqual(person.events('cloud.changed').map((event) => event.data), [{ id: 'cm_one' }]);
+  assert.deepEqual(await person.call('cloud.remove', { id: 'cm_one' }), { ok: true });
+  assert.deepEqual(await person.call('cloud.list'), []);
+  assert.equal((await person.request('cloud.check', { id: 'cm_one' })).error?.code, 'not_found');
+  assert.match((await person.request('cloud.start')).error!.message, /Sign in to Claude Code first/);
+});
+
+test('the plan a machine runs on: signed in, of this PC\'s Claude Code, one with quota left first', () => {
+  const at = 1_000_000;
+  const pick = (...accounts: Partial<Account>[]) => cloudAccount({ clock: { now: () => at }, accounts: { list: () => accounts } } as never);
+  assert.equal(pick(), undefined);
+  assert.equal(pick(claude('out', { state: 'needs_login' }), claude('off', { enabled: false }), claude('key', { auth: 'api_key' }), { ...claude('codex'), provider: 'codex' }), undefined);
+  assert.equal(pick(claude('cooling', { priority: 0, state: 'cooling', coolingUntil: at + 60_000 }), claude('later', { priority: 3 }), claude('first', { priority: 2 })), 'first');
+  assert.equal(pick(claude('cooling', { state: 'cooling', coolingUntil: at + 60_000 })), 'cooling', 'better than none');
+});
+
+test('STATUS.md says how the machine stands, and devices.list keeps it apart from the devices', async (t) => {
+  const f = app(t, (kv, now) => kv.set('cloud.machines', 'cm_one', machineRow({ state: 'failed', why: 'no_answer', since: now }), now));
+  const line = () => statusLines(statusFacts(f.services)).filter((one) => one.part === 'Cloud machine').map((one) => `${one.word}: ${one.reason}`);
+  assert.deepEqual(line(), ['needs you: Cloud machine: Not reachable: No answer after 2 minutes.']);
+  const self = { id: 'dev_self', name: 'Tower', kind: 'pc', self: true, status: 'online', caps: {} };
+  const ctx = { agent: { id: 'ag_one' }, signal: new AbortController().signal, services: Object.assign(Object.create(f.services), { devices: { self: () => self, list: () => [self] } }) } as unknown as ToolContext;
+  const out = (await devicesList().run({}, ctx)).structured as { devices: Array<{ name: string }>; cloud: unknown; cloudNote: string };
+  assert.deepEqual(out.devices.map((one) => one.name), ['Tower'], 'no device');
+  assert.deepEqual(out.cloud, [{ name: 'Cloud machine', state: 'failed', why: 'No answer after 2 minutes.' }], 'and no number that a tool could take');
+  assert.match(out.cloudNote, /is no device/);
+});
+
+test('an end nobody was told of wakes its agent once after a start, on its task', (t) => {
+  const f = app(t, (kv, now) => {
+    kv.set('cloud.machines', 'cm_one', machineRow({ since: now }), now);
+    kv.set('cloud.jobs', 'cj_old', jobRow('cj_old', { name: 'Build', state: 'done', exit: 0, ms: 90_000, out: 5, tail: 'fine\n', told: undefined }), now);
+  });
+  const wakes = f.services.wakes.list('ag_one');
+  assert.deepEqual(wakes.map((wake) => [wake.taskId, wake.note?.split('\n')[0]]), [['task_one', 'My cloud job "Build" (cj_old) ended: exit 0 after 2 min.']]);
+  f.services.cloud!.jobs.recover();
+  assert.equal(f.services.wakes.list('ag_one').length, 1);
+});
+
+test('a job that is open counts as what will wake its task, and ends with it', (t) => {
+  const f = app(t, (kv, now) => {
+    kv.set('cloud.machines', 'cm_one', machineRow({ state: 'signed_out', since: now }), now); // nothing is sent while it is signed out
+    kv.set('cloud.jobs', 'cj_wait', jobRow('cj_wait'), now);
+  });
+  const { jobs } = f.services.cloud!;
+  assert.deepEqual([jobs.openFor('ag_one', 'task_one'), jobs.openFor('ag_one', 'task_two'), jobs.openFor('ag_two', 'task_one')], [true, false, false]);
+  jobs.stopOf('task_one');
+  assert.deepEqual([jobs.get('cj_wait')!.state, jobs.openFor('ag_one', 'task_one'), f.services.wakes.list('ag_one').length], ['stopped', false, 0]);
+});
