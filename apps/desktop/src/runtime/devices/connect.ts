@@ -306,7 +306,7 @@ export function createDevices(input: DevicesInput): Devices {
     db: s.db, bus: s.bus, log: s.log, clock: s.clock, identity, mesh,
     remote: { handle: (body, from) => remote.handle(body, from), wellKnown: () => remote.wellKnown(), kinds: REMOTE_KINDS },
     relayUrl,
-    carried: ({ left, rows, told }) => company.takeCarried(left, rows, told),
+    carried: ({ left, rows, told }, answered) => company.takeCarried(left, rows, told, answered),
     findable,
     port: () => listener.port(),
     phones: bridge,

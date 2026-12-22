@@ -207,7 +207,7 @@ export class Leaving {
     const live = numbers.devices().filter((device) => device.key && device.key !== this.deps.company.selfKey);
     const kinds = new Map(live.map((device) => [device.key, device.kind]));
     const own = [...new Set([...leave.keys, ...live.map((device) => device.key)])]
-      .filter((key) => key !== this.deps.company.selfKey && !reached.has(key) && names(numbers, leave, key) && numbers.deviceByKey(key)?.removedAt === undefined)
+      .filter((key) => key !== this.deps.company.selfKey && kinds.get(key) !== 'web' && !reached.has(key) && names(numbers, leave, key) && numbers.deviceByKey(key)?.removedAt === undefined)
       .map((key): ParcelTarget => ({ key, kind: kinds.get(key) === 'phone' ? 'phone' : 'pc' }));
     const others = live.filter((device) => device.kind === 'pc' && !names(numbers, leave, device.key) && numbers.user(device.user)?.ref !== leave.user);
     return others.some((device) => reached.has(device.key)) ? own : [...own, ...others.map((device): ParcelTarget => ({ key: device.key, kind: 'pc', any: true }))];

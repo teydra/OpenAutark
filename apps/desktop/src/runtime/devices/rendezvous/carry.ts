@@ -10,7 +10,7 @@ import type { SocketLike } from '../channel.ts';
 export const LEFT_HEARD = 'leftHeard';
 /** A leave of 64 devices with its rows and who has it stays below this. */
 const MAX_FRAME = 15 * 1024;
-/** The courier closes the tunnel once it has the answer; one that does not is closed after this long. */
+/** The courier closes the tunnel once it has the answer: then the leave is acted on here; with one that does not, after this long. */
 const CLOSE_MS = 10_000;
 
 export interface Carried { left: unknown; rows?: unknown; told?: unknown }
@@ -30,11 +30,18 @@ export function carriedIn(data: Uint8Array, isText: boolean): Carried | undefine
   } catch { return undefined; }
 }
 
-/** Hands a carried leave to `take` and answers when it is kept here; a leave that is not taken gets no answer. */
-export async function hearCarried(tunnel: SocketLike, carried: Carried, take: (carried: Carried) => Promise<boolean>): Promise<void> {
-  if (!await take(carried).catch(() => false)) { tunnel.close(); return; }
+/**
+ * Hands a carried leave to `take` and answers when it is kept here; a leave that is not taken gets no answer. `answered`
+ * ends when the courier hung up, so it has the answer: the leave is acted on after that, since the company that goes takes
+ * its connection to the meeting server with it, and the courier would look for this PC for a year.
+ */
+export async function hearCarried(tunnel: SocketLike, carried: Carried, take: (carried: Carried, answered: Promise<void>) => Promise<boolean>): Promise<void> {
+  const answered = new Promise<void>((resolve) => {
+    tunnel.onClose(() => resolve());
+    setTimeout(() => { tunnel.close(); resolve(); }, CLOSE_MS).unref?.();
+  });
+  if (!await take(carried, answered).catch(() => false)) { tunnel.close(); return; }
   tunnel.send(JSON.stringify({ t: LEFT_HEARD }));
-  setTimeout(() => tunnel.close(), CLOSE_MS).unref?.();
 }
 
 /** Whether a tunnel's text frame is the answer. */
