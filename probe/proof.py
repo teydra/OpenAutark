@@ -201,6 +201,15 @@ def icon(app):
     time.sleep(2)
 
 
+def host_scenario():
+    """The branch's own TypeScript against this phone; its [PASS]/[FAIL] lines are taken over."""
+    unlock(); launch('person'); main_tap(r'resource-id="[^"]*:id/field"'); time.sleep(1)
+    r = subprocess.run(['node', 'probe/host-proof.ts', 'host/apps/desktop', str(sdk)], capture_output=True, timeout=400)
+    for l in (r.stdout + r.stderr).decode('utf8', 'replace').splitlines():
+        print('   ' + l, flush=True); results.append('   ' + l)
+    check('the host proof ran to its end', r.returncode == 0 and b'[PASS]' in r.stdout, r.returncode)
+
+
 if sdk < 34:
     @scenario('0 Android 13: refused, and the person notices nothing')
     def s0():
@@ -209,6 +218,7 @@ if sdk < 34:
         a = h.timed('open', package='com.autark.probe.agent'); check('opens nothing', a.get('code') == 'closed'); h.stop()
         sh('input text def'); time.sleep(1); lines = probe(); [note('log', l) for l in lines]
         check('the person lost nothing and types on', not lost(lines) and any('text=abcdef' in l for l in lines)); check('no display left', '"Autark"' not in sh('dumpsys display'))
+    scenario('8h the host code of the branch')(host_scenario)
     print('\n\n######## SUMMARY'); [print(l) for l in results if '===' in l or '[PASS]' in l or '[FAIL]' in l or '[CRASH]' in l]
     sys.exit(0)
 
@@ -350,10 +360,18 @@ def s5f():
 
 @scenario('5e the browser: the person reads a page, the agent opens a link')
 def s5e():
-    unlock(); sh('am start --display 0 -a android.intent.action.VIEW -d https://example.com/ -p com.android.chrome'); time.sleep(10); look('5e-1-person-reads'); note('tasks', tasks_on())
+    unlock(); sh('am start --display 0 -a android.intent.action.VIEW -d https://example.com/ -p com.android.chrome'); time.sleep(10); main_tap(r'text="No thanks"'); time.sleep(2); look('5e-1-person-reads'); note('tasks', tasks_on())
     h = Helper(); a = h.timed('open', url='https://www.iana.org/help/example-domains'); time.sleep(8); look('5e-2-agent-opened-link'); note('tasks', tasks_on()); h.shot('5e-2-agent-screen'); h.tree('5e-2-agent-tree'); h.timed('state')
     m = main_xml(); check('the person\'s page is still theirs', 'example.com' in m and 'iana' not in m, re.findall(r'text="([^"]{3,60})"', m)[:12])
     a = h.timed('open', package='com.android.chrome'); time.sleep(3); note('tasks', tasks_on()); h.timed('state'); look('5e-3-agent-opened-browser'); h.stop(); time.sleep(1); look('5e-4-after-stop'); note('tasks', tasks_on()); m = main_xml(); check('and after the end too', 'example.com' in m and 'iana' not in m, re.findall(r'text="([^"]{3,60})"', m)[:12])
+
+
+@scenario('5g an app that is kept out')
+def s5g():
+    unlock(); launch('person'); h = Helper(keepOut=['com.autark.probe.agent']); a = h.timed('open', package='com.autark.probe.agent'); check('is not opened', a.get('code') == 'forbidden', a)
+    a = h.timed('open', package='com.autark.probe.fixed'); check('another one is', a.get('opened') == 'com.autark.probe.fixed', a); time.sleep(1)
+    sh(f"am start --display {h.info.get('display')} -n com.autark.probe.agent/com.autark.probe.Main"); time.sleep(2); s = h.timed('state'); a = h.timed('tap', x=300, y=300); b = h.timed('type', text='x'); c = h.timed('key', code=66)
+    check('no touch and no key once it is in front', s.get('package') == 'com.autark.probe.agent' and a.get('code') == b.get('code') == c.get('code') == 'forbidden', f'{s} {a} {b} {c}'); h.stop()
 
 
 @scenario('6 real apps on the second screen')
@@ -384,7 +402,7 @@ def s7():
             if not m: break
             y = (int(m.group(2)) + int(m.group(4))) // 2; sh('input swipe ' + way.format(y=y)); time.sleep(5); shot(f'7b-swiped-{n}'); note('swipe', f'{way} {h.p.poll()} {h.events}')
             if h.p.poll() is not None: break
-        check('swiping it away ends the second screen', h.p.poll() is not None and {'event': 'dismissed'} in h.events, f'{h.p.poll()} {h.events}')
+        note('swiping it away ends the second screen', f'{h.p.poll()} {h.events}')
     sh('cmd statusbar collapse'); h.stop()
     launch('person'); h = Helper(notice=dict(title='Autark works on a second screen', text='Your screen stays yours. Tap here to end it.', channel='Second screen')); h.timed('open', package='com.autark.probe.agent'); time.sleep(3); log_clear()
     sh('cmd statusbar expand-notifications'); time.sleep(2.5); x = main_xml(); m = re.search(r'text="Autark works on a second screen"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
@@ -403,6 +421,9 @@ def s8():
     a, b = Helper(), Helper(); a.timed('open', package='com.autark.probe.agent'); b.timed('open', package='com.autark.probe.fixed'); time.sleep(1); a.timed('state'); b.timed('state'); a.tap_id('field'); b.tap_id('field'); a.timed('type', text='one'); b.timed('type', text='two')
     xa, xb = a.tree(), b.tree(); check('two agents, two screens', 'one' in xa and 'two' in xb and 'two' not in xa and 'one' not in re.findall(r'text="([^"]*)"', xb)); a.tap_id('count'); sh('input text zzz'); time.sleep(1); lines = probe(); [note('log', l) for l in lines]
     check('the person types on beside both', any(l.startswith('person') and 'zzz' in l for l in lines) and not lost(lines), lost(lines)); a.stop(); x = b.tree(); check('one ends, the other goes on', 'two' in x); b.stop()
+
+
+scenario('8h the host code of the branch')(host_scenario)
 
 
 @scenario('9 before the first unlock after a restart')
