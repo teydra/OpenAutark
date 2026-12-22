@@ -12,17 +12,9 @@ import { VoiceRetake } from '../../../src/runtime/voice/retake.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { AddLineResult } from '../../../src/shared/model/task-center.ts';
 import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
-import { LOCAL, models } from '../voice/retake-harness.ts';
+import { LOCAL, models, wav } from '../voice/retake-harness.ts';
 
 const FAST = 'fahr nach Verona';
-/** A tenth of a second of 16 kHz PCM16 whose samples are `fill`. */
-const wav = (fill: number): string => {
-  const data = Buffer.alloc(3_200, fill);
-  const head = Buffer.alloc(44);
-  head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
-  head.writeUInt32LE(16_000, 24); head.writeUInt32LE(32_000, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(data.length, 40);
-  return Buffer.concat([head, data]).toString('base64');
-};
 
 function setup(answer: () => string | Promise<string> = () => 'Fahr nach ⟦?Freilassing|80%|Verlassing 20%|⟧') {
   const f = rpcFixture({ table: createHandlerTable() });

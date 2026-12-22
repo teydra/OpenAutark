@@ -38,6 +38,15 @@ export function models(accounts: Account[], voice: Record<string, unknown> = {})
   } as unknown as Pick<RuntimeServices, 'accounts' | 'catalog' | 'settings'>;
 }
 
+/** A tenth of a second of 16 kHz PCM16 whose samples are `fill`. */
+export const wav = (fill: number): string => {
+  const data = Buffer.alloc(3_200, fill);
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(16_000, 24); head.writeUInt32LE(32_000, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]).toString('base64');
+};
+
 export const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 type Answer = string | Error | ((input: ListenInput) => string | Error);

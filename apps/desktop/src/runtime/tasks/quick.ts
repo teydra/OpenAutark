@@ -16,7 +16,7 @@ import type { Attachment } from '../../shared/model/chat.ts';
 import type { TextMarks } from '../../shared/voice/marks.ts';
 import { ORIGINS, type Origin } from '../../shared/model/origin.ts';
 import { daySettingsOf } from '../../shared/model/day-settings.ts';
-import type { CreateTaskInput, TaskView } from '../../shared/model/tasks.ts';
+import { isFinished, type CreateTaskInput, type TaskView } from '../../shared/model/tasks.ts';
 import { LINE_TEXT_MAX, type QuickTaskParams, type QuickTaskResult, type QuickTaskTarget } from '../../shared/model/task-center.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { checkMayGive } from '../people/task-rules.ts';
@@ -24,7 +24,8 @@ import type { CreateOptions } from './create.ts';
 import { TaskRepo } from './repo.ts';
 import { threadOf } from './thread.ts';
 import { asksOf } from './asks.ts';
-
+import { lineHeard } from './line-heard.ts';
+import { lineTitle, restNotes } from './line-words.ts';
 
 type Deps = Pick<RuntimeServices, 'db' | 'clock' | 'chats' | 'tasks' | 'org' | 'wakes'> & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'log'>>;
 /** The line as the service gets it: the files already resolved to stored attachments; origin (runtime only, tasks/line.ts): where it came from. */
@@ -50,9 +51,6 @@ export function defaultReceiver(s: Pick<RuntimeServices, 'org' | 'db' | 'chats'>
   return s.org.list().some((agent) => agent.archivedAt === undefined && (!isPersonId(by) || may(agent.id))) ? { kind: 'team', id: '' } : undefined;
 }
 
-/** A line's title: its first row, shortened. */
-export const lineTitle = (text: string): string => excerpt(text.trim().split(/\r?\n/)[0].trim(), 120);
-
 /** One line of tasks.addLine as a task now – the router's to place or their own (see the header). */
 export async function quickCreate(s: Deps, input: QuickInput, by: string): Promise<QuickTaskResult> {
   const text = input.text.trim();
@@ -69,7 +67,8 @@ export async function quickCreate(s: Deps, input: QuickInput, by: string): Promi
   if (!onlyMe && input.at === undefined && defaultReceiver(s, by)) {
     const task = await handOver(s, input, line, by);
     firstLine(s, task.id, text, attachments, by, input.marks);
-    if (!input.quest) await eachAsk(s, input, task, text, by);
+    if (!input.quest && input.marks) void spokenAsks(s, input, task, text, by);
+    else if (!input.quest) await eachAsk(s, input, task, text, by);
     return { task: s.tasks.get(task.id) ?? task };
   }
   const task = (s.tasks as unknown as CreatingTasks).create({
@@ -147,13 +146,12 @@ async function eachAsk(s: Deps, input: QuickInput, quest: TaskView, text: string
   }
 }
 
-/**
- * B-078 (owner 06.11.: "mehrere Textfelder, die richtig riesig sind pro Task"): a quick task's notes hold only what
- * the title does not – the lines after a whole first line, else (a cut first line) the whole text.
- */
-export function restNotes(text: string, title: string): string {
-  const trimmed = text.trim();
-  const [first, ...rest] = trimmed.split(/\r?\n/);
-  if (excerpt(first.trim(), Infinity) !== title) return trimmed;
-  return rest.join('\n').trim();
+/** 2.1.114: a spoken line's asks are read from its better words, seconds after the to-do stands (at most a minute); one finished meanwhile gets none. */
+async function spokenAsks(s: Deps, input: QuickInput, quest: TaskView, text: string, by: string): Promise<void> {
+  try {
+    const better = await lineHeard(s, quest.id);
+    if (!isFinished(s.tasks.get(quest.id)?.status ?? 'dropped')) await eachAsk(s, input, quest, better?.trim() || text, by);
+  } catch (error) {
+    s.log?.warn('the asks of a spoken line were not read', { taskId: quest.id, error: String(error) });
+  }
 }

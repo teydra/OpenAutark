@@ -7,7 +7,7 @@
 import type { Message } from '../../shared/model/chat.ts';
 import type { Task, TaskView } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { lineTitle, restNotes } from './quick.ts';
+import { lineTitle, restNotes } from './line-words.ts';
 import { TaskRepo } from './repo.ts';
 
 type QuietTasks = { mutate(id: string, change: (draft: Task) => void): Task; emit(task: Task): TaskView };
