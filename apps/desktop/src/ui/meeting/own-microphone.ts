@@ -26,7 +26,7 @@ export async function openOwnMicrophone(context: AudioContext, into: AudioNode, 
     for (const copy of copies ?? []) copy.enabled = true; // a mute is the gain's here: the copy may come from a muted call
     const letGo = () => { for (const copy of copies ?? []) copy.stop(); };
     try {
-      const mic = await openMicrophone((samples, rate) => { if (now?.from === from && !callMuted.peek()) listen(samples, rate); }, { ...options, ...(copies ? { stream: new MediaStream(copies) } : {}) });
+      const mic = await openMicrophone((samples, rate) => { if (now?.from === from && !callMuted.peek()) listen(samples, rate); }, { ...options, sinkless: true, ...(copies ? { stream: new MediaStream(copies) } : {}) });
       if (closed || mine !== round) { mic.close(); letGo(); return; }
       const node = context.createMediaStreamSource(mic.stream);
       node.connect(gain);

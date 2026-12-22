@@ -21,8 +21,8 @@ type Block = { inputBuffer: { getChannelData(): Float32Array } };
 interface Node { stream?: FakeStream; gain: { value: number }; onaudioprocess: ((event: Block) => void) | null; on: boolean; connect(to: unknown): unknown; disconnect(): void }
 const contexts: FakeContext[] = [];
 class FakeContext {
-  readonly sampleRate: number; readonly destination = {}; closed = false; nodes: Node[] = [];
-  constructor(options?: { sampleRate?: number }) { this.sampleRate = options?.sampleRate ?? 48_000; contexts.push(this); }
+  readonly sampleRate: number; readonly sink: unknown; readonly destination = {}; closed = false; nodes: Node[] = [];
+  constructor(options?: { sampleRate?: number; sinkId?: unknown }) { this.sampleRate = options?.sampleRate ?? 48_000; this.sink = options?.sinkId; contexts.push(this); }
   private node(stream?: FakeStream): Node { const node: Node = { stream, gain: { value: 1 }, onaudioprocess: null, on: false, connect(to) { node.on = true; return to; }, disconnect() { node.on = false; } }; this.nodes.push(node); return node; }
   createMediaStreamSource(stream: FakeStream) { return this.node(stream); }
   createGain() { return this.node(); }
@@ -61,6 +61,7 @@ test('the recording listens along with the call\'s microphone and opens none of 
   const [copy] = call.getAudioTracks()[0].copies;
   assert.deepEqual(to.sounding(), [copy]);
   assert.equal(copy.enabled, true, 'the mute is the gain\'s, so the copy hears on');
+  assert.deepEqual(contexts[1].sink, { type: 'none' }, 'the blocks do not wait for the loudspeaker');
   speak();
   assert.equal(heard.length, 1);
   own.close();

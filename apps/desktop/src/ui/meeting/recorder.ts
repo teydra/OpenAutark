@@ -29,6 +29,8 @@ const SOUND_TYPE = 'audio/webm;codecs=opus';
 const SOUND_BITS = 24_000;
 const SLICE_MS = 1_000;
 const BLOCK_MS = 100;
+/** Nothing of a recording is played, so nothing of it waits for the loudspeaker: on a phone that one restarts with the call's route. */
+const SINKLESS = { sinkId: { type: 'none' } } as AudioContextOptions;
 const OWN = 'own microphone';
 const AGENTS = 'own agents';
 
@@ -56,7 +58,7 @@ interface Source { stream?: MediaStream; close(): void }
 /** The sound of one call, ready before the recording starts; `begin` lets it out. */
 class CallMix {
   private readonly conversationId: string;
-  private readonly context = new AudioContext();
+  private readonly context = new AudioContext(SINKLESS);
   private readonly limit = this.context.createDynamicsCompressor(); // several voices at once do not clip
   private readonly out = this.context.createMediaStreamDestination();
   private readonly sources = new Map<string, Source>();
@@ -128,7 +130,7 @@ class CallMix {
     let gone = false;
     let tap: Microphone | undefined;
     if (person) {
-      void openMicrophone(this.listener(key, person), { stream, sampleRate: PCM_RATE, blockMs: BLOCK_MS })
+      void openMicrophone(this.listener(key, person), { stream, sampleRate: PCM_RATE, blockMs: BLOCK_MS, sinkless: true })
         .then((opened) => { if (gone) opened.close(); else tap = opened; }, () => undefined); // then they are in the sound alone
     }
     this.sources.set(key, { stream, close: () => { gone = true; tap?.close(); node.disconnect(); } });
