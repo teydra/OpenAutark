@@ -60,6 +60,8 @@ export class EmulatorPhone {
   }
   async picture(name) {
     const file = path.join(this.out, `${String(++this.pictures).padStart(2, '0')}-${name}.png`);
+    const over = /Application (?:Not Responding|Error): (\S+?)\}/.exec(await shell('dumpsys window windows').catch(() => ''));
+    if (over) this.log(`over the picture ${name}: Android says ${over[1]} does not respond`);
     try { writeFileSync(file, await run(['exec-out', 'screencap', '-p'], 30_000)); } catch (error) { this.log(`no picture ${name}: ${error.message}`); }
   }
   /** Taps what a person would tap, once it is there and nothing lies over it. */
@@ -94,6 +96,7 @@ export class EmulatorPhone {
       this.modelPort = modelPort; this.cablePort = await this.cable.listen();
       await adb('logcat', '-G', '8M');
       await this.asRoot();
+      await this.noForeignDialogs();
     }
     this.page?.close(); this.page = undefined;
     await adb('install', '-r', apk);
@@ -146,13 +149,23 @@ export class EmulatorPhone {
     await this.tap('switch', MAIN);
     await this.until(() => this.agents(), (state) => state?.on === on, `"${MAIN}" to say ${on ? 'on' : 'off'}`, 15_000);
     if (asks) {
-      await this.until(() => shell('dumpsys activity activities | grep -E "ResumedActivity" | head -1'), (text) => text.includes('UseDisclosure'), 'the notice about phone use on the screen', 20_000);
-      await sleep(1500); await this.picture('asks-first'); await shell('input keyevent BACK'); await sleep(1500);
+      const front = () => shell('dumpsys activity activities | grep -E "ResumedActivity" | head -1');
+      await this.until(front, (text) => text.includes('UseDisclosure'), 'the notice about phone use on the screen', 20_000);
+      await sleep(1500); await this.picture('asks-first'); await shell('input keyevent BACK');
+      await this.until(front, (text) => text.includes(APP) && !text.includes('UseDisclosure'), 'the page again after Back', 20_000); await sleep(1500);
     }
   }
   async letScreen(on) {
     await this.tap('switch', SCREEN);
     await this.until(() => this.agents(), (state) => state?.screen === (on ? 'on' : 'off'), `"${SCREEN}" to say ${on ? 'on' : 'off'}`, 15_000);
+  }
+  /** Android's own "Pixel Launcher isn't responding" lay over the app on a slow emulator: such an app ends without a word
+   *  instead. Android reads the setting when the look changes, and what is shown already goes with its app. */
+  async noForeignDialogs() {
+    await shell('settings put global hide_error_dialogs 1');
+    for (const night of ['yes', 'no']) { await shell(`cmd uimode night ${night}`); await sleep(1000); }
+    const home = (await shell('cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN | tail -n 1')).trim().split('/')[0];
+    if (/^[\w.]+$/.test(home)) await shell(`am force-stop ${home}`);
   }
   async asRoot() {
     for (let tries = 1; ; tries++) { // a device just started may drop the connection once ('unable to connect for root: closed')
