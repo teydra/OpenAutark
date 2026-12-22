@@ -1,7 +1,8 @@
 // 22.12.2026 (Claude Opus 5.6 came out, and Autark listed it nowhere: the Codex desktop app's copy stayed old for good, since
 // Autark never touches a copy another app manages): the finder takes the newest of Autark's own CLI copies (accounts/programs.ts)
-// before any copy on the PC – plain releases only, none that is retired, on Windows a Codex only with its code-mode helper beside
-// it; findInstalled looks past them (the copy the person keeps), forget makes the next find look anew after a copy changed.
+// before any copy on the PC – plain releases only, none that is retired (a cached one retired meanwhile is dropped at its next
+// use), on Windows a Codex only with its code-mode helper beside it; findInstalled looks past them (the copy the person keeps),
+// forget makes the next find look anew after a copy changed.
 // Owns: these assertions only. Never: a real CLI, installer or file (a scripted disk; the platform is the finder's, so it runs on every OS).
 
 import { test } from 'node:test';
@@ -115,8 +116,18 @@ test('forget: a copy placed while a found one is cached is seen at the next find
   assert.equal((await finder.find('codex'))?.command, PC_CODEX, 'forget drops one CLI\'s lookup only');
 
   files.add(claudeAt('2.1.361'));
+  assert.equal((await finder.find('claude'))?.command, claudeAt('2.1.360'), 'a newer copy alone leaves the cached lookup');
   files.add(retired('claude', '2.1.360'));
-  assert.equal((await finder.find('claude'))?.command, claudeAt('2.1.360'), 'a retired copy still running stays found until forget');
-  finder.forget('claude');
-  assert.equal((await finder.find('claude'))?.command, claudeAt('2.1.361'));
+  assert.equal((await finder.find('claude'))?.command, claudeAt('2.1.361'), 'retired meanwhile: dropped at its next use, no forget needed');
+});
+
+test('a cached own copy that was retired is never handed out again (no new process starts from a copy about to be removed)', async () => {
+  const files = new Set([PC_CLAUDE, claudeAt('2.1.360')]);
+  const finder = new ExecutableFinder(linux(files));
+  assert.equal((await finder.find('claude'))?.command, claudeAt('2.1.360'));
+  files.add(retired('claude', '2.1.360'));
+  assert.equal((await finder.find('claude'))?.command, PC_CLAUDE, 'every own copy retired: the copy on the PC');
+  const pcOnly = new ExecutableFinder(linux(new Set([PC_CLAUDE, `${PROGRAMS}/claude/2.1.360/.retired`])));
+  assert.equal((await pcOnly.find('claude'))?.command, PC_CLAUDE, 'a mark outside a found copy changes nothing');
+  assert.equal((await pcOnly.find('claude'))?.command, PC_CLAUDE);
 });

@@ -155,6 +155,8 @@ jobs:
         run: node --test test/unit/main/bubble-owner.test.ts
       - name: Windows installer-helper and Markdown path fixtures
         run: node --test test/unit/main/install-helper.test.ts test/unit/media/absolute-paths.test.ts
+      - name: Own CLI copies on Windows (a real running copy of node.exe is kept, a read-only one by the process list; lock, leftovers)
+        run: node --test test/unit/engines/cli-own.test.ts test/unit/engines/cli-update.test.ts
       - name: Desktop broker scripts under Windows PowerShell (stub scripts and faked reads, no service, no UAC)
         run: node --test --test-concurrency=1 test/unit/main/broker-setup.test.ts test/unit/main/broker-uninstall.test.ts test/unit/main/broker-integrity.test.ts test/unit/main/broker-setup-0329.test.ts
       - name: Real Windows shell jobs (background child on exit; reap on timeout, cancel, EOF)

@@ -10,7 +10,8 @@
 // 11.12.2026: a program removed meanwhile is looked for again), "not found" only for NOT_FOUND_MS (07.12.2026: a
 // program installed meanwhile stayed "not installed" until a restart).
 // 22.12.2026: Autark's own copies of Claude Code and Codex (accounts/programs.ts, FinderEnv.programs) come before every
-// other copy, the newest first, none that is retired, a Codex only with its code-mode helper; findInstalled looks past them
+// other copy, the newest first, none that is retired (also one found before it was: dropped at its next use), a Codex only
+// with its code-mode helper; findInstalled looks past them
 // (the copy on this PC as the person or another app keeps it), forget drops one CLI's lookup after a change.
 // Never: executes anything itself (the fresh PATH comes from the injected reader) or reads files other
 // than a `.cmd` shim's few text lines.
@@ -100,14 +101,28 @@ export class ExecutableFinder {
     return entry.found;
   }
 
-  /** The files an executable starts from are still there: its shim or binary, its command, a script it runs. */
+  /**
+   * The files an executable starts from are still there (its shim or binary, its command, a script it runs), and it is no own
+   * copy retired meanwhile: no new process starts from one that is about to go (engines/cli-own.ts prunes it).
+   */
   private async present(executable: Executable): Promise<boolean> {
     const isAbsolute = (this.deps.platform === 'win32' ? path.win32 : path.posix).isAbsolute;
     const files = new Set([executable.path, executable.command, ...executable.prefixArgs.filter((arg) => isAbsolute(arg))]);
     for (const file of files) {
       try { await this.deps.fs.access(file, fsConstants.F_OK); } catch { return false; }
     }
-    return true;
+    return !(await this.retiredOwn(executable));
+  }
+
+  /** True when the executable is inside one of Autark's own version folders that holds the retired mark. */
+  private async retiredOwn(executable: Executable): Promise<boolean> {
+    const { programs, platform, fs } = this.deps;
+    if (!programs) return false;
+    const paths = platform === 'win32' ? path.win32 : path.posix;
+    const parts = paths.relative(programs, executable.path).split(paths.sep);
+    if (parts.length < 3 || (parts[0] !== 'claude' && parts[0] !== 'codex') || !RELEASE.test(parts[1] ?? '')) return false;
+    const dir = cliFolder(programs, parts[0], platform);
+    return fs.stat(paths.join(dir, parts[1]!, RETIRED_FILE)).then((s) => s.isFile(), () => false);
   }
 
   /** Forget everything (after an install). */
