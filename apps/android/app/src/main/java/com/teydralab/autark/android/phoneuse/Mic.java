@@ -31,7 +31,7 @@ public final class Mic implements MicSource { // 28.11.2026: MicSource – or Mi
     }
 
     /** Whether this app may record (the app asks for the right where the person sees why). */
-    static boolean allowed(Context context) {
+    public static boolean allowed(Context context) {
         return context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
     }
 

@@ -47,6 +47,26 @@ test('the candidates are the callable chats: no archive, no task room, no chat w
   assert.match(targets[2].label, /^3\. Daily standup \(meeting running now: /);
 });
 
+test('a meeting room is a candidate without an agent in it; its name joins it and says nothing to the people there', async () => {
+  const rooms = [...chats, chat('c-blue', 'Blue room', [], { settings: { room: true } } as Partial<ConversationSummary>)];
+  const targets = callTargets(services().s, rooms, new Set());
+  assert.equal(targets.at(-1)?.label, '4. Blue room (meeting room)');
+  const { s, sent, asked } = services(() => { throw new Error('no model needed'); });
+  const pick = await autoCall(s, 'Join meeting Blue Room', rooms, new Set());
+  assert.equal(pick?.conversationId, 'c-blue');
+  assert.equal(asked.length, 0);
+  assert.deepEqual(sent, []);
+});
+
+test('a room named after a matter does not take the pick from the person called, unless the words go to a room', () => {
+  const rooms = [...chats, chat('c-release', 'Release', [], { settings: { room: true } } as Partial<ConversationSummary>)];
+  const targets = callTargets(services().s, rooms, new Set());
+  assert.equal(namedTarget('Call Paula, how far is the release?', targets)?.id, 'c-paula');
+  assert.equal(namedTarget('Release', targets)?.id, 'c-release');
+  assert.equal(namedTarget('Join Release with Paula', targets), undefined);
+  assert.equal(namedTarget('Meeting Release, Paula is there', targets), undefined);
+});
+
 test('agent words: "Call Paula" picks Paula\'s 1:1 by name, without asking a model, and the words go there quietly', async () => {
   const { s, sent, asked } = services(() => { throw new Error('no model needed'); });
   const pick = await autoCall(s, 'Call Paula, how far is the release?', chats, new Set());
