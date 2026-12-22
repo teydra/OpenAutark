@@ -938,8 +938,8 @@
    ]
   },
   "skills/team/personal-double.md": {
-   "v": 4,
-   "sha256": "b40b234e4d6b2b1be9e3cb627547e46d62fe92231e03b41250a4ac0fbcfee9fd",
+   "v": 5,
+   "sha256": "e7a6c8016546102bc850bded5db61d7fa7fb21aca213be0f6496b38dfbfbc711",
    "minApp": "0.3.76",
    "uses": [
     "agents.create",
