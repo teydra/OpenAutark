@@ -34,6 +34,8 @@ const SOURCE = `(on) => {
     const hit = event.composedPath()[0];
     const select = hit instanceof Element ? hit.closest('select') : null;
     if (!select || state.open.has(select) || select.multiple || select.size > 1 || select.matches(':disabled')) return;
+    // Another list still open: its rule would hold for this one too while it is pressed, with the other one's size.
+    for (const undo of [...state.open.values()]) undo();
     const css = getComputedStyle(select);
     if (css.appearance === 'base-select') return;
     // The box keeps its size, font and colours, so the page around it stays still; a list on a coloured box has that colour.

@@ -258,7 +258,7 @@ export class SideCaster {
     cast.ended = true;
     for (const off of cast.offs) off();
     if (cast.tab.localPress === cast.local) cast.tab.localPress = undefined;
-    void cast.tab.drawSelects?.(false);
+    void cast.tab.drawSelects?.(false).catch(() => undefined); // a destroyed page throws on every read (gone)
     this.hold(cast);
     this.clearTimer(cast.timer);
     this.clearTimer(cast.idle);

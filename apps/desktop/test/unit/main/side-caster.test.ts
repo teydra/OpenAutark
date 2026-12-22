@@ -203,6 +203,21 @@ test('22.12.2026: before a press, and only then, every frame draws a drop-down\'
   await r.caster.cast({ tab: TAB, on: false });
   assert.deepEqual(log, ['main closes', 'hung closes']);
 });
+
+test('22.12.2026: a cast that ends because its page is gone leaves no failed promise behind (Electron throws on every read of a destroyed page)', async () => {
+  const r = rig();
+  await r.caster.cast({ tab: TAB, on: true });
+  Object.defineProperty(r.contents, 'mainFrame', { get: () => { throw new TypeError('Object has been destroyed'); } });
+  const lost: unknown[] = [];
+  const note = (reason: unknown) => { lost.push(reason); };
+  process.on('unhandledRejection', note);
+  try {
+    await r.caster.cast({ tab: TAB, on: false });
+    await tick(); await tick();
+  } finally { process.off('unhandledRejection', note); }
+  assert.deepEqual(lost, []);
+});
+
 test('navigation: an address, back through the history, reload; the tab becomes the person\'s', async () => {
   const r = rig();
   await r.caster.nav({ tab: TAB, url: 'news.example' });

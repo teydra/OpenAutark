@@ -100,6 +100,25 @@ test('one press on a closed drop-down: its list is the page\'s, the box keeps si
   page.clean('closed');
 });
 
+test('a press on a second drop-down while the first one\'s list is open: only the second has a rule, with its own size', () => {
+  const page = fakePage();
+  const first = page.element();
+  page.run(true);
+  page.press(first);
+  first.open = true;
+  const second = page.element('select', { offsetWidth: 300, offsetHeight: 60 });
+  page.run(true);
+  page.press(second);
+  first.open = false;
+  second.open = true;
+  assert.deepEqual(page.rules().map((rule) => rule.set.width), ['300px', undefined], 'the first one\'s rule would have given the second its size');
+  page.pass();
+  assert.equal(page.rules().length, 2, 'the second one\'s stays while its list is open');
+  second.open = false;
+  page.pass();
+  page.clean('both closed');
+});
+
 test('a see-through box leaves the list its own colours', () => {
   const page = fakePage();
   page.run(true);
