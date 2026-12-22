@@ -9,7 +9,7 @@ import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
-import com.teydralab.autark.android.R;
+import com.teydralab.autark.android.AppNotices;
 import java.io.File;
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -48,7 +48,7 @@ public final class PhonePcService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        Notification notice = new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_stat_autark)
+        Notification notice = AppNotices.branded(new Notification.Builder(this, CHANNEL))
             .setContentTitle("Autark is working on this phone").setOngoing(true).build();
         if (Build.VERSION.SDK_INT >= 34) startForeground(NOTICE, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(NOTICE, notice);
