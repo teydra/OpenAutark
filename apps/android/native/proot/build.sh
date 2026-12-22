@@ -44,6 +44,7 @@ for abi in "${abis[@]}"; do
     -DTALLOC_BUILD_VERSION_MAJOR=2 -DTALLOC_BUILD_VERSION_MINOR=6 -DTALLOC_BUILD_VERSION_RELEASE=0 \
     -c "$work/src/talloc-${TALLOC_VERSION}/talloc.c" -o "$build/talloc/talloc.o"
   "$tools/llvm-ar" rcs "$build/talloc/libtalloc.a" "$build/talloc/talloc.o"
+  "$cc" -O2 -fno-emulated-tls -c "$here/tls_align.c" -o "$build/tls_align.o"
   # The flags go in through the environment: on make's command line they would replace the makefile's own += lines.
   # PROOT_UNBUNDLE_LOADER: the loader stays a file of its own (PROOT_LOADER names it at the start) – one that proot wrote out itself
   # could not be run on Android 10 and newer. -static: the same bytes run on a plain Linux too, so CI can try the arm64 build on an
@@ -51,7 +52,7 @@ for abi in "${abis[@]}"; do
   proot_make() {
     env CC="$cc" STRIP="$tools/llvm-strip" OBJCOPY="$tools/llvm-objcopy" OBJDUMP="$tools/llvm-objdump" CFLAGS="$1" \
       CPPFLAGS="-DARG_MAX=131072 -DVERSION=\\\"${PROOT_VERSION}\\\" -I$work/src/talloc-${TALLOC_VERSION}" \
-      LDFLAGS="-static -L$build/talloc -Wl,-z,max-page-size=16384" LOADER_LDFLAGS="-Wl,-z,max-page-size=16384" \
+      LDFLAGS="-static $build/tls_align.o -L$build/talloc -Wl,-z,max-page-size=16384" LOADER_LDFLAGS="-Wl,-z,max-page-size=16384" \
       make -s -C "$build/proot/src" V=0 PROOT_UNBUNDLE_LOADER=/not-set "${@:2}"
   }
   # This one file calls strcmp and memset without their header, which the compiler refuses; the source stays as it was released.
@@ -63,6 +64,9 @@ for abi in "${abis[@]}"; do
   for file in "$out/$abi"/lib*.so; do
     for align in $("$tools/llvm-readelf" -lW "$file" | awk '$1=="LOAD" { print $NF }'); do
       (( align >= 16384 )) || { echo "$abi/$(basename "$file"): segment aligned to $align" >&2; exit 1; }
+    done
+    for align in $("$tools/llvm-readelf" -lW "$file" | awk '$1=="TLS" { print $NF }'); do # tls_align.c says why
+      [ "$abi" != arm64-v8a ] || (( align >= 64 )) || { echo "$abi/$(basename "$file"): thread-local part aligned to $align" >&2; exit 1; }
     done
     echo "$abi/$(basename "$file"): $(stat -c %s "$file") bytes, needs: $("$tools/llvm-readelf" -d "$file" 2>/dev/null | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p' | tr '\n' ' ')"
   done
