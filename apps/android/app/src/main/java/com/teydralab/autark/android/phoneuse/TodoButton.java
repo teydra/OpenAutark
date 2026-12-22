@@ -4711,7 +4711,7 @@ final class TodoButton {
     /** The dot's tap during the call: the person's, never the AI's. */
     private void endCall() {
         if (aiTap()) return;
-        if (DotCall.PHONE.end()) KeepAlive.end(service);
+        if (DotCall.PHONE.end()) { KeepAlive.end(service); MainActivity.callHome(); }
         MainActivity.callLeft(); // hung up before the voice stood: the page woken for it sleeps again
         callEnded(); // end() clears the call, so due() never reports this one
     }
