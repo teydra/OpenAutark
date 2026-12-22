@@ -1,5 +1,5 @@
 // Owns: how a line of "Hey Autark" reaches somebody whose phone may not speak now (review of 22.12.2026: at night the phone on
-// silent answered aloud). On silent or do not disturb (SpokenTurn.aloud) nothing is said: the phone vibrates briefly, and on
+// silent answered aloud). On silent, do not disturb or with the volume at zero (SpokenTurn.aloud) nothing is said: the phone vibrates briefly, and on
 // the locked phone the same line stands on the lock screen, until the next one takes its place or OLD_MS went by. It is the
 // line that would have been spoken to anybody in the room, so it may stand there for anybody too (BubbleLock).
 // Never: a sound, a button, or anything but SpokenTurn's lines.
@@ -25,7 +25,7 @@ final class WakeLine {
     private static final long OLD_MS = 10 * 60_000;
 
     /** Whether the phone may speak now. */
-    static boolean aloud(Context context) { return SpokenTurn.aloud(ringer(context), filter(context)); }
+    static boolean aloud(Context context) { return SpokenTurn.aloud(ringer(context), filter(context), volume(context)); }
 
     /** Whether a tone would be heard: on vibrate the notifications' stream is off. */
     static boolean rings(Context context) { return aloud(context) && ringer(context) == AudioManager.RINGER_MODE_NORMAL; }
@@ -55,6 +55,12 @@ final class WakeLine {
     private static int ringer(Context context) {
         AudioManager audio = context.getSystemService(AudioManager.class);
         return audio == null ? AudioManager.RINGER_MODE_NORMAL : audio.getRingerMode();
+    }
+
+    /** The voice's (PhoneSpeech speaks where media plays). */
+    private static int volume(Context context) {
+        AudioManager audio = context.getSystemService(AudioManager.class);
+        return audio == null ? 1 : audio.getStreamVolume(AudioManager.STREAM_MUSIC);
     }
 
     private static int filter(Context context) {

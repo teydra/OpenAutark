@@ -93,8 +93,8 @@ final class SpokenTurn {
     static boolean keeps(boolean locked, boolean sure) { return !locked || sure; }
 
     /** Whether the phone may speak: not on silent or do not disturb (AudioManager's ringer mode, NotificationManager's filter;
-     *  0 is a filter Android does not know). On vibrate it does: that turns off the ringing, not an answer somebody asked for. */
-    static boolean aloud(int ringer, int filter) { return ringer != 0 && filter <= 1; }
+     *  0 is a filter Android does not know), nor with the media volume at zero: nobody would hear the voice. On vibrate it does: that turns off the ringing, not an answer somebody asked for. */
+    static boolean aloud(int ringer, int filter, int volume) { return ringer != 0 && filter <= 1 && volume > 0; }
 
     /** Several times a second: `spokeAt` is when somebody was last heard speaking (0: not yet). */
     void tick(long now, long spokeAt) {

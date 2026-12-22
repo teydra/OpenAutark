@@ -191,8 +191,8 @@ public final class SpokenTurnTest {
         check(f.quiet(SpokenTurn.STOP_MS + 1_000).told().isEmpty() && f.quiet(1_600).told().equals("call c1 | over"), "shown, not said: time to read it, then the call");
 
         // silent (0) and do not disturb (filter 2 and up): no voice; ringing (2) and vibrate (1) speak
-        check(SpokenTurn.aloud(2, 1) && SpokenTurn.aloud(1, 1) && SpokenTurn.aloud(2, 0), "it speaks");
-        check(!SpokenTurn.aloud(0, 1) && !SpokenTurn.aloud(2, 2) && !SpokenTurn.aloud(2, 3) && !SpokenTurn.aloud(1, 4), "silent or do not disturb: it does not");
+        check(SpokenTurn.aloud(2, 1, 5) && SpokenTurn.aloud(1, 1, 1) && SpokenTurn.aloud(2, 0, 5), "it speaks");
+        check(!SpokenTurn.aloud(0, 1, 5) && !SpokenTurn.aloud(2, 2, 5) && !SpokenTurn.aloud(2, 3, 5) && !SpokenTurn.aloud(1, 4, 5) && !SpokenTurn.aloud(2, 1, 0), "silent, do not disturb or no volume: it does not");
 
         // stopped from outside: over at once
         f = new Fake(false, true);

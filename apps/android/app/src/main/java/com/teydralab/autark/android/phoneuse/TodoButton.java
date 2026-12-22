@@ -3214,8 +3214,8 @@ final class TodoButton {
         boolean dark = locked();
         boolean on = !closed && Hotword.on(service);
         UseLink pc = UseLink.linked();
-        boolean wanted = dark && Hotword.locked(service) && pc != null && !place.getBoolean(HIDDEN, false), reached = wanted && pc.reachable();
-        boolean shown = dark ? reached : root != null;
+        boolean wanted = dark && Hotword.locked(service) && pc != null && !place.getBoolean(HIDDEN, false), reached = pc != null && pc.reachable();
+        boolean shown = dark ? wanted && reached : root != null;
         if (wake != null && !wakeTake && (wakeDark != dark || wakeAny != Hotword.anyVoice(service, dark))) stopWake(); // locked or unlocked meanwhile: the other ear
         // the switch off, a new screen-on or Autark in front start the pause anew: the bubble tries at once when it shows again
         boolean may = wakePace.may(SystemClock.elapsedRealtime(), on, shown, appFront);

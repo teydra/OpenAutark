@@ -148,8 +148,8 @@ public final class WakeWordTest {
                 "switched off the microphone is not opened");
         check(follow.contains("if (!shown) stopWake();") && follow.contains("if (appFront || micBusy()) stopWake();"),
                 "no listening without the bubble, in the app or with the microphone busy");
-        check(follow.contains("boolean wanted = dark && Hotword.locked(service) && pc != null && !place.getBoolean(HIDDEN, false), reached = wanted && pc.reachable();")
-                && follow.contains("boolean shown = dark ? reached : root != null;"),
+        check(follow.contains("boolean wanted = dark && Hotword.locked(service) && pc != null && !place.getBoolean(HIDDEN, false), reached = pc != null && pc.reachable();")
+                && follow.contains("boolean shown = dark ? wanted && reached : root != null;"),
                 "locked or dark only with that switch, never for a bubble the person put away, and not without a PC that could act on it");
         check(follow.contains("(wakeDark != dark || wakeAny != Hotword.anyVoice(service, dark))) stopWake();") && button.contains("        wakeDark = dark;\n        wakeAny ="),
                 "locked or unlocked meanwhile: the listener starts anew with that state's limit");
