@@ -92,6 +92,14 @@ await step('dot x, app in front', async () => {
   const p = mid(await dot()); mouse('move', p.x, p.y); await sleep(600);
   say('dot hover, app in front', await dotLook());
 });
+await step('dot tap, Autark in front', async () => {
+  const active = await front(), p = mid(await dot()); mouse('click', p.x, p.y); await sleep(1500);
+  say('dot tap, Autark in front', { active, panel: await bubble.evaluate(() => document.getElementById('panel').offsetWidth > 0), dot: await dot(), field: await bubble.evaluate(() => document.activeElement?.id) });
+  mouse('type', 4, 34); await sleep(500); // h i
+  say('typed with Autark in front', { text: await bubble.evaluate(() => document.getElementById('text')?.value ?? null), front: mouse('front') });
+  shot('03d-tap-autark-front'); mouse('type', 53); await sleep(600); // Esc
+  await act({ act: 'close' }); await sleep(500);
+});
 await step('icon click while hidden', async () => {
   say('hide', await act({ act: 'hide' })); await sleep(500);
   say('hidden', { dot: await dot(), state: await iconState() });
