@@ -12,6 +12,8 @@ export interface TopicText {
   text: string;
   /** No file of its own: `text` is the default. */
   isDefault: boolean;
+  /** Autark ships a default for this topic (absent: none – an emptied field then has no text and no file). */
+  hasDefault?: boolean;
 }
 
 /** An agent needs something a switch keeps closed; the person answers it (once, always the setting, always the place, decline). */

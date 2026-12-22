@@ -30,6 +30,18 @@ test('fitHeight: the text\'s height with the border, up to the cap; 40 % of the 
   assert.equal(hidden.style.height, '', 'an overlay not laid out yet keeps the stylesheet\'s height');
 });
 
+test('fitHeight keepPage (Settings › Security\'s texts, review of PR 920): no cap, and the parent holds its height while the field is measured', () => {
+  const held: string[] = [];
+  const parent = { style: { minHeight: '12px' }, offsetHeight: 300 };
+  const style = { minHeight: '', set height(value: string) { held.push(`${value}|${parent.style.minHeight}`); }, get height() { return held.at(-1)?.split('|')[0] ?? ''; } };
+  const field = { style, scrollHeight: 900, offsetHeight: 42, clientHeight: 40, parentElement: parent } as unknown as HTMLTextAreaElement;
+  fitHeight(field, Infinity, true);
+  assert.deepEqual(held, ['|300px', '902px|300px'], 'measured and set while the parent keeps its 300 px – a page scrolled to its end does not jump');
+  assert.equal(parent.style.minHeight, '12px', 'the parent\'s own min-height comes back');
+  fitHeight(field);
+  assert.equal(held.at(-1), '902px|12px', 'without keepPage the parent is left alone');
+});
+
 test('pickFiles: one input made for the pick with the asked accept, multiple and capture; it answers with the chosen files, [] on cancel', async () => {
   const made: Array<EventTarget & Record<string, unknown>> = [];
   let answer: 'change' | 'cancel' = 'change';
