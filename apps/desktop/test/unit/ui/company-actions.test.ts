@@ -70,7 +70,7 @@ test('Stanislaus 21.12.2026 – the phone list: the same ⋯ and question once t
   assert.match(menu, /\.\.\.\(canLeave \? \{ more: \{ label: `More for \$\{label\}`, onSelect: \(\) => more\(company\) \} \} : \{\}\),/);
   assert.match(menu, /phoneSections\(phoneCompanies\.value, setPhoneActing\)/);
   assert.match(menu, /\{ label: 'Delete…', description: 'From this phone or all your devices', danger: true, onSelect: \(\) => \{ void deletePhoneCompany\(phoneActing\); \} \}/);
-  assert.match(menu, /choose\(\{ \.\.\.phoneDeleteQuestion\(companyMenuName\(company\.name\)\), value: 'here', confirmLabel: 'Delete', danger: true \}\);\n\s*if \(where\) sendNative\(\{ t: 'leave', id: company\.id, all: where === 'all' \}\);/, 'Cancel sends nothing');
+  assert.match(menu, /choose\(\{ \.\.\.phoneDeleteQuestion\(companyMenuName\(company\.name\), phonePcMayGo\(company\.current\)\), value: 'here', confirmLabel: 'Delete', danger: true \}\);\n\s*if \(where\) sendNative\(\{ t: 'leave', id: company\.id, all: where === 'all' \}\);/, 'Cancel sends nothing');
 });
 
 test('the question: only this device or all my devices, each in one plain sentence that fits the case', () => {
@@ -92,6 +92,8 @@ test('the question: only this device or all my devices, each in one plain senten
   const phone = phoneDeleteQuestion('Side Shop');
   assert.deepEqual(phone.choices.map((choice) => [choice.value, choice.label]), [['here', 'Only this phone'], ['all', 'All my devices']]);
   assert.equal(phone.choices[1].hint, 'It goes from all your PCs and phones – one that is off now deletes it when it next connects. In a company of someone else you leave it; in your own, the people who work in it keep their copy.');
+  assert.doesNotMatch(phone.body, /Linux/);
+  assert.match(phoneDeleteQuestion('Side Shop', true).body, /every file agents kept there go too\.$/, 'the phone as a PC goes with it');
 });
 
 test('nothing shifts: the ⋯ slot is always kept; the dots show on hover or keyboard focus, always on touch', () => {

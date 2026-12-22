@@ -140,7 +140,7 @@ final class Outbox {
     synchronized Entry put(String place, String text, List<Part> parts, long now) throws IOException { return put(place, text, parts, now, null); }
 
     /** Puts an entry for the company at `place`: its files first, entry.json last (an entry never names a file that is not there yet).
-     *  `chat`: the chat it goes into (BubbleNow.to); null: it is a task. */
+     *  `chat`: the chat it goes into (BubbleNow.to), also with `spoken` (BubbleChat.spokenAt) – without a chat, or null: it is a task. */
     synchronized Entry put(String place, String text, List<Part> parts, long now, Map<String, Object> chat) throws IOException {
         String id = "e" + now + "-" + UUID.randomUUID().toString().substring(0, 8);
         File dir = new File(folder, id);
@@ -158,7 +158,7 @@ final class Outbox {
                 files.add(new Item(stored, part.name, part.mime, part.fileId, part.file == null ? null : part.file.getPath()));
             }
             Entry entry = new Entry(id, place == null ? "" : place, UUID.randomUUID().toString(), text == null ? "" : text, now, files,
-                    chat == null ? "task" : "chat", null, chat);
+                    forChat(chat) ? "chat" : "task", null, chat);
             save(entry);
             for (Part part : parts) if (part.file != null) part.file.delete(); // a copied one; a moved one is gone already
             return entry;
@@ -168,6 +168,8 @@ final class Outbox {
             throw error;
         }
     }
+
+    private static boolean forChat(Map<String, Object> fields) { return fields != null && fields.get("chat") != null; }
 
     synchronized List<Entry> putAll(String place, String text, List<Part> parts, long now) throws IOException { return putAll(place, text, parts, now, null); }
 
@@ -179,7 +181,7 @@ final class Outbox {
         try {
             do {
                 int to = Math.min(parts.size(), from + BubbleChat.FILES_MAX);
-                out.add(put(place, out.isEmpty() ? text : chat == null ? BubbleChat.MORE : BubbleChat.MORE_HERE, parts.subList(from, to), now + out.size(), chat));
+                out.add(put(place, out.isEmpty() ? text : forChat(chat) ? BubbleChat.MORE_HERE : BubbleChat.MORE, parts.subList(from, to), now + out.size(), chat));
                 from = to;
             } while (from < parts.size());
             return out;
@@ -308,10 +310,10 @@ final class Outbox {
             return wire.call("phone.log", Json.map("id", entry.clientId, "at", java.time.Instant.ofEpochMilli(entry.at).toString(), "event", entry.event, "fields", entry.fields));
         }
         if ("chat".equals(entry.kind)) return toChat(entry, wire);
-        Object result;
-        try { result = wire.call("tasks.addLine", BubbleChat.addLine(entry.text, entry.clientId, attachments(entry, wire))); }
-        catch (Refused refused) {
-            if (!staleFiles(refused, entry)) throw refused;
+        Object result, spoken = entry.fields == null ? null : entry.fields.get("spoken");
+        try { result = wire.call("tasks.addLine", BubbleChat.addLine(entry.text, entry.clientId, attachments(entry, wire), spoken)); }
+        catch (Refused refused) { // files of before, or an Autark from before 2.1.114: it takes no spoken words with a task
+            if (!staleFiles(refused, entry) && !(spoken != null && "bad_request".equals(refused.code))) throw refused;
             result = wire.call("tasks.addLine", BubbleChat.addLine(entry.text, entry.clientId, attachments(entry, wire)));
         }
         if (BubbleChat.allFailed(result)) throw new Refused("Autark could not add the task.");
@@ -322,10 +324,10 @@ final class Outbox {
     private Object toChat(Entry entry, Wire wire) throws Waiting, Refused, IOException, InterruptedException {
         String chat = Json.str(entry.fields, "chat");
         if (Boolean.TRUE.equals(entry.fields.get("task"))) wire.call("chats.thread", Json.map("taskId", chat));
-        try { return wire.call("messages.send", BubbleChat.chatLine(chat, entry.text, entry.clientId, attachments(entry, wire))); }
+        try { return wire.call("messages.send", BubbleChat.chatLine(chat, entry.text, entry.clientId, attachments(entry, wire), entry.fields.get("spoken"))); }
         catch (Refused refused) {
             if (!staleFiles(refused, entry)) throw refused;
-            return wire.call("messages.send", BubbleChat.chatLine(chat, entry.text, entry.clientId, attachments(entry, wire)));
+            return wire.call("messages.send", BubbleChat.chatLine(chat, entry.text, entry.clientId, attachments(entry, wire), entry.fields.get("spoken")));
         }
     }
 
@@ -399,7 +401,7 @@ final class Outbox {
         if (!"task".equals(entry.kind)) {
             json.put("kind", entry.kind); json.put("fields", entry.fields);
             if (entry.event != null) json.put("event", entry.event);
-        }
+        } else if (entry.fields != null) json.put("fields", entry.fields);
         commit(temp, new File(dir, ENTRY), Json.write(json).getBytes(StandardCharsets.UTF_8));
     }
 

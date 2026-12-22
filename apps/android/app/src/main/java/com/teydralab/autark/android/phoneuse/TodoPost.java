@@ -93,8 +93,26 @@ final class TodoPost {
         boolean here() { return !path.isEmpty(); }
     }
 
+    /** 2.1.114: a take whose words stand in the draft: its sound goes along with them, unseen, as long as they stand there. */
+    static final class Spoken {
+        final BubbleSound.Kept sound;
+        final String words;
+        Spoken(BubbleSound.Kept sound, String words) { this.sound = sound; this.words = words.trim(); }
+    }
+
     private final List<Shot> shots = new ArrayList<>();
     private final List<Item> files = new ArrayList<>();
+    private final List<Spoken> spoken = new ArrayList<>();
+
+    /** Keeps a take's sound for the words it gave. */
+    synchronized void spoken(BubbleSound.Kept sound, String words) { if (sound != null && !words.trim().isEmpty()) spoken.add(new Spoken(sound, words)); }
+
+    /** The takes whose words still stand in `text`. */
+    synchronized List<Spoken> spokenIn(String text) {
+        List<Spoken> out = new ArrayList<>();
+        for (Spoken one : spoken) if (text.contains(one.words)) out.add(one);
+        return out;
+    }
     private String clientId;
 
     /** Adds a shot; false when MAX are there already. */
@@ -160,7 +178,10 @@ final class TodoPost {
     }
 
     /** The draft went out (into the outbox, or with a call): no shots, no files, a new client id. */
-    synchronized void clear() { shots.clear(); files.clear(); clientId = null; missingPage = false; }
+    synchronized void clear() {
+        for (Spoken one : spoken) one.sound.file.delete(); // one that went out was moved into the outbox
+        shots.clear(); files.clear(); spoken.clear(); clientId = null; missingPage = false;
+    }
 
     /** The upload's file name: screen-1.jpg, screen-2.jpg … in the order they go up. */
     synchronized String name(Shot shot) { return "screen-" + (shots.indexOf(shot) + 1) + ".jpg"; }

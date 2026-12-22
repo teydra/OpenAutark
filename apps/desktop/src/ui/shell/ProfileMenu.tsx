@@ -34,6 +34,7 @@ import { bridge, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { choose } from '../lib/dialog.tsx';
+import { phonePcMayGo, usePhonePc } from '../lib/phone-pc.ts';
 import { act } from '../settings/controls.tsx';
 import { OwnProfilePanel } from '../settings/ProfilePage.tsx';
 import { companyLine, companyMenu, deleteQuestion, phoneDeleteQuestion, plural } from '../settings/company-actions.ts';
@@ -115,7 +116,7 @@ async function deleteCompany(entry: CompanyEntry): Promise<void> {
 
 /** The phone list's Delete…: the same question; the app does it – its Forget here, or the leave, which it keeps until a PC of the company has it (phone.leave). */
 async function deletePhoneCompany(company: PhoneCompany): Promise<void> {
-  const where = await choose({ ...phoneDeleteQuestion(companyMenuName(company.name)), value: 'here', confirmLabel: 'Delete', danger: true });
+  const where = await choose({ ...phoneDeleteQuestion(companyMenuName(company.name), phonePcMayGo(company.current)), value: 'here', confirmLabel: 'Delete', danger: true });
   if (where) sendNative({ t: 'leave', id: company.id, all: where === 'all' });
 }
 
@@ -159,6 +160,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const profile = settings.value?.profile;
   const name = profile?.name || 'Profile';
   const canAdd = companies.value.length > 0;
+  if (phoneActing) usePhonePc(); // the app answers before Delete… asks
   const phone = inNativeApp(); // the page is the app's own (owner 27.11.2026; Android or the native iPhone app): it always has the companies
   const current = phoneCompanies.value.find((company) => company.current);
   // Stanislaus 21.12.2026: in the app the picture the phone keeps of this company's person is there at once, also right

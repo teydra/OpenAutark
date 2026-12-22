@@ -20,7 +20,7 @@ import { appInfo, appPaths } from './app-paths.ts';
 import { Capture, windowLayers } from './capture.ts';
 import { copyAsFile, runHidden } from './clipboard-file.ts';
 import { callCompany, companyArgs, openCompany, remainingCompanies, selfCommand, spawnApp, startFlag, stopOtherCompanies } from './companies.ts';
-import { electronCompanyMenus } from './company-menus.ts'; // 07.12.2026: companies side by side – the taskbar, dock and tray list
+import { electronCompanyMenus, windowTitle } from './company-menus.ts'; // 07.12.2026: companies side by side – the taskbar, dock and tray list
 import { removeCompany, sweepRemoved } from './company-remove.ts';
 import { wakeCleanup } from './wake-cleanup.ts'; // 21.12.2026: removed companies stay gone – their wake helpers end, leftover folders go
 import { pickAndUpload, pickFolder } from './files-pick.ts';
@@ -44,8 +44,8 @@ import { guardMainErrors } from './crash-guard.ts'; // 17.11.2026: an uncaught e
 import { openMainLog } from './main-log.ts';
 import { ProtocolHandlers, registerProtocolHandlers } from './protocols/handlers.ts';
 import { RendererLink } from './renderer-link.ts';
-import { RuntimeHost } from './runtime-host.ts';
-import type { RuntimeChild } from './runtime-host.ts';
+import { MemoryTrail } from './runtime-exit.ts';
+import { RuntimeHost, type RuntimeChild } from './runtime-host.ts';
 import { personTokenOf, RuntimeLink, runtimeEnv } from './runtime-link.ts';
 import { MediaArm } from './security.ts';
 import { watchSessionEnd } from './session-end.ts';
@@ -110,7 +110,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const companies = options.companies ?? undefined;
   const start = testMode ? undefined : startFlag(process.argv); // B-078: the "+" menu's --start=join (none in a test profile)
   let several = companies ? remainingCompanies(companies).length > 1 : false; // 07.12.2026: then the first company names itself too
-  const title = () => (company || several ? `${productName} – ${companyLabel(settings.current?.profile)}` : productName);
+  const title = () => windowTitle(productName, Boolean(company) || several, settings.current);
   let updates: DesktopUpdates | null = null;
   const renderer = new RendererLink({
     onReadyChange: () => updates?.reevaluate(),
@@ -207,6 +207,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     tab: id => sideDriver.side(id), keep: id => workspaceBrowser?.sideKeep(id), release: id => workspaceBrowser?.sideRelease(id), send: update => link.sideView(update),
     size: (id, box) => workspaceBrowser?.sideSize(id, box) ?? false, // B-081: the watched page takes the watcher's box
   });
+  const memoryTrail = new MemoryTrail(() => process.getSystemMemoryInfo()); // 22.12.2026: the line about a runtime that died names the memory before it
   const host = new HostServices({
     safeStorage,
     shell,
@@ -222,7 +223,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     meeting: ask => meetings.ask(ask),
     sideBrowser: call => sideDriver.call(call), // B-055 F1: checks every field itself
     sideView: { cast: args => caster.cast(args), input: args => caster.input(args), nav: args => caster.nav(args) }, // B-076
-    memory: { read: () => process.getSystemMemoryInfo(), relieve: () => workspaceBrowser?.relieve() ?? 0 }, // 08.12.2026: the turn gate's commit reading and relief (host-services.ts)
+    memory: { read: () => memoryTrail.read(), relieve: () => workspaceBrowser?.relieve() ?? 0 }, // 08.12.2026: the turn gate's commit reading and relief (host-services.ts)
     window: {
       focused: () => appWindow?.focused ?? false,
       show: () => appWindow?.show(),
@@ -260,8 +261,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     handle: request => host.handle(request),
     quitting: () => !!runMarks.by,
     onStatus: status => link.handleStatus(status),
-    log: log.sink,
-    logLine: line => log.line(line),
+    log: log.sink, logLine: line => log.line(line), memoryWords: () => memoryTrail.words(),
   });
   link.bind(runtimeHost);
   const runtimeUp = new Promise<void>(resolve => {
@@ -323,7 +323,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const stopPowerSource = reportPowerSource(powerMonitor, source => link.power(source)); // mains or battery for the runtime's one keep-awake rule (runtime/day/keep-awake.ts)
   settings.onChange((next, previous) => {
     const changed = changedPreferences(next, previous), prefs = settings.preferences();
-    if (next.profile?.company !== previous?.profile?.company || next.profile?.name !== previous?.profile?.name) { retitle(); void companyMenus?.refresh(); }
+    if (!previous || next.profile?.company !== previous.profile?.company || next.profile?.name !== previous.profile?.name) { retitle(); void companyMenus?.refresh(); }
     if (changed.includes('theme')) appWindow?.applyTheme(prefs.theme);
     if (prefs.betaVersions !== (previous?.preferences.betaVersions ?? false)) desktopUpdates.channelChanged();
     if (changed.includes('openAtLogin') || next.preferences.wakeForWork !== previous?.preferences.wakeForWork) { void task.write(() => applyLauncher(prefs.openAtLogin, launcher)); task.arm(); } // B-044 "Keep agents running"; wake

@@ -173,11 +173,14 @@ export function createListener(deps: ListenerDeps): Listener {
   };
 }
 
+/** The strongest model first. */
+export const strongestFirst = (models: readonly ModelInfo[]): ModelInfo[] => [...models].sort((a, b) => tierRank(b.tier) - tierRank(a.tier) || a.id.localeCompare(b.id));
+
 /** The strongest model that hears with an account left to run it (`best`: a voice message written down for a colleague). */
 function strongest(deps: Pick<ListenerDeps, 'accounts'>, models: readonly ModelInfo[], keepOut: ReadonlySet<string>): ModelInfo | undefined {
   const runs = (model: ModelInfo) => deps.accounts.candidates(model.engine, model.model)
     .some((account) => account.provider === model.provider && (!model.accounts.length || model.accounts.includes(account.id)) && !keepOut.has(account.id));
-  return [...models].filter(runs).sort((a, b) => tierRank(b.tier) - tierRank(a.tier) || a.id.localeCompare(b.id))[0];
+  return strongestFirst(models.filter(runs))[0];
 }
 
 async function listenOnce(deps: ListenerDeps, { audio, system, prompt, allowPaid, use, avoid = [], effort, signal, best }: ListenInput): Promise<Heard> {

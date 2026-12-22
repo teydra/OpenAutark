@@ -33,6 +33,19 @@ export function declineText(reason?: string): string {
   return said ? `I can't do this: ${said}` : "I can't do this.";
 }
 
+/**
+ * Whether an answer holds something the person made – typed words, a filled form, files, an app's data – and not only a
+ * click: it reaches the agent also when the agent ended the to-do first (runtime tasks/human.ts).
+ */
+export function bringsWork(widget: AnswerWidget, answer: unknown): boolean {
+  if (!answer || typeof answer !== 'object' || Array.isArray(answer)) return false;
+  const a = answer as Record<string, unknown>;
+  if (a.manual === true) return false; // "Mark done" by hand: its note is the app's own
+  if (str(a.note) || str(a.other) || strings(a.file).length || strings(a.files).length) return true;
+  if (widget?.type === 'form') return Boolean(a.values) && typeof a.values === 'object' && Object.values(a.values as object).some((value) => value !== false && plain(value) !== '');
+  return widget?.type === 'app' && Object.entries(a).some(([key, value]) => key !== 'done' && plain(value) !== '');
+}
+
 /** The answer as the person's line (see the header). `names` resolves stored file ids (the runtime's file store). */
 export function answerText(widget: AnswerWidget, answer: unknown, names?: FileNames): string {
   const a = (answer && typeof answer === 'object' && !Array.isArray(answer) ? answer : { value: answer }) as Record<string, unknown>;

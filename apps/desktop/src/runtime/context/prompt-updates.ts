@@ -18,6 +18,7 @@ import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import type { Paths, RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
+import { forUnnamedWork } from '../../shared/model/agent-kind.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { readText, writeAtomic } from '../root/text-doc.ts';
 import { KvRepo } from '../store/kv.ts';
@@ -164,7 +165,8 @@ function tellOwners(s: Services, item: Reviewable, before: string, after: string
 
 /** The team's reviewer (its manager, else the top agent) when at home on this PC; B-080: one at home on another PC hears it there. */
 function reviewerHere(s: Services, active: readonly Agent[]): Agent | undefined {
-  const reviewer = managerAgent(active) ?? active.find((agent) => !agent.managerId) ?? active[0];
+  const others = forUnnamedWork(active);
+  const reviewer = managerAgent(active) ?? others.find((agent) => !agent.managerId) ?? others[0];
   return reviewer && !homeElsewhere(s, reviewer.id) ? reviewer : undefined;
 }
 

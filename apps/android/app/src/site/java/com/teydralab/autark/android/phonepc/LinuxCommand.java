@@ -15,30 +15,39 @@ import java.util.Map;
  * environment on to what runs inside.
  */
 final class LinuxCommand {
+    /** Where the folder for people's work (LinuxHome.home) stands inside: the home of the one user there, so what an agent keeps in "~"
+     *  – sign-ins, git's settings, clones – stays when the Linux itself is rebuilt. ssh takes this path from /etc/passwd, not from $HOME. */
+    static final String HOME = "/root";
     static final String PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
     /** libproot.so … env -i … command. `nativeLibraries` is ApplicationInfo.nativeLibraryDir. */
-    static List<String> argv(File nativeLibraries, File root, File temp, List<String> command) {
+    static List<String> argv(File nativeLibraries, File root, File home, File links, File temp, List<String> command) {
         List<String> line = new ArrayList<>();
         Collections.addAll(line, new File(nativeLibraries, "libproot.so").getPath(),
             "--kill-on-exit",   // an agent's background processes end with it, so none is left for Android to count
-            "--link2symlink",   // apps may not make hard links; git and npm do
+            "--link2symlink",   // apps may not make hard links; git and npm do (environment() says where they go)
             "-0",               // the package tool asks for root; the process stays the app's own user
             "-r", root.getPath(),
             "-b", "/dev", "-b", "/dev/urandom:/dev/random", "-b", "/proc", "-b", "/sys",
             "-b", "/proc/self/fd:/dev/fd", "-b", "/proc/self/fd/0:/dev/stdin", "-b", "/proc/self/fd/1:/dev/stdout", "-b", "/proc/self/fd/2:/dev/stderr",
-            "-b", temp.getPath() + ":/dev/shm",
-            "-w", "/root", "/usr/bin/env", "-i",
-            "HOME=/root", "USER=root", "LANG=C.UTF-8", "TERM=xterm-256color", "TMPDIR=/tmp", "PATH=" + PATH);
+            "-b", temp.getPath() + ":/dev/shm", "-b", home.getPath() + ":" + HOME, "-b", links.getPath(),
+            "-w", HOME, "/usr/bin/env", "-i",
+            "HOME=" + HOME, "USER=root", "LANG=C.UTF-8", "TERM=xterm-256color", "TMPDIR=/tmp", "PATH=" + PATH);
         line.addAll(command);
         return line;
     }
 
-    /** What proot itself needs: its loader from the APK and a folder of the app for its own small files. */
-    static Map<String, String> environment(File nativeLibraries, File temp) {
+    /**
+     * What proot itself needs: its loader from the APK, a folder of the app for its own small files, and `links`. A file with two names
+     * is for proot one file kept aside and two links that name its place on the phone. Kept beside the first name, as proot does by
+     * itself, that place was lost as soon as a folder moved or the Linux was rebuilt, and with it the objects of a cloned repository
+     * (22.12.2026). So all of them lie in one folder that never moves and that is shown inside under its own path (argv).
+     */
+    static Map<String, String> environment(File nativeLibraries, File links, File temp) {
         Map<String, String> env = new LinkedHashMap<>();
         env.put("PROOT_LOADER", new File(nativeLibraries, "libproot-loader.so").getPath());
         env.put("PROOT_TMP_DIR", temp.getPath());
+        env.put("PROOT_L2S_DIR", links.getPath());
         env.put("PATH", "/system/bin");
         return env;
     }

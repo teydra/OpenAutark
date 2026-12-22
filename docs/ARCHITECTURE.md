@@ -324,8 +324,8 @@ watcher's ring and morning-pass timers §4.3).
   company without any for a minute, then the held companies start a minute apart, each after five minutes at most), and relief
   one company asks for, every company gives.
   All of Autark has one memory budget per PC: half of the RAM, 3 GB at least; it is automatic, there is no setting for it.
-  Over it, and only while memory is low too (RAM below twice its mark, commit below 4 GiB: room for one heavy command), further splits nobody waits for are held, ten minutes
-  at most; a person's turn, an agent's own turn and an awaited split start; while parts are held, relief is asked for every five minutes. What Autark holds is measured along its process
+  Over it, and only while memory is low too (RAM below 2 GiB, commit below 4 GiB: room for one heavy command), further splits nobody waits for are held, for ten
+  minutes, then one a minute starts; a person's turn, an agent's own turn and an awaited split start; while parts are held, relief is asked for every five minutes. What Autark holds is measured along its process
   trees (`system/pc-usage.ts`) by one company at a time, at most twice a minute (every 10 s while memory is critical), and only while turns work and the PC uses more
   than the budget. No engine, no turn and no App's server is stopped for memory. Only a command that a turn's engine started in a
   shell, or the shell tool's own, goes when it holds a quarter of the budget (`heavyFrom`) while memory is critical: its turn
@@ -2667,7 +2667,9 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   or old quota reading is read first (`accounts.checkNow`, at most 8 s, the delivery waits) and then hears. An answer
   of 8 words or more that says the same as an earlier line of the chat and not what the plain service heard is that
   line (a model that got no sound wrote its context): the plain text stays, nothing is stored (`echoesContext`). A take
-  over 10 MB (about 5 min 27 s of a 16 kHz dictation) is not heard again – a known limit, said in its info line.
+  over 10 MB (about 5 min 27 s of a 16 kHz dictation) or in another format than WAV/MP3 is decoded, cut at quiet places into
+  pieces of at most 5 minutes and heard one after another, each told how the one before ended (`voice/hear-pieces.ts`,
+  `shared/voice/pieces.ts`; 2.1.114); a piece that fails leaves the plain text whole, over 2 hours nothing is heard again.
   The person sees the plain service's text at once either way. A fresh voice message whose text stays the plain service's
   gets one info line in `runtime.log` ("voice message text not from the hearing model": id and reason, never words). A
   voice message's body is replaced (plain body, tags as `meta.marks`) unless it was edited meanwhile, and its
@@ -2675,8 +2677,25 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   (`context/attachments.ts` and `media.transcribe` wait for it). `settings.voice.retake`: `auto` (default; any free or
   plan account, a $20 plan too), `off`; never a pay-per-use key. In a mixed message each take keeps its own
   `⟦Diktat⟧…⟦/Diktat⟧` pair, so the typed text stands between the cuts. The same holds for to-do and answer recordings,
-  the float bar's takes, call recordings (their webm keeps the fast transcript with speakers) and guests' dictation;
+  the float bar's takes and guests' dictation. A recorded call is heard turn by turn, and each turn of four words or more gets
+  the hearing model's words (`calls/recording.ts better`); its webm keeps that transcript, which knows who spoke;
   the feedback report and live call audio stay outside.
+* **The hearing model's words everywhere a person speaks** (2.1.114, owner 20./21.12.2026). One path from a take to its best
+  text: the plain service's words stand at once, the hearing model's take their place – in a chat's field after Stop
+  (`composer/draft-takes.ts`), in the task line (`tasks/line-takes.ts`), in a sent message (`voice/retake.ts`). Only the words of
+  that very take change (`marks.dictated` names its recording); one the person edited stays, the cursor and what was typed do too.
+  A page asks `voice.best` (`ui/lib/best-words.ts`); on the PC a ChatGPT plan is asked in one direct request with the sound in it
+  (`voice/plan-hear.ts` over `engines/lean-codex.ts`; the login is picked as dictation picks it, not by the router), any other
+  hearing model by the listener. A recording is heard again once, whoever asks first (`VoiceRetake` jobs).
+  Without the PC, or when it answers `missed`, the Android app asks the plan itself (`lib/best-direct.ts` → port `hear` with a
+  prompt → `phoneuse/PlanHearing.java best`, `HearingModel.java`): the model and the rules came with `voice.planLogin`
+  (`voice/phone-hearing.ts`), the context is what the phone holds. An iPhone has no such way: its app holds no plan login.
+  The model is told the system, the device, the microphone and the way it was spoken (`shared/voice/spoken-from.ts`).
+  The recordings go along with the line, each named at its place, where only agents read; to another person a dictated text is
+  text. A to-do gets them too: `tasks.addLine` takes `marks` that say which words belong to which recording (the Tasks page's line,
+  the phone's bubble `TodoPost.java spoken`, the float bar `main/float-spoken.ts`), so its first line is written anew like any other
+  and its title follows, unless somebody changed it (`tasks/spoken-title.ts`; an untitled chat's title likewise). Feedback stays
+  outside. Android's keyboards keep the word at the caret open: better words wait only while it is being typed (`take-targets.ts`).
 * **Recording into a message** (16.11.2026, F23; `ui/chat/composer/RecordBar.tsx`, `record-take.ts`): Plus › Record
   audio opens one bar of fixed cells above the field ([status] [Retake] [primary] [×], 36 px, 40 px on phones) that
   records at once; Stop uploads the take (`uploadMedia`, chunked, ≤ 300 MB) as a chip, a failed upload keeps it with
@@ -3491,9 +3510,10 @@ real CLI logins are never detected or used. Typecheck runs in four projects (`ts
 **Cloud PC / headless Linux.** A Linux x64 PC without the desktop app (a Claude Code or Codex cloud VM, a server) runs
 the headless runtime on its own Node, 22.16 or newer (its `node:sqlite` has `isTransaction` and the busy `timeout`):
 the `cli` target is built for `node22`, with `scripts/runtime-node22-shim.mjs` (the `DisposableStack` Node 22 lacks)
-as its banner. `scripts/runtime-tarball.mjs` packs `autark-runtime-linux-x64.tar.gz` (about 2.8 MB; 11 MB unpacked):
-`app/runtime-cli.mjs`, `resources/`, `install-runtime.sh` and in `node_modules` only pdf.js's legacy build and
-`@thednp/dommatrix` (PDF text). Not inside: `app/ui` (such a PC is driven from a linked PC; `GET /` answers 404),
+as its banner. `scripts/runtime-tarball.mjs` packs `autark-runtime-linux-x64.tar.gz` (about 3 MB; 11 MB unpacked):
+`app/runtime-cli.mjs`, `resources/`, `install-runtime.sh` and in `node_modules` only pdf.js's legacy build with
+`@thednp/dommatrix` (PDF text) and `qrcode` with its two (the Company ID's QR code). The same archive is what the Android
+app runs as the phone's own PC, under `--attended` (docs/PHONE_RUNTIME.md). Not inside: `app/ui` (such a PC is driven from a linked PC; `GET /` answers 404),
 `playwright-core` and `sherpa-onnx-node` (the browser tool and local voice do not work there). Each Linux release run attaches
 the tarball, its `.sha256` and `install-runtime.sh` to the draft. On the VM:
 `curl -fsSLO https://github.com/teydra/OpenAutark/releases/latest/download/install-runtime.sh && AUTARK_START=1 AUTARK_JOIN=<code> sh install-runtime.sh`

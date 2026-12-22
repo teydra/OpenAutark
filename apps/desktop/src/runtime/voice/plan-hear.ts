@@ -1,0 +1,65 @@
+// A recording heard by the ChatGPT plan's own hearing model in ONE direct request (2.1.114): the lean Responses call
+// (engines/lean-codex.ts) with the recording as input_audio, instead of a whole Codex turn. Measured 22.12.2026 with
+// gpt-6.3-astra at low effort: 8.5 s of speech in 4.1 s, 871 tokens in and 92 out – a Codex turn reads its own tools and
+// instructions first. The login is picked as a dictation picks it (plan-transcribe.ts), not by the router: which models work
+// for the agents is another question than who writes down what the person says.
+// Only ever the preferred way, as every lean call: without a plan that hears, or after any failure, the listener goes on.
+// Owns: the plan's hearing model, that request, the order of the two ways. Never: the prompt or the checks of the answer
+// (shared/voice/retake-prompt.ts), a pay-per-use key, or a word of a recording in the log.
+
+import { readFile } from 'node:fs/promises';
+import type { RuntimeServices } from '../contracts.ts';
+import type { Account, ModelInfo } from '../../shared/model/providers.ts';
+import { accountCharge } from '../../shared/model/charge.ts';
+import { listenOptions, strongestFirst, type Listener, type ListenInput } from '../decision/listener.ts';
+import { AUDIO_INPUT_BYTES, audioFormat } from '../engines/http/base.ts';
+import { askLean, leanBody, type LeanDeps, type LeanServices } from '../engines/lean-codex.ts';
+import { LISTEN_TIMEOUT_MS } from './listen-transcribe.ts';
+
+type Hears = Pick<RuntimeServices, 'accounts' | 'catalog' | 'settings'>;
+
+const runsOn = (model: ModelInfo, account: Pick<Account, 'id' | 'provider'>): boolean =>
+  model.provider === account.provider && (!model.accounts.length || model.accounts.includes(account.id));
+
+/** The strongest model that hears on this plan login, or undefined when none does. */
+export function planHearingModel(s: Hears, account: Pick<Account, 'id' | 'provider'>): ModelInfo | undefined {
+  try { return strongestFirst(listenOptions(s, 'stt').models.filter((model) => runsOn(model, account)))[0]; } catch { return undefined; }
+}
+
+/** The plan logins that may hear now, each with its model, in the accounts' own order. */
+function ways(s: Hears, avoid: readonly string[]): Array<{ account: Account; model: ModelInfo }> {
+  return s.accounts.candidates('codex').filter((account) => account.provider === 'codex' && accountCharge(account) === 'plan' && !avoid.includes(account.id))
+    .flatMap((account) => { const model = planHearingModel(s, account); return model ? [{ account, model }] : []; });
+}
+
+/** What the plan's hearing model heard, or undefined: no plan login hears now, the recording is no WAV of its size, or every try failed. */
+async function planHeard(s: LeanServices, input: ListenInput, deps: LeanDeps): Promise<Awaited<ReturnType<Listener>> | undefined> {
+  if (audioFormat(input.audio.mime, input.audio.name) !== 'wav') return undefined;
+  let open: ReturnType<typeof ways>;
+  try { open = ways(s, input.avoid ?? []); } catch { return undefined; }
+  if (!open.length) return undefined;
+  const sound = await readFile(input.audio.path);
+  if (sound.length > AUDIO_INPUT_BYTES) return undefined;
+  const audio = { type: 'input_audio' as const, audio_url: `data:audio/wav;base64,${sound.toString('base64')}` };
+  const said = { system: s.secrets.redact(input.system), input: s.secrets.redact(input.prompt), effort: input.effort };
+  const timeout = AbortSignal.timeout(LISTEN_TIMEOUT_MS);
+  const signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
+  for (const { account, model } of open) {
+    const started = s.clock.now();
+    try {
+      const heard = await askLean(s, account, model, JSON.stringify(leanBody(said, model, [audio])), signal, deps);
+      s.log.info('lean call', { purpose: 'hearing', model: model.id, ...heard.usage, ms: s.clock.now() - started });
+      return { text: heard.text, modelId: model.id, accountId: account.id, paid: false };
+    } catch (error) {
+      input.signal?.throwIfAborted();
+      s.log.warn('lean call failed', { purpose: 'hearing', model: model.id, error: error instanceof Error ? error.message : 'unknown' });
+      if (timeout.aborted) return undefined;
+    }
+  }
+  return undefined;
+}
+
+/** `listener` behind the direct request: it hears what the plan's own model did not. */
+export function planFirst(s: LeanServices, listener: Listener, deps: LeanDeps = {}): Listener {
+  return async (input) => await planHeard(s, input, deps).catch((error: unknown) => { input.signal?.throwIfAborted(); void error; return undefined; }) ?? listener(input);
+}

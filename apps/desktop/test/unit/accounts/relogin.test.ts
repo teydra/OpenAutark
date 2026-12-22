@@ -134,6 +134,19 @@ test('no agent to take it, or the day\'s cap of sign-in tasks reached: the perso
   assert.equal(r.relogin.openWork('acc_a')!.assigneeKind, 'agent', 'a new day: the Manager again');
 });
 
+test('3.1.33: with the Manager paused a sign-in goes to another agent before a double, also one that leads; the double takes it only when it is the last one', () => {
+  const r = rig([account('acc_a'), account('acc_b', { provider: 'claude' })], { agents: false });
+  r.org.get('ag_boss')!.status = 'paused';
+  const double = agent('ag_double', 'Stan', { template: 'double' });
+  r.org.add(double);
+  assert.equal(signInAgent(r.services)?.id, 'ag_double', 'somebody has to sign in');
+  r.org.add(agent('ag_help', 'Hal', { managerId: 'ag_double' })); // a helper makes the double a manager
+  r.org.add(agent('ag_pc', 'Pat', { mode: 'computer' }));
+  assert.equal(signInAgent(r.services)?.id, 'ag_pc');
+  r.fail('acc_a');
+  assert.equal(r.relogin.openWork('acc_a')?.assigneeId, 'ag_pc');
+});
+
 test('no Manager: the computer-mode agent gets the sign-in task and is offered accounts.sign_in', () => {
   const r = rig([account('acc_a'), account('acc_b', { provider: 'claude' })], { manager: false });
   const operator = agent('ag_pc', 'Pat', { mode: 'computer' });

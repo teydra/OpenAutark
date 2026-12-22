@@ -23,6 +23,7 @@
 // drawn here as the own bubble as it will stand, with the clock (Receipt.tsx) and no menu, no actions: a key in its
 // text shows masked, its files as names, and while a take is still transcribed its typed text and the words heard so far.
 // Wish 18.12.2026: a voice message (message-rows.ts spokenFile) is its player with the words folded below (VoiceWords.tsx).
+// 2.1.114: the recordings of a line dictated into the field stay out of its files; its microphone mark shows them (takesOf).
 // Owns: message chrome. Never: renders untrusted HTML itself (MessageBody sanitizes).
 
 import { memo } from 'preact/compat';
@@ -30,7 +31,7 @@ import { useMemo, useState } from 'preact/hooks';
 import { messageLevel, type Message } from '../../shared/model/chat.ts';
 import { isAgentNotice } from '../../shared/model/message-changes.ts';
 import { fullQuestion } from '../../shared/model/ask-view.ts';
-import { AgentAvatar, Icon } from '../lib/ui.tsx';
+import { AgentAvatar, Icon, IconButton } from '../lib/ui.tsx';
 import { agentMap, agentName, models, roomOf } from '../lib/store.ts';
 import { taskViews } from '../lib/task-map.ts';
 import { personLabel, taskTitle } from '../lib/chat-naming.ts';
@@ -54,7 +55,7 @@ import type { MenuOpen } from '../lib/context-menu.tsx';
 import type { MenuSection } from '../lib/popover.tsx';
 import { ReplyQuote } from './ReplyQuote.tsx';
 import { statusText } from './status-text.ts';
-import { burstView, isWaitLine, quoteOf, spokenFile } from './message-rows.ts';
+import { burstView, isWaitLine, quoteOf, spokenFile, takesOf } from './message-rows.ts';
 import { KeptLine } from './KeptLine.tsx';
 import { VoiceWords } from './VoiceWords.tsx';
 import { temperatureTitle } from './live-text.ts';
@@ -110,8 +111,8 @@ function Failure(props: { message: Message; superseded?: boolean }) {
   );
 }
 
-function Actions(props: { message: Message; own: boolean; menu: (open: MenuOpen) => MenuSection[]; receipt?: Receipt }) {
-  const { message } = props;
+function Actions(props: { message: Message; own: boolean; menu: (open: MenuOpen) => MenuSection[]; receipt?: Receipt; takes?: { count: number; open: boolean; toggle: () => void } }) {
+  const { message, takes } = props;
   const warmth = temperatureTitle(message.meta.temperature); // B-083
   const via = message.meta.model ? ` · ${message.meta.model}${message.meta.effort ? ` ${message.meta.effort}` : ''}${warmth ? ` · ${warmth}` : ''}` : '';
   const level = messageLevel(message);
@@ -122,7 +123,8 @@ function Actions(props: { message: Message; own: boolean; menu: (open: MenuOpen)
       {level === 'silent' && !message.meta.call && taskViews.value.get(message.taskId ?? '')?.messageId !== message.id /* a to-do's line: its own notice rang */ && <Icon name="bell-slash" size={12} class="silent-marker" title="Silent" />}
       {message.meta.ultra === true && <Icon name="lightning" size={12} class="ultra-marker" title="Ultra suggested" />}
       {message.meta.via === 'schedule' && <Icon name="clock" size={12} title="Scheduled" />}
-      {message.meta.via === 'voice' && <Icon name={message.meta.call ? 'phone' : 'microphone'} size={12} title={message.meta.call ? `Said in the call · ${message.meta.call.name}` : 'Voice'} />}
+      {takes?.count ? <IconButton icon="microphone" label={`${takes.open ? 'Hide' : 'Show'} ${takes.count > 1 ? 'recordings' : 'recording'}`} size="small" iconSize={12} class="message-takes" aria-expanded={takes.open} onClick={takes.toggle} />
+        : message.meta.via === 'voice' && <Icon name={message.meta.call ? 'phone' : 'microphone'} size={12} title={message.meta.call ? `Said in the call · ${message.meta.call.name}` : 'Voice'} />}
       <time class="tabular" dateTime={new Date(message.createdAt).toISOString()} title={`${fullDate(message.createdAt)}${via}`}>{time(message.createdAt)}</time>
       {message.editedAt !== undefined && <span class="edited-marker" title={`Edited ${fullDate(message.editedAt)}`}>edited</span>}
       {message.meta.imported === true && <span class="edited-marker" title="Imported from a chat folder (another device or an export)">imported</span>}
@@ -155,12 +157,14 @@ function SendingLine(props: { message: Message }) {
   const transcribing = pending === 'transcribing';
   const spoken = spokenFile(message);
   const words = text ? <div class="md pending-text">{text}</div> : null;
+  const takes = takesOf(message);
+  const files = message.attachments.filter((file) => !takes.includes(file));
   return (
     <article class={`message human pending-line state-${pending ?? 'sending'}`} data-message-id={message.id} data-pending-id={message.id} aria-busy="true">
       <div class="message-content">
         {!spoken && words}
-        {message.attachments.length > 0 && (
-          <div class="pending-files">{message.attachments.map((file) => <span key={file.fileId} class="pending-file"><Icon name={file === spoken ? 'microphone' : 'paperclip'} size={12} />{file === spoken ? 'Voice message' : file.name}</span>)}</div>
+        {files.length > 0 && (
+          <div class="pending-files">{files.map((file) => <span key={file.fileId} class="pending-file"><Icon name={file === spoken ? 'microphone' : 'paperclip'} size={12} />{file === spoken ? 'Voice message' : file.name}</span>)}</div>
         )}
         {spoken && <VoiceWords text={text}>{words}</VoiceWords>}
         {!text && !message.attachments.length && <div class="pending-text muted">{transcribing ? 'Transcribing…' : ' '}</div>}
@@ -180,6 +184,9 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; supersed
   const build = (open: MenuOpen) => messageMenu(message, open, { edit: () => setEditing(true) });
   const menu = useContextMenu(build, { touchByButton: true }); // 17.11.2026: a finger's long press selects text natively; the menu is the "More" button
   const [shown, setShown] = useState(false); // a key in the text shows only when the person asks
+  const [hearing, setHearing] = useState(false); // the takes' recordings show only when the person asks
+  const takes = useMemo(() => takesOf(message), [message]);
+  const listed = useMemo(() => (hearing || !takes.length ? message.attachments : message.attachments.filter((file) => !takes.includes(file))), [message, takes, hearing]);
   const keys = useMemo(() => keysIn(message), [message.body, message.kind]);
   const visible = useMemo(() => (keys.length && !shown ? { ...message, body: maskedBody(message.body, keys) } : message), [message, keys, shown]);
   if (message.state === 'sending') return <SendingLine message={message} />;
@@ -201,7 +208,8 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; supersed
   const part = message.taskId && message.taskId !== message.conversationId && !titled ? taskTitle(message.taskId) : undefined;
   const recording = spokenFile(message);
   const spoken = !!recording;
-  const files = message.attachments.length > 0 && <AttachmentList attachments={message.attachments} conversationId={message.conversationId} message={human ? message : undefined} spoken={recording?.fileId} />;
+
+  const files = listed.length > 0 && <AttachmentList attachments={listed} conversationId={message.conversationId} message={human ? message : undefined} spoken={recording?.fileId} />;
   const words = message.body ? <MessageBody message={visible} /> : null;
   // A person's or an outside contact's name opens their page, also when this device does not know them (task 1.1.9).
   const outside = message.authorKind === 'external';
@@ -228,7 +236,7 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; supersed
         <TodoLine message={message} />
       </div>
       {(message.state === 'failed' || message.state === 'stopped') && <Failure message={message} superseded={props.superseded} />}
-      <Actions message={message} own={human} menu={build} receipt={props.receipt} />
+      <Actions message={message} own={human} menu={build} receipt={props.receipt} takes={{ count: takes.length, open: hearing, toggle: () => setHearing(!hearing) }} />
     </article>
   );
 }

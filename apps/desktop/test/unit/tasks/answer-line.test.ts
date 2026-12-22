@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { renderMessages } from '../../../src/runtime/context/render.ts';
 import { uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
-import { answerText } from '../../../src/shared/blocks/answer-text.ts';
+import { answerText, bringsWork } from '../../../src/shared/blocks/answer-text.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { agent, harness } from '../chat/harness.ts';
 
@@ -83,6 +83,34 @@ test('review fixes: two asks in one message are told apart; a typed secret never
   assert.equal(wakes.length, 1, 'woken once');
   assert.equal(wakes[0].reason, 'answer');
   assert.match(String(wakes[0].note), /Reply to my to-do "Heute oder morgen\?":\nMorgen/);
+});
+
+test('3.1.32: a form filled in after its agent ended the ask still reaches the agent; a late click adds no line and wakes nobody', () => {
+  const h = setup();
+  const form = { type: 'form', important: true, id: 'firma', title: 'Wie heißt die Firma, für die ich arbeite?', why: WHY, fields: [{ name: 'name', label: 'Firmenname' }, { name: 'news', label: 'Newsletter', kind: 'toggle' }] };
+  const pick = { type: 'choice', important: true, id: 'zugang', question: 'Wie weit darf ich gehen?', options: ['Ganz', 'Wenig'], why: WHY };
+  const { message, todos } = h.ask(`Zwei Dinge:\n${[form, pick].map((block) => `\`\`\`ui\n${JSON.stringify(block)}\n\`\`\``).join('\n')}`);
+  for (const todo of todos) h.tasks.finish(todo.id, { status: 'done', summary: 'Steht auf der Website' }, 'ag_konrad');
+  const since = h.chats.messages(h.chat.id, { limit: 50 }).at(-1)!.seq;
+  const lines = () => h.chats.messages(h.chat.id, { afterSeq: since }).map((item) => [item.kind, item.authorId, item.body, item.replyTo]);
+  const wakes = () => h.wakeRows().filter((row) => row.agent_id === 'ag_konrad').map((row) => row.reason);
+  h.db.run('DELETE FROM wakes');
+
+  h.tasks.answer({ messageId: message.id, blockIndex: 1, answer: { choice: 'Ganz' }, by: HUMAN_ID });
+  h.tasks.answer({ messageId: message.id, blockIndex: 0, answer: { values: { name: ' ', news: false } }, by: HUMAN_ID });
+  assert.deepEqual([lines(), wakes()], [[], []], 'a click and an empty form');
+
+  const stands = h.tasks.answer({ messageId: message.id, blockIndex: 0, answer: { values: { name: 'Teydra', news: false } }, by: HUMAN_ID });
+  assert.equal(stands?.result?.summary, 'Steht auf der Website', 'the to-do stays as its agent ended it');
+  assert.deepEqual(lines(), [['answer', HUMAN_ID, 'Firmenname: Teydra\nNewsletter: no', message.id]]);
+  assert.deepEqual(wakes(), ['message']);
+});
+
+test('3.1.32: what counts as made by the person: typed words, files, a filled form, an app\'s data; not a click', () => {
+  const made: Array<[string, unknown]> = [['choice', { choice: 'A', note: 'but not today' }], ['choice', { other: 'Neither' }], ['record', { file: 'f1' }], ['upload', { files: ['f1'] }], ['form', { values: { n: 0 } }], ['app', { done: true, score: 3 }]];
+  const clicks: Array<[string, unknown]> = [['choice', { choice: 'A' }], ['confirm', { done: true }], ['confirm', undefined], ['checklist', { checked: ['a'] }], ['upload', { files: [] }], ['form', { values: { n: '' } }], ['app', { done: true }], ['app', { done: true, manual: true, note: 'Marked done by hand (not finished in the app)' }]];
+  for (const [type, answer] of made) assert.equal(bringsWork({ type }, answer), true, `${type} ${JSON.stringify(answer)}`);
+  for (const [type, answer] of clicks) assert.equal(bringsWork({ type }, answer), false, `${type} ${JSON.stringify(answer)}`);
 });
 
 test('a block without a to-do ("todo": false) and a form read as the person\'s line too', () => {

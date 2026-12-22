@@ -1,8 +1,7 @@
 // ChatService: conversations (one type for 1:1s, groups and agent-only rooms), members, the message log (per-chat
 // monotonic seq), streaming agent lines, quiet status lines, read cursors (a person's with the device they read on: markRead's
 // `device`, send's `readOn` – a devices row id, for context/read-receipts.ts), search and drafts. Archive, delete and
-// publishing live in chat/lifecycle.ts, mentions in mentions.ts, creating and member changes in create.ts and
-// members-change.ts, edits in message-edits.ts, file clean-up hand-off in reclaim.ts.
+// publishing live in chat/lifecycle.ts, mentions in mentions.ts, creating and member changes in create.ts and members-change.ts, edits in message-edits.ts, file clean-up hand-off in reclaim.ts.
 // Rules: a rename records who named the chat; a lead change posts one 'lead_changed' line; a reply names a message of
 // the same chat only; the person's reply to an agent's line addresses that agent when they @mention nobody. A chat
 // carries no model choice; the default 1:1 never takes a title from its first line; a 1:1 stays two. A deleted chat
@@ -35,7 +34,7 @@ import {
   archiveConversation, publish, reconcileStreaming, removeConversation, unarchiveConversation, watchHumanTodos, type ChatCore, type ChatDeps as CoreDeps,
 } from './lifecycle.ts';
 import { MessageRepo, messageIdFor } from './message-repo.ts';
-import { deleteMessage, demoteMessage, editMessage } from './message-edits.ts';
+import { deleteMessage, demoteMessage, editMessage, retitle } from './message-edits.ts';
 import { pickLead } from './lead.ts';
 import { reminderHolder } from './group-wake.ts';
 import { changeMembers } from './members-change.ts';
@@ -267,6 +266,7 @@ export class ChatServiceImpl implements ChatService {
     return members.some(m => m.memberId === replyTo.authorId && m.kind === 'agent') ? [replyTo.authorId] : named;
   }
 
+  renamed(message: Message, was: string): void { retitle(this.core(), message, was); }
   addressedBy(message: Message, body: string): string[] {
     const quoted = message.replyTo ? this.msgs.get(message.replyTo) : undefined;
     const replyTo = quoted?.conversationId === message.conversationId ? quoted : undefined;

@@ -1,0 +1,65 @@
+// Settings › Devices › "This phone as a PC" (22.12.2026, docs/PHONE_RUNTIME.md stage 1; the website's Android app only): the
+// switch, off until the person turns it on. Turning it on says what is downloaded and asks; the yes makes a one-time join code
+// for one more device of this person (role 'own', as InviteRows' for a member) and hands it to the app. That tap is the
+// person's own step: no second device accepts, and nobody types anything. "…" has Licences – readable while it is off – and Remove.
+// Owns: this row, making the code, taking a removed PC off the list. Never: shows, keeps or logs the code; words (lib/phone-pc.ts).
+
+import { openContextMenu } from '../lib/context-menu.tsx';
+import { deviceList } from '../lib/devices.ts';
+import { phonePcDevice, phonePcGoodbye, phonePcHint, phonePcQuestion, removedElsewhere, removePhonePc, showPhonePcLicences, startPhonePc, stopPhonePc, usePhonePc, type PhonePcState } from '../lib/phone-pc.ts';
+import type { MenuSection } from '../lib/popover.tsx';
+import { rpc } from '../lib/rpc.ts';
+import { can } from '../lib/session.ts';
+import { Row, Toggle, useInline } from './controls.tsx';
+
+const TITLE = 'This phone as a PC';
+
+/** Turning it on or trying again: a new code unless the phone's PC is in the company already – one that was cut off is gone. */
+async function start(state: PhonePcState): Promise<void> {
+  const code = state.joined ? undefined : (await rpc.call('remote.invite', { role: 'own', name: state.name })).code;
+  if (!startPhonePc(code)) throw new Error('The app did not answer. Close Autark and open it again.');
+}
+
+export function PhonePcRow(props: { ceo: boolean }) {
+  const state = usePhonePc();
+  const inline = useInline();
+  const listed = deviceList.use();
+  if (!state) return null;
+  const known = can('devices.list') && deviceList.loaded.value && rpc.status.value === 'open' ? listed : undefined;
+  const gone = removedElsewhere(state, known);
+  const entry = phonePcDevice(state, known ?? []);
+  const revokes = props.ceo && can('devices.revoke');
+  const joins = state.joined || can('remote.invite');
+  const usable = state.available && state.here && !gone && joins && state.phase !== 'removing';
+
+  const flip = (on: boolean) => {
+    if (!on) { stopPhonePc(); return; }
+    if (state.joined) { void inline.run(() => start(state)); return; }
+    inline.ask({ ...phonePcQuestion(state), yes: 'Turn on', calm: true, run: () => start(state) });
+  };
+  const remove = () => inline.ask({
+    // running, it says goodbye to the company itself; otherwise only a CEO's device can take it off the list
+    ...phonePcGoodbye(Boolean(entry) && state.phase !== 'on' && !revokes), yes: 'Remove',
+    run: async () => {
+      // the phone's side goes whether or not the company can be told now: its keys are what must not stay
+      if (entry && state.phase !== 'on' && revokes) await rpc.call('devices.revoke', { id: entry.id }).catch(() => undefined);
+      removePhonePc();
+    },
+  });
+  const sections = (): MenuSection[] => [{ items: [
+    { label: 'Licences', onSelect: () => { showPhonePcLicences(); } },
+    ...(state.here && (state.installed || state.joined) && state.phase !== 'removing' ? [{ label: 'Remove', danger: true, onSelect: remove }] : []),
+  ] }];
+  const hint = !joins && state.available && state.here ? 'Update Autark on your PC to use this.' : phonePcHint(state, gone);
+  return (
+    <Row label={TITLE} hint={hint} inline={inline} menu={sections}>
+      {usable && state.phase === 'failed' && state.why !== 'processor' && (
+        <button type="button" class="button ghost small" disabled={inline.busy} onClick={() => void inline.run(() => start(state))}>Try again</button>
+      )}
+      {gone && state.phase !== 'removing' && <button type="button" class="button ghost small danger" onClick={remove}>Remove</button>}
+      {usable && <Toggle label={TITLE} checked={state.on} disabled={inline.busy} onChange={flip} />}
+      <button type="button" class="button ghost small device-more" aria-label={`More for ${TITLE}`} aria-haspopup="menu" title="More"
+        onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); openContextMenu(box.left, box.bottom, sections(), event.currentTarget); }}>…</button>
+    </Row>
+  );
+}

@@ -180,8 +180,10 @@ export const ANDROID_APP_NOTIFY = 'The Autark app shows new messages itself · t
 /** The iPhone app's "AI data use" row: the app shows what goes to AI providers, and the consent can be given or withdrawn there. */
 export const AI_CONSENT_HINT = 'What this iPhone may send to the AI providers connected in your Autark';
 
-/** B-084: the "Forget this phone" row (Settings › Devices › This phone). */
-export const FORGET_HINT = 'Signs this phone out of this company · joining again needs a code and Accept on a device of the company';
+/** B-084: the "Forget this phone" row (Settings › Devices › This phone). `pc`: this phone is a PC of the company too, and that goes with it (PhonePc.forget). */
+export const forgetHint = (pc: boolean): string => (pc
+  ? 'Signs this phone out of this company and deletes its Linux with every file agents kept in it. Deleting the company from all your devices does the same. Joining again needs a code and Accept on a device of the company.'
+  : 'Signs this phone out of this company · joining again needs a code and Accept on a device of the company');
 
 /**
  * The hint under "Notifications" on a phone or browser: what reaches it once on (a person of the organisation: the new
@@ -239,6 +241,19 @@ export function deviceHint(device: Device, personName: (id: string) => string | 
   // 7-2.4: how the live link runs – straight between the PCs or through the meeting server (devices/mesh.ts via)
   const via = device.status !== 'online' || !device.via ? '' : device.via === 'tunnel' ? 'Through the meeting server' : 'Direct link';
   return line('PC', whose, status, via, device.status !== 'online' && device.lastSeenAt ? `Last seen ${time(device.lastSeenAt)}` : '', device.status === 'online' ? behind : '');
+}
+
+type Named = Pick<Device, 'id' | 'name' | 'kind' | 'caps' | 'status'>;
+/** 22.12.2026: a PC inside a phone's Autark app (caps.onPhone) says which phone: the list shows the two as two devices. */
+export function insideHint(device: Pick<Device, 'caps'>, all: readonly Named[]): string {
+  if (!device.caps.onPhone) return '';
+  const phone = all.find((entry) => entry.id === device.caps.onPhone);
+  return `Linux inside the Autark app${phone ? ` on ${phone.name}` : ' of a phone'}, no screen or browser`;
+}
+/** What Remove says of the PC inside this phone: it goes with it (rpc/handlers/devices.ts). */
+export function insideGoes(device: Pick<Device, 'id' | 'kind'>, all: readonly Named[]): string {
+  const inside = device.kind === 'phone' ? all.find((entry) => entry.kind === 'pc' && entry.status !== 'revoked' && entry.caps.onPhone === device.id) : undefined;
+  return inside ? `${inside.name}, the Linux inside its Autark app, leaves with it. ` : '';
 }
 
 /** The word on a device row whose switch "Agents may work on this device" is off (devices.commOnly), and its menu items. */
