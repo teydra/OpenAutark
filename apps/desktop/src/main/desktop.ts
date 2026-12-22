@@ -44,6 +44,7 @@ import { guardMainErrors } from './crash-guard.ts'; // 17.11.2026: an uncaught e
 import { openMainLog } from './main-log.ts';
 import { ProtocolHandlers, registerProtocolHandlers } from './protocols/handlers.ts';
 import { RendererLink } from './renderer-link.ts';
+import { MemoryTrail } from './runtime-exit.ts';
 import { RuntimeHost } from './runtime-host.ts';
 import type { RuntimeChild } from './runtime-host.ts';
 import { personTokenOf, RuntimeLink, runtimeEnv } from './runtime-link.ts';
@@ -207,6 +208,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     tab: id => sideDriver.side(id), keep: id => workspaceBrowser?.sideKeep(id), release: id => workspaceBrowser?.sideRelease(id), send: update => link.sideView(update),
     size: (id, box) => workspaceBrowser?.sideSize(id, box) ?? false, // B-081: the watched page takes the watcher's box
   });
+  const memoryTrail = new MemoryTrail(() => process.getSystemMemoryInfo()); // 22.12.2026: the line about a runtime that died names the memory before it
   const host = new HostServices({
     safeStorage,
     shell,
@@ -222,7 +224,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     meeting: ask => meetings.ask(ask),
     sideBrowser: call => sideDriver.call(call), // B-055 F1: checks every field itself
     sideView: { cast: args => caster.cast(args), input: args => caster.input(args), nav: args => caster.nav(args) }, // B-076
-    memory: { read: () => process.getSystemMemoryInfo(), relieve: () => workspaceBrowser?.relieve() ?? 0 }, // 08.12.2026: the turn gate's commit reading and relief (host-services.ts)
+    memory: { read: () => memoryTrail.read(), relieve: () => workspaceBrowser?.relieve() ?? 0 }, // 08.12.2026: the turn gate's commit reading and relief (host-services.ts)
     window: {
       focused: () => appWindow?.focused ?? false,
       show: () => appWindow?.show(),
@@ -262,6 +264,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     onStatus: status => link.handleStatus(status),
     log: log.sink,
     logLine: line => log.line(line),
+    memoryWords: () => memoryTrail.words(),
   });
   link.bind(runtimeHost);
   const runtimeUp = new Promise<void>(resolve => {
