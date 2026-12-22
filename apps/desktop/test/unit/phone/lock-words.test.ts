@@ -28,9 +28,11 @@ test('the head of the tree says how the phone is; its lock screen is read, not r
   assert.equal(howItIs(undefined), '');
   const read = await said({ state: { locked: true, interactive: false } })('phone.ui_tree');
   assert.match(read, /Phone p · locked, display off · 1 elements.*Enter PIN/);
-  // the PIN page of the phone itself is no prompt over an app
-  assert.match(await said({ state: { locked: true, biometric: true } })('phone.ui_tree'), /Enter PIN/);
-  assert.doesNotMatch(await said({ state: { locked: false, biometric: true } })('phone.ui_tree'), /Enter PIN/);
+  // the PIN page of the phone itself is no prompt over an app; Android's own prompt is named first and read too (2.1.74)
+  const pin = await said({ state: { locked: true, biometric: true } })('phone.ui_tree');
+  assert.match(pin, /Enter PIN/);
+  assert.doesNotMatch(pin, /unlock prompt/);
+  assert.match(await said({ state: { locked: false, biometric: true } })('phone.ui_tree'), /unlock prompt.*Enter PIN/);
 });
 
 test('a touch or picture that turned the display on under the cover says so, and one that did not says nothing', async () => {
