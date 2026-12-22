@@ -4,110 +4,17 @@
 // it and never told, a phone paired again under its key, and what a member's PC may say about a device that left.
 // Owns: these assertions. Never: a real phone, or a data folder.
 
-import { after, test } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { RuntimeServices, SettingsService } from '../../../src/runtime/contracts.ts';
 import type { DeviceEntry } from '../../../src/runtime/numbers/types.ts';
-import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
-import { endEverywhere, endRemoved } from '../../../src/runtime/devices/removals.ts';
-import { startSync, type Sync } from '../../../src/runtime/devices/sync/service.ts';
-import { syncHealth } from '../../../src/runtime/devices/sync/health.ts';
-import { deviceFacts } from '../../../src/runtime/root/status-devices.ts';
-import { statusLines } from '../../../src/runtime/root/status.ts';
-import { PushService } from '../../../src/runtime/pwa/push.ts';
-import { PwaService } from '../../../src/runtime/pwa/service.ts';
+import { startSync } from '../../../src/runtime/devices/sync/service.ts';
 import { PHONE_IN_USE_MS } from '../../../src/shared/model/device-stale.ts';
-import { harness } from '../chat/harness.ts';
-import { fakeHost, silentLog } from '../devices/fakes.ts';
-import { ask, phoneKeys, type PhoneKeys } from './phone.ts';
-import { World, settle, type Dev } from './rig.ts';
+import { phoneKeys } from './phone.ts';
+import { company as companyOf, level, pair, phonesOf, row } from './pcs.ts';
+import { World } from './rig.ts';
+import { gone, status } from './status-page.ts';
 
-interface Pc { dev: Dev; s: RuntimeServices; pwa: PwaService; sync: Sync; clock: { advance(ms: number): void } }
-const open: Pc[] = [];
-after(() => { for (const pc of open) pc.sync.stop(); });
-
-/** A PC as devices/connect.ts puts it together, with its sync running. */
-async function makePc(world: World, name: string, address: string, setUp: boolean): Promise<Pc> {
-  const h = harness();
-  const s = h.services;
-  Object.assign(s.host, fakeHost());
-  const settings = { pwa: { bind: 'localhost' as const } };
-  const push = new PushService({ db: h.db, clock: h.clock, log: silentLog, vapid: async () => { throw new Error('not in these tests'); } });
-  const pwa = new PwaService({
-    db: h.db, clock: h.clock, bus: h.bus, log: silentLog, push, port: () => 47811, qr: async () => 'data:image/png;base64,',
-    settings: { get: () => settings, update: () => settings } as unknown as SettingsService, interfaces: () => ({}), serveStatus: async () => undefined as unknown as string,
-  });
-  const repo = new DevicesRepo(h.db);
-  let end: (record: { id: string; kind: string }) => void = () => {};
-  const dev = await world.add(name, address, {
-    setUp,
-    on: {
-      s, removePhone: (id, at) => { void pwa.revoke(id, undefined, at); },
-      remote: (made) => {
-        end = (record) => { if (record.kind === 'pc') made.mesh.revoke(record.id); else void pwa.revoke(record.id); };
-        return {
-          addPhone: (phone) => pwa.pairPhone(phone), twins: (phone) => pwa.twinsOf(phone),
-          endPhones: (ids) => endEverywhere(ids, { company: made.company, repo, numbers: () => made.numbers, end, log: silentLog }),
-        };
-      },
-    },
-  });
-  h.bus.on('numbers.changed', () => queueMicrotask(() => endRemoved(repo, end)));
-  const pc: Pc = { dev, s, pwa, sync: startSync({ s, mesh: dev.mesh }), clock: h.clock };
-  open.push(pc);
-  return pc;
-}
-
-/** Until neither PC has anything left to ask the other for. */
-async function level(a: Pc, b: Pc): Promise<void> {
-  await settle(30);
-  for (let i = 0; i < 100 && (a.sync.core!.busy || b.sync.core!.busy); i++) await settle(2);
-  await settle(10);
-}
-
-/** The CEO's PC and a member's, linked and level with each other. */
-async function company(): Promise<{ a: Pc; b: Pc }> {
-  const world = new World({ realNumbers: true });
-  const a = await makePc(world, 'Alpha', 'http://10.0.0.1:47812', true);
-  const b = await makePc(world, 'Beta', 'http://10.0.0.2:47812', false);
-  await world.ask(b.dev, a.dev.company.ids().companyId!, 'Bea');
-  await a.dev.remote.decide(a.dev.remote.state().incoming[0]!.id, true);
-  await level(a, b);
-  assert.equal(b.dev.remote.state().outgoing?.status, 'accepted');
-  assert.deepEqual([a, b].map((pc) => pc.dev.numbers.user(pc.dev.numbers.self()!.user)?.role), ['ceo', 'member']);
-  return { a, b };
-}
-
-/** The phone pairs with the My ID of `on`; `replace`: Accept with "Replace the old …" ticked. Its number in the lists. */
-async function pair(on: Pc, options: { replace?: boolean; keys?: PhoneKeys } = {}): Promise<number> {
-  const before = new Set(on.dev.shown.map((view) => view.id));
-  const phone = await ask(on.dev, undefined, true, options.keys);
-  await on.dev.remote.decide(on.dev.shown.find((view) => !before.has(view.id))!.id, true, options.replace ? { replace: true } : {});
-  assert.equal((await phone.wait()).status, 'accepted');
-  return on.dev.numbers.deviceByKey(phone.pub)!.n;
-}
-
-const phonesOf = (on: Pc) => on.dev.numbers.devices().filter((device) => device.kind === 'phone').map((device) => device.n);
-const row = (on: Pc, n: number) => new DevicesRepo(on.s.db).list({ includeRevoked: true }).find((record) => record.n === n);
-
-/** What STATUS.md on this PC says of its devices and the sync (root/status.ts puts the same facts together). */
-function status(on: Pc) {
-  const devices = deviceFacts(on.s, on.s.clock.now());
-  const sync = syncHealth(on.s);
-  const lines = statusLines({ problems: [], devices, sync }).map((line) => `${line.part}: ${line.reason}`);
-  return { state: (n: number) => devices.find((fact) => fact.n === n)?.state, counted: sync.map((fact) => fact.n), sync: lines.filter((line) => line.startsWith('Sync')).join('\n'), lines };
-}
-
-/** The phone `n` is gone on this PC and `live` is its only phone; STATUS.md counts no changes for the one that went. */
-function gone(on: Pc, n: number, live: number, where: string): void {
-  assert.deepEqual(phonesOf(on), [live], `${where}: one live phone`);
-  assert.equal(row(on, n)?.status, 'revoked', `${where}: the row ended`);
-  const page = status(on);
-  assert.equal(page.state(n), 'removed', `${where}: STATUS.md says removed`);
-  assert.ok(!page.counted.includes(n), `${where}: no sync changes are counted for it`);
-  assert.ok(page.sync && !page.sync.includes(`${n} Pixel`), `${where}: the sync line does not name it: ${page.sync}`);
-  assert.ok(!page.lines.some((line) => line.includes(`${n} Pixel`) && line.includes('waiting')), `${where}: it waits nowhere`);
-}
+const company = () => companyOf(new World({ realNumbers: true }));
 
 test('a phone replaced on the CEO\'s PC is removed on the member\'s PC too, and its STATUS counts no sync changes for it', async () => {
   const { a, b } = await company();

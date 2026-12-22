@@ -1,0 +1,53 @@
+// Which rows of the devices list are one device (2.1.163, 22.12.2026; devices/twins.ts): the same mark, person and kind, and
+// which of them goes. Every case where a real device could be cut off keeps both rows.
+// Owns: these assertions.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { SETTLE_MS, mergesOf, type TwinRow } from '../../../src/runtime/devices/twins.ts';
+
+const T = 1_000_000_000;
+const DAY = 86_400_000;
+const row = (key: string, extra: Partial<TwinRow> = {}): TwinRow => ({ key, user: 1, kind: 'phone', addedAt: T, mark: 'M', ...extra });
+const ends = (...rows: TwinRow[]) => {
+  const merges = mergesOf(rows);
+  assert.deepEqual(mergesOf([...rows].reverse()), merges, 'the order of the rows changes nothing');
+  return merges.map(({ end, into }) => `${end}>${into}`).sort();
+};
+
+test('a phone installed again: the row it used before goes once the new one links', () => {
+  const old = row('old', { linkedAt: T + DAY });
+  assert.deepEqual(ends(old, row('new', { addedAt: T + 2 * DAY })), [], 'not before it links');
+  assert.deepEqual(ends(old, row('new', { addedAt: T + 2 * DAY, linkedAt: T + 2 * DAY + 5 })), ['old>new']);
+});
+
+test('a row nothing ever linked from goes, whether it was made before or after the one in use', () => {
+  const used = row('used', { addedAt: T, linkedAt: T + 3 * DAY, online: true });
+  assert.deepEqual(ends(used, row('later', { addedAt: T + DAY }), row('earlier', { addedAt: T - DAY })), ['earlier>used', 'later>used']);
+  assert.deepEqual(ends(used, row('justnow', { addedAt: T + 3 * DAY - SETTLE_MS + 1 })), [], 'one made a moment ago gets time to link');
+  assert.deepEqual(ends(row('a'), row('b', { addedAt: T + DAY })), [], 'two that never linked: nobody knows which one is used');
+});
+
+test('both stay where they are not surely one device of one person', () => {
+  const used = row('used', { addedAt: T + DAY, linkedAt: T + 2 * DAY });
+  assert.deepEqual(ends(used, row('other', { mark: 'N' })), [], 'two phones of one model');
+  assert.deepEqual(ends(used, row('nomark', { mark: undefined })), [], 'an app from before says no mark');
+  assert.deepEqual(ends(row('x', { mark: undefined }), row('y', { mark: undefined, linkedAt: T + DAY })), []);
+  assert.deepEqual(ends(used, row('anna', { user: 5 })), [], 'one phone two people use');
+  assert.deepEqual(ends(used, row('pc', { kind: 'pc' })), []);
+});
+
+test('a row that is in use stays', () => {
+  const used = row('used', { addedAt: T + DAY, linkedAt: T + 3 * DAY, online: true });
+  assert.deepEqual(ends(used, row('both', { online: true, linkedAt: T + 3 * DAY })), [], 'both linked now');
+  assert.deepEqual(ends(used, row('me', { self: true })), [], 'this PC itself');
+  assert.deepEqual(ends(used, row('since', { linkedAt: T + 2 * DAY })), [], 'it went on linking long after the other one was made');
+  assert.deepEqual(ends(used, row('since', { seenAt: T + 2 * DAY })), [], 'also where only its last sight is known');
+  assert.deepEqual(ends(used, row('settling', { linkedAt: T + DAY + SETTLE_MS })), ['settling>used'], 'a phone may still finish on its old link');
+});
+
+test('two PCs from one copied disk go on linking and stay two; a PC set up again is one', () => {
+  const pc = (key: string, extra: Partial<TwinRow>) => row(key, { kind: 'pc', ...extra });
+  assert.deepEqual(ends(pc('one', { linkedAt: T + DAY + 1 }), pc('two', { addedAt: T + DAY, linkedAt: T + DAY + 2 })), []);
+  assert.deepEqual(ends(pc('one', { linkedAt: T + DAY }), pc('two', { addedAt: T + 2 * DAY, linkedAt: T + 2 * DAY })), ['one>two']);
+});
