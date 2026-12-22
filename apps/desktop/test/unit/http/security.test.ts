@@ -8,9 +8,10 @@ import { HostGuard, RateLimiter, bearerToken, hostOf, isLoopback, normalizeAddre
 import { cacheControlFor, resolveUnder } from '../../../src/runtime/http/static.ts';
 import { parseRange } from '../../../src/shared/files/serving.ts';
 import { handleMcp } from '../../../src/runtime/http/mcp.ts';
-import { DEFAULT_PORT, bindHostFor, rememberedPort } from '../../../src/runtime/http/listen.ts';
+import { DEFAULT_PORT, bindHostFor, rememberPort, rememberedPort } from '../../../src/runtime/http/listen.ts';
 import { fixture, request } from './fixture.ts';
 import { silentLog } from '../devices/fakes.ts';
+import { MemoryLogger } from '../fakes.ts';
 
 test('host parsing, loopback detection and the Host allowlist', () => {
   assert.equal(hostOf('LocalHost:47811'), 'localhost');
@@ -120,9 +121,11 @@ test('busy configured port falls back to another port and remembers it; close fr
   const blocker = createNetServer();
   await new Promise<void>((resolve) => blocker.listen(0, '127.0.0.1', resolve));
   const busy = (blocker.address() as { port: number }).port;
-  const f = fixture({ port: busy });
+  const log = new MemoryLogger();
+  const f = fixture({ port: busy, log });
   try {
     const { host, port } = await f.server.listen();
+    assert.deepEqual(log.entries.filter((entry) => entry.level === 'warn'), [{ level: 'warn', message: 'http server port busy; using another port', data: { configured: busy, busy: [busy], port } }]);
     assert.equal(host, '127.0.0.1');
     assert.notEqual(port, busy);
     assert.equal(f.server.port, port);
@@ -135,6 +138,34 @@ test('busy configured port falls back to another port and remembers it; close fr
     await f.close();
     await new Promise((resolve) => blocker.close(resolve));
   }
+});
+
+// Live 21.12.2026: the second company on a PC warned "configured port busy; using another port" at every start, with nothing busy.
+test('a company that keeps the port it chose before says so and warns of nothing; one that finds it taken warns', async () => {
+  const blocker = createNetServer();
+  await new Promise<void>((resolve) => blocker.listen(0, '127.0.0.1', resolve));
+  const own = (blocker.address() as { port: number }).port;
+  await new Promise((resolve) => blocker.close(resolve));
+  const about = (log: MemoryLogger) => log.entries.filter((entry) => /\bport\b/.test(entry.message));
+  const log = new MemoryLogger();
+  const f = fixture({ port: DEFAULT_PORT, log });
+  rememberPort(f.services, own);
+  try {
+    assert.equal((await f.server.listen()).port, own);
+    assert.deepEqual(about(log), [{ level: 'info', message: 'http server keeps the port it chose before', data: { configured: DEFAULT_PORT, port: own } }]);
+
+    // the same company once more while the port is taken: a real fallback
+    const taken = new MemoryLogger();
+    const g = fixture({ port: DEFAULT_PORT, log: taken });
+    rememberPort(g.services, own);
+    try {
+      const { port } = await g.server.listen();
+      assert.notEqual(port, own);
+      const [line, ...more] = about(taken);
+      assert.deepEqual([line.level, line.message, line.data?.port, more], ['warn', 'http server port busy; using another port', port, []]);
+      assert.equal((line.data?.busy as number[])[0], own, 'the port that was taken, not the configured one');
+    } finally { await g.close(); }
+  } finally { await f.close(); }
 });
 
 test('a changed bind host re-listens on the same port', async (t) => {
