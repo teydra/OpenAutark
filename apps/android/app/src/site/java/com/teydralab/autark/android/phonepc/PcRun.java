@@ -12,8 +12,8 @@ import java.util.regex.Pattern;
 
 /**
  * One switched-on phone PC, from its Linux to its end: sets the Linux up, starts Autark's runtime in it, hands it the join code,
- * sees when it ends and starts it again after a growing pause. run() is the whole of it, on a thread of its own; every other
- * method may be called from any thread and returns at once.
+ * sees when it ends and starts it again after a growing pause, and gives up when that does not help. run() is the whole of it, on
+ * a thread of its own; every other method may be called from any thread and returns at once.
  * The other end of the lines is apps/desktop src/runtime/remote/attended.ts.
  * Owns: the states the switch and the notice show, the one process, its stdin and stdout. Never: knows Android (PhonePcService
  * does), or puts the join code anywhere but into that process's stdin – no file, no state, no log, no argument, because an
@@ -60,7 +60,7 @@ final class PcRun {
         End(Why why, boolean last, long needed, long free, String detail) { this.why = why; this.last = last; this.needed = needed; this.free = free; this.detail = detail; }
     }
 
-    /** A runtime that ended is back within seconds; one that ends each time costs little battery. */
+    /** A runtime that ended is back within seconds; one that ends each time gets each of these pauses once, then it is FAILED. */
     static final long[] PAUSES = { 2_000, 10_000, 30_000, 120_000, 600_000 };
     /** Ran this long: the next end counts as the first again. */
     static final long STEADY = 10 * 60_000L;
@@ -96,16 +96,19 @@ final class PcRun {
 
     void run() {
         synchronized (this) { if (ending) { say(Status.of(State.OFF)); return; } thread = Thread.currentThread(); }
-        int tries = 0;
+        int tries = 0, failures = 0;
         try {
             while (true) {
                 long began = System.nanoTime();
                 End end = round();
                 hold(false, false); // no pause keeps the phone awake, a setup's that failed neither
                 if (ends()) break;
-                if (end.last) { say(new Status(State.FAILED, end.why, null, 0, 0, end.needed, end.free, 0, end.detail)); return; }
-                if (System.nanoTime() - began > STEADY * 1_000_000L) tries = 0;
+                if (System.nanoTime() - began > STEADY * 1_000_000L) tries = failures = 0;
+                // Starting it for good would cost battery and, with an agent at work, the model's money each time. A missing network is no failure of its own.
+                boolean gaveUp = end.why != Why.OFFLINE && failures++ >= pauses.length;
+                if (end.last || gaveUp) { say(new Status(State.FAILED, end.why, null, 0, 0, end.needed, end.free, 0, end.detail)); return; }
                 long pause = pauses[Math.min(tries++, pauses.length - 1)];
+                if (end.why == Why.OFFLINE) synchronized (this) { online = false; } // before it is said: a network that comes right then ends the pause
                 say(new Status(State.AGAIN, end.why, null, 0, 0, 0, 0, pause, end.detail));
                 pause(pause, end.why == Why.OFFLINE);
                 if (ends()) break;
@@ -235,7 +238,6 @@ final class PcRun {
 
     /** Waits, or for a network: whichever comes first. */
     private synchronized void pause(long millis, boolean offline) throws InterruptedException {
-        if (offline) online = false;
         long until = System.nanoTime() + millis * 1_000_000L;
         for (long rest = millis; rest > 0 && !ending && !(offline && online); rest = (until - System.nanoTime()) / 1_000_000L) wait(rest);
     }

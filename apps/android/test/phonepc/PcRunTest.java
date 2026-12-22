@@ -21,19 +21,31 @@ public final class PcRunTest {
     private static final String CODE = "AJ1-123456789-" + String.join("", java.util.Collections.nCopies(43, "k"));
     private static int checks;
 
-    public static void main(String[] args) throws Exception {
+    /** Ends the process itself: a failed check leaves its run waiting on a thread of its own, which kept java alive for good (22 December 2026). */
+    public static void main(String[] args) {
+        try {
+            all();
+        } catch (Throwable failed) {
+            failed.printStackTrace();
+            System.exit(1);
+        }
+        System.out.println("PcRunTest: " + checks + " checks passed");
+        System.exit(0);
+    }
+
+    private static void all() throws Exception {
         joins();
         startsAgainWithoutACode();
         noCode();
         refused();
         endsAndComesBack();
+        givesUp();
         waitsForANetwork();
         noRoom();
         offInTheSetup();
         goodbye();
         deafRuntime();
         newNetwork();
-        System.out.println("PcRunTest: " + checks + " checks passed");
     }
 
     private static void joins() throws Exception {
@@ -120,6 +132,32 @@ public final class PcRunTest {
         same("OFF", phone.said(1), "off ends a pause at once");
         phone.over();
         same(2, phone.starts, "and nothing starts after it");
+    }
+
+    /** A runtime that ends each time is not started for good: every pause once, then only the person can go on. */
+    private static void givesUp() throws Exception {
+        Phone phone = new Phone();
+        phone.on(null, 5, 10);
+        for (int at = 0; at < 2; at++) {
+            phone.runtime().says("{\"company\":\"1\"}");
+            phone.runtime.ends(1);
+            same("STARTING, STARTING, ON, AGAIN ENDED", phone.said(4), "end " + (at + 1));
+        }
+        phone.runtime().ends(1);
+        same("STARTING, STARTING, FAILED ENDED", phone.said(3), "every pause is used up: it stops and says so");
+        phone.over();
+        same(3, phone.starts, "and nothing starts after it");
+
+        Phone away = new Phone();
+        away.setup = (progress) -> { if (away.setups++ < 6) throw new LinuxFailure(LinuxFailure.Reason.OFFLINE, "no connection", null); };
+        PcRun run = away.on(null, 5, 10);
+        for (int at = 0; at < 6; at++) same("STARTING, AGAIN OFFLINE", away.said(2), "without a network it waits on");
+        away.runtime().says("{\"company\":\"1\"}");
+        same("STARTING, STARTING, ON", away.said(3), "and is there once the network is");
+        run.stop();
+        away.runtime.ends(0);
+        same("OFF", away.said(1), "off");
+        away.over();
     }
 
     private static void waitsForANetwork() throws Exception {

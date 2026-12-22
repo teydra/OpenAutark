@@ -71,8 +71,9 @@ PhonePc ──▶ PhonePcService ──▶ PcRun ──stdin──▶ runtime-cl
 ```
 
 - `PhonePc` holds the switch and the one company it belongs to, `PhonePcService` the notice, the wake lock and the network,
-  `PcRun` the process: it starts the runtime, sees it end, and starts it again after 2 s, 10 s, 30 s, 2 min, then every 10 min. What only
-  the person can solve (no room, wrong processor, a refused code) stops with the reason and what helps.
+  `PcRun` the process: it starts the runtime, sees it end, and starts it again after 2 s, 10 s, 30 s, 2 min and 10 min. One that
+  still ends within ten minutes of its start then stays off, and a notice says so; without a connection it goes on waiting. What only
+  the person can solve (no room, wrong processor, a refused code) stops at once with the reason and what helps.
 - The other end of the lines is `apps/desktop/src/runtime/remote/attended.ts`. The end of stdin means stop, so the runtime never
   outlives the app.
 - The processor is kept awake while the Linux is set up and while an agent works, not otherwise.

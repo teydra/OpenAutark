@@ -6,6 +6,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.net.ConnectivityManager;
@@ -21,12 +22,12 @@ import com.teydralab.autark.android.MainActivity;
 /**
  * Keeps the phone's PC running while Autark is not on the screen: a foreground service, because Android ends an app's child
  * processes soon after the app itself is no longer in front. It is there exactly as long as one PcRun is.
- * Owns: the notice with its Stop, the wake lock – held while the Linux is set up or an agent works, not all day –, and telling
- * the run about another network. Never: starts by itself (PhonePc does, from the open app), or is reachable for another app.
+ * Owns: the notice with its Stop, the one that stays when it stopped for good, the wake lock – held while the Linux is set up or an
+ * agent works, not all day –, and telling the run about another network. Never: starts by itself (PhonePc does, from the open app), or is reachable for another app.
  */
 public final class PhonePcService extends Service implements PcRun.Watcher {
     private static final String CHANNEL = "phonepc", STOP = "stop";
-    private static final int NOTICE = 7301;
+    private static final int NOTICE = 7301, FAILED = 7303;
 
     private PowerManager.WakeLock awake;
     private ConnectivityManager.NetworkCallback network;
@@ -62,6 +63,7 @@ public final class PhonePcService extends Service implements PcRun.Watcher {
             return START_NOT_STICKY;
         }
         said = null; // the notice above took the place of what stood there
+        forget(this);
         if (run != null && PhonePc.running()) { changed(PhonePc.last()); return START_NOT_STICKY; } // it runs already
         begin();
         return START_NOT_STICKY;
@@ -70,7 +72,12 @@ public final class PhonePcService extends Service implements PcRun.Watcher {
     /** One run; a run that was switched off and is still ending goes first (PhonePc's one thread). */
     private void begin() {
         Runnable[] mine = new Runnable[1];
-        mine[0] = () -> { if (run == mine[0]) { run = null; stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); } };
+        mine[0] = () -> {
+            if (run != mine[0]) return;
+            run = null;
+            if (PhonePc.last().state == PcRun.State.FAILED) getSystemService(NotificationManager.class).notify(FAILED, stopped());
+            stopForeground(STOP_FOREGROUND_REMOVE); stopSelf();
+        };
         run = mine[0];
         PhonePc.begin(this, this, run);
     }
@@ -95,11 +102,20 @@ public final class PhonePcService extends Service implements PcRun.Watcher {
         }
     }
 
+    /** The person switched it on and may not be looking at the app: that it stopped for good stays until they saw it. The row in Settings says why. */
+    private Notification stopped() {
+        return AppNotices.branded(new Notification.Builder(this, CHANNEL)).setContentTitle("This phone as a PC").setContentText("Stopped – Settings › Devices says why")
+            .setContentIntent(open()).setAutoCancel(true).build();
+    }
+    /** It starts again, or was switched off. */
+    static void forget(Context context) { context.getSystemService(NotificationManager.class).cancel(FAILED); }
+
+    private PendingIntent open() { return PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE); }
+
     private Notification notice(String text) {
-        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 0, new Intent(this, PhonePcService.class).setAction(STOP), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         return AppNotices.branded(new Notification.Builder(this, CHANNEL)).setContentTitle("This phone as a PC").setContentText(text)
-            .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
+            .setContentIntent(open()).setOngoing(true).setOnlyAlertOnce(true)
             .addAction(new Notification.Action.Builder(null, "Stop", stop).build()).build();
     }
 

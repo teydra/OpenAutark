@@ -81,6 +81,7 @@ public final class PhonePc {
     /** The person turned it off, here or in the notice. Everything stays, and the next on needs no code. */
     public static void off(Context context) {
         prefs(context).edit().putBoolean(ON, false).apply();
+        PhonePcService.forget(context);
         PcRun now;
         synchronized (PhonePc.class) { now = run; code = null; }
         if (now != null) now.stop(); else say(PcRun.Status.of(PcRun.State.OFF));
@@ -90,6 +91,7 @@ public final class PhonePc {
     public static void remove(Context context) {
         Context app = context.getApplicationContext();
         prefs(app).edit().putBoolean(ON, false).putBoolean(REMOVING, true).commit(); // an app that ends in the middle goes on with it at its next start
+        PhonePcService.forget(app);
         PcRun now;
         synchronized (PhonePc.class) { now = run; code = null; }
         if (now != null) now.leave();
