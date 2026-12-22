@@ -45,7 +45,7 @@ function rig(t: TestContext) {
     secrets: { redact: (text: string) => text.replaceAll('hunter2', '•••') },
     settings: { get: () => ({ preferences: { closeUnused: pc.closeUnused }, security: { mode: pc.mode } }) },
     decisions: { available: () => true, decide: async (request: { context: string }) => { pc.asked.push(request.context); return pc.answer; } },
-    paths: { logs: path.join(dir, 'logs'), temp: path.join(dir, 'tmp') }, clock: { now: () => Date.UTC(2026, 11, 19, 12) }, log: { info: () => undefined, warn: () => undefined },
+    paths: { logs: path.join(dir, 'logs'), temp: path.join(dir, 'tmp'), data: path.join(dir, 'data') }, clock: { now: () => Date.UTC(2026, 11, 19, 12) }, log: { info: () => undefined, warn: () => undefined },
   } as unknown as RuntimeServices;
   const ctx = { agent: { id: 'ag_1', name: 'Mira' }, services: s, status: () => undefined, signal: new AbortController().signal } as unknown as ToolContext;
   const tool = memoryTool(computer);
