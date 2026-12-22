@@ -7,8 +7,7 @@
 // the same chat only; the person's reply to an agent's line addresses that agent when they @mention nobody. A chat
 // carries no model choice; the default 1:1 never takes a title from its first line; a 1:1 stays two. A deleted chat
 // puts its sub-chats back on top. A silent line leaves last_message_at/updated_at alone; an agent's quiet text that
-// @mentions a person is a normal line. send()'s runtime-only `deliver: false` stores and announces without delivering; a
-// silent one then stays silent.
+// @mentions a person is a normal line. send()'s runtime-only `deliver: false` only stores and announces; a silent one stays silent.
 // A send's clientId names the message: the same id again returns the stored line when chat and author match, any
 // other match is a conflict. An agent's read cursor that moves also announces 'sync.seen' – the ticks of a phone read
 // "the agent had the line in a model call" from sync.receipts, not from the summary.
