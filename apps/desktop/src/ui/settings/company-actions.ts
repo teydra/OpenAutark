@@ -65,11 +65,11 @@ export function deleteQuestion(entry: CompanyEntry): DeleteQuestion {
   return { title: `Delete ${entry.label}?`, body, choices: [{ value: 'here', label: 'Only this device', hint: here }, { value: 'all', label: 'All my devices', hint: all }] };
 }
 
-/** What "Delete…" asks in the phone app's company list (its Forget for this phone, or the leave a PC of it carries out). */
-export function phoneDeleteQuestion(name: string): DeleteQuestion {
+/** What "Delete…" asks in the phone app's company list (its Forget for this phone, or the leave a PC of it carries out). `pc`: this phone may be a PC of it. */
+export function phoneDeleteQuestion(name: string, pc = false): DeleteQuestion {
   return {
     title: `Delete ${name}?`,
-    body: 'Its pairing, unsent messages and drafts on this phone go.',
+    body: `Its pairing, unsent messages and drafts on this phone go.${pc ? ' If this phone is a PC of it, its Linux and every file agents kept there go too.' : ''}`,
     choices: [
       { value: 'here', label: 'Only this phone', hint: 'Your PCs keep it, and this phone is taken off its devices' },
       { value: 'all', label: 'All my devices', hint: allSentences(undefined, true) },

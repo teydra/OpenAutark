@@ -1,0 +1,135 @@
+package com.teydralab.autark.android.phonepc;
+
+import android.annotation.SuppressLint;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.PowerManager;
+import android.util.Log;
+import com.teydralab.autark.android.AppNotices;
+import com.teydralab.autark.android.MainActivity;
+
+/**
+ * Keeps the phone's PC running while Autark is not on the screen: a foreground service, because Android ends an app's child
+ * processes soon after the app itself is no longer in front. It is there exactly as long as one PcRun is.
+ * Owns: the notice with its Stop, the one that stays when it stopped for good, the wake lock – held while the Linux is set up or an
+ * agent works, not all day –, and telling the run about another network. Never: starts by itself (PhonePc does, from the open app), or is reachable for another app.
+ */
+public final class PhonePcService extends Service implements PcRun.Watcher {
+    private static final String CHANNEL = "phonepc", STOP = "stop";
+    private static final int NOTICE = 7301, FAILED = 7303;
+
+    private PowerManager.WakeLock awake;
+    private ConnectivityManager.NetworkCallback network;
+    private Runnable run;
+    private volatile String said;
+
+    @Override public void onCreate() {
+        super.onCreate();
+        getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL, "This phone as a PC", NotificationManager.IMPORTANCE_LOW));
+        awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "autark:phonepc");
+        awake.setReferenceCounted(false);
+        network = new ConnectivityManager.NetworkCallback() {
+            private Network on; private String names;
+            @Override public void onLinkPropertiesChanged(Network now, LinkProperties links) {
+                String asked = links.getDnsServers().toString();
+                if (now.equals(on) && asked.equals(names)) return; // called for every small change of the same network
+                on = now; names = asked;
+                PhonePc.network();
+            }
+            @Override public void onLost(Network gone) { on = null; }
+        };
+        getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(network);
+    }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && STOP.equals(intent.getAction())) { PhonePc.off(this); if (run == null) stopSelf(); return START_NOT_STICKY; }
+        try {
+            if (Build.VERSION.SDK_INT >= 34) startForeground(NOTICE, notice("Starting"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            else startForeground(NOTICE, notice("Starting"));
+        } catch (RuntimeException refused) { // no longer on the screen: the app starts it when it is open again
+            Log.w("PhonePc", "Android refused the service", refused);
+            if (run == null) stopSelf();
+            return START_NOT_STICKY;
+        }
+        said = null; // the notice above took the place of what stood there
+        forget(this);
+        if (run != null && PhonePc.running()) { changed(PhonePc.last()); return START_NOT_STICKY; } // it runs already
+        begin();
+        return START_NOT_STICKY;
+    }
+
+    /** One run; a run that was switched off and is still ending goes first (PhonePc's one thread). */
+    private void begin() {
+        Runnable[] mine = new Runnable[1];
+        mine[0] = () -> {
+            if (run != mine[0]) return;
+            run = null;
+            if (PhonePc.last().state == PcRun.State.FAILED) getSystemService(NotificationManager.class).notify(FAILED, stopped());
+            stopForeground(STOP_FOREGROUND_REMOVE); stopSelf();
+        };
+        run = mine[0];
+        PhonePc.begin(this, this, run);
+    }
+
+    @Override public void changed(PcRun.Status status) {
+        PhonePc.say(status);
+        String text = words(status);
+        if (text == null || text.equals(said)) return;
+        said = text;
+        getSystemService(NotificationManager.class).notify(NOTICE, notice(text));
+    }
+
+    /** Null: the notice goes, or stays as it is. */
+    private static String words(PcRun.Status status) {
+        switch (status.state) {
+            case SETUP: return "Setting up its Linux" + (status.total > 0 ? " – " + PhonePc.percent(status) + " %" : "");
+            case STARTING: return "Starting";
+            case JOINING: return "Joining your company";
+            case ON: return "On – agents can work here";
+            case AGAIN: return status.why == PcRun.Why.OFFLINE ? "Waiting for a connection" : "Stopped – starting again shortly";
+            default: return null;
+        }
+    }
+
+    /** The person switched it on and may not be looking at the app: that it stopped for good stays until they saw it. The row in Settings says why. */
+    private Notification stopped() {
+        return AppNotices.branded(new Notification.Builder(this, CHANNEL)).setContentTitle("This phone as a PC").setContentText("Stopped – Settings › Devices says why")
+            .setContentIntent(open()).setAutoCancel(true).build();
+    }
+    /** It starts again, or was switched off. */
+    static void forget(Context context) { context.getSystemService(NotificationManager.class).cancel(FAILED); }
+
+    private PendingIntent open() { return PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE); }
+
+    private Notification notice(String text) {
+        PendingIntent stop = PendingIntent.getService(this, 0, new Intent(this, PhonePcService.class).setAction(STOP), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return AppNotices.branded(new Notification.Builder(this, CHANNEL)).setContentTitle("This phone as a PC").setContentText(text)
+            .setContentIntent(open()).setOngoing(true).setOnlyAlertOnce(true)
+            .addAction(new Notification.Action.Builder(null, "Stop", stop).build()).build();
+    }
+
+    /** No end of its own: an agent may work for hours, and the run lets go when none does, when the runtime ends and at Stop. */
+    @SuppressLint("WakelockTimeout")
+    @Override public void awake(boolean on) { if (on) awake.acquire(); else if (awake.isHeld()) awake.release(); }
+    @Override public void joined() { PhonePc.joined(this); }
+    @Override public void log(String line, Throwable why) { Log.w("PhonePc", line, why); }
+
+    @Override public void onDestroy() {
+        getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network);
+        if (run != null) PhonePc.pause(); // Android ends the service, not the person: the switch stays on
+        if (awake.isHeld()) awake.release();
+        super.onDestroy();
+    }
+    @Override public IBinder onBind(Intent intent) { return null; }
+}

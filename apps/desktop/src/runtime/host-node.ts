@@ -79,6 +79,10 @@ export interface NodeHostOptions {
   start?: 'join';
   /** 2.1.87: the power signal (cli.ts keeps it to pass SIGUSR2 on); default a clock watch of its own. */
   power?: PowerWatch;
+  /** 22.12.2026: whoever started this runtime keeps the device awake for it (cli.ts --attended); default nobody does. */
+  keepAwake?(reason: string): () => void;
+  /** 22.12.2026: this PC can never have a screen (cli.ts --phone). */
+  noScreen?: true;
 }
 
 export function createNodeHost(options: NodeHostOptions): Host {
@@ -110,7 +114,9 @@ export function createNodeHost(options: NodeHostOptions): Host {
     },
     onPower: (listener) => power.onPower(listener),
     idleSeconds: async () => 3600, // nobody sits at a headless runtime
-    keepAwake: () => () => {},
+    keepAwake: options.keepAwake ?? (() => () => {}),
+    ...(options.keepAwake ? { guestsKeepAwake: true as const } : {}),
+    ...(options.noScreen ? { noScreen: true as const } : {}),
     app: { version: options.version, packaged: false, resourcesDir: options.resourcesDir, dataDir: options.dataDir, executable: process.execPath, ...(options.start ? { start: options.start } : {}) },
   };
 }

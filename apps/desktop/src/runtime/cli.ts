@@ -14,23 +14,30 @@
 // Prints one JSON line {port, token} on stdout when ready: `token` is the person token (FX1 19.11.2026 – whoever started
 // this process is the person; it lives only in this process and on stdout, never in a file). <data>/runtime.json holds
 // the launch token instead, which `wf` and any shell read: owner scope without the person's own methods.
+// --attended (2.1.101, 22.12.2026): an app runs it and talks to it over stdin and stdout (remote/attended.ts, the Android app's
+// own PC): the join code comes in there, the end of stdin stops it, and stdout says no token. With it --name <name> (what this
+// PC is called until a person renames it) and --phone <device id> (the phone whose app this PC lives in).
 // Owns: argument parsing, the node host and signal handling. Never: runs the runtime without a data dir.
 
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { relayOverride } from '../shared/model/relay.ts';
 import { makeCloudBundle } from './cloud/bundle.ts';
 import { createNodeHost } from './host-node.ts';
 import { createPowerWatch } from './host-node-power.ts';
 import { createRuntime } from './main.ts';
+import { LEFT } from './devices/away.ts';
+import { defaultPcName } from './devices/identity.ts';
+import { attend, awakeHolds, tolerateHiddenInterfaces, type AttendedSay } from './remote/attended.ts';
 import { joinOnStart } from './remote/headless-join.ts';
 
 declare const __APP_VERSION__: string | undefined;
 
 type PeerMode = 'lan' | 'tailscale' | 'off';
 const PEER_MODES: readonly string[] = ['lan', 'tailscale', 'off'];
-const USAGE = 'usage: runtime-cli --data <dir> [--workspace <dir>] [--resources <dir>] [--ui <dir>] [--port <n>] [--peer lan|tailscale|off] [--relay <wss://…>|off] [--fake] [--log] [--join <code>]\n'
+const USAGE = 'usage: runtime-cli --data <dir> [--workspace <dir>] [--resources <dir>] [--ui <dir>] [--port <n>] [--peer lan|tailscale|off] [--relay <wss://…>|off] [--fake] [--log] [--join <code> | --attended [--name <name>] [--phone <device id>]]\n'
   + '       runtime-cli --cloud-bundle <dir> [--relay <wss://…>|off] [--join <code>]';
 
 function arg(name: string): string | undefined {
@@ -51,8 +58,9 @@ async function main(): Promise<void> {
   const bundleDir = arg('cloud-bundle');
   const peer = arg('peer');
   const join = joinCode();
+  const attended = process.argv.includes('--attended');
   const relay = relayOverride(arg('relay'), process.env.AUTARK_RELAY);
-  if ((!dataDir && !bundleDir) || (process.argv.includes('--peer') && !PEER_MODES.includes(peer ?? '')) || (process.argv.includes('--join') && !join)
+  if ((!dataDir && !bundleDir) || (process.argv.includes('--peer') && !PEER_MODES.includes(peer ?? '')) || (process.argv.includes('--join') && !join) || (attended && !!join)
     || relay === null || (process.argv.includes('--relay') && !arg('relay'))) {
     console.error(USAGE);
     process.exit(2);
@@ -77,7 +85,17 @@ async function main(): Promise<void> {
   if (process.platform !== 'win32') {
     process.on('SIGUSR2', () => { console.error('[power] SIGUSR2: reconnecting now'); power.resume(); });
   }
-  const host = createNodeHost({ dataDir: path.resolve(dataDir), resourcesDir, version, power, onNotify: (input) => console.error(`[notify] ${input.title}: ${input.body}`), ...(join ? { start: 'join' as const } : {}) });
+  const say = (message: AttendedSay) => { process.stdout.write(`${JSON.stringify(message)}\n`); };
+  if (attended) {
+    tolerateHiddenInterfaces();
+    console.log = console.info = console.debug = console.error; // stdout is the wire to the app: a library's debug line has no place in it
+    process.stdout.on('error', () => undefined); // the app is gone; the end of stdin stops this runtime in order
+  }
+  const phone = attended ? arg('phone')?.trim() : undefined;
+  const host = createNodeHost({
+    dataDir: path.resolve(dataDir), resourcesDir, version, power, onNotify: (input) => console.error(`[notify] ${input.title}: ${input.body}`),
+    ...(join || attended ? { start: 'join' as const } : {}), ...(attended ? { keepAwake: awakeHolds((awake) => say({ awake })) } : {}), ...(phone ? { noScreen: true as const } : {}),
+  });
   const runtime = await createRuntime({
     host, dataDir: path.resolve(dataDir), resourcesDir, staticDir, launchToken: token, personToken, version,
     workspaceDir: workspace ? path.resolve(workspace) : undefined,
@@ -85,17 +103,34 @@ async function main(): Promise<void> {
     peer: peer as PeerMode | undefined, consoleLog: process.argv.includes('--log'),
     ...(relay !== undefined ? { relay } : {}),
   });
-  process.stdout.write(`${JSON.stringify({ port: runtime.port, token: personToken })}\n`);
+  if (!attended) process.stdout.write(`${JSON.stringify({ port: runtime.port, token: personToken })}\n`);
   const stop = () => { void runtime.shutdown('signal').finally(() => process.exit(0)); };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
-  if (join) {
-    // A failed join leaves the runtime running (its line says why): a new code needs a new start of it.
-    await joinOnStart({
-      remote: runtime.network.extras.remote, line: (text) => console.error(text), now: () => Date.now(),
-      sleep: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
-    }, join);
-  }
+  const { remote } = runtime.network.extras;
+  const joinWith = (code: string, line: (text: string) => void) => joinOnStart({
+    remote, line, now: () => Date.now(), sleep: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
+  }, code);
+  // A failed join leaves the runtime running (its line says why): a new code needs a new start of it.
+  if (join) await joinWith(join, (text) => console.error(text));
+  if (!attended) return;
+  const { mesh } = runtime.core;
+  const self = mesh.self();
+  const name = arg('name')?.trim().slice(0, 60);
+  if (phone) mesh.updateSelf({ caps: { onPhone: phone } });
+  if (name && self.name === defaultPcName()) mesh.rename(self.id, name); // a person's own name for it stays
+  await remote.keyReady?.().catch(() => false); // a joined runtime's key, before its Company ID is read
+  const company = remote.ids().companyId ?? null;
+  // Awake only while agents work (day/keep-awake.ts): "awake all day on mains" is a PC's default, and the runtime cannot see
+  // here that the phone runs on battery. Before the join, so a person's later choice stands.
+  if (!company) runtime.services.settings.update({ preferences: { keepPcAwake: false } });
+  say({ ready: true, port: runtime.port });
+  say({ company });
+  await attend({
+    lines: createInterface({ input: process.stdin }), say, join: joinWith, leave: () => mesh.bye(LEFT), reconnect: () => power.resume(), log: (text) => console.error(text),
+  });
+  await mesh.bye('quit').catch(() => undefined); // switched off: the other devices know why it is away
+  stop();
 }
 
 main().catch((error) => {

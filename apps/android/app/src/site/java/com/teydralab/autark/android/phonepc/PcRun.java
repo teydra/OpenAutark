@@ -1,0 +1,263 @@
+package com.teydralab.autark.android.phonepc;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * One switched-on phone PC, from its Linux to its end: sets the Linux up, starts Autark's runtime in it, hands it the join code,
+ * sees when it ends and starts it again after a growing pause, and gives up when that does not help. run() is the whole of it, on
+ * a thread of its own; every other method may be called from any thread and returns at once.
+ * The other end of the lines is apps/desktop src/runtime/remote/attended.ts.
+ * Owns: the states the switch and the notice show, the one process, its stdin and stdout. Never: knows Android (PhonePcService
+ * does), or puts the join code anywhere but into that process's stdin – no file, no state, no log, no argument, because an
+ * agent's shell in there can read the arguments and the environment of every process beside it.
+ */
+final class PcRun {
+    /** AGAIN: it ended or could not begin, and starts by itself after a pause. FAILED: only the person can go on. */
+    enum State { OFF, SETUP, STARTING, JOINING, ON, AGAIN, FAILED }
+
+    /** LinuxFailure's reasons, and: CODE no code that still works, JOIN the company said no, ENDED the runtime stopped. */
+    enum Why { NONE, OFFLINE, DOWNLOAD, SPACE, PROCESSOR, PACKAGES, CODE, JOIN, ENDED, OTHER }
+
+    /** What this needs of the phone's Linux; a test plays it. */
+    interface Machine {
+        void prepare(LinuxHome.Progress progress) throws LinuxFailure, InterruptedException;
+        Process start() throws IOException;
+        void stop(Process process);
+        /** The phone is in another network: the Linux asks its name servers from now on. */
+        void newNames() throws IOException;
+    }
+
+    interface Watcher {
+        void changed(Status status);
+        /** The Linux is set up or an agent works (true), or neither: the processor may sleep then. */
+        void awake(boolean on);
+        /** The runtime is in a company, so it needs no code any more. */
+        void joined();
+        void log(String line, Throwable why);
+    }
+
+    /** What the switch shows. `detail` is the runtime's own reason for a refused join; `done` and `total` count bytes. */
+    static final class Status {
+        final State state; final Why why; final LinuxHome.Step step; final long done, total, needed, free, pause; final String detail;
+        Status(State state, Why why, LinuxHome.Step step, long done, long total, long needed, long free, long pause, String detail) {
+            this.state = state; this.why = why; this.step = step; this.done = done; this.total = total; this.needed = needed; this.free = free; this.pause = pause; this.detail = detail;
+        }
+        static Status of(State state) { return new Status(state, Why.NONE, null, 0, 0, 0, 0, 0, null); }
+        @Override public String toString() { return state + (why == Why.NONE ? "" : " " + why) + (step == null ? "" : " " + step) + (detail == null ? "" : " (" + detail + ")"); }
+    }
+
+    /** Why a round ended. `last`: another round would end the same way. */
+    private static final class End {
+        final Why why; final boolean last; final long needed, free; final String detail;
+        End(Why why, boolean last, long needed, long free, String detail) { this.why = why; this.last = last; this.needed = needed; this.free = free; this.detail = detail; }
+    }
+
+    /** A runtime that ended is back within seconds; one that ends each time gets each of these pauses once, then it is FAILED. */
+    static final long[] PAUSES = { 2_000, 10_000, 30_000, 120_000, 600_000 };
+    /** Ran this long: the next end counts as the first again. */
+    static final long STEADY = 10 * 60_000L;
+    /** The runtime saves and closes on the end of its stdin; past this it is ended. */
+    static final long GRACE = 10_000, GOODBYE = 6_000;
+
+    // One flat object per line, written by our own runtime: two patterns do, and org.json is not on a computer's class path.
+    private static final Pattern WORD = Pattern.compile("\"(company|join|why)\"\\s*:\\s*(?:\"((?:[^\"\\\\]|\\\\.)*)\"|null)");
+    private static final Pattern FLAG = Pattern.compile("\"(ready|left|awake)\"\\s*:\\s*(true|false)");
+
+    private final Machine machine;
+    private final Watcher watcher;
+    private final long[] pauses;
+    private final CountDownLatch left = new CountDownLatch(1);
+    private Status status = Status.of(State.STARTING);
+    private String code;
+    private Process process;
+    private Thread thread;
+    private boolean ending;
+    private boolean online = true;
+    private boolean settingUp, working, awake; // run()'s thread only
+
+    /** What shared/company/invite.ts makes; anything else would only be a line of its own in the runtime's stdin. */
+    private static final Pattern CODE = Pattern.compile("AJ1-\\d{9}-[A-Za-z0-9_-]{43}");
+
+    /** `code`: the one-time join code, or null when this phone's PC is in its company already. */
+    PcRun(Machine machine, Watcher watcher, String code) { this(machine, watcher, code, PAUSES); }
+    PcRun(Machine machine, Watcher watcher, String code, long[] pauses) { this.machine = machine; this.watcher = watcher; this.code = code != null && CODE.matcher(code).matches() ? code : null; this.pauses = pauses; }
+
+    synchronized Status status() { return status; }
+    /** Switched off or left: what runs of it is on its way out. */
+    synchronized boolean ends() { return ending; }
+
+    void run() {
+        synchronized (this) { if (ending) { say(Status.of(State.OFF)); return; } thread = Thread.currentThread(); }
+        int tries = 0, failures = 0;
+        try {
+            while (true) {
+                long began = System.nanoTime();
+                End end = round();
+                hold(false, false); // no pause keeps the phone awake, a setup's that failed neither
+                if (ends()) break;
+                if (System.nanoTime() - began > STEADY * 1_000_000L) tries = failures = 0;
+                // Starting it for good would cost battery and, with an agent at work, the model's money each time. A missing network is no failure of its own.
+                boolean gaveUp = end.why != Why.OFFLINE && failures++ >= pauses.length;
+                if (end.last || gaveUp) { say(new Status(State.FAILED, end.why, null, 0, 0, end.needed, end.free, 0, end.detail)); return; }
+                long pause = pauses[Math.min(tries++, pauses.length - 1)];
+                if (end.why == Why.OFFLINE) synchronized (this) { online = false; } // before it is said: a network that comes right then ends the pause
+                say(new Status(State.AGAIN, end.why, null, 0, 0, 0, 0, pause, end.detail));
+                pause(pause, end.why == Why.OFFLINE);
+                if (ends()) break;
+            }
+            say(Status.of(State.OFF));
+        } catch (InterruptedException e) {
+            say(Status.of(State.OFF)); // only stop() interrupts this thread
+        } finally {
+            hold(false, false);
+            synchronized (this) { thread = null; code = null; }
+        }
+    }
+
+    /** Set up what is missing, start, and stay until the runtime ends. */
+    private End round() throws InterruptedException {
+        try {
+            hold(true, false); // a download would stand still once the screen is off
+            say(Status.of(State.STARTING));
+            machine.prepare((step, done, total) -> say(new Status(State.SETUP, Why.NONE, step, done, total, 0, 0, 0, null)));
+            say(Status.of(State.STARTING));
+            return live(machine.start());
+        } catch (LinuxFailure e) {
+            watcher.log("the phone's Linux could not be set up", e);
+            // More room or another processor does not come by itself; a network and a server's file do.
+            boolean last = e.reason == LinuxFailure.Reason.SPACE || e.reason == LinuxFailure.Reason.PROCESSOR;
+            return new End(Why.valueOf(e.reason.name()), last, e.needed, e.free, null);
+        } catch (IOException e) {
+            watcher.log("the runtime could not be started", e);
+            return new End(Why.OTHER, false, 0, 0, null);
+        }
+    }
+
+    private End live(Process started) throws InterruptedException {
+        synchronized (this) { process = started; }
+        try {
+            if (ends()) return null;
+            End refused = null;
+            try (BufferedReader lines = new BufferedReader(new InputStreamReader(started.getInputStream(), StandardCharsets.UTF_8))) {
+                for (String line = lines.readLine(); line != null; line = lines.readLine()) {
+                    End now = heard(line);
+                    if (now != null) { refused = now; end(started, false); }
+                }
+            } catch (IOException e) { watcher.log("the runtime's output broke off", e); }
+            int exit = started.waitFor();
+            if (refused == null && !ends()) watcher.log("the runtime ended with " + exit, null);
+            return refused != null ? refused : new End(Why.ENDED, false, 0, 0, null);
+        } finally {
+            synchronized (this) { process = null; }
+            if (started.isAlive()) machine.stop(started);
+        }
+    }
+
+    /** One line of the runtime. An End means: this runtime is of no use, stop it. */
+    private End heard(String line) {
+        Matcher flag = FLAG.matcher(line);
+        if (flag.find()) {
+            if (flag.group(1).equals("awake")) hold(settingUp, flag.group(2).equals("true"));
+            else if (flag.group(1).equals("left")) left.countDown();
+            return null;
+        }
+        String company = null, join = null, why = null; boolean asked = false;
+        for (Matcher word = WORD.matcher(line); word.find();) {
+            String value = word.group(2) == null ? null : word.group(2).replaceAll("\\\\(.)", "$1");
+            switch (word.group(1)) {
+                case "company": asked = true; company = value; break;
+                case "join": join = value; break;
+                default: why = value;
+            }
+        }
+        if (asked && company == null) {
+            String now;
+            synchronized (this) { now = code; }
+            if (now == null) return new End(Why.CODE, true, 0, 0, null);
+            say(Status.of(State.JOINING));
+            tell("{\"join\":\"" + now + "\"}");
+            return null;
+        }
+        if ("failed".equals(join)) return new End(Why.JOIN, true, 0, 0, why);
+        if (asked || join != null) {
+            synchronized (this) { code = null; } // used up, and never needed again
+            hold(false, working);
+            watcher.joined();
+            say(Status.of(State.ON));
+        }
+        return null;
+    }
+
+    /** The switch goes off: the runtime saves and ends, everything stays where it is. */
+    void stop() { end(false); }
+
+    /** The phone leaves the company: the company's PCs hear a goodbye first and drop this device. */
+    void leave() { end(true); }
+
+    private void end(boolean goodbye) {
+        Process now;
+        synchronized (this) {
+            if (ending) return;
+            ending = true;
+            now = process;
+            if (now == null && thread != null) thread.interrupt(); // in the setup or in a pause
+        }
+        if (now != null) end(now, goodbye);
+    }
+
+    private void end(Process now, boolean goodbye) {
+        Thread last = new Thread(() -> {
+            try {
+                if (goodbye) { tell("{\"leave\":true}"); left.await(GOODBYE, TimeUnit.MILLISECONDS); }
+                now.getOutputStream().close(); // the end of its stdin is what the runtime takes as "stop"
+                if (now.waitFor(GRACE, TimeUnit.MILLISECONDS)) return;
+            } catch (IOException e) { watcher.log("the runtime's input is closed already", e); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            machine.stop(now);
+        }, "phonepc-end");
+        last.setDaemon(true);
+        last.start();
+    }
+
+    /** The phone has a network, perhaps another one than before. */
+    void network() {
+        boolean lives;
+        synchronized (this) { online = true; lives = process != null; notifyAll(); }
+        if (!lives) return; // the setup reads the name servers itself
+        try { machine.newNames(); } catch (IOException e) { watcher.log("the new network's name servers could not be written", e); }
+        tell("{\"reconnect\":true}");
+    }
+
+    /** Waits, or for a network: whichever comes first. */
+    private synchronized void pause(long millis, boolean offline) throws InterruptedException {
+        long until = System.nanoTime() + millis * 1_000_000L;
+        for (long rest = millis; rest > 0 && !ending && !(offline && online); rest = (until - System.nanoTime()) / 1_000_000L) wait(rest);
+    }
+
+    private void tell(String line) {
+        Process now;
+        synchronized (this) { now = process; }
+        if (now == null) return;
+        OutputStream in = now.getOutputStream();
+        try { synchronized (in) { in.write((line + "\n").getBytes(StandardCharsets.UTF_8)); in.flush(); } }
+        catch (IOException e) { watcher.log("the runtime no longer reads", e); } // without the line: it may hold the code
+    }
+
+    private void say(Status next) { synchronized (this) { status = next; } watcher.changed(next); }
+
+    private void hold(boolean setup, boolean work) {
+        settingUp = setup;
+        working = work;
+        if (awake == (setup || work)) return;
+        awake = !awake;
+        watcher.awake(awake);
+    }
+}

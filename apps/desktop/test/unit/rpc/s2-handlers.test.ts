@@ -75,13 +75,9 @@ function setup() {
       save: async (input: Record<string, unknown>) => { calls.push(['secrets.save', input]); return { id: 'sec_2', label: input.label, kind: input.kind, createdAt: 2, value: input.value }; },
       remove: record('secrets.remove'),
     },
-    devices: {
-      list: () => [
-        { id: 'dev_phone0000001', kind: 'phone' },
-        { id: 'dev_laptop000001', kind: 'pc' },
-      ],
-    },
+    devices: { list: () => deviceRows },
   } as unknown as RuntimeServices;
+  const deviceRows: Array<Record<string, unknown>> = [{ id: 'dev_phone0000001', kind: 'phone' }, { id: 'dev_laptop000001', kind: 'pc' }];
   const companyKeys = new Map<string, string>(); // devices that are in the company by a key
   const extras = {
     catalogRefresh: recordAsync('extras.catalogRefresh', { models: 42, fetchedAt: 5 }),
@@ -117,7 +113,7 @@ function setup() {
     return entry.handler(params as never, ctx);
   }
   const named = (name: string) => calls.filter((entry) => entry[0] === name);
-  return { table, call, calls, named, db, services, data: data.dir, agent, profile, gate, companyKeys };
+  return { table, call, calls, named, db, services, data: data.dir, agent, profile, gate, companyKeys, deviceRows };
 }
 
 async function rejectsCode(promise: Promise<unknown>, code: string): Promise<void> {
@@ -268,6 +264,21 @@ test('devices: revoke routes phones to PWA revocation, PCs to the mesh, a device
   await rejectsCode(call('devices.revoke', { id: 'dev_unknown00001' }), 'not_found');
   await call('devices.rename', { id: 'dev_laptop000001', name: 'Studio' });
   assert.deepEqual(named('mesh.rename')[0], ['mesh.rename', 'dev_laptop000001', 'Studio']);
+});
+
+test('devices: removing a phone removes the PC inside its app too – of the same person only, and a claim removes nothing else', async () => {
+  const { call, named, deviceRows } = setup();
+  const row = (id: string, kind: 'pc' | 'phone', user: number, onPhone?: string, extra = {}) => ({ id, kind, name: id, user, status: 'offline', role: 'home', addresses: [], pairedAt: 1, caps: onPhone ? { onPhone } : {}, ...extra });
+  deviceRows.push(
+    row('dev_s23000000001', 'phone', 1), row('dev_inside000001', 'pc', 1, 'dev_s23000000001'),
+    row('dev_member000001', 'pc', 2, 'dev_s23000000001'), row('dev_gone00000001', 'pc', 1, 'dev_s23000000001', { status: 'revoked' }),
+  );
+  await call('devices.revoke', { id: 'dev_inside000001' });
+  assert.deepEqual(named('mesh.revoke'), [['mesh.revoke', 'dev_inside000001']], 'the PC alone: the phone stays');
+  assert.equal(named('pwa.revoke').length, 0);
+  await call('devices.revoke', { id: 'dev_s23000000001' });
+  assert.deepEqual(named('mesh.revoke').slice(1), [['mesh.revoke', 'dev_inside000001']], "a member's PC that claims to be inside this phone and a removed one are left alone");
+  assert.deepEqual(named('pwa.revoke'), [['pwa.revoke', 'dev_s23000000001']]);
 });
 
 test('pwa: pushSubscribe binds the caller scope, enable validates', async () => {
