@@ -214,7 +214,8 @@ export function choose(services: RuntimeServices, request: RouteRequest): Choice
   }
 
   const own = request.best ? undefined : request.model ?? policy.pin;
-  const named = own ?? (request.best || isProviderChoice(settings.work) ? undefined : chosenFor(settings, 'work'));
+  const choice = own ?? (request.best || isProviderChoice(settings.work) ? undefined : chosenFor(settings, 'work'));
+  const named = s.catalog.list().some((model) => model.id === choice && model.functions?.length) ? undefined : choice; // a speech or image model is no choice for a turn
   const wanted = find(named);
   if (live && !named && !stoodIn(s, request.agent.id, live)) { // nothing chosen: the live session's model, on whichever account runs it
     const [seat] = seatsOf(chat.filter((model) => allowed(model) && modelKey(model) === modelKey(live)), live);
