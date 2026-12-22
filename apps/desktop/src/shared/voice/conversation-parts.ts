@@ -196,6 +196,7 @@ export function speakable(markdown: string, max = 4000): string {
     .replace(/^[ \t]*(?:>[ \t]*)+/gm, '') // a quote's marker; a > inside a line is the person's comparison
     .replace(/^[ \t]*[-+•*][ \t]+/gm, '')
     .replace(/^[ \t]*\[[ xX]\][ \t]+/gm, '') // a task list's box
+    .replace(/[`*_~]+(?=[.,;:!?](?:\s|$))/g, '') // **Done**, reads "Done,"
     .replace(/[`*_#|~]+/g, ' ')
     .replace(/([^\s.!?:;,])[ \t]*\n\s*(?=\S)/g, '$1. ')
     .replace(/\s+/g, ' ')

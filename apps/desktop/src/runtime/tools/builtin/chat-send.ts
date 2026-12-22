@@ -23,7 +23,8 @@ import { callRunning } from '../../calls/call-log.ts';
 import { defineTool, internal } from './util.ts';
 
 const MAX_TARGETS = 10;
-const HELD_NEXT = 'Read them; send again with force: true if your line still adds something.';
+/** What a held line's result tells next (media.speak's voice message holds alike). */
+export const HELD_NEXT = 'Read them; send again with force: true if your line still adds something.';
 
 /** Beta: what chat.send says of itself while the chat runs as a tool call (calm, positive – CEO 20.12.2026). */
 const CHAT_TOOL_TEXT = 'Autark\'s own company chat: posts my message into chats and task threads here, to the people and colleagues of this company – nothing leaves the company through it. It is how my words reach anyone; what I write outside tool calls stays in my run log. It answers with each message\'s number. In a chat with a person where others wrote since I last looked, it posts nothing and answers held: true with their lines, so that I read them first. When a send is my last step, done: true ends my turn with it.';
@@ -50,7 +51,7 @@ function targetsOf(to: SendArgs['to'], fallback: string | undefined): string[] |
 }
 
 /** The lines others wrote in a chat with a person since I last saw it; none in an agent-only room or when it cannot be read. */
-function unseenLines(ctx: ToolContext, conversationId: string): NewLine[] {
+export function unseenLines(ctx: ToolContext, conversationId: string): NewLine[] {
   try {
     if (!withPerson(ctx.services, conversationId)) return [];
     const seen = seenOf(ctx.runId)?.(conversationId)
