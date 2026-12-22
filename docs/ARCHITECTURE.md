@@ -889,7 +889,9 @@ rewords every scheduled message – an agent's too, still posted under its name 
   `instructions` say who the colleague is and for whom, and the first piece of work is a task. Nothing
   enforces any of it in Trust AI mode; Secure mode closes money for good (§7.6). The CAPTCHA line the owner wanted ("ich
   bin kein Roboter") is the security topic text `captcha` (`<data>/security/<mode>/captcha.md`, §7.6; until 19.11.2026
-  the default of `profile.forEveryAgent`): the shipped texts say Autark's browser first, the person's own Chrome where
+  the default of `profile.forEveryAgent`; since 22.12.2026 its default differs by mode – Trust AI, and so Full Autark, passes
+  a check the way a person would and goes on, Secure leaves it – and "# How I work" no longer speaks of it, so a company's
+  own text is the only one an agent reads about it): the shipped texts say Autark's browser first, the person's own Chrome where
   it falls short, and `feedback.report` to tell the makers what it lacked.
 * **Editing**: any agent may update any agent, itself included (`agents.update`: role, instructions, mode, model pin,
   manager – a hand-over –, space, avatar, voice, home project, home device). `instructions` without "# How I work"

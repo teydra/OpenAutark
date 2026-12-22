@@ -95,9 +95,9 @@
    "minApp": "0.3.69"
   },
   "prompts/work-undo.md": {
-   "v": 5,
-   "sha256": "a957baa5abd908547a9903e225c3559149ca67293c5b1f6e7f1ab4b7334c0b98",
-   "minApp": "0.3.70"
+   "v": 7,
+   "sha256": "521ec3bfc8f0ea64a6b3d626d665b81e5e651c2e71be0e970f382b2a3943315a",
+   "minApp": "0.3.75"
   },
   "prompts/work.md": {
    "v": 1,
@@ -155,8 +155,8 @@
    ]
   },
   "security/trust/captcha.md": {
-   "v": 1,
-   "sha256": "2ea20f654a3560c93581fe5d147c83f8f14f66194d2858aa25d5cc1eab2dd981",
+   "v": 2,
+   "sha256": "a3dbf09c77ebe27682aaa07c6b2fe8e2c2af72cf7e940a07466768d2ee42ae2c",
    "minApp": "0.3.74"
   },
   "security/trust/computer.md": {

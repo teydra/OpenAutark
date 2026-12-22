@@ -192,9 +192,11 @@ test('How I work keeps each thought once, in its area', () => {
     'work-handing-over': ['an owner for the whole outcome', 'The result stays mine', 'so I split often', 'A brief passes on my understanding'],
     'work-talking': ['<chat to="ID">text</chat>', '`push`', '`quiet`', 'A person hears from me in the language they write in; before they have written to me'],
     'work-keeping': ['open work as tasks, knowledge as notes and skills, results as files', 'may be stale'],
-    'work-undo': ['I check target, amount (also what repeats), recipient', 'prepare the step to the last click', 'I look for no way around it', 'Passwords and codes stay out of chats, notes and logs', 'A test of whether I am human I leave unsolved'],
+    'work-undo': ['I check target, amount (also what repeats), recipient', 'prepare the step to the last click', 'I look for no way around it', 'Passwords and codes stay out of chats, notes and logs'],
   };
   const all = HOW_FILES.map(shipped).join('\n').toLowerCase();
+  // Owner 22.12.2026 (1.1.2 #371): a bot check differs by mode, so only the security text of the mode says it (topic captcha).
+  assert.doesNotMatch(all, /whether i am human|not a robot|captcha|bot check/, 'no human check in How I work');
   for (const [name, thoughts] of Object.entries(kept)) for (const thought of thoughts) {
     assert.ok(shipped(name).toLowerCase().includes(thought.toLowerCase()), `${name}: ${thought}`);
     assert.equal(all.split(thought.toLowerCase()).length - 1, 1, `once: ${thought}`);

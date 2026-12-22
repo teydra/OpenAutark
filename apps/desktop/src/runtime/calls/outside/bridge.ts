@@ -51,7 +51,7 @@ export function bridgeText(service: string, phase: MeetingPhase, words?: string,
     case 'in': return `This call is in the ${service} meeting now: both sides hear each other.`;
     case 'signin': return `${no} It lets only signed-in accounts in; the host there can allow guests.${said}`;
     case 'passcode': return `${no} It asks for a passcode: the meeting link in the settings needs to carry it.${said}`;
-    case 'robot': return `${no} It checks whether a person is joining, and Autark does not answer such a check.${said}`;
+    case 'robot': return `${no} It checks whether a person is joining, and Autark's meeting seat cannot pass such a check.${said}`;
     case 'refused': return why ? `${no}${said}` : `${no} It did not let Autark in.${said}`;
     case 'ended': return why ? `${no} The connection was lost.${said}` : `The ${service} meeting is over for this call.${said}`;
   }
