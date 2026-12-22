@@ -222,7 +222,7 @@ test('the icon says what a click does, that the bubble is out already, or why it
   assert.match(handle.attributes.title!, /^Click to show/);
   main({ available: true, out: false, why: 'other' });
   assert.equal(handle.attributes.title, page.BUBBLE_WHY.other);
-  assert.deepEqual(page.toasts.map((toast: { body: string }) => toast.body), [page.BUBBLE_WHY.other]);
+  assert.deepEqual(Array.from(page.toasts, (toast: { body: string }) => toast.body), [page.BUBBLE_WHY.other]);
   main({ available: true, out: false, why: 'other' });
   assert.equal(page.toasts.length, 1, 'once for each click');
   fire(handle, 'pointerdown', { x: 34, y: 24 });
