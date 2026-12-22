@@ -11,8 +11,9 @@
 // Two IPv4-only networks behind carrier NAT still go through the tunnel: punching that needs ICE, which the phone app
 // left on purpose (WebRTC removed 02.12.2026). Everything here is best effort; one info line per changed result,
 // never with an address in it.
-// Owns: asking the router to let inbound TCP to the peer port through for this PC's own global IPv6 addresses.
-// Never: opens another port, another host's pinhole, or changes this PC's own firewall.
+// 22.12.2026: the meeting relay on a company PC (runtime/calls/relay) opens its port the same way while a meeting needs it, UDP and TCP.
+// Owns: asking the router to let inbound packets to one port through for this PC's own global IPv6 addresses.
+// Never: opens a port but the peer listener's and the meeting relay's, another host's pinhole, or changes this PC's own firewall.
 
 import { createSocket, type Socket } from 'node:dgram';
 import { randomBytes } from 'node:crypto';
@@ -33,8 +34,12 @@ export interface PinholeDeps {
   fetch?: typeof globalThis.fetch;
   /** Lease asked for, seconds (default 3600). */
   lease?: number;
+  /** What passes (default TCP). */
+  protocol?: 'TCP' | 'UDP';
 }
 
+/** Their numbers in PCP and UPnP. */
+const PROTOCOL = { TCP: 6, UDP: 17 } as const;
 const FIREWALL = /urn:schemas-upnp-org:service:WANIPv6FirewallControl:\d/;
 
 /** The 16 bytes of an IPv6 address in text (a %scope dropped). */
@@ -50,11 +55,11 @@ export function ip6Bytes(ip: string): Buffer {
   return out;
 }
 
-/** A PCP MAP request for inbound TCP to `port` at `client` (lifetime 0 removes it); the outside port asked is the same. */
-export function pcpRequest(client: string, port: number, lifetime: number, nonce: Buffer): Buffer {
+/** A PCP MAP request for inbound packets to `port` at `client` (lifetime 0 removes it); the outside port asked is the same. */
+export function pcpRequest(client: string, port: number, lifetime: number, nonce: Buffer, protocol: 'TCP' | 'UDP' = 'TCP'): Buffer {
   const out = Buffer.alloc(60);
   out[0] = 2; out[1] = 1; out.writeUInt32BE(lifetime, 4); ip6Bytes(client).copy(out, 8);
-  nonce.copy(out, 24); out[36] = 6; out.writeUInt16BE(port, 40); out.writeUInt16BE(port, 42);
+  nonce.copy(out, 24); out[36] = PROTOCOL[protocol]; out.writeUInt16BE(port, 40); out.writeUInt16BE(port, 42);
   return out;
 }
 
@@ -123,7 +128,7 @@ export class Pinhole {
           try { socket.bind(0, address, () => resolve(true)); } catch { resolve(false); }
         });
         if (!bound) { results.push('pcp: cannot send from the address'); return undefined; }
-        const answer = await ask(socket, gateway, PMP_PORT, pcpRequest(address, port, lease, nonce), (data) => pcpAnswer(data, nonce)) as ReturnType<typeof pcpAnswer>;
+        const answer = await ask(socket, gateway, PMP_PORT, pcpRequest(address, port, lease, nonce, this.deps.protocol), (data) => pcpAnswer(data, nonce)) as ReturnType<typeof pcpAnswer>;
         if (!answer) { results.push('pcp: no answer'); continue; }
         if ('refused' in answer) { results.push(`pcp: refused ${answer.refused}`); continue; }
         results.push('pcp: open');
@@ -131,7 +136,7 @@ export class Pinhole {
         const remove = async () => {
           this.nonces.delete(address);
           const s = this.socket('udp6');
-          try { await new Promise<void>((resolve) => { try { s.bind(0, address, () => resolve()); } catch { resolve(); } }); await ask(s, gateway, PMP_PORT, pcpRequest(address, port, 0, nonce), (data) => pcpAnswer(data, nonce)); } finally { s.close(); }
+          try { await new Promise<void>((resolve) => { try { s.bind(0, address, () => resolve()); } catch { resolve(); } }); await ask(s, gateway, PMP_PORT, pcpRequest(address, port, 0, nonce, this.deps.protocol), (data) => pcpAnswer(data, nonce)); } finally { s.close(); }
         };
         return { via: 'pcp', lease: answer.lifetime || lease, remove };
       } finally { socket.close(); }
@@ -169,7 +174,7 @@ export class Pinhole {
     const known = this.ids.get(address);
     const renewed = known && await soap(fetcher, service.control, service.type, 'UpdatePinhole', { UniqueID: known, NewLeaseTime: lease });
     const id = renewed ? known : /<UniqueID>\s*(\d+)\s*</i.exec(await soap(fetcher, service.control, service.type, 'AddPinhole', {
-      RemoteHost: '', RemotePort: 0, InternalClient: address, InternalPort: port, Protocol: 6, LeaseTime: lease,
+      RemoteHost: '', RemotePort: 0, InternalClient: address, InternalPort: port, Protocol: PROTOCOL[this.deps.protocol ?? 'TCP'], LeaseTime: lease,
     }) ?? '')?.[1];
     if (!id) { this.ids.delete(address); results.push('upnp: refused'); return undefined; }
     results.push('upnp: open');

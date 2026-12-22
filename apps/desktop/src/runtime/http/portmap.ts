@@ -9,8 +9,10 @@
 // The router is the system's default gateway (http/gateway.ts, 08.12.2026); the first-host guess only when that is
 // unreadable. Each step of a try says its why in one info line ('port mapping step'), never with an address in it;
 // a try that ends like the one before (a lease renewal, a retry) is only counted, so the log shows changes.
-// Owns: finding the router, mapping, renewing and removing one TCP port, and the public base URL it gives.
-// Never: opens any port but the peer listener's, changes firewall rules (the router's IPv6 pinhole: http/pinhole.ts),
+// 22.12.2026: the meeting relay on a company PC (runtime/calls/relay) maps its port the same way while a meeting needs it, for
+// UDP and TCP; its lease is short, so that a PC that loses its power leaves no open port behind.
+// Owns: finding the router, mapping, renewing and removing one port, and the public base URL it gives.
+// Never: opens any port but the peer listener's and the meeting relay's, asks for a mapping without an end, changes firewall rules (the router's IPv6 pinhole: http/pinhole.ts),
 // or polls (one renewal timer per mapping).
 
 import { createSocket, type Socket } from 'node:dgram';
@@ -33,6 +35,12 @@ export interface PortMapDeps {
   fetch?: typeof globalThis.fetch;
   /** Lease asked for, seconds (default 3600). */
   lease?: number;
+  /** What passes (default TCP). */
+  protocol?: 'TCP' | 'UDP';
+  /** What the router's own page calls it (UPnP; default 'Autark peer'). */
+  title?: string;
+  /** Outside ports tried beyond the first when a router says no to it, as with a second PC in the same home (UPnP; default none). */
+  spare?: number;
 }
 
 /** NAT-PMP's and PCP's UDP port at the router. */
@@ -63,19 +71,19 @@ export function guessGateways(interfaces: NodeJS.Dict<os.NetworkInterfaceInfo[]>
   return [...new Set(out)];
 }
 
-/** A NAT-PMP request: 0 = outside address, 2 = map TCP (internal port, suggested outside port, lease; lease 0 removes). */
-export function pmpRequest(op: 0 | 2, port = 0, lease = 0): Buffer {
+/** A NAT-PMP request: 0 = outside address, 1 = map UDP, 2 = map TCP (internal port, suggested outside port, lease; lease 0 removes). */
+export function pmpRequest(op: 0 | 1 | 2, port = 0, lease = 0): Buffer {
   if (op === 0) return Buffer.from([0, 0]);
   const out = Buffer.alloc(12);
-  out.writeUInt8(0, 0); out.writeUInt8(2, 1); out.writeUInt16BE(port, 4); out.writeUInt16BE(port, 6); out.writeUInt32BE(lease, 8);
+  out.writeUInt8(0, 0); out.writeUInt8(op, 1); out.writeUInt16BE(port, 4); out.writeUInt16BE(port, 6); out.writeUInt32BE(lease, 8);
   return out;
 }
 
-/** A NAT-PMP answer: the outside address (op 128) or the mapping (op 130); undefined for an error or another shape. */
+/** A NAT-PMP answer: the outside address (op 128) or the mapping (op 129 UDP, 130 TCP); undefined for an error or another shape. */
 export function pmpAnswer(data: Buffer): { ip?: string; port?: number; lease?: number } | undefined {
   if (data.length < 12 || data[0] !== 0 || data.readUInt16BE(2) !== 0) return undefined;
   if (data[1] === 128) return { ip: [...data.subarray(8, 12)].join('.') };
-  if (data[1] === 130 && data.length >= 16) return { port: data.readUInt16BE(10), lease: data.readUInt32BE(12) };
+  if ((data[1] === 129 || data[1] === 130) && data.length >= 16) return { port: data.readUInt16BE(10), lease: data.readUInt32BE(12) };
   return undefined;
 }
 
@@ -124,7 +132,7 @@ export class PortMap {
   private quiet = 0;
   constructor(deps: PortMapDeps) { this.deps = deps; }
 
-  /** Maps `port` (TCP) on the router; undefined when no router maps it or its outside address reaches nobody. */
+  /** Maps `port` on the router; undefined when no router maps it or its outside address reaches nobody. */
   async map(port: number): Promise<Mapped | undefined> {
     const steps: Array<Record<string, unknown>> = [];
     const step: Step = (name, data) => { steps.push({ step: name, ...data }); };
@@ -174,6 +182,7 @@ export class PortMap {
 
   private async pmp(port: number, routers: string[], step: Step): Promise<Mapped | undefined> {
     const lease = this.deps.lease ?? 3600;
+    const op = this.deps.protocol === 'UDP' ? 1 : 2;
     if (!routers.length) step('nat-pmp', { result: 'no gateway' });
     for (const [index, gateway] of routers.entries()) {
       const socket = this.socket();
@@ -181,10 +190,10 @@ export class PortMap {
         const outside = await ask(socket, gateway, PMP_PORT, pmpRequest(0), (data) => pmpAnswer(data)?.ip) as string | undefined;
         if (!outside) { step('nat-pmp', { gateway: index + 1, result: 'no answer' }); continue; }
         if (unreachableIp(outside)) { step('nat-pmp', { gateway: index + 1, result: 'router behind another NAT' }); return undefined; }
-        const mapped = await ask(socket, gateway, PMP_PORT, pmpRequest(2, port, lease), (data) => pmpAnswer(data)?.port !== undefined ? pmpAnswer(data) : undefined) as { port: number; lease: number } | undefined;
+        const mapped = await ask(socket, gateway, PMP_PORT, pmpRequest(op, port, lease), (data) => pmpAnswer(data)?.port !== undefined ? pmpAnswer(data) : undefined) as { port: number; lease: number } | undefined;
         if (!mapped?.port) { step('nat-pmp', { gateway: index + 1, result: 'mapping refused' }); continue; }
         step('nat-pmp', { gateway: index + 1, result: 'mapped' });
-        const remove = async () => { const s = this.socket(); try { await ask(s, gateway, PMP_PORT, pmpRequest(2, port, 0), (data) => pmpAnswer(data)); } finally { s.close(); } };
+        const remove = async () => { const s = this.socket(); try { await ask(s, gateway, PMP_PORT, pmpRequest(op, port, 0), (data) => pmpAnswer(data)); } finally { s.close(); } };
         return { url: `http://${outside}:${mapped.port}`, via: 'nat-pmp', lease: mapped.lease || lease, remove };
       } finally { socket.close(); }
     }
@@ -223,14 +232,20 @@ export class PortMap {
     if (!outside) { say({ result: 'no outside address' }); return undefined; }
     if (unreachableIp(outside)) { say({ result: 'router behind another NAT' }); return undefined; }
     const lease = this.deps.lease ?? 3600;
-    const added = await soap(fetcher, service.control, service.type, 'AddPortMapping', {
-      NewRemoteHost: '', NewExternalPort: port, NewProtocol: 'TCP', NewInternalPort: port, NewInternalClient: local, NewEnabled: 1,
-      NewPortMappingDescription: 'Autark peer', NewLeaseDuration: lease,
-    });
+    const protocol = this.deps.protocol ?? 'TCP';
+    let open = port;
+    let added: string | undefined;
+    for (; open <= port + (this.deps.spare ?? 0); open++) {
+      added = await soap(fetcher, service.control, service.type, 'AddPortMapping', {
+        NewRemoteHost: '', NewExternalPort: open, NewProtocol: protocol, NewInternalPort: port, NewInternalClient: local, NewEnabled: 1,
+        NewPortMappingDescription: this.deps.title ?? 'Autark peer', NewLeaseDuration: lease,
+      });
+      if (added !== undefined) break;
+    }
     if (added === undefined) { say({ result: 'mapping refused' }); return undefined; }
     say({ result: 'mapped' });
-    const remove = async () => { await soap(fetcher, service.control, service.type, 'DeletePortMapping', { NewRemoteHost: '', NewExternalPort: port, NewProtocol: 'TCP' }); };
-    return { url: `http://${outside}:${port}`, via: 'upnp', lease, remove };
+    const remove = async () => { await soap(fetcher, service.control, service.type, 'DeletePortMapping', { NewRemoteHost: '', NewExternalPort: open, NewProtocol: protocol }); };
+    return { url: `http://${outside}:${open}`, via: 'upnp', lease, remove };
   }
 }
 
