@@ -81,12 +81,13 @@ function generationFailure(ctx: ToolContext, error: unknown, usd: number | undef
  */
 async function storeGenerated(ctx: ToolContext, made: Made, input: { name: string; description: string; tags: string[] }): Promise<MediaInfo> {
   const { row, chatId } = await storeForRun(ctx, made.bytes, input.name, made.mime, made.durationMs);
-  if (row.durationMs === undefined) await keepLength(ctx, row, made);
+  if (row.kind === 'audio' && row.durationMs === undefined) await keepLength(ctx, row, made);
   if (!chatId || row.conversationId !== chatId || row.describedBy) return row;
   return library(ctx).describe(row.fileId, { description: input.description, tags: input.tags }, ctx.agent.id);
 }
 
-/** A sound's or video's length at once, not only after the library's own probe: a voice message carries it from its first second. */
+/** A sound's length at once, not only after the library's own probe: a voice message carries it from its first second. Not for a video:
+ * with a length in its row the library takes it as measured (media/probe.ts) and never reads its width and height. */
 async function keepLength(ctx: ToolContext, row: MediaInfo, made: Made): Promise<void> {
   const durationMs = made.durationMs ?? (await probeSource(bytesSource(made.bytes), row.mime, { pdfPages: async () => undefined }).catch(() => undefined))?.durationMs;
   if (durationMs === undefined) return;
