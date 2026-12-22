@@ -31,7 +31,7 @@ jobs:
     name: Build, test and screenshots (Simulator, unsigned)
     # macOS minutes count tenfold: a push runs this job only when its head commit message says [macos]; workflow_dispatch always runs it.
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]')
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 20
     defaults:
       run:
