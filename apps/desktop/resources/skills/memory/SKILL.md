@@ -17,7 +17,7 @@ minApp: 0.3.75
 Memory is plain files in `<data>/memory` (the data folder). No list of it ever goes into
 anybody's prompt, so it can grow without limit. I open what I need.
 
-Memory and skills are one knowledge system, the public library (`knowledge.find` with `public`) its shared shelf: Markdown with a little front matter. What is small and
+Memory and skills are one knowledge system, the public library its shelf shared with other teams: Markdown with a little front matter. What is small and
 factual goes to memory as a pointer; a way of working I read before a kind of work is a skill (knowledge.open skills); what helps
 everyone outside this company can go public (`library.publish`).
 

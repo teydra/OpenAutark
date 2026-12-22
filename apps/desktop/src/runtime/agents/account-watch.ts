@@ -32,7 +32,7 @@ export function accountWatch(services: RuntimeServices, turn: Pick<RoutedTurn, '
       || current.envVar !== before.envVar || current.provider !== before.provider || current.baseUrl !== before.baseUrl) return undefined;
     return current;
   };
-  const at = () => ({ now: services.clock.now(), model: turn.model });
+  const at = () => ({ now: services.clock.now(), model: turn.model, work: true as const });
   const check = () => assertChargeAllowed(services.settings, account(), 'turn', at());
   const cutIfLocked = () => { try { check(); } catch (error) { if (error instanceof WorkforceError) watch.cutPaid(error); } };
   return {

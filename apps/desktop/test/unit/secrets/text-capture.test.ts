@@ -11,6 +11,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
+import { Redactor } from '../../../src/runtime/secrets/redact.ts';
 import { register as security } from '../../../src/runtime/rpc/handlers/security.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { redactText } from '../../../src/shared/secrets/redact-text.ts';
@@ -155,6 +156,24 @@ test('Bearer/Basic prose, paths and slugs are no key in chat; the feedback redac
   assert.deepEqual(findKeys('Authorization: Bearer abcd1234efgh5678ijkl9012 and Basic dXNlcjpwYXNzd29yZDEyMw==').map((key) => key.value),
     ['abcd1234efgh5678ijkl9012', 'dXNlcjpwYXNzd29yZDEyMw=='], 'a credential after Bearer or Basic on its line');
   assert.equal(redactText('see the basic example.com/api/v2/items page'), 'see the basic [token] page', 'reports keep the broad rule');
+});
+
+test('one thing repeated over a whole output does not hold the masking up, and a key behind a few blanks is still found', () => {
+  const redactor = new Redactor();
+  redactor.set('sec_cvc', '737');
+  for (const one of [' ', '\t', '\n', 'eyJ-', 'eyJaaaaaaaa-', '`', '~', '-----BEGIN PRIVATE KEY-----\n', 'pin ', 'password: ', 'pass-', '7-']) {
+    const output = one.repeat(Math.ceil(1024 * 1024 / one.length));
+    const started = performance.now();
+    assert.equal(findKeys(output).length, 0);
+    assert.equal(findKeys(output, { apps: false }).length, 0);
+    redactText(output);
+    assert.equal(redactor.redact(output), output);
+    assert.ok(performance.now() - started < 5_000, `1 MB of ${JSON.stringify(one)} took ${Math.round(performance.now() - started)} ms`); // 1 MB of blanks took over 120 s
+  }
+  assert.equal(findKeys(`Authorization: Bearer    ${'a1B2c3D4e5'.repeat(3)}`).length, 1);
+  // a token whose first part carries a certificate chain, and one behind a short name of its own
+  const token = (header: number) => `eyJ${'x5C2'.repeat(header / 4)}.eyJzdWIiOiIx.${'a1B2c3D4e5'.repeat(3)}`;
+  for (const [text, value] of [[`x ${token(6_000)}`, token(6_000)], [`my-login-id-${token(40)}`, token(40)], [`3f2b8c1e-5d4a-4b7c-9e21-7a6d5c4b3a29-${token(40)}`, token(40)]] as const) assert.deepEqual(findKeys(text).map((key) => key.value), [value]);
 });
 
 test("saving a key leaves an app's own fence as written (secrets.fromMessage and secrets.save with seq)", async (t) => {

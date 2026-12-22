@@ -204,6 +204,10 @@ export interface Account {
   /** 2.1.118: a plan login's place among the logins of its kind, which picks its colour (0: the kind's own; ui/lib/plan-ink.ts).
    *  Given once and synced (runtime/accounts/tones.ts). */
   tone?: number;
+  /** 22.12.2026 (2.1.112): the key a person entered here themselves (charge.ts keyOf: catalog entry or variable name, never its
+   *  value). Agents' work runs on exactly that key without paid use on (charge.ts enteredKey). Set by the person's add, new key or
+   *  switching on, ended by their switching off (rpc/handlers/providers.ts); absent for every other key, and for one from before this. */
+  personKey?: string;
   createdAt: number;
   checkedAt?: number;
 }

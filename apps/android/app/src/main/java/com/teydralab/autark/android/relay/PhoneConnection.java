@@ -607,9 +607,13 @@ public final class PhoneConnection {
         Route.Opener tunnel = directOnly ? null : () -> relay.open(fp);
         PeerChannel[] holder = new PeerChannel[1];
         LeaveHeard answer = new LeaveHeard();
+        // 2.1.121: the PC may call the moment the handshake stands, before this thread has the channel. Such a call was dropped
+        // and waited out its whole time there; now it waits here until the channel is known (the PC's own channel.ts keeps a backlog).
+        java.util.concurrent.CountDownLatch known = new java.util.concurrent.CountDownLatch(1);
         long[] openedAt = { 0 };
         PeerChannel.Listener listener = new PeerChannel.Listener() {
             @Override public void message(Map<String, Object> message) {
+                try { known.await(); } catch (InterruptedException error) { Thread.currentThread().interrupt(); }
                 PeerChannel current = holder[0];
                 if (enrol.heard(current, message)) { nudge(); return; } // P5: the PC's answer to {t:'enrol'}, applied on the loop thread
                 if (pinned(fp)) LeaveHeard.others(message, current, others);
@@ -624,12 +628,15 @@ public final class PhoneConnection {
             @Override public void closed() { channelEnded(fp, holder[0], openedAt[0]); }
         };
         Membership company = paired.company; // P5: its signed row goes in the hello, so a PC that has not heard of this phone takes it
-        PeerChannel next = Route.open(DirectPipe.openers(addressesOf(fp), fp, directOnly ? DirectPipe.UPGRADE_ANSWER_MS : DirectPipe.CONNECT_MS, DirectPipe.ownNets()),
-                directOnly ? Route.UPGRADE_MS : Route.DIRECT_MS, tunnel,
-                (pipe) -> PeerChannel.connect(pipe, seed, paired.deviceId, pcPub, listener, company == null ? null : company.row));
-        openedAt[0] = System.currentTimeMillis();
-        holder[0] = next;
-        answer.opened(next);
+        PeerChannel next;
+        try {
+            next = Route.open(DirectPipe.openers(addressesOf(fp), fp, directOnly ? DirectPipe.UPGRADE_ANSWER_MS : DirectPipe.CONNECT_MS, DirectPipe.ownNets()),
+                    directOnly ? Route.UPGRADE_MS : Route.DIRECT_MS, tunnel,
+                    (pipe) -> PeerChannel.connect(pipe, seed, paired.deviceId, pcPub, listener, company == null ? null : company.row));
+            openedAt[0] = System.currentTimeMillis();
+            holder[0] = next;
+            answer.opened(next);
+        } finally { known.countDown(); }
         if (next.isClosed()) throw new IOException(nameOf(fp) + " closed the connection."); // waits its backoff, never a tight loop
         if (next.peerProtocol() < PeerChannel.PROTOCOL) { next.close(); floor = PhoneFloor.pcOld(fp, nameOf(fp)); throw new IOException(floor.text()); } // P8: no frames there
         adopt(fp, next);

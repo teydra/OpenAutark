@@ -256,7 +256,9 @@ function statusTaskId(message: Message): string | undefined {
 function StatusLineRow(props: { message: Message; text: string }) {
   const { message } = props;
   const taskId = statusTaskId(message);
-  const kind = `status-line nested${isWaitLine(message) ? ' waiting' : ''}${message.meta.via === 'start' ? ' whole' : ''}`; // a row of its burst (StatusGroup); the wait line and the Start line wrap instead of being cut off
+  const details = message.meta.status?.details;
+  const whole = message.meta.via === 'start' || details?.standIn === true || details?.noModel !== undefined; // 2.1.112: which model answers and why, or what to do so that one can
+  const kind = `status-line nested${isWaitLine(message) ? ' waiting' : ''}${whole ? ' whole' : ''}`; // a row of its burst (StatusGroup); these lines wrap instead of being cut off
   // In a task's own thread – the line is about the task whose id its chat has – an agent's change line names who made it (the line carries no "(by …)" of its own then).
   const who = message.meta.status?.details?.taskId === message.conversationId && message.authorKind === 'agent' ? agentName(message.authorId) : '';
   const parts = <><span>{who ? `${who} · ${props.text}` : props.text}</span><time class="tabular">{time(message.createdAt)}</time></>;

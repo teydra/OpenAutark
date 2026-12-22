@@ -35,7 +35,7 @@ export interface PhoneBridgeDeps {
   identity: Signer;
   log: Logger;
   /** The phones' links (devices/phones): where an accepted channel serves, and whether a phone's row gives it a scope (`may`). */
-  links: Pick<PhoneLinks, 'add'> & Partial<Pick<PhoneLinks, 'may'>>;
+  links: Pick<PhoneLinks, 'add'> & Partial<Pick<PhoneLinks, 'may' | 'expect'>>;
   /** The device record behind a key's fingerprint: a direct socket names its phone only in the handshake. */
   phone?(fingerprint: string): DeviceRecord | undefined;
   now?: () => number;
@@ -57,6 +57,9 @@ export interface PhoneBridgeDeps {
 
 /** How long a live phone has to answer that it heard the leave (an older app does not answer). */
 const HEARD_MS = 3_000;
+
+/** The device id behind a key, when it is a phone that may link here. */
+type Trust = (pub: Uint8Array, id: string, rows: unknown[]) => string | undefined | Promise<string | undefined>;
 
 /** A relay phone: a phone record carrying the key it pairs with. */
 export const relayPhone = (record: DeviceRecord | undefined): record is DeviceRecord =>
@@ -161,10 +164,20 @@ export class PhoneBridge {
     return this.deps.left?.(record.publicKey) ? record.id : undefined;
   }
 
-  private async serve(socket: SocketLike, path: PhonePath, trust: (pub: Uint8Array, id: string, rows: unknown[]) => string | undefined | Promise<string | undefined>): Promise<SecureChannel> {
+  private async serve(socket: SocketLike, path: PhonePath, trust: Trust): Promise<SecureChannel> {
+    let done: (() => void) | undefined;
+    const known: Trust = async (pub, id, rows) => {
+      const deviceId = await trust(pub, id, rows);
+      if (deviceId !== undefined) done ??= this.deps.links.expect?.(deviceId);
+      return deviceId;
+    };
+    try { return await this.proven(socket, path, known, trust); } finally { done?.(); }
+  }
+
+  private async proven(socket: SocketLike, path: PhonePath, known: Trust, trust: Trust): Promise<SecureChannel> {
     const meter = { id: '', early: 0 };
     const measured = counted(socket, (bytes) => { if (meter.id) this.traffic.add(meter.id, path, bytes); else meter.early += bytes; });
-    const channel = await acceptSecure(measured, this.deps.identity, trust);
+    const channel = await acceptSecure(measured, this.deps.identity, known);
     // trust ran at the hello; a phone removed while its auth was on the way is refused now – prune() sees open channels only
     if ((this.deps.phone ? this.accepted(channel.peerPub) ?? this.named(channel.peerPub) : await trust(channel.peerPub, channel.peerId, [])) !== channel.peerId) {
       measured.close(REFUSED_CLOSE, 'unknown device');
