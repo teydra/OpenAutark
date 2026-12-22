@@ -14,7 +14,7 @@ export const desktopBubble = signal<BubbleHandleState>({ available: false, out: 
 export const BUBBLE_WHY: Record<BubbleWhy, string> = {
   other: 'Another company\'s Autark has the bubble and didn\'t answer. Restart Autark there, then click the icon again.',
   failed: 'The bubble didn\'t open. Autark keeps trying; if it stays away, restart Autark.',
-  first: 'On this disk only the company you started first can show the bubble.',
+  first: 'On this disk only your first company can show the bubble.',
 };
 let asked = false; // clicked or pulled here: the reason also comes as a notice
 
