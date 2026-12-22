@@ -24,6 +24,7 @@ function toAccount(row: Row): Account {
     ...(bool(row.this_pc_only) ? { thisPcOnly: true } : {}), // 17.11.2026: stays on this PC (not synced)
     ...(row.hold ? { hold: json<Account['hold']>(row.hold, undefined) } : {}), // 06.12.2026: switched itself off (a payment problem)
     ...(row.check_message ? { checkMessage: String(row.check_message) } : {}), // 07.12.2026: why its check fails here
+    ...(typeof row.tone === 'number' ? { tone: row.tone } : {}), // 2.1.118: its colour's place (tones.ts); save() leaves it as it is
   };
 }
 
@@ -58,6 +59,9 @@ export class AccountRepo {
     if (added) this.log?.info('account added', { account: a.id, provider: a.provider });
     return this.get(a.id)!; // effective flags after storage triggers; the DB also supplies defaults
   }
+
+  /** The login's place among its kind's colours (tones.ts, its only writer). */
+  setTone(id: string, tone: number): void { this.db.run('UPDATE accounts SET tone = ? WHERE id = ?', [tone, id]); }
 
   remove(id: string): void {
     const provider = this.log && this.get(id)?.provider;

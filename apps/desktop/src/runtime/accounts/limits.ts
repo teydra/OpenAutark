@@ -1,6 +1,7 @@
 // Usage-limit normalizers (ported 1:1 in behaviour from legacy usage.cjs) into AccountLimits.
-// Owns: validation of provider limit payloads (Codex rateLimits*, Claude get_usage / rate_limit_event),
-// naming of windows ("5h", "weekly", "weekly-opus" …) and which model a suffixed window binds;
+// Owns: validation of provider limit payloads (Codex rateLimits*, Claude get_usage / rate_limit_event, Antigravity's usage,
+// Grok's billing, Kimi's usage, Copilot's quota), naming of windows ("5h", "weekly", "monthly", "weekly-opus" …) and which
+// model a suffixed window binds;
 // B-044: Codex banked resets (`rateLimitResetCredits` of account/rateLimits/read, codex-cli 0.162 schema);
 // a count-only reading keeps the stored credit details while they still match its count (mergeLimits).
 // Invalid windows are dropped, never 0 %.
@@ -12,8 +13,11 @@ import { windowScope } from '../../shared/model/plan-quota.ts';
 
 const ID = /^[a-zA-Z0-9_-]{1,80}$/;
 
+/** A calendar month as a window's length (2.1.118): the providers name the month, not its days. */
+const MONTH = 43_200;
+
 function windowName(minutes: number, suffix?: string): string {
-  const base = minutes === 10080 ? 'weekly' : minutes === 300 ? '5h' : minutes % 1440 === 0 ? `${minutes / 1440}d` : minutes % 60 === 0 ? `${minutes / 60}h` : `${minutes}m`;
+  const base = minutes === MONTH ? 'monthly' : minutes === 10080 ? 'weekly' : minutes === 300 ? '5h' : minutes % 1440 === 0 ? `${minutes / 1440}d` : minutes % 60 === 0 ? `${minutes / 60}h` : `${minutes}m`;
   return suffix ? `${base}-${suffix}` : base;
 }
 
@@ -112,6 +116,100 @@ export function normalizeClaudeUsage(value: unknown, now: number): { limits?: Ac
   }
   const plan = typeof value.subscription_type === 'string' && ['pro', 'max', 'ultra', 'team', 'enterprise'].includes(value.subscription_type) ? value.subscription_type : undefined;
   return { limits: windows.length ? { windows, readAt: now, ...scopeEvidence(windows, now) } : undefined, plan };
+}
+
+/** `window` of an Antigravity quota bucket in minutes; undefined for one we do not know. */
+function antigravityMinutes(window: unknown): number | undefined {
+  if (window === 'weekly') return 10080;
+  if (window === 'daily') return 1440;
+  const [, count, unit] = (typeof window === 'string' && /^(\d{1,3})([hd])$/.exec(window)) || [];
+  return Number(count) > 0 ? Number(count) * (unit === 'h' ? 60 : 1440) : undefined;
+}
+
+/**
+ * Antigravity's `agy usage --json` (2.1.118; no published schema – the shape recorded from 1.5.25 and 1.5.29):
+ * `{command:{name:'usage', data:{groups:[{name:'Gemini Models', buckets:[{window:'weekly'|'5h', remaining_fraction?: 0..1,
+ * reset_time?: ISO}]}, {name:'Claude and GPT models', …}]}}}`. Google counts its own models and the others apart: the Gemini
+ * group (else the only one) is the plan's "5h" and "weekly", another group's windows carry its name ("weekly-claude-and-gpt").
+ * A bucket without a share (the CLI leaves it out when it does not know it) is no window, a plan without buckets no reading.
+ */
+export function normalizeAntigravityUsage(value: unknown, now: number): AccountLimits | undefined {
+  const command = isRecord(value) && isRecord(value.command) ? value.command : {};
+  const data = command.name === 'usage' && isRecord(command.data) ? command.data : {};
+  const groups = (Array.isArray(data.groups) ? data.groups : []).slice(0, 10).filter(isRecord);
+  const windows = new Map<string, LimitWindow>();
+  for (const group of groups) {
+    const label = cleanLabel(group.name)?.replace(/-models?$/, '');
+    const suffix = groups.length === 1 || label === 'gemini' ? undefined : label;
+    if (groups.length > 1 && !label) continue; // whose share it is, is not said
+    for (const bucket of (Array.isArray(group.buckets) ? group.buckets : []).slice(0, 10).filter(isRecord)) {
+      const left = bucket.remaining_fraction, minutes = antigravityMinutes(bucket.window);
+      if (minutes === undefined || typeof left !== 'number' || !(left >= 0 && left <= 1)) continue;
+      const reset = typeof bucket.reset_time === 'string' ? Date.parse(bucket.reset_time) : NaN;
+      const name = windowName(minutes, suffix);
+      if (!windows.has(name)) windows.set(name, { name, windowMinutes: minutes, usedPercent: Math.round((1 - left) * 10_000) / 100, ...(reset > 0 ? { resetsAt: reset } : {}) });
+    }
+  }
+  return windows.size ? { windows: [...windows.values()], readAt: now } : undefined;
+}
+
+/** One account-wide window of a plan; undefined when the share used is no number from 0 to 100 (never a made-up 0 %). */
+function planWindow(minutes: number, used: unknown, reset: unknown): LimitWindow | undefined {
+  if (typeof used !== 'number' || !(used >= 0 && used <= 100)) return undefined;
+  const at = typeof reset === 'string' ? Date.parse(reset) : NaN;
+  return { name: windowName(minutes), windowMinutes: minutes, usedPercent: Math.round(used * 100) / 100, ...(at > 0 ? { resetsAt: at } : {}) };
+}
+
+function planReading(windows: Array<LimitWindow | undefined>, now: number): AccountLimits | undefined {
+  const known = windows.filter((window) => window !== undefined);
+  return known.length ? { windows: known, readAt: now } : undefined;
+}
+
+const GROK_PERIODS = new Map<unknown, number>([['USAGE_PERIOD_TYPE_WEEKLY', 10080], ['USAGE_PERIOD_TYPE_MONTHLY', MONTH]]);
+const amount = (value: unknown): number => (isRecord(value) && typeof value.val === 'number' ? value.val : NaN);
+
+/**
+ * Grok Build's `x.ai/billing` over ACP (2.1.118; xai-org/grok-build, extensions/billing.rs): `{config: {creditUsagePercent, currentPeriod:
+ * {type, start, end}} | null, …}`, before that `{config: {monthlyLimit: {val}, used: {val}, billingPeriodEnd}}`; `{result: …}` around
+ * it is accepted as xAI's own window does. A plan reports one period, a week or a month. Usage past it is the plan used up.
+ */
+export function normalizeGrokBilling(value: unknown, now: number): AccountLimits | undefined {
+  const body = isRecord(value) && isRecord(value.result) ? value.result : value;
+  const config = isRecord(body) && isRecord(body.config) ? body.config : undefined;
+  if (!config) return undefined;
+  const percent = config.creditUsagePercent;
+  if (typeof percent === 'number') {
+    const period = isRecord(config.currentPeriod) ? config.currentPeriod : {};
+    const minutes = GROK_PERIODS.get(period.type);
+    return minutes ? planReading([planWindow(minutes, Math.min(percent, 100), period.end)], now) : undefined;
+  }
+  const limit = amount(config.monthlyLimit);
+  return limit > 0 ? planReading([planWindow(MONTH, Math.min((amount(config.used) / limit) * 100, 100), config.billingPeriodEnd)], now) : undefined;
+}
+
+/**
+ * Kimi Code's `GET /api/v1/oauth/usage` (2.1.118; MoonshotAI/kimi-code, packages/account/src/managed-usage.ts): `{code: 0, data: {kind: 'ok',
+ * quota: {usages: {limit5h, limit7d, monthTotal, monthCode}}}}`, each `{usedRatio: 0..1, resetAt?}`; `kind: 'error'` when signed out.
+ * `monthCode` is a part of `monthTotal` and stays out.
+ */
+export function normalizeKimiUsage(value: unknown, now: number): AccountLimits | undefined {
+  const data = isRecord(value) && value.code === 0 && isRecord(value.data) && value.data.kind === 'ok' ? value.data : {};
+  const usages = isRecord(data.quota) && isRecord(data.quota.usages) ? data.quota.usages : {};
+  const window = (minutes: number, entry: unknown) => (isRecord(entry) && typeof entry.usedRatio === 'number' ? planWindow(minutes, entry.usedRatio * 100, entry.resetAt) : undefined);
+  return planReading([window(300, usages.limit5h), window(10080, usages.limit7d), window(MONTH, usages.monthTotal)], now);
+}
+
+/**
+ * Copilot's `account.getQuota` (2.1.118; github/copilot-sdk, generated rpc types): `{quotaSnapshots: {premium_interactions:
+ * {remainingPercentage, entitlementRequests, isUnlimitedEntitlement, resetDate}}}` – a month's share. An unlimited plan (-1) has none.
+ * `resetDate` is the time of the question, not of the reset (github/copilot-cli#4504), so no reset is named.
+ */
+export function normalizeCopilotQuota(value: unknown, now: number): AccountLimits | undefined {
+  const snapshots = isRecord(value) && isRecord(value.quotaSnapshots) ? value.quotaSnapshots : {};
+  const premium = isRecord(snapshots.premium_interactions) ? snapshots.premium_interactions : {};
+  const left = premium.remainingPercentage;
+  if (premium.isUnlimitedEntitlement === true || typeof left !== 'number' || !(Number(premium.entitlementRequests) > 0)) return undefined;
+  return planReading([planWindow(MONTH, 100 - left, undefined)], now);
 }
 
 /** 30.11.2026: how long a report of extra usage holds when the event names no reset (the shortest plan window). */

@@ -12,6 +12,9 @@
 // stale only past RESERVE_MS + STALE_MS. The quota details the person opens (refreshAll) read every plan as before. A plan
 // that comes to the front (the next one ran out or cools) is read at once: every account.upserted re-arms the timer,
 // and the new front plan is due by the working cadence (monitor-timer.test.ts, Noah's review 24.11.2026).
+// 2.1.118: a plan on the ACP engine whose CLI says what is left (plan-roles.ts readsUsage) is read every RESERVE_MS while
+// working, in front or not – each reading starts a program –, and every QUIET_MS once two checks in a row brought none
+// (a CLI too old for it, a plan without a share).
 // Account changes publish the new quota list immediately: signed-out and removed plans must not keep a badge while idle.
 // B-044: these background reads ask Codex for its banked resets' count only (excludeResetCreditDetails);
 // the credit details come with the reads the person asks for – checkNow (a sign-in, a used reset) and
@@ -22,11 +25,11 @@
 
 import type { Clock, Logger } from '../contracts.ts';
 import type { Bus } from '../bus.ts';
-import { PROVIDER_NAMES, type Account, type AccountLimits, type EngineId, type UsageSummary } from '../../shared/model/providers.ts';
-import { isPlanProvider } from '../../shared/model/plan-roles.ts';
+import { PROVIDER_NAMES, isAcpPlan, type Account, type AccountLimits, type EngineId, type UsageSummary } from '../../shared/model/providers.ts';
+import { readsUsage } from '../../shared/model/plan-roles.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
-import { weeklyWindow } from '../../shared/model/plan-quota.ts';
+import { longWindow } from '../../shared/model/plan-quota.ts';
 import { planNames } from '../../shared/model/plan-names.ts';
 
 const MINUTE = 60_000;
@@ -75,7 +78,7 @@ export function isStale(limits: AccountLimits, now: number, staleMs = STALE_MS):
 
 /**
  * Quota rail entries: enabled plans not known to be signed out, with their short names (B-078,
- * shared/model/plan-names.ts), weekly headroom, all windows and the stale flag. Feedback 16.11.2026 (F24): a switched-off plan runs no turn here, so its last reading
+ * shared/model/plan-names.ts), weekly headroom (the month's on a plan that counts by the month alone, longWindow), all windows and the stale flag. Feedback 16.11.2026 (F24): a switched-off plan runs no turn here, so its last reading
  * (headroom it cannot give) is not shown – the rail said "plenty left" while every turn here waited.
  * `reserveStaleMs`: the stale age of a plan that is not its engine's next (read at the reserve cadence while working).
  */
@@ -85,13 +88,13 @@ export function usageSummaries(accounts: Account[], now: number, staleMs = STALE
     const first = selectCandidates(accounts, engine, now)[0];
     if (first) active.add(first.id);
   }
-  const plans = accounts.filter((account) => account.enabled && account.state !== 'needs_login' && isPlanProvider(account.provider));
+  const plans = accounts.filter((account) => account.enabled && account.state !== 'needs_login' && readsUsage(account.provider));
   const names = planNames(plans, PROVIDER_NAMES);
   return plans.map((account) => {
-    const weekly = weeklyWindow(account.limits, now);
+    const weekly = longWindow(account.limits, now);
     const name = names.get(account.id);
     return {
-      accountId: account.id, provider: account.provider, label: account.label, ...(name ? { name } : {}), active: active.has(account.id),
+      accountId: account.id, provider: account.provider, label: account.label, ...(name ? { name } : {}), ...(account.tone ? { tone: account.tone } : {}), active: active.has(account.id),
       weeklyRemainingPercent: weekly ? Math.max(0, 100 - weekly.usedPercent) : undefined, weeklyResetsAt: weekly?.resetsAt,
       // in reserve: read, but at the reserve cadence
       limits: account.limits && { ...account.limits, stale: isStale(account.limits, now, active.has(account.id) ? staleMs : Math.max(staleMs, reserveStaleMs)) },
@@ -235,7 +238,7 @@ export class AccountMonitor {
 
   /** A plan, or – 09.12.2026 – a server on this PC that did not answer: the same queue finds it again (state 'unreachable' → 'ok'), no second loop. */
   private watched(account: Account): boolean {
-    return account.enabled && (isPlanProvider(account.provider) || account.state === 'unreachable');
+    return account.enabled && (readsUsage(account.provider) || account.state === 'unreachable');
   }
 
   private plans(): Account[] {
@@ -255,9 +258,10 @@ export class AccountMonitor {
   private dueAt(account: Account, working = this.working(), reserve = true): number {
     if (account.state === 'unreachable') return this.lastCheck(account) + UNREACHABLE_MS; // one cheap local request; a person waits for it
     if (!working) return this.lastCheck(account) + QUIET_MS;
+    const failed = this.failures.get(account.id) ?? 0;
+    if (isAcpPlan(account.provider)) return this.lastCheck(account) + (failed > 1 ? QUIET_MS : RESERVE_MS);
     const gap = reserve && !this.inFront(account) ? RESERVE_MS : REFRESH_MS[account.provider === 'codex' ? 'codex' : 'claude'];
     // The gap is the reading cadence; after failed reads the one waiting rule (PACE.link) is added on top of it.
-    const failed = this.failures.get(account.id) ?? 0;
     return this.lastCheck(account) + gap + (failed > 0 ? againIn(failed, PACE.link) : 0);
   }
 
