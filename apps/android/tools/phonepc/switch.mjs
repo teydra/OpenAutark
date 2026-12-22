@@ -105,7 +105,7 @@ async function main() {
       await phone.isOn(600_000); await itsPc('online');
       await phone.install(apk); await phone.openSettings();
       await stands(true, 'off', 'updated, agents ran on it, phone use was off');
-      await phone.isOn(); await itsPc('online'); await phone.picture('updated-ran-agents');
+      await phone.isOn(600_000); await itsPc('online'); await phone.picture('updated-ran-agents');
       await phone.letAgents(false); await phone.quiet(); await itsPc('offline');
       await phone.killed(); await phone.openSettings(); await phone.quiet();
       fact('off: the phone’s own agents end, and opening the app again brings none back');
