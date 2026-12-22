@@ -52,10 +52,10 @@ export interface CompanyApi {
   give(input: DeviceGiveInput): void;
   giveBack(deviceId: string): void;
   given(deviceId: string): DeviceGift;
-  /** 21.12.2026: this company off all my devices (company/leaving.ts); throws, with nothing changed, when no PC keeps the leave. */
+  /** 21.12.2026: this company off all my devices (company/leaving.ts). */
   leaveAll(): Promise<void>;
-  /** The same for the phone with this key (phone.leave); `answer` replies to the phone before anything changes here. */
-  leaveForPhone(key: string, answer: () => void): Promise<void>;
+  /** The same for the phone with this key (phone.leave), asked `at` when no PC answered it then; `answer` replies to the phone before this PC goes. */
+  leaveForPhone(key: string, answer: () => void, at?: number): Promise<void>;
 }
 
 export interface OnboardingApi {

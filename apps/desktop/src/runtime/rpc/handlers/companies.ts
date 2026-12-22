@@ -11,7 +11,7 @@
 // removal mark) – it first says the goodbye 'left' to every live link (devices/away.ts), so its linked PCs drop this PC
 // and keep the company. A company that does not run says none (main removes it without starting it). 21.12.2026 (owner:
 // "nur auf diesem Gerät oder auf allen Geräten"): companies.leave – the person leaves on all their devices; this company
-// does it here (runtime/company/leaving.ts), another one by itself over loopback, and one that does not run is opened first.
+// does it here (runtime/company/leaving.ts), another one by itself over loopback, and one that does not run is started for it.
 // Fable's review of #901: a company taken off this PC stays off – its key goes on this PC's list of removed companies
 // (remote/company-keys.ts), so it does not follow back from the person's other PC.
 // Owns: these registrations and their params. Never: the folder rule, starting or removing a company or running a tool itself.
@@ -39,6 +39,8 @@ import { atThisPc, trustsCaller } from '../../security/rpc-guard.ts';
 const FACTS_MS = 3_000;
 /** How long companies.leave waits for another company on this PC that leaves by itself (its offer, links and goodbye). */
 const LEAVE_MS = 30_000;
+/** How long a company that did not run has to start before it leaves. */
+const START_MS = 90_000;
 
 /** A company id from companies.list, or null for the first one. */
 const companyId = (raw: unknown): string | null => (raw === null ? null : isCompanyId(raw) ? raw : bad('id', 'a company id from companies.list, or null for the first company'));
@@ -128,11 +130,11 @@ export function register(table: HandlerTable): void {
     const all = listCompanies(host.app); // a company main already marked for removal is no longer in it
     const dir = companyFolder(host.app, id)!;
     const self = path.resolve(dir) === path.resolve(host.app.dataDir); // by its folder: main asks a marked one over loopback
-    if (self && all.some((item) => item.id !== id)) await leave(ctx); // this PC leaves the company (the only one stays, main/company-remove.ts): its linked PCs drop it before it stops
+    if (self) await leave(ctx); // this PC leaves the company: its linked PCs drop it before it stops
     const name = all.find((item) => item.id === id)?.label;
     // the person's removal sticks: the company never follows back from their other PC (remote/profile-pc.ts) until they
     // join it here again. Not a folder that never joined (FOLLOW_FILE: a follow that failed takes it off again).
-    const key = existsSync(path.join(dir, FOLLOW_FILE)) || !all.some((item) => item.id !== id) ? undefined : self ? (ctx.extras.remote as Partial<RemoteApi> | undefined)?.companyKey?.() : storedKey(dir);
+    const key = existsSync(path.join(dir, FOLLOW_FILE)) ? undefined : self ? (ctx.extras.remote as Partial<RemoteApi> | undefined)?.companyKey?.() : storedKey(dir);
     const before = removedKeys(host.app);
     if (key) rememberRemoved(host.app, key);
     try {
@@ -144,7 +146,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('companies.leave', { agent: crossCompany, secure: true, params: {
     type: 'object',
-    description: 'the person leaves a company on all their devices – id as in companies.remove; the company must be running. A member leaves it, the owner takes it off every device of theirs (the members keep it). Nothing changes when no PC of the company keeps the leave in time.',
+    description: 'the person leaves a company on all their devices – id as in companies.remove. It goes here at once and from a device that is off when that one next connects. A member leaves it, the owner takes it off every device of theirs (the members keep it).',
     properties: { id: { type: ['string', 'null'] } },
     additionalProperties: false,
   } }, async (params, ctx) => {
@@ -156,13 +158,18 @@ export function register(table: HandlerTable): void {
     const all = listCompanies(host.app);
     const entry = all.find((item) => item.id === id);
     if (!entry) throw new WorkforceError('not_found', 'There is no company with this id on this PC (companies.list).');
-    if (all.length < 2) throw new WorkforceError('conflict', 'This is the only company on this PC, so it stays. Add or open another company first.'); // as companies.remove
     const folder = companyFolder(host.app, id)!;
     if (path.resolve(folder) !== path.resolve(host.app.dataDir)) { // another company leaves by itself: its devices and leave are its own
-      await callCompany(folder, 'companies.leave', { id }, { signal: ctx.signal, timeoutMs: LEAVE_MS }).catch((error: unknown) => {
-        const reached = (error as WorkforceError)?.details as { reachable?: boolean } | undefined;
-        throw reached?.reachable === false ? new WorkforceError('unavailable', `Open ${entry.label} first, then leave it on all your devices.`) : error;
-      });
+      const call = () => callCompany(folder, 'companies.leave', { id }, { signal: ctx.signal, timeoutMs: LEAVE_MS });
+      const away = (error: unknown) => ((error as WorkforceError)?.details as { reachable?: boolean } | undefined)?.reachable === false;
+      try { await call(); } catch (error) {
+        if (!away(error) || !host.openCompany) throw error;
+        await host.openCompany({ id, background: true }); // it does not run: it starts without a window, then leaves
+        for (const until = Date.now() + START_MS; ;) {
+          await new Promise((resolve) => setTimeout(resolve, 1_000));
+          try { await call(); break; } catch (again) { if (!away(again) || Date.now() > until || ctx.signal?.aborted) throw again; }
+        }
+      }
       return { ok: true as const };
     }
     await ctx.extras.company.leaveAll();

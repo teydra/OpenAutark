@@ -35,6 +35,9 @@ export class FakeNumbers implements Numbers {
     return user;
   }
 
+  /** The device with this key is numbered again from its row (it was let in again). */
+  forget(key: string): void { this.numbered.delete(key); }
+
   private repo(): DevicesRepo { return new DevicesRepo(this.db); }
 
   private number(record: DeviceRecord): void {

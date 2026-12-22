@@ -95,7 +95,10 @@ den Link (`files.piece`), ein ```app-Rahmen kommt als `{t:'frame', key, html, po
 
 Die App versteht außerdem: `colors` (Statusleiste), `haptic`, `card`, `switch`, `add`, `forget`, `leave` `{id, all}`, `refused`, `voice.live` (nur: kein Neuladen der Oberfläche
 während eines Gesprächs), `wake` `{id, key, name}` (Antwort `woken`; `status` trägt `wake: true` – `ui/settings/device-wake.ts` fragt seit 02.12.2026 auch
-die iPhone-App) und `notify.enable`; zur Seite gehen `status` (`connected`, `pc`, `wake`, `leave`, `online`/`total`, `limit` während das Tageskontingent des
+die iPhone-App), `notify.enable` und `signin` `{id, url, port, path, state, open}` (Anmeldung bei einem KI-Abo, 22.12.2026: `PhoneSignIn` lauscht mit
+`Core/SignInReturn` auf dem Port, zu dem der Anbieter den Browser zurückschickt, öffnet dessen Seite als `ASWebAuthenticationSession` – mit den
+Anmeldungen von Safari – und schließt sie nach der Bestätigung von selbst; Antwort `signin.back` `{id, query}` oder `{id, error}`, bei jeder neuen Seite
+erneut bis `signin.done` `{id}`; `status` trägt `signIn: true`); zur Seite gehen `status` (`connected`, `pc`, `wake`, `leave`, `online`/`total`, `limit` während das Tageskontingent des
 Treffpunkts erschöpft ist), `companies`, `resume`, `woken`, `push.token` und `notice.answer`. Androids `speak`, `shot`, `hear`, `clip`, `mix.*`, `bubble.*`,
 `usage`, `phoneAudio` gibt es hier nicht (ignoriert). Eine angetippte Benachrichtigung bringt die Seite über ihren Hash an die Stelle.
 

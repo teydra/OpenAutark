@@ -1,0 +1,343 @@
+// 22.12.2026 (2.1.118): "All my devices" also reaches the devices that were off. Real companies (rig.ts) and the real meeting
+// server (services/remote-relay on loopback): the company that was left is gone from the PC where it was asked, and any
+// Autark on that PC tells the others from the parcel it wrote (runtime/company/parcels.ts, devices/rendezvous/courier.ts).
+// One test per case: a PC that comes back after weeks, also one that never heard of the PC that signed; a phone, and a
+// stranger in its place; another person's PC, which keeps its copy; a device joined again on purpose; the company put back
+// from the recycle bin or joined here again before anybody was told; a changed leave; two Autarks on one PC.
+
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { REMOTE_KINDS } from '../../../src/runtime/remote/service.ts';
+import { removedKeys } from '../../../src/runtime/remote/company-keys.ts';
+import { connectSecure, type SocketLike } from '../../../src/runtime/devices/channel.ts';
+
+import { Courier } from '../../../src/runtime/devices/rendezvous/courier.ts';
+import { RelayClient } from '../../../src/runtime/devices/rendezvous/relay-client.ts';
+import { Meeting } from '../../../src/runtime/devices/rendezvous/service.ts';
+import { createLeaving } from '../../../src/runtime/company/compose.ts';
+import type { Leaving } from '../../../src/runtime/company/leaving.ts';
+import { PARCEL_MS, parcelsDir, type Parcel } from '../../../src/runtime/company/parcels.ts';
+import type { Leave } from '../../../src/shared/company/index.ts';
+import { startRelay, type RelayHandle } from '../rendezvous/rig.ts';
+import { silentLog } from '../devices/fakes.ts';
+import { giveUser } from '../../../src/runtime/numbers/index.ts';
+import { World, linkedIds, settle, type Dev } from './rig.ts';
+
+const WEEKS = 21 * 24 * 60 * 60_000;
+
+async function until(what: string, ok: () => boolean, ms = 5_000): Promise<void> {
+  for (const end = Date.now() + ms; !ok();) { if (Date.now() > end) assert.fail(`timed out: ${what}`); await new Promise((resolve) => setTimeout(resolve, 10)); }
+}
+
+/** One PC: the device's company as this PC's app runs it, with the folder beside the companies where parcels lie. */
+interface Pc { dev: Dev; leaving: Leaving; removed: number; revoked: string[]; dir: string; app: { dataDir: string; companies: { first: string; dir: string } }; online(): void; }
+
+class Stage {
+  readonly world: World;
+  readonly root = mkdtempSync(path.join(os.tmpdir(), 'wf-leave-carried-'));
+  relay!: RelayHandle;
+  private readonly ends: Array<() => unknown> = [];
+
+  private constructor(realNumbers: boolean) { this.world = new World({ realNumbers }); }
+
+  static async open(t: TestContext, realNumbers = false): Promise<Stage> {
+    const stage = new Stage(realNumbers);
+    stage.relay = await startRelay();
+    t.after(async () => { for (const end of stage.ends.reverse()) await end(); await stage.relay.close(); rmSync(stage.root, { recursive: true, force: true, maxRetries: 3 }); });
+    return stage;
+  }
+
+  /** The device `dev` as the app runs it: its leaves act (compose.ts), its meeting-server connection starts with online(). */
+  pc(dev: Dev): Pc {
+    const first = path.join(this.root, dev.name, 'Autark');
+    mkdirSync(first, { recursive: true });
+    const app = { dataDir: first, companies: { first, dir: path.join(this.root, dev.name, 'Autark Companies') } };
+    const pc = { dev, removed: 0, revoked: [], app, dir: parcelsDir(app)! } as unknown as Pc;
+    const settings = { get: () => ({ profile: { company: 'Teydra' } }) };
+    const s = {
+      db: dev.db, log: silentLog, clock: dev.clock, numbers: dev.numbers, settings, notifications: { notify: () => undefined },
+      people: { get: (ref: string) => ({ id: ref, owner: false, status: 'active' }), revoke: (ref: string) => { pc.revoked.push(ref); } },
+      host: { app, removeCompany: async () => { pc.removed++; dev.off = true; meeting.stop(); return { ok: true }; } },
+    };
+    pc.leaving = createLeaving({ s: s as never, company: dev.company, mesh: dev.mesh, tellPhones: async () => [], relay: () => this.relay.url });
+    const meeting = new Meeting({
+      db: dev.db, bus: dev.bus, log: silentLog, clock: dev.clock, identity: dev.identity, mesh: dev.mesh,
+      remote: { handle: (body, from) => dev.remote.handle(body, from), wellKnown: () => dev.remote.wellKnown(), kinds: REMOTE_KINDS },
+      relayUrl: () => this.relay.url, findable: () => true, port: () => undefined,
+      company: { relay: () => dev.company.relay(), onChange: (listener) => dev.company.onChange(listener) },
+      carried: ({ left, rows, told }, answered) => dev.company.takeCarried(left, rows, told, answered),
+    });
+    pc.online = () => { dev.off = false; meeting.start(); };
+    this.ends.push(() => { meeting.stop(); pc.leaving.stop(); });
+    return pc;
+  }
+
+  /** Another Autark that runs on that PC: it carries what the PC still has to tell. */
+  courier(pc: Pc, now: () => number = () => pc.dev.clock.now()): Courier {
+    const courier = new Courier({ dir: pc.dir, log: silentLog, now });
+    this.ends.push(() => courier.stop());
+    courier.start();
+    return courier;
+  }
+
+  async add(name: string, address: string, holder?: Dev, code?: string, person?: string): Promise<Dev> {
+    const dev = await this.world.add(name, address, holder ? { setUp: false } : {});
+    await settle();
+    if (!holder) return dev;
+    await this.world.ask(dev, code ?? holder.company.ids().myId!, person);
+    const incoming = holder.remote.state().incoming;
+    await holder.remote.decide((incoming.find((entry) => !entry.via) ?? incoming[0]).id, true);
+    await settle(20);
+    assert.equal(dev.remote.state().outgoing?.status, 'accepted', `${name} joined`);
+    return dev;
+  }
+}
+
+/** Off the network: its links end, as when the PC is shut down; the others see it offline. */
+function off(dev: Dev, ...others: Dev[]): void {
+  dev.off = true;
+  for (const id of linkedIds(dev)) dev.mesh.revoke(id);
+  for (const id of linkedIds(dev).length ? [] : dev.repo.list({ includeRevoked: true }).filter((row) => row.revokedAt).map((row) => row.id)) dev.repo.patch(id, { revokedAt: undefined, status: 'offline' });
+  for (const other of others) other.repo.patch(dev.identity.deviceId, { status: 'offline' });
+}
+
+const parcels = (pc: Pc): Parcel[] => (existsSync(pc.dir) ? readdirSync(pc.dir).filter((name) => name.endsWith('.json')).map((name) => JSON.parse(readFileSync(path.join(pc.dir, name), 'utf8')) as Parcel) : []);
+const targets = (pc: Pc): string[] => parcels(pc).flatMap((parcel) => parcel.to.map((target) => target.key));
+
+test('a PC that was off for weeks: nobody else of the company runs, and it deletes the company when it comes back – once', async (t) => {
+  const stage = await Stage.open(t);
+  const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
+  const b = await stage.add('Beta', 'http://10.0.0.2:47812', a);
+  const [pa, pb] = [stage.pc(a), stage.pc(b)];
+  off(b, a);
+
+  await pa.leaving.leaveAll();
+  assert.equal(pa.removed, 1, 'Alpha goes at once');
+  assert.deepEqual(targets(pa), [b.company.selfKey]);
+  assert.ok(removedKeys(pa.app).includes(a.company.keys.pub()!), 'Beta, which still has it, never brings it back to Alpha (remote/profile-pc.ts)');
+  const [parcel] = parcels(pa);
+  assert.doesNotMatch(JSON.stringify(parcel), /Teydra/, 'the company\'s name is not in it');
+  assert.notEqual(parcel.key.pub, a.company.selfKey, 'nor this PC\'s own key');
+
+  a.clock.advance(WEEKS); b.clock.advance(WEEKS);
+  const courier = stage.courier(pa);
+  await until('the courier is at the meeting server', () => stage.relay.stats().devices === 1);
+  pb.online();
+  await until('Beta deletes the company', () => pb.removed === 1);
+  await until('the parcel is done', () => !parcels(pa).length);
+  await until('the courier hangs up', () => stage.relay.stats().connections === 0);
+  courier.look();
+  await settle(30);
+  assert.equal(pb.removed, 1);
+  assert.deepEqual(targets(pb), [], 'Beta knows Alpha has it and looks for nobody');
+
+  // Beta puts it back from the recycle bin: the leave stays done
+  b.off = false;
+  pb.leaving.resume();
+  await settle(20);
+  assert.equal(pb.removed, 1, 'it does not go again');
+});
+
+test('a PC that never heard of the PC that signed: the row its signer got when it joined makes it known; without one nothing goes', async (t) => {
+  const stage = await Stage.open(t);
+  const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
+  const b = await stage.add('Beta', 'http://10.0.0.2:47812', a);
+  const [, pb] = [stage.pc(a), stage.pc(b)];
+  off(b, a);
+  const c = await stage.add('Gamma', 'http://10.0.0.3:47812', a); // joined while Beta is off
+  const pc = stage.pc(c);
+  assert.equal(b.numbers.deviceByKey(c.company.selfKey), undefined);
+  a.off = true;
+
+  await pc.leaving.leaveAll();
+  const [parcel] = parcels(pc);
+  assert.ok(parcel.rows.length, 'Alpha\'s row about Gamma goes with the leave');
+  assert.equal(await b.company.takeCarried(parcel.leave), false, 'a leave of an unknown signer is not taken');
+  assert.equal(await b.company.takeCarried(parcel.leave, [{ ...parcel.rows[0], by: c.company.selfKey }]), false, 'nor with a row that does not hold');
+  assert.equal(pb.removed, 0);
+  stage.courier(pc);
+  pb.online();
+  await until('Beta deletes the company', () => pb.removed === 1);
+});
+
+test('a phone hears it from the PC that carries it, answers and is told no more; another device of the company in its place gets nothing', async (t) => {
+  const stage = await Stage.open(t, true); // a phone's person stands in the real numbers only
+  const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
+  const pa = stage.pc(a);
+  const [phone, other] = [await stage.world.add('Phone', 'http://10.0.0.8:47812', { setUp: false }), await stage.world.add('Other', 'http://10.0.0.9:47812', { setUp: false })]; // for their keys
+  const row = (dev: Dev, id: string, user: number) => a.repo.upsert({ id, name: dev.name, kind: 'phone', role: 'client', fingerprint: dev.identity.fingerprint, publicKey: dev.company.selfKey, addresses: [], caps: {}, status: 'offline', self: false, pairedAt: a.clock.now() - 1_000, user });
+  a.db.run('INSERT INTO people (id, name, status, scopes, created_at, updated_at) VALUES (?, ?, \'invited\', \'{}\', 1, 1)', ['per_member', 'Member']);
+  giveUser(a.db, 'per_member', 'human', 1);
+  row(phone, 'dev_phone0000000001', a.numbers.self()!.user);
+  row(other, 'dev_phone0000000002', a.numbers.userOf('per_member')!.n);
+  const cert = (dev: Dev) => { const device = a.numbers.deviceByKey(dev.company.selfKey)!; return a.company.certFor(device.n, device.user, dev.company.selfKey); };
+  const certs = new Map([phone, other].map((dev) => [dev, cert(dev)]));
+
+  await pa.leaving.leaveAll();
+  assert.deepEqual(targets(pa), [phone.company.selfKey], 'the member\'s phone is not the owner\'s to clear');
+  stage.courier(pa);
+
+  /** A phone app at the meeting server: it dials the PC it finds there and hears what it says. */
+  const dials = async (dev: Dev, answer: boolean): Promise<unknown[]> => {
+    const heard: unknown[] = [];
+    const client = new RelayClient({ identity: dev.identity, log: silentLog, events: { changed: () => undefined, presence: () => undefined, incoming: () => undefined, pair: async () => ({}) } });
+    try {
+      client.setPeers([], false, undefined, { cert: certs.get(dev)!, users: [], removed: [] });
+      client.configure(stage.relay.url);
+      await until('the phone finds the PC', () => client.state().online.length > 0);
+      const [fp] = client.state().online;
+      const channel = await connectSecure(await client.open(fp) as SocketLike, dev.identity, fp).catch(() => undefined);
+      if (!channel) return ['refused'];
+      const over = new Promise((resolve) => channel.onClose(resolve));
+      channel.onMessage((value) => { heard.push(value); if (answer) void channel.send({ t: 'leftHeard' }); else channel.close(); });
+      await over;
+      return heard;
+    } finally { client.stop(); await settle(); }
+  };
+  assert.deepEqual(await dials(other, true), ['refused'], 'only the phone the leave names');
+  const [frame] = await dials(phone, false) as Array<{ t: string; left: Leave }>;
+  assert.equal(frame.t, 'left');
+  assert.ok(frame.left.keys.includes(phone.company.selfKey) && frame.left.by === a.company.selfKey, 'the signed leave itself');
+  assert.deepEqual(targets(pa), [phone.company.selfKey], 'one that did not say it heard it is told again');
+  await dials(phone, true);
+  await until('the parcel is done', () => !parcels(pa).length);
+});
+
+test('another person\'s PC hears it, keeps the company and passes the leave on; one of them is enough, and a member who left loses their access', async (t) => {
+  const stage = await Stage.open(t);
+  const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
+  const b = await stage.add('Beta', 'http://10.0.0.2:47812', a);
+  const c = await stage.add('Charlie', 'http://10.0.0.3:47812', a, a.company.ids().companyId!, 'Cid');
+  const [pa, pb, pc] = [stage.pc(a), stage.pc(b), stage.pc(c)];
+  const cid = c.numbers.user(c.numbers.self()!.user)!.ref;
+  off(a, c); off(b, c);
+
+  await pc.leaving.leaveAll();
+  assert.equal(pc.removed, 1);
+  assert.equal(parcels(pc)[0].to.filter((target) => target.any).length, 2, 'both PCs of the owner may take it');
+  stage.courier(pc);
+  pa.online();
+  await until('one of them is enough', () => !parcels(pc).length);
+  assert.deepEqual([pa.removed, pb.removed], [0, 0], 'the owner keeps the company');
+  assert.deepEqual(pa.revoked, [cid], 'the member\'s access ends');
+  assert.equal(a.company.leaves.open().length, 1, 'and Alpha passes it on at its links');
+});
+
+test('let in again on purpose: the leave that is still passed on or carried means the devices from before, not the new one', async (t) => {
+  const stage = await Stage.open(t, true);
+  const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
+  const b = await stage.add('Beta', 'http://10.0.0.2:47812', a);
+  const [pa, pb] = [stage.pc(a), stage.pc(b)];
+  a.clock.advance(60_000); b.clock.advance(60_000);
+  const mine = a.company.leaves.make(a.numbers, a.numbers.self()!.user);
+  a.clock.advance(60_000);
+  const c = await stage.add('Gamma', 'http://10.0.0.3:47812', a); // the owner's, by My ID, a minute after that leave
+  const pc = stage.pc(c);
+  assert.equal(c.numbers.user(c.numbers.self()!.user)!.ref, mine.user, 'the same person');
+  assert.equal(await c.company.takeCarried(mine), true, 'Gamma hears the old leave,');
+  await settle(20);
+  assert.equal(pc.removed, 0, 'which does not name it');
+  assert.equal(await b.company.takeCarried(mine), true);
+  await until('Beta, there before, goes', () => pb.removed === 1);
+  assert.equal(pa.removed, 1, 'and so does Alpha, which Beta told');
+  assert.equal(pc.removed, 0);
+});
+
+test('a member who left and joins again is not left out a second time', async (t) => {
+  const stage = await Stage.open(t);
+  const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
+  const c = await stage.add('Charlie', 'http://10.0.0.3:47812', a, a.company.ids().companyId!, 'Cid');
+  const [pa, pc] = [stage.pc(a), stage.pc(c)];
+  await pc.leaving.leaveAll();
+  await settle(20);
+  assert.equal(pc.removed, 1);
+  assert.equal(pa.revoked.length, 1, 'their access ended once');
+  const [leave] = a.company.leaves.open();
+  a.clock.advance(60_000);
+  const again = await stage.add('Charlie', 'http://10.0.0.4:47812', a, a.company.ids().companyId!, 'Cid');
+  const pn = stage.pc(again);
+  await a.company.linkUp(again.identity.deviceId); // Alpha passes on what it keeps
+  pn.leaving.resume();
+  assert.equal(await a.company.takeCarried(leave), true, 'heard once more');
+  await settle(20);
+  assert.equal(pn.removed, 0, 'the new PC keeps the company');
+  assert.equal(pa.revoked.length, 1);
+});
+
+test('taken back: the company put back from the recycle bin, or joined here again, tells nobody any more', async (t) => {
+  const stage = await Stage.open(t);
+  const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
+  const b = await stage.add('Beta', 'http://10.0.0.2:47812', a);
+  const [pa, pb] = [stage.pc(a), stage.pc(b)];
+  off(b, a);
+  await pa.leaving.leaveAll();
+  assert.equal(parcels(pa).length, 1);
+  a.off = false;
+  stage.pc(a); // its next start after it was put back
+  assert.equal(parcels(pa).length, 0, 'put back');
+
+  const other = await Stage.open(t);
+  const c = await other.add('Gamma', 'http://10.0.0.1:47812');
+  const d = await other.add('Delta', 'http://10.0.0.2:47812', c);
+  const [px, pd] = [other.pc(c), other.pc(d)];
+  off(d, c);
+  await px.leaving.leaveAll();
+  const courier = other.courier(px);
+  await until('the courier is at the meeting server', () => other.relay.stats().devices === 1);
+  courier.withdrawOf('another company');
+  assert.equal(parcels(px).length, 1);
+  courier.withdrawOf(c.company.keys.pub()!); // devices/connect.ts rejoined
+  assert.equal(parcels(px).length, 0, 'joined here again');
+  await until('the courier hangs up', () => other.relay.stats().connections === 0);
+  pd.online();
+  await settle(40);
+  assert.equal(pd.removed + pb.removed, 0);
+});
+
+test('a parcel somebody changed does nothing, one that cannot be read stays where it is, and after a year nobody is looked for', async (t) => {
+  const stage = await Stage.open(t);
+  const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
+  const b = await stage.add('Beta', 'http://10.0.0.2:47812', a);
+  const c = await stage.add('Charlie', 'http://10.0.0.3:47812', a, a.company.ids().companyId!, 'Cid');
+  const [pa, pb, pc] = [stage.pc(a), stage.pc(b), stage.pc(c)];
+  off(b, a, c);
+  await pa.leaving.leaveAll();
+  await settle(20);
+  const [name] = readdirSync(pa.dir).filter((entry) => entry.endsWith('.json'));
+  const parcel = parcels(pa)[0];
+  const cid = c.numbers.user(c.numbers.self()!.user)!.ref;
+  assert.equal(await b.company.takeCarried({ ...parcel.leave, at: parcel.leave.at + 1 }), false, 'its time changed');
+  assert.equal(await c.company.takeCarried({ ...parcel.leave, user: cid, keys: [c.company.selfKey] }), false, 'the owner\'s leave made one of Charlie');
+  assert.equal(await c.company.takeCarried(null), false);
+  assert.equal(pb.removed + pc.removed, 0);
+
+  writeFileSync(path.join(pa.dir, `${'0'.repeat(24)}.json`), '{"v":2,"later":true}');
+  const late = stage.courier(pa, () => parcel.made + PARCEL_MS + 1);
+  await settle();
+  assert.equal(existsSync(path.join(pa.dir, name)), false, 'over after a year');
+  assert.ok(existsSync(path.join(pa.dir, `${'0'.repeat(24)}.json`)), 'a newer Autark\'s file is not this one\'s to delete');
+  assert.equal(stage.relay.stats().connections, 0);
+  late.stop();
+});
+
+test('two Autarks on one PC: one carries; when it ends the other goes on', async (t) => {
+  const stage = await Stage.open(t);
+  const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
+  const b = await stage.add('Beta', 'http://10.0.0.2:47812', a);
+  const [pa, pb] = [stage.pc(a), stage.pc(b)];
+  off(b, a);
+  await pa.leaving.leaveAll();
+  const [one, two] = [stage.courier(pa), stage.courier(pa)];
+  await until('one is at the meeting server', () => stage.relay.stats().devices === 1);
+  await settle(30);
+  assert.equal(stage.relay.stats().connections, 1, 'the second does not connect: they would end each other');
+  one.stop();
+  await until('it hangs up', () => stage.relay.stats().connections === 0);
+  two.look();
+  pb.online();
+  await until('the second told Beta', () => pb.removed === 1);
+
+});

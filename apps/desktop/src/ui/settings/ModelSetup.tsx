@@ -6,7 +6,7 @@
 // as an account row (AccountRow.tsx) with the API keys linked to it right under it (settings.json providers[key].planAccountId,
 // display only) and its key form there, a found login the person said no to (it can still be used), an add-again /
 // check-again line where the scan says so. Last the other keys and servers (Settings: account rows; first run:
-// ConnectionRow.tsx with Enter again / Remove) and the provider key variables set on this PC (Use). The phone's sign-in sheet stays.
+// ConnectionRow.tsx with Enter again / Remove) and the provider key variables set on this PC (Use).
 // 09.12.2026 (Sara's student run): on the first run a plan is named as the person knows it – "ChatGPT plan", not "Codex".
 // Owns: this layout, its PC scan (accounts.detect, again after a plan flow) and which form is open. Never: a flow's steps (plan-setup.ts).
 
@@ -31,7 +31,7 @@ import { ConnectionRow } from './ConnectionRow.tsx';
 import { ActionButton, Row, useBusy } from './controls.tsx';
 import type { FormKind } from './endpoint.ts';
 import { foundText } from './extra-usage.ts';
-import { SignInSheet } from './SignInSheet.tsx';
+import { awayAsk } from './away-sign-in.ts';
 import { detectedView, groupAccounts, needsSignIn, PC_CLIS, planTitle, providerGroup, runningFirst, stateLabel } from './providers.ts';
 
 type Cli = DetectionReport['clis'][number];
@@ -118,7 +118,7 @@ export function ModelSetup(props: { connections?: boolean }) {
   const addCli = (provider: Cli['provider'], detected = false) => {
     setPending(provider);
     void run(async () => {
-      const added = await rpc.call('accounts.add', { provider, ...(detected ? { detected: true } : {}) });
+      const added = await rpc.call('accounts.add', { provider, ...(detected ? { detected: true } : {}), ...awayAsk() });
       if (needsSignIn(added)) signInStarted(added.id, added.provider, added);
       else pushToast({ title: `${PROVIDER_NAMES[provider] ?? provider}: ${stateLabel(added)}` });
       await scan(true);
@@ -214,7 +214,6 @@ export function ModelSetup(props: { connections?: boolean }) {
       {myPlans.length > 0 && <div class="model-setup-plans" role="group" aria-label="My plans"><h3 class="model-setup-head">My plans</h3>{myPlans}</div>}
       {keyGroups.flatMap((group) => runningFirst(group.accounts, running).filter((key) => !parentOf(key)).map(keyRow))}
       {report?.envKeys.map((name) => <EnvKeyRow key={name} name={name} />)}
-      <SignInSheet />
     </>
   );
 }
