@@ -238,7 +238,8 @@
   width: 46px; height: 50px; padding: 0 1px; border-radius: var(--r-sm); color: var(--text); /* 28 + 11 + 11: every slot whole */
 }
 /* a plan's colour wherever its usage shows (lib/plan-ink.ts, 20.12.2026): the rail's badge and details card, the bars and
-   used-up daily lines in Settings › Models – one class per plan kind on the element that holds them */
+   used-up daily lines in Settings › Models – one class per plan kind on the element that holds them; a further login of
+   the same kind has a colour of its own (2.1.118) */
 .ink-claude { --plan: var(--provider-claude); --plan-bar: var(--provider-claude-bar); }
 .ink-codex { --plan: var(--provider-codex); --plan-bar: var(--provider-codex-bar); }
 .ink-other-0 { --plan: var(--provider-other-0); --plan-bar: var(--provider-other-0); }
@@ -246,6 +247,22 @@
 .ink-other-2 { --plan: var(--provider-other-2); --plan-bar: var(--provider-other-2); }
 .ink-other-3 { --plan: var(--provider-other-3); --plan-bar: var(--provider-other-3); }
 .ink-other-4 { --plan: var(--provider-other-4); --plan-bar: var(--provider-other-4); }
+.ink-claude-1 { --plan: var(--provider-claude-1); --plan-bar: var(--provider-claude-1); }
+.ink-claude-2 { --plan: var(--provider-claude-2); --plan-bar: var(--provider-claude-2); }
+.ink-claude-3 { --plan: var(--provider-claude-3); --plan-bar: var(--provider-claude-3); }
+.ink-claude-4 { --plan: var(--provider-claude-4); --plan-bar: var(--provider-claude-4); }
+.ink-claude-5 { --plan: var(--provider-claude-5); --plan-bar: var(--provider-claude-5); }
+.ink-codex-1 { --plan: var(--provider-codex-1); --plan-bar: var(--provider-codex-1); }
+.ink-codex-2 { --plan: var(--provider-codex-2); --plan-bar: var(--provider-codex-2); }
+.ink-codex-3 { --plan: var(--provider-codex-3); --plan-bar: var(--provider-codex-3); }
+.ink-codex-4 { --plan: var(--provider-codex-4); --plan-bar: var(--provider-codex-4); }
+.ink-codex-5 { --plan: var(--provider-codex-5); --plan-bar: var(--provider-codex-5); }
+.ink-other-0-1 { --plan: var(--provider-other-0-1); --plan-bar: var(--provider-other-0-1); }
+.ink-other-0-2 { --plan: var(--provider-other-0-2); --plan-bar: var(--provider-other-0-2); }
+.ink-other-2-1 { --plan: var(--provider-other-2-1); --plan-bar: var(--provider-other-2-1); }
+.ink-other-2-2 { --plan: var(--provider-other-2-2); --plan-bar: var(--provider-other-2-2); }
+.ink-other-3-1 { --plan: var(--provider-other-3-1); --plan-bar: var(--provider-other-3-1); }
+.ink-other-3-2 { --plan: var(--provider-other-3-2); --plan-bar: var(--provider-other-3-2); }
 .usage-badge:hover, .usage-badge[aria-expanded=true] { background: var(--hover); }
 .usage-badge.stale > * { opacity: .55; }
 .usage-dial { position: relative; display: grid; place-items: center; width: 28px; height: 28px; flex: none; }

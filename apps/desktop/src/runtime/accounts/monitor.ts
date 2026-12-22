@@ -91,7 +91,7 @@ export function usageSummaries(accounts: Account[], now: number, staleMs = STALE
     const weekly = weeklyWindow(account.limits, now);
     const name = names.get(account.id);
     return {
-      accountId: account.id, provider: account.provider, label: account.label, ...(name ? { name } : {}), active: active.has(account.id),
+      accountId: account.id, provider: account.provider, label: account.label, ...(name ? { name } : {}), ...(account.tone ? { tone: account.tone } : {}), active: active.has(account.id),
       weeklyRemainingPercent: weekly ? Math.max(0, 100 - weekly.usedPercent) : undefined, weeklyResetsAt: weekly?.resetsAt,
       // in reserve: read, but at the reserve cadence
       limits: account.limits && { ...account.limits, stale: isStale(account.limits, now, active.has(account.id) ? staleMs : Math.max(staleMs, reserveStaleMs)) },

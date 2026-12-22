@@ -72,7 +72,7 @@ function Details(props: { entry: UsageSummary; next?: UsageSummary }) {
   const resets = resetCount(limits?.resets);
   const quota = quotaLabel(limits, now);
   return (
-    <div class={`usage-card ${planInk(entry.provider)}`}>
+    <div class={`usage-card ${planInk(entry.provider, entry.tone)}`}>
       <h4>{planName(entry)}</h4>
       {quota && <p class="usage-reset">{quota}</p>}
       {limits?.windows.map((window) => {
@@ -125,7 +125,7 @@ function Badge(props: { entry: UsageSummary; next?: UsageSummary }) {
       <button
         ref={ref}
         type="button"
-        class={`usage-badge ${planInk(entry.provider)}${entry.active ? ' active' : ''}${entry.limits?.stale ? ' stale' : ''}`}
+        class={`usage-badge ${planInk(entry.provider, entry.tone)}${entry.active ? ' active' : ''}${entry.limits?.stale ? ' stale' : ''}`}
         aria-expanded={open}
         aria-label={label}
         onClick={() => { if (!open) refreshUsage(); setOpen(!open); }}

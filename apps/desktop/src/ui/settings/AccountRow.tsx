@@ -43,7 +43,7 @@ function LimitBars(props: { account: Account }) {
   // 17.11.2026 (Mika): before a first reading an empty bar would read as used up – no bars, one quiet line
   if (slots.every((slot) => slot.left === undefined)) return <div class="account-limits" title={title}><div class="account-limit-pending">Limits show once they have been read.</div></div>;
   return (
-    <div class={`account-limits ${planInk(props.account.provider)}${limits?.stale ? ' stale' : ''}`} title={title}>
+    <div class={`account-limits ${planInk(props.account.provider, props.account.tone)}${limits?.stale ? ' stale' : ''}`} title={title}>
       {/* 18.11.2026 (Mika, window check): a window with no reading while another has one (a plan without a 5-hour limit) shows nothing – '–' with an empty bar read as 0 % left */}
       {slots.filter((slot) => slot.left !== undefined).map((slot) => (
         <div key={slot.name} class="account-limit" data-window={slot.name} title={slot.line}>
@@ -184,7 +184,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
         {billing && <div class="account-billing-hint">{billing}</div>}
         {refused && <div class="account-billing-hint account-refused">{refused}</div>}
         {failing && <div class="account-billing-hint account-failing">{failing}</div>}
-        {!plan && dailyLines(account.limits, now).map((line) => <div key={line} class={`account-credits-hint account-quota ${planInk(account.provider)}`}>{line}</div>)}
+        {!plan && dailyLines(account.limits, now).map((line) => <div key={line} class={`account-credits-hint account-quota ${planInk(account.provider, account.tone)}`}>{line}</div>)}
         {plan && signedIn && <LimitBars account={account} />}
         {extra?.possible && account.extraUsage === true && <div class="account-paid">Paid extra usage on</div>}
         {(listed.length > 0 || extra?.possible || share) && (

@@ -201,6 +201,9 @@ export interface Account {
   /** 07.12.2026: while state is 'error', why the last check on this PC failed ("Claude Code is not installed.") – one
    *  short line without addresses or user names (runtime/accounts/failure.ts checkReason). Per PC: it is not synced. */
   checkMessage?: string;
+  /** 2.1.118: a plan login's place among the logins of its kind, which picks its colour (0: the kind's own; ui/lib/plan-ink.ts).
+   *  Given once and synced (runtime/accounts/tones.ts). */
+  tone?: number;
   createdAt: number;
   checkedAt?: number;
 }
@@ -317,6 +320,8 @@ export interface UsageSummary {
   label: string;
   /** B-078 (D17): the plan's short name for the rail (shared/model/plan-names.ts: a label of the person's own, else the e-mail's local part). */
   name?: string;
+  /** 2.1.118: Account.tone – the login's own colour (ui/lib/plan-ink.ts). */
+  tone?: number;
   active: boolean; // the plan its provider uses first right now (accounts/candidates.ts)
   weeklyRemainingPercent?: number;
   weeklyResetsAt?: number;
