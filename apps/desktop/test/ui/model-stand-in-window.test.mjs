@@ -134,6 +134,7 @@ test('the chosen model has no plan: another one answers at once, the chat says s
   await open(`#/chat/${chat.id}`);
 
   await rpc.call('accounts.update', { id: 'plana', enabled: true });
+  await until('Opus as the next model', async () => (await rpc.call('routing.preview', { agentId: vera.id })).modelId === OPUS, 10_000); // the model list follows an account within two seconds
   const back = await say('Thanks. A title too?');
   assert.deepEqual([back.status, back.model], ['done', OPUS], back.error);
   assert.equal((await switches()).at(-1), "Vera → Claude Opus 5.5 · none – the company's model");
