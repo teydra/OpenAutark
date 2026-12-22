@@ -12,6 +12,7 @@
 
 import { HiddenFields, readHiddenFieldsScript } from '../../shared/secrets/hidden-fields.ts';
 import { pagePick, type PickedElement } from '../../shared/model/page-pick.ts';
+import { pageSelectScript, SELECT_WAIT_MS } from '../../shared/model/page-select.ts';
 import type { PointerAction } from '../../shared/model/pointers.ts';
 import type { Point } from '../../shared/model/pointer-motion.ts';
 import type { SideViewSize } from '../../shared/model/side-view.ts';
@@ -121,12 +122,20 @@ export class SideTab {
 
   /** The isolated driver reports edits; sample every live frame as well, including out-of-process frames. */
   async refreshHidden(): Promise<void> {
+    await this.inFrames(readHiddenFieldsScript, 750, (values) => this.hidden.learn(values));
+  }
+
+  /** A watcher's next press opens a drop-down's list in the page itself, where the picture shows it; false closes it (page-select.ts). */
+  async drawSelects(on: boolean): Promise<void> { await this.inFrames(pageSelectScript(on), SELECT_WAIT_MS); }
+
+  /** A script in every live frame, side by side; waits at most `ms` and never fails. */
+  private async inFrames(script: string, ms: number, each: (value: unknown) => void = () => {}): Promise<void> {
     const frames = this.contents.mainFrame?.framesInSubtree;
-    const reads = frames?.length ? frames.map(async (frame) => frame.executeJavaScript(readHiddenFieldsScript)) : [this.cdp.inWorld(readHiddenFieldsScript)];
+    const reads = frames?.length ? frames.map(async (frame) => frame.executeJavaScript(script)) : [this.cdp.inWorld(script)];
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, 750); timer.unref?.(); });
+    const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); timer.unref?.(); });
     try {
-      await Promise.race([Promise.all(reads.map((read) => read.then((values) => this.hidden.learn(values), () => {}))), late]);
+      await Promise.race([Promise.all(reads.map((read) => read.then(each, () => {}))), late]);
     } finally { clearTimeout(timer); }
   }
 

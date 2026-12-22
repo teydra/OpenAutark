@@ -42,7 +42,12 @@ class El {
   setAttribute(name: string, value: string): void { this.attrs.set(name, String(value)); }
   getBoundingClientRect() { const b = this.box; return { ...b, x: b.left, y: b.top, right: b.left + b.width, bottom: b.top + b.height }; }
   getRootNode(): unknown { let node: El | Root = this; while (node instanceof El && node.parentNode) node = node.parentNode; return node; }
-  closest(): El | null { for (let node: El | null = this; node; node = node.parentElement) if (CONTROLS.has(node.tagName)) return node; return null; }
+  /** By one tag ('select'), or by the page script's long list of controls. */
+  closest(selector: string): El | null {
+    const fits = /^[a-z]+$/.test(selector) ? (tag: string) => tag === selector.toUpperCase() : (tag: string) => CONTROLS.has(tag);
+    for (let node: El | null = this; node; node = node.parentElement) if (fits(node.tagName)) return node;
+    return null;
+  }
   appendChild(kid: El): El { kid.parentNode = this; this.children.push(kid); return kid; }
   attachShadow(init: { mode: string }): Root { const root = (this.root = new Root(this)); if (init.mode === 'open') this.shadowRoot = root; return root; }
 }
