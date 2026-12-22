@@ -1006,7 +1006,8 @@ rewords every scheduled message – an agent's too, still posted under its name 
 * **Volatile section** (`context/prompt-volatile.ts`): "# My notes" (pinned), "# Where I am" in two sections so that a changed
   memory or disk figure resends only the first (`environment.ts` `whereSection`: the PC worked on and the companies on it;
   `aroundSection`: devices by kind, people and agents, folders, sign-ins, the security mode's line), "# Models"
-  (`setup-facts.ts modelsTable`; "–" where nothing is measured), "Now: …",
+  (`setup-facts.ts modelsTable`; "–" where nothing is measured; 2.1.100: behind a name what the model takes on the route its turn runs, where
+  that is not the usual text and images – "hears audio", "text only", `models/hears.ts inputsTag`; `models.list` says the same), "Now: …",
   working nearby (`work-presence/*`: who else touches the same files), "## My chats", splits, and
   (Quests-Runde 20.11.2026, `context/quest-text.ts`, §4.3) "## My quests" without a cap, "## My calendar" (§4.1), the turn's own work as
   "## Current quest" or "## Current to-do", and "## Related open work" for a person's new line. The setup checklist
@@ -1696,6 +1697,10 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   20.11.2026) their one-time moves – the old keys' mapping when settings were read and the old accounts' mapping: every file a
   0.3.0+ app read was rewritten with the uses, and only 0.3.9+ data opens here (§3). A use is read as stored
   (`routing/uses-settings.ts` checks its values); an old stored global pin is ignored (`routing/policies.ts`).
+  `routing.notes` (22.12.2026) is the person's own text per model, by name or id: it stands in the prompt's model table and in `models.list` in
+  place of our note; its own unit in the PC sync, patched entry by entry.
+  What a model takes (`caps.vision`, `caps.audioIn`) comes from its listing first: Codex `inputModalities`, an ACP agent's prompt
+  capabilities, OpenRouter's `architecture.input_modalities` (`engines/http/compatible.ts listedInputs`); then the priors. No engine passes a video on.
 * **API connections are a file** (B-066): `settings.json` section `providers`, one entry per connection
   `{name, protocol, url, key: "secret://<id>", models}` with protocol `openai-chat`, `openai-responses`, `anthropic` or
   `decision` (`shared/model/provider-entries.ts`); the file head's comment lists the known services. Unknown providers
@@ -2602,7 +2607,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   recording (`lib/field/MicCell.tsx` HOLD_MS, a slide away keeps it). It plays in its own player with bars and seeking
   (`chat/VoicePlayer.tsx`, levels from `chat/voice-peaks.ts`; one plays at a time); other recordings keep `<audio controls>`.
   Rule 1: every recording is heard plainly first and the text stored with the file (`voice/hear-file.ts`), so any later
-  model has words. Rule 2: a turn model that hears (`decision/listener.ts hearsInTurn`, the one capability check) gets
+  model has words. Rule 2: a turn model that hears (`models/hears.ts hearsInTurn`, the one capability check) gets
   the recordings of the new lines themselves (`context/voice-input.ts`, at most 4 per turn); 2.1.84 (owner 21.12.2026):
   in place of the plain text it reads each such recording's first and last words around `[recording N, m:ss, audio
   attached]` (`context/render.ts heardBody`), typed text between takes as typed, the file line without its transcript.

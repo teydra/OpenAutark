@@ -7,6 +7,7 @@ import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.t
 import { compatibleEffort, compatibleReasoning } from '../../../src/runtime/engines/http/compatible.ts';
 import { buildModel } from '../../../src/runtime/models/catalog-merge.ts';
 import { clampEffort } from '../../../src/runtime/models/efforts.ts';
+import { inputsTag } from '../../../src/runtime/models/hears.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { account, turnInput } from './fakes.ts';
 import { sendJson, sendSse, serve } from './http-fixture.ts';
@@ -64,6 +65,29 @@ for (const [provider, metadata, wanted, expected, wire] of [
     assert.deepEqual(Object.fromEntries(['reasoning', 'reasoning_effort', 'thinking'].filter((key) => key in body).map((key) => [key, body[key]])), wire);
   });
 }
+
+test('2.1.100: a listing that names its models\' inputs (OpenRouter\'s, 22.12.2026) says who sees and hears; one that does not leaves it open', async (t) => {
+  const server = await serve((_req, res) => sendJson(res, 200, { data: [
+    { id: 'anthropic/claude-opus-5.6', architecture: { input_modalities: ['text', 'image', 'file'] } },
+    { id: 'openai/gpt-6.3-astra', architecture: { input_modalities: ['file', 'image', 'text', 'audio'] } },
+    { id: 'z-ai/glm-5.3', architecture: { input_modalities: ['text'] } },
+    { id: 'google/gemini-3.8-flash' },
+    { id: 'odd/list', architecture: { input_modalities: 'text' } },
+  ] }));
+  t.after(() => server.close());
+  const listed = await new CompatibleEngine({ apiKey: async () => 'fixture-key' }).listModels(account({ provider: 'openrouter', baseUrl: `${server.url}/v1` }));
+  const tags = Object.fromEntries(listed.map((row) => {
+    const { caps, model } = buildModel({ provider: 'openrouter', engine: 'compatible', listed: row, priors: Priors.empty() });
+    return [model, [caps.vision, caps.audioIn, inputsTag({ engine: 'compatible', model, caps })]];
+  }));
+  assert.deepEqual(tags, {
+    'anthropic/claude-opus-5.6': [true, false, undefined],
+    'openai/gpt-6.3-astra': [true, true, 'hears audio'],
+    'z-ai/glm-5.3': [false, false, 'text only'],
+    'google/gemini-3.8-flash': [undefined, undefined, 'hears audio'],
+    'odd/list': [undefined, undefined, undefined],
+  });
+});
 
 test('effort: cache is account/endpoint specific and a new engine reacquires provider metadata', async (t) => {
   let enabled = true;

@@ -13,50 +13,25 @@
 // until routing knows 'audio-analysis' (models/priors.ts CATEGORIES).
 // 2.1.84 (company-8's "Verona", 21.12.2026): a turn that fails on its account goes on to the next (LISTEN_TRIES), and a voice
 // message's hearing-again asks for the strongest model that hears first (`best`), not the router's cheapest helper.
-// Owns: which models can listen, what listening can run on now, and the listening turn.
+// Owns: what listening can run on now, and the listening turn (which models hear: models/hears.ts).
 // Never: a recording sent to a model that cannot hear it, or to a pay-per-use account without allowPaid.
 
-import type { Account, Effort, EngineId, ModelInfo } from '../../shared/model/providers.ts';
+import type { Account, Effort, ModelInfo } from '../../shared/model/providers.ts';
 import type { AccountService, ModelCatalog, SettingsService } from '../contracts.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { servesAuto, type ProviderEntries } from '../../shared/model/provider-entries.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { PAID_HINT, paidAllowed, paidCause, paidOffError, paidOffText } from '../accounts/paid-lock.ts';
+import { hearsAudio, listenEngine } from '../models/hears.ts';
 import { tierRank } from '../routing/pool.ts';
 import { routeHelper, type EngineRunnerDeps } from './engine-runner.ts';
 import { runOn } from './run-on.ts';
 
+export { hearsAudio, hearsInTurn, listenEngine } from '../models/hears.ts';
+
 export const NO_LISTENER = 'No connected model can listen to recordings. Connect one that hears audio in Settings › Models – for example Gemini (a Google API key or OpenRouter) or GPT-4o audio (an OpenAI API key); a local server works when its model hears audio.';
 const ONLY_PAID = 'listening to this recording would cost money beyond a plan';
 export const PAID_OFF = `${paidOffText(ONLY_PAID)}. ${PAID_HINT}`;
-
-/** Engines whose models reach the compatible chat adapter (OpenAI: the same chat completions API). */
-const LISTEN_ENGINES: ReadonlySet<EngineId> = new Set(['compatible', 'openai']);
-/** B-058 G7: plan CLI engines that send a recording themselves – only for a model the catalog says hears audio. */
-const OWN_AUDIO_ENGINES: ReadonlySet<EngineId> = new Set(['codex', 'acp']);
-
-/** Families that hear audio through chat completions, for models whose catalog entry has no audioIn flag. */
-const KNOWN_LISTENERS = /(?:^|[/:])(?:gpt-4o(?:-mini)?-audio|gpt-audio|gemini-(?![\w.-]*(?:embed|tts|image|live|omni|nano-banana))|voxtral|qwen[\w.-]*omni|phi-4-multimodal)/i;
-
-/** Can this model hear a recording (input_audio, or its CLI engine's own audio input)? Media function specialists (FN1) never chat. */
-export function hearsAudio(model: Pick<ModelInfo, 'engine' | 'model' | 'caps' | 'functions'>): boolean {
-  if (model.functions?.length) return false;
-  if (OWN_AUDIO_ENGINES.has(model.engine)) return model.caps.audioIn === true;
-  if (!LISTEN_ENGINES.has(model.engine)) return false;
-  return model.caps.audioIn ?? KNOWN_LISTENERS.test(model.model);
-}
-
-/**
- * The model hears a recording inside its own turn (context/voice-input.ts, voice/retake.ts): its engine passes audio
- * through – the compatible adapter's input_audio, Codex's and ACP's own audio input. The OpenAI adapter renders it as a
- * note (its models listen through the compatible one, listenEngine), so its turns count as not hearing.
- */
-export const hearsInTurn = (model: Pick<ModelInfo, 'engine' | 'model' | 'caps' | 'functions'>): boolean => model.engine !== 'openai' && hearsAudio(model);
-
-/** The engine a listening turn runs on: the CLI's own for Codex/ACP models, else the compatible chat adapter. */
-export function listenEngine(model: Pick<ModelInfo, 'engine'>): EngineId {
-  return OWN_AUDIO_ENGINES.has(model.engine) ? model.engine : 'compatible';
-}
 
 export interface ListenerDeps extends Omit<EngineRunnerDeps, 'accounts' | 'catalog'> {
   accounts: Pick<AccountService, 'get' | 'candidates'>;
