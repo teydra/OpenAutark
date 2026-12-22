@@ -12,11 +12,13 @@ import { AUDIO_TAGGER, localSpeechIds } from '../../../shared/model/local-speech
 import { readTheme } from '../../root/theme.ts';
 import { bad, fileId, input, optLanguage, optText, text } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
+import { register as registerVoiceBest } from './voice-best.ts';
 import { register as registerVoiceRetry } from './voice-retry.ts';
 
 
 export function register(table: HandlerTable): void {
   registerVoiceRetry(table); // B-082: voice.retranscribe (handlers/voice-retry.ts)
+  registerVoiceBest(table); // 2.1.114: voice.best (handlers/voice-best.ts)
   // ---------------------------------------------------------------- the app's look
   table.add('theme.get', { agent: 'open', person: 'member', params: { // an employee's device looks the same
     type: 'object', description: 'The CSS of <data>/theme.css (\'\' = none); open to every device – phones look the same.', properties: {},

@@ -31,6 +31,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
 import { cleanMarks, spansFromInline, type MarkedText } from '../../shared/voice/marks.ts';
 import { putSpan } from '../../shared/voice/span-text.ts';
+import type { SpokenFrom } from '../../shared/voice/spoken-from.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { MessageRepo } from '../chat/message-repo.ts';
 import { chatTitleFor, memberName } from '../chat/titles.ts';
@@ -115,7 +116,7 @@ interface Heard { inline?: string; reason?: string; data?: Record<string, unknow
 /** A recording's one hearing again: running, or done with the plain `words` it gave (none: it gave no text). */
 interface Job { heard: Promise<Heard>; done?: true; failed?: true; words?: string }
 /** What its hearing is told beside the sound. */
-interface Ask { fast: string; conversationId?: string; beforeSeq?: number; what?: string; typed?: string }
+interface Ask { fast: string; conversationId?: string; beforeSeq?: number; what?: string; typed?: string; from?: SpokenFrom }
 
 /** How long a turn waits for a recording's hearing-again before it reads the fast transcript (the hearing goes on). */
 export const FILE_RETAKE_WAIT_MS = 60_000;
@@ -292,7 +293,7 @@ export class VoiceRetake {
    * of a take that stands in a draft or a task's line, with their marks; undefined: the plain ones stay. The line sent with
    * it later finds the same hearing (jobs) and never asks again.
    */
-  async best(fileId: string, ask: Pick<Ask, 'fast' | 'conversationId' | 'typed'>): Promise<MarkedText | undefined> {
+  async best(fileId: string, ask: Pick<Ask, 'fast' | 'conversationId' | 'typed' | 'from'>): Promise<MarkedText | undefined> {
     const s = this.services();
     if (this.skip(s, fileId) === QUOTA_UNREAD) await this.quota(s);
     const inline = await this.worded(s, fileId, ask);
@@ -340,7 +341,7 @@ export class VoiceRetake {
   private async hear(message: Message): Promise<Message | undefined> {
     const s = this.services();
     const spoken = this.open(message)!;
-    const ask = { conversationId: message.conversationId, beforeSeq: message.seq, typed: spoken.whole ? '' : typedOf(message) };
+    const ask = { conversationId: message.conversationId, beforeSeq: message.seq, typed: spoken.whole ? '' : typedOf(message), from: message.meta?.speech?.from };
     const heard = await Promise.all(spoken.takes.map(async (take) => ({ take, ...await this.once(s, take.fileId, { ...ask, fast: take.words }) })));
     const missed = heard.find((one) => one.inline === undefined);
     if (missed) this.untaken(s, message.id, missed.reason ?? FAILED, missed.data);
@@ -385,7 +386,7 @@ export class VoiceRetake {
   }
 
   /** What helps the listener: the chat's last lines before `beforeSeq` (the newest without), its people, the learned words. */
-  private context(s: RuntimeServices, { fast, conversationId, beforeSeq, what, typed }: Ask): RetakeContext {
+  private context(s: RuntimeServices, { fast, conversationId, beforeSeq, what, typed, from }: Ask): RetakeContext {
     const name = (id: string) => memberName(s, id) ?? (id === 'human' ? 'the person' : id);
     let lines: string[] = [];
     let people: string[] = [];
@@ -405,7 +406,7 @@ export class VoiceRetake {
       const chat = conversationId ? s.chats.get(conversationId) : undefined;
       topic = conversationId && s.tasks?.get(conversationId) ? chatTitleFor(s, conversationId, HUMAN_ID) : chat?.titleNamed ? chat.title ?? '' : '';
     } catch { /* no title */ }
-    return { fast, lines, people: [...new Set(people)], ...(vocabulary ? { vocabulary } : {}), ...(topic.trim() ? { topic } : {}), ...(what ? { what } : {}), ...(typed ? { typed } : {}) };
+    return { fast, lines, people: [...new Set(people)], ...(vocabulary ? { vocabulary } : {}), ...(topic.trim() ? { topic } : {}), ...(what ? { what } : {}), ...(typed ? { typed } : {}), ...(from ? { from } : {}) };
   }
 
   /** The tagged text in place of the fast one, take by take – only while the body is still the one heard from (nobody changed it). */

@@ -26,6 +26,7 @@ import './methods-security-mode.ts';
 import './methods-texts.ts';
 import './methods-devices.ts';
 import './methods-app.ts';
+import './methods-voice-best.ts';
 import './methods-media.ts';
 import './methods-browser.ts';
 import './methods-github.ts';

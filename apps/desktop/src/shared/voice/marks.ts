@@ -148,7 +148,7 @@ export function spansFromInline(heard: string): MarkedText {
 }
 
 /** A dictated span's recording: a file's id or a draft take's, nothing else of a client's words. */
-const RECORDING = /^[\w-]{1,128}$/;
+const RECORDING = /^(?:held\/)?[\w-]{1,128}$/; // held/: a take of a draft no PC has yet (ui/lib/take-store.ts)
 const int = (value: unknown): value is number => Number.isSafeInteger(value);
 const percent = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : undefined);
 

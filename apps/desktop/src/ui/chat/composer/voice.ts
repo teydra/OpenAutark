@@ -2,7 +2,8 @@
 //   voice:     the page conversation (pwa-conversation.ts, shared/voice/conversation.ts): up to three chats share one
 //              microphone; the chat started, focused or on screen last listens.
 //   dictation: lib/dictation.ts records and uploads, the runtime transcribes; the text goes into the draft where the
-//              caret was at the mic press (dictation-insert.ts), its marks hidden beside it (draft-marks.ts). Unheard
+//              caret was at the mic press (take-targets.ts), its marks hidden beside it (draft-marks.ts) and its sound
+//              kept for better words and for the line (draft-takes.ts, 2.1.114). Unheard
 //              pieces become audio chips ("Transcribe again"), or a toast in a field without chips (offerRetry).
 //              Send while dictating waits for the take's text (settleTake); in an empty draft the recording goes with it: a
 //              voice message (wish 18.12.2026), to people and agents alike (owner 20.12.2026) – an agent whose model hears
@@ -26,7 +27,9 @@ import type { MarkedText } from '../../../shared/voice/marks.ts';
 import { draftFor, isBlank, updateDraft } from './draft.ts';
 import { markDictated } from './draft-speech.ts';
 import { insertMarked } from './draft-marks.ts';
-import { shiftTarget, type DictationTarget } from './dictation-insert.ts';
+import type { DictationTarget } from './dictation-insert.ts';
+import { betterWords, keepSound, keepTake } from './draft-takes.ts';
+import { placeOf, targets } from './take-targets.ts';
 import { primeSpeech } from './conversation-audio.ts';
 import { fieldTake, keepOf } from './field-words.ts';
 import { dropChip, dropRecording, keptOutcome, recordingChip, recordingOnly, sayNothingHeard, type DictationOutcome } from './take-outcome.ts';
@@ -95,11 +98,7 @@ export const dictationStarting = signal<string | null>(null);
 export const dictationCaret = signal<{ conversationId: string; caret: number; seq: number } | null>(null);
 /** How the running take ends: transcribed, or kept as a recording (nothing can hear it right now). */
 let take: 'take' | 'recording' | null = null;
-/**
- * D13: per chat, the draft and the field's caret/selection when its take started (no target:
- * append) – per chat, so a take started elsewhere while one is still transcribing never takes its place.
- */
-const targets = new Map<string, { before: string; at: DictationTarget | null }>();
+
 let carets = 0;
 /** The start that is opening the microphone now (null: none); a Cancel clears it, so that start no longer counts. */
 let startTicket: symbol | null = null;
@@ -153,17 +152,16 @@ export async function startDictation(conversationId: string, at?: DictationTarge
   }
 }
 
-/** Puts a take's text (its marks beside it, hidden) into the draft at the take's target. */
-function insertTake(conversationId: string, piece: MarkedText): void {
+/** Puts a take's text (its marks beside it, hidden) into the draft at the take's target; `file`: its recording (draft-takes.ts). */
+function insertTake(conversationId: string, piece: MarkedText, file?: string): void {
   const draft = draftFor(conversationId).peek();
-  const taken = targets.get(conversationId) ?? null;
+  const at = placeOf(conversationId, draft.text);
   targets.delete(conversationId);
-  const at = taken?.at ? shiftTarget(taken.before, draft.text, taken.at) : null;
   // A part spoken into a draft that already holds text gets a dictated span, so the agent knows what was said and what typed.
-  const inserted = insertMarked(draft.text, draft.marks, at, piece);
+  const inserted = insertMarked(draft.text, draft.marks, at, piece, file);
   updateDraft(conversationId, { text: inserted.text, marks: inserted.marks });
   markDictated(conversationId);
-  if (taken?.at?.focused) dictationCaret.value = { conversationId, caret: inserted.caret, seq: ++carets };
+  if (at?.focused) dictationCaret.value = { conversationId, caret: inserted.caret, seq: ++carets };
 }
 
 /** Chats whose stopped dictation is still being uploaded or transcribed (seconds on a phone). */
@@ -202,7 +200,7 @@ function waitFor(key: string): { gone: () => boolean; end: () => void } {
 export interface StopDictationOptions {
   /** false: the field cannot take an attachment – unheard pieces come back in `kept` for a toast, not as chips. */
   attach?: boolean;
-  /** The take goes out as a voice message: `recording` holds all of it, when every word was heard. */
+  /** The take goes out as a voice message: `recording` holds all of it, when every word was heard (`sound` otherwise). */
   voiceMessage?: boolean;
 }
 
@@ -218,11 +216,11 @@ export async function stopDictation(options: StopDictationOptions = {}): Promise
   const { gone: cancelled, end } = waitFor(conversationId); // cancelled: failed, so Send leaves the draft alone
   try {
     if (kind === 'recording') return attach || keepOf(conversationId) ? await recordingOnly(cancelled) : dropRecording();
-    const heard = await dictation.finish(navigator.language, { chatId: conversationId, sound: options.voiceMessage }); // the language: a hint
-    const recording = heard.sound && !cancelled() ? await recordingChip(heard.sound, conversationId) : undefined;
+    const heard = await dictation.finish(navigator.language, { chatId: conversationId, sound: options.voiceMessage || (attach && 'quiet') }); // the language: a hint
+    const recording = heard.sound && options.voiceMessage && !cancelled() ? await recordingChip(heard.sound, conversationId) : undefined;
     if (cancelled()) { dropChip(recording); return { failed: true }; }
     if (!heard.text.trim() && !heard.kept?.length && !heard.lost) sayNothingHeard(); // no speech, too short, only the login's name
-    return keptOutcome(heard.text ? { text: heard.text, ...(heard.marks ? { marks: heard.marks } : {}), ...(recording ? { recording } : {}) } : {}, heard.kept ?? [], attach, heard.lost);
+    return keptOutcome(heard.text ? { text: heard.text, ...(heard.marks ? { marks: heard.marks } : {}), ...(heard.sound ? { sound: heard.sound } : {}), ...(recording ? { recording } : {}) } : {}, heard.kept ?? [], attach, heard.lost);
   } catch (error) {
     if (cancelled()) return { failed: true };
     // Pieces worth keeping come back as recordings when their transcription failed.
@@ -252,8 +250,10 @@ async function takeIntoDraft(conversationId: string, sending: boolean): Promise<
   const result = await stopDictation({ voiceMessage: sending && alone() });
   const recording = alone() ? result.recording : undefined;
   if (!recording) dropChip(result.recording); // something was typed meanwhile: the words join it
-  if (result.text) insertTake(conversationId, { text: result.text, ...(result.marks ? { marks: result.marks } : {}) });
+  const heard = result.sound && !recording ? keepSound(conversationId, result.sound) : undefined;
+  if (result.text) insertTake(conversationId, { text: result.text, ...(result.marks ? { marks: result.marks } : {}) }, heard);
   else if (targets.get(conversationId) === own) targets.delete(conversationId);
+  if (heard && !sending) void betterWords(conversationId, heard); // a line that goes out now is heard with its recording there
   if (recording) { updateDraft(conversationId, { attachments: [recording] }); markDictated(conversationId, recording.fileId); }
   const list = draftFor(conversationId).peek().attachments;
   const chips = (result.kept ?? []).map(uploadedChip).filter((chip) => !list.some((entry) => entry.fileId === chip.fileId));
@@ -341,8 +341,10 @@ async function hearAgain(conversationId: string, attachment: Attachment, at?: Di
     if (cancelled()) return false;
     if (!draftFor(conversationId).peek().attachments.some((entry) => entry.fileId === attachment.fileId)) { targets.delete(conversationId); return false; } // its chip was removed: nobody wants the words
     if (!heard.text.trim()) { targets.delete(conversationId); pushToast({ title: 'Nothing heard in the recording' }); return false; }
-    insertTake(conversationId, heard);
+    const kept = keepTake(conversationId, attachment);
+    insertTake(conversationId, heard, kept);
     updateDraft(conversationId, { attachments: draftFor(conversationId).peek().attachments.filter((entry) => entry.fileId !== attachment.fileId) });
+    void betterWords(conversationId, kept);
     return true;
   } catch (error) {
     if (cancelled()) return false;

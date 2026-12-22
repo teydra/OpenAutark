@@ -149,6 +149,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'pwa.state', 'pwa.enable', 'pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'computer.preview',
     'computer.activity', 'computer.stop', 'computer.resume',
     'theme.get', 'voice.transcribe', 'voice.retranscribe', // B-082: Transcribe again on a sent recording
+    'voice.best', // 2.1.114: the hearing model's words for a take in a text field
     'onboarding.reset', 'onboarding.start', // B-044 first run
     'voice.localModels', 'voice.pullLocal', // B-047 D14 local speech
   ];
@@ -157,7 +158,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
   // and sign-ins, secrets and spend, devices, the voice download, and what was the owner's alone (B-078, B-084).
   const PLAIN = new Set(['pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'usage.list', 'models.list', 'models.runnable', 'models.setPolicy',
     'routing.preview', 'computer.activity', 'computer.stop', 'computer.resume', 'voice.transcribe',
-    'voice.retranscribe', 'voice.localModels']);
+    'voice.retranscribe', 'voice.best', 'voice.localModels']);
   for (const method of expected) {
     const want = method === 'theme.get' ? { person: 'member' } : PLAIN.has(method) ? {} : { secure: true }; // theme.get: also an employee's device
     assert.deepEqual(table.get(method)!.rule, want, method);

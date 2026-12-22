@@ -114,8 +114,8 @@ test('a dictated span without its recording, or one that names a file the line d
 
 test('putSpan: marks outside move along, those inside go, the draft\'s capital and the open sentence stay', () => {
   const text = 'Hallo. Kauf Brot morgen in Wien';
-  const next = putSpan(text, { uncertain: [{ start: 12, end: 16, pct: 60 }, { start: 27, end: 31, pct: 50 }], dictated: [{ start: 7, end: 16, file: ONE }] },
-    { start: 7, end: 16, file: ONE }, { text: 'kauf zwei Brote.', marks: { uncertain: [{ start: 10, end: 15, pct: 80 }] } });
+  const next = putSpan(text, { uncertain: [{ start: 12, end: 16, pct: 60, alts: [] }, { start: 27, end: 31, pct: 50, alts: [] }], dictated: [{ start: 7, end: 16, file: ONE }] },
+    { start: 7, end: 16, file: ONE }, { text: 'kauf zwei Brote.', marks: { uncertain: [{ start: 10, end: 15, pct: 80, alts: [] }] } });
   assert.equal(next.text, 'Hallo. Kauf zwei Brote morgen in Wien');
   assert.deepEqual(next.marks!.uncertain!.map((one) => [next.text.slice(one.start, one.end), one.pct]), [['Brote', 80], ['Wien', 50]]);
   assert.deepEqual(next.marks!.dictated, [{ start: 7, end: 22, file: ONE }]);

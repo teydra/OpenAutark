@@ -12,6 +12,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Attachment, Message, MessageMeta, SpeechMeta } from '../../shared/model/chat.ts';
 import { cleanMarks, type DictatedSpan, type TextMarks } from '../../shared/voice/marks.ts';
+import { cleanFrom } from '../../shared/voice/spoken-from.ts';
 
 const SOURCES: ReadonlyArray<SpeechMeta['source']> = ['endpoint'];
 
@@ -25,7 +26,8 @@ export function speechMeta(value: unknown): SpeechMeta | undefined {
   if (typeof value !== 'object' || Array.isArray(value)) invalid('{source, live?, cut?}');
   const { source, live, cut } = value as Record<string, unknown>;
   if (typeof source !== 'string' || !SOURCES.includes(source as SpeechMeta['source'])) invalid(`source ${SOURCES.join(' | ')}`);
-  return { source: source as SpeechMeta['source'], ...(live === true ? { live: true as const } : {}), ...(cut === true ? { cut: true as const } : {}) };
+  const from = cleanFrom((value as { from?: unknown }).from);
+  return { source: source as SpeechMeta['source'], ...(live === true ? { live: true as const } : {}), ...(cut === true ? { cut: true as const } : {}), ...(from ? { from } : {}) };
 }
 
 /** The voice message's recording as meta.dictation: only a file of this very line whose words are the body; anything else is ignored. */

@@ -1,0 +1,214 @@
+// 2.1.114 – the takes of a draft (src/ui/chat/composer/draft-takes.ts, take-targets.ts, send.ts): the plain words stand at
+// once and the hearing model's better ones take exactly their place, with the caret, the selection, the typed words and a
+// running take's target where they were; words the person changed stay; a word being composed is finished first; each take's
+// recording goes out with the line at its place, comes back with a refused line, and stays here between people.
+// Owns: these assertions. Never: a real runtime (rpc.call is a fake) or a browser's field (a stand-in with its few members).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Message } from '../../../src/shared/model/chat.ts';
+import type { TextMarks } from '../../../src/shared/voice/marks.ts';
+import { RpcError, rpc } from '../../../src/ui/lib/rpc.ts';
+
+type Params = Record<string, unknown>;
+const sent: Params[] = [];
+const asked: Params[] = [];
+let uploads = 0;
+let best: (params: Params) => Promise<unknown> = async () => ({});
+let answer: (params: Params) => Promise<unknown> = async (params) => ({ ...stored(String(params.conversationId), String(params.clientId), String(params.body)) });
+(rpc as unknown as { call: unknown }).call = async (method: string, params: Params) => {
+  if (method === 'files.upload') return { id: String(++uploads).padStart(64, 'f'), name: params.name, mime: 'audio/wav', size: 3 };
+  if (method === 'voice.best') { asked.push(params); return best(params); }
+  if (method !== 'messages.send') return { ok: true };
+  sent.push(params);
+  return answer(params);
+};
+(rpc as unknown as { onOpen: unknown }).onOpen = () => () => undefined;
+(rpc as unknown as { on: unknown }).on = () => () => undefined;
+const { draftFor, updateDraft } = await import('../../../src/ui/chat/composer/draft.ts');
+const { insertMarked } = await import('../../../src/ui/chat/composer/draft-marks.ts');
+const { betterWords, keepSound } = await import('../../../src/ui/chat/composer/draft-takes.ts');
+const { markDictated } = await import('../../../src/ui/chat/composer/draft-speech.ts');
+const { holdField, placeOf, targets } = await import('../../../src/ui/chat/composer/take-targets.ts');
+const { sendDraft } = await import('../../../src/ui/chat/composer/send.ts');
+const { conversations, messagesFor } = await import('../../../src/ui/lib/store.ts');
+const { session } = await import('../../../src/ui/lib/session.ts');
+session.value = { kind: 'owner', capabilities: [], secure: true, allowedMethods: [] };
+
+function stored(conversationId: string, id: string, body: string): Message {
+  return { id, conversationId, seq: 1, authorId: 'human', authorKind: 'human', kind: 'text', body, attachments: [], mentions: [], priority: 'normal', state: 'final', silent: false, meta: {}, createdAt: 1 };
+}
+const text = (chat: string) => draftFor(chat).peek().text;
+const spans = (chat: string) => (draftFor(chat).peek().marks?.dictated ?? []).map((span) => [text(chat).slice(span.start, span.end), !!span.file]);
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+const settled = async () => { for (let i = 0; i < 6; i++) await tick(); };
+
+/** A stopped take's words in the draft with their recording, as voice.ts puts them there (at the end, or at `at`). */
+function take(chat: string, words: string, at?: number): string {
+  const name = keepSound(chat, { blob: new Blob([words], { type: 'audio/wav' }), name: 'Dictation.wav' });
+  const draft = draftFor(chat).peek();
+  const next = insertMarked(draft.text, draft.marks, at === undefined ? null : { start: at, end: at, focused: true }, { text: words }, name);
+  updateDraft(chat, { text: next.text, marks: next.marks });
+  markDictated(chat);
+  return name;
+}
+const type = (chat: string, more: string) => updateDraft(chat, { text: text(chat) + more });
+const send = (chat: string) => sendDraft({ conversationId: chat, body: text(chat), level: 'normal', mentions: () => [] });
+
+/** The few members of a textarea the swap uses; setting `value` puts its caret at the end, as a browser does. */
+class Field extends EventTarget {
+  selectionStart = 0; selectionEnd = 0; selectionDirection = 'none'; scrollTop = 0;
+  #value = '';
+  get value(): string { return this.#value; }
+  set value(next: string) { this.#value = next; this.selectionStart = this.selectionEnd = next.length; this.scrollTop = 0; }
+  setSelectionRange(start: number, end: number): void { this.selectionStart = start; this.selectionEnd = end; }
+}
+function field(chat: string): { area: Field; leave: () => void } {
+  const area = new Field();
+  area.value = text(chat);
+  return { area, leave: holdField(chat, area as unknown as HTMLTextAreaElement) };
+}
+
+test('the better words take the place of the first ones; typed words, caret, selection and scroll stay', async () => {
+  let give!: (value: unknown) => void;
+  best = () => new Promise((resolve) => { give = resolve; });
+  updateDraft('ch_best', { text: 'For Mara:' });
+  const name = take('ch_best', 'the Kodex app is done');
+  const hearing = betterWords('ch_best', name);
+  type('ch_best', ' – and please call me');
+  await settled();
+  assert.equal(text('ch_best'), 'For Mara: the Kodex app is done – and please call me', 'the first words stand at once');
+  assert.deepEqual({ ...asked.at(-1), from: undefined }, { fileId: asked.at(-1)!.fileId, text: 'the Kodex app is done', typed: 'For Mara: … – and please call me', from: undefined });
+  assert.equal((asked.at(-1)!.from as { way?: string }).way, 'field');
+  const { area, leave } = field('ch_best');
+  const behind = area.value.indexOf('call');
+  area.setSelectionRange(behind, behind + 4);
+  area.scrollTop = 40;
+  give({ text: 'the Codex app is almost done', marks: { uncertain: [{ start: 4, end: 9, pct: 70, alts: [] }] } });
+  await hearing;
+  assert.equal(text('ch_best'), 'For Mara: the Codex app is almost done – and please call me');
+  assert.equal(area.value, text('ch_best'), 'the field shows them before the next render');
+  assert.equal(area.value.slice(area.selectionStart, area.selectionEnd), 'call');
+  assert.equal(area.scrollTop, 40);
+  const marks = draftFor('ch_best').peek().marks!;
+  assert.deepEqual(marks.uncertain!.map((mark) => text('ch_best').slice(mark.start, mark.end)), ['Codex']);
+  assert.deepEqual(spans('ch_best'), [['the Codex app is almost done', true]]);
+  leave();
+});
+
+test('words the person changed stay as they are, and their recording no longer speaks for them', async () => {
+  best = async () => ({ text: 'Never shown' });
+  const name = take('ch_edit', 'send it to Theidra today');
+  updateDraft('ch_edit', { text: 'Send it to Teydra today' });
+  await betterWords('ch_edit', name);
+  assert.equal(text('ch_edit'), 'Send it to Teydra today');
+  assert.ok(spans('ch_edit').every(([, file]) => !file));
+  const before = asked.length;
+  await send('ch_edit');
+  assert.equal(asked.length, before);
+  assert.equal(sent.at(-1)!.attachments, undefined, 'the corrected words go alone');
+  assert.ok(!JSON.stringify(sent.at(-1)!.marks).includes('file'));
+});
+
+test('no answer, a refusal or no better text: the first words stay, nothing is said', async () => {
+  for (const [chat, reply] of [['ch_none', async () => ({})], ['ch_fail', async () => { throw new RpcError({ code: 'internal', message: 'no' }); }]] as const) {
+    best = reply;
+    await betterWords(chat, take(chat, 'as it was'));
+    assert.deepEqual(spans(chat), [['As it was', true]]);
+  }
+});
+
+test('a word being composed in the field is finished before the better words come', async () => {
+  best = async () => ({ text: 'Better words' });
+  const name = take('ch_ime', 'first words');
+  const { area, leave } = field('ch_ime');
+  area.dispatchEvent(new Event('compositionstart'));
+  await betterWords('ch_ime', name);
+  assert.equal(text('ch_ime'), 'First words');
+  type('ch_ime', ' über');
+  area.value = text('ch_ime');
+  area.dispatchEvent(new Event('compositionend'));
+  await settled();
+  assert.equal(text('ch_ime'), 'Better words über');
+  assert.equal(area.selectionStart, 'Better words über'.length);
+  leave();
+});
+
+test('a take recorded meanwhile keeps its place when an earlier one gets its better words', async () => {
+  let give!: (value: unknown) => void;
+  best = () => new Promise((resolve) => { give = resolve; });
+  const name = take('ch_two', 'one');
+  type('ch_two', ' [here] end');
+  const hearing = betterWords('ch_two', name);
+  await settled();
+  const caret = text('ch_two').indexOf('[here]') + 6;
+  const own = { before: text('ch_two'), at: { start: caret, end: caret, focused: true } };
+  targets.set('ch_two', own);
+  give({ text: 'One hundred and one' });
+  await hearing;
+  assert.equal(targets.get('ch_two'), own, 'still that take\'s own entry');
+  const place = placeOf('ch_two', text('ch_two'))!;
+  assert.equal(text('ch_two').slice(0, place.start), 'One hundred and one [here]');
+  targets.delete('ch_two');
+});
+
+test('dictated, typed, dictated again: both recordings go out, each named by its own words; a heard one is not uploaded twice', async () => {
+  best = async () => ({});
+  await betterWords('ch_mix', take('ch_mix', 'one spoken'));
+  type('ch_mix', ' typed between');
+  take('ch_mix', 'two spoken');
+  const before = uploads;
+  assert.equal(await send('ch_mix'), true);
+  assert.equal(uploads, before + 1);
+  const line = sent.at(-1)!;
+  assert.equal(line.body, 'One spoken typed between two spoken');
+  const files = line.attachments as Array<{ fileId: string }>;
+  const dictated = (line.marks as TextMarks).dictated!;
+  assert.deepEqual(dictated.map((span) => [String(line.body).slice(span.start, span.end), span.file]), [['One spoken', files[0]!.fileId], ['two spoken', files[1]!.fileId]]);
+  assert.ok(files.every((file) => /^f+\d+$/.test(file.fileId)), 'both by the name the PC gave them');
+  const speech = line.speech as { recording?: string; from?: { way?: string } };
+  assert.deepEqual([speech.recording, speech.from?.way], [undefined, 'field']);
+});
+
+test('a take alone in the draft is a dictated text with its recording, not a voice message; the line on its way names it', async () => {
+  let release!: (value: unknown) => void;
+  const usual = answer;
+  answer = () => new Promise((resolve) => { release = resolve; });
+  messagesFor('ch_alone').value = [];
+  take('ch_alone', 'all of it');
+  const going = send('ch_alone');
+  const row = messagesFor('ch_alone').peek()[0]!;
+  assert.equal(row.meta.dictation, undefined);
+  assert.deepEqual(row.meta.marks?.dictated?.map((span) => span.file), row.attachments.map((file) => file.fileId));
+  await settled();
+  const line = sent.at(-1)!;
+  assert.deepEqual((line.marks as TextMarks).dictated, [{ start: 0, end: 9, file: (line.attachments as Array<{ fileId: string }>)[0]!.fileId }]);
+  release(stored('ch_alone', String(line.clientId), 'All of it'));
+  assert.equal(await going, true);
+  answer = usual;
+});
+
+test('a refused line comes back with its takes: no chip in the field, and the next Send carries the recording again', async () => {
+  const usual = answer;
+  answer = async () => { throw new RpcError({ code: 'bad_request', message: 'Too long' }); };
+  type('ch_back', 'typed:');
+  take('ch_back', 'the spoken part');
+  assert.equal(await send('ch_back'), false);
+  assert.equal(text('ch_back'), 'typed: the spoken part');
+  assert.deepEqual(draftFor('ch_back').peek().attachments, []);
+  assert.deepEqual(spans('ch_back'), [['the spoken part', true]]);
+  answer = usual;
+  assert.equal(await send('ch_back'), true);
+  const line = sent.at(-1)!;
+  assert.equal((line.attachments as unknown[]).length, 1);
+  assert.equal((line.marks as TextMarks).dictated![0]!.file, (line.attachments as Array<{ fileId: string }>)[0]!.fileId);
+});
+
+test('between people a dictated text is a text: its recording stays on this device', async () => {
+  conversations.value = [{ id: 'ch_people', members: [{ id: 'human', kind: 'human' }, { id: 'per_1', kind: 'human' }] } as never];
+  type('ch_people', 'Hello,');
+  take('ch_people', 'see you at eight');
+  assert.equal(await send('ch_people'), true);
+  assert.equal(sent.at(-1)!.attachments, undefined);
+  assert.deepEqual((sent.at(-1)!.marks as TextMarks).dictated, [{ start: 7, end: 23 }]);
+});
