@@ -122,6 +122,7 @@ export function aroundSection(services: RuntimeServices, input: AroundInput): st
   return [
     safe(() => devicesLine(services), ''),
     safe(() => peopleLine(services, agent), ''),
+    safe(() => numbersLine(services, agent), ''),
     safe(() => foldersLine(services, agent), ''),
     `Whatever a person sets in the app is a file in the data folder, which I can read ${security.mode === 'trust' ? 'and change there as well' : 'there as well'}.`,
     safe(() => problemLine(services), ''),
@@ -186,7 +187,7 @@ function members(services: RuntimeServices): Member[] {
   ];
 }
 
-/** "People: Noah, CEO, to whom I report. Agents: Builder, owns app fixes, reports to me; Ida, researcher, reports to Noah." */
+/** "People: Noah (user 1), CEO, to whom I report. Agents: Builder (user 3), owns app fixes, reports to me; Ida (user 4), researcher, reports to Noah." */
 export function peopleLine(services: RuntimeServices, agent: Pick<Agent, 'id' | 'managerId'>): string {
   const users = members(services);
   const ceo = users.find((user) => user.kind === 'human' && user.role === 'ceo');
@@ -205,7 +206,8 @@ export function peopleLine(services: RuntimeServices, agent: Pick<Agent, 'id' | 
     if (user !== ceo) return inSentence(title);
     return /ceo/i.test(title) || !title ? title || 'CEO' : `CEO, ${inSentence(title)}`;
   };
-  const one = (user: Member): string => [cleanLabel(user.name), titleOf(user), tie(user)].filter(Boolean).join(', ');
+  const numbered = Boolean(services.numbers?.self());
+  const one = (user: Member): string => [`${cleanLabel(user.name)}${numbered ? ` (user ${user.n})` : ''}`, titleOf(user), tie(user)].filter(Boolean).join(', ');
   const near = (user: Member): number => (user === myLead ? 0 : leadOf(user) === me && me ? 1 : 2);
   const of = (kind: UserEntry['kind']): string[] => users.filter((user) => user.kind === kind && user !== me).sort((a, b) => near(a) - near(b) || a.n - b.n).map(one);
   const people = of('human');
@@ -214,6 +216,13 @@ export function peopleLine(services: RuntimeServices, agent: Pick<Agent, 'id' | 
     people.length ? `People: ${capped(people, MAX.people, '; ', 'people.list')}.` : '',
     agents.length ? `Agents: ${capped(agents, MAX.agents, '; ', 'agents.list')}.` : '',
   ].filter(Boolean).join(' ');
+}
+
+/** The one scheme every id here follows (shared/stamp.ts, message-ref.ts), said once beside the numbers it is made of; '' without the numbers service. */
+export function numbersLine(services: RuntimeServices, agent: Pick<Agent, 'id'>): string {
+  if (!services.numbers?.self()) return '';
+  const me = members(services).find((user) => user.ref === agent.id)?.n;
+  return `${me ? `I am user ${me}. ` : ''}An id is user.device.count: 1.3.58 is the 58th thing user 1 made on device 3, 1.3.58 #12 line 12 in it when it is a chat, and "read 1.3" names user 1 on device 3.`;
 }
 
 /** "Folders here: the company's data in <data> (README.md maps it; workspace holds the team's work, agents\1.1.1 my own files) and the CEO's own files in <home>." */

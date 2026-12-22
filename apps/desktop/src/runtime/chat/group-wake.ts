@@ -15,7 +15,7 @@ import { replyModeOf } from './reply-modes.ts';
  * The wake note of an un-addressed group line (read by the agent in its own voice). The dispatcher treats a wake with
  * it like a plain line wake (agents/dispatch-groups.ts plainNote).
  */
-export const GROUP_NOTE = 'A line here that names no one is for the one whose matter it is. If it is mine, I answer it with a <chat> block, otherwise I stay silent on it: "not me" is noise. If no one claims it, the lead checks once.';
+export const GROUP_NOTE = 'A line here that names no one is for the one whose matter it is. If it is mine, I answer it here, otherwise I stay silent on it: "not me" is noise. If no one claims it, the lead checks once.';
 
 /** How long a person's un-addressed group line may stand without any agent's line before the lead is nudged. */
 export const NUDGE_MS = 5 * 60_000;
@@ -24,7 +24,7 @@ export const NUDGE_MS = 5 * 60_000;
 export const nudgeKey = (conversationId: string) => `unanswered:${conversationId}`;
 
 /** The nudge's note (in its reader's voice): line `seq` named no one and none of us answered it within NUDGE_MS. */
-export const nudgeNote = (seq: number) => `Line #${seq} here names no one and none of us has answered it for 5 minutes. I check once whose it is: I answer it with a <chat> block if it is mine, hand it on with an @mention to the one it concerns, or stay silent when it was settled elsewhere.`;
+export const nudgeNote = (seq: number) => `Line #${seq} here names no one and none of us has answered it for 5 minutes. I check once whose it is: I answer it here if it is mine, hand it on with an @mention to the one it concerns, or stay silent when it was settled elsewhere.`;
 
 /**
  * Who gets the chat's one nudge: its lead, unless that one answers only @mentions – then the first agent who does not.
