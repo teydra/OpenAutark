@@ -25,8 +25,6 @@ public final class BubbleTarget {
 
     /** The SharedPreferences file the bubble keeps its state in (TodoButton's `place`). */
     public static final String PREFS = "todo_button";
-    /** How many chats the head's chooser lists. */
-    static final int PICK_MAX = 8;
 
     /** The key of the phone's target chat for the company paired as `deviceId`, or null without one. */
     public static String idKey(String deviceId) {
@@ -215,30 +213,55 @@ public final class BubbleTarget {
         return head == null ? "Call: say whom" : "Call: say whom, or " + name.trim();
     }
 
-    /** chats.list's chats a person can pick in the head: with an agent, not archived, no task thread, newest first; {id, name()}, at most `max`. */
-    static List<String[]> pickable(Object list, int max) {
+    /** chats.list's chats Call can go to, every one of them (Stanislaus, 20.12.2026: "welche Agenten gibt es, welche Chaträume"), newest first; {id, name()}. */
+    static List<String[]> pickable(Object list) {
         List<Map<?, ?>> found = new ArrayList<>();
         if (list instanceof List) {
             for (Object entry : (List<?>) list) {
-                if (!(entry instanceof Map)) continue;
-                Map<?, ?> chat = (Map<?, ?>) entry;
-                Object id = chat.get("id");
-                if (!(id instanceof String) || ((String) id).startsWith("task_") || Boolean.TRUE.equals(chat.get("task"))) continue; // 04.12.2026: a stamped task room carries task: true
-                if (BubbleChat.target((String) id, chat) == null) continue;
-                found.add(chat);
+                if (entry instanceof Map && callable(((Map<?, ?>) entry).get("id"), entry)) found.add((Map<?, ?>) entry);
             }
         }
-        found.sort((a, b) -> Double.compare(number(b.get("lastMessageAt"), b.get("updatedAt")), number(a.get("lastMessageAt"), a.get("updatedAt"))));
+        found.sort((a, b) -> Long.compare(newest(b), newest(a)));
         List<String[]> rows = new ArrayList<>();
-        for (Map<?, ?> chat : found) {
-            if (rows.size() >= max) break;
-            rows.add(new String[] { (String) chat.get("id"), name(chat) });
-        }
+        for (Map<?, ?> chat : found) rows.add(new String[] { (String) chat.get("id"), name(chat) });
         return rows;
     }
 
-    private static double number(Object first, Object second) {
-        if (first instanceof Number) return ((Number) first).doubleValue();
-        return second instanceof Number ? ((Number) second).doubleValue() : 0;
+    /** Whether Call can go to `chatId`, by its summary: a chat of the list with somebody in it – an agent or a person – or a meeting room, which people join. */
+    static boolean callable(Object chatId, Object summary) {
+        if (chatId == null || !(summary instanceof Map)) return false;
+        Map<?, ?> chat = (Map<?, ?>) summary;
+        if (!chatId.equals(chat.get("id")) || !shown(chat)) return false;
+        return setting(chat, "room") || BubbleChat.target((String) chatId, chat) != null || peopleIn(chat);
+    }
+
+    /** Whether the app's chat list has it: not archived, not a task's room (04.12.2026: a stamped one carries task: true), not one of Autark's own. */
+    static boolean shown(Map<?, ?> chat) {
+        Object id = chat.get("id");
+        return id instanceof String && !((String) id).isEmpty() && !((String) id).startsWith("task_") && !Boolean.TRUE.equals(chat.get("task"))
+                && chat.get("archivedAt") == null && !setting(chat, "system");
+    }
+
+    /** Whether somebody besides the owner and the agents is in it. */
+    static boolean peopleIn(Map<?, ?> chat) {
+        Object members = chat.get("members");
+        if (!(members instanceof List)) return false;
+        for (Object entry : (List<?>) members) {
+            if (!(entry instanceof Map)) continue;
+            Map<?, ?> member = (Map<?, ?>) entry;
+            if (!"agent".equals(member.get("kind")) && !"human".equals(member.get("memberId")) && member.get("leftAt") == null) return true;
+        }
+        return false;
+    }
+
+    private static boolean setting(Map<?, ?> chat, String key) {
+        Object settings = chat.get("settings");
+        return settings instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) settings).get(key));
+    }
+
+    /** When a chat's newest line came, else when it changed last. */
+    static long newest(Map<?, ?> chat) {
+        Object line = chat.get("lastMessageAt"), changed = chat.get("updatedAt");
+        return line instanceof Number ? ((Number) line).longValue() : changed instanceof Number ? ((Number) changed).longValue() : 0;
     }
 }

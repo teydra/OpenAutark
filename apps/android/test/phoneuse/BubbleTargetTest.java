@@ -104,11 +104,23 @@ public final class BubbleTargetTest {
         list.add(archived);
         list.add(chat("ch_mid", "", 5, true));
         list.add("noise");
-        List<String[]> rows = BubbleTarget.pickable(list, 8);
-        check(rows.size() == 3, "only chats with an agent, not archived, no task thread: " + rows.size());
+        List<String[]> rows = BubbleTarget.pickable(list);
+        check(rows.size() == 3, "only chats with somebody in them, not archived, no task thread: " + rows.size());
         check("ch_new".equals(rows.get(0)[0]) && "ch_mid".equals(rows.get(1)[0]) && "ch_old".equals(rows.get(2)[0]), "newest first");
         check(!"ch_mid".equals(rows.get(1)[1]) && rows.get(1)[1] == null, "a chat without a title is never named by its id");
-        check(BubbleTarget.pickable(list, 2).size() == 2 && BubbleTarget.pickable(null, 8).isEmpty(), "at most max rows; nothing from no answer");
+        check(BubbleTarget.pickable(null).isEmpty(), "nothing from no answer");
+        // Stanislaus, 20.12.2026: "welche Agenten gibt es, welche Chaträume" – every one of them, people's and meeting rooms too
+        for (int i = 0; i < 40; i++) list.add(chat("ch_more" + i, "More " + i, 0, true));
+        check(BubbleTarget.pickable(list).size() == 43, "none is cut off");
+        Map<String, Object> room = chat("ch_room", "Daily", 20, false), people = chat("ch_people", "Anna", 19, false), own = chat("ch_own", "Notes", 18, false), system = chat("ch_sys", "System", 21, true);
+        room.put("settings", map("room", true));
+        people.put("members", Arrays.asList(map("kind", "person", "memberId", "human"), map("kind", "person", "memberId", "per_anna")));
+        system.put("settings", map("system", true));
+        List<String[]> joined = BubbleTarget.pickable(Arrays.asList(own, people, system, room));
+        check(joined.size() == 2 && "ch_room".equals(joined.get(0)[0]) && "ch_people".equals(joined.get(1)[0]), "a meeting room and a chat with a person, not one's own notes or Autark's own");
+        check(BubbleTarget.callable("ch_room", room) && !BubbleTarget.callable("ch_other", room) && !BubbleTarget.callable("ch_a", archived) && !BubbleTarget.callable("ch_a", null), "a call goes to that chat while it is there");
+        people.put("members", Arrays.asList(map("kind", "person", "memberId", "human"), map("kind", "person", "memberId", "per_anna", "leftAt", 5)));
+        check(!BubbleTarget.callable("ch_people", people), "nobody there any more");
 
         // the name a chat goes by is the PC's (displayTitle), so it is the app's own
         Map<String, Object> shown = chat("ch_d", "", 1, true);
@@ -117,7 +129,7 @@ public final class BubbleTargetTest {
         shown.put("title", "Pricing");
         shown.put("displayTitle", "Lukas · Pricing");
         check("Lukas · Pricing".equals(BubbleTarget.name(shown)), "the PC's name before the stored title");
-        check("Lukas · Pricing".equals(BubbleTarget.pickable(Arrays.asList(shown), 8).get(0)[1]), "the chooser's rows go by it too");
+        check("Lukas · Pricing".equals(BubbleTarget.pickable(Arrays.asList(shown)).get(0)[1]), "the chooser's rows go by it too");
 
         // whom Call rings
         check("Call Lukas".equals(BubbleTarget.calls("ch_a", false, "Lukas")), "the line by Call names whom it rings");
@@ -144,7 +156,7 @@ public final class BubbleTargetTest {
                 && button.contains("if (!\"task\".equals(round.sent.get(i).kind)) continue;")
                 && button.contains("if (!round.refused.get(i).written()) continue;"), "only task entries get the task's toast, only what the person wrote comes back as refused");
         String target = method(button, "private String[] chatTarget(UseLink link, String to)");
-        check(!target.contains("ui.state") && !target.contains("lastChatId") && target.contains("BubbleTarget.sendTo(to, answer(link, \"chats.get\", Json.map(\"id\", to)))"), "a call asks the PC about the pinned chat only, never for its last chat");
+        check(!target.contains("ui.state") && !target.contains("lastChatId") && target.contains("answer(link, \"chats.get\", Json.map(\"id\", to))"), "a call asks the PC about the pinned chat only, never for its last chat");
         check(!button.contains("chatTarget(link)") && !button.contains("chatTarget(link, headId)"), "no call reads the target late");
         String submit = method(button, "    private void submit(boolean omitPage) {");
         check(!submit.contains("headId") && !submit.contains("headProblem()"), "the last chat does not affect a task send");

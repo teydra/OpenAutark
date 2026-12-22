@@ -12,6 +12,7 @@ export interface NowRow {
   unread?: number; // lines in its chat or room the owner has not read
   important?: true; // urgent, or an unread line marked important
   tick?: true; // a to-do that is simply done: it asks for no answer
+  later?: true; // it can wait: the phone's first look leaves it out, its To-dos and Chats show it
   people?: true; // somebody besides the owner and their agents reads there: the phone adds no picture of its own accord
 }
 
@@ -22,7 +23,8 @@ export interface NowList {
 
 declare module '../api/methods.ts' {
   interface Methods {
-    /** `rank`: wait for the AI's order (some seconds); without it the list comes at once, in the AI's order when that is known. */
-    'tasks.now': { params: { rank?: boolean }; result: NowList };
+    /** `rank`: wait for the AI's order (some seconds); without it the list comes at once, in the AI's order when that is known.
+     *  `all`: every open to-do, those planned for a later day too, in the rule's order. */
+    'tasks.now': { params: { rank?: boolean; all?: boolean }; result: NowList };
   }
 }
