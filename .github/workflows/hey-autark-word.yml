@@ -1,0 +1,63 @@
+name: Hey Autark end word (throwaway)
+on:
+  push:
+    branches: ['ci/hey-autark-word-*']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  chance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        lang: [de, en, it, es, fr, pt, nl, pl, tr]
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - run: |
+          set +o pipefail # the count stops reading early
+          mkdir -p "$RUNNER_TEMP/out"; O=https://object.pouta.csc.fi; L=${{ matrix.lang }}
+          count() { python3 .github/word/chance.py "$RUNNER_TEMP/out/$1-$L.tsv" "$1-$L" "$2"; }
+          most=$([ $L = de ] || [ $L = en ] && echo 60000000 || echo 25000000)
+          curl -sSL --retry 3 "$O/OPUS-OpenSubtitles/v2018/mono/$L.txt.gz" 2>/dev/null | gzip -dc 2>/dev/null | count films $most &
+          curl -sSL --retry 3 "$O/OPUS-TED2020/v1/mono/$L.txt.gz" 2>/dev/null | gzip -dc 2>/dev/null | count talks 99000000 &
+          [ $L = tr ] || curl -sSL --retry 3 "$O/OPUS-Europarl/v8/mono/$L.txt.gz" 2>/dev/null | gzip -dc 2>/dev/null | count parliament 99000000 &
+          wait
+          grep -v '^>' "$RUNNER_TEMP"/out/films-*.tsv | head -60
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: 'chance-${{ matrix.lang }}', path: '${{ runner.temp }}/out', retention-days: 14 }
+  say:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        lang: [de, en]
+        part: [1, 2]
+    env:
+      W: /home/runner/word
+      L: ${{ matrix.lang }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: Tools
+        run: bash .github/word/run.sh tools
+      - name: Speak
+        run: bash .github/word/run.sh say ${{ matrix.part }}
+      - name: Hear
+        run: bash .github/word/run.sh hear
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: 'say-${{ matrix.lang }}-${{ matrix.part }}', path: '/home/runner/word/texts', retention-days: 14 }
