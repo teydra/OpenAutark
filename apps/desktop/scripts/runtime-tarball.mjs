@@ -38,7 +38,7 @@ if (built.version !== pkg.version) throw new Error(`app/ was built for ${built.v
 await rm(stage, { recursive: true, force: true });
 await mkdir(path.join(top, 'app'), { recursive: true });
 await cp(bundle, path.join(top, 'app', 'runtime-cli.mjs'));
-await cp(`${bundle}.LEGAL.txt`, path.join(top, 'app', 'runtime-cli.mjs.LEGAL.txt')).catch(() => {});
+await cp(`${bundle}.LEGAL.txt`, path.join(top, 'app', 'runtime-cli.mjs.LEGAL.txt')); // the licences of what is inside: no archive without them
 await cp(path.join(root, 'app', 'build.json'), path.join(top, 'app', 'build.json'));
 await cp(path.join(root, 'resources'), path.join(top, 'resources'), { recursive: true, dereference: true });
 await cp(path.join(root, 'scripts', 'install-runtime.sh'), path.join(top, 'install-runtime.sh'));

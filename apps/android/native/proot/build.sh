@@ -3,9 +3,14 @@
 # an app may only run programs that came with its APK; proot is that program, and it loads everything else (Node, git, bash,
 # the agent CLIs) from the app's own folder through its small loader, which comes with the APK as well.
 # Owns: the pinned sources (Termux's proot, talloc) and their hashes, the static talloc, the 16 KB page alignment newer
-# phones need, and the two names Android unpacks (lib*.so): libproot.so and libproot-loader.so per processor.
-# Never: takes a source without checking its hash, or puts a binary into the repository.
-# Run (Linux, Android NDK): build.sh <output folder> [abi ...]   -> <output>/<abi>/libproot.so, libproot-loader.so, <output>/NOTICE.txt
+# phones need, the two names Android unpacks (lib*.so), and what the licences ask for with them: notice, texts, source archive.
+# Never: takes a source without checking its hash, compiles a file that is not in the source archive, or puts a binary into the
+# repository.
+# Run (Linux, Android NDK): build.sh <output folder> [abi ...]
+#   <output>/<abi>/libproot.so, libproot-loader.so   the APK's native libraries
+#   <output>/licenses/*.txt                          the APK's assets/phonepc/licenses; NOTICE.txt is the one to show
+#   <output>/autark-android-proot-source.tar.gz      lies beside the APK wherever that is offered (GPL-3.0, section 6 d)
+# The archive holds this script too and builds the same bytes without a network; phone-pc.yml does exactly that on every run.
 set -euo pipefail
 
 PROOT_VERSION=5.1.107.105
@@ -14,21 +19,37 @@ PROOT_SHA256=d41ccba799f2998b19f13b89cf1bcc756cdd1f264f8d74f41fbf6bcf77990971
 TALLOC_VERSION=2.6.0
 TALLOC_URL="https://www.samba.org/ftp/talloc/talloc-${TALLOC_VERSION}.tar.gz"
 TALLOC_SHA256=26e4cfaaf37ef924b453079fcc08ef5deb612caf6579b11fe29ebedd6f60d93d
+NDK_VERSION=27.3.13750724 # another one gives other bytes and brings other notices; ANY_NDK=1 builds with it all the same
 API=26 # the app's minSdk
 
 here="$(cd "$(dirname "$0")" && pwd)"
 out="$(mkdir -p "${1:?output folder}" && cd "$1" && pwd)"; shift
 abis=("$@"); [ ${#abis[@]} -gt 0 ] || abis=(arm64-v8a x86_64)
-ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-${ANDROID_NDK_LATEST_HOME:-}}}"
-[ -d "$ndk" ] || { echo 'no Android NDK (ANDROID_NDK_HOME)' >&2; exit 2; }
-tools="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
-echo "NDK $(sed -n 's/^Pkg.Revision *= *//p' "$ndk/source.properties")"
+# CI machines set ANDROID_NDK_HOME to whichever NDK is their newest: the wanted one beside it goes first.
+ndk="${ANDROID_HOME:-/no-android-sdk}/ndk/$NDK_VERSION"
+[ -f "$ndk/source.properties" ] && [ -z "${ANY_NDK:-}" ] || ndk="${ANDROID_NDK_HOME:-$ndk}"
+[ -f "$ndk/source.properties" ] || { echo "no Android NDK at $ndk (ANDROID_NDK_HOME; sdkmanager --install 'ndk;$NDK_VERSION')" >&2; exit 2; }
+ndk_found="$(sed -n 's/^Pkg.Revision *= *//p' "$ndk/source.properties")"
+[ "$ndk_found" = "$NDK_VERSION" ] || [ -n "${ANY_NDK:-}" ] || { echo "Android NDK $ndk_found, wanted $NDK_VERSION" >&2; exit 2; }
+llvm="$ndk/toolchains/llvm/prebuilt/linux-x86_64"; tools="$llvm/bin"
+echo "NDK $ndk_found"
 
+# Everything is compiled from the folder that becomes the source archive: nothing can go into the programs and be missing there.
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
-fetch() { curl -fsSL --retry 4 --retry-delay 3 -o "$3" "$1"; echo "$2  $3" | sha256sum -c - >/dev/null || { echo "wrong hash: $1" >&2; exit 1; }; }
-fetch "$PROOT_URL" "$PROOT_SHA256" "$work/proot.zip"
-fetch "$TALLOC_URL" "$TALLOC_SHA256" "$work/talloc.tar.gz"
-mkdir "$work/src"; unzip -q "$work/proot.zip" -d "$work/src"; tar -xzf "$work/talloc.tar.gz" -C "$work/src"
+archive=autark-android-proot-source
+kit="$work/$archive"; mkdir -p "$kit/upstream"
+cp -r "$here/build.sh" "$here/tls_align.c" "$here/signals.c" "$here/talloc" "$here/licenses" "$kit/"
+fetch() { # <address> <sha256> <name>: from beside this script when it runs in the unpacked archive, else from its publisher
+  local to="$kit/upstream/$3"
+  if [ -f "$here/upstream/$3" ]; then cp "$here/upstream/$3" "$to"; else curl -fsSL --retry 4 --retry-delay 3 -o "$to" "$1"; fi
+  echo "$2  $to" | sha256sum -c - >/dev/null || { echo "wrong hash: $3 ($1)" >&2; exit 1; }
+}
+fetch "$PROOT_URL" "$PROOT_SHA256" "proot-${PROOT_VERSION}.zip"
+fetch "$TALLOC_URL" "$TALLOC_SHA256" "talloc-${TALLOC_VERSION}.tar.gz"
+mkdir "$work/src"
+unzip -q "$kit/upstream/proot-${PROOT_VERSION}.zip" -d "$work/src"
+tar -xzf "$kit/upstream/talloc-${TALLOC_VERSION}.tar.gz" -C "$work/src"
+same="-ffile-prefix-map=$work=." # this folder's random name would stand in talloc's messages: other bytes on every run
 
 for abi in "${abis[@]}"; do
   case "$abi" in
@@ -40,18 +61,18 @@ for abi in "${abis[@]}"; do
   build="$work/$abi"; mkdir -p "$build/talloc" "$out/$abi"
   cp -r "$work/src/proot-${PROOT_VERSION}" "$build/proot"
   # talloc alone needs none of Samba's configure: one C file and the few things its replace.h would have given (talloc/replace.h here).
-  "$cc" -O2 -fPIC -I"$here/talloc" -I"$work/src/talloc-${TALLOC_VERSION}" \
+  "$cc" -O2 "$same" -fPIC -I"$kit/talloc" -I"$work/src/talloc-${TALLOC_VERSION}" \
     -DTALLOC_BUILD_VERSION_MAJOR=2 -DTALLOC_BUILD_VERSION_MINOR=6 -DTALLOC_BUILD_VERSION_RELEASE=0 \
     -c "$work/src/talloc-${TALLOC_VERSION}/talloc.c" -o "$build/talloc/talloc.o"
   "$tools/llvm-ar" rcs "$build/talloc/libtalloc.a" "$build/talloc/talloc.o"
-  "$cc" -O2 -fno-emulated-tls -c "$here/tls_align.c" -o "$build/tls_align.o"
-  "$cc" -O2 -c "$here/signals.c" -o "$build/signals.o"
+  "$cc" -O2 "$same" -fno-emulated-tls -c "$kit/tls_align.c" -o "$build/tls_align.o"
+  "$cc" -O2 "$same" -c "$kit/signals.c" -o "$build/signals.o"
   # The flags go in through the environment: on make's command line they would replace the makefile's own += lines.
   # PROOT_UNBUNDLE_LOADER: the loader stays a file of its own (PROOT_LOADER names it at the start) – one that proot wrote out itself
   # could not be run on Android 10 and newer. -static: the same bytes run on a plain Linux too, so CI can try the arm64 build on an
   # arm64 machine, which no emulator there offers.
   proot_make() {
-    env CC="$cc" STRIP="$tools/llvm-strip" OBJCOPY="$tools/llvm-objcopy" OBJDUMP="$tools/llvm-objdump" CFLAGS="$1" \
+    env CC="$cc" STRIP="$tools/llvm-strip" OBJCOPY="$tools/llvm-objcopy" OBJDUMP="$tools/llvm-objdump" CFLAGS="$1 $same" \
       CPPFLAGS="-DARG_MAX=131072 -DVERSION=\\\"${PROOT_VERSION}\\\" -I$work/src/talloc-${TALLOC_VERSION}" \
       LDFLAGS="-static $build/tls_align.o $build/signals.o -L$build/talloc -Wl,-z,max-page-size=16384" LOADER_LDFLAGS="-Wl,-z,max-page-size=16384" \
       make -s -C "$build/proot/src" V=0 PROOT_UNBUNDLE_LOADER=/not-set "${@:2}"
@@ -73,10 +94,58 @@ for abi in "${abis[@]}"; do
   done
 done
 
-cp "$work/src/proot-${PROOT_VERSION}/COPYING" "$out/COPYING.proot"
-{
-  echo "This app carries two separate programs beside its own code:"
-  echo "proot ${PROOT_VERSION} (libproot.so, libproot-loader.so), GPL-2.0, source: ${PROOT_URL} (sha256 ${PROOT_SHA256})"
-  echo "with talloc ${TALLOC_VERSION}, LGPL-3.0-or-later, source: ${TALLOC_URL} (sha256 ${TALLOC_SHA256})"
-  echo "Unchanged sources; the build is apps/android/native/proot/build.sh in https://github.com/teydra/OpenAutark"
-} > "$out/NOTICE.txt"
+cat > "$kit/README.txt" <<EOF
+The complete source of libproot.so and libproot-loader.so, two programs in Autark's app for Android.
+
+  upstream/proot-${PROOT_VERSION}.zip    PRoot as the Termux project released it: GNU GPL, version 2 or any later version
+                                 ${PROOT_URL}
+  upstream/talloc-${TALLOC_VERSION}.tar.gz    talloc as Samba released it: GNU LGPL, version 3 or any later version (talloc.c is what is used)
+                                 ${TALLOC_URL}
+  talloc/replace.h               by Autark, Apache License 2.0: stands in for Samba's file of that name
+  tls_align.c, signals.c         by Autark, Apache License 2.0: linked into libproot.so
+  build.sh                       by Autark, Apache License 2.0: builds both programs from the files here
+  licenses/                      the texts of the GNU GPL 3.0 and the GNU LGPL 3.0
+
+The upstream files are unchanged. Linked together, the programs are passed on under the GNU General Public License, version 3.
+
+To build them (Linux with make, unzip and the Android NDK ${NDK_VERSION}; no network needed):
+  ANDROID_NDK_HOME=<the NDK's folder> bash build.sh <output folder>
+To use changed programs in the app, put them into the APK under lib/<processor>/ and sign it with a key of your own, or build the
+whole app from https://github.com/teydra/OpenAutark (apps/android; .github/workflows/phone-pc.yml shows every step).
+EOF
+# The same files always give the same archive, so its hash in the notice can be checked by whoever builds it again.
+find "$kit" -type d -exec chmod 755 {} +; find "$kit" -type f -exec chmod 644 {} +
+tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2026-01-01 00:00:00Z' --format=gnu -C "$work" -cf - "$archive" | gzip -9n > "$out/$archive.tar.gz"
+
+rm -rf "$out/licenses"; cp -r "$kit/licenses" "$out/licenses"
+# Android's C library and the compiler's helpers are linked in as well; their licences ask for their notices to come along.
+cat "$llvm/sysroot/NOTICE" "$llvm/NOTICE" > "$out/licenses/ANDROID-NDK.txt"
+cat > "$out/licenses/NOTICE.txt" <<EOF
+Programs by others in this app
+
+Autark is open source under the Apache License 2.0: https://github.com/teydra/OpenAutark
+For the phone as a PC of its own the app also carries the following. Autark starts them as programs of their own.
+
+PRoot ${PROOT_VERSION} (libproot.so and libproot-loader.so)
+Copyright (C) 2015 STMicroelectronics, and the contributors to PRoot and Termux. GNU General Public License, version 2 or any
+later version. Linked into it:
+- talloc ${TALLOC_VERSION}, Copyright (C) Andrew Tridgell 2004, Stefan Metzmacher 2006. GNU Lesser General Public License, version 3 or
+  any later version. talloc and its use are covered by that license.
+- Android's C library and compiler helpers from the Android NDK ${ndk_found}, under the licenses in ANDROID-NDK.txt.
+- three small files by Autark (replace.h, tls_align.c, signals.c), Apache License 2.0.
+As a whole both programs are passed on under the GNU General Public License, version 3: you may use, study, share and change them
+under its terms. They come WITHOUT ANY WARRANTY, to the extent permitted by law. The texts are GPL-3.0.txt and LGPL-3.0.txt.
+
+Their complete source, with the script that builds them, is ${archive}.tar.gz. It lies beside the app's own
+download, free of charge: https://github.com/teydra/OpenAutark/releases, in the release with this app's version.
+SHA-256 $(sha256sum "$out/$archive.tar.gz" | cut -d' ' -f1)
+
+Autark's runtime (autark-runtime.tgz)
+Apache License 2.0. The parts by others in it are named with their licenses in its app/runtime-cli.mjs.LEGAL.txt and node_modules.
+
+What is not in this app
+The Linux itself (Alpine Linux with Node.js, git, bash, curl and ripgrep) is fetched by this phone from Alpine Linux's own servers
+when you switch this on. Each package has its own license: https://pkgs.alpinelinux.org/packages names it, and
+https://gitlab.alpinelinux.org/alpine/aports leads to its source.
+EOF
+ls -l "$out/licenses" "$out/$archive.tar.gz"

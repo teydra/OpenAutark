@@ -25,6 +25,7 @@ Autark app (its own process, foreground service PhonePcService)
          └─ /              no_backup/phonepc/root: Alpine Linux 3.25.1 (musl), in the app's private folder
              ├─ node 26, git, bash, curl, ripgrep …   (Alpine packages, signed by Alpine)
              ├─ /opt/autark-runtime                   the headless runtime from the APK (app/runtime-cli.mjs --data …)
+             ├─ /root                                 no_backup/phonepc/home: people's work, beside the Linux, not in it
              └─ claude, codex …                       fetched from npm by the phone, when the person wants them
 ```
 
@@ -37,8 +38,20 @@ Autark app (its own process, foreground service PhonePcService)
 - **Why Alpine.** The base is 4 MB, its Node is current (the runtime needs 22.16 or newer), and Claude Code has an official musl build.
 - **What is pinned.** proot 5.1.107.105 and talloc 2.6.0 are built from hashed sources with the Android NDK (`apps/android/native/proot`),
   Alpine's base by hash (`LinuxImage.java`); its packages are checked by Alpine's own signatures. No binary lies in the repository.
-- **Licences.** proot is GPL-2.0 and talloc LGPL-3.0-or-later. They are separate programs beside ours; the APK carries the notice, the
-  licence text and the addresses of the unchanged sources.
+- **Where people's work lies.** `/root` inside – the home of the one user there – is a folder of its own beside `root`. The Linux can be
+  built again or taken away (`LinuxHome.removeLinux`) and the work stays; only `removeWork` takes that.
+- **Licences.** proot's files say GPL-2.0 or any later version, talloc's LGPL-3.0 or any later version. Linked into one program they are
+  passed on under GPL-3.0. It is a program of its own that Autark starts, so Autark itself stays Apache-2.0 (GPL-3.0, section 5,
+  "aggregate"). `native/proot/build.sh` makes what the licences ask for together with the programs: the texts and an exact notice for
+  the APK (`assets/phonepc/licenses`), and the complete source as one archive, `autark-android-proot-source.tar.gz` – the upstream
+  archives, our three small files and the script. **Whoever offers the APK offers that archive beside it** (section 6 d). The proof
+  builds the programs again from the archive alone and compares every byte.
+- **Alpine's packages are not our distribution.** The APK holds an address and a hash, no file of Alpine. The person's phone fetches the
+  base and the packages from Alpine's servers or their mirrors, when the person switches this on; no copy passes through us or lies with
+  us. To convey is "any kind of propagation that enables other parties to make or receive copies" (GPL-3.0, section 0), and the one who does
+  that here is Alpine, who also offers the sources; to receive and run a copy the person needs no licence (section 9). This ends the
+  moment a Linux comes inside the APK or from a server of ours, as the Play version would need (stage 7): then busybox, git, bash and
+  every other package need their notices and their source from us. This is our reading of the texts, not a lawyer's.
 
 ## What was measured
 
@@ -141,8 +154,8 @@ tested on an arm64 Linux machine with the same proot, not inside Android. Nobody
 ## Next stages
 
 Each is one pull request, and each gives the person something. One rule for all of them: `LinuxHome` rebuilds `root` from nothing when
-the app brings a new runtime or another Alpine, so companies, repositories and installed CLIs belong in a folder beside it that is shown
-inside (proot can bind one), never in `root` itself. Today only the test's own work lies there.
+the app brings another Alpine, so companies, repositories and installed CLIs belong in `home` beside it, which is `/root` inside, never
+anywhere else in the Linux.
 
 1. **This phone as one of your PCs.** The runtime starts with `--join`, behind a switch in the website app (off). *The phone appears
    under Devices, and agents work on it while the PC is off.*
@@ -161,11 +174,14 @@ inside (proot can bind one), never in `root` itself. Today only the test's own w
 
 ## The proof, and how to run it
 
-`.github/workflows/phone-pc.yml` builds proot, the runtime and the app, then
+`.github/workflows/phone-pc.yml` builds proot (twice: the second time from its own source archive), the runtime and the app, then
 
 - starts Android 11 and 16 (API 30 and 36) and lets the installed app do everything itself (`apps/android/tools/phonepc/emulator.sh`):
   install its Linux, one agent turn, three agents side by side, and a turn of the real Claude Code;
-- runs the same turns through the same proot on an x86_64 and an arm64 Linux machine.
+- runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
+  installation, healed, rebuilt around people's work, removed – and then the same turn in it.
+
+It runs for changes to the phone's own part and to what decides the runtime's archive and its start, and every night on main for the rest.
 
 `turn.mjs` drives the turns. The model is a stand-in on the phone that asks for real steps – write a script, `git init` and commit, run
 it, read the result – and answers only with what the steps gave; each step is then checked on disk. No key and no account takes part,
