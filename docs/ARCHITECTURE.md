@@ -2840,6 +2840,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   `notify` event's `call.devices` for the Android app. Agent tools: `call.ring {devices?, alert?}` returns
   what rang where (`ChatCallResult`), `call.invite` brings agents in (or knocks), rings people, `call.leave` steps back.
   `call.show` fills the agent's picture (22.12.2026): its look until then, one screen, window, area, image or video after.
+  Who may is who the people see there: an agent that is in, in a meeting also one that listens (`agentSeen`, `live/call-people.ts`).
   `calls/pictures.ts` holds one picture per agent and call as a leg of its own, `picture-<agentId>` (`shared/model/call.ts`:
   nobody's device, so no row, roster or recording counts it); `call-peer.ts` links it with every device in any kind of call,
   phones too, never with another picture. A hidden window (`main/picture-window.ts`, page `ui/meeting/picture-page.ts`)
