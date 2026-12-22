@@ -11,7 +11,7 @@ tools)
   python3 -m venv "$W/venv"
   "$W/venv/bin/pip" -q install numpy scipy onnxruntime piper-tts faster-whisper sherpa-onnx pyroomacoustics
   "$W/venv/bin/pip" list 2>/dev/null | grep -iE '^(numpy|scipy|onnx|piper|faster|sherpa|pyroom)'
-  if [ "${LONG:-}" ]; then V=""; elif [ "$L" = de ]; then V="kerstin:de/de_DE/kerstin/medium/de_DE-kerstin-medium thorsten:de/de_DE/thorsten/medium/de_DE-thorsten-medium mls:de/de_DE/mls/medium/de_DE-mls-medium"
+  if [ "${LONG:-}" ]; then V=""; elif [ "$L" = de ]; then V="kerstin:de/de_DE/kerstin/medium/de_DE-kerstin-medium thorsten:de/de_DE/thorsten/high/de_DE-thorsten-high eva_k:de/de_DE/eva_k/x_low/de_DE-eva_k-x_low karlsson:de/de_DE/karlsson/low/de_DE-karlsson-low pavoque:de/de_DE/pavoque/low/de_DE-pavoque-low ramona:de/de_DE/ramona/low/de_DE-ramona-low" # no mls: its single words nobody understands
   else V="vctk:en/en_GB/vctk/medium/en_GB-vctk-medium libritts:en/en_US/libritts/high/en_US-libritts-high"; fi
   for v in $V; do
     d=$W/voices/${v%%:*}; mkdir -p "$d"

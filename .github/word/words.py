@@ -49,10 +49,21 @@ WORDS = [
     ("ciao autark", "ciao autark", ["ciao " + A, "tschau " + A]),
     ("autark autark", "autark autark", [A + " " + A]),
     ("send to autark", "send to autark", ["send to " + A]),  # today's, to compare with
+    # the second round's
+    ("okay over", "okay over", ["okay over", "ok over", "o k over"]),
+    ("happy end", "happy end", ["happy end", "happyend"]),
+    ("jackpot", "jackpot", ["jackpot", "jack pot"]),
+    ("touchdown", "touchdown", ["touchdown", "touch down"]),
+    ("rock and roll", "rock and roll", ["rock and roll", "rock n roll", "rock'n'roll", "rockn roll", "rock roll"]),
+    ("ping pong", "ping pong", ["ping pong", "pingpong"]),
+    ("omega", "omega", ["omega"]),
+    ("domino", "domino", ["domino"]),
+    ("tango", "tango", ["tango"]),
 ]
 SAID = dict(
     de={"voila": "vɔalˈaː", "roger": "ʁˈɔdʒɜ", "shazam": "ʃazˈam", "okay": "okˈeː", "ciao": "tʃˈaʊ", "arrivederci": "aʁivedˈɛʁtʃiː",
-        "game": "ɡˈeːm", "complete": "kɔmplˈiːt", "mission": "mˈɪʃən", "go": "ɡˈoː", "send": "sˈɛnt", "to": "tuː", "and": "ɛnt", "out": "ˈaʊt", "over": "ˈoːvɜ"},
+        "game": "ɡˈeːm", "complete": "kɔmplˈiːt", "mission": "mˈɪʃən", "go": "ɡˈoː", "send": "sˈɛnt", "to": "tuː", "and": "ɛnt", "out": "ˈaʊt", "over": "ˈoːvɜ",
+        "happy": "hˈɛpi", "end": "ˈɛnt", "jackpot": "dʒˈɛkpɔt", "touchdown": "tˈatʃdaʊn", "rock": "ʁˈɔk", "roll": "ʁˈoːl"},
     en={"voila": "vwɑːlˈɑː", "ahoi": "ɐhˈɔɪ", "ciao": "tʃˈaʊ", "arrivederci": "ɐɹˌiːvədˈɛɹtʃi", "halleluja": "hˌælɪlˈuːjə",
         "hokuspokus": "hˌoʊkəspˈoʊkəs", "simsalabim": "sˌɪmsələbˈɪm", "finito": "fɪnˈiːɾoʊ"})
 SENTENCES = dict(
