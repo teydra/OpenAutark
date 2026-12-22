@@ -806,9 +806,9 @@
    ]
   },
   "skills/tasks/SKILL.md": {
-   "v": 1,
-   "sha256": "dcc853a0f4e25f533ad867d7de6ebe478324f80e85fa9500df6476d13b85c6e4",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "26203bd44d8b910f393bc5d5986a64c0421e561ef47175300e2012cf7eee054f",
+   "minApp": "0.3.76",
    "uses": [
     "knowledge.open",
     "tasks.list",
@@ -816,9 +816,9 @@
    ]
   },
   "skills/tasks/asking-the-person.md": {
-   "v": 1,
-   "sha256": "a0c4ac19bba9b4f3af6289add383ffb60952820bc87df088e662fa01884dc0d6",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "829667461980c371d6e502c87cf892c70a10a843a930832c0d4968389316f7b1",
+   "minApp": "0.3.76",
    "uses": [
     "secrets.import",
     "tasks.save"
@@ -833,18 +833,18 @@
    ]
   },
   "skills/tasks/giving-work.md": {
-   "v": 1,
-   "sha256": "bea3a8296adf3fed973d2c8c96f17acf5694f431f9c815ec5659cb2b2906eb50",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "6ba8c2651c6c034ebe509e35de0dc38d53457bb53df011e3a979d652af33be7c",
+   "minApp": "0.3.76",
    "uses": [
     "tasks.list",
     "tasks.save"
    ]
   },
   "skills/tasks/tasks-page.md": {
-   "v": 1,
-   "sha256": "108f691e288df8200dc324be253442c53b9cd6471926f3c2312bfedbab5a6352",
-   "minApp": "0.3.75",
+   "v": 2,
+   "sha256": "7e67d4d8c50eb232b90094c28d6a07b62093e24025dc4c763b2d9992274ffb36",
+   "minApp": "0.3.76",
    "uses": [
     "calendar.list",
     "calendar.save",

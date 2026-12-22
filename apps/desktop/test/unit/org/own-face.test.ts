@@ -22,7 +22,7 @@ import { VOICE_CATALOG, freeVoice, offeredVoices } from '../../../src/shared/mod
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
 import { RESOURCES } from '../store/helpers.ts';
 import { peopleRig } from '../people/rig.ts';
-import { myLists } from '../../../src/ui/tasks/page-model.ts';
+import { myLists } from '../../../src/shared/model/person-lists.ts';
 
 const PHOTO = 'b'.repeat(64);
 

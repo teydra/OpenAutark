@@ -1,11 +1,11 @@
-// An open task (#/tasks/<id>) – 04.12.2026, owner: "the task view simply takes over the normal chat design": the task's
-// room shown by the chat's own view (chat/ChatView.tsx – header with Back, list starting with the task's start message,
-// ask strip, live bar, composer, and its details panel with the task's facts, TaskFacts.tsx). One room per task: a part
-// opens its top task's room (lib/store.ts roomOf) at the part's line (jump.ts openTask), with the details open at the
-// part; "Can't do…" opens them too, for the reason field. The room is found or made by chats.thread (runtime/tasks/thread.ts).
+// An open task (#/tasks/<id>) is a chat (22.12.2026, 2.1.103, owner: "das soll bitte wirklich nur mit dem Chat sein"): the
+// task's room shown by the chat's own view (chat/ChatView.tsx – header with Back and ⋯, list starting with the task's start
+// message, live bar, composer), with nothing beside it: until then a part opened with the details panel over its chat. One
+// room per task: a part opens its top task's room (lib/store.ts roomOf) at the part's line (jump.ts focusTask). The room is
+// found or made by chats.thread (runtime/tasks/thread.ts).
 // Owns: that hand-over. Never: a layout of its own, the lines or the facts' markup.
 
-import { useEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useState } from 'preact/hooks';
 import { conversationMap, roomOf, upsertChat } from '../lib/store.ts';
 import { RpcError, rpc } from '../lib/rpc.ts';
 import { setChatPanel } from '../lib/shell-state.ts';
@@ -14,7 +14,7 @@ import { EmptyState, Spinner } from '../lib/ui.tsx';
 import { useLoad } from '../lib/use-load.ts';
 import { ChatPlaceholder, ChatView } from '../chat/ChatView.tsx';
 import { chatLead } from '../chat/ChatHeader.tsx';
-import { declining } from './page-state.ts';
+import { focusTask } from './jump.ts';
 import { useTask } from './task-cache.ts';
 
 export function TaskChat(props: { taskId: string }) {
@@ -39,8 +39,11 @@ export function TaskChat(props: { taskId: string }) {
   }, [taskId]);
 
   const room = made?.taskId === taskId ? made.id : task ? roomOf(task) : undefined;
-  const reason = declining.value === taskId;
-  useEffect(() => { if (room && (room !== taskId || reason)) setChatPanel(room, 'details'); }, [room, taskId, reason]);
+  useTask(room); // the header's ⋯ is the room's own task, also when the route names a part of it
+  // A task opens on its chat: a panel this device kept open there (until 22.12.2026 every part left one) is closed first.
+  useLayoutEffect(() => { if (room) setChatPanel(room, null); }, [room]);
+  // At its line, whatever led here – before the chat counts as read, which would hide its unread lines from lineOf.
+  useLayoutEffect(() => { if (task) focusTask(task); }, [taskId, !!task]);
 
   if (task === null || gone === taskId) return <ChatPlaceholder lead={chatLead({ task: true })}><EmptyState>This task is gone.</EmptyState></ChatPlaceholder>;
   if (!room || !conversationMap.value.has(room)) return <ChatPlaceholder lead={chatLead({ task: true })}><Spinner /></ChatPlaceholder>;

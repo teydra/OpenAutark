@@ -10,10 +10,10 @@ import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 
 const ADA = 'per_ada0000001';
 
-function rig() {
+function rig(clock = { now: () => 0 }) {
   const bus = new Bus();
   const sent: Array<{ personId: string; kind: string; title: string; body: string }> = [];
-  const stop = pushPeopleMessages({ bus, log: { warn: () => undefined } } as never, { sendToPerson: async (personId, message) => { sent.push({ personId, kind: message.kind, title: message.title, body: message.body }); return 1; } });
+  const stop = pushPeopleMessages({ bus, clock, log: { warn: () => undefined } } as never, { sendToPerson: async (personId, message) => { sent.push({ personId, kind: message.kind, title: message.title, body: message.body }); return 1; } });
   return { bus, sent, stop };
 }
 
@@ -28,6 +28,18 @@ test('a person.notice reaches that person\'s devices until the rule stops', () =
   r.stop();
   r.bus.emit('person.notice', { personId: ADA, kind: 'reply', title: 'Launch', body: 'later' });
   assert.equal(r.sent.length, 2, 'stopped');
+});
+test("a question to an employee rings once: its to-do, not its line in the task's chat right after (22.12.2026)", () => {
+  let now = 1000;
+  const r = rig({ now: () => now });
+  const line = (taskId: string) => r.bus.emit('person.notice', { personId: ADA, kind: 'reply', title: 'Tom · Which date?', body: 'Which date?', taskId });
+  r.bus.emit('person.notice', { personId: ADA, kind: 'todo', title: 'Tom: Which date?', body: '', taskId: '2.1.7' });
+  line('2.1.7');
+  assert.deepEqual(r.sent.map((note) => note.kind), ['todo']);
+  line('2.1.8');
+  now += 60_000;
+  line('2.1.7');
+  assert.deepEqual(r.sent.map((note) => note.kind), ['todo', 'reply', 'reply'], "another task's line and a later one ring");
 });
 test('a person\'s device subscribes under its own device id, only at a browser push service, a few per device', () => {
   const calls: Array<{ how: string; deviceId?: string; keep?: number }> = [];

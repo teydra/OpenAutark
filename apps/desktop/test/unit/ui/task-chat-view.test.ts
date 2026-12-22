@@ -87,7 +87,7 @@ test('the card of a tool ask says who asks, the whole question and its context; 
   assert.doesNotMatch(card, /question\.slice|oneLine\(view\.question/, 'never cut');
   assert.match(card, /<Markdown text=\{props\.text\} \/>/);
   assert.match(card, /'Show all'/);
-  assert.match(card, /<AskBlock block=\{shownBlock\(view\.block, view\)\} target=\{target\} authorId=\{view\.fromId\}/);
+  assert.match(card, /<AskBlock block=\{shownBlock\(view\.block, \{ question: view\.question, context \}\)\} target=\{target\} authorId=\{view\.fromId\}/);
   assert.match(card, /\{view\.from\} asks/);
   assert.match(card, /openTask\(about\.id\)/, 'about which task – a click opens it (its chat)');
   assert.match(card, /<button type="button" class="ask-card-q"[^>]*onClick=\{props\.onOpen\}>\{view\.question\}<Icon name="caret-right"/, 'the question is the one visible way into the task\'s chat (a chevron says so)');
@@ -165,15 +165,20 @@ test('the start message: the person\'s words on their side, an agent\'s title, n
   assert.match(start, /useContextMenu\(\(\) => \(task \? menuOfTask\(task\) : \[\]\)/);
 });
 
-test('the task\'s facts lead its details panel and hold everything the old head and Details showed', () => {
+test('22.12.2026: a task is only a chat – its details keep the time, "Only me" and who started it; no parts, no owners, no buttons', () => {
   assert.match(read('chat/ChatDetails.tsx'), /<div class="chat-details">\n\s+\{chat\.task && <TaskFacts roomId=\{chat\.id\} \/>\}/, 'first, above the chat\'s own sections');
-  assert.match(read('chat/ChatHeader.tsx'), /chat\.task \? 'Task details' : 'Chat details'/);
   const facts = read('tasks/TaskFacts.tsx');
-  for (const piece of ['<Actions', 'menuOfTask(props.task)', '<TimeField', 'Only me', '<TodoWidget', 'Parts', 'Started by']) {
-    assert.ok(facts.includes(piece), `the facts: ${piece}`);
-  }
-  assert.match(facts, /const routed = at && at !== roomId \? at : undefined;/, 'the part the route names is folded open');
-  assert.doesNotMatch(facts, /<TitleEdit|contentEditable/, 'the title is renamed in a dialog (task-menu.ts renameTask)');
+  for (const piece of ['<TimeField', 'Only me', 'Started by']) assert.ok(facts.includes(piece), `the facts: ${piece}`);
+  assert.doesNotMatch(facts, /<TodoWidget|\.steps|<Actions|menuOfTask|<Markdown/, 'what the agents do step by step is theirs');
+  // The task opens on its chat, and a panel an older version left open there is closed.
+  const room = read('tasks/TaskChat.tsx');
+  assert.match(room, /useLayoutEffect\(\(\) => \{ if \(room\) setChatPanel\(room, null\); \}, \[room\]\);/);
+  assert.doesNotMatch(room, /setChatPanel\([^)]*'details'/);
+  // What the panel offered has its place in the chat: the menu in the header, Done and a part's menu at the to-do's line.
+  assert.match(read('chat/ChatHeader.tsx'), /menu: \[\.\.\.menuOfTask\(task\), \.\.\.feedback\]/);
+  assert.match(read('chat/MessageItem.tsx'), /<TodoLine message=\{message\} \/>/);
+  const line = read('tasks/TodoLine.tsx');
+  for (const piece of ['<TodoWidget', 'whenOf(', 'menuOfTask(task)']) assert.ok(line.includes(piece), `the to-do's line: ${piece}`);
   const css = read('styles/tasks-detail.css');
   assert.doesNotMatch(css, /\.task-detail|\.detail-(top|head|body|fold|meta|title|quest|missing)\b/, 'the old view\'s rules went');
   assert.match(css, /\.task-facts \{/);

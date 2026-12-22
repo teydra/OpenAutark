@@ -15,9 +15,8 @@ import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import { parseRoute } from '../../../src/ui/lib/router.ts';
 import { focusMessage } from '../../../src/ui/lib/shell-state.ts';
 import { conversations, route } from '../../../src/ui/lib/store.ts';
-import { dropTask, putTask } from '../../../src/ui/lib/task-map.ts';
-import { canOpenChat, closeTask, jumpToMessage, openAskedIn, openTask } from '../../../src/ui/tasks/jump.ts';
-import { declining } from '../../../src/ui/tasks/page-state.ts';
+import { dropTask, putTask, taskViews } from '../../../src/ui/lib/task-map.ts';
+import { canOpenChat, closeTask, focusTask, jumpToMessage, openAskedIn, openTask } from '../../../src/ui/tasks/jump.ts';
 import { autarkBack } from '../../../src/ui/pwa/back.ts';
 
 function chat(id: string, system?: SystemChat): ConversationSummary {
@@ -96,6 +95,7 @@ test('an open ask asked in a chat opens the task\'s own chat – never the chat 
   putTask(ask(A, 'ch_lea', 'msg_7'));
   startAt('#/tasks');
   openTask(A);
+  focusTask(taskViews.peek().get(A)!);
   assert.equal(location.hash, `#/tasks/${A}`);
   assert.equal(focusMessage.value, null, 'no line of the other chat is named');
   dropTask(A);
@@ -107,7 +107,15 @@ test('a part opens its task\'s room at its line; jumpToMessage only names the li
   startAt('#/tasks');
   openTask('tk_part');
   assert.equal(location.hash, '#/tasks/tk_part');
-  assert.deepEqual(focusMessage.value, { conversationId: 'tk_top', messageId: 'msg_part' }, 'the part\'s line in the room');
+  const line = { conversationId: 'tk_top', messageId: 'msg_part' };
+  focusTask(taskViews.peek().get('tk_part')!); // what the opened task's chat does (TaskChat), whatever led to it
+  assert.deepEqual(focusMessage.value, line, 'the part\'s line in the room');
+  focusMessage.value = null;
+  openTask('tk_part');
+  assert.deepEqual(focusMessage.value, line, 'on screen already: back to its line');
+  focusMessage.value = { conversationId: 'tk_top', messageId: 'msg_hit' };
+  focusTask(taskViews.peek().get('tk_part')!);
+  assert.equal(focusMessage.value.messageId, 'msg_hit', 'a jump to another line there goes first');
   focusMessage.value = null;
   jumpToMessage('tk_top', 'msg_other');
   assert.equal(location.hash, '#/tasks/tk_part', 'the room is on screen: no navigation');
