@@ -25,6 +25,13 @@ case "drag":
   let p = CGPoint(x: n(2), y: n(3)), q = CGPoint(x: n(4), y: n(5))
   post(.mouseMoved, p); usleep(150000); post(.leftMouseDown, p); usleep(80000)
   glide(p, q, .leftMouseDragged); usleep(200000); post(.leftMouseUp, q)
+case "type": // virtual key codes, one after another
+  for i in 2..<a.count {
+    for down in [true, false] {
+      CGEvent(keyboardEventSource: CGEventSource(stateID: .hidSystemState), virtualKey: CGKeyCode(Int(a[i])!), keyDown: down)!.post(tap: .cghidEventTap)
+      usleep(40000)
+    }
+  }
 case "list":
   let all = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []
   let out: [[String: Any]] = all.map { w in

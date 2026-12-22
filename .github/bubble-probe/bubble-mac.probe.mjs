@@ -72,8 +72,15 @@ await step('icon drag', async () => {
 });
 await step('icon click while out', async () => {
   const p = await icon(); mouse('click', p.x, p.y); await sleep(500);
-  say('icon click while out', { dot: await dot(), state: await iconState() });
+  say('icon click while out', { dot: await dot(), state: await iconState(), pulse: await bubble.evaluate(() => document.getElementById('dot').className) });
 });
+await step('put away on the icon', async () => {
+  const d = mid(await dot()), p = await icon(); mouse('drag', d.x, d.y, p.x, p.y); await sleep(900);
+  say('put away on the icon', { dot: await dot(), state: await iconState() }); shot('03b-put-away');
+  mouse('drag', p.x, p.y, p.x + 500, p.y + 200); await sleep(900);
+  say('pulled out of the icon', { pointer: { x: p.x + 500, y: p.y + 200 }, dot: await dot(), at: mid(await dot()), state: await iconState(), main: await mainAt() }); shot('03c-pulled');
+});
+await step('dock', async () => say('dock icon', await app.evaluate(({ app: a }) => ({ visible: a.dock.isVisible(), active: a.isActive?.() }))));
 await step('dot x, app in front', async () => {
   const p = mid(await dot()); mouse('move', p.x, p.y); await sleep(600);
   say('dot hover, app in front', await dotLook());
@@ -104,7 +111,10 @@ await step('dot drag, other app in front', async () => {
 await step('dot tap, other app in front', async () => {
   const front = await elsewhere(), p = mid(await dot()); mouse('click', p.x, p.y); await sleep(1500);
   say('dot tap, other app in front', { front, panel: await bubble.evaluate(() => document.getElementById('panel').offsetWidth > 0), dot: await dot(), frontAfter: mouse('front'), field: await bubble.evaluate(() => document.activeElement?.id) });
-  shot('04-tap'); await act({ act: 'close' }); await sleep(500);
+  mouse('type', 4, 34); await sleep(500); // h i
+  say('typed into the panel', { text: await bubble.evaluate(() => document.getElementById('text')?.value ?? null), front: mouse('front') });
+  shot('04-tap'); mouse('type', 53); await sleep(600); // Esc
+  say('Esc', { panel: await bubble.evaluate(() => document.getElementById('panel').offsetWidth > 0), front: mouse('front') }); await act({ act: 'close' }); await sleep(500);
 });
 await step('app hidden', async () => {
   await app.evaluate(({ app: a }) => a.focus({ steal: true })); await sleep(600);
@@ -125,6 +135,9 @@ await step('full screen', async () => {
   say('other app full screen', { front: mouse('front'), full: full.pid, dot: await dot(), onScreen: seen }); shot('05-fullscreen');
   const p = mid(await dot()); mouse('drag', p.x, p.y, p.x - 100, p.y + 60); await sleep(700);
   say('dot drag over full screen', { from: p, to: mid(await dot()), onScreen: onScreen() });
+  shot('06-fullscreen-dragged');
+  const q = mid(await dot()); mouse('click', q.x, q.y); await sleep(1500); mouse('type', 4, 34); await sleep(500);
+  say('typed over full screen', { text: await bubble.evaluate(() => document.getElementById('text')?.value ?? null), front: mouse('front'), onScreen: onScreen() }); shot('07-fullscreen-panel');
   full.kill('SIGKILL');
 });
 other.kill('SIGKILL'); rpc.close?.();
