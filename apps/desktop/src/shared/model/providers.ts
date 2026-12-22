@@ -344,8 +344,9 @@ export interface FoundLogin {
   company?: string;
   email?: string;
   declined?: true;
-  /** other-device: the name of the person's PC that holds the login; `off`: it cannot be reached now, so Use waits for it. */
+  /** other-device: the name of the person's PC that holds the login; `cli`: in a CLI's own folder there; `off`: it cannot be reached now, so Use waits for it. */
   device?: string;
+  cli?: true;
   off?: true;
 }
 

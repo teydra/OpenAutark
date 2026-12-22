@@ -46,7 +46,7 @@ export function foundText(found: FoundLogin, cli?: Pick<Cli, 'method'>): { label
   const name = PROVIDER_NAMES[found.provider] ?? found.provider;
   const account = found.email ?? (found.where === 'this-pc' ? cli?.method : undefined);
   const device = found.device ?? 'another PC';
-  const source = found.where === 'other-device' ? `${found.company ?? 'CLI'} on ${device}`
+  const source = found.where === 'other-device' ? `${found.cli ? 'CLI' : found.company ?? 'Autark'} on ${device}`
     : found.where === 'this-pc' ? 'CLI on this PC' : found.company ?? 'Autark on this PC';
   const now = [source, ...(found.off ? [`Off: turn ${device} on to use it`] : []), ...(found.declined ? ['Not used here'] : [])];
   return {

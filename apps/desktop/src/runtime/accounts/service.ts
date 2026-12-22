@@ -43,7 +43,7 @@ import { connection, handleId, vaultId } from './connect.ts';
 import { DismissedLogins, serverKey } from './dismissed.ts';
 import { ProviderFile } from './provider-file.ts';
 import { keyFitsPlan } from '../../shared/model/providers-connect.ts';
-import { Adoption, CLI_PROVIDERS, type OtherPcs, type OwnOffer } from './adoption.ts';
+import { Adoption, CLI_PROVIDERS, type HomeOffer, type OtherPcs } from './adoption.ts';
 import { AcpPlans } from './acp-plans.ts';
 import { CliHomes, defaultLogin, loginDir, loginFiles, signedOut, whoIn, whoseLogin } from './cli-homes.ts';
 import { loginIn } from './login-file.ts';
@@ -174,7 +174,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   setOtherPcs(pcs: OtherPcs & { answer(device: string, mine: boolean): void }): void { this.otherPcs = pcs; }
 
   /** This PC's plan logins on offer in this company, for the person's other PCs (remote/plan-offers.ts). */
-  ownOffers(): Promise<OwnOffer[]> { return this.adoption.own(); }
+  ownOffers(): Promise<HomeOffer[]> { return this.adoption.own(); }
 
   /** The person's word at this PC: whether that PC is theirs too and may hear of the plans they signed in to here. */
   planPc(device: string, mine: boolean): void {

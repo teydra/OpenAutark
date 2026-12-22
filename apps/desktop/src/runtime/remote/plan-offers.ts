@@ -11,16 +11,18 @@
 // Owns: the two methods between PCs, that word per PC key, and the last offers heard from each PC (one that is off is still
 // named). Never: sends a login, a path or a token, uses a plan without a person's click, or answers a PC without the word.
 
+import path from 'node:path';
 import type { Account, PlanPcs, ProviderId } from '../../shared/model/providers.ts';
 import { PROVIDER_NAMES } from '../../shared/model/providers.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import { folderOf } from '../../shared/model/companies.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
-import type { DeviceOffer, OtherPcs, OwnOffer } from '../accounts/adoption.ts';
+import type { DeviceOffer, HomeOffer, OtherPcs, OwnOffer } from '../accounts/adoption.ts';
+import { homeKey, homesOf, otherCompanies } from '../accounts/company-homes.ts';
 import type { DeviceRecord } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
-import { listCompanies } from '../root/companies.ts';
+import { companyFolder, listCompanies } from '../root/companies.ts';
 import { KvRepo } from '../store/kv.ts';
 import { covered, listedAsOwn, type Here } from './profile-pc.ts';
 
@@ -34,7 +36,7 @@ export interface PlanOffersDeps {
     register(method: string, handler: PeerHandler, kinds: readonly 'ceo'[]): void;
   };
   /** This PC's own offers for this company, and "Use" of one of them (accounts/adoption.ts). */
-  own(): Promise<OwnOffer[]>;
+  own(): Promise<HomeOffer[]>;
   use(key: string): Promise<Account>;
   now(): number;
 }
@@ -45,6 +47,7 @@ const HEARD = 'plan-pc.heard'; // PC key → what it answered last
 const ASK_MS = 4000;
 const USE_MS = 30_000;
 const MAX = 50;
+interface Company { folder: string; label: string; runs(home: string): boolean }
 interface Heard { plans: OwnOffer[]; ask?: true }
 
 const deny = (): never => { throw new WorkforceError('forbidden', 'This PC does not share its plans with that one.'); };
@@ -90,11 +93,40 @@ export class PlanOffers implements OtherPcs {
     return covered(here, record)?.except ?? (word === true ? [] : undefined);
   }
 
-  /** What such a PC may be offered: nothing of a company left out, and with any left out no login whose company is unknown. */
-  private offersFor(plans: OwnOffer[], except: string[]): OwnOffer[] {
-    if (!except.length) return plans;
-    const names = new Set(listCompanies(this.deps.here().app).filter((entry) => except.includes(folderOf(entry))).map((entry) => entry.label));
-    return plans.filter((plan) => plan.where === 'this-pc' || (plan.company !== undefined && !names.has(plan.company)));
+  /** The other companies here with the homes their plans run in; `all`: every one of them could be read. */
+  private companies(): { all: boolean; list: Company[] } {
+    const { app } = this.deps.here();
+    const list: Company[] = [];
+    let all = true;
+    let dirs: string[] = [];
+    try { dirs = otherCompanies(app).map(homeKey); } catch { all = false; }
+    for (const entry of listCompanies(app)) {
+      const dir = entry.current ? undefined : companyFolder(app, entry.id);
+      if (!dir) continue;
+      const at = homeKey(dir);
+      dirs = dirs.filter((other) => other !== at);
+      let homes = new Set<string>();
+      using leases = new DisposableStack();
+      try { homes = homesOf(dir, leases); } catch { all = false; }
+      // a home inside the company's folder is from before the one logins folder
+      list.push({ folder: folderOf(entry), label: entry.label, runs: (home) => homes.has(home) || home.startsWith(at + path.sep) });
+    }
+    return { all: all && !dirs.length, list };
+  }
+
+  /**
+   * What such a PC may be offered, each named by a company here that runs it: nothing that only companies left out run. With
+   * any left out, one that no company is known to run counts as theirs, unless it is a CLI's own and every company was read.
+   */
+  private offersFor(plans: HomeOffer[], except: string[]): OwnOffer[] {
+    if (!plans.length) return [];
+    const { all, list } = this.companies();
+    return plans.flatMap(({ homes, company: _, ...plan }) => {
+      const runs = list.filter((company) => homes.some((home) => company.runs(home)));
+      const free = runs.find(({ folder }) => !except.includes(folder));
+      if (!free && except.length && (runs.length || !all || plan.where !== 'this-pc')) return [];
+      return [{ ...plan, ...(free && plan.where === 'other-company' ? { company: free.label } : {}) }];
+    });
   }
 
   /** plans.offers, from a linked PC. */

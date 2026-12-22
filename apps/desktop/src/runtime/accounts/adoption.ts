@@ -21,7 +21,7 @@ import { envKey } from './env-keys.ts';
 import { endpointFor } from '../engines/http/common.ts';
 import { loginUnknown } from './detect.ts';
 import { oneLogin, sameEmail, type SharedLogin } from './cli-homes.ts';
-import { homeKey } from './company-homes.ts';
+import { defaultKey, homeKey } from './company-homes.ts';
 
 /** Providers whose logins live in a CLI home (default or <accounts>/<provider>/<id>; Antigravity and Copilot CLI only one per PC). */
 export const CLI_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId>(['codex', 'claude', 'gemini-cli', 'antigravity', 'copilot', 'kimi-cli', 'grok-cli']);
@@ -61,6 +61,8 @@ export interface AdoptionDeps {
 
 /** A plan login a PC could offer this company, and whose it is (cli-homes.ts whoseLogin). */
 export type OwnOffer = Pick<FoundLogin, 'key' | 'provider' | 'email' | 'company' | 'declined'> & { where: 'this-pc' | 'other-company'; who?: string };
+/** One of this PC's own with the homes that hold it (company-homes.ts homeKey, defaultKey): they stay on this PC. */
+export interface HomeOffer extends OwnOffer { homes: string[] }
 /** One that another PC of this person offers; `key` is that PC's own. */
 export interface DeviceOffer extends OwnOffer { device: string; name: string; on: boolean }
 export interface OtherPcs {
@@ -83,7 +85,7 @@ export function sameServer(account: Pick<Account, 'provider' | 'baseUrl'>, serve
 }
 
 /** Only offer crosses the RPC boundary. Use resolves its current home again on this PC. */
-interface Candidate { offer: FoundLogin; who?: string; login?: SharedLogin; keys: string[]; from?: DeviceOffer }
+interface Candidate { offer: FoundLogin; who?: string; login?: SharedLogin; keys: string[]; homes: string[]; from?: DeviceOffer }
 
 export class Adoption {
   private readonly deps: AdoptionDeps;
@@ -114,9 +116,9 @@ export class Adoption {
   }
 
   /** This PC's own offers, for the person's other PCs in this company: never one it only heard of. */
-  async own(): Promise<OwnOffer[]> {
-    return this.here(await this.scan(false)).map(({ offer, who }) => ({
-      key: offer.key, provider: offer.provider, where: offer.where === 'this-pc' ? 'this-pc' : 'other-company',
+  async own(): Promise<HomeOffer[]> {
+    return this.here(await this.scan(false)).map(({ offer, who, homes }) => ({
+      homes, key: offer.key, provider: offer.provider, where: offer.where === 'this-pc' ? 'this-pc' : 'other-company',
       ...(offer.email ? { email: offer.email } : {}), ...(who ? { who } : {}), ...(offer.company ? { company: offer.company } : {}), ...(offer.declined ? { declined: true as const } : {}),
     }));
   }
@@ -182,9 +184,9 @@ export class Adoption {
       const key = keyFrom(from);
       const declined = from.declined || gone.has(key) || (email && this.deps.dismissed.hasLogin(provider, email, who));
       out.push({ offer: {
-        key, provider, where: 'other-device', device: from.name, ...(from.where === 'other-company' && from.company ? { company: from.company } : {}),
+        key, provider, where: 'other-device', device: from.name, ...(from.where === 'this-pc' ? { cli: true as const } : from.company ? { company: from.company } : {}),
         ...(email ? { email } : {}), ...(declined ? { declined: true as const } : {}), ...(from.on ? {} : { off: true as const }),
-      }, ...(who ? { who } : {}), keys: [key], from });
+      }, ...(who ? { who } : {}), keys: [key], homes: [], from });
     }
     return out;
   }
@@ -204,8 +206,10 @@ export class Adoption {
       if (login?.company) offer.company = login.company;
       if (declined) offer.declined = true;
       const same = out.find((item) => item.offer.provider === provider && sameEmail(item.offer.email, email) && oneLogin(item.who, who));
-      if (!same) { out.push({ offer, who, login, keys: [key] }); return; }
+      const home = login ? homeKey(login.home) : defaultKey(provider);
+      if (!same) { out.push({ offer, who, login, keys: [key], homes: [home] }); return; }
       same.keys.push(key);
+      same.homes.push(home);
       if (declined) same.offer.declined = true;
       // Bring back the exact shared home the person removed.
       if (login && gone.has(key) && !gone.has(same.offer.key)) Object.assign(same, { offer, who, login });

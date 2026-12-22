@@ -11,8 +11,11 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import { claimHome } from '../../../src/runtime/accounts/home-access.ts';
 import { readNote, writeNote } from '../../../src/runtime/accounts/cli-homes.ts';
+import { Db } from '../../../src/runtime/db/database.ts';
+import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { heardFrom, PlanOffers } from '../../../src/runtime/remote/plan-offers.ts';
 import { keepPcScope } from '../../../src/runtime/remote/profile-pc.ts';
 import { profileLogins } from '../../../src/runtime/root/profiles.ts';
@@ -21,7 +24,7 @@ import type { Device } from '../../../src/shared/model/devices.ts';
 import type { FoundLogin } from '../../../src/shared/model/providers.ts';
 import { link, makePc, Net, quietWatch, settle } from '../devices/sync-net.ts';
 import { until } from '../devices/sync-kinds-rig.ts';
-import { harness } from './harness.ts';
+import { harness, row } from './harness.ts';
 
 const MAX = 'per_max00000001';
 const EMAIL = 'lena@example.com';
@@ -73,6 +76,8 @@ function plansPc(t: { after(fn: () => void): void }, net: Net, id: string, { use
       mkdirSync(home, { recursive: true });
       writeFileSync(path.join(home, '.credentials.json'), claudeLogin(refresh, T1));
       writeNote(home, { email, signer });
+      const db = new Db(path.join(root, 'company-2', 'workforce.db'));
+      try { migrate(db); new AccountRepo(db).save(row(plan, { provider: 'claude', auth: 'cli', home, email })); } finally { db.close(); }
     },
     login: (plan: string) => { try { return readFileSync(file(plan), 'utf8'); } catch { return undefined; } },
     /** The CLI on this PC renewed the login: its home's watch fires. */
@@ -149,6 +154,8 @@ test('a PC accepted for the account needs no further word; a company left out th
   laptop.studioPlan('plan-1', 'r1');
   keepPcScope(laptop.h.db, 'key_desk', [], 1);
   assert.deepEqual((await desk.others()).map((found) => found.key), [KEY]);
+  keepPcScope(laptop.h.db, 'key_desk', ['company-3'], 2);
+  assert.deepEqual((await desk.others()).map((found) => found.company), ['Studio'], 'another company left out hides nothing of Studio');
   keepPcScope(laptop.h.db, 'key_desk', ['company-2'], 2);
   assert.deepEqual(await desk.others(), [], 'Studio was left out for this PC');
   await assert.rejects(async () => laptop.handlers.get('plans.use')!({ key: 'claude:plan-1' }, 'desk'), code('forbidden'));
