@@ -623,7 +623,7 @@ public final class TodoTest {
             check(found > from && panel.indexOf(order[at], found + 1) < 0, "the panel's order: " + order[at]);
             from = found;
         }
-        check(panel.contains("shoot()") && panel.contains("takePhoto()"));
+        check(panel.contains("shoot()") && panel.contains("this::cameraTapped") && button.contains("        showMenu(false);\n        takePhoto();"));
         // 18.12.2026: on Android 10 the screenshot button stands there grey, and its tap says what is missing; "busy" never turns it bright again
         check(panel.contains("\n        input.addView(page);") && panel.contains("if (Build.VERSION.SDK_INT < 30) page.setImageAlpha("), "the screenshot button is there on every Android");
         String tap = button.substring(button.indexOf("private void shoot()"));
@@ -644,7 +644,10 @@ public final class TodoTest {
         check(!button.contains("No safe screenshot"));
         String menu = button.substring(button.indexOf("private LinearLayout makeMenu()"), button.indexOf("private View menuItem("));
         check(!menu.contains("this::shoot") && !menu.contains("this::takePhoto")
-                && menu.contains("this::recordAudio") && menu.contains("this::pickFiles") && menu.contains("this::pastePicture"));
+                && menu.contains("recordAudio()") && menu.contains("this::showFiles") && menu.contains("this::pasteHere"));
+        // Stanislaus, 22.12.2026: pictures and files are chosen in the panel; Android's own picker only where the build may list no files
+        check(menu.contains("fillShelf(BubbleShelf.PICTURES)") && button.contains("if (BubbleMedia.SHEET.equals(BubbleFiles.access(service))) { showMenu(false); pickFiles(); }"));
+        check(button.contains("if (window == null || !window.hasWindowFocus()) { pastePicture(); return; }"));
         String pasted = button.substring(button.indexOf("private void pastePicture()"), button.indexOf("private void picked("));
         check(pasted.contains("pick(BubblePick::clipboard)") && pasted.contains("picked(got, problem)") && pasted.contains("epoch != draftEpoch"));
         // audio is sent as audio: neither the recorder nor its path in the button transcribes

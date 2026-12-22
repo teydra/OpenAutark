@@ -554,8 +554,8 @@ public final class UseService extends AccessibilityService {
     }
 
     /** One gate for both agent modes, manual attachment, Send and hold. Never on the main thread. windowFirst (the person's
-     *  own picture, 20.12.2026): on Android 14+ the app's window alone when it is alone on the screen, so the bubble
-     *  stays where it is instead of going off and flashing back; the agents keep the display picture with the keyboard. */
+     *  own picture, 20.12.2026): on Android 14+ the apps' windows alone, each at its place, so the bubble stays where it is
+     *  instead of going off and flashing back; the agents keep the display picture with the keyboard. */
     private Bitmap capture(BubbleCapture.Session session, long deadline, boolean waitForKeyboard, boolean asSeen,
                            boolean windowFirst, TypeTarget.Screenshot observation) throws InterruptedException, ShotFail {
         if (Build.VERSION.SDK_INT < 30) throw session.denied(Build.VERSION.SDK_INT); // Both callers need the platform screenshot API, including attachments.
@@ -563,8 +563,9 @@ public final class UseService extends AccessibilityService {
         if (route == BubbleCapture.Route.DENY) throw session.denied(Build.VERSION.SDK_INT);
         synchronized (shooting) {
             if (session != BubbleTyping.session() || current != this) throw ShotFail.of(ShotFail.Why.CHANGED);
-            BubbleCapture.Page page = route == BubbleCapture.Route.WINDOW ? capturePage(session) : windowFirst ? alone(session) : null;
-            if (page != null) route = BubbleCapture.Route.WINDOW;
+            BubbleCapture.Screen apps = windowFirst ? apps(session) : null;
+            BubbleCapture.Page page = route == BubbleCapture.Route.WINDOW && apps == null ? capturePage(session) : null;
+            if (apps != null) route = BubbleCapture.Route.WINDOW;
             if (waitForKeyboard) {
                 boolean waited = false;
                 // Give the page room to resize. IME visibility never authorizes display capture.
@@ -581,7 +582,7 @@ public final class UseService extends AccessibilityService {
             UseBubble shown = bubble;
             TodoButton button = todo;
             // the person's own window picture leaves the overlays out, so they stay; agents' pictures still hide them
-            ShotHide hide = new ShotHide(asSeen, windowFirst && page != null);
+            ShotHide hide = new ShotHide(asSeen, windowFirst && (apps != null || page != null));
             BubbleCapture.Shot request = hide.shot;
             try {
                 if (asSeen) Thread.sleep(ShotHide.COMMIT_LIMIT_MS); // let the new bar appear
@@ -594,6 +595,7 @@ public final class UseService extends AccessibilityService {
                 if (!request.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 1_000))) throw ShotFail.of(ShotFail.Why.CHANGED, "bubble not hidden in time");
                 if (observation != null) observation.dispatch(screenshotField(page));
                 if (page != null && !page.matches(capturePage(session))) throw ShotFail.of(ShotFail.Why.CHANGED, "before");
+                if (apps != null && !apps.matches(apps(session))) throw ShotFail.of(ShotFail.Why.CHANGED, "before");
                 if (SystemClock.elapsedRealtime() >= deadline || Thread.currentThread().isInterrupted()) throw ShotFail.of(ShotFail.Why.TIMEOUT);
                 if (session != BubbleTyping.session() || current != this || !request.ready()) throw ShotFail.of(ShotFail.Why.CHANGED);
                 TakeScreenshotCallback callback = new TakeScreenshotCallback() {
@@ -617,6 +619,11 @@ public final class UseService extends AccessibilityService {
                 };
                 if (route == BubbleCapture.Route.DISPLAY) {
                     takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), callback);
+                } else if (Build.VERSION.SDK_INT >= 34 && apps != null) {
+                    Bitmap together = together(apps, deadline);
+                    if (!apps.matches(apps(session))) throw ShotFail.of(ShotFail.Why.CHANGED, "after");
+                    shot.set(together);
+                    done.countDown();
                 } else if (Build.VERSION.SDK_INT >= 34 && page != null) {
                     takeScreenshotOfWindow(page.id, getMainExecutor(), callback);
                 } else throw session.denied(Build.VERSION.SDK_INT);
@@ -680,17 +687,64 @@ public final class UseService extends AccessibilityService {
                 || bounds.top >= display.bottom - bars.bottom || bounds.left >= display.right - bars.right);
     }
 
-    /** The app's window when it alone fills the screen (Android 14+), else null: then the display picture, the bubble off
-     *  under the flash. */
-    private BubbleCapture.Page alone(BubbleCapture.Session session) {
+    /** The apps on the screen, each at its place (Android 14+), else null: then the display picture, the bubble off under the
+     *  flash – Android 13 and older hand over only the whole screen. */
+    private BubbleCapture.Screen apps(BubbleCapture.Session session) {
         if (Build.VERSION.SDK_INT < 34) return null;
-        try { return capturePage(session); }
-        catch (ShotFail notAlone) { return null; }
+        try {
+            int[] size = screen();
+            return windows(session).screen(session.editing, size[0], size[1], rotation());
+        } catch (ShotFail | RuntimeException unclear) { return null; }
+    }
+
+    /** API 34+: every app's own window picture, laid where it stands. */
+    @android.annotation.TargetApi(34)
+    private Bitmap together(BubbleCapture.Screen screen, long deadline) throws ShotFail, InterruptedException {
+        Bitmap whole = Bitmap.createBitmap(screen.width, screen.height, Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas canvas = new android.graphics.Canvas(whole);
+        canvas.drawColor(android.graphics.Color.BLACK);
+        android.graphics.Paint smooth = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+        for (BubbleCapture.App app : screen.apps) {
+            AtomicReference<Bitmap> shot = new AtomicReference<>();
+            AtomicReference<ShotFail> refused = new AtomicReference<>(ShotFail.of(ShotFail.Why.TIMEOUT));
+            CountDownLatch done = new CountDownLatch(1);
+            takeScreenshotOfWindow(app.id, getMainExecutor(), new TakeScreenshotCallback() {
+                @Override public void onSuccess(ScreenshotResult result) {
+                    try (android.hardware.HardwareBuffer buffer = result.getHardwareBuffer()) {
+                        Bitmap hardware = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
+                        if (hardware != null) shot.set(hardware.copy(Bitmap.Config.ARGB_8888, false));
+                    } catch (RuntimeException error) {
+                        refused.set(ShotFail.of(ShotFail.Why.REFUSED, error.getClass().getName()));
+                    } finally { done.countDown(); }
+                }
+                @Override public void onFailure(int code) { refused.set(ShotFail.refused(code)); done.countDown(); }
+            });
+            done.await(ShotWait.remaining(SystemClock.elapsedRealtime(), deadline, 5_000), TimeUnit.MILLISECONDS);
+            Bitmap one = shot.get();
+            if (one == null) {
+                if (refused.get().why == ShotFail.Why.PROTECTED && screen.apps.size() > 1) continue; // that app allows no picture: black, as in Android's own
+                throw refused.get();
+            }
+            if (!app.shaped(one.getWidth(), one.getHeight())) throw ShotFail.of(ShotFail.Why.TWO_APPS, "picture " + one.getWidth() + "x" + one.getHeight()
+                    + " of " + (app.right - app.left) + "x" + (app.bottom - app.top));
+            canvas.drawBitmap(one, null, new Rect(app.left, app.top, app.right, app.bottom), smooth);
+        }
+        return whole;
     }
 
     /** API 34+ only. A window image omits other windows, including keyboard, panel and system UI. Never
      *  look through a lock screen, a focused system window, a large cover or another app: that is a ShotFail. */
     private BubbleCapture.Page capturePage(BubbleCapture.Session session) throws ShotFail {
+        int[] size = screen();
+        BubbleCapture.Windows windows = windows(session);
+        BubbleCapture.Page page = windows.page(session.editing, size[0], size[1], rotation());
+        if (page != null) return page;
+        ShotFail why = windows.why();
+        throw why.why == ShotFail.Why.COVERED ? ShotFail.covered(appLabel(why.pkg), why.pkg) : why;
+    }
+
+    /** API 34+ only: what stands on the screen now, for page() and screen(). */
+    private BubbleCapture.Windows windows(BubbleCapture.Session session) throws ShotFail {
         try {
             if (Build.VERSION.SDK_INT < 34) throw session.denied(Build.VERSION.SDK_INT);
             if (locked() || !interactive()) throw ShotFail.of(ShotFail.Why.LOCKED);
@@ -711,11 +765,14 @@ public final class UseService extends AccessibilityService {
                 if (root == null || root.getWindowId() != window.getId()) throw ShotFail.of(ShotFail.Why.CHANGED, "app without content");
                 boolean editor = getPackageName().equals(pkg) && BubbleTyping.class.getName().equals(str(root.getClassName()));
                 windows.application(window.getId(), pkg, window.getLayer(), window.isFocused(), editor, display.equals(bounds));
+                if (!display.equals(bounds)) { // a window's own rim to resize it by is part of its bounds, not of its picture
+                    Rect drawn = new Rect();
+                    root.getBoundsInScreen(drawn);
+                    if (!drawn.isEmpty()) bounds.set(drawn);
+                }
+                windows.place(window.getId(), bounds.left, bounds.top, bounds.right, bounds.bottom);
             }
-            BubbleCapture.Page page = windows.page(session.editing, size[0], size[1], rotation());
-            if (page != null) return page;
-            ShotFail why = windows.why();
-            throw why.why == ShotFail.Why.COVERED ? ShotFail.covered(appLabel(why.pkg), why.pkg) : why;
+            return windows;
         } catch (RuntimeException unavailable) { throw ShotFail.of(ShotFail.Why.CHANGED, unavailable.getClass().getName()); }
     }
 

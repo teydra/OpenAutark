@@ -34,15 +34,43 @@ public final class BubbleMediaTest {
     }
 
     private static void gallery() {
-        equal(BubbleMedia.READ, BubbleMedia.galleryAccess(30, true, false, false, false, false), "all files reads (website build, 11+)");
-        equal(BubbleMedia.READ, BubbleMedia.galleryAccess(33, false, true, false, false, true), "13: the images permission reads");
-        equal(BubbleMedia.READ, BubbleMedia.galleryAccess(34, false, false, true, false, true), "14: the person's chosen photos read");
-        equal(BubbleMedia.ASK, BubbleMedia.galleryAccess(33, false, false, true, false, true), "13 has no chosen-photos access");
-        equal(BubbleMedia.READ, BubbleMedia.galleryAccess(29, false, false, false, true, true), "up to 12: storage reads");
-        equal(BubbleMedia.ASK, BubbleMedia.galleryAccess(29, true, false, false, false, true), "all files counts from 11 on");
-        equal(BubbleMedia.ASK, BubbleMedia.galleryAccess(35, false, false, false, false, true), "declared, not granted: asks once");
-        equal(BubbleMedia.NONE, BubbleMedia.galleryAccess(35, false, false, false, false, false), "the Play build shows no gallery");
-        equal(BubbleMedia.NONE, BubbleMedia.galleryAccess(33, false, false, false, true, false), "storage counts only up to 12");
+        equal(BubbleMedia.READ, BubbleMedia.gallery(true, false, false, false, true, true), "all files lists everything itself (website build, 11+)");
+        equal(BubbleMedia.READ, BubbleMedia.gallery(false, true, true, false, true, true), "pictures and videos allowed: everything too");
+        equal(BubbleMedia.SYSTEM, BubbleMedia.gallery(false, false, false, false, true, false), "the Play build: Google's picker in the panel, every picture, no question");
+        equal(BubbleMedia.SYSTEM, BubbleMedia.gallery(false, true, false, true, true, true), "it shows all of them, not only the part the person allowed");
+        equal(BubbleMedia.READ, BubbleMedia.gallery(false, false, false, true, false, true), "without it: the photos the person chose");
+        equal(BubbleMedia.READ, BubbleMedia.gallery(false, true, false, false, false, true), "without it: the pictures, though no videos");
+        equal(BubbleMedia.ASK, BubbleMedia.gallery(false, false, false, false, false, true), "nothing allowed yet: asks once");
+        equal(BubbleMedia.SHEET, BubbleMedia.gallery(false, false, false, false, false, false), "an older phone with the Play build: Android's own sheet");
+        order();
+        files();
+    }
+
+    /** Stanislaus, 22.12.2026: older pictures and videos too, not the last few. */
+    private static void order() {
+        java.time.ZoneId utc = java.time.ZoneId.of("UTC");
+        long dec = java.time.Instant.parse("2026-12-20T10:00:00Z").toEpochMilli(), nov = java.time.Instant.parse("2026-11-02T10:00:00Z").toEpochMilli(),
+                old = java.time.Instant.parse("2019-11-02T10:00:00Z").toEpochMilli();
+        equal(new int[] {2, 0, 3, 1}, BubbleMedia.newestFirst(new long[] {nov, old, dec, nov, 99}, 4), "the newest first, the same moment in its order, no empty place");
+        equal(new int[] {0, 2, 4}, BubbleMedia.months(new long[] {dec, dec - 1, nov, nov - 1, old}, utc), "each month once, the same month of another year apart");
+        equal(new int[0], BubbleMedia.months(new long[0], utc), "no pictures, no months");
+        equal("Nov 2019", BubbleMedia.month(old, utc), "the month at the fast scroll");
+        equal("0:07", BubbleMedia.length(7_000), "a short video");
+        equal("0:01", BubbleMedia.length(300), "never 0:00");
+        equal("12:03", BubbleMedia.length(723_400), "minutes");
+        equal("1:02:03", BubbleMedia.length(3_723_000), "an hour");
+        equal("", BubbleMedia.length(0), "no length known");
+    }
+
+    private static void files() {
+        java.time.ZoneId utc = java.time.ZoneId.of("UTC");
+        long now = java.time.Instant.parse("2026-12-22T15:00:00Z").toEpochMilli();
+        check(BubbleMedia.listed("Download/", "Invoice.pdf") && BubbleMedia.listed("Documents/Bills/", "a.txt"), "what a person put there");
+        check(!BubbleMedia.listed("Download/", ".nomedia") && !BubbleMedia.listed("Download/", " ") && !BubbleMedia.listed("Download/", null) && !BubbleMedia.listed("Pictures/.thumbnails/", "1.jpg"), "nothing hidden");
+        check(!BubbleMedia.listed("WhatsApp/Databases/", "msgstore.db") && !BubbleMedia.listed("WhatsApp/Media/WhatsApp Voice Notes/", "a.opus"), "no app's own backups");
+        equal("Download · 1.5 MB · 14:00", BubbleMedia.fileLine("Download/", 1536 * 1024, now - 3_600_000, now, utc), "today: the time");
+        equal("Bills · 12 KB · 1 Dec", BubbleMedia.fileLine("Documents/Bills/", 12 * 1024, java.time.Instant.parse("2026-12-01T10:00:00Z").toEpochMilli(), now, utc), "this year: the day");
+        equal("20 B · 1 Dec 2024", BubbleMedia.fileLine("", 20, java.time.Instant.parse("2024-12-01T10:00:00Z").toEpochMilli(), now, utc), "older: with its year");
     }
 
     private static void flashAndZoom() {
