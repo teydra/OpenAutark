@@ -25,8 +25,10 @@ API=26 # the app's minSdk
 here="$(cd "$(dirname "$0")" && pwd)"
 out="$(mkdir -p "${1:?output folder}" && cd "$1" && pwd)"; shift
 abis=("$@"); [ ${#abis[@]} -gt 0 ] || abis=(arm64-v8a x86_64)
-ndk="${ANDROID_NDK_HOME:-${ANDROID_HOME:-/no-android-sdk}/ndk/$NDK_VERSION}"
-[ -f "$ndk/source.properties" ] || { echo "no Android NDK at $ndk (ANDROID_NDK_HOME)" >&2; exit 2; }
+# CI machines set ANDROID_NDK_HOME to whichever NDK is their newest: the wanted one beside it goes first.
+ndk="${ANDROID_HOME:-/no-android-sdk}/ndk/$NDK_VERSION"
+[ -f "$ndk/source.properties" ] && [ -z "${ANY_NDK:-}" ] || ndk="${ANDROID_NDK_HOME:-$ndk}"
+[ -f "$ndk/source.properties" ] || { echo "no Android NDK at $ndk (ANDROID_NDK_HOME; sdkmanager --install 'ndk;$NDK_VERSION')" >&2; exit 2; }
 ndk_found="$(sed -n 's/^Pkg.Revision *= *//p' "$ndk/source.properties")"
 [ "$ndk_found" = "$NDK_VERSION" ] || [ -n "${ANY_NDK:-}" ] || { echo "Android NDK $ndk_found, wanted $NDK_VERSION" >&2; exit 2; }
 llvm="$ndk/toolchains/llvm/prebuilt/linux-x86_64"; tools="$llvm/bin"
