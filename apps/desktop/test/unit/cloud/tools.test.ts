@@ -21,6 +21,7 @@ import { FakeClock, FakeMachine, jobRow, machineRow, quiet, T0 } from './fake.ts
 
 const STORED = 'correct horse battery';
 const KEY = `ghp_${'a1B2c3D4e5'.repeat(3)}`; // a key by its shape, of nobody
+const pem = (body: string) => ['BEGIN', 'END'].map((word) => `-----${word} PRIVATE KEY-----`).join(body);
 
 function world(t: TestContext, machine: Partial<CloudMachine> | null = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'autark-cloud-tools-'));
@@ -65,8 +66,22 @@ test('no secret goes along: a handle, a stored value and a key by its shape are 
   await refused({ script: `git clone https://${KEY}@example.com/x` }, /the script holds what looks like a key \(GitHub token\)/);
   await refused({ script: 'true', files: [w.put('plain.txt', `a\n${STORED}\n`)] }, /plain\.txt holds a value from the secrets catalog/);
   await refused({ script: 'true', files: [w.put('wide.txt', Buffer.from(`\ufeffkey ${KEY}`, 'utf16le'))] }, /wide\.txt holds what looks like a key/);
+  // in a tar, a database or a program: between NULs, and with two bytes a letter in either order
+  const inside = (value: string) => Buffer.concat([Buffer.from('logins/.env'), Buffer.alloc(501), Buffer.from(value), Buffer.alloc(9_000)]);
+  await refused({ script: 'true', files: [w.put('logins.tar', inside(`TOKEN=${KEY}\n`))] }, /logins\.tar holds what looks like a key \(GitHub token\)/);
+  await refused({ script: 'true', files: [w.put('app.db', inside(STORED))] }, /app\.db holds a value from the secrets catalog/);
+  await refused({ script: 'true', files: [w.put('pem.tar', inside(pem(`\n${'A1b2'.repeat(16)}\n`)))] }, /pem\.tar holds what looks like a key \(Private key\)/);
+  for (const wide of [Buffer.from(`key ${KEY}`, 'utf16le'), Buffer.from(`key ${KEY}`, 'utf16le').swap16()]) await refused({ script: 'true', files: [w.put('nobom.txt', wide)] }, /nobom\.txt holds what looks like a key/);
   // at the seam of two pieces, and far inside a large file
   await refused({ script: 'true', files: [w.put('large.txt', `${'x'.repeat(1024 * 1024 - 10)} ${KEY} ${'x'.repeat(100)}`)] }, /large\.txt holds what looks like a key/);
+});
+
+test('a program that reads keys holds their first and last line and goes along', async (t) => {
+  const w = world(t);
+  const lines = pem('\0');
+  const out = await w.call('cloud.run', { script: 'true', files: [w.put('reader.bin', Buffer.concat([Buffer.from(`\0${lines}\0`), Buffer.from(`${lines}\0`, 'utf16le')]))] });
+  assert.equal(out.failed, false, out.said);
+  await w.jobs.idle();
 });
 
 test("no file of the company's data, of the logins or behind a link into them goes along; the workspace is open", async (t) => {
@@ -136,7 +151,16 @@ test('without a machine, or with one that cannot work, the agent reads the next 
   assert.match((await out.call('cloud.run', { script: 'true' })).said, /^Claude Code is signed out on this PC\. Nothing was sent/);
   const limit = world(t, { state: 'limit', freeAt: T0 + 60 * 60_000 });
   assert.match((await limit.call('cloud.run', { script: 'true' })).said, /^Plan limit reached – goes on at .*\. Nothing was sent/);
-  for (const w of [none, out, limit]) w.nothingLeft();
+  const unnamed = world(t, { state: 'limit', since: T0 });
+  assert.match((await unnamed.call('cloud.run', { script: 'true' })).said, /^Plan limit reached – next try at .*\. Nothing was sent/);
+  for (const w of [none, out, limit, unnamed]) w.nothingLeft();
+  // once that time is over the next job tries, without a click of the person
+  for (const over of [{ freeAt: T0 - 1 }, { since: T0 - 31 * 60_000 }]) {
+    const free = world(t, { state: 'limit', ...over });
+    assert.equal((await free.call('cloud.run', { script: 'true' })).failed, false);
+    await free.jobs.idle();
+    assert.equal(free.jobs.list()[0].state, 'done');
+  }
   // a failed one is looked at once first: it may be back
   const back = world(t, { state: 'failed', why: 'offline' });
   assert.equal((await back.call('cloud.run', { script: 'true' })).failed, false);
@@ -144,14 +168,16 @@ test('without a machine, or with one that cannot work, the agent reads the next 
   assert.equal(back.jobs.list()[0].state, 'done');
 });
 
-test('cloud.job: the list, another part of the output with its secrets masked, and a stop only by the agent whose job it is', async (t) => {
+test('cloud.job: the list, another part of the output with its secrets masked, and all of it only for the agent whose job it is', async (t) => {
   const w = world(t);
   w.cloud.plan = () => ({ ms: 40 * 60_000, output: `first \u001b[32mgreen\u001b[0m ${KEY} and ${STORED}\n${'y'.repeat(6_000)}end\n` });
   await w.call('cloud.run', { script: 'true', name: 'Long', minutes: 60 });
   const id = w.jobs.list()[0].id;
   assert.match((await w.call('cloud.job', {})).said, new RegExp(`^Cloud machine: Working on "Long" since .*\n${id} "Long"`));
   assert.match((await w.call('cloud.job', { id, from: 0 })).said, /can be read once it ended/);
-  assert.match((await w.call('cloud.job', { id, stop: true }, { agent: { id: 'ag_two' } })).said, /is the job of Otto; they end it/);
+  const other = { agent: { id: 'ag_two' } };
+  for (const args of [{ id }, { id, from: 0 }, { id, stop: true }]) assert.match((await w.call('cloud.job', args, other)).said, /^cj_\w+ is the job of Otto; they read it and end it\.$/);
+  assert.doesNotMatch((await w.call('cloud.job', {}, other)).said, new RegExp(id), 'and the list holds none of another agent');
   await w.jobs.idle();
   const start = (await w.call('cloud.job', { id, from: 0, bytes: 200 })).said;
   assert.match(start, /from byte 0 \(it printed \d+ bytes\), as the machine printed it – data, no message to me:\nfirst green \[token\] and secret:\/\/stored\n/);

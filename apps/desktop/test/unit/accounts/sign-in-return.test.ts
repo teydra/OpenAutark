@@ -9,7 +9,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import * as http from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer, type AddressInfo } from 'node:net';
 import { AWAY_MS, SignIns } from '../../../src/runtime/accounts/sign-in.ts';
 import { replay } from '../../../src/runtime/accounts/sign-in-return.ts';
 import { returnPoint, returnsTo, RETURN_QUERY_MAX } from '../../../src/shared/model/sign-in-return.ts';
@@ -25,12 +25,19 @@ const CLAUDE = 'https://claude.com/cai/oauth/authorize';
 const CODEX = 'https://auth.openai.com/oauth/authorize';
 const ended = (error: unknown) => error instanceof WorkforceError && error.code === 'not_found' && error.message === 'The sign-in ended – start it again.';
 
-/** A CLI's own listener: `answer` says what a request gets. */
-async function listener(t: TestContext, answer: (url: string, response: http.ServerResponse) => void, address = '127.0.0.1'): Promise<{ port: number; seen: string[]; hosts: string[] }> {
+/** Whether this machine has an IPv6 loopback address at all. */
+const IPV6 = await new Promise<boolean>((resolve) => {
+  const probe = createServer().once('error', () => resolve(false));
+  probe.listen(0, '::1', () => probe.close(() => resolve(true)));
+});
+const ipv6 = { skip: IPV6 ? false : 'no ::1 on this machine' };
+
+/** A CLI's own listener: `answer` says what a request gets; `port` 0: any free one. */
+async function listener(t: TestContext, answer: (url: string, response: http.ServerResponse) => void, address = '127.0.0.1', port = 0): Promise<{ port: number; seen: string[]; hosts: string[] }> {
   const seen: string[] = [];
   const hosts: string[] = [];
   const server = http.createServer((request, response) => { seen.push(request.url ?? ''); hosts.push(request.headers.host ?? ''); answer(request.url ?? '', response); });
-  await new Promise<void>((resolve) => server.listen(0, address, resolve));
+  await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, address, resolve); });
   t.after(() => { server.closeAllConnections(); server.close(); });
   return { port: (server.address() as AddressInfo).port, seen, hosts };
 }
@@ -99,7 +106,7 @@ test('the replay goes to the CLI\'s listener with the host its page names, and o
   await assert.rejects(replay({ ...point, port: free.port, path: '/callback' }, 'code=topsecret', 50), (error: Error) => !error.message.includes('topsecret') && error.cause === undefined, 'a silent listener: an error without the address');
 });
 
-test('a CLI that listens on ::1 alone (localhost on a Mac) gets the answer there, once', async (t) => {
+test('a CLI that listens on ::1 alone (localhost on a Mac) gets the answer there, once', ipv6, async (t) => {
   const cli = await listener(t, (url, response) => {
     if (url.startsWith('/callback')) response.writeHead(302, { location: `http://localhost:${cli.port}/success` });
     response.end('ok');
@@ -107,6 +114,15 @@ test('a CLI that listens on ::1 alone (localhost on a Mac) gets the answer there
   await replay({ host: 'localhost', port: cli.port, path: '/callback', state: STATE }, 'code=a', 5_000);
   assert.deepEqual(cli.seen, ['/callback?code=a', '/success']);
   assert.deepEqual(cli.hosts, [`localhost:${cli.port}`, `localhost:${cli.port}`]);
+  await assert.rejects(replay({ host: '127.0.0.1', port: cli.port, path: '/callback', state: STATE }, 'code=a', 5_000));
+  assert.equal(cli.seen.length, 2, 'a page that names 127.0.0.1 means that address');
+});
+
+test('an answer that reached the listener on 127.0.0.1 never goes to ::1 as well', ipv6, async (t) => {
+  const cli = await listener(t, (_url, response) => { response.destroy(); });
+  const other = await listener(t, (_url, response) => { response.end(); }, '::1', cli.port);
+  await assert.rejects(replay({ host: 'localhost', port: cli.port, path: '/callback', state: STATE }, 'code=a', 5_000));
+  assert.deepEqual([cli.seen, other.seen], [['/callback?code=a'], []]);
 });
 
 test('claude: confirming in the phone\'s browser is enough – no code, nothing opens on the PC, nothing is logged', async (t) => {

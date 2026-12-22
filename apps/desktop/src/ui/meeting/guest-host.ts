@@ -5,11 +5,12 @@
 // How sound and pictures go (decided 18.12.2026): everybody connects to everybody directly, like the members among
 // themselves (chat/call/people-audio.ts) – the host's window only passes the signals on: to guests over the sealed guest
 // link, to members over a text channel on the connection the two windows have anyway. Nothing is forwarded or encoded a
-// second time, the host's PC carries no more than the others, and nothing passes a server. The price is upload, per person
+// second time, and the host's PC carries no more than the others. The price is upload, per person
 // with a camera on (640×360, 0.6 Mbit/s, sound 0.04): 0.64 Mbit/s with 2 people in the call, 1.9 with 4, 4.5 with 8; for a
-// shared screen (1280 wide, 1.5 Mbit/s) 1.5, 4.5 and 10.5. Hence MAX_GUESTS 8. There is no relay for media (no TURN): two
-// networks that let nothing through have no sound with each other. A member whose app is older than this has no such
-// text channel: guests see the name, and neither hears the other.
+// shared screen (1280 wide, 1.5 Mbit/s) 1.5, 4.5 and 10.5. Hence MAX_GUESTS 8. Two people whose networks let nothing
+// through meet at the meeting server's media relay, still encrypted between the two of them: this window has a login for it
+// from the guest link (guest-link.ts), which hands the same one to everybody let in. A member whose app is older than this
+// has no such text channel: guests see the name, and neither hears the other.
 //
 // What a guest says reaches people only: an agent's live ear is its own person's microphone (chat/call/media-leg.ts), and
 // the chat with guests is no room history and reaches no agent.
@@ -20,6 +21,7 @@ import { computed, effect, signal, untracked, type ReadonlySignal } from '@preac
 import { callSignal, type CallSignal, type LiveCall } from '../../shared/model/call.ts';
 import type { ConversationSummary, GuestAccess } from '../../shared/model/chat.ts';
 import { liveInChat } from '../calls/call-live-store.ts';
+import { keepMediaRelay, mediaRelayServers } from '../chat/call/media-relay.ts';
 import { onMemberLines, peopleCalls, peopleCircle, type MemberLine } from '../chat/call/people-call.ts';
 import { setGuests } from '../chat/chat-actions.ts';
 import { selfIdentity } from '../lib/self-identity.ts';
@@ -62,6 +64,8 @@ function patch(conversationId: string, part: Partial<GuestRoom>): void {
 /** This window's connections with the guests of one host; closed while there is none, so the microphone opens only for them. */
 class GuestCircle {
   private open: ReturnType<typeof peopleCircle> | undefined;
+  /** There was a media relay when these connections were last looked at. */
+  private relayed = false;
   private readonly names = new Map<string, string>();
   private readonly call: { conversationId: string; callId: string };
   private readonly send: (to: string, signal: CallSignal) => boolean;
@@ -75,8 +79,11 @@ class GuestCircle {
     const peers = guests.filter((guest) => guest.media).map(({ id, name }) => ({ id, name }));
     if (!peers.length) return this.stop();
     for (const { id, name } of peers) this.names.set(id, name);
+    const relayed = mediaRelayServers().length > 0;
+    const late = !!this.open && relayed && !this.relayed; // it came after they began: they are offered again with it
+    this.relayed = relayed;
     this.open ??= peopleCircle({ ...this.call, person: guestKey, name: (id) => this.names.get(id) ?? '', send: async (to, data) => this.send(to, data), guests: true });
-    this.open.audio.update(me, peers);
+    this.open.audio.update(me, peers, late);
   }
 
   receive(from: string, data: CallSignal): void { this.open?.audio.receive(from, data); }
@@ -166,6 +173,7 @@ export async function startGuests(conversationId: string): Promise<void> {
         if (to === own.me) own.circle?.receive(from, data);
         else wiresOf(conversationId, own.callId).find((wire) => wire.seat === to)?.send(JSON.stringify({ signal: data, from }));
       },
+      relay(login) { keepMediaRelay(login); bump(); },
       line(line) {
         addLine(conversationId, line, line.from === own.me);
         for (const wire of wiresOf(conversationId, own.callId)) if (wire.told) wire.send(JSON.stringify({ line }));
@@ -270,13 +278,12 @@ function follow(own: Own, call: LiveCall | undefined): void {
   for (const wire of open) if (wire.line.name && wire.line.name !== mine && !seats.has(wire.line.name)) seats.set(wire.line.name, wire);
   host.people(roster(own, call, seats));
   host.recording(cleanGuestName(call.recording?.name ?? '') || (call.recording ? 'Somebody' : ''));
-  const inside = own.guests.filter((guest) => guest.state === 'in');
+  const inside = own.guests.filter((guest) => guest.state === 'in').map(({ id, name }) => ({ id, name, guest: true as const, media: true as const }));
   untracked(() => {
     own.circle?.update(own.me, inside);
     for (const wire of open) {
-      const people = inside.map(({ id, name, media }) => ({ id, name, guest: true, ...(media ? { media: true } : {}) }));
-      const told = JSON.stringify({ people, ...(seats.get(wire.line.name) === wire ? { you: wire.seat } : {}) });
-      if ((people.length || wire.told) && wire.told !== told && wire.send(told)) wire.told = told;
+      const told = JSON.stringify({ people: inside, ...(seats.get(wire.line.name) === wire ? { you: wire.seat } : {}) });
+      if ((inside.length || wire.told) && wire.told !== told && wire.send(told)) wire.told = told;
     }
     for (const id of [...own.wanted]) { own.wanted.delete(id); host.admit(id); }
   });

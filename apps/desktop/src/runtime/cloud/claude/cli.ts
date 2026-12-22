@@ -10,7 +10,7 @@ import type { Account } from '../../../shared/model/providers.ts';
 import { CLAUDE_EXIT_GRACE_MS, runCli, type CliResult } from '../../accounts/cli.ts';
 import { loginDir } from '../../accounts/cli-homes.ts';
 import type { ExecutableFinder } from '../../accounts/executables.ts';
-import { homeEnv } from '../../accounts/sign-in.ts';
+import { homeEnv } from '../../accounts/sign-in-flows.ts';
 import { childEnv } from '../../engines/codex/server.ts';
 import { findTranscript, nodeFiles } from '../../engines/claude/files.ts';
 import { NO_CLI_CRON } from '../../engines/claude/status.ts';

@@ -122,6 +122,26 @@ final class PhoneSignInTests: XCTestCase {
         XCTAssertEqual(said.count, 2)
     }
 
+    func testAPageWithoutAPortOnlyOpensAndClosesOnceTheAccountWorks() {
+        let page = "https://www.kimi.ai/code/authorize_device?user_code=K1M2-N3P4"
+        let phone = phone()
+        phone.ask(["t": "signin", "id": "acc_1", "url": page, "open": true])
+        XCTAssertEqual(browser.opened, [page])
+        phone.behind()
+        phone.front() // nothing listens, so nothing starts anew
+        phone.ask(["t": "signin", "id": "acc_1", "url": page, "open": true]) // the person closed the page and opens it again
+        XCTAssertEqual(browser.opened, [page, page])
+        XCTAssertEqual(browser.closed, 0)
+        phone.done("acc_2")
+        XCTAssertEqual(browser.closed, 0)
+        phone.done("acc_1")
+        XCTAssertEqual(browser.closed, 1)
+        XCTAssertEqual(said.count, 0)
+        browser.opens = false
+        phone.ask(["t": "signin", "id": "acc_1", "url": page, "open": true])
+        XCTAssertEqual(said.map { $0["error"] as? String }, ["open"])
+    }
+
     func testAnAddressThatIsNoHttpsPageStartsNothing() async throws {
         let port = try freePort()
         var bad = message(port)

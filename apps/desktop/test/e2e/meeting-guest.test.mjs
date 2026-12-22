@@ -32,7 +32,7 @@ test('two guests are in a meeting from their browsers: let in, sound, camera, sh
   const field = host.getByLabel('Guest link', { exact: true });
   await until('the link', () => field.inputValue(), (value) => value.startsWith('https://'));
   const link = await field.inputValue();
-  assert.match(link, /^https:\/\/openautark\.com\/meet\/#/);
+  assert.match(link, /^https:\/\/openautark\.com\/meet\/#\w{23}$/, 'short enough to read out');
   await shot(host, 'host-invite-1280');
   await host.getByRole('button', { name: 'Close', exact: true }).first().click();
 

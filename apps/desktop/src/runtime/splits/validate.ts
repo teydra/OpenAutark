@@ -1,8 +1,8 @@
 // The checks of a new split group (B-057 S8/S10/S11/S16), all before anything is written: the agent exists and is active
 // (not archived, not paused by the person – S13), a goal, 1–100 parts with a title, a brief and an optional 'returns'
 // within SPLIT_LIMITS, context fork|brief, model same|a known and usable catalog model, an effort of the
-// Effort scale, a temperature 0..2 (B-083), `after` naming only lower parts, a worktree part only with a working folder,
-// at most SPLIT_LIMITS.activeGroupsPerAgent groups of the agent pending or running.
+// Effort scale, a temperature 0..2 (B-083), `after` naming only lower parts, a worktree part only with a working folder.
+// How many groups an agent has at work is no check (22.12.2026): PARTS_AT_ONCE bounds the running parts of all of them.
 // B-083 (owner 08.11.2026: parts are the agent): a part's own call adds parts to its group – depth stays 1, the group holds
 // at most partsPerCall parts, the new parts are numbered after the group's and their `after` names group numbers.
 // checkTune checks what agents.split_tell changes on a part (model, effort, temperature) the same way.
@@ -17,7 +17,7 @@ import type { SplitCreateContext } from '../contracts/splits.ts';
 import { EFFORT_ORDER } from '../models/efforts.ts';
 import { catalogModel } from '../agents/next-route.ts';
 import { routeOrder } from '../routing/pins.ts';
-import { BUSY_GROUPS, type SplitCore } from './core.ts';
+import type { SplitCore } from './core.ts';
 
 /** The temperature range (as model.set's). */
 export const TEMPERATURE_MAX = 2;
@@ -134,10 +134,6 @@ export function checkCreate(core: SplitCore, ctx: SplitCreateContext, input: { g
     no(`Give 1–${SPLIT_LIMITS.partsPerCall} parts (got ${Array.isArray(given) ? count : 'none'}).`);
   }
   const parts = (given as SplitPartInput[]).map((part, index) => partOf(core, ctx.cwd, part, index + 1));
-  const busy = core.repo.listGroups({ agentId: ctx.agentId, statuses: BUSY_GROUPS }).length;
-  if (busy >= SPLIT_LIMITS.activeGroupsPerAgent) {
-    no(`${busy} groups of my parts are still at work (at most ${SPLIT_LIMITS.activeGroupsPerAgent}). I wait for their results, or stop one with agents.split_tell {to: "all", stop: true}.`, 'conflict');
-  }
   return { goal, parts, offset: 0 };
 }
 

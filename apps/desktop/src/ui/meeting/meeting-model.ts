@@ -39,6 +39,8 @@ export interface MeetingTile<S = unknown> {
   next?: true;
   /** An agent's Digest line, while it does something. */
   doing?: string;
+  /** This device neither hears nor sees them yet: the connection is being made, or none came about so far. */
+  link?: 'connecting' | 'failed';
   /** The camera picture (a person's tile) or the shared screen (a screen tile). */
   stream?: S;
 }
@@ -63,6 +65,8 @@ export interface MeetingInput<S = unknown> {
   guests?: ReadonlyArray<{ id: string; name: string }>;
   /** Whose sound of this call plays on this device now (people-call.ts peopleHeard): nobody is heard without a tile. */
   heard?: ReadonlyArray<{ personId: string; name: string; guest?: true }>;
+  /** Whom this device has no connection to (people-call.ts peopleUnlinked). */
+  links?: ReadonlyMap<string, 'connecting' | 'failed'>;
   selfSpeaking: boolean;
   selfMuted: boolean;
 }
@@ -102,11 +106,13 @@ function personTiles<S>(input: MeetingInput<S>): MeetingTile<S>[] {
     if (tiles.has(id)) return;
     // this device's own camera wins over one of another device of the same person
     const camera = input.pictures.find((picture) => picture.personId === id && picture.kind === 'camera');
+    const link = self ? undefined : input.links?.get(id);
     tiles.set(id, {
       key: `person:${id}`, kind: 'person', id, name: self ? 'You' : name, self,
       speaking: self ? input.selfSpeaking && !input.selfMuted : input.speakingPeople.has(id),
       muted: self ? input.selfMuted : !!input.mutedPeople?.has(id), listening: false,
       ...(guest ? { guest: true as const } : {}),
+      ...(link ? { link } : {}),
       ...(camera ? { stream: camera.stream } : {}),
     });
   };
