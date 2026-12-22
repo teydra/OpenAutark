@@ -9,7 +9,7 @@ import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import { markOf } from '../../shared/company/index.ts';
-import { execFile } from '../host/child-process.ts';
+import { execFile } from '../../host/child-process.ts';
 
 export interface OwnMarkDeps {
   platform?: NodeJS.Platform;
