@@ -8,8 +8,10 @@
 // Run: node plans.mjs <folder with app/runtime-cli.mjs> <empty work folder>
 
 import { execFileSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { clip, logger, memory, rpcTo, sleep, standIn, startRuntime, under } from './stand-in.mjs';
 
 const [appArg, workArg] = process.argv.slice(2);
@@ -68,6 +70,15 @@ const model = await standIn({ plan, log });
 const at = `http://127.0.0.1:${model.port}`;
 let running;
 const start = (args, more = {}) => { running = startRuntime({ appRoot, data, cwd: work, args: ['--peer', 'off', ...args], env: { WORKFORCE_WORKSPACE: path.join(work, 'Workforce') }, ...more }); return running; };
+/** The phone's own app as a device of this company, as pairing leaves it (join.mjs has the real one): its page asks for sign-ins, not the PC's. */
+function paired(deviceId) {
+  const token = randomBytes(32).toString('base64url'), now = Date.now(), db = new DatabaseSync(path.join(data, 'workforce.db'));
+  db.prepare("INSERT INTO devices (id, name, kind, role, fingerprint, public_key, paired_at) VALUES (?, 'Test phone', 'phone', 'client', 'fp_test', 'key_test', ?)").run(deviceId, now);
+  db.prepare("INSERT INTO tokens (id, device_id, kind, hash, scope, name, created_at) VALUES ('tok_test', ?, 'device', ?, ?, 'Test phone', ?)")
+    .run(deviceId, createHash('sha256').update(token).digest('hex'), JSON.stringify(['todo', 'chat', 'tasks', 'settings', 'manage', 'permissions']), now);
+  db.close();
+  return token;
+}
 const stopped = () => new Promise((resolve) => (running.child.exitCode === null ? running.child.once('exit', resolve) : resolve()));
 
 async function main() {
@@ -75,6 +86,7 @@ async function main() {
   const first = await start([]).ready;
   await rpcTo(first.port, first.token)('settings.update', { onboarding: { completed: true, step: 'done' } });
   running.child.kill('SIGTERM'); await stopped();
+  const phoneToken = paired('phone_test');
   const settings = path.join(data, 'settings.json');
   log(`a company is there${existsSync(settings) ? '' : ' (no settings.json yet)'}; now the way the phone's app starts it`);
 
@@ -82,7 +94,7 @@ async function main() {
   start(['--attended', '--name', 'Test phone (Linux)', '--phone', 'phone_test'], { stdin: 'pipe', says: (line) => said.push(line) });
   await until(() => said.find((line) => 'company' in line), Boolean, 'the runtime with its company', 180_000);
   const { port, token } = JSON.parse(readFileSync(path.join(data, 'runtime.json'), 'utf8'));
-  const call = rpcTo(port, token);
+  const call = rpcTo(port, token), fromPhone = rpcTo(port, phoneToken);
 
   // On a phone the page asks with the size first; nothing is fetched by itself.
   const before = await call('accounts.detect', { force: true });
@@ -99,19 +111,21 @@ async function main() {
   // The sign-in: the maker's page opens in the phone's browser and comes back to the program's own listener on this same machine.
   const accounts = {};
   for (const provider of PROVIDERS) {
-    const added = await call('accounts.add', { provider, label: `${provider} on the phone` });
+    const others = new Set(under(running.child.pid).map((one) => one.pid));
+    const added = await fromPhone('accounts.add', { provider, label: `${provider} on the phone` });
     const page = new URL(added.signInUrl ?? 'http://none');
     const back = new URL(page.searchParams.get('redirect_uri') ?? 'http://none');
     need(['127.0.0.1', 'localhost'].includes(back.hostname), `${provider}'s page does not come back to this machine but to ${back.host}; answer: ${Object.keys(added).join(', ')}`);
-    const heard = await until(() => fetch(`http://127.0.0.1:${back.port}/autark-looks`, { redirect: 'manual' }), Boolean, `${provider}'s listener`, 30_000);
-    log(`${provider}: the page ${page.host}${page.pathname} comes back to ${back.host}${back.pathname}, where its program answers (${heard.status}); confirm on the page: ${added.confirm === true}`);
+    need(added.confirm === true, `${provider} asks for more than a tap on its page`);
+    const heard = await until(() => fetch(`http://${back.host}/autark-looks`, { redirect: 'manual' }), Boolean, `${provider}'s listener`, 30_000);
+    log(`${provider}: the page ${page.host}${page.pathname} comes back to ${back.host}${back.pathname}, where its program answers (${heard.status}); the person only confirms`);
     const row = (await call('accounts.list')).find((one) => one.id === (added.id ?? added.account?.id) || one.label === `${provider} on the phone`);
     need(row?.home, `${provider}: no account with a home of its own: ${JSON.stringify(Object.keys(row ?? {}))}`);
     accounts[provider] = row.id;
     // Instead of a person who signs in: this account runs on a gateway, and that is the stand-in.
     if (provider === 'claude') writeFileSync(path.join(row.home, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_BASE_URL: at, ANTHROPIC_AUTH_TOKEN: 'stand-in' } }));
     else writeFileSync(path.join(row.home, 'config.toml'), `model_provider = "standin"\n\n[model_providers.standin]\nname = "Stand-in"\nbase_url = "${at}/v1"\nwire_api = "responses"\nrequires_openai_auth = false\n`);
-    const waiting = under(running.child.pid).filter((one) => /\blogin\b/.test(one.args));
+    const waiting = under(running.child.pid).filter((one) => !others.has(one.pid));
     need(waiting.length > 0, `${provider}: no sign-in is running`);
     for (const one of waiting) { try { process.kill(one.pid, 'SIGTERM'); } catch { /* it went with its parent */ } }
     await until(async () => (await call('accounts.list')).find((one) => one.id === row.id), (one) => one?.state === 'ok', `${provider}'s account to be ready`);

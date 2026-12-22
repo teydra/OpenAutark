@@ -156,7 +156,7 @@ test('on a phone (2.1.101): only what runs there has a tile, and Claude is fetch
   page.tile('Claude plan').click();
   await until(() => Boolean(page.listeners.installed), 'the install was asked for');
   const said = page.calls.slice(-2) as string[][];
-  assert.deepEqual(said[0], ['confirm', 'Get Claude Code?', 'It then runs on this phone. The download is about 160 MB, and it takes about 330 MB of storage. Wi-Fi is best.']);
+  assert.deepEqual([...said[0]!], ['confirm', 'Get Claude Code?', 'It then runs on this phone. The download is about 160 MB, and it takes about 330 MB of storage. Wi-Fi is best.']);
   assert.equal(said[1]![0], 'accounts.install');
   page.listeners['account.installing']!({ provider: 'claude', state: 'downloading', done: 45_000_000, total: 160_000_000 });
   await until(() => page.status() === 'Getting Claude Code: 45 of 160 MB', 'the line says how far it is');

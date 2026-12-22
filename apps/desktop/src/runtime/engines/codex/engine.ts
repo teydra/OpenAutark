@@ -52,8 +52,7 @@ export interface CodexEngineDeps {
   /** Account-level limit pushes (also outside turns) → AccountService.updateLimits. */
   onLimits?: (accountId: string, limits: AccountLimits) => void;
   env?: NodeJS.ProcessEnv;
-  /** A warning for the runtime log (CodexServer: why a connection closed). */
-  log?: (message: string, data: Record<string, unknown>) => void;
+  log?: (message: string, data: Record<string, unknown>) => void; // a warning for the runtime log (CodexServer: why a connection closed)
   /** The real path of a thread's cwd (one more spelling to mark untrusted); default fs.realpath. */
   realpath?: (dir: string) => Promise<string>;
   /** Variables every agent shell gets (I02: gitSafeEnv; applied after Codex's KEY/SECRET/TOKEN excludes). */
