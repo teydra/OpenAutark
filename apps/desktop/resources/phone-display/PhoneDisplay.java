@@ -22,7 +22,6 @@ package com.teydra.autark.display;
 
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.ActivityManager;
-import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -48,6 +47,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
@@ -131,6 +131,9 @@ public final class PhoneDisplay {
             PhoneDisplay self = new PhoneDisplay(system, lines);
             Thread requests = new Thread(self::serve, "autark-requests");
             requests.start();
+            Thread end = new Thread(self::endUnused, "autark-end");
+            end.setDaemon(true);
+            end.start();
             Looper.loop();
         } catch (Throwable error) {
             lines.println("{\"error\":" + JSONObject.quote(message(error)) + ",\"code\":\"start\"}");
@@ -319,12 +322,17 @@ public final class PhoneDisplay {
         return false;
     }
 
-    /** Every two seconds: a screen nobody uses any more ends, and a notice the person swiped away ends it at once. */
+    /** A helper nobody uses any more ends. On a thread of its own and without a lock: an answer that a lost PC no longer
+     *  reads would hold `say`, and with it everything that waits for the same lock. Android takes the display and the wake
+     *  lock back with the process. */
+    private void endUnused() {
+        while (SystemClock.elapsedRealtime() - used <= UNUSED_MS) SystemClock.sleep(2_000);
+        try { notices().cancel(CHANNEL, id); } catch (Throwable ignored) { /* it times out */ }
+        Runtime.getRuntime().halt(0);
+    }
+
+    /** Every two seconds: a notice the person swiped away ends the screen at once. */
     private void watch() {
-        if (SystemClock.elapsedRealtime() - used > UNUSED_MS) {
-            close();
-            System.exit(0);
-        }
         try {
             synchronized (this) {
                 if (display == null) return;
@@ -407,8 +415,10 @@ public final class PhoneDisplay {
             // Locked, nobody sees an app come to the front of the person's screen, or it lights up over the lock screen.
             Task strayed = locked() ? strayed(before, front, now, target.packageName) : null;
             if (strayed != null) {
-                putBack(before, front, strayed);
-                throw new Refusal("locked", "This app put itself on the person's own screen. The phone is locked, so it was taken away from there again; it can be opened once the phone is unlocked.");
+                boolean gone = putBack(before, front, strayed);
+                throw new Refusal("locked", "This app put itself on the person's own screen. The phone is locked, so it "
+                        + (gone ? "was taken away from there again" : "should have been taken away from there again, but it is still in front")
+                        + "; it can be opened once the phone is unlocked.");
             }
             // Whatever the app does inside: a window the person was looking at goes back to where it stood, in front of them.
             for (Task task : now) {
@@ -444,7 +454,13 @@ public final class PhoneDisplay {
         return activity.launchMode == ActivityInfo.LAUNCH_SINGLE_TASK || activity.launchMode == ActivityInfo.LAUNCH_SINGLE_INSTANCE;
     }
 
-    private boolean locked() { return system.getSystemService(KeyguardManager.class).isKeyguardLocked(); }
+    /** Asked of the window service itself. The first KeyguardManager in a process fails on Android 17: it reads the animation
+     *  speed from memory that only an app's process is given ("ApplicationSharedMemory not initialized", 22.12.2026). */
+    private static boolean locked() throws Exception {
+        Object binder = Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, "window");
+        Object windows = Class.forName("android.view.IWindowManager$Stub").getMethod("asInterface", IBinder.class).invoke(null, binder);
+        return (boolean) Class.forName("android.view.IWindowManager").getMethod("isKeyguardLocked").invoke(windows);
+    }
 
     /** What stands in front on the person's screen, also behind its lock (nothing there counts as visible then). */
     private static Task front(List<Task> all) {
@@ -462,11 +478,16 @@ public final class PhoneDisplay {
         return null; // what stood in front came over here, and this one only lay behind it
     }
 
-    /** A new window goes, one the person had keeps its place behind what they left in front. */
-    @SuppressWarnings("deprecation")
-    private void putBack(List<Task> before, Task front, Task strayed) throws Exception {
-        if (known(before, strayed.id)) system.getSystemService(ActivityManager.class).moveTaskToFront(front.id, 0);
-        else command(Arrays.asList("/system/bin/cmd", "activity", "stack", "remove", String.valueOf(strayed.id)));
+    /** A new window goes, one the person had keeps its place behind what they left in front. Says whether that held. */
+    private boolean putBack(List<Task> before, Task front, Task strayed) throws Exception {
+        ActivityManager manager = service(Context.ACTIVITY_SERVICE);
+        for (int i = 0; strayed != null && i < 10; i++) {
+            if (known(before, strayed.id)) manager.moveTaskToFront(front.id, 0);
+            else command(Arrays.asList("/system/bin/cmd", "activity", "stack", "remove", String.valueOf(strayed.id)));
+            SystemClock.sleep(200);
+            strayed = strayed(before, front, tasks(), strayed.pkg);
+        }
+        return strayed == null;
     }
 
     private static boolean known(List<Task> before, int task) {
