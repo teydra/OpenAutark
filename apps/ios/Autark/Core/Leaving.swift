@@ -40,19 +40,19 @@ public final class Leaving {
     }
 
     /// The person wants out on all devices, at `at`: kept before anything of the company goes.
-    public func keep(_ paired: Paired, at: Int64) {
-        var row: JSONObject = ["key": Leaving.key(paired), "at": Double(at), "relay": paired.relay, "seed": paired.seed, "deviceId": paired.deviceId, "here": true,
+    public func keep(_ paired: Paired, at: Int64, port: Int) {
+        var row: JSONObject = ["key": Leaving.key(paired), "port": Double(port), "at": Double(at), "relay": paired.relay, "seed": paired.seed, "deviceId": paired.deviceId, "here": true,
                                "pcs": (try? Json.parse(paired.pcsJson)) ?? [Any]()]
         if let company = paired.company { row["company"] = company.json }
         put(row)
     }
 
     /// A PC knows already (it took the wish, or told this phone): nothing is left to tell, only this phone's own copy goes.
-    public func heard(_ paired: Paired) { put(["key": Leaving.key(paired)]) }
+    public func heard(_ paired: Paired, port: Int) { put(["key": Leaving.key(paired), "port": Double(port)]) }
 
-    /// The keys of the companies that have to go from this phone still: their list entry and their page's data.
-    public var unfinished: [String] {
-        lock.guarded { rows }.filter { $0["seed"] == nil || $0["here"] as? Bool == true }.compactMap { Json.str($0, "key") }
+    /// The companies that have to go from this phone still: their list entry and their page's data (its origin's port).
+    public var unfinished: [(key: String, port: Int)] {
+        lock.guarded { rows }.filter { $0["seed"] == nil || $0["here"] as? Bool == true }.compactMap { row in Json.str(row, "key").map { ($0, Json.num(row, "port", 0)) } }
     }
 
     /// The company of `key` is off this phone, its page's data too: a mark has done its work, a wish stays until a PC took it.

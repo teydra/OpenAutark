@@ -1,6 +1,9 @@
 // Owns: leaving a company in the app on a simulator, with the meeting server and the PC as in-process stand-ins (TestSupport): the page's
 // 'leave' with a PC there and without one, for the company in front and for another, a deletion the app did not live to end, and a PC's
-// word. The rules under it (whose word counts, the kept wish) are LeavingTests'; the real page and a real PC are the simulator run's.
+// word, also for a company behind the one in front, and what the other company's page keeps. The rules under it (whose word counts, the
+// kept wish, the look) are LeavingTests' and LeaveLookTests'; the real page and a real PC are the simulator run's.
+import SwiftUI
+import WebKit
 import XCTest
 @testable import Autark
 @testable import AutarkCore
@@ -118,7 +121,7 @@ final class AppLeaveTests: XCTestCase {
     func testADeletionTheAppDidNotLiveToEndIsFinishedAtTheNextStart() async throws {
         let company = FakeCompany(), store = MemoryStore(), studio = pc(company, 0x22), phone = paired(company, studio, seed: 0x31)
         _ = Companies(store: store).add(phone)
-        Leaving(store: store).keep(phone, at: 1_766_400_000_123)
+        Leaving(store: store).keep(phone, at: 1_766_400_000_123, port: Companies.firstPort)
         relay.addPc(studio); relay.attachPcs = [studio.attachRow]
         let model = try model(store)
         model.start(arguments: [])
@@ -144,6 +147,58 @@ final class AppLeaveTests: XCTestCase {
         XCTAssertTrue(Companies(store: store).ids.isEmpty)
         XCTAssertTrue(model.leaving.wishes.isEmpty)
         XCTAssertTrue(calls("phone.leave").isEmpty && calls("phone.forget").isEmpty, "the PC knows it already")
+    }
+
+    /// Runs `script` in the company's own page once that stands on its origin; the page is the one the app shows.
+    private func inPage(_ model: AppModel, _ script: String) async throws -> String? {
+        let origin = "http://127.0.0.1:\(model.companies.port)"
+        await waitFor("the page on \(origin)") { model.bridge.webView.url?.absoluteString.hasPrefix(origin) == true && !model.bridge.webView.isLoading }
+        return try await model.bridge.webView.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page) as? String
+    }
+
+    private static let writes = """
+    localStorage.setItem('draft', 'mine');
+    await new Promise((resolve, reject) => { const r = indexedDB.open('kv'); r.onupgradeneeded = () => r.result.createObjectStore('s'); r.onerror = reject; r.onsuccess = () => { r.result.close(); resolve(); }; });
+    return 'ok';
+    """
+    private static let reads = "return (localStorage.getItem('draft') ?? '-') + ' ' + (await indexedDB.databases()).map((entry) => entry.name).join(',');"
+
+    func testACompanyBehindTheOneInFrontHearsItTooAndTheOtherKeepsItsPagesData() async throws {
+        let one = FakeCompany(), two = FakeCompany(), store = MemoryStore()
+        let first = pc(one, 0x22), second = pc(two, 0x24)
+        relay.addPc(first); relay.addPc(second)
+        relay.attachPcs = []
+        let companies = Companies(store: store)
+        let goes = companies.add(paired(one, first, seed: 0x31)), stays = companies.add(paired(two, second, seed: 0x33))
+        let port = companies.port(of: goes)
+        let model = try model(store)
+        model.start(arguments: [])
+        model.switchCompany(goes)
+        let wrote = try await inPage(model, Self.writes)
+        XCTAssertEqual(wrote, "ok")
+        model.switchCompany(stays)
+        _ = try await inPage(model, Self.writes)
+
+        let answer = first.onPeer
+        first.onPeer = { peer, frames in
+            answer?(peer, frames)
+            spawn("says-left") { if (try? peer.authenticated.get(timeout: 10)) == true { peer.send(["t": "left"]) } }
+        }
+        model.scenePhaseChanged(.active)
+        await waitFor("the company behind gone") { Companies(store: store).ids == [stays] }
+        XCTAssertEqual(model.screen, .page)
+        XCTAssertEqual(model.companies.currentId, stays)
+        XCTAssertTrue(model.quickNote?.contains("on another device") == true, model.quickNote ?? "no line")
+        await waitFor("its page's data cleared") { model.leaving.unfinished.isEmpty }
+        let kept = try await inPage(model, Self.reads)
+        XCTAssertEqual(kept, "mine kv", "the other company's drafts and unsent messages stay")
+
+        // the origin of the one that went, read by a document of its own
+        let web = WKWebView(frame: .zero, configuration: { let c = WKWebViewConfiguration(); c.websiteDataStore = model.bridge.webView.configuration.websiteDataStore; return c }())
+        web.loadHTMLString("<!doctype html><title></title>", baseURL: URL(string: "http://127.0.0.1:\(port)/"))
+        await waitFor("the empty document") { !web.isLoading }
+        let left = try await web.callAsyncJavaScript(Self.reads, arguments: [:], in: nil, contentWorld: .page) as? String
+        XCTAssertEqual(left, "- ", "nothing of the company that went is left")
     }
 
     func testThisDeviceOnlyForgetsThisPhone() async throws {

@@ -48,8 +48,9 @@ final class AppModel: ObservableObject {
     let aiConsent: AiConsent
 #if APP_STORE
     let storeDraftReview = StoreDraftReview()
-    var storeDraftCompanyID: String? {
-        guard let local = companies.currentId, let paired = companies.currentPaired,
+    var storeDraftCompanyID: String? { storeDraftCompany(companies.currentId) }
+    func storeDraftCompany(_ id: String?) -> String? {
+        guard let local = id, let paired = companies.pairing(id),
               let identity = paired.company?.companyPub ?? paired.pcs.first?.fingerprint else { return nil }
         return local + ":" + identity
     }
@@ -81,6 +82,7 @@ final class AppModel: ObservableObject {
     /// The companies the person is leaving, and what tells their PCs (AppLeave); `leavingId`: a leave waits for its PC's answer.
     let leaving: Leaving
     let teller: LeaveTeller
+    let look: LeaveLook
     var leavingId: String?
     private let connector: WebSocketConnector
     private var connection: PhoneConnection?
@@ -119,6 +121,7 @@ final class AppModel: ObservableObject {
         self.companies = Companies(store: store)
         self.leaving = Leaving(store: store)
         self.teller = LeaveTeller(leaving: leaving, connector: connector)
+        self.look = LeaveLook(connector: connector)
         let secret = store.get("gate").flatMap { $0.isEmpty ? nil : $0 } ?? Crypto.b64url(Crypto.random(24))
         store.put("gate", secret)
         self.gate = secret
@@ -219,6 +222,7 @@ final class AppModel: ObservableObject {
 
     private func open(_ paired: Paired) {
         closeConnection()
+        look.stop(paired)
         let companyId = companies.currentId
         let link = PhoneConnection(paired: paired, connector: connector, status: { [weak self] text, connected in
             onMain { self?.linkStatus(text, connected) }
@@ -594,7 +598,7 @@ final class AppModel: ObservableObject {
 
     func forgetLocally(_ id: String?, note: String?) {
         guard id == companies.currentId else { return } // the person switched meanwhile: that company stays
-        let key = companies.currentPaired.map { Leaving.key($0) }
+        let key = companies.currentPaired.map { Leaving.key($0) }, port = companies.port
 #if APP_STORE
         let forgottenCompany = storeDraftCompanyID
 #endif
@@ -603,8 +607,8 @@ final class AppModel: ObservableObject {
         if let forgottenCompany { StoreDraftApproval.clearApprovals(company: forgottenCompany) }
 #endif
         bridge.unload()
-        bridge.forgetWebData { [weak self] in onMain { self?.goneHere(key.map { [$0] } ?? []) } }
         companies.remove(id)
+        clearPage(key, port)
         connected = false
         if let note = note { quickNote = note }
         if let paired = companies.currentPaired { open(paired) } else { cancelable = false; typed = ""; screen = .start; push?.forget() } // no company left: no push token to keep
@@ -621,6 +625,7 @@ final class AppModel: ObservableObject {
         if phase == .active {
             connection?.check() // iOS ended the sockets in the background: the link proves itself and comes back at once
             teller.tryNow()
+            lookBehind()
             running?.resumed() // a pairing whose code is shown: a dead meeting-server socket ends now, its wait registers again
             push?.deliverPending()
             // a newer interface that a look found ready loads now – not while the page's voice is live (Android's onResume)
@@ -637,7 +642,7 @@ final class AppModel: ObservableObject {
             onMain {
                 guard let self = self else { return }
                 // every change to a usable network checks the link at once (the first report is only the starting state)
-                if self.lastPathSatisfied != nil && satisfied { self.connection?.check(); self.teller.tryNow() }
+                if self.lastPathSatisfied != nil && satisfied { self.connection?.check(); self.teller.tryNow(); self.lookBehind() }
                 self.lastPathSatisfied = satisfied
             }
         }

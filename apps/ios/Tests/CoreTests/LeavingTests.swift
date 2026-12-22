@@ -178,8 +178,9 @@ final class LeavingTests: XCTestCase {
     private func gone(_ w: World, _ store: StringStore) -> Leaving {
         let companies = Companies(store: store), leaving = Leaving(store: store), it = paired(w)
         let id = companies.add(it)
-        leaving.keep(it, at: at)
-        XCTAssertEqual(leaving.unfinished, [key(phoneSeed)], "kept before anything goes")
+        leaving.keep(it, at: at, port: 47921)
+        XCTAssertEqual(leaving.unfinished.map { $0.key }, [key(phoneSeed)], "kept before anything goes")
+        XCTAssertEqual(leaving.unfinished.map { $0.port }, [47921], "and which page's data goes")
         _ = companies.remove(id)
         leaving.removed(key(phoneSeed))
         return leaving
@@ -227,16 +228,16 @@ final class LeavingTests: XCTestCase {
 
     func testAKilledAppFinishesAtItsNextStart() {
         let w = World(pcSeed: pcSeed), store = MemoryStore(), it = paired(w)
-        Leaving(store: store).keep(it, at: at) // killed before the company went
-        XCTAssertEqual(Leaving(store: store).unfinished, [key(phoneSeed)], "the next start takes it off the list")
+        Leaving(store: store).keep(it, at: at, port: 47921) // killed before the company went
+        XCTAssertEqual(Leaving(store: store).unfinished.map { $0.key }, [key(phoneSeed)], "the next start takes it off the list")
         let early = LeaveTeller(leaving: Leaving(store: store), connector: w.relay)
         early.tryNow()
         XCTAssertEqual(w.relay.connects, 0, "never a second connection beside the company's own")
         Leaving(store: store).removed(key(phoneSeed))
-        XCTAssertEqual(Leaving(store: store).unfinished, [])
+        XCTAssertEqual(Leaving(store: store).unfinished.map { $0.key }, [])
         XCTAssertEqual(Leaving(store: store).wishes.map { $0.at }, [at], "and the wish is still to be told")
-        Leaving(store: store).heard(it) // a PC took it; killed again before the company went
-        XCTAssertEqual(Leaving(store: store).unfinished, [key(phoneSeed)])
+        Leaving(store: store).heard(it, port: 47921) // a PC took it; killed again before the company went
+        XCTAssertEqual(Leaving(store: store).unfinished.map { $0.key }, [key(phoneSeed)])
         XCTAssertEqual(Leaving(store: store).wishes.count, 0, "nothing more to tell")
         Leaving(store: store).removed(key(phoneSeed))
         XCTAssertNil(store.get("leaving"))
@@ -274,7 +275,7 @@ final class LeavingTests: XCTestCase {
         XCTAssertNotEqual(Leaving.key(joined), key(phoneSeed), "every pairing makes its own key")
         XCTAssertEqual(leaving.joined(joined), [key(phoneSeed)])
         XCTAssertEqual(leaving.wishes.count, 0)
-        XCTAssertEqual(leaving.unfinished, [])
+        XCTAssertEqual(leaving.unfinished.map { $0.key }, [])
         XCTAssertNil(store.get("leaving"))
         teller.tryNow()
         Thread.sleep(forTimeInterval: 0.3)

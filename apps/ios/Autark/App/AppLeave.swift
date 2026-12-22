@@ -2,8 +2,9 @@
 // devices) and a PC's word that the person left it.
 // Owns: the order of it. All devices: the wish is kept with its time (Leaving) before anything else happens, a PC of the company is
 // asked (phone.leave), then the company goes from this phone whatever the answer was; without a yes the wish stays and LeaveTeller goes
-// on telling it. A PC's word: kept first, answered, then the same deletion, once. A deletion the app did not live to end is finished at
-// its next start, before a company opens. Also the lines the person reads about it.
+// on telling it. A PC's word: kept first, answered, then the same deletion, once; the companies behind the one in front hear it by a
+// short look (LeaveLook). A deletion the app did not live to end is finished at its next start, before a company opens. Only the company
+// that goes loses its page's data. Also the lines the person reads about it.
 // Never: deletes a company because a link ended, or runs two leaves at once.
 import Foundation
 import AutarkCore
@@ -28,7 +29,7 @@ extension AppModel {
             }
             return
         }
-        leaving.keep(paired, at: Clock.nowMs())
+        leaving.keep(paired, at: Clock.nowMs(), port: companies.port)
         quickNote = "Taking you out of \(name) on all your devices…"
         spawn("autark-leave") { [weak self] in
             let told = use.map { $0.waitLinked(timeoutMs: AppModel.leaveLinkMs) && $0.leaveHere(timeoutMs: AppModel.leaveOnPcMs) } ?? false
@@ -38,7 +39,7 @@ extension AppModel {
 
     private func leaveAnswered(_ id: String, _ paired: Paired, _ name: String, _ told: Bool) {
         guard leavingId == id else { return } // a PC's word came first: the company is gone already
-        if told { leaving.heard(paired) }
+        if told { leaving.heard(paired, port: companies.port(of: id)) }
         drop(id, note: told ? "You left \(name) on all your devices."
             : "\(name) is gone from this phone. Your other devices follow as soon as one of your PCs can be reached.")
     }
@@ -46,8 +47,9 @@ extension AppModel {
     /// `link` says that the person left the company on all their devices (PhoneConnection decides whose word counts).
     func hearLeft(_ link: PhoneConnection, _ paired: Paired, company id: String?) {
         guard let id = id else { return }
+        let port = companies.port(of: id)
         link.onLeft { [weak self, leaving] answer in
-            leaving.heard(paired)
+            leaving.heard(paired, port: port)
             answer()
             later(milliseconds: PhoneConnection.leftFlushMs) { onMain { self?.leftHeard(id) } }
         }
@@ -62,16 +64,32 @@ extension AppModel {
     private func drop(_ id: String, note: String) {
         if leavingId == id { leavingId = nil }
         if id == companies.currentId { forgetLocally(id, note: note); return }
-        // the person opened another company in the same moment: its page keeps its data now, the next start clears the rest
+        let key = companies.pairing(id).map { Leaving.key($0) }, port = companies.port(of: id) // another company is in front and stays there
+        #if APP_STORE
+        if let company = storeDraftCompany(id) { StoreDraftApproval.clearApprovals(company: company) }
+        #endif
         companies.remove(id)
         quickNote = note
         pushCompanies()
+        clearPage(key, port)
     }
 
-    /// The company of `key` is off this phone, its page's data too; a kept wish is told from now on.
-    func goneHere(_ keys: [String]) {
-        keys.forEach { leaving.removed($0) }
-        teller.tryNow()
+    /// The company of `key` is off the list: its page's data goes too, then a kept wish is told. The other companies keep theirs.
+    func clearPage(_ key: String?, _ port: Int) {
+        bridge.forgetWebData(port: companies.ids.isEmpty ? nil : port) { [weak self] in
+            onMain {
+                if let key = key { self?.leaving.removed(key) }
+                self?.teller.tryNow()
+            }
+        }
+    }
+
+    /// The companies behind the one in front have no connection: a short look hears whether the person left one of them.
+    func lookBehind() {
+        guard leavingId == nil else { return }
+        for id in companies.ids where id != companies.currentId {
+            if let paired = companies.pairing(id) { look.look(paired, now: Clock.nowMs()) { hearLeft($0, paired, company: id) } }
+        }
     }
 
     /// At the start, before a company opens: ends a deletion the app did not live to end, and goes on telling the kept wishes.
@@ -79,9 +97,10 @@ extension AppModel {
         let half = leaving.unfinished
         for id in companies.ids {
             guard let paired = companies.pairing(id) else { continue }
-            if half.contains(Leaving.key(paired)) { companies.remove(id) } else { leaving.joined(paired) }
+            if half.contains(where: { $0.key == Leaving.key(paired) }) { companies.remove(id) } else { leaving.joined(paired) }
         }
-        if half.isEmpty { teller.tryNow() } else { bridge.forgetWebData { [weak self] in onMain { self?.goneHere(half) } } }
+        if half.isEmpty { teller.tryNow() }
+        for gone in half { clearPage(gone.key, gone.port) }
     }
 
     /// The person paired with a company (again): an older wish to leave it is withdrawn.

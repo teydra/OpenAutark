@@ -71,7 +71,9 @@ Ein Handy, das vor P5 gekoppelt wurde (Zeile ohne Zertifikat), fragt beim ersten
   (`phone.leave`). Der Wunsch steht mit seiner Zeit im Schlüsselbund, bevor etwas gelöscht wird; antwortet kein PC, geht die Firma trotzdem sofort vom
   Handy, und `LeaveTeller` sagt es dem nächsten erreichbaren PC (`phone.leave {at}`: beim Start, beim Öffnen, bei neuem Netz; kein eigener
   Hintergrundmodus). Wer der Firma wieder beitritt, zieht den Wunsch zurück. `{t:'left'}` eines gepinnten PCs nimmt die Firma vom Handy; von einem anderen
-  Gerät der Firma zählt es nur mit einem Austritt, den ein gepinnter PC für den Schlüssel dieses Handys unterschrieben hat (`Proofs.leaves`).
+  Gerät der Firma zählt es nur mit einem Austritt, den ein gepinnter PC für den Schlüssel dieses Handys unterschrieben hat (`Proofs.leaves`). Nur
+  die Firma vorn hat eine Verbindung; die übrigen hören es über einen kurzen stillen Blick (`Core/LeaveLook.swift`: beim Öffnen und bei neuem Netz, höchstens
+  einmal je Minute). Web-Daten verliert nur die Firma, die geht (`App/OriginWipe.swift`; WebKit selbst kennt nur den gemeinsamen Host `127.0.0.1`).
 
 ## Seite ↔ App
 
@@ -348,8 +350,8 @@ Belegt (Linux):
 - Keychain auf einem signierten Build (unsigniert fällt `KeychainStore` nur bei `errSecMissingEntitlement` auf eine Datei im App-Ordner zurück).
 - Universal Links (`https://openautark.com/pair/#<Code>` öffnet die App): braucht die signierte App mit „Associated Domains“ und die Datei
   `apple-app-site-association` auf der Website; der Rückfall `autark://pair/<Code>` steht in `Info.plist`.
-- „Forget this phone“ und „Only this phone“ haben kein Journal wie Android (`ForgetJournal`): endet die App vor der Antwort des PCs, bleibt die Firma beim nächsten Start; die
-  Web-Daten löscht die App für alle Firmen zusammen (sie teilen den Host `127.0.0.1`).
+- „Forget this phone“ und „Only this phone“ haben kein Journal wie Android (`ForgetJournal`): endet die App vor der Antwort des PCs, bleibt die
+  Firma in der Liste, bis man sie noch einmal löscht.
 
 ## Auf einem Mac – was zu tun bleibt
 

@@ -53,7 +53,9 @@ public final class Companies {
     public var ids: [String] { list.compactMap { Json.str($0, "id") } }
 
     /// The current company's local port (its own origin).
-    public var port: Int { byId(current).map { Json.num($0, "port", Companies.firstPort) } ?? Companies.firstPort }
+    public var port: Int { port(of: current) }
+
+    public func port(of id: String?) -> Int { byId(id).map { Json.num($0, "port", Companies.firstPort) } ?? Companies.firstPort }
 
     /// The local ports of every company still paired (their origins' storage is never wiped).
     public var ports: [Int] { list.map { Json.num($0, "port", Companies.firstPort) } }
