@@ -2,7 +2,7 @@
 // `claude auth login --claudeai` – when the CLI cannot open the browser, the person opens this page).
 // Only complete lines are read, and only the first https:// URL on a known sign-in host counts
 // (auth.openai.com, chatgpt.com, openai.com, claude.ai, claude.com, anthropic.com, console.anthropic.com; 2.1.110:
-// kimi.ai, accounts.x.ai, accounts.google.com, and github.com only below /login/, since anyone can put a page there;
+// kimi.ai, kimi.com, accounts.x.ai, accounts.google.com, and github.com only below /login/, since anyone can put a page there;
 // their subdomains too; no user name, password or port). After that URL, or SCAN_CHARS of output, every
 // further chunk is dropped unread – the stream keeps draining so the CLI never blocks on a full pipe.
 // A sign-in URL is not a token, but it opens the person's sign-in: the caller keeps it in memory only.
@@ -14,7 +14,7 @@
 
 import type { Readable } from 'node:stream';
 
-const HOSTS = ['auth.openai.com', 'chatgpt.com', 'openai.com', 'claude.ai', 'claude.com', 'anthropic.com', 'console.anthropic.com', 'kimi.ai', 'accounts.x.ai', 'accounts.google.com', 'github.com'] as const;
+const HOSTS = ['auth.openai.com', 'chatgpt.com', 'openai.com', 'claude.ai', 'claude.com', 'anthropic.com', 'console.anthropic.com', 'kimi.ai', 'kimi.com', 'accounts.x.ai', 'accounts.google.com', 'github.com'] as const;
 /** Output read per stream before the scan gives up. */
 export const SCAN_CHARS = 64 * 1024;
 /** A line longer than this is dropped (no sign-in URL is that long). */

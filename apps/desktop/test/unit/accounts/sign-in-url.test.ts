@@ -20,7 +20,7 @@ const CODEX_URL = 'https://auth.openai.com/oauth/authorize?response_type=code&cl
 const CLAUDE_URL = 'https://claude.ai/oauth/authorize?code=true&client_id=c1&state=s2';
 
 test('the allow-list: known sign-in hosts and their subdomains only; http, user info, ports and look-alikes never count', () => {
-  for (const host of ['auth.openai.com', 'chatgpt.com', 'openai.com', 'claude.ai', 'claude.com', 'anthropic.com', 'console.anthropic.com', 'platform.claude.com', 'AUTH.OPENAI.COM', 'www.kimi.ai', 'accounts.x.ai', 'accounts.google.com', 'github.com']) assert.ok(isSignInHost(host), host);
+  for (const host of ['auth.openai.com', 'chatgpt.com', 'openai.com', 'claude.ai', 'claude.com', 'anthropic.com', 'console.anthropic.com', 'platform.claude.com', 'AUTH.OPENAI.COM', 'www.kimi.ai', 'www.kimi.com', 'accounts.x.ai', 'accounts.google.com', 'github.com']) assert.ok(isSignInHost(host), host);
   for (const host of ['chatgpt.com.evil.io', 'evilchatgpt.com', 'claude.ai-login.net', 'localhost', 'example.com', 'x.ai', 'google.com', 'sites.google.com', 'teydra.github.io']) assert.ok(!isSignInHost(host), host);
   assert.equal(findSignInUrl(`Starting local login server on http://localhost:1455.\nIf your browser did not open, navigate to this URL to authenticate:\n\n${CODEX_URL}\n`), CODEX_URL);
   assert.equal(findSignInUrl(`see https://example.com/help then ${CLAUDE_URL}.`), CLAUDE_URL, 'the first URL on a known host; trailing punctuation dropped');
