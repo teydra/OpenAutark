@@ -4,7 +4,7 @@ import base64, json, os, re, subprocess, sys, threading, time, traceback, queue
 OUT = 'out-proof'
 os.makedirs(OUT, exist_ok=True)
 JAR = 'autark-display.jar'
-REMOTE = '/data/local/tmp/autark-display-proof.jar'
+REMOTE = '/data/local/tmp/proof-of-autark-display.jar'
 MAIN = 'com.teydra.autark.display.PhoneDisplay'
 PIN = '1234'
 results = []
@@ -246,6 +246,11 @@ def s1():
     check('no touch reached the person\'s app', not any('touch' in l for l in person))
     check('agent text arrived', 'hello Agent 1 äöü€😀' in x, re.findall(r'text="(hello[^"]*)"', x))
     check('agent button pressed once', 'Count 1' in x)
+    gaps = []
+    for n in range(12):
+        h.timed('type', text='ä' if n % 2 else 'x'); y = h.tree()
+        if ':id/count' not in y or ':id/field' not in y: gaps.append((n, len(y)))
+    check('the tree is whole straight after typing, 12 times', not gaps, gaps)
     check('the person types on, in their own field (hardware keyboard)', any('text=abcdef' in l for l in person))
     check('the person types on with the on-screen keyboard', any('text=' in l and l.startswith('person') for l in lines[before:]), lines[before:])
     check('nothing the person typed landed at the agent', not any('text=' in l and ('def' in l or 'g' in l.split('text=')[1][13:]) for l in agent))
@@ -253,10 +258,15 @@ def s1():
     m = main_xml(); check('the main tree still works beside it (uiautomator)', 'com.autark.probe.person' in m, m[:200])
     # a protected app, reached by a link from another app
     h.tap_id('link'); time.sleep(2); note('tasks', tasks_on()); h.timed('state')
-    s = h.shot('1f-secure-app'); t = h.tree('1f-secure-tree')
+    s = h.shot('1f-secure-app')
+    for n in range(10):  # its start window comes first on a slow emulator
+        if s.get('protected'): break
+        time.sleep(1); s = h.shot('1f-secure-app')
+    note('protected after further looks', n); t = h.tree('1f-secure-tree')
     check('a protected app says so in the picture', s.get('protected') is True); check('its tree can be read', 'com.autark.probe.secure' in t)
     for op, kw in (('tap', dict(x=540, y=600)), ('type', dict(text='a')), ('key', dict(code=4))): a = h.timed(op, **kw); check(f'{op} on it answers protected', a.get('code') == 'protected')
     h.timed('open', package='com.autark.probe.agent'); time.sleep(1); h.timed('state'); x = h.tree(); check('back from it to the other app, as it was left', 'hello Agent 1' in x)
+    h.timed('open', package='com.android.settings'); a = h.timed('key', code=4); check('a key straight after opening is taken', a.get('ok') is True, a); time.sleep(2); a = h.timed('state'); note('after it', a.get('package'))
     h.timed('open', package='com.android.settings'); time.sleep(1); h.timed('key', code=4); time.sleep(1); a = h.timed('state'); check('BACK works in an app that is not protected', a.get('package') == 'com.autark.probe.agent')
     # the person's list of recent apps
     look('1g-before-recents'); sh('input keyevent 187'); time.sleep(3); shot('1h-recents'); m = main_xml(); open(f'{OUT}/1h-recents.xml', 'w').write(m)

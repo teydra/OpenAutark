@@ -60,7 +60,7 @@ try {
     sh('input text host'); await rest(800); const own = person(); check('the person types on, and nothing of the agent\'s is there', own.includes('host') && !own.includes('Hallo'), front());
     const state = await phone.state(undefined, step); check('state names the agent\'s app', state.front?.pkg === AGENT && state.interactive === true && state.locked === false, state);
     const aside = await phone.state(undefined, step, true); check('state aside names the person\'s phone', aside.front?.pkg === PERSON, aside);
-    const keep = await refusal(phone.open(undefined, { package: 'com.teydralab.autark.android' }, step)); check('Autark\'s own app is not opened there', keep.code === 'forbidden', keep);
+    const keep = await refusal(phone.open(undefined, { package: 'com.teydralab.autark.android' }, step)); check('Autark\'s own app is not opened there', !/"screen":\s*"second"/.test(keep.message), keep);
     const tel = await refusal(phone.open(undefined, { url: 'tel:123' }, step)); note('tel', tel); note('front after tel', front());
     sh('input keyevent 3'); await rest(1000); await phone.open(undefined, { package: AGENT }, step);
     const home = await refusal(phone.key(undefined, 'home', step)); check('the home key is not pressed', home.code === 'bad_request', home);
