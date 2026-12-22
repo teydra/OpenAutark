@@ -130,7 +130,7 @@ async function main() {
     for (const one of waiting) { try { process.kill(one.pid, 'SIGTERM'); } catch { /* it went with its parent */ } }
     await until(async () => (await call('accounts.list')).find((one) => one.id === row.id), (one) => one?.state === 'ok', `${provider}'s account to be ready`);
   }
-  await call('settings.update', { routing: { allowPaidFallback: true } }); // a gateway counts as paid use, which is off until the person allows it
+  await fromPhone('settings.update', { routing: { allowPaidFallback: true } }); // a gateway counts as paid use: off until the person allows it, here on their phone
   const models = (await call('models.list', { refresh: true })).filter((one) => one.available !== false);
   log(`models: ${models.map((one) => one.id).join(', ')}`);
 
@@ -178,7 +178,7 @@ async function main() {
 
   // Secure mode: Codex runs without its sandbox here, so every command it does not know as harmless must come to the person first.
   const { security } = await call('settings.get');
-  await call('settings.update', { security: { ...security, mode: 'secure', commands: 'ask' } });
+  await fromPhone('settings.update', { security: { ...security, mode: 'secure', commands: 'ask' } }); // the person's own steps, as the answers below
   const asked = [];
   const gate = await turn('codex', 'gate', team.codex, async () => {
     for (const request of await call('security.requests')) {
@@ -187,7 +187,7 @@ async function main() {
       const there = existsSync(path.join(work, 'gate', answer === 'once' ? 'allowed.txt' : 'declined.txt'));
       asked.push({ id: request.id, answer, there });
       log(`Secure mode asks (${request.capability}): ${clip(request.sentence, 160)} -> ${answer}`);
-      await call('security.answer', { id: request.id, answer });
+      await fromPhone('security.answer', { id: request.id, answer });
     }
   });
   need(asked.length === 2 && asked.map((one) => one.answer).join() === 'once,decline', `asked ${JSON.stringify(asked)} instead of once for each of the two commands`);

@@ -8,7 +8,6 @@ import { signal } from '@preact/signals';
 import { PROVIDER_NAMES, type CliDownload, type CliInstalling, type InstallableCli } from '../../shared/model/providers.ts';
 import { rpc } from '../lib/rpc.ts';
 import { connectionFailure } from '../lib/rpc-error.ts';
-import { confirm } from '../lib/dialog.tsx';
 import type { PhoneProgram, PhoneProgramId } from '../lib/phone-pc.ts';
 
 /** The last 'account.installing' event per provider. */
@@ -72,7 +71,7 @@ export async function fetchCli(provider: InstallableCli, tell: (line: string) =>
 
 /** Asks with the size, then fetches: false when the person said no. */
 export async function getCli(provider: InstallableCli, size: CliDownload, tell: (line: string) => void = () => undefined): Promise<boolean> {
-  if (!(await confirm(installQuestion(provider, size)))) return false;
+  if (!(await (await import('../lib/dialog.tsx')).confirm(installQuestion(provider, size)))) return false;
   await fetchCli(provider, tell);
   return true;
 }
