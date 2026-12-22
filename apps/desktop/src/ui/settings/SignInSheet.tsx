@@ -1,9 +1,10 @@
-// B-091: the one sheet of a plan sign-in started from the phone (away-sign-in.ts). Codex: its one-time code, large, and
-// one button "Copy code and sign in" (copies the code and opens the page in the same tap, so the phone's browser opens
-// it). Claude Code: "Open sign-in" and the field for the code the page shows, with Done; a code that did not work shows
-// in the footer's reserved message line. 2.1.110: in a phone app that takes the page's answer itself both plans have nothing to
-// type – one line, "Open sign-in" and a quiet "Use a code instead". Mounted once by the shell (shell/Shell.tsx), so it stands
-// wherever the person is when they come back from the browser; the PC never opens it.
+// B-091: the one sheet of a plan sign-in started from the phone (away-sign-in.ts). A page that asks for a code (Codex,
+// Copilot CLI): the code, large, and one button "Copy code and sign in" (copies the code and opens the page in the same tap,
+// so the phone's browser opens it). A page that shows one (Claude Code, Google's plans): "Open sign-in" and the field for it,
+// with Done; a code that did not work shows in the footer's reserved message line. 2.1.110: a page that holds its code already
+// (Kimi Code, Grok Build) or a phone app that takes the page's answer itself leave nothing to type – one line and "Open
+// sign-in", for the app also a quiet "Use a code instead". Mounted once by the shell (shell/Shell.tsx), so it stands wherever
+// the person is when they come back from the browser; the PC never opens it.
 // Owns: this sheet's markup. Never: keeps or logs a code.
 
 import { useState } from 'preact/hooks';
@@ -17,7 +18,8 @@ export function SignInSheet() {
   const sheet = awaySignIn.value;
   const [text, setText] = useState('');
   const [busy, setBusy] = useState<'open' | 'code' | null>(null);
-  const label = sheet && accounts.value.find((account) => account.id === sheet.id)?.label;
+  const account = sheet && accounts.value.find((entry) => entry.id === sheet.id);
+  const label = account?.label;
   const close = () => { closeAwaySignIn(); setText(''); };
   const run = async (what: 'open' | 'code', work: () => Promise<void>) => {
     if (busy) return;
@@ -43,10 +45,15 @@ export function SignInSheet() {
             <Button variant="ghost" class="small" busy={busy === 'code'} disabled={sheet.confirming || busy === 'open'} onClick={() => void run('code', () => switchToCode(sheet.id))}>Use a code instead</Button>
           </DialogActions>
         </>
+      ) : sheet?.confirm ? (
+        <>
+          <p class="sign-in-hint">Confirm in the browser. Autark then signs in by itself.</p>
+          <DialogActions><Button variant="primary" class="small" onClick={() => openExternal(sheet.url)}>Open sign-in</Button></DialogActions>
+        </>
       ) : sheet?.code ? (
         <>
           <p class="sign-in-code">{sheet.code}</p>
-          <p class="sign-in-hint">Device sign-in off? Turn it on once in ChatGPT › Settings › Security.</p>
+          <p class="sign-in-hint">{account?.provider === 'codex' ? 'Device sign-in off? Turn it on once in ChatGPT › Settings › Security.' : 'Enter this code on the page that opens.'}</p>
           <DialogActions><Button variant="primary" class="small" onClick={copyAndOpen}>Copy code and sign in</Button></DialogActions>
         </>
       ) : (

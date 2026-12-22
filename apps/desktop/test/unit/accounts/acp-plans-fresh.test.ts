@@ -1,6 +1,7 @@
 // Google plan (Antigravity, ACP authenticate) when the person clicks its button again: a sign-in still waiting – its
 // browser closed by accident – ends with its agent process and a new authenticate opens the browser again
-// (Stanislaus 20.12.2026). Without `fresh` a running sign-in stays as it is.
+// (Stanislaus 20.12.2026). Without `fresh` a running sign-in stays as it is. From the phone (2.1.110) it is the CLI's own login
+// (SignIns), and the two never run beside each other.
 // Owns: these assertions only. Never: real agents, accounts or browsers.
 
 import { test } from 'node:test';
@@ -13,11 +14,15 @@ import type { SignIns } from '../../../src/runtime/accounts/sign-in.ts';
 
 const flush = async () => { for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
 
+type Asked = Parameters<SignIns['login']> extends [Account, ...infer Rest] ? Rest : never;
+
 function plans() {
   const rows = new Map<string, Account>();
   const failed: string[] = [];
   const auths: Array<{ end: (ok: boolean) => void; closed: boolean }> = [];
   let stops = 0;
+  /** The sign-ins asked of the CLI's own login, and whether one of them runs. */
+  const phone = { asked: [] as Asked[], runs: false, cancelled: 0 };
   const engine = {
     authMethods: async () => [{ id: 'oauth-personal', name: 'Google' }],
     authenticate: () => new Promise<boolean>((resolve) => { auths.push({ end: resolve, closed: false }); }),
@@ -30,24 +35,27 @@ function plans() {
     save: (account) => { rows.set(account.id, account); return account; },
     blank: (provider: ProviderId, patch) => ({ id: 'acc_g', provider, enabled: true, priority: 0, detected: false, createdAt: 1, ...patch }) as Account,
     check: async (id) => { const row = rows.get(id); if (row) rows.set(id, { ...row, state: 'needs_login' }); },
-    signIns: {} as SignIns,
+    signIns: {
+      login: async (_account: Account, ...asked: Asked) => { phone.asked.push(asked); phone.runs = true; return { started: true, url: 'https://accounts.google.com/o/oauth2/auth', returns: true }; },
+      busy: () => phone.runs, cancel: async () => { phone.runs = false; phone.cancelled += 1; },
+    } as unknown as SignIns,
     engine: () => engine,
     claim: () => true,
     failed: (id, message) => { failed.push(`${id}: ${message}`); },
   });
-  return { service, auths, failed, stops: () => stops };
+  return { service, auths, failed, phone, stops: () => stops };
 }
 
 test('the person\'s Google plan button again: the waiting sign-in ends and a new one starts; without fresh it is kept', async () => {
   const h = plans();
-  const account = await h.service.add('antigravity', 'Google plan', true);
+  const account = await h.service.add('antigravity', 'Google plan', { page: true, fresh: true });
   assert.equal(h.auths.length, 1, 'the first click opens the browser');
   assert.equal(h.stops(), 0, 'nothing to end yet');
 
   await h.service.login(account);
   assert.equal(h.auths.length, 1, 'an agent\'s or a repeated call keeps the running sign-in');
 
-  await h.service.add('antigravity', 'Google plan', true); // the browser was closed: the button again
+  await h.service.add('antigravity', 'Google plan', { page: true, fresh: true }); // the browser was closed: the button again
   await flush();
   assert.equal(h.stops(), 1, 'the old sign-in ends with its agent process');
   assert.equal(h.auths.length, 2, 'a new authenticate opens the browser again');
@@ -60,4 +68,23 @@ test('the person\'s Google plan button again: the waiting sign-in ends and a new
   await flush();
   await h.service.login(account);
   assert.equal(h.auths.length, 3, 'once it ended, a later sign-in starts');
+});
+
+test('from the phone the CLI\'s own login runs and its page comes back; one waiting at the PC ends, and the other way round', async () => {
+  const h = plans();
+  const account = await h.service.add('antigravity', 'Google plan', { page: true, fresh: true });
+  assert.equal(h.auths.length, 1, 'the PC\'s sign-in waits in its browser');
+
+  const away = { page: true, away: true, fresh: true, returns: true, device: 'dev_1' };
+  const added = await h.service.add('antigravity', 'Google plan', away);
+  assert.deepEqual([added.id, added.signInUrl, added.returns], [account.id, 'https://accounts.google.com/o/oauth2/auth', true], 'the same one account, with the page for the phone');
+  assert.equal(h.stops(), 1, 'the one at the PC ended');
+  assert.equal(h.auths.length, 1, 'no authenticate for the phone: it would open the PC\'s browser');
+  assert.deepEqual(h.phone.asked, [[true, true, true, { returns: true, device: 'dev_1' }]]);
+
+  assert.deepEqual(await h.service.login(account), { started: true }, 'an agent\'s call…');
+  assert.deepEqual([h.auths.length, h.phone.cancelled], [1, 0], '…leaves the phone\'s');
+  await h.service.login(account, { page: true, fresh: true });
+  assert.deepEqual([h.auths.length, h.phone.cancelled], [2, 1], 'the person\'s click at the PC ends the phone\'s and opens the browser there');
+  assert.deepEqual(h.failed, []);
 });

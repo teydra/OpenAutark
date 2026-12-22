@@ -179,10 +179,10 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     show({ step, text: missing ? installText(provider) : signInText(provider) });
     const known = env.failures?.peek() ?? {}; // a refusal may arrive before add answers
     try {
-      const { signInUrl, code, paste, returns, ...rest } = await within(env.rpc.add(provider), missing ? INSTALL_WAIT_MS + START_WAIT_MS : START_WAIT_MS, missing ? installTooLong(provider) : startTooLong(provider));
+      const { signInUrl, code, paste, confirm, returns, ...rest } = await within(env.rpc.add(provider), missing ? INSTALL_WAIT_MS + START_WAIT_MS : START_WAIT_MS, missing ? installTooLong(provider) : startTooLong(provider));
       account = rest;
       url = signInUrl;
-      away = { code, paste, returns };
+      away = { code, paste, confirm, returns };
       returning = returns && url ? { url, returns } : undefined;
     } catch (error) { return cancelled ? CANCELLED : fail(step, missing ? 'install' : 'sign-in', messageOf(error, missing ? `Could not install ${CLI[provider]}.` : 'Could not start the sign-in – try again.')); }
     if (cancelled) return CANCELLED;

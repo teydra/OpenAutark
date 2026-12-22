@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SignIns, URL_WAIT_MS } from '../../../src/runtime/accounts/sign-in.ts';
-import { SCAN_CHARS, findSignInUrl, isSignInHost } from '../../../src/runtime/accounts/sign-in-url.ts';
+import { SCAN_CHARS, findSignInUrl, holdsCode, isSignInHost } from '../../../src/runtime/accounts/sign-in-url.ts';
 import { Supervisor } from '../../../src/runtime/system/supervisor.ts';
 import { HandlerTable, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register as registerProviders } from '../../../src/runtime/rpc/handlers/providers.ts';
@@ -20,12 +20,15 @@ const CODEX_URL = 'https://auth.openai.com/oauth/authorize?response_type=code&cl
 const CLAUDE_URL = 'https://claude.ai/oauth/authorize?code=true&client_id=c1&state=s2';
 
 test('the allow-list: known sign-in hosts and their subdomains only; http, user info, ports and look-alikes never count', () => {
-  for (const host of ['auth.openai.com', 'chatgpt.com', 'openai.com', 'claude.ai', 'claude.com', 'anthropic.com', 'console.anthropic.com', 'platform.claude.com', 'AUTH.OPENAI.COM']) assert.ok(isSignInHost(host), host);
-  for (const host of ['chatgpt.com.evil.io', 'evilchatgpt.com', 'claude.ai-login.net', 'localhost', 'example.com']) assert.ok(!isSignInHost(host), host);
+  for (const host of ['auth.openai.com', 'chatgpt.com', 'openai.com', 'claude.ai', 'claude.com', 'anthropic.com', 'console.anthropic.com', 'platform.claude.com', 'AUTH.OPENAI.COM', 'www.kimi.ai', 'accounts.x.ai', 'accounts.google.com', 'github.com']) assert.ok(isSignInHost(host), host);
+  for (const host of ['chatgpt.com.evil.io', 'evilchatgpt.com', 'claude.ai-login.net', 'localhost', 'example.com', 'x.ai', 'google.com', 'sites.google.com', 'teydra.github.io']) assert.ok(!isSignInHost(host), host);
   assert.equal(findSignInUrl(`Starting local login server on http://localhost:1455.\nIf your browser did not open, navigate to this URL to authenticate:\n\n${CODEX_URL}\n`), CODEX_URL);
   assert.equal(findSignInUrl(`see https://example.com/help then ${CLAUDE_URL}.`), CLAUDE_URL, 'the first URL on a known host; trailing punctuation dropped');
   assert.equal(findSignInUrl(`\u001b[1m${CLAUDE_URL}\u001b[0m`), CLAUDE_URL, 'colour codes stripped');
-  for (const text of ['http://auth.openai.com/oauth', 'https://user:pw@claude.ai/x', 'https://claude.ai:8443/x', 'https://chatgpt.com.evil.io/auth', 'no url here']) assert.equal(findSignInUrl(text), undefined, text);
+  for (const text of ['http://auth.openai.com/oauth', 'https://user:pw@claude.ai/x', 'https://claude.ai:8443/x', 'https://chatgpt.com.evil.io/auth', 'https://github.com/someone/page', 'https://github.com/login.evil/x', 'no url here']) assert.equal(findSignInUrl(text), undefined, text);
+  assert.equal(findSignInUrl('see https://github.com/github/copilot-cli, then visit https://github.com/login/device and enter code')?.toString(), 'https://github.com/login/device', 'github.com: its sign-in pages only');
+  assert.ok(holdsCode('https://accounts.x.ai/oauth2/device?user_code=AB12-CD34'));
+  for (const page of ['https://github.com/login/device', 'https://accounts.x.ai/oauth2/device?user_code=', 'nothing']) assert.ok(!holdsCode(page), page);
 });
 
 /** SignIns whose headless sign-ins print what `print` writes; a log spy on the supervisor. */

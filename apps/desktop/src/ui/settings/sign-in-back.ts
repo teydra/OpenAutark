@@ -11,7 +11,7 @@ import { atRingingPc } from '../calls/accepted-call.ts';
 import { connectionFailure } from '../lib/rpc-error.ts';
 import { rpc } from '../lib/rpc.ts';
 import { consumeNative, nativeCan, onNative, sendNative } from '../pwa/native-port.ts';
-import { awaySignIn, closedAwaySignIn, openAwaySignIn, signedIn, switchToCode } from './away-sign-in.ts';
+import { awaySignIn, besideAwaySignIn, closedAwaySignIn, openAwaySignIn, signedIn, switchToCode } from './away-sign-in.ts';
 
 /** How long an answer is tried again; a provider's code lives a few minutes. */
 const GIVE_UP_MS = 5 * 60_000;
@@ -20,8 +20,8 @@ const AGAIN_MS = 5_000;
 
 /** The PC this page rides now, as the app's 'link.state' names it. */
 let ridden: string | undefined;
-/** The sign-in whose answer is being handed over. */
-let handing: string | undefined;
+/** The sign-ins whose answer is being handed over. */
+const handing = new Set<string>();
 
 /** The connection opened (again), or AGAIN_MS passed. */
 function settled(waitMs: number): Promise<void> {
@@ -47,26 +47,27 @@ async function handOver(id: string, query: string, pc: string | undefined, again
 }
 
 async function back(id: string, query: string, pc: string | undefined, againMs: number): Promise<void> {
-  if (handing === id) return; // the app says it again to a new port
-  handing = id;
+  if (handing.has(id)) return; // the app says it again to a new port
+  handing.add(id);
   const sheet = awaySignIn.peek();
   if (sheet?.id === id) awaySignIn.value = { id, url: sheet.url, returns: true, confirming: true, ...(sheet.working ? { working: true as const } : {}) };
   // the page is new (Android ended it behind the browser): its sheet says that the sign-in goes on
   else if (!sheet && !closedAwaySignIn(id)) awaySignIn.value = { id, url: '', returns: true, confirming: true };
+  else if (sheet) besideAwaySignIn(id);
   try {
     const ok = await handOver(id, query, pc, againMs);
     sendNative({ t: 'signin.done', id });
     if (ok) return signedIn(id);
     const now = awaySignIn.peek();
     if (!now || now.id === id) awaySignIn.value = { id, url: now?.url ?? '', returns: true, failed: true };
-  } finally { handing = undefined; }
+  } finally { handing.delete(id); }
 }
 
 /** The sheet of the sign-in this phone still has open (a page that started or reconnected); the app listens for it again. */
 async function resume(): Promise<void> {
-  if (awaySignIn.peek() || handing) return;
+  if (awaySignIn.peek() || handing.size) return;
   const running = await rpc.call('accounts.pendingLogin').catch(() => null);
-  if (!running || awaySignIn.peek() || handing || closedAwaySignIn(running.id)) return;
+  if (!running || awaySignIn.peek() || handing.size || closedAwaySignIn(running.id)) return;
   openAwaySignIn(running.id, running, false);
 }
 

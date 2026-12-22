@@ -1,14 +1,14 @@
 // B-091: a plan sign-in the person finishes on their phone. The runtime starts it "away" when the call comes from a
-// device (accounts.login / accounts.add) and returns the page with Codex's one-time code (`code`) or Claude Code's
-// `paste`; the PC never gets either, so its CLI keeps opening the PC's browser. The sheet (SignInSheet.tsx) shows it and
-// closes itself with a toast once the account works – Codex: its CLI ends on its own after the code was entered on the
-// page; Claude Code: the code the page showed, handed back with accounts.loginCode. One opened on an account that
-// already worked waits for an accepted code or the person's own close.
+// device (accounts.login / accounts.add) and returns the page with a one-time code (`code`: Codex, Copilot CLI) or with
+// `paste` (Claude Code, Google's plans); the PC never gets either, so its CLI keeps opening the PC's browser. The sheet
+// (SignInSheet.tsx) shows it and closes itself with a toast once the account works – `code`: the CLI ends on its own after
+// the code was entered on the page; `paste`: the code the page showed, handed back with accounts.loginCode. One opened on
+// an account that already worked waits for an accepted code or the person's own close.
 // 2.1.110 (Stanislaus 22.12.2026: "ich will aber keinen Code eingeben, ich will, dass es einfach, wenn ich im Browser
 // bestätige, dass der Token da ist"): a phone app whose 'status' says signIn:true asks with `returns` (awayAsk). Its sign-in
 // has nothing to type: the app opens the page itself and listens where it returns to (native-port.ts 'signin'), and
 // sign-in-back.ts hands the page's answer to the PC. A browser or an older app keeps the way with a code, and "Use a code
-// instead" changes to it.
+// instead" changes to it. `confirm` (Kimi Code, Grok Build): the page holds its code already, so there it is the same everywhere.
 // Owns: the open sheet and these steps. Never: logs or keeps a code, or decides account state (the runtime does).
 
 import { effect, signal } from '@preact/signals';
@@ -20,22 +20,26 @@ import { pushToast } from '../lib/toasts.ts';
 import { nativeCan, sendNative } from '../pwa/native-port.ts';
 
 /**
- * The open sheet: its account, the page, Codex's code; `returns`: confirming in the browser is enough, `confirming`: that
- * answer is on its way to the PC; `failed`: the last Claude Code code was not accepted, or the confirmed sign-in did not finish;
+ * The open sheet: its account, the page, the code to enter there; `confirm`: confirming in the browser is enough; `returns`: it
+ * is too, and the phone app takes the page's answer; `confirming`: that answer is on its way to the PC; `failed`: the last
+ * code was not accepted, or the confirmed sign-in did not finish;
  * `working`: the account already worked when it opened (a switch of login) – only an accepted code or answer or the person closes it.
  */
-export interface AwaySheet { id: string; url: string; code?: string; returns?: true; confirming?: true; failed?: true; working?: true }
+export interface AwaySheet { id: string; url: string; code?: string; confirm?: true; returns?: true; confirming?: true; failed?: true; working?: true }
 
 export const awaySignIn = signal<AwaySheet | null>(null);
 
 export const CODE_FAILED = 'That code did not work – open sign-in again.';
 export const RETURN_FAILED = 'The sign-in did not finish – open it again.';
 
-/** The sign-in whose sheet the person closed: it runs on, but its sheet does not come back by itself (sign-in-back.ts). */
-let closed: string | undefined;
+/** The sign-ins whose sheet the person closed or opened another over: they run on, but their sheet does not come back by itself (sign-in-back.ts). */
+const closed = new Set<string>();
 
 const usable = (state: string | undefined): boolean => state === 'ok' || state === 'cooling';
 const working = (id: string): { working?: true } => (usable(accounts.peek().find((account) => account.id === id)?.state) ? { working: true } : {});
+
+/** Whether the person finishes this sign-in here, in the sheet; otherwise the PC's browser or a window there has it. */
+export const isAway = (result: AwaySignIn): boolean => Boolean(result.code || result.paste || result.confirm || result.returns);
 
 /** What this page adds to accounts.login and accounts.add: its phone app takes the sign-in page's answer itself. */
 export function awayAsk(): { returns?: true } {
@@ -43,15 +47,17 @@ export function awayAsk(): { returns?: true } {
 }
 
 /**
- * Opens the sheet for a sign-in result with `code`, `paste` or `returns`; false: none (the PC's browser has the sign-in).
+ * Opens the sheet for a sign-in the person finishes here (isAway); false: none.
  * With `returns` the phone app listens for the page's answer and opens the page at once – unless `open` is false (the
  * sheet of a sign-in that already runs, after a reload).
  */
 export function openAwaySignIn(id: string, result: { url?: string; signInUrl?: string } & AwaySignIn, open = true): boolean {
   const url = result.url ?? result.signInUrl;
-  if (!url || !(result.code || result.paste || result.returns)) return false;
-  closed = undefined;
-  awaySignIn.value = { id, url, ...(result.code ? { code: result.code } : {}), ...(result.returns ? { returns: true as const } : {}), ...working(id) };
+  if (!url || !isAway(result)) return false;
+  const before = awaySignIn.peek();
+  if (before && before.id !== id) closed.add(before.id);
+  closed.delete(id);
+  awaySignIn.value = { id, url, ...(result.code ? { code: result.code } : {}), ...(result.confirm ? { confirm: true as const } : {}), ...(result.returns ? { returns: true as const } : {}), ...working(id) };
   const point = result.returns ? returnPoint(url) : undefined;
   if (point) sendNative({ t: 'signin', id, url, port: point.port, path: point.path, state: point.state, open });
   return true;
@@ -59,18 +65,20 @@ export function openAwaySignIn(id: string, result: { url?: string; signInUrl?: s
 
 /** The person closed the sheet; the sign-in runs on until its time is up. */
 export function closeAwaySignIn(): void {
-  closed = awaySignIn.peek()?.id;
+  const sheet = awaySignIn.peek();
+  if (sheet) closed.add(sheet.id);
   awaySignIn.value = null;
 }
 
-/** Whether the person closed this sign-in's sheet. */
-export const closedAwaySignIn = (id: string): boolean => closed === id;
+/** Whether this sign-in runs on without its sheet. */
+export const closedAwaySignIn = (id: string): boolean => closed.has(id);
+/** Another sign-in's sheet is open: this one ends without its own, with its toast. */
+export const besideAwaySignIn = (id: string): void => { closed.add(id); };
 
 /** The account works: its sheet closes with a toast. The toast also comes, once, when the person had closed the sheet. */
 export function signedIn(id: string): void {
   const sheet = awaySignIn.peek();
-  if (sheet?.id !== id && closed !== id) return;
-  if (closed === id) closed = undefined;
+  if (!closed.delete(id) && sheet?.id !== id) return;
   if (sheet?.id === id) {
     awaySignIn.value = null;
     if (sheet.returns) sendNative({ t: 'signin.done', id });
@@ -85,7 +93,7 @@ effect(() => {
 });
 
 /**
- * Claude Code: hands the code from the page to the waiting sign-in. A code that did not work starts a fresh sign-in
+ * `paste`: hands the code from the page to the waiting sign-in. A code that did not work starts a fresh sign-in
  * right away, so the next "Open sign-in" tap opens its page directly (a page opened after a wait is blocked by the
  * phone's browser).
  */
