@@ -271,7 +271,7 @@ final class RemotePairTests: XCTestCase {
         XCTAssertGreaterThan(other.abouts.count, 1)
         XCTAssertEqual(Set(other.abouts).count, 1, "sealed once: its key and counter are used for one text")
         XCTAssertEqual(other.about?["have"] as? [String], ["company-key"])
-        XCTAssertEqual(Json.str(other.about, "mark"), mark)
+        XCTAssertEqual(other.about?["mark"] as? String, mark)
         XCTAssertFalse(other.abouts[0].contains(mark), "the meeting server cannot read it")
     }
 
