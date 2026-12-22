@@ -35,6 +35,5 @@ export interface VoiceMouth { agentId: string; ear?: boolean }
 /** A voice that can be told that an agent looks at what the person asked about: until its answer comes, nothing it makes up is played or kept. */
 export interface VoiceHush { hush?(): void }
 
-
 /** How long a hung-up call's voice waits for the transcript of the last words (hand check 07.12.2026 F2: 1.0–1.3 s). */
 export const LAST_WORDS_MS = 2_500;

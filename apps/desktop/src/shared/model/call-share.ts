@@ -17,6 +17,13 @@ export const DROP_GRACE_MS = 30_000;
  * `seenBy`: the agents who chose to see it, by name – as long as they do.
  */
 export interface CallShare { device: string; name: string; kind: CallShareKind; person?: string; via?: string[]; seenBy?: string[] }
+/** The videos of a running call, part of its live state (CallLiveState). */
+export interface CallVideos {
+  /** Who shows a screen or camera now, as call.look reads it (live/shown.ts): a device ends a share named here no longer. */
+  shares?: CallShare[];
+  /** The live voice gets the chosen ones too; seen: it said the words in the picture (live/voice-sight.ts). */
+  voiceVideo?: 'sent' | 'seen';
+}
 
 /** A video a device receives in its call: the peer or guest it comes from; `name` only for a guest (members' names are the PC's to say). */
 export interface CallVideo { from: string; kind: CallShareKind; name?: string }
