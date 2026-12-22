@@ -45,9 +45,8 @@ import { ProviderFile } from './provider-file.ts';
 import { keyFitsPlan } from '../../shared/model/providers-connect.ts';
 import { Adoption, CLI_PROVIDERS, type HomeOffer, type OtherPcs } from './adoption.ts';
 import { AcpPlans } from './acp-plans.ts';
-import { CliHomes, defaultLogin, loginDir, loginFiles, signedOut, whoIn, whoseLogin } from './cli-homes.ts';
-import { loginIn } from './login-file.ts';
-import { twinMerges, type HomeLogin } from './twins.ts';
+import { CliHomes, defaultLogin, signedOut, whoseLogin } from './cli-homes.ts';
+import { heldLogin, Twins } from './twins.ts';
 import { AcpLaunches, acpProvider } from '../engines/acp/providers.ts';
 import { Resets } from './resets.ts';
 import { testEndpoint, type EndpointTestInput, type EndpointTestResult } from './endpoint-test.ts';
@@ -93,7 +92,6 @@ export class AccountServiceImpl implements AccountServiceContract {
   private readonly retaking = new Set<string>();
   /** Who signed in to the homes a sign-in runs for (signer.ts). */
   private readonly signers = new SignerMarks();
-  private merging = false;
   private otherPcs: (OtherPcs & { answer(device: string, mine: boolean): void }) | undefined;
   /** Keeps plan readings current (started by the runtime; explicit calls work without it). */
   readonly monitor: AccountMonitor;
@@ -110,13 +108,7 @@ export class AccountServiceImpl implements AccountServiceContract {
       finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), terminal: deps.terminal, cwd,
       agentRoot: temp ?? os.tmpdir(), mkdir: deps.mkdir, urlWaitMs: deps.signInUrlMs, // Copilot CLI's window: a new folder each time, never the engine folder
       label: (provider) => PROVIDER_NAMES[provider] ?? provider, check: (id) => this.monitor.checkNow(id), state: (id) => this.repo.get(id)?.state, failed, log: deps.log, version: deps.version,
-      signing: (account) => this.signers.start(account),
-      signed: (account, done, device) => {
-        if (!done || this.disposed) return this.signers.stopped(account.id);
-        this.signers.done(deps.db, deps.numbers, account, device, this.now());
-        const now = this.repo.get(account.id);
-        if (now) this.save(now); // its login travels once more, now with who signed in
-      },
+      ...this.signers.hooks({ db: deps.db, numbers: deps.numbers, now: () => this.now(), stopped: () => this.disposed, again: (id) => { const now = this.repo.get(id); if (now) this.save(now); } }),
     });
     this.launches = new AcpLaunches({ finder: deps.finder, supervisor: deps.supervisor, cwd, env: deps.env, promptDir: deps.enginePrompts }); // B-049 F3
     const store = {
@@ -146,8 +138,12 @@ export class AccountServiceImpl implements AccountServiceContract {
       deps.bus.on('settings.updated', () => this.file!.sync());
       this.checking = true;
     }
-    this.mergeTwins(); // an installation from before may hold them already
-    deps.bus.on('account.upserted', (account) => { if (account.auth === 'cli' && account.email) this.mergeTwins(); });
+    const twins = new Twins({
+      list: () => this.repo.list(), held: (account) => heldLogin(account, this.env(), deps.homeDir ?? os.homedir()), log: deps.log,
+      forget: (twin, keep) => this.forget(twin, { twinOf: keep }), move: (id, home) => { this.save({ ...this.require(id), home }); },
+    });
+    twins.merge(); // an installation from before may hold them already
+    deps.bus.on('account.upserted', (account) => { if (account.auth === 'cli' && account.email) twins.merge(); });
     const keys = new KeyPresence({ // Konrad #1453: a key account whose catalog entry is gone reads as signed out (key-presence.ts)
       list: () => this.repo.list(), secrets: deps.secrets, save: (account) => this.save(account), check: (id) => void this.monitor.checkNow(id),
       publish: () => this.monitor.publish(), now: () => this.now(), log: deps.log,
@@ -155,19 +151,6 @@ export class AccountServiceImpl implements AccountServiceContract {
     keys.match();
     deps.bus.on('secrets.changed', () => keys.match());
     deps.secrets.observe?.((id, swapped) => { if (swapped) for (const account of keySwapped(this.repo.list(), id)) this.save(account); }); // 3.1.44
-  }
-
-  /** One login, one plan (twins.ts): a twin row goes on this PC only, the kept one runs on the home with the newest login. */
-  private mergeTwins(): void {
-    if (this.merging) return;
-    this.merging = true;
-    try {
-      for (const { keep, home, drop } of twinMerges(this.repo.list(), (account) => this.held(account))) {
-        for (const twin of drop) this.forget(twin, { twinOf: keep.id });
-        if (home !== keep.home) this.save({ ...this.require(keep.id), home });
-      }
-    } catch (error) { this.deps.log?.warn('plan twins not merged', { error: String(error) }); }
-    finally { this.merging = false; }
   }
 
   /** The person's other PCs in this company (devices/connect.ts, once the devices are up). */
@@ -180,14 +163,6 @@ export class AccountServiceImpl implements AccountServiceContract {
   planPc(device: string, mine: boolean): void {
     if (!this.otherPcs) throw new WorkforceError('unavailable', 'This device is not connected to other PCs yet.');
     this.otherPcs.answer(device, mine);
-  }
-
-  private held(account: Account): HomeLogin {
-    const dir = loginDir(account, this.env(), this.deps.homeDir ?? os.homedir());
-    const file = loginFiles(account.provider)[0];
-    if (!dir || !file) return { at: 0 };
-    const who = account.home ? whoseLogin(account.provider, account.home) : whoIn(account.provider, dir);
-    return { ...(who ? { who } : {}), at: loginIn(account.provider, dir, file)?.at ?? 0 };
   }
 
   /** The ACP engine's resolver (createEngineRegistry `acp`): the agent an ACP plan account starts; undefined when its CLI is missing. */
@@ -340,7 +315,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.forget(account, options);
   }
 
-  /** `twinOf`: the row that stays for this login (mergeTwins) – no linked PC loses its row. */
+  /** `twinOf`: the row that stays for this login (twins.ts) – no linked PC loses its row. */
   private forget(account: Account, { twinOf, synced }: { twinOf?: string; synced?: boolean } = {}): void {
     this.resets.forget(account.id);
     this.repo.remove(account.id);

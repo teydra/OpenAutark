@@ -35,6 +35,18 @@ type Lists = Pick<Numbers, 'self' | 'device' | 'deviceByKey' | 'deviceByRef'>;
 export class SignerMarks {
   private readonly before = new Map<string, { home: string; signer?: 'own' | 'other' }>();
 
+  /** For the sign-ins (sign-in.ts); `again`: a finished one's login travels once more, now with who signed in. */
+  hooks(deps: { db: Db; numbers?: Lists; now(): number; stopped(): boolean; again(id: string): void }) {
+    return {
+      signing: (account: Plan): void => this.start(account),
+      signed: (account: Plan, done: boolean, device?: string): void => {
+        if (!done || deps.stopped()) return this.stopped(account.id);
+        this.done(deps.db, deps.numbers, account, device, deps.now());
+        deps.again(account.id);
+      },
+    };
+  }
+
   start(account: Plan): void {
     if (!account.home) return;
     const { signer } = readNote(account.home);
@@ -107,6 +119,7 @@ function mark(db: Db, account: Plan, signer: 'own' | 'other', key: string | unde
   else if (kv.get<string>(SIGNERS, account.id) !== key) kv.set(SIGNERS, account.id, key, now);
   if (readNote(account.home).signer !== signer) writeNote(account.home, { signer });
 }
+
 /** Whether nobody but this company's person can have signed in to a home without a mark. Not known is no. */
 export function surelyOwn(app: App, home: string): boolean {
   const kept = exclusiveHome(app, home);
