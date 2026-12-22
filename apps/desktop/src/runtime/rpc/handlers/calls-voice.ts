@@ -55,7 +55,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('calls.voiceEvents', { agent: 'person', params: {
     type: 'object',
-    description: 'Fallback when the runtime has no sideband: the provider\'s data-channel events, relayed by the device that holds the call. agentId: of that agent\'s own voice only (session.closed: its connection on this device is gone).',
+    description: 'Fallback when the runtime has no sideband: the provider\'s data-channel events, relayed by the device that holds the call. agentId: of that agent\'s own voice only (session.closed: its connection on this device is gone). autark.playback: the voice\'s sound no longer comes out on this device, or does again.',
     properties: { callId: { type: ['string', 'null'], maxLength: 64 }, events: { type: ['array', 'null'], maxItems: 200 }, agentId: { type: ['string', 'null'], maxLength: 128 } },
     additionalProperties: false,
   } }, (params, ctx) => {

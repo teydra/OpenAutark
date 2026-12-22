@@ -436,6 +436,29 @@ test('VoiceCalls: codex-live\'s login needs a sign-in → gpt-live takes the cal
   assert.equal(opened.closed, true);
 });
 
+test('VoiceCalls: a cut and the device\'s word that its sound stands still are in the log, and the voice hears of the second', async () => {
+  const { h, chat, services, log } = calls(true);
+  const fed: Array<Record<string, unknown>> = [];
+  const opened = Object.assign(session(), { feed: (event: Record<string, unknown>) => { fed.push(event); } });
+  const logged: unknown[][] = [];
+  const line = (level: string) => (message: string, data?: Record<string, unknown>) => logged.push([level, message, data]);
+  Object.assign(h.services, { log: { debug() {}, error() {}, warn: line('warn'), info: line('info') } });
+  const voice = new VoiceCalls({ services: () => services, log, fetch: fakeFetch(500, '').fetch, connect: fakeConnect().connect, engine: (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async () => ({ session: opened, answer: ANSWER }) }) });
+  const device = { key: 'dev-1', name: 'Phone' };
+  const callId = log.start(chat.id, device);
+  await voice.connect(callId, device.key, OFFER);
+  logged.length = 0;
+  voice.cut(callId, true);
+  const still = { type: PLAYBACK, still: true, ms: 4000, by: 'samples', words: 'never logged' };
+  voice.relayed(callId, device.key, [still, null, 'x']);
+  assert.deepEqual(logged, [
+    ['info', 'call voice cut', { callId, on: true }],
+    ['warn', 'call voice playback', { callId, still: true, ms: 4000, by: 'samples' }],
+  ]);
+  assert.deepEqual(fed, [still]);
+  voice.stop();
+});
+
 test('VoiceCalls: with the cost lock on, a failing codex-live never falls to a paid engine', async () => {
   const { chat, services, log } = calls(false);
   const tried: string[] = [];
