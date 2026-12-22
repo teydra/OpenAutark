@@ -51,7 +51,8 @@ function useThumbOf(account: LocalProfile | undefined, fileId: string | undefine
         await fileUrlReady(fileId);
         const blob = fileBlob(fileId); // 22.12.2026: not a fetch of its blob: URL – the desktop page's CSP refuses that, so 0.3.75 never saved a thumbnail here
         if (!blob) return;
-        await rpc.call('profiles.save', { name: account.name, photo: await squareThumb(blob), photoOf: fileId });
+        // No name: this window's list may still hold the one from before a rename in another company or on another PC.
+        await rpc.call('profiles.save', { photo: await squareThumb(blob), photoOf: fileId });
         companyList.reload();
       } catch { /* a phone, a picture that does not load: the lists keep the last thumbnail */ }
     })();
