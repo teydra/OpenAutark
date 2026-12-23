@@ -10,7 +10,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CallSignal } from '../../../src/shared/model/call.ts';
 import { peopleCalls } from '../../../src/ui/chat/call/people-call.ts';
-import { ARRIVED_MS, CONNECT_MS, PeopleAudio, RETRIES } from '../../../src/ui/chat/call/people-audio.ts';
+import { CONNECT_MS, PeopleAudio, RETRIES } from '../../../src/ui/chat/call/people-audio.ts';
+import { ARRIVED_MS } from '../../../src/ui/chat/call/people-channel.ts';
 import { AUDIO_MAX_BPS, tunedOpus } from '../../../src/ui/chat/call/people-sdp.ts';
 import { FakeChannel, FakePeer, SDP } from '../../helpers/fake-rtc.ts';
 

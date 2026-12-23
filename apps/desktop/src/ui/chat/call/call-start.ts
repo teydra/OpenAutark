@@ -123,7 +123,7 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
   };
   const takeFree = async () => {
     try { await askRing(); } catch (error) { if (still()) throw error; }
-    if (still()) await free(callId); else over();
+    if (still()) await free(opened ?? callId); else over();
   };
   if (live && 'engine' in live) {
     try {
@@ -149,7 +149,9 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
       if (reason) deps.error(new Error(reason), 'Realtime voice ended');
       void deps.voice(conversationId); // the call goes on in the chat's voice conversation
     }, output, callId, here));
-  } catch {
+  } catch (error) {
+    const own = error instanceof RpcError ? error.data.details?.['opened'] : undefined; // the call the PC opened for it (realtime/session.ts)
+    if (typeof own === 'string') opened = own;
     if (!still()) { over(); return; }
     deps.discard(output);
     await takeFree(); // no realtime model here (or it failed): the voice conversation

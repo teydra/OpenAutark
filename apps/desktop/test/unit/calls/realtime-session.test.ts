@@ -255,6 +255,26 @@ test('the device leaving ends the session; long polls and the session leave no l
   assert.ok(call?.endedAt !== undefined, 'the device leaving ends its call');
 });
 
+test('a start that fails names the call it opened, so its page can end it; one that made room for a newer start names none', async (t) => {
+  const fake = await fakeRealtime();
+  t.after(() => fake.close());
+  const h = setup();
+  const keys: Array<{ give: (key: string) => void; fail: (error: Error) => void }> = [];
+  withAccount(h.services, fake.url, true, () => new Promise<string>((give, fail) => { keys.push({ give, fail }); }));
+  const realtime = realtimeOf(h);
+  const opened = (error: unknown) => (error as { details?: { opened?: string } }).details?.opened;
+  const first = realtime.open(h.solo.id, PC, new AbortController().signal).then(() => assert.fail('it opened'), (error: unknown) => error);
+  await tick();
+  const second = realtime.open(h.solo.id, PC, new AbortController().signal).then(() => assert.fail('it opened'), (error: unknown) => error);
+  await tick();
+  keys[0]!.give('sk-test-key');
+  assert.equal(opened(await first), undefined, 'the newer start has the call');
+  keys[1]!.fail(new Error('provider down'));
+  const error = await second;
+  assert.match((error as Error).message, /provider down/);
+  assert.deepEqual(h.log.running().map((call) => call.callId), [opened(error)]);
+});
+
 test('Call, Hang up, Call again: the second start has the call, the hung-up one\'s late answer and late close end nothing', async (t) => {
   const fake = await fakeRealtime();
   t.after(() => fake.close());
