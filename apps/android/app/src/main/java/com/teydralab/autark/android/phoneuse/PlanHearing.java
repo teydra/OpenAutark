@@ -17,8 +17,9 @@
 // T62: a login lives ten days and Codex renews it only in its last minutes, so a PC that went off late in them left the phone
 // without its own hearing soon after. While a PC answers, one with less than RENEW_MS left is replaced: at every link to the PC
 // (UseLink.attach) and after a hearing.
-// 8.1.8: the login goes when the phone leaves its company: with every Forget (leave), and when the PC that gave it turned this
-// phone away AWAY_TIMES times in a row (turnedAway: the company removed the phone, whose pairing stays until the person taps it away).
+// 8.1.8: the login goes when the phone leaves its company: with every Forget (leave); when a PC of the company says that this
+// phone has no access any more (removed); and, for a phone that was off at that moment, when the PC that gave it turned this
+// phone away AWAY_TIMES times in a row (turnedAway). After the last two the pairing stays until the person taps it away.
 // Pure Java (the PC, HTTP and the keep behind interfaces), so a host test pins it (test/phoneuse/PlanHearingTest.java).
 // Never: logs or shows a token or an account id, or stores one on disk other than through Keep; sends the audio or the
 // token anywhere but the one endpoint; follows a redirect; refreshes a token itself.
@@ -105,8 +106,10 @@ public final class PlanHearing {
         /** The plan's hearing model and its whole system text; null: hearing again is off there, or the login is from before. */
         final Map<String, Object> hearing;
         final long expires;
-        Login(String place, String asked, String token, String account, String language, Object hearing, long expires, String from) {
-            this.place = place; this.asked = asked; this.token = token; this.account = account; this.language = language; this.expires = expires; this.from = from;
+        /** How often this place's login had gone (drops) when this one was asked for or read. */
+        final int drop;
+        Login(String place, String asked, String token, String account, String language, Object hearing, long expires, String from, int drop) {
+            this.place = place; this.asked = asked; this.token = token; this.account = account; this.language = language; this.expires = expires; this.from = from; this.drop = drop;
             @SuppressWarnings("unchecked") Map<String, Object> named = hearing instanceof Map ? (Map<String, Object>) hearing : null;
             this.hearing = named != null && Json.str(named, "model") != null && Json.str(named, "system") != null ? named : null;
         }
@@ -123,6 +126,8 @@ public final class PlanHearing {
     private static final Map<String, long[]> away = new LinkedHashMap<>();
     /** The places this phone left in this process: nothing is held for one again (a new company gets a new place). */
     private static final Set<String> left = new HashSet<>();
+    /** How often a place's login went in this process because the phone left or was removed: one from before the last time is not held. */
+    private static final Map<String, Integer> drops = new LinkedHashMap<>();
 
     private final Pc pc;
     private final Http http;
@@ -233,6 +238,13 @@ public final class PlanHearing {
         }
     }
 
+    /** A PC of the company said that this phone has no access there any more: the login goes now, whichever PC gave it. One the
+     *  company gives after that is held as ever (it may take the phone back). Any thread but the main one. */
+    public void removed() {
+        String place = pc.place();
+        if (place != null) synchronized (PlanHearing.class) { drop(place, keep); }
+    }
+
     /** The PC `id` was online and ended the handshake with this phone. The login it gave goes with the AWAY_TIMES-th time in a row
      *  (AWAY_GAP_MS); another PC's stays, for `id` may just not know this phone yet. Any thread but the main one. */
     public void turnedAway(String id) {
@@ -254,6 +266,7 @@ public final class PlanHearing {
     /** Nothing of `place` is known here any more; true once its keep holds nothing either. Called with the lock. */
     private static boolean drop(String place, Keep keep) {
         logins.remove(place); resting.remove(place); renewed.remove(place); tried.remove(place); away.remove(place);
+        drops.merge(place, 1, Integer::sum);
         try { return keep == null || keep.forget(place); } catch (RuntimeException stays) { return false; }
     }
 
@@ -261,14 +274,16 @@ public final class PlanHearing {
 
     /** The one that goes on, and then it is held: of `given` and the one held by now (a dictation may have fetched one while the PC
      *  was asked; `known` when there is none) the one that lives longer, with the hearing model either of them names. Another PC of
-     *  the company may hand out an older login, or be too old to name the model. */
+     *  the company may hand out an older login, or be too old to name the model. A `known` that went meanwhile does not come back. */
     private Login better(Login known, Login given) {
         synchronized (PlanHearing.class) {
-            Login held = logins.getOrDefault(known.place, known);
+            Login held = logins.get(known.place);
+            if (held == null && known.drop == dropsOf(known.place)) held = known;
+            if (held == null) return hold(given);
             Login longer = given.expires > held.expires ? given : held;
             Map<String, Object> hearing = longer.hearing != null ? longer.hearing : longer == given ? held.hearing : given.hearing;
             if (longer == held && hearing == held.hearing) return held;
-            return hold(new Login(longer.place, longer.asked, longer.token, longer.account, longer.language, hearing, longer.expires, longer.from));
+            return hold(new Login(longer.place, longer.asked, longer.token, longer.account, longer.language, hearing, longer.expires, longer.from, longer.drop));
         }
     }
 
@@ -294,19 +309,20 @@ public final class PlanHearing {
     /** A usable login from the PC (`fresh`: Codex refreshes it there first), held nowhere yet. */
     private Login given(String place, String asked, boolean fresh, long now) throws Missed, InterruptedException {
         String from = pc.id();
+        int drop = dropsOf(place);
         Map<String, Object> answer = pc.login(asked, fresh);
         if (from != null && !from.equals(pc.id())) from = null; // the link moved meanwhile: either may have answered
         String token = Json.str(answer, "token");
         long expires = Json.num(answer, "expiresAt", -1);
         if (token == null || token.isEmpty() || !token.trim().equals(token) || token.matches(".*\\s.*") || expires - now <= MARGIN_MS) throw new Missed("no usable login");
-        return new Login(place, asked, token, Json.str(answer, "accountId"), Json.str(answer, "language"), answer.get("hearing"), expires, from);
+        return new Login(place, asked, token, Json.str(answer, "accountId"), Json.str(answer, "language"), answer.get("hearing"), expires, from, drop);
     }
 
     /** `login` is its PC's from now on, in memory and in the keep: both under the lock, so that the two never hold different ones. For a
-     *  place this phone left meanwhile it is held nowhere. */
+     *  place this phone left, or whose login went while the PC was asked, it is held nowhere. */
     private Login hold(Login login) {
         synchronized (PlanHearing.class) {
-            if (left.contains(login.place)) return login;
+            if (left.contains(login.place) || login.drop != dropsOf(login.place)) return login;
             away.remove(login.place);
             logins.put(login.place, login);
             if (keep != null) {
@@ -317,6 +333,8 @@ public final class PlanHearing {
         return login;
     }
 
+    private static int dropsOf(String place) { synchronized (PlanHearing.class) { return drops.getOrDefault(place, 0); } }
+
     private static boolean usable(Login login, String asked, boolean listens, long now) {
         return login != null && login.expires - now > MARGIN_MS && (listens ? login.hearing != null : same(login.asked, asked));
     }
@@ -325,13 +343,14 @@ public final class PlanHearing {
     private Login kept(String place) {
         if (keep == null) return null;
         synchronized (PlanHearing.class) { if (left.contains(place)) return null; } // its file may still be there: the next start deletes it
+        int drop = dropsOf(place);
         try {
             String text = keep.load(place);
             if (text == null) return null;
             Map<String, Object> map = Json.object(text);
             String token = Json.str(map, "token");
             if (token == null || token.isEmpty()) return null;
-            return new Login(place, Json.str(map, "asked"), token, Json.str(map, "account"), Json.str(map, "language"), map.get("hearing"), Json.num(map, "expires", -1), Json.str(map, "from"));
+            return new Login(place, Json.str(map, "asked"), token, Json.str(map, "account"), Json.str(map, "language"), map.get("hearing"), Json.num(map, "expires", -1), Json.str(map, "from"), drop);
         } catch (RuntimeException unreadable) {
             return null;
         }
@@ -411,7 +430,7 @@ public final class PlanHearing {
 
     /** Tests: forget every login and rest. */
     static void forgetAll() {
-        synchronized (PlanHearing.class) { logins.clear(); resting.clear(); renewed.clear(); tried.clear(); away.clear(); left.clear(); }
+        synchronized (PlanHearing.class) { logins.clear(); resting.clear(); renewed.clear(); tried.clear(); away.clear(); left.clear(); drops.clear(); }
     }
 
     private static boolean same(String a, String b) { return a == null ? b == null : a.equals(b); }
