@@ -25,6 +25,11 @@ def buzzes(name=''):
     return found
 
 
+def broken():
+    """How often the emulator's own sound device failed so far (Android 36's image does, below the app): such a take proves nothing."""
+    return adb('logcat -d').count('pcm_readi failed')
+
+
 def applog():
     return [line[-150:] for line in adb('logcat -d -v epoch -s autark').split('\n') if 'Hey Autark' in line][-4:]
 
@@ -34,6 +39,7 @@ def take_of(name, take, wrong=False, want=1):
         note(f'{name}: nothing listens, log {applog()}')
     time.sleep(5)
     buzzes()
+    faults = broken()
     began, end = say(HEY[take % len(HEY)] + ' ' + NOTE, take=take)
     woke = wait('PHONE woke', began, 5)
     soon = buzzes()
@@ -42,7 +48,7 @@ def take_of(name, take, wrong=False, want=1):
         time.sleep(14)
     late = buzzes(re.sub(r'\W+', '-', name) + f'-{take}')
     good = bool(line) and all(word in line[1].lower() for word in NOTED)
-    note(f'{name} {take}: woke {woke and round(woke[0] - began, 2)}, state {json.dumps(state())}, sent {line and line[1][:160]}')
+    note(f'{name} {take}: woke {woke and round(woke[0] - began, 2)}, state {json.dumps(state())}, sent {line and line[1][:160]}, asked {[text for _, text in lines(began) if 'buzz' in text]}, faults of the emulated sound device {broken() - faults}')
     for one in soon:
         note('    at the words: ' + one)
     for one in late:
