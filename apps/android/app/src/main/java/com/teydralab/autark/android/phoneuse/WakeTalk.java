@@ -163,6 +163,7 @@ final class WakeTalk implements SpokenTurn.Phone {
     /** The vibration came at the hit (WakeLine.woke). Here the words are read, and he waits: a locked phone that rings says so once
      *  more with a tone, as it may lie where nobody feels it. A lit one shows it. */
     @Override public void ready() {
+        TestLink.log("ready, locked " + locked);
         if (!locked || !WakeLine.rings(context)) return;
         take.deaf(true);
         try {
@@ -175,16 +176,19 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     @Override public void say(String line) {
         if (over) return;
+        TestLink.log("says: " + line);
         take.deaf(true);
         speaking = true;
         host.shows(line);
         aloud = WakeLine.aloud(context);
         if (!aloud) {
+            TestLink.log("shown, not said: " + line);
             if (locked) WakeLine.show(context, line); // else the panel shows it
             main.postDelayed(voiceLate, SHOWN_MS);
             return;
         }
         main.postDelayed(voiceLate, VOICE_MS);
+        TestLink.log("aloud: " + line);
         voice.speak("wake" + ++lines, line, german ? "de-DE" : "en-US");
     }
 
@@ -194,6 +198,7 @@ final class WakeTalk implements SpokenTurn.Phone {
         speaking = false;
         main.postDelayed(() -> {
             if (over || speaking) return;
+            TestLink.log("listens again");
             take.deaf(false);
             from = heard;
             turn.spoken(SystemClock.elapsedRealtime(), aloud);
@@ -217,6 +222,7 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     @Override public void over(String kept) {
         if (over) return;
+        TestLink.log("turn over, keeps " + (kept != null));
         leave();
         host.over(kept != null);
     }
@@ -225,6 +231,7 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     /** One line after the turn, aloud or as WakeLine shows it, on a phone whose screen shows none (the call that has to wait for the unlock). */
     static void tell(Context context, String language, String english, String german) {
+        TestLink.log("tells: " + (german(language) ? german : english));
         if (!WakeLine.aloud(context)) { WakeLine.show(context, german(language) ? german : english); return; }
         PhoneSpeech[] one = new PhoneSpeech[1];
         one[0] = new PhoneSpeech(context, (id) -> new Handler(Looper.getMainLooper()).post(() -> one[0].shutdown()));

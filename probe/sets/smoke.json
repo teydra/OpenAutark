@@ -1,0 +1,15 @@
+[
+  { "lang": "de", "words": "Oder den Thomas, bitte ruf ihn jetzt an.", "want": "call", "to": "thomas" },
+  { "lang": "de", "words": "Schick das zu der Aufgabe mit dem Handy: Auf dem Samsung passiert es auch.", "want": "add", "to": "phone" },
+  { "lang": "de", "words": "Ruf die Anna Maier an.", "want": "call", "ask": true },
+  { "lang": "de", "words": "Vergiss es, lass gut sein.", "want": "stop" },
+  { "lang": "mixed", "words": "Kannst du bitte Thomas callen?", "want": "call", "to": "thomas" },
+  { "lang": "en", "words": "Remind me in two hours to turn off the heating.", "want": ["task", "note"], "at": "2026-12-22T23:40" },
+  { "lang": "es", "words": "Llama a Thomas.", "want": "call", "to": "thomas" },
+  { "lang": "fr", "words": "Dis à Clara que la vidéo est prête.", "want": "tell", "to": "clara" },
+  { "lang": "tr", "words": "Thomas'ı ara.", "want": "call", "to": "thomas" },
+  { "lang": "it", "words": "Ricordami domani alle nove di chiamare la banca.", "want": ["task", "note"], "at": "2026-12-23T09:00" },
+  { "lang": "pl", "words": "Zadzwoń do Thomasa.", "want": "call", "to": "thomas" },
+  { "lang": "pt", "words": "Anota que a porta do porão está emperrada.", "want": "note" },
+  { "lang": "nl", "words": "Zeg tegen Clara dat de video klaar is.", "want": "tell", "to": "clara" }
+]

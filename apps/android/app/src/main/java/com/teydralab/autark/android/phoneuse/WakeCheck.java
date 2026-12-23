@@ -114,7 +114,7 @@ final class WakeCheck {
         while (!alone && cuttable && cut < CUTS.length && !(early && handed)) {
             if (Thread.currentThread().isInterrupted()) return false; // the take was dropped: nothing more of it goes out
             byte[] name = name(CUTS[cut][0], CUTS[cut][1]);
-            try { alone = name != null && WakeWord.heard(again.hear(name, "")); }
+            try { alone = name != null && WakeWord.heard(again.hear(name, "")); if (alone) TestLink.log("kept by the name alone"); }
             catch (HeldAudio.Unheard nobody) { // nor the next one now: the take's own hearing waits
                 if (!early) cut = CUTS.length;
                 return false;
@@ -137,12 +137,14 @@ final class WakeCheck {
     /** A worker thread: whether this text of the take holds the words. When it does not, the name alone is heard, and the PC is
      *  asked only when that did not hold them either and the text is near. */
     boolean holds(String text) throws InterruptedException {
-        if (WakeWord.heard(text) || alone(false)) return true;
+        if (WakeWord.heard(text)) { TestLink.log("kept by its text"); return true; }
+        if (alone(false)) return true;
         if (asked || !WakeWord.near(text)) return false;
         asked = true;
         try { bent = near.named(text); }
         catch (InterruptedException stop) { throw stop; }
         catch (Exception none) { bent = false; } // no PC, too late, or one from before the question: as good as a no
+        if (bent) TestLink.log("kept by the small model");
         return bent;
     }
 
@@ -153,6 +155,7 @@ final class WakeCheck {
      *  them and only the name heard alone did, the text stays whole: it may have lost the name altogether, and then its start is
      *  the request's ("Call Clara, no wait, Thomas"). What is left of the name there does not mislead the PC's model. */
     String after(String text, String first) {
+        TestLink.log("name in the text: " + (WakeWord.heard(text) || first != null && WakeWord.heard(first)));
         if (WakeWord.heard(text) || first != null && WakeWord.heard(first)) return WakeWord.after(text, first);
         if (alone) return WakeWord.nameOnly(text) ? "" : text;
         return bent ? WakeWord.afterNear(text) : text;

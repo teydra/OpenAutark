@@ -3859,7 +3859,7 @@ final class TodoButton {
         wakeAny = Hotword.anyVoice(service, dark);
         // both come from the microphone's thread: a listener that was stopped meanwhile has nothing to say any more
         if (listener.start(() -> main.post(() -> { if (wake == listener) woke(); }), () -> main.post(() -> { if (wake == listener) { wakeLost(listener); followWake(); } }),
-                () -> main.post(() -> { if (wake == listener) followWake(); }))) wake = listener; // it gives sound now, or fell silent
+                () -> main.post(() -> { if (wake == listener) followWake(); }))) { wake = listener; TestLink.log("listening, dark " + dark); } // it gives sound now, or fell silent
         else wakeLost(listener);
     }
 
@@ -3900,12 +3900,14 @@ final class TodoButton {
         wake = null;
         if (listener == null) return;
         listener.stop();
+        TestLink.log("listener stopped");
         wakeTally(listener, "the listener ends");
         lookSoon(); // whoever stopped it need not think of starting it again
     }
 
     /** The words were heard and the listener keeps what is said since: the light, the panel, then wakeDictate. */
     private void woke() {
+        TestLink.log("woke, dark " + locked());
         if (wakeTake) return;
         wakeTally(wake, "the words were heard");
         lookSoon(); // the take has the microphone from here on: the listener comes back after it
@@ -3952,6 +3954,7 @@ final class TodoButton {
     /** A take without the words (Hotword.always) whose first seconds were not spoken to me (WakeCheck): a wrong reaction. The take goes with all it holds, the
      *  bubble looks as before the words – unless the person took the panel meanwhile – and the listener goes on (followWake). */
     private void wakeWrong(Dictation take) {
+        TestLink.log("wake wrong");
         if (dictation != take || transcribing) return; // finished or replaced meanwhile: the person's
         take.cancel();
         android.util.Log.i("autark", "Hey Autark: no words in the take's first seconds, folded away");
