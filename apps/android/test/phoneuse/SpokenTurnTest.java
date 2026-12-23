@@ -517,7 +517,8 @@ public final class SpokenTurnTest {
             check(f.speak(1_600).turn.waits(f.spokeAt), "somebody did, and nobody judged it yet: it is kept");
             check(f.quiet(1_400).answer(said("request", "text", "")).turn.waits(f.spokeAt) == !locked, "there was no word in it");
             check(f.speak(400).turn.waits(f.spokeAt), "and then there may be one");
-            check(f.quiet(1_400).answer(said("request", "text", "and now the weather", "meant", "no")).turn.over() && f.turn.waits(f.spokeAt) == !locked, "a no keeps nothing");
+            check(f.quiet(1_400).turn.waits(f.spokeAt), "also while the PC still reads it (third review)");
+            check(f.answer(said("request", "text", "and now the weather", "meant", "no")).turn.over() && f.turn.waits(f.spokeAt) == !locked, "a no keeps nothing");
 
             // Send or the mic tapped while nobody could hear the name yet: somebody means it
             f = new Fake(false, locked).doubted();
