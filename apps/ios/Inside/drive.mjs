@@ -29,13 +29,13 @@ const plan = ({ dir, tag }) => (tag === 'net' ? [
 ] : tag === 'again' ? [
   { tool: /shell.?.?exec$/, args: { command: 'echo still here > note.txt && cat note.txt', cwd: dir }, gives: /^exit 0\b[^]*still here/ },
 ] : tag === 'stop' ? [
-  { tool: /shell.?.?exec$/, args: { command: 'while true; do :; done', cwd: dir, timeoutSeconds: 4 }, gives: /./ },
+  { tool: /shell.?.?exec$/, args: { command: 'while true; do :; done', cwd: dir, timeoutSeconds: 4 }, gives: /^ERROR: [^]*exit timeout\b/ },
   { tool: /shell.?.?exec$/, args: { command: 'echo the shell is back', cwd: dir }, gives: /^exit 0\b[^]*the shell is back/ },
 ] : [
   { tool: /files.?.?write$/, args: { path: path.join(dir, 'hello.txt'), content: 'written by an agent inside an iPhone app\n' }, gives: /"ok":\s*true/ },
   { tool: /shell.?.?exec$/, args: { command: `git clone ${server.url} app && cd app && git checkout -b ${tag} && cat ../hello.txt >> README.md && git status --short && git add -A && git commit -m 'From the iPhone, ${tag}' && git push -u origin ${tag}`, cwd: dir }, gives: /^exit 0\b[^]*From the iPhone/ },
   { tool: /shell.?.?exec$/, args: { command: "find app -name 'f*.txt' | wc -l && grep -l 'file 7 ' app/*.txt && sed -n '$p' app/README.md | tr a-z A-Z", cwd: dir }, gives: /^exit 0\b[^]*300[^]*f7\.txt[^]*INSIDE AN IPHONE/ },
-  { tool: /shell.?.?exec$/, args: { command: 'node --version', cwd: dir }, gives: /^exit 127\b/ }, // what the app does not carry is missing, and says so
+  { tool: /shell.?.?exec$/, args: { command: 'node --version', cwd: dir }, gives: /^ERROR: exit 127\b/ }, // what the app does not carry is missing, and says so
   { tool: /files.?.?read$/, args: { path: path.join(dir, 'app', 'README.md') }, gives: /written by an agent inside an iPhone app/ },
 ]);
 const model = await standIn({ plan, log });
