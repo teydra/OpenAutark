@@ -31,6 +31,8 @@ test('the model reads the day, the places by their keys, and the words as one qu
   assert.match(input, /is want "call" with the key/, 'a pick is the wish of this question');
   assert.match(readingInput({ words, places, now: NOW, zone, question: { text: 'Send it to Thomas or Mila?', wish: 'tell' } }), /is want "tell" with the key.*Only when they say themselves to call/, 'a pick for a message rings nobody');
   assert.doesNotMatch(readingInput({ words, places, now: NOW, zone }), /just asked|but later/, 'and only there');
+  assert.match(readingInput({ words, places, now: NOW, zone, amid: true }), /cut off in the middle/, 'words out of running talk');
+  assert.doesNotMatch(readingInput({ words, places, now: NOW, zone }), /cut off in the middle/);
 });
 
 test('an answer names only what stands in the list, of the kind its wish needs', () => {

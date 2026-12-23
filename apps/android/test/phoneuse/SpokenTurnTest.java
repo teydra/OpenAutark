@@ -25,6 +25,7 @@ public final class SpokenTurnTest {
         final boolean locked;
         long now = 1_000, spokeAt;
         boolean sure = true;
+        boolean amid; // the last look fell into running talk
         int fresh; // how often what was read is left out of the next look
 
         Fake(boolean german, boolean locked) { this(german, locked, false); }
@@ -35,7 +36,7 @@ public final class SpokenTurnTest {
             turn.begin(now);
         }
 
-        @Override public void look(boolean last, String action, List<String> among, String about, String after) { did.add("look" + (last ? " last" : "") + (action == null ? "" : " " + action + among) + (about.isEmpty() ? "" : " about:" + about) + (after == null ? "" : " after:" + after)); }
+        @Override public void look(boolean last, String action, List<String> among, String about, String after) { amid = turn.amid(); did.add("look" + (last ? " last" : "") + (action == null ? "" : " " + action + among) + (about.isEmpty() ? "" : " about:" + about) + (after == null ? "" : " after:" + after)); }
         @Override public void fresh() { fresh++; }
         @Override public void sure() { sure = true; did.add("sure"); }
         @Override public void ready() { did.add("ready"); }
@@ -444,12 +445,66 @@ public final class SpokenTurnTest {
         f.turn.stop();
         check(f.told().equals("over") && f.spoken().quiet(5_000).told().isEmpty(), "a stop from outside: nothing more is said or started");
 
+        goesOn();
         doubt();
         lockedPhone();
         locksMeanwhile();
         neverBack();
         olderPc();
         System.out.println("SpokenTurnTest: " + assertions + " assertions passed.");
+    }
+
+    /** An order the PC read at a breath, and the talk behind it did not stop: the person's, or a television's. */
+    private static Fake readIn(Fake f, Object first) { return f.speak(1_600).quiet(600).speak(1_000).answer(first); }
+    private static Map<String, Object> clara() { return said("call", "conversationId", "c2", "name", "Clara"); }
+
+    /** An order counts while somebody speaks on (23.12.2026): only when it is read again with AGAIN_MS of talk behind it. */
+    private static void goesOn() {
+        Map<String, Object> kept = said("call", "conversationId", "c1", "name", "Thomas", "text", "The offer is ready.");
+        Fake f = readIn(new Fake(false, false), kept);
+        check(f.told().equals("look") && f.speak(2_000).told().isEmpty() && f.speak(200).told().equals("look") && f.amid, "read again once 3 s of talk followed, as words cut out of it");
+        check(f.speak(2_000).answer(kept).told().equals("say Calling Thomas. | call c1 kept:The offer is ready."), "it still stands: it rings under a television too, and what was said before it is kept");
+        Object monday = said("join", "conversationId", "m1", "name", "Monday");
+        check(readIn(new Fake(false, false), thomas()).speak(2_200).speak(6_000).told().equals("look | look"), "never once more while that reading is out");
+        check(readIn(new Fake(false, false), monday).speak(2_200).speak(1_000).answer(monday).told().endsWith("call m1"), "a meeting too");
+
+        // "no, wait, call Clara": a breath after the "no" is too soon, the order still stands there
+        f = readIn(new Fake(false, false), thomas()).quiet(600);
+        check(f.told().equals("look | look") && !f.amid && f.speak(400).answer(thomas()).told().isEmpty(), "read at the breath after \"No\", and he speaks on: nobody is called");
+        check(f.speak(2_600).told().isEmpty() && f.speak(200).told().equals("look") && f.speak(1_000).answer(clara()).told().isEmpty(), "3 s of talk from there on, and now it is somebody else: once more");
+        check(f.speak(2_000).told().isEmpty() && f.speak(200).told().equals("look") && f.speak(400).answer(clara()).told().equals("say Calling Clara. | call c2"), "only the same order twice counts");
+        f = new Fake(false, false).speak(1_600).quiet(1_000).speak(200).answer(thomas());
+        check(f.speak(2_800).told().equals("look") && f.speak(200).told().equals("look"), "the 3 s begin with the talk, not with the look");
+        f = readIn(new Fake(false, false), thomas()).speak(2_200).speak(2_000).answer(said("note", "text", "Call Thomas back tomorrow"));
+        check(f.told().equals("look | look") && f.speak(20_000).told().isEmpty() && f.quiet(1_400).told().equals("look") && !f.amid, "\"... back tomorrow\": nobody is called, and the next pause looks as ever");
+        for (Object read : new Object[] { said("stop"), said("other"), said("note", "text", "Milk"), said("ask", "action", "call", "conversationId", "c1"), said("more"), said("call"), null })
+            check(readIn(new Fake(false, false), read).speak(20_000).told().equals("look"), "nothing but an order is read again: " + read);
+
+        // who stops is not kept waiting
+        f = readIn(new Fake(false, false), thomas()).quiet(600);
+        check(f.told().equals("look | look") && f.answer(thomas()).quiet(600).told().startsWith("say Calling Thomas."), "a pause ends it as ever");
+        f = readIn(new Fake(false, false), thomas()).speak(2_200);
+        check(f.amid && f.quiet(1_000).answer(thomas()).told().equals("look | look") && f.quiet(200).told().startsWith("say Calling Thomas."), "also one that falls into the second reading");
+        f = readIn(new Fake(false, false), thomas()).speak(2_200).quiet(1_000).answer(said("more"));
+        check(f.told().equals("look | look") && f.quiet(400).told().equals("look") && !f.amid && f.quiet(1_000).answer(thomas()).told().startsWith("say Calling Thomas."), "cut-off words that were no order are read whole once it is quiet");
+        check(readIn(new Fake(false, false), thomas()).speak(2_200).quiet(1_000).answer(said("more")).quiet(400).quiet(1_000).answer(said("more")).quiet(5_000).told().equals("look | look | look"), "and once is enough");
+
+        // in doubt, after a question back, and at the second listen the rules there hold
+        check(readIn(new Fake(false, false), thomas()).doubted().speak(10_000).told().equals("look"), "in doubt nothing is read again");
+        Object anna = said("ask", "action", "call", "among", Arrays.asList(who("a", "Anna Meyer"), who("b", "Anna Maier")));
+        f = new Fake(false, false).speak(1_600).quiet(1_400).answer(anna).spoken().speak(400).quiet(1_400);
+        check(f.told().endsWith("look last call[a, b]") && f.speak(400).answer(thomas()).speak(8_000).told().isEmpty(), "\"Which Anna?\": the answer is read whole");
+        f = missed(false).spoken().speak(400).quiet(1_400);
+        check(f.told().startsWith("look") && f.speak(400).answer(thomas()).speak(8_000).told().isEmpty(), "after \"I did not understand that.\" too");
+
+        // on the locked phone it waits for the unlocking as ever, also when the phone locks in between
+        f = readIn(new Fake(false, true), thomas()).speak(2_200).speak(1_000).answer(thomas());
+        check(f.told().equals("look | look | say Unlock the phone, then the call starts. | call c1"), "locked: it says that it has to be unlocked");
+        f = readIn(new Fake(false, false), thomas()).speak(2_200);
+        int before = f.turn.looks();
+        f.turn.lock(false, f.now, f.spokeAt);
+        check(f.answer(before, thomas()).speak(1_000).told().equals("look | look | look"), "locked meanwhile: the old answer counts for nothing");
+        check(f.answer(thomas()).told().isEmpty() && f.speak(2_200).told().equals("look") && f.speak(400).answer(thomas()).told().startsWith("say Unlock the phone"), "and the order still needs both readings");
     }
 
     /** The hearing found no "Hey Autark" (23.12.2026): the take goes on while somebody speaks, and the PC judges it. */
@@ -642,11 +697,11 @@ public final class SpokenTurnTest {
     /** The PC does not know a question yet (SpokenRead): what it could not be asked is never taken for a yes. */
     private static void olderPc() throws Exception {
         // which parameters this PC knows; it refuses the others at once, without saying which
-        for (String known : new String[] { "after places", "places", "", "after places doubt locked" }) {
+        for (String known : new String[] { "after places", "places", "", "after places doubt locked", "after places doubt locked amid" }) {
             List<Map<String, Object>> asked = new ArrayList<>();
             SpokenRead.Pc pc = (params) -> {
                 asked.add(new HashMap<>(params));
-                for (String one : new String[] { "after", "places", "doubt", "locked" }) if (params.containsKey(one) && !known.contains(one)) throw new SpokenRead.Unknown();
+                for (String one : new String[] { "after", "places", "doubt", "locked", "amid" }) if (params.containsKey(one) && !known.contains(one)) throw new SpokenRead.Unknown();
                 return known.contains("locked") ? said("send", "text", "Build it", "meant", "yes") : said("send", "text", "Build it");
             };
             Map<?, ?> read = (Map<?, ?>) SpokenRead.said(pc, question("locked", "places"));
@@ -655,6 +710,10 @@ public final class SpokenTurnTest {
             check(read.get("hold") == null && (read.get("meant") != null) == known.contains("doubt"), "in doubt it stays a doubt: " + known + read);
             read = (Map<?, ?>) SpokenRead.said(pc, question("locked", "doubt", "after", "places"));
             check(read.get("kind").equals(known.contains("after") ? "send" : "other") && Boolean.TRUE.equals(read.get("hold")) == !known.contains("locked"), "after a miss, locked and in doubt: " + known + read);
+            int before = asked.size();
+            read = (Map<?, ?>) SpokenRead.said(pc, question("amid", "places"));
+            check(read.get("text").equals("Build it") && read.get("hold") == null && (!known.contains("places") || asked.size() - before == (known.contains("amid") ? 1 : 2)), "running talk is read by an older PC too: " + known + read);
+            asked.subList(before, asked.size()).clear();
             check(asked.size() <= 3 * 3, "at most three times for one reading: " + asked.size());
             check(!Boolean.TRUE.equals(((Map<?, ?>) SpokenRead.said(pc, question("places"))).get("hold")), "the unlocked phone holds nothing: " + known);
         }

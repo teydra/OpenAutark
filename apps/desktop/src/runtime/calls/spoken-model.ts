@@ -58,7 +58,7 @@ export function spokenModel(s: RuntimeServices, plan: typeof leanCodex = leanCod
         const unused = new AbortController();
         const beside = (system: string, input: string, schema: Record<string, unknown>) => lean({ system, input, schema, signal: unused.signal }).catch(() => undefined);
         const time = ask.question ? undefined : beside(TIME_SYSTEM, timeInput(ask), TIME_SCHEMA);
-        const done = ask.question || ask.final ? undefined : beside(DONE_SYSTEM, doneInput(ask), DONE_SCHEMA);
+        const done = ask.question || ask.final || ask.amid ? undefined : beside(DONE_SYSTEM, doneInput(ask), DONE_SCHEMA);
         try {
           const answer = await lean({ system, input, schema });
           const reading = answer && readingOf(answer.text, ask);
