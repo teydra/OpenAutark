@@ -88,6 +88,25 @@ test('between one person and the voice: its goodbye is heard, then the call is o
   assert.ok(w.chats.messages(w.call, { limit: 50 }).some((one) => one.body === BYE), 'what it said stands in the chat, whole');
 });
 
+test('the person still says goodbye while the voice does, and a blank piece follows (real, 23.12.2026): it goes without a long wait', async () => {
+  const w = await world();
+  const heard = (text: string) => w.socket.message({ type: 'input_transcript.added', item: { type: 'input_transcript', text } });
+  const says = (text: string) => w.socket.message({ type: 'output_transcript.added', item: { type: 'output_transcript', text } });
+  w.socket.message({ type: 'turn.created', turn: { role: 'user' } });
+  heard('Danke dir, du kannst jetzt auflegen');
+  says(' Alles klar, bis später.');
+  heard('. T'); heard('schüss');
+  says(' Ich');
+  heard(' '); // nobody speaks
+  says(' lege jetzt auf.');
+  w.socket.message({ type: 'turn.done', turn: { role: 'user', transcript: 'Danke dir, du kannst jetzt auflegen. Tschüss' } });
+  w.socket.message({ type: 'turn.created', turn: { role: 'assistant' } });
+  await w.pass(1_900);
+  w.socket.message({ type: 'turn.done', turn: { role: 'assistant', transcript: 'Alles klar, bis später. Ich lege jetzt auf.' } });
+  await w.pass(ANSWER_MS);
+  assert.deepEqual(w.ended, ['call_1']);
+});
+
 test('a goodbye without its sentence, a "stop" and a thank-you end nothing', async () => {
   const w = await world();
   for (const [said, answer] of [['Stop.', 'Okay.'], ['Danke!', 'Gerne.'], ['Kannst du auflegen?', 'Ja, das kann ich.'], ['Er sagte tschüss.', 'Verstanden.']]) {
