@@ -1,2 +1,2 @@
-# The first numbers of one net, today's net beside it.
-4 measure choose both 100 8 wide=wide1 - others-supertonic-de others-supertonic-en try:others-supertonic-xx as:choice-wide1
+# A small first look at wide1 beside today's net, for the snapshot in beta.7.
+4 measure choose de 60 3 wide=wide1 - others-supertonic-de as:snap-wide1
