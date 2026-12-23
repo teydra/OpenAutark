@@ -114,6 +114,20 @@ test('without a live voice: "Stopp, stopp" said into the device leaves the turn 
   assert.deepEqual(s.chats.messages(s.call, { limit: 20 }).filter((message) => /paused|stopped/i.test(message.body)), [], 'no line about a pause or a stop');
 });
 
+test('"Pause" said into a call pauses nobody, with a live voice or without', async () => {
+  for (const live of [true, false]) {
+    const s = setup();
+    s.startCall();
+    const sink = live ? s.hub.attachVoice('call_1', fakeSession(), VOICE) : undefined;
+    const { run } = await avaWorks(s);
+    if (sink) sink.heard('Pause', 'person-mic');
+    else s.chats.send({ conversationId: s.call, body: 'Pause', authorId: HUMAN_ID, authorKind: 'human', meta: { call: { id: 'call_1', participant: 'device:pc', name: 'Laptop' } } });
+    await quiet(s);
+    goesOn(s, run);
+    assert.deepEqual(s.org.list().filter((agent) => agent.status === 'paused'), []);
+  }
+});
+
 test('a "stop" of another person, a caller or an app stops nothing either', async () => {
   const s = setup();
   const entry = s.startCall();

@@ -152,6 +152,9 @@ test('claude: a Stop withdraws a steered line the CLI has not taken before it in
   stop.abort();
   await until(() => child.lines.some((line: any) => line?.request?.subtype === 'interrupt'));
   assert.deepEqual(child.lines.slice(-2).map((line: any) => line.request), [{ subtype: 'cancel_async_message', message_uuid: queued.uuid }, { subtype: 'interrupt' }], 'only the line it may still start on is withdrawn');
+  const written = child.lines.length;
+  assert.equal(await h.engine.steer('run_1', 'Too late', () => { taken++; }), false, 'a line after the Stop is not offered to this turn');
+  assert.equal(child.lines.length, written, 'nor written to its CLI');
   child.send({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: args[args.indexOf('--session-id') + 1] });
   assert.equal((await running).stop, 'interrupted', 'its result ends the turn: nothing waits for an answer to the withdrawn line');
   assert.equal(taken, 1, 'not taken: the next turn reads it');

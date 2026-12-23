@@ -38,6 +38,7 @@ interface LiveTurn {
   asked?: { id: string; model: string; calls: number };
   /** uuid → `taken` of each steered line the CLI has not replayed yet. */
   waiting: Map<string, () => void>;
+  signal: AbortSignal;
 }
 /** A line steered in before the turn's first request was written: it goes into that request. */
 interface StartingLine { text: string; taken?: () => void }
@@ -83,6 +84,7 @@ export class ClaudeTurns {
     if (starting) { starting.push({ text, taken }); return true; }
     const stdin = this.running.get(runId)?.child.stdin;
     if (!stdin || stdin.destroyed || stdin.writableEnded) return false; // the turn already answered: the next turn reads it
+    if (this.live.get(runId)?.signal.aborted) return false; // stopped: the CLI could still start on it; the next turn reads it
     const uuid = this.deps.uuid(); // the CLI replays the line under it once it takes it (--replay-user-messages)
     this.live.get(runId)?.waiting.set(uuid, taken ?? (() => {}));
     stdin.write(`${JSON.stringify({ type: 'user', uuid, message: { role: 'user', content: [{ type: 'text', text }] } })}\n`);
@@ -136,7 +138,7 @@ export class ClaudeTurns {
     this.running.set(input.runId, lease);
     const emit = (event: EngineEvent) => { try { input.onEvent(secure?.waited ? secure.waited.stamp(event) : event); } catch { /* isolate */ } }; // 11.12.2026: a step the person held up says so first (native-gate.ts WaitedSteps)
     const parser = new ClaudeStreamParser(emit, this.deps.now);
-    const turn: LiveTurn = { emit, model: input.model, effort: input.effort, state: parser.state, waiting: new Map() };
+    const turn: LiveTurn = { emit, model: input.model, effort: input.effort, state: parser.state, waiting: new Map(), signal: input.signal };
     this.live.set(input.runId, turn);
     // Sicher-Runde 19.11.2026: Secure mode – the CLI's permission prompts are answered here through the gate (permissions.ts).
     const stdin = lease.child.stdin;
