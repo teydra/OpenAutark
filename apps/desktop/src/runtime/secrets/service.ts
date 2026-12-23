@@ -276,7 +276,10 @@ export class SecretVault implements SecretService {
     this.teach(id, row.kind, value);
     if (back) this.changed([id]); // it reads again: the sync sends it, the views show its hint
     this.options.log?.info('secret used', { id, agentId, domain }); // never the value (nor a code)
-    return row.kind === 'totp' ? this.code(value, now) : value;
+    if (row.kind !== 'totp') return value;
+    const code = await this.code(value, now);
+    this.redactor.spread(id, code); // a page or a window may show it one digit per field
+    return code;
   }
 
   /** An input recording's log for the person's view. */
