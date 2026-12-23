@@ -9,8 +9,9 @@ minApp: 0.3.77
 # The Claude cloud machine
 
 A Linux machine in Claude's cloud, on the person's own Claude plan. It is no device: tools with `device` do not reach it.
-It takes one kind of thing, a whole job (`cloud.run`), and wakes me when the job ended. `devices.list` shows whether
-there is one, and `cloud.job` without an id shows its state and the latest jobs.
+It takes one kind of thing, a whole job (`cloud.run`), and the job's end comes back by itself to whoever started it: my
+main turn is woken, a part of me reads it at its next step or waits for it. `devices.list` shows whether there is a
+machine, and `cloud.job` without an id shows its state and the latest jobs.
 
 ## When it pays
 - Work of more than about a minute that needs no company data: a build, a long test run, a large download with work
@@ -26,7 +27,7 @@ there is one, and `cloud.job` without an id shows its state and the latest jobs.
 - One script does the whole of it: install, fetch, work, check, print. I cannot answer it, so every command runs
   without a question (`-y`, `--yes`), and `set -euo pipefail` at the top ends it at the first failure instead of
   carrying on with half.
-- The last 4,000 bytes of what it prints come with the wake, so the script prints what I need to judge it at the very
+- The last 4,000 bytes of what it prints come with its end, so the script prints what I need to judge it at the very
   end: the counts, the versions, a hash. The rest I read with `cloud.job` and `from`.
 - It runs in a new empty folder with the files from `files` in it. What I want back lies in that same folder at the
   end, under exactly the names in `results`; a folder goes in and out as one archive.
