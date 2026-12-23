@@ -11,6 +11,22 @@ concurrency:
   group: ${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  host:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: The phone suite, no device
+        shell: pwsh
+        run: |
+          $env:JAVA_HOME = $env:JAVA_HOME_17_X64
+          foreach ($jar in 'org.bouncycastle bcprov-jdk18on 1.79', 'com.google.zxing core 3.5.3') {
+            $group, $name, $version = $jar -split ' '
+            $to = "$env:USERPROFILE/.gradle/caches/modules-2/files-2.1/$group/$name/$version/x"; New-Item -ItemType Directory -Force $to | Out-Null
+            Invoke-WebRequest "https://repo1.maven.org/maven2/$($group -replace '\.', '/')/$name/$version/$name-$version.jar" -OutFile "$to/$name-$version.jar"
+          }
+          pwsh -NoProfile -File apps/android/test.ps1; $code = $LASTEXITCODE; "test.ps1 exit $code"; exit $code
   app:
     runs-on: ubuntu-24.04
     timeout-minutes: 45

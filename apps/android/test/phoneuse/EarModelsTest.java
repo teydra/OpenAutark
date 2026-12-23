@@ -39,7 +39,7 @@ public final class EarModelsTest {
             check(pack.sha256.matches("[0-9a-f]{64}") && pack.bytes > 1_000_000 && pack.bytes < 100_000_000 && pack.unpacked > pack.bytes && pack.unpacked < 250_000_000);
             check(CommandWords.languages().contains(pack.language)); // a model whose words nobody looks for hears nothing
         }
-        for (String language : Arrays.asList("de", "en", "es", "fr", "it", "pl", "tr", "ru")) check(EarModels.of(language) != null);
+        for (String language : Arrays.asList("de", "en", "es", "fr", "it", "pl", "tr", "ru", "pt", "nl", "cs", "hi")) check(EarModels.of(language) != null);
         check(EarModels.of("de-AT") == EarModels.of("de") && EarModels.of("en_US") == EarModels.of("EN"));
         check(EarModels.of(null) == null && EarModels.of("") == null && EarModels.of("xx") == null && EarModels.of("deu") == null);
         check(EarModels.FROM.startsWith("https://"));

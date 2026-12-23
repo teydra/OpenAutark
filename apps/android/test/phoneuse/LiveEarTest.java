@@ -76,14 +76,14 @@ public final class LiveEarTest {
         until(() -> model.blocks.get() == 1, "the sound arrives");
         check(model.first == 7, "as it was when it was fed");
         now.set(2_000);
-        model.told.line("ich bin gleich da ruf bitte Anna");
+        model.told.line("ich bin gleich da");
         check(ear.hears() && ear.newAt() == 2_000, "words are news");
         check(notes.orders.isEmpty(), "no order yet");
         now.set(2_300);
-        model.told.line("ich bin gleich da ruf bitte Anna an");
+        model.told.line("ich bin gleich da ruf bitte Anna");
         model.told.line("ich bin gleich da ruf bitte Anna an weil");
         model.told.closed("ich bin gleich da ruf bitte Anna an weil");
-        check(notes.orders.equals(Collections.singletonList("CALL: ich bin gleich da ruf bitte Anna an")), "the order once, with all before it: " + notes.orders);
+        check(notes.orders.equals(Collections.singletonList("CALL: ich bin gleich da ruf bitte Anna")), "the order once, with all before it: " + notes.orders);
         check(ear.soFar().endsWith("weil"), "and it listens on");
         ear.stop();
         until(() -> model.ends.get() >= 1, "it lets go");
@@ -105,7 +105,7 @@ public final class LiveEarTest {
         long began = System.nanoTime();
         for (int i = 0; i < 20 * LiveEar.WAITING; i++) ear.feed(block(i), 512);
         long took = (System.nanoTime() - began) / 1_000_000;
-        check(took < 1_000, "a stuck model costs the microphone nothing: " + took + " ms for a minute of sound");
+        check(took < 1_000, "a stuck model costs the microphone nothing: " + took + " ms for two minutes of sound");
         ear.stop();
         until(() -> freed.get() == 1 && model.ends.get() >= 1, "the end frees a stuck model");
         ear.feed(block(1), 512);

@@ -1,6 +1,6 @@
 // Owns: the live ear's models: which small Vosk model belongs to a language, where it comes from, and its way onto the phone. A
 // download is pinned by size and SHA-256 (as the PC pins its own, shared/model/local-speech-models.ts), unpacked beside its place and
-// moved there whole, so a folder under its name is a finished one. One language is 32 to 87 MB to fetch and about twice that unpacked,
+// moved there whole, so a folder under its name is a finished one. One language is 32 to 53 MB to fetch and up to twice that unpacked,
 // so only the person's language is fetched, never all.
 // Pure Java (EarModelsTest); when to fetch is LiveEars' business.
 // Never: runs what it fetched, keeps a file that differs from its pin, writes outside its folder, or runs on the main thread.
