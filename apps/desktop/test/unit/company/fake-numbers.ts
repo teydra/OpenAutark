@@ -81,6 +81,7 @@ export class FakeNumbers implements Numbers {
   device(n: number): DeviceEntry | undefined { return this.entries(true).find((entry) => entry.n === n); }
   deviceByKey(key: string): DeviceEntry | undefined { return this.entries(true).find((entry) => entry.key === key); }
   deviceByRef(ref: string): DeviceEntry | undefined { return this.entries(true).find((entry) => entry.ref === ref); }
+  deviceNow(id: string): DeviceEntry | undefined { return this.deviceByKey(id) ?? this.deviceByRef(id); }
   atLeast(): void { /* counters stay in memory here */ }
   put(): void { throw new Error('put is P6 – not in the pairing tests'); }
   setCommOnly(n: number, on: boolean): void { if (on) this.comm.add(n); else this.comm.delete(n); }

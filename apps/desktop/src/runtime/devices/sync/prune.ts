@@ -1,7 +1,8 @@
 // Retention of the change list (R3, CEO: "nach längerem Benutzen … Verbindung zwischen Handy und PC nicht mehr"): a removed
 // thing keeps a line (`gone`) so linked devices learn of the removal. Once every device of this company has taken that line
 // and it is older than KEEP_GONE_MS, no device needs it any more: it goes. Live lines stay – each is the one version of a
-// thing that exists, so the list is bounded by what exists plus the removals of the last weeks.
+// thing that exists, so the list is bounded by what exists plus the removals of the last weeks. A deleted chat's line stays
+// too: without it a PC joining later, or one restored from an old copy, would bring the chat back (deleted-chats.ts).
 // Owns: deleting such lines. Never: live lines, lines a device has not taken, or anything while a device's position is unknown.
 
 import type { Db } from '../../db/database.ts';
@@ -39,9 +40,10 @@ export function pruneGone(db: Db, numbers: Pick<Numbers, 'self' | 'devices'>, no
   const newest = Number(db.get<{ seq: number | null }>('SELECT MAX(seq) AS seq FROM feed')?.seq ?? 0);
   upTo = Math.min(upTo, newest - 1);
   if (upTo <= 0) return 0;
-  const before = Number(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM feed WHERE gone = 1 AND seq <= ? AND at < ?', [upTo, now - keepMs])?.n ?? 0);
+  const old = "gone = 1 AND kind <> 'conversations' AND seq <= ? AND at < ?";
+  const before = Number(db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM feed WHERE ${old}`, [upTo, now - keepMs])?.n ?? 0);
   if (!before) return 0;
-  db.run('DELETE FROM feed WHERE gone = 1 AND seq <= ? AND at < ?', [upTo, now - keepMs]);
+  db.run(`DELETE FROM feed WHERE ${old}`, [upTo, now - keepMs]);
   return before;
 }
 

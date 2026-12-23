@@ -112,12 +112,12 @@ test('Meetings: the rooms the person may come into – not groups, not agents-on
     chat('ch_mine', ['ag_alex', 'ag_sam'], { settings: { room: true } }),
     without('ch_theirs', ['ag_alex', 'ag_sam']),
     without('ch_room', ['ag_alex'], { settings: { room: true } }),
-    chat('ch_default', [], { settings: { room: true, defaultRoom: true } }),
+    chat('ch_company', [], { settings: { room: true, everyone: true } }),
     chat('ch_one', ['ag_alex']),
     chat('ch_gone', ['ag_alex', 'ag_sam'], { archivedAt: 1, settings: { room: true } }),
     { ...chat('ch_left', ['ag_alex', 'ag_sam']), members: [member('ch_left', 'human', 5), member('ch_left', 'ag_alex'), member('ch_left', 'ag_sam')] },
   ];
-  assert.deepEqual(roomList(list, { query: '', title: (one) => one.id }).map((one) => one.id), ['ch_default', 'ch_mine', 'ch_room']);
+  assert.deepEqual(roomList(list, { query: '', title: (one) => one.id }).map((one) => one.id), ['ch_mine', 'ch_room', 'ch_company']);
   assert.deepEqual(roomList(list, { query: 'MINE', title: (one) => one.id }).map((one) => one.id), ['ch_mine']);
 });
 

@@ -36,7 +36,7 @@ function setup() {
 const key = (byte: number) => Buffer.alloc(32, byte).toString('base64url');
 const SM = 'samsung SM-G960U';
 
-test('Accept with "Replace the old …" ends the older rows of the same name, and only those', async () => {
+test('Accept with "Replace the old …" names the older rows of the same name, and only those', () => {
   const { pwa, clock, ended } = setup();
   const first = pwa.pairPhone({ id: 'dev_old000000001', name: SM, publicKey: key(1) });
   const second = pwa.pairPhone({ id: 'dev_old000000002', name: SM, publicKey: key(2) });
@@ -44,25 +44,25 @@ test('Accept with "Replace the old …" ends the older rows of the same name, an
   clock.advance(PHONE_IN_USE_MS + 1000);
   assert.deepEqual(pwa.twinsOf(SM).map((row) => row.id).sort(), ['dev_old000000001', 'dev_old000000002'], 'the offer lists both old rows');
   const fresh = pwa.pairPhone({ id: 'dev_new000000001', name: SM, publicKey: key(4), replace: true });
-  await new Promise((resolve) => setImmediate(resolve));
+  // the caller ends them for the whole company, once the grant is made (remote/accept.ts, devices/removals.ts endEverywhere)
+  assert.deepEqual([...fresh.old].sort(), [first.deviceId, second.deviceId], 'both old rows, not the other phone model');
+  for (const id of fresh.old) void pwa.revoke(id);
   assert.equal(ended(first.deviceId), true, 'the old row ends (removed, not just hidden)');
   assert.equal(ended(second.deviceId), true);
   assert.equal(ended(other.deviceId), false, 'another phone model stays');
   assert.equal(ended(fresh.deviceId), false);
 });
 
-test('without the tick nothing ends, and a row in use or of another person stays even with it', async () => {
+test('without the tick nothing ends, and a row in use or of another person stays even with it', () => {
   const { pwa, clock, repo, ended } = setup();
   const old = pwa.pairPhone({ id: 'dev_old000000001', name: SM, publicKey: key(1) });
   clock.advance(PHONE_IN_USE_MS + 1000);
-  pwa.pairPhone({ id: 'dev_new000000001', name: SM, publicKey: key(2) });
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(ended(old.deviceId), false, 'no tick: both rows stay');
+  assert.deepEqual(pwa.pairPhone({ id: 'dev_new000000001', name: SM, publicKey: key(2) }).old, [], 'no tick: both rows stay');
+  assert.equal(ended(old.deviceId), false);
   // the old phone was just in touch: it is in use now, so "Replace" leaves it alone
   repo.upsert({ ...repo.get(old.deviceId)!, lastSeenAt: clock.now() });
-  pwa.pairPhone({ id: 'dev_new000000002', name: SM, publicKey: key(3), replace: true });
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(ended(old.deviceId), false, 'a row used in the last minutes is not replaced');
+  assert.ok(!pwa.pairPhone({ id: 'dev_new000000002', name: SM, publicKey: key(3), replace: true }).old.includes(old.deviceId), 'a row used in the last minutes is not replaced');
+  assert.equal(ended(old.deviceId), false);
   assert.deepEqual(pwa.twinsOf('nobody'), []);
 });
 

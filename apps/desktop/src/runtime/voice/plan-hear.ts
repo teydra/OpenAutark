@@ -4,17 +4,23 @@
 // instructions first. The login is picked as a dictation picks it (plan-transcribe.ts), not by the router: which models work
 // for the agents is another question than who writes down what the person says.
 // Only ever the preferred way, as every lean call: without a plan that hears, or after any failure, the listener goes on.
+// The same request asks whose turn at one microphone it is (planVoices, shared/voice/voices.ts); that has no second way.
 // Owns: the plan's hearing model, that request, the order of the two ways. Never: the prompt or the checks of the answer
-// (shared/voice/retake-prompt.ts), a pay-per-use key, or a word of a recording in the log.
+// (shared/voice/retake-prompt.ts, voices.ts), a pay-per-use key, or a word of a recording in the log.
 
 import { readFile } from 'node:fs/promises';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Account, ModelInfo } from '../../shared/model/providers.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
+import type { VoicesAnswer, VoicesAsk } from '../../shared/voice/voices.ts';
+import { pcm16Wav } from '../../shared/voice/wav.ts';
 import { listenOptions, strongestFirst, type Listener, type ListenInput } from '../decision/listener.ts';
 import { AUDIO_INPUT_BYTES, audioFormat } from '../engines/http/base.ts';
 import { askLean, leanBody, type LeanDeps, type LeanServices } from '../engines/lean-codex.ts';
 import { LISTEN_TIMEOUT_MS } from './listen-transcribe.ts';
+
+/** Whose voice it was matters for the next lines, not a minute later (2.5–4.7 s measured, 22.12.2026). */
+const VOICES_TIMEOUT_MS = 30_000;
 
 type Hears = Pick<RuntimeServices, 'accounts' | 'catalog' | 'settings'>;
 
@@ -57,6 +63,32 @@ async function planHeard(s: LeanServices, input: ListenInput, deps: LeanDeps): P
     }
   }
   return undefined;
+}
+
+/** Whose turns these are, asked on the first plan login that answers; its words and names stay out of the log. */
+export async function planVoices(s: LeanServices, ask: VoicesAsk, signal: AbortSignal, deps: LeanDeps = {}): Promise<VoicesAnswer> {
+  let open: ReturnType<typeof ways>;
+  try { open = ways(s, []); } catch { return 'none'; }
+  if (!open.length) return 'none';
+  const parts = ask.pieces.flatMap((piece) => [
+    { type: 'input_text' as const, text: piece.text },
+    { type: 'input_audio' as const, audio_url: `data:audio/wav;base64,${Buffer.from(pcm16Wav([piece.pcm])).toString('base64')}` },
+  ]);
+  const said = { system: ask.system, input: s.secrets.redact(ask.input), schema: ask.schema, effort: 'low' as const };
+  const until = AbortSignal.any([signal, AbortSignal.timeout(VOICES_TIMEOUT_MS)]);
+  for (const { account, model } of open) {
+    const started = s.clock.now();
+    try {
+      const heard = await askLean(s, account, model, JSON.stringify(leanBody(said, model, parts)), until, deps);
+      s.log.info('lean call', { purpose: 'speakers', model: model.id, ...heard.usage, ms: s.clock.now() - started });
+      return { text: heard.text };
+    } catch (error) {
+      if (signal.aborted) return 'failed';
+      s.log.warn('lean call failed', { purpose: 'speakers', model: model.id, error: error instanceof Error ? error.message : 'unknown' });
+      if (until.aborted) return 'failed';
+    }
+  }
+  return 'failed';
 }
 
 /** `listener` behind the direct request: it hears what the plan's own model did not. */

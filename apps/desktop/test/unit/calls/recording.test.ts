@@ -153,7 +153,7 @@ test('a stopped recording comes into the chat once: sound with its length, trans
 }));
 
 /** A line the live voice heard in the call, with the speaker it named (Owner 20.12.2026, meta.call.speaker). */
-const heardLine = (h: Setup, callId: string, text: string, speaker: string) => h.chats.send({ conversationId: h.chat.id, body: text, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], meta: { call: { id: callId, participant: 'device:pc', name: 'Anna', speaker } } as never });
+const heardLine = (h: Setup, callId: string, text: string, speaker: string, said?: { from: number; to: number }) => h.chats.send({ conversationId: h.chat.id, body: text, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], meta: { call: { id: callId, participant: 'device:pc', name: 'Anna', speaker, ...(said ? { said } : {}) } } as never });
 
 test('2.1.114: a model that hears writes each turn\'s words again; the better ones are in the transcript, what it missed stays plain', () => within(async (h) => {
   const plain = ['wir senden es nach Verona morgen früh', 'ja genau', 'das macht der Thomas bei Teidra'];
@@ -199,6 +199,27 @@ test('one microphone, several voices: each turn takes the name the live voice ga
   await h.recordings.settled();
   const transcript = h.read(h.posted()[0]!, /transcript\.md$/).toString('utf8');
   assert.match(transcript, /\[00:00:02\] Klaus: words 1\n\n\[00:01:02\] Anna: words 2\n\n\[00:02:02\] Anna: words 3\n/);
+}));
+
+test('2.1.114: a line written long after it was said names the turn that holds its words, also one written after the end', () => within(async (h) => {
+  const plain = ['wir fangen mit dem Angebot an', 'die Zahlen sind schon geprüft', 'dann fehlt nur noch die Bank', 'das hat niemand aufgeschrieben'];
+  h.state.hear = () => plain[h.heard.length - 1]!;
+  const callId = h.log.start(h.chat.id, PC);
+  const { id } = await h.recordings.start(h.chat.id, callId, PC);
+  const from = h.clock.now();
+  await h.recordings.audio(id, 'pc', webm());
+  for (const [i] of plain.entries()) { h.clock.advance(5_000); await h.recordings.speech(id, 'pc', part(i + 1, 'Anna', 1_000 + i * 5_000)); }
+  h.clock.advance(20_000);
+  heardLine(h, callId, 'Wir fangen mit dem Angebot an.', 'Klaus', { from: from + 1_400, to: from + 5_400 });
+  const second = heardLine(h, callId, 'Die Zahlen sind schon geprüft.', 'Speaker 2', { from: from + 6_400, to: from + 10_400 });
+  h.chats.setCallSpeaker(second.id, 'Katja'); // its name came up later; its time stays
+  const stopped = h.recordings.stop(id, 'pc');
+  h.clock.advance(2_000);
+  heardLine(h, callId, 'Dann fehlt nur noch die Bank.', 'Klaus', { from: from + 11_400, to: from + 15_400 });
+  await stopped;
+  await h.recordings.settled();
+  const transcript = h.read(h.posted()[0]!, /transcript\.md$/).toString('utf8');
+  assert.match(transcript, /\] Klaus: wir fangen .*\n\n.*\] Katja: die Zahlen .*\n\n.*\] Klaus: dann fehlt .*\n\n.*\] Anna: das hat niemand/);
 }));
 
 test('turns of several connections keep their own names; a label does not move a turn to another person', () => within(async (h) => {

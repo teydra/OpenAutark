@@ -99,7 +99,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
     file: SETTINGS_FILE, keys: ['routing', 'providers', 'voice', 'calls', 'ai', 'preferences.declinedLogins'],
     methods: [
       'accounts.list', 'accounts.detect', 'accounts.useFound', 'accounts.declineFound', 'accounts.login', 'accounts.loginCode', 'accounts.loginReturn', 'accounts.pendingLogin', 'accounts.add', 'accounts.test',
-      'accounts.update', 'accounts.useReset', 'accounts.logout', 'accounts.remove', 'accounts.running', 'privacy.purgeProviderHistory',
+      'accounts.update', 'accounts.useReset', 'accounts.logout', 'accounts.remove', 'accounts.running', 'accounts.install', 'privacy.purgeProviderHistory',
       'models.uses', 'models.setUse', 'abilities.status',
     ],
   },

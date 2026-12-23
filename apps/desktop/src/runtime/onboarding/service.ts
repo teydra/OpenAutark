@@ -8,7 +8,7 @@
 // auch entscheiden, dass die KI nicht direkt anfängt"): the app writes both lines, so no model runs and no agent wakes
 // at Start; the person's answer is an ordinary message and the Manager's first turn (one 'message' wake, the route of a
 // person's request), which reads all three lines. reset() ("Set up team again", owner): not completed, step 'ai' – the
-// layer returns until the next start().
+// layer returns until the next start(). The first start() of a company also makes the meeting it starts with (chat/company-room.ts).
 // The security mode (owner 19.11.2026) needs no line in the Manager's SYSTEM.md: the stable prompt carries it
 // (security/agreements.ts), and the first setup question follows it (brief.ts).
 // Owns: these state changes and posting those two lines. Never: writes as the person anything but
@@ -19,7 +19,9 @@ import type { RuntimeServices } from '../contracts.ts';
 import '../../shared/model/onboarding.ts'; // the first-run methods (module augmentation)
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { managerAgent, managerFirstChat } from '../../shared/text/manager-chat.ts';
+import { createCompanyRoom } from '../chat/company-room.ts';
 import { findOrCreateDirect } from '../chat/direct.ts';
+import { isSetUp } from '../devices/connect.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { setupLines } from './brief.ts';
 
@@ -58,6 +60,7 @@ export class Onboarding {
         s.chats.send({ conversationId, body: answer, authorId: manager.id, authorKind: 'agent' });
       });
     }
+    if (!isSetUp(s)) createCompanyRoom(s); // "Set up team again" makes no second one
     s.settings.update({ onboarding: { completed: true, step: 'done' } });
     s.log.info('first run done', { managerId: manager.id, conversationId });
     return { conversationId };

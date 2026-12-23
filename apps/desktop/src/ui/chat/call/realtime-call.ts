@@ -28,6 +28,7 @@ import { micMeter, playMeter } from './levels.ts';
 import { analyserMeter, canStartMedia, startMedia, stopMedia, type LegAudio, type LegPeer, type MediaLegDeps } from './media-leg.ts';
 import { heardSamples, setCallMuted } from './mute.ts';
 import { phoneSound } from './phone-sound.ts';
+import { browserTurnFeed, feedTurns } from './turn-feed.ts';
 import { openVoiceOut, type VoiceOut } from './voice-out.ts';
 import { callOutput } from './call-volume.ts';
 
@@ -294,6 +295,7 @@ export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
     audio: () => new Audio() as unknown as LegAudio,
     meter: (stream) => analyserMeter(output, stream),
     phone: phoneSound,
+    turns: (callId) => feedTurns(callId, browserTurnFeed(rpc.call)),
     calls: () => liveCalls.peek(),
     watchCalls: (fn) => effect(() => { void liveCalls.value; fn(); }),
     now: () => performance.now(),

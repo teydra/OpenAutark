@@ -22,6 +22,8 @@ export interface Wire {
   s: State | null;
   /** The company device it came from, passed between a member's own devices (access.ts: the origin marks of the member rules). */
   o?: string;
+  /** Between a member's own devices, about a company's first meeting: true – the person's own company's, false – the employer's (own-room.ts). */
+  own?: boolean;
 }
 
 /** A linked device as the sync sees it: its mesh id, its number and its user – one company's, whoever they are. */
@@ -59,8 +61,13 @@ export interface Kind {
    * merge rule kept (part of) what was here – that then travels back as this device's own change. Throws: not applied.
    */
   write(key: string, state: State, ctx: Ctx, existed: boolean): Written | Promise<Written>;
-  /** Whether a change from that device holds nothing for this one (another person's own settings): the line here stays as it is. */
-  skips?(key: string, ctx: Ctx): boolean;
+  /** Whether a change from that device holds nothing for this one (another person's own settings, a deleted chat's message): the line here stays as it is. */
+  skips?(key: string, ctx: Ctx, state: State | null): boolean;
+  /**
+   * What stands whatever the versions say (a deleted chat stays deleted): 'here' – what this device has, and it goes out
+   * again; 'came' – what arrives; undefined: the newer one. `gone`: it was removed here.
+   */
+  stands?(key: string, state: State | null, gone: boolean): 'here' | 'came' | undefined;
   /** A kind read through files: looks at them again (a scan); what changed is a local change. */
   refresh?(changed: Changed): Promise<void>;
   /** Removes it; 'kept': what is here stays against the removal and goes back as this device's change. */
