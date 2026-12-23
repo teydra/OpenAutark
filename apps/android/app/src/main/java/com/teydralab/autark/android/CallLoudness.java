@@ -85,7 +85,7 @@ final class CallLoudness {
         switching = 0;
         heard = 0;
         load(app);
-        AudioManager audio = audio(app);
+        AudioManager audio = CallAudioRoute.audio(app);
         if (audio != null) audio.registerAudioPlaybackCallback(PLAYBACK, MAIN);
         IntentFilter filter = new IntentFilter(VOLUME_CHANGED);
         if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(VOLUME, filter, Context.RECEIVER_NOT_EXPORTED);
@@ -109,7 +109,7 @@ final class CallLoudness {
 
     /** Both volumes as they should be on the output of the moment. */
     static synchronized void look() {
-        AudioManager audio = app == null ? null : audio(app);
+        AudioManager audio = app == null ? null : CallAudioRoute.audio(app);
         if (audio == null) return;
         long now = SystemClock.elapsedRealtime();
         if (due <= now) due = 0;
@@ -144,7 +144,8 @@ final class CallLoudness {
         if (wait != 0) return;
         int next = follow.look(output, audio.getStreamVolume(callStream), audio.getStreamMaxVolume(callStream), was, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
         if (next < 0) return;
-        int got = write(audio, AudioManager.STREAM_MUSIC, was, next, CallAudioRouteRule.MediaFollow.guarded(output));
+        int from = next == was && was > 0 ? write(audio, AudioManager.STREAM_MUSIC, was, was - 1, false) : was; // the same level again is no news to Android
+        int got = write(audio, AudioManager.STREAM_MUSIC, from, next, CallAudioRouteRule.MediaFollow.guarded(output));
         if (got != was) levels.moved(CallAudioRouteRule.Levels.key(AudioManager.STREAM_MUSIC, output), was, got);
         follow.took(got);
     }
@@ -193,7 +194,7 @@ final class CallLoudness {
         app = null;
         MAIN.removeCallbacks(LOOK);
         try { context.unregisterReceiver(VOLUME); } catch (IllegalArgumentException gone) { /* never registered */ }
-        AudioManager audio = audio(context);
+        AudioManager audio = CallAudioRoute.audio(context);
         if (audio == null) return;
         audio.unregisterAudioPlaybackCallback(PLAYBACK);
         try {
@@ -223,7 +224,7 @@ final class CallLoudness {
     }
 
     private static synchronized void payLater() {
-        AudioManager audio = app != null ? null : audio(owing);
+        AudioManager audio = app != null ? null : CallAudioRoute.audio(owing);
         if (audio == null || levels.toString().isEmpty()) return;
         try {
             boolean over = audio.getMode() == AudioManager.MODE_NORMAL, more = !over || busy;
@@ -248,8 +249,6 @@ final class CallLoudness {
         int now = audio.getStreamVolume(stream), back = levels.back(key, now);
         if (back < 0 || write(audio, stream, now, back, false) == back) levels.drop(key);
     }
-
-    private static AudioManager audio(Context context) { return context.getSystemService(AudioManager.class); }
 
     private static SharedPreferences prefs(Context context) { return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
 

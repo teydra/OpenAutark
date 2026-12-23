@@ -62,6 +62,13 @@ final class CallAudioRoute {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static Runnable leaving;
 
+    /**
+     * The one AudioManager for a call's sound, the app's own and never an activity's or a service's: every context has another one, and
+     * until Android 16 a route is let go only by the one that asked for it (recorded on 16, 23.12.2026: the speaker the person had tapped
+     * stayed asked for 11 s after the call). It is the web view's too, so what that asks for goes as well.
+     */
+    static AudioManager audio(Context context) { return context.getApplicationContext().getSystemService(AudioManager.class); }
+
     /** The outputs a call may use now: Android 12+ names them itself, before it every output device. */
     private static List<AudioDeviceInfo> devices(AudioManager audio) {
         if (Build.VERSION.SDK_INT >= 31) return audio.getAvailableCommunicationDevices();
@@ -136,7 +143,7 @@ final class CallAudioRoute {
     /** {t:'call.audioRoutes', routes, current}, plus `error` (a sentence) when `error` is not null. */
     static JSONObject message(Context context, String error) {
         JSONObject out = new JSONObject();
-        AudioManager audio = context.getSystemService(AudioManager.class);
+        AudioManager audio = audio(context);
         try {
             out.put("t", "call.audioRoutes");
             if (audio == null) return out.put("routes", new JSONArray()).put("current", JSONObject.NULL).put("error", error == null ? "No audio service." : error);
@@ -149,7 +156,7 @@ final class CallAudioRoute {
 
     /** The page asked for `route`, the person's choice; the answer is {@link #message}, and with Telecom another one once it switched. */
     static synchronized JSONObject set(Context context, String route) {
-        AudioManager audio = context.getSystemService(AudioManager.class);
+        AudioManager audio = audio(context);
         if (audio == null || !CallAudioRouteRule.valid(route)) return message(context, "Unknown route.");
         if (!available(audio).contains(route)) return message(context, "This phone has no " + route + " now.");
         boolean done = go(audio, route);
@@ -182,7 +189,7 @@ final class CallAudioRoute {
 
     /** Telecom says where the running call's sound is now, by its number of the route. */
     static synchronized void telecom(Context context, int route) {
-        AudioManager audio = context.getSystemService(AudioManager.class);
+        AudioManager audio = audio(context);
         if (audio == null || !started) return;
         try {
             String next = plan.telecom(route, onlyWatch(audio), SystemClock.elapsedRealtime());
@@ -195,7 +202,7 @@ final class CallAudioRoute {
 
     /** An output device came or went during a call: the sound goes where it belongs now. */
     private static synchronized void devicesChanged(Context context) {
-        AudioManager audio = context.getSystemService(AudioManager.class);
+        AudioManager audio = audio(context);
         if (audio == null || !started) return;
         try {
             String next = plan.devices(types(withoutWatch(devices(audio))), SystemClock.elapsedRealtime());
@@ -209,7 +216,7 @@ final class CallAudioRoute {
      * Android's low default call volume.
      */
     static synchronized void begin(Context context) {
-        AudioManager audio = context.getSystemService(AudioManager.class);
+        AudioManager audio = audio(context);
         if (audio == null) return;
         try {
             audio.setMode(AudioManager.MODE_IN_COMMUNICATION);
@@ -228,7 +235,7 @@ final class CallAudioRoute {
 
     /** The call's mode and its chosen route again, where something else took them; nothing while a phone call has the sound. */
     static synchronized void mend(Context context) {
-        AudioManager audio = context.getSystemService(AudioManager.class);
+        AudioManager audio = audio(context);
         if (audio == null || !started) return;
         try {
             if (!CallAudioRouteRule.free(audio.getMode())) return;
@@ -240,13 +247,13 @@ final class CallAudioRoute {
 
     /** The route the call is on now. */
     static String route(Context context) {
-        AudioManager audio = context.getSystemService(AudioManager.class);
+        AudioManager audio = audio(context);
         return audio == null ? "" : current(audio, available(audio));
     }
 
     /** The routes the call may use now, in one line for the log. */
     static String routes(Context context) {
-        AudioManager audio = context.getSystemService(AudioManager.class);
+        AudioManager audio = audio(context);
         return audio == null ? "" : String.join(" ", available(audio));
     }
 
@@ -258,7 +265,7 @@ final class CallAudioRoute {
         started = false;
         wanted = null;
         plan = new CallAudioRouteRule.Plan();
-        AudioManager audio = context.getSystemService(AudioManager.class);
+        AudioManager audio = audio(context);
         if (audio == null) return;
         try {
             leave(audio);
@@ -318,7 +325,7 @@ final class CallAudioRoute {
      * {@link #unwatch}. A new page is also when the volumes a killed app left behind go back (CallLoudness.owed).
      */
     static AudioDeviceCallback watch(Context context, Handler handler, Runnable changed) {
-        AudioManager audio = context.getSystemService(AudioManager.class);
+        AudioManager audio = audio(context);
         if (audio == null) return null;
         Watch watch = new Watch(context.getApplicationContext(), changed);
         watching = watch;
@@ -335,7 +342,7 @@ final class CallAudioRoute {
 
     static void unwatch(Context context, AudioDeviceCallback callback) {
         if (watching == callback) { watching = null; moved = null; }
-        AudioManager audio = callback == null ? null : context.getSystemService(AudioManager.class);
+        AudioManager audio = callback == null ? null : audio(context);
         if (audio == null) return;
         audio.unregisterAudioDeviceCallback(callback);
         if (Build.VERSION.SDK_INT >= 31 && callback instanceof Watch && ((Watch) callback).switched != null) {

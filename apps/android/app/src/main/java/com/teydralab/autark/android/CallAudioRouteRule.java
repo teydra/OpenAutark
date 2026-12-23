@@ -235,27 +235,32 @@ public final class CallAudioRouteRule {
      * The media volume of one call whose voice the web view plays as media (2.1.193: at media volume 0 the agent was silent). It follows
      * the call volume, which the volume keys change in a call, so they change what the person hears. Moved by the person themselves it
      * stays until the next change of the call volume. Android keeps one media level per output, so another output is set anew.
+     * In a call Android plays media at most 3 dB above the call volume, and works that out when the media level is set or the output
+     * changes, not when the call volume does (recorded on Android 16 and 17, 23.12.2026: the first switch to the earpiece was 3.4 dB too
+     * soft). So a level that is right already is set again when the call volume or the output is new.
      * On a wired or LE headset Android guards the ear: above its safe level it refuses and shows a warning, even to an app that asks for
      * none. There the voice's loudest is SAFE percent (Android's own limit is about two thirds), or the person's music level when higher.
      */
     static final class MediaFollow {
         static final int SAFE = 60;
-        private int on, target = -1, top;
+        private int on, target = -1, top, heard;
 
         /** True for an output on which Android guards the media volume. */
         static boolean guarded(int output) {
             return output == WIRED_HEADSET || output == WIRED_HEADPHONES || output == USB_HEADSET || output == BLUETOOTH_A2DP || output == BLE_HEADSET || output == BLE_BROADCAST;
         }
 
-        /** The media level to set, or -1 to leave it. `call` is the call volume, `output` where media plays now. */
+        /** The media level to set, also when it is that already, or -1 to leave it. `call` is the call volume, `output` where media plays now. */
         int look(int output, int call, int callMax, int media, int mediaMax) {
             if (callMax <= 0 || mediaMax <= 0) return -1;
             if (output != on) top = guarded(output) ? Math.max(media, mediaMax * SAFE / 100) : mediaMax;
             int next = share(call, callMax, top);
-            if (output == on && next == target) return -1;
+            boolean same = output == on && next == target;
+            if (same && (call == heard || media != next)) return -1;
             on = output;
             target = next;
-            return next == media ? -1 : next;
+            heard = call;
+            return next;
         }
 
         /** Android left the media volume at `level`: short of the target that is a headset's limit, else a refusal (Do Not Disturb), and the next look tries again. */

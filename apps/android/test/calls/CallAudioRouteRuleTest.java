@@ -178,7 +178,12 @@ public final class CallAudioRouteRuleTest {
         follow.took(14);
         check(follow.look(2, 14, 15, 14, 15) == -1 && follow.look(2, 9, 15, 14, 15) == 9, "a volume key moves the call volume: the voice goes along");
         check(follow.look(2, 9, 15, 3, 15) == -1 && follow.look(2, 10, 15, 3, 15) == 10, "media moved by hand stays until the next key");
-        check(follow.look(1, 10, 15, 2, 15) == 10 && follow.look(2, 10, 15, 10, 15) == -1, "another output has a level of its own");
+        check(follow.look(1, 10, 15, 2, 15) == 10 && follow.look(2, 10, 15, 12, 15) == 10, "another output has a level of its own");
+        follow.took(10);
+        check(follow.look(1, 14, 15, 14, 15) == 14 && follow.look(1, 14, 15, 14, 15) == -1, "right already on a new output: set once more, because Android's limit is from the call volume before");
+        check(follow.look(1, 9, 15, 9, 15) == 9 && follow.look(1, 9, 15, 9, 15) == -1, "right already after a volume key: set once more too");
+        follow = new CallAudioRouteRule.MediaFollow();
+        check(follow.look(1, 15, 15, 5, 5) == 5 && follow.look(1, 14, 15, 5, 5) == 4 && follow.look(1, 13, 15, 4, 5) == 4 && follow.look(1, 12, 15, 2, 5) == -1, "a key the coarser media scale does not show: set again, unless the person moved it");
         check(follow.look(2, 5, 0, 3, 15) == -1, "no range known: left alone");
         follow = new CallAudioRouteRule.MediaFollow();
         follow.look(2, 14, 15, 0, 15);
@@ -191,7 +196,7 @@ public final class CallAudioRouteRuleTest {
         follow.took(7);
         check(follow.look(3, 15, 15, 7, 15) == -1 && follow.look(3, 5, 15, 7, 15) == 2, "a phone that stops earlier: that is the headset's loudest");
         follow = new CallAudioRouteRule.MediaFollow();
-        check(follow.look(3, 15, 15, 12, 15) == -1 && follow.look(3, 10, 15, 12, 15) == 8 && follow.look(3, 15, 15, 8, 15) == 12, "the person's own louder music level is the headset's loudest");
+        check(follow.look(3, 15, 15, 12, 15) == 12 && follow.look(3, 10, 15, 12, 15) == 8 && follow.look(3, 15, 15, 8, 15) == 12, "the person's own louder music level is the headset's loudest");
         follow = new CallAudioRouteRule.MediaFollow();
         follow.look(3, 15, 15, 0, 15);
         follow.took(0);
