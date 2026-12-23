@@ -10,7 +10,9 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 import { moveTo, POINTER_ACTIONS, type PointerMove } from './motion.ts';
 import { pageSelectScript, SELECT_WAIT_MS } from '../../shared/model/page-select.ts';
-import { isSecretLabel, SECRET_LABEL } from '../../shared/secrets/secret-places.ts';
+import { groupAt, holdsCode, maskSpread, spelledAt } from '../../shared/secrets/code-boxes.ts';
+import { PAYMENT_FRAME, SECRET_FIELD } from '../../shared/secrets/hidden-fields.ts';
+import { isSecretLabel } from '../../shared/secrets/secret-places.ts';
 
 export interface LocatorLike {
   click(options?: { timeout?: number; button?: 'left' | 'right' | 'middle'; delay?: number }): Promise<void>;
@@ -402,40 +404,150 @@ export function maskPasswords(text: string, values: readonly string[]): string {
  * billing form of 21.11. named its field only by its label), and every hidden field is marked HIDDEN_MARK so a
  * screenshot paints over it (hiddenBoxes).
  */
-const PAYMENT_FRAME = /(^|\.)(stripe\.com|stripe\.network|adyen\.com|adyenpayments\.com|braintreegateway\.com|braintree-api\.com|paypal\.com|paypalobjects\.com|mollie\.com|checkout\.com)$|^checkoutshopper-/i;
 export const HIDDEN_MARK = 'data-autark-hidden';
-const hiddenExpression = (all: boolean) => `Array.from(document.querySelectorAll('input, textarea, select'), (field) => {
-  const type = String(field.type || '').toLowerCase();
-  if (['hidden', 'submit', 'button', 'checkbox', 'radio', 'file', 'image', 'reset'].includes(type)) return '';
-  const auto = String(field.getAttribute('autocomplete') || '').toLowerCase();
-  const named = (String(field.name || '') + ' ' + String(field.id || '') + ' ' + String(field.getAttribute('data-elements-stable-field-name') || '')).toLowerCase();
-  const labels = field.labels ? Array.from(field.labels, (label) => String(label.textContent || '')).join(' ') : '';
-  const said = [field.getAttribute('aria-label'), field.getAttribute('placeholder'), labels].map((part) => String(part || '')).join(' ');
-  const hide = ${all ? 'true' : 'false'} || type === 'password' || /(^|\\s)(cc-|one-time-code|current-password|new-password)/.test(auto)
-    || /(card.?number|cardnumber|cc.?num|cvc|cvv|csc|security.?code|exp.?date|expiry|expiration)/.test(named)
-    || new RegExp(${JSON.stringify(SECRET_LABEL.source)}, 'iu').test(said + ' ' + named);
-  if (!hide) return '';
-  if (typeof field.setAttribute === 'function') field.setAttribute('${HIDDEN_MARK}', '');
-  return String(field.value || '');
-}).filter(Boolean).slice(0, 20)`;
+/** 23.12.2026: a code split over one-character fields is hidden as one, found by the rule the observer uses too (hidden-fields.ts, code-boxes.ts). */
+const hiddenExpression = (all: boolean, marked: readonly number[] = []) => `(() => {
+${SECRET_FIELD}
+  const all = ${all ? 'true' : 'false'};
+  const fields = Array.from(document.querySelectorAll('input, textarea, select'));
+  const { groups, single } = hiddenFields(fields, all);
+  const known = new Set(groups.flat());
+  const { runs, box } = boxRuns(fields, (field) => secretField(field, all));
+  const loose = runs.filter((run) => run.length <= 12 && !run.some((field) => known.has(field)));
+  const drawn = single.map((field) => [field, shownBoxes(field)]).filter(([, boxes]) => boxes.length);
+  for (const item of [...single, ...known, ...drawn.flatMap(([, boxes]) => boxes), ...${JSON.stringify(marked)}.flatMap((at) => loose[at] || [])]) {
+    if (typeof item.setAttribute === 'function') item.setAttribute('${HIDDEN_MARK}', '');
+  }
+  return [
+    ...single.map((field) => String(field.value || '')).filter(Boolean).slice(0, 20),
+    ...groups.map((group) => ({ group: boxValues(group) })),
+    ...drawn.map(([field]) => ({ shown: String(field.value) })),
+    ...loose.map((run) => ({ loose: boxValues(run), sure: run.every(box) })),
+  ].slice(0, 80);
+})()`;
 
-/** The values of the page's hidden fields in all its frames (see above; at most 40; a frame that does not answer within 1.5 s gives none, the others still count). Never logged. */
-export async function hiddenValues(page: PageLike): Promise<string[]> {
-  const frames = page.frames?.() ?? [];
-  const reads = frames.length
-    ? frames.map((frame) => frame.evaluate(hiddenExpression(PAYMENT_FRAME.test(hostOf(frame.url())))).catch(() => []))
-    : page.evaluate ? [page.evaluate(hiddenExpression(false)).catch(() => [])] : [];
-  const found = await Promise.all(reads.map((read) => orLate<unknown>(read, []))); // each frame for itself: one slow frame must not unmask the rest
-  const values = found.flatMap((list) => (Array.isArray(list) ? list : [])).filter((value): value is string => typeof value === 'string' && value.trim().length >= 3 && value.length <= 500); // a 1–2 character value would mask every field line it is in
-  // a grouped card number shows grouped or not, depending on the field
-  return [...new Set(values.flatMap((value) => (/^[\d  -]{12,23}$/.test(value) && /\D/.test(value) ? [value, value.replace(/\D/g, '')] : [value])))].slice(0, 40);
+/** What a page hides, read from all its frames just now. In memory only, never logged. */
+export interface PageSecrets {
+  /** Values of single fields, three characters or longer. */
+  values: string[];
+  /** Codes split over one-character fields, box by box ('' for an empty one). */
+  groups: string[][];
+  /** Codes of one field that the page draws in boxes beside it. */
+  shown: string[];
 }
 
-/** 22.11.2026: what a screenshot paints over – the hidden fields of every frame, marked by hiddenValues just now. */
-export async function hiddenBoxes(page: PageLike): Promise<unknown[]> {
-  await hiddenValues(page);
+/**
+ * The page's hidden fields in all its frames (see above; at most 40 values; a frame that does not answer within 1.5 s gives
+ * none, the others still count). `known`: codes a `secret://` step typed in this session (HiddenFields.known) – boxes that
+ * hold one, or a part of one, are hidden although nothing on the page names them.
+ */
+export async function pageSecrets(page: PageLike, known: readonly string[] = []): Promise<PageSecrets> {
+  const frames: Array<{ all: boolean; run(code: string): Promise<unknown> }> = page.frames?.().map((frame) => ({ all: PAYMENT_FRAME.test(hostOf(frame.url())), run: (code: string) => frame.evaluate(code) })) ?? [];
+  if (!frames.length && page.evaluate) frames.push({ all: false, run: (code) => page.evaluate!(code) });
+  const out: PageSecrets = { values: [], groups: [], shown: [] };
+  const isBoxes = (value: unknown): value is string[] => Array.isArray(value) && value.every((char) => typeof char === 'string');
+  const found = await Promise.all(frames.map(async ({ all, run }) => { // each frame for itself: one slow frame must not unmask the rest
+    const read = await orLate<unknown>(run(hiddenExpression(all)).catch(() => []), []);
+    const marked: number[] = [];
+    let loose = 0;
+    const list = (Array.isArray(read) ? read : []).map((entry: unknown) => {
+      const { loose: boxes, sure } = (entry && typeof entry === 'object' ? entry : {}) as { loose?: unknown; sure?: unknown };
+      if (!isBoxes(boxes)) return entry;
+      const at = loose++;
+      if (!holdsCode(boxes, sure === true, known)) return undefined;
+      marked.push(at);
+      return { group: boxes };
+    });
+    if (marked.length) await orLate<unknown>(run(hiddenExpression(all, marked)).catch(() => []), []); // for the screenshot
+    return list;
+  }));
+  for (const entry of found.flat()) {
+    if (typeof entry === 'string') { if (entry.trim().length >= 3 && entry.length <= 500) out.values.push(entry); continue; } // a 1–2 character value would mask every field line it is in
+    const { group, shown } = (entry ?? {}) as { group?: unknown; shown?: unknown };
+    if (isBoxes(group) && group.some(Boolean)) out.groups.push(group);
+    if (typeof shown === 'string' && shown) out.shown.push(shown);
+  }
+  // a grouped card number shows grouped or not, depending on the field
+  out.values = [...new Set(out.values.flatMap((value) => (/^[\d  -]{12,23}$/.test(value) && /\D/.test(value) ? [value, value.replace(/\D/g, '')] : [value])))].slice(0, 40);
+  return out;
+}
+
+/** The values of the page's single hidden fields. Never logged. */
+export const hiddenValues = async (page: PageLike): Promise<string[]> => (await pageSecrets(page)).values;
+
+/** 22.11.2026: what a screenshot paints over – the hidden fields of every frame and the boxes that draw their code, marked by pageSecrets just now. */
+export async function hiddenBoxes(page: PageLike, known: readonly string[] = []): Promise<unknown[]> {
+  await pageSecrets(page, known);
   return (page.frames?.() ?? []).flatMap((frame) => (frame.locator ? [frame.locator(`[${HIDDEN_MARK}]`)] : []));
 }
+
+/** Field roles whose value a person types (a combobox shows a choice). */
+const TYPED_LINE = /^\s*[-+−]\s+'?(?:textbox|searchbox|spinbutton)\b/;
+/** An element without a name that holds only text: `- generic [ref=e12]: "4"`, `- text: 4 8 1`. */
+const DRAWN_LINE = /^(\s*[-+−]\s+(?!(?:textbox|searchbox|spinbutton|combobox)\b)\w+(?:\s+\[[^\]]*\])*:\s*)(\S.*)$/;
+const unquoted = (value: string): string => value.trim().replace(/^(["'])(.*)\1$/, '$2');
+
+/**
+ * `text` (a snapshot) with split codes masked as the value of their own lines only: one digit is never looked for in running
+ * text. A code's boxes are found by what they hold in order; when the page changed in between, by any of their characters.
+ */
+export function maskCodes(text: string, secrets: Pick<PageSecrets, 'groups' | 'shown'>, known: readonly string[] = []): string {
+  if (!secrets.groups.length && !secrets.shown.length && !known.length) return text;
+  const lines = text.split('\n');
+  const fields: Array<{ line: number; at: number; value: string }> = []; // its line, the line its value is on
+  lines.forEach((line, index) => {
+    if (!TYPED_LINE.test(line)) return;
+    const inline = FIELD_VALUE.exec(line);
+    let at = index;
+    let value = inline ? unquoted(inline[2]) : '';
+    if (!inline && /:\s*$/.test(line)) {
+      let below = index + 1;
+      while (below < lines.length && PROP_LINE.test(lines[below])) below++;
+      const shown = TEXT_LINE.exec(lines[below] ?? '');
+      if (shown) { at = below; value = unquoted(shown[2]); }
+    }
+    fields.push({ line: index, at, value });
+  });
+  const hide = new Set<number>();
+  const values = fields.map((field) => field.value);
+  for (const group of secrets.groups) {
+    const places = groupAt(values, group);
+    if (places.length) for (const at of places) hide.add(fields[at].at);
+    else for (const field of fields) if (field.value.length === 1 && group.includes(field.value)) hide.add(field.at);
+  }
+  for (const code of known) for (const at of spelledAt(values, code)) hide.add(fields[at].at);
+  const drawn = lines.flatMap((line, index) => {
+    const found = DRAWN_LINE.exec(line);
+    const value = found ? unquoted(found[2]).replace(/\s/g, '') : '';
+    return value && value.length <= 10 && !fields.some((field) => field.at === index) ? [{ index, value }] : [];
+  });
+  for (const code of secrets.shown) {
+    const own = fields.filter((field) => field.value === code);
+    for (const field of own) hide.add(field.at);
+    const runs: number[][] = [];
+    for (let from = 0; from < drawn.length; from++) {
+      let said = '';
+      for (let to = from; to < drawn.length && code.startsWith(said + drawn[to].value); to++) {
+        said += drawn[to].value;
+        if (said === code) { runs.push(drawn.slice(from, to + 1).map((item) => item.index)); break; }
+      }
+    }
+    const far = (run: number[]) => Math.min(...own.map((field) => Math.abs(field.line - run[0])), lines.length);
+    // one or two characters stand elsewhere too ("4"): only the boxes nearest to the field are its own
+    for (const run of code.length >= 3 ? runs : runs.sort((a, b) => far(a) - far(b)).slice(0, 1)) for (const index of run) hide.add(index);
+  }
+  for (const index of hide) {
+    const found = FIELD_VALUE.exec(lines[index]) ?? TEXT_LINE.exec(lines[index]) ?? DRAWN_LINE.exec(lines[index]);
+    if (found) lines[index] = `${found[1]}${PASSWORD_MASK}`;
+  }
+  return maskSpread(lines.join('\n'), known, PASSWORD_MASK);
+}
+
+/** A page's plain text without the characters it draws in boxes, one per line, for a code still being typed (the whole code: HiddenFields.redact). */
+export function maskDrawnText(text: string, shown: readonly string[]): string {
+  return shown.filter(isDrawable).reduce((out, code) => out.replace(new RegExp(`(^|\\n)[ \\t]*${[...code].join('\\s{1,4}')}[ \\t]*(?=\\n|$)`, 'g'), `$1${PASSWORD_MASK}`), text);
+}
+const isDrawable = (code: string): boolean => /^[A-Za-z0-9]{1,10}$/.test(code);
 
 /** Host of a page URL ('' for about:blank or invalid). */
 export function hostOf(url: string): string {

@@ -14,7 +14,7 @@ import { DEFAULT_MOTION, type MotionStyle } from '../../shared/model/pointer-mot
 import { findSetupKeys, type TotpParams } from '../secrets/totp.ts';
 import type { BrowserChannel } from './channel.ts';
 import type { Launcher } from './launch.ts';
-import { hiddenBoxes, hiddenValues, hostOf, locate, maskPasswords, normaliseUrl, orLate, readField, safeTitle, snapshotText, translateError, type PageLike } from './page.ts';
+import { hiddenBoxes, hostOf, locate, maskCodes, maskDrawnText, maskPasswords, normaliseUrl, orLate, pageSecrets, readField, safeTitle, snapshotText, translateError, type PageLike } from './page.ts';
 import { workspaceFile } from './downloads.ts';
 import { activePage, BrowserSessions, openPages, type BrowserChange, type Session, type ViewSession } from './sessions.ts';
 import { PERSON_USING, Takeovers, type UseContext } from './takeover.ts';
@@ -114,7 +114,12 @@ export class BrowserService {
     const before = this.mark(session, page);
     takeHeld(session);
     const run = await runSteps(page, input.steps, {
-      tab, motion: input.motion ?? DEFAULT_MOTION, pace: input.pace, timeoutMs: this.timeout(), file: (file) => workspaceFile(this.deps.paths.workspace, file), secret: input.secret, before: input.before,
+      tab, motion: input.motion ?? DEFAULT_MOTION, pace: input.pace, timeoutMs: this.timeout(), file: (file) => workspaceFile(this.deps.paths.workspace, file), before: input.before,
+      ...(input.secret ? { secret: async (id: string, host: string) => {
+        const value = await input.secret!(id, host);
+        session.hidden.typed(value); // 23.12.2026: found again in split fields the page gives no name (page.ts pageSecrets)
+        return value;
+      } } : {}),
       stop: () => (this.takeovers.active(agentId) ? PERSON_USING : undefined),
     });
     const reviewed = await this.review(session, page, before, input.full);
@@ -146,7 +151,7 @@ export class BrowserService {
       // The steps ran; only reading the page back failed – it is mid-navigation. Answer with the url and tab (no snapshot),
       // so a submit that went through is not reported as failed. The agent reads it with browser.snapshot once it is there.
       const url = next.url();
-      return { tab: this.pool.idOf(session, next), url, title: '', snapshot: '', truncated: false,
+      return { tab: this.pool.idOf(session, next), url: session.hidden.redactCodes(url), title: '', snapshot: '', truncated: false,
         changed: true, urlChanged: url !== (before.look?.url ?? before.url),
         changes: { text: 'The page is still loading – browser.snapshot reads it once it is there.', full: false, added: 0, removed: 0 },
         ...(next === page ? {} : { newTab: true as const }) };
@@ -166,12 +171,12 @@ export class BrowserService {
   }
 
   async screenshot(agentId: string, input: { tab?: string; fullPage?: boolean; use?: UseContext } = {}): Promise<{ data: Uint8Array; mime: string; tab: string; url: string; title: string }> {
-    const { page, tab } = await this.tabOf(agentId, input.tab, input.use);
+    const { session, page, tab } = await this.tabOf(agentId, input.tab, input.use);
     try {
-      const mask = await hiddenBoxes(page); // 22.11.2026: card, code and password fields are painted over (page.ts)
+      const mask = await hiddenBoxes(page, session.hidden.known()); // 22.11.2026: card, code and password fields are painted over (page.ts)
       const data = await page.screenshot({ type: 'jpeg', quality: 70, fullPage: input.fullPage ?? false, scale: 'css', timeout: 20_000, ...(mask.length ? { mask, maskColor: '#000000' } : {}) });
       if (data.byteLength > 8 * 1024 * 1024) throw new WorkforceError('conflict', 'The page screenshot is too large; take a viewport screenshot instead of fullPage.');
-      return { data: new Uint8Array(data), mime: 'image/jpeg', tab, url: page.url(), title: await safeTitle(page) };
+      return { data: new Uint8Array(data), mime: 'image/jpeg', tab, url: session.hidden.redactCodes(page.url()), title: session.hidden.redactCodes(await safeTitle(page)) };
     } catch (error) {
       throw translateError(error, undefined);
     }
@@ -188,6 +193,7 @@ export class BrowserService {
   async extract(agentId: string, input: { tab?: string; css?: string; maxChars?: number; use?: UseContext } = {}): Promise<{ text: string; truncated: boolean; tab: string; url: string; title: string }> {
     const { session, page, tab } = await this.tabOf(agentId, input.tab, input.use);
     await this.refreshHidden(session, page);
+    const { shown } = await pageSecrets(page);
     const max = Math.max(500, Math.min(input.maxChars ?? 30_000, 100_000));
     let raw: string;
     try {
@@ -196,7 +202,7 @@ export class BrowserService {
       const clean = new Error(session.hidden.redact(error instanceof Error ? error.message : String(error)));
       throw translateError(clean, input.css ? { css: session.hidden.redact(input.css) } : undefined);
     }
-    const text = session.hidden.redact(raw).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    const text = maskDrawnText(session.hidden.redact(raw), shown).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
     const title = await page.title().catch(() => '');
     return { text: text.slice(0, max), truncated: text.length > max, tab, url: session.hidden.redact(page.url()), title: session.hidden.redact(title).slice(0, 300) };
   }
@@ -218,7 +224,7 @@ export class BrowserService {
     if (input.close || input.activate) this.pool.changed(agentId);
     const pages = openPages(session);
     const active = activePage(session, pages);
-    const tabs = await Promise.all(pages.map(async (page) => ({ tab: this.pool.idOf(session, page), url: page.url(), title: await safeTitle(page), active: page === active })));
+    const tabs = await Promise.all(pages.map(async (page) => ({ tab: this.pool.idOf(session, page), url: session.hidden.redactCodes(page.url()), title: session.hidden.redactCodes(await safeTitle(page)), active: page === active })));
     return { tabs, downloads: [...session.downloads] };
   }
 
@@ -256,11 +262,12 @@ export class BrowserService {
   private async state(session: Session, page: PageLike): Promise<PageState> {
     let snapshot: { text: string; truncated: boolean };
     try { snapshot = await snapshotText(page); } catch (error) { throw translateError(error, undefined); }
-    const values = await hiddenValues(page);
-    session.hidden.learn(values);
-    const text = maskPasswords(snapshot.text, values); // BEFUND §6: card, code and password fields in every frame
-    const url = page.url();
-    const title = await safeTitle(page);
+    const secrets = await pageSecrets(page, session.hidden.known());
+    session.hidden.learn([...secrets.values, ...secrets.groups]);
+    // BEFUND §6: card, code and password fields in every frame; a split code first, while its boxes still show what they hold
+    const text = session.hidden.redactCodes(maskPasswords(maskCodes(snapshot.text, secrets, session.hidden.known()), secrets.values));
+    const url = session.hidden.redactCodes(page.url());
+    const title = session.hidden.redactCodes(await safeTitle(page));
     session.looks.set(page, { lines: text.split('\n'), text, url, title });
     const state: PageState = { tab: this.pool.idOf(session, page), url, title, snapshot: text, truncated: snapshot.truncated };
     if (isHumanCheck(state)) state.humanCheck = true;

@@ -1,0 +1,170 @@
+// A code spread over one-character boxes. 23.12.2026: a sign-in page took a one-time code in six fields of one digit.
+// Each field was judged alone, so only the first one (its label named the code) was masked; and its single digit was then
+// hidden wherever it stood on the page. A run of such boxes is one secret: it is hidden as a whole or not at all, and only
+// the whole code is ever looked for in other text, never one of its digits.
+// Used by the agent's own browser (runtime/browser/page.ts), the observer in every page (hidden-fields.ts), the person's
+// side tabs (main/side-driver) and the vault's redactor (runtime/secrets/redact.ts).
+// Owns: which fields form a code, and where a known code stands one character at a time. Never: keeps or logs a value.
+
+/** Boxes a code has when nothing on the page names it: fewer is a stray field, more is a puzzle or a table. */
+const MIN_BOXES = 4;
+const MAX_BOXES = 10;
+/** A named code may be split wider than an unnamed one, but a whole grid beside one named field is not a code. */
+const MAX_NAMED = 12;
+
+/**
+ * In-page source (a string: it runs in pages and in a test's vm). `codeBoxes(fields, secret)` returns the runs of `fields`
+ * (document order) that hold a code: neighbouring one-character boxes of which one is `secret(field)` or their group is
+ * named so (`named(text)`), or 4 to 10 boxes for digits. A grid (a sudoku) or letters without a name (a crossword) is none.
+ * `boxRuns` gives every such run, code or not: what a `secret://` step typed is looked for in them (spelledAt).
+ */
+export const CODE_BOXES = `
+const boxRuns = (fields, secret) => {
+  const said = (field, name) => String(field.getAttribute?.(name) ?? '');
+  const typed = (field) => /^(?:text|tel|number|password|search|)$/i.test(String(field.type || '')) && !/^(?:select|textarea)$/i.test(String(field.tagName || ''));
+  const box = (field) => said(field, 'maxlength') === '1' || field.maxLength === 1;
+  const thin = (field) => String(field.value || '').length <= 1 && !(field.offsetWidth > 120);
+  const digit = (field) => /^(?:tel|number)$/i.test(String(field.type || '')) || /numeric|decimal/i.test(said(field, 'inputmode')) || /\\\\d|0-9/.test(said(field, 'pattern')) || /^\\d$/.test(String(field.value || ''));
+  const alike = (a, b) => thin(a) && thin(b) && String(a.type || '') === String(b.type || '') && said(a, 'class') === said(b, 'class');
+  const linked = (a, b) => (box(a) || box(b)) && (box(a) || secret(a)) && (box(b) || secret(b)) || alike(a, b);
+  const runs = [];
+  let run = [];
+  for (const field of fields) {
+    if (/^(?:hidden|submit|button|checkbox|radio|file|image|reset)$/i.test(String(field.type || ''))) continue;
+    const fits = typed(field) && (box(field) || thin(field));
+    if (run.length && !(fits && linked(run[run.length - 1], field))) { runs.push(run); run = []; }
+    if (fits) run.push(field);
+  }
+  runs.push(run);
+  return { runs: runs.filter((list) => list.length >= 3), box, digit };
+};
+const codeBoxes = (fields, secret, named) => {
+  const { runs, box, digit } = boxRuns(fields, secret);
+  const rowsOf = (list) => {
+    const rows = new Map();
+    for (const field of list) {
+      let row = field.parentElement;
+      while (row?.contains && list.filter((other) => row.contains(other)).length < 2) row = row.parentElement;
+      rows.set(row, [...(rows.get(row) || []), field]);
+    }
+    return [...rows.values()];
+  };
+  const labelled = (list) => list.some((field) => {
+    const group = field.closest?.('fieldset, [role="group"]');
+    return group && list.every((other) => group.contains?.(other)) && named([group.getAttribute('aria-label'), group.querySelector?.('legend')?.textContent].join(' '));
+  });
+  const digits = (list) => list.length >= ${MIN_BOXES} && list.length <= ${MAX_BOXES} && list.every((field) => box(field) && (digit(field) || !field.value)) && list.some(digit);
+  return runs.flatMap((list) => {
+    const rows = rowsOf(list);
+    const split = rows.length > 1 && rows.every((row) => row.length >= ${MIN_BOXES});
+    if (list.some(secret) || labelled(list)) {
+      if (list.length <= ${MAX_NAMED}) return split ? rows : [list];
+      return rows.filter((row) => row.length <= ${MAX_NAMED} && row.length >= 3 && (row.some(secret) || labelled(row) || (rows.length <= 3 && digits(row))));
+    }
+    if (rows.length > 2 && rows.every((row) => row.length > 2)) return [];
+    return (split ? rows : [list]).filter(digits);
+  });
+};
+// One real field under drawn boxes: the elements near it that show its value one character each.
+const shownBoxes = (field) => {
+  const value = String(field.value || '');
+  if (!value || value.length > ${MAX_BOXES}) return [];
+  let around = field.parentElement;
+  for (let up = 0; around?.querySelectorAll && up < 3; up++, around = around.parentElement) {
+    const boxes = Array.from(around.querySelectorAll('*')).slice(0, 200).filter((item) => !item.children.length && !/^(?:input|textarea|select|option|script|style)$/i.test(item.tagName) && String(item.textContent || '').trim().length === 1);
+    if (boxes.length && boxes.map((item) => item.textContent.trim()).join('') === value) return boxes;
+  }
+  return [];
+};`;
+
+/**
+ * The places in `values` (what neighbouring one-character fields hold, '' for an empty one) that show `code` or a part of
+ * it. In a stretch no longer than a code: three characters in a row, or – `boxes`: the page says these are boxes of one
+ * kind – fewer (a code half typed). In a longer stretch (a puzzle's grid) only the whole code.
+ */
+export function spelledAt(values: readonly string[], code: string, boxes = false): number[] {
+  const out: number[] = [];
+  for (let from = 0; from < values.length;) {
+    if (values[from].length > 1) { from++; continue; }
+    let to = from;
+    while (to < values.length && values[to].length <= 1) to++;
+    const least = to - from > MAX_NAMED ? code.length : boxes ? 1 : 3;
+    for (let start = from; start < to;) {
+      let end = start;
+      let text = '';
+      while (end < to && values[end] && code.includes(text + values[end])) text += values[end++];
+      if (text && text.length >= least) for (let i = start; i < end; i++) out.push(i);
+      start = text.length >= least ? Math.max(end, start + 1) : start + 1;
+    }
+    from = to;
+  }
+  return out;
+}
+
+/**
+ * Whether a run of boxes nothing on the page names holds one of the `known` codes. `sure`: each takes one character only,
+ * so any part counts; other narrow fields may be quantities, there the run has to hold nothing but a part of the code.
+ */
+export const holdsCode = (boxes: readonly string[], sure: boolean, known: readonly string[]): boolean => known.some((code) => spelledAt(boxes, code, sure).length > 0
+  || (boxes.length >= MIN_BOXES && boxes.some(Boolean) && code.includes(boxes.join(''))));
+
+/** Every place where `group` (one code's boxes) stands in `values`; [] when the page shows them otherwise. */
+export function groupAt(values: readonly string[], group: readonly string[]): number[] {
+  const out: number[] = [];
+  for (let from = 0; from + group.length <= values.length; from++) {
+    if (group.every((value, i) => values[from + i] === value)) group.forEach((_value, i) => out.push(from + i));
+  }
+  return out;
+}
+
+/** A known value that can stand one character per box: short, and in one piece. */
+export const isBoxCode = (value: string): boolean => /^[\p{L}\p{N}]{4,12}$/u.test(value);
+
+/**
+ * One element of an outline that shows a single character: a browser snapshot (`- textbox "Digit 2" [ref=e5]: "8"`,
+ * `- text: "8"`), the Windows tree (`- edit "Digit 2" [ref=e5] = "8" @10,20`, `- text "8" [ref=e6]`) or a phone's
+ * (`- EditText "8" #digit_2 (tap)`), in a change list too. The dash and a role are asked for: a plain list of numbers,
+ * a file's lines or a log are never read as boxes.
+ */
+const BOX_LINE = /^(\s*(?:[-+−]\s+)+'?[A-Za-z][\w.]*(?:\s+"(?:[^"\\]|\\.){2,}")?(?:\s+(?:\[[^\]\n]*\]|#\S+))*'?(?:\s*:|\s+=)?\s*)("?)([\p{L}\p{N}])\2(?=\s*$|\s+[[#(@])/u;
+
+const FIELD_ROLE = /^\s*(?:[-+−]\s+)+'?(?:textbox|searchbox|spinbutton|edit|\w*EditText)\b/;
+/** 1234, 987654 or 0000: what a pager, a calendar or a rating shows as well. */
+const counts = (code: string): boolean => [1, -1, 0].some((step) => [...code].every((char, i) => !i || char.charCodeAt(0) - code.charCodeAt(i - 1) === step));
+
+/**
+ * `text` with every code of `codes` masked that an outline shows one character per line, whole and in order. Lines that show
+ * no single character may stand between (a wrapper, a label). A longer run than a code has boxes is a grid and stays.
+ * Outside text fields the same shape is often a pager or a calendar, so there only a code of six or more that does not
+ * just count up or down is masked.
+ */
+export function maskSpread(text: string, codes: Iterable<string>, mark: string): string {
+  const wanted = [...codes];
+  if (!wanted.length || !text.includes('\n')) return text;
+  const lines = text.split('\n');
+  const boxes: Array<{ line: number; head: string; quote: string; char: string; field: boolean }> = [];
+  for (const [line, shown] of lines.entries()) {
+    const found = shown.length <= 600 ? BOX_LINE.exec(shown) : null;
+    if (found) boxes.push({ line, head: found[1], quote: found[2], char: found[3], field: FIELD_ROLE.test(found[1]) });
+  }
+  let hit = false;
+  for (let from = 0; from < boxes.length;) {
+    let to = from + 1;
+    while (to < boxes.length && boxes[to].line - boxes[to - 1].line <= 4) to++;
+    const run = boxes.slice(from, to);
+    from = to;
+    if (run.length < MIN_BOXES || run.length > 2 * MAX_NAMED) continue;
+    const spelled = run.map((box) => box.char).join('');
+    for (const code of wanted) {
+      for (let at = spelled.indexOf(code); at >= 0; at = spelled.indexOf(code, at + code.length)) {
+        const shown = run.slice(at, at + code.length);
+        if (!shown.every((box) => box.field) && (code.length < 6 || counts(code))) continue;
+        for (const box of shown) {
+          lines[box.line] = `${box.head}${box.quote}${mark}${box.quote}${lines[box.line].slice(box.head.length + 2 * box.quote.length + box.char.length)}`;
+          hit = true;
+        }
+      }
+    }
+  }
+  return hit ? lines.join('\n') : text;
+}
