@@ -214,11 +214,19 @@ test('a page that leaves on the last digit: the code is known from the fields be
   assert.equal(leak(snapshot), undefined);
   assert.ok(snapshot.includes('was accepted') && snapshot.includes(TEXT));
   // gone before the step's own look: what the observer told while the fields still stood is all there is
-  const quick = await open(PAGES.six);
-  quick.fields()[5]!.onInput = () => { quick.page.doc = new Doc(h('body', {}, h('p', {}, TEXT), h('p', {}, `Your code ${CODE} was accepted.`))); };
-  const acted = await quick.byHand(CODE);
-  assert.ok(acted.snapshot.includes('was accepted'));
-  assert.equal(leak(acted.snapshot), undefined);
+  const next = () => new Doc(h('body', {}, h('p', {}, TEXT), h('p', {}, `Your code ${CODE} was accepted.`)));
+  for (const name of ['six', 'shadow'] as const) {
+    const quick = await open(PAGES[name]);
+    quick.fields()[5]!.onInput = () => { quick.page.doc = next(); };
+    const acted = await quick.byHand(CODE);
+    assert.ok(acted.snapshot.includes('was accepted'), name);
+    assert.equal(leak(acted.snapshot), undefined, name);
+    // filled in without a key and sent off at once
+    const sent = await open(PAGES[name]);
+    filled(sent.page.doc, CODE).fire('submit');
+    sent.page.doc = next();
+    assert.equal(leak((await sent.browser.snapshot(AG)).snapshot), undefined, `${name}, sent off`);
+  }
 });
 
 test('fields that only look alike stay: a quantity each, one letter each of a name, a rating', async () => {
