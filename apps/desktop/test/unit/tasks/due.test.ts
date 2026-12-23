@@ -200,6 +200,15 @@ test('the next time is one of this PC\'s own work: an agent\'s task counts where
     b.h.org.add(here); // she moved to dev_b
     b.h.bus.emit('agent.upserted', here);
     assert.equal(told.get('dev_b'), t0 + H, 'with her come her times');
+    const there = agent('ag_ida', 'Ida', { deviceId: 'dev_a' });
+    b.h.org.add(there);
+    b.h.bus.emit('agent.upserted', there);
+    assert.equal(told.get('dev_b'), t0 + 2 * H, 'back on dev_a she takes them with her');
+    // dev_a goes to another person through the lists: its row changes in a listener of the same event, here one that comes last
+    b.h.bus.on('numbers.changed', () => b.h.db.run("UPDATE devices SET allow = json_set(allow, '$.joinedAs', 'colleague') WHERE id = 'dev_a'"));
+    b.h.bus.emit('numbers.changed', { list: 'devices', n: 1 });
+    await settle();
+    assert.equal(told.get('dev_b'), t0 + H, 'no PC of this person any more: her home is here');
   } finally { for (const clock of clocks) await clock.stop(); }
 });
 

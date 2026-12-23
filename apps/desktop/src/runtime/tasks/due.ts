@@ -65,6 +65,7 @@ export class TaskTimes implements ClockSource {
       if (task.at > this.s.clock.now()) clock.arm(); else queueMicrotask(() => clock.tick());
     });
     for (const moved of ['agent.upserted', 'device.upserted'] as const) this.s.bus.on(moved, () => clock.arm()); // its times come and go with an agent
+    this.s.bus.on('numbers.changed', () => queueMicrotask(() => clock.arm())); // a PC's user in the lists: its row is settled by another listener (devices/sync/service.ts)
     this.s.bus.on('calendar.upserted', (event) => {
       if (event.kind !== 'event') return;
       if (event.startAt - SOON_MS > this.s.clock.now()) clock.arm(); else queueMicrotask(() => clock.tick());
