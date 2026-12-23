@@ -29,6 +29,7 @@ import { analyserMeter, canStartMedia, startMedia, stopMedia, type LegAudio, typ
 import { VoiceSight } from './voice-sight.ts';
 import { heardSamples, setCallMuted } from './mute.ts';
 import { phoneSound } from './phone-sound.ts';
+import { browserTurnFeed, feedTurns } from './turn-feed.ts';
 import { openVoiceOut, type VoiceOut } from './voice-out.ts';
 import { callOutput } from './call-volume.ts';
 
@@ -296,6 +297,7 @@ export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
     meter: (stream) => analyserMeter(output, stream),
     sight: (id) => new VoiceSight(id, rpc.call),
     phone: phoneSound,
+    turns: (callId) => feedTurns(callId, browserTurnFeed(rpc.call)),
     calls: () => liveCalls.peek(),
     watchCalls: (fn) => effect(() => { void liveCalls.value; fn(); }),
     now: () => performance.now(),

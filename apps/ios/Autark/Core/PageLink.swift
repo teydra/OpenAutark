@@ -318,6 +318,9 @@ public final class PageLink {
         now?.frame(frame)
     }
 
+    /// One frame to the page's device that wants no answer (this phone's device mark).
+    public func tell(_ frame: JSONObject) { send(channels(), frame) }
+
     private func send(_ channel: PeerChannel?, _ frame: JSONObject, listsTrace: String? = nil) {
         guard let channel = channel else {
             #if AUTARK_SIM_E2E && (targetEnvironment(simulator) || os(Linux))

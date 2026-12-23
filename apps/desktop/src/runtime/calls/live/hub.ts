@@ -306,30 +306,30 @@ export class CallLive implements CallLiveHub {
 
   // ------------------------------------------------------------------ lines (voice-events.ts feeds them)
 
-  /** A final line of the call: the log and the caption – a system line is for the agents, not for the caption. */
-  addLine(entry: LiveEntry, line: Omit<LoggedLine, 'seq'>): LoggedLine {
+  /** A final line of the call: the log and the caption (`shown`: as in heardPartial) – a system line is for the agents, not for the caption. */
+  addLine(entry: LiveEntry, line: Omit<LoggedLine, 'seq'>, shown = line.text): LoggedLine {
     const logged: LoggedLine = { ...line, seq: entry.nextSeq++ };
     entry.lines.push(logged);
     if (entry.lines.length > LINES_KEPT) entry.lines.splice(0, entry.lines.length - LINES_KEPT);
-    if (line.who !== 'system') this.caption(entry, { at: line.at, from: captionFrom(line), name: line.name, text: line.who === 'agent' || line.who === 'voice' ? speakable(line.text) : line.text, ...(line.source ? { source: line.source } : {}) }); // what is said reads as said, without Markdown
+    if (line.who !== 'system') this.caption(entry, { at: line.at, from: captionFrom(line), name: line.name, text: line.who === 'agent' || line.who === 'voice' ? speakable(line.text) : shown, ...(line.source ? { source: line.source } : {}) }); // what is said reads as said, without Markdown
     if (line.who === 'voice' && entry.state.voice) entry.state = { ...entry.state, voice: { ...entry.state.voice, wordsSpoken: entry.state.voice.wordsSpoken + (line.words ?? 0) } };
     this.touch(entry);
     return logged;
   }
 
-  /** A partial transcript: the caption's live line and – the person's own – the floor's rule 0. */
-  heardPartial(entry: LiveEntry, text: string, source: AudioSource): void {
+  /** A partial transcript: the caption's live line (`shown`: what of it stands in no chat line yet) and – the person's own – the floor's rule 0. */
+  heardPartial(entry: LiveEntry, text: string, source: AudioSource, shown = text): void {
     if (entry.state.floor && personSource(source)) this.floor?.input(entry, { t: 'person', phase: 'start', at: this.nowMs() });
     const from = source === 'person-mic' || source === 'person' ? 'person' : source;
-    this.caption(entry, { at: this.nowMs(), from, name: from === 'person' ? this.person() : source, text, partial: true, source });
+    this.caption(entry, { at: this.nowMs(), from, name: from === 'person' ? this.person() : source, text: shown, partial: true, source });
     this.touch(entry);
   }
 
-  /** A final transcript of the person (or of a caller or app leg). `other`: another person of a Team-Call. */
-  heard(entry: LiveEntry, text: string, source: AudioSource, other?: string): void {
+  /** A final transcript of the person (or of a caller or app leg). `other`: another person of a Team-Call. `shown`: as in heardPartial. */
+  heard(entry: LiveEntry, text: string, source: AudioSource, other?: string, shown = text): void {
     const own = !other && personSource(source);
     const who: CallDeltaLine['who'] = other || own ? 'person' : source.startsWith('caller:') ? 'caller' : 'app';
-    const line = this.addLine(entry, { at: this.nowMs(), who, name: other ?? (own ? this.person() : source.slice(source.indexOf(':') + 1)), text, ...(other ? {} : { source }) });
+    const line = this.addLine(entry, { at: this.nowMs(), who, name: other ?? (own ? this.person() : source.slice(source.indexOf(':') + 1)), text, ...(other ? {} : { source }) }, shown);
     if (own && entry.state.floor) this.floor?.input(entry, { t: 'person', phase: 'final', at: line.at }); // before the gate names anyone
     for (const listener of this.utterances) { try { listener(entry.state.callId, text, source); } catch { /* a listener's own failure */ } }
     this.parts?.utterance(entry);
@@ -383,7 +383,7 @@ export class CallLive implements CallLiveHub {
 
   private caption(entry: LiveEntry, line: CallCaptionLine): void {
     const kept = entry.state.caption.filter((item) => !(item.partial && item.from === line.from));
-    entry.state = { ...entry.state, caption: [...kept, line].slice(-CALL_CAPTION_LINES) };
+    entry.state = { ...entry.state, caption: [...kept, ...(line.text ? [line] : [])].slice(-CALL_CAPTION_LINES) };
   }
 
   private require(callId: string): LiveEntry {

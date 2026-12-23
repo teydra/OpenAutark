@@ -11,6 +11,8 @@
 // answer also names, in `left`, the leaves this PC still carries to that phone for companies that are gone from here
 // (company/parcels.ts): a phone whose companies share one device key has no link of its own for them. {t:'carriedHeard',
 // user, at, by} says that it has one.
+// {t:'mark', mark} (22.12.2026): a linked phone says which device it is, once on each channel (shared/company/about.ts); an
+// older app does not, and an older PC does not listen.
 // {t:'left', left} (21.12.2026): a leave kept here names this phone (runtime/company/leave.ts) – its person left the company
 // on all their devices. Its live channel hears it, answers {t:'leftHeard'} and ends (tellLeft); a named phone that links
 // later is let through the handshake for this one frame, then refused (4003: an older phone app takes it as today's
@@ -25,7 +27,7 @@ import type { Logger } from '../../contracts.ts';
 import { REFUSED_CLOSE, acceptSecure, type SecureChannel, type SocketLike } from '../channel.ts';
 import { FRAMES_PROTOCOL, type Signer } from '../../../shared/link/index.ts';
 import { fingerprintOf, fromB64url } from '../keys.ts';
-import type { Leave } from '../../../shared/company/index.ts';
+import { isMark, type Leave } from '../../../shared/company/index.ts';
 import type { DeviceRecord } from '../repo.ts';
 import type { PhoneLinks } from '../phones/link.ts';
 import { PhoneTraffic, type PhoneCount, type PhonePath } from './phone-traffic.ts';
@@ -45,6 +47,8 @@ export interface PhoneBridgeDeps {
   enrol?(deviceId: string): Promise<unknown>;
   /** The grants of the account's other companies here that this phone lacks ({t:'companies', have}, remote/profile-phone.ts). */
   companies?(deviceId: string, have: unknown): Promise<unknown[]>;
+  /** The phone says its device mark ({t:'mark'}, devices/marks.ts). */
+  mark?(deviceId: string, mark: string): void;
   /** The leaves this PC still carries to the phone with this key (base64url), each with its company (company/parcels.ts parcelsFor). */
   carried?(key: string): Array<Leave & { company: string }>;
   /** That phone has the leave it names (parcels.ts phoneHeard). */
@@ -213,6 +217,10 @@ export class PhoneBridge {
     if (!channel.closed) {
       this.enrolOn(channel);
       this.companiesOn(channel);
+      channel.onMessage((value) => {
+        const said = value as { t?: unknown; mark?: unknown } | null;
+        if (said?.t === 'mark' && isMark(said.mark)) this.deps.mark?.(channel.peerId, said.mark);
+      });
       this.deps.links.add(channel, channel.peerId, path);
     }
     this.changed();

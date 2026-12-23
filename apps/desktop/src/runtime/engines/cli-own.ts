@@ -34,7 +34,7 @@ const GUARD_STALE_MS = 60_000;
 /** A retired folder, a staging folder or npm's leftover goes no sooner (every runtime has looked anew by then). */
 export const PRUNE_AFTER_MS = 60 * 60_000;
 const LOCK_FILE = '.lock';
-const STAGING = /^\.staging-[0-9a-f]{8}$/;
+export const STAGING = /^\.staging-[0-9a-f]{8}$/;
 /** A version or staging folder renamed aside for removal (removeDir): no lookup takes it, no process starts from it by name. */
 const OWN_TRASH = /^(\d{1,4}\.\d{1,4}\.\d{1,6}|\.staging-[0-9a-f]{8})\.trash-[0-9a-f]{8}$/;
 const TRASH_END = /\.trash-[0-9a-f]{8}$/;
@@ -84,6 +84,9 @@ function alive(pid: unknown): boolean {
   if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
 }
+
+/** The nonces of the locks this process holds right now (withLock's `alone`). */
+const holding = new Set<string>();
 
 /** Stale locks of a process id that lives, as this runtime first saw each: lock path → what it said and its time, when. */
 const staleSeen = new Map<string, { sign: string; at: number }>();
@@ -142,8 +145,9 @@ async function takeOver(lock: string, guard: string, aside: string, nonce: strin
  * while another runtime holds it. The lock names its holder (process id, a nonce of this call) and is touched every minute
  * while held; one untouched for LOCK_STALE_MS whose process is gone (or that stays unchanged LOCK_CONFIRM_MS longer) is
  * taken over (takeOver). Only the holder's own lock is removed at the end: one taken over meanwhile (the PC slept) stays.
+ * `alone`: no other runtime uses this folder (a phone's), so a lock this process does not hold was left by one that ended.
  */
-export async function withLock<T>(deps: Pick<OwnDeps, 'programs' | 'platform' | 'now'>, cli: string, work: () => Promise<T>): Promise<T | undefined> {
+export async function withLock<T>(deps: Pick<OwnDeps, 'programs' | 'platform' | 'now'> & { alone?: boolean }, cli: string, work: () => Promise<T>): Promise<T | undefined> {
   const { join } = pathOf(deps.platform);
   const folder = join(deps.programs, cli);
   await fsp.mkdir(folder, { recursive: true });
@@ -154,13 +158,15 @@ export async function withLock<T>(deps: Pick<OwnDeps, 'programs' | 'platform' | 
   let held = false;
   for (let attempt = 0; attempt < 3 && !held; attempt++) {
     try {
+      holding.add(nonce); // before anyone can read it in the lock
       await fsp.writeFile(lock, JSON.stringify({ pid: process.pid, at: new Date(deps.now()).toISOString(), nonce }), { flag: 'wx' });
       held = true;
     } catch (error) {
+      holding.delete(nonce);
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       const [text, stat] = await Promise.all([fsp.readFile(lock, 'utf8').catch(() => undefined), fsp.stat(lock).catch(() => undefined)]);
       if (!stat) continue; // released in between
-      if (text === undefined || !stale(lock, text, stat.mtimeMs, deps.now())) return undefined;
+      if (text === undefined || !(deps.alone ? !holding.has(String(lockBody(text).nonce)) : stale(lock, text, stat.mtimeMs, deps.now()))) return undefined;
       if (!(await takeOver(lock, join(folder, `${LOCK_FILE}.takeover`), aside, nonce, text, deps.now()))) return undefined;
     }
   }
@@ -173,6 +179,7 @@ export async function withLock<T>(deps: Pick<OwnDeps, 'programs' | 'platform' | 
     return await work();
   } finally {
     clearInterval(touch);
+    holding.delete(nonce);
     // Again when it cannot be moved: left behind, it names a live process and the CLI counts as busy for LOCK_STALE_MS and more.
     await soon(async () => {
       const text = await fsp.readFile(lock, 'utf8').catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? '' : undefined));
@@ -207,7 +214,22 @@ export type OwnInstall = { ok: true; exe: string } | { ok: false; why: 'version'
  * A version folder already there (another runtime was quicker) is taken as it is; one retired earlier (that version is npm's
  * latest again) is chosen again once its program still names it.
  */
-export async function installOwn(cli: OwnCli, version: string, npm: Executable, deps: OwnDeps): Promise<OwnInstall> {
+export function installOwn(cli: OwnCli, version: string, npm: Executable, deps: OwnDeps): Promise<OwnInstall> {
+  return placeOwn(cli, version, deps, async (staging) => {
+    await fsp.writeFile(pathOf(deps.platform).join(staging, 'package.json'), '{ "private": true }\n');
+    const route = npmCommand(npm, deps.platform, deps.env, ['install', `${OWN_PACKAGES[cli]}@${version}`, '--no-fund', '--no-audit', '--no-save', '--loglevel=error']);
+    const result = await runCli(deps.supervisor, { command: route.command, prefixArgs: [], path: route.command }, route.args, {
+      env: deps.env, cwd: staging, timeoutMs: deps.timeoutMs ?? INSTALL_MS, owner: `${cli}-update`, maxBytes: 64 * 1024,
+    }).catch(() => undefined);
+    return !result || result.timedOut || result.code !== 0 ? { ok: false, why: 'npm', result } : undefined;
+  });
+}
+
+/**
+ * The frame of every own install: `fill` puts the packages into the staging folder in npm's layout (ownPrograms) and answers
+ * only when it could not – npm above, the registry's packages themselves where there is no npm (accounts/phone-install.ts).
+ */
+export async function placeOwn(cli: OwnCli, version: string, deps: Omit<OwnDeps, 'running'>, fill: (staging: string) => Promise<OwnInstall | undefined>): Promise<OwnInstall> {
   if (!RELEASE.test(version)) return { ok: false, why: 'version' }; // it goes to npm through cmd.exe: only a plain release
   const { join, dirname } = pathOf(deps.platform);
   const folder = cliFolder(deps.programs, cli, deps.platform);
@@ -230,12 +252,8 @@ export async function installOwn(cli: OwnCli, version: string, npm: Executable, 
   const staging = join(folder, `.staging-${randomBytes(4).toString('hex')}`);
   try {
     await fsp.mkdir(staging, { recursive: true });
-    await fsp.writeFile(join(staging, 'package.json'), '{ "private": true }\n');
-    const route = npmCommand(npm, deps.platform, deps.env, ['install', `${OWN_PACKAGES[cli]}@${version}`, '--no-fund', '--no-audit', '--no-save', '--loglevel=error']);
-    const result = await runCli(deps.supervisor, { command: route.command, prefixArgs: [], path: route.command }, route.args, {
-      env: deps.env, cwd: staging, timeoutMs: deps.timeoutMs ?? INSTALL_MS, owner, maxBytes: 64 * 1024,
-    }).catch(() => undefined);
-    if (!result || result.timedOut || result.code !== 0) return { ok: false, why: 'npm', result };
+    const failed = await fill(staging);
+    if (failed) return failed;
     const exe = await ready(staging);
     if (!exe || !(await whole(exe))) return { ok: false, why: 'program' };
     if (await versionOf(deps.supervisor, program(exe), owner, deps.env, staging) !== version) return { ok: false, why: 'program' };

@@ -72,9 +72,9 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   const direct = { id: directResult.id ?? directResult.conversationId };
   const group = await rpc.call('chats.create', { title: 'Leadership', agentIds: [ava.id, ben.id] });
   const allChats = await rpc.call('chats.list', { includeHidden: true });
-  const defaultRoom = allChats.find((chat) => chat.settings.defaultRoom);
-  assert.ok(defaultRoom, 'runtime creates the default room');
-  assert.ok(!(await rpc.call('chats.list')).some((chat) => chat.id === defaultRoom.id), 'default room is not in the chat list');
+  assert.equal(allChats.some((chat) => chat.settings.room), false, 'no meeting comes by itself: only a company\'s setup makes one (company-room-window.test.mjs)');
+  const lounge = await rpc.call('chats.create', { title: 'Lounge', agentIds: [], room: true });
+  assert.ok(!(await rpc.call('chats.list')).some((chat) => chat.id === lounge.id), 'an empty meeting is not in the chat list');
 
   const go = async (hash, selector) => {
     await page.evaluate((to) => { location.hash = to; }, hash);
@@ -173,8 +173,8 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   const entry = (chat) => page.locator(`.calls-page .calls-section:not([aria-label="Meetings"]) .calls-entry[data-chat="${chat.id}"]`).first();
   const rooms = page.locator('.calls-section[aria-label="Meetings"]');
   assert.equal(await page.locator('.calls-section').first().getAttribute('aria-label'), 'Meetings', 'meetings appear first');
-  assert.equal(await rooms.locator('.meeting-card').first().getAttribute('data-chat'), defaultRoom.id, 'default room is first');
-  await rooms.locator(`.meeting-card[data-chat="${defaultRoom.id}"] .calls-pill.join`).waitFor();
+  assert.equal(await rooms.locator('.meeting-card').first().getAttribute('data-chat'), lounge.id, 'the one meeting');
+  await rooms.locator(`.meeting-card[data-chat="${lounge.id}"] .calls-pill.join`).waitFor();
   if (new Date().getHours() >= 4) assert.deepEqual((await page.locator('.calls-section:not([aria-label="Meetings"]) .calls-day').allTextContents()).slice(0, 2), ['Today', 'Yesterday'], 'day sections, newest first'); // the demo's calls lie 25 min, 3 h and 26 h back
   assert.equal(await entry(group).getAttribute('class').then((name) => name.includes('bar')), true, 'a group is a bar');
   assert.match(await entry(group).locator('.calls-name').textContent(), /Leadership · 2/);

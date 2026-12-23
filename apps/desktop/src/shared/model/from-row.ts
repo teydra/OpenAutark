@@ -70,6 +70,12 @@ export function toMessage(row: Row): Message {
   return message;
 }
 
+/** A chat's stored settings; apps up to 0.3.76-beta.2 marked the company's first meeting `defaultRoom`: everyone is in it. */
+function chatSettings(value: unknown): ConversationSettings {
+  const { defaultRoom, ...settings } = json<ConversationSettings & { defaultRoom?: boolean }>(value, {});
+  return defaultRoom && settings.everyone === undefined ? { ...settings, everyone: true } : settings;
+}
+
 export function toConversation(row: Row): Conversation {
   return {
     id: String(row.id),
@@ -78,7 +84,7 @@ export function toConversation(row: Row): Conversation {
     spaceId: opt<string>(row.space_id),
     createdBy: String(row.created_by),
     pinned: bool(row.pinned),
-    settings: json<ConversationSettings>(row.settings, {}),
+    settings: chatSettings(row.settings),
     lastMessageAt: optNumber(row.last_message_at),
     lastSeq: Number(row.last_seq ?? 0),
     createdAt: Number(row.created_at),

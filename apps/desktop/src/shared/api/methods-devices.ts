@@ -63,6 +63,8 @@ declare module '../api/methods.ts' {
     'computer.preview': { params: { deviceId?: string; display?: number }; result: { dataUrl: string; width: number; height: number; at: number } };
     /** What agents do on this PC right now and whether the person stopped computer use. */
     'computer.activity': { params: void; result: ComputerActivityState };
+    /** Whether the mouse or key input this PC got at `at` (epoch ms) was an agent's, of any company here (computer/injected.ts). */
+    'computer.agentInput': { params: { at: number }; result: { agent: boolean } };
     /** The person's Stop: agents' computer calls here end and new ones are refused until Resume. */
     'computer.stop': { params: void; result: ComputerActivityState };
     /** The person's Resume. */

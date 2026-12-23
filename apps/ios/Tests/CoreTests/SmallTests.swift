@@ -292,6 +292,13 @@ final class CompaniesTests: XCTestCase {
         XCTAssertEqual(c.ports, [47921, 47922])
     }
 
+    func testAPairingWithoutACompanyKeyNamesNone() {
+        let c = Companies(store: MemoryStore())
+        XCTAssertEqual(c.keys, [])
+        c.add(paired("a"))
+        XCTAssertEqual(c.keys, [], "a pairing from before companies had keys names none")
+    }
+
     func testPairingAgainWithAKnownPcReplacesThatCompanysKeys() {
         let c = Companies(store: MemoryStore())
         c.add(paired("a"))
@@ -315,6 +322,7 @@ final class CompaniesTests: XCTestCase {
         let c = Companies(store: store)
         c.add(paired("a", company: member))
         XCTAssertEqual(c.currentPaired?.company, member, "the certificate, row, company and key come back")
+        XCTAssertEqual(c.keys, [member.companyPub], "a pairing names the companies held")
         XCTAssertFalse(store.get("list")!.contains("\"pkcs8\""), "the key is kept as companyKey beside the seed, not in the company's JSON")
         let list = try Json.parse(c.listJson(pcName: nil)) as! [Any]
         XCTAssertEqual(Json.str(list[0] as! JSONObject, "name"), "Teydra Lab", "without a card: the company's own name")

@@ -17,6 +17,7 @@ import { quiet } from '../call-row.ts';
 import { CallLive, type CallSource } from './hub.ts';
 import { briefed } from './roster.ts';
 import { readShown, sight, watchShown } from './shown.ts';
+import { followMicTurns } from './mic-turns.ts';
 import { followParticipants } from './speakers.ts';
 import { briefText, voiceBrief } from './voice-context.ts';
 import { createChatOpener, type ChatOpener } from '../../decision/engine-runner.ts';
@@ -76,11 +77,12 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
   const unshown = watchShown(services, hub, log);
   const eyes = sight(services, hub, log, timers);
   const unpeople = followParticipants(hub); // the voices hear who is in (the transcript's names, speakers.ts)
+  const unturns = followMicTurns(hub);
   return {
     hub, bridge, digest,
     shown: (callId) => readShown(services, hub, log, callId),
     see: eyes.see,
-    stop: () => { untap(); unshown(); eyes.stop(); unpeople(); digest.stop(); bridge.stop(); hub.stop(); },
+    stop: () => { untap(); unshown(); eyes.stop(); unpeople(); unturns(); digest.stop(); bridge.stop(); hub.stop(); },
   };
 }
 

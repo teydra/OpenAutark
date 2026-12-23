@@ -4,7 +4,7 @@
 // Owns: these types. Never: logic.
 
 import type { JoinKind, NewPerson, RemoteIncoming } from '../../shared/model/remote.ts';
-import type { Cert } from '../../shared/company/index.ts';
+import type { About, Cert } from '../../shared/company/index.ts';
 import type { Redeemed, Refusal } from './invites.ts';
 import type { JoinerInfo, Reply } from '../devices/pair-proof.ts';
 import type { Key } from '../../shared/link/index.ts';
@@ -13,7 +13,7 @@ import type { Key } from '../../shared/link/index.ts';
 export type Stage = 'committed' | 'proving' | 'shown' | 'accepted' | 'declined' | 'expired' | 'cancelled';
 
 /** Accept's options (remote.decide). The company side only accepts or declines: the joining side names its person. */
-export type AccountLink = (info: JoinerInfo, wanted?: () => boolean) => Promise<unknown[]>;
+export type AccountLink = (info: JoinerInfo, wanted?: () => boolean, about?: About) => Promise<unknown[]>;
 export interface Naming {
   accountLink?: AccountLink;
   /** The Accept covers the person's account on this PC, except these companies (profile-phone.ts keepScope). */
@@ -31,9 +31,10 @@ export interface Meaning { kind: JoinKind; user?: number }
 /**
  * What `link` gets: the new device, what the code meant and the person's answer. `room`: the longest sealed grant the
  * device takes (absent: GRANT_MAX) – `link` refuses a longer one before it stores anything. `wanted`: false once the
- * request ended (cancelled, expired) – asked after every wait, right before something is stored.
+ * request ended (cancelled, expired) – asked after every wait, right before something is stored. `about`: what a phone
+ * says about itself (the companies it holds, its device mark); absent from an app before 22.12.2026.
  */
-export interface Accepted { room?: number; wanted?: () => boolean; accountLink?: AccountLink; alone?: boolean; except?: string[]; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean }
+export interface Accepted { room?: number; wanted?: () => boolean; accountLink?: AccountLink; alone?: boolean; except?: string[]; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean; about?: About }
 
 /** One request in memory on the accepting side (requests.ts). */
 export interface PairRequest {
@@ -49,6 +50,8 @@ export interface PairRequest {
   collected?: Set<number>;
   /** A My ID join that may cover this person's account here: a phone's `accountPhone`, a PC's `account` (profile-phone.ts, profile-pc.ts). */
   account?: boolean;
+  /** What the phone's wait said about itself (requests.ts onWait); empty when it did not open. */
+  about?: About;
   proposedName?: string;
   /** The joining phone made a new account: it never joins as someone who is here. */
   newAccount?: boolean;

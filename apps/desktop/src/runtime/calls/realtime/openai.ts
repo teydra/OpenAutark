@@ -20,7 +20,7 @@
 // provider error body (only its code/type), keeps audio, or retries a failed session by itself.
 
 import { VOICE_DEFAULTS } from '../../../shared/model/models-uses.ts';
-import { cleanSpeakerName, parseSpeakerAnswer } from '../../../shared/voice/speaker.ts';
+import { cleanSpeakerName, parseSpeakerAnswer, speakerRule } from '../../../shared/voice/speaker.ts';
 import { openSocketSession, SocketAdapter } from './open-socket.ts';
 import type { SocketFactory, VoiceEngine, VoiceEngineConfig, VoiceEngineEvents, VoiceEngineSession, VoiceFunction } from './engine.ts';
 
@@ -358,7 +358,7 @@ export function speakerAsk(heard: string, labels: readonly string[], participant
     'I answer in text only; nobody hears this answer and it joins no conversation.',
     `Task: who said the last of the turns given – the one heard as: "${heard.replace(/\s+/g, ' ').slice(0, 500)}".`,
     'I tell the voices apart by how they sound; the earlier turns say whose they were. The same voice keeps its label.',
-    'I use a person\'s name only when I know it is theirs: they said it, someone addressed them by it, or they are the only person in the call. Otherwise the voice is "Speaker 1", "Speaker 2" … – a new number only for a voice not heard before.',
+    speakerRule(true),
     labels.length ? `Labels so far: ${labels.join(', ')}.` : 'No labels so far: the first voice is "Speaker 1" unless its name is known.',
     participants?.trim() ? participants.trim().slice(0, 1_500) : '',
     'When a voice labelled "Speaker N" turns out to have a name, I answer {"speaker":"Name","was":"Speaker N"}; otherwise {"speaker":"Label"}. JSON only, nothing else.',

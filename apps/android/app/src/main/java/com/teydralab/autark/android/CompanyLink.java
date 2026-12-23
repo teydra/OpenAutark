@@ -16,8 +16,10 @@ package com.teydralab.autark.android;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import com.teydralab.autark.android.pair.DeviceMark;
 import com.teydralab.autark.android.phoneuse.UseLink;
 import com.teydralab.autark.android.relay.Crypto;
+import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.NetworkWake;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import com.teydralab.autark.android.relay.UiFiles;
@@ -104,7 +106,12 @@ final class CompanyLink {
             @Override public void log(String line) { android.util.Log.i("AutarkRelay", line); } // F25 p14: why and when a link or channel ended
         };
         PhoneConnection connection = new PhoneConnection(paired, status); // a stored or seen address directly, else the tunnel
-        connection.onLinked(() -> { events.linked(); LeaveLook.look(app, events); });
+        String mark = DeviceMark.of(app);
+        connection.onLinked(() -> {
+            if (mark != null) connection.pageLink().tell(Json.map("t", "mark", "mark", mark)); // the PC knows this device again after a reinstall; an older one does not listen
+            events.linked();
+            LeaveLook.look(app, events);
+        });
         connection.onEnrolled(next -> events.enrolled(company, next));
         connection.onCompanies(events::companies);
         connection.onLeft(heard -> events.left(app, company, heard));

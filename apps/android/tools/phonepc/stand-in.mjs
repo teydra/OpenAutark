@@ -1,12 +1,14 @@
-// What the phone proofs share (turn.mjs, join.mjs): a stand-in for the model that answers from here, starting the real headless
+// What the phone proofs share (turn.mjs, join.mjs, plans.mjs): a stand-in for the model that answers from here, starting the real headless
 // runtime, and calling its methods.
-// Owns: the stand-in (OpenAI Chat Completions, streamed) that walks a list of tool calls named in the person's line and closes the
-// app's own tasks, its book of every turn and what each step gave, the runtime's start and its last error lines.
+// Owns: the stand-in (how it is asked and answers: dialects.mjs) that walks a list of tool calls named in the person's line and closes the
+// app's own tasks, its book of every turn and what each step gave, the runtime's start and its last error lines,
+// and what a process and those under it hold in memory.
 // Never: uses a key or a real model, prints the runtime's token, or takes an older line of a chat for the one a turn is about.
 
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import http from 'node:http';
 import path from 'node:path';
+import { dialectOf } from './dialects.mjs';
 
 export const MODEL = 'stand-in-1';
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -30,56 +32,65 @@ function subject(text) {
 const closing = (id) => [{ tool: /tasks.?.?save$/, args: { id, status: 'dropped', result: 'This stand-in for a model can draw no portrait.' }, gives: new RegExp(id.replaceAll('.', '\\.')) }];
 
 /**
- * /v1/models and /v1/chat/completions. The person's line carries what the turn is about as marks (`CHAT=… WORKDIR=…`): with them the
- * stand-in makes the calls of `plan(marks)` one after another, each step seeing the results so far, and then says DONE into the
- * chat, or FAILED when a step did not give what it `gives`. A request without marks or without tools (a title, a weighing) gets one word.
+ * /v1/models and what a model is asked through (dialects.mjs). The person's line carries what the turn is about as marks
+ * (`CHAT=… WORKDIR=…`): with them the stand-in makes the calls of `plan(marks, tools)` one after another, each step seeing the results
+ * so far, and then says DONE into the chat, or FAILED when a step did not give what it `gives`. A step's `args` may depend on the
+ * tool that was found for it. A request without marks or without tools (a title, a weighing) gets one word.
  * `seen.turns` is its book: one entry for every turn that began, with what it is about, its results and whether each was right.
  */
 export function standIn({ plan, log, host = '127.0.0.1' }) {
-  const seen = { requests: 0, turns: [] };
-  const words = (content) => (typeof content === 'string' ? content : JSON.stringify(content));
+  const seen = { requests: 0, turns: [], tools: {} }; // tools: the names offered to the turn about it
   const server = http.createServer((req, res) => {
-    if (req.method === 'GET') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ object: 'list', data: [{ id: MODEL, object: 'model' }] })); return; }
+    const plain = (value) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
     const chunks = [];
     req.on('data', (chunk) => chunks.push(chunk));
     req.on('end', () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const dialect = dialectOf(req.url);
+      if (req.method === 'GET' || req.method === 'HEAD') { plain({ object: 'list', data: [{ id: MODEL, object: 'model' }] }); return; }
+      if (!dialect) { plain(req.url.includes('count_tokens') ? { input_tokens: 100 } : {}); return; }
+      let body;
+      try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { log(`a request to ${req.url} that is no JSON (${req.headers['content-encoding'] ?? 'plain'})`); res.writeHead(400).end(); return; }
       seen.requests += 1;
-      const tools = (body.tools ?? []).map((tool) => tool.function?.name ?? '');
-      const last = body.messages.findLastIndex((message) => message.role === 'user');
-      const about = tools.length ? subject(words(body.messages[last]?.content ?? '')) : undefined;
-      const results = body.messages.slice(last + 1).filter((message) => message.role === 'tool').map((message) => words(message.content));
-      const steps = !about ? [] : about.task ? closing(about.task) : plan(about);
+      const { tools, text, results } = dialect.read(body, (words) => subject(words) !== undefined);
+      const about = tools.length ? subject(text) : undefined;
+      const steps = !about ? [] : about.task ? closing(about.task) : plan(about, tools);
       const step = steps[results.length];
-      const name = step && tools.find((tool) => step.tool.test(tool));
+      const tool = step && tools.find((one) => step.tool.test(one.name));
+      const args = tool && (typeof step.args === 'function' ? step.args(tool) : step.args);
       const wrong = results.flatMap((result, at) => (steps[at] && !steps[at].gives.test(result) ? [at + 1] : []));
       if (about) {
         const key = about.task ? `task ${about.task}` : about.tag ?? about.dir;
-        if (!results.length) { seen.turns.push({ about: key }); log(`TURN ${seen.turns.filter((turn) => turn.about === key).length} about ${key} begins`); }
+        if (!results.length) { seen.turns.push({ about: key }); seen.tools[key] = tools.map((one) => one.name); log(`TURN ${seen.turns.filter((turn) => turn.about === key).length} about ${key} begins`); }
         Object.assign(seen.turns.findLast((turn) => turn.about === key) ?? {}, { results, wrong, ended: !step });
         if (results.length) log(`  step ${results.length} of ${key} gave${wrong.includes(results.length) ? ' something else than it should' : ''}: ${clip(results.at(-1), 500)}`);
       }
-      log(`model request ${seen.requests}: ${tools.length} tools, ${results.length} results -> ${name ? `${name} ${clip(JSON.stringify(step.args), 260)}` : step ? 'no such tool' : `words (tools offered: ${tools.length ? 'yes' : 'no'})`}`);
-      let delta; let finish = 'stop';
-      if (step && name) {
-        delta = { role: 'assistant', content: null, tool_calls: [{ index: 0, id: `call_${results.length + 1}_${Date.now()}`, type: 'function', function: { name, arguments: JSON.stringify(step.args) } }] };
-        finish = 'tool_calls';
-      } else if (step) {
-        delta = { role: 'assistant', content: `STOPPED: no tool like ${step.tool} among ${tools.join(', ')}` };
-      } else {
-        delta = { role: 'assistant', content: about?.dir ? `<chat to="${about.chat}">${wrong.length ? `FAILED in step ${wrong.join(', ')} of` : 'DONE after'} ${results.length} tool calls. The last one gave: ${clip(results.at(-1) ?? '', 300)}</chat>` : 'ok' };
-      }
-      const base = { id: `chatcmpl-${seen.requests}`, object: 'chat.completion', created: Math.floor(Date.now() / 1000), model: MODEL };
-      const usage = { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 };
-      if (!body.stream) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ...base, choices: [{ index: 0, message: delta, finish_reason: finish }], usage })); return; }
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      const event = (value) => res.write(`data: ${JSON.stringify({ ...base, object: 'chat.completion.chunk', ...value })}\n\n`);
-      event({ choices: [{ index: 0, delta, finish_reason: null }] });
-      event({ choices: [{ index: 0, delta: {}, finish_reason: finish }], usage });
-      res.end('data: [DONE]\n\n');
+      log(`model request ${seen.requests}: ${tools.length} tools, ${results.length} results -> ${tool ? `${tool.name} ${clip(JSON.stringify(args), 260)}` : step ? 'no such tool' : `words (tools offered: ${tools.length ? 'yes' : 'no'})`}`);
+      const answer = tool ? { call: { tool, args } }
+        : step ? { text: `STOPPED: no tool like ${step.tool} among ${tools.map((one) => one.name).join(', ')}` }
+          : { text: about?.dir ? `<chat to="${about.chat}">${wrong.length ? `FAILED in step ${wrong.join(', ')} of` : 'DONE after'} ${results.length} tool calls. The last one gave: ${clip(results.at(-1) ?? '', 300)}</chat>` : 'ok' };
+      dialect.write(res, body, answer, `${seen.requests}_${Date.now()}`);
     });
   });
   return new Promise((resolve) => server.listen(0, host, () => resolve({ port: server.address().port, seen, close: () => { server.close(); server.closeAllConnections(); } })));
+}
+
+/** VmRSS of a process and everything under it, in MB, from /proc (Linux only; elsewhere empty). */
+export function memory(rootPid) {
+  if (process.platform !== 'linux') return undefined;
+  try {
+    const mine = under(rootPid);
+    return { processes: mine.length, rssMb: Math.round(mine.reduce((sum, one) => sum + one.kb, 0) / 1024) };
+  } catch (error) { return { error: String(error.message).split('\n')[0] }; }
+}
+
+/** A process and everything under it. */
+export function under(rootPid) {
+  const kb = (text) => (/m$/i.test(text) ? parseFloat(text) * 1024 : /g$/i.test(text) ? parseFloat(text) * 1048576 : Number(text)) || 0;
+  const rows = execFileSync('ps', ['-o', 'pid,ppid,rss,args'], { encoding: 'utf8' }).trim().split('\n').slice(1)
+    .map((line) => /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line)).filter(Boolean).map(([, pid, ppid, rss, args]) => ({ pid: Number(pid), ppid: Number(ppid), kb: kb(rss), args }));
+  const kids = new Set([rootPid]);
+  for (let grew = true; grew;) { grew = false; for (const { pid, ppid } of rows) if (kids.has(ppid) && !kids.has(pid)) { kids.add(pid); grew = true; } }
+  return rows.filter(({ pid }) => kids.has(pid));
 }
 
 /** The real headless runtime; `says` gets every JSON line it prints, anything else goes to its log. `ready` is its first one, or why there was none. */

@@ -68,6 +68,27 @@ final class CompanyVectorTests: XCTestCase {
         XCTAssertEqual(Proofs.role(kind: "personal", user: 2), Json.str(roles, "personal2"))
     }
 
+    func testWhatThePhoneSaysAboutItselfIsTheDesktops() throws {
+        let inputs = part("inputs"), about = part("about")
+        let marks = try XCTUnwrap(part("marks")["ios"] as? JSONObject)
+        XCTAssertEqual(AboutPhone.mark(of: Json.str(marks, "value")!), Json.str(marks, "mark"))
+        let key = hexBytes(Json.str(inputs, "sessionKey")!), t = hexBytes(Json.str(inputs, "transcript")!)
+        let plain = try Json.object(Json.str(about, "plain")!)
+        XCTAssertEqual(AboutPhone.seal(sessionKey: key, transcript: t, have: plain["have"] as? [String] ?? [], mark: Json.str(plain, "mark")), Json.str(about, "sealed"))
+        XCTAssertNil(AboutPhone.seal(sessionKey: key, transcript: t, have: [], mark: nil), "nothing to say, nothing sealed")
+    }
+
+    /// The mark's value is made once and stays in the store; a store that does not keep it gives no mark.
+    func testTheMarkStaysTheSameInOneStore() {
+        final class Forgetful: StringStore { func get(_ key: String) -> String? { nil }; func put(_ key: String, _ value: String?) {} }
+        let store = MemoryStore()
+        let mark = AboutPhone.mark(store: store)
+        XCTAssertEqual(mark?.count, 43)
+        XCTAssertEqual(AboutPhone.mark(store: store), mark)
+        XCTAssertNotEqual(AboutPhone.mark(store: MemoryStore()), mark, "another iPhone has another")
+        XCTAssertNil(AboutPhone.mark(store: Forgetful()))
+    }
+
     func testWhatAGrantGivesThePhone() throws {
         let keys = part("keys"), inputs = part("inputs")
         let plain = try Json.object(Json.str(part("grant"), "plain")!)
