@@ -130,7 +130,9 @@ it, until one of them holds the words. Where a television talks before the name,
 0.15 s after the name, while the person still speaks. When the first four seconds are complete they go first, and a cut that is
 left comes behind them, only if their text does not hold the words. A cut without a voice in it goes nowhere, nor does any after
 the take was dropped. The person's own plan hears them from the phone, with a login it already holds, else the PC with whatever
-hears there, both together within two seconds (`NameHearer`); the PC's small model, which nobody chose, does not count.
+hears there, both together within two seconds (`NameHearer`); the PC's small model, which nobody chose, does not count. A PC
+that hears by itself puts its model away after five minutes without use, and the first cut after that comes back too late. It is
+asked once more behind the first four seconds, when the model is there.
 
 Beside it one rule for texts: what begins with "you" is never the name by its sound, and "your" only very near it (`SOUND_YOUR`).
 "You talk" sounds almost like the name, and on the sound that chose the rule 33 texts of wrong reactions that got through began so,
