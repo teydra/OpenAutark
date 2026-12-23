@@ -4,7 +4,7 @@
 // "Allow once" – HeldStep.tsx –, composer) and the optional details panel –
 // content below the header row, so opening either moves no header cell. Shows the lines this device holds at once
 // (lib/store.ts – in a phone app its local store, pwa/local-page.ts), loads the newest page on open (not in a phone app) and marks the chat read
-// while visible. Chats the list leaves out (agent-only rooms, the To-do chat) are
+// while the person is at it (lib/at-device.ts). Chats the list leaves out (agent-only rooms, the To-do chat) are
 // fetched on demand. Before the first markRead it captures the person's read cursor (catch-up.ts), so
 // the list can show the "New messages" divider.
 // 04.12.2026 (owner: a task opens as the normal chat): a task's room is this view too (tasks/TaskChat.tsx – the same
@@ -17,6 +17,7 @@ import { useEffect } from 'preact/hooks';
 import { chatSpace } from '../../shared/api/workspace-browser.ts';
 import { conversationMap, ensureConversation, listIsLive, loadMessages, markRead, messagesFor } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
+import { atDevice } from '../lib/at-device.ts';
 import { chatAreaOpen, chatPanel, setChatPanel } from '../lib/shell-state.ts';
 import { fullView } from '../workspace/full-view.ts';
 import { EmptyState, Spinner } from '../lib/ui.tsx';
@@ -82,17 +83,14 @@ export function ChatView(props: { conversationId: string; embedded?: boolean }) 
     if (chat && start.peek() === undefined) start.value = captureStart(chat);
   }, [conversationId, missing]);
 
-  // Mark read when new messages arrive while the chat is visible – once this connection's PC gave the lines (a phone
-  // shows its own copy first, whose seqs may be another PC's: lib/store.ts listIsLive).
+  // Mark read when new messages arrive while the person is at this chat, else when they are back (lib/at-device.ts) –
+  // once this connection's PC gave the lines (a phone shows its own copy first, whose seqs may be another PC's:
+  // lib/store.ts listIsLive).
   const lastSeq = list.value.length ? list.value[list.value.length - 1].seq : 0;
   const live = !loading.value && listIsLive(conversationId);
   useEffect(() => {
     if (!chat || !lastSeq || !live) return;
-    const read = () => { if (chat.unread > 0) void markRead(conversationId).catch(() => undefined); }; // the one door (lib/chat-lines.ts)
-    if (document.visibilityState === 'visible') read();
-    const shown = () => { if (document.visibilityState === 'visible') read(); };
-    document.addEventListener('visibilitychange', shown);
-    return () => document.removeEventListener('visibilitychange', shown);
+    return atDevice().whenHere(() => { if (chat.unread > 0) void markRead(conversationId).catch(() => undefined); }); // the one door (lib/chat-lines.ts)
   }, [conversationId, lastSeq, chat?.unread, live]);
 
   if (!chat) {

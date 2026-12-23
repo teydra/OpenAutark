@@ -483,7 +483,9 @@ watcher's ring and morning-pass timers §4.3).
   and, after every (re)connect, for the open chat and up to 20 chats whose list lacks the `last` the PC names
   (two at a time, one request per chat; lines that arrive meanwhile win over the page). A list from an earlier
   connection (maybe another PC's seqs) is refreshed by its first new line; read marks go only from lines of this
-  connection. On a phone or in a browser one module, `ui/pwa/device-copy.ts` (one IndexedDB record family and version,
+  connection, and only while the person is at the device (`ui/lib/at-device.ts`: at a PC the window has the focus and had
+  a hand on it within the last minute, on a phone the page is visible).
+  On a phone or in a browser one module, `ui/pwa/device-copy.ts` (one IndexedDB record family and version,
   one restore at start, one keep-current watcher, one handler for 4403 = this device was removed → drop everything), keeps
   the app snapshot with the task details, and each chat's newest 60 lines (never a line on its way), and gives the
   snapshot and the 40 chats written last back at start, so a chat opens at once without its PC.
