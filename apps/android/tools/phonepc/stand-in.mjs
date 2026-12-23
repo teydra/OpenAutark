@@ -36,7 +36,7 @@ const closing = (id) => [{ tool: /tasks.?.?save$/, args: { id, status: 'dropped'
  * (`CHAT=… WORKDIR=…`): with them the stand-in makes the calls of `plan(marks, tools)` one after another, each step seeing the results
  * so far, and then says DONE into the chat, or FAILED when a step did not give what it `gives`. A step's `args` may depend on the
  * tool that was found for it. A request without marks or without tools (a title, a weighing) gets one word.
- * `hold(tag, results so far)` may give a promise: the answer waits for it. `seen.turns` is its book: one entry for every turn that began, with what it is about, its results and whether each was right.
+ * `hold(tag, results so far)` may give a promise: the answer waits for it. `seen.turns` is its book: one entry for every turn that began, with what it is about, when, its results and whether each was right.
  */
 export function standIn({ plan, log, host = '127.0.0.1', hold = () => undefined }) {
   const seen = { requests: 0, turns: [], tools: {} }; // tools: the names offered to the turn about it
@@ -60,7 +60,7 @@ export function standIn({ plan, log, host = '127.0.0.1', hold = () => undefined 
       const wrong = results.flatMap((result, at) => (steps[at] && !steps[at].gives.test(result) ? [at + 1] : []));
       if (about) {
         const key = about.task ? `task ${about.task}` : about.tag ?? about.dir;
-        if (!results.length) { seen.turns.push({ about: key }); seen.tools[key] = tools.map((one) => one.name); log(`TURN ${seen.turns.filter((turn) => turn.about === key).length} about ${key} begins`); }
+        if (!results.length) { seen.turns.push({ about: key, at: Date.now() }); seen.tools[key] = tools.map((one) => one.name); log(`TURN ${seen.turns.filter((turn) => turn.about === key).length} about ${key} begins`); }
         Object.assign(seen.turns.findLast((turn) => turn.about === key) ?? {}, { results, wrong, ended: !step });
         if (results.length) log(`  step ${results.length} of ${key} gave${wrong.includes(results.length) ? ' something else than it should' : ''}: ${clip(results.at(-1), 500)}`);
       }

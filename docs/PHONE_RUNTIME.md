@@ -97,7 +97,8 @@ PhonePc ──▶ PhonePcService ──▶ PcRun ──stdin──▶ runtime-cl
   that hangs and with a process that Android ended stands under "It keeps going".
 - The other end of the lines is `apps/desktop/src/runtime/remote/attended.ts`. The end of stdin means stop, so the runtime never
   outlives the app.
-- The processor is kept awake while the Linux is set up and while an agent works, not otherwise.
+- The processor is kept awake while the Linux is set up and while an agent works, not otherwise. For work with a time, Android's alarm
+  wakes the phone (`DueAlarm`, "It keeps going").
 - After a restart of the phone, an update of the app, or when Android ended the app, it is back by itself ("It keeps going").
 
 **Why no second person and no typed code.** The code is what "Add a PC" makes: 30 minutes, once, answered only by the PC that made it,
@@ -216,6 +217,14 @@ started without a PC, with the work already going on behind it. "Deny" changes n
 has a row for it, the later way is Android's: Settings → Apps → Autark → Battery → Unrestricted. With the exemption the app
 [keeps its network and its wake lock in Doze][doze]; it is also one of the reasons for which Android lets a service start from the background.
 
+**Work with a time, while the phone sleeps.** While no agent works the processor may sleep, and the runtime's timer stands still with it.
+On a Galaxy S23 with the screen off a timer of five minutes missed three beats that way (23 December 2026). So the runtime tells
+the app when its next work is due (`{"due":…}`, the time that also stands in `next-due.json`), and the app sets one alarm of Android's for it,
+`DueAlarm`. The alarm goes off, the phone stays awake for a minute, three when the runtime has to start first, and the app says
+`{"due":true}`: the runtime does what is due, and from then on the working agent keeps the phone awake. If the runtime is gone, it comes back by the same
+rule as after a restart. The alarm goes away with the switch and with "Stop" in the notice. After a restart of the phone Android has
+forgotten it; the runtime comes back by itself then and names the time again.
+
 **What Android allows**, read at the source on 23 December 2026:
 
 | | |
@@ -224,6 +233,7 @@ has a row for it, the later way is Android's: Settings → Apps → Autark → B
 | Which types | From `BOOT_COMPLETED` not dataSync, camera, mediaPlayback, phoneCall, mediaProjection and microphone ([Android 14 and 15][fgs-changes]). Ours, specialUse, is not among them, and the pages on [Android 16][a16] and [17][a17] add none. |
 | The process ended | [`START_STICKY`][sticky]: Android starts the service again later with a null intent. In [Android's source][active-services] (12 and 16 read, `setFgsRestrictionLocked`) it is the same service record, and a permission it got at its first start is not asked for again, so the ban on background starts does not reach it. That does not hold for a process ended before its first `startForeground`. After repeated crashes Android gives up by itself. |
 | Force stop | [Nothing comes back][a15] until the person opens the app. "Stop" in Android's list of active apps ends the app too. Neither can or should be got round. |
+| An alarm in Doze | [`setExactAndAllowWhileIdle`][alarms] goes off there too. Android 13 and newer give the right to it at the installation (`USE_EXACT_ALARM`); on Android 12 the person can take it away (`SCHEDULE_EXACT_ALARM`), and then the alarm may come later. [Android's source][alarm-source] (16) allows 72 of them an hour in Doze. From an exact alarm the app [may start a foreground service][bg-start]. |
 | Before the first unlock | The app [does not run][direct-boot], and its files and its key cannot be read; `BOOT_COMPLETED` arrives after the unlock. A phone that restarts at night for an update therefore waits for its person. |
 
 The runtime's key stays readable without the app on screen: `KeyBox` asks Android's Keystore for no fingerprint and no unlocked screen, so
@@ -244,7 +254,7 @@ Android told the app and was online after 5 and 15 s; an agent then did a whole 
 opening Autark did not start it either.
 
 **What nobody measured:** a company that lives only on the phone, for all of this (`own.mjs` has the ended process, but its run stopped before
-that step); both of these makers' phones and what they changed in Android's service code, a kernel on which proot really hangs, the [memory limits for apps][a17] that
+that step); the alarm in Doze on a phone or an emulator; both of these makers' phones and what they changed in Android's service code, a kernel on which proot really hangs, the [memory limits for apps][a17] that
 Android 17 brings, and a night on battery. The update of the app is
 tried only when `switch.mjs` is run by hand with `--before`, which the workflow does not do.
 
@@ -495,7 +505,8 @@ anywhere else in the Linux.
   have no such switch; the workflow runs it without these three;
 - on Android 16, the phone alone (`own.mjs`): "Start without a PC" in a fresh app, the first questions on the page with the stand-in as
   a server of one's own, and the Manager writes, commits and reads back a file – then again after the app's process was ended and
-  nobody opened the app, and with no network at all. (Its restart is left to `join.mjs`: it would lift the rules that hide the public
+  nobody opened the app, and with no network at all. Once the phone lies dark, off its charger and in deep sleep, with no agent working:
+  a to-do due in three minutes (`--minutes` for longer) begins within a minute of its time, by Android's alarm. (Its restart is left to `join.mjs`: it would lift the rules that hide the public
   meeting server from this phone.) No key file lies on the phone, and neither the runtime's key nor the company's keys stand in a log.
   At the end "Delete this company…" and Cancel change nothing; with the yes its Linux, its keys and its files are gone, also after the
   app was opened again, and "Start without a PC" is offered anew;
@@ -523,6 +534,8 @@ in the phone's Linux on the x86_64 and the arm64 machine, not on the emulators.
 [active-services]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/services/core/java/com/android/server/am/ActiveServices.java
 [direct-boot]: https://developer.android.com/privacy-and-security/direct-boot
 [doze]: https://developer.android.com/training/monitoring-device-state/doze-standby
+[alarms]: https://developer.android.com/develop/background-work/services/alarms
+[alarm-source]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/apex/jobscheduler/service/java/com/android/server/alarm/AlarmManagerService.java
 [a15]: https://developer.android.com/about/versions/15/behavior-changes-all
 [a16]: https://developer.android.com/about/versions/16/behavior-changes-all
 [a17]: https://developer.android.com/about/versions/17/behavior-changes-all

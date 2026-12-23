@@ -8,13 +8,13 @@
 //                 all but the terms, which only a person accepts
 // What it goes through: the size is asked before anything is fetched, the phone's Linux, the first questions, the Manager works
 // (shell: a file, a git commit, read back), the app ended and opened again, the app's process ended by Android and nobody opening it,
-// the same as the first with no network at all, what must not be there (a key file, or a key or the company's keys in a log), and with
+// a to-do that comes due while the phone sleeps and no agent works, the same as the first with no network at all, what must not be there (a key file, or a key or the company's keys in a log), and with
 // --apk the end of it: Delete and Cancel change nothing, Delete and yes leave nothing of the company on the phone.
 // A turn counts only when each of its steps gave what it should and its own file and commit lie on the phone.
 // The app knows the public meeting server alone. Before it is opened for the first time, the emulator is kept from finding that one.
 // Owns: the order of the steps and what must hold after each. Never: a real company, account, model or meeting server; never prints a
 // key, a token or the company's keys – it compares them here and says where one stands.
-// Run: node own.mjs --out <empty folder> (--apk <apk> | --process --runtime <folder with app/>)
+// Run: node own.mjs --out <empty folder> (--apk <apk> [--minutes <until that to-do is due, 3>] | --process --runtime <folder with app/>)
 
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -31,6 +31,7 @@ if (!out || Boolean(apk) === process.argv.includes('--process') || (!apk && !app
   console.error('usage: node own.mjs --out <folder> (--apk <apk> | --process --runtime <folder>)');
   process.exit(2);
 }
+const MINUTES = Number(arg('minutes') ?? 3); // how long the phone sleeps before its work is due
 const { log, fact, step, cleanup, run } = proof(out);
 const need = (ok, what) => { if (!ok) throw new Error(what); };
 const seconds = (since) => Math.round((Date.now() - since) / 1000);
@@ -371,6 +372,27 @@ async function main() {
     const { gone, back } = await phone.endedByAndroid();
     await theSame('first');
     fact(`the app's process killed: its Linux gone after ${gone} s, the company open again after ${back} s with nobody opening the app; the Manager's whole turn meanwhile (${await turn('alone')} s)`);
+    await phone.open();
+  });
+
+  if (apk) await part('work with a time, while the phone sleeps', async () => {
+    const { phone: android } = phone, ahead = await android.clockAhead(), now = () => Date.now() + ahead; // the phone's clock, to a second
+    const alarmFor = async (at) => { const text = await android.clockText(at); return until(() => android.alarm(), (alarm) => alarm.when === text, `Android's alarm at ${text}`, 20_000, 1000); };
+    const minute = Math.ceil(now() / 1000) * 1000, later = minute + 3_600_000, at = minute + MINUTES * 60_000;
+    const task = await phone.call('tasks.create', { title: 'Look through the morning list', at: later, to: manager.id });
+    await alarmFor(later);
+    await phone.call('tasks.update', { id: task.id, patch: { at } });
+    const { why } = await alarmFor(at);
+    const begun = () => model.seen.turns.filter((one) => one.about === `task ${task.id}`);
+    need(!begun().length, 'the work began before its time');
+    const { still, stood, said } = await android.asleep(async () => {
+      await until(() => begun()[0]?.ended, Boolean, 'the work to begin on the sleeping phone, and its turn to end', at - now() + 120_000);
+    });
+    const late = (begun()[0].at + ahead - at) / 1000;
+    need(begun().length === 1 && late > -2 && late < 60, `${begun().length} turns, the first ${late} s after its time`);
+    const rang = [...said.matchAll(/^\s*(\d+\.\d+) .*work is due: (.*)$/gm)].map(([, when, what]) => ({ after: Number(when) - at / 1000, what })).filter(({ after }) => after > -2 && after < 60);
+    need(rang.length === 1 && rang[0].what === 'the runtime hears it', `Android's alarm: ${JSON.stringify(rang)}; the app's lines: ${clip(said, 800)}`);
+    fact(`a to-do due in ${MINUTES} min, the phone off its charger, dark and in deep sleep (${still} to the end), no agent working: Android's alarm (exact by ${why}) moved with the to-do's time and went off ${rang[0].after.toFixed(1)} s after it, the agent's turn began ${late.toFixed(1)} s after it; the processor stood still for ${stood} s of that sleep`);
     await phone.open();
   });
 

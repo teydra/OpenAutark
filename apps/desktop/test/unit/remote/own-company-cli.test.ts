@@ -68,11 +68,15 @@ test('the first start of a phone alone, everything written at once; the next sta
   }
   const company = (await first.heard('company')).company;
   assert.equal(typeof company, 'string');
-  // `awake` may come before it: "awake all day on mains" holds until the start has switched it off, for a joined phone too.
-  assert.deepEqual(first.said().filter((line) => !('awake' in line)).slice(0, 2).map((line) => Object.keys(line)), [['ready', 'port'], ['company']], 'today\'s order');
+  // `awake` may come before it: "awake all day on mains" holds until the start has switched it off, for a joined phone too. `due` does: the clock runs first.
+  assert.deepEqual(first.said().filter((line) => !('awake' in line) && !('due' in line)).slice(0, 2).map((line) => Object.keys(line)), [['ready', 'port'], ['company']], 'today\'s order');
   assert.equal(first.said().filter((line) => 'awake' in line).at(-1)?.awake ?? false, false, 'nothing works, so the phone may sleep');
+  await first.heard('due');
+  first.send({ due: true }); // the app's alarm: nothing is due, so it changes nothing and ends nothing
+  assert.ok(first.said().filter((line) => 'due' in line).every((line) => Object.keys(line).length === 1 && (line.due === null || Number.isInteger(line.due))), first.out());
   assert.ok(first.out().split('\n').filter((line) => line.includes('"grant"')).every((line) => line.startsWith('{"grant":')), 'the app knows the line by its beginning');
   assert.equal(await first.end(), 0);
+  assert.equal(first.said().filter((line) => 'due' in line).at(-1)?.due, JSON.parse(readFileSync(path.join(dir, 'next-due.json'), 'utf8')).at, 'the app hears what the file says');
   assert.equal(existsSync(path.join(dir, 'runtime.key')), false);
   const secret = Object.entries((grant.grant as { company: { key: Record<string, string> } }).company.key).filter(([name, value]) => name !== 'pub' && String(value).length >= 40).map(([, value]) => value);
   assert.ok(secret.length);

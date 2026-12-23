@@ -23,7 +23,7 @@ import com.teydralab.autark.android.MainActivity;
  * Keeps the phone's PC running while Autark is not on the screen: a foreground service, because Android ends an app's child
  * processes soon after the app itself is no longer in front. It is there exactly as long as one PcRun is.
  * Owns: the notice with its Stop, the one that stays when it stopped for good, the wake lock – held while the Linux is set up or an
- * agent works, not all day –, and telling the run about another network. When Android ends the app's process it begins this service
+ * agent works, not all day –, the alarm for the next due work (DueAlarm), and telling the run about another network. When Android ends the app's process it begins this service
  * again, without an Intent (START_STICKY). Never: decides by itself whether it may run then (PhonePc.returns does), or is reachable for another app.
  */
 public final class PhonePcService extends Service implements PcRun.Watcher {
@@ -142,12 +142,14 @@ public final class PhonePcService extends Service implements PcRun.Watcher {
     @Override public void joined() { PhonePc.joined(this); }
     @Override public void grant(String line) { OwnStart.grant(this, line); }
     @Override public void peer(int port) { OwnStart.peer(port); }
+    @Override public void due(long at) { DueAlarm.set(this, at); }
     @Override public void program(PcRun.Program now) { PhonePc.program(now); }
     @Override public void log(String line, Throwable why) { Log.w("PhonePc", line, why); }
 
     @Override public void onDestroy() {
         getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network);
-        if (run != null) PhonePc.pause(); // Android ends the service, not the person: the switch stays on
+        if (run != null) PhonePc.pause(); // Android ends the service, not the person: the switch stays on, and the alarm too
+        else DueAlarm.set(this, 0); // switched off, or stopped for good
         if (awake.isHeld()) awake.release();
         super.onDestroy();
     }

@@ -46,6 +46,7 @@ on:
       - apps/desktop/src/runtime/rpc/handlers/phone-use.ts
       - apps/desktop/src/runtime/system/phone-programs.ts
       - apps/desktop/src/runtime/wf-cli/git-credential.ts
+      - apps/desktop/src/runtime/wakes/next-due.ts
       - apps/desktop/src/ui/lib/agents-phone.ts
       - apps/desktop/src/ui/lib/phone-pc.ts
       - apps/desktop/src/ui/settings/phone-clis.ts

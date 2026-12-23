@@ -156,6 +156,33 @@ export class EmulatorPhone {
     await this.backAlone(drawn, 120_000);
     return { gone, back: since() };
   }
+  /** What Android holds for the next work that is due (DueAlarm): its time by the phone's own clock, and by which right it is exact. */
+  async alarm() {
+    const [, when, why] = /origWhen=(\S+ [\d:]+)(?:.* exactAllowReason=(\S+))?/.exec(await look("dumpsys alarm | grep -A 1 '^ *tag=.*DueAlarm'")) ?? [];
+    return { when, why };
+  }
+  /** The phone's own clock: how far it is ahead of this machine's, and a moment as it writes it. */
+  async clockAhead() { return Number(await shell('date +%s')) * 1000 - Date.now(); }
+  clockText(at) { return shell(`date -d @${Math.round(at / 1000)} '+%Y-%m-%d %H:%M:%S'`); }
+  /** The phone lies there, off the charger, dark and in Android's deep sleep, while `work` runs. That one asks the phone nothing: a
+   *  question wakes it. Gives how long its processor stood still meanwhile, and what the app wrote into Android's log. */
+  async asleep(work) {
+    const clocks = async () => { // the first goes on while the processor sleeps, the second does not
+      const [up, awake] = (await look("cut -d' ' -f1 /proc/uptime; grep -m 1 'now at' /proc/timer_list")).split('\n');
+      return Number(up) - Number(/now at (\d+)/.exec(awake)?.[1]) / 1e9;
+    };
+    this.page?.close(); this.page = undefined;
+    await shell('input keyevent HOME'); await sleep(2000); await shell('input keyevent SLEEP');
+    try {
+      await shell('dumpsys battery unplug; dumpsys deviceidle force-idle deep');
+      await this.until(() => look("dumpsys power | grep -c \"PARTIAL_WAKE_LOCK.*'autark:\""), (count) => count === '0', 'the app to let the processor sleep', 60_000, 2000);
+      const deep = () => shell('dumpsys deviceidle get deep'), before = await clocks();
+      if (await deep() !== 'IDLE') throw new Error(`no deep sleep, Android says ${await deep()}`);
+      await work();
+      const still = await deep(), stood = Math.round(await clocks() - before);
+      return { still, stood: Number.isNaN(stood) ? 'an unknown number of' : stood, said: await look('logcat -d -v epoch -s PhonePc') };
+    } finally { await shell('dumpsys deviceidle unforce; dumpsys battery reset; input keyevent WAKEUP; wm dismiss-keyguard'); }
+  }
   /** The phone off and on again. Nobody opens anything; when it returns, Android has told the app of the start. */
   async restart() {
     this.page?.close(); this.page = undefined;

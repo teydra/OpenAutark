@@ -266,7 +266,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // B-050 K4: the quiet pickup of a person's silent lines (chat/quiet-pickup.ts) runs from the dispatcher's idle moment (agents/dispatcher.ts).
   s.tasks = new TaskServiceImpl(s);
   s.ownership = new TaskOwnership(s);
-  const scheduler = new RuntimeClock(s, { nextDue: new NextDueFile(paths.data, { log }) }); // settled at the clock's stop
+  const scheduler = new RuntimeClock(s, { nextDue: new NextDueFile(paths.data, { log, tell: host.nextDue }) }); // settled at the clock's stop
   s.scheduler = scheduler;
 
   const knowledge = new KnowledgeStore({ db, clock, log, bus, redact: (text) => secrets.redact(text), root: path.join(paths.data, 'memory'), services: () => s, writes: s.rootWatcher,
