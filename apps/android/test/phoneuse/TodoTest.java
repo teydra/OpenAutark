@@ -409,7 +409,7 @@ public final class TodoTest {
                 && button.contains("NoPicture(ShotFail why) { super(why.atSend()); }"));
         check(button.contains("if (!aiTap() && withoutScreenshot.isShown()) submit(true);")
                 && sendTap.contains("omitPage ? post.withoutScreenshot() : null") && sendTap.contains("if (omitPage && explicit == null) return;")
-                && sendTap.contains("omitPage ? explicit : to != null && to.people || locked() ? TodoPost.Page.none() : TodoPost.Page.required(captureAtSend())")
+                && sendTap.contains("omitPage ? explicit : to != null && to.people || dark ? TodoPost.Page.none() : TodoPost.Page.required(captureAtSend())")
                 && sendTap.contains("if (!omitPage) offerWithoutScreenshot(false);")
                 && button.contains("picture.omitted() ? null : requiredPicture(picture.capture)")
                 && button.contains("if (error instanceof NoPicture) offerWithoutScreenshot(true);"));
@@ -494,7 +494,7 @@ public final class TodoTest {
                 && button.contains("if (!BubbleTyping.aiTouch()) return false;"));
         check(button.contains("dropHold(); // a hold whose window went") && button.contains("field.setSelection(BubbleCaret.at(caret, field.length()));"));
         // Send while recording: the words first, then it sends
-        check(button.contains("sendAfter = picture;") && button.contains("submit(words, picture, to, toPlace, 0);"));
+        check(button.contains("sendAfter = picture;") && button.contains("submit(words, picture, to, toPlace, marks, 0);"));
         // one ask of the PC per link, only the language field is read, the kept one belongs to its PC
         check(button.contains("link == languageFor") && button.contains("link.origin()") && button.contains("link.request(\"todos.speechLanguage\"") && button.contains("if (!SpeechLang.isActive(languageFor, link) || !SpeechLang.isActive(UseLink.linked(), link)) return;") && button.contains("languageFor = null;") && button.contains("if (UseLink.linked() != null && dictation != null) finishDictation(); else dropDictation();") && !button.contains("settings.get"));
         // A call's answer is matched by id; a socket that ends fails every call still waiting.
