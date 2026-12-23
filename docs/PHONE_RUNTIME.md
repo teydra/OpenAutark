@@ -11,7 +11,7 @@ source is named; what nobody has measured yet says so.
 | | Without a PC | How |
 | --- | --- | --- |
 | **Android** | **Yes, all of it** | Autark's own runtime – the same one that runs on worker PCs – runs inside the app, in a small Linux the app brings along. Agents have files, a shell and git there; Claude Code runs there too. |
-| **iPhone** | **Not on the iPhone itself; a home beside it, and the iPhone is its screen** | iOS lets an app start no program, so no Claude Code, and it stops an app that nobody uses, so no agent there can wake for a task or a message. The company lives on an Android phone or a small Linux server instead ("iPhone: the company on …"; the Android home is built and not yet tried with an iPhone, the server is not built). A prototype showed on Apple's simulator that API-key agents with a small shell and git work inside an iPhone app while it is open; no real iPhone was used. Why that is not built into Autark stands under "iPhone, plainly". |
+| **iPhone** | **Not on the iPhone itself; a home beside it, and the iPhone is its screen** | iOS lets an app start no program, so no Claude Code, and it stops an app that nobody uses, so no agent there can wake for a task or a message. The company lives on an Android phone or a small Linux server instead ("iPhone: the company on …"; the Android home is built and not yet tried with an iPhone, the server is not built). A prototype was built for Apple's simulator: API-key agents with a small shell and git inside an iPhone app while it is open; no real iPhone was used. What it showed, and why it is not built into Autark, stands under "iPhone, plainly". |
 
 Three stages are built, in the app from the website. A switch, off by default, makes the phone one of the person's PCs ("The switch"
 below). A phone without a company offers "Start without a PC" and holds a company alone ("A company that lives only on the phone").
@@ -487,11 +487,12 @@ What follows for the stages below:
 **What was tried** (`apps/ios/Inside`, a prototype for the simulator, in no app anyone gets): a small app that carries Autark's own runtime
 and starts it on a thread of its own process, on Node 24 from a [fork of nodejs-mobile][nodemobile], without JIT. Agents with an API key work
 there, several at once. The shell is one written in JavaScript that comes with the app ([just-bash][justbash]), with git beside it
-([isomorphic-git][isogit]: clone, commit, push over HTTPS); each line runs in a thread that ends with it. git and the shell reach only the
-agents' work folder and a temporary one; a link in a cloned repository that points elsewhere is refused. The model was a stand-in that asks
-for real steps, as in the Android proof.
+([isomorphic-git][isogit]: clone, commit, push over HTTP or HTTPS; the proof pushes over HTTP to a server on the same machine); each line
+runs in a thread that ends with it. git and the shell reach only the agents' work folder and a temporary one; a link in a cloned repository
+that points elsewhere is refused. The model was a stand-in that asks for real steps, as in the Android proof.
 
-Its numbers from the simulator are not in yet (run 51360404303).
+Not shown on the simulator yet: run 51385226647 still waits for a Mac from GitHub. Until it is green, "works" on this page means the same
+proof on Linux, with the runtime and the shell in one process as in the app.
 
 **The decision (23 Dec 2026): not built into Autark now.** It works, and it is not what was asked for:
 
