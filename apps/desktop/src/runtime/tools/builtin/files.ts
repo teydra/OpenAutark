@@ -167,6 +167,7 @@ function readAction(ctx: ToolContext, summary: string, given: string | undefined
 }
 
 export type ShellSpawn = (command: string, options: { cwd: string; signal: AbortSignal; env?: NodeJS.ProcessEnv; /** Ends the command and all below it (on a phone, system/phone-programs.ts), `gone`: what it left behind; default: its process group. */ killTree?: (pid: number, gone?: boolean) => void }) => {
+  readonly pid?: number;
   stdout: NodeJS.ReadableStream | null; stderr: NodeJS.ReadableStream | null;
   on(event: 'close', listener: (code: number | null, signal?: NodeJS.Signals | null) => void): unknown;
   on(event: 'error', listener: (error: Error) => void): unknown;
@@ -399,11 +400,11 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
         ...BATCH_PROPERTIES,
         why: { type: 'string', maxLength: 200, description: 'What it does, in one sentence for the person in their language; they read it when the app asks them first and while I wait for it, e.g. "Runs the tests of the login page".' },
         cwd: { type: 'string', description: 'Default the workspace; in a split part, its own folder.' },
-        timeoutSeconds: { type: 'integer', minimum: 1, maximum: MAX_BACKGROUND_SECONDS, description: `The command is stopped after this long; default ${DEFAULT_COMMAND_SECONDS}, at most ${MAX_COMMAND_SECONDS}; with background default ${DEFAULT_BACKGROUND_SECONDS}, at most ${MAX_BACKGROUND_SECONDS}. Before that, after the time its kind gets, the call answers with its output so far while it runs on.` }, env: { ...ENV_SCHEMA },
-        background: { type: 'boolean', description: 'true: it runs without me. The call returns at once with an id and a log file; I do other work or end my turn, and its exit code and last lines bring me back when it ends, a part of me too. The way for whatever takes minutes – builds, test runs, checks on GitHub – and for servers. With wait it takes over a command that already runs.' },
+        timeoutSeconds: { type: 'integer', minimum: 1, maximum: MAX_BACKGROUND_SECONDS, description: `The command is stopped after this long, at most ${MAX_COMMAND_SECONDS} (with background ${MAX_BACKGROUND_SECONDS}). Without it the limit is ${DEFAULT_COMMAND_SECONDS} (with background ${DEFAULT_BACKGROUND_SECONDS}), and a command that still works then goes on, up to that most. Before that, after the time its kind gets, the call answers with its output so far while it runs on.` }, env: { ...ENV_SCHEMA },
+        background: { type: 'boolean', description: 'true: it runs without me. The call returns at once with an id and a log file; I do other work or end my turn, and its exit code and last lines bring me back when it ends, a part of me too; so does a word when it shows no sign of work for 5 min, which stops nothing. The way for whatever takes minutes – builds, test runs, checks on GitHub – and for servers. With wait it takes over a command that already runs.' },
         stop: { type: 'string', maxLength: 40, description: 'The id of a background command of mine, or of one a "Timeout reached" answer named, to end it.' },
         wait: { type: 'string', maxLength: 40, description: 'The id a "Timeout reached" answer named, or of a background command of mine: I stay here until its result, for a short rest. With background: true it runs on without me instead.' },
-        seconds: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_SECONDS, description: 'With wait: how long I stay; default the same time again, 2 min for a background command. Nothing else of mine moves meanwhile.' },
+        seconds: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_SECONDS, description: 'With wait: how long I stay; default the same time again, 2 min for a background command; a command that shows no sign of work for 5 min ends the stay early. Nothing else of mine moves meanwhile.' },
       },
       additionalProperties: false,
     },

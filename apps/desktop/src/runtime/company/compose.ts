@@ -3,18 +3,22 @@
 // by a signed row – company/trust.ts); and what a removal does here (a PC's links end, a phone's tokens and row go).
 // 21.12.2026: what a leave does here (leaving.ts) – the company goes off this PC the way companies.remove takes it, a member
 // who left loses their access (people/service.ts revoke), whom this PC could not tell is written down (parcels.ts).
+// 23.12.2026: a PC that was removed hears it, over its link or as its dial's refusal (removed.ts).
 // Owns: this wiring. Never: business logic.
 
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/numbers.ts'; // RuntimeServices.numbers
 import '../contracts/people.ts'; // RuntimeServices.people
+import { endWork } from '../agents/work-stop.ts';
 import type { DeviceIdentity } from '../devices/identity.ts';
 import type { DeviceMesh } from '../devices/mesh.ts';
+import { removedHere } from '../devices/removed-here.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { Company } from './index.ts';
 import type { Leave } from '../../shared/company/index.ts';
 import { admitByRow } from './trust.ts';
 import { Leaving, type LeftHere } from './leaving.ts';
+import { Removed } from './removed.ts';
 import { dropParcel, isGone, parcelsDir, readParcels, writeParcel, type ParcelTarget, type Parting } from './parcels.ts';
 import { relayAddress } from '../../shared/model/relay.ts';
 import { listCompanies } from '../root/companies.ts';
@@ -23,14 +27,16 @@ import { explicitCompanyName } from '../../shared/model/companies.ts';
 export interface CompanyInput {
   s: RuntimeServices;
   identity: DeviceIdentity;
-  mesh: Pick<DeviceMesh, 'register' | 'call' | 'online' | 'revoke' | 'setCompany' | 'emit'>;
+  mesh: Pick<DeviceMesh, 'register' | 'call' | 'online' | 'revoke' | 'setCompany' | 'emit' | 'unlink'>;
   /** This folder is a company (its first run is done). */
   setUp(): boolean;
   /** A removed phone or browser: its tokens and row go (pwa/service.ts revoke). */
   removePhone(deviceId: string, at?: number): void;
+  /** Whether a removed row went because another entry of the same device took its place (devices/marks.ts). */
+  mergedAway?(key: string): boolean;
 }
 
-export function createCompany(input: CompanyInput): Company {
+export function createCompany(input: CompanyInput): Company & { removed: Removed } {
   const { s, identity, mesh } = input;
   const repo = new DevicesRepo(s.db);
   const company = new Company({
@@ -48,18 +54,23 @@ export function createCompany(input: CompanyInput): Company {
       // one whose removal the sync brought first is not ended yet (devices/removals.ts); the time is the signed one everywhere
       const record = repo.list({ includeRevoked: true }).find((entry) => entry.publicKey === key && !entry.self && entry.status !== 'revoked');
       if (!record) return;
-      if (record.kind === 'pc') mesh.revoke(record.id, at); else input.removePhone(record.id, at);
+      if (record.kind === 'pc') mesh.revoke(record.id, at, removed.lastWord(key)); else input.removePhone(record.id, at);
     },
+    removedHere: (removal) => removed.here(removal),
   });
+  const removed: Removed = new Removed({ s, company, mesh, endWork: (reason) => endWork(s, reason), ...(input.mergedAway ? { mergedAway: input.mergedAway } : {}) });
   mesh.setCompany({
     rows: () => company.state.rows(),
     admit: async (rows, key, claimedId) => {
       const numbers = s.numbers;
-      return numbers ? admitByRow({ db: s.db, numbers, log: s.log }, rows, key, claimedId, 'pc') : false;
+      return numbers && !removedHere(s.db) ? admitByRow({ db: s.db, numbers, log: s.log }, rows, key, claimedId, 'pc') : false;
     },
+    refusal: (key, app) => removed.refusal(key, app),
+    refused: (said) => removed.hear(said).catch((error: unknown) => { s.log.warn('a refusal was not read', { error: String((error as Error)?.message ?? error) }); return false; }),
+    removed: () => removedHere(s.db) !== undefined,
   });
   void company.start().catch((error: unknown) => s.log.warn('company island not started', { error: String((error as Error)?.message ?? error) }));
-  return company;
+  return Object.assign(company, { removed });
 }
 
 /** This company off this PC, as companies.remove takes it; 'kept' where no desktop app runs it. */
@@ -109,6 +120,7 @@ export function createLeaving(input: LeavingInput): Leaving {
     parcels: { write: (leave, to) => sendLater(input, dir, leave, to), withdraw: (leave) => { if (dir) dropParcel(dir, leave); } },
     rows: () => repo.list().filter((record) => !record.self).map((record) => ({ id: record.id, kind: record.kind, ...(record.publicKey ? { key: record.publicKey } : {}) })),
     lists: input.lists,
+    removed: () => removedHere(s.db) !== undefined,
     tellPhones: input.tellPhones,
     removeHere: () => removeThisCompany(s),
     inPhone: () => repo.list().some((record) => record.self && record.caps.onPhone !== undefined),

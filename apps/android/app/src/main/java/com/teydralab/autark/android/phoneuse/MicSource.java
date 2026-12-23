@@ -20,6 +20,9 @@ public interface MicSource {
     /** How many of its first samples lie before the moment "Hey Autark" was heard in them (WakeEar.take); -1: it began without the words. */
     default int words() { return -1; }
 
+    /** So many samples after that moment the phone answers the words: hearing them out took that long (WakeEar.take). */
+    default int late() { return 0; }
+
     /** The microphone it hears, in words a hearing model can use ("Bluetooth headset (Buds2)"); null: not known. */
     default String name() { return null; }
 }

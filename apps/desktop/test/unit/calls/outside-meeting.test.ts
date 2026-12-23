@@ -310,7 +310,7 @@ test('a paid voice renewed in its last five minutes does not tell the seat a sec
   const timers = new ClockTimers(clock);
   const limits = new CallLimits(timers, clock.now);
   const heard: string[] = [];
-  const seat = { soon: () => heard.push('soon'), ended: (limit: string) => heard.push(limit) };
+  const seat = { soon: () => heard.push('soon'), ended: (limit: string) => heard.push(limit), goodbye: () => heard.push('goodbye') };
   const call = { paid: true, seat, say: () => undefined, end: () => undefined };
   const first = limits.watch('call_1', call);
   timers.advance(PAID_MAX_MS - PAID_SOON_MS);

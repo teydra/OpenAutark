@@ -336,8 +336,8 @@ public final class WakeWordTest {
         check(line.contains("vibrator.vibrate(how, PURPOSE);") && line.contains("setUsage(AudioAttributes.USAGE_ASSISTANT)") && line.split("vibrator\\.vibrate\\(", -1).length == 2,
                 "it is no touch feedback, which Android drops when that is off or the battery is saved");
         String called = part(source("app/src/main/java/com/teydralab/autark/android/phoneuse/Dictation.java"), "    void called(Runnable sure, Runnable wrong, boolean always) {", "\n    }");
-        check(called.contains("int hit = mic.words() < 0 ? SpokenAudio.samples(Hotword.BACK_MS) : mic.words();") && called.contains("ear.humming(hit, hit + SpokenAudio.samples(VoiceEar.HUM_MS));"),
-                "the take knows where the vibration lies in it, also when the listener had only just opened");
+        check(called.contains("int hit = mic.words() < 0 ? SpokenAudio.samples(Hotword.BACK_MS) : mic.words();") && called.contains("ear.humming(hit, hit + mic.late() + SpokenAudio.samples(VoiceEar.HUM_MS));"),
+                "the take knows where the vibration lies in it, also when the listener had only just opened, or took its time to make sure");
         check(part(button, "    private void wakeWrong(", "    }").contains("wakeGone();") && part(button, "    private void wakeDictate() {", "\n    }").contains("if (dictation == null) wakeGone();")
                 && button.contains("private void wakeGone() { if (!wakeAny) WakeLine.gone(service); }"), "a phone that let the take go says so");
         check(hotword.contains("BACK_MS = 2_500") && WakeCheck.HIT_MS == 2_500 && hotword.contains("also when it was wrong"), "so much from before the words goes along, also after a wrong reaction");

@@ -101,10 +101,10 @@ public final class VoiceEarTest {
         ear.clear();
         check(last(ear, new short[16_000 * 4]) < 0, "silence is nobody");
         // the phone's own answer to "Hey Autark" (WakeLine.woke on a dark phone) lands in the take: a motor's hum on a table, the person a few steps away
-        for (String name : new String[] { "kerstin-1.wav", "vctk-3.wav", "libritts-1.wav" }) for (int hertz : new int[] { 130, 170, 230 }) for (int late : new int[] { 0, (int) LiveMic.REST_MS }) {
+        for (String name : new String[] { "kerstin-1.wav", "vctk-3.wav", "libritts-1.wav" }) for (int hertz : new int[] { 130, 170, 230 }) for (int look : new int[] { 0, 150, 1_000 }) for (int late : new int[] { look, look + (int) LiveMic.REST_MS }) {
             short[] said = sound(name);
             for (int i = 0; i < said.length; i++) said[i] /= 4;
-            int shake = SpokenAudio.samples(WakeSignal.WOKE_MS), hit = said.length, hum = hit + (100 + late) * 16, more = hum + 16_000, until = hit + SpokenAudio.samples(VoiceEar.HUM_MS); // the motor starts 100 ms after the hit was noticed
+            int shake = SpokenAudio.samples(WakeSignal.WOKE_MS), hit = said.length, hum = hit + (100 + late) * 16, more = hum + 16_000, until = hit + SpokenAudio.samples(look + VoiceEar.HUM_MS); // the motor starts 100 ms after the hit was noticed and looked at (MicSource.late)
             short[] take = Arrays.copyOf(said, more + said.length);
             System.arraycopy(said, 0, take, more, said.length);
             double quiet = last(fresh(ear, 0, 0), Arrays.copyOf(take, more)), ends = take.length / 16_000.0;
@@ -113,6 +113,7 @@ public final class VoiceEarTest {
             double pause = last(fresh(ear, hit, until), Arrays.copyOf(take, more)), all = last(fresh(ear, hit, until), take);
             check(pause < quiet + 0.4 + late / 1_000.0, name + ": after the vibration a pause begins at most a moment later: " + quiet + ", " + pause);
             check(all > ends - 0.1, name + " is heard to the end after a vibration of " + hertz + " Hz: " + ends + ", " + all);
+            if (late > look && look > 0) check(last(fresh(ear, hit, until - SpokenAudio.samples(look)), take) < more / 16_000.0, name + ": a take that knows nothing of a look of " + look + " ms loses them");
             if (late == 0) check(last(fresh(ear, 0, 0), take) < more / 16_000.0, name + ": taken for the person's loudness, " + hertz + " Hz would silence them");
         }
         short[] twice = over(sound("vctk-3.wav"), 3, null, 0), again = Arrays.copyOf(twice, twice.length + 30_000);

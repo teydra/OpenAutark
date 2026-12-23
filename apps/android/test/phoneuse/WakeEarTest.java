@@ -106,6 +106,7 @@ public final class WakeEarTest {
 
     public static void main(String[] args) throws Exception {
         nothingLost();
+        madeSure();
         justBegun();
         endedAtOnce();
         oneAtATime();
@@ -140,6 +141,35 @@ public final class WakeEarTest {
         check(before == back && source.words() == back, "it begins just before the words were known, and says so: " + before + " samples, " + source.words());
         check(take.samples() > back + 180 * Phone.PER_MS, "and has what was said while the panel opened: " + take.samples());
         check(phone.opens() == 1 && phone.most() == 1 && times.get() == 1, "one recorder from the listening to the take's end");
+    }
+
+    /** The Spotter needs a moment to make sure of the words (VoiceGate): the take knows how much later the phone answered, and has all
+     *  that was said meanwhile. */
+    private static void madeSure() throws Exception {
+        Phone phone = new Phone();
+        CountDownLatch words = new CountDownLatch(1);
+        int[] at = { 0 };
+        long[] took = { 0 };
+        WakeEar.Spotter quick = after(20, at);
+        WakeEar ear = new WakeEar(phone.mic(), (block, count) -> {
+            long from = System.nanoTime();
+            if (!quick.heard(block, count)) return false;
+            sleep(300);
+            took[0] = System.nanoTime() - from;
+            return true;
+        }, 10 * LiveMic.BLOCK);
+        ear.start(words::countDown, () -> { });
+        await(words, "heard");
+        MicSource source = ear.take();
+        int least = SpokenAudio.samples((int) (took[0] / 1_000_000));
+        check(took[0] > 200_000_000L && source.late() >= least && source.late() < least + SpokenAudio.samples(2_000), "it took " + took[0] / 1_000_000 + " ms, the take says " + source.late() + " samples");
+        check(source.words() == 10 * LiveMic.BLOCK, "the words still end where they were heard: " + source.words());
+        Heard take = new Heard();
+        source.start(take, () -> { });
+        sleep(60);
+        source.stop();
+        check(take.whole(), "and nothing said meanwhile is lost");
+        check(new MicRun(phone::open, phone::open, CLOCK).late() == 0, "a microphone without the words answers nothing late");
     }
 
     /** The words are the first thing it hears after it began: less lies before them than a take keeps, and the take knows how much. */
