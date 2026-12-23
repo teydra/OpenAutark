@@ -189,15 +189,24 @@ const status = tool('phone.status', { device: /dev_\w+/.exec(firstLook)?.[0] ?? 
 /** Phone steps in `opened` before its tail. */
 const HEAD = 7;
 const covered = (said) => /"?covered"?\s*[:=]\s*true/.test(said);
+/** Android 16 on 23.12. (step 'restart'), one wake of 27: Android's lock screen stood there after the wake, and its window took no touch at all until the
+ *  display went off and on. The agent's touches passed the cover and met no window, so nothing opened and nothing leaked. Only when
+ *  every touch of the opening ended so, it is opened once more, and the proof says so; anything else stays a failure. */
+let deaf = 0;
+const noWindow = (at) => adb('logcat', '-d', '-T', at, '-s', 'InputDispatcher:I').split('\n').filter((line) => line.includes('No new touched window')).length;
 /** Opens the locked, dark phone by the agent; the run stands at gate 'open' then. */
 async function opened(label, tail = []) {
   usualLock();
   // A phone still open under a long lock delay of the step before is no locked phone: on 23.12. the main step ran on one, unseen.
   if (!locked()) { sh('input keyevent 224'); await sleep(800); }
   await be('off'); if (!(await until(locked, 10_000))) throw new Error('the phone is not locked before the agent comes');
-  const from = relockLines().length;
+  const from = relockLines().length, since0 = sh("date '+%m-%d %H:%M:%S.000'");
   const run = await start(label, [press('wake'), pause(1), tree, ...twice, pause(1.5), tree, pin(), pause(2), tree, 'gate:open', ...tail]);
   if (!(await run.at('open'))) throw new Error(`the run did not come to its gate: ${run.status()} ${await run.all(200)}`);
+  if (!deaf && locked() && awake() && !/the AI opened/.test(since(from)) && noWindow(since0) === 2 + PIN.length + 1) {
+    deaf += 1; say('KNOWN', `${label}: Android's lock screen took none of the ${2 + PIN.length + 1} touches after this wake (No new touched window), so it is opened once more:`, await run.all(120));
+    await run.stop(); await run.ended(20_000); return opened(label, tail);
+  }
   const there = now(`${label}-open`);
   const good = check(!there.locked && there.awake && there.eye === 0 && /the AI opened the phone/.test(since(from)), `${label}: the agent opened the locked phone with the PIN, and nobody beside it sees that: ${there.text}`);
   if (!good) say('its steps said:', await run.all(200));
@@ -487,6 +496,7 @@ await step('6 phone use goes off while the agent swipes', async () => {
   const { run, from } = await swiping('off-during'); sh('settings put secure enabled_accessibility_services null; settings put secure accessibility_enabled 0');
   await lockedWithin('off-during', 10_000, from); await letGo(run); await glass('off-during'); await serviceOn();
 });
+say('MEASURED', 'steps of a stopped run that came again and were dropped, by run:', existsSync(path.join(GATES, 'dropped')) ? readFileSync(path.join(GATES, 'dropped'), 'utf8').trim().split('\n').join(' ') : 'none');
 say('AutarkRelock, all:', relockLines().length, 'lines');
 try { writeFileSync(path.join(out, 'logcat.txt'), adb('logcat', '-d', '-v', 'threadtime').split('\n').filter((line) => !line.includes(PIN)).join('\n')); } catch { /* the other files stand */ }
 writeFileSync(path.join(out, 'relock.log'), relockLines().join('\n')); writeFileSync(path.join(out, 'proof.txt'), written.join('\n'));
