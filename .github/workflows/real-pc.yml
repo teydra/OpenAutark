@@ -1,5 +1,5 @@
-# THROWAWAY (task 8.1.11): the name check of "Hey Autark" over the encrypted link to a real headless PC that hears with Parakeet, and
-# the phone's app built from the same commit. Again: push to ci/hey-autark-real-pc-<number>. Never merged.
+# THROWAWAY (task 8.1.11): the name check of "Hey Autark" over the encrypted link to a real headless PC that hears with Parakeet.
+# The phone's app is built by the run of branch ci/hey-autark-real-pc-1. Again: push to ci/hey-autark-real-pc-<number>. Never merged.
 name: Hey Autark over a real PC (throwaway)
 
 on:
@@ -66,22 +66,3 @@ jobs:
           name: real-pc-${{ matrix.os }}
           path: realpc/out
           retention-days: 14
-
-  app:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - name: The phone's app
-        run: |
-          export JAVA_HOME="$JAVA_HOME_17_X64"
-          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" >/dev/null
-          cd apps/android
-          for wait in 30 90 0; do
-            bash ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteDebug 2>&1 | tee "$RUNNER_TEMP/gradle.log" && break
-            [ "$wait" != 0 ] && grep -qE "Could not (GET|HEAD|download)|status code (429|5[0-9][0-9])|response code: (429|5[0-9][0-9])|(Connection|Read|connect) (reset|timed out)|Premature end" "$RUNNER_TEMP/gradle.log" || exit 1
-            sleep "$wait"
-          done
-          find app/build/outputs/apk -name '*.apk' -exec ls -l {} +

@@ -9,16 +9,17 @@ import { arg, meetingServer, Pc, proof, until } from '../../apps/android/tools/p
 const MODEL = 'parakeet-tdt-0.6b-v3-int8', COLD = 4;
 const root = path.resolve(import.meta.dirname, '..', '..'), out = path.resolve(arg('out')), takes = path.resolve(arg('takes'));
 const { log, fact, step, cleanup, run } = proof(out);
+const dry = process.argv.includes('--dry'); // the pairing and the way alone: no model, a few takes, and none of them is heard
 const at = (list, share) => { const sorted = [...list].sort((a, b) => a - b); return sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))] : -1; };
 
 await run(async () => {
-  const relay = await meetingServer(path.join(root, 'services', 'remote-relay'));
+  const relay = await meetingServer(process.env.REALPC_RELAY ?? path.join(root, 'services', 'remote-relay'));
   cleanup.push(() => relay.child.kill());
   const url = `ws://127.0.0.1:${relay.port}`;
-  const pc = new Pc({ relayUrl: url, appRoot: path.join(root, 'apps', 'desktop'), out });
+  const pc = new Pc({ relayUrl: url, appRoot: process.env.REALPC_APP ?? path.join(root, 'apps', 'desktop'), out });
   cleanup.push(() => pc.stop());
-  await step('the PC starts', () => pc.start(), true);
-  await step('the PC downloads Parakeet and chooses it', async () => {
+  await step('the PC starts', async () => { await pc.start(); await pc.call('settings.update', { onboarding: { completed: true, step: 'done' } }); }, true); // set up: only then the company makes its key and IDs
+  if (!dry) await step('the PC downloads Parakeet and chooses it', async () => {
     const began = Date.now();
     await pc.call('voice.pullLocal', { id: MODEL }).catch((error) => log(`pullLocal: ${error.message}`)); // a long download may outlast one HTTP answer
     const row = await until(async () => (await pc.call('voice.localModels')).models.find((model) => model.id === MODEL), (model) => model?.installed === true, 'Parakeet on the PC', 900_000, 3000);
@@ -28,7 +29,7 @@ await run(async () => {
     if (!engine.ready) throw new Error('the PC does not hear with Parakeet');
   }, true);
 
-  const rows = readFileSync(path.join(takes, 'index.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  const rows = readFileSync(path.join(takes, 'index.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((row, i) => !dry || i < 4 || (row.how === 'quiet' && row.kind === 'yes' && Number(row.n) % 5 === 0));
   const list = path.join(out, 'takes.tsv'), results = path.join(out, 'results.jsonl');
   writeFileSync(list, rows.map((row) => [Number(row.n), row.kind, row.group, row.how ?? '', Math.round(row.begin)].join('\t')).join('\n'));
   await step('the phone pairs with it and hears the takes over it', async () => {
