@@ -149,8 +149,10 @@ public final class ShellSetup extends Activity {
                 : "After a restart it comes back by itself, as soon as the phone is on this Wi-Fi.");
             long used = ShellState.usedBy(this).equals(device) ? ShellState.used(this) : 0;
             if (used != 0) text("Last used " + DateUtils.getRelativeTimeSpanString(used, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS));
-        } else if (doing != null) text(doing, 18);
-        else if (ShellState.paired(this) == 0 || why == ShellReturn.Why.PAIR) {
+        } else if (doing != null) {
+            text(doing, 18);
+            if (ShellPairing.waiting()) steps();
+        } else if (ShellState.paired(this) == 0 || why == ShellReturn.Why.PAIR) {
             text(why == ShellReturn.Why.PAIR ? "Please pair it again" : "Once, on Wi-Fi:", 18);
             if (why == ShellReturn.Why.PAIR) text("Android forgets Autark when the phone was away from its Wi-Fi for more than a week and then restarted.");
             if (wrong != null) text(wrong);
