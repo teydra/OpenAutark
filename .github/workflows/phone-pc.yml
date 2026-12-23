@@ -161,9 +161,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 36]
-        proof: [turns, join]
-        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }, { api: 36, proof: calls }]
+        include: [{ api: 36, proof: calls }]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -215,6 +213,7 @@ jobs:
   # The same archive and Linux without Android around it: shows first whether a failure is the runtime's or the phone's, and gives
   # the speed to compare proot with. The arm64 runner is the only place here that runs the phone's own processor kind.
   linux:
+    if: false
     needs: build
     strategy:
       fail-fast: false

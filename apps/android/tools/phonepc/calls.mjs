@@ -115,10 +115,21 @@ async function main() {
     await shell('input keyevent HOME'); await sleep(2000);
     await bubbleCalls('the page behind the bubble');
   });
-  await step('the bubble’s Call, no page there', async () => {
+  const callRows = async () => (await pc.call('messages.list', { conversationId: chat, limit: 100 })).filter((message) => message.meta?.call).map((message) => message.meta.call);
+  for (const round of [1, 2, 3, 4, 5]) await step(`the bubble’s Call, no page there (${round})`, async () => {
     await shell('input keyevent HOME'); await sleep(1500);
     await phone.killed(); await usable(); await sleep(3000);
-    await bubbleCalls('no page behind the bubble');
+    const before = (await callRows()).length; const began = Date.now(); const seen = []; let on = true;
+    const watch = (async () => { let last = ''; while (on) { const now = await live().then((calls) => JSON.stringify(calls.map((call) => [call.callId, call.state])), (error) => 'error ' + error.message); if (now !== last) { last = now; seen.push([Date.now() - began, now]); } await sleep(150); } })();
+    try { await bubbleCalls('no page behind the bubble'); } catch (error) {
+      const all = await callRows();
+      console.log('PROBE', new Date().toISOString(), 'began', new Date(began).toISOString(), 'rows', before, all.length, 'last', JSON.stringify(all.at(-1)), 'live', JSON.stringify(seen));
+      await phone.open().catch(() => undefined); await phone.attach().catch((failed) => console.log('PROBE attach', failed.message));
+      console.log('PROBE page', await place().catch((failed) => failed.message), JSON.stringify(await phone.page.text().catch((failed) => failed.message)).slice(0, 1500));
+      await phone.picture('probe-' + round);
+      throw error;
+    } finally { on = false; await watch; }
+    console.log('PROBE fine', round, JSON.stringify(seen));
   });
 
   await step('the app opened again from Recents', async () => {
