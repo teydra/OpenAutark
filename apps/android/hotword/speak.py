@@ -2,7 +2,7 @@
 Owns: the voices (Piper, Pocket TTS), the change into other people's voices (OpenVoice), where in each clip the words end.
 Never: rooms, noise or the numbers the net sees (sounds.py).
 
-speak.py piper <voice folder> <name> <first speaker> <after the last> <count> <out folder> [autark|short|marvin]
+speak.py piper <voice folder> <name> <first speaker> <after the last> <count> <out folder> [autark|short|hurried|slow|marvin]
 speak.py foreign <voice folder> <name> <first speaker> <after the last> <count> <out folder>   a Piper voice of another language
 speak.py pocket <name> <count> <out folder>                                  Pocket TTS, German, texts instead of sounds
 speak.py people <Common Voice .tsv> <its .tar> <out folder> <count>          a few seconds of so many people, half of them high voices
@@ -67,6 +67,7 @@ def piper(folder, name, first, last, count, out, which="autark"):
     say = lambda text: [p for line in voice.phonemize(text) for p in line]
     then, other, whole = [say(t) for t in words["then"]], [say(t) for t in words["other"]], [p for p in say(words["whole"]) if p not in ".!?,"]
     many, pace, gap, least = voice.config.num_speakers > 1, words.get("pace", (.72, 1.35)), words.get("gap", [" ", " ", " ", ", "]), words.get("least", .35)
+    most = words.get("most", 1.35)
     yes, no, near = Dry(out, name + "-yes"), Dry(out, name + "-no"), Dry(out, name + "-near")
 
     def speak(phonemes, who):
@@ -86,7 +87,7 @@ def piper(folder, name, first, last, count, out, which="autark"):
         sound, ends = speak(head + tail, who)
         end = int(ends[min(len(ends) - 1, 1 + 2 * len(head))])  # the ids are ^ _ and then each phoneme with a _ after it
         long = (end - ends[1]) / RATE
-        if not least < long < 1.35:  # dragged or swallowed: nobody says it like that
+        if not least < long < most:  # dragged or swallowed: nobody says it like that
             if tried > 20 * int(count) + 100:
                 raise RuntimeError(f"{name}: almost nothing it says is of a usable length")
             continue
@@ -97,9 +98,7 @@ def piper(folder, name, first, last, count, out, which="autark"):
             phonemes = pick(rng, other)
         elif kind < .8 and words["hey"][0]:
             phonemes = list(pick(rng, words["hey"]) + ", ") + pick(rng, then)
-        elif kind < .9 and words["hey"][0]:
-            phonemes = list(pick(rng, words["name"]) + " ") + pick(rng, then)
-        else:
+        else:  # the name alone is in neither list: it may wake the phone, and after a swallowed "hey" it is all that is left
             phonemes = pick(rng, then)
         no.add(speak(phonemes, who)[0], -1, who)
         if kept % 2:
