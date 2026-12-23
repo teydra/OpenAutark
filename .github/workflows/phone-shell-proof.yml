@@ -1,7 +1,7 @@
 name: Phone shell proof (throwaway)
 on:
   push:
-    branches: ['ci/phone-shell-3']
+    branches: ['ci/phone-shell-4']
 permissions:
   contents: read
 concurrency:
