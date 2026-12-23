@@ -3,15 +3,21 @@
 // the in-call screen's audio picker shows) – and which of Android's output device types belongs to which. Wired and USB
 // headsets count as 'earpiece' (the personal route: sound in the ear, not in the room); a hearing aid and Bluetooth LE audio as
 // 'bluetooth'. Also when a running call takes its mode and route back (free, lost: CallAudioRoute.mend) and the words the log
-// gets for Android's modes and usages (CallSound). Pure, so a host test pins it. Never: Android classes (the types are
-// AudioDeviceInfo's, AudioManager's and AudioAttributes' numbers, written here).
+// gets for Android's modes and usages (CallSound). 23.12.2026 (2.1.193, 2.1.195): where a call's sound belongs from its start to its
+// end (Plan), also while Telecom has the route; and how loud the call is on each output: its lift (CallVolume), the media volume while
+// the web view plays the voice as media (MediaVoice, MediaFollow), and what of it the phone gets back (Levels).
+// Pure, so a host test pins it. Never: Android classes (the types are AudioDeviceInfo's, AudioManager's, AudioAttributes' and
+// CallAudioState's numbers, written here).
 package com.teydralab.autark.android;
 
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 public final class CallAudioRouteRule {
@@ -23,7 +29,7 @@ public final class CallAudioRouteRule {
 
     // AudioDeviceInfo.TYPE_*
     static final int BUILTIN_EARPIECE = 1, BUILTIN_SPEAKER = 2, WIRED_HEADSET = 3, WIRED_HEADPHONES = 4, BLUETOOTH_SCO = 7, BLUETOOTH_A2DP = 8,
-            USB_HEADSET = 22, HEARING_AID = 23, BUILTIN_SPEAKER_SAFE = 24, BLE_HEADSET = 26, BLE_SPEAKER = 27, BLE_BROADCAST = 30;
+            USB_DEVICE = 11, USB_HEADSET = 22, HEARING_AID = 23, BUILTIN_SPEAKER_SAFE = 24, BLE_HEADSET = 26, BLE_SPEAKER = 27, BLE_BROADCAST = 30;
 
     /** The route an output device type is, or null for a type a call does not use (HDMI, line, telephony…). */
     public static String routeOf(int deviceType) {
@@ -33,6 +39,30 @@ public final class CallAudioRouteRule {
             case BLUETOOTH_SCO: case BLUETOOTH_A2DP: case HEARING_AID: case BLE_HEADSET: case BLE_SPEAKER: case BLE_BROADCAST: return BLUETOOTH;
             default: return null;
         }
+    }
+
+    // AudioManager.STREAM_*; the one of a Bluetooth headset's call has no public name
+    static final int VOICE_CALL = 0, MUSIC = 3, BLUETOOTH_CALL = 6;
+
+    /** The stream whose volume a call has on `output`: a classic Bluetooth headset's call has its own, and a level written to the other one lands on the wrong scale. */
+    static int callStream(int output) { return output == BLUETOOTH_SCO ? BLUETOOTH_CALL : VOICE_CALL; }
+
+    /** The one output, of those a sound goes to, whose volume Android keeps and shows: the loudspeaker before others; 0 when there is none. */
+    static int output(List<Integer> deviceTypes) {
+        return deviceTypes.contains(BUILTIN_SPEAKER) ? BUILTIN_SPEAKER : deviceTypes.isEmpty() ? 0 : deviceTypes.get(0);
+    }
+
+    /** Before Android 13, in a call: the output `route` is among the call's devices, by its usual type when none is listed. */
+    static int outputOf(String route, List<Integer> deviceTypes) {
+        if (BLUETOOTH.equals(route)) return BLUETOOTH_SCO; // music-only Bluetooth may be listed first
+        int at = deviceFor(route, deviceTypes);
+        return at >= 0 ? deviceTypes.get(at) : SPEAKER.equals(route) ? BUILTIN_SPEAKER : BUILTIN_EARPIECE;
+    }
+
+    /** Before Android 13, outside a call: the output of media, or of a `call`'s sound – what is plugged in or paired, else the loudspeaker or the earpiece. */
+    static int idleOutput(boolean call, Collection<Integer> deviceTypes) {
+        for (int type : deviceTypes) if (MediaFollow.guarded(type) || type == HEARING_AID || type == BLE_SPEAKER || type == USB_DEVICE) return type;
+        return call ? BUILTIN_EARPIECE : BUILTIN_SPEAKER;
     }
 
     /** True for one of the three words the page may ask for. */
@@ -51,18 +81,245 @@ public final class CallAudioRouteRule {
         return out;
     }
 
+    /** Headsets a person may have on, one bit each. */
+    static final int WIRE = 1, AIR = 2;
+
+    /** The headsets among the output devices. Music-only Bluetooth (A2DP, which only Android before 12 lists here) has no way back for the voice and does not count. */
+    static int headsets(Collection<Integer> deviceTypes) {
+        int out = 0;
+        for (int type : deviceTypes) {
+            if (type == WIRED_HEADSET || type == WIRED_HEADPHONES || type == USB_HEADSET) out |= WIRE;
+            else if (BLUETOOTH.equals(routeOf(type)) && type != BLUETOOTH_A2DP) out |= AIR;
+        }
+        return out;
+    }
+
+    /** A watch is on the wrist, not in the ear: as a call's Bluetooth device it does not keep the call off the loudspeaker (Android's own calls skip it too). */
+    static boolean watch(CharSequence productName) { return productName != null && productName.toString().toLowerCase(Locale.ROOT).contains("watch"); }
+
     /**
-     * The route a call starts on when nobody chose one (6S3, owner #25 "the speaker button is still there"): a phone in the hand or
-     * on the table is on its loudspeaker, so the call needs no extra tap. A Bluetooth device or a wired/USB headset is the person's
-     * own choice and stays Android's (null: leave the route as it is); a phone without speaker keeps what it has (null).
+     * The route a call starts on when nobody chose one (6S3, owner #25 "the speaker button is still there"; 2.1.195): a headset, Bluetooth
+     * before the wire as in Android's own calls, else the loudspeaker, so the call needs no extra tap. The headset is named, because
+     * Android sends an app's call to a Bluetooth headset only when the app asks. A phone without speaker keeps what it has (null).
      */
     public static String startRoute(Collection<Integer> deviceTypes) {
-        boolean speaker = false;
-        for (int type : deviceTypes) {
-            if (type == WIRED_HEADSET || type == WIRED_HEADPHONES || type == USB_HEADSET || BLUETOOTH.equals(routeOf(type))) return null;
-            if (SPEAKER.equals(routeOf(type))) speaker = true;
+        int headsets = headsets(deviceTypes);
+        if (headsets != 0) return (headsets & AIR) != 0 ? BLUETOOTH : EARPIECE;
+        return routes(deviceTypes).contains(SPEAKER) ? SPEAKER : null;
+    }
+
+    /** Which of the present devices a call goes to for `route` (its place in the list, -1: none): a wired headset before the phone's own earpiece. */
+    static int deviceFor(String route, List<Integer> deviceTypes) {
+        int found = -1;
+        for (int i = 0; i < deviceTypes.size(); i++) {
+            if (!route.equals(routeOf(deviceTypes.get(i)))) continue;
+            if (deviceTypes.get(i) != BUILTIN_EARPIECE) return i;
+            if (found < 0) found = i;
         }
-        return speaker ? SPEAKER : null;
+        return found;
+    }
+
+    // CallAudioState.ROUTE_*: Telecom's numbers, one bit each in the mask of what a call may use
+    static final int TELECOM_EARPIECE = 1, TELECOM_BLUETOOTH = 2, TELECOM_WIRED = 4, TELECOM_SPEAKER = 8;
+
+    /** The routes in Telecom's mask, in the page's order; one route's number is a mask of one. */
+    static List<String> telecomRoutes(int mask) {
+        List<String> out = new ArrayList<>();
+        if ((mask & (TELECOM_EARPIECE | TELECOM_WIRED)) != 0) out.add(EARPIECE);
+        if ((mask & TELECOM_SPEAKER) != 0) out.add(SPEAKER);
+        if ((mask & TELECOM_BLUETOOTH) != 0) out.add(BLUETOOTH);
+        return out;
+    }
+
+    /** Telecom's number for `route` among those in `mask`: with a wired headset in, 'earpiece' is the headset. */
+    static int toTelecom(String route, int mask) {
+        if (SPEAKER.equals(route)) return TELECOM_SPEAKER;
+        if (BLUETOOTH.equals(route)) return TELECOM_BLUETOOTH;
+        return (mask & TELECOM_WIRED) != 0 ? TELECOM_WIRED : TELECOM_EARPIECE;
+    }
+
+    /**
+     * Where one call's sound belongs (2.1.195): at its start on the headset, else on the loudspeaker (startRoute); then where the person
+     * sent it, for the rest of the call. A headset put on later is their newer choice; when it goes the sound returns to where it was.
+     */
+    static final class Plan {
+        /** Telecom moves a call by itself as it begins and when a headset goes; only this long after it a wrong route is corrected. */
+        static final long SETTLE_MS = 5_000;
+        private static final int ASKS = 3;
+        private String chosen;
+        private int headsets;
+        private long settled;
+        private int asks;
+
+        /** The call begins with these devices: the route to go to, null to leave it. */
+        String begin(Collection<Integer> deviceTypes, long now) {
+            headsets = headsets(deviceTypes);
+            settle(now);
+            return startRoute(deviceTypes);
+        }
+
+        /** The person chose `route`. With a wired headset in, 'earpiece' is the headset, and that choice goes with it. */
+        void choose(String route) { chosen = EARPIECE.equals(route) && (headsets & WIRE) != 0 ? null : route; }
+
+        /** Devices came or went: the route to go to, null to leave it. */
+        String devices(Collection<Integer> deviceTypes, long now) {
+            int had = headsets;
+            headsets = headsets(deviceTypes);
+            if (headsets == had) return null;
+            settle(now);
+            int came = headsets & ~had;
+            if (came != 0) return (came & AIR) != 0 ? BLUETOOTH : EARPIECE;
+            if (BLUETOOTH.equals(chosen) && (headsets & AIR) == 0) chosen = null;
+            return chosen != null ? chosen : startRoute(deviceTypes);
+        }
+
+        /**
+         * Telecom has the call on `route` (its number): the route to ask it for, null to leave it. The phone's own earpiece is right
+         * only when the person chose it, a Bluetooth that is only a `watch` never. A headset is Telecom's to pick, and what somebody
+         * switches later elsewhere (Android's own call controls) stays.
+         */
+        String telecom(int route, boolean watch, long now) {
+            boolean stray = route == TELECOM_EARPIECE ? headsets == 0 && !EARPIECE.equals(chosen) : route == TELECOM_BLUETOOTH && watch;
+            if (!stray || now > settled || asks <= 0) return null;
+            asks--;
+            return SPEAKER;
+        }
+
+        private void settle(long now) { settled = now + SETTLE_MS; asks = ASKS; }
+    }
+
+    /** The call volume's share of the media volume's steps: at least one while the call volume is not zero, so a voice is never mute by rounding. */
+    static int share(int call, int callMax, int mediaMax) {
+        return call <= 0 || callMax <= 0 ? 0 : Math.min(mediaMax, Math.max(1, call * mediaMax / callMax));
+    }
+
+    /** True when a call's voice plays as media: then the media volume decides whether it is heard, not the call volume (2.1.193). */
+    static boolean asMedia(Collection<Integer> usages) { return usages.contains(1) && !usages.contains(2); }
+
+    /**
+     * Whether the media sound of the moment is the call's voice. Android does not say whose a sound is, and another app's music must not
+     * get loud: it counts START_MS after the page said its voice is connected – not after the sound began, because the page's own silent
+     * player starts before the voice (recorded on Android 17, 23.12.2026) – and a voice that plays as a call's shows itself by then. On a
+     * phone without an echo canceller the web view has no other kind, so there it counts at once (`only`), and a call's sound beside it is
+     * another app's. Else after PATIENCE_MS, also when this
+     * call's voice was seen as a call's sound before: a media sound alone is then likely another app's while the voice's output restarts.
+     * Android 17 leaves out what plays at volume 0, so at media volume 0 nothing to be seen means the same as media.
+     */
+    static final class MediaVoice {
+        static final long START_MS = 300, PATIENCE_MS = 3_000;
+        private boolean asCall, only;
+        private long since = -1, ready = -1;
+
+        /** The page's voice is connected; `echo`: the phone has an echo canceller, or nobody knows. */
+        void connected(boolean echo, long now) {
+            if (ready >= 0) return;
+            ready = now + (echo ? START_MS : 0);
+            only = !echo;
+            if (only) asCall = false; // what was seen before was another app's
+        }
+
+        /** This call's voice was seen as a call's sound. */
+        boolean asCall() { return asCall; }
+
+        /** 0: media is the voice; above 0: look again after so many ms; -1: the voice does not play as media. `mute`: the media volume is 0. */
+        long in(Collection<Integer> usages, boolean mute, long now) {
+            if (usages.contains(2) && !only) asCall = true;
+            boolean said = ready >= 0 && !asCall, hidden = said && mute && !usages.contains(1), media = only ? usages.contains(1) : asMedia(usages);
+            if (!media && !hidden) { since = -1; return -1; }
+            if (since < 0) since = now;
+            return Math.max(0, (said ? ready : since + PATIENCE_MS) - now);
+        }
+    }
+
+    /**
+     * The media volume of one call whose voice the web view plays as media (2.1.193: at media volume 0 the agent was silent). It follows
+     * the call volume, which the volume keys change in a call, so they change what the person hears. Moved by the person themselves it
+     * stays until the next change of the call volume. Android keeps one media level per output, so another output is set anew.
+     * In a call Android plays media at most 3 dB above the call volume, and works that out when the media level is set or the output
+     * changes, not when the call volume does (recorded on Android 16 and 17, 23.12.2026: the first switch to the earpiece was 3.4 dB too
+     * soft). So a level that is right already is set again when the call volume or the output is new.
+     * On a wired or LE headset Android guards the ear: above its safe level it refuses and shows a warning, even to an app that asks for
+     * none. There the voice's loudest is SAFE percent (Android's own limit is about two thirds), or the person's music level when higher.
+     */
+    static final class MediaFollow {
+        static final int SAFE = 60;
+        private int on, target = -1, top, heard;
+
+        /** True for an output on which Android guards the media volume. */
+        static boolean guarded(int output) {
+            return output == WIRED_HEADSET || output == WIRED_HEADPHONES || output == USB_HEADSET || output == BLUETOOTH_A2DP || output == BLE_HEADSET || output == BLE_BROADCAST;
+        }
+
+        /** The media level to set, also when it is that already, or -1 to leave it. `call` is the call volume, `output` where media plays now. */
+        int look(int output, int call, int callMax, int media, int mediaMax) {
+            if (callMax <= 0 || mediaMax <= 0) return -1;
+            if (output != on) top = guarded(output) ? Math.max(media, mediaMax * SAFE / 100) : mediaMax;
+            int next = share(call, callMax, top);
+            boolean same = output == on && next == target;
+            if (same && (call == heard || media != next)) return -1;
+            on = output;
+            target = next;
+            heard = call;
+            return next;
+        }
+
+        /** Android left the media volume at `level`: short of the target that is a headset's limit, else a refusal (Do Not Disturb), and the next look tries again. */
+        void took(int level) {
+            if (level == target) return;
+            if (guarded(on) && level > 0 && level < target) top = target = level;
+            else target = -1;
+        }
+    }
+
+    /**
+     * The volumes a call borrowed, one entry per stream and output, because Android keeps a level for each pair: the level before, and the
+     * one it was left at. An output gets its level back when it is the current one again, so an entry can outlive its call and, as text,
+     * the app's process. What the person moved since is theirs and stays.
+     */
+    static final class Levels {
+        private final Map<String, int[]> owed = new TreeMap<>();
+
+        /** From the text of {@link #toString}; what is not one of its entries is left out. */
+        Levels(String text) {
+            for (String one : text == null ? new String[0] : text.split(" ")) {
+                String[] part = one.split("[=:]");
+                if (part.length != 3) continue;
+                try { owed.put(part[0], new int[] { Integer.parseInt(part[1]), Integer.parseInt(part[2]) }); }
+                catch (NumberFormatException broken) { /* left out */ }
+            }
+        }
+
+        static String key(int stream, int output) { return stream + "@" + output; }
+
+        /** This call set `key` from `was` to `now` (the same: it only arrived there). A `was` that is not the level left here is the person's newer one. */
+        void moved(String key, int was, int now) {
+            int[] one = owed.get(key);
+            if (one != null && one[1] == was) one[1] = now;
+            else owed.put(key, new int[] { was, now });
+        }
+
+        /** In a running call the volume keys moved `key`: that is the call's volume, so the level before still comes back. */
+        void seen(String key, int now) {
+            int[] one = owed.get(key);
+            if (one != null) one[1] = now;
+        }
+
+        /** The level `key` (now `now`) gets back, or -1: nothing borrowed, or the person moved it since. */
+        int back(String key, int now) {
+            int[] one = owed.get(key);
+            return one != null && one[1] == now && one[0] != now ? one[0] : -1;
+        }
+
+        void drop(String key) { owed.remove(key); }
+
+        @Override public String toString() {
+            StringBuilder out = new StringBuilder();
+            for (Map.Entry<String, int[]> one : owed.entrySet()) {
+                if (out.length() > 0) out.append(' ');
+                out.append(one.getKey()).append('=').append(one.getValue()[0]).append(':').append(one.getValue()[1]);
+            }
+            return out.toString();
+        }
     }
 
     /** AudioManager.MODE_*: how the log names them. */
@@ -100,24 +357,15 @@ public final class CallAudioRouteRule {
     }
 
     /**
-     * One call's voice-call volume. The call stream is the phone's own call volume, so the level before the call comes back at its end
-     * (`before`). Each route is lifted to its floor once, on the call's first arrival there: a turn-down with the volume keys during the
-     * call stays, also after switching to the speaker and back. Pure, so the host test pins it.
+     * One call's lift of the call volume. Each output is lifted to its route's floor once, on the call's first arrival there: a turn-down
+     * with the volume keys during the call stays, also after switching to the speaker and back.
      */
     static final class CallVolume {
-        private final int before;
-        private final Set<String> lifted = new HashSet<>();
+        private final Set<Integer> lifted = new HashSet<>();
 
-        CallVolume(int before) { this.before = before; }
-
-        /** The level the phone had before the call. */
-        int before() { return before; }
-
-        /** The level to set on arriving at `route` (now `now` of `max` steps), or -1 to leave it: only a route's first arrival lifts. */
-        int arrive(String route, int now, int max) {
-            if (route == null || !lifted.add(route)) return -1;
-            int next = volumeFor(route, now, max);
-            return next == now ? -1 : next;
+        /** The level for the call's first arrival on `output` (now `now` of `max` steps; `now` itself when loud enough), -1 on every later one. */
+        int arrive(int output, int now, int max) {
+            return output == 0 || !lifted.add(output) ? -1 : volumeFor(routeOf(output), now, max);
         }
     }
 
