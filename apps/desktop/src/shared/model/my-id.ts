@@ -88,10 +88,11 @@ export interface MyIdJoining {
 
 /**
  * `ask`: "Is this your first device?" has no answer yet. `in`: one of the person's devices. `left`, `out` (another device
- * removed it) and `finished` (its limit is reached): the same two choices as `ask`. `lost`: the key does not open on this
- * PC any more, or its record is damaged. `newer`: a newer Autark wrote the record; this one touches nothing.
+ * removed it) and `finished` (its limit is reached): the same two choices as `ask`. `lost`: the record is gone or
+ * damaged, or its key was made on another PC. `sealed`: the key does not open right now (a locked keychain, a slow start): try
+ * again first, though it can also stay so. `newer`: a newer Autark wrote the record; this one touches nothing.
  */
-export type MyIdIs = 'ask' | 'in' | 'left' | 'out' | 'finished' | 'lost' | 'newer';
+export type MyIdIs = 'ask' | 'in' | 'left' | 'out' | 'finished' | 'lost' | 'sealed' | 'newer';
 
 export interface MyId {
   is: MyIdIs;
