@@ -4,7 +4,8 @@
 // (DROP_GRACE_MS), then its call ends here. The PC may still live and hold this device in the call, so a hang-up that did not
 // reach it is said once more when the link is back. When the page moved to another PC of the company, that one takes the call
 // out of its list once it finds the first PC gone; the call's row, which nobody ended, tells it from a call that is over.
-// Owns: that wait, that second word and that question. Never: ends a voice itself (realtime-call.ts, composer/pwa-conversation.ts) or writes
+// A short break ends no call: what a line said meanwhile needs sent goes out again (throughBreak).
+// Owns: that wait, that second word, that question and those repeats. Never: ends a voice itself (realtime-call.ts, composer/pwa-conversation.ts) or writes
 // a call record.
 
 import { effect, untracked } from '@preact/signals';
@@ -43,6 +44,24 @@ export async function whyGone(call: typeof rpc.call, callId: string): Promise<st
   if (recent && recent.calls.find((one) => one.callId === callId)?.state !== 'running') return undefined;
   void leaveCall(call, callId).catch(() => undefined);
   return CALL_LOST;
+}
+
+/** How often what a line needs sent goes out again: a line that brings the PC down must not do it for ever. */
+const REPEATS = 2;
+
+/**
+ * Sends what a line of the call needs sent; when the link broke under it, again as soon as the link is back (the PC takes a
+ * message's clientId once), REPEATS times at most. Not once `over` says its call ended meanwhile: a late line would bring this
+ * device back into it.
+ */
+export async function throughBreak<T>(send: () => Promise<T>, over: () => boolean): Promise<T> {
+  for (let left = REPEATS; ; left--) {
+    try { return await send(); } catch (error) {
+      if (!connectionFailure(error) || left <= 0) throw error;
+      await new Promise<void>((resolve) => { onceLinked(resolve); });
+      if (over()) throw error;
+    }
+  }
 }
 
 /** Runs `then` as soon as the link is up – ahead of what the person asked for meanwhile (rpc.ts onOpen sends that after it). */

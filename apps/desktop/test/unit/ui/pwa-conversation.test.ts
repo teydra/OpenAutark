@@ -29,7 +29,7 @@ const loud = Float32Array.from({ length: 512 }, (_, i) => { let v = 0; for (let 
 const silent = new Float32Array(512);
 const uploads = (log: string[]) => log.filter((entry) => entry.startsWith('upload Utterance.wav ')).length;
 
-function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; noChat?: boolean; language?: string; sendError?: string; timers?: boolean } = {}) {
+function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; noChat?: boolean; language?: string; sendError?: string; timers?: boolean; lost?: string[] } = {}) {
   const log: string[] = [];
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const observers: Array<(message: Message) => void> = [];
@@ -45,12 +45,21 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
   const heldChats: Array<() => void> = [];
   let clock = 1000;
   let seq = 0;
+  /** The link breaks under the next call that `lost` names: it rejects as lib/rpc.ts rejects it. */
+  const breaks = (method: string) => {
+    const at = options.lost?.indexOf(method) ?? -1;
+    if (at < 0) return;
+    options.lost!.splice(at, 1);
+    rpc.status.value = 'closed';
+    throw new Error(LOST_TEXT);
+  };
   let ids = 0;
   const deps: PageConversationDeps = {
     rpc: {
       call: (async (method: string, params?: Record<string, unknown>) => {
         calls.push({ method, params: params ?? {} });
         log.push(method);
+        breaks(method);
         if (method === 'chats.get' && options.holdChat) await new Promise<void>((resolve) => { heldChats.push(resolve); });
         if (method === 'chats.get') { if (options.noChat) throw new Error('Chat not found.'); return { id: params?.id, title: `Chat ${String(params?.id)}` }; }
         if (method === 'voice.transcribe') return { text: 'Call Teydra tomorrow' };
@@ -73,6 +82,7 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
       },
       upload: async (blob, name) => {
         log.push(`upload ${name} ${blob.size}`);
+        breaks('upload');
         if (options.uploadFails) throw new Error('Upload failed: the connection dropped.');
         return { id: 'f'.repeat(64) };
       },
@@ -268,12 +278,78 @@ test('the connection comes back and the call no longer runs: the conversation en
   assert.ok(f.log.includes('microphone closed'));
 });
 
-test('a line that breaks with the connection ends the call in its own words, not in the connection error no toast shows', async () => {
+test('7.1.6: a line said into a short break goes out once the link is back, in the same call: its take, what was said, the line itself', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  for (const lost of ['upload', 'voice.transcribe', 'messages.send']) {
+    rpc.status.value = 'open';
+    const f = setup({ lost: [lost] });
+    await f.conversation.start('ch_1');
+    f.samples(loud, 1100);
+    f.samples(silent, 2400);
+    await tick();
+    const tries = () => f.log.filter((entry) => entry.startsWith(lost)).length;
+    assert.equal(f.conversation.active, true, `${lost}: a short break ends no call`);
+    assert.equal(tries(), 1, `${lost}: nothing goes out while the link is down`);
+    rpc.status.value = 'open';
+    await tick();
+    assert.equal(f.conversation.active, true, lost);
+    assert.equal(tries(), 2, `${lost}: once more`);
+    assert.equal(f.sends().at(-1)?.body, 'Call Teydra tomorrow', lost);
+    assert.equal(new Set(f.sends().map((line) => line.clientId)).size, 1, 'one line for the PC, however often it hears it');
+    assert.equal(f.sends().some((line) => line.attachments !== undefined), false, 'as words, not as a recording');
+    f.conversation.stopAll();
+  }
+});
+
+test('7.1.6: a call that ended during the break says nothing late, also beside another chat that still talks', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  for (const lost of ['upload', 'messages.send']) {
+    rpc.status.value = 'open';
+    const f = setup({ lost: [lost] });
+    await f.conversation.start('ch_1');
+    f.samples(loud, 1100);
+    f.samples(silent, 2400);
+    await tick();
+    if (lost === 'messages.send') await f.conversation.start('ch_2'); // the microphone stays open
+    f.conversation.stop('ch_1');
+    const before = f.log.filter((entry) => entry.startsWith(lost)).length;
+    rpc.status.value = 'open';
+    await tick();
+    assert.equal(f.log.filter((entry) => entry.startsWith(lost)).length, before, lost);
+    f.conversation.stopAll();
+  }
+});
+
+test('7.1.6: a line said into a link that stays away does not hold the call: after the grace it ends, and the line goes nowhere when the PC is back', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const lost of ['upload', 'voice.transcribe', 'messages.send']) {
+    rpc.status.value = 'open';
+    const f = setup({ lost: [lost] });
+    await f.conversation.start('ch_1');
+    f.samples(loud, 1100);
+    f.samples(silent, 2400);
+    await tick();
+    assert.equal(rpc.status.value, 'closed', `${lost}: it broke under the line`);
+    t.mock.timers.tick(DROP_GRACE_MS);
+    assert.equal(f.conversation.active, false, lost);
+    assert.ok(f.log.includes('microphone closed'), lost);
+    assert.equal(f.errors.at(-1), CALL_LOST, lost);
+    rpc.status.value = 'open';
+    await tick();
+    assert.equal(f.log.filter((entry) => entry.startsWith(lost)).length, 1, `${lost}: nothing late`);
+  }
+});
+
+test('a line the connection loses again and again ends the call in its own words, not in the connection error no toast shows', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  rpc.status.value = 'open';
   const f = setup({ sendError: LOST_TEXT });
   await f.conversation.start('ch_1');
   f.samples(loud, 1100);
   f.samples(silent, 2400);
   await tick();
+  assert.equal(f.sends().length, 3, 'twice more, then no longer');
   assert.equal(f.conversation.active, false);
   assert.equal(f.errors.at(-1), CALL_LOST);
 });
