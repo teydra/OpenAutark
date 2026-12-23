@@ -22,7 +22,7 @@ const PEOPLE = ['a', 'b'];
 const { MEET_LINK } = process.env;
 const product = MEET_LINK ? 'meet' : 'autark';
 const SETTLE_MS = 12_000; // after the line changed, before anything counts
-const HOST_LEAVES_MS = 30_000; // whoever let two guests into a Google Meet is out by then; window-*.png shows who is there
+const HOST_LEAVES_MS = 30_000; // whoever let two guests into a Google Meet is out by then; window-*-before.png shows who is there
 const WINDOW = { width: 1280, height: 860 };
 const { seconds } = JSON.parse(readFileSync(path.join(work, 'turns.json'), 'utf8'));
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -150,7 +150,9 @@ async function google(folder) {
 /** The part every product shares: the line, the voices, what is shown and what the connections say. */
 async function measure(name, folder, { pages, errors }) {
   line('b', name);
-  await wait(SETTLE_MS);
+  await wait(SETTLE_MS - 3_000);
+  for (const person of PEOPLE) await pages[person].screenshot({ path: path.join(folder, `window-${person}-before.png`) });
+  await wait(3_000); // a screenshot holds the page up for a moment
   for (const page of Object.values(pages)) await page.evaluate(() => { Object.assign(window.meeting, { on: true, begin: Date.now() }); });
   const sound = spawn('python3', [path.join(here, 'sound.py'), work, folder, ...PEOPLE], { stdio: 'inherit' });
   await wait(seconds * 500);
@@ -159,8 +161,8 @@ async function measure(name, folder, { pages, errors }) {
   for (const person of PEOPLE) {
     const seen = await pages[person].evaluate(() => {
       window.meeting.on = false;
-      const { begin, shown, stats, errors: wrong, videos } = window.meeting;
-      return { begin, end: Date.now(), shown, stats, errors: wrong, videos, sdp: window.testPeers.map((peer) => [peer.localDescription?.sdp.length, peer.remoteDescription?.sdp.length, peer.connectionState]) };
+      const { begin, shown, tiles, stats, errors: wrong, videos } = window.meeting;
+      return { begin, end: Date.now(), shown, tiles, stats, errors: wrong, videos, sdp: window.testPeers.map((peer) => [peer.localDescription?.sdp.length, peer.remoteDescription?.sdp.length, peer.connectionState]) };
     });
     writeFileSync(path.join(folder, `seen-${person}.json`), JSON.stringify(seen));
     say(name, person, 'pictures announced', seen.shown.length, 'videos', seen.videos, 'offer/answer characters', JSON.stringify(seen.sdp), seen.errors.slice(0, 3).join(' | '));

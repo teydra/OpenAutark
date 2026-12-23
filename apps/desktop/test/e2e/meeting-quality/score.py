@@ -21,6 +21,7 @@ from camera import EDGES, FIELDS, H, STRIP, W, fields
 
 RATE = 16000
 STILL = 250  # ms without a new picture that a person sees as standing still
+LEAST_TILE = 32  # pixels: a smaller element is no picture for a person
 SAME = 500  # µs: two time stamps of one picture differ only by rounding
 # One row of watch.mjs: the <video>, whose camera and which picture could be read, when a picture was handed to the screen, its
 # size, the size of its tile, the stamp of the picture that was announced, the stamp of the one that was read, pictures so far.
@@ -55,9 +56,9 @@ def sound_delay(mic, heard, shift):
         begin = start - shift
         room = np.zeros(width + reach, np.float32)
         low, high = max(0, begin), min(len(heard), begin + width + reach)
-        if high <= low:
-            continue
         tried += 1
+        if high <= low:
+            continue  # the second recording holds nothing from then on: not found
         room[low - begin:high - begin] = heard[low:high]
         size = 1 << (len(room) + width).bit_length()
         fit = np.fft.irfft(np.fft.rfft(room, size) * np.conj(np.fft.rfft(piece, size)), size)[:reach]
@@ -69,6 +70,31 @@ def sound_delay(mic, heard, shift):
         if near[best] > 0.45:
             found.append(((start + width / 2) / RATE, best / RATE * 1000))
     return found, tried
+
+
+def arrived(mic, heard, shift, found):
+    """Share of the voice that came out again, in %: its loud 10 ms steps that are there at the delay found nearest to them, no
+    more than 10 dB below the level the voice has at the other end. `found` alone says less: a piece of 1.5 s is still found with
+    half of it cut out, and one that did arrive is missed where the product's own sound processing bent its shape. Sound the
+    browser made up to cover a loss counts as arrived; it has a column of its own."""
+    step = RATE // 100
+    level = lambda pcm: np.sqrt((pcm[:len(pcm) // step * step].reshape(-1, step) ** 2).mean(1))
+    said = level(mic)
+    loud = said > 0.5 * np.sqrt((mic ** 2).mean())
+    loud[2:-2] &= loud[4:] & loud[3:-1] & loud[1:-3] & loud[:-4]  # and 20 ms around it: a delay a few ms off then changes nothing
+    steps = np.flatnonzero(loud)
+    if not found or not len(steps):
+        return 0
+    passed, sure = [], []
+    for at in steps:
+        away, delay = min((abs(second - (at + 0.5) / 100), delay) for second, delay in found)
+        begin = round(at * step - shift + delay / 1000 * RATE)
+        there = heard[max(0, begin):begin + step]
+        passed.append(float(np.sqrt((there ** 2).mean())) / said[at] if len(there) == step else 0)
+        if away <= 0.75:
+            sure.append(passed[-1])  # inside a piece that was found: this shows how loud the voice comes out
+    usual = np.percentile(sure, 90) if sure else 0
+    return 100 * sum(one > 0.3 * usual for one in passed) / len(steps)
 
 
 def words(text):
@@ -129,8 +155,9 @@ def number_in(luma):
     return value if fields(bits[2] * 4 + bits[3] * 2 + bits[4], value) == bits else None
 
 
-def quality(work, folder, speaker, listener, window):
-    """Against the original as the listener sees both, in the size of their window's tile, and against all 720 lines of it."""
+def quality(work, folder, speaker, listener, window, watched):
+    """Against the original as the listener sees both, in the size of their window's tile, and against all 720 lines of it.
+    `watched`: the numbers of the pictures in that tile."""
     from PIL import Image
     clip = np.memmap(os.path.join(work, f'camera-{speaker}.yuv'), np.uint8, 'r').reshape(-1, W * H * 3 // 2)
     found, wrong = {name: [] for name in ('shown', *REGIONS)}, 0
@@ -141,6 +168,8 @@ def quality(work, folder, speaker, listener, window):
         if not name.startswith(f'{speaker}-{listener}-'):
             continue
         number = int(name.split('-')[2][:-4])
+        if number not in watched:
+            continue
         image = Image.open(os.path.join(pictures, name))
         if number_in(bright(image)) != number:
             wrong += 1
@@ -154,55 +183,83 @@ def quality(work, folder, speaker, listener, window):
     return {name: round(float(np.median(values)), 1) if values else None for name, values in found.items()} | {'pictures': len(found['all']), 'unread': wrong}
 
 
-def picture(shown, given, who, begin, end):
-    """What of one camera appeared in the other's window between `begin` and `end` (ms): delay, pace and standstills."""
-    videos = {}
-    for one in shown:
-        row = dict(zip(FIELDS_OF_SHOWN, one, strict=True))
-        videos.setdefault(row['video'], []).append(row)
-    times, nameless, pace, sizes, tiles = {}, [], [0], [], []
-    for rows in videos.values():
-        owners = [row['who'] for row in rows if row['who'] >= 0]
-        if not owners or statistics.mode(owners) != who:
+def watched(rows, tiles, who):
+    """The rows of the picture of `who` that a person looks at: of all elements that show them, the largest on the page, also
+    when it has frozen beside a small one that lives. Of equally large ones the one that moves counts."""
+    owner, area, kept, eye, last = {}, {}, [], None, 0
+    for row in rows:
+        if row['who'] >= 0:
+            owner.setdefault(row['video'], row['who'])
+    events = [(at, 0, (video, wide, high)) for video, at, wide, high in tiles] + [(row['at'], 1, row) for row in rows]
+    for at, is_row, one in sorted(events, key=lambda event: event[:2]):
+        if not is_row:
+            video, wide, high = one
+            area[video] = wide * high if min(wide, high) >= LEAST_TILE else 0
+            eye = None if video == eye and not area[video] else eye
             continue
-        numbers = {}  # which picture each row announced: read there, or in an earlier row that already showed the newer one
-        for at, row in enumerate(rows):
+        video = one['video']
+        if one['who'] >= 0:
+            owner[video] = one['who']
+        theirs = {other: size for other, size in area.items() if size and owner.get(other) == who}
+        top = max(theirs.values(), default=0)
+        if theirs.get(video) == top and (video == eye or theirs.get(eye, 0) < top or at - last > STILL):
+            kept.append(one | {'same': video == eye})  # looked at without a break since the one before
+            eye, last = video, at
+    return kept
+
+
+def picture(shown, tiles, given, who, begin, end):
+    """What of one camera appeared in the other's window between `begin` and `end` (ms): delay, pace and standstills; the delay
+    of each picture; and the numbers of all pictures read there."""
+    rows, videos = [dict(zip(FIELDS_OF_SHOWN, one, strict=True)) for one in shown], {}
+    for row in rows:
+        videos.setdefault(row['video'], []).append(row)
+    for own in videos.values():  # which picture each row announced: read there, or in an earlier row that already showed the newer one
+        for turn, row in enumerate(own):
+            row['turn'] = turn
             if row['who'] == who and row['number'] in given:
-                own = next((later for later in range(at, min(at + 4, len(rows))) if abs(rows[later]['announced'] - row['read']) <= SAME), None)
-                if own is not None:
-                    numbers[own] = row['number']
-        for at, row in enumerate(rows):
-            if at not in numbers:
-                nameless.append(row['at'])  # a new picture all the same, only its number was not read in time
-            else:
-                times[numbers[at]] = min(row['at'], times.get(numbers[at], row['at']))
-        pace.append(rows[-1]['presented'] - rows[0]['presented'] + 1)  # also the pictures whose announcement was missed
-        sizes += [f"{row['wide']}x{row['high']}" for row in rows]
-        tiles += [(row['tile_wide'], row['tile_high']) for row in rows]
+                named = next((later for later in own[turn:turn + 4] if abs(later['announced'] - row['read']) <= SAME), None)
+                if named is not None:
+                    named['name'] = row['number']
+    kept = [row for row in watched(rows, tiles, who) if begin <= row['at'] <= end]
+    times, nameless, count = {}, [], 0
+    for before, row in zip([None, *kept], kept):
+        if 'name' in row:
+            times[row['name']] = min(row['at'], times.get(row['name'], row['at']))
+        else:
+            nameless.append(row['at'])  # a new picture all the same, only its number was not read in time
+        next_one = before is not None and row['same'] and before['turn'] + 1 == row['turn']
+        count += max(1, row['presented'] - before['presented']) if next_one else 1  # also the pictures whose announcement was missed
+    numbers = {row['number'] for row in kept if row['who'] == who and row['number'] in given}
+    readable = sum(row['who'] == who and row['number'] in given for row in kept)
+    shapes = [(row['tile_wide'], row['tile_high']) for row in kept if min(row['tile_wide'], row['tile_high']) >= LEAST_TILE]
     # begin and end count as well: a picture that stands still for good does so until the end
     moments = np.array([begin, *sorted(at for at in [*nameless, *times.values()] if begin < at < end), end])
     gaps, long = np.diff(moments), end - begin
     delays = sorted((at, at - given[number] * 1000) for number, at in times.items())
     return {
-        'delay_ms': spread([delay for _, delay in delays]), 'fps': round(1000 * max(pace) / long, 1),
+        'delay_ms': spread([delay for _, delay in delays]), 'fps': round(1000 * count / long, 1), 'read_percent': round(100 * readable / len(kept), 1) if kept else None,
         'still_per_minute': round(float((gaps > STILL).sum() / long * 60000), 1), 'still_percent': round(float(100 * gaps[gaps > STILL].sum() / long), 1),
-        'longest_ms': round(float(gaps.max())), 'size': statistics.mode(sizes) if sizes else None, 'tile': statistics.mode(tiles) if tiles else None,
-    }, delays
+        'longest_ms': round(float(gaps.max())), 'size': statistics.mode(f"{row['wide']}x{row['high']}" for row in kept) if kept else None, 'tile': statistics.mode(shapes) if shapes else None,
+    }, delays, numbers
+
 
 def inside(stats, kind):
-    """The listener's or the speaker's own statistics over the measured time."""
-    rows = {}
+    """The listener's or the speaker's own statistics over all of the measured time, also where nothing was connected. A camera
+    that is sent in several sizes at once has one row for each: together they are one stream."""
+    ticks = [one['at'] for one in stats if one['type'] == 'tick']
+    seconds = (ticks[-1] - ticks[0]) / 1000 if ticks else 0
+    size = 'bytesReceived' if kind == 'in' else 'bytesSent'
+    streams, result = {}, {}
     for one in stats:
         if one['type'] == ('inbound-rtp' if kind == 'in' else 'outbound-rtp'):
-            rows.setdefault((one['peer'], one.get('mid'), one['kind']), []).append(one)
-    result = {}
-    for (_, mid, media), all_ in rows.items():
-        first, last = all_[0], all_[-1]
-        seconds = (last['at'] - first['at']) / 1000
-        size = 'bytesReceived' if kind == 'in' else 'bytesSent'
-        if seconds < 5 or last.get(size, 0) - first.get(size, 0) < 1000:
+            streams.setdefault((one['peer'], one.get('mid'), one['kind']), {}).setdefault((one.get('ssrc'), one.get('rid')), []).append(one)
+    for (_, mid, media), layers in streams.items():
+        grown = lambda rows, name: rows[-1].get(name, 0) - rows[0].get(name, 0)
+        step = lambda name: sum(grown(rows, name) for rows in layers.values())
+        if seconds < 5 or step(size) < 1000:
             continue
-        step = lambda name: last.get(name, 0) - first.get(name, 0)
+        last = max(layers.values(), key=lambda rows: grown(rows, size))[-1]
         entry = {'codec': last.get('codec'), 'kbit': round(step(size) * 8 / seconds / 1000)}
         if kind == 'in':
             if media == 'video':
@@ -214,15 +271,18 @@ def inside(stats, kind):
                 entry['stretched_percent'] = round(100 * step('insertedSamplesForDeceleration') / max(1, step('totalSamplesReceived')), 2)
                 entry['hurried_percent'] = round(100 * step('removedSamplesForAcceleration') / max(1, step('totalSamplesReceived')), 2)
         elif media == 'video':
-            limits = [one.get('qualityLimitationReason') for one in all_]
-            entry['limited'] = {name: round(100 * limits.count(name) / len(limits)) for name in ('none', 'bandwidth', 'cpu', 'other')}
+            limits = {}  # at each moment what holds back any of the sizes
+            for one in (one for rows in layers.values() for one in rows):
+                limits.setdefault(one['at'], set()).add(one.get('qualityLimitationReason'))
+            worst = [next((name for name in ('cpu', 'bandwidth', 'other') if name in reasons), 'none') for reasons in limits.values()]
+            entry['limited'] = {name: round(100 * worst.count(name) / len(worst)) for name in ('none', 'bandwidth', 'cpu', 'other')}
             entry['encoder'] = last.get('encoderImplementation')
             entry['encode_ms'] = round(1000 * step('totalEncodeTime') / max(1, step('framesEncoded')), 1)
         result.setdefault(media, []).append(entry | {'mid': mid})
     for all_ in result.values():
         all_.sort(key=lambda entry: -entry['kbit'])  # the first is the other person, also where a page keeps more streams than people
     trips = [one['rtt'] * 1000 for one in stats if one['type'] == 'pair' and one.get('rtt') is not None]
-    return result | {'round_trip_ms': spread(trips)}
+    return result | {'video_streams': len(result.get('video', [])), 'round_trip_ms': spread(trips)}
 
 
 def main(work, out):
@@ -246,7 +306,7 @@ def main(work, out):
             mic, heard = load(os.path.join(folder, f'mic-{speaker}.wav')), load(os.path.join(folder, f'heard-{listener}.wav'))
             shift = round((begins[f'heard-{listener}'] - begins[f'mic-{speaker}']) * RATE)
             sound, tried = sound_delay(mic, heard, shift)
-            watched, delays = picture(seen[listener]['shown'], given[speaker], ord(speaker) - 97, seen[listener]['begin'], seen[listener]['end'])
+            window, delays, numbers = picture(seen[listener]['shown'], seen[listener]['tiles'], given[speaker], ord(speaker) - 97, seen[listener]['begin'], seen[listener]['end'])
             lips = []
             for second, delay in sound:
                 moment = (begins[f'mic-{speaker}'] + second) * 1000 + delay
@@ -255,8 +315,9 @@ def main(work, out):
                     lips.append(float(np.median(near)) - delay)
             truth = words(' '.join(turn['text'] for turn in turns if turn['person'] == speaker))
             row = {
-                'sound_delay_ms': spread([delay for _, delay in sound]), 'voice_found_percent': round(100 * len(sound) / max(1, tried), 1), 'picture': watched, 'picture_minus_sound_ms': spread(lips),
-                'likeness_db': quality(work, folder, speaker, listener, watched['tile']) if watched['tile'] else None, 'sent': inside(seen[speaker]['stats'], 'out'), 'got': inside(seen[listener]['stats'], 'in'),
+                'sound_delay_ms': spread([delay for _, delay in sound]), 'voice_found_percent': round(100 * len(sound) / max(1, tried), 1),
+                'voice_arrived_percent': round(arrived(mic, heard, shift, sound), 1), 'picture': window, 'picture_minus_sound_ms': spread(lips),
+                'likeness_db': quality(work, folder, speaker, listener, window['tile'], numbers) if window['tile'] else None, 'sent': inside(seen[speaker]['stats'], 'out'), 'got': inside(seen[listener]['stats'], 'in'),
                 'offer_characters': seen[speaker]['sdp'],
             }
             if listen:
@@ -272,13 +333,16 @@ def main(work, out):
 
 
 COLUMNS = {
-    'Words %': ('words_percent',), 'of (as spoken)': ('words_control_percent',), 'Voice found %': ('voice_found_percent',), 'Sound delay ms': ('sound_delay_ms', 'middle'), '95 %': ('sound_delay_ms', 'p95'),
+    'Words %': ('words_percent',), 'of (as spoken)': ('words_control_percent',), 'Voice arrived %': ('voice_arrived_percent',), 'Pieces found %': ('voice_found_percent',), 'Sound delay ms': ('sound_delay_ms', 'middle'), '95 %': ('sound_delay_ms', 'p95'),
     'Picture delay ms': ('picture', 'delay_ms', 'middle'), '95 % ': ('picture', 'delay_ms', 'p95'), 'Picture minus sound ms': ('picture_minus_sound_ms', 'middle'),
-    'Likeness as shown dB': ('likeness_db', 'shown'), 'against 720p': ('likeness_db', 'all'), 'Face': ('likeness_db', 'face'), 'Wall': ('likeness_db', 'wall'), 'Leaves': ('likeness_db', 'leaves'), 'Pictures/s': ('picture', 'fps'), 'decoded/s': ('got', 'video', 0, 'decoded_fps'),
+    'Likeness as shown dB': ('likeness_db', 'shown'), 'against 720p': ('likeness_db', 'all'), 'Face': ('likeness_db', 'face'), 'Wall': ('likeness_db', 'wall'), 'Leaves': ('likeness_db', 'leaves'), 'Pictures/s': ('picture', 'fps'), 'read %': ('picture', 'read_percent'), 'decoded/s': ('got', 'video', 0, 'decoded_fps'),
     'Standing still %': ('picture', 'still_percent'), 'Longest still ms': ('picture', 'longest_ms'), 'Made-up sound %': ('got', 'audio', 0, 'made_up_percent'),
     'Sound packets lost %': ('got', 'audio', 0, 'lost_percent'), 'Round trip ms': ('got', 'round_trip_ms', 'middle'),
-    'Video kbit/s': ('got', 'video', 0, 'kbit'), 'Codec': ('got', 'video', 0, 'codec'), 'Size': ('picture', 'size'), 'Shown': ('picture', 'tile', 0), 'Held back by the CPU %': ('sent', 'video', 0, 'limited', 'cpu'),
+    'Video kbit/s': ('got', 'video', 0, 'kbit'), 'Codec': ('got', 'video', 0, 'codec'), 'Streams in': ('got', 'video_streams'), 'Size': ('picture', 'size'), 'Shown': ('picture', 'tile', 0), 'Held back by the CPU %': ('sent', 'video', 0, 'limited', 'cpu'),
 }
+NOTE = """Voice arrived: its loud moments that came out at the other end; pieces found: stretches of 1.5 s that could be recognised there at all.
+Read: pictures whose bar code could be read; the others count as pictures, but nobody knows which. Loss and round trip end at the next
+machine that receives the stream: for a meeting over a server that is the server, otherwise the other person."""
 
 
 def reach(value, way):
@@ -309,7 +373,7 @@ def table(path, many):
             cells.append(cell if len(values) == len(runs) else f'{cell} ({len(values)} of {len(runs)})')
         lines.append(f"| {name} | {len(runs)} | {' | '.join(cells)} |")
     with open(path, 'w', encoding='utf-8') as file:
-        file.write('\n'.join(lines) + '\n')
+        file.write('\n'.join(lines) + '\n\n' + NOTE + '\n')
     print('\n'.join(lines))
 
 

@@ -6,6 +6,8 @@
  * For page.addInitScript(watch, person): fills window.meeting while window.meeting.on is true. `shown` has one row for every
  * time the browser announced a new picture; FIELDS_OF_SHOWN in score.py names them. The announcement and the picture that can be
  * read at that moment are not always the same one (a newer one may be there already), so both carry their own time stamp.
+ * `tiles` has one row for every change of a <video>'s size on the page, 0 where nobody sees it: in `shown` alone, a picture that
+ * froze and one that left the page look the same.
  */
 export const watch = (person) => {
   if (window.meeting) return;
@@ -13,7 +15,7 @@ export const watch = (person) => {
   const FIELDS = 24;
   const WIDE = 10; // pixels a field takes in the small copy that is read
   const SNAP_MS = 2_000;
-  const meeting = window.meeting = { on: false, shown: [], stats: [], errors: [], videos: 0 };
+  const meeting = window.meeting = { on: false, shown: [], tiles: [], stats: [], errors: [], videos: 0 };
   const small = document.createElement('canvas');
   small.width = FIELDS * WIDE;
   small.height = 6;
@@ -49,7 +51,7 @@ export const watch = (person) => {
     let snapped = 0;
     const look = (now, meta) => {
       video.requestVideoFrameCallback(look);
-      if (!meeting.on || !video.videoWidth) return;
+      if (!meeting.on || !video.videoWidth || !video.checkVisibility()) return; // a hidden one cannot be read
       let picture;
       try {
         picture = new VideoFrame(video);
@@ -72,11 +74,25 @@ export const watch = (person) => {
     video.requestVideoFrameCallback(look);
   };
   const known = new WeakSet();
+  const tiles = [];
   setInterval(() => {
-    for (const video of document.querySelectorAll('video')) if (!known.has(video)) { known.add(video); follow(video, meeting.videos++); }
-  }, 250);
+    for (const video of document.getElementsByTagName('video')) {
+      if (known.has(video)) continue;
+      known.add(video);
+      tiles.push({ video: new WeakRef(video), wide: 0, high: 0 }); // weak: what the page throws away has to go as it would without us
+      follow(video, meeting.videos++);
+    }
+    for (const [index, tile] of tiles.entries()) {
+      const video = tile.video.deref();
+      const seen = video?.isConnected && video.srcObject && video.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+      const [wide, high] = seen ? [video.clientWidth, video.clientHeight] : [0, 0];
+      if (wide === tile.wide && high === tile.high) continue;
+      Object.assign(tile, { wide, high });
+      meeting.tiles.push([index, Date.now(), wide, high]);
+    }
+  }, 100);
 
-  const FIELDS_KEPT = ['kind', 'mid', 'codecId', 'packetsSent', 'packetsReceived', 'packetsLost', 'bytesSent', 'bytesReceived', 'retransmittedPacketsSent', 'frameWidth', 'frameHeight',
+  const FIELDS_KEPT = ['kind', 'mid', 'ssrc', 'rid', 'codecId', 'packetsSent', 'packetsReceived', 'packetsLost', 'bytesSent', 'bytesReceived', 'retransmittedPacketsSent', 'frameWidth', 'frameHeight',
     'framesPerSecond', 'framesEncoded', 'framesDecoded', 'framesDropped', 'freezeCount', 'totalFreezesDuration', 'qualityLimitationReason', 'qualityLimitationDurations', 'targetBitrate',
     'totalEncodeTime', 'totalDecodeTime', 'encoderImplementation', 'decoderImplementation', 'qpSum', 'keyFramesEncoded', 'nackCount', 'pliCount', 'fecPacketsReceived', 'fecPacketsDiscarded',
     'jitter', 'jitterBufferDelay', 'jitterBufferTargetDelay', 'jitterBufferEmittedCount', 'totalSamplesReceived', 'concealedSamples', 'silentConcealedSamples', 'concealmentEvents',
@@ -84,6 +100,7 @@ export const watch = (person) => {
   setInterval(async () => {
     if (!meeting.on) return;
     const at = Date.now();
+    meeting.stats.push({ at, type: 'tick' }); // also while nothing is connected
     for (const [index, peer] of (window.testPeers ?? []).entries()) {
       if (peer.connectionState !== 'connected') continue;
       try {
