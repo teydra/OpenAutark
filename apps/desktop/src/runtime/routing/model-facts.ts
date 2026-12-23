@@ -216,9 +216,9 @@ const TABLE_HEAD = 'Benchmark figures, not our price; "–" = not measured, neve
 
 /** Boards named in the prompt's "rank 1" cell; models.list has them all, with their categories. */
 const FIRSTS_SHOWN = 3;
-/** "agent (overall and 3 of 9 categories: …); webdev: image to webdev" → "agent; webdev": the boards alone, the first three and how many more. */
+/** "agent (overall and 3 of 9 categories: …); webdev: image to webdev" → "agent; webdev (in part)": the boards alone, the first three and how many more; "in part": first in some of its categories, not on the whole board. */
 function boardsOf(firsts: string | undefined): string {
-  const boards = [...new Set((firsts ?? '').split('; ').map((part) => part.replace(/\s*[(:].*$/, '').trim()).filter(Boolean))];
+  const boards = [...new Set((firsts ?? '').split('; ').map((part) => (/^[^(]*:/.test(part) ? `${part.slice(0, part.indexOf(':')).trim()} (in part)` : part.replace(/\s*\(.*$/, '').trim())).filter(Boolean))];
   if (!boards.length) return FIRST_ON_NONE;
   return `${boards.slice(0, FIRSTS_SHOWN).join('; ')}${boards.length > FIRSTS_SHOWN ? ` +${boards.length - FIRSTS_SHOWN}` : ''}`;
 }

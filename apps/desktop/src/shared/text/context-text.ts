@@ -33,11 +33,13 @@ const plain = (value: unknown): boolean => value === null || typeof value !== 'o
 /** Values and lists of values, at most `deep` objects inside each other. */
 const flat = (value: unknown, deep: number): boolean =>
   plain(value) || (Array.isArray(value) ? value.every(plain) : deep > 0 && Object.values(value as Rec).every((inner) => flat(inner, deep - 1)));
+/** A name with a dot, a colon or a space in it could read as a path or a type of its own, so it stands as JSON, with what it holds. */
+const NAME = /^[^\s.:·]+$/;
 /** An object with little in it, or with text of its own, is opened ("input.command"), so its text stands as it is and not as JSON. */
 const opens = (value: unknown): value is Rec =>
-  isRec(value) && Object.keys(value).length > 0 && (flat(value, 2) || Object.values(value).some((inner) => typeof inner === 'string' && /\s/.test(inner)));
+  isRec(value) && Object.keys(value).length > 0 && Object.keys(value).every((key) => NAME.test(key)) && (flat(value, 2) || Object.values(value).some((inner) => typeof inner === 'string' && /\s/.test(inner)));
 const fields = (value: Rec, at = ''): Array<[string, unknown]> =>
-  Object.entries(value).flatMap(([key, inner]): Array<[string, unknown]> => (opens(inner) ? fields(inner, `${at}${key}.`) : [[at + key, inner]]));
+  Object.entries(value).flatMap(([key, inner]): Array<[string, unknown]> => (!NAME.test(key) ? [['', { [key]: inner }]] : opens(inner) ? fields(inner, `${at}${key}.`) : [[at + key, inner]]));
 
 /** A list that gets a piece per entry; one of names or numbers stays in a line. */
 const listed = (key: string, value: unknown): value is unknown[] =>
@@ -51,7 +53,7 @@ export const pieceText = ({ head, body }: ContextPiece): string => (head && body
 /** A list's entries, each a piece of its own. `first`: what stands before the first one – its message's own fields; the others have only the place. */
 const entries = (at: string, key: string, items: unknown[], deep: number, first = at): ContextPiece[] => items.flatMap((item, i) => {
   const place = [i ? at : first, `${key} ${i + 1}`].filter(Boolean).join(DOT);
-  return isRec(item) ? pieces(place, item, deep) : [{ head: `${place}:`, body: shown(item) }];
+  return isRec(item) && Object.keys(item).length ? pieces(place, item, deep) : [{ head: `${place}:`, body: shown(item) }];
 });
 
 /** An object at its place: short fields in the head line, long ones below it, a list's entries after it (deeper ones inside it). */
@@ -76,13 +78,13 @@ function pieces(at: string, value: Rec, deep: number): ContextPiece[] {
 export function wholeText(raw: string): ContextPiece[] {
   let body: unknown;
   try { body = JSON.parse(raw); } catch { return raw ? [{ head: '', body: raw }] : []; }
-  if (!isRec(body)) return [{ head: '', body: json(body) }];
+  if (!isRec(body) || !Object.keys(body).length) return [{ head: '', body: json(body) }];
   const grows = (key: string) => LAST.indexOf(key.split('.')[0]!);
   const short: string[] = [], out: ContextPiece[] = [];
   for (const [key, value] of fields(body).sort(([a], [b]) => grows(a) - grows(b))) {
     if (listed(key, value)) { out.push(...entries('', key, value, 1)); continue; }
     const text = shown(value);
-    if (isShort(key, value, text) && grows(key) < 0) short.push(`${key}: ${text}`); else out.push({ head: `${key}:`, body: text });
+    if (isShort(key, value, text) && grows(key) < 0) short.push(`${key}: ${text}`); else out.push({ head: key && `${key}:`, body: text });
   }
   return short.length ? [{ head: short.join(DOT), body: '' }, ...out] : out;
 }

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agentContext, CONTEXT_METHOD, startContextAnswers } from '../../../src/runtime/context/context-ask.ts';
-import { modelRequest, recordModelRequest } from '../../../src/runtime/context/model-request.ts';
+import { modelRequest, modelRequestKind, recordModelRequest } from '../../../src/runtime/context/model-request.ts';
 import { link, makePc, Net, relink, settle, unitCalls, type Pc } from './sync-net.ts';
 
 const agentId = '1.1.1';
@@ -60,7 +60,12 @@ test('the PC that has it is off, older or answers oddly: the view says so; a PC 
   await settle();
   await assert.rejects(agentContext(b.h.services, agentId), /Unknown peer method/, 'an app from before this');
   a.handlers.set(CONTEXT_METHOD, async () => ({ parts: 'none' }));
-  await assert.rejects(agentContext(b.h.services, agentId), /dev_a did not hand out/);
+  await assert.rejects(agentContext(b.h.services, agentId), /no longer on dev_a/);
+  answers(a);
+  modelRequestKind(a.h.services).drop(agentId, undefined as never);
+  await assert.rejects(agentContext(b.h.services, agentId), /no longer on dev_a/, 'it was there once: never "nothing sent yet"');
+  modelRequestKind(a.h.services).write(agentId, modelRequestKind(b.h.services).read(agentId) as never, undefined as never, false);
+  await assert.rejects(agentContext(a.h.services, agentId), /no longer on this PC/, 'its own line came back without the text');
   const before = asked().length;
   net.up = false;
   await assert.rejects(agentContext(b.h.services, agentId), /on dev_a, which can't be reached right now/);

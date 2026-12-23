@@ -52,10 +52,13 @@ function dayOf(value: unknown): string | undefined {
   return typeof value === 'number' && value > 1_500_000_000 && value < 4_000_000_000 ? new Date(value * 1000).toISOString().slice(0, 10) : undefined;
 }
 
-/** A description's first sentence as one plain line, at most ABOUT_MAX characters; one that is cut off ends after a whole word with "…". */
+/**
+ * A description's first sentence as one plain line, at most ABOUT_MAX characters; one that is cut off ends after a whole word with
+ * "…". It is a stranger's text in every agent's prompt: no address, no hidden character, no mark that formats or ends a quote.
+ */
 export function aboutText(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
-  const text = value.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[\p{Cc}\s|]+/gu, ' ').trim().replace(/(?:\.{3}|…)$/, '…');
+  const text = value.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\b(?:https?:\/\/|www\.)\S+/gi, '').replace(/[\p{Cf}*`<>"“”]+/gu, '').replace(/[\p{Cc}\s|]+/gu, ' ').trim().replace(/(?:\.{3}|…)$/, '…');
   const sentence = /^.*?[.!?](?= \p{Lu}|$)/u.exec(text)?.[0] ?? text;
   if (sentence.length <= ABOUT_MAX) return sentence || undefined;
   return `${sentence.slice(0, ABOUT_MAX - 1).replace(/\s+\S*$/, '')}…`;

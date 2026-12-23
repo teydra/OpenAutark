@@ -95,6 +95,13 @@ test('arguments the journal keeps only in part are marked; a call inside a scrip
   assert.deepEqual(h.read().work.map((work) => work.kind === 'call' && work.name), ['shell', 'chat__send', 'chat__send', 'exec'], 'the model has the script and its output, not the calls inside');
 });
 
+test("a login in a person's own settings is masked by its name, also one no list of secrets knows; a handle and a count stay", () => {
+  const h = setup();
+  const body = { max_tokens: 9, mcp_servers: [{ type: 'url', url: 'https://x', authorization_token: 'unknown-marker' }], headers: { 'x-api-key': 'unknown-marker', cookie: 'unknown-marker' }, metadata: { password: 'secret://sec_pw', session: 's1' } };
+  recordModelRequest(h.s, { agentId: h.id, runId: 'run_1', engine: 'claude', model: 'm', at: 1, boundary: 'http', body });
+  assert.deepEqual(h.read(), { ...body, mcp_servers: [{ ...body.mcp_servers[0], authorization_token: '[redacted]' }], headers: { 'x-api-key': '[redacted]', cookie: '[redacted]' } });
+});
+
 test('a provider request is kept as it was sent: only secrets and attachment bytes are masked', () => {
   const h = setup();
   const body = {
@@ -132,17 +139,19 @@ test('a linked PC gets which request it was and which PC has it, never its text 
   h.begin('run_1', 'claude', claude('First'));
   bindModelRequest(h.s, h.id, 'run_1', 'ses_1');
   const sent = kind.read(h.id) as Record<string, unknown>;
-  assert.deepEqual(Object.keys(sent).sort(), ['at', 'boundary', 'engine', 'model', 'pc', 'runId', 'text']);
-  assert.equal(sent.text, '');
+  assert.deepEqual(Object.keys(sent).sort(), ['at', 'boundary', 'engine', 'model', 'runId', 'text']);
+  const place = JSON.parse(sent.text as string);
+  assert.deepEqual(Object.keys(place), ['on_pc', 'note']);
+  assert.match(place.note, /on another PC/, 'an older app shows it as the text, so it says it in words');
   assert.equal(recordedOn(h.s, h.id), undefined, 'its text is here');
-  sent.pc = 'dev_b';
+  sent.text = JSON.stringify({ ...place, on_pc: 'dev_b' });
   kind.write(h.id, { ...sent, open: true, session: 'ses_9', extra: 1 }, undefined as never, true);
   assert.deepEqual(kind.read(h.id), sent, 'passed on, it still names the PC that has the text');
   assert.equal(recordedOn(h.s, h.id), 'dev_b');
-  assert.equal('pc' in modelRequest(h.s, h.id)[0]!, false);
+  assert.equal(modelRequest(h.s, h.id)[0]!.text, '', 'where the text lies is never shown as the text');
   h.finish('run_1', 'Not mine.');
   assert.deepEqual(kind.read(h.id), sent, 'a row that arrived is never finished here');
-  kind.write(h.id, { ...sent, pc: undefined, text: '{"system":"I am Vic."}' }, undefined as never, true);
+  kind.write(h.id, { ...sent, text: '{"system":"I am Vic."}' }, undefined as never, true);
   assert.deepEqual([recordedOn(h.s, h.id), modelRequest(h.s, h.id)[0]!.text], [undefined, '{"system":"I am Vic."}'], 'an older app still sends the text itself: it is shown from here');
 });
 

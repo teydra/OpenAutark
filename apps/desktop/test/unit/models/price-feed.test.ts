@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { Priors, relCostOfPrices } from '../../../src/runtime/models/priors.ts';
-import { buildModel, noteFor, priceFor } from '../../../src/runtime/models/catalog-merge.ts';
+import { buildModel, noteFor, ownNote, priceFor } from '../../../src/runtime/models/catalog-merge.ts';
 import { aboutText, feedDue, feedKey, parseFeed, PRICE_FEED_MS, refreshFeed, storedFeed } from '../../../src/runtime/models/price-feed.ts';
 import { listPrice } from '../../../src/runtime/models/pricing.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -99,6 +99,7 @@ test('13.1.5: a description is one plain line, its first sentence, never cut ins
   assert.equal(aboutText('Opus 5.6 is the flagship.  Anthropic reports…'), 'Opus 5.6 is the flagship.', 'a version\'s dot ends no sentence');
   assert.equal(aboutText('One | two\nthree'), 'One two three', 'nothing that breaks a table row');
   assert.equal(aboutText('A model for long work, says the...'), 'A model for long work, says the…');
+  assert.equal(aboutText('**Fast** `x` model, see https://evil.example/x or [its page](https://a.b): "<b>pick\u202e\u200b me</b>".'), 'Fast x model, see or its page: bpick me/b.', 'a stranger\'s text: no address, no mark, no hidden character, no end of our quote');
   const long = aboutText(`${'word '.repeat(60)}end.`)!;
   assert.ok(long.length <= 200 && long.endsWith('word…'), long);
   for (const nothing of [undefined, null, 7, '', '  ']) assert.equal(aboutText(nothing), undefined);
@@ -108,12 +109,24 @@ test('13.1.5: a description is one plain line, its first sentence, never cut ins
 test('13.1.5: every model has a description from the day it appears: our note, else the list\'s sentence, for a new version with our note on its predecessor', () => {
   const ours = { match: 'nova-4*', tier: 'frontier', caps: {}, strengths: {}, note: 'leading' } as const;
   assert.equal(noteFor(ours as never, 'A flagship.'), 'leading', 'our own practice wins');
-  assert.equal(noteFor({ ...ours, newer: true, note: 'Nova 4 before it: leading' } as never, 'A flagship.'), 'New, not tried by us yet. OpenRouter says: A flagship. Nova 4 before it: leading');
+  assert.equal(noteFor({ ...ours, newer: true, note: 'Nova 4 before it: leading' } as never, 'A flagship.'), 'New, not tried by us yet. OpenRouter says: "A flagship." Nova 4 before it: leading');
   assert.equal(noteFor({ ...ours, newer: true, note: 'Nova 4 before it: leading' } as never, undefined), 'New, not tried by us yet. Nova 4 before it: leading');
   assert.equal(noteFor({ ...ours, newer: true, note: undefined } as never, undefined), undefined);
-  assert.equal(noteFor(undefined, 'A model for long documents.'), 'OpenRouter says: A model for long documents.');
+  assert.equal(noteFor(undefined, 'A model for long documents.'), 'OpenRouter says: "A model for long documents."');
+  const local = { match: 'qwen3.8*', tier: 'local', caps: {}, strengths: {}, note: 'Local on this PC, free' } as const;
+  assert.deepEqual([noteFor(local as never, 'A hosted model.', true), noteFor(local as never, undefined, true), noteFor(local as never, undefined)], ['OpenRouter says: "A hosted model."', undefined, 'Local on this PC, free'], 'a note on a model of this PC says nothing about a hosted one');
+  assert.deepEqual(['leading', 'OpenRouter says: "A flagship."', 'New, not tried by us yet. Nova 4 before it: leading'].map(ownNote), [true, false, false]);
   const listed = buildModel({ provider: 'openrouter', engine: 'compatible', listed: { model: 'mistralai/mistral-large-3', name: 'Mistral Large 3', efforts: [] }, priors: shipped, feed: parseFeed(FEED) });
-  assert.deepEqual([listed.released, listed.note], ['2026-12-23', 'OpenRouter says: Mistral Large 3 is a model for long documents.']);
+  assert.deepEqual([listed.released, listed.note], ['2026-12-23', 'OpenRouter says: "Mistral Large 3 is a model for long documents."']);
+});
+
+test('13.1.5: a Claude model has our note, tier and score also under a gateway\'s spelling with a dot; a dot in ours never stands for a dash', () => {
+  for (const id of ['opus-5.6', 'opus-5.5', 'sonnet-5.6', 'fable-5.2', 'haiku-5.5']) {
+    const own = prior(`claude-${id.replace('.', '-')}`);
+    const listed = buildModel({ provider: 'openrouter', engine: 'compatible', listed: { model: `anthropic/claude-${id}`, name: id, efforts: [] }, priors: shipped });
+    assert.deepEqual([listed.tier, listed.smarts, listed.note], [own.tier, own.smarts, own.note], id);
+  }
+  assert.equal(shipped.forModel('qwen3-8b'), undefined);
 });
 
 test('refreshFeed: every six hours at most, a failure is logged and skipped (the stored list stays), retried after 6 h', async () => {

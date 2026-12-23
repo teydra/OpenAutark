@@ -121,5 +121,5 @@ export function ContextView({ agentId }: { agentId: string }) {
   const view = useModelRequest(agentId);
   if (!view) return <div class="run-loading"><Spinner size={16} /></div>;
   if (!view.part) return <p class="profile-preview">{view.error ?? 'Nothing sent yet. The context shows here once this agent works.'}</p>;
-  return <Context part={view.part} />;
+  return <>{view.error && <p class="profile-preview" role="status">This is the text from before. {view.error}</p>}<Context part={view.part} /></>;
 }

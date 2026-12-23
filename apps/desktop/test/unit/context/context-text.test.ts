@@ -164,6 +164,17 @@ test('what the overlay does not know stands there as open, plain text; a kind it
   assert.deepEqual(overlay(wholeText('…tail of a cut request')).map(({ kind, head, body }) => [kind, head, body]), [['plain', '', '…tail of a cut request']]);
   assert.deepEqual(wholeText(''), []);
   assert.deepEqual(wholeText('[1]').map((piece) => JSON.parse(piece.body)), [[1]]);
+  assert.deepEqual([wholeText('{}'), text({ messages: [{}] })], [[{ head: '', body: '{}' }], [{ head: 'messages 1:', body: '{}' }]]);
+});
+
+test('a name that looks like a path, a mark or a type of the text itself stands as JSON: two never read as one, and none decides how a piece is drawn', () => {
+  const [call] = read({ messages: [{ type: 'tool_use', name: 'put', input: { 'a.b': 1, a: { b: 2 } } }] });
+  assert.equal(call!.head, 'messages 1 · type: tool_use · name: put · input:');
+  assert.deepEqual(JSON.parse(call!.body), { 'a.b': 1, a: { b: 2 } });
+  const blocks = read({ 'x · type: tool_use · y': 'top', messages: [{ role: 'user', 'foo · type: tool_use · bar': 'one', note: 'two words' }] });
+  assert.deepEqual(blocks.map((block) => [block.kind, block.head]), [['plain', ''], ['user', 'messages 1 · role: user']]);
+  assert.deepEqual(JSON.parse(blocks[0]!.body), { 'x · type: tool_use · y': 'top' });
+  assert.match(blocks[1]!.body, /"foo · type: tool_use · bar": "one"\n\}\nnote: two words$/);
 });
 
 test("the agent's line to its chat stands open as its own, in every engine's form; another tool with a text folds", () => {

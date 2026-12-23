@@ -83,8 +83,9 @@ function familyKey(model: string): { key: string; version: number[] } {
   return { key: family.split('-').filter((word) => !/^\d+[km]$/.test(word)).join('-'), version };
 }
 
+/** A "-" between two digits also stands for a ".": Anthropic writes claude-opus-5-6, OpenRouter claude-opus-5.6. Not the other way round: qwen3-8b is no qwen3.8. */
 function globToRegExp(glob: string): RegExp {
-  return new RegExp(`^${glob.toLowerCase().split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
+  return new RegExp(`^${glob.toLowerCase().split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/(?<=\d)-(?=\d)/g, '[-.]')).join('.*')}$`);
 }
 
 export class Priors {

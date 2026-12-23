@@ -8,6 +8,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
+import { selfId } from '../devices/sync/home.ts';
 import { modelRequest, recordedOn } from './model-request.ts';
 
 export const CONTEXT_METHOD = 'agents.context';
@@ -17,10 +18,11 @@ const ASK_MS = 30_000; // up to 2 MB, also over a slow link
 export async function agentContext(s: RuntimeServices, id: string, summary = false): Promise<ContextPart[]> {
   const pc = summary ? undefined : recordedOn(s, id);
   if (!pc) return modelRequest(s, id, summary);
-  const name = new DevicesRepo(s.db).get(pc)?.name ?? 'another PC';
-  if (!s.devices.online(pc)) throw new WorkforceError('unavailable', `This context is on ${name}, which can't be reached right now. It shows here as soon as that PC is online.`, { details: { deviceId: pc, reachable: false } });
-  const answer = (await s.devices.call(pc, CONTEXT_METHOD, { id }, undefined, ASK_MS)) as { parts?: ContextPart[] } | null;
-  if (!Array.isArray(answer?.parts)) throw new WorkforceError('unavailable', `${name} did not hand out this context.`);
+  const here = pc === selfId(s.db), name = here ? 'this PC' : new DevicesRepo(s.db).get(pc)?.name ?? 'another PC';
+  if (!here && !s.devices.online(pc)) throw new WorkforceError('unavailable', `This context is on ${name}, which can't be reached right now. It shows here as soon as that PC is online.`, { details: { deviceId: pc, reachable: false } });
+  const answer = here ? null : (await s.devices.call(pc, CONTEXT_METHOD, { id }, undefined, ASK_MS)) as { parts?: ContextPart[] } | null;
+  // It was there: an empty answer must not read as "nothing sent yet".
+  if (!Array.isArray(answer?.parts) || !answer.parts[0]?.text) throw new WorkforceError('unavailable', `The text of this context is no longer on ${name}. It shows here again after the agent's next turn.`);
   return answer.parts;
 }
 
@@ -28,7 +30,7 @@ export async function agentContext(s: RuntimeServices, id: string, summary = fal
 export function startContextAnswers(s: RuntimeServices, mesh: { register(method: string, handler: PeerHandler, kinds: readonly ['ceo']): void }): void {
   mesh.register(CONTEXT_METHOD, async (params) => {
     const { id } = (params ?? {}) as { id?: unknown };
-    if (typeof id !== 'string') throw new WorkforceError('invalid', 'Which agent?');
+    if (typeof id !== 'string') throw new WorkforceError('bad_request', 'Which agent?');
     return { parts: recordedOn(s, id) ? [] : modelRequest(s, id) };
   }, ['ceo']);
 }

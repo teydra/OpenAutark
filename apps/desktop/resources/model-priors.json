@@ -1,6 +1,6 @@
 {
-  "$comment": "Curated routing priors of the Autark project: OUR OWN judgement (public evidence + user experience, state 2026-11-06). NOT Artificial Analysis data. strengths: category -> prior in [-1, 1]. smarts: how capable the model is overall, 0..100, curated from public rankings (LMArena, Artificial Analysis) and our own use – a newer, cheaper model that is as smart ranks above an older, pricier one (Fable 5.1 and GPT-6 Astra sit below Opus 5.5 and GPT-6.1 Sol). relCost: relative marginal price 0..1 – derived from the list prices when both are given ((3 x input + output) / 4 per 1M, $20 = 1.0), else set by hand; subscriptions are discounted by the router while quota remains. note: our own practice line per model – what it suits; what it does not – shown to every agent in the model table and in models.list as \"ours\" (19.12.2026). The note explains, the strengths decide: a note never says the opposite of a strength. First matching entry wins; 'match' is a provider model id or a glob with '*'.",
-  "$prices": "Optional per model: priceInputPerM / priceOutputPerM = API list price in USD per 1M input/output tokens; priceCachedInputPerM = the list price per 1M cached input tokens (cache reads), for the cached part of the input the engine reports (without it a cached token counts a tenth of the input price); priceCacheWritePerM = the list price per 1M input tokens written into the cache (Claude Code: the 1-hour write, from the CLI's own price table, KI-Runde 17.11.2026) – without it a written token counts at the input price. Used to book pay-per-use turns whose provider reported no cost (runtime/models/pricing.ts) and shown to the agents (models.list, the model table of the prompt). Only verified list prices; leave them out when unsure (a keyless daily OpenRouter price list fills missing ones, runtime/models/price-feed.ts; an unpriced turn is booked with amount 0 and flagged, never guessed).",
+  "$comment": "Curated routing priors of the Autark project: OUR OWN judgement (public evidence + user experience, state 2026-12-23). NOT Artificial Analysis data. strengths: category -> prior in [-1, 1]. smarts: how capable the model is overall, 0..100, curated from public rankings (LMArena, Artificial Analysis) and our own use – a newer, cheaper model that is as smart ranks above an older, pricier one (Fable 5.1 and GPT-6 Astra sit below Opus 5.5 and GPT-6.1 Sol). relCost: relative marginal price 0..1 – derived from the list prices when both are given ((3 x input + output) / 4 per 1M, $20 = 1.0), else set by hand; subscriptions are discounted by the router while quota remains. note: our own practice line per model – what it suits; what it does not – shown to every agent in the model table and in models.list as \"ours\" (19.12.2026). The note explains, the strengths decide: a note never says the opposite of a strength. First matching entry wins; 'match' is a provider model id or a glob with '*'.",
+  "$prices": "Optional per model: priceInputPerM / priceOutputPerM = API list price in USD per 1M input/output tokens; priceCachedInputPerM = the list price per 1M cached input tokens (cache reads), for the cached part of the input the engine reports (without it a cached token counts a tenth of the input price); priceCacheWritePerM = the list price per 1M input tokens written into the cache (Claude Code: the 1-hour write, from the CLI's own price table, KI-Runde 17.11.2026) – without it a written token counts at the input price. Used to book pay-per-use turns whose provider reported no cost (runtime/models/pricing.ts) and shown to the agents (models.list, the model table of the prompt). Only verified list prices; leave them out when unsure (a keyless OpenRouter price list, read every six hours, fills missing ones, runtime/models/price-feed.ts; an unpriced turn is booked with amount 0 and flagged, never guessed).",
   "version": "2026-12-23",
   "categories": {
     "chat": "Everyday conversation and quick answers",
@@ -81,7 +81,7 @@
         "research": 0.5, "manager-planner": 0.5, "social-media": 0.5,
         "personal-assistant": 0.5, "business-workflows": 0.4, "chat": 0.5, "cheap-chat": -0.2
       },
-      "note": "parts above medium difficulty, coding at xhigh, planning; 5.6 costs the same; not a team's final judgement"
+      "note": "parts above medium difficulty, coding at xhigh, planning; 5.6 costs the same and is better, take that; not a team's final judgement"
     },
     {
       "match": "claude-haiku-5-5*", "name": "Claude Haiku 5.5", "tier": "small", "smarts": 74, "priceInputPerM": 0.1, "priceOutputPerM": 0.5, "priceCachedInputPerM": 0.01, "priceCacheWritePerM": 0.2,
@@ -91,7 +91,7 @@
         "cheap-chat": 0.8, "chat": 0.4, "decision": 0.5, "personal-assistant": 0.3, "social-media": 0.2,
         "coding": -0.2, "video-animation": -0.5, "frontend-ui": -0.3, "manager-planner": -0.3
       },
-      "note": "small fast pieces: summaries, extraction, checks, simple look-ups; too weak for building or judgement"
+      "note": "small fast pieces: summaries, extraction, checks, simple look-ups; too weak for building or final judgement"
     },
     {
       "match": "gpt-6.3-astra*", "name": "GPT-6.3 Astra", "tier": "frontier", "smarts": 95,
@@ -102,7 +102,7 @@
         "computer-use": 0.5, "chat": 0.4, "personal-assistant": 0.5, "frontend-ui": 0.3, "social-media": 0.4,
         "video-animation": -0.4, "cheap-chat": -0.8, "decision": -0.6
       },
-      "note": "multimodal: takes recordings itself, besides images and files; leads plans, hard decisions, reviews, often with fewer tokens than Opus 5.5; twice Opus' list price; weak at video and animation"
+      "note": "multimodal: images, files and, where its row says \"hears audio\", recordings; leads plans, hard decisions, reviews, often with fewer tokens than Opus 5.5; twice Opus' list price; weak at video and animation"
     },
     {
       "match": "gpt-6.2-sol*", "name": "GPT-6.2 Sol", "tier": "frontier", "relCost": 0.3, "smarts": 93,
@@ -165,7 +165,7 @@
         "cheap-chat": 0.8, "decision": 0.6, "chat": 0.4, "personal-assistant": 0.3, "coding": -0.1,
         "video-animation": -0.6, "manager-planner": -0.3
       },
-      "note": "really weak: only bulk crawls and tiny pieces with a clear example; at max clearly smarter, still for cents; never building or judgement"
+      "note": "really weak: only bulk crawls and tiny pieces with a clear example; at max clearly smarter, still for cents; never building or final judgement"
     },
     {
       "match": "gemini-4-neon*", "name": "Gemini 4 Neon", "tier": "frontier", "relCost": 0.3, "smarts": 93,
