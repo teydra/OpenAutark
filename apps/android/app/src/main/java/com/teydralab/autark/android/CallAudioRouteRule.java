@@ -2,7 +2,9 @@
 // {t:'call.audioRoute', route} and {t:'call.audioRoutes'} → {routes, current}, which ui/chat/call/audio-devices.ts reads and
 // the in-call screen's audio picker shows) – and which of Android's output device types belongs to which. Wired and USB
 // headsets count as 'earpiece' (the personal route: sound in the ear, not in the room); a hearing aid and Bluetooth LE audio as
-// 'bluetooth'. Pure, so a host test pins it. Never: Android classes (the types are AudioDeviceInfo's numbers, written here).
+// 'bluetooth'. Also when a running call takes its mode and route back (free, lost: CallAudioRoute.mend) and the words the log
+// gets for Android's modes and usages (CallSound). Pure, so a host test pins it. Never: Android classes (the types are
+// AudioDeviceInfo's, AudioManager's and AudioAttributes' numbers, written here).
 package com.teydralab.autark.android;
 
 import java.util.ArrayList;
@@ -10,6 +12,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 
 public final class CallAudioRouteRule {
     private CallAudioRouteRule() {}
@@ -60,6 +63,26 @@ public final class CallAudioRouteRule {
             if (SPEAKER.equals(routeOf(type))) speaker = true;
         }
         return speaker ? SPEAKER : null;
+    }
+
+    /** AudioManager.MODE_*: how the log names them. */
+    private static final String[] MODES = { "normal", "ringtone", "phone-call", "communication", "screening", "redirect", "redirect" };
+
+    public static String modeName(int mode) { return mode >= 0 && mode < MODES.length ? MODES[mode] : "mode-" + mode; }
+
+    /** True when a call here may take the phone's sound mode: nobody has it, or an internet call; never from a phone call or its ring. */
+    public static boolean free(int mode) { return mode == 0 || mode == 3; }
+
+    /** True when the call left the route it was sent to although the phone still has it (null: nobody sent it anywhere). */
+    public static boolean lost(String wanted, String current, Collection<String> available) {
+        return wanted != null && !wanted.equals(current) && available.contains(wanted);
+    }
+
+    /** What plays on the phone now, by AudioAttributes.USAGE_*: "call" (the call volume decides), "media", another one's number; each once. */
+    public static String playing(Collection<Integer> usages) {
+        Set<String> out = new TreeSet<>();
+        for (int usage : usages) out.add(usage == 2 ? "call" : usage == 1 ? "media" : String.valueOf(usage));
+        return String.join(" ", out);
     }
 
     /** The share of the voice-call volume range a call never starts below: close to the ear, a speaker across the table (percent). */
