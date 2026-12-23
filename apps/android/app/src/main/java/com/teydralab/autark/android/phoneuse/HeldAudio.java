@@ -222,6 +222,24 @@ final class HeldAudio {
     /** The sound of the whole take when every piece of it was heard; empty: something still waits, or it was not kept. */
     synchronized List<Piece> heard() { return heard == null || !pieces.isEmpty() ? new ArrayList<>() : new ArrayList<>(heard); }
 
+    /** These pieces as one recording, a short silence for each pause that was cut out between them (memory only). */
+    static byte[] joined(List<Piece> pieces) throws IOException {
+        byte[] pause = new byte[SpokenAudio.samples(PAUSE_MS) * 2];
+        java.io.ByteArrayOutputStream sound = new java.io.ByteArrayOutputStream();
+        for (Piece piece : pieces) {
+            byte[] wav = piece.read();
+            if (wav.length <= SpokenAudio.WAV_HEAD) continue;
+            if (sound.size() > 0) sound.write(pause);
+            sound.write(wav, SpokenAudio.WAV_HEAD, wav.length - SpokenAudio.WAV_HEAD);
+        }
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(SpokenAudio.WAV_HEAD + sound.size());
+        out.write(SpokenAudio.wavHead(sound.size()));
+        sound.writeTo(out);
+        return out.toByteArray();
+    }
+
+    private static final int PAUSE_MS = 300;
+
     /** The words now reach up to piece `number`; its file goes only once they are on the disk. */
     private void note(int number, String text, File heard) {
         heardTo = number;

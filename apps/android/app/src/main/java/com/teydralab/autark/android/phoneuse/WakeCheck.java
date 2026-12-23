@@ -22,6 +22,9 @@
 // first seconds have not answered by then comes behind them. It says that the words were there, not where the request begins.
 // A PC that hears by itself puts its model away after five minutes, and the first piece after that comes back too late. By the
 // time the first seconds are heard the model is there, so the same piece is asked once more then.
+// A no is no end any more where a turn hears every pause (patient; the owner, 23.12.2026: it stopped while he was still speaking):
+// the take is in doubt then (Dictation.doubted), and the PC judges all that was said (SpokenTurn). The PC's model is asked about a near
+// text once: later that judgement asks more. A take without the words (always) still ends on a no: any voice starts one.
 // Never: Android, or a take dropped for want of a hearing – nobody could hear it now, so it goes on unchecked and ends on quiet.
 package com.teydralab.autark.android.phoneuse;
 
@@ -69,6 +72,8 @@ final class WakeCheck {
     private Near near = (text) -> false;
     /** Only the PC's model knew the words. */
     private volatile boolean bent;
+    /** The worker: it was asked already. */
+    private boolean asked;
 
     /** Where in the take the net heard the words. */
     private int hit = SpokenAudio.samples(HIT_MS);
@@ -133,12 +138,16 @@ final class WakeCheck {
      *  asked only when that did not hold them either and the text is near. */
     boolean holds(String text) throws InterruptedException {
         if (WakeWord.heard(text) || alone(false)) return true;
-        if (!WakeWord.near(text)) return false;
+        if (asked || !WakeWord.near(text)) return false;
+        asked = true;
         try { bent = near.named(text); }
         catch (InterruptedException stop) { throw stop; }
         catch (Exception none) { bent = false; } // no PC, too late, or one from before the question: as good as a no
         return bent;
     }
+
+    /** The PC judged the whole take: it is for Autark. What stands in the name's place goes as after near's yes. */
+    void meant(String text) { bent |= WakeWord.near(text); }
 
     /** The take's text without the words. `first`: what was heard in its first seconds (WakeWord.after). When neither holds
      *  them and only the name heard alone did, the text stays whole: it may have lost the name altogether, and then its start is

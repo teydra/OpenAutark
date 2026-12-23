@@ -65,14 +65,15 @@ final class WakeTalk implements SpokenTurn.Phone {
     private int lines;
     private boolean speaking, aloud = true;
 
-    WakeTalk(Context context, UseLink link, Dictation take, String language, boolean locked, Host host) {
+    /** `keep`: on the locked phone all of it waits for the owner (BubbleLock.KEEP). */
+    WakeTalk(Context context, UseLink link, Dictation take, String language, boolean locked, boolean keep, Host host) {
         this.context = context;
         this.link = link;
         this.take = take;
         this.host = host;
         this.locked = locked;
         german = german(language);
-        turn = new SpokenTurn(this, german, locked);
+        turn = new SpokenTurn(this, german, locked, keep);
         voice = new PhoneSpeech(context, (id) -> { if (id.equals("wake" + lines)) voiceEnded(); });
     }
 
@@ -98,7 +99,9 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     private void tick() {
         if (over) return;
-        turn.tick(SystemClock.elapsedRealtime(), take.spokeAt());
+        long now = SystemClock.elapsedRealtime();
+        turn.doubt(take.doubted(), now);
+        turn.tick(now, take.spokeAt());
         if (!over) main.postDelayed(ticking, TICK_MS);
     }
 
@@ -116,7 +119,11 @@ final class WakeTalk implements SpokenTurn.Phone {
             heard = words.length();
             String since = words.substring(Math.min(from, heard)).trim();
             if (since.codePoints().noneMatch(Character::isLetterOrDigit)) { answer(look, Json.map("kind", "request", "text", "")); return; }
+            boolean doubt = take.doubted();
+            turn.doubt(doubt, SystemClock.elapsedRealtime());
             Map<String, Object> params = Json.map("words", since, "final", last, "places", true);
+            if (locked) params.put("locked", true);
+            if (doubt) params.put("doubt", true);
             if (action != null) {
                 Map<String, Object> asked = Json.map("action", action, "among", among);
                 if (!about.isEmpty()) asked.put("text", about);
@@ -138,13 +145,15 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     @Override public void fresh() { from = heard; }
 
-    /** The PC's reading. One from before `places` refuses the words for it, at once: it is asked without, and still calls and stops. */
+    /** The PC's reading. One from before `doubt` and `locked` refuses the words for them, at once: it is asked without, so a doubt
+     *  stays one and nothing is held. One from before `places` once more without that: it still calls and stops. */
     private Object said(Map<String, Object> params) throws UseLink.Refused, InterruptedException {
         try { return link.request("calls.said", params, READ_MS); }
         catch (UseLink.Refused refused) {
             if (!"bad_request".equals(refused.code)) throw refused;
-            params.remove("places");
-            return link.request("calls.said", params, READ_MS);
+            boolean newer = params.remove("doubt") != null | params.remove("locked") != null;
+            if (!newer) params.remove("places");
+            return newer ? said(params) : link.request("calls.said", params, READ_MS);
         }
     }
 
@@ -188,6 +197,8 @@ final class WakeTalk implements SpokenTurn.Phone {
         }, ECHO_MS);
     }
 
+    @Override public void sure() { take.meant(); }
+
     @Override public void call(String chat, String name, String before) { host.call(chat, name, before); }
 
     @Override public void hangUp() { host.hangUp(); }
@@ -197,6 +208,9 @@ final class WakeTalk implements SpokenTurn.Phone {
     }
 
     @Override public boolean keeps() { return SpokenTurn.keeps(locked, take.sure()); }
+
+    /** Whether what was said may wait as a draft, also when the take ends otherwise. */
+    boolean waits() { return turn.keeps(); }
 
     @Override public void over(String kept) {
         if (over) return;
