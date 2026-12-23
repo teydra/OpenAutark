@@ -208,13 +208,16 @@ def rooms(path, out):
 def musan(path, out):
     import soundfile
     os.makedirs(out, exist_ok=True)
-    files, seconds = {}, {}
+    files, seconds, left = {}, {}, 0
     with tarfile.open(path, "r|gz") as tar:
         for item in tar:
             kind = item.name.split("/")[1] if item.name.count("/") > 1 else ""
             if not item.name.endswith(".wav") or kind not in ("music", "noise"):
                 continue
             part = split.musan(os.path.basename(item.name))
+            if not part:
+                left += 1
+                continue
             key = f"{kind}-{part}"
             x, rate = soundfile.read(io.BytesIO(tar.extractfile(item).read()), dtype="int16")
             if part == "train":
@@ -225,6 +228,7 @@ def musan(path, out):
             seconds[key] = seconds.get(key, 0) + len(x) / rate
     for f in files.values():
         f.close()
+    print("songs left out", left, flush=True)
     print("musan hours", {k: round(v / 3600, 2) for k, v in seconds.items()}, flush=True)
 
 

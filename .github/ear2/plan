@@ -1,5 +1,5 @@
-# Calls said in a hurry (the glide of "hey" gone, a weak middle, no last K) and calls dragged out, as rows of their own: rows-lost.
-# One line a round, so that it holds one machine at a time.
-1 voices de,en 12 hurried,slow as:voices-lost
-2 turn de 3 400 0 1500 from voices-lost as:turn-de-lost
-3 mix 3 talk-train-3-10 talk-choose-2-10 voices-lost turn-de-lost as:rows-lost
+# Rooms, music and noise once more, now without the 232 songs of MUSAN whose own licence does not clearly allow it (musan-left-out.txt),
+# and the talk that has this music behind it. Everything mixed before 23 December, 18:00 has the old music in it.
+1 base
+2 talk train 3 10
+2 talk choose 2 10

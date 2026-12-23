@@ -71,9 +71,10 @@ case "$1" in
 base) # base: rooms, music and noise
   space; venv plain numpy scipy soundfile
   mkdir -p down/rooms down/musan
-  slr 28/rirs_noises.zip down/rooms/r.zip; lap rooms there
+  # the same bytes as on openslr.org, from a server that takes minutes instead of an hour
+  get "$HF/datasets/EaseZh/rirs_noises/resolve/main/rirs_noises.zip" -o down/rooms/r.zip; echo "3b50cfde915b3984738169b4beb341e9f6b8062ae4c2076146c5db71c2c05dc7  down/rooms/r.zip" | sha256sum -c -; lap rooms there
   go plain sounds.py rooms "$W/down/rooms/r.zip" "$W/out"; rm down/rooms/r.zip
-  slr 17/musan.tar.gz down/musan/m.tar.gz; lap musan there
+  get "$HF/datasets/huseinzol05/musan-mirror/resolve/main/musan.tar.gz" -o down/musan/m.tar.gz; echo "86d1061c7e15b5c9e906777685c519701df51bfde3001e1070dcc9ffac955ee1  down/musan/m.tar.gz" | sha256sum -c -; lap musan there
   go plain sounds.py musan "$W/down/musan/m.tar.gz" "$W/out"; rm down/musan/m.tar.gz; ls -la out ;;
 talk) # talk <part> <copies> <hours of each archive>
   space; venv plain numpy scipy soundfile pyarrow

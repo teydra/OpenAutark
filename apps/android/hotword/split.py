@@ -9,6 +9,7 @@ split.py piper <part> <de|en>   one line a voice: name, folder on the server, fi
 split.py foreign                the same for the voices of other languages, all for the training
 split.py talk <part>            one line an archive: name, address
 """
+import os
 import sys
 
 HF = "https://huggingface.co"
@@ -70,9 +71,13 @@ TALK = dict(
 
 
 def musan(name):
-    """The part a MUSAN file belongs to, by its number: music-fma-0042 and noise-free-sound-0042 alike."""
-    n = int(name.rsplit("-", 1)[1].split(".")[0]) % 10
-    return "train" if n < 6 else "choose" if n < 7 else "final"
+    """The part a MUSAN file belongs to, by its number: music-fma-0042 and noise-free-sound-0042 alike. None: a song whose own
+    licence does not clearly allow a net to be made from it and given away (musan-left-out.txt). The test only listens to such songs."""
+    name = name.split(".")[0]
+    n = int(name.rsplit("-", 1)[1]) % 10
+    part = "train" if n < 6 else "choose" if n < 7 else "final"
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "musan-left-out.txt"), encoding="utf-8") as f:
+        return None if part != "final" and name in {line.split(" ")[0] for line in f} else part
 
 
 def room(name):
