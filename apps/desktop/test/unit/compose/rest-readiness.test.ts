@@ -19,7 +19,7 @@ import { HAS_NS } from '../../../src/runtime/devices/sync/pull.ts';
 import { SERVICE_ACCOUNT_IDS } from '../../../src/runtime/feedback/receive.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { CallLiveHub } from '../../../src/shared/model/call-live.ts';
-import { HUMAN_ID } from '../../../src/shared/model/org.ts';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { agent } from '../chat/harness.ts';
 import { rpcFixture } from '../rpc/s1-helpers.ts';
 

@@ -75,6 +75,9 @@ test('startResting: an own PC that rests is started through its helper – not o
   await hangUp(high, low);
   assert.equal(await high.mesh.startResting(idOf(low)), true);
   assert.equal(seen.length, 1, 'one wake to its helper');
+  high.mesh.revoke(idOf(low));
+  assert.equal(await high.mesh.startResting(idOf(low)), false, 'taken out of the company while it rested: nothing starts it any more');
+  assert.equal(seen.length, 1);
 
   const closed = await linkedPair();
   closed.low.mesh.start();
