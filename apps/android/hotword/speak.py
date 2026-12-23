@@ -359,13 +359,20 @@ QWEN = dict(de="German", en="English", es="Spanish", fr="French", it="Italian", 
 def clone(voices, said, part, tag, out, seconds):
     """Real people say it themselves: Qwen3-TTS goes on from a recording of each, with that voice, accent and way of speaking.
     said: German, English, or their own language and German by turns. Every language becomes a set of its own."""
-    import torch, soundfile
+    import resource, torch, soundfile
     from qwen_tts import Qwen3TTSModel
     mine, of = map(int, part.split("/"))
     rng = np.random.default_rng(sum(map(ord, said + tag)) + mine)
     torch.manual_seed(int(rng.integers(1 << 30)))
-    torch.set_num_threads(int(os.environ.get("THREADS", 2)))
+    torch.set_num_threads(int(os.environ.get("THREADS", 4)))
     model = Qwen3TTSModel.from_pretrained(os.environ["QWEN"], device_map="cpu", dtype=torch.float32)
+    codec = model.model.speech_tokenizer
+    whole = codec.decode
+
+    def decode(items):  # one after the other: a whole batch at once takes more memory than the machine has
+        return [whole([one])[0][0] if len(one["audio_codes"]) else np.zeros(2400, np.float32) for one in items], 24000
+
+    codec.decode = decode
     files, sets, began, tried, kept = sorted(glob.glob(f"{voices}/*.wav"))[mine::of], {}, time.time(), 0, 0
     def say(what, limit):  # what: (text, language, prompt). A batch takes as long as its longest text, so short ones go together
         with torch.no_grad():
@@ -413,7 +420,8 @@ def clone(voices, said, part, tag, out, seconds):
                 for y, to in ((short[6 * i + 5], wrong), (other, no), (request, no)):
                     if len(y) > RATE // 5:
                         to.add(y, -1, who)
-            print("clone", part, tried, "calls, of a usable length", kept, round(time.time() - began), "s", flush=True)
+            print("clone", part, tried, "calls, of a usable length", kept, round(time.time() - began), "s, at most",
+                  round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2 ** 20, 1), "GB", flush=True)
     for three in sets.values():
         for one in three:
             one.close()
