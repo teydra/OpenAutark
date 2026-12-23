@@ -1,4 +1,4 @@
-// The phone of join.mjs, switch.mjs and own.mjs as a person has it: the app in a running emulator, its own page, the switch tapped there, Android around it.
+// The phone of join.mjs, switch.mjs, own.mjs and screen.mjs as a person has it: the app in a running emulator, its own page, the switch tapped there, Android around it.
 // The page is reached over the WebView's DevTools (TestPhoneReceiver opens them, build type phonepc only) and used by touch at the
 // place where the thing is drawn. An emulator's WebView can be too old for Autark's page (PAGE_FROM; a real phone's comes from the
 // store): there the same receiver flips the switch, and what is shown is what Android itself shows.
@@ -9,7 +9,7 @@
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { adb, APP, Cable, look, Page, quoted, run, shell } from './emulator-page.mjs';
+import { adb, APP, asRoot, Cable, look, Page, quoted, root, run, shell } from './emulator-page.mjs';
 import { clip, rpcTo, sleep } from './stand-in.mjs';
 
 const ACTIVITY = `${APP}/com.teydralab.autark.android.MainActivity`;
@@ -276,9 +276,21 @@ export class EmulatorPhone {
     for (let tries = 1; ; tries++) { // a device just started may drop the connection once ('unable to connect for root: closed')
       try { await adb('root'); break; } catch (error) { if (tries === 10) throw error; await sleep(3000); await adb('wait-for-device'); }
     }
-    await sleep(3000); await adb('wait-for-device');
+    await sleep(3000); await adb('wait-for-device'); await this.ways();
+  }
+  /** What the phone reaches out here at its own loopback address; gone whenever adbd starts anew. */
+  async ways() {
     if (this.relayPort) await adb('reverse', `tcp:${this.relayPort}`, `tcp:${this.cablePort}`); // own.mjs has no meeting server
     await adb('reverse', `tcp:${this.modelPort}`, `tcp:${this.modelPort}`);
+  }
+  /** adbd without root, as on a phone one buys: what an app of ours starts through it is the user shell then, and no more than that.
+   *  The proof's own looks as root go through su from here on. */
+  async unroot() {
+    this.page?.close(); this.page = undefined;
+    await adb('unroot'); await sleep(3000); await adb('wait-for-device'); root.su = true;
+    const [theirs, ours] = [await run(['shell', 'id -u'], undefined, { asShell: true }), await run(['shell', 'id -u'])].map((id) => String(id).trim());
+    if (theirs !== '2000' || ours !== '0') throw new Error(`adb's shell is user ${theirs} and su is ${ours}, not 2000 and 0`);
+    await this.ways();
   }
   /** Bytes the app and its Linux received, by Android's own count, and the whole device over its networks (loopback left out). */
   async received() { return { app: Number(await this.tell('received')), device: await this.deviceReceived() }; }
@@ -360,7 +372,7 @@ export class EmulatorPhone {
   }
   /** What that file holds; undefined when there is none: `exec-out` hands over an error's words like a file's, so the shell says first. */
   readFile(name) {
-    const said = String(execFileSync('adb', ['exec-out', `f=${PRIVATE}/home/autark-proof/${name}; if [ -f "$f" ]; then echo there; cat "$f"; else echo none; fi`]));
+    const said = String(execFileSync('adb', asRoot(['exec-out', `f=${PRIVATE}/home/autark-proof/${name}; if [ -f "$f" ]; then echo there; cat "$f"; else echo none; fi`])));
     if (!/^(?:there|none)\r?\n/.test(said)) throw new Error(`reading ${name} on the phone: ${clip(said, 200)}`);
     return said.startsWith('there') ? said.slice(said.indexOf('\n') + 1) : undefined;
   }

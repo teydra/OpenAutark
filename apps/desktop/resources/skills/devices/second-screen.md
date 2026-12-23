@@ -16,6 +16,9 @@ keeps the keyboard, and a locked phone stays locked and dark in their hand. I do
 - Android 14 or newer and ADB to the phone. With the Autark app the person switches on Full access once, in the settings
   of the app on the phone; then it works from anywhere, and `phone.open` opens the link by itself. After a restart of the
   phone they unlock it once, and Full access comes back at the next Wi-Fi it knows.
+- When I run on that phone myself, Full access is the only way, and Autark fetches adb onto the phone by itself, once. Until it
+  is there my app opens on the person's screen, and `why` says that adb is on its way. I do what does not need the phone and call
+  `phone.open` again a few minutes later.
 - Otherwise it takes an ADB link of the PC: USB or wireless debugging on the same network (knowledge.open devices/adb).
 - Where that is missing the app opens in front of the person as before: `screen: "main"`, and `why` says what is
   missing. Then I am on their screen, and the page devices/phone-use holds.

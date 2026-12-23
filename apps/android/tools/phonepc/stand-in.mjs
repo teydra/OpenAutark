@@ -33,8 +33,8 @@ const closing = (id) => [{ tool: /tasks.?.?save$/, args: { id, status: 'dropped'
 
 /**
  * /v1/models and what a model is asked through (dialects.mjs). The person's line carries what the turn is about as marks
- * (`CHAT=… WORKDIR=…`): with them the stand-in makes the calls of `plan(marks, tools)` one after another, each step seeing the results
- * so far, and then says DONE into the chat, or FAILED when a step did not give what it `gives`. A step's `args` may depend on the
+ * (`CHAT=… WORKDIR=…`): with them the stand-in makes the calls of `plan(marks, tools, results so far)` one after another – a later step may be
+ * made of what an earlier one gave – and then says DONE into the chat, or FAILED when a step did not give what it `gives`. A step's `args` may depend on the
  * tool that was found for it. A request without marks or without tools (a title, a weighing) gets one word.
  * `hold(tag, results so far)` may give a promise: the answer waits for it. `seen.turns` is its book: one entry for every turn that began, with what it is about, when, its results and whether each was right.
  */
@@ -53,7 +53,7 @@ export function standIn({ plan, log, host = '127.0.0.1', hold = () => undefined 
       seen.requests += 1;
       const { tools, text, results } = dialect.read(body, (words) => subject(words) !== undefined);
       const about = tools.length ? subject(text) : undefined;
-      const steps = !about ? [] : about.task ? closing(about.task) : plan(about, tools);
+      const steps = !about ? [] : about.task ? closing(about.task) : plan(about, tools, results);
       const step = steps[results.length];
       const tool = step && tools.find((one) => step.tool.test(one.name));
       const args = tool && (typeof step.args === 'function' ? step.args(tool) : step.args);
