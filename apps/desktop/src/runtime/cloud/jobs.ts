@@ -85,7 +85,7 @@ export class CloudJobs {
   get(id: string): CloudJob | undefined { return this.deps.kv.get<CloudJob>(NS, id); }
   open(): CloudJob[] { return this.list().filter((job) => OPEN_JOB.has(job.state)); }
 
-  add(job: CloudJob): void { this.save(job); this.spread(); }
+  add(job: CloudJob): void { this.save({ ...job, at: Math.max(job.at, (this.list().at(-1)?.at ?? 0) + 1) }); this.spread(); } // the end of the line, also behind one of the same millisecond
 
   /** Every free machine takes its next job, also one that became usable. */
   spread(): void {
@@ -170,7 +170,7 @@ export class CloudJobs {
   // ---- one machine's loop
 
   private go(machine: string): void {
-    if (this.closed || this.loops.has(machine)) return;
+    if (this.closed || this.loops.has(machine) || !this.line.next(machine, this.open())) return; // no loop without a job: it counts as work
     void this.alone(machine, async () => {
       for (let job = this.next(machine); job; job = this.next(machine)) await this.one(job);
     }).catch((error) => { if (!(error instanceof Closed)) this.deps.log.warn('cloud jobs stopped', { error: String(error) }); });
@@ -180,7 +180,7 @@ export class CloudJobs {
   private alone(machine: string, work: () => Promise<void>): Promise<void> {
     const over = () => { this.loops.delete(machine); this.last.delete(machine); };
     this.loops.set(machine, Promise.resolve()); // from its first step on: that one may change a machine, which asks for loops
-    const run = work().then(() => { over(); if (this.next(machine)) this.go(machine); }, (error) => { over(); throw error; });
+    const run = work().then(() => { over(); this.go(machine); }, (error) => { over(); throw error; });
     this.loops.set(machine, run);
     return run;
   }

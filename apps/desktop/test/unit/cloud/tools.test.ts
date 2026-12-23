@@ -220,7 +220,7 @@ test('machine: "new" starts one for a job that would wait, in the same call; a f
 test('a start Claude refuses is said in the answer with its reason and time, and the job is in the line all the same', async (t) => {
   const w = await busy(t);
   w.cloud.start = async () => { throw new CloudError('limit', '', { freeAt: T0 + 5 * 60 * 60_000 }); };
-  const out = await w.call('cloud.run', { script: 'true', name: 'Next', machine: 'new' });
+  const out = await w.call('cloud.run', { script: 'true', name: 'Next', minutes: 60, machine: 'new' });
   assert.equal(out.failed, false);
   assert.match(out.said, /Cloud machine 2 did not start: Plan limit reached – goes on at .*\. The job stays in the line\. Cloud machines now: 0 free, 1 busy, 0 starting\. I am woken/, 'and no price of one it cannot have');
   assert.equal(w.jobs.get(w.id('Next'))!.state, 'queued');
@@ -295,6 +295,8 @@ test('cloud.job: the list, another part of the output with its secrets masked, a
   assert.match((await w.call('cloud.job', { id: second, stop: true })).said, /is stopped; it had not started|is told to stop/);
   await w.jobs.idle();
   assert.deepEqual([w.jobs.get(second)!.state, w.wakes.map((job) => job.name)], ['stopped', ['Long']], 'who ends a job is not woken for it');
+  w.machines.remove(w.machines.list()[0].id);
+  assert.match((await w.call('cloud.job', { id, from: 0 })).said, /is not here any more.*The end of it is kept/);
 });
 
 test('the note that wakes the agent keeps its first line and the end of the output within what a wake holds', () => {

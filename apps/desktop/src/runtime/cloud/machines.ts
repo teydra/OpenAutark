@@ -102,11 +102,11 @@ export class CloudMachines {
 
   private begin(account: string, before?: CloudMachine, needed?: (machine: CloudMachine) => boolean): CloudMachine {
     const now = this.deps.clock.now();
-    const names = this.list().map((machine) => machine.name);
+    const all = this.list(); const names = all.map((machine) => machine.name); const last = all.at(-1);
     let name = before?.name ?? 'Cloud machine';
     for (let n = 2; !before && names.includes(name); n += 1) name = `Cloud machine ${n}`;
     const machine: CloudMachine = {
-      id: before?.id ?? newId('cm', now), name, account, key: randomBytes(24).toString('base64url'), startedAt: now, addedAt: before?.addedAt ?? before?.startedAt ?? now, state: 'starting', since: now,
+      id: before?.id ?? newId('cm', now), name, account, key: randomBytes(24).toString('base64url'), startedAt: now, addedAt: before?.addedAt ?? before?.startedAt ?? Math.max(now, last ? (last.addedAt ?? last.startedAt) + 1 : 0), state: 'starting', since: now,
     };
     this.opening += 1;
     this.save(machine);

@@ -71,7 +71,7 @@ export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })]
     const parts: { jobs?: CloudJobs; further?: FurtherMachines } = {};
     const machines = new CloudMachines({
       kv, channel, clock, log: quiet, bundle: async () => '/bundle', account: () => 'acc_other',
-      changed: (id) => { parts.further?.look(); parts.jobs?.poke(id); parts.jobs?.spread(); },
+      changed: (id) => { parts.further?.look(); if (!machines.get(id)) parts.jobs?.drop(id); parts.jobs?.poke(id); parts.jobs?.spread(); },
     });
     const jobs = new CloudJobs({
       kv, channel, machines, files: new FakeFiles(), clean: (text) => text, clock, log: quiet,
@@ -86,7 +86,7 @@ export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })]
     add: (...ids: string[]) => { for (const id of ids) w.jobs.add(jobRow(id, { at: clock.at })); },
     /** An agent's cloud.run with machine: "new": the name of the machine it gets, or why it gets none. */
     ask: (id: string): string => { const start = w.further.start(1, String); w.add(id); return 'none' in start ? start.none : start.machine.name; },
-    remove: (id: string) => { w.machines.remove(id); w.jobs.drop(id); },
+    remove: (id: string) => { w.machines.remove(id); },
     restart: () => { w.further.close(); w.jobs.close(); w.machines.close(); Object.assign(w, app()); w.machines.recover(); w.jobs.recover(); w.further.look(); },
     counts: () => w.jobs.line.counts(w.jobs.open()),
     ids: () => w.machines.list().map((machine) => machine.id),
@@ -94,6 +94,7 @@ export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })]
     ran: (job: string) => every.flatMap(([id, one]) => Array.from({ length: one.ran.get(job) ?? 0 }, () => id)),
     states: (): Record<string, string> => Object.fromEntries(w.jobs.list().map((job) => [job.id, job.state])),
   };
+  w.further.look();
   return w;
 }
 export const row = (id: string, more: Partial<CloudMachine> = {}) => machineRow({ id, name: id, addedAt: T0 + ['cm_one', 'cm_two', 'cm_three'].indexOf(id), ...more });

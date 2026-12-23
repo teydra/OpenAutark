@@ -73,6 +73,17 @@ test('Try again on a machine that is there leaves it, and one that is gone is sa
   assert.equal(f.calls(), 0);
 });
 
+test('the person removes the only machine: a job that waits for it ends as failed', async (t) => {
+  const f = app(t, (kv, now) => {
+    kv.set('cloud.machines', 'cm_one', machineRow({ state: 'signed_out', since: now }), now);
+    kv.set('cloud.jobs', 'cj_wait', jobRow('cj_wait'), now);
+  });
+  assert.equal(f.services.cloud!.jobs.get('cj_wait')!.state, 'queued');
+  await new TestClient(f.server, OWNER).call('cloud.remove', { id: 'cm_one' });
+  const { state, why } = f.services.cloud!.jobs.get('cj_wait')!;
+  assert.deepEqual([state, why], ['failed', 'gone']);
+});
+
 test('a further machine that had no job for half an hour is gone after a start of Autark; the person\'s own stays', async (t) => {
   const f = app(t, (kv, now) => {
     for (const [i, id] of ['cm_one', 'cm_two', 'cm_new'].entries()) kv.set('cloud.machines', id, machineRow({ id, addedAt: i, since: now - 31 * 60_000, ...(id === 'cm_new' ? { activeAt: now - 60_000 } : {}) }), now);

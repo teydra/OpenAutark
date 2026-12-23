@@ -11,7 +11,9 @@ import { part, splitAndEnd } from '../splits/fixture.ts';
 import { app, jobWakes, rowsOf, statusOf, textOf, tick, type App } from './part-world.ts';
 
 const modes = (a: App) => a.machine.sent.flatMap((message) => message.modes);
-const STOPPED = /^My cloud job "(Tests|Build)" \(cj_\w+\) was stopped: the person had stopped all agent work\.$/;
+const told = (name: string, id: string) => `My cloud job "${name}" (${id}) was stopped: the person had stopped all agent work.`;
+/** The queue joins the notes of one chat into one wake: each note by itself. */
+const notes = (a: App) => jobWakes(a).flatMap((wake) => wake.split('\n\n')).sort();
 
 function stage(t: TestContext) {
   const a = app(t);
@@ -28,11 +30,11 @@ test('"Stop all" ends the job that runs and the one behind it; each tells its ag
   stop.stop();
   assert.equal(a.jobs().get(waits.id)!.state, 'stopped', 'at once');
   await a.until('stopped', runs.id);
-  assert.deepEqual([a.machine.ran.has(waits.id), modes(a).includes('cancel'), jobWakes(a).length], [false, true, 2]);
-  for (const wake of jobWakes(a)) assert.match(wake, STOPPED);
+  const both = [told('Tests', runs.id), told('Build', waits.id)].sort();
+  assert.deepEqual([a.machine.ran.has(waits.id), modes(a).includes('cancel'), notes(a)], [false, true, both]);
   a.restart('jobs first');
   await a.end();
-  assert.equal(jobWakes(a).length, 2);
+  assert.deepEqual(notes(a), both);
 });
 
 test('a job that was stopped before says nothing more, and a part is stopped with its job', async (t) => {

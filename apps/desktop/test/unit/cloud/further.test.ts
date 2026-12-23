@@ -27,6 +27,16 @@ test('two agents ask while the one machine works: one window after the other on 
   assert.deepEqual([w.starts.length, [...w.wakes].sort()], [2, ['cj_a', 'cj_b', 'cj_c']]);
 });
 
+test('jobs and machines keep the order they came in, also in one millisecond and after the PC clock was set back', async () => {
+  const w = world();
+  w.add('cj_z', 'cj_m', 'cj_a');
+  w.clock.at -= HOUR;
+  assert.deepEqual([w.ask('cj_b'), w.ask('cj_0')], ['Cloud machine 2', 'Cloud machine 3']);
+  assert.deepEqual(w.jobs.list().map((job) => job.id), ['cj_z', 'cj_m', 'cj_a', 'cj_b', 'cj_0']);
+  assert.deepEqual(w.machines.list().map((one) => one.name), ['Cloud machine', 'Cloud machine 2', 'Cloud machine 3'], 'the person\'s own stays the first');
+  w.jobs.close(); w.machines.close(); w.further.close();
+});
+
 test('no job starts a machine by itself, however many wait', async () => {
   const w = world();
   w.add('cj_a', 'cj_b', 'cj_c', 'cj_d');
@@ -174,6 +184,27 @@ test('the last machine that can work stays, also when it is not the first', asyn
   const w = world([row('cm_one', { state: 'failed', why: 'offline' }), row('cm_two')]);
   await w.clock.run(5 * HOUR);
   assert.deepEqual(w.ids(), ['cm_one', 'cm_two']);
+});
+
+test('a further machine that failed with its session goes after the same half hour; one that never got a session stays for Try again', async () => {
+  const w = world([row('cm_one'), row('cm_two', { state: 'failed', why: 'offline' }), row('cm_three', { state: 'failed', why: 'window_closed', session: undefined })]);
+  await w.clock.run(29 * MIN);
+  assert.deepEqual(w.ids(), ['cm_one', 'cm_two', 'cm_three']);
+  await w.clock.run(2 * HOUR);
+  assert.deepEqual(w.ids(), ['cm_one', 'cm_three']);
+});
+
+test('the person removes every machine while a further start waits for its window: it never opens, and no job waits for ever', async () => {
+  const w = world();
+  w.add('cj_a');
+  w.ask('cj_b'); w.ask('cj_c'); w.add('cj_d');
+  await w.clock.run(MIN);
+  w.remove('cm_one'); w.remove(w.starts[0].id);
+  assert.equal(w.ids().length, 1, 'the one that waits for its window');
+  w.starts[0].fail(new CloudError('other', '', { why: 'window_closed' }));
+  await w.clock.run(HOUR);
+  assert.deepEqual([w.starts.length, w.ids()], [1, []]);
+  assert.deepEqual([w.states(), [...w.wakes].sort()], [{ cj_a: 'failed', cj_b: 'failed', cj_c: 'failed', cj_d: 'failed' }, ['cj_a', 'cj_b', 'cj_c', 'cj_d']]);
 });
 
 test('a machine is not let go while it works, while a job waits for its files or for any machine, or while an output is read', async () => {

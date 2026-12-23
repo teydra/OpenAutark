@@ -85,8 +85,11 @@ export class FurtherMachines {
     const { machines, jobs, clock, idleMs = CLOUD_FACTS.idleMinutes * 60_000 } = this.deps;
     const open = jobs.open(); const now = clock.now(); const all = machines.list();
     for (const { id } of all) if (jobs.line.busy(id, open) || jobs.works(id)) this.worked.set(id, now);
-    if (all.filter((machine) => jobs.line.usable(machine)).length < 2 || open.some((job) => jobs.line.waits(job))) return;
-    const [next] = all.slice(1).filter((machine) => jobs.line.usable(machine) && !jobs.line.busy(machine.id, open))
+    const usable = all.filter((machine) => jobs.line.usable(machine)).length;
+    if (!usable || open.some((job) => jobs.line.waits(job))) return;
+    // One that failed with its session does no work and is never started anew by an agent: left alone, such rows would pile up.
+    const spare = (machine: CloudMachine) => (jobs.line.usable(machine) ? usable > 1 : machine.state === 'failed' && machine.session !== undefined);
+    const [next] = all.slice(1).filter(spare)
       .map((machine) => ({ machine, at: Math.max(machine.since, machine.activeAt ?? 0, this.worked.get(machine.id) ?? 0) + idleMs }))
       .sort((a, b) => a.at - b.at);
     if (!next) return;

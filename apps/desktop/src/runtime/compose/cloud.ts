@@ -55,7 +55,10 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, i
   const channel = given ?? new ClaudeChannel({ ...deps, cwd: path.join(dir, 'cwd'), account: (id) => s.accounts.get(id) });
   const machines = new CloudMachines({
     kv, channel, clock, log: s.log, account: () => cloudAccount(s),
-    changed: (id) => { changed(id); s.cloud?.jobs.poke(id); s.cloud?.jobs.spread(); },
+    changed: (id) => { // one that is gone, by the person's word or because its start was withdrawn, takes along the jobs that have no other place
+      changed(id); if (!machines.get(id)) s.cloud?.jobs.drop(id);
+      s.cloud?.jobs.poke(id); s.cloud?.jobs.spread();
+    },
     bundle: async (key) => {
       const out = path.join(dir, 'repo');
       await makeJobBundle(gitOf(s), { out, runner: path.join(s.paths.resources, 'cloud', 'runner.mjs'), key });

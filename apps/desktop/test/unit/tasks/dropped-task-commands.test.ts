@@ -80,10 +80,11 @@ function cloud(w: World, reading: () => Promise<void> = async () => {}) {
   const machines = { list: () => [machineRow()], get: () => undefined };
   const jobs = new CloudJobs({ kv, clock: h.clock, wake: () => {}, changed: () => {}, clean: (value: string) => value, log: { warn: () => {} }, files, machines, channel: {} } as never);
   Object.assign(jobs, { go: () => {} });
-  Object.assign(h.services, { cloud: { jobs, files, machines } });
+  const further = { refusal: () => 'none here' };
+  Object.assign(h.services, { cloud: { jobs, files, machines, further } });
   const call = async () => {
     const ctx = w.ctx();
-    Object.assign(ctx.services, { cloud: { jobs, files, machines } });
+    Object.assign(ctx.services, { cloud: { jobs, files, machines, further } });
     return cloudTools.find((tool) => tool.name === 'cloud.run')!.run({ script: 'true', files: [fileURLToPath(import.meta.url)] } as never, ctx);
   };
   return { kv, jobs, kept, call };

@@ -56,9 +56,7 @@ export function register(table: HandlerTable): void {
     type: 'object', description: "Forgets the machine here; its open jobs fail. The session stays in the person's Claude account.", properties: { id: ID }, required: ['id'], additionalProperties: false,
   } }, (params, ctx) => {
     const cloud = cloudOf(ctx);
-    const machine = id(input(params));
-    cloud.machines.remove(machine);
-    cloud.jobs.drop(machine);
+    cloud.machines.remove(id(input(params))); // its open jobs end with it (compose/cloud.ts)
     return { ok: true as const };
   });
 }

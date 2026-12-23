@@ -119,16 +119,16 @@ test('the environment names this login and no other key or session', () => {
 });
 
 /** A start whose "window" is a program that leaves `said` as the window's last lines, as the real one does. */
-async function start(t: TestContext, said: string | undefined): Promise<{ session: Promise<string>; asked: string[]; dir: string }> {
+async function start(t: TestContext, said: string | undefined, quiet?: boolean): Promise<{ session: Promise<string>; asked: string[]; dir: string }> {
   const { root, account, deps } = setup(t);
   const asked: string[] = [];
   const supervisor = { spawn: (input: { args: string[]; env: NodeJS.ProcessEnv }) => {
-    asked.push(input.env.WORKFORCE_TERMINAL_ARGS!, input.env.CCR_FORCE_BUNDLE!);
+    asked.push(input.env.WORKFORCE_TERMINAL_ARGS!, input.env.CCR_FORCE_BUNDLE!, input.env.WORKFORCE_TERMINAL_QUIET!);
     const exited = new Promise<number>((resolve) => { setTimeout(() => { if (said !== undefined) writeFileSync(input.env.WORKFORCE_TERMINAL_KEEP!, said); resolve(0); }, 30); });
     return { exited, child: { once() {}, on() {} } };
   } };
   const channel = new ClaudeChannel({ ...deps, supervisor: supervisor as never, account: () => account, terminal: { platform: 'win32' }, pollMs: 10, startMs: 5_000 });
-  const session = channel.start(machineRow({ name: 'Cloud machine' }), root, hello());
+  const session = channel.start(machineRow({ name: 'Cloud machine' }), root, hello(), quiet);
   return { session, asked, dir: path.join(root, 'cloud') };
 }
 
@@ -138,6 +138,14 @@ test('the session is read from the window the person answered in', async (t) => 
   assert.ok(asked[0].includes(`--cloud ${quoteArg(hello())} --model haiku --effort low -n "Cloud machine"`), asked[0]);
   assert.equal(asked[1], '1');
   assert.deepEqual(readdirSync(dir), ['cwd']); // what the window showed does not stay
+});
+
+test('only the window of a start that nobody asked for just now opens small, for twenty seconds', async (t) => {
+  for (const [quiet, ms] of [[undefined, undefined], [false, undefined], [true, '20000']] as const) {
+    const { session, asked } = await start(t, `View: https://claude.ai/code/${SESSION}\n`, quiet);
+    assert.equal(await session, SESSION);
+    assert.equal(asked[2], ms);
+  }
 });
 
 test('a window without a session says why: closed, signed out, or what Claude Code said', async (t) => {
