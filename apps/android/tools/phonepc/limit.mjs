@@ -119,12 +119,16 @@ export async function keepsToTheLimit({ running, stopped, call, model, held, wor
     ].filter(Boolean);
     need(!broken.length, broken.join('; '));
 
-    // Signal 9 from outside, before the program did anything.
+    // Signal 9 from outside, before the program did anything. Gives the turn's run: a message also starts afresh, as another run,
+    // about a minute after its turn failed (agents/turn-wakes.ts againAt), and that is not the second try meant here.
     const endNext = async (tag, nth, known) => {
       const [one] = await until(() => (held.held(tag) === nth ? watch.programs().filter(({ pid }) => !known.has(pid)) : []), (list) => list.length === 1, `the one program of ${tag}, start ${nth}`);
+      const run = (await call('agents.activity')).find((each) => each.agentId === team.claude.id)?.runId;
+      need(run, `no run of ${tag} at its start ${nth}`);
       known.add(one.pid);
       process.kill(one.pid, 'SIGKILL');
       log(`  ${tag}: its program ${one.pid} (${one.name}) ended with signal 9 at start ${nth}`);
+      return run;
     };
     const programsNow = () => new Set(watch.programs().map((one) => one.pid));
     let known = programsNow();
@@ -139,10 +143,8 @@ export async function keepsToTheLimit({ running, stopped, call, model, held, wor
     known = programsNow();
     held.want('claude-killedtwice', 2);
     turn('claude', 'claude-killedtwice', team.claude).catch(() => {}); // it has no answer to give
-    await endNext('claude-killedtwice', 1, known);
-    const run = (await call('agents.activity')).find((one) => one.agentId === team.claude.id)?.runId;
-    need(run, 'the turn whose program was ended is not there any more');
-    await endNext('claude-killedtwice', 2, known);
+    const run = await endNext('claude-killedtwice', 1, known);
+    need(await endNext('claude-killedtwice', 2, known) === run, 'the second start was another run: the turn itself did not try again');
     await until(async () => starts('claude-killedtwice') > 2 || !(await call('agents.activity')).some((one) => one.runId === run), Boolean, 'the turn to end after its second program');
     need(starts('claude-killedtwice') === 2, 'after a second end the same turn began a third time');
     log('ended twice: the turn stopped there and did not begin a third time');
