@@ -66,6 +66,8 @@ declare module '../contracts/splits.ts' {
     commandHeld?(splitId: string, id: string, note: string): boolean;
     /** The cloud jobs are back after a start (compose/cloud.ts): a part's row on one that brings no end any more is settled. Optional for fakes. */
     settleCommands?(): void;
+    /** 2.1.204: word of that command while it runs on – it shows no sign of work, say. The part reads it at its next step; one that waits for the command goes on with it. Optional for fakes. */
+    commandNews?(splitId: string, id: string, news: string): void;
     /**
      * Its origin called this live part back (agents.split_tell {end}): its end wakes the origin (`wake`), or is quiet unless
      * the part chooses "wake" itself (ended.ts wakesOrigin). False when the part ended already. Optional for fakes.
@@ -245,9 +247,7 @@ export class SplitServiceImpl implements SplitService {
     return [...notes, ...this.core.commands.input(splitId), ...told, ...(again ? [{ text: again, at: this.core.now() }] : [])];
   }
 
-  commandStarted(splitId: string, command: StartedCommand): boolean {
-    return this.core.commands.started(splitId, command);
-  }
+  commandStarted(splitId: string, command: StartedCommand): boolean { return this.core.commands.started(splitId, command); }
 
   commandSays(splitId: string, id: string, line: string): void {
     const split = this.core.commands.says(splitId, id, line) ? this.core.repo.getSplit(splitId) : undefined;
@@ -262,6 +262,7 @@ export class SplitServiceImpl implements SplitService {
 
   commandHeld(splitId: string, id: string, note: string): boolean { const known = this.core.commands.held(splitId, id, note); this.pump(); return known; }
   settleCommands(): void { this.core.commands.settle(); this.pump(); }
+  commandNews(splitId: string, id: string, news: string): void { this.core.commands.news(splitId, id, news); this.pump(); }
 
   noteFor(splitId: string, text: string): boolean {
     const split = this.core.repo.getSplit(splitId);
@@ -422,7 +423,7 @@ export class SplitServiceImpl implements SplitService {
   private endSettled(q: { agentId?: string; conversationId?: string }): void {
     try {
       const groups = this.core.repo.listGroups({ ...q, statuses: ['settled'] });
-      this.core.commands.dropOf(q, q.agentId ? 'Stopped: its agent was archived.' : CHAT_REMOVED); // also of parts whose result was read
+      this.core.commands.dropAll(q, q.agentId ? 'Stopped: its agent was archived.' : CHAT_REMOVED); // also of parts whose result was read
       for (const group of groups) {
         this.core.repo.updateGroup(group.id, { status: 'stopped' });
         cancelSplitWakes(this.core, group);

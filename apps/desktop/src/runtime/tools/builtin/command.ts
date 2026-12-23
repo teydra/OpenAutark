@@ -23,6 +23,7 @@
 // A held command belongs to whoever of its agent started it – the main turn or one part: nobody else moves it or reads its end.
 // 23.12.2026 (2.1.131): a build, a test or a type check (heavy-command.ts) may wait here until memory is back
 // (agents/heavy-queue.ts). Its time limit begins when it starts; an abort or a stop ends the wait and it never starts.
+// 23.12.2026 (2.1.204): one without a sign of work (agents/quiet-commands.ts) is not stopped, but its agent hears so and a wait on it ends (command-news.ts). The usual limit, which nobody chose, ends only such a one.
 // Owns: the env checks, the spawn, the collection and the exit text. Never: logs the env or a value.
 
 import { randomUUID } from 'node:crypto';
@@ -37,8 +38,10 @@ import { commandKind, KIND_WORDS, SOFT_SECONDS, softSeconds, type CommandKind } 
 import { isHeavyCommand } from './heavy-command.ts';
 import { HEAVY_MAX_MS, type HeavyQueue } from '../../agents/heavy-queue.ts';
 import { waitWords } from '../../../shared/text/wait-words.ts';
+import type { Watched } from '../../agents/quiet-commands.ts';
 import { safeRedact } from '../outputs.ts';
 import { workTask } from '../work-task.ts';
+import { commandCapNote, limitText, News, within, wordText, type Word } from './command-news.ts';
 
 /** How long a command runs without its own `timeoutSeconds`, and the most one may ask for. */
 export const DEFAULT_COMMAND_SECONDS = 600;
@@ -46,13 +49,10 @@ export const MAX_COMMAND_SECONDS = 3600;
 /** The same for a background command (6.1.5): no turn waits on it, and what it waits for – a queue of checks, a training run – takes hours. */
 export const DEFAULT_BACKGROUND_SECONDS = 3600;
 export const MAX_BACKGROUND_SECONDS = 24 * 3600;
+/** What a longer job takes, in the note of one its limit ended. */
+const LONGER = { background: `a larger timeoutSeconds (up to ${MAX_BACKGROUND_SECONDS})`, waited: `a larger timeoutSeconds (up to ${MAX_COMMAND_SECONDS}), or background: true (up to ${MAX_BACKGROUND_SECONDS})` };
 /** A background log line longer than this is written in parts (each masked as a whole). */
 const LOG_LINE = 64 * 1024;
-
-/** What the result says when the limit ended the command (B-072: the app stopped it, nobody declined it). */
-function commandCapNote(seconds: number, background: boolean): string {
-  return `The app stopped the command after its time limit of ${seconds} s and ended its process tree – nobody declined it. What it did until then stays done: I check that before running it again. A longer job: ${background ? `a larger timeoutSeconds (up to ${MAX_BACKGROUND_SECONDS})` : `a larger timeoutSeconds (up to ${MAX_COMMAND_SECONDS}), or background: true (up to ${MAX_BACKGROUND_SECONDS})`}.`;
-}
 
 /** The `env` argument of a command tool. */
 export const ENV_SCHEMA = Object.freeze({
@@ -88,8 +88,9 @@ export function commandWords(ctx: ToolContext, command: string, why?: string): C
   const [safe, said] = [command, why ?? ''].map((value) => safeRedact(ctx.services.secrets, value));
   return { runs: waitWords(safe, said), queued: waitWords(safe, undefined, true) };
 }
-/** What ends a command and hears its lines; both change when it moves to the background. `moved` (set while it runs) puts the change to work. */
-type Limit = { seconds: number; log?: (masked: string) => void; moved?: () => void };
+/** What ends a command and hears its lines; both change when it moves to the background. `moved` (set while it runs) puts the change to work.
+ *  `most`: nobody chose `seconds`, so while it shows signs of work it goes on up to this. `news`: what its agent hears of it meanwhile. */
+type Limit = { seconds: number; most?: number; log?: (masked: string) => void; moved?: () => void; news: News };
 /** A command: `done` is its result once it ends, `sofar` its masked output until now, `stop` ends it, `started` is when it
  *  started (undefined: it still waits for memory – `turn` resolves when its turn comes, with nothing when it never does). */
 type Run = { done: Promise<ToolOutput>; sofar: () => string; stop: () => void; started: () => number | undefined; turn?: Promise<unknown> };
@@ -127,11 +128,11 @@ export function sayTurn(ctx: ToolContext, one: { words: CommandWords; turn?: Pro
 }
 /** Gives a held command that still runs to the background: no turn's end reaches it any more, its limit is `seconds` from
  *  now, and `log` gets its output from the start. Undefined when none such runs here. */
-export function takeHeld(id: string, agentId: string): (Pick<Held, 'command' | 'words' | 'given' | 'reading' | 'done' | 'stop' | 'started' | 'turn'> & { move: (seconds: number, log: (masked: string) => void) => void }) | undefined {
+export function takeHeld(id: string, agentId: string): (Pick<Held, 'command' | 'words' | 'given' | 'reading' | 'done' | 'stop' | 'started' | 'turn'> & { news: News; move: (seconds: number, log: (masked: string) => void, most?: number) => void }) | undefined {
   const one = held.get(id);
   if (!one || one.agentId !== agentId || one.ended !== undefined) return undefined;
   held.delete(id);
-  return { command: one.command, words: one.words, given: one.given, reading: one.reading, done: one.done, stop: one.stop, started: one.started, turn: one.turn, move: (seconds, log) => { one.free(); one.limit.seconds = seconds; one.limit.log = log; one.limit.moved?.(); } };
+  return { command: one.command, words: one.words, given: one.given, reading: one.reading, done: one.done, stop: one.stop, started: one.started, turn: one.turn, news: one.limit.news, move: (seconds, log, most) => { one.free(); Object.assign(one.limit, { seconds, log, most }); one.limit.moved?.(); } };
 }
 /** Ends the held commands of a task, all but those that started after `drop`; how many ran. */
 export function stopHeldOf(taskId: string, drop?: number): number {
@@ -141,22 +142,9 @@ export function stopHeldOf(taskId: string, drop?: number): number {
 }
 export const textResult = (text: string, isError = false): ToolOutput => ({ content: [{ type: 'text', text }], ...(isError ? { isError } : {}) });
 
-/** The promise's value, or undefined after ms, or 'aborted' when the signal ends the wait first. */
-export async function within<T>(promise: Promise<T>, ms: number, signal?: AbortSignal): Promise<T | undefined | 'aborted'> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let onAbort = () => {};
-  try {
-    return await Promise.race([promise, new Promise<undefined | 'aborted'>((resolve) => {
-      timer = setTimeout(() => resolve(undefined), ms);
-      onAbort = () => resolve('aborted');
-      if (signal?.aborted) onAbort(); else signal?.addEventListener('abort', onAbort, { once: true });
-    })]);
-  } finally { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); }
-}
-
 /** The answer at a soft wait: how long it ran, the ways on – first the one that keeps its agent free –, and its output so far; `structured.held` is its id
- *  (a list reads it: command-batch.ts). */
-function question(id: string, one: Held): ToolOutput {
+ *  (a list reads it: command-batch.ts). `words`: what there is to say of it; that it is quiet ended the wait. */
+function question(id: string, one: Held, words: Word[] = one.limit.news.take()): ToolOutput {
   const now = Date.now();
   const started = one.started();
   if (started === undefined) return { structured: { held: id }, ...textResult([
@@ -165,17 +153,21 @@ function question(id: string, one: Held): ToolOutput {
       : `shell.exec {wait: "${id}", background: true} lets it wait and run without me, and its end brings me back; {wait: "${id}"} waits here, {stop: "${id}"} takes it back. The end of my turn takes it back too, unless it is in the background.`,
   ].join('\n')) };
   const left = Math.max(0, Math.round((started + one.limit.seconds * 1000 - now) / 1000));
+  const still = `the command still runs after ${Math.round((now - started) / 1000)} s`;
   return { structured: { held: id }, ...textResult([
-    `Timeout reached: the command still runs after ${Math.round((now - started) / 1000)} s – ${KIND_WORDS[one.kind]} gets ${one.soft} s at a time, and nothing was stopped. Do you want to keep waiting?`,
+    words.some((word) => 'quiet' in word) ? `No sign of work: ${still}. Do you want to keep waiting?`
+      : `Timeout reached: ${still} – ${KIND_WORDS[one.kind]} gets ${one.soft} s at a time, and nothing was stopped. Do you want to keep waiting?`,
+    ...words.map((word) => `It ${wordText(word)}`),
     ...(one.fromPc ? [] : [`If other work of mine can go on, or this takes long: shell.exec {wait: "${id}", background: true} lets it run on without me – I do that work or end my turn, and its end brings me back with the result.`]),
     `If only a little is missing: shell.exec {wait: "${id}", seconds: N} waits here up to N s, {wait: "${id}"} ${one.soft} s again. {stop: "${id}"} ends it.`,
-    one.fromPc ? `Its time limit ends it in ${left} s. It runs on that PC: wait and stop go there with the same device.` : `Its time limit ends it in ${left} s; so does the end of my turn. In the background it outlasts both.`,
+    limitText(left, one.limit.most, one.fromPc),
     'Output so far:',
     one.sofar(),
   ].join('\n')) };
 }
 
-/** shell.exec `wait`: waits on a held command of this agent for `seconds` (default its soft wait again) – its end, or the question again. */
+/** shell.exec `wait`: waits on a held command of this agent for `seconds` (default its soft wait again) – its end, or the
+ *  question again, which comes at once when the command shows no sign of work any more. */
 export async function waitHeld(id: string, ctx: ToolContext, seconds?: number): Promise<ToolOutput> {
   const one = held.get(id);
   if (!one || one.agentId !== (ctx.agent?.id ?? '')) return textResult(`No command ${id} of mine runs or waits to be read here – it ended and was read, was stopped, or ran on another PC.`, true);
@@ -183,10 +175,9 @@ export async function waitHeld(id: string, ctx: ToolContext, seconds?: number): 
   if (elsewhere) return elsewhere;
   const over = sayTurn(ctx, one, one.started() === undefined);
   one.reading.now++; // it may move to the background meanwhile: the end read here comes a second time to nobody
-  let end: ToolOutput | undefined | 'aborted';
-  try { end = await within(one.done, Math.max(1, Math.min(seconds ?? one.soft, MAX_COMMAND_SECONDS)) * 1000, ctx.signal); } finally { over(); one.reading.now--; }
+  const { end, words } = await one.limit.news.wait(one.done, Math.max(1, Math.min(seconds ?? one.soft, MAX_COMMAND_SECONDS)) * 1000, ctx.signal).finally(() => { over(); one.reading.now--; });
   if (end === 'aborted') return textResult(`Stopped waiting for ${id}.`, true);
-  if (!end) return held.get(id) === one ? question(id, one) : textResult(`${id} has not ended; it went to the background while I waited: I need not wait for it, its end comes to me by itself.`);
+  if (!end) return held.get(id) === one ? question(id, one, words) : textResult([`${id} has not ended; it went to the background while I waited: I need not wait for it, its end comes to me by itself.`, ...words.map((word) => `It ${wordText(word)}`)].join('\n'));
   held.delete(id);
   const text = end.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
   const started = one.started();
@@ -196,12 +187,12 @@ export async function waitHeld(id: string, ctx: ToolContext, seconds?: number): 
 /** Runs a command and returns its result. With `soft` (shell.exec's waited calls, a list's commands too), a command still
  *  running at its kind's soft wait (command-kinds.ts) is held under an id and the call answers with the question; background
  *  commands pass none. `waits`: told within this call when a heavy one waits for memory first, with the promise of its turn. */
-export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string>; log?: (masked: string) => void; soft?: boolean; why?: string; waits?: (started: () => number | undefined, turn?: Promise<unknown>) => void }): Promise<ToolOutput> {
+export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string>; log?: (masked: string) => void; news?: News; soft?: boolean; why?: string; waits?: (started: () => number | undefined, turn?: Promise<unknown>) => void }): Promise<ToolOutput> {
   const [given, work] = [Date.now(), workTask(call)]; // as its task stands now: a drop while it runs ends it
   const env = checkEnv(input.env);
   const [usual, most] = input.log ? [DEFAULT_BACKGROUND_SECONDS, MAX_BACKGROUND_SECONDS] : [DEFAULT_COMMAND_SECONDS, MAX_COMMAND_SECONDS]; // only a background command has a log
   const seconds = Math.max(1, Math.min(input.timeoutSeconds ?? usual, most));
-  const limit: Limit = { seconds, log: input.log };
+  const limit: Limit = { seconds, ...(input.timeoutSeconds === undefined ? { most } : {}), log: input.log, news: input.news ?? new News() };
   const turn = input.soft ? tied(call.signal) : undefined; // a soft one may leave its turn (takeHeld)
   const ctx = turn ? { ...call, signal: turn.signal } : call;
   const start = async (): Promise<Run | undefined> => {
@@ -295,7 +286,8 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
     open[index] = all.slice(cut);
     if (cut) toLog(all.slice(0, cut));
   };
-  const take = (index: number, text: string) => { streams[index].append(text); logged(index, text); };
+  let watch: Watched | undefined;
+  const take = (index: number, text: string) => { watch?.output(); streams[index].append(text); logged(index, text); };
   // Separate pipes: interleaved stderr must not split a match in stdout (or vice versa).
   const decoders = [new StringDecoder('utf8'), new StringDecoder('utf8')];
   const collect = (index: number) => (chunk: Buffer | string) => take(index, typeof chunk === 'string' ? chunk : decoders[index].write(chunk));
@@ -305,7 +297,23 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
     const parts = streams.map((stream) => stream.stopped(redact, 'running'));
     return parts.some((part) => part === null) ? WITHHELD : ShellOutput.cap(parts.filter(Boolean).join('\n')) || '(none yet)';
   };
-  const arm = () => { clearTimeout(timer); timer = setTimeout(() => { timedOut = true; abort(); }, limit.seconds * 1000); };
+  const cut = () => { timedOut = true; abort(); };
+  const arm = () => {
+    clearTimeout(timer);
+    if (!watch) delete limit.most; // nobody could tell whether it works
+    const mine = timer = setTimeout(() => {
+      if (!watch || limit.most === undefined) return cut();
+      void watch.works().then((works) => {
+        if (done || timer !== mine || limit.most === undefined) return; // it ended, or moved to the background meanwhile
+        const went = { after: limit.seconds, most: limit.most };
+        if (works !== false) delete limit.most; // false: the note says that it was quiet
+        if (!works) return cut();
+        limit.seconds = went.most;
+        timer = setTimeout(cut, (went.most - went.after) * 1000);
+        limit.news.say({ went });
+      });
+    }, limit.seconds * 1000);
+  };
   limit.moved = () => {
     if (!done) arm();
     for (const [index, stream] of streams.entries()) limit.log?.(stream.before(open[index].length, redact)); // what came before its log
@@ -320,6 +328,7 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
       const data = ctx.services.paths?.data;
       const agent = ctx.fromPc ? undefined : ctx.agent?.id; // B-085: a linked PC's agent is no agent of this runtime
       const child = shell(input.command, { cwd: input.cwd, signal: controller.signal, env: { ...(data ? agentEnv(data, { agent }) : asAgent(process.env, agent)), ...extra } });
+      if (child.pid !== undefined) watch = ctx.services.quietCommands?.watch(child.pid, { quiet: (quiet) => limit.news.say({ quiet }), again: () => limit.news.again() });
       child.stdout?.on('data', collect(0));
       child.stderr?.on('data', collect(1));
       child.stdout?.on('error', abort);
@@ -336,12 +345,13 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
     const stopped = timedOut && !secretEnv;
     const parts = streams.map((stream) => (stopped ? stream.stopped(redact) : stream.safe(completed, redact)));
     const body = parts.some((part) => part === null) ? WITHHELD : ShellOutput.cap(parts.filter(Boolean).join('\n'));
-    const note = timedOut ? `${commandCapNote(limit.seconds, limit.log !== undefined)}\n` : '';
+    const note = timedOut ? `${commandCapNote(limit.seconds, limit.log ? LONGER.background : LONGER.waited, limit.most !== undefined)}\n` : '';
     return { content: [{ type: 'text', text: `${note}exit ${timedOut ? 'timeout' : code ?? 'killed'}\n${body}` }], isError: timedOut || code !== 0 };
   } catch {
     return { content: [{ type: 'text', text: 'Could not run the command.' }], isError: true };
   } finally {
     clearTimeout(timer);
+    watch?.end();
     ctx.signal.removeEventListener('abort', abort);
   } })();
   return { done: result, sofar, stop: abort, started: () => startedAt };
