@@ -53,6 +53,7 @@ import { register as securityApprovals } from './security-approvals.ts'; // 19.1
 import { register as voicePlan } from './voice-plan.ts'; // STIMME 21.11.2026: voice.planLogin – my phone hears dictation at the plan itself
 import { register as receipts } from './receipts.ts'; // identity-sync P6: sync.receipts – the version vectors as the chat's ticks
 import { register as github } from './github.ts'; // 3.1.152: the one GitHub sign-in
+import { register as githubGit } from './github-git.ts'; // 2.1.101: the same sign-in for git in an agent's shell
 import { register as texts } from './texts.ts'; // KI-Texte 02.12.2026: the text feed, an agent's prompt by parts, own copies of texts
 import { register as session } from './session.ts';
 
@@ -61,7 +62,7 @@ import { register as session } from './session.ts';
  * then the rest (portability.ts registers system.backup/restore),
  * then session.ts (session.info reads the finished table at call time).
  */
-const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, files, filesPath, providers, security, devices, app, media, portability, browser, sideView, pane, work, remote, relay, taskCenter, calls, callsLive, callsLook, callsRing, callsVoice, repair, people, providerHistory, notes, agentCore, cloud, calendar, chatFiles, connectedApps, splits, abilities, pages, companies, sideTabs, phoneUse, securityMode, fullAutark, terms, securityApprovals, voicePlan, receipts, texts, github, rpcMethods, screen, session];
+const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, files, filesPath, providers, security, devices, app, media, portability, browser, sideView, pane, work, remote, relay, taskCenter, calls, callsLive, callsLook, callsRing, callsVoice, repair, people, providerHistory, notes, agentCore, cloud, calendar, chatFiles, connectedApps, splits, abilities, pages, companies, sideTabs, phoneUse, securityMode, fullAutark, terms, securityApprovals, voicePlan, receipts, texts, github, githubGit, rpcMethods, screen, session];
 
 export function createHandlerTable(): HandlerTable {
   const table = new HandlerTable();

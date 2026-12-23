@@ -15,7 +15,7 @@
 // B-057: start() stores a split run's `splitId` (runs.split_id; later saves keep it); listTopLevel leaves split runs
 // out, listBySplit reads them (contracts/splits.ts declares both on RunJournal).
 // B-059 #16: reconcile() keeps the crash marker (store/runs.ts CRASH_ERROR) for real crashes only – a run the graceful stop
-// had cut off that was still running when the app ended gets CLOSED_ERROR (tasks/crash-repeat.ts counts crashes).
+// had cut off that was still running when the app ended gets CLOSED_ERROR (agents/turn-cuts.ts counts crashes).
 // Never: executes or retries anything. reconcile() only marks state; ownership decides.
 
 import type { Bus } from '../bus.ts';
@@ -238,7 +238,7 @@ export class Journal implements RunJournal {
       const interrupted = this.runs.interruptRunning(now);
       const kv = new KvRepo(this.deps.db);
       const listed = kv.get<string[]>(KV_NS, SHUTDOWN_KEY) ?? [];
-      // B-059 #16: a run the graceful stop cut off that had not closed when the app ended is no crash (tasks/crash-repeat.ts).
+      // B-059 #16: a run the graceful stop cut off that had not closed when the app ended is no crash (agents/turn-cuts.ts).
       for (const id of interrupted.filter((item) => listed.includes(item))) this.deps.db.run('UPDATE runs SET error = ? WHERE id = ? AND error = ?', [CLOSED_ERROR, id, CRASH_ERROR]);
       const stopped = listed.filter((id) => {
         const status = typeof id === 'string' && !interrupted.includes(id) ? this.runs.get(id)?.status : undefined;

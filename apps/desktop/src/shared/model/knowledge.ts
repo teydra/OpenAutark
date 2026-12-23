@@ -67,6 +67,8 @@ export interface SearchHit {
   line: string;
   /** When it was written. */
   when?: number;
+  /** Behind so many results that passed a check or a person confirmed (runtime/knowledge/opened.ts); from two on. */
+  checked?: number;
   score: number;
 }
 

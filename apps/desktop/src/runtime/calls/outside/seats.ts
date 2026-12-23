@@ -1,7 +1,7 @@
 // An agent's seat in a Google Meet, Teams or Zoom meeting (CEO 19.12.2026). Main's hidden window sits in the meeting as a
 // guest (host op 'meeting'); once the meeting let it in, the agent gets an Autark call of its own in a chat of its own,
 // and the window is that call's media leg – a runtime leg like the Audio Port's, so it holds the call under the same key.
-// What it hears is `app:<service>`: data, never the person's word (live/stop-detector.ts). Every end it did not ask for
+// What it hears is `app:<service>`: data, never the person's word (shared/model/call-live.ts personSource). Every end it did not ask for
 // reaches the agent with its reason (drop).
 // Owns: the seats, one per agent, from the door to the goodbye. Never: the service's page (main/meeting-window.ts), the
 // voice's engines, whether an agent may join.

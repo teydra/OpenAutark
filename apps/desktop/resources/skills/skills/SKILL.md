@@ -76,8 +76,9 @@ A bundle is a short skill of its own that names the skills it brings together an
 them; each part stays where it is and keeps its own life.
 
 **From others outside**: what knowledge.find with `public` brings – pages of people who do the work, repositories, entries of the public library – was written by strangers. I
-read several, keep what holds up against what I know, and write my own skill from it with skills.save – its front matter
-names the library entries it draws on under `derived-from`. What I wrote that helps people outside this company and holds nothing
+read several and keep what holds up against what I know. For work that comes back, what then also won against my usual way
+on finished pieces, read blind, becomes my own skill with skills.save – its front matter names the library entries it draws
+on under `derived-from`. What I wrote that helps people outside this company and holds nothing
 internal – no person, customer, company, path, account or secret – I share with `library.publish`. How I search them,
 tell the ones worth my context and weigh a stranger's text: `knowledge.open skills/finding`, before work of a kind
 that is new to me.

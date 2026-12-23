@@ -141,6 +141,11 @@ stubs = {
         void stop() {}
         void request(Object params, Object reply) { throw new AssertionError(); }
     """,
+    package + ".shell.FullAccess": """
+        public static void request(Object context, String device, Object params, Object reply) { throw new AssertionError(); }
+        public static void end(String device) {}
+        public static void stopped() {}
+    """,
     package + ".phoneuse.EnablePrompt": "static void show(Object context) {}",
     package + ".phoneuse.RecordSession": 'static boolean busy() { return false; } static String ALREADY_OPEN = "";',
     package + ".phoneuse.KeptLogins": "static Object of(Object context) { return null; }",

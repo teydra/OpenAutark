@@ -135,7 +135,7 @@ async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx
   const after = (written: Written, here: State | undefined): 'applied' | 'partial' => {
     // 'kept': what the kind kept here differs from what came, and goes back as this device's change.
     if (written === 'kept' && !(here && state && hashState(kind, here) === hashState(kind, state))) sync.feed.put(k, id, { l: Math.max(sync.feed.clock(), l + 1), at: sync.s.clock.now(), by: selfId(sync.s.db), h: here ? hashState(kind, here) : '' });
-    else keep(here ?? state);
+    else keep(typeof written === 'object' ? written.left : here ?? state);
     return written === true ? 'partial' : 'applied';
   };
   if (kind.async) {

@@ -26,21 +26,20 @@ export interface SummaryOptions {
   stopped(): boolean;
 }
 
-/** What of a recording the summary needs: its message, once posted, and the wish of the person who recorded it. */
-interface Summed { start: { id: string; wish?: string }; posted?: string }
+/** What of a recording the summary needs: its message, once posted, and the wish of the person who recorded it. `summary`: what a model wrote, until it stands in the message. */
+interface Summed { start: { id: string; wish?: string }; posted?: string; summary?: string }
 
 /** The summary goes into the message where it was announced; a person's own edit in between stays. */
 export async function summarise(options: SummaryOptions, rec: Summed, said: Said[]): Promise<void> {
   const { s } = options;
   const pending = () => { const message = rec.posted ? s.chats.message(rec.posted) : undefined; return message?.body.includes(PENDING) ? message : undefined; };
   if (!pending()) return;
-  let text = '';
-  try { text = await summary(options.open, said.map((line) => `[${clock(line.at)}] ${line.name}: ${line.text}`), rec.start.wish); } catch (error) {
+  try { rec.summary ??= await summary(options.open, said.map((line) => `[${clock(line.at)}] ${line.name}: ${line.text}`), rec.start.wish); } catch (error) {
     s.log.warn('call recording not summarised', { recording: rec.start.id, error: String(error) });
   }
   if (options.stopped()) return; // written at the next start
   const message = pending(); // deleted meanwhile: nothing to add to
-  if (message) s.chats.edit(message.id, message.body.replace(PENDING, () => text.replace(/@/g, '').trim() || 'No summary could be written; the transcript holds everything that was said.'), HUMAN_ID);
+  if (message) s.chats.edit(message.id, message.body.replace(PENDING, () => rec.summary?.replace(/@/g, '').trim() || 'No summary could be written; the transcript holds everything that was said.'), HUMAN_ID);
 }
 
 /** The summary of `lines`; a long meeting is read in parts, and the summary is written from the notes of all of them. */

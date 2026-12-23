@@ -116,16 +116,17 @@ final class BubbleChat {
     static final String HOLD_LINE = "phoneUse.line";
 
     /** tasks.addLine's params: the person's words (whole), the post's client id, the uploaded files {fileId, name} on the first to-do, from the phone. */
-    static Map<String, Object> addLine(String text, String clientId, List<String[]> attachments) { return addLine(text, clientId, attachments, null); }
+    static Map<String, Object> addLine(String text, String clientId, List<String[]> attachments) { return addLine(text, clientId, attachments, null, null); }
 
-    /** `spoken`: as chatLine's; the to-do's title follows the better words, too. */
-    static Map<String, Object> addLine(String text, String clientId, List<String[]> attachments, Object spoken) {
+    /** `spoken`: as chatLine's; the to-do's title follows the better words, too. `slotAt`: its time, as the person said it (epoch ms), or null. */
+    static Map<String, Object> addLine(String text, String clientId, List<String[]> attachments, Object spoken, Object slotAt) {
         Map<String, Object> params = new LinkedHashMap<>();
         String words = text == null ? "" : text;
         params.put("text", words);
         params.put("clientId", clientId.length() > CLIENT_ID_MAX ? clientId.substring(0, CLIENT_ID_MAX) : clientId);
         putFiles(params, attachments);
         putSpoken(params, attachments, spoken);
+        if (slotAt != null) params.put("slotAt", slotAt);
         params.put("from", FROM);
         return params;
     }

@@ -6,6 +6,9 @@
 // Owns: the wire, a deadline per request, the start and the end. Never: decides which step goes to this screen
 // (second-screen.ts), or repeats a request.
 
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import type { Logger } from '../contracts.ts';
 import type { Lease } from '../system/supervisor.ts';
 import type { Timers } from '../flow/timers.ts';
@@ -25,6 +28,14 @@ export interface DisplayDeps {
   timers: Timers;
   /** Told once, and not when it was closed from here. */
   ended(why: DisplayEnd): void;
+}
+
+/** The helpers' jar as adb sends it: named by its content, read once (and again after a failed read). */
+export function helperFile(jar: string): () => Promise<{ file: string; name: string; bytes: number }> {
+  let read: Promise<{ file: string; name: string; bytes: number }> | undefined;
+  return () => read ??= readFile(jar).then((data) => ({
+    file: path.resolve(jar), name: `autark-display-${createHash('sha256').update(data).digest('hex').slice(0, 16)}.jar`, bytes: data.length,
+  })).catch((error) => { read = undefined; throw error; });
 }
 
 /** A shot comes as one line: a picture of the largest edge asked for stays far below this. */

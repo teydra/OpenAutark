@@ -36,16 +36,21 @@ function listsIn(value: unknown, member = false): Lists {
   return { users, devices };
 }
 
-/** Send my lists, take the other's answer – or the join it placed this device with. */
-export async function takeLists(core: DeviceSync, id: string): Promise<void> {
+/** Send my lists, take the other's answer – or the join it placed this device with. True: its word on whose a device is counts – it told what was
+ *  decided, and by its own list it is a CEO user's (mine may be from before that changed). */
+export async function takeLists(core: DeviceSync, id: string): Promise<boolean> {
   const answer = await core.s.devices.call(id, LISTS_METHOD, await listsFor(core, id));
   // It takes this device for a PC from before: placed when it may place it, never merged. A PC on 0.3.67 also answers so when
   // only an owner differs in lists of one company (switch.ts sameCompany): those are taken like any others.
   if (isJoin(answer) && !sameCompany(answer, listsOf(core))) {
-    if (joined(core, id, answer)) return;
+    if (joined(core, id, answer)) return false;
     throw new WorkforceError('forbidden', 'That device placed this one in the company, but it may not place this device.');
   }
-  await taken(core, answer, listsIn(answer, core.peer(id)?.user.role !== 'ceo'), id);
+  const peer = core.peer(id);
+  await taken(core, answer, listsIn(answer, peer?.user.role !== 'ceo'), id);
+  const { users, devices } = listsIn(answer);
+  const owner = devices.find((device) => device.key === peer?.device.key)?.user;
+  return Array.isArray((answer as { assigned?: unknown } | undefined)?.assigned) && users.some((user) => user.n === owner && user.role === 'ceo');
 }
 
 /** My lists for `id`, with what was decided about their entries: whose a device is, who is a CEO (kinds/assigned.ts). */

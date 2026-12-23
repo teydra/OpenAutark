@@ -66,8 +66,8 @@ export function batchWire(args: ShellArgs): { name: string; args: Record<string,
 }
 
 /** Why a list does not start, as refusedNow says it before the gate: its shape or a phone command in it. */
-export function batchRefusal(args: ShellArgs): string | undefined {
-  return batchConflict(args) ?? args.commands?.map((item, index) => { const why = shellPhoneRefusal(item.command); return why ? `Command ${index + 1}: ${why}` : ''; }).find(Boolean);
+export function batchRefusal(args: ShellArgs, agentId?: string): string | undefined {
+  return batchConflict(args) ?? args.commands?.map((item, index) => { const why = shellPhoneRefusal(item.command, agentId); return why ? `Command ${index + 1}: ${why}` : ''; }).find(Boolean);
 }
 
 /** The folders a call names – its own cwd and each listed command's – as given. */

@@ -9,7 +9,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { LiveVoiceEngine, LiveVoiceEvents, LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { meetingLink, onMeetingSite, type MeetingAsk, type MeetingTell } from '../../../src/shared/model/outside-meeting.ts';
-import { cropOf } from '../../../src/main/meeting-window.ts';
+import { cropOf } from '../../../src/main/capture-source.ts';
 import { MEETING_WORDS, ROBOT, lookAtMeeting } from '../../../src/main/meeting-steps.ts';
 import { meetingPage, type Seat } from '../../../src/preload/meeting-page.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';

@@ -2,7 +2,7 @@
 // isolated profile, a second headless runtime ("Laptop") on this machine and one real test folder for each:
 //   * no group while nothing is synced; the AI's folders.sync tool sets one up, and the group is there with a row per device:
 //     its name, where the folder lies there, and "Up to date";
-//   * Laptop's app is closed: "Offline" with what waits for it, and the folder's line says who is missing; afterwards a file
+//   * Laptop's app is closed: "Offline" with what is still to come there, and the folder's line says who is missing; afterwards a file
 //     changed on both sides asks which one stays, and the click keeps that one on both;
 //   * a folder that is away on this device: "Paused" with the reason, and nothing is deleted on the other;
 //   * Stop syncing asks first, then the group goes and every file stays;
@@ -122,14 +122,14 @@ test('Settings › Devices: a synced folder at a glance – up to date, offline,
   await shot('folders-02-up-to-date-dark');
   await page.emulateMedia({ colorScheme: 'light' });
 
-  // Laptop's app is closed: what waits for it is said, and that nobody knows more.
+  // Laptop's app is closed: what is still to come there is said, and that nobody knows more.
   await laptop.stop();
   laptop = undefined;
   put(here, 'Shopping list.md', 'milk and bread');
   put(here, 'Contracts/Power.txt', 'the new contract');
   put(there, 'Shopping list.md', 'milk, butter and eggs');
   await says(rowOf('Laptop'), 'Offline', 90_000);
-  await says(rowOf('Laptop'), '2 files wait for it.');
+  await says(rowOf('Laptop'), '2 files still to come.');
   await says(head, 'Laptop offline, catches up later');
   await shot('folders-03-offline');
 

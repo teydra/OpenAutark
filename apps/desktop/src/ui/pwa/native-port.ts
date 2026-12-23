@@ -31,7 +31,7 @@
 // (replayed); a dictation take's mixed source: page → app mix.start {id}, mix.stop {id}; app → page mix.started, mix.pcm,
 // mix.failed, mix.alone, mix.lost, each with the take's id (lib/phone-audio.ts).
 // HOTWORD 16.12.2026: page → app {t:'hotword', on?}, app → page {t:'hotword', on, available, title, text} (replayed) –
-// the phone's "Listen for 'Hey Autark'" switch (lib/hotword.ts); an older app never answers and the row stays hidden.
+// the phone's "Listen for 'Hey Autark'" switch and, as always? and locked? with their title and text, its two more (lib/hotword.ts); an older app never answers and the row stays hidden.
 // AGENTS ON THIS PHONE 22.12.2026: page → app {t:'agentsHere', on?, screen?}, app → page {t:'agentsHere', on, screen} (lib/agents-phone.ts; never from the Lite app)
 // PHONE PC 22.12.2026: page → app {t:'phonePc', on?, code?, remove?, licences?}, app → page {t:'phonePc', on, state, joined, …}
 // (replayed) – this phone as a PC of its company (lib/phone-pc.ts); an older app and the one from Google Play never answer.

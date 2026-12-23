@@ -745,7 +745,12 @@ ends its turn with the call where the engine can; `end: "wake"` wakes the origin
 its next step or turn. The choice is the row's `notify`, which starts as the origin's wish (`agents.split` `notify`), so it
 survives a restart; plain last words follow that wish. A part that did not finish always wakes, and so does the group's last
 end (one wake with the counts). The origin calls a working part back early with `agents.split_tell {to: n, end}`: the part
-reads at its next step that it ends now with what it has. The merge answers whoever waited. `split_merge`, `split_stop` handle the rest; the person's Stop stops the groups that have not started.
+reads at its next step that it ends now with what it has. **A part's background command reports to that part**
+(`splits/commands.ts`, 2.1.177), never to the agent's main turn: at work it reads the end at its next step; with its turn
+over by plain last words it waits, queued with `COMMAND_WAIT` and without using an attempt, and goes on when the command
+ends or a note reaches it; an end it waited for inside its turn (`wait`) is read there. A part that ended itself or was called back is finished: the command stands as a line under its
+result, a later end as one quiet line for the origin, and a stopped part's commands end with it. One kv row per command
+keeps this over a restart. The merge answers whoever waited. `split_merge`, `split_stop` handle the rest; the person's Stop stops the groups that have not started.
 UI: split rows in the team sidebar, in the chat and on a split page (`ui/splits`), menu Open · Stop.
 
 ### 4.6 Schedules
@@ -1212,6 +1217,16 @@ rewords every scheduled message – an agent's too, still posted under its name 
   - The catalog index (`knowledge/find.ts findInCatalog`) holds every entry of the viewer's catalog with its text, up to 32 KB.
   - The memory index (`KnowledgeStore`) holds the whole tree, the newest 5,000 files. A search rereads only a file whose time changed; the query's folders and filters pick the hits.
   - There is no ranking by meaning (D1, §5.3): what the words of a text miss, its tags carry.
+  - **Saved runs** (2.1.133): `knowledge.find` ranks the answers of the newest 6,000 finished runs of the agent and of its
+    teammates (`knowledge/saved-runs.ts`, a teammate's at 0.8 of its score); the index keeps no text of them, a hit's
+    line is read from the journal. Half of the places are knowledge (notes, skills); of the rest saved answers and chat lines
+    take turns, their scores do not compare, and an answer that also stands in the chat comes once. `knowledge/acl.ts runReach` alone decides whose run a reader gets, in the search, by its id
+    and in a tagged runtime range: a teammate's (as for notes), never one of an assistant or a double, never one whose chat,
+    task or split lies in a private space the reader is not in, or is gone. `knowledge.open turn:<run>` shows it whole
+    (`knowledge/run-text.ts`): where it ran, what woke it, its answer, every step on one line; `turn:<run>:<step>` one step
+    whole, its output from the stored copy. A colleague's run shows its calls to the shell, files and the web whole
+    (`OPEN_TOOLS`); of every other call, also one of a new tool, only where it went: what it read or wrote there may be
+    for that agent alone.
   - Open tasks are found by the same index (`tasks/related.ts relatedWork`, §4.3): a to-do's title finds its quest in the top 3 in 0.89 of the cases (tasks_fts AND 0.01).
   - The stable prompt says where memory is and what it holds (`context/environment.ts memoryLine`).
   - Files are searched with `files.search` (below its `path`; without one the workspace first, then the person's home folder – app-data, hidden, dependency and, inside files, OneDrive folders left out; at most 60,000 entries and 8 s).
@@ -1596,9 +1611,10 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   account, another entry in `settings.json`, or another value in the catalog entry (`secrets/service.ts observe`, `swapped`). A value
   the device sync brings takes nothing (`synced`): the account's own row carries what the change meant where it was made; only a
   first sync that puts another value in the place of this PC's own one counts as a swap. Known limit: a key read from an environment
-  variable (`auth: 'env'`) has no entry to watch, so another value in the variable keeps the mark. And between two PCs that are
-  apart: an agent changes the value on one while the person marks or edits that account on the other; the account row is taken
-  whole and the newer one wins, so mark and yes then stand on the agent's value (3.1.42: the yes names the value's version).
+  variable (`auth: 'env'`) has no entry to watch, so another value in the variable keeps the mark. Between two PCs that were apart
+  the newer account row wins, but not for mark and yes: `accounts.key_no` (migration 156) counts the swaps of a key and the words
+  about it, the PC with more of them is right, and at a draw only what both say stands (`keyWord`). A PC on an app older than
+  0.3.76-beta.7 counts nothing, so its newer row still brings them whole.
 * **Model catalog** (`models/catalog.ts`): every model the accounts can run, merged with the curated priors
   (`resources/model-priors.json`, `models/priors.ts`) – the one score source. Media-only providers (ElevenLabs, fal.ai)
   come from a curated table. Each model names its `source` (16.11., `catalog-merge.ts` `sourceLabel`: "Codex",
@@ -2887,6 +2903,16 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   planned devices – the row's `ring.alert/devices/urgent`, the PC's notice silent for display, pushes per loudness, the
   `notify` event's `call.devices` for the Android app. Agent tools: `call.ring {devices?, alert?}` returns
   what rang where (`ChatCallResult`), `call.invite` brings agents in (or knocks), rings people, `call.leave` steps back.
+  `call.show` fills the agent's picture (22.12.2026): its look until then, one screen, window, area, image or video after.
+  Who may is who the people see there: an agent that is in, in a meeting also one that listens (`agentSeen`, `live/call-people.ts`).
+  `calls/pictures.ts` holds one picture per agent and call as a leg of its own, `picture-<agentId>` (`shared/model/picture-leg.ts`:
+  nobody's device, so no row, roster or recording counts it); `call-peer.ts` links it with every device in any kind of call,
+  phones too, never with another picture. A hidden window (`main/picture-window.ts`, page `ui/meeting/picture-page.ts`)
+  captures (`main/capture-source.ts`, shared with `call.outside`) and sends it as an ordinary participant's video; without a
+  source there is no window and no traffic. It ends with the video, the shown window, the agent's place in the call, the call,
+  or a person's Stop (signal `stop`). A video's sound goes to everyone in the call, also into an outside meeting the call has
+  joined; the picture itself does not go there. A bridge to another service reads it per agent among the call's members
+  (`bridge-page.ts`).
   The person's RPCs: `calls.role`, `calls.invite`, `calls.recent`, `calls.clear` (`rpc/handlers/calls-ring.ts`). `calls.clear`
   takes calls out of this person's list on the Meetings page and nowhere else (`calls/cleared.ts`): one moment per chat, the later
   wins, synced between their own PCs (`sync/kinds/calls-cleared.ts`); the call's row in the chat stays as it is.
@@ -3587,7 +3613,7 @@ All commands run in `code/apps/desktop`.
 | Bundle everything into `app/` | `npm run build` |
 | Start the desktop app | `npx electron .` (demo engine and an isolated profile: `WORKFORCE_FAKE_ENGINE=1 WORKFORCE_TEST_DATA=<dir>`) |
 | Headless runtime | `node app/runtime-cli.mjs --data <dir> [--port n] [--fake] [--log] [--peer lan\|tailscale\|off]` – prints `{port, token}` |
-| Headless runtime for Linux PCs | `node scripts/build.mjs --only cli && node scripts/runtime-tarball.mjs` (on Linux) – `dist/autark-runtime-linux-x64.tar.gz` + `.sha256`; see *Cloud PC / headless Linux* below |
+| Headless runtime for Linux PCs | `node scripts/build.mjs --only cli,wf && node scripts/runtime-tarball.mjs` (on Linux) – `dist/autark-runtime-linux-x64.tar.gz` + `.sha256`; see *Cloud PC / headless Linux* below |
 | Call the running app | `node app/wf.mjs call <method> '<json>'`, or `POST /rpc` with the bearer token from `<data>/runtime.json` |
 | Typecheck per layer, import rules | `npm run typecheck`, `npm run boundaries` |
 | Unit tests (4,271; 666 s in the 0.2.9 snapshot, 3,608 s with 4 timing failures at the B-064 check on an overloaded machine) | `npm test`; one area: `node --test "test/unit/<area>/*.test.ts"` |

@@ -77,7 +77,7 @@ export interface LeavingInput {
   company: Company;
   mesh: Pick<DeviceMesh, 'online' | 'bye'>;
   /** Takes the lists of a linked PC now (devices/sync/lists.ts takeLists). */
-  lists(deviceId: string): Promise<void>;
+  lists(deviceId: string): Promise<boolean>;
   /** These phones' live channels hear the leave; those that answered (rendezvous/phone.ts tellLeft). */
   tellPhones(ids: string[], leave: Leave): Promise<string[]>;
   /** The company's meeting server, where the devices that are off now are told later (parcels.ts); none: only the links tell them. */

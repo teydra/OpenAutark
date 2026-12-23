@@ -28,6 +28,7 @@ import { ANSWER_ITEM } from '../agents/publishing.ts';
 import { runsBySplit, spentOf } from './views.ts';
 import { spentText } from '../../shared/text/run-cost.ts';
 import { WAIT_TEXT } from './holds.ts';
+import { COMMAND_WAIT } from './commands.ts';
 import { legacyNativeShell } from '../engines/call-rules.ts';
 
 /** B-080: the reason of a ready part that waits for one of its agent's running parts to end (Split.error while queued). */
@@ -222,6 +223,7 @@ function queuedText(error: string | undefined): string {
   if (error === QUEUED_TEXT) return 'waiting – all the parts I run at once are running; this one starts when one ends';
   if (error === WORKTREE_QUEUED_TEXT) return 'waiting – the disk has too little free room for one more worktree; this one starts when one closes';
   if (error === WAIT_TEXT) return 'waiting for an account';
+  if (error === COMMAND_WAIT) return 'waiting for a background command it started; it goes on when that ends, or at once with a note from me (agents.split_tell)';
   return error ? `waiting – ${error}` : 'not started yet';
 }
 
@@ -313,16 +315,17 @@ function partResults(runs: RunJournal, splits: readonly Split[]): Map<string, Pa
 /**
  * The origin's "Split results" block for these groups (oldest first), within `limit` characters: the parts in `shown`
  * (default all), each with its last words and – `digest`, where those leave room – what it did (digest.ts); the group head
- * counts all of them.
+ * counts all of them. `command`: the line on background commands the part left (commands.ts).
  */
 export function resultsBlock(runs: RunJournal, groups: ReadonlyArray<{ group: SplitGroup; splits: readonly Split[]; shown?: readonly Split[] }>,
-  limit: number = SPLIT_LIMITS.resultChars, digest?: (split: Split) => Did | undefined): string {
+  limit: number = SPLIT_LIMITS.resultChars, digest?: (split: Split) => Did | undefined, command?: (split: Split) => string | undefined): string {
   const results = partResults(runs, groups.flatMap((entry) => entry.shown ?? entry.splits));
   const sections: Section[] = groups.map(({ group, splits, shown }) => ({
     head: groupHead(runs, group, splits),
     parts: (shown ?? splits).map((split) => {
       const found = results.get(split.id);
-      const head = `${partHead(group, split, found)}\n${askedLine(split)}`;
+      const left = command?.(split);
+      const head = `${partHead(group, split, found)}\n${askedLine(split)}${left ? `\n${left}` : ''}`;
       return { head, body: found?.answer ?? NO_TEXT, pointer: pointerOf(group, split), did: digest?.(split) };
     }),
   }));
@@ -330,12 +333,13 @@ export function resultsBlock(runs: RunJournal, groups: ReadonlyArray<{ group: Sp
 }
 
 /** The full text of a group, or of its part #`idx`, for agents.split_results (no bound: the registry stores long outputs). */
-export function fullResults(runs: RunJournal, group: SplitGroup, splits: readonly Split[], idx?: number): string {
+export function fullResults(runs: RunJournal, group: SplitGroup, splits: readonly Split[], idx?: number, command?: (split: Split) => string | undefined): string {
   const shown = idx === undefined ? splits : splits.filter((split) => split.idx === idx);
   const results = partResults(runs, shown);
   const parts = shown.map((split) => {
     const found = results.get(split.id);
-    return `${partHead(group, split, found)}\n${askedLine(split)}\n${found?.answer ?? NO_TEXT}`;
+    const left = command?.(split);
+    return `${partHead(group, split, found)}\n${askedLine(split)}${left ? `\n${left}` : ''}\n${found?.answer ?? NO_TEXT}`;
   });
   return [groupHead(runs, group, splits), ...parts].join('\n');
 }

@@ -26,6 +26,7 @@ import type { Later } from './profile-phone.ts';
 import type { PcApproval, PcGrant } from './profile-pc.ts';
 import type { Asking, Standing } from './company-offers.ts';
 import { sameName } from './company-keys.ts';
+import { forgetWord } from './plan-offers.ts';
 import { applyGrant, joinRefusal } from './grant.ts';
 import { findCode, refuseHeld } from './find.ts';
 import { RemoteJoiner, type ConnectInput } from './join.ts';
@@ -84,6 +85,7 @@ export class RemoteService {
       link: async (accepted) => {
         const grant = await this.link(accepted);
         if (accepted.info.kind === 'phone') deps.mark?.(accepted.info.pub, accepted.about?.mark);
+        else forgetWord(deps.db, accepted.info.pub);
         if (!accepted.accountLink) return grant;
         try {
           return { ...grant, companies: await accepted.accountLink(accepted.info, accepted.wanted, accepted.about) };

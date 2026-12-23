@@ -68,17 +68,25 @@ export const dirOf = (app: App, entry: CompanyEntry) => companyFolder(app, entry
 /** `folder` is another company of this one's local profile here (profiles.standing asks only from there). */
 export const isSibling = (app: App, folder: string): boolean => siblings(app)?.others.some((entry) => entry.folder === folder) ?? false;
 
-/** The linked PC `record` when it is this company's own person's – listed under their number, not removed or revoked –, with its name in the list and that person's. */
-export function ownPc(here: Here, record: Linked): { pub: string; name: string; person: string } | undefined {
-  const { numbers } = here;
+/**
+ * The linked PC `record` as the devices list has it: this company's own person's PC, listed, not removed or revoked, with
+ * its name there and that person's (it may be empty). The list alone proves nothing (a member's PC can add an entry to it):
+ * what tells of the person's other companies also needs their word, kept here (plan-offers.ts).
+ */
+export function listedAsOwn({ numbers }: Pick<Here, 'numbers'>, record: Linked): { pub: string; name: string; person: string } | undefined {
   const user = numbers?.self()?.user;
   const pub = record?.publicKey;
   if (!numbers || !user || !pub || record.kind !== 'pc' || record.revokedAt !== undefined || record.status === 'revoked') return undefined;
   const listed = numbers.deviceByKey(pub);
   const owner = numbers.user(user);
   if (!listed || listed.removedAt !== undefined || listed.user !== user || listed.kind !== 'pc' || !owner || owner.status === 'removed') return undefined;
-  const person = owner.name.trim();
-  return person ? { pub, name: listed.name, person } : undefined;
+  return { pub, name: listed.name, person: owner.name.trim() };
+}
+
+/** That PC, when its person has a name: a company here is asked for them by it. */
+export function ownPc(here: Here, record: Linked): { pub: string; name: string; person: string } | undefined {
+  const own = listedAsOwn(here, record);
+  return own?.person ? own : undefined;
 }
 
 const grantOf = (reply: unknown): PcGrant => {

@@ -80,7 +80,7 @@ export class CallFloor {
     // A named agent that is next has no grant effect – it gets its own voice here
     const entry = this.deps.hub.entry(callId);
     const next = entry?.state.floor?.next?.agentId;
-    if (entry && next && agentIds.includes(next) && !entry.state.stop) this.deps.hub.mouths.granted(entry, next);
+    if (entry && next && agentIds.includes(next)) this.deps.hub.mouths.granted(entry, next);
   }
 
   /** F2's listener pass: its bids, the newest final it read and the waiting agents it was asked about again. */
