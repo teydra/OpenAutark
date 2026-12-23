@@ -323,7 +323,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     const approach = [summaryOf(finalMessage?.body ?? said)?.trim(), names.length ? `used ${names.join(', ')}` : ''].filter(Boolean).join(' · ') || undefined;
     try {
       services.ownership.afterTurn({
-        agentId, taskId: plan.task.id, runId: request.runId, outcome,
+        agentId, taskId: plan.task.id, runId: request.runId, outcome, taken: request.control.taken,
         progressed: moved || used.some(effectful), note: result.error?.message, approach, reason: request.reason,
       });
     } catch (error) {

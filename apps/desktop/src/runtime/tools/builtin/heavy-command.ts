@@ -30,8 +30,9 @@ const PREFIXES = new Set(['&', '.', 'sudo', 'time', 'nice', 'env', 'exec', 'comm
 const SHELLS = new Set(['pwsh', 'powershell', 'cmd', 'wsl', 'bash', 'sh', 'zsh']);
 /** … and the switch whose rest is a command line of its own. */
 const LINE_SWITCH = /^(-c|-lc|-ic|-command|\/c|\/k)$/i;
-/** A script named after such work: heavy.ps1, build-wsl.sh, run-tests.cmd, build.mjs. */
-const SCRIPT = /(^|[\\/])([\w.]+-)*(build|tests?|heavy|typecheck|compile)(-[\w.]+)*\.(ps1|sh|bat|cmd|mjs|cjs|js|py)$/i;
+/** A script named after such work: build-wsl.sh, run-tests.cmd, build.mjs. Not one named "heavy" (until 0.3.76-beta.7): such a
+ *  script keeps a line of its own, so its command waited twice, and while it stood in its own line it held all others up. */
+const SCRIPT = /(^|[\\/])([\w.]+-)*(build|tests?|typecheck|compile)(-[\w.]+)*\.(ps1|sh|bat|cmd|mjs|cjs|js|py)$/i;
 /** A tool node runs from its package: node_modules/typescript/bin/tsc, vitest.mjs. */
 const NODE_TOOL = /(^|[\\/])(tsc|vitest|jest|mocha|playwright|webpack|rollup|esbuild|electron-builder)(\.(mjs|cjs|js))?$/i;
 const DEPTH = 3;
@@ -78,7 +79,7 @@ function statementsOf(command: string, windows: boolean): string[][] {
   let word: string | undefined;
   // PowerShell: a statement that begins with a quote is a value (`$p = "scripts\build.mjs"`), a program only behind & or a dot.
   let value = false;
-  // … and `$h = "scripts\heavy.ps1"; & $h -Kind test` runs what the variable holds.
+  // … and `$b = "scripts\build.ps1"; & $b -Release` runs what the variable holds.
   const variables = new Map<string, string>();
   let assigned: string | undefined;
   const endWord = () => { if (word !== undefined) words.push((words.length ? variables.get(word.toLowerCase()) : undefined) ?? word); word = undefined; };
