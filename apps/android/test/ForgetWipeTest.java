@@ -134,7 +134,8 @@ public final class ForgetWipeTest {
         String login = between(source("phoneuse/KeptLogins.java"), "public synchronized boolean forget(String place) {", "private static boolean gone(");
         check(login.contains("gone(file) & gone(new File(folder, file.getName() + \".new\"))") && source("phoneuse/KeptLogins.java").contains("return file.delete() || !file.exists();"), "8.1.8: its file and one a save left half done both go, each tried, and only a file that is gone counts");
         check(service.contains("public static boolean forgetLogin(Context context, String origin) { return PlanHearing.leave(origin, KeptLogins.of(context)); }"), "8.1.8: also without a running bubble");
-        check(source("CompanyLink.java").contains("connection.onTurnedAway((pc) -> use.hearing().turnedAway(pc));"), "8.1.8: a company that removed the phone: what turns it away reaches the login");
+        check(source("CompanyLink.java").contains("connection.onRemoved(() -> use.hearing().removed());"), "8.1.8: a company that removed the phone: its PC's word reaches the login");
+        check(source("CompanyLink.java").contains("connection.onTurnedAway((pc) -> use.hearing().turnedAway(pc));"), "8.1.8: and so does what turns away a phone that was off then");
         String putNow = between(link, "public boolean putNow(", "return edit.commit();");
         check(putNow.contains("DiskCommit.next(prefs.getString(DiskCommit.KEY, null))") && putNow.contains("edit.putString(DiskCommit.KEY, sync)"),
                 "N5 retry: the pairing's commit carries DiskCommit's real change as well");
