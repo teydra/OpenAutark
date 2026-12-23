@@ -107,7 +107,7 @@ jobs:
           adb shell settings put secure enabled_accessibility_services $pkg/com.teydralab.autark.android.phoneuse.UseService
           adb shell settings put secure accessibility_enabled 1
           sleep 6
-          PYTHONDONTWRITEBYTECODE=1 ~/v/bin/python probe/spoken.py de ~/voice out "probe/sets/$(jq -r .set probe/run.json).json" $LANGS
+          PYTHONDONTWRITEBYTECODE=1 ~/v/bin/python "probe/$(jq -r '.driver // "spoken"' probe/run.json).py" de ~/voice out "probe/sets/$(jq -r .set probe/run.json).json" $LANGS
       - if: always()
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"

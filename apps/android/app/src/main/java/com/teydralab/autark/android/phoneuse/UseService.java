@@ -267,6 +267,11 @@ public final class UseService extends AccessibilityService {
         if (service != null && service.todo != null) service.todo.testWaiting(); else TestLink.log("waiting unknown");
     }
 
+    static void testTap(String what) {
+        UseService service = current();
+        if (service != null && service.todo != null) service.todo.testTap(what); else TestLink.log("tap " + what + ": no bubble");
+    }
+
     static void testBubble(boolean on) {
         UseService service = current();
         TodoButton button = service == null ? null : service.todo;

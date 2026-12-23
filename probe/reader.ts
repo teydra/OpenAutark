@@ -15,7 +15,7 @@ import { homedir } from 'node:os';
 import { createPublicKey, verify, type JsonWebKey } from 'node:crypto';
 import { hedged, leanBody, leanRead, LEAN_URL } from '../apps/desktop/src/runtime/engines/lean-codex.ts';
 import { readLoginToken } from '../apps/desktop/src/runtime/calls/voice/login-token.ts';
-import { READING_SCHEMA, READING_SYSTEM, readingInput, readingOf, type ReadingAsk, type SpokenPlace, type SpokenReading } from '../apps/desktop/src/runtime/calls/spoken-reading.ts';
+import { DONE_SCHEMA, DONE_SYSTEM, doneInput, readingInput, readingOf, readingSchema, readingSystem, TIME_SCHEMA, TIME_SYSTEM, timeInput, withDone, withTime, type ReadingAsk, type SpokenPlace, type SpokenReading } from '../apps/desktop/src/runtime/calls/spoken-reading.ts';
 import { AFTER_SCHEMA, AFTER_SYSTEM, afterInput, afterSure } from '../apps/desktop/src/runtime/calls/spoken-after.ts';
 import { NAME_CHARS, NAME_SCHEMA, NAME_SYSTEM, nameInput, nameSure } from '../apps/desktop/src/runtime/calls/spoken-name.ts';
 import { endpointHeard } from '../apps/desktop/src/runtime/voice/transcribe-endpoint.ts';
@@ -101,6 +101,9 @@ export function wavSeconds(bytes: Buffer): number | undefined {
   return undefined;
 }
 
+/** spoken-model.ts DICTATED, which it keeps to itself. */
+const DICTATED = new Set(['tell', 'add', 'task', 'note']);
+
 const line = (value: unknown, most: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= most;
 
 /** A ReadingAsk built anew from what came, field by field; undefined when it is anything else. */
@@ -109,13 +112,18 @@ export function askOf(text: string): ReadingAsk | undefined {
   try { came = JSON.parse(text); } catch { return undefined; }
   if (!came || typeof came !== 'object' || !line(came.words, 7_000) || !Array.isArray(came.places) || came.places.length > 60) return undefined;
   if (typeof came.now !== 'number' || !(came.now > 1.7e12 && came.now < 2e12) || came.zone !== ZONE) return undefined;
-  if (came.question !== undefined && !line(came.question, 300)) return undefined;
+  const asked = came.question as { text?: unknown; wish?: unknown } | null | undefined;
+  let question: ReadingAsk['question'];
+  if (asked !== undefined) {
+    if (!asked || typeof asked !== 'object' || !line(asked.text, 300) || (asked.wish !== 'call' && asked.wish !== 'join' && asked.wish !== 'tell')) return undefined;
+    question = { text: asked.text, wish: asked.wish };
+  }
   const places: SpokenPlace[] = [];
   for (const one of came.places as Array<Record<string, unknown> | null>) {
     if (!one || (one.kind !== 'chat' && one.kind !== 'task') || !line(one.id, 60) || !line(one.name, 120) || !line(one.label, 200)) return undefined;
     places.push({ kind: one.kind, id: one.id, name: one.name, label: one.label, ...(one.people === true ? { people: true } : {}) });
   }
-  return { words: came.words, final: came.final === true, ...(came.question ? { question: came.question as string } : {}), ...(came.locked === true ? { locked: true } : {}), ...(came.doubt === true ? { doubt: true } : {}), places, now: came.now, zone: ZONE };
+  return { words: came.words, final: came.final === true, ...(question ? { question } : {}), ...(came.locked === true ? { locked: true } : {}), ...(came.doubt === true ? { doubt: true } : {}), places, now: came.now, zone: ZONE };
 }
 
 /** The words of a /name question, at most as many as the app asks about; undefined when it is anything else. */
@@ -206,9 +214,15 @@ export function planServices(home: string): Services {
       return { text: heard.text, hint: hint ?? '' };
     },
     async read(ask, note) {
-      const text = await lean({ system: READING_SYSTEM, input: readingInput(ask), schema: READING_SCHEMA }, LEAN_MS, note);
+      // as spoken-model.ts: the time and "is that all" are asked beside the reading, at the same moment
+      const beside = (system: string, input: string, schema: Record<string, unknown>) => lean({ system, input, schema }, LEAN_MS, note).catch(() => undefined);
+      const time = ask.question ? undefined : beside(TIME_SYSTEM, timeInput(ask), TIME_SCHEMA);
+      const done = ask.question || ask.final ? undefined : beside(DONE_SYSTEM, doneInput(ask), DONE_SCHEMA);
+      const text = await lean({ system: readingSystem(ask), input: readingInput(ask), schema: readingSchema(ask) }, LEAN_MS, note);
       note.wrote = atWritten(text);
-      return readingOf(text, ask);
+      const reading = readingOf(text, ask);
+      if (!reading || !DICTATED.has(reading.want)) return reading;
+      return withDone(reading.want === 'task' || reading.want === 'note' ? withTime(reading, await time, ask) : reading, await done);
     },
     name: async (words, note) => nameSure(await lean({ system: NAME_SYSTEM, input: nameInput(words), schema: NAME_SCHEMA }, NAME_MS, note)),
     after: async (said, words, note) => afterSure(await lean({ system: AFTER_SYSTEM, input: afterInput(said, words), schema: AFTER_SCHEMA }, NAME_MS, note)),

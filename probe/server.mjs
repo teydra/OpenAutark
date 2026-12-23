@@ -105,7 +105,7 @@ const modelBy = (by, look) => async (ask) => {
   try {
     const { reading, wrote, refused, waited, ms } = await reader('/read', JSON.stringify(ask), 'application/json', TOTAL_MS, by);
     log('MODEL ' + JSON.stringify(reading
-      ? { want: reading.want, place: reading.place?.id, second: reading.second?.id, at: reading.at === undefined ? undefined : local(reading.at), wrote, sure: reading.sure, ms, refused, waited, final: ask.final, look }
+      ? { want: reading.want, place: reading.place?.id, second: reading.second?.id, at: reading.at === undefined ? undefined : local(reading.at), wrote, sure: reading.sure, risk: reading.risk, meant: reading.meant, called: reading.called, done: reading.done, locked: ask.locked, doubt: ask.doubt, ms, refused, waited, final: ask.final, look }
       : { want: null, wrote, ms, refused, waited, look }));
     return reading ?? undefined;
   } catch { return undefined; } // the RIG line says why
@@ -149,6 +149,24 @@ async function afterwards(line, words, look, read) {
   return said;
 }
 
+/** THROWAWAY: the mishearing this proof is about, made by the rig on demand (driver: garble) – the real hearing knows the test voices'
+ *  name too often. What stands before the request's first word becomes `as`, and the name heard alone becomes `as`: what the hearing
+ *  really did with 18 of 40 lost calls ("Hey, would you fancy ..."). Everything behind it stays as it was heard, and each one is a GARBLE line. */
+let garble; // { as, first }
+function bent(text, alone) {
+  if (!garble || !text.trim()) return text;
+  let to = text;
+  if (alone) to = garble.as;
+  else {
+    const at = text.toLowerCase().indexOf(garble.first.toLowerCase());
+    if (at >= 0 && at <= 30) to = `${garble.as} ${text.slice(at)}`;
+    else if (/^\W*(hey|hi|hei|hej|he|hé|ey|ei|hallo|hello)\b/i.test(text)) to = `${garble.as} ${text.replace(/^\s*\S+\s*\S*\s*/, '')}`;
+  }
+  to = to.trim();
+  if (to !== text) log('GARBLE ' + JSON.stringify({ alone, from: text, to }));
+  return to;
+}
+
 const seconds = (wav, digits = 1) => +((wav.length - 44) / 32000).toFixed(digits);
 let next = 0;
 /** made-up voices: what the phone sent, to listen to when a take is in doubt */
@@ -166,7 +184,7 @@ function sounds(wav) {
 async function hears(wav, fileId, language) {
   const heard = await reader('/hear?lang=' + language, wav, 'audio/wav', 25_000);
   log(`HEARD ${JSON.stringify({ fileId, seconds: seconds(wav), hint: heard.hint, text: heard.text, ms: heard.ms, refused: heard.refused, waited: heard.waited })}`);
-  return heard.text;
+  return bent(heard.text, false);
 }
 
 // ---------------------------------------------------------------- the plan's own hearing, as the phone asks it (PlanHearing)
@@ -201,7 +219,7 @@ http.createServer(async (request, response) => {
       keep(id, form.file);
       const heard = await reader(`/hear?lang=${language}&soon=1`, form.file, 'audio/wav', 2_000, start + 2_000);
       log('ALONE ' + JSON.stringify({ fileId: id, seconds: seconds(form.file, 2), text: heard.text, ms: Date.now() - start, own: heard.ms }));
-      end(200, { text: heard.text });
+      end(200, { text: bent(heard.text, true) });
       return;
     }
     const id = sounds(form.file);
@@ -295,6 +313,7 @@ http.createServer((request, response) => {
   request.on('end', () => {
     const cmd = JSON.parse(body);
     if (cmd.cmd === 'lang') { lang = cmd.lang; log('DRIVER ' + body.trim()); response.end('ok'); return; }
+    if (cmd.cmd === 'garble') { garble = cmd.first ? { as: cmd.as, first: cmd.first } : undefined; log('DRIVER ' + body.trim()); response.end('ok'); return; }
     if (cmd.cmd === 'deaf') { deaf = cmd.what; log('DRIVER ' + body.trim()); response.end('ok'); return; }
     if (cmd.cmd === 'away') { away = Date.now() + cmd.seconds * 1000; phone?.destroy(); log('DRIVER ' + body.trim()); response.end('ok'); return; }
     phone?.write(body.trim() + '\n'); log('DRIVER ' + body.trim()); response.end('ok'); });

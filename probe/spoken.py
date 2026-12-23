@@ -313,30 +313,35 @@ def sentence(case):
                 note(f'      take {one["take"]} {at:6.2f} {line[:300]}')
 
 
-base.start()
-adb('locksettings set-pin 1234'); adb('settings put secure lock_screen_lock_after_timeout 0')
-note('locked: ' + json.dumps(lock()))
-if not listening(time.time() - 1, 60):
-    note('the locked phone does not listen at all: ' + reason())
-    sys.exit(1)
-if ears() is None:
-    note('the microphone brings no sound to the app: nothing after this would count')
-    sys.exit(1)
-if not wait('HEARD ', T0, 3):
-    note('the reader does not hear: ' + ' | '.join(line for _, line in lines(0) if line.startswith('RIG ')))
-    sys.exit(1)
-for lang in LANGS:
-    mine = [case for case in CASES if case['lang'] == lang]
-    if not mine:
-        note(f'no sentence in {lang}')
-        continue
-    speaks(lang)
-    for case in mine:
-        try:
-            sentence(case)
-        except Exception as error:  # a broken step is a result too, and the next sentence still comes
-            results.append(dict(case, verdict='rig', why=f'it broke: {type(error).__name__}: {error}'[:300], cause='', did='', takes=[], again=0))
-            note(f'the rig broke: {type(error).__name__}: {error}')
-with open(OUT + '/results.json', 'w', encoding='utf8') as file:
-    json.dump(results, file, indent=1, ensure_ascii=False)
-note('RESULT ' + json.dumps({one: sum(row['verdict'] == one for row in results) for one in score.VERDICTS + ['not heard', 'no line', 'rig']}))
+def form_of(lang, take):
+    return NAME[lang][take % 3]
+
+
+if __name__ == '__main__':
+    base.start()
+    adb('locksettings set-pin 1234'); adb('settings put secure lock_screen_lock_after_timeout 0')
+    note('locked: ' + json.dumps(lock()))
+    if not listening(time.time() - 1, 60):
+        note('the locked phone does not listen at all: ' + reason())
+        sys.exit(1)
+    if ears() is None:
+        note('the microphone brings no sound to the app: nothing after this would count')
+        sys.exit(1)
+    if not wait('HEARD ', T0, 3):
+        note('the reader does not hear: ' + ' | '.join(line for _, line in lines(0) if line.startswith('RIG ')))
+        sys.exit(1)
+    for lang in LANGS:
+        mine = [case for case in CASES if case['lang'] == lang]
+        if not mine:
+            note(f'no sentence in {lang}')
+            continue
+        speaks(lang)
+        for case in mine:
+            try:
+                sentence(case)
+            except Exception as error:  # a broken step is a result too, and the next sentence still comes
+                results.append(dict(case, verdict='rig', why=f'it broke: {type(error).__name__}: {error}'[:300], cause='', did='', takes=[], again=0))
+                note(f'the rig broke: {type(error).__name__}: {error}')
+    with open(OUT + '/results.json', 'w', encoding='utf8') as file:
+        json.dump(results, file, indent=1, ensure_ascii=False)
+    note('RESULT ' + json.dumps({one: sum(row['verdict'] == one for row in results) for one in score.VERDICTS + ['not heard', 'no line', 'rig']}))

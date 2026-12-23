@@ -7,6 +7,12 @@ langs = list(dict.fromkeys(row['lang'] for row in rows))
 cell = lambda text: str(text).replace('|', '/').replace('\n', ' ')
 
 
+if any(row.get('case') for row in rows):
+    import report_unclear
+    report_unclear.page(rows)
+    sys.exit(0)
+
+
 if any(row.get('kind') for row in rows):
     import report_again
     report_again.page(rows)

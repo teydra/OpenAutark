@@ -118,6 +118,7 @@ public final class TestLink {
         Object cmd = said.get("cmd");
         if ("locked".equals(cmd)) { main.post(() -> { String choice = said.get("choice") instanceof String ? (String) said.get("choice") : Boolean.TRUE.equals(said.get("on")) ? BubbleLock.SEND : BubbleLock.OFF; app.getSharedPreferences("todo_button", Context.MODE_PRIVATE).edit().putString(BubbleLock.KEY, choice).apply(); log("locked choice " + choice); }); return; }
         if ("waiting".equals(cmd)) { main.post(UseService::testWaiting); return; }
+        if ("tap".equals(cmd)) { main.post(() -> UseService.testTap(String.valueOf(said.get("what")))); return; }
         if ("bubble".equals(cmd)) { main.post(() -> { UseService.testBubble(Boolean.TRUE.equals(said.get("on"))); log("bubble " + said.get("on")); }); return; }
         if ("line".equals(cmd)) { main.post(() -> { still = !Boolean.TRUE.equals(said.get("again")); WakeLine.show(app, String.valueOf(said.get("text"))); log("line shown"); }); return; }
         if ("drop".equals(cmd)) { main.post(() -> app.getSystemService(android.app.NotificationManager.class).cancel(4113)); return; }
