@@ -219,11 +219,12 @@ export interface OwnershipService {
    * `progressed`: the task moved in the turn, or a call did something (agents/turn-types.ts effectful) – it decides
    * between going on now and the doubling pause. Outcome 'stopped': the person stopped the turn – the task pauses.
    * 'limit' / 'unavailable': no model or account could run it – no stall; the turn's own wake goes back (Einfach-Runde 2
-   * point 3, agents/dispatch-runs.ts), nothing is planned here.
+   * point 3, agents/dispatch-runs.ts), nothing is planned here. `taken`: 'stopped' only because the task was ended or given
+   * away (Dispatcher.interrupt), no person's Stop – what the turn left running on a done task goes on.
    */
   afterTurn(input: {
     agentId: string; taskId: string; runId: string; progressed: boolean;
-    outcome: 'done' | 'failed' | 'interrupted' | 'limit' | 'unavailable' | 'waiting' | 'stopped'; note?: string;
+    outcome: 'done' | 'failed' | 'interrupted' | 'limit' | 'unavailable' | 'waiting' | 'stopped'; taken?: boolean; note?: string;
     approach?: string; reason?: WakeReason; // what woke the turn (absent: unknown – counted as automatic)
   }): void;
   /** On startup: one pass over task owners and waits, cut-off turns woken, a `stuck` task paused (agents/turn-wakes.ts); returns how many tasks go on. */
@@ -251,8 +252,9 @@ export interface Dispatcher {
   start(): void;
   stop(): Promise<void>;
   /** Interrupt the running turn of an agent (optionally only for one chat). A human stop (T02:
-   *  TurnControl.stopKind 'human'): a task turn ends 'stopped' and the task pauses. */
-  interrupt(agentId: string, conversationId?: string): Promise<void>;
+   *  TurnControl.stopKind 'human'): a task turn ends 'stopped' and the task pauses. `taken`: no Stop, its task was
+   *  ended or given away (TurnControl.taken); a person's Stop before or after it counts more. */
+  interrupt(agentId: string, conversationId?: string, taken?: boolean): Promise<void>;
   /** Important message: steer if supported, otherwise interrupt and re-run with priority. */
   urgent(agentId: string, conversationId: string): Promise<void>;
   activity(): AgentActivity[];

@@ -38,7 +38,6 @@ import { askerOf } from './answer-receipt.ts';
 import { postAsk } from './human.ts';
 import { handOver } from './owners.ts';
 import type { TaskServiceImpl } from './service.ts';
-import { takenFrom } from './taken.ts';
 import { roomOf } from './thread.ts';
 import { BURN_PASS_MS, burnPass } from './burn.ts';
 
@@ -81,8 +80,8 @@ export class TaskOwnership implements OwnershipService {
     const task = this.t.repo.get(input.taskId);
     if (!task || task.assigneeKind !== 'agent' || task.assigneeId !== input.agentId) return; // another agent's turn changes nothing
     if (isFinished(task.status)) { // 1.1.43: it takes no pause, but the person's Stop ends its work as well. A task someone else marks
-      // done stops its turn too (stopRuns): that is no Stop, so what the turn left running, a server say, goes on.
-      if (input.outcome === 'stopped' && !(task.status === 'done' && takenFrom(task, input.agentId))) this.endWork(task.id, 'I was stopped');
+      // done cuts its turn too (tasks/owners.ts): that alone is no Stop, so what the turn left running, a server say, goes on.
+      if (input.outcome === 'stopped' && !(input.taken && task.status === 'done')) this.endWork(task.id, 'I was stopped');
       return;
     }
     if (input.outcome === 'stopped') { this.t.pause(task.id, HUMAN_ID); return; }

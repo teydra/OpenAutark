@@ -92,7 +92,7 @@ export function commandWords(ctx: ToolContext, command: string, why?: string): C
 type Limit = { seconds: number; log?: (masked: string) => void; moved?: () => void };
 /** A command: `done` is its result once it ends, `sofar` its masked output until now, `stop` ends it, `started` is when it
  *  started (undefined: it still waits for memory – `turn` resolves when its turn comes, with nothing when it never does). */
-type Run = { done: Promise<ToolOutput>; sofar: () => string; stop: () => void; started: () => number | undefined; turn?: Promise<unknown> };
+type Run = { done: Promise<ToolOutput>; sofar: () => string; stop: () => void; started: () => number | undefined; spawned: () => boolean; turn?: Promise<unknown> };
 const held = new Map<string, Held>();
 const HELD_KEEP_MS = 10 * 60_000;
 /** Ends one held command of this agent by its id; false when none such runs. */
@@ -204,15 +204,16 @@ export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { 
   const limit: Limit = { seconds, log: input.log };
   const turn = input.soft ? tied(call.signal) : undefined; // a soft one may leave its turn (takeHeld)
   const ctx = turn ? { ...call, signal: turn.signal } : call;
-  const start = async (): Promise<Run | undefined> => {
+  const start = async (signal = ctx.signal): Promise<Run | undefined> => {
     const { values: extra, mask } = await resolveMasked(ctx, env); // at spawn, never earlier
-    return ctx.signal.aborted || cut() ? undefined : startCommand(shell, ctx, input, limit, extra, mask);
+    return signal.aborted || cut() ? undefined : startCommand(shell, ctx, input, limit, extra, mask);
   };
   const notStarted = (why = cut()) => textResult(why ? `Stopped before the command started: its task was ${why}.${goesOn(why)}` : NOT_STARTED, true);
   let answered = false; // the call's step is its own only until it answers
   const working = () => { if (input.soft && !answered) call.waiting?.(undefined); };
   const queue = ctx.services.heavyCommands;
-  const run = queue && isHeavyCommand(input.command) ? startInTurn(queue, ctx, !input.log, start, () => notStarted(), working) : await start().catch((error: unknown) => { turn?.free(); throw error; });
+  let run: Run | undefined;
+  try { run = queue && isHeavyCommand(input.command) ? startInTurn(queue, ctx, !input.log, start, () => notStarted(), working) : await start(); } catch (error) { turn?.free(); throw error; }
   if (!run) { turn?.free(); return notStarted(); }
   if (run.started() === undefined) {
     input.waits?.(run.started, run.turn);
@@ -225,9 +226,9 @@ export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { 
   if (early) { turn?.free(); return early as ToolOutput; }
   const over = ended(); // no list held it until here, so the drop itself did not reach it
   if (over) {
-    const [started, sofar] = [run.started(), run.sofar()];
+    const [spawned, sofar] = [run.spawned(), run.sofar()]; // its place alone is no start: its secret may still be read
     run.stop(); turn?.free();
-    return started === undefined ? notStarted(over) : textResult(`Stopped: its task was ${over} while it ran.${goesOn(over)} Output so far:\n${sofar}`, true);
+    return !spawned ? notStarted(over) : textResult(`Stopped: its task was ${over} while it ran.${goesOn(over)} Output so far:\n${sofar}`, true);
   }
   const id = `run_${randomUUID().slice(0, 8)}`;
   const one: Held = { agentId: ctx.agent?.id ?? '', ...(ctx.split ? { splitId: ctx.split.splitId } : {}), ...work, command: input.command, words: commandWords(ctx, input.command, input.why), given, reading: { now: 0 }, kind: commandKind(input.command), soft: soft!, limit, fromPc: Boolean(ctx.fromPc), free: turn!.free, ...run };
@@ -257,7 +258,7 @@ const WAIT_SAID_MS = 5000;
 /** A heavy command: it starts when the queue lets it, and gives its place back when it ends. `waited`: its agent waits on it
  *  (no background command) – then a turn a person waits on goes ahead. `none`: its result when it never starts. `working`:
  *  told when it starts after a wait. */
-function startInTurn(queue: HeavyQueue, ctx: ToolContext, waited: boolean, start: () => Promise<Run | undefined>, none: () => ToolOutput, working: () => void): Run {
+function startInTurn(queue: HeavyQueue, ctx: ToolContext, waited: boolean, start: (signal: AbortSignal) => Promise<Run | undefined>, none: () => ToolOutput, working: () => void): Run {
   const back = new AbortController();
   const signal = AbortSignal.any([ctx.signal, back.signal]);
   const person = waited && ctx.runId !== undefined && ctx.services.dispatcher?.awaited?.(ctx.runId) === true;
@@ -268,7 +269,7 @@ function startInTurn(queue: HeavyQueue, ctx: ToolContext, waited: boolean, start
     const release = place.release ?? await place.wait;
     if (!release) return none();
     try {
-      run = signal.aborted ? undefined : await start();
+      run = signal.aborted ? undefined : await start(signal);
       if (!run) return none();
       if (signal.aborted) run.stop();
       if (!place.release) working();
@@ -279,7 +280,7 @@ function startInTurn(queue: HeavyQueue, ctx: ToolContext, waited: boolean, start
       return textResult(error instanceof WorkforceError ? error.message : 'Could not run the command.', true); // a secret of its env
     } finally { release(); }
   })();
-  return { done, sofar: () => run?.sofar() ?? '(none yet)', stop: () => { back.abort(); run?.stop(); }, started: () => (place.release ? asked : run?.started()), turn: place.wait };
+  return { done, sofar: () => run?.sofar() ?? '(none yet)', stop: () => { back.abort(); run?.stop(); }, started: () => (place.release ? asked : run?.started()), spawned: () => run !== undefined, turn: place.wait };
 }
 
 /** Spawns the command. */
@@ -353,7 +354,7 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
     clearTimeout(timer);
     ctx.signal.removeEventListener('abort', abort);
   } })();
-  return { done: result, sofar, stop: abort, started: () => startedAt };
+  return { done: result, sofar, stop: abort, started: () => startedAt, spawned: () => true };
 }
 
 // Owns: bounded per-pipe capture and fail-closed release after redaction. Never: exposes partial raw output.
