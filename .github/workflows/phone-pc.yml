@@ -246,5 +246,5 @@ jobs:
           inside 'cd /opt/phonepc && node clis.mjs /root/clis'
           inside 'cd /opt/phonepc && node plans.mjs /opt/autark-runtime /root/plans'
           inside 'apk --no-cache --no-progress add openssl >/dev/null && cd /opt/phonepc && node git.mjs /opt/autark-runtime /root/git'
-          # adb as the runtime starts it on a phone (phone/adb-here.ts): its server behind a file in a folder of its own, on no port
-          inside 'mkdir -m 700 /tmp/.adb && apk --no-cache --no-progress add android-tools-adb >/dev/null && export ADB_SERVER_SOCKET=localfilesystem:/tmp/.adb/server ADB_USB=0 ADB_MDNS=0 ADB_EMU=0 && adb devices && test -S /tmp/.adb/server && ! grep -i ":13AD " /proc/net/tcp /proc/net/tcp6 && adb kill-server'
+          # adb as the runtime starts it on a phone (phone/adb-here.ts): its server behind a file, on no port, in the folder the runtime of git.mjs made for it
+          inside 'test "$(stat -c %a /tmp/.adb)" = 700 && apk --no-cache --no-progress add android-tools-adb >/dev/null && export ADB_SERVER_SOCKET=localfilesystem:/tmp/.adb/server ADB_USB=0 ADB_MDNS=0 ADB_EMU=0 && adb devices && test -S /tmp/.adb/server && ! grep -i ":13AD " /proc/net/tcp /proc/net/tcp6 && adb kill-server'
