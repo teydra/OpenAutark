@@ -7,7 +7,7 @@
 // candidate label, "123" stays a number. A field with such a label shows no value at all,
 // known to the vault or not.
 // Used by the vault's redactor (runtime/secrets/redact.ts), the Windows UI tree (runtime/computer/tree.ts), the browser
-// snapshot (runtime/browser/page.ts), the person's side tabs (main/side-driver/snapshot.ts, Einfach-Runde 2 point 11 – its
+// snapshot (runtime/browser/page-secrets.ts), the person's side tabs (main/side-driver/snapshot.ts, Einfach-Runde 2 point 11 – its
 // own list had drifted) and the helper's screenshot mask (the label rule travels as its source). Secret names of
 // addresses, headers, fields and the log: secret-names.ts.
 // Owns: the secret-label rule, the field mask, grouping-blind matching and short values in secret places.

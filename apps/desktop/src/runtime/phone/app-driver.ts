@@ -29,6 +29,8 @@ import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts'; 
 import { realTimers } from '../flow/timers.ts';
 import { PHONE_SWITCH } from '../devices/comm-only.ts';
 import { phoneLink } from './link.ts';
+import { isShow } from './adb-args.ts';
+import { NEEDS_BUBBLE_APP, NEEDS_RECORD_APP, tooOldFor, tooOldForShow } from './old-app.ts';
 import { ENDED, HeldPhones } from './relock.ts';
 import type { PhoneApp, PhoneDriver, PhoneExpect, PhoneOpened, PhoneOpenTarget, PhonePressed, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneStroke, PhoneTouched, PhoneTree } from './driver.ts';
 import { MAX_POINTS, MAX_STROKES, RECORD_SECONDS, RECORD_WAIT_MS, REPLAY_MAX_MS, type RawRecording } from '../secrets/input-sequence.ts';
@@ -75,15 +77,6 @@ interface Step { deviceId: string; job?: string; drops: number; acts: boolean; f
 
 /** Steps that only read the phone: repeating one changes nothing on it. */
 const READS: ReadonlySet<PhoneUseOp> = new Set(['ui_tree', 'screenshot', 'state', 'status', 'logcat', 'notifications']);
-
-const NEEDS_BUBBLE_APP = 'Seeing and tapping Autark’s bubble needs a newer Autark app on this phone (it updates itself).';
-const NEEDS_RECORD_APP = 'Input recordings need a newer Autark app on this phone (it updates itself).';
-
-/** For a step's catch: an app that does not know `op` yet gives `message`; every other error stays as it is. */
-const tooOldFor = (op: PhoneUseOp, message: string) => (error: unknown): never => {
-  if (error instanceof WorkforceError && new RegExp(`^Unknown step ${op}\\b`, 'i').test(error.message)) throw new WorkforceError('unavailable', message);
-  throw error;
-};
 
 /** Appended where the PC refuses before anything left for the phone. */
 const NOT_SENT = 'The step was not sent.';
@@ -242,7 +235,8 @@ export class AppPhones implements PhoneDriver {
   }
 
   async key(serial: string | undefined, name: string, step?: PhoneStepOptions): Promise<PhonePressed> {
-    const result = await this.ask(this.pick(serial), 'key', { key: name }, step) as Record<string, unknown> | undefined;
+    const asked = this.ask(this.pick(serial), 'key', { key: name }, step);
+    const result = await (isShow(name) ? asked.catch(tooOldForShow) : asked) as Record<string, unknown> | undefined;
     const key = typeof result?.key === 'string' ? result.key : name;
     const told = (['dark', 'already', 'noCode', 'open'] as const).filter((word) => result?.[word] === true);
     return told.length ? { key, ...Object.fromEntries(told.map((word) => [word, true])) } : key;
@@ -289,14 +283,15 @@ export class AppPhones implements PhoneDriver {
   }
 
   /** One replay of strokes: the phone checks `expect` first and touches nothing when it does not hold. */
-  async gesture(serial: string | undefined, strokes: PhoneStroke[], expect: PhoneExpect, step?: PhoneStepOptions): Promise<void> {
+  async gesture(serial: string | undefined, strokes: PhoneStroke[], expect: PhoneExpect, step?: PhoneStepOptions): Promise<{ dark?: boolean }> {
     const device = this.pick(serial);
     const end = Math.max(0, ...strokes.map((stroke) => stroke.t + stroke.d));
     if (!strokes.length || strokes.length > MAX_STROKES || end > REPLAY_MAX_MS) throw new WorkforceError('bad_request', `A replay holds 1–${MAX_STROKES} strokes and lasts at most ${REPLAY_MAX_MS / 1000} s. Nothing was touched.`);
     const args = { strokes: strokes.map((stroke) => ({ t: Math.round(stroke.t), d: Math.max(1, Math.round(stroke.d)), points: stroke.points.slice(0, MAX_POINTS).flatMap((point) => [Math.round(point.x), Math.round(point.y)]) })),
       expect: { ...(expect.pkg ? { pkg: expect.pkg } : {}), ...(expect.locked !== undefined ? { locked: expect.locked } : {}), width: expect.width, height: expect.height, ...(expect.rotation !== undefined ? { rotation: expect.rotation } : {}) }, durationMs: end };
-    await this.ask(device, 'gesture', args, step, Math.max(this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS, end + 8_000))
-      .catch(tooOldFor('gesture', `${NEEDS_RECORD_APP} Nothing was touched.`));
+    const result = await this.ask(device, 'gesture', args, step, Math.max(this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS, end + 8_000))
+      .catch(tooOldFor('gesture', `${NEEDS_RECORD_APP} Nothing was touched.`)) as { dark?: unknown } | undefined;
+    return result?.dark === true ? { dark: true } : {};
   }
 
   fileStep(serial: string | undefined, args: Record<string, unknown>, step?: PhoneStepOptions, limitMs?: number): Promise<unknown> {

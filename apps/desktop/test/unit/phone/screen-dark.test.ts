@@ -35,7 +35,7 @@ function rig(t: { after(fn: () => void): void }, transport = '3', { twin, other 
 }
 
 test('the keys that light a screen are known by name, KEYCODE_ name and number', () => {
-  for (const key of ['wake', 'wakeup', 'KEYCODE_WAKEUP', 'power', 'KEYCODE_POWER', '26', '224', 'camera']) assert.equal(lightsScreen(key), true, key);
+  for (const key of ['wake', 'wakeup', 'show', ' Show', 'KEYCODE_WAKEUP', 'power', 'KEYCODE_POWER', '26', '224', 'camera']) assert.equal(lightsScreen(key), true, key);
   for (const key of ['lock', 'KEYCODE_SLEEP', '223', 'back', 'home', 'notifications', 'enter', 'KEYCODE_BACK']) assert.equal(lightsScreen(key), false, key);
 });
 
@@ -84,7 +84,7 @@ test('a phone linked through its app and ADB is one phone: the flag holds for bo
   assert.match(JSON.stringify(await tool('phone.screen_dark').run({ on: true }, ctx)), /keeps its screen dark/, 'no question which one');
   assert.deepEqual(darkOf(data).list().sort(), [S9, cable].sort());
   for (const serial of [undefined, S9, cable]) {
-    assert.match(JSON.stringify(await tool('phone.key').run({ key: 'wakeup', serial }, ctx)), /screenDark/);
+    for (const key of ['wakeup', 'show']) assert.match(JSON.stringify(await tool('phone.key').run({ key, serial }, ctx)), /screenDark/);
     await tool('phone.key').run({ key: 'wake', serial }, ctx);
   }
   assert.deepEqual(sent.splice(0), ['key wake', 'key wake', 'key wake'], 'under the app\'s cover');
