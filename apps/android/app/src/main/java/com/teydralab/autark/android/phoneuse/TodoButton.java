@@ -3774,7 +3774,9 @@ final class TodoButton {
             if (state == WakeWhen.BUSY) stopWake();
             else if (wake == null && may) listen();
         }
-        if (wake != null && wake.sounds()) { wakeDeaf = false; wakePace.heard(); }
+        boolean gives = wake != null && wake.sounds();
+        if (gives) wakeDeaf = false;
+        wakePace.gives(SystemClock.elapsedRealtime(), gives);
         boolean taken = wake != null && !wakeTake && (mute || wakeHushed) && micWatch.others();
         boolean news = wakeNow(taken ? WakeWhen.TAKEN : state.heard(wake != null && !wakeDeaf), dark);
         if (wakeLook.rare() && wake != null) wakeTally(wake, "still listening");

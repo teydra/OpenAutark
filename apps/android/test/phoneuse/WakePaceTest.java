@@ -66,12 +66,44 @@ public final class WakePaceTest {
         dark.may(lost + 1_000, true, false, false);
         check(dark.may(lost + 1_500, true, true, false), "screen off or locked, then on: it tries at once");
 
-        // run 51199462408: silence, opened anew, silence again – once the listener gives sound, the losses before count no more
+        // run 51199462408: silence, opened anew, silence again – once the listener gives sound for a while, the losses before count no more
         WakePace sounds = new WakePace();
         lost = lostThrice(sounds, 0);
-        sounds.heard();
+        sounds.gives(lost + 1_000, true);
         check(!sounds.may(lost + 1_000, true, true, false), "sound alone opens no second one");
+        sounds.gives(lost + 1_000 + WakePace.STEADY_MS, true);
         check(sounds.may(lost + 300_000, true, true, false) && sounds.lost(lost + 300_000) == WakePace.AGAIN_MS, "but the next loss is a first one");
+
+        // run 51231569748: each new microphone gave an instant of sound, then zeros – the pause grows all the same
+        WakePace instant = new WakePace();
+        long opened = 0;
+        for (int i = 0; i < 4; i++) {
+            instant.gives(opened, false);
+            instant.gives(opened + 100, true);
+            instant.gives(opened + 30_100, false); // WakeEar.MUTE later it is mute
+            long next = Math.max(opened + 30_100, i == 0 ? 0 : opened + WakePace.again(i - 1));
+            check(instant.may(next, true, true, false) && instant.lost(next) == WakePace.again(i), "an instant of sound is no working microphone: loss " + i);
+            opened = next;
+        }
+
+        // on a still phone nobody looks between the sound and the loss (WakeLook): the time counts, not the looks
+        WakePace still = new WakePace();
+        lost = lostThrice(still, 0);
+        still.gives(lost, true);
+        check(still.lost(lost + WakePace.STEADY_MS) == WakePace.AGAIN_MS, "a minute of sound that nobody looked at counts too");
+        still.gives(lost + 100_000, true);
+        check(still.lost(lost + 100_000 + WakePace.STEADY_MS - 1) == 60_000, "a moment less does not");
+        still.gives(lost + 200_000, true);
+        still.gives(lost + 230_000, false);
+        still.gives(lost + 240_000, true);
+        check(still.lost(lost + 270_000) == 300_000, "two short ones are no long one");
+
+        // a phone in use is looked at every 2 s: the minute counts from the first of them
+        WakePace used = new WakePace();
+        lost = lostThrice(used, 0);
+        for (long at = 0; at <= WakePace.STEADY_MS; at += 2_000) used.gives(lost + at, true);
+        used.gives(lost + WakePace.STEADY_MS + 1_000, false);
+        check(used.lost(lost + WakePace.STEADY_MS + 30_000) == WakePace.AGAIN_MS, "a minute of sound in many looks is a working microphone");
 
         // a hit: the microphone works, the next loss is a first one
         WakePace hit = new WakePace();
