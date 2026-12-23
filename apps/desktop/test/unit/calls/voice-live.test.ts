@@ -17,7 +17,7 @@ import { fallbackLine } from '../../../src/shared/model/voice-line.ts';
 import { autoEngine, engineCandidates, tryOrder, type ChoiceInput, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { chunks } from '../../../src/runtime/calls/voice/live-fields.ts';
 import { CODEX_CALLS_URL, CODEX_LIVE_MODEL, createLiveCall, LIVE_CHUNK_BYTES, LiveSideband, type LiveFetch, type LiveRoute } from '../../../src/runtime/calls/voice/live-webrtc.ts';
-import { HUSH_WAIT_MS, SPOKE_ON_MS, spokeOnNote, unheardNote, unsaidNote } from '../../../src/runtime/calls/voice/live-answers.ts';
+import { HUSH_WAIT_MS, NEXT_ANSWER_MS, SPOKE_ON_MS, spokeOnNote, unheardNote, unsaidNote } from '../../../src/runtime/calls/voice/live-answers.ts';
 import { LOGIN_NEEDS_SIGN_IN, readLoginToken, redactSecrets, type TokenFiles } from '../../../src/runtime/calls/voice/login-token.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import { CUT_MAX_MS, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
@@ -417,31 +417,35 @@ test('the second half of a question makes the agent look again: the answer the v
   assert.deepEqual(c.cuts, [true, false, true]);
 });
 
-test('an answer the person spoke over is not read out first: their newest words go to the agent, whose next answer is the one said', () => {
+test('an answer the person spoke over waits for the next one: the voice gets both then, and nothing before', () => {
   const c = asked();
   const hears = (delta: string) => c.socket.message({ type: 'session.input_transcript.delta', delta });
-  const texts = () => c.socket.sent.filter((one) => one.type === 'session.context.append').map((one) => String(one.content[0].text));
+  const waits = () => c.timers.filter((one) => !one.stopped && (one.ms === SPOKE_ON_MS || one.ms === NEXT_ANSWER_MS)).map((one) => one.ms);
   c.session.hush!();
   hears(' What is');
   c.session.tell('Quarterly numbers: North 41.2');
   hears(' the code word on it?');
   assert.deepEqual(c.told(), [], 'they are still speaking');
+  const sent = c.socket.sent.length;
   c.socket.message({ type: 'session.delegation.created', item: { id: 'item_2', content: [{ type: 'input_text', text: 'What is the code word on it?' }] } });
-  assert.deepEqual([c.told(), texts()], [[], [spokeOnNote('Quarterly numbers: North 41.2')]], 'the voice knows it and does not say it');
-  assert.ok(c.timers.filter((one) => one.ms === SPOKE_ON_MS).every((one) => one.stopped));
+  assert.deepEqual([c.socket.sent.length, waits()], [sent, [NEXT_ANSWER_MS]], 'a voice that knew it would begin to say it');
   c.session.tell('WALNUT 670');
-  assert.deepEqual(c.told(), ['WALNUT 670']);
+  assert.deepEqual([c.told(), waits()], [[spokeOnNote('Quarterly numbers: North 41.2', 'WALNUT 670')], []]);
+  c.session.tell('The mail is sent.');
+  assert.equal(c.told().at(-1), 'The mail is sent.', 'only once');
+
+  const alone = asked();
+  alone.session.hush!();
+  alone.socket.message({ type: 'session.input_transcript.delta', delta: ' Thanks.' });
+  alone.session.tell('TRACTOR 316');
+  alone.socket.message({ type: 'session.delegation.created', item: { id: 'item_2', content: [{ type: 'input_text', text: 'Thanks.' }] } });
+  alone.timers.findLast((one) => one.ms === NEXT_ANSWER_MS)!.run();
+  assert.deepEqual(alone.told(), ['TRACTOR 316'], 'the agent has nothing to add: it is said all the same');
 });
 
-test('the true words said into the silence of a second look: the voice learns that nobody heard them and says the answer whole', () => {
-  // 23.12.2026, real call: the first look's answer had both words, the voice said them muted, and after the second answer it said no more
+test('words the voice said into the silence that were right: it learns that nobody heard them and says the answer', () => {
+  // 23.12.2026, real call: it had said both words muted, and after the agent's answer it said no more
   const c = asked();
-  const hears = (delta: string) => c.socket.message({ type: 'session.input_transcript.delta', delta });
-  c.session.hush!();
-  hears(' What do');
-  c.session.tell('Mia TRACTOR 944, Kim SADDLE 100');
-  hears(' they say?');
-  c.socket.message({ type: 'session.delegation.created', item: { id: 'item_2', content: [{ type: 'input_text', text: 'What do they say?' }] } });
   c.session.hush!();
   c.says(' Mia\'s says TRACTOR 944, and Kim\'s says SADDLE 100.');
   assert.deepEqual([c.told(), c.cuts.at(-1)], [[], true]);

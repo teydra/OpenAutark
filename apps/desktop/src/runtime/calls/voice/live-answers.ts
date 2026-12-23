@@ -109,42 +109,55 @@ export class Hush {
 }
 
 /** With an answer that follows words the voice said into the silence. */
-export const unheardNote = (answer: string): string => `My sound was off while my full turn looked: nobody heard my last words. So this is the first answer they hear. I say it now, whole, even if I just said the same; it corrects nothing, and I do not mention my sound: ${answer}`;
+export const unheardNote = (answer: string): string => `My sound was off while my full turn looked: nobody heard my last words. I say this answer now as the first they hear, even if I just said the same; it corrects nothing, and I do not mention my sound: ${answer}`;
 /** … and once more when it said nothing after it. */
 export const unsaidNote = (answer: string): string => `They still wait and have heard no answer. I say it now: ${answer}`;
 
 /** How long after the person's last word an answer they spoke over still waits for those words to go to the agent (measured: 0.4 to 1.9 s). */
 export const SPOKE_ON_MS = 2_500;
+/** … and how long it then waits for the agent's next answer, before it is said alone. */
+export const NEXT_ANSWER_MS = 15_000;
 
 /**
  * An agent's answer to a look that comes while the person is still speaking: "Look at Sam's screen … what is the code word on
  * it?" Said at once, the voice read the first answer out for 8 s before it handed the rest of the question over, or took it for
- * all there is and never did (23.12.2026, real calls). So it waits. Their words go to the agent: the voice only knows it, and
- * the next answer is the one it says. They do not: it is said after all.
+ * all there is and never did (23.12.2026, real calls). So it waits. Their words go to the agent: the voice gets it with the next
+ * answer, not before – a voice that knew it began to say it, and the agent's next look cut it off. They do not: it is said after all.
  */
 export class SpokeOn {
   private readonly held: string[] = [];
   private timer: { stop(): void } | null = null;
+  private ms = SPOKE_ON_MS;
   private readonly later: Later;
   private readonly say: (text: string) => void;
 
   constructor(wait: Later, say: (text: string) => void) { this.later = wait; this.say = say; }
 
-  hold(text: string): void { this.held.push(text); this.word(); }
+  hold(text: string): void { this.held.push(text); this.ms = SPOKE_ON_MS; this.word(); }
 
   /** Another word of theirs: the wait starts again. */
   word(): void {
     if (!this.held.length) return;
     this.timer?.stop();
-    this.timer = this.later(SPOKE_ON_MS, () => { for (const text of this.take()) this.say(text); });
+    this.timer = this.later(this.ms, () => { for (const text of this.take()) this.say(text); });
+  }
+
+  /** Their words went to the agent: it waits for the next answer, or until none came. */
+  passed(): void { if (this.held.length) { this.ms = NEXT_ANSWER_MS; this.word(); } }
+
+  /** The next answer, with what waited for it. */
+  with(answer: string): string {
+    const held = this.take();
+    return held.length ? spokeOnNote(held.join('\n'), answer) : answer;
   }
 
   /** What waited, and nothing waits any more. */
   take(): string[] {
     this.timer?.stop();
     this.timer = null;
+    this.ms = SPOKE_ON_MS;
     return this.held.splice(0);
   }
 }
 
-export const spokeOnNote = (answer: string): string => `They spoke on before they could hear this answer: ${answer}\nTheir newest words are with my full turn, and its next answer is the one I say. Until it comes I say nothing of this.`;
+export const spokeOnNote = (first: string, next: string): string => `${next}\nThey spoke on before they could hear the answer before it, so they do not know it: ${first}\nI say what they asked for, each thing once.`;

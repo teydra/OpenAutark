@@ -14,7 +14,7 @@ import { CUT_MAX_MS, PLAYBACK } from '../../../shared/model/call-voice-keys.ts';
 import type { SocketFactory } from '../realtime/engine.ts';
 import { HeardMark, sayAgain } from './heard-mark.ts';
 import { LastWords, later, type Later } from './last-words.ts';
-import { Asked, Hush, HUSH_WAIT_MS, SpokeOn, spokeOnNote } from './live-answers.ts';
+import { Asked, Hush, HUSH_WAIT_MS, SpokeOn } from './live-answers.ts';
 import { chunks, contentText, deltaText, errorText, parseJson, turnOf } from './live-fields.ts';
 import { liveVoice } from './live-voices.ts';
 import { redactSecrets } from './login-token.ts';
@@ -244,7 +244,7 @@ export class LiveSideband implements LiveVoiceSession {
         const asked = this.newHeard.includes(piece) ? this.newHeard : piece; // after a pause in a question the item holds only its last piece ("it?")
         this.newHeard = '';
         this.made.pass();
-        for (const answer of this.spokeOn.take()) this.context(spokeOnNote(answer));
+        this.spokeOn.passed();
         events.delegated(asked, 'now');
         if (this.last.on) this.last.end();
         return;
@@ -373,7 +373,7 @@ export class LiveSideband implements LiveVoiceSession {
 
   private give(clean: string): void {
     if (this.closed) return;
-    this.say(this.made.answer(clean, this.saidText));
+    this.say(this.made.answer(this.spokeOn.with(clean), this.saidText));
     if (this.made.on && !this.made.over) this.cutFor(HUSH_WAIT_MS); // it waits for the end of a sentence
   }
 
