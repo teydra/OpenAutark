@@ -1,5 +1,6 @@
 // How loud the person's own sound is, and whether somebody spoke a moment ago. GPT-Live sends the sound it hears back over the
-// control line, in pieces of 200 ms and about 0.3 s after it was said; the first word of it is written 0.7 to 3 s after they begin.
+// control line, in pieces of 200 ms and 0.3 to 0.8 s after it was said; the first word of it is written 0.7 to 3 s after they begin.
+// The device that has the microphone says so itself, at once (MIC_LOUD; ui/chat/call/mic-voice.ts); an older one does not.
 // Owns: the loudness of a piece and that one question. Never: the sound itself (nothing keeps or plays it), what follows from it (hang-up.ts).
 
 /** Just now: a pause inside a sentence, and the way of their sound to here. */
@@ -25,8 +26,9 @@ export function withLevel(levels: readonly Level[] | undefined, peak: number, no
   return [...(levels ?? []).filter((one) => now - one.at < LEVELS_MS), { at: now, peak }];
 }
 
-/** Somebody was loud a moment ago: they may have begun to speak, and no word of it is written yet. */
-export function justLoud(levels: readonly Level[] | undefined, now: number): boolean {
+/** Somebody was loud a moment ago: they may have begun to speak, and no word of it is written yet. `loudAt`: when the device last said so. */
+export function justLoud(levels: readonly Level[] | undefined, loudAt: number | undefined, now: number): boolean {
+  if (loudAt !== undefined && now - loudAt <= LOUD_MS) return true;
   const last = (levels ?? []).filter((one) => now - one.at <= LEVELS_MS);
   const from = Math.max(LOUD, OVER_NOISE * Math.min(...last.map((one) => one.peak)));
   return last.some((one) => now - one.at <= LOUD_MS && one.peak >= from);

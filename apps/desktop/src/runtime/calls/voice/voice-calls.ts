@@ -29,7 +29,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { StopSignal } from '../../../shared/flow/pending.ts';
-import { ARRIVAL, MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_LEFT, VOICE_RENEW, type MouthControl, type VoiceMouth, type AudioSource, type CallLiveState, type LiveVoiceConfig, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceEngineId, type VoiceEngineOffer, personSource } from '../../../shared/model/call-live.ts';
+import { ARRIVAL, MIC_LOUD, MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_LEFT, VOICE_RENEW, type MouthControl, type VoiceMouth, type AudioSource, type CallLiveState, type LiveVoiceConfig, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceEngineId, type VoiceEngineOffer, personSource } from '../../../shared/model/call-live.ts';
 import { AUDIO_PORT_LEG } from '../../../shared/model/call.ts';
 import { PERSON_CAN_ACT, fallbackLine } from '../../../shared/model/voice-line.ts';
 import type { Message } from '../../../shared/model/chat.ts';
@@ -202,7 +202,7 @@ export class VoiceCalls {
     this.control(held, { type: OUTPUT_CUT, on });
   }
 
-  /** calls.voiceEvents: events of a voice from the device that holds it – its connection there is gone (session.closed), its sound stands still or plays again (PLAYBACK), or how the phone's sound stands (PHONE_SOUND: for the log alone); `agentId`: of that mouth only. */
+  /** calls.voiceEvents: events of a voice from the device that holds it – its connection there is gone (session.closed), its sound stands still or plays again (PLAYBACK), somebody speaks there (MIC_LOUD), or how the phone's sound stands (PHONE_SOUND: for the log alone); `agentId`: of that mouth only. */
   relayed(callId: string, legKey: string, events: unknown[], agentId?: string): void {
     const open = this.voices(callId).filter((one) => !one.closed && (!agentId || one.key === agentId));
     if (!open.length) throw new WorkforceError('not_found', 'No live voice runs in this call.', { details: { callId } });
@@ -215,7 +215,7 @@ export class VoiceCalls {
         continue;
       }
       if (event.type === PLAYBACK) quiet(() => this.s.log.warn('call voice playback', { callId, still: event.still === true, ms: Number(event.ms) || 0, by: String(event.by ?? '').slice(0, 20) }), undefined);
-      if (event.type === ARRIVAL) this.arrived(held, event.ms); else held.session?.feed?.(event);
+      if (event.type === MIC_LOUD) this.hangUps.loud(held); else if (event.type === ARRIVAL) this.arrived(held, event.ms); else held.session?.feed?.(event);
     }
   }
 

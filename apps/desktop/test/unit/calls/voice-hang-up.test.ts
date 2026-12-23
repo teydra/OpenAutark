@@ -508,6 +508,40 @@ test('somebody has just begun to speak, and no word of it is written yet: the li
   assert.deepEqual(w.gone, []);
 });
 
+test('the device hears them begin just before the line closes, long before their sound is back from the provider (real, 24.12.2026): the line stays open for the words', () => {
+  const w = world();
+  hears(w, ...QUIET);
+  w.answers(BYE);
+  hears(w, 17, 17, 17);
+  w.ups.loud(w.held);
+  w.pass(PLAYED_MS - 600);
+  assert.deepEqual(w.gone, [], 'they are speaking');
+  w.pass(1_900);
+  w.ups.event(w.held, 'heardPartial', 'Ach');
+  w.pass(1_000);
+  w.ups.event(w.held, 'heard', 'Ach, und sag Ben noch, er soll mich anrufen.');
+  w.answers('Klar, das sage ich ihm.');
+  w.pass(60_000);
+  assert.deepEqual(w.gone, []);
+});
+
+test('the device heard a loud moment and no word follows: one wait, then it goes; what it heard before the goodbye holds nothing', () => {
+  const w = world();
+  w.answers(BYE, 100);
+  w.ups.loud(w.held);
+  w.pass(PLAYED_MS + WORDS_MS - 50);
+  assert.deepEqual(w.gone, []);
+  w.ups.loud(w.held);
+  w.pass(50);
+  assert.equal(w.gone.length, 1);
+  const before = world();
+  before.ups.loud(before.held);
+  before.pass(1_000);
+  before.answers(BYE);
+  before.pass(PLAYED_MS);
+  assert.equal(before.gone.length, 1);
+});
+
 test('a loud moment without a word after it: one wait, then it goes', () => {
   const w = world();
   hears(w, ...QUIET);

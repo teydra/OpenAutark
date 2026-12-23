@@ -20,7 +20,7 @@ export const ANSWER_MS = 3_000;
 /** Somebody began to speak and no word of it is written yet (a socket voice writes it only at the end). */
 export const TALK_MS = 10_000;
 /** Somebody was loud just before the line closes: so long may their first word still take (36 real calls: 1.7 s at most after their first loud piece). */
-export const WORDS_MS = 2_000;
+export const WORDS_MS = 2_500;
 /** PCM16 mono at 24 kHz. */
 const BYTES_PER_MS = 48;
 
@@ -200,6 +200,8 @@ export class HangUps {
 
   /** A piece of the person's own sound: how loud it was. */
   mic(held: Held, peak: number): void { held.levels = withLevel(held.levels, peak, this.deps.now()); }
+  /** The device hears somebody speak into its microphone. */
+  loud(held: Held): void { held.loudAt = this.deps.now(); }
 
   /** The last agent leaves the call: the voice ends the answer it is in, may still say `soon` a word, then it goes. */
   leaves(held: Held, soon: boolean): void {
@@ -261,7 +263,7 @@ export class HangUps {
     if (!goodbye) return;
     goodbye.timer = this.deps.timers.set(() => {
       if (held.goodbye !== goodbye) return;
-      if (goodbye.said && !goodbye.left && !goodbye.listened && !held.closed && !held.leaving && justLoud(held.levels, this.deps.now())) { goodbye.listened = true; this.wait(held, WORDS_MS); return; }
+      if (goodbye.said && !goodbye.left && !goodbye.listened && !held.closed && !held.leaving && justLoud(held.levels, held.loudAt, this.deps.now())) { goodbye.listened = true; this.wait(held, WORDS_MS); return; }
       held.goodbye = undefined;
       if (!held.closed && !held.leaving) this.deps.go(held, goodbye.said === true);
     }, ms);

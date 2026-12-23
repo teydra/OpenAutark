@@ -117,6 +117,8 @@ export interface Held {
   speaking?: Speaking;
   /** How loud the person's own sound was in the last seconds (mic-level.ts). */
   levels?: Level[];
+  /** When its device last said that somebody speaks into the microphone (MIC_LOUD). */
+  loudAt?: number;
   /** Its last turn: what it handed over there, and when it began (absent: none was due). `none`: another call wants the voice, so there will be none. */
   lastTurn?: { handed: number; at?: number; none?: true };
 }

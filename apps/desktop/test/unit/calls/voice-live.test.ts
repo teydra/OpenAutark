@@ -20,7 +20,7 @@ import { CODEX_CALLS_URL, CODEX_LIVE_MODEL, createLiveCall, LIVE_CHUNK_BYTES, Li
 import { BEGIN_WAIT_MS, HUSH_WAIT_MS, NEXT_ANSWER_MS, SPOKE_ON_MS, spokeOnNote, unheardNote, unsaidNote } from '../../../src/runtime/calls/voice/live-answers.ts';
 import { LOGIN_NEEDS_SIGN_IN, readLoginToken, redactSecrets, type TokenFiles } from '../../../src/runtime/calls/voice/login-token.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
-import { CUT_MAX_MS, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
+import { CUT_MAX_MS, MIC_LOUD, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { fakeConnect } from './fake-socket.ts';
 
@@ -727,7 +727,7 @@ test('VoiceCalls: a cut and the device\'s words about its sound are in the log, 
   voice.cut(callId, true);
   const still = { type: PLAYBACK, still: true, ms: 4000, by: 'samples', words: 'never logged' };
   const phone = { type: PHONE_SOUND, why: 'focus', focus: 'lost', mode: 'normal', route: 'x'.repeat(200), call: '3/7', media: '0/15', owner: 'telecom', routes: 'earpiece speaker', echo: 'no', words: 'never logged' };
-  voice.relayed(callId, device.key, [still, null, 'x', phone]);
+  voice.relayed(callId, device.key, [still, null, 'x', phone, { type: MIC_LOUD }]);
   assert.deepEqual(logged, [
     ['info', 'call voice cut', { callId, on: true }],
     ['warn', 'call voice playback', { callId, still: true, ms: 4000, by: 'samples' }],

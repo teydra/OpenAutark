@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { LAST_TURN, VOICE_ENDED, VOICE_LEFT, type CallPersonState, type LiveVoiceEngine } from '../../../src/shared/model/call-live.ts';
+import { LAST_TURN, MIC_LOUD, VOICE_ENDED, VOICE_LEFT, type CallPersonState, type LiveVoiceEngine } from '../../../src/shared/model/call-live.ts';
 import { RING_MS } from '../../../src/shared/model/call.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -111,6 +111,23 @@ test('the person still says goodbye while the voice does, and a blank piece foll
   await w.pass(1_900);
   w.socket.message({ type: 'turn.done', turn: { role: 'assistant', transcript: 'Alles klar, bis später. Ich lege jetzt auf.' } });
   await w.pass(ANSWER_MS);
+  assert.deepEqual(w.ended, ['call_1']);
+});
+
+test('the person begins to speak in the last moment before the line closes, and only their device knows it yet (real, 24.12.2026): they are heard and answered', async () => {
+  const w = await world();
+  answers(w.socket, BYE);
+  await w.pass(PLAYED_MS - 100);
+  w.voice.relayed('call_1', LEG, [{ type: MIC_LOUD }]);
+  await w.pass(1_500);
+  assert.deepEqual(w.ended, [], 'the line is still open for their words');
+  hears(w.socket, 'Ach, und sag Ben noch, er soll mich anrufen.');
+  answers(w.socket, 'Klar, das sage ich ihm.');
+  await w.pass(20_000);
+  assert.deepEqual(w.ended, []);
+  assert.throws(() => w.voice.relayed('call_1', 'phone-2', [{ type: MIC_LOUD }]), /Another device/);
+  answers(w.socket, BYE);
+  await w.pass(PLAYED_MS);
   assert.deepEqual(w.ended, ['call_1']);
 });
 
