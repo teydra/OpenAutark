@@ -148,13 +148,13 @@ final class WakeTalk implements SpokenTurn.Phone {
         }
     }
 
-    /** Only on the locked phone: on a lit one the glow already said it. A phone that does not ring vibrates instead. */
+    /** The vibration came at the hit (WakeLine.woke). Here the words are read, and he waits: a locked phone that rings says so once
+     *  more with a tone, as it may lie where nobody feels it. A lit one shows it. */
     @Override public void ready() {
         TestLink.log("ready, locked " + locked);
-        if (!locked) return;
+        if (!locked || !WakeLine.rings(context)) return;
         take.deaf(true);
-        if (!WakeLine.rings(context)) WakeLine.buzz(context, WakeLine.READY_MS);
-        else try {
+        try {
             ToneGenerator tone = new ToneGenerator(AudioManager.STREAM_NOTIFICATION, TONE_LOUD);
             tone.startTone(ToneGenerator.TONE_PROP_ACK, TONE_MS);
             main.postDelayed(tone::release, 2 * TONE_MS);

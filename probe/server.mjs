@@ -46,6 +46,7 @@ async function answer(method, params) {
     case 'files.upload': { const id = 'file_' + ++next; files.set(id, Buffer.from(params.dataBase64, 'base64')); return { file: { id } }; }
     case 'voice.transcribe': {
       if (deaf === 'transcribe') throw new Error('no hearing now');
+      if (deaf === 'other') { log('HEARD other words'); return { text: lang === 'de' ? 'Das Wetter wird morgen besser, sagt der Bericht.' : 'The weather will be better tomorrow, the report says.' }; }
       const wav = files.get(params.fileId);
       const reply = await fetch(HEAR + '?lang=' + lang, { method: 'POST', body: wav });
       const heard = await reply.json();
