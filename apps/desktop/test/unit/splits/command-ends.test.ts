@@ -1,6 +1,6 @@
 // 6.1.6 (23.12.2026): no end of a part's background command gets lost when many parts return at once. An end counts as read
 // only when its own line stood in the text its origin read (splits/commands.ts seen), so whatever that text had no room for
-// comes with the next one; a command's output takes no room from the parts' answers (splits/results.ts renderBounded).
+// comes with the next one; a command's output takes no room from the parts' answers (splits/bounded.ts renderBounded).
 // Owns: these checks over the real split service (fixture.ts), the commands told as background.ts tells them. Never: a shell.
 
 import { test } from 'node:test';

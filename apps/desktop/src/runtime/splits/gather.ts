@@ -24,7 +24,8 @@ import { SPLIT_LIMITS, type Split, type SplitGroup } from '../../shared/model/sp
 import { foldPending, readFold } from '../agents/compact.ts';
 import { isTerminal, type SplitCore } from './core.ts';
 import { comesAtOnce, SELF_STOPPED } from './ended.ts';
-import { fullResults, resultsBlock, type Did } from './results.ts';
+import { fullResults, resultsBlock } from './results.ts';
+import type { Did } from './bounded.ts';
 import { partDigest } from './digest.ts';
 import type { WaitNote } from './wait.ts';
 
