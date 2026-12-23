@@ -2,6 +2,10 @@
 // built for the WebView phones have today (chrome140) and stops on 91 at Array.at. These few functions let the page run
 // there; the workflow puts this file before main.js in the proof's own copy of the page. Nothing of it ships.
 (() => {
+  // What this page saw, for the proof's own line: the app's hello with its port, and whatever broke.
+  const seen = []; self.proofSeen = seen; const note = (...what) => { if (seen.length < 12) seen.push(what.map((one) => String(one).slice(0, 140)).join(' ')); };
+  self.addEventListener('message', (event) => { if (typeof event.data === 'string') note('message', event.data.slice(0, 30), 'ports', event.ports.length, 'source', event.source === null ? 'null' : event.source === self ? 'self' : 'other'); }, true);
+  self.addEventListener('error', (event) => note('error', event.message, event.filename, event.lineno, event.colno)); self.addEventListener('unhandledrejection', (event) => note('rejected', event.reason && (event.reason.stack || event.reason)));
   const add = (to, name, value) => { if (to && !(name in to)) Object.defineProperty(to, name, { value, writable: true, configurable: true }); };
   const at = function (index) { const i = Math.trunc(index) || 0; return this[i < 0 ? this.length + i : i]; };
   for (const type of [Array, Object.getPrototypeOf(Int8Array)]) {

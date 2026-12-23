@@ -168,12 +168,22 @@ async function openApp() {
   if (await until(() => /stopped last time/.test(words()), 15_000, 1000)) { shot('stopped-last-time'); say('Autark tells of the crash, and the person taps Continue:', await tapText(/^Continue$/, 5000)); await sleep(2500); }
   crashed = false;
 }
+/** Android 12's image has WebView 91 and no newer one, and Autark's page never links there. Its row and its switches are shown on 13 to 17; the
+ *  native page behind the row, and everything after it, is the same here once it is opened (the image has su, and no phone lets anybody in this way). */
+let pageLinks = true;
+async function byIntent(page) {
+  pageLinks = false; say('LOOK why this WebView does not link the page:', String(await page.run('JSON.stringify({ web: (/Chrome\\/\\S+/.exec(navigator.userAgent) ?? [])[0], seen: window.proofSeen ?? null })')).slice(0, 900));
+  const row = await phoneRow(); say('opened by its intent:', sh(`su 0 am start -n ${APP}/com.teydralab.autark.android.shell.ShellSetup --es device ${row.id}`).replace(/\s+/g, ' ').slice(0, 200)); await sleep(1500);
+  return !!(await until(() => front().includes('ShellSetup'), 8000));
+}
 /** The person's way to the page: Settings, Devices, Full access. */
 async function openFullAccess() {
   await openApp(); const page = await appPage(); if (!page) { say('the app shows no page'); return false; }
+  if (!pageLinks) { const open = await byIntent(page); page.close(); return open; }
   await page.run(`location.hash = '#/settings/devices'`);
   const there = await until(() => page.run(`document.body.innerText.includes('Full access')`), 30_000, 700);
   if (!there) say('the page says:', String(await page.run('location.hash + " " + document.body.innerText.slice(0, 500)')).replace(/\s+/g, ' '));
+  if (!there && SDK === 31) { const open = await byIntent(page); page.close(); return open; }
   const tapped = there && await page.tapButton('Full access'); page.close(); await sleep(1500);
   return !!(await until(() => front().includes('ShellSetup'), 8000));
 }
@@ -190,7 +200,11 @@ async function serviceOn() {
   sh(`settings put secure enabled_accessibility_services ${SERVICE}; settings put secure accessibility_enabled 1`);
   // Android writes them on the lines after "Bound services:{". Up to run 51253346885 this read that line alone, never found one and waited its 20 s each time.
   const bound = () => /Bound services:\{([\s\S]*?)\n\s*Enabled services:\{/.exec(sh('dumpsys accessibility'))?.[1] ?? '';
-  const on = await until(() => /Autark|teydralab/i.test(bound()), 20_000); if (on) await sleep(5000); else say('Android has bound for accessibility:', bound().replace(/\s+/g, ' ').slice(0, 300) || 'nothing'); return !!on;
+  // It names a service by its label alone, "Use this phone"; "Autark" stood there never (run 51270176509: bound, and read as off, on 13, 14, 16 and 17).
+  const there = () => until(() => /label=Use this phone\b/.test(bound()), 20_000); let on = await there();
+  // After several crashes Android waits minutes before it binds a service again. The person then switches phone use off and on.
+  if (!on) { say('not bound after 20 s, so the person switches phone use off and on:', bound().replace(/\s+/g, ' ').slice(0, 200) || 'nothing'); useOff(); await sleep(1500); sh(`settings put secure enabled_accessibility_services ${SERVICE}; settings put secure accessibility_enabled 1`); on = await there(); }
+  if (on) await sleep(5000); else say('Android has bound for accessibility:', bound().replace(/\s+/g, ' ').slice(0, 300) || 'nothing'); return !!on;
 }
 const useOff = () => sh('settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0');
 /** After Autark's process ended: only the opened app joins its PC. */
@@ -228,9 +242,13 @@ async function pairing(label) {
   await tapText(/^Open Wireless debugging$/); await sleep(2500); shot(`${label}developer-options`);
   await tapText(/^Wireless debugging$/); await sleep(2000);
   if (setting('adb_wifi_enabled') !== '1') {
-    await tapText(/^(Use wireless debugging|Off)$/); await sleep(2000); shot(`${label}allow-network`); say('Android asks:', words());
-    const always = nodes().find((node) => /^Always allow/.test(of(node, 'text'))); if (always) { const spot = middle(always); sh(`input tap ${spot.x} ${spot.y}`); await sleep(500); }
-    const yes = /^(Allow|OK)$/i; if (nodes().some((node) => yes.test(of(node, 'text')))) await tapText(yes); // the Android 17 beta after 37.0 asks with Cancel / OK
+    await tapText(/^(Use wireless debugging|Off)$/); await sleep(2000);
+    for (let i = 0; i < 3; i += 1) { // the Android 17 beta after 37.0 asks twice: Cancel / OK for debugging itself, then Deny / Allow for this network
+      const all = nodes(), find = (what) => { const hit = all.find((node) => what.test(of(node, 'text'))); return hit && middle(hit); };
+      shot(`${label}allow-network${i || ''}`); say('Android asks:', words(all)); const yes = find(/^(Allow|OK)$/i); if (!yes) break;
+      const always = find(/^(Always allow|Remember choice)/); if (always) { sh(`input tap ${always.x} ${always.y}`); await sleep(500); }
+      sh(`input tap ${yes.x} ${yes.y}`); await sleep(2500);
+    }
   }
   await sleep(2500); shot(`${label}wireless-on`); say('while wireless debugging is on, listening:', ports());
   await tapText(/^Pair device with pairing code$/); const tapped = Date.now(); await sleep(1200); shot(`${label}code`);
@@ -421,7 +439,8 @@ function readApk() { return execFileSync('ls', [path.join(root, 'apps/android/ap
 
 await step('8 the person’s switches close it at once', async () => {
   const row = await phoneRow(); await doing('link', [tool('phone.connect', { phone: row.n })]); check(pcPhones().length === 1, `open: ${pcPhones().join(', ')}`);
-  for (const label of ['Agents may work on this phone', 'Use its screen and apps']) {
+  if (!pageLinks) say('CANNOT BE SHOWN on this image: the two switches of the page, whose WebView does not link it; 13 to 17 show them');
+  for (const label of pageLinks ? ['Agents may work on this phone', 'Use its screen and apps'] : []) {
     await leave(); await leaveOther(); const pid = helper();
     check(await agentsSwitch(label, false), `the person switches off: ${label}`); check(await until(() => pcPhones().length === 0, 8000), 'closed');
     check(await until(() => left() === '', 8000), `what the agent left running has ended ${left()}`); await otherEnded(label, pid); check(helper() !== '', 'the helper itself stays'); const off = await doing('agents-off', [tool('phone.connect', { phone: row.n })]); say(await off.said(0, 500)); check(/REFUSED/.test(await off.said(0)), 'and stays closed');
@@ -433,10 +452,13 @@ await step('8 the person’s switches close it at once', async () => {
   await leave(); await leaveOther(); const pid = helper();
   useOff(); check(await until(() => pcPhones().length === 0, 8000), 'phone use off: closed'); check(await until(() => left() === '', 8000), `what the agent left running has ended ${left()}`); await otherEnded('phone use off', pid);
   const none = await doing('use-off', [tool('phone.connect', { phone: row.n })]); say(await none.said(0)); check(/REFUSED/.test(await none.said(0)), 'and stays closed'); await serviceOn(); await sleep(3000);
-  await leaveOther(); const last = helper(), links = pcPhones().length; check(await agentsSwitch('Agents may work on this phone', false), 'once more off'); await otherEnded(`with ${links} links open`, last);
-  check(await agentsSwitch('Agents may work on this phone', true), 'and on again'); sh('input keyevent 3'); await sleep(2000);
-  let held = await helperAway('link-4'); check(await agentsSwitch('Agents may work on this phone', false), 'the person switches off: Agents may work on this phone');
-  await goesOn(held, 'agents off'); check(helper() === held, `the same helper (${held} → ${helper() || 'NOT THERE'})`); check(await agentsSwitch('Agents may work on this phone', true), 'and on again'); sh('input keyevent 3'); await sleep(3000);
+  let held = '';
+  if (pageLinks) {
+    await leaveOther(); const last = helper(), links = pcPhones().length; check(await agentsSwitch('Agents may work on this phone', false), 'once more off'); await otherEnded(`with ${links} links open`, last);
+    check(await agentsSwitch('Agents may work on this phone', true), 'and on again'); sh('input keyevent 3'); await sleep(2000);
+    held = await helperAway('link-4'); check(await agentsSwitch('Agents may work on this phone', false), 'the person switches off: Agents may work on this phone');
+    await goesOn(held, 'agents off'); check(helper() === held, `the same helper (${held} → ${helper() || 'NOT THERE'})`); check(await agentsSwitch('Agents may work on this phone', true), 'and on again'); sh('input keyevent 3'); await sleep(3000);
+  }
   held = await helperAway('link-4b'); useOff(); await goesOn(held, 'phone use off in Android’s settings'); check(helper() === held, `the same helper (${held} → ${helper() || 'NOT THERE'})`); check(await serviceOn(), 'phone use is on again'); await sleep(3000);
 });
 
@@ -494,7 +516,7 @@ await step('10c this company switches it off, another one keeps it', async () =>
   sh('input keyevent 3'); await wifi(false); check(await online(90_000), 'on mobile data'); const held = await helperAway('link-two-away'); check(await openFullAccess(), 'the page opens'); await sleep(1500); shot('page-without-helper'); say('the page without its helper:', words());
   check(await turnOff(), 'the person taps "Turn off"'); await goesOn(held, '"Turn off" of one of two companies'); check(other() !== '', `what the other company's agent left running goes on: ${other() || 'IT IS GONE'}`); check(helper() === held && kept().includes(`grant:${OTHER}`), `the other company keeps it, with the same helper (${held} → ${helper() || 'NOT THERE'})`);
   if (!front().includes('ShellSetup')) await openFullAccess();
-  await tapText(/^Turn on$/); await sleep(2500); await finger(); check(await until(() => /Turn off/i.test(words()), 12_000, 1000), 'the fingerprint switches it on again'); sh('input keyevent 3'); await wifi(true); await online(90_000);
+  await tapText(/^Turn on$/); await sleep(2500); await finger(); const onAgain = await until(() => /Turn off/i.test(words()), 12_000, 1000); check(onAgain, 'the fingerprint switches it on again'); if (!onAgain) { shot('not-on-again'); say('the page:', words()); } sh('input keyevent 3'); await wifi(true); await online(90_000);
   endOther(); check(await change(`s#<long name="grant:${OTHER}"[^>]*>##`) && !kept().includes(OTHER), 'the second company is gone again'); await until(() => helper() !== '', 20_000);
 });
 
@@ -518,7 +540,7 @@ await step('11b set up once more, and the last company switched off while the he
   const row = await phoneRow(); check(await openFullAccess(), 'the page opens'); await tapText(/^Turn on$/); await sleep(2500); await finger(); check(await until(() => /Turn off/i.test(words()), 12_000, 1000), 'the fingerprint switches it on');
   await pairing('once-more-'); check(helper() !== '', 'the helper runs again'); sh('input keyevent 3'); await wifi(false); check(await online(90_000), 'on mobile data');
   const held = await helperAway('link-last'); check(await openFullAccess(), 'the page opens'); await sleep(1500); check(await turnOff(), 'the person taps "Turn off"'); await goesOn(held, '"Turn off" of the last company');
-  check(await until(() => helper() === '', 25_000), `the helper has ended itself (${held} → ${helper() || 'none'})`); await sleep(2000); shot('last-off-without-helper'); say('LOOK the right to settings:', sh(`dumpsys package ${APP} | grep "WRITE_SECURE_SETTINGS: granted"`), '| kept in the app:', sh(`run-as ${APP} cat shared_prefs/full_access.xml`).replace(/\s+/g, ' ').slice(0, 200));
+  check(await until(() => helper() === '', 25_000), `the helper has ended itself (${held} → ${helper() || 'none'})`); await sleep(2000); shot('last-off-without-helper'); check(!/WRITE_SECURE_SETTINGS: granted=true/.test(sh(`dumpsys package ${APP}`)), 'the app gave back its right to settings, although the helper was away'); say('kept in the app:', sh(`run-as ${APP} cat shared_prefs/full_access.xml`).replace(/\s+/g, ' ').slice(0, 200));
   const run = await doing('after-last-off', [tool('phone.connect', { phone: row.n })]); say(await run.said(0, 400)); check(/REFUSED/.test(await run.said(0)) && pcPhones().length === 0, 'no agent gets ADB any more');
 });
 
