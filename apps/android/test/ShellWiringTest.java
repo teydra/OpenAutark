@@ -185,6 +185,11 @@ public final class ShellWiringTest {
         check(setup.contains(": ShellState.byHand(this) ? \"After a restart this version of Android needs you once"), "nothing promises a return by itself there");
         check(back.contains("== PackageManager.PERMISSION_GRANTED) ShellState.byHand(context, true);"), "only a refusal in spite of the right to settings counts; without it every Android refuses");
         check(shell("FullAccess.java").contains("case HAND: return"), "the agent hears what the person has to do");
+        // Android 12 needs the person after every restart, on any Wi-Fi: away from it the page and the agent said "by itself" there too
+        int twelve = back.indexOf("if (Build.VERSION.SDK_INT < 33) { why = why.then(ShellWhy.TAP); return; }");
+        check(twelve > 0 && twelve < back.indexOf("if (!ShellState.known(context, wifi))"), "Android 12 is asked about before the Wi-Fi is");
+        check(setup.contains("text(Build.VERSION.SDK_INT < 33 ? \"It ended with the restart. On Wi-Fi, tap Connect, then Allow.\""), "the page says so from its first second, before the app has looked");
+        check(shell("FullAccess.java").contains("Android 12 asks the person once after each restart: on Wi-Fi they tap"), "and the agent hears that it needs Wi-Fi");
     }
 
     private static String source(String name) throws Exception {

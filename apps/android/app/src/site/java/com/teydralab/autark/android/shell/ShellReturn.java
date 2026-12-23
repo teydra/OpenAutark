@@ -165,8 +165,8 @@ final class ShellReturn {
             if (!AgentsHere.screen(context)) return; // agents may not use this phone: nothing is started for them
             if (cause == Cause.ASKED && tried != 0 && now - tried < AGAIN_MS) return;
             if (cause == Cause.GONE && now - came < SHORT_LIFE_MS) { later(Cause.JOINED, LATER_MS); return; }
+            if (Build.VERSION.SDK_INT < 33) { why = why.then(ShellWhy.TAP); return; } // its list of trusted networks does not outlive a restart, so no Wi-Fi brings it back by itself
             if (!ShellState.known(context, wifi)) { why = why.then(ShellState.byHand(context) ? ShellWhy.HAND : ShellWhy.WIFI); return; }
-            if (Build.VERSION.SDK_INT < 33) { why = why.then(ShellWhy.TAP); return; } // its list of trusted networks does not outlive a restart
             if (Build.VERSION.SDK_INT <= 36 && Settings.Global.getInt(context.getContentResolver(), USB, 0) == 0) { why = why.then(ShellWhy.SETUP); return; } // from 17 on an app always reads 0
             for (int left = 3; ; ) {
                 try { through(false); return; } catch (AdbFailure failed) {

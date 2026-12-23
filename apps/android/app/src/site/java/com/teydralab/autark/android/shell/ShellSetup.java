@@ -168,7 +168,7 @@ public final class ShellSetup extends Activity {
         } else {
             text("It is not running.", 18);
             if (wrong != null) text(wrong);
-            text(why == ShellWhy.TAP ? "It ended with the restart. On Wi-Fi, tap Connect, then Allow."
+            text(Build.VERSION.SDK_INT < 33 ? "It ended with the restart. On Wi-Fi, tap Connect, then Allow."
                 : why == ShellWhy.SETUP ? "Debugging is off on this phone. On Wi-Fi, tap Connect to switch it on again."
                 : "It ended with the restart. It comes back by itself on a Wi-Fi where you used it before. On another one, tap Connect.");
             if (SAMSUNG) text("If it keeps ending when a cable goes in or out: Developer options, Default USB configuration, No data transfer.");
