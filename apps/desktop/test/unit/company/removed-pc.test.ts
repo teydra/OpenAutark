@@ -85,18 +85,19 @@ test('a PC that was off hears it at its next dial, from any PC of the company', 
 test('a member\'s PC passes a CEO\'s removal on as it is, and waits for the removed one at the meeting server too', async () => {
   const { world, a, b } = await two();
   const c = await makePc(world, 'Gamma', 'http://10.0.0.3:47812');
-  await join(c, a, 'Cem');
+  await join(c, b); // the member's second PC: PCs of two members never link (mesh.ts linkable), so this one hears it there
   await level(a, b, c);
-  if (b.dev.mesh.online(id(c))) await apart(c, b);
-  await apart(a, b);
-  b.dev.off = true;
-  await remove(a, b);
-  await level(a, c);
-  assert.deepEqual(said(c, b)?.removed, a.dev.company.state.removals()[0]);
-  assert.deepEqual([texts(a).pins().length, texts(c).pins().length], [1, 1]);
-  b.dev.off = false;
-  await dials(b, c);
-  assert.equal(out(b)?.by, key(a));
+  if (c.dev.mesh.online(id(a))) await apart(a, c);
+  await apart(b, c);
+  c.dev.off = true;
+  runs(c);
+  await remove(a, c);
+  await level(a, b);
+  assert.deepEqual(said(b, c)?.removed, a.dev.company.state.removals()[0]);
+  assert.deepEqual([texts(a).pins().length, texts(b).pins().length], [1, 1]);
+  c.dev.off = false;
+  await dials(c, b);
+  assert.equal(out(c)?.by, key(a));
 });
 
 test('taken out by a PC that joined while it was off: it hears it from the one it knows, and no text of a refused dial changes its lists', async () => {

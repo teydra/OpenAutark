@@ -57,7 +57,7 @@ export async function sideStep(ctx: ToolContext, on: SideOn, args: StepArgs): Pr
   const secret = args.value !== undefined ? SECRET.exec(args.value)?.[1] : undefined;
   const value = secret ? await ctx.services.secrets.use(secret, ctx.agent.id) : args.value;
   return {
-    action: args.action as SideStepAction, ...(ref ? { ref } : {}), ...(value !== undefined ? { value } : {}),
+    action: args.action as SideStepAction, ...(ref ? { ref } : {}), ...(value !== undefined ? { value } : {}), ...(secret ? { secret: true } : {}),
     ...(args.values ? { values: args.values } : {}), ...(args.key ? { key: args.key } : {}), ...(args.amount !== undefined ? { dy: args.amount } : {}),
     ...(point && POINT_ACTIONS.has(args.action) ? { x: args.x, y: args.y } : {}),
     ...(args.action === 'drag' ? { ...(args.toRef ? { toRef: args.toRef } : {}), ...(args.toX !== undefined && args.toY !== undefined ? { toX: args.toX, toY: args.toY } : {}) } : {}),

@@ -1,5 +1,6 @@
 // Measures the reading of the words after "Hey Autark" (calls/spoken-reading.ts) against the real ChatGPT-plan endpoint, the
-// way the app sends it: the same system text, form and input as ONE lean request (engines/lean-codex.ts leanBody / leanRead).
+// way the app sends it: the same system texts, forms and inputs as lean requests (engines/lean-codex.ts leanBody / leanRead), and for
+// a task or a note the question about its time as well.
 // Prints per language: right, asked back, wrong, and the seconds until the answer; then every sentence that was not right.
 // All names, chats and tasks are made up. Nothing is called, posted or created: only the reading is measured.
 //
@@ -16,7 +17,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { leanBody, leanRead } from '../../src/runtime/engines/lean-codex.ts';
 import { readLoginToken } from '../../src/runtime/calls/voice/login-token.ts';
-import { READING_SCHEMA, READING_SYSTEM, readingInput, readingOf, type SpokenPlace, type Want } from '../../src/runtime/calls/spoken-reading.ts';
+import { READING_SCHEMA, READING_SYSTEM, readingInput, readingOf, TIME_SCHEMA, TIME_SYSTEM, timeInput, withTime, type SpokenPlace, type Want } from '../../src/runtime/calls/spoken-reading.ts';
 import { wallOf, wallTime } from '../../src/shared/text/when.ts';
 import type { ModelInfo } from '../../src/shared/model/providers.ts';
 import { planAsk } from './plan-ask.ts';
@@ -97,6 +98,14 @@ const CASES: Case[] = [
   { lang: 'time', words: 'Trova entro domani alle nove un volo per Roma.', want: 'task', at: '' },
   { lang: 'time', words: 'Baut den Knopf bis morgen um neun größer.', want: ['task', 'tell', 'add'], at: '' },
   { lang: 'time', words: 'Erinnere mich morgen an die Bank.', want: ['task', 'note'], at: '' },
+  // noon and midnight are times of day; a day alone is not, and nobody chooses an hour for the person
+  { lang: 'noon', words: 'Jeudi à midi, fais-moi penser à appeler le plombier.', want: ['task', 'note'], at: '2026-12-24T12:00' },
+  { lang: 'noon', words: 'Venerdì a mezzogiorno fammi pensare alla torta.', want: ['task', 'note'], at: '2026-12-25T12:00' },
+  { lang: 'noon', words: 'O północy przypomnij mi o lekach.', want: ['task', 'note'], at: '2026-12-23T00:00' },
+  { lang: 'noon', words: "Il faut que quelqu'un finisse le rapport pour demain midi.", want: ['task', 'tell', 'add'], at: '' },
+  { lang: 'day', words: 'Erinner mich morgen daran, Milch zu kaufen.', want: ['task', 'note'], at: '' },
+  { lang: 'day', words: 'Yarın bana ekmek almayı hatırlat.', want: ['task', 'note'], at: '' },
+  { lang: 'day', words: 'Lembra-me amanhã de comprar pão.', want: ['task', 'note'], at: '' },
 ];
 
 const set = arg('set', '');
@@ -122,8 +131,13 @@ for (const one of cases) {
   try {
     const { text, ms } = await planAsk(login, body, TIMEOUT_MS);
     took = ms;
-    const reading = readingOf(leanRead(text).text, ask);
+    let reading = readingOf(leanRead(text).text, ask);
     if (!reading) throw new Error('not the form');
+    if (reading.want === 'task' || reading.want === 'note') { // the app asks both at once (spoken-model.ts), so the slower one counts
+      const time = await planAsk(login, JSON.stringify(leanBody({ system: TIME_SYSTEM, input: timeInput(ask), schema: TIME_SCHEMA, effort: effort as never }, model)), TIMEOUT_MS);
+      took = Math.max(ms, time.ms);
+      reading = withTime(reading, leanRead(time.text).text, ask);
+    }
     got = `${reading.want}${reading.place ? ` ${reading.place.id}` : ''}${reading.at ? ` ${local(reading.at)}` : ''} (${reading.sure})`;
     const needs = ['call', 'join', 'tell', 'add'].includes(reading.want);
     const asks = reading.sure < SURE || (needs && !reading.place);

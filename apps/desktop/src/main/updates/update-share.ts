@@ -23,7 +23,7 @@ const CHECK_WAIT_MS = 60_000;
 /** While an install runs on this PC a new owner looks again this often. */
 const INSTALLING_RECHECK_MS = 5_000;
 
-export type HostFacts = Pick<GateInput, 'rendererReady' | 'idleSeconds' | 'runtimeReady'>;
+export type HostFacts = Pick<GateInput, 'rendererReady' | 'idleSeconds' | 'runtimeReady' | 'personBusy'>;
 
 /** What one company brings (updates-wiring.ts DesktopUpdates). */
 export interface ShareHost extends TimerHooks {
@@ -169,10 +169,13 @@ export class UpdateShare {
   async facts(): Promise<HostFacts> {
     const asked = [...(this.link?.peers ?? [])].map(async (peer) => {
       const answer = await this.ask(peer, { t: 'facts' }, FACTS_WAIT_MS);
-      return answer.gone ? undefined : answer.facts ?? { rendererReady: true, idleSeconds: 0, runtimeReady: false };
+      return answer.gone ? undefined : answer.facts ?? { rendererReady: true, idleSeconds: 0, runtimeReady: false, personBusy: false };
     });
     const all = [await this.host.facts(), ...(await Promise.all(asked)).filter((facts) => facts !== undefined)];
-    return { rendererReady: all.every((facts) => facts.rendererReady), idleSeconds: Math.min(...all.map((facts) => facts.idleSeconds)), runtimeReady: all.every((facts) => facts.runtimeReady) };
+    return {
+      rendererReady: all.every((facts) => facts.rendererReady), idleSeconds: Math.min(...all.map((facts) => facts.idleSeconds)),
+      runtimeReady: all.every((facts) => facts.runtimeReady), personBusy: all.some((facts) => facts.personBusy),
+    };
   }
 
   /** Stops the work of every running company, or throws with the one that could not (the caller then calls resumeAll). */

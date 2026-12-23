@@ -13,7 +13,7 @@ import type { RunEntry } from './model.ts';
 export const STEP_ICONS: Record<StepKind, IconName> = {
   command: 'terminal-window', read: 'file-text', edit: 'pencil-simple', search: 'magnifying-glass', list: 'folder',
   web: 'globe', browser: 'globe', computer: 'monitor', chat: 'chat-text', task: 'list-checks', agent: 'users',
-  memory: 'lightbulb', image: 'image', mcp: 'plugs', plan: 'list-checks', tool: 'wrench',
+  memory: 'lightbulb', image: 'image', mcp: 'plugs', plan: 'list-checks', tool: 'wrench', wait: 'hourglass-simple',
 };
 
 const KINDS = new Set(Object.keys(STEP_ICONS));

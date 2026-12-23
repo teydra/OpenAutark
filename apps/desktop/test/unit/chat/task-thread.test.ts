@@ -57,7 +57,7 @@ test('whether somebody else reads a task\'s room: who is in it, and whom its nex
   const colleague = 'per_12345678';
   assert.equal(othersRead(h.s, h.mine.id), false, 'the person and their agent');
   assert.equal(othersRead(h.s, h.given.id), false, 'agents\' work');
-  assert.equal(othersRead(h.s, 'task_zz9zz9zz'), false);
+  assert.equal(othersRead(h.s, 'task_zz9zz9zz'), true, 'not known counts as read by others');
   const part = h.tasks.create({ title: 'Cut the first minute', assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: 'ag_tom', parentId: h.mine.id });
   assert.equal(othersRead(h.s, part.id), false);
   threadOf(h.s, h.mine.id);

@@ -109,7 +109,7 @@ export function take(db: Db, theirs: { users: UserEntry[]; devices: DeviceEntry[
  *   are stored (offline, as `take` does);
  * - every stamp made here under a moved user or PC number is re-stamped (restamp.ts) – this device's own onto me.user.me.device.
  */
-export function join(db: Db, theirs: { users: UserEntry[]; devices: DeviceEntry[] }, me: { user: number; device: number }, ownerN: number): Renumbered {
+export function join(db: Db, theirs: { users: UserEntry[]; devices: DeviceEntry[] }, me: { user: number; device: number }, ownerN: number, now: number): Renumbered {
   return db.tx(() => {
     const before = selfNumbers(db);
     const selfId = db.get<{ id: string }>('SELECT id FROM devices WHERE self = 1 LIMIT 1')?.id;
@@ -141,8 +141,9 @@ export function join(db: Db, theirs: { users: UserEntry[]; devices: DeviceEntry[
     db.run('DELETE FROM stamp_counters');
     for (const { user, counter } of counters) raiseCounter(db, person.get(Number(user)) ?? Number(user), Number(counter));
     const mineThere = theirs.devices.find(isSelf);
-    db.run('UPDATE devices SET n = ?, user_n = ?, added_by = ?, added_at = COALESCE(?, added_at) WHERE id = ?',
-      [me.device, me.user, mineThere?.addedBy ?? null, mineThere?.addedAt ?? null, selfId]);
+    // added_at is the clock of the PC that accepted this one; paired_at the same moment by its own (sync/own-room.ts joinedAt).
+    db.run('UPDATE devices SET n = ?, user_n = ?, added_by = ?, added_at = COALESCE(?, added_at), paired_at = ? WHERE id = ?',
+      [me.device, me.user, mineThere?.addedBy ?? null, mineThere?.addedAt ?? null, now, selfId]);
     const have = new Set(userRows(db).map((row) => row.ref));
     let addedUsers = 0;
     for (const entry of theirs.users) {

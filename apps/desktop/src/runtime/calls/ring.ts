@@ -190,6 +190,9 @@ export class Rings {
     return ringing;
   }
 
+  /** The chat of a ringing or running call, whichever PC has it (CallLog.chatOf). */
+  chatOf(callId: string): string | undefined { return this.entries.get(callId)?.conversationId; }
+
   /** The person says no on `device`: the row ends declined (any PC writes it; the holding PC wakes the agent). */
   decline(callId: string, device: CallDevice): void {
     const entry = this.entries.get(callId);

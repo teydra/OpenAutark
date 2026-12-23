@@ -37,6 +37,8 @@ const MIN_SDK = 34;
 const IDLE_MS = 10 * 60_000;
 /** A phone whose second screen did not start is not asked again at every open. */
 const REST_MS = 5 * 60_000;
+/** Text arrives key by key: on an emulator a letter took 55 ms at rest and half a second while it drew the person's screen (23.12.2026). */
+const LETTER_MS = 600;
 const SHOT_EDGE = 1600;
 /** Through the meeting server, whose day is limited: about half the bytes, and text still reads. */
 const SHOT_EDGE_FAR = 1120;
@@ -55,7 +57,7 @@ const KEY_CODES: Record<string, number> = {
 const WHERE = 'the agent\'s second screen, not the one the person holds';
 const AGAIN = 'phone.open opens the app again.';
 /** Keys for the phone itself: its light and its lock. */
-const PHONE_KEYS: ReadonlySet<string> = new Set(['wake', 'wakeup', 'lock']);
+const PHONE_KEYS: ReadonlySet<string> = new Set(['wake', 'wakeup', 'show', 'lock']);
 const DISMISSED = 'The person ended the second screen from its notification. I leave the phone alone for the rest of this turn and tell them what is still open.';
 const NO_ADB = 'A second screen needs ADB to this phone. The person switches on Full access in the settings of the Autark app on the phone, once; then it works from anywhere. This PC has no certain ADB link of its own to it either (USB or wireless debugging).';
 const PROTECTED = 'This app is protected: on a second screen Android shows it black and lets no touch or key into it. phone.ui_tree still reads it; phone.open with screen "main" opens it in front of the person.';
@@ -376,7 +378,7 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
     async type(serial, value, step) {
       const { seat, serial: to } = await turn(serial, step, 'act');
       if (!seat) return phones.type(to, value, step);
-      await use(seat, 'act', (display) => display.call('type', { text: value }, { signal: step?.signal }));
+      await use(seat, 'act', (display) => display.call('type', { text: value }, { signal: step?.signal, extraMs: value.length * LETTER_MS }));
     },
     async key(serial, name, step) {
       // The light and the lock are the phone's own, whatever runs on the second screen.

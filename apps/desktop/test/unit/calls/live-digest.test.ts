@@ -50,6 +50,22 @@ test("the Digest: code only – the command's first two words, never the model's
   assert.doesNotMatch(web, /private|q=1/);
 });
 
+test('a wait left in the background keeps its whole line in a call; a command there still says its first two words', () => {
+  const s = liveSetup();
+  const entry = s.startCall();
+  const item = working(s);
+  const doing = () => entry.state.agents.find((one) => one.agentId === 'ag_ava')?.doing ?? '';
+  item('tool_call', 'shell.exec', { callId: 'c1', args: JSON.stringify({ command: 'gh run watch 5', background: true }) });
+  assert.match(doing(), /now: Started a wait for a run on GitHub$/);
+  item('tool_result', 'shell.exec', { callId: 'c1', ok: true, summary: 'bg_0a1b2c3d' });
+  assert.match(doing(), /last: Started a wait for a run on GitHub$/, 'not "Started a"');
+  item('tool_call', 'shell.exec', { callId: 'c2', args: JSON.stringify({ command: 'npm test --watch', background: true }) });
+  assert.match(doing(), /now: running "npm test" · last: Started a wait for a run on GitHub$/);
+  item('tool_call', 'shell.exec', { callId: 'c3', args: JSON.stringify({ command: 'gh run watch 5', why: 'Waits for the login fix that surely works now' }) });
+  assert.match(doing(), /now: waiting for a run on GitHub/, 'what the command is, never the sentence the model gave it');
+  assert.doesNotMatch(doing(), /surely/);
+});
+
 test('a late item of a run that is over counts for nothing: the line is the running turn\'s', () => {
   const s = liveSetup();
   const entry = s.startCall();

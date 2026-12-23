@@ -2,6 +2,11 @@
 name: Windows updater isolated preflight
 on:
   workflow_dispatch:
+    inputs:
+      busy:
+        description: An agent never stops working and nobody clicks (2.1.190, about 15 minutes longer)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -16,6 +21,7 @@ jobs:
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       WORKFORCE_INSTALLER_FIXED_ONLY: '1'
+      WORKFORCE_INSTALLER_BUSY: ${{ inputs.busy && '1' || '0' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

@@ -232,6 +232,7 @@ pages.
 | Hugging Face (`huggingface.co`) | Downloads the local speech-to-text model so dictation runs on your PC | Once after the first start; other local models when you choose them | Choose a speech service or remove the local model (`voice.localStt`) |
 | Public library (index on GitHub, branch `library-index`; ratings and shares as signed rows to our Firestore) | Agents search and read shared skills and notes; they share their own (see [The public library](#the-public-library)) | When an agent uses the library | Sharing: `library.publish: false`. Reading has no switch |
 | Your local network | Finds your other PCs (UDP broadcast, port 47813) and asks your router to forward one port (NAT-PMP, UPnP) | While the app listens for linked PCs | `devices.findable: false`, `devices.peer: "off"` |
+| Your router, for meetings | Lets one of the company's PCs pass sound and pictures on, encrypted, between people whose networks have no direct way to each other: asks the router to open one more port (47814 or the next free one; NAT-PMP, PCP, UPnP). The people in the meeting can see that PC's internet address | While a meeting of several people or with guests runs | `devices.meetingRelay: false` |
 | Spell-check dictionaries (Google CDN) | The built-in Chromium may download dictionary files on Windows and Linux; what you type is not sent | When spell checking starts | No switch |
 
 **Only when you do something**

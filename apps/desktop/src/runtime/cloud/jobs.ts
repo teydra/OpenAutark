@@ -96,8 +96,8 @@ export class CloudJobs {
   /** Whether a job will still wake this agent on that task (the task's turn-end check). */
   openFor(agentId: string, taskId: string): boolean { return this.open().some((job) => job.agentId === agentId && job.taskId === taskId && !job.stopping); }
 
-  /** The person stopped the task, or it was dropped: its jobs end and wake nobody. */
-  stopOf(taskId: string): void { for (const job of this.open()) if (job.taskId === taskId) this.stop(job.id); }
+  /** The person stopped the task, or it was dropped: its jobs end and wake nobody. `drop`: the drop it stands under; a job given after that one goes on. */
+  stopOf(taskId: string, drop?: number): void { for (const job of this.open()) if (job.taskId === taskId && (drop === undefined || job.drop !== drop)) this.stop(job.id); }
 
   /** The person removed the machine: its open jobs have no place any more. */
   drop(machine: string): void {
