@@ -4,7 +4,7 @@
 //   The runtime holds the provider socket (the key never leaves it); the device sends mic audio (sendAudio) and takes the
 //   answer audio through `onAudio` (PCM16 LE mono 24 kHz both ways).
 //   Events: heard / heardPartial → the person's mic ('person-mic'); said → the answer with its words; the model's hand_over →
-//   `delegated(request, 'now')`; the four voice tools (pass_on, resume, agent_status, bring_in) → `toolCall`, offered only
+//   `delegated(request, 'now')`; the three voice tools (pass_on, agent_status, bring_in) → `toolCall`, offered only
 //   when config.tools says the engine gets them. What the provider does not report (how much of an answer the person heard,
 //   usage and cost) is not reported here either.
 //   The rest of the system speaks to the one voice through the session: inform (a quiet status, replaced under its key),
@@ -39,20 +39,15 @@ const CONTEXT_MAX = 12_000; // ≈ 3k tokens: the context pack's limit (DESIGN �
 export const VOICE_TOOLS: readonly VoiceFunction[] = [
   {
     name: 'pass_on',
-    description: 'I pass something on to the agent I speak for. mode "next": it reaches the agent at its next step. mode "now": it matters right away. mode "stop": the person wants the work stopped.',
+    description: 'I pass something on to the agent I speak for. mode "next": it reaches the agent at its next step. mode "now": it matters right away.',
     parameters: {
       type: 'object',
       properties: {
-        mode: { type: 'string', description: 'next, now or stop.', enum: ['next', 'now', 'stop'] },
-        note: { type: 'string', description: 'What to pass on, in a short sentence (not needed for stop).' },
+        mode: { type: 'string', description: 'next or now.', enum: ['next', 'now'] },
+        note: { type: 'string', description: 'What to pass on, in a short sentence.' },
       },
       required: ['mode'],
     },
-  },
-  {
-    name: 'resume',
-    description: 'The person says the stopped work should go on: it lets the held agents continue.',
-    parameters: { type: 'object', properties: { note: { type: 'string', description: 'What the person added, if anything.' } } },
   },
   {
     name: 'agent_status',

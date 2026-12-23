@@ -27,6 +27,7 @@ import { registerAppFile } from '../../tasks/app-files.ts';
 import { blockTodo } from '../../tasks/block-todo.ts';
 import { isAskBlock } from '../../tasks/widgets.ts';
 import { bad, capJson, id, input, notFound, num, optText, text } from '../params.ts';
+import { readerDevice } from '../actor.ts';
 import { secureScope, type HandlerTable } from '../table.ts';
 
 declare module '../extras.ts' {
@@ -110,7 +111,7 @@ export function register(table: HandlerTable): void {
     const clientId = optText(o, 'clientId', { max: 100 });
     messageOrThrow(ctx.services, messageId);
     const view = await answerWithSecrets(ctx.services, { messageId, blockIndex }, o.answer, { secure: secureScope(ctx.scope) },
-      (answer) => ctx.services.tasks.answer({ messageId, blockIndex, answer, by: HUMAN_ID, clientId }));
+      (answer) => ctx.services.tasks.answer({ messageId, blockIndex, answer, by: HUMAN_ID, clientId, readOn: readerDevice(ctx) }));
     return view ? { ok: true, taskId: view.id, task: view } : { ok: true };
   });
 

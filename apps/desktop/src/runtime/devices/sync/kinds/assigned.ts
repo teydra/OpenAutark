@@ -49,6 +49,8 @@ function deviceOf(numbers: Numbers, key: string): DeviceEntry | undefined {
   const id = key.slice(DEVICE.length);
   return numbers.deviceByKey(id) ?? numbers.deviceByRef(id);
 }
+/** Whether this is the line of whose a device is, for a device not held here. */
+export const missesDevice = (numbers: Numbers, key: string): boolean => key.startsWith(DEVICE) && !deviceOf(numbers, key);
 /** The person of a key here; the first user is always a CEO, an agent has no role. */
 function personOf(numbers: Numbers, key: string): UserEntry | undefined {
   const prefix = [PERSON, RIGHTS].find((one) => key.startsWith(one));

@@ -1,6 +1,6 @@
 // Calls rebuilt (DESIGN 07.12.2026 §2.4, owner: "add people/agents by tapping them, or just talk and every AI listens"):
 // who is in the call, on the in-call screen. The agents the voice speaks for as big faces (a ring on who speaks now) with
-// their Digest line under each ("running tests · 2m", "on hold (was: …)", "idle" – tap: their live work page); a long
+// their Digest line under each ("running tests · 2m", "idle" – tap: their live work page); a long
 // press or right click on a face: Send to background, Remove, Show work. The agents in the background as one line
 // ("Listening: Cleo, Dan +8 ›") that opens their list with Bring in; the Gate's quiet line under it; people in the call or
 // ringing as a line of names. With a call floor the face of the agent who speaks next has a dashed ring.
@@ -31,11 +31,11 @@ function InFace(props: { state: CallLiveState; agent: CallAgentState; size: numb
     { label: 'Send to background', icon: 'arrow-down', onSelect: () => setRole(state.callId, agent.agentId, 'listening') },
     { label: 'Show work', icon: 'terminal-window', onSelect: () => go.work(agent.agentId) },
   ] }, { items: [{ label: 'Remove from call', icon: 'x', danger: true, onSelect: () => setRole(state.callId, agent.agentId, 'out') }] }]);
-  const line = digestLine(agent, state.stop?.doing[agent.agentId]);
+  const line = digestLine(agent);
   const why = whyLine(agent);
   const next = !agent.speaking && state.floor?.next?.agentId === agent.agentId; // the call floor: brought in to speak next (FloorQueue.tsx)
   return (
-    <li class={`call-in${agent.speaking ? ' speaking' : ''}${next ? ' next' : ''}${agent.held ? ' held' : ''}`} data-agent={agent.agentId} {...menu}>
+    <li class={`call-in${agent.speaking ? ' speaking' : ''}${next ? ' next' : ''}`} data-agent={agent.agentId} {...menu}>
       <span class="call-in-face"><Face agentId={agent.agentId} name={agent.name} size={props.size} working={agent.working} /></span>
       <span class="call-in-name">{agent.name}{agent.agentId === state.lead && <span class="call-lead" title="Picks up first"> · lead</span>}</span>
       <button type="button" class="call-in-doing" title={`What ${agent.name} does now – open the work`} onClick={() => go.work(agent.agentId)}>{line}</button>

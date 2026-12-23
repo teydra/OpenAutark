@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { connect } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { COMPANY_ROOM_ID } from '../../../src/runtime/chat/company-room.ts';
 import { createNodeHost, dropKeyFile } from '../../../src/runtime/host-node.ts';
 import { createRuntime } from '../../../src/runtime/main.ts';
 import { isSetUp, markSetUp } from '../../../src/runtime/devices/connect.ts';
@@ -96,6 +97,9 @@ test('a phone alone: the company at the first start, its phone linked, the same 
   assert.deepEqual([running.s.settings.get().onboarding.step, running.s.settings.get().onboarding.completed], ['ai', false]);
   assert.equal(running.s.settings.get().preferences.keepPcAwake, false);
   assert.equal(running.kv.get('company.state', 'own'), 'made');
+  // The meeting a company starts with: the end of the first run makes none where the company was there before it.
+  const rooms = () => running!.s.chats.list({ includeHidden: true }).filter((chat) => chat.settings.room).map((chat) => [chat.id, chat.title]);
+  assert.deepEqual(rooms(), [[COMPANY_ROOM_ID, 'Company room']]);
 
   const first = await link(phone);
   assert.ok(first.phone.deviceId);
@@ -122,6 +126,8 @@ test('a phone alone: the company at the first start, its phone linked, the same 
   running.kv.set('company.state', 'own', 'making', Date.now());
   assert.equal(await startOwn(running), companyId);
   assert.equal(running.kv.get('company.state', 'own'), 'made');
+  running.runtime.network.extras.onboarding.start(); // the first-run cards are through
+  assert.equal(rooms().length, 1);
 
   running.s.settings.update({ preferences: { keepPcAwake: true }, onboarding: { completed: false, step: 'about' } });
   await running.stop();
@@ -202,6 +208,11 @@ test('what the phone hears when no link came of it, and what the log then says',
   assert.deepEqual(await ask(async () => undefined), { grant: null, why: 'This company could not link the phone.' }); // PR #978: no place is an answer too
   assert.deepEqual(await ask(async () => { throw new WorkforceError('forbidden', 'This company cannot link the phone.'); }), { grant: null, why: 'This company cannot link the phone.' });
   assert.deepEqual(logs, []);
+  // What the link hears about the phone: it is the one that runs this company, and its mark where the app has one.
+  const about: unknown[] = [];
+  const heard = { linkPhone: async (...said: unknown[]) => { about.push(said[3]); return {}; } } as unknown as Parameters<typeof linkOwnPhone>[0];
+  for (const phone of [newPhone(), { ...newPhone(), mark: 'm1' }]) await linkOwnPhone(heard, phone, () => undefined);
+  assert.deepEqual(about, [{ here: true }, { here: true, mark: 'm1' }]);
   const broken = await ask(async () => { throw new TypeError(`cannot sign ${secret}`); });
   assert.deepEqual(broken, { grant: null, why: 'This company could not link the phone.' });
   assert.deepEqual(logs, ['[own] the phone was not linked: TypeError']);

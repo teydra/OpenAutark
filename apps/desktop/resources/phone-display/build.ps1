@@ -1,5 +1,5 @@
-# Builds autark-display.jar next to this script from the two .java files: javac (JDK 17) and d8 (Android build tools 36.0.0)
-# against the Android 16 SDK (platform 36). The same source gives the same bytes. All three SHA-256 go
+# Builds autark-display.jar next to this script from the .java files: javac (JDK 17) and d8 (Android build tools 36.0.0)
+# against the Android 16 SDK (platform 36). The same source gives the same bytes. Every SHA-256 goes
 # into build.sha256, and test/unit/phone/second-screen.test.ts compares them: a changed source without a new jar fails there.
 #   $env:ANDROID_HOME and $env:JAVA_HOME set, then: pwsh -File resources\phone-display\build.ps1
 $ErrorActionPreference = 'Stop'
@@ -8,7 +8,7 @@ $platform = Join-Path $env:ANDROID_HOME 'platforms/android-36/android.jar'
 $d8 = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0/lib/d8.jar'
 foreach ($file in $platform, $d8) { if (-not (Test-Path $file)) { throw "$file is missing (sdkmanager `"platforms;android-36`" `"build-tools;36.0.0`")" } }
 
-$names = 'PhoneDisplay.java', 'DeviceDisplay.java'
+$names = 'PhoneDisplay.java', 'DeviceDisplay.java', 'PromptInput.java'
 $sources = $names | ForEach-Object { Join-Path $here $_ }
 $obj = Join-Path ([IO.Path]::GetTempPath()) ('autark-display-build-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force (Join-Path $obj 'classes'), (Join-Path $obj 'dex') | Out-Null

@@ -21,15 +21,16 @@ import type { NotesUpdated } from '../../../shared/model/notes.ts';
 import { json, type Db, type Row } from '../../db/database.ts';
 import { mayReadMessage, mayReadTask } from '../../people/access.ts';
 import { ConversationRepo } from '../../chat/conversation-repo.ts';
-import { isDefaultRoom, syncedRoomRow } from '../../chat/default-room.ts';
 import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
 import { messageFileIds, queueReclaim } from '../../chat/reclaim.ts';
 import { TaskRepo } from '../../tasks/repo.ts';
 import { keepHandled } from '../../tasks/timers.ts';
 import { CalendarRepo } from '../../calendar/repo.ts';
+import { chatStands } from './deleted-chats.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
 import { arrivingHome, onePerPc } from '../../accounts/cli-homes.ts';
+import { keyWord } from '../../accounts/new-key.ts';
 import type { Account, ProviderId } from '../../../shared/model/providers.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { holdsDevice } from '../../company/rules.ts';
@@ -60,6 +61,10 @@ export interface Table {
   drop(id: string, ctx: Apply): void | 'kept';
   /** The service event after a write. */
   emit(id: string, ctx: Apply, existed: boolean): void;
+  /** What stands of a row whatever the versions say (kinds/kind.ts). */
+  stands?(id: string, came: Wire | null, gone: boolean, db: Db): 'here' | 'came' | undefined;
+  /** The column that names the row's chat: nothing is taken for a deleted one (deleted-chats.ts). */
+  chat?: string;
   /** Whether an employee's PC gets the row (absent: never). */
   employee?(row: Wire, personId: string, db: Db): boolean;
   /**
@@ -181,9 +186,10 @@ const conversations: Table = {
       return moved;
     },
   },
-  write: (row, { s }) => {
-    const { members, ...conversation } = syncedRoomRow(row); // the default company room stays a room, never archived
-    upsert(s.db, 'conversations', conversation);
+  write: (row, { s }, existed) => {
+    const { members, ...conversation } = row;
+    const kept = existed && chatStands(s.db, String(row.id), row, false) === 'here'; // only its members join ours
+    if (!kept) upsert(s.db, 'conversations', conversation);
     // A member that joins here has read what is here (its cursor is this PC's seq, never the other PC's); a read_id is
     // taken after the write (`merged.take`, rows.ts).
     for (const member of Array.isArray(members) ? (members as Wire[]) : []) {
@@ -194,8 +200,10 @@ const conversations: Table = {
         [sqlValue(row.id), sqlValue(member.member_id), sqlValue(member.kind), sqlValue(member.role), sqlValue(row.id), sqlValue(member.joined_at), sqlValue(member.left_at)],
       );
     }
+    return kept ? 'kept' : undefined;
   },
-  drop: (id, { s }) => { if (!isDefaultRoom(id)) s.chats.remove(id); }, // the default company room is never deleted
+  drop: (id, { s }) => s.chats.remove(id),
+  stands: (id, came, gone, db) => chatStands(db, id, came, gone),
   emit: (id, { s }) => { if (s.chats.get(id)) s.bus.emit('conversation.upserted', s.chats.summary(id)); },
   employee: (row, personId) => Array.isArray(row.members) && (row.members as Wire[]).some((member) => member.member_id === personId),
 };
@@ -286,7 +294,11 @@ const accounts: Table = {
   view: ({ detected, ...row }) => (detected && row.auth !== 'cli' ? undefined : row), // whether a PC found it is that PC's
   write: (row, { s }, existed) => {
     const { home, ...rest } = row;
-    if (existed) { upsert(s.db, 'accounts', rest); return; }
+    if (existed) { // the mark and the yes to a key go by the key they were given for (3.1.42); what stays of them here goes back
+      const own = keyWord(s.db.get<Row>('SELECT * FROM accounts WHERE id = ?', [sqlValue(row.id)])!, row as Row);
+      upsert(s.db, 'accounts', { ...rest, ...own });
+      return own ? 'kept' : undefined;
+    }
     if (row.auth === 'cli' && sameLogin(s.db, row)) return;
     const provider = row.provider as ProviderId;
     const own = row.auth === 'cli' ? !onePerPc(provider, Boolean(home)) : Boolean(home);
@@ -316,7 +328,7 @@ const accounts: Table = {
 // Schlank 26.11.2026 (one id): a line a phone gave to two PCs has the same id on both (chat/message-repo.ts messageIdFor),
 // so the second copy meets the first here as an update – one row. client_id stays behind: only older rows carry one.
 const messages: Table = {
-  name: 'messages', skip: ['seq', 'client_id'],
+  name: 'messages', skip: ['seq', 'client_id'], chat: 'conversation_id',
   write: (row, ctx, existed) => {
     const { s } = ctx;
     const convs = new ConversationRepo(s.db);
@@ -369,7 +381,7 @@ const messages: Table = {
 
 // A chat's shared notes (notes/store.ts: one text per chat, last write wins); they go with their chat.
 const notes: Table = {
-  name: 'chat_notes', key: 'conversation_id',
+  name: 'chat_notes', key: 'conversation_id', chat: 'conversation_id',
   write: (row, { s }) => {
     if (!exists(s.db, 'conversations', row.conversation_id)) throw new Error('its chat is not here');
     upsert(s.db, 'chat_notes', row, ['conversation_id']);

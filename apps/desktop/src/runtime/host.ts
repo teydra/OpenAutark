@@ -82,6 +82,8 @@ export interface Host {
   printPdf?(html: string): Promise<Uint8Array>;
   /** 19.12.2026: an agent's hidden window in a meeting of another service (host op 'meeting'). Missing headless. */
   meeting?(ask: HostOps['meeting']['args']): Promise<HostOps['meeting']['result']>;
+  /** 22.12.2026: what an agent shows of itself in a call (host op 'picture'). Missing headless. */
+  picture?(ask: HostOps['picture']['args']): Promise<HostOps['picture']['result']>;
   /** 22.12.2026, macOS: a step needs a right macOS has not given (host op 'mac.rights'). Missing headless. */
   macRights?(need: HostOps['mac.rights']['args']['need']): Promise<unknown>;
   /**

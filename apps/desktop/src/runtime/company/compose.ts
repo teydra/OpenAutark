@@ -28,7 +28,7 @@ export interface CompanyInput {
   /** This folder is a company (its first run is done). */
   setUp(): boolean;
   /** A removed phone or browser: its tokens and row go (pwa/service.ts revoke). */
-  removePhone(deviceId: string): void;
+  removePhone(deviceId: string, at?: number): void;
 }
 
 export function createCompany(input: CompanyInput): Company {
@@ -45,10 +45,11 @@ export function createCompany(input: CompanyInput): Company {
       show: (deviceId) => mesh.emit(deviceId),
     },
     people: () => s.people,
-    removeHere: (key) => {
-      const record = repo.list().find((entry) => entry.publicKey === key && !entry.self);
+    removeHere: (key, at) => {
+      // one whose removal the sync brought first is not ended yet (devices/removals.ts); the time is the signed one everywhere
+      const record = repo.list({ includeRevoked: true }).find((entry) => entry.publicKey === key && !entry.self && entry.status !== 'revoked');
       if (!record) return;
-      if (record.kind === 'pc') mesh.revoke(record.id); else input.removePhone(record.id);
+      if (record.kind === 'pc') mesh.revoke(record.id, at); else input.removePhone(record.id, at);
     },
   });
   mesh.setCompany({
@@ -83,7 +84,7 @@ export interface LeavingInput {
   company: Company;
   mesh: Pick<DeviceMesh, 'online' | 'bye'>;
   /** Takes the lists of a linked PC now (devices/sync/lists.ts takeLists). */
-  lists(deviceId: string): Promise<void>;
+  lists(deviceId: string): Promise<boolean>;
   /** These phones' live channels hear the leave; those that answered (rendezvous/phone.ts tellLeft). */
   tellPhones(ids: string[], leave: Leave): Promise<string[]>;
   /** The company's meeting server, where the devices that are off now are told later (parcels.ts); none: only the links tell them. */

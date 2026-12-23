@@ -36,11 +36,10 @@ import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type Account, t
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
 import { inTrustMode, isPersonScope } from '../../security/rpc-guard.ts';
-import { asCaller, callingAgent } from './provider-caller.ts';
+import { asCaller, callingAgent, offersFor, offersOnly, registerPlanPcs } from './provider-caller.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { awayAsk, openOnPc, registerSignIns } from './sign-ins.ts';
-import { SessionStore } from '../../agents/sessions.ts';
-import { MAIN_THREAD } from '../../../shared/model/origin.ts';
+import { nextTurnRoute } from '../../agents/route-ask.ts';
 import { personName } from '../../agents/publishing.ts';
 import { askModel, withdrawAsk } from '../../agents/model-ask.ts';
 import { homeElsewhere } from '../../devices/sync/home.ts';
@@ -181,7 +180,7 @@ export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- accounts
   table.add('accounts.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.accounts.list());
   table.add('accounts.running', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.dispatcher.accountsInUse?.() ?? {});
-  table.add('accounts.detect', { agent: 'open', secure: true, params: { type: 'object', properties: { force: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.accounts.detect(optBool(input(params), 'force') ?? false));
+  table.add('accounts.detect', { agent: 'open', secure: true, params: { type: 'object', properties: { force: { type: ['boolean', 'null'] } } } }, async (params, ctx) => offersFor(ctx, await ctx.services.accounts.detect(optBool(input(params), 'force') ?? false)));
   table.add('accounts.add', { agent: 'accounts', secure: true, params: {
     type: 'object',
     description: 'apiKey: typed, or a handle secret://<id> of the catalog (the account then only names that entry); PR5: envVar = key variable name, detected = "Add again"; B-051: signInUrl = the page the CLI\'s sign-in printed (when it did within a few seco…',
@@ -205,7 +204,7 @@ export function register(table: HandlerTable): void {
     // PR5: `envVar` names a key variable of the one table (its value never travels), `detected` = "Add again".
     const envVar = optOneOf(o, 'envVar', ENV_KEY_NAMES);
     const detected = optBool(o, 'detected');
-    if (detected) personOnly(ctx, 'Adding a found sign-in again');
+    if (detected) { personOnly(ctx, 'Adding a found sign-in again'); offersOnly(ctx); }
     const apiKey = optText(o, 'apiKey', { max: 4096 });
     const ownKey = isPersonScope(ctx.scope) && Boolean(apiKey || envVar);
     return ctx.services.accounts.add({
@@ -265,8 +264,11 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     personOnly(ctx, 'Using a found sign-in');
-    const o = input(params);
-    return ctx.services.accounts.useFound?.(text(o, 'key', { max: 300 })) ?? notFound('Found sign-ins');
+    offersOnly(ctx);
+    const key = text(input(params), 'key', { max: 300 });
+    // Another PC makes that plan by the person's word, which its answer to this one rests on: no agent gives it in any mode
+    if (key.startsWith('device:') && !isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', 'Only the person uses a plan of their other PC, in Autark\'s window or on their phone.');
+    return ctx.services.accounts.useFound?.(key) ?? notFound('Found sign-ins');
   });
   table.add('accounts.declineFound', { agent: 'accounts', secure: true, params: {
     type: 'object',
@@ -275,10 +277,12 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, async (params, ctx) => {
     personOnly(ctx, 'Declining a found sign-in');
+    offersOnly(ctx);
     const o = input(params);
     await (ctx.services.accounts.declineFound?.(text(o, 'key', { max: 300 })) ?? notFound('Found sign-ins'));
     return { ok: true as const };
   });
+  registerPlanPcs(table); // accounts.planPc (provider-caller.ts)
   registerSignIns(table); // accounts.login, loginCode, loginReturn, pendingLogin (sign-ins.ts)
   table.add('accounts.logout', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, async (params, ctx) => {
     await ctx.services.accounts.logout(id(input(params)));
@@ -418,19 +422,8 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     const o = input(params);
     const agent = ctx.services.org.get(id(o, 'agentId')) ?? notFound('Agent');
-    const mode = ctx.services.modes.get(optText(o, 'mode', { max: 80 }) ?? agent.mode);
-    const conversationId = optId(o, 'conversationId');
-    // RT5: like a turn (agents/turn-prepare.ts), a live session's model is what runs while nothing names one. `ignorePin`: without a chat the
-    // agent's own model does not answer. The answer is for the PC this connection is to – its accounts, its limits, its
-    // cooling-down plans; a turn that runs on another PC routes with that PC's own.
-    const ignorePin = optBool(o, 'ignorePin');
-    const { pin: _pin, ...unpinned } = agent.modelPolicy ?? {};
-    const live = conversationId || !ignorePin ? new SessionStore(ctx.services.db).newest(agent.id, MAIN_THREAD) : undefined;
-    return ctx.services.router.route({
-      agent: ignorePin && !conversationId ? { ...agent, modelPolicy: unpinned } : agent,
-      conversationId,
-      mode,
-      ...(live?.model ? { on: live.model } : {}),
-    });
+    // RT5: like a turn (agents/turn-prepare.ts), a live session's model is what runs while nothing names one. `ignorePin`: without a
+    // chat the agent's own model does not answer. 22.12.2026 (2.1.172): the PC the agent works on answers – its accounts, its limits.
+    return nextTurnRoute(ctx.services, { agentId: agent.id, conversationId: optId(o, 'conversationId'), mode: optText(o, 'mode', { max: 80 }), ignorePin: optBool(o, 'ignorePin') });
   });
 }

@@ -5,6 +5,8 @@
 // drawn go first – never one a mounted component holds through useFileUrl – and load again when drawn). 08.12.2026: a
 // phone has no streaming route, so a bigger video, recording or picture (a 39 s 1080×1920 export, its light copy 12 MB)
 // is loaded when the person asks for it, up to PHONE_FILE_MAX (blocks/ui/media-link.tsx).
+// 22.12.2026: profile pictures and logos (pictureUrl) come from this device first (pwa/kept-pictures.ts); one that did not
+// load is asked for again when the connection opens.
 // F-52 (wave 2): on a person's device a file for a chat goes up chunked with that chat's id – people
 // upload only into their own chats (runtime/people/uploads.ts); the owner's uploads are unchanged.
 // Owns: base64 encoding, the inline/chunked choice, the preview URL cache, the size limits of reading a stored file.
@@ -23,6 +25,7 @@ import { isPersonSession } from './people.ts';
 import { fileSize } from './format.ts';
 import { rpc, RpcError } from './rpc.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
+import { keepPicture, keptPicture } from '../pwa/kept-pictures.ts';
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024; // per file (concept: 20 MB)
 /** Chunk size of files.uploadChunk (4 MB raw ≈ 5.6 MB base64, below the 6 MB frame limit). */
@@ -235,13 +238,13 @@ function trim(keep?: string): void {
 }
 
 /** The one load of a stored file's object URL (shared by fileUrl and fileUrlReady; forgotten when it fails – but not a refusal for its size). */
-function load(fileId: string, max = PREVIEW_MAX): Promise<string> {
+function load(fileId: string, max = PREVIEW_MAX, read = readBlob): Promise<string> {
   if ((refused.get(fileId) ?? max) < max) { refused.delete(fileId); loads.delete(fileId); urls.delete(fileId); }
   let pending = loads.get(fileId);
   if (!pending) {
     const share = loadProgress(fileId);
     share.value = 0;
-    pending = readBlob(fileId, max, (ratio) => { share.value = ratio; }).then((blob) => {
+    pending = read(fileId, max, (ratio) => { share.value = ratio; }).then((blob) => {
       const url = URL.createObjectURL(blob);
       kept.set(fileId, { url, bytes: blob.size, blob }); keptBytes += blob.size;
       trim(fileId);
@@ -292,6 +295,54 @@ export function holdFileUrl(fileId: string): () => void {
 export function useFileUrl(fileId: string | null | undefined): string | null {
   useEffect(() => (fileId ? holdFileUrl(fileId) : undefined), [fileId]);
   return fileId ? fileUrl(fileId).value : null;
+}
+
+/** Pictures whose load failed: the signal their avatars read, and when it was tried last. */
+const missing = new Map<string, { target: Signal<string | null>; at: number }>();
+/** A drawn picture that failed is asked for again after this long (and at once when the connection opens). */
+const PICTURE_AGAIN_MS = 30_000;
+let watching = false;
+
+const readPicture = async (fileId: string, max: number, progress: (ratio: number) => void): Promise<Blob> =>
+  (await keptPicture(fileId)) ?? readBlob(fileId, max, progress);
+
+/** A profile picture's or logo's bytes: from this device, else from the PC and then kept here. */
+export async function pictureBlob(fileId: string): Promise<Blob> {
+  await load(fileId, PREVIEW_MAX, readPicture);
+  const blob = kept.get(fileId)?.blob ?? await readPicture(fileId, PREVIEW_MAX, () => undefined);
+  void keepPicture(fileId, blob);
+  return blob;
+}
+
+function loadPicture(fileId: string, target: Signal<string | null>): void {
+  missing.delete(fileId);
+  urls.set(fileId, target);
+  pictureBlob(fileId).then(() => load(fileId, PREVIEW_MAX, readPicture)).then((url) => { target.value = url; }, () => {
+    missing.set(fileId, { target, at: Date.now() });
+    if (watching) return;
+    watching = true;
+    rpc.onOpen(() => { for (const [id, entry] of [...missing]) if (holders.has(id)) loadPicture(id, entry.target); });
+  });
+}
+
+/** Object URL of a profile picture or logo: null until it is here. */
+export function pictureUrl(fileId: string): Signal<string | null> {
+  const failed = missing.get(fileId);
+  if (failed) {
+    if (Date.now() - failed.at > PICTURE_AGAIN_MS) loadPicture(fileId, failed.target);
+    return failed.target;
+  }
+  const entry = urls.get(fileId);
+  if (entry) { touch(fileId); return entry; }
+  const target = signal<string | null>(null);
+  loadPicture(fileId, target);
+  return target;
+}
+
+/** A component's picture URL (useFileUrl for profile pictures and logos). */
+export function usePictureUrl(fileId: string | null | undefined): string | null {
+  useEffect(() => (fileId ? holdFileUrl(fileId) : undefined), [fileId]);
+  return fileId ? pictureUrl(fileId).value : null;
 }
 
 /** B-084: the same object URL, awaited – a first tap on a file whose preview has not loaded yet. Throws when unavailable. `max`: a load the person asked for. */

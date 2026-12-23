@@ -126,7 +126,7 @@ public final class UseLinkThreadTest {
         }
     }
 
-    private static void wiring(String link) {
+    private static void wiring(String link) throws Exception {
         check(!link.contains("onChange(this::attach)")); // the main thread's change never writes to the network itself
         // main 4bd9f24a in the P8 shape: a step is received in order, 'done' refuses its run's waiting steps before the
         // bubble's end, and admission takes the ticket before the service begins the step.
@@ -144,7 +144,9 @@ public final class UseLinkThreadTest {
         check(link.contains("private final Runnable onService = this::changed;") && link.contains("UseService.onChange(onService)"));
         // 16.11.2026: the old company's link stops on its own thread, maybe after the next one started – it drops only its own listener.
         check(link.contains("UseService.dropChange(onService)") && !link.contains("UseService.onChange(null)"));
-        check(link.contains("private void changed() { if (!stopped) steps.post(this::attach); }"));
+        check(link.contains("private void changed() {\n        if (stopped) return;\n"
+                + "        steps.post(this::attach);\n    }"));
+        switches();
         check(link.contains("link.onLinked(() -> steps.post(this::attach));")); // every link to a device attaches there, on the step thread
         check(!link.contains(" attach();") && !link.contains("{attach();")); // no direct attach() left anywhere
         // identity-sync P8: no second socket – the app's calls and the device's phoneUse.request go over the page's link
@@ -155,6 +157,39 @@ public final class UseLinkThreadTest {
         check(link.contains("\"The person has not yet agreed to the phone-use disclosure in the app.\" : \"Phone use is off on this phone.\""));
         check(link.contains("\"This app build carries no phone use. Autark is fetching its phone-use build by itself now \""));
         check(link.contains("\"This app build (from Google Play) carries no phone use and cannot add it by itself.\""));
+    }
+
+    /** 23.12.2026 (2.1.145): the phone's switches end what agents of every company left running, also with no company linked. Only a
+     *  company's own "Turn off" is about that company alone. */
+    private static void switches() throws Exception {
+        String here = source("app/src/main/java/com/teydralab/autark/android/AgentsHere.java");
+        String set = part(here, "static void setScreen(", "\n    }"), end = part(here, "private static void end(Context context)", "\n    }");
+        check(set.indexOf(".commit();") > 0 && set.indexOf(".commit();") < set.indexOf("FullAccess.stopped();")); // refused first, then ended
+        check(end.contains("FullAccess.stopped();"));
+        for (String off : new String[] {"static void set(Activity", "public static void heard("}) {
+            String body = part(here, off, "\n    }");
+            check(body.indexOf(".commit();") > 0 && body.lastIndexOf(".commit();") < body.indexOf("end("));
+        }
+        String gone = part(source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java"), "public boolean onUnbind(", "\n    }");
+        check(gone.indexOf("current = null;") > 0 && gone.indexOf("current = null;") < gone.indexOf("FullAccess.stopped();"));
+        String full = source("app/src/site/java/com/teydralab/autark/android/shell/FullAccess.java");
+        String all = part(full, "public static void stopped()", "\n    }"), one = part(full, "public static void off(", "\n    }");
+        check(all.contains("for (ShellStream one : OPEN.values()) one.close();") && all.contains("leftovers(null);"));
+        check(one.contains("leftovers(device);") && !one.contains("stopped(") && !one.contains("leftovers(null)"));
+        // Switched off while no helper is there (the first seconds of the app's process): made up for when it comes, by what is allowed
+        // then. Not by whether the service is up, which it never is at a start: an update would end work the person wants.
+        String door = part(source("app/src/site/java/com/teydralab/autark/android/shell/ShellDoor.java"), "public Bundle call(", "\n    }");
+        check(door.indexOf("helper = came;") > 0 && door.indexOf("helper = came;") < door.indexOf("FullAccess.returned(context);"));
+        check(part(full, "static void returned(", "\n    }").contains("WORK.execute(() -> { try { ShellDoor.keep(allowed(context)); }")); // the door's thread does not wait
+        String allowed = part(full, "private static List<String> allowed(", "\n    }");
+        check(allowed.contains("phoneUse(context) && UseConsent.agreed(context) && AgentsHere.screen(context) ? ShellState.all(context) : Collections.emptyList();"));
+        check(!allowed.contains("UseService.current()") && !part(full, "private static boolean phoneUse(", "\n    }").contains("current()"));
+    }
+
+    private static String part(String text, String from, String to) {
+        int at = text.indexOf(from);
+        check(at >= 0);
+        return text.substring(at, text.indexOf(to, at));
     }
 
     private static void restricted() {

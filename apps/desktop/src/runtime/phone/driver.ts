@@ -6,6 +6,7 @@
 import type { NearbyPhone } from '../../shared/model/phone.ts';
 import type { PhoneSayAnswer } from '../../shared/api/methods-phone.ts';
 import type { PhoneDevice, PhoneNode } from './uiautomator.ts';
+import type { PromptInput } from './prompt-input.ts';
 import type { RawRecording } from '../secrets/input-sequence.ts';
 
 /** What phone.open opens: a link, a package, or the name under an app's icon (`app`, through the Autark app). `screen: 'main'`: in front of
@@ -106,6 +107,20 @@ export interface PhoneSecondScreen {
   onSecond?(serial: string | undefined, step?: PhoneStepOptions): Promise<boolean>;
 }
 
+/** Who gets into Android's own unlock prompt over an app (prompt-over-adb.ts): the Autark app (`hidden`: this Android may keep it out all
+ *  the same), the phone's ADB link with the prompt as it shows there, or nobody and `why`. */
+export type PromptLook = { by: 'app'; hidden: boolean } | { by: 'adb'; width: number; height: number; nodes: PhoneNode[] } | { by: 'nobody'; why: string };
+/** What the app itself sees of the prompt: its field; its sheet without one, so Android keeps it out; or neither (a fingerprint's). */
+export type PromptSeen = 'field' | 'sheet' | 'nothing';
+/** One entry of a recording into that prompt. */
+export interface PromptEntry {
+  look(seen: PromptSeen): Promise<PromptLook>;
+  /** Enters it once on the screen a look showed. */
+  enter(input: PromptInput, screen: { width: number; height: number }): Promise<void>;
+  close(): void;
+}
+export interface PhonePromptLink { overPrompt?(serial: string, step?: PhoneStepOptions): PromptEntry }
+
 export interface PhoneStroke { t: number; d: number; points: Array<{ x: number; y: number }> }
 /** What the phone compares right before a replayed gesture: the size it was planned for. The package in front, the lock and
  *  the rotation only when named (a PC before 22.12.2026 names them). */
@@ -115,6 +130,7 @@ export interface PhoneExpect { pkg?: string; locked?: boolean; width: number; he
 export interface PhoneWireless {
   pair(address: string, code: string): Promise<{ address: string; name?: string }>;
   connect(address: string): Promise<{ address: string; already: boolean }>;
-  disconnect(serial: string): Promise<{ serial: string; was: boolean }>;
+  /** `own`: it was the ADB through the phone's own app. */
+  disconnect(serial: string): Promise<{ serial: string; was: boolean; own?: true }>;
   discover(): Promise<NearbyPhone[]>;
 }

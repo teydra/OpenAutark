@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
+import com.teydralab.autark.android.pair.DeviceMark;
 import com.teydralab.autark.android.pair.PairScreens;
 import com.teydralab.autark.android.relay.OnThisPhone;
 import com.teydralab.autark.android.relay.PhoneConnection;
@@ -87,7 +88,7 @@ final class OwnStart {
         SharedPreferences kept = PhonePc.prefs(mine.app);
         if (kept.getBoolean(PhonePc.REMOVING, false) || (kept.contains(PhonePc.COMPANY) && !own(kept))) { fail(mine, OwnWords.REMOVING); return; }
         String seed = kept.getString(SEED, null);
-        OwnCompany asked = new OwnCompany(seed, seed == null ? null : kept.getString(PhonePc.PHONE, null), (Build.MANUFACTURER + " " + Build.MODEL).trim());
+        OwnCompany asked = new OwnCompany(seed, seed == null ? null : kept.getString(PhonePc.PHONE, null), (Build.MANUFACTURER + " " + Build.MODEL).trim(), DeviceMark.of(mine.app));
         kept.edit().putBoolean(OWN, true).putBoolean(PhonePc.ON, true).putString(SEED, asked.seed).putString(PhonePc.PHONE, asked.device).commit();
         mine.asked = asked;
         mine.started = true;

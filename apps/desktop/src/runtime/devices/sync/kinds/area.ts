@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import type { RuntimeServices } from '../../../contracts.ts';
 import { writeAtomic } from '../../../root/text-doc.ts';
 import { KvRepo } from '../../../store/kv.ts';
-import { seatAt } from '../employee.ts';
 import { hashOf } from '../feed.ts';
+import { seatAt } from '../seat.ts';
 import type { Kind, Peer, State, Wire } from './kind.ts';
 
 export const personal = (k: string, row: State) => k === 'calendar_events'
@@ -24,8 +24,9 @@ export function areaOut(s: RuntimeServices, wire: Wire, self: Peer, to: Peer): W
   const kv = new KvRepo(s.db);
   const key = k + '/' + id;
   if (row && (!personal(k, row) || kv.has('sync.origin', key))) return wire;
+  if (row && !seatAt(s.db, s.clock.now())) return wire; // a company of their own: it stays home, also one that went before
   if (!kv.has('sync.area', key)) {
-    if (!row || !seatAt(s.db, to.id, s.clock.now())) return wire;
+    if (!row) return wire;
     kv.insert('sync.area', key, true, s.clock.now()); // a later removal has no owner column
   }
   return { ...wire, k: 'area', id: hashOf(self.user.ref) + '/' + key };

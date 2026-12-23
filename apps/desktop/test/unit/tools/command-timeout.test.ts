@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
-import { DEFAULT_COMMAND_SECONDS, MAX_COMMAND_SECONDS, runCommand } from '../../../src/runtime/tools/builtin/command.ts';
+import { DEFAULT_BACKGROUND_SECONDS, DEFAULT_COMMAND_SECONDS, MAX_BACKGROUND_SECONDS, MAX_COMMAND_SECONDS, runCommand } from '../../../src/runtime/tools/builtin/command.ts';
 import { defaultShell, type ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
 import { PROGRAM_MARK, PhonePrograms } from '../../../src/runtime/system/phone-programs.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
@@ -30,11 +30,13 @@ const textOf = async (pending: ReturnType<typeof runCommand>) => { const result 
 
 // 16.12.2026 (research item 3: the agent could not tell what a timed-out command had done and ran it again): its output up
 // to then comes back masked as a whole, without its last STOP_CUT characters, where a value may stand cut in two.
-test('the time limit ends the command: its own timeoutSeconds, else the default, never above the most; the masked output up to then, its end cut off', async (t) => {
+test('the time limit ends the command: its own timeoutSeconds, else the default, never above the most (a background command up to a day, 6.1.5); the masked output up to then, its end cut off', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  for (const [asked, limit] of [[2, 2], [undefined, DEFAULT_COMMAND_SECONDS], [99_999, MAX_COMMAND_SECONDS]] as const) {
+  assert.deepEqual([DEFAULT_COMMAND_SECONDS, MAX_COMMAND_SECONDS, DEFAULT_BACKGROUND_SECONDS, MAX_BACKGROUND_SECONDS], [600, 3600, 3600, 86_400]);
+  for (const [asked, limit, background] of [[2, 2, false], [undefined, 600, false], [99_999, 3600, false], [2, 2, true], [undefined, 3600, true], [30_000, 30_000, true], [99_999, 86_400, true]] as const) {
     const f = fixture();
-    const pending = runCommand(f.shell, f.ctx, { command: 'slow', cwd: '.', ...(asked ? { timeoutSeconds: asked } : {}) });
+    let log = '';
+    const pending = runCommand(f.shell, f.ctx, { command: 'slow', cwd: '.', ...(asked ? { timeoutSeconds: asked } : {}), ...(background ? { log: (part: string) => { log += part; } } : {}) });
     await flush();
     f.stdout.emit('data', `step 1 done sensitive-value\n${'.'.repeat(600)}\nsensitive-v`);
     t.mock.timers.tick(limit * 1000 - 1); await flush();
@@ -44,6 +46,8 @@ test('the time limit ends the command: its own timeoutSeconds, else the default,
     assert.equal(f.commandSignal()?.aborted, true, 'the abort reaches the shell spawn, which ends the process tree');
     assert.equal(result.isError, true);
     assert.match(text, new RegExp(`time limit of ${limit} s[\\s\\S]*stays done[\\s\\S]*exit timeout\\nstep 1 done secret://s1\\n\\.+\\n… \\[stopped here: its last 512 characters left out\\]$`));
+    assert.match(text, background ? /timeoutSeconds \(up to 86400\)\.\n/ : /timeoutSeconds \(up to 3600\), or background: true \(up to 86400\)\.\n/, 'it names what a longer job takes');
+    assert.equal(log.startsWith('step 1 done secret://s1\n'), background);
     assert.equal(text.includes('sensitive'), false, 'masked as a whole, and the value cut in two at the end is gone');
   }
 });

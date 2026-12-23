@@ -26,6 +26,7 @@ import type { SecurityLookup } from './codex/native-gate.ts';
 import type { FetchFn } from './http/common.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { engineCwd } from '../system/paths.ts';
+import { gitConfigVars } from './git-signin.ts';
 import { agentEnv } from './wf-shim.ts';
 import type { ManagedPathStore } from './managed-path.ts';
 import type { ToolOutput } from '../tools/types.ts';
@@ -99,7 +100,7 @@ export function createEngineRegistry(deps: {
   // Android allows few programs at once (system/phone-programs.ts): in a phone one that nothing uses gives its place back soon.
   const idleMs = deps.onPhone ? PHONE_IDLE_MS : undefined;
   const factories: EngineFactories = {
-    codex: () => new CodexEngine({ supervisor: deps.supervisor, finder: deps.finder, cwd: processCwd, version: deps.version, onLimits: deps.onLimits, log: deps.warn, env: env(), security: deps.security, tempDir: deps.paths.temp, managed: deps.managed, noSandbox: deps.onPhone, idleMs }),
+    codex: () => new CodexEngine({ supervisor: deps.supervisor, finder: deps.finder, cwd: processCwd, version: deps.version, onLimits: deps.onLimits, log: deps.warn, env: env(), shellEnv: gitConfigVars(env()), security: deps.security, tempDir: deps.paths.temp, managed: deps.managed, noSandbox: deps.onPhone, idleMs }),
     claude: () => new ClaudeEngine({
       supervisor: deps.supervisor, finder: deps.finder, tempDir: deps.paths.temp, env: env(),
       security: deps.security, managed: deps.managed, lifecycle: deps.lifecycle, onPhone: deps.onPhone,

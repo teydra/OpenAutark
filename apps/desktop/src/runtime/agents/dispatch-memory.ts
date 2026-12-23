@@ -77,8 +77,8 @@ export const CRITICAL_RAM_BESIDE_COMMIT = 512 * MIB;
  * 72 parts of three companies on a 12 GB PC took the free RAM down to 371 MiB (22.12.2026, twelve at once each). Commit: the mark
  * and room for one heavy command – twice that day one took 2.4–3.2 GiB within seconds, with 2.8 and 3.1 GiB free.
  */
-const LOW_RAM = 2048 * MIB;
-const LOW_COMMIT = 4096 * MIB;
+export const LOW_RAM = 2048 * MIB;
+export const LOW_COMMIT = 4096 * MIB;
 
 /** While memory is critical Autark frees its own (agents/memory-relief.ts) at most this often. */
 export const RELIEF_MS = 60_000;

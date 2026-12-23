@@ -290,6 +290,9 @@ public final class PageLink {
         if (now != null) now.frame(frame);
     }
 
+    /** One frame to the page's PC that wants no answer (this phone's device mark, CompanyLink). */
+    public void tell(Map<String, Object> frame) { send(channels.used(), frame); }
+
     private void send(PeerChannel channel, Map<String, Object> frame) {
         if (channel == null) return;
         out.execute(() -> { if (!channel.isClosed()) channel.send(frame); });

@@ -6,7 +6,7 @@
 // takes whichever PC of the company answers (owner 27.11.2026: no PC picker). A PC that refused the page (the
 // page's 'refused', 16.11.2026) gives the page to the next PC of the company that has not refused in this link.
 // Also where the company list and the entrance's gate secret are kept (SharedPreferences under Companies).
-// Events go to the activity on screen (MainActivity forwards them); the connection's state shows in the page's status
+// Events go to MainActivity, which shows them on its screen and keeps what must last without one; the connection's state shows in the page's status
 // line only (the KeepAlive notice is fixed). stop() ends the sockets on a thread of its own – Android refuses network
 // writes on the main thread (16.11.2026 crash on a company switch). W (19.11.2026): wake() wakes a PC whose app is closed
 // through the connection's own meeting-server link, on a thread of its own. identity-sync P5: a re-enrolment's pairing goes
@@ -16,8 +16,10 @@ package com.teydralab.autark.android;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import com.teydralab.autark.android.pair.DeviceMark;
 import com.teydralab.autark.android.phoneuse.UseLink;
 import com.teydralab.autark.android.relay.Crypto;
+import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.NetworkWake;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import com.teydralab.autark.android.relay.UiFiles;
@@ -104,7 +106,12 @@ final class CompanyLink {
             @Override public void log(String line) { android.util.Log.i("AutarkRelay", line); } // F25 p14: why and when a link or channel ended
         };
         PhoneConnection connection = new PhoneConnection(paired, status); // a stored or seen address directly, else the tunnel
-        connection.onLinked(() -> { events.linked(); LeaveLook.look(app, events); });
+        String mark = DeviceMark.of(app);
+        connection.onLinked(() -> {
+            if (mark != null) connection.pageLink().tell(Json.map("t", "mark", "mark", mark)); // the PC knows this device again after a reinstall; an older one does not listen
+            events.linked();
+            LeaveLook.look(app, events);
+        });
         connection.onEnrolled(next -> events.enrolled(company, next));
         connection.onCompanies(events::companies);
         connection.onLeft(heard -> events.left(app, company, heard));

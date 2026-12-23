@@ -31,6 +31,11 @@ export function nextPlaceholder(labels: Iterable<string>): string {
   return `Speaker ${max + 1}`;
 }
 
+/** The rule every ask "who spoke" gives the model that hears (realtime/openai.ts, voices.ts). `alone`: who is the only person in the call has their name. */
+export function speakerRule(alone: boolean): string {
+  return `I use a person's name only when I know it is theirs: they said it, ${alone ? 'someone addressed them by it, or they are the only person in the call' : 'or someone addressed them by it'}. Otherwise the voice is "Speaker 1", "Speaker 2" … – a new number only for a voice not heard before.`;
+}
+
 /** One call line as far as its speaker goes. */
 export interface SpeakerLine {
   id: string;

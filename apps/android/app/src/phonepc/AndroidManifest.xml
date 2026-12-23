@@ -1,19 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Build type phonepc (docs/PHONE_RUNTIME.md): the website's app plus the emulator tests' way into it. Owns: the service that runs
      shell lines in the phone's Linux (its permission comes with src/site) and the receiver that does what a test cannot tap.
-     Until the app's own receiver for a restart and an update is there (LinkReturn, pull request 980), that one hears both here: its
-     intent-filter and the case in TestPhoneReceiver go when LinkReturn calls PhonePc.back.
      Never: exports one of them. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <service android:name="com.teydralab.autark.android.phonepc.TestShellService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Runs the emulator test's shell lines in the phone's Linux" />
         </service>
-        <receiver android:name="com.teydralab.autark.android.TestPhoneReceiver" android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-            </intent-filter>
-        </receiver>
+        <receiver android:name="com.teydralab.autark.android.TestPhoneReceiver" android:exported="false" />
     </application>
 </manifest>

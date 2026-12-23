@@ -2,7 +2,7 @@
 // runtime on the phone itself, and no PC ever held the company. Three things a PC's first run does by hand happen here:
 // - The company exists before its first-run cards are through. Its key is made once the company is set up (devices/connect.ts
 //   isSetUp), and without the key no phone can be linked – but the cards are read on that phone. So the mark is set at the
-//   start and the cards stand at "AI", as after "Set up team again".
+//   start and the cards stand at "AI", as after "Set up team again". The meeting a company starts with is made there too.
 // - The phone whose app runs this is the owner's: it is linked with no code and no Accept, because its line comes over the
 //   runtime's own stdin, which only that app holds (attended.ts).
 // - Only this phone can dial the listener, so the app has to hear its port, at the start and whenever it changes.
@@ -16,6 +16,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { companyOwnership } from '../../host/company-ownership.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { createCompanyRoom } from '../chat/company-room.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { markSetUp } from '../devices/connect.ts';
 import { b64url, fromB64url } from '../devices/keys.ts';
@@ -60,7 +61,7 @@ export function checkOwnFolder(dataDir: string): void {
 }
 
 export interface OwnStart {
-  s: Pick<RuntimeServices, 'settings' | 'db' | 'clock'>;
+  s: Pick<RuntimeServices, 'settings' | 'db' | 'clock' | 'chats'>;
   remote: Pick<RemoteService, 'ids' | 'keyReady'>;
   waitMs?: number;
 }
@@ -73,6 +74,7 @@ export async function startOwn({ s, remote, waitMs = KEY_WAIT_MS }: OwnStart): P
   const making = kv.get<Stage>(OWN.ns, OWN.key) !== 'made';
   if (making) {
     mark('making');
+    createCompanyRoom(s); // here, because the end of the first run makes it only for a company without this mark; not twice
     markSetUp(s);
     // Awake only while agents work: "awake all day on mains" is a PC's default (cli.ts). Once only, so a person's later choice
     // stands. This change is also what the company hears (settings.updated) and makes its key at.
@@ -123,8 +125,7 @@ export async function linkOwnPhone(remote: Pick<RemoteService, 'linkPhone'>, val
   const phone = parseOwnPhone(value);
   if (!phone) return { grant: null, why: 'The app named no valid phone.' };
   try {
-    // PR #978 also says more in the fourth argument: once it is on main, `mark: phone.mark` goes in here.
-    const grant: object | undefined = await remote.linkPhone(phone.info, undefined, undefined, { here: true });
+    const grant: object | undefined = await remote.linkPhone(phone.info, undefined, undefined, { here: true, ...(phone.mark ? { mark: phone.mark } : {}) });
     return grant ? { grant } : { grant: null, why: NO_LINK };
   } catch (error) {
     // Only a refusal's own sentence goes out. Any other error may quote what it was working on, and that is the grant.

@@ -83,22 +83,26 @@ const keyList = (value: unknown): string[] | undefined =>
   Array.isArray(value) && value.length <= KEYS_MAX && value.every((key) => typeof key === 'string' && key.length > 0 && key.length <= 100) ? value as string[] : undefined;
 
 /**
- * The linked PC `record` as the account's: this company's own person's PC – listed, not removed or revoked – accepted
- * for the account (a scope kept here), with a person that has a name. Else undefined.
+ * The linked PC `record` as the devices list has it: this company's own person's PC, listed, not removed or revoked. The
+ * list alone proves nothing (a member's PC can add an entry to it): what goes beyond this company also needs a word kept
+ * here – the Accept (covered) or the person's own (plan-offers.ts).
  */
-export function covered(here: Here, record: Linked): { pub: string; except: string[]; person: string } | undefined {
-  const { numbers } = here;
+export function listedAsOwn({ numbers }: Pick<Here, 'numbers'>, record: Linked): { pub: string; person: string } | undefined {
   const user = numbers?.self()?.user;
   const pub = record?.publicKey;
   if (!numbers || !user || !pub || record.kind !== 'pc' || record.revokedAt !== undefined || record.status === 'revoked') return undefined;
   const listed = numbers.deviceByKey(pub);
   const owner = numbers.user(user);
   if (!listed || listed.removedAt !== undefined || listed.user !== user || listed.kind !== 'pc' || !owner || owner.status === 'removed') return undefined;
-  const except = pcScopeOf(here.db, pub);
-  const person = owner.name.trim();
-  return except && person ? { pub, except, person } : undefined;
+  return { pub, person: owner.name.trim() };
 }
 
+/** That PC as the account's: accepted for the account (a scope kept here), with a person that has a name. Else undefined. */
+export function covered(here: Here, record: Linked): { pub: string; except: string[]; person: string } | undefined {
+  const own = listedAsOwn(here, record);
+  const except = own && pcScopeOf(here.db, own.pub);
+  return own?.person && except ? { ...own, except } : undefined;
+}
 /** An Accept for a PC chose these siblings: they run (in the background), so the PC's first ask is offered them. */
 export async function wakeSiblings(app: App, folders: string[], open: (id: string | null) => Promise<unknown>, runs = companyRuns): Promise<void> {
   const mine = siblings(app);

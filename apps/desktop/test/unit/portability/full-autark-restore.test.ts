@@ -20,6 +20,27 @@ function database(file: string, signed?: string): DatabaseSync {
 }
 const signedIn = (db: DatabaseSync) => db.prepare("SELECT value FROM kv WHERE ns = 'full_autark'").all().map((row) => row.value);
 
+const words = (db: DatabaseSync) => db.prepare("SELECT value FROM kv WHERE ns LIKE 'plan-pc%' ORDER BY ns").all().map((row) => row.value);
+const say = (db: DatabaseSync, value: string) => { for (const ns of ['plan-pc', 'plan-pc.asked', 'plan-pc.heard']) db.prepare('INSERT INTO kv VALUES (?, ?, ?, 1)').run(ns, 'key-desk', value); };
+
+test('the word for another PC\'s plans stays with the PC it was said at: gone from an import, this PC\'s own after a restore', () => {
+  const temp = tempDir('wf-plan-word-');
+  const restored = database(':memory:');
+  const imported = database(':memory:');
+  try {
+    say(imported, 'backup');
+    forgetBound(imported);
+    assert.deepEqual(words(imported), []);
+    const file = path.join(temp.dir, 'here.db');
+    const here = database(file);
+    say(here, 'here');
+    here.close();
+    say(restored, 'backup');
+    carryOver(restored, file);
+    assert.deepEqual(words(restored), ['here', 'here', 'here']);
+  } finally { restored.close(); imported.close(); temp.cleanup(); }
+});
+
 test('an imported company starts without the signature', () => {
   const db = database(':memory:', 'backup');
   try { forgetBound(db); assert.deepEqual(signedIn(db), []); } finally { db.close(); }

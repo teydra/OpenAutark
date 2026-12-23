@@ -105,6 +105,9 @@ public final class PhoneConnection {
     public static final class Pairing {
         public final List<Paired> companies = new java.util.ArrayList<>();
         public int missed;
+        /** What this phone says about itself (AboutPhone): the companies it holds or was told to forget (null: not known) and its device mark. */
+        public volatile List<String> have;
+        public volatile String mark;
         /** Runs on the pairing's thread when the code is a Company ID: the person picks the account that joins, then choose(). Null: no account is named. */
         public Runnable whoJoins;
         private final java.util.concurrent.CompletableFuture<String> account = new java.util.concurrent.CompletableFuture<>();

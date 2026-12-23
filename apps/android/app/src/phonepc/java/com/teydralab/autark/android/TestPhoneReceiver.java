@@ -29,7 +29,6 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
 
     @Override public void onReceive(Context context, Intent intent) {
         Context app = context.getApplicationContext();
-        if (intent.getAction() != null) { PhonePc.back(app); return; } // stands in for LinkReturn (AndroidManifest beside this)
         SharedPreferences pairing = app.getSharedPreferences("pairing", Context.MODE_PRIVATE);
         Companies companies = CompanyLink.companies(app, pairing);
         String code = intent.getStringExtra("code"), relay = intent.getStringExtra("relay"), no = String.valueOf(intent.getIntExtra("no", 0));

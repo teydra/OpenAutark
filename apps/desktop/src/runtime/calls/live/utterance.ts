@@ -31,10 +31,10 @@ export function utteranceOf(last: Message | undefined, next: Line, now: number):
 
 /**
  * Writes a call's transcript line: onto the utterance it continues, else as a new line (`send`). Returns the line written to.
- * A failing amend writes the new line – no words are lost.
+ * A failing amend writes the new line – no words are lost. `apart`: always a new line (another voice at the same microphone).
  */
-export function writeHeard(s: Pick<RuntimeServices, 'chats' | 'clock'>, conversationId: string, row: Line & { body: string }, send: () => Message): Message {
-  const amend = s.chats.amendCallLine?.bind(s.chats);
+export function writeHeard(s: Pick<RuntimeServices, 'chats' | 'clock'>, conversationId: string, row: Line & { body: string }, send: () => Message, apart = false): Message {
+  const amend = apart ? undefined : s.chats.amendCallLine?.bind(s.chats);
   const last = amend ? quiet(() => s.chats.messages(conversationId, { limit: 1 }).at(-1), undefined) : undefined;
   const now = quiet(() => s.clock.now(), Date.now());
   // "leiser" / "lauter" stands alone: a command, not a word of the sentence before.

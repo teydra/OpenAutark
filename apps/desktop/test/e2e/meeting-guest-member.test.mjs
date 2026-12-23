@@ -1,5 +1,5 @@
 // A guest and a member who is not the host: two linked companies' PCs on this machine (Kim's and Momo's), both windows in the
-// company room's meeting, a guest from a browser through Kim's link. Momo's window has no guest link of its own; it and the
+// same meeting, a guest from a browser through Kim's link. Momo's window has no guest link of its own; it and the
 // guest must hear and see each other all the same, and the live chat reaches both.
 // One thing is the test's own: the app takes calls.peers and calls.signal only from its desktop window (rpc/call-signal.ts),
 // never from a browser page, so the test answers these two for both pages and carries the signals between them. The way of
@@ -11,7 +11,6 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { ownPageUrl, startRuntime } from './lib/runtime-client.mjs';
 import { DEFAULT_RELAY } from '../../src/shared/model/relay.ts';
-import { DEFAULT_ROOM_ID } from '../../src/runtime/chat/default-room.ts';
 import { startRelay } from '../unit/rendezvous/rig.ts';
 import { bridge, channel, guestBrowser, hearsAndSees, openGuest, until, watchPeers } from './lib/guest-rig.mjs';
 
@@ -32,9 +31,9 @@ test('a guest and a second member hear, see and read each other', { timeout: 300
   await kim.client.call('remote.decide', { id: ask.id, accept: true });
   await until('Momo is online', () => kim.client.call('devices.list').then((list) => list.find((device) => device.id === deviceId)?.status), (status) => status === 'online', 45_000);
   await until('Momo has the company', () => momo.client.call('settings.get').then((settings) => settings.profile.company), (name) => name === 'Dojo', 45_000);
-  // a room's people see its call: Kim takes Momo into the company room, as Members does
+  // a room's people see its call: Kim makes a meeting with Momo in it
   const person = (await kim.client.call('people.list')).find((one) => one.name === 'Momo');
-  await kim.client.call('chats.members', { id: DEFAULT_ROOM_ID, add: [person.id] });
+  const meeting = await kim.client.call('chats.create', { title: 'Company room', agentIds: [], room: true, people: [person.id] });
 
   const relay = await startRelay();
   const browser = await guestBrowser();
@@ -95,7 +94,7 @@ test('a guest and a second member hear, see and read each other', { timeout: 300
     await host.getByRole('button', { name: 'Turn camera on' }).click();
     await until('the guest is in', () => jo.locator('.meeting-tile').count(), (count) => count >= 2);
 
-    await until('Momo\'s PC knows the running meeting', () => momo.client.call('calls.live').then(({ calls }) => calls), (calls) => calls.some((call) => call.conversationId === DEFAULT_ROOM_ID && call.state === 'running'));
+    await until('Momo\'s PC knows the running meeting', () => momo.client.call('calls.live').then(({ calls }) => calls), (calls) => calls.some((call) => call.conversationId === meeting.id && call.state === 'running'));
     const other = await member(momo);
     await other.locator('.app-frame').waitFor();
     await other.evaluate(() => { location.hash = '#/calls'; });

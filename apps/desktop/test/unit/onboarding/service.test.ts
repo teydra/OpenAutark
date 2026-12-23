@@ -1,7 +1,7 @@
 // First run, runtime side (runtime/onboarding/service.ts, brief.ts): start() ends the layer – step 'done'
 // and completed, the Manager's first chat (made when there is none) and there F07's start line in the person's voice and
 // B-090's Manager's first message below it (the shipped resources/prompts/onboarding.md, or the fallback), which wake
-// nobody – the person's answer is the first turn; reset() opens the layer again at 'ai'. The lines' own cases:
+// nobody – the person's answer is the first turn; reset() opens the layer again at 'ai'; the company's first meeting comes once (2.1.157). The lines' own cases:
 // start-line.test.ts.
 
 import { test } from 'node:test';
@@ -12,6 +12,9 @@ import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { COMPANY_ROOM_ID } from '../../../src/runtime/chat/company-room.ts';
+import { isSetUp } from '../../../src/runtime/devices/connect.ts';
+import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 const RESOURCES = path.resolve(import.meta.dirname, '../../../resources');
@@ -89,4 +92,32 @@ test('reset(): the layer is open again at the first card; start() closes it agai
   assert.deepEqual(h.settings.get().onboarding, { completed: false, step: 'ai' });
   onboarding.start();
   assert.deepEqual(h.settings.get().onboarding, { completed: true, step: 'done' });
+});
+
+test('start() makes the meeting a company starts with, once: "Set up team again" makes no second one and brings no deleted one back', () => {
+  const h = setup();
+  new Feed(h.db, () => h.clock.now()).watch();
+  const onboarding = h.make();
+  h.org.add(agent('ag_boss', 'Manager', { mode: 'manager', createdAt: 1 }));
+  const rooms = () => h.db.all<{ id: string }>("SELECT id FROM conversations WHERE json_extract(settings, '$.room') = 1").map((row) => row.id);
+  onboarding.start();
+  assert.deepEqual(rooms(), [COMPANY_ROOM_ID]);
+  onboarding.reset();
+  onboarding.start();
+  assert.deepEqual(rooms(), [COMPANY_ROOM_ID], 'the same one');
+  h.chats.remove(COMPANY_ROOM_ID);
+  onboarding.reset();
+  onboarding.start();
+  assert.deepEqual(rooms(), [], 'deleted for good');
+});
+
+test('a company set up before 2.1.157 without that meeting gets none from "Set up team again"', () => {
+  const h = setup();
+  const onboarding = h.make();
+  h.org.add(agent('ag_boss', 'Manager', { mode: 'manager', createdAt: 1 }));
+  h.settings.update({ onboarding: { completed: true, step: 'done' } });
+  assert.equal(isSetUp(h.services), true, 'the mark a running company has');
+  onboarding.reset();
+  onboarding.start();
+  assert.equal(h.chats.get(COMPANY_ROOM_ID), undefined);
 });

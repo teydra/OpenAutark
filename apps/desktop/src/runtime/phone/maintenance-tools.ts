@@ -43,7 +43,7 @@ export function maintenanceTools(driver: MaintenancePhone, list?: (ctx: ToolCont
     defineTool<Args<'install'>>({
       ...adb, name: 'phone.install',
       needs: { gate: 'phone', more: (args) => typeof args.apk === 'string' ? [{ capability: 'read', path: args.apk }] : [] },
-      description: 'Installs one APK from the workspace onto a phone and reports its package and version. It works over ADB (not yet over the Autark app). It needs the Android SDK Build-Tools on the PC.',
+      description: 'Installs one APK from the workspace onto a phone and reports its package and version. It works over ADB, also through the Autark app with Full access on. It needs the Android SDK Build-Tools on the PC.',
       inputSchema: schema({ apk: string(1024, "The APK's path inside the workspace on the PC the phone hangs on.") }, ['apk']),
       describe: (args, ctx) => phone('Install APK ' + label(args.apk) + ' on ' + (label(args.serial) || 'the ADB phone'), ctx, false),
       async run({ serial, apk }, ctx) {
@@ -55,7 +55,7 @@ export function maintenanceTools(driver: MaintenancePhone, list?: (ctx: ToolCont
     }),
     defineTool<Args<'setting'>>({
       ...adb, name: 'phone.setting', needs: { gate: 'phone', job: (args) => (args.action === 'get' && args.value === undefined ? 'look' : undefined) },
-      description: 'Reads or writes one system, secure or global Android setting on a phone. It works over ADB (not yet over the Autark app).',
+      description: 'Reads or writes one system, secure or global Android setting on a phone. It works over ADB, also through the Autark app with Full access on.',
       hideArgs: ['value'],
       inputSchema: schema({ action: enumOf('get', 'put'), namespace: enumOf(...SETTING_SPACES), key: string(128), value: string(2048, 'For put.') }, ['action', 'namespace', 'key']),
       describe: (args, ctx) => phone((args.action === 'get' ? 'Read ' : 'Change ') + label(args.namespace) + ' Android setting ' + label(args.key) + ' on ' + (label(args.serial) || 'the ADB phone'), ctx, args.action === 'get'),
@@ -63,7 +63,7 @@ export function maintenanceTools(driver: MaintenancePhone, list?: (ctx: ToolCont
     }),
     defineTool<Args<'apps'>>({
       ...adb, name: 'phone.apps', needs: { gate: 'phone', job: (args) => (args.action === 'list' ? 'look' : undefined) }, // uninstall, clear …: their own ask
-      description: 'Lists the apps on a phone, or enables, disables, stops, uninstalls or clears one package. It works on Android packages over ADB (not yet over the Autark app); stopping is a force-stop. Uninstall and clear cannot be undone, so I check the phone (its model shows in phone.status) and the exact package name first.',
+      description: 'Lists the apps on a phone, or enables, disables, stops, uninstalls or clears one package. It works on Android packages over ADB, also through the Autark app with Full access on; stopping is a force-stop. Uninstall and clear cannot be undone, so I check the phone (its model shows in phone.status) and the exact package name first.',
       inputSchema: schema({ action: enumOf(...APP_ACTIONS), package: string(255, 'The package; not needed for list.'), filter: string(255, 'For list: words of the package name, in any case.'), thirdParty: { type: 'boolean', description: 'For list: true leaves the system apps out.' } }, ['action']),
       describe: (args, ctx) => phone('Android apps: ' + label(args.action) + ' ' + label(args.package) + ' on ' + (label(args.serial) || 'the ADB phone'), ctx, ['list', 'enable', 'disable'].includes(args.action)),
       run: ({ serial, ...args }, ctx) => run(serial, { kind: 'apps', ...args }, ctx),

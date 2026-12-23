@@ -108,11 +108,11 @@ test('session.info: a CEO gets exactly the CEO methods more than a member – ne
   assert.deepEqual(info.allowedMethods.filter((method) => !member.allowedMethods.includes(method)).sort(), CEO_ONLY);
   await assert.rejects(ben.client.call('people.save', { name: 'Eve' }), /not allowed/, 'a member stays as today');
   await assert.rejects(ben.client.call('agents.create', { name: 'Eve' }), /not allowed/);
-  // The whole table: a CEO's scope reaches person variants only – no plan accounts, keys, secrets, Settings or devices.
+  // The whole table: a CEO's scope reaches person variants only – no plan accounts, keys, secrets, Settings or changes to devices.
   const table = createHandlerTable();
   const ceoScope: PersonScope = { kind: 'person', personId: 'per_aaaaaaaa', deviceId: 'd', tokenId: 't', secure: true, role: 'ceo' };
   for (const method of ['accounts.list', 'accounts.add', 'accounts.login', 'secrets.list', 'secrets.save', 'secrets.export', 'secrets.capture',
-    'settings.get', 'settings.update', 'remote.state', 'remote.decide', 'devices.list', 'pwa.state', 'models.setPolicy', 'feedback.inboxList']) {
+    'settings.get', 'settings.update', 'remote.state', 'remote.decide', 'devices.rename', 'pwa.state', 'models.setPolicy', 'feedback.inboxList']) {
     const entry = table.get(method);
     if (!entry) continue; // a method this build does not have
     if (method === 'settings.get') { assert.ok(allowedScope(entry.rule, ceoScope), 'settings.get answers defaults with their name (personSettings)'); continue; }

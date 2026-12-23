@@ -127,7 +127,7 @@ export interface ChatService {
   /** Persists a message (human or agent), updates seq/preview/unread, emits events, triggers delivery. */
   /** `runId` (B-047 D4): the agent run that posts it (a <chat> block, agents/chat-out.ts). `silent`: no unread or notification – mentioned agents are still reached. */
   /** `deliver: false` (runtime only, F07's start line): stored and shown, delivered to nobody – no wake, no notification. */
-  /** `readOn` (runtime only): the devices row id a person writes on – their line moves their read cursor, and the receipts say where (context/read-receipts.ts). */
+  /** `readOn` (runtime only): the devices row id a person writes on – their line moves their read cursor, the receipts say where (context/read-receipts.ts), and the line keeps that device's key (meta.device). */
   send(input: SendMessageInput & { authorId: string; authorKind?: Message['authorKind']; meta?: MessageMeta; kind?: Message['kind']; taskId?: string; silent?: boolean; runId?: string; deliver?: false; readOn?: string }, evidence?: RunInitiatorEvidence): Message;
   /** Quiet status line ("Mara → Opus 5.5 · high – …"). `runId`: the run it belongs to; `fromRun`: meta.fromRun of a line the runtime writes during a run. */
   status(conversationId: string, line: StatusLine, options?: { authorId?: string; taskId?: string; runId?: string; fromRun?: string }): Message;
@@ -144,8 +144,8 @@ export interface ChatService {
   edit(messageId: string, body: string, by: string): Message;
   /** 7-1.4: a call's transcript line grows in place as the same utterance (no edit mark, no notice). */
   amendCallLine?(messageId: string, body: string): Message;
-  /** Owner 20.12.2026: who spoke a call's transcript line (meta.call.speaker; calls/live/speakers.ts) – no edit mark, no notice. */
-  setCallSpeaker?(messageId: string, speaker: string): Message;
+  /** Owner 20.12.2026: who spoke a call's transcript line, and when if known (meta.call.speaker, said; calls/live/speakers.ts) – no edit mark, no notice. */
+  setCallSpeaker?(messageId: string, speaker: string, said?: { from: number; to: number }): Message;
   removeMessage(messageId: string, by: string): void;
   /** B-050 K4: an important message past the important brake becomes normal (stored; no seq move) – chat/delivery.ts. */
   demote?(messageId: string): void;
@@ -186,6 +186,8 @@ export interface TaskService {
   give(id: string, to: string, by: string, input?: { note?: string; effort?: Effort; fact?: string }): Promise<TaskView>;
   /** Ends it: done with what came out, or dropped with why; the one verification step runs on a done one with doneWhen. */
   finish(id: string, input: FinishInput, by: string): TaskView;
+  /** Another result for a finished one, by the agent who ended it; whether it may: tasks/result-again.ts resultStands. */
+  newResult(id: string, input: { summary?: string; evidence?: FinishInput['evidence']; alsoHandled?: string[] }, by: string): TaskView;
   remove(id: string, by: string): void;
   /** A person's open to-dos and those waiting for a ring (the calm "For you" list); `personId`: a colleague's instead of the owner's. */
   todos(limit?: number, personId?: string): TaskView[];
@@ -194,7 +196,7 @@ export interface TaskService {
   ingestBlocks(message: Message, blocks: UiBlock[], indexes?: number[]): TaskView[];
   /** The person answered a widget/to-do: store, post their line, wake the author; {declined: true, reason?} with
    *  `decline` (todos.decline) drops it instead (tasks/decline.ts). A mini-app's data never declines. */
-  answer(input: { taskId?: string; messageId?: string; blockIndex?: number; answer: unknown; by: string; clientId?: string; decline?: boolean }): TaskView | undefined;
+  answer(input: { taskId?: string; messageId?: string; blockIndex?: number; answer: unknown; by: string; clientId?: string; decline?: boolean; /** The devices row a person answers on (chat send's readOn). */ readOn?: string }): TaskView | undefined;
   /** A to-do waits until `until` and rings again (no receipt, nobody woken). */
   snooze(ref: string | { messageId: string; blockIndex: number }, until: number): TaskView;
   /** A repeating to-do stops repeating and is done. */
@@ -224,8 +226,8 @@ export interface OwnershipService {
     outcome: 'done' | 'failed' | 'interrupted' | 'limit' | 'unavailable' | 'waiting' | 'stopped'; note?: string;
     approach?: string; reason?: WakeReason; // what woke the turn (absent: unknown – counted as automatic)
   }): void;
-  /** On startup: one pass over task owners and waits, cut-off turns woken; returns how many tasks go on. */
-  recover(input?: { interruptedRuns?: readonly string[] }): number;
+  /** On startup: one pass over task owners and waits, cut-off turns woken, a `stuck` task paused (agents/turn-wakes.ts); returns how many tasks go on. */
+  recover(input?: { interruptedRuns?: readonly string[]; stuck?: readonly { taskId: string; times: number }[] }): number;
 }
 // ------------------------------------------------------------------ the clock & wakes
 
@@ -259,6 +261,8 @@ export interface Dispatcher {
   accountsInUse?(): Record<string, number>;
   /** B-083: a note into the agent's running turn `runId` (task_52zcqqxn: a colleague ended its task – tasks/owners.ts stopRuns). */
   tell?(agentId: string, runId: string, text: string | (() => string), onLost?: () => void, onTold?: () => void): Promise<unknown>;
+  /** A person waits on the running turn `runId` (awaited-line.ts): its heavy commands never queue for memory (agents/heavy-queue.ts). */
+  awaited?(runId: string): boolean;
   /** Stops one running turn by run id (RPC runs.cancel); false when it is not running here. */
   cancelRun?(runId: string): Promise<boolean>;
   /** Hook for ToolRegistryOptions.onCall: a tool call of that run started (true) or ended – the turn's tool boundaries. */
@@ -269,10 +273,6 @@ export interface Dispatcher {
   hear?(agentId: string, conversationId: string): Promise<boolean>;
   /** D15: a call's live voice relays `text` into the agent's running turn in that chat ('next': only where it lands at the next model request); false = not steered (calls/talker.ts). */
   relay?(agentId: string, conversationId: string, text: string, mode: 'now' | 'next', options?: { pick?: boolean }): Promise<boolean>;
-  /** Calls rebuilt (§5.5): no turn of the agent starts while any hold key stands; its wakes wait. `ms`: released by itself after. */
-  hold?(agentId: string, key: string, ms?: number): void;
-  /** Lifts one hold key; the agent's due wakes run once its last key is gone. False: no such hold. */
-  release?(agentId: string, key: string): boolean;
   /** The person's emergency stop (agents/work-stop.ts): no new turn while halted. */
   setHalted?(halted: boolean): void;
   /** Aborts every running turn at once as the person's Stop; their runs and when they ended. */
@@ -343,6 +343,8 @@ export interface RuntimeServices {
   pcMemory?: import('./system/pc-memory.ts').PcMemory;
   /** On a phone only: Android's rules for an app's programs (system/phone-programs.ts). */
   phonePrograms?: import('./system/phone-programs.ts').PhonePrograms;
+  /** When a build, a test or a type check of an agent may start (compose/pc-memory.ts); absent in narrow tests: at once. */
+  heavyCommands?: import('./agents/heavy-queue.ts').HeavyQueue;
   context: ContextService;
   decisions: DecisionService;
   catalog: ModelCatalog;

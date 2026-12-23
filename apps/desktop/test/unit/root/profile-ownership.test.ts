@@ -10,7 +10,7 @@ import { Worker } from 'node:worker_threads';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
-import { personLogins } from '../../../src/runtime/accounts/cli-homes.ts';
+import { personLogins, writeNote } from '../../../src/runtime/accounts/cli-homes.ts';
 import { claimDefault, claimHome, usedByAnotherPerson } from '../../../src/runtime/accounts/home-access.ts';
 import { loginsKind } from '../../../src/runtime/devices/sync/kinds/logins.ts';
 import { droppedLoginFiles } from '../../../src/runtime/devices/sync/login-cleanup.ts';
@@ -485,6 +485,7 @@ for (const [label, harm] of [['damaged', (file: string) => writeFileSync(file, '
     const old = path.join(p.company(2).dataDir, 'accounts', 'claude', 'acc_old');
     mkdirSync(path.dirname(old), { recursive: true });
     renameSync(p.home('acc_old'), old);
+    writeNote(old, { signer: 'own' }); // no company lists it: only its mark says whose login it holds (accounts/signer.ts)
     const h = accountsOf(p, 1);
     p.start(2);
     assert.deepEqual((await h.found()).sort(), ['claude:acc_old', 'claude:default']);
@@ -573,12 +574,12 @@ type Accounts = ReturnType<typeof accountsOf>;
 /** What sync runs on in company `n`. */
 const servicesOf = (p: ReturnType<typeof pc>, n: number, h: Accounts) => {
   const quiet = () => {};
-  return { accounts: h.service, db: h.db, bus: h.bus, paths: { accounts: p.logins }, host: { app: p.company(n) }, log: { debug: quiet, info: quiet, warn: quiet, error: quiet } } as never;
+  return { accounts: h.service, db: h.db, bus: h.bus, clock: { now: () => 1 }, paths: { accounts: p.logins }, host: { app: p.company(n) }, log: { debug: quiet, info: quiet, warn: quiet, error: quiet } } as never;
 };
 /** A sign-in of account `id` arrives in company `n` from a linked PC. */
 const arrive = (p: ReturnType<typeof pc>, n: number, h: Accounts, id: string, provider: string, name: string, json: unknown, at = 1893456000000) =>
   loginsKind(servicesOf(p, n, h), { platform: 'win32', env: {}, homeDir: path.join(p.dir, 'user') })
-    .write(id, { provider, at, files: [{ name, data: Buffer.from(JSON.stringify(json)).toString('base64') }] } as never, { from: { user: { role: 'ceo' } } } as never, true);
+    .write(id, { provider, at, files: [{ name, data: Buffer.from(JSON.stringify(json)).toString('base64') }] } as never, { from: { user: { role: 'ceo' }, device: { key: 'pc-b' } } } as never, true);
 const claudeLogin = (token: string, expiresAt = 1893456000000) => ({ claudeAiOauth: { accessToken: 'a', refreshToken: token, expiresAt } });
 
 for (const [label, left] of [['missing', undefined], ['emptied', '{}'], ['another', JSON.stringify(claudeLogin('old', 1793900000000))]] as const) {

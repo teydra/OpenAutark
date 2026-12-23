@@ -7,6 +7,9 @@
 // one that passed the check records for hours or holds the screen – but not while the check's answer is out (ends; second
 // review of PR 837, finding A: a take that ended on quiet first was the person's, and a wrong reaction's words went into the
 // draft).
+// Where every pause is heard anyway (patient: SpokenTurn), that hearing holds the words as well and mostly comes first. The
+// same seconds were still heard twice, one after the other, and "Call Thomas" waited one to three seconds for it (22.12.2026).
+// So the first seconds are handed over LATE_MS later there: only somebody who talks on without a pause is checked by them.
 // Never: Android, or a take dropped for want of a hearing – nobody could hear it now, so it goes on unchecked and ends on quiet.
 package com.teydralab.autark.android.phoneuse;
 
@@ -15,12 +18,16 @@ final class WakeCheck {
     static final int CHECK_MS = 4_000;
     /** A take from the words in which nobody spoke this long ends (the words' own sound counts as speaking). */
     static final long QUIET_MS = 10_000;
+    /** A turn's take: how long after its first CHECK_MS they are handed over. "Hey Autark, call Thomas" and its pause fit in. */
+    static final int LATE_MS = 3_000;
 
     /** Gets the check's answer (words), on the worker. */
     interface Said { void answer(Boolean words); }
 
     private final short[] first = new short[SpokenAudio.samples(CHECK_MS)];
-    private int count;
+    private int count, seen;
+    private boolean handed;
+    private volatile int late;
     /** The first seconds were handed over and their answer is not said yet. */
     private volatile boolean asking;
     /** Gap b1 G2: the take began at any voice, not at the words (Hotword.always). */
@@ -29,15 +36,19 @@ final class WakeCheck {
     /** Before the take starts: its first seconds keep it only when spoken to me, and unheard ones end it. */
     void always() { always = true; }
 
+    /** Before the take starts: each of its pauses is heard on its own (LATE_MS). */
+    void patient() { late = SpokenAudio.samples(LATE_MS); }
+
     /** The microphone's thread, each block of the take: its first CHECK_MS once they are complete (once), else null. From
      *  then on the take does not end on quiet until answer returned or unasked. */
     short[] heard(short[] block, int n) {
-        if (count == first.length) return null;
+        if (handed) return null;
         int room = Math.min(n, first.length - count);
         System.arraycopy(block, 0, first, count, room);
         count += room;
-        if (count < first.length) return null;
-        asking = true;
+        seen += n;
+        if (seen < first.length + late) return null;
+        handed = asking = true;
         return first;
     }
 

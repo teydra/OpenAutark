@@ -37,12 +37,15 @@ on:
       - apps/desktop/src/runtime/engines/claude/permissions.ts
       - apps/desktop/src/runtime/engines/cli-own.ts
       - apps/desktop/src/runtime/engines/codex/approvals.ts
+      - apps/desktop/src/runtime/engines/git-signin.ts
       - apps/desktop/src/runtime/host-node.ts
       - apps/desktop/src/runtime/remote/attended.ts
       - apps/desktop/src/runtime/remote/own-company.ts
       - apps/desktop/src/runtime/remote/phone-programs.ts
+      - apps/desktop/src/runtime/rpc/handlers/github-git.ts
       - apps/desktop/src/runtime/rpc/handlers/phone-use.ts
       - apps/desktop/src/runtime/system/phone-programs.ts
+      - apps/desktop/src/runtime/wf-cli/git-credential.ts
       - apps/desktop/src/ui/lib/agents-phone.ts
       - apps/desktop/src/ui/lib/phone-pc.ts
       - apps/desktop/src/ui/settings/phone-clis.ts
@@ -86,8 +89,8 @@ jobs:
         run: |
           src=apps/android/app/src/site/java/com/teydralab/autark/android/phonepc
           mkdir -p "$RUNNER_TEMP/classes"
-          "$JAVA_HOME_17_X64/bin/javac" --release 17 -d "$RUNNER_TEMP/classes" $src/{TarGz,LinuxImage,LinuxCommand,LinuxFiles,LinuxFailure,LinuxHome,PcRun}.java apps/android/test/phonepc/*.java
-          for test in PhonePcTest PcRunTest; do "$JAVA_HOME_17_X64/bin/java" -cp "$RUNNER_TEMP/classes" "com.teydralab.autark.android.phonepc.$test"; done
+          "$JAVA_HOME_17_X64/bin/javac" --release 17 -d "$RUNNER_TEMP/classes" $src/{TarGz,LinuxImage,LinuxCommand,LinuxFiles,LinuxFailure,LinuxHome,PcRun,WorkFolders}.java apps/android/test/phonepc/*.java
+          for test in PhonePcTest PcRunTest WorkFoldersTest; do "$JAVA_HOME_17_X64/bin/java" -cp "$RUNNER_TEMP/classes" "com.teydralab.autark.android.phonepc.$test"; done
       - name: proot for both processors
         run: |
           ndk="$(sed -n 's/^NDK_VERSION=\([0-9.]*\).*/\1/p' apps/android/native/proot/build.sh)" # the one place that names it
@@ -102,7 +105,7 @@ jobs:
       - name: The headless runtime, and the app's own interface (as build.ps1 lays it)
         working-directory: apps/desktop
         run: |
-          npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli,ui && node scripts/runtime-tarball.mjs
+          npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli,wf,ui && node scripts/runtime-tarball.mjs
           ui=../android/app/build/generated/ui; mkdir -p "$ui" && cp -r app/ui "$ui/ui" && node scripts/ui-list.mjs "$ui/ui"
       # Maven Central answered 429 and the build was red without a fault of its own (22.12.2026): what was fetched once stays, and a
       # refused fetch gets a second and a third try. For this check only; no cache feeds a release (android-release.yml).
@@ -224,7 +227,7 @@ jobs:
           case "$(uname -m)" in aarch64) abi=arm64-v8a ;; *) abi=x86_64 ;; esac
           got="$RUNNER_TEMP/phonepc"; chmod +x "$got/proot/$abi"/lib*.so # an artifact keeps no permissions
           java="$(env | sed -n 's/^JAVA_HOME_17[^=]*=//p' | head -1)/bin/java" # named after the runner's processor
-          mkdir -p "$RUNNER_TEMP/assets/tools"; cp "$got/autark-runtime-linux-x64.tar.gz" "$RUNNER_TEMP/assets/autark-runtime.tgz"; cp apps/android/tools/phonepc/{turn,stand-in,dialects,plans,limit,clis,speed}.mjs "$RUNNER_TEMP/assets/tools/"
+          mkdir -p "$RUNNER_TEMP/assets/tools"; cp "$got/autark-runtime-linux-x64.tar.gz" "$RUNNER_TEMP/assets/autark-runtime.tgz"; cp apps/android/tools/phonepc/{turn,stand-in,dialects,plans,limit,clis,speed,git,github}.mjs "$RUNNER_TEMP/assets/tools/"
           printf '#!/bin/bash\nexec "%s" -cp "%s" com.teydralab.autark.android.phonepc.LinuxHomeTest "$1" "${FOLDER:-%s}" "%s" "%s" "${@:2}"\n' "$java" "$got/classes" "$RUNNER_TEMP/home" "$got/proot/$abi" "$RUNNER_TEMP/assets" >"$RUNNER_TEMP/linux-home"
           bash "$RUNNER_TEMP/linux-home" live || { tail -n 40 "$RUNNER_TEMP"/home/logs/*.log; exit 1; }
       - name: The same LinuxHome on a disk that fills up in every step
@@ -238,3 +241,4 @@ jobs:
           inside 'uname -srm; node --version; git --version; cd /opt/phonepc && node turn.mjs /opt/autark-runtime /root/work && node speed.mjs'
           inside 'cd /opt/phonepc && node clis.mjs /root/clis'
           inside 'cd /opt/phonepc && node plans.mjs /opt/autark-runtime /root/plans'
+          inside 'apk --no-cache --no-progress add openssl >/dev/null && cd /opt/phonepc && node git.mjs /opt/autark-runtime /root/git'

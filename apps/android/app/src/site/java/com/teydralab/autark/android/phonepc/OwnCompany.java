@@ -27,20 +27,21 @@ final class OwnCompany {
 
     /** What the phone asks with, kept until the pairing is stored: an app that ended in between asks as the same phone. */
     final String seed, device;
-    private final String name, pub;
+    private final String name, pub, mark;
 
-    /** `seed` and `device` null: a new phone. */
-    OwnCompany(String seed, String device, String name) {
+    /** `seed` and `device` null: a new phone. `mark`: what this device is known by (pair/DeviceMark), or null. */
+    OwnCompany(String seed, String device, String name, String mark) {
         this.seed = seed != null ? seed : Crypto.b64url(Crypto.newSeed());
         this.device = device != null ? device : RemotePair.newDeviceId();
         this.name = name;
+        this.mark = mark;
         this.pub = Crypto.b64url(Crypto.ed25519Public(Crypto.fromB64url(this.seed)));
     }
 
     /** The line PcRun.phone() sends. */
     String asks() {
         Map<String, Object> phone = Json.map("id", device, "name", name, "pub", pub);
-        // MARK (pull request #978, pair/DeviceMark): phone.put("mark", DeviceMark.of(context)) belongs here, with the mark handed to the constructor.
+        if (mark != null) phone.put("mark", mark); // so an app that forgot its key stays one entry
         return Json.write(Json.map("phone", phone));
     }
 

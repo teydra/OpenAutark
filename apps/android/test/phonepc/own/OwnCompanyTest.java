@@ -27,7 +27,7 @@ public final class OwnCompanyTest {
     }
 
     private static void asks() {
-        OwnCompany first = new OwnCompany(null, null, "Pixel \"9\"");
+        OwnCompany first = new OwnCompany(null, null, "Pixel \"9\"", null);
         Map<String, Object> phone = map(Json.object(first.asks()).get("phone"));
         check(first.asks().startsWith("{\"phone\":{"), "one line with the phone");
         check(first.asks().indexOf('\n') < 0, "on one line");
@@ -35,12 +35,13 @@ public final class OwnCompanyTest {
         check(pub(first.seed).equals(phone.get("pub")), "its public key");
         check(!first.asks().contains(first.seed), "never the private one");
         check(phone.size() == 3, "and nothing else");
-        check(!first.seed.equals(new OwnCompany(null, null, "x").seed), "another phone has another key");
-        check(new OwnCompany(first.seed, first.device, "Pixel \"9\"").asks().equals(first.asks()), "asked again it is the same phone");
+        check("m1".equals(map(Json.object(new OwnCompany(null, null, "x", "m1").asks()).get("phone")).get("mark")), "its device mark, where Android names one");
+        check(!first.seed.equals(new OwnCompany(null, null, "x", null).seed), "another phone has another key");
+        check(new OwnCompany(first.seed, first.device, "Pixel \"9\"", null).asks().equals(first.asks()), "asked again it is the same phone");
     }
 
     private static void answered() throws Exception {
-        OwnCompany phone = new OwnCompany(null, "dev_mine", "Pixel");
+        OwnCompany phone = new OwnCompany(null, "dev_mine", "Pixel", null);
         String here = pub(null);
         OwnCompany.Seat seat = phone.answer(line(grant(phone, "dev_given", here, here)), null);
         PhoneConnection.Paired paired = seat.paired;
@@ -52,7 +53,7 @@ public final class OwnCompanyTest {
     }
 
     private static void whichPc() throws Exception {
-        OwnCompany phone = new OwnCompany(null, null, "Pixel");
+        OwnCompany phone = new OwnCompany(null, null, "Pixel", null);
         String office = pub(null), here = pub(null);
         String print = Crypto.fingerprint(Crypto.fromB64url(here));
         check(phone.answer(line(grant(phone, "dev_1", here, office, here)), null).pc.equals(print), "of two PCs the one that took the phone in");
@@ -62,7 +63,7 @@ public final class OwnCompanyTest {
     }
 
     private static void refused() {
-        OwnCompany phone = new OwnCompany(null, null, "Pixel"), other = new OwnCompany(null, null, "Other");
+        OwnCompany phone = new OwnCompany(null, null, "Pixel", null), other = new OwnCompany(null, null, "Other", null);
         refusedWith(phone, "{\"grant\":null,\"why\":\"This company is full.\"}", "This company is full.");
         refusedWith(phone, "{\"grant\":null}", OwnCompany.UNREADABLE);
         refusedWith(phone, "{\"grant\":{}}", OwnCompany.UNREADABLE);

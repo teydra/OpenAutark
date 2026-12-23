@@ -52,6 +52,9 @@ public final class Companies {
 
     public var ids: [String] { list.compactMap { Json.str($0, "id") } }
 
+    /// The public keys of the companies this phone holds (a pairing says them; one from before P5 has none).
+    public var keys: [String] { list.compactMap { Companies.paired($0)?.company?.companyPub } }
+
     /// The current company's local port (its own origin).
     public var port: Int { port(of: current) }
 
