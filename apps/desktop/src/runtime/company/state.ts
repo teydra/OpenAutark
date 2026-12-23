@@ -10,6 +10,8 @@
 // message stays for the key, the rows (per receiver, needed at the handshake before any sync) and the signed removals (any
 // device passes one on, each receiver checks its signer – a unit's access checks the sender). Who signed one may be out
 // itself by the time it is passed on, or be no CEO's, which an older app does not believe: the sender vouches (index.ts confirmed).
+// `vouched` (23.12.2026): where a member's device leaves a CEO's removal as it is, for those older apps, its own signature for
+// the same key and time goes beside it: the receiver may not know that CEO's device yet, and would keep the removed one in.
 // 23.12.2026: the removal of this very device is heard too (takeOwn) – not beside a row about it, which the sender signs
 // only for a device it lists: a device that was added again under its key gets its old removal with every message.
 // Owns: the message, its rows and removals in kv ('company'/'rows', 'company'/'removals'), and whether an entry from
@@ -30,7 +32,10 @@ const NS = 'company';
 export const MAX_ROWS = 4;
 const MAX_REMOVALS = 256;
 
-export interface StateMessage { key?: unknown; rows?: unknown[]; removed?: unknown[] }
+export interface StateMessage { key?: unknown; rows?: unknown[]; removed?: unknown[]; vouched?: unknown[] }
+
+/** A kept removal the way others hear it from here (index.ts passedOn). */
+export interface PassedOn { removed: Removal; vouched?: Removal }
 
 export interface StateDeps {
   db: Db;
@@ -112,10 +117,12 @@ export class CompanyState {
     return others.length < MAX_REMOVALS ? 0 : Math.min(...others.map((entry) => entry.at)) + 1;
   }
 
-  /** The message for a linked device: the key, a row about it signed here (`row`), and my removals, each as `confirmed` passes it on. */
-  message(row: SignedRow | undefined, confirmed: (removal: Removal) => Removal): StateMessage {
+  /** The message for a linked device: the key, a row about it signed here (`row`), and my removals as `passedOn` says them. */
+  message(row: SignedRow | undefined, passedOn: (removal: Removal) => PassedOn): StateMessage {
     const key = this.deps.keys.grant();
-    return { ...(key ? { key } : {}), ...(row ? { rows: [row] } : {}), removed: this.removals().map(confirmed) };
+    const said = this.removals().map(passedOn);
+    const vouched = said.flatMap((one) => one.vouched ?? []);
+    return { ...(key ? { key } : {}), ...(row ? { rows: [row] } : {}), removed: said.map((one) => one.removed), ...(vouched.length ? { vouched } : {}) };
   }
 
   /** 'company.state' from the linked device with key `from`; returns what changed here. */
@@ -131,7 +138,8 @@ export class CompanyState {
       if (row?.by === from && row.device.key === this.deps.selfKey) listed = true;
       if (row && row.by === from && this.keepRow(row)) out.rows++;
     }
-    for (const value of (Array.isArray(message.removed) ? message.removed : []).slice(0, MAX_REMOVALS)) {
+    const said = [message.removed, message.vouched].flatMap((list) => (Array.isArray(list) ? list.slice(0, MAX_REMOVALS) : []));
+    for (const value of said) {
       if (await this.takeRemoval(numbers, value) || (!listed && await this.takeOwn(numbers, value))) out.removed++;
     }
     return out;
