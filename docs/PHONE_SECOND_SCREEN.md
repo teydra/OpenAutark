@@ -213,7 +213,7 @@ that follows at once together with that one. The app therefore tries a second ti
 | --- | --- | --- |
 | Android 13 and later, on a Wi-Fi where it was used before | It comes back by itself, without a tap: the app switches wireless debugging on, connects with its key, starts the helper and switches it off again | The set-up gave the app `WRITE_SECURE_SETTINGS`, and the network is trusted already ([AdbDebuggingManager 16][adm16]) |
 | The same on another Wi-Fi | Android would ask "Allow wireless debugging on this network?". The app does not cause that question by itself; the person taps Connect in Full access | as above |
-| Android 12 | Its list of trusted networks does not last over a restart, so Android asks each time: Autark's notification, Connect, Allow | tried on the emulator |
+| Android 12 | Its list of trusted networks does not last over a restart, so Android asks after each one: Autark's notification, Connect, Allow. Within the same start it need not ask again, so the page says "If Android asks" | tried on the emulator |
 | The beta after Android 17 (December 2026) | It lets no app switch wireless debugging on. The person does it once after each restart: Full access, Open Wireless debugging, switch it on, back, Connect | the refusal seen on the emulator; "What may stop it" |
 | No Wi-Fi at all since the restart | **Impossible.** Wireless debugging does not start without Wi-Fi, classic TCP is gone, and no other door was found. The agent hears that Android starts it again only on Wi-Fi, and works in the app's way until then | [AdbDebuggingManager 16][adm16], [17][adm17] |
 
@@ -237,8 +237,10 @@ restart the helper is still there and renews the pairing itself.
   command of an agent carries a mark in its environment, and the helper ends all that have it when full access, agents or phone use
   is switched off, or when Autark is removed or force-stopped (`AgentProcesses`). Each time the helper comes back to the app it ends
   what belongs to a company that may not work here any more, so a switch in the seconds without it counts too. When that was
-  the last company's switch, the app waits up to twelve seconds and lets the helper in once more (`ShellReturn.undo`): only the helper
-  can take Autark's key out of Android's list and the right to settings from the app. Not found is what a
+  the last company's switch, the app lets the helper in once more (`ShellReturn.undo`), which comes within twelve seconds of a new app process: only the helper
+  can take Autark's key out of Android's list. Where it is also the only one that can take the right to settings from the app (Android 12,
+  the beta after 17), the app goes on waiting for it until its own process has run awake for two minutes (`ShellGiveBack.LATE`),
+  but not after a restart of the phone, which ends every helper (`ShellState.mayLive`). Not found is what a
   command starts with an emptied environment (`env -i`) or as another app (`run-as`). What was installed or changed stays, and the
   page says so.
 - Pairing the same company again with a code makes the phone a new device there: the old switch goes, and the person switches full
@@ -248,11 +250,17 @@ restart the helper is still there and renews the pairing itself.
   has come through it or some seconds after an `adb connect` that did not.
 - The key lies in the Android key store, not in a backup, a log or on the PC. Switching off takes it back from Android, gives
   the settings right back, sets USB debugging as it was, and ends the helper. When no helper runs at that moment (after a restart,
-  away from Wi-Fi), USB debugging goes back at once; the right only `adbd` can take, so the app still owes it (`ShellState.owes`): on
-  the next Wi-Fi it knows it switches wireless debugging on for some seconds, has the right revoked, switches it off and
-  deletes its key. No agent can use anything in between. The entry "Autark" in Android's list of paired devices then
-  stays; without the key nobody can use it. The right stays with the app where this way needs the person (Android 12, the beta after
-  17), or when Android has forgotten the key before such a Wi-Fi came: until full access is set up and switched off again, or Autark is removed.
+  away from Wi-Fi), USB debugging goes back at once, except in the two minutes a late helper is waited for, which would end with it. If Android
+  refuses the app that, it stays owed too. The right only `adbd` can take, so the app still owes it (`ShellState.owes`): on the next Wi-Fi it knows it switches wireless debugging on
+  for some seconds, has the right revoked, switches it off and deletes its key. No agent can use anything in between. The entry "Autark"
+  in Android's list of paired devices then stays; without the key nobody can use it. The right stays with the app where this way needs the
+  person (Android 12, the beta after 17) and no helper came, or when Android has forgotten the key before such a Wi-Fi came: until full
+  access is set up and switched off again, or Autark is removed. As long as the app holds the right, the page says under "Turn on" how it goes
+  (`ShellWords.off`).
+- Switched on again while it is being given back: the helper takes the right first and the pairing last, and asks before each whether
+  somebody has switched it on meanwhile. Up to the unpairing the person need not pair again; a right that was already gone the helper gives
+  back to the app (`ShellReturn.care`).
+- When the helper is there and the right does not go, it tries again every minute, and the page says so long that Autark is still giving back.
 - Wireless debugging the person had on for themselves before the set-up stays on; what the set-up switched on goes off again.
 - On the PC an agent's shell runs `adb` only as `adb -s <serial> <step>`, with a serial `phone.connect` gave to that agent
   (`runtime/files/shell-phone.ts`). Every other phone command from a shell is refused, as before. That rule reads the command as it
@@ -279,7 +287,12 @@ restart the helper is still there and renews the pairing itself.
   decision; the tracker itself needs a sign-in and was not read. Android 17's `adbd` still listens on every interface
   (`daemon/adb_wifi.cpp`, `android17-release`). If it came, neither the set-up nor the return after a restart would work.
 - From 17 on an app reads 0 for these settings whatever they are ([Settings][settings17]), so the app judges by what answers. When a
-  search misses the port there, the page says "Debugging is off on this phone" although it may be on; Connect helps in both cases.
+  search misses the port there, it tries three times as on the others, and then the page says that the phone's debugging does not answer,
+  not that it is off (`ShellWhy.SILENT`). Whether the person has wireless debugging on is told there by a search alone in four places
+  (`ShellReturn`): when the right goes back without the helper (`givenBack`, up to five seconds), at the return after a restart (`through`,
+  up to five), at the tap on Connect (`through`, one, because the person waits), and at the tap that opens Android's page for the pairing
+  (`pairing`, one). A search that misses the port there takes it for off, and it may be off afterwards. Renewing the pairing and
+  trusting a further access point (`renew`, `trustHere`) ask the helper, which reads the real value.
 - Announced for 2027: a permission for 127.0.0.1 between apps (`USE_LOOPBACK_INTERFACE`). The app names it already; whether
   `adbd` will hold it is not known. Without it the start after a restart would stop working.
 - **Google Play**: "your app must not contain code that gains elevated privileges or breaks the Android security sandbox"

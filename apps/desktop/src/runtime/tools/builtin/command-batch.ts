@@ -16,7 +16,8 @@
 import type { ActionDescription, ToolContext, ToolOutput } from '../types.ts';
 import { failure } from '../types.ts';
 import { clip } from './util.ts';
-import { heldWaits, MAX_COMMAND_SECONDS, MAX_RESULT, runCommand, ShellOutput } from './command.ts';
+import { heldWaits, MAX_COMMAND_SECONDS, runCommand } from './command.ts';
+import { MAX_RESULT, ShellOutput } from './shell-output.ts';
 import type { ShellSpawn } from './files.ts';
 import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 

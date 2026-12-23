@@ -171,7 +171,7 @@ function queuedText(error: string | undefined): string {
   if (error === QUEUED_TEXT) return 'waiting – all the parts I run at once are running; this one starts when one ends';
   if (error === WORKTREE_QUEUED_TEXT) return 'waiting – the disk has too little free room for one more worktree; this one starts when one closes';
   if (error === WAIT_TEXT) return 'waiting for an account';
-  if (error === COMMAND_WAIT) return 'waiting for a background command it started; it goes on when that ends, or at once with a note from me (agents.split_tell)';
+  if (error === COMMAND_WAIT) return 'waiting for a background command it started, or a cloud job; it goes on when that ends, or at once with a note from me (agents.split_tell)';
   return error ? `waiting – ${error}` : 'not started yet';
 }
 

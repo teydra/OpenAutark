@@ -55,6 +55,8 @@ export interface LeavingDeps {
   parcels: { write(leave: Parting, to: ParcelTarget[]): void; withdraw(leave: Parting): void };
   /** Takes the company off this PC (companies.remove's way); 'kept' where no desktop app runs it. */
   removeHere(): Promise<LeftHere>;
+  /** This PC was removed from the company (devices/removed-here.ts): the others know, so "Delete from this device" tells nobody. */
+  removed?(): boolean;
   /** This PC runs inside a phone (its caps.onPhone). */
   inPhone?(): boolean;
   /** Ends the access of the person with this record id (people/service.ts revoke); absent where there are no people. */
@@ -105,6 +107,7 @@ export class Leaving {
    * The company itself goes next (rpc/handlers/companies.ts). Answers how to take the goodbye back when it stays after all.
    */
   async alone(): Promise<() => void> {
+    if (this.deps.removed?.()) return () => undefined;
     const { company, mesh, parcels, log } = this.deps;
     const pcs = (this.deps.numbers()?.devices() ?? []).filter((device) => device.kind === 'pc' && device.key && device.key !== company.selfKey);
     const ref = company.rowFor(company.selfKey)?.device.ref;
