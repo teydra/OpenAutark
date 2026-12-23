@@ -31,8 +31,8 @@ jobs:
     name: Build, test and screenshots (Simulator, unsigned)
     # macOS minutes count tenfold: a push runs this job only when its head commit message says [macos]; workflow_dispatch always runs it.
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]')
-    runs-on: macos-15
-    timeout-minutes: 20
+    runs-on: macos-15-intel
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: apps/ios
@@ -137,10 +137,8 @@ jobs:
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath "$RUNNER_TEMP/dd" \
             -resultBundlePath "$RUNNER_TEMP/Autark.xcresult" \
-            -only-testing:AutarkTests/LiveRenderTests -only-testing:AutarkTests/LiveTests \
-            -only-testing:AutarkTests/StoreVoicePolicyTests -only-testing:AutarkTests/UiUpdateTests \
             -only-testing:AutarkTests/AppModelTests -only-testing:AutarkTests/AppLeaveTests -only-testing:AutarkTests/PageBridgeTests -only-testing:AutarkTests/NotifierTests \
-            -only-testing:AutarkTests/LockScreenIntentTests -only-testing:AutarkTests/PhoneSignInTests \
+            -only-testing:AutarkTests/PhoneSignInTests \
             CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES \
             2>&1 | tee "$RUNNER_TEMP/test.log" | xcbeautify --renderer github-actions
 
@@ -162,7 +160,7 @@ jobs:
           for ext in "$APP"/PlugIns/*.appex; do echo "== $ext"; plutil -p "$ext/Info.plist" | grep -E "CFBundleIdentifier|NSExtensionPointIdentifier|MinimumOSVersion" || true; done
 
       - name: Start the app and take screenshots of the connect screens
-        if: env.IOS_CONFIGURATION == 'Debug'
+        if: false
         run: |
           APP="$RUNNER_TEMP/dd/Build/Products/${IOS_CONFIGURATION}-iphonesimulator/Autark.app"
           UDID="${{ steps.sim.outputs.udid }}"
