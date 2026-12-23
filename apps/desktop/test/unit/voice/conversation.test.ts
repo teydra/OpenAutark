@@ -785,3 +785,22 @@ test('7.1.8: a chat that ends by its own line leaves the waiting lines of the ot
   assert.deepEqual(t.sent.map((one) => [one.conversationId, one.body]), [['ch_b', 'Erste Zeile.'], ['ch_b', 'Zweite Zeile.']]);
   t.voice.stopAll();
 });
+
+test('7.1.9: nothing was understood in one chat\'s words while another listens: the other is not asked to say it again', async () => {
+  for (const lost of ['no words', 'not sent']) {
+    const gate = Promise.withResolvers<void>();
+    const t = setup([''], { gate: gate.promise });
+    if (lost === 'not sent') { t.failTranscription(new Error('offline')); t.failSend(new Error('offline')); }
+    await t.voice.start('ch_b');
+    const view = await t.voice.start('ch_a');
+    const line = t.voice.utterance(view.id, 'f1');
+    await tick();
+    await t.voice.start('ch_b'); // tapped: ch_b listens now
+    gate.resolve();
+    await line;
+    await tick();
+    assert.equal(t.mic()?.conversationId, 'ch_b');
+    assert.equal(t.mic()?.hint, undefined, lost);
+    t.voice.stopAll();
+  }
+});

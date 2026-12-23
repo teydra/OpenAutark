@@ -123,9 +123,9 @@ export class VoiceSessions {
   }
 
   /** Ends the chat's conversation – without one the listening chat's. */
-  stop(conversationId?: string): void {
+  stop(conversationId?: string, error?: string): void {
     const chat = conversationId === undefined ? this.chats[0] : this.chats.find((other) => other.conversationId === conversationId);
-    if (chat) this.end(chat);
+    if (chat) this.end(chat, error);
   }
 
   /** The connection to the PC is back: a chat whose call ended while it was away ends here and says why. */
@@ -188,7 +188,7 @@ export class VoiceSessions {
       const text = typeof heard?.text === 'string' ? heard.text.trim() : '';
       this.transcribing = false;
       if (!this.chats.includes(chat)) { this.publish(); return; }
-      if (!text) { this.hint = REPEAT_HINT; this.publish(); return; } // no words heard: say it again
+      if (!text) { if (chat === this.chats[0]) this.hint = REPEAT_HINT; this.publish(); return; } // no words heard: say it again – to the chat that listens (7.1.9: never another one)
       const lately = chat.lately?.values() ?? [];
       if ((otherReads(chat) || this.deps.voicedElsewhere?.(chat.conversationId)) ? echoOf(text, lately) : ownEcho(text, lately)) { this.publish(); return; } // another device of the call speaking, or this one's reading heard back
       this.submit(chat, text);
@@ -217,7 +217,7 @@ export class VoiceSessions {
       chat.sentSeq = Math.max(chat.sentSeq ?? 0, message.seq);
       this.awaitReply(chat);
     } catch {
-      if (this.chats.includes(chat)) this.hint = REPEAT_HINT; // not even sent: say it again
+      if (chat === this.chats[0]) this.hint = REPEAT_HINT; // not even sent: say it again
     } finally {
       chat.out = (chat.out ?? 1) - 1;
     }

@@ -550,3 +550,18 @@ test('"Start conversation": only with the methods this connection may call and a
     if (navigatorBefore) Object.defineProperty(globalThis, 'navigator', navigatorBefore);
   }
 });
+
+test('7.1.9: a take that cannot be uploaded ends only the conversation it was said to; one already hung up takes no other along', async () => {
+  for (const hungUp of [false, true]) {
+    const f = setup({ uploadFails: true });
+    await f.conversation.start('ch_2');
+    await f.conversation.start('ch_1');
+    f.samples(loud, 1100);
+    f.samples(silent, 2400);
+    if (hungUp) f.conversation.stop('ch_1');
+    await tick();
+    assert.deepEqual(f.conversation.chats().map((chat) => chat.conversationId), ['ch_2'], hungUp ? 'hung up before' : 'said to ch_1');
+    assert.ok(!f.log.includes('microphone closed'));
+    f.conversation.stopAll();
+  }
+});
