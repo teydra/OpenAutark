@@ -279,18 +279,15 @@ export class Company {
     return { ...(cert ? { cert } : {}), users, removed: [...removed].slice(0, MAX_ANSWERED) };
   }
 
-  /**
-   * Removes the device with key `key` everywhere: signed here (any device of the company), applied, passed to every link.
-   * `since`: when it left, for one that goes with another device (devices/marks.ts): the same time on every PC that says it.
-   */
-  remove(key: string, since?: number): void {
+  /** Removes the device with key `key` everywhere: signed here (any device of the company), applied, passed to every link. */
+  remove(key: string): void {
     const numbers = this.deps.numbers();
     const refusal = numbers ? mayRemove(numbers, this.selfKey) : 'This device has no numbers yet.';
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (key === this.selfKey) throw new WorkforceError('bad_request', 'This device cannot remove itself.');
     const device = liveDevice(numbers!, key);
-    // never before it was added, also when this clock runs behind: such a removal is taken for an old one (state.ts takeOwn), and only a pairing after it brings a phone back
-    const at = Math.max(since ?? this.deps.clock.now(), (device?.addedAt ?? 0) + 1);
+    // never before it was added, also when this clock runs behind: such a removal is taken for an old one (state.ts takeOwn), and only a pairing after it brings a phone back; nor before the oldest of as many as are kept, which no other PC would hear of (state.ts from)
+    const at = Math.max(this.deps.clock.now(), (device?.addedAt ?? 0) + 1, this.state.from(key));
     if (device) noteGift(this.deps.db, deviceKey(device), { keep: leftWith(numbers!, device.user, new Set([device.n])) }, at); // what their person had left then (devices/sync/keep-one.ts)
     this.state.keepRemoval(this.signedRemoval(key, at));
     this.deps.removeHere(key, at);

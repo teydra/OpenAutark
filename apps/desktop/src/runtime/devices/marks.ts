@@ -2,14 +2,15 @@
 // A device says its mark (shared/company/about.ts: a hash of what its system gives it) when it pairs and at each link; this
 // PC says its own (own-mark.ts). What is kept is that mark hashed again with the company's private key: two companies hold
 // different values for one phone and cannot find out that it is the same, and the mark as said is never stored or passed on.
-// Beside it stand when the device was last linked and, for an entry that went, which one took its place (`into`).
+// Beside it stand when the device was last linked and, for an entry that went, which one took its place (`into`) and which
+// pairing that was said of (`about`): one paired again under its key since and then taken out was taken out by a person.
 // The company's PCs tell each other at every link-up and when something changed (company.marks): from a CEO's device
-// everything counts, from another one only what it says about its own person's devices – and, from every one, that a phone's row
-// went into another row of the same person: a removal without that word reads as a person's (insideGoes). twins.ts decides; the
-// rows that end go by the company's own removal (removals.ts), so their keys and numbers are never given again. A member's device ends only
-// that member's own phones. The PC inside a phone (caps.onPhone) has no mark, is never merged, and follows its phone's entry:
-// to the one that stayed when it was merged, and out of the company when a person took the phone out.
-// Owns: the kept marks, their exchange, acting on twins.ts, and that inner PC. Never: a name as proof, or a raw mark in the database.
+// everything counts, from another one only what it says about its own person's devices. twins.ts decides; the rows that end go
+// by the company's own removal (removals.ts), so their keys and numbers are never given again. A member's device ends only
+// that member's own phones. The PC inside a phone (caps.onPhone) has no mark, is never merged, and follows its phone's entry.
+// That it leaves with a phone a person took out is for the one who does so to say (remove.ts), never to be read from a removal:
+// the word that the entry was only merged into another may still be on its way, or lost at a PC on an older version.
+// Owns: the kept marks, their exchange, and acting on twins.ts. Never: a name as proof, or a raw mark in the database.
 
 import { createHash } from 'node:crypto';
 import type { Clock, Logger, RuntimeServices } from '../contracts.ts';
@@ -18,6 +19,7 @@ import type { CompanyKeys } from '../company/keys.ts';
 import { isCeo, liveDevice, saysRemoved } from '../company/rules.ts';
 import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import { MARKS_NS } from '../numbers/merged.ts';
+import { pairingOf, tookLater, tookPlace, type Pairing, type Took } from '../numbers/pairing.ts';
 import { KvRepo } from '../store/kv.ts';
 import { isMark } from '../../shared/company/index.ts';
 import { EVERY_LINK, type DeviceMesh } from './mesh.ts';
@@ -31,18 +33,16 @@ const MOST = 256;
 const PAIRING_MS = 60_000;
 /** A row that ended this shortly after another one of its name was made was replaced by it at the Accept ("Replace the old …"). */
 const REPLACED_MS = 10_000;
-/** How long a PC inside a phone stays after that phone was taken out: until then its entry may turn out to be merged into another. */
-const INSIDE_MS = 60_000;
 
 /**
  * What is kept for a device key, by this PC's clock; `at`: when the mark was said, `linkedAt`: when it was last known to be
  * linked – for a phone when that link began, because a dead one may look open for hours –, `seenAt`: when a phone's link last
  * looked open on another PC, `knownAt`: when this PC first heard anything about the key.
  */
-export interface MarkEntry { mark?: string; at?: number; linkedAt?: number; seenAt?: number; knownAt?: number; into?: string }
+export interface MarkEntry extends Took { mark?: string; at?: number; linkedAt?: number; seenAt?: number; knownAt?: number }
 interface Told extends MarkEntry { key: string }
 /** The same on the wire: how long ago instead of when, because two PCs' clocks may be hours apart; `begunAgo`: where a phone's link looked open until `linkedAgo`, when it began. */
-interface Sent { key: string; mark?: string; saidAgo?: number; linkedAgo?: number; begunAgo?: number; into?: string }
+interface Sent extends Took { key: string; mark?: string; saidAgo?: number; linkedAgo?: number; begunAgo?: number }
 
 export interface MarksDeps {
   db: Db;
@@ -58,10 +58,6 @@ export interface MarksDeps {
   end(ids: readonly string[]): void;
   /** The agents at home on a PC's row that ends go to the row that stays; false: they did not, so the row stays too. */
   agentsFollow(from: string, to: string): boolean;
-  /** When the device with this key was taken out by the company's signed removal; undefined: it was not, or a phone was paired again since. */
-  takenOut(key: string): number | undefined;
-  /** The company's signed removal of the device with this key, dated `at`. */
-  remove(key: string, at: number): void;
   /** This PC's own mark (own-mark.ts); undefined: it has none. */
   own?(): Promise<string | undefined>;
 }
@@ -69,15 +65,23 @@ export interface MarksDeps {
 const isKey = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
 const isAge = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
+/** A pairing as another PC names it; undefined: none. */
+function readPairing(value: unknown): Pairing | undefined {
+  const { n, ref, addedAt } = (value ?? {}) as Record<keyof Pairing, unknown>;
+  if (!isAge(n) || !isAge(addedAt)) return undefined;
+  return { n, addedAt, ...(typeof ref === 'string' && ref.length <= 64 ? { ref } : {}) };
+}
+
 /** An entry from another PC, every field checked; undefined: none. */
 function readTold(value: unknown, now: number): Told | undefined {
-  const { key, mark, saidAgo, linkedAgo, begunAgo, into } = (value ?? {}) as Record<keyof Sent, unknown>;
+  const { key, mark, saidAgo, linkedAgo, begunAgo, into, about } = (value ?? {}) as Record<keyof Sent, unknown>;
+  const pairing = readPairing(about);
   if (!isKey(key)) return undefined;
   const [linkedAt, begunAt] = [linkedAgo, begunAgo].map((ago) => (isAge(ago) && ago < now ? now - ago : undefined));
   return {
     key, ...(isMark(mark) ? { mark, at: isAge(saidAgo) ? Math.max(0, now - saidAgo) : 0 } : {}),
     ...(linkedAt === undefined ? {} : begunAt === undefined ? { linkedAt } : { linkedAt: begunAt, seenAt: linkedAt }),
-    ...(isKey(into) && into !== key ? { into } : {}),
+    ...(isKey(into) && into !== key ? { into, ...(pairing ? { about: pairing } : {}) } : {}),
   };
 }
 
@@ -89,9 +93,6 @@ export class DeviceMarks {
   private readonly early = new Map<string, { entry: Told; from: string }>();
   private readonly linkedPcs = new Set<string>();
   private readonly offs: Array<() => void> = [];
-  /** PCs inside a phone that was taken out, by key: since when this PC knows it (insideGoes). */
-  private orphans = new Map<string, number>();
-  private again: ReturnType<typeof setTimeout> | undefined;
   private looking = false;
   private stopped = false;
 
@@ -121,7 +122,6 @@ export class DeviceMarks {
 
   stop(): void {
     this.stopped = true;
-    clearTimeout(this.again);
     for (const off of this.offs.splice(0)) off();
   }
 
@@ -155,13 +155,27 @@ export class DeviceMarks {
     for (const id of ids) {
       const key = this.deps.repo.get(id)?.publicKey;
       if (!key || key === by) continue;
-      this.put(key, { ...this.of(key), into: by });
-      this.tell(key);
+      this.went(key, by, this.deps.numbers()?.deviceByRef(id));
     }
   }
 
   /** Whether the row with this key went because another one took its place – not because a person took the device out. */
-  mergedAway(key: string): boolean { return this.of(key).into !== undefined; }
+  mergedAway(key: string): boolean { return this.into(this.deps.numbers(), key) !== undefined; }
+
+  private rows(numbers: Numbers, key: string): DeviceEntry[] { return numbers.devices({ withRemoved: true }).filter((device) => device.key === key); }
+
+  /** The key of the row that took the place of this key's present one, listed here or not. */
+  private into(numbers: Numbers | undefined, key: string): string | undefined {
+    const kept = this.of(key);
+    const row = kept.into ? numbers?.deviceByKey(key) : undefined;
+    return row ? tookPlace(kept, row, this.rows(numbers!, key)) : kept.into;
+  }
+
+  /** Keeps and tells that `by` took the place of this key's row `row`. */
+  private went(key: string, by: string, row: DeviceEntry | undefined): void {
+    this.put(key, { ...this.of(key), into: by, about: row && pairingOf(row) });
+    this.tell(key);
+  }
 
   /** The rows of the device behind this key, removed ones too, that one first. */
   sameDevice(key: string): DeviceEntry[] {
@@ -185,7 +199,7 @@ export class DeviceMarks {
       if (device.kind !== 'phone' || !device.key || device.removedAt === undefined || device.key === key) return false;
       const known = this.of(device.key);
       if (known.mark && known.mark !== mark) return false;
-      if (known.into) return this.stays(numbers, device.key) === key;
+      if (this.into(numbers, device.key)) return this.stays(numbers, device.key) === key;
       const after = device.removedAt - phone.addedAt;
       return device.name === phone.name && after >= 0 && after <= REPLACED_MS;
     }).map((device) => device.key!).slice(-20);
@@ -243,14 +257,14 @@ export class DeviceMarks {
   }
 
   private told(key: string, device = this.deps.numbers()?.deviceByKey(key)): Sent | undefined {
-    const { mark, at = 0, linkedAt, seenAt, into } = this.of(key);
+    const { mark, at = 0, linkedAt, seenAt, into, about } = this.of(key);
     if (!mark && !linkedAt && !into) return undefined;
     const now = this.deps.clock.now();
     const online = device?.ref !== undefined && device.removedAt === undefined && this.deps.mesh.online(device.ref);
     const last = online ? now : Math.max(linkedAt ?? 0, seenAt ?? 0);
     const ago = (time: number) => Math.max(0, now - time);
     return {
-      key, ...(mark ? { mark, saidAgo: ago(at) } : {}), ...(into ? { into } : {}),
+      key, ...(mark ? { mark, saidAgo: ago(at) } : {}), ...(into ? { into, ...(about ? { about } : {}) } : {}),
       ...(last ? { linkedAgo: ago(last) } : {}), ...(device?.kind === 'phone' && linkedAt && linkedAt < last ? { begunAgo: ago(linkedAt) } : {}),
     };
   }
@@ -281,26 +295,15 @@ export class DeviceMarks {
     if (!numbers || !teller || teller.removedAt !== undefined || entry.key === this.deps.selfKey) return; // about itself this PC knows more
     const device = numbers.deviceByKey(entry.key);
     if (!device) { this.wait(entry, from); return; }
-    if (!isCeo(numbers.user(teller.user)) && teller.user !== device.user) { this.takeInto(numbers, device, entry, from); return; }
+    if (!isCeo(numbers.user(teller.user)) && teller.user !== device.user) return;
     const before = this.of(entry.key);
     const next: MarkEntry = { ...before };
     if (entry.mark && !this.said.has(entry.key) && (!before.mark || entry.at! > (before.at ?? 0))) { next.mark = entry.mark; next.at = entry.at!; }
     if (entry.linkedAt && entry.linkedAt > (before.linkedAt ?? 0)) next.linkedAt = entry.linkedAt;
     if (entry.seenAt && entry.seenAt > (before.seenAt ?? 0)) next.seenAt = entry.seenAt;
-    if (entry.into && !before.into) next.into = entry.into;
+    const took = tookLater(entry, before, this.rows(numbers, entry.key));
+    if (took) Object.assign(next, { into: entry.into, about: entry.about });
     if (JSON.stringify(next) !== JSON.stringify(before)) this.put(entry.key, next);
-    if (next.into !== before.into) this.tell(entry.key); // a PC that only knows the removal takes it for a person's (insideGoes)
-  }
-
-  /**
-   * The one word every PC of the company may pass on, whoever's the phone is: its row went into another row of the same
-   * person. The PC that joined the two may be off while this one is linked only with a colleague's.
-   */
-  private takeInto(numbers: Numbers, device: DeviceEntry, { key, into }: Told, from: string): void {
-    if (!into || device.kind !== 'phone' || this.of(key).into) return;
-    const other = numbers.deviceByKey(into);
-    if (!other) this.wait({ key, into }, from);
-    else if (other.kind === 'phone' && other.user === device.user) { this.put(key, { ...this.of(key), into }); this.tell(key); }
   }
 
   /** An entry about a key the lists do not hold yet waits for them (merge). */
@@ -353,18 +356,17 @@ export class DeviceMarks {
       const kept = liveDevice(numbers, into);
       if (!old?.ref || !kept?.ref || !saysRemoved(numbers.user(self.user), old)) continue; // a CEO's device does it
       if (old.kind === 'pc' && !this.deps.agentsFollow(old.ref, kept.ref)) continue;
-      if (this.of(end).into !== into) { this.put(end, { ...this.of(end), into }); this.tell(end); }
+      if (this.into(numbers, end) !== into) this.went(end, into, old);
       this.deps.log.info('one device had two entries: the one it no longer uses ends', { kind: old.kind, ended: old.n, stays: kept.n });
       this.deps.end([old.ref]);
     }
     this.follow(numbers);
-    this.insideGoes(numbers);
   }
 
   /** The key of the row that stands for this one now: the first live one on the way, else the last. */
   private stays(numbers: Numbers, key: string): string {
     let at = key;
-    for (let i = 0; i < 20 && !liveDevice(numbers, at); i++) at = this.of(at).into ?? at;
+    for (let i = 0; i < 20 && !liveDevice(numbers, at); i++) at = this.into(numbers, at) ?? at;
     return at;
   }
 
@@ -375,40 +377,5 @@ export class DeviceMarks {
     if (!before?.key || before.removedAt === undefined) return;
     const now = liveDevice(numbers, this.stays(numbers, before.key));
     if (now?.ref && now.kind === 'phone' && now.user === before.user && now.ref !== phone) this.deps.mesh.updateSelf({ caps: { onPhone: now.ref } });
-  }
-
-  /**
-   * 5.1.18: the PC inside a phone that a person took out leaves with it, also where the PC that did so did not know the two
-   * belong together (one on an older version, or one the inner PC never told). Every PC that knows says so, dated by the
-   * phone's removal. A little later only: that the phone's entry was merged into another (`into`) can come after its removal.
-   * An inner PC that was off then still names the merged row: the row that took its place counts.
-   */
-  private insideGoes(numbers: Numbers): void {
-    const now = this.deps.clock.now();
-    const orphans = new Map<string, number>();
-    for (const pc of numbers.devices()) {
-      const named = pc.kind === 'pc' && pc.key && pc.key !== this.deps.selfKey ? this.phoneOf(numbers, pc) : undefined;
-      const phone = named?.key && named.user === pc.user ? numbers.deviceByKey(this.stays(numbers, named.key)) : undefined;
-      const at = phone?.key && phone.user === pc.user && phone.removedAt !== undefined ? this.deps.takenOut(phone.key) : undefined;
-      if (at === undefined || this.mergedAway(phone!.key!) || this.sameDevice(phone!.key!).some((device) => device.removedAt === undefined)) continue;
-      const since = this.orphans.get(pc.key!) ?? now;
-      if (now - since < INSIDE_MS) { orphans.set(pc.key!, since); continue; }
-      try {
-        this.deps.remove(pc.key!, at);
-        this.deps.log.info('the PC inside a removed phone left with it', { ended: pc.n, phone: phone!.n });
-      } catch (error) {
-        orphans.set(pc.key!, now); // tried again as late as the first time
-        this.deps.log.warn('the PC inside a removed phone is still listed', { error: String((error as Error)?.message ?? error) });
-      }
-    }
-    this.orphans = orphans;
-    clearTimeout(this.again);
-    if (orphans.size) (this.again = setTimeout(() => this.look(), INSIDE_MS)).unref();
-  }
-
-  private phoneOf(numbers: Numbers, pc: DeviceEntry): DeviceEntry | undefined {
-    const ref = pc.ref ? this.deps.repo.get(pc.ref)?.caps.onPhone : undefined;
-    const phone = ref ? numbers.deviceByRef(ref) : undefined;
-    return phone?.kind === 'phone' ? phone : undefined;
   }
 }
