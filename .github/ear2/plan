@@ -5,3 +5,7 @@
 1 cpu wide=wide1 ground-choose-proof1 as:cpu-proof1
 2 count others-supertonic-de,others-supertonic-en,try:others-supertonic-xx,de-sentence.thorsten,choose-music,choose-fleurs-de-dev,choose-fleurs-en-dev,choose-yodas-de-00000100,choose-yodas-en-00000100 heard-proof1-1+heard-proof1-2+heard-proof1-3+cpu-proof1 as:table-proof1
 2 same whole-proof1 heard-proof1-1+heard-proof1-2+heard-proof1-3+cpu-proof1 as:same-proof1
+# The final test's Kokoro voices once more, now with the words their lexicon lacked. Clips only, no net hears them
+side others kokoro en as:others-kokoro-en-2
+side others kokoro xx as:others-kokoro-xx-2
+side others kokoro en marvin as:others-kokoro-en-marvin-2
