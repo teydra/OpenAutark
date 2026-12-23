@@ -6,7 +6,8 @@
 // themselves (chat/call/people-audio.ts) – the host's window only passes the signals on: to guests over the sealed guest
 // link, to members over a text channel on the connection the two windows have anyway. Nothing is forwarded or encoded a
 // second time, and the host's PC carries no more than the others. The price is upload, per person
-// with a camera on (640×360, 0.6 Mbit/s, sound 0.04): 0.64 Mbit/s with 2 people in the call, 1.9 with 4, 4.5 with 8; for a
+// with a camera on (640×360, 0.6 Mbit/s, sound 0.04): 1.9 Mbit/s with 4 people in the call, 4.5 with 8, and with 2 up to
+// 1.74, because one other PC gets 1280×720 at 1.7 (people-media.ts CAMERA_LARGE; a phone 0.64 as before); for a
 // shared screen (1280 wide, 1.5 Mbit/s) 1.5, 4.5 and 10.5. Hence MAX_GUESTS 8. Two people whose networks let nothing
 // through meet at the meeting server's media relay, still encrypted between the two of them: this window has a login for it
 // from the guest link (guest-link.ts), which hands the same one to everybody let in. A member whose app is older than this
