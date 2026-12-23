@@ -110,7 +110,7 @@ The complete source of libproot.so and libproot-loader.so, two programs in Autar
 
 The files in upstream/ are as they were released. What Autark changed about the programs: on 22 December 2026 PRoot's ashmem_memfd.c
 is compiled with string.h included, tls_align.c and signals.c are linked in, and talloc is built with the replace.h here instead of
-Samba's; on 23 December 2026 build.sh applies old-android.patch to PRoot (two more calls for Android 8 and 9).
+Samba's; on 23 December 2026 build.sh applies old-android.patch to PRoot (two more old calls on x86_64).
 Linked together, the programs are passed on under the GNU General Public License, version 3.
 
 To build them (Linux with make, patch, unzip and the Android NDK ${NDK_VERSION}; no network needed):

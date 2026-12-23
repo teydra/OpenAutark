@@ -1,8 +1,9 @@
 Autark's one change to PRoot, applied by build.sh; as a part of PRoot it is under the GNU GPL, version 2 or any later version.
 
-What Android 8 and 9 allow an app on x86_64 leaves out the old calls readlink and mknod (bionic, SECCOMP_WHITELIST*.TXT; readlink is
-in it since Android 10), and musl makes both there. PRoot turns other stopped calls into their newer forms, but answered these two with "Function
-not implemented": Node could not resolve a path, so no agent could start (Android 8.0 emulator, 23 Dec 2026). ARM64 has neither call.
+What Android allows an app on x86_64 leaves out two old calls that musl makes there (bionic's SECCOMP_*.TXT): readlink before
+Android 10, mknod in every version looked at (8 to 16). PRoot turns other stopped calls into their newer forms, but answered these
+two with "Function not implemented": without readlink Node could not resolve a path, so no agent could start (Android 8.0 emulator,
+23 Dec 2026), and without mknod there is no named pipe. ARM64 has neither call.
 --- a/src/tracee/seccomp.c
 +++ b/src/tracee/seccomp.c
 @@ -519,6 +519,24 @@ static int handle_seccomp_event_common(Tracee *tracee)
