@@ -37,7 +37,9 @@ export interface PhonePcState {
   name: string;
   /** This phone's own device id when it was switched on – its PC names it (DeviceCaps.onPhone). */
   phone?: string;
-  /** Why it failed or waits: offline, download, space, processor, packages, code, join, ended, other. */
+  /** The company that lives on this phone itself (started without a PC), by the app's id; '': one that is here and in no list any more. */
+  own?: string;
+  /** Why it failed or waits: offline, download, space, processor, packages, code, join, key, ended, other. */
   why?: string;
   detail?: string;
   step?: string;
@@ -78,7 +80,7 @@ export function readPhonePc(msg: Record<string, unknown>): PhonePcState | null {
     phone: text(msg.phone, 80), why: text(msg.why, 20), detail: text(msg.detail, 200), step: text(msg.step, 20),
     percent: total && done !== undefined ? Math.min(100, Math.floor(100 * done / total)) : undefined,
     neededMb: mb(number(msg.needed)), freeMb: mb(number(msg.free)), pause: number(msg.pause),
-    programs: readPrograms(msg.programs),
+    programs: readPrograms(msg.programs), ...(typeof msg.own === 'string' ? { own: msg.own.slice(0, 80) } : {}),
   };
 }
 
@@ -118,6 +120,9 @@ export function removedElsewhere(state: PhonePcState, devices: readonly Listed[]
 
 const STEPS: Record<string, string> = { download: 'Downloading its Linux', unpack: 'Unpacking its Linux', packages: 'Installing its programs', runtime: 'Unpacking Autark' };
 
+/** The company on the screen lives on this phone itself: it runs here whatever the phone's switch for agents says. */
+export const livesHere = (state: PhonePcState | null): boolean => Boolean(state?.own) && state?.here === true;
+
 /** Why it stopped for good, and what helps. */
 function failure(state: PhonePcState): string {
   switch (state.why) {
@@ -128,6 +133,8 @@ function failure(state: PhonePcState): string {
     case 'packages': return 'Its programs could not be installed. Try again in a few minutes.';
     case 'code': return 'Joining was interrupted. Try again.';
     case 'join': return `It could not join this company${state.detail ? `: ${state.detail.replace(/[.\s]+$/, '')}` : ''}. Try again.`;
+    case 'key': return livesHere(state) ? 'This phone cannot open the key to this company’s data. Nothing was deleted. Restart the phone, then open Autark again.'
+      : 'This phone cannot open the key to its stored sign-ins. Restart the phone. If that does not help, remove it here, then turn it on again.';
     case 'ended': return 'It stopped again and again. Try again.';
     default: return `It stopped${state.detail ? `: ${state.detail.replace(/[.\s]+$/, '')}` : ''}. Try again.`;
   }
@@ -141,14 +148,18 @@ function waiting(state: PhonePcState): string {
 
 /** The line under the switch. */
 export function phonePcHint(state: PhonePcState, gone: boolean): string {
-  if (!state.here) return 'Agents of another of your companies run here. Open that company to turn it off.';
+  if (!state.here) {
+    if (state.own === undefined) return 'Agents of another of your companies run here. Open that company to turn it off.';
+    return state.own ? 'Another of your companies lives on this phone, and a phone has room for one.' : 'A company that lives on this phone is closed. Open it with “Add a company”.';
+  }
   if (!state.available) return 'This phone’s processor cannot run it (it needs a 64-bit one).';
   if (gone) return 'It was removed from this company on another device. Remove it here too, then you can turn it on again.';
   switch (state.phase) {
     case 'setup': return `${STEPS[state.step ?? ''] ?? 'Setting up its Linux'}${state.percent === undefined ? '' : ` · ${state.percent} %`}`;
     case 'starting': return 'Starting';
     case 'joining': return 'Joining this company';
-    case 'on': return `On as “${state.name}”, also while the app is in the background or your PC is off. After a restart of the phone, open Autark once.`;
+    case 'on': return livesHere(state) ? 'This company lives on this phone and works here, also while the app is in the background. After a restart of the phone, open Autark once.'
+      : `On as “${state.name}”, also while the app is in the background or your PC is off. After a restart of the phone, open Autark once.`;
     case 'again': return waiting(state);
     case 'failed': return failure(state);
     case 'removing': return 'Removing it';
@@ -170,6 +181,9 @@ export function phonePcMayGo(open: boolean): boolean {
   const state = usePhonePc();
   return Boolean(state && (state.installed || state.joined) && state.here === open);
 }
+
+/** `company` lives on this phone: before it is deleted the app itself asks, and says whether there is another copy. */
+export const phonePcOwns = (company: string): boolean => phonePc.value?.own === company;
 
 /** The question before it goes. `stays`: its entry in the devices list will still be there, because nobody here can remove it. */
 export function phonePcGoodbye(stays: boolean): { title: string; body: string } {

@@ -43,9 +43,10 @@ export function usePhoneAgents(): PhoneAgentsState | null {
 export const letAgentsWork = (on: boolean): boolean => sendNative({ t: 'agentsHere', on });
 export const letAgentsUseScreen = (on: boolean): boolean => sendNative({ t: 'agentsHere', screen: on });
 
-/** The line under the switch. `runs`: agents run on this phone (the row below), which counts as much as its screen. */
-export function agentsHint(state: PhoneAgentsState, runs: boolean): string {
+/** The line under the switch. `runs`: agents run on this phone (the row below), which counts as much as its screen. `own`: the company on the screen lives here and runs either way. */
+export function agentsHint(state: PhoneAgentsState, runs: boolean, own = false): string {
   if (state.asks) return 'Off. An agent that wants to use this phone has to ask you here first.';
+  if (!state.on && own) return 'Off. No agent can see or tap anything on this phone. This company lives here, so its agents still work inside Autark.';
   if (!state.on) return 'Off. No agent can see, tap or run anything on this phone, whatever your PC says.';
   return state.screen === 'on' || runs ? 'On for what is on below, in all your companies on this phone.' : 'On, but nothing below is on yet.';
 }

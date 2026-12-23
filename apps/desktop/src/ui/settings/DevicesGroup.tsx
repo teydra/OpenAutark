@@ -21,7 +21,7 @@ import type { RemoteState } from '../../shared/model/remote.ts';
 import { openContextMenu } from '../lib/context-menu.tsx';
 import { deviceList } from '../lib/devices.ts';
 import { listTime } from '../lib/format.ts';
-import { phonePcMayGo } from '../lib/phone-pc.ts';
+import { livesHere, phonePcMayGo, usePhonePc } from '../lib/phone-pc.ts';
 import { isPersonSession, people } from '../lib/people.ts';
 import { openExternal, platform } from '../lib/platform.ts';
 import type { MenuSection } from '../lib/popover.tsx';
@@ -153,7 +153,7 @@ function BrowserRows(props: { ceo: boolean }) {
         </Row>
       )}
       {isPhoneApp() && (
-        <Row label="Forget this phone" hint={forgetHint(phonePcMayGo(true))}>
+        <Row label="Forget this phone" hint={forgetHint(phonePcMayGo(true), livesHere(usePhonePc()))}>
           <button type="button" class="button ghost small danger" onClick={forgetThisPhone}>Forget</button>
         </Row>
       )}
