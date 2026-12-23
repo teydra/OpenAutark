@@ -163,8 +163,8 @@ Commits carry the name git is told, as on a PC; where nobody told it one, "Autar
 answers only the named, proven session of an agent. In Trust mode the agent just works; in Secure mode the person is asked under the
 switch for sign-ins. The token goes through git's pipe as a ready header that git keeps from every other helper: it is in no
 file, no log, no argument and no environment. Another host, `http` or a redirect gets nothing. git 2.46 or newer can take it so; the phone has
-one, and an older git on a PC works as it did before. **What this does not hide:** an agent may run the helper itself and read the token.
-The switch is the control.
+one, and an older git on a PC works as it did before. **What this does not hide:** an agent may run the helper itself. What comes back to
+its model is masked like every stored secret, but a command it writes can use the token. The switch is the control.
 
 **The Files app.** While the phone's Linux is set up, Android's own Files app has "Autark" among its places: the agents' work folder
 (`Workforce`), to open, copy in and out, make a folder, rename and delete. `WorkFolders.java` holds the one rule. The runtime's data, sign-ins and keys lie
