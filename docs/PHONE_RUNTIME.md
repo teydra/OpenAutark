@@ -37,7 +37,8 @@ Autark app (its own process, foreground service PhonePcService)
   "Block calling execve() on files in an apps home directory. This is a W^X violation" ([SELinux policy, Android 16][sepolicy]).
   Programs that came with the APK may start, and memory may be mapped from the app's folder. proot uses exactly that: it catches each
   start and lets its loader map the program. It also makes the folder look like `/` and the app's user like root, so Alpine's own
-  package manager works. The app tries a direct start once and logs the refusal, so the proof shows the rule is real.
+  package manager works. The app tries a direct start once and logs how it ends: with "Permission denied" from Android 10 on, so the
+  proof shows the rule is real, and with "No such file or directory" on Android 8 and 9, which do not have that rule yet.
 - **Why Alpine.** The base is 4 MB, its Node is current (the runtime needs 22.16 or newer), and Claude Code has an official musl build.
 - **What is pinned.** proot 5.1.107.105 and talloc 2.6.0 are built from hashed sources with the Android NDK (`apps/android/native/proot`),
   proot with one change of ours (`old-android.patch`, see "Old kernels" below), Alpine's base by hash (`LinuxImage.java`); its packages
@@ -364,9 +365,10 @@ Older Androids, run 51411603163, 23 Dec 2026, one run each on the same kind of e
 | Claude Code and Codex at the same time, one turn each | 3.8 and 3.8 s | 7.2 and 4.1 s |
 
 In the first two rows of turns, 10 to 12 s pass after the agent's last step. `turn.mjs` starts the runtime as on a PC, and there it fills
-the public library's catalogue at its first start, about 60 MB of small writes. proot stops at each of them on these kernels, so that is
-the likely cause; nobody has measured it. A phone's runtime does not fill it at the start (`runtime/main.ts`), and the last row, started
-the phone's way, has no such wait. The first public search on such a phone would then have it.
+the public library's catalogue at its first start, about 60 MB in one database file. proot stops at each read and write of it on these
+kernels, so that is the likely cause; nobody has measured it. A phone's runtime does not fill it at the start (`runtime/main.ts`); the
+first public search on such a phone would then have the wait. The last row was started the phone's way and has no such wait, but its
+turns began 50 to 70 s after the start, so it does not test the cause.
 
 | Size | |
 | --- | --- |
@@ -483,8 +485,10 @@ What follows for the stages below:
   during the set-up. Autark asks once, see "It keeps going".
 - **Old kernels.** Before Linux 4.8 the kernel asks a program's filter for system calls first and tells proot about the call after that;
   proot does not expect this order and gave up. On such a kernel the app starts it without proot's own filter
-  (`LinuxCommand.filterComesFirst`). proot then stops at every system call, so work with many files is slower. On x86_64 there was a second
-  reason: Android's own filter for apps refuses the old calls `readlink` (before Android 10) and `mknod` (Android 8 to 16), and
+  (`LinuxCommand.filterComesFirst`). proot then stops at every system call, also at each read and write, which a newer kernel lets pass.
+  What that costs in real work is not known. In the one run `speed.mjs` gave 886 ms (Android 8.0) and 720 ms (Android 9) for writing 1000
+  small files, and 1436 and 2190 ms for `git add`: neither is above what the Android 16 emulator gave. On x86_64 there was a second reason:
+  Android's own filter for apps refuses the old calls `readlink` (before Android 10) and `mknod` (every version looked at, 8 to 16), and
   `old-android.patch` has proot make `readlinkat` and `mknodat` of them. ARM64 has neither call. With both, agents work on the emulators
   of Android 8.0 and 9, see "What was measured"; no phone with such a kernel was tried. Still open: Buddy names a few custom systems (kernel
   4.14.357 "openela") on which proot hangs. The start has a time limit and a sentence for that case, see "It keeps going".
@@ -554,7 +558,7 @@ anywhere else in the Linux.
 
 - starts Android 11 and 16 (API 30 and 36) and lets the installed app do everything itself (`apps/android/tools/phonepc/emulator.sh`):
   install its Linux, one agent turn, three agents side by side, and a turn of the real Claude Code. Android 8.0 and 9 (API 26 and 28) ran
-  the same script once, from a branch of their own; the workflow does not start them;
+  this script once, from a branch of their own and before its check of the direct start covered them; the workflow does not start them;
 - on the same two, the join (`join.mjs`): the runtime on the runner is "Office PC" with a throwaway company, the app is paired with it,
   the switch goes on, the phone's PC joins, and an agent of the PC writes a file there, commits it and reads it back. Then the PC goes
   off, an agent on the phone works on there and on the phone's screen, the PC comes back, the switch goes off and on, the network
