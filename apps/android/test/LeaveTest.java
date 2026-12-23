@@ -151,7 +151,8 @@ public final class LeaveTest {
 
         String leave = between(main, "@Override public void leave(String id, boolean all)", "/** The Delete… the page confirmed");
         check(leave.contains("forgetting != null || deleting != null || companies.portOf(id) < 0) return;"), "a second Delete…, a running Forget or an unknown company change nothing");
-        check(leave.contains("if (!all) { deleteHere(id); return; }") && leave.indexOf("deleteHere(id)") < leave.indexOf("switchTo(id)"), "only this phone: no switch, no wait for a PC");
+        check(leave.contains("if (!all && !PhonePc.isOwn(this, id)) { deleteHere(id); return; }") && leave.indexOf("deleteHere(id)") < leave.indexOf("switchTo(id)"), "only this phone: no switch, no wait for a PC");
+        check(leave.contains("if (PhonePc.isOwn(this, id)) { confirmForget(); return; }") && leave.indexOf("confirmForget()") > leave.indexOf("switchTo(id)") && leave.indexOf("confirmForget()") < leave.indexOf(".keep(id,"), "a company that lives on this phone: the app asks first, and no wish is kept before its yes");
         String only = between(main, "private void deleteHere(String id)", " is deleted from this phone.\");");
         check(only.contains("if (forgetting != null || deleting != null || companies.portOf(id) < 0) return;"), "it runs beside nothing else");
         check(only.contains("if (!OfferRows.keep(companies, wishes, id, System.currentTimeMillis())) { told(leaveNotKept(name)); return; }") && only.indexOf("OfferRows.keep(") < only.indexOf("forgetConfirmed()") && only.indexOf("OfferRows.keep(") < only.indexOf("owed.begin("), "its signed goodbye is on the disk before anything goes");
