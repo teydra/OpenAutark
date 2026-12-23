@@ -3,7 +3,7 @@
 // own picture carries a pencil and the name is a field – both only with the right to change them, the way Settings ›
 // Profile saves them (settings/ProfilePage.tsx). Below: Back, and my own devices as the open company knows them, with the
 // same Remove as Settings › Devices (settings/DevicesGroup.tsx). On this device it takes the open company off it (Stanislaus
-// 23.12.2026: everybody can remove their own device; ProfileMenu.tsx does it); the PC a phone's page talks to has none yet.
+// 23.12.2026: everybody can remove their own device; ProfileMenu.tsx does it); the PC a phone's page talks to leaves the company.
 // Escape and the phone's Back close an open "Remove …?" first; Escape puts a half-typed name back.
 // Owns: this view and the two parts of the bar it changes. Never: a right or a way of saving or removing of its own.
 
