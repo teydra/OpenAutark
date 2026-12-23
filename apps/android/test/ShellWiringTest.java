@@ -177,7 +177,7 @@ public final class ShellWiringTest {
         int awake = pairing.indexOf("Runnable rest = AdbPort.awake(context);");
         check(awake > 0 && awake < pairing.indexOf("ShellReturn.pairing(context);") && pairing.indexOf("rest.run();") > pairing.indexOf("ShellReturn.connect(context);"), "a search stays open from the first tap until the helper runs, so Android 13 keeps adbd's announcement");
         String state = shell("ShellState.java");
-        check(back.contains("boolean here = ShellDoor.await(COMES_MS);") && door.contains("!ShellState.any(context) && !ShellState.owes(context)") && state.contains("return !any(context) && paired(context) != 0;"), "switched off while the helper is away: it is let in once more, so the key and the right go, however often it was switched on and off in between");
+        check(back.contains("boolean here = ShellDoor.await(began + COMES_MS - SystemClock.elapsedRealtime());") && door.contains("!ShellState.any(context) && !ShellState.owes(context)") && state.contains("return !any(context) && paired(context) != 0;"), "switched off while the helper is away: it is let in once more, so the key and the right go, however often it was switched on and off in between");
         // Where only the person may switch wireless debugging on (the beta after Android 17): the page says so before and after a restart, and Connect waits for them
         int hand = setup.indexOf("} else if (why == ShellWhy.HAND || ShellState.byHand(this)) {"), other = setup.indexOf("} else {", hand);
         check(hand > 0 && setup.substring(hand, other).contains("this::open") && setup.substring(hand, other).contains("this::connect"), "both ways stand there: Android's page, and Connect for when they are back");
@@ -209,11 +209,13 @@ public final class ShellWiringTest {
         String give = back.substring(Math.max(0, back.indexOf("private static boolean givenBack(")), back.indexOf("private static void later("));
         check(give.contains("adb.run(\"pm revoke \"") && give.contains("ShellState.known(app, wifi), ") && give.indexOf("if (next != ShellGiveBack.TRY) return next == ShellGiveBack.DONE;") > 0 && give.indexOf("if (next != ShellGiveBack.TRY)") < give.indexOf("wireless(true);"), "without the helper the right goes back through adbd, only where Android does not ask");
         // Android 17 lets no app read the switch: a search of one second that missed the port switched the person's own wireless debugging off
-        check(back.contains("QUIET_MS = Build.VERSION.SDK_INT > 36 ? 5_000 : 1_000;") && give.contains("wireless(app, QUIET_MS)") && back.substring(through, reach).contains("person ? 1_000 : QUIET_MS")
-            && back.contains("AdbPort.find(context, AdbPort.CONNECT, QUIET_MS) != 0") && back.contains("stays != null ? stays : wireless(context, QUIET_MS)"), "where nobody waits, the search takes its time before it says the person had it off");
+        check(back.contains("QUIET_MS = Build.VERSION.SDK_INT > 36 ? 5_000 : 1_000;") && give.contains("wireless(app, QUIET_MS)") && back.substring(through, reach).contains("person ? 1_000 : QUIET_MS"), "where nobody waits, the search takes its time before it says the person had it off");
+        check(back.contains("boolean was = wirelessOn();") && back.contains("stays != null ? stays : wirelessOn();") && back.contains("ShellDoor.run(\"settings get global \" + WIRELESS)"), "and where the helper is there it is asked: it reads the real value");
         // Switched off, and on again within these seconds: the person had to pair twice (3.1.62)
-        int revoke = clear.indexOf("ShellDoor.run(\"pm revoke \""), on = clear.indexOf("if (ShellState.any(app)) return;", revoke), held = clear.indexOf("if (mayWrite(app)) { later(Cause.JOINED, LATER_MS); return; }", revoke), unpair = clear.indexOf("ShellDoor.unpair(");
-        check(revoke > 0 && revoke < on && on < held && held < unpair && unpair < clear.indexOf("ShellDoor.run(\"settings put global \" + USB + \" 0\")"), "the right goes first; the pairing only when nobody switched it on again and the right is really gone");
+        int revoke = clear.indexOf("ShellDoor.run(\"pm revoke \""), on = clear.indexOf("if (ShellState.any(app)) return;", revoke), held = clear.indexOf("if (mayWrite(app)) { later(Cause.JOINED, AGAIN_MS); return; }", revoke), unpair = clear.indexOf("ShellDoor.unpair(");
+        check(revoke > 0 && revoke < on && on < held && held < unpair && unpair < clear.indexOf("ShellDoor.run(\"settings put global \" + USB + \" 0\")"), "the right goes first; the pairing only when nobody switched it on again and the right is really gone; else it tries again in a minute");
+        String owed = back.substring(back.indexOf("static ShellGiveBack owed("), back.indexOf("static void paired("));
+        check(owed.contains("if (ShellState.any(of) || !mayWrite(of)) return null;") && owed.contains("return ShellDoor.here() ? ShellGiveBack.LATE : giveBack(of);"), "and as long as the app holds the right the page says so, also while the helper is there");
         check(give.indexOf("if (ShellState.any(app)) return false;") > 0 && give.indexOf("if (ShellState.any(app)) return false;") < give.indexOf("adb.run(\"pm revoke \""), "and so over adbd, right before the right goes");
         String care = back.substring(back.indexOf("private static void care("), back.indexOf("private static void renew("));
         check(care.indexOf("if (!mayWrite(context)) ShellDoor.run(\"pm grant \"") > 0 && care.indexOf("if (!mayWrite(context))") < care.indexOf("if (wifi == null) return;"), "what was given back in between the helper gives again, on any network");
@@ -222,10 +224,14 @@ public final class ShellWiringTest {
         int late = clear.indexOf("if (giveBack(app) == ShellGiveBack.LATE) { later(Cause.JOINED, 30_000); return; }");
         check(late > 0 && late < clear.indexOf("Settings.Global.putInt(app.getContentResolver(), USB, 0)") && late < clear.indexOf("ShellState.clear(app)"), "it stays owed for a late helper, and USB debugging on, without which that helper would end");
         check(give.contains("SystemClock.uptimeMillis() - Process.getStartUptimeMillis()"), "counted from the start of the process, so it ends");
+        check(give.contains("ShellState.mayLive(app)") && back.substring(back.indexOf("static void here("), back.indexOf("static void gone(")).contains("ShellState.cameNow(of);") && state.contains("Settings.Global.BOOT_COUNT"), "and only in the start of the phone in which a helper came in");
+        int usb = clear.indexOf("ShellState.switchedUsb(app, false);"), refusedUsb = clear.indexOf("Log.w(TAG, \"USB debugging stays on\", failed); return;", usb);
+        check(usb > 0 && refusedUsb > usb && refusedUsb < clear.indexOf("ShellState.clear(app)"), "USB debugging that Android did not let the app switch off stays owed and is not forgotten");
         int first = clear.indexOf("why = ShellWhy.NOTHING;");
         check(first > 0 && first < clear.indexOf("AdbKey.forget()"), "after switching off, the next set-up is a first one, not \"Please pair it again\"");
         // "Turn on" did nothing at all while the phone had no link
-        check(setup.contains("ShellWords.off(refusal, current(), ShellReturn.owed(this))"), "Turn on without a link says so, and what the app still owes stands there too");
+        check(setup.contains("ShellWords.off(refusal, away(), ShellReturn.owed(this))"), "Turn on without a link says so, and what the app still owes stands there too");
+        check(setup.contains("link == null ? ShellWords.AWAY : link.deviceId().equals(device) ? null : ShellWords.OTHER;"), "and with another company open it names that, because waiting would not help");
         check(setup.contains("if (!current()) { under(); return; } // the link went while the finger was asked for"), "and so does a finger given after the link went");
         check(setup.contains("under = text(\"\", 15);") && !setup.contains("text(String.valueOf(error))"), "what went wrong stands once, under the button");
         String approve = setup.substring(setup.indexOf("private void approve() {"), setup.indexOf("private void approved() {")), refuse = setup.substring(setup.indexOf("private void refused("));

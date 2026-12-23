@@ -6,19 +6,24 @@ public final class ShellWordsTest {
 
     public static void main(String[] args) {
         // Switched off, and the app still owes its right to settings: days later wireless debugging went on for seconds without a word
-        String owed = ShellWords.off(null, true, ShellGiveBack.WAIT);
+        String owed = ShellWords.off(null, null, ShellGiveBack.WAIT);
         has(owed, "gives it back by itself", "owed, away from a known Wi-Fi");
         has(owed, "Wireless debugging may go on", "the person hears beforehand what they will see");
-        equal(owed, ShellWords.off(null, true, ShellGiveBack.TRY), "on that Wi-Fi it is the same sentence until it is done");
-        has(ShellWords.off(null, true, ShellGiveBack.LATE), "few minutes", "a helper may still come");
-        hasNot(ShellWords.off(null, true, ShellGiveBack.LATE), "Wireless debugging", "nothing is switched on while it is waited for");
-        has(ShellWords.off(null, true, ShellGiveBack.DONE), "cannot give it back by itself", "no way is left without the person");
-        equal("", ShellWords.off(null, true, null), "nothing held, nothing said");
+        equal(owed, ShellWords.off(null, null, ShellGiveBack.TRY), "on that Wi-Fi it is the same sentence until it is done");
+        has(ShellWords.off(null, null, ShellGiveBack.LATE), "few minutes", "a helper may still come");
+        hasNot(ShellWords.off(null, null, ShellGiveBack.LATE), "Wireless debugging", "nothing is switched on while it is waited for");
+        has(ShellWords.off(null, null, ShellGiveBack.DONE), "cannot give it back by itself", "no way is left without the person");
+        equal("", ShellWords.off(null, null, null), "nothing held, nothing said");
         // Off and no link: the page closed without a word
-        equal(ShellWords.AWAY, ShellWords.off(null, false, null), "no link: what to do stands there from the first second");
-        equal(ShellWords.AWAY, ShellWords.off("Too many attempts.", false, null), "no link comes before what a finger ended with");
-        equal(ShellWords.AWAY + "\n\n" + owed, ShellWords.off(null, false, ShellGiveBack.WAIT), "both are true");
-        equal("Too many attempts.\n\n" + owed, ShellWords.off("Too many attempts.", true, ShellGiveBack.WAIT), "why the tap did not go through comes first");
+        equal(ShellWords.AWAY, ShellWords.off(null, ShellWords.AWAY, null), "no link: what to do stands there from the first second");
+        equal(ShellWords.AWAY, ShellWords.off("Too many attempts.", ShellWords.AWAY, null), "no link comes before what a finger ended with");
+        equal(ShellWords.AWAY + "\n\n" + owed, ShellWords.off(null, ShellWords.AWAY, ShellGiveBack.WAIT), "both are true");
+        equal("Too many attempts.\n\n" + owed, ShellWords.off("Too many attempts.", null, ShellGiveBack.WAIT), "why the tap did not go through comes first");
+
+        // Linked with another company, waiting for the link does not help: the person opens this company
+        equal(ShellWords.OTHER, ShellWords.off("Too many attempts.", ShellWords.OTHER, null), "another company is open");
+        hasNot(ShellWords.OTHER, "wait", "nothing to wait for");
+        has(ShellWords.OTHER, "Open this one there", "and what to do instead");
 
         // "Android lets only you" is a sentence about the version, not about a phone that has no right yet
         has(ShellWords.hand(true), "Android lets only you", "this version refuses every app");
@@ -39,6 +44,9 @@ public final class ShellWordsTest {
         hasNot(ShellWords.idle(37, ShellWhy.SILENT), "is off", "Android 17: no answer is not \"off\"");
         has(ShellWords.idle(37, ShellWhy.SILENT), "tap Connect", "and the way on is named");
         hasNot(ShellWords.failed(new AdbFailure(AdbFailure.Kind.SILENT, "test")), "did not come on", "the person's own Connect on Android 17");
+        // On Android 17 the switch may just as well be off: the app cannot read it, so the person looks
+        has(ShellWords.failed(new AdbFailure(AdbFailure.Kind.SILENT, "test")), "Check that Wireless debugging is switched on", "after their own Connect");
+        has(ShellWords.idle(37, ShellWhy.SILENT), "check that Wireless debugging is switched on", "and before it");
         for (AdbFailure.Kind kind : AdbFailure.Kind.values()) has(ShellWords.failed(new AdbFailure(kind, "test")), ".", kind + " has a sentence");
         System.out.println("ShellWordsTest: " + checks + " checks passed");
     }
