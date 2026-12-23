@@ -1,0 +1,96 @@
+name: Old WebView proof (throwaway)
+# What a person sees when the phone's WebView is too old, missing, just updated or new (3.1.59). On ci/old-webview-* only, never merged.
+on:
+  push:
+    branches: ['ci/old-webview-*']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  proof:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Android 11 comes with a WebView below 85: the sentence. With Google Play the button leads there, without it to Android's
+          # system update; there the WebView of Android 12's image is then installed as the update.
+          - { name: old-play, image: 'system-images;android-30;google_apis_playstore;x86_64', expect: sentence, play: '1' }
+          - { name: old-system, image: 'system-images;android-30;google_apis;x86_64', expect: sentence, missing: '1', update: '1' }
+          # Android 12 has 91, where Autark said "Something went wrong.": now it opens.
+          - { name: android-12, image: 'system-images;android-31;google_apis;x86_64', expect: page, missing: '1' }
+          # A phone of today: nothing may change.
+          - { name: new, image: 'system-images;android-36;google_apis_playstore;x86_64', expect: page }
+    env:
+      NEWER: system-images;android-31;google_apis;x86_64
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: KVM and Android's tools
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          { echo "ANDROID_USER_HOME=$HOME/.android"; echo "ANDROID_AVD_HOME=$HOME/.android/avd"; } >> "$GITHUB_ENV"; mkdir -p "$HOME/.android/avd"
+          { echo "$ANDROID_HOME/cmdline-tools/latest/bin"; echo "$ANDROID_HOME/platform-tools"; echo "$ANDROID_HOME/emulator"; } >> "$GITHUB_PATH"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          yes | sdkmanager --install emulator platform-tools "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - name: The newer WebView, out of Android 12's image
+        if: matrix.update
+        run: |
+          set -e
+          bash probe/phone-up.sh newer "$NEWER"
+          mkdir -p "$RUNNER_TEMP/newer"
+          pull() { p=$(adb shell pm path "$1" 2>/dev/null | tr -d '\r' | sed -n 's/^package://p' | head -1); if [ -n "$p" ]; then adb pull "$p" "$RUNNER_TEMP/newer/$2" | tail -1; else echo "no $1"; fi; }
+          # Since Android 10 the engine itself can be in a library of its own, which has to be there first.
+          lib=$(adb shell dumpsys package com.google.android.webview | tr -d '\r' | grep -oE '/[^ ]*Trichrome[^ :]*\.apk' | head -1 || true)
+          if [ -n "$lib" ]; then adb pull "$lib" "$RUNNER_TEMP/newer/1-library.apk" | tail -1; fi
+          pull com.google.android.webview 2-webview.apk
+          ls -l "$RUNNER_TEMP/newer"; test -s "$RUNNER_TEMP/newer/2-webview.apk"
+          bash probe/phone-down.sh newer "$NEWER"
+      - name: The phone
+        run: bash probe/phone-up.sh proof '${{ matrix.image }}' nowait
+      - name: This run's meeting server, and what only a proof may see
+        run: |
+          set -e
+          # The emulator reaches this machine as 10.0.2.2.
+          sudo ip addr add 10.0.2.2/32 dev lo
+          bash probe/for-the-proof.sh
+      - name: The PC
+        env:
+          ANDROID_ADB_SERVER_PORT: '5099' # an adb server of its own: the PC's runtime looks for phones too
+          ADB_LOCAL_TRANSPORT_MAX_PORT: '5553'
+        run: bash apps/ios/Tools/pc-up.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out" # the run log is public: none of the PC's own output in it
+      - name: The app
+        run: |
+          set -e
+          mkdir -p apps/android/app/build/generated/ui && cp -r apps/desktop/app/ui apps/android/app/build/generated/ui/ui
+          node apps/desktop/scripts/ui-list.mjs apps/android/app/build/generated/ui/ui | tail -1
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          cd apps/android && sh ./gradlew --no-daemon -q -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteDebug
+      - name: What the person sees
+        timeout-minutes: 35
+        env:
+          EXPECT: ${{ matrix.expect }}
+          PLAY: ${{ matrix.play }}
+          MISSING: ${{ matrix.missing }}
+          UPDATE: ${{ matrix.update && format('{0}/newer', runner.temp) || '' }}
+        run: |
+          bash probe/phone-up.sh proof '${{ matrix.image }}' wait
+          adb install -r apps/android/app/build/outputs/apk/site/debug/*.apk | tail -1
+          node probe/webview-proof.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out" out-proof
+      - if: always()
+        run: mkdir -p out-proof; timeout 60 adb logcat -d 2>/dev/null | grep -iE 'webview|chromium|AndroidRuntime|Autark' | tail -400 | cut -c1-300 | grep -v 'pair/#' > out-proof/log.txt || true
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: webview-${{ matrix.name }}
+          path: out-proof
+          retention-days: 7
