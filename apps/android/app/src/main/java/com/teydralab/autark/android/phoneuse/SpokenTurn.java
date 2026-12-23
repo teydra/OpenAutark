@@ -19,7 +19,7 @@
 // unless nobody could hear that "Hey Autark" was said at all (keeps): that is the room's talk, not a request. So does one the PC finds
 // strange or risky (`hold`), and every one when the owner chose to keep them (`keep`, BubbleLock.KEEP). A call from there starts once
 // the phone is unlocked, and the phone says that instead of a name. A phone that locks in the middle of a turn does not end it: from
-// then on it goes by these rules (lock), also once it is unlocked again.
+// then on it goes by these rules (lock), also once it is unlocked again; a name it is just saying or still shows goes (instead).
 // In doubt (the owner, 23.12.2026: as long as somebody speaks it goes on): the hearing found no "Hey Autark" in the take's
 // first seconds (WakeCheck). Until then that ended the take, also in the middle of his sentence. Now it goes on, but nothing acts and
 // nothing is said: at each pause the PC judges all that was said (`doubt` → `meant`). "yes" ends the doubt and all goes on as
@@ -53,6 +53,8 @@ final class SpokenTurn {
         void ready();
         /** Says the line aloud (or shows it); spoken() follows once it was said. */
         void say(String line);
+        /** The phone locked while its last line, which has a name in it, is being said or still shown: this one takes its place. */
+        void instead(String line);
         /** Starts the call in this chat, or joins the meeting there; the turn listens on beside it until over(). `before`: what
          *  was dictated ahead of it and stays in the bubble's line, or null. */
         void call(String chat, String name, String before);
@@ -156,6 +158,7 @@ final class SpokenTurn {
     private boolean hint; // the look that is out was asked for by it
     private boolean amid; // … and falls into the middle of talk: the words are cut off there
     private String order; // the order the PC read while somebody still spoke: it acts when it is read again
+    private String unnamed; // what the last line is on a locked phone, when it has a name in it
 
     SpokenTurn(Phone phone, boolean german, boolean locked) { this(phone, german, locked, false); }
 
@@ -188,13 +191,16 @@ final class SpokenTurn {
     }
 
     /** The phone locked in the middle of the turn: it goes on, and from now on whoever speaks may be anybody. `keep`: as in the constructor.
-     *  A reading from before that does not count, it would send what has to wait now: the words are read again. */
+     *  A reading from before that does not count, it would send what has to wait now: the words are read again. Older ones may still be
+     *  out although the newest one came. */
     void lock(boolean keep, long now, long spokeAt) {
         if (locked || phase == Phase.OVER) return;
         locked = true;
         this.keep = keep;
+        if (phase != Phase.STOPPABLE) stale = looks; // there only "stopp" is waited for, and one from before the lock is one too
+        if (unnamed != null) phone.instead(unnamed);
+        unnamed = null;
         if (phase != Phase.LISTENING || !looking && noted == null) return;
-        stale = looks;
         if (looking && hint) hinted = now;
         look(now, spokeAt, looking && last && (limit || spokeAt <= looked));
     }
@@ -208,6 +214,12 @@ final class SpokenTurn {
 
     /** Words that were not sent may wait: somebody meant them, or the PC could not tell (or did not answer). */
     boolean keeps() { return phone.keeps() || unsure; }
+
+    /** The same for a take that ends in the middle – the microphone or the link went, its limit: somebody spoke, and nobody said yet
+     *  that it was not for Autark. That "no" ends the turn itself, and nothing of it is kept. */
+    boolean waits(long spokeAt) {
+        return keeps() || phase != Phase.OVER && (talked || spokeAt > since) && (!nothing || spokeAt > looked);
+    }
 
     /** Words that were not sent stay as a draft – on the locked phone only of a take that somebody meant (Dictation.sure). When
      *  its first seconds could not be heard, it may be a wrong reaction and the room's talk: nothing of that is kept. */
@@ -342,8 +354,10 @@ final class SpokenTurn {
             called = true;
             about = ""; // the call has them
             phase = Phase.SAYING;
-            if (locked) phone.say(kind.equals("join") ? line("Unlock the phone, then you join.", "Entsperr das Handy, dann kommst du ins Meeting.") : line("Unlock the phone, then the call starts.", "Entsperr das Handy, dann startet der Anruf."));
-            else phone.say(kind.equals("join") ? line("Joining " + name + ".", "Ich gehe in " + name + ".") : line("Calling " + name + ".", "Ich rufe " + name + " an."));
+            boolean join = kind.equals("join");
+            if (locked) say(join ? line("Unlock the phone, then you join.", "Entsperr das Handy, dann kommst du ins Meeting.") : line("Unlock the phone, then the call starts.", "Entsperr das Handy, dann startet der Anruf."), null);
+            else if (join) say(line("Joining " + name + ".", "Ich gehe in " + name + "."), line("Joining the meeting.", "Ich gehe ins Meeting."));
+            else say(line("Calling " + name + ".", "Ich rufe " + name + " an."), line("The call starts.", "Der Anruf startet."));
             phone.call(chat, name, text.isEmpty() ? null : text); // while the line is said; one that follows from the call comes after it
         } else if (!text.isEmpty() && (kind.equals("send") || last && kind.equals("note") && keeps())) {
             send(request(read, text));
@@ -431,11 +445,18 @@ final class SpokenTurn {
         if (++asks > ASKS) { miss(); return; }
         phase = Phase.SAYING;
         String or = german ? " oder " : " or ";
-        if (names.isEmpty()) phone.say(join ? line("Which meeting?", "Welches Meeting?") : tell ? line("Tell whom?", "Wem soll ich es sagen?") : line("Call whom?", "Wen soll ich anrufen?"));
-        else if (locked) phone.say(names.size() == 1 ? line("I am not sure who. Say the full name.", "Ich bin nicht sicher, wer. Sag den ganzen Namen.")
-                : line("There is more than one. Say the full name.", "Davon gibt es mehrere. Sag den ganzen Namen."));
-        else if (names.size() == 1) phone.say(line("Do you mean " + names.get(0) + "?", "Meinst du " + names.get(0) + "?"));
-        else phone.say(String.join(", ", names.subList(0, names.size() - 1)) + or + names.get(names.size() - 1) + "?");
+        String nobody = names.size() == 1 ? line("I am not sure who. Say the full name.", "Ich bin nicht sicher, wer. Sag den ganzen Namen.")
+                : line("There is more than one. Say the full name.", "Davon gibt es mehrere. Sag den ganzen Namen.");
+        if (names.isEmpty()) say(join ? line("Which meeting?", "Welches Meeting?") : tell ? line("Tell whom?", "Wem soll ich es sagen?") : line("Call whom?", "Wen soll ich anrufen?"), null);
+        else if (locked) say(nobody, null);
+        else if (names.size() == 1) say(line("Do you mean " + names.get(0) + "?", "Meinst du " + names.get(0) + "?"), nobody);
+        else say(String.join(", ", names.subList(0, names.size() - 1)) + or + names.get(names.size() - 1) + "?", nobody);
+    }
+
+    /** `unnamed`: the same without a name, for a phone that locks meanwhile (lock); null: there is none in it. */
+    private void say(String line, String unnamed) {
+        this.unnamed = unnamed;
+        phone.say(line);
     }
 
     /** Nothing it could understand. Once it says so and listens on; quiet after that ends the turn without a second line. A take that
@@ -447,7 +468,7 @@ final class SpokenTurn {
         talked = nothing = false;
         after = action == null ? sorry() : null;
         phase = Phase.SAYING;
-        phone.say(sorry());
+        say(sorry(), null);
     }
 
     /** The line was said. What the microphone heard of the phone's own voice meanwhile is not the person. */
@@ -481,7 +502,7 @@ final class SpokenTurn {
         if (line == null) { close(); return; }
         ends = true;
         phase = Phase.SAYING;
-        phone.say(line);
+        say(line, null);
     }
 
     private void close() {

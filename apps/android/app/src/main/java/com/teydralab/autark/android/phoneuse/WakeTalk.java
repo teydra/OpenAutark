@@ -31,6 +31,8 @@ final class WakeTalk implements SpokenTurn.Phone {
         boolean lock();
         /** The line the phone is saying, for the eye. */
         void shows(String line);
+        /** The phone locked: where the panel still shows `before`, it shows `now`. */
+        void replaces(String before, String now);
         /** `before`: what was dictated ahead of the call and stays as a draft, or null. The turn and its take go on beside the
          *  call, for "Stopp", until over(). */
         void call(String chat, String name, String before);
@@ -71,6 +73,7 @@ final class WakeTalk implements SpokenTurn.Phone {
     private int heard, from;
     private int lines;
     private boolean speaking, aloud = true;
+    private String said; // the last line
 
     /** `keep`: on the locked phone all of it waits for the owner (BubbleLock.KEEP). */
     WakeTalk(Context context, UseLink link, Dictation take, String language, boolean locked, boolean keep, Host host) {
@@ -208,6 +211,7 @@ final class WakeTalk implements SpokenTurn.Phone {
         if (over) return;
         take.deaf(true);
         speaking = true;
+        said = line;
         host.shows(line);
         aloud = WakeLine.aloud(context);
         if (!aloud) {
@@ -217,6 +221,16 @@ final class WakeTalk implements SpokenTurn.Phone {
         }
         main.postDelayed(voiceLate, VOICE_MS);
         voice.speak("wake" + ++lines, line, german ? "de-DE" : "en-US");
+    }
+
+    /** The voice stops in the middle of the name, and the line that waits behind it is not said either (PhoneSpeech.stop). */
+    @Override public void instead(String line) {
+        if (over) return;
+        if (!speaking) { host.replaces(said, line); said = line; return; }
+        main.removeCallbacks(voiceLate);
+        lines++; // the end of the line that is cut off is not the end of this one
+        voice.stop();
+        say(line);
     }
 
     private void voiceEnded() {
@@ -247,7 +261,7 @@ final class WakeTalk implements SpokenTurn.Phone {
     @Override public boolean keeps() { return SpokenTurn.keeps(began, take.sure()); }
 
     /** Whether what was said may wait as a draft, also when the take ends otherwise. */
-    boolean waits() { return turn.keeps(); }
+    boolean waits() { return turn.waits(take.spokeAt()); }
 
     @Override public void over(String kept) {
         if (over) return;

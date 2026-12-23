@@ -174,7 +174,7 @@ public final class BubbleTargetTest {
         check(call.contains("PhoneRoutes.call(headId)") && call.contains("startCall(link, headId, headTitle, route,") && method(button, "private void startCall(").contains("MainActivity.callBehind(route)") && method(button, "private void callInApp()").contains("putExtra(PhoneRoutes.EXTRA, callRoute)"), "the call opens the page call in the head's chat, behind the panel or in the app");
         check(!button.contains("BubbleCall"), "the bubble has no call of its own");
         String render = method(button, "private void renderHead()");
-        check(render.contains("renderCallIcon();") && method(button, "private void renderCallIcon()").contains("callIcon.setContentDescription(on ? \"End call\" : BubbleTarget.calls(headId, headGone, headTitle))") && !render.contains("callLine"), "the call button says whom it rings to TalkBack; no line under it (20.12.2026)");
+        check(render.contains("renderCallIcon();") && method(button, "private void renderCallIcon()").contains("callIcon.setContentDescription(on ? \"End call\" : BubbleTarget.calls(headId, headGone, guarded() ? null : headTitle))") && !render.contains("callLine"), "the call button says whom it rings to TalkBack, and on the lock screen only that it calls; no line under it (20.12.2026)");
         check(!method(button, "private void loadPick()").contains("agents.get") && !button.contains("showNames"), "the chooser asks the PC once, the names come with the list");
         check(method(button, "private void callWhenChat(UseLink link)").contains("BubbleTarget.name(summary)"), "the first-tap call names its chat the same way");
         String head = method(button, "private void refreshHead()");
