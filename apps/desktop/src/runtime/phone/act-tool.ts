@@ -38,7 +38,7 @@ const STEP_PROPS = {
   durationMs: { type: 'integer', minimum: 50, maximum: 10_000, description: 'For swipe; 300–500 ms scrolls a list.' },
   value: { type: 'string', maxLength: 2000, description: 'For type: the text; a newline presses Enter. The handle of an input recording alone enters its touches.' },
   box: { ...BOX_SCHEMA, description: 'For type with an input recording: the place it goes to, in phone pixels, when its field lies elsewhere now; default where the field shows, else where it was recorded.' },
-  key: { type: 'string', minLength: 1, maxLength: 40, description: 'For press. The phone may lie in public. So one I unlock stays under a black cover while I work: whoever is near it neither sees what I do nor gets at it. Is the person at the phone and wants it, show takes the cover off and leaves it open to them. Is nobody there, I press lock once my work is done.' },
+  key: { type: 'string', minLength: 1, maxLength: 40, description: 'For press. The phone may lie in public. So one I unlock through the Autark app stays under a black cover while I work: whoever is near it neither sees what I do nor gets at it. Is the person at the phone and wants it, show takes the cover off and leaves it open to them. Is nobody there, I press lock once my work is done.' },
   bubble: { type: 'boolean', description: "For tap: true lets Autark's to-do button or its panel take the tap; without it the tap passes through to the app. My own bubble never takes one." },
 };
 const STEPS_PROP = {

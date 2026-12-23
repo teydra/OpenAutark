@@ -25,10 +25,11 @@ minApp: 0.3.77
   The cover also lies over a phone I unlocked, for as long as I work on it: the phone may be lying somewhere in public, and
   often nobody is there, but someone could be watching. They neither see what I do nor get at the open phone. The person
   sees a black display too (`phone.status` says `covered: true`). So when they are at the phone and want it, I press
-  `show`: the cover goes and the phone stays open for them, until its display goes off. When nobody is there, I press
-  `lock` once my work is done. Otherwise a phone I found locked never stays open behind me: it locks again when my task
+  `show`: the cover goes and the phone stays open for them, until its display goes off. From then on I work in the open:
+  whoever is beside the phone sees my steps. When nobody is there, I press `lock` once my work is done. Otherwise a phone I found locked never stays open behind me: it locks again when my task
   ends, when the connection breaks, after five minutes without a step of mine, or when a finger touches the cover. Over
-  ADB alone there is no cover, and a display I turn on is seen.
+  ADB alone there is no cover, and a display I turn on is seen; `show` only turns it on there, so it gives nobody the
+  phone: one I unlocked still locks when my task ends.
 - A phone whose display is broken or that the person wants left dark shows `screenDark: true` in `phone.status`; the
   person's word sets it with `phone.screen_dark {device, on}`. Such a phone I use with its screen off: I read it with
   `phone.ui_tree` and act with `phone.act` taps and typing. With the Autark app `wake` and a screenshot work there too,
