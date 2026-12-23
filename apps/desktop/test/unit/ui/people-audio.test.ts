@@ -343,7 +343,7 @@ test('a hello and an offer that cross: the first offer\'s answer is not put on t
 
   a.audio.receive(B, answers[0]);
   await a.settle();
-  assert.deepEqual(a.peers[1].remote, [], 'late: it is for the connection that is closed');
+  assert.equal(a.peers[1].remote.length, 0, 'late: it is for the connection that is closed');
   a.audio.receive(B, answers[1]);
   await a.settle();
   assert.deepEqual(a.peers[1].remote.map((entry) => entry.type), ['answer']);
