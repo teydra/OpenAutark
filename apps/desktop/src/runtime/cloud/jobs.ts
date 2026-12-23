@@ -107,19 +107,19 @@ export class CloudJobs {
   }
   /** `notice`: why, for whoever started it. It is written with the stop itself, so no crash in between loses it. */
   private halt(job: CloudJob, notice?: string): CloudJob | undefined {
-    if (job.held !== undefined) this.deps.unheld?.(job); // first: after a crash in between, a stopped job would not come here again
     if (job.state === 'queued') this.finish(job, { state: 'stopped', notice });
     else this.save({ ...job, stopping: true, notice });
-    this.poke(job.machine);
-    this.say(job.id);
+    this.unheld(job); // only now: had Autark ended before the stop was kept, the job would go on and its agent not know that it stands still
+    this.poke(job.machine); this.say(job.id);
     return this.get(job.id);
   }
 
   /** The person stopped all agent work: every job ends, also one without a task, and whoever started it reads `why` once. A part
    *  that still works is stopped with it, and what stood there for it goes then (splits/commands.ts drop). */
   stopAll(why: string): void { for (const job of this.open()) if (!job.stopping) this.halt(job, why); }
-  /** That stop came while the files of this job were read: it never goes to its machine, and is told like the others. */
-  addStopped(job: CloudJob, why: string): void { this.save(job); this.halt(job, why); }
+  /** That stop came while this job's files were read; it is told like the others. Its first row is an ended one: after a queued one, a crash would run it. */
+  addStopped(job: CloudJob, why: string): void { this.save({ ...job, script: undefined, state: 'stopped', told: true, notice: why }); this.unfile(job); this.say(job.id); }
+  private unheld(job: CloudJob): void { try { this.deps.unheld?.(job); } catch (error) { this.deps.log.warn('cloud job wait not taken back', { error: String(error) }); } }
   private say(id: string): void {
     const job = this.get(id);
     if (!job?.notice || this.closed) return;
@@ -147,14 +147,14 @@ export class CloudJobs {
 
   /** After a start of Autark: open jobs are looked after again, and an end or a stop nobody was told of is told once. */
   recover(): void {
-    for (const job of this.list()) if (job.notice) this.say(job.id); else if (!OPEN_JOB.has(job.state) && !job.told) this.tell(job);
+    for (const job of this.list()) {
+      if (job.stopping || job.state === 'stopped') this.unheld(job); // Autark may have ended right after it kept the stop
+      if (job.notice) this.say(job.id); else if (!OPEN_JOB.has(job.state) && !job.told) this.tell(job);
+    }
     for (const machine of new Set(this.open().map((job) => job.machine))) this.go(machine);
   }
 
-  close(): void {
-    this.closed = true;
-    for (const nap of this.naps.values()) nap.abort();
-  }
+  close(): void { this.closed = true; for (const nap of this.naps.values()) nap.abort(); }
 
   /** Settles once no job is open (tests, and a proof that waits for the end). */
   async idle(): Promise<void> { while (this.loops.size) await Promise.allSettled(this.loops.values()); }
@@ -419,10 +419,12 @@ export class CloudJobs {
     // "Stopped" only when it never began there or the machine told its end. Whoever had to hear of the stop did (`notice`).
     const ended: CloudJob = { ...row, ...end, ...(stopping && end.why !== 'not_stopped' ? { state: 'stopped' } : {}), ...(stopping || end.state === 'stopped' ? { told: true } : {}) };
     this.save(ended);
-    void this.deps.files.drop(job.id).catch((error) => this.deps.log.warn('cloud job files not removed', { error: String(error) }));
+    this.unfile(job);
     if (!ended.told) this.tell(ended);
     for (const old of this.list().filter((one) => one.told && !one.notice).slice(0, -KEEP_JOBS)) this.deps.kv.delete(NS, old.id);
   }
+
+  private unfile(job: CloudJob): void { void this.deps.files.drop(job.id).catch((error) => this.deps.log.warn('cloud job files not removed', { error: String(error) })); }
 
   /** The wake first, then the mark that it is stored: a crash in between tells it twice, never not at all. */
   private tell(job: CloudJob): void {

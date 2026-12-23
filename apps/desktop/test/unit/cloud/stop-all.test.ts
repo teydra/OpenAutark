@@ -9,6 +9,7 @@ import { bindWorkStop, WorkStop } from '../../../src/runtime/agents/work-stop.ts
 import { CloudError } from '../../../src/runtime/cloud/channel.ts';
 import { HELD_MS } from '../../../src/runtime/cloud/jobs.ts';
 import { cloudTools } from '../../../src/runtime/cloud/tools.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { CHAT, part, splitAndEnd } from '../splits/fixture.ts';
 import { app, jobWakes, rowsOf, statusOf, textOf, tick, times, type App } from './part-world.ts';
 
@@ -96,6 +97,24 @@ test('a Resume that comes while it is still being prepared does not give it eith
   assert.deepEqual([job.state, modes(a), notes(a)], ['stopped', [], [told('Job', job.id, 'was stopped')]]);
 });
 
+test('Autark ends right after the first word it kept of such a job: after the start it does not run, and its agent reads the stop once', async (t) => {
+  const { a, stop } = stage(t);
+  const given = cloudTools[0].run({ script: 'echo test' }, a.ctx());
+  stop.stop();
+  stop.resume();
+  const set = KvRepo.prototype.set;
+  const crash = t.mock.method(KvRepo.prototype, 'set', function (this: KvRepo, ...row: Parameters<typeof set>) {
+    set.apply(this, row);
+    if (row[0] === 'cloud.jobs') throw new Error('Autark ended here');
+  });
+  await assert.rejects(given, /Autark ended here/);
+  crash.mock.restore();
+  a.restart('jobs first');
+  await a.end();
+  const [job] = a.jobs().list();
+  assert.deepEqual([job.state, job.script, modes(a), notes(a)], ['stopped', undefined, [], [told('Job', job.id, 'was stopped')]]);
+});
+
 test('the one a stopped part was preparing is told to nobody: that part is stopped, and its origin sees that', async (t) => {
   const { a, stop } = stage(t);
   splitAndEnd(a.w, [part('A')]);
@@ -132,6 +151,23 @@ test('a job that stood still for a sign-in and is stopped: the word that its end
   const { a, id } = await standsStill(t);
   await a.stop(id);
   assert.deepEqual(jobWakes(a), [], 'its agent stopped it: nothing is left to say');
+});
+
+test('Autark ends in the moment that job is stopped: the word goes with a stop that was kept, and stays while the job goes on', async (t) => {
+  for (const kept of [true, false]) {
+    const { a, id } = await standsStill(t);
+    const set = KvRepo.prototype.set;
+    const crash = t.mock.method(KvRepo.prototype, 'set', function (this: KvRepo, ...row: Parameters<typeof set>) {
+      if (row[0] !== 'cloud.jobs' || kept) set.apply(this, row);
+      if (row[0] === 'cloud.jobs') throw new Error('Autark ended here');
+    });
+    assert.throws(() => a.jobs().stopAll('the person had stopped all agent work'), /Autark ended here/);
+    crash.mock.restore();
+    a.restart('jobs first');
+    const left = notes(a);
+    assert.equal(left.length, 1, left.join());
+    if (kept) assert.deepEqual(left, [told('Tests', id)]); else assert.match(left[0], /stands still/);
+  }
 });
 
 test('its end takes the place of that word, also for a turn that took it and is cut', async (t) => {

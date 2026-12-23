@@ -13,6 +13,7 @@ import { test, type TestContext } from 'node:test';
 import { agent } from '../chat/harness.ts';
 import { flush, setup } from '../dispatcher/fakes.ts';
 import { bindWorkStop, WorkStop } from '../../../src/runtime/agents/work-stop.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { recoverBackground, stopBackgroundOf } from '../../../src/runtime/tools/builtin/background.ts';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
@@ -140,6 +141,39 @@ test('after a restart the unread word that a command is silent gives way to the 
   children[0].close(0);
   await flush(20);
   await h.dispatcher.stop();
+});
+
+test('Autark ends while it keeps the end of a command, or the word after the restart: its agent reads one word of it, never two', async (t) => {
+  /** Autark ends right before the row of the command goes. */
+  const dies = () => {
+    const { delete: gone } = KvRepo.prototype;
+    return t.mock.method(KvRepo.prototype, 'delete', function (this: KvRepo, ...row: Parameters<typeof gone>) {
+      if (row[0] === 'shell.background') throw new Error('Autark ended here');
+      return gone.apply(this, row);
+    });
+  };
+  for (const how of ['ended', 'stopped', 'after the restart'] as const) {
+    const { h, stop, start, children, wakes } = stage(t);
+    const said = () => wakes().map((wake) => wake.note ?? '').join('\n\n');
+    h.dispatcher.setHalted!(true); // nobody reads
+    const id = await start();
+    h.services.wakes.wake(silent(id));
+    const crash = dies();
+    if (how === 'ended') children[0].close(0);
+    if (how === 'stopped') stop.stop();
+    if (how === 'after the restart') recoverBackground(h.services);
+    await flush(20);
+    assert.ok(crash.mock.callCount() > 0, how);
+    crash.mock.restore();
+    recoverBackground(h.services); // the next start
+    const left = said();
+    assert.deepEqual([left.split('npm run build').length - 1, /no sign of work/.test(left)], [1, false], `${how}: ${left}`);
+    recoverBackground(h.services);
+    assert.equal(said(), left, 'nothing more at the one after it');
+    if (how === 'after the restart') children[0].close(0);
+    await flush(20);
+    await h.dispatcher.stop();
+  }
 });
 
 test('one that starts while all is stopped ends at once; one begun after the Resume is its own again', async (t) => {

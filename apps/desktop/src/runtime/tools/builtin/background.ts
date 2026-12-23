@@ -129,13 +129,15 @@ export function recoverBackground(s: Pick<RuntimeServices, 'db' | 'wakes'> & Par
   let woken = 0;
   for (const { key, value } of kv.list<BackgroundRow>(BACKGROUND_NS)) {
     try {
-      if (value?.agentId) {
-        s.wakes.cancelKey?.(value.agentId, wakeKey(key.slice(key.lastIndexOf(' ') + 1)));
-        s.wakes.wake({ agentId: value.agentId, reason: 'retry', ...(value.taskId ? { taskId: value.taskId } : value.conversationId ? { conversationId: value.conversationId } : {}),
-          note: `Autark restarted while my background command "${value.command}" ran; its outcome is unknown – I check its result before running it again.` });
-        woken++;
-      }
-      kv.delete(BACKGROUND_NS, key);
+      s.db.tx(() => { // one word of each, also when Autark ends again in here
+        if (value?.agentId) {
+          s.wakes.cancelKey?.(value.agentId, wakeKey(key.slice(key.lastIndexOf(' ') + 1)));
+          s.wakes.wake({ agentId: value.agentId, reason: 'retry', ...(value.taskId ? { taskId: value.taskId } : value.conversationId ? { conversationId: value.conversationId } : {}),
+            note: `Autark restarted while my background command "${value.command}" ran; its outcome is unknown – I check its result before running it again.` });
+        }
+        kv.delete(BACKGROUND_NS, key);
+      });
+      if (value?.agentId) woken++;
     } catch (error) { s.log?.warn('background command not recovered', { error: String(error) }); }
   }
   return woken;
@@ -231,10 +233,14 @@ function follow(ctx: ToolContext, id: string, input: { command: string; words: C
       // reads it once that work goes on (tasks/stop-notices.ts).
       const note = `${name} ${run.stopped ? `was stopped: ${run.stopped}.` : `ended – ${tail}`}`;
       if (run.part && splits?.commandEnded?.(run.part.splitId, id, run.part.byItself || read ? undefined : note)) return;
-      wakes.outdateKey?.(agentId, coalesceKey, run.stopped === ALL_STOPPED ? undefined : note); // that it still runs, read or not
-      if (run.stopped === ALL_STOPPED && !read) tellStopped(ctx.services, { id, agentId, ...target }, note);
-      else if (!run.stopped && !read) wakes.wake({ agentId, reason: 'schedule', ...target, coalesceKey, note });
-      kv?.delete(BACKGROUND_NS, row); // only after the wake is stored: a wake lost in shutdown leaves the row for the next start
+      const tell = () => {
+        wakes.outdateKey?.(agentId, coalesceKey, run.stopped === ALL_STOPPED ? undefined : note); // that it still runs, read or not
+        if (run.stopped === ALL_STOPPED && !read) tellStopped(ctx.services, { id, agentId, ...target }, note);
+        else if (!run.stopped && !read) wakes.wake({ agentId, reason: 'schedule', ...target, coalesceKey, note });
+        kv?.delete(BACKGROUND_NS, row);
+      };
+      // Kept whole or not at all: what is lost in a shutdown leaves the row, and the next start says one thing of it, never two.
+      if (ctx.services.db) ctx.services.db.tx(tell); else tell();
     } catch (error) { ctx.services.log?.warn('background command wake failed', { error: String(error) }); }
   };
   const done = begin(run, log);
