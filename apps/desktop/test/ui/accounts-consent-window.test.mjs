@@ -59,7 +59,7 @@ const FAKE = `(() => {
       { key: 'device:laptop:claude:acc_studio', provider: 'claude', where: 'other-device', device: 'Laptop', company: 'Studio', email: 'studio@example.com' },
       { key: 'device:desk:codex:default', provider: 'codex', where: 'other-device', device: 'Desk', cli: true, email: 'desk@example.com', off: true },
     ];
-    state.planPcs = { asks: [{ device: 'mini', name: 'Mini' }], waits: ['Mini'] };
+    state.planPcs = { asks: [{ device: 'mini', name: 'Mini', added: Date.UTC(2026, 11, 14, 12) }], waits: ['Mini'] };
     upsert({ id: 'acc-key', provider: 'openai', label: 'OpenAI', auth: 'api_key', state: 'ok', priority: 9, enabled: true, detected: false, createdAt: now });
   };
   Object.defineProperty(window, '__wfConsent', { value: { calls, state, addColleague, addPcs } });
@@ -99,7 +99,7 @@ const FAKE = `(() => {
       return answer({ ok: true });
     }
     if (method === 'accounts.planPc') {
-      state.planPcs = { ...state.planPcs, asks: [] };
+      state.planPcs = { ...state.planPcs, asks: [], said: [{ device: params.device, name: 'Mini', mine: params.mine }] };
       return answer({ ok: true });
     }
     state.accounts = state.accounts.filter((entry) => entry.id !== params.id); // accounts.remove
@@ -284,6 +284,7 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   assert.equal(await desk.locator('.set-row-hint').textContent(), 'CLI on Desk · Off: turn Desk on to use it');
   assert.ok(await desk.getByRole('button', { name: 'Use' }).isDisabled(), 'the login is on a PC that is off');
   const asked = found.filter({ hasText: 'Is Mini your PC?' });
+  assert.match((await asked.locator('.set-row-hint').textContent()) ?? '', /^Added .*2026.*If yes, you can use the plans/, 'when that PC came, so that an unknown one stands out');
   assert.deepEqual(await asked.locator('.button').allTextContents(), ["Yes, it's mine", 'No']);
   assert.equal(await found.filter({ hasText: 'Plans on Mini' }).locator('.button').count(), 0, 'said at that PC, not here');
   await laptop.scrollIntoViewIfNeeded();
@@ -300,6 +301,16 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   await asked.getByRole('button', { name: "Yes, it's mine" }).click();
   await asked.waitFor({ state: 'detached', timeout: 10_000 });
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.planPc', params: { device: 'mini', mine: true } });
+  // The answer stays on the page and can be changed.
+  const said = found.filter({ hasText: 'Mini is your PC' });
+  await said.getByRole('button', { name: 'Not mine' }).click();
+  await found.filter({ hasText: 'Mini is not your PC' }).waitFor({ timeout: 10_000 });
+  assert.deepEqual((await calls()).at(-1), { method: 'accounts.planPc', params: { device: 'mini', mine: false } });
+  await size(390, 844);
+  await fits('390 answered');
+  await found.filter({ hasText: 'Mini is not your PC' }).scrollIntoViewIfNeeded();
+  await shot('10-answered-390-light');
+  await size(1280, 820);
 
   await fits('1280 end');
   // Width alone does not activate coarse-pointer CSS. Verify the touch targets in the emulated mode.
