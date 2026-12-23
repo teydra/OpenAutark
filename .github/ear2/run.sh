@@ -219,6 +219,28 @@ measure) # measure <choose|final> <de|en|both> <most calls of a voice set> <hour
   case $NEW in *marvin*) : > work/texts.tsv ;; *) go ear measure.py read "$W/parakeet" "$W/work" ;; esac; ear words < work/texts.tsv > work/judged.tsv
   awk -F'\t' '!was[$7]++ { print $7 "\t" $8 }' work/clips.tsv | ear words > work/clear.tsv; lap read
   go ear measure.py count "$W/work" "$W/out"; cp work/{texts,clear,clips}.tsv out/; cp -r work/hits out/ ;;
+ways) # ways <calls of each way>: each way people say the call (ways.py), by the voices of the choice, and what a recognizer reads in the first of them
+  space; say; go say split.py piper choose en > list; [ "$(wc -l < list)" = 1 ]; read -r name url first last < list; voice "$name" "$url"
+  go say ways.py names | xargs -P 4 -I{} bash -c 'set -e; go say ways.py speak {} "$W/down/voices/'"$name"'" '"$first $last $2"' "$W/out"'; lap spoken
+  venv ear sherpa-onnx numpy scipy soundfile
+  model https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1 parakeet
+  go ear others.py read "$W/parakeet" "$W/out" 30; lap read; ls -la out ;;
+heard) # heard <artifact of ways> <artifact of measure choose>[,...] <name>=<artifact of train>[,...] [<surroundings>]: misses of each way at the limits measure chose, beside its wrong ones an hour. The names are those measure had
+  space; venv ear numpy scipy soundfile; mkdir -p said nets work/scores chosen
+  fetch base sound; fetch talk-choose-2-10 sound; fetch "$2" said; for a in ${3//,/ }; do fetch "$a" "chosen/$a"; done; lap fetched
+  ears; cp "$REPO/apps/android/app/src/main/res/raw/hey_autark.bin" nets/old.bin
+  for pair in ${4//,/ }; do bring "${pair#*=}" "trained/${pair%%=*}"; [ ! -s "trained/${pair%%=*}/hey_autark.bin" ] || cp "trained/${pair%%=*}/hey_autark.bin" "nets/${pair%%=*}.bin"; done
+  go ear measure.py calls "$W/said" "$W/sound" choose "$W/work" 1000000 "${5:-quiet,room,tv10}"; lap calls made; rm -r sound
+  ls nets | sed 's/\.bin$//' | xargs -P 4 -I{} bash -c 'set -e; ear scores "$W/nets/{}.bin" "$W/work/clips" 0.2 > "$W/work/scores/{}.tsv"'; lap listened
+  go ear ways.py table "$W/work" "$W/out" chosen/*/results.json; cp work/clips.tsv out/ ;;
+alike) # alike <artifact of dry clips>...: how many clips of each set remain when of each group that is nearly the same to the net one is kept. One that is not there is left out
+  shift; space; say; go say split.py piper train de > list; export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 # four voices are compared side by side
+  while read -r name url _; do case $name in de-thorsten|de-eva) voice "$name" "$url" ;; esac; done < list
+  go say alike.py known "$W/down/voices/de-thorsten" "$W/down/voices/de-eva" "$W/out"; lap limits set
+  for a in "$@"; do
+    if ! fetch "$a" dry; then echo "LEFT OUT $a"; rm -rf dry; continue; fi
+    rm -f dry/*/*-mls*; go say alike.py count "$W/dry" "$W/out" "$a"; rm -r dry; lap "$a"
+  done; go say alike.py table "$W/out" ;;
 mix) # mix <copies> <artifact>...: as in train, but only the mixing, once for many trainings: they name what comes out (as:rows...) beside the talk-*, which is needed here too
   space; shift; venv net numpy scipy soundfile
   blend "$@"; rm -f rows/train/train-* rows/choose/choose-*; mv rows/* out/; for part in train choose; do echo "$part: $(find "out/$part" -name '*.u8' | wc -l) sets"; done ;;

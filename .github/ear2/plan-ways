@@ -1,0 +1,9 @@
+# The full run, ready: copy the lines wanted over "plan" and push. One line a round, so that it holds one machine at a time.
+# The near-equal clips of the training, and the calls of each way (600 of each: 12 by each of 50 voices). Neither needs a new net.
+1 alike voices-de-60 voices-en-75 turn-de-1-400-1500-9500 turn-en-0-400-1500-9500 voices-de-short voices-en-short turn-de-short foreign-300 pocket-0-40 joined-20 as:alike1
+2 ways 600 as:ways1
+# The nets of the first round; choice1 has their limits.
+3 heard ways1 choice1 mid=mid1,wide=wide1,small=small1 as:heard1
+# The nets of the second round, once "measure choose" is through with them. choice2 stands for its artifact, or several with commas between; the
+# names before the = have to be the ones that measure had.
+# 1 heard ways1 choice2 plain=two-plain,on=two-on,strict=two-strict,open=two-open,lost=two-lost,warp=two-warp,taught=two-taught,short=two-short,voices=two-voices,all=two-all as:heard2
