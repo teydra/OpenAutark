@@ -3,7 +3,9 @@
 // is the same message, with `error` when Android would not). Android 12+ (API 31): setCommunicationDevice among
 // getAvailableCommunicationDevices; before it: the speakerphone and Bluetooth SCO switches. A change of the plugged or paired
 // devices (AudioDeviceCallback) is pushed to the page again, so its audio picker never shows a route that went. Which device type is
-// which route is CallAudioRouteRule (host-tested). The route a call ends on goes back to Android's own choice (reset).
+// which route is CallAudioRouteRule (host-tested). The route a call ends on goes back to Android's own choice (reset), and once more a
+// moment later: the web view, closing the call's sound, asks for the route it found at the call's start (recorded on Android 16 and 17,
+// 23.12.2026: the loudspeaker stayed asked for until the app's process ended, and the earpiece never got its own volume back).
 // 09.12.2026 (owner: the agent's voice was far too quiet, and the speaker was a menu away): while a call's voice is live (begin, from
 // KeepAlive's call hold) the phone is in MODE_IN_COMMUNICATION, and CallLoudness keeps the volumes of the outputs the call reaches: it
 // hears of every switch (moved), starts with begin and gives the phone its own levels back in reset, before the mode and route go.
@@ -26,6 +28,7 @@ import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.telecom.CallAudioState;
 import java.util.ArrayList;
@@ -52,6 +55,10 @@ final class CallAudioRoute {
     /** The newest watch: its callback, and what tells its page that the route may have moved. */
     private static AudioDeviceCallback watching;
     private static Runnable moved;
+    /** The web view has closed the call's sound this long after the end; before CallLoudness gives the volumes back. */
+    private static final long LEAVE_MS = 1_000;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static Runnable leaving;
 
     /** The outputs a call may use now: Android 12+ names them itself, before it every output device. */
     private static List<AudioDeviceInfo> devices(AudioManager audio) {
@@ -242,7 +249,6 @@ final class CallAudioRoute {
     }
 
     /** The call ended: the phone's own volumes first, while the sound is still where the call had it; then Android chooses route and mode again. */
-    @SuppressWarnings("deprecation")
     static synchronized void reset(Context context) {
         CallLoudness.stop();
         if (!changed && !started) return;
@@ -253,9 +259,25 @@ final class CallAudioRoute {
         AudioManager audio = context.getSystemService(AudioManager.class);
         if (audio == null) return;
         try {
-            if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice();
-            else { audio.setSpeakerphoneOn(false); audio.setBluetoothScoOn(false); audio.stopBluetoothSco(); }
+            leave(audio);
             audio.setMode(AudioManager.MODE_NORMAL);
+        } catch (RuntimeException ignored) { /* the audio service went */ }
+        if (leaving != null) MAIN.removeCallbacks(leaving);
+        leaving = () -> leaveAgain(audio);
+        MAIN.postDelayed(leaving, LEAVE_MS);
+    }
+
+    /** This app asks for no route any more. */
+    @SuppressWarnings("deprecation")
+    private static void leave(AudioManager audio) {
+        if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice();
+        else { audio.setSpeakerphoneOn(false); audio.setBluetoothScoOn(false); audio.stopBluetoothSco(); }
+    }
+
+    /** What the web view asked for after reset goes too, unless a route was chosen since or any call has the sound. */
+    private static synchronized void leaveAgain(AudioManager audio) {
+        try {
+            if (!started && !changed && audio.getMode() == AudioManager.MODE_NORMAL) leave(audio);
         } catch (RuntimeException ignored) { /* the audio service went */ }
     }
 

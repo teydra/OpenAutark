@@ -172,6 +172,11 @@ public final class CallRingPlanTest {
         check(CallRingPlan.VIBRATION.length >= 3 && CallRingPlan.VIBRATION[0] == 0, "the vibration pattern starts at once");
     }
 
+    /** The number of milliseconds behind `name` in a source. */
+    private static int ms(String source, String name) {
+        return Integer.parseInt(source.substring(source.indexOf(name) + name.length()).replace("_", "").replaceAll("(?s)^(\\d+).*", "$1"));
+    }
+
     /** What the device test proves on a phone, as far as the sources can say it. */
     private static void wiring() throws Exception {
         String base = "app/src/main/java/com/teydralab/autark/android/";
@@ -217,6 +222,8 @@ public final class CallRingPlanTest {
         String loudness = source(base + "CallLoudness.java");
         check(route.contains("MODE_IN_COMMUNICATION") && route.contains("CallLoudness.start(context)") && loudness.contains("volume.arrive("), "a call runs in call mode with a call volume that has a floor");
         check(route.contains("CallLoudness.stop()") && route.indexOf("CallLoudness.stop()") < route.indexOf("MODE_NORMAL);") && loudness.contains("levels.back("), "the call's end gives the phone its own volumes back, before its normal mode");
+        check(route.contains("MAIN.postDelayed(leaving, LEAVE_MS);") && route.contains("if (!started && !changed && audio.getMode() == AudioManager.MODE_NORMAL) leave(audio);")
+                && ms(route, "LEAVE_MS = ") + 500 < ms(loudness, "PAY_MS = { "), "the route the web view asks for as it closes the call's sound goes too, before the volumes of the phone's own output go back (2.1.195)");
         String keep = source(base + "KeepAlive.java");
         check(keep.contains("CallAudioRoute.begin(this)") && keep.contains("CallAudioRoute.reset(this)"), "a call's voice begins and ends the call audio (KeepAlive's call hold)");
         check(keep.contains("CallSound.start(this)") && keep.contains("CallSound.stop()") && port.contains("case \"call.sound\"") && source(base + "MainActivity.java").contains("CallSound.mend(\"back\", false)"), "a call's sound is watched while it runs and taken back on return and when the page asks (2.1.152)");
