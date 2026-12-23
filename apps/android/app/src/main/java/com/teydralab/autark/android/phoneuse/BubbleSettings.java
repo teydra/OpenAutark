@@ -24,6 +24,12 @@ public final class BubbleSettings extends Activity {
 
     private AlertDialog dialog;
 
+    /** The lock-screen choice as it holds (null until the person chose: BubbleLock.mode). */
+    static String choice(SharedPreferences place) { return BubbleLock.choice(place.getString(BubbleLock.KEY, null), place.getBoolean(BubbleLock.OLD_EAR, true)); }
+
+    /** The person chose: from now on only that counts. */
+    static void choose(SharedPreferences place, String value) { place.edit().putString(BubbleLock.KEY, value).remove(BubbleLock.OLD_EAR).apply(); }
+
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         KeyguardManager keyguard = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
@@ -33,7 +39,7 @@ public final class BubbleSettings extends Activity {
             return;
         }
         SharedPreferences place = getSharedPreferences("todo_button", Context.MODE_PRIVATE);
-        String now = BubbleLock.mode(place.getString(BubbleLock.KEY, null));
+        String now = BubbleLock.mode(choice(place));
         CharSequence[] items = new CharSequence[BubbleLock.ORDER.length];
         int checked = 0;
         for (int i = 0; i < items.length; i++) {
@@ -44,7 +50,7 @@ public final class BubbleSettings extends Activity {
         dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(BubbleLock.title())
                 .setSingleChoiceItems(items, checked, (shown, which) -> {
-                    place.edit().putString(BubbleLock.KEY, BubbleLock.ORDER[which]).apply();
+                    choose(place, BubbleLock.ORDER[which]);
                     shown.dismiss();
                 })
                 .setNegativeButton("Close", (shown, which) -> shown.dismiss())
