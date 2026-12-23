@@ -392,7 +392,9 @@ async function main() {
     need(begun().length === 1 && late > -2 && late < 60, `${begun().length} turns, the first ${late} s after its time`);
     const rang = [...said.matchAll(/^\s*(\d+\.\d+) .*work is due: (.*)$/gm)].map(([, when, what]) => ({ after: Number(when) - at / 1000, what })).filter(({ after }) => after > -2 && after < 60);
     need(rang.length === 1 && rang[0].what === 'the runtime hears it', `Android's alarm: ${JSON.stringify(rang)}; the app's lines: ${clip(said, 800)}`);
-    fact(`a to-do due in ${MINUTES} min, the phone off its charger, dark and in deep sleep (${still} to the end), no agent working: Android's alarm (exact by ${why}) moved with the to-do's time and went off ${rang[0].after.toFixed(1)} s after it, the agent's turn began ${late.toFixed(1)} s after it; the processor stood still for ${stood} s of that sleep`);
+    const own = /the processor stood still for (\d+) of the \d+ s since it was set/.exec(said)?.[1];
+    need(own, `the app does not say how long the processor stood still: ${clip(said, 800)}`);
+    fact(`a to-do due in ${MINUTES} min, the phone off its charger, dark and in deep sleep (${still} to the end), no agent working: Android's alarm (exact by ${why}) moved with the to-do's time and went off ${rang[0].after.toFixed(1)} s after it, the agent's turn began ${late.toFixed(1)} s after it; the processor stood still for ${stood} s of that sleep, by the app's own word for ${own} s until the alarm`);
     await phone.open();
   });
 
