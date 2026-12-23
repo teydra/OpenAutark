@@ -98,8 +98,9 @@ test('nobody has a direct way: the app\'s own relay carries the meeting, comes b
   await host.waitForSelector('.shell', { timeout: 90_000 });
   assert.equal(await listens(PORT), false, 'no port is open before a meeting');
 
+  await rpc.call('chats.create', { title: 'Weekly', agentIds: [], room: true });
   await host.evaluate(() => { location.hash = '#/calls'; });
-  await host.locator('.meeting-invite').first().click();
+  await host.getByRole('button', { name: 'Invite guests to Weekly', exact: true }).click();
   const field = host.getByLabel('Guest link', { exact: true });
   const link = await until('the link', () => field.inputValue(), (value) => value.startsWith('https://'));
   await host.getByRole('button', { name: 'Close', exact: true }).first().click();
