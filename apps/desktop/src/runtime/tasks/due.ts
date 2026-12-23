@@ -64,6 +64,7 @@ export class TaskTimes implements ClockSource {
       if (task.at === undefined) return;
       if (task.at > this.s.clock.now()) clock.arm(); else queueMicrotask(() => clock.tick());
     });
+    for (const moved of ['agent.upserted', 'device.upserted'] as const) this.s.bus.on(moved, () => clock.arm()); // its times come and go with an agent
     this.s.bus.on('calendar.upserted', (event) => {
       if (event.kind !== 'event') return;
       if (event.startAt - SOON_MS > this.s.clock.now()) clock.arm(); else queueMicrotask(() => clock.tick());
@@ -83,8 +84,8 @@ export class TaskTimes implements ClockSource {
 
   next(now: number): number | undefined {
     const moments: number[] = [];
-    const later = this.t.repo.nextTimeAfter(now);
-    if (later !== undefined) moments.push(later);
+    // 23.12.2026: an agent's time counts where the agent runs: a phone in the company would else wake from its sleep for each one
+    for (const { kind, ownerId, at } of this.t.repo.nextTimesAfter(now)) if (kind !== 'agent' || this.runsHere(ownerId)) moments.push(at);
     const reached = (from: number) => moments.push(from > now ? from : now + RETRY_MS);
     for (const { at, from } of this.unhandled(now)) reached(at > now ? at : from); // at its time the order of the PCs is read anew
     for (const { event, from } of this.coming(now)) reached(event.startAt - SOON_MS > now ? event.startAt - SOON_MS : from);
@@ -164,14 +165,14 @@ export class TaskTimes implements ClockSource {
       // a timer's or a deadline's 00:00 is a clock time, not a day without one
       const at = task.assigneeKind === 'human' && task.widget?.type !== 'timer' && !task.widget?.deadline ? ringAt(task, zone, workStart) : task.at;
       if (at === undefined || (task.ledger.ringedAt ?? 0) >= at || isPaused(task) || task.waitingOn?.on === 'task') continue; // a wait on other tasks holds its time until released
-      const from = task.assigneeKind === 'agent' ? (this.runsHere(task) ? at : undefined) : this.mine(task.id, at, task.updatedAt);
+      const from = task.assigneeKind === 'agent' ? (this.runsHere(task.assigneeId) ? at : undefined) : this.mine(task.id, at, task.updatedAt);
       if (from !== undefined) out.push({ task, at, from });
     }
     return out;
   }
 
-  private runsHere(task: Task): boolean {
-    const agent = task.assigneeId ? this.s.org.get(task.assigneeId) : undefined;
+  private runsHere(agentId: string | null | undefined): boolean {
+    const agent = agentId ? this.s.org.get(agentId) : undefined;
     return agent !== undefined && agent.archivedAt === undefined && !homeElsewhere(this.s, agent.id);
   }
 
