@@ -129,8 +129,23 @@ The person can move them to the phone meanwhile. Nothing moves by itself.
 
 **The phone's screen.** The Linux has none, but the phone does. Where the person allowed phone use in the app, an agent uses the
 phone's screen with the PC off as well: the app's one link then goes to the runtime inside the phone. It is the screen the person sees,
-so not for several agents side by side. The second screen, where an agent works beside the person, needs an ADB link that the phone's
-Linux does not have; without a PC it is missing.
+so not for several agents side by side, until the person switches on Full access ("A screen of their own" below).
+
+**A screen of their own.** With Full access on in the app (Settings › Devices, website version, Android 14 or newer) an agent on the
+phone gets the second screen an agent on a PC gets: its apps open on a display the person does not see, also while the phone is locked.
+How that screen and Full access work, and where they end, is in [PHONE_SECOND_SCREEN.md](PHONE_SECOND_SCREEN.md). The runtime inside the
+phone goes the same way as one on a PC, over the app's link to it, with three differences (`runtime/phone/adb-here.ts`):
+
+- **adb comes when it is needed.** It is Alpine's own package, about 20 MB to load and 53 MB kept, and no part of the Linux the app sets up:
+  a changed image would make every phone build its Linux anew, also those that never switch Full access on. The first app an agent opens
+  with Full access on fetches it. That step waits a minute at most; then the app opens on the person's screen as before, the
+  answer says that adb is on its way, and a later `phone.open` gets the second screen. A Linux that was rebuilt fetches it again.
+- **No port.** Every app on a phone reaches 127.0.0.1, and neither adb's server nor the helper behind the door asks who is there: on
+  their usual ports any app could work with the rights of `shell`. Here both are files in `/tmp/.adb`, a folder only Autark's app may enter.
+- **One phone.** The server looks for no others, on USB, in the network or as emulators.
+
+adb's server and one `adb shell` for each second screen are programs of the app like any other: they count among Android's 32 ("It
+keeps going"), and they end with the runtime. Without Full access, or on Android 13 and older, it stays the person's screen.
 
 ## A company that lives only on the phone
 
@@ -415,8 +430,8 @@ What follows for the stages below:
 - **Several agents on screens of their own, without a PC.** The piece missing under "The phone's screen" above exists in Buddy: its Linux
   pairs with the phone's own Wireless debugging, on the phone itself, and starts a helper that gives each agent a hidden screen, also
   while the phone is locked. It needs Developer options and Wi-Fi once for the set-up, a tap to connect again after a restart, and on
-  some phones (a Pixel 6a) the hidden screen sleeps when the phone's own does. Autark's runtime already speaks Wireless debugging from a
-  PC (`runtime/phone/connect.ts`), so the phone's Linux needs adb and this pairing. Not tried yet; it belongs to stage 4.
+  some phones (a Pixel 6a) the hidden screen sleeps when the phone's own does. In Autark the pairing is the app's part (Full access), and
+  the screens are built, see "A screen of their own" above.
 - **Battery (stage 4).** Horus asks for the exemption from battery saving; Buddy has the person set its battery use to "Unrestricted"
   during the set-up. Autark asks once, see "It keeps going".
 - **Old kernels.** Buddy names a few custom systems (kernel 4.14.357 "openela") on which proot hangs. The start has a time limit and a
@@ -454,6 +469,7 @@ tested on an arm64 Linux machine with the same proot, not inside Android. Nobody
 - arm64 and Android together. One trap is already closed: Android on arm64 refuses programs whose thread memory is aligned to less than
   64 bytes, which the x86_64 emulator never shows; `tls_align.c` and a check in the build see to it. Open is the first start of proot on a phone's own kernel (some old kernels refuse it: [Galaxy S7][ccandroid]);
 - the limit on processes with several CLIs at once, screen off;
+- whether an agent's second screen goes on when the phone's own goes dark: it does on the emulator, and Buddy names a phone where it slept;
 - signing in to Claude Code and Codex through the phone's browser;
 - the Keystore of a real phone's own chip, after an update of Android too: the emulator's is made of software.
 
@@ -475,6 +491,8 @@ anywhere else in the Linux.
    from the phone's Files app. *Work on a repository from the train.*
 6. **iPhone without a PC.** The iPhone app sets the company up on a small Linux server and connects to it. *The same company, on an iPhone.*
 7. **The Play version**, once 1–4 are in use: Linux inside the bundle, and the review's answer. *The same from the Play Store.*
+8. **A screen of their own for agents, without a PC.** Built, see the paragraph of that name under "The switch". *Agents work in your
+   phone's apps while you use it, or while it lies locked on the table.*
 
 ## The proof, and how to run it
 
@@ -499,6 +517,12 @@ anywhere else in the Linux.
   meeting server from this phone.) No key file lies on the phone, and neither the runtime's key nor the company's keys stand in a log.
   At the end "Delete this company…" and Cancel change nothing; with the yes its Linux, its keys and its files are gone, also after the
   app was opened again, and "Start without a PC" is offered anew;
+- on Android 16, a screen of its own for an agent of that company (`screen.mjs`): `adbd` runs without root as on a phone one buys, and
+  the person's part – a PIN, a finger, phone use, Full access with its pairing – is done by touch on the app's own pages. The first app the
+  agent opens brings adb. Then it reads, taps twice and types in a small test app (`probe/`) while the person writes in another, and once
+  more while the phone is locked and dark. Both apps write down what they got: the agent's app all of it, on another display; the person's
+  no touch and no change of focus, and what they write next goes on in their own field. Another app is refused at the folder of adb's
+  sockets, and the app listens on no port it did not have before;
 - runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
   installation, healed, rebuilt around people's work, removed, and set up on a disk that fills up on the way – and then the same turn in it.
 
@@ -509,7 +533,8 @@ it, read the result – and answers only with what the steps gave; each step is 
 so the proof shows the engine, not a model's cleverness. The logs of each run are its artifacts (`phonepc-logs-turns-api30`, `phonepc-logs-join-api30`, the same for 36).
 `git.mjs` lets an agent clone, push and pull a private repository with the Linux' own git. `github.mjs` stands in for github.com and demands the token;
 other hosts, `http`, a redirect and a refused question must get none, and the token is looked for in every process, file and log. It runs
-in the phone's Linux on the x86_64 and the arm64 machine, not on the emulators.
+in the phone's Linux on the x86_64 and the arm64 machine, not on the emulators. On the same two, Alpine's adb is installed as a phone
+fetches it, and its server has to start on a file and open no port.
 `join.mjs --process` runs the join proof without an emulator, with a second runtime in the phone's place;
 `own.mjs --process` starts the runtime alone, the way the app starts it.
 
