@@ -170,7 +170,7 @@ class TurnWatch {
     const until = performance.now() + ms;
     while (this.turnId && !this.closed) { // none: Codex never began the turn
       let body: Record<string, unknown> | undefined;
-      try { body = await this.recording.newest(this.turnId); } catch { return; } // unreadable: waiting changes nothing
+      try { body = await this.recording.newest(this.turnId); } catch { return; } // not readable: Codex writes a body before the line that names it, so only a next look tries it again
       if (body) this.tell('http', body);
       if (done(body !== undefined) || performance.now() >= until) return;
       await new Promise((resolve) => setTimeout(resolve, AGAIN_MS));

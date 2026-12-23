@@ -109,6 +109,11 @@ test('codex recording: what is not whole is not handed on, and a line still bein
   copyFileSync(path.join(codex.dir, 'payloads', '000001.zst'), path.join(codex.dir, 'payloads', '000002.zst'));
   assert.deepEqual(await recording.newest('turn_1'), seen('one', 'two'), 'the next look has it');
   assert.equal(await recording.newest('turn_1'), undefined, 'and only once');
+  const prompt = codex.body(JSON.stringify({ input: [said('one'), said('two'), said('three')] }));
+  codex.sent('turn_1', { ...posted('three'), previous_response_id: 'resp_2' }, { ...prompt, shard: 3 });
+  await assert.rejects(recording.newest('turn_1'), /ENOENT/, 'its request is there, its prompt is not');
+  copyFileSync(path.join(codex.dir, 'payloads', '000001.zst'), path.join(codex.dir, 'payloads', '000003.zst'));
+  assert.deepEqual(await recording.newest('turn_1'), seen('one', 'two', 'three'), 'the next look has this one too');
   appendFileSync(codex.log, codex.line('turn_1', { raw_payload_id: 'raw_payload:99', shard: 1 }));
   await assert.rejects(recording.newest('turn_1'), /missing/);
 });
