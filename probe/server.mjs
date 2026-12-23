@@ -23,7 +23,7 @@ function log(line) {
   console.log(text);
   appendFileSync(out + '/calls.txt', `${Date.now()} ${line}\n`);
 }
-const files = new Map();
+const files = new Map(), pieces = new Map();
 let deaf = '', away = 0; // what the PC cannot do now (driver)
 let phone, next = 0, draft = { store: 'probe', rev: 0, text: '', attachments: [] };
 
@@ -44,6 +44,8 @@ async function answer(method, params) {
       return { saved: true, store: draft.store, rev: draft.rev };
     case 'voice.planLogin': throw new Error('no plan login in the test');
     case 'files.upload': { const id = 'file_' + ++next; files.set(id, Buffer.from(params.dataBase64, 'base64')); return { file: { id } }; }
+    case 'files.uploadChunk': { const had = pieces.get(params.uploadId) ?? []; had[params.index] = Buffer.from(params.dataBase64, 'base64'); pieces.set(params.uploadId, had);
+      if (!params.final) return { received: params.index }; const id = 'file_' + ++next; files.set(id, Buffer.concat(had)); pieces.delete(params.uploadId); return { received: params.index, file: { id } }; }
     case 'voice.transcribe': {
       if (deaf === 'transcribe') throw new Error('no hearing now');
       const wav = files.get(params.fileId);
@@ -74,7 +76,7 @@ net.createServer((socket) => {
       if (!line.trim()) continue;
       const said = JSON.parse(line);
       if (said.log !== undefined) { log('PHONE ' + said.log); continue; }
-      const shown = said.method === 'files.upload' ? { name: said.params.name, bytes: said.params.dataBase64.length } : said.params;
+      const shown = said.method.startsWith('files.upload') ? { name: said.params.name, index: said.params.index, final: said.params.final, bytes: said.params.dataBase64.length } : said.params;
       if (said.method !== 'files.upload') log(`CALL ${said.method} ${JSON.stringify(shown)}`);
       answer(said.method, said.params ?? {}).then(
         (result) => { if (said.method === 'calls.said') log('READ ' + JSON.stringify(result)); socket.write(JSON.stringify({ id: said.id, result }) + '\n'); },

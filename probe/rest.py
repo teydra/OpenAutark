@@ -41,7 +41,7 @@ def result(name, ok, facts):
 
 
 def stored(key):
-    found = re.search(rf'name="{key}"[^/]*?value="([^"]+)"', adb(f'run-as {PKG} cat shared_prefs/todo_button.xml'))
+    found = re.search(rf'name="{key}"[^/]*?value="([^"]+)"', adb(f'su 0 cat /data/data/{PKG}/shared_prefs/todo_button.xml'))
     return found and found[1]
 
 
@@ -86,6 +86,7 @@ def drag_to_the_x():
     """The person's own way: the dot dragged onto the red x at the bottom."""
     w, h = map(int, re.search(r'(\d+)x(\d+)', adb('wm size')).groups())
     dp = int(re.findall(r'(\d+)', adb('wm density'))[-1]) / 160
+    note(f'before the drag: x {stored("x")}, y {stored("y")}, hidden {stored("hidden")}')
     x, y = int(stored('x') or w - 48 * dp), int(stored('y') or h / 3)
     x, y = int(x + 20 * dp), int(y + 20 * dp)
     to = (w // 2, int(h - (BIN_LIFT + BIN_SIZE / 2) * dp))
