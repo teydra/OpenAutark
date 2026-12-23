@@ -40,14 +40,15 @@ Autark app (its own process, foreground service PhonePcService)
   package manager works. The app tries a direct start once and logs the refusal, so the proof shows the rule is real.
 - **Why Alpine.** The base is 4 MB, its Node is current (the runtime needs 22.16 or newer), and Claude Code has an official musl build.
 - **What is pinned.** proot 5.1.107.105 and talloc 2.6.0 are built from hashed sources with the Android NDK (`apps/android/native/proot`),
-  Alpine's base by hash (`LinuxImage.java`); its packages are checked by Alpine's own signatures. No binary lies in the repository.
+  proot with one change of ours (`old-android.patch`, see "Old kernels" below), Alpine's base by hash (`LinuxImage.java`); its packages
+  are checked by Alpine's own signatures. No binary lies in the repository.
 - **Where people's work lies.** `/root` inside – the home of the one user there – is a folder of its own beside `root`. The Linux can be
   built again or taken away (`LinuxHome.removeLinux`) and the work stays; only `removeWork` takes that.
 - **Licences.** proot's files say GPL-2.0 or any later version, talloc's LGPL-3.0 or any later version. Linked into one program they are
   passed on under GPL-3.0. It is a program of its own that Autark starts, so Autark itself stays Apache-2.0 (GPL-3.0, section 5,
   "aggregate"). `native/proot/build.sh` makes what the licences ask for together with the programs: the texts and an exact notice for
   the APK (`assets/phonepc/licenses`), and the complete source as one archive, `autark-android-proot-source.tar.gz` – the upstream
-  archives, our three small files and the script. **Whoever offers the APK offers that archive beside it** (section 6 d). The proof
+  archives, our four small files and the script. **Whoever offers the APK offers that archive beside it** (section 6 d). The proof
   builds the programs again from the archive alone and compares every byte.
 - **Alpine's packages are not our distribution.** The APK holds an address and a hash, no file of Alpine. The person's phone fetches the
   base and the packages from Alpine's servers or their mirrors, when the person switches this on; no copy passes through us or lies with
@@ -351,6 +352,22 @@ memory on a server with x86_64 processors, so times on a phone will differ; size
 | Claude Code 2.1.354, one real turn with a shell command | 0.7–0.8 s, 140 MB | 0.3–0.7 s, 141 MB |
 | Codex 0.179.0 | starts; own sandbox refused | starts; own sandbox refused |
 
+Older Androids, run 51411603163, 23 Dec 2026, one run each on the same kind of emulator:
+
+| Inside the app, no PC | Android 8.0 (kernel 3.18) | Android 9 (kernel 4.4) |
+| --- | --- | --- |
+| Starting a program directly, without proot | refused, error 2 | refused, error 2 |
+| Runtime up | 1.4 s | 2.5 s |
+| One agent turn | 11.6 s | 13.2 s |
+| Three agents side by side, until the last one answered | 14.0 s | 14.0 s |
+| Memory, runtime and its programs: one agent / three | 259 / 279 MB | 273 / 278 MB |
+| Claude Code and Codex at the same time, one turn each | 3.8 and 3.8 s | 7.2 and 4.1 s |
+
+In the first two rows of turns, 10 to 12 s pass after the agent's last step. `turn.mjs` starts the runtime as on a PC, and there it fills
+the public library's catalogue at its first start, about 60 MB of small writes. proot stops at each of them on these kernels, so that is
+the likely cause; nobody has measured it. A phone's runtime does not fill it at the start (`runtime/main.ts`), and the last row, started
+the phone's way, has no such wait. The first public search on such a phone would then have it.
+
 | Size | |
 | --- | --- |
 | The website's APK, for everyone | 10.5 MB instead of 6.7 MB (the runtime 2.9 MB, proot for two processors 0.7 MB, licence texts) |
@@ -464,8 +481,13 @@ What follows for the stages below:
   the screens are built, see "A screen of their own" above.
 - **Battery (stage 4).** Horus asks for the exemption from battery saving; Buddy has the person set its battery use to "Unrestricted"
   during the set-up. Autark asks once, see "It keeps going".
-- **Old kernels.** Buddy names a few custom systems (kernel 4.14.357 "openela") on which proot hangs. The start has a time limit and a
-  sentence for that case, see "It keeps going"; nobody has tried it on such a kernel.
+- **Old kernels.** Before Linux 4.8 the kernel asks a program's filter for system calls first and tells proot about the call after that;
+  proot does not expect this order and gave up. On such a kernel the app starts it without proot's own filter
+  (`LinuxCommand.filterComesFirst`). proot then stops at every system call, so work with many files is slower. On x86_64 there was a second
+  reason: Android's own filter for apps refuses the old calls `readlink` (before Android 10) and `mknod` (Android 8 to 16), and
+  `old-android.patch` has proot make `readlinkat` and `mknodat` of them. ARM64 has neither call. With both, agents work on the emulators
+  of Android 8.0 and 9, see "What was measured"; no phone with such a kernel was tried. Still open: Buddy names a few custom systems (kernel
+  4.14.357 "openela") on which proot hangs. The start has a time limit and a sentence for that case, see "It keeps going".
 - **Google Play (stage 7).** Buddy says Play turned it down because it carries out tasks through accessibility. Autark's phone use rests on
   accessibility too, so the Play version may fail on that and not only on the Linux.
 - **A model on the phone itself, later.** [LiteRT-LM][litert] from Google runs small models inside Android and iPhone apps, tool calls
@@ -497,7 +519,9 @@ tested on an arm64 Linux machine with the same proot, not inside Android. Nobody
 - heat, battery and speed over hours, and whether Samsung, Xiaomi and others end the service, or keep it from starting after a restart,
   although Android would not (what is known stands under "It keeps going");
 - arm64 and Android together. One trap is already closed: Android on arm64 refuses programs whose thread memory is aligned to less than
-  64 bytes, which the x86_64 emulator never shows; `tls_align.c` and a check in the build see to it. Open is the first start of proot on a phone's own kernel (some old kernels refuse it: [Galaxy S7][ccandroid]);
+  64 bytes, which the x86_64 emulator never shows; `tls_align.c` and a check in the build see to it. Open is the first start
+  of proot on a phone's own kernel. A report names a [Galaxy S7][ccandroid] that refused it;
+  nobody has tried whether "Old kernels" above was the reason there;
 - the limit on processes with several CLIs at once, screen off;
 - whether an agent's second screen goes on when the phone's own goes dark: it does on the emulator, and Buddy names a phone where it slept;
 - signing in to Claude Code and Codex through the phone's browser;
@@ -529,7 +553,8 @@ anywhere else in the Linux.
 `.github/workflows/phone-pc.yml` builds proot (twice: the second time from its own source archive), the runtime and the app, then
 
 - starts Android 11 and 16 (API 30 and 36) and lets the installed app do everything itself (`apps/android/tools/phonepc/emulator.sh`):
-  install its Linux, one agent turn, three agents side by side, and a turn of the real Claude Code;
+  install its Linux, one agent turn, three agents side by side, and a turn of the real Claude Code. Android 8.0 and 9 (API 26 and 28) ran
+  the same script once, from a branch of their own; the workflow does not start them;
 - on the same two, the join (`join.mjs`): the runtime on the runner is "Office PC" with a throwaway company, the app is paired with it,
   the switch goes on, the phone's PC joins, and an agent of the PC writes a file there, commits it and reads it back. Then the PC goes
   off, an agent on the phone works on there and on the phone's screen, the PC comes back, the switch goes off and on, the network
