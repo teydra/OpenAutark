@@ -77,6 +77,22 @@ test('a phone paired again under its key keeps one live row on both PCs', async 
   assert.equal(a.dev.company.state.removals().length, 0, 'a key that is in use is never signed away');
 });
 
+test('a member\'s phone paired again under its key at the member\'s PC keeps one live row on the CEO\'s PC too, and can leave', async () => {
+  const { a, b } = await company();
+  const keys = phoneKeys();
+  const old = await pair(b, { keys });
+  await level(a, b);
+  assert.deepEqual(phonesOf(a), [old]);
+  for (const pc of [a, b]) pc.clock.advance(1000);
+  const fresh = await pair(b, { keys });
+  await level(a, b);
+  for (const pc of [a, b]) assert.deepEqual(phonesOf(pc), [fresh], pc.dev.name);
+
+  void b.pwa.revoke(row(b, fresh)!.id);
+  await level(a, b);
+  for (const pc of [a, b]) assert.deepEqual(phonesOf(pc), [], `${pc.dev.name}: gone after it was removed at the member's PC`);
+});
+
 test('a member\'s PC may say that a phone of the same member left, and nothing more', async () => {
   const { a, b } = await company();
   const own = await pair(b);
