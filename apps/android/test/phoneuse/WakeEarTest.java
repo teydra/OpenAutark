@@ -106,6 +106,7 @@ public final class WakeEarTest {
 
     public static void main(String[] args) throws Exception {
         nothingLost();
+        justBegun();
         endedAtOnce();
         oneAtATime();
         lateStop();
@@ -136,9 +137,28 @@ public final class WakeEarTest {
         check(phone.openNow() == 0, "the take's stop releases it");
         check(take.whole(), "every sample once and in order across the handover");
         int before = Math.floorMod(at[0] - take.first(), Phone.TURN) + 1;
-        check(before == back, "it begins just before the words were known: " + before + " samples");
+        check(before == back && source.words() == back, "it begins just before the words were known, and says so: " + before + " samples, " + source.words());
         check(take.samples() > back + 180 * Phone.PER_MS, "and has what was said while the panel opened: " + take.samples());
         check(phone.opens() == 1 && phone.most() == 1 && times.get() == 1, "one recorder from the listening to the take's end");
+    }
+
+    /** The words are the first thing it hears after it began: less lies before them than a take keeps, and the take knows how much. */
+    private static void justBegun() throws Exception {
+        Phone phone = new Phone();
+        CountDownLatch words = new CountDownLatch(1);
+        int[] at = { 0 };
+        WakeEar ear = new WakeEar(phone.mic(), after(6, at), 10 * LiveMic.BLOCK);
+        ear.start(words::countDown, () -> { });
+        await(words, "heard");
+        sleep(60); // the panel opens
+        MicSource source = ear.take();
+        Heard take = new Heard();
+        source.start(take, () -> { });
+        sleep(30);
+        source.stop();
+        int before = Math.floorMod(at[0] - take.first(), Phone.TURN) + 1;
+        check(take.whole() && before < 10 * LiveMic.BLOCK && source.words() == before, "the words end " + before + " samples into the take, it says " + source.words());
+        check(new MicRun(phone::open, phone::open, CLOCK).words() == -1, "a microphone without the words says that it knows none");
     }
 
     /** A take that ends before the microphone gave another block still has what was said until then. */

@@ -61,11 +61,12 @@ public final class PlanHearingTest {
         final List<String> sent = new ArrayList<>();
         final List<String> types = new ArrayList<>();
         final List<String> urls = new ArrayList<>();
+        final List<Integer> waits = new ArrayList<>();
         boolean down;
         Http answer(int status, String body) { statuses.add(status); bodies.add(body); return this; }
         @Override public PlanHearing.Reply post(String url, Map<String, String> head, String contentType, byte[] body, int timeoutMs) throws IOException {
             if (down) throw new IOException("offline");
-            urls.add(url); headers.add(head); types.add(contentType); sent.add(new String(body, StandardCharsets.ISO_8859_1));
+            waits.add(timeoutMs); urls.add(url); headers.add(head); types.add(contentType); sent.add(new String(body, StandardCharsets.ISO_8859_1));
             int index = urls.size() - 1;
             return index < statuses.size() ? new PlanHearing.Reply(statuses.get(index), bodies.get(index)) : new PlanHearing.Reply(500, "");
         }
@@ -78,6 +79,7 @@ public final class PlanHearingTest {
     public static void main(String[] args) throws Exception {
         request();
         cached();
+        soon();
         refreshed();
         rests();
         missed();
@@ -127,6 +129,29 @@ public final class PlanHearingTest {
         hearing.hear(WAV, "audio/wav", "en");
         check(pc.asks.size() == 3, "near its expiry: asked again");
         PlanHearing.forgetAll();
+    }
+
+    /** A sound that is worth hearing only at once (the name of "Hey Autark" alone): the login at hand, one request, a short wait. */
+    private static void soon() throws Exception {
+        PlanHearing.forgetAll();
+        Pc pc = new Pc(NOW + 3_600_000);
+        Http http = new Http().answer(200, "{\"text\":\"a\"}").answer(200, "{\"text\":\" Hey Autark. \"}").answer(401, "").answer(500, "").answer(401, "").answer(401, "");
+        PlanHearing hearing = new PlanHearing(pc, http, () -> NOW);
+        check(missesSoon(hearing, "de") && http.urls.isEmpty() && pc.asks.isEmpty(), "no login at hand: nobody is asked for one");
+        hearing.hear(WAV, "audio/wav", "de");
+        check("Hey Autark.".equals(hearing.soon(WAV, "de", 2_000)), "with the login the take got before");
+        check(http.waits.equals(List.of(PlanHearing.REQUEST_MS, 2_000)) && http.sent.get(1).contains("filename=\"dictation.wav\"\r\nContent-Type: audio/wav"), "the same request, with its own short wait");
+        check(missesSoon(hearing, "de") && missesSoon(hearing, "de") && http.urls.size() == 4 && pc.asks.size() == 1, "refused or failed: one request each, and no fresh login for it");
+        check(missesSoon(hearing, "en") && http.urls.size() == 4, "another language's login is none for this one");
+        try { hearing.hear(WAV, "audio/wav", "de"); check(false, "refused twice"); } catch (PlanHearing.Missed expected) { /* the direct way rests */ }
+        check(missesSoon(hearing, "de") && http.urls.size() == 6, "while the direct way rests nothing goes out");
+        pc.place = null;
+        check(missesSoon(hearing, "de") && http.urls.size() == 6, "nor without a PC");
+        PlanHearing.forgetAll();
+    }
+
+    private static boolean missesSoon(PlanHearing hearing, String language) {
+        try { hearing.soon(WAV, language, 2_000); return false; } catch (PlanHearing.Missed expected) { return true; }
     }
 
     private static void refreshed() throws Exception {
