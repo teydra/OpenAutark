@@ -52,7 +52,10 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
   for (const wire of wires) {
     const key = `${wire.k}/${wire.id}`;
     try {
-      if (wire.k === 'devices' && wire.s && otherPerson(sync, people, wire.s as unknown as DeviceEntry)) throw new Error('that number is another person here: asked for again until both PCs number them alike');
+      if (wire.k === 'devices' && wire.s && otherPerson(sync, people, wire.s as unknown as DeviceEntry)) {
+        sync.greeted.delete(from.id); // the lists once more before it is asked for again: their one rule numbers both alike, whichever line is newer
+        throw new Error('that number is another person here: asked for again until both PCs number them alike');
+      }
       const took = wire.k === 'devices' && strangers.has(String(wire.s?.user)) ? undefined : taken(s, wire, self, from, () => sync.feed.get(wire.k, wire.id)?.by);
       if (!took && wire.k === 'users' && !sync.numbers.user(Number(wire.id))) strangers.add(wire.id);
       if (!took || sync.refused.has(`${key}@${wire.l}.${wire.at}`)) continue;
