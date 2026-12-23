@@ -5,6 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import type { SpokenAsk } from '../../../src/shared/model/call-spoken.ts';
 import type { LeanCall } from '../../../src/runtime/engines/lean-codex.ts';
@@ -194,4 +195,6 @@ test('calls.said takes doubt, locked and amid, and without a model it holds and 
   assert.deepEqual(await owner.call('calls.said', { words: 'The button is too small and', amid: true }), { kind: 'more' }, 'running talk without an order');
   await assert.rejects(owner.call('calls.said', { words, locked: 'yes' }), /locked/);
   await assert.rejects(owner.call('calls.said', { words, amid: 'yes' }), /amid/);
+  // Taken and not passed on it would change nothing here, where no model answers: the reading would lose it unseen.
+  assert.match(readFileSync(new URL('../../../src/runtime/rpc/handlers/calls.ts', import.meta.url), 'utf8'), /spokenCommand\(ctx\.services, \{[^\n]*amid: optBool\(o, 'amid'\)/);
 });

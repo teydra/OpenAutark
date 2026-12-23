@@ -298,8 +298,12 @@ public final class WakeWordTest {
                 && part(button, "    private void dropDictation() {", "    // ----").contains("if (unmeant) dictation.cancel(); else dictation.leave(recover);"),
                 "an unchecked take of the locked phone in which nobody spoke is not kept (SpokenTurn.waits)");
         // second review of 23.12.2026: Send tapped in such a take is what it was at the tap, also when the phone is unlocked before the words are there
-        String tapped = part(button, "    private void submit(boolean omitPage, SpokenTurn.Request said) {", "\n    }"), heardWords = part(button, "    private void dictated(", "\n    }");
-        check(tapped.contains("Outbox.marks(lockChoiceNow(), locked() || dictation != null && dictation == darkTake);") && tapped.contains("sendMarks = marks;") && tapped.indexOf("sendMarks = marks;") < tapped.indexOf("finishDictation();"), "the marks are the tap's");
+        String tapped = part(button, "    private void submit(boolean omitPage, SpokenTurn.Request said, boolean wasDark, List<String> before) {", "\n    }"), heardWords = part(button, "    private void dictated(", "\n    }");
+        check(tapped.contains("Outbox.marks(lockChoiceNow(), locked() || dictation != null && dictation == darkTake)") && tapped.contains("sendMarks = marks;") && tapped.indexOf("sendMarks = marks;") < tapped.indexOf("finishDictation();"), "the marks are the tap's");
+        // third review: a large video still on its way holds that Send up, and the phone is unlocked before it is there
+        check(tapped.contains("boolean dark = wasDark || locked();") && tapped.contains("List<String> marks = Outbox.stricter(before, Outbox.marks(")
+                && tapped.contains("main.postDelayed(() -> submit(omitPage, said, dark, marks), 100);") && tapped.indexOf("List<String> marks =") < tapped.indexOf("if (!joining.isEmpty())")
+                && tapped.contains("to.people || dark ? TodoPost.Page.none()"), "a Send that waits for a file is what it was at the tap, and takes no picture of the unlocked phone");
         check(heardWords.contains("List<String> marks = sendMarks;") && heardWords.contains("submit(words, picture, to, toPlace, marks, 0);") && submits.contains("Outbox.stricter(tapped, Outbox.marks(lockChoiceNow(), locked()));"), "they come through the hearing, and only become stricter");
         check(part(button, "    private void dropSend() {", "\n    }").contains("sendMarks = null;"), "a dropped Send leaves none");
         // silent or do not disturb: no voice, but the line on the lock screen; no tone either
@@ -371,10 +375,21 @@ public final class WakeWordTest {
         check(heard.contains("if (ear == null ? loud >= SpokenAudio.THRESHOLD : ear.heard(block, count)) spokeAt = now;")
                 && dictation.contains("ear = new VoiceEar(Hotword.net(context, R.raw.silero_vad));"), "a take from the words listens for a voice");
         // the phone locks while a name is said or shown (second review, 23.12.2026): the voice stops, its queue goes, and the panel shows none
+        String late = part(talk, "    private void voiceLate() {", "\n    }");
+        check(talk.contains("private final Runnable voiceLate = this::voiceLate;") && late.contains("lines++;") && late.indexOf("lines++;") < late.indexOf("voice.stop();")
+                && late.contains("voice.stop();") && late.indexOf("voice.stop();") < late.indexOf("voiceEnded();"), "a line taken as said is not heard any more, also when the voice only starts now");
         String instead = part(button.isEmpty() ? "" : source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeTalk.java"), "    @Override public void instead(String line) {", "\n    }");
-        check(instead.contains("host.replaces(said, line)") && instead.indexOf("lines++;") < instead.indexOf("voice.stop();") && instead.indexOf("voice.stop();") < instead.indexOf("say(line);"), "the cut line's end does not count as the new one's");
+        check(instead.contains("host.replaces(said, line)") && instead.contains("lines++;") && instead.contains("voice.stop();") && instead.indexOf("lines++;") < instead.indexOf("voice.stop();") && instead.indexOf("voice.stop();") < instead.indexOf("say(line);"), "the cut line's end does not count as the new one's");
         String syncs = part(button, "    private void sync() {", "\n    }");
         check(syncs.contains("if (locked && talk == null && stopWord == null && turnLine != null)") && syncs.contains("renderCallIcon();"), "a finished turn's line goes too, and the call button says no name there");
+        // third review: the turn that says "Calling Thomas" beside its call hears of the lock at once; with Off it ends, and no answer acts before that
+        check(syncs.contains("if (stopWord != null) stopWord.hears.lockedMeanwhile();") && syncs.contains("if (locked && stopWord != null && !stopWord.hears.locked()) endStopWord();")
+                && syncs.indexOf("endStopWord();") > syncs.indexOf("} else {"), "the lock stops the name also once the call began");
+        for (String now : new String[] { "    private void tick() {", "    private void answer(int look, Object said) {" }) {
+            String does = part(talk, now, "\n    }");
+            check(does.contains("if (goes()) {") && does.indexOf("if (goes()) {") < does.indexOf("lockedMeanwhile();"), "with Off nothing is done on the locked phone: " + now.trim());
+        }
+        check(part(button, "        @Override public boolean goes() {", "\n        }").contains("main.post(TodoButton.this::sync);"), "the bubble ends that turn itself");
         // and "Call X" acts at once: the turn hears on beside the call for "Stopp", which also ends one that has not begun yet
         String host = part(button, "    private final class WakeHost implements WakeTalk.Host {", "        @Override public void send(");
         check(host.contains("stopWord = this;") && host.indexOf("stopWord = this;") < host.indexOf("callByVoice(") && host.contains("callOff = true;"), "the call starts, and the take listens on");

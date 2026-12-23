@@ -409,7 +409,7 @@ public final class TodoTest {
                 && button.contains("NoPicture(ShotFail why) { super(why.atSend()); }"));
         check(button.contains("if (!aiTap() && withoutScreenshot.isShown()) submit(true);")
                 && sendTap.contains("omitPage ? post.withoutScreenshot() : null") && sendTap.contains("if (omitPage && explicit == null) return;")
-                && sendTap.contains("omitPage ? explicit : to != null && to.people || locked() ? TodoPost.Page.none() : TodoPost.Page.required(captureAtSend())")
+                && sendTap.contains("omitPage ? explicit : to != null && to.people || dark ? TodoPost.Page.none() : TodoPost.Page.required(captureAtSend())")
                 && sendTap.contains("if (!omitPage) offerWithoutScreenshot(false);")
                 && button.contains("picture.omitted() ? null : requiredPicture(picture.capture)")
                 && button.contains("if (error instanceof NoPicture) offerWithoutScreenshot(true);"));

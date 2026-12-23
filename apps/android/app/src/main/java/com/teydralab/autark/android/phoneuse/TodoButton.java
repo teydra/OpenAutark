@@ -724,6 +724,7 @@ final class TodoButton {
     private void sync() {
         if (closed) return;
         if (talk != null) talk.lockedMeanwhile();
+        if (stopWord != null) stopWord.hears.lockedMeanwhile(); // the one that still says whom it calls
         if (UseLink.linked() == null && Hotword.on(service)) MainActivity.linkBehind(service); // after a restart or an update nobody opened the app yet
         boolean locked = locked();
         boolean fresh = root == null;
@@ -753,6 +754,7 @@ final class TodoButton {
             if (UseLink.linked() == null || talk == null || !talk.locked()) {
                 if (UseLink.linked() != null && dictation != null) finishDictation(); else dropDictation();
             }
+            if (locked && stopWord != null && !stopWord.hears.locked()) endStopWord(); // the call goes on; the name is not said on
             remove();
         }
         followWake();
@@ -3866,9 +3868,9 @@ final class TodoButton {
         boolean dark = guarded();
         WakeWord listener = Hotword.listener(service, dark);
         wakeDark = dark;
+        wakeAny = Hotword.anyVoice(service, dark);
         String speaks = language();
         if (!speaks.equals(earFor)) LiveEars.prepare(service, earFor = speaks); // switched on, or another language: the live ear's model may come
-        wakeAny = Hotword.anyVoice(service, dark);
         // both come from the microphone's thread: a listener that was stopped meanwhile has nothing to say any more
         if (listener.start(() -> main.post(() -> { if (wake == listener) woke(); }), () -> main.post(() -> { if (wake == listener) { wakeLost(listener); followWake(); } }),
                 () -> main.post(() -> { if (wake == listener) followWake(); }))) { wake = listener; TestLink.log("listening, dark " + dark); } // it gives sound now, or fell silent
@@ -4028,6 +4030,12 @@ final class TodoButton {
         @Override public boolean lock() {
             darkTake = take;
             return BubbleLock.keeps(lockChoiceNow(), true);
+        }
+
+        @Override public boolean goes() {
+            if (!TodoButton.this.locked() || BubbleLock.shows(lockChoiceNow(), true)) return false;
+            main.post(TodoButton.this::sync); // it may be asked before the lock's own news is here
+            return true;
         }
 
         @Override public void shows(String line) {
@@ -4446,9 +4454,16 @@ final class TodoButton {
     private void submit(boolean omitPage) { submit(omitPage, null); }
 
     /** `said`: a request spoken after "Hey Autark" that stands in the field now; where and when it says itself goes before the open row. */
-    private void submit(boolean omitPage, SpokenTurn.Request said) {
+    private void submit(boolean omitPage, SpokenTurn.Request said) { submit(omitPage, said, false, new ArrayList<>()); }
+
+    /** `wasDark`, `before`: what held at the tap itself, when a large video was still on its way into the draft: until it is there, the
+     *  phone may be unlocked. */
+    private void submit(boolean omitPage, SpokenTurn.Request said, boolean wasDark, List<String> before) {
         if (busy || shooting || asking || words() == null) return;
-        if (!joining.isEmpty()) { main.postDelayed(() -> submit(omitPage, said), 100); return; } // a large video is still on its way into the draft
+        boolean dark = wasDark || locked();
+        // as the person sends it; a take that was on the locked phone stays one, whoever taps Send
+        List<String> marks = Outbox.stricter(before, Outbox.marks(lockChoiceNow(), locked() || dictation != null && dictation == darkTake));
+        if (!joining.isEmpty()) { main.postDelayed(() -> submit(omitPage, said, dark, marks), 100); return; }
         TodoPost.Page explicit = omitPage ? post.withoutScreenshot() : null;
         if (omitPage && explicit == null) return;
         boolean wasRecording = recording != null;
@@ -4466,9 +4481,7 @@ final class TodoButton {
         BubbleNow.Row to = placed ? said.to : openRow; // where the head said it goes, also when the row closes before the words are there
         String toPlace = placed ? company() : openPlace;
         // his word is a picture of the page with every Send; where another person reads, only what he attached himself
-        TodoPost.Page picture = omitPage ? explicit : to != null && to.people || locked() ? TodoPost.Page.none() : TodoPost.Page.required(captureAtSend()); // a lock screen is no page
-        // as the person sends it; a take that was on the locked phone stays one, whoever taps Send
-        List<String> marks = Outbox.marks(lockChoiceNow(), locked() || dictation != null && dictation == darkTake);
+        TodoPost.Page picture = omitPage ? explicit : to != null && to.people || dark ? TodoPost.Page.none() : TodoPost.Page.required(captureAtSend()); // a lock screen is no page
         if (dictation != null) {
             sendRow = to;
             sendPlace = toPlace;
