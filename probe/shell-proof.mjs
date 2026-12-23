@@ -595,6 +595,17 @@ await step('11b set up once more, and the last company switched off while the he
   const run = await doing('after-last-off', [tool('phone.connect', { phone: row.n })]); say(await run.said(0, 400)); check(/REFUSED/.test(await run.said(0)) && pcPhones().length === 0, 'no agent gets ADB any more');
 });
 
+await step('11c switched off after a restart away from Wi-Fi: the right goes back on the next Wi-Fi it knows', async () => {
+  if (!bySelf()) { say('not here: this Android starts its debugging only with the person, so the app keeps that right until a new set-up is switched off'); return; }
+  const held = () => /WRITE_SECURE_SETTINGS: granted=true/.test(sh(`dumpsys package ${APP}`)), kept = () => sh(`run-as ${APP} cat shared_prefs/full_access.xml`).replace(/\s+/g, ' ');
+  await wifi(true); await online(90_000); check(await openFullAccess(), 'the page opens'); await tapText(/^Turn on$/); await sleep(2500); await finger(); check(await until(() => /Turn off/i.test(words()), 12_000, 1000), 'the fingerprint switches it on');
+  await pairing('last-'); check(helper() !== '' && held(), 'the helper runs, the app holds the right to settings'); sh('input keyevent 3'); await wifi(false);
+  await reboot(); check(await byHand(), 'the person unlocks it'); check(await appAgain(), 'linked over mobile data'); check(helper() === '', 'no helper without Wi-Fi');
+  check(await openFullAccess(), 'the page opens'); await sleep(1500); check(await turnOff(), 'the person taps "Turn off"'); await sleep(20_000); shot('off-away'); check(held(), 'away from Wi-Fi nothing on the phone can take the right back yet'); sh('input keyevent 3');
+  await wifi(true); const from = Date.now(); check(await until(() => !held(), 90_000, 1000), `on the known Wi-Fi the app gave back its right to settings after ${((Date.now() - from) / 1000).toFixed(0)} s`);
+  check(await until(() => !/paired/.test(kept()), 20_000, 1000), `and remembers nothing: ${kept().slice(0, 200)}`); await sleep(4000); check(setting('adb_wifi_enabled') !== '1', 'wireless debugging is off again'); check(helper() === '', 'no helper was started for it');
+});
+
 for (const name of existsSync(path.join(dataDir, 'logs')) ? execFileSync('ls', [path.join(dataDir, 'logs')], { encoding: 'utf8' }).split('\n').filter(Boolean) : []) for (const line of readFileSync(path.join(dataDir, 'logs', name), 'utf8').split('\n')) if (/adb through the app|second screen/i.test(line)) say('PC log:', line.slice(0, 260));
 try { writeFileSync(path.join(out, 'logcat.txt'), adb('logcat', '-d', '-v', 'threadtime').split('\n').filter((line) => !line.includes(PIN)).join('\n')); } catch { /* the other files stand */ }
 say(failures ? `RESULT ${failures} failed` : 'RESULT all passed');
