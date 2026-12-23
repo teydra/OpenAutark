@@ -35,7 +35,15 @@ public final class AgentProcessesTest {
 
         List<Integer> end(String device, AgentProcesses.Kill kill) {
             killed.clear();
-            int count = AgentProcesses.end(root.toFile(), SELF, device, kill);
+            return ended(AgentProcesses.end(root.toFile(), SELF, device, kill));
+        }
+
+        List<Integer> keep(String... devices) {
+            killed.clear();
+            return ended(AgentProcesses.keep(root.toFile(), SELF, Arrays.asList(devices), this::gone));
+        }
+
+        private List<Integer> ended(int count) {
             equal(new java.util.HashSet<>(killed).size(), count, "the number it tells");
             List<Integer> out = new ArrayList<>(killed);
             Collections.sort(out);
@@ -69,6 +77,12 @@ public final class AgentProcessesTest {
             equal(Collections.singletonList(803), proc.end(null), "every company's");
         }
         try (Proc proc = phone()) { equal(Arrays.asList(801, 802, 803), proc.end(null), "all at once"); }
+        // The helper comes back to the app: what was switched off while it was away ends now, the others' work goes on.
+        try (Proc proc = phone()) {
+            equal(Collections.emptyList(), proc.keep("dev_ab", "dev_a"), "nothing was switched off, as after an update");
+            equal(Collections.singletonList(803), proc.keep("dev_a", "dev_new"), "one company was");
+            equal(Arrays.asList(801, 802), proc.keep(), "agents or phone use were: every company's");
+        }
         try (Proc proc = phone()) {
             // The first one starts another just before it ends, that one a third.
             List<Integer> ended = proc.end("dev_a", pid -> {

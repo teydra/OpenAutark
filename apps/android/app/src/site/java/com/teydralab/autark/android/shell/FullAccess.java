@@ -10,11 +10,13 @@ package com.teydralab.autark.android.shell;
 import android.app.Activity;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
 import android.os.Process;
+import android.provider.Settings;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
@@ -30,6 +32,8 @@ import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -173,7 +177,25 @@ public final class FullAccess {
 
     /** Ends what agents left running: this company's, null: every company's. */
     private static void leftovers(String device) {
-        WORK.execute(() -> { try { ShellDoor.end(device); } catch (IOException none) { /* no helper, so nothing of it runs */ } });
+        WORK.execute(() -> { try { ShellDoor.end(device); } catch (IOException none) { /* returned() makes up for it */ } });
+    }
+
+    /** The helper came: to an app that just started, or started anew itself. What the person switched off in the seconds without it still
+     *  runs, so now only the agents' work of companies that may work here goes on. */
+    static void returned(Context context) {
+        WORK.execute(() -> { try { ShellDoor.keep(allowed(context)); } catch (IOException gone) { /* the next that comes is asked again */ } });
+    }
+
+    private static List<String> allowed(Context context) {
+        return phoneUse(context) && UseConsent.agreed(context) && AgentsHere.screen(context) ? ShellState.all(context) : Collections.emptyList();
+    }
+
+    /** Android's own setting: at a start of the app, and after an update, its service is not there yet although phone use is on. */
+    private static boolean phoneUse(Context context) {
+        String on = Settings.Secure.getString(context.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        ComponentName service = new ComponentName(context, UseService.class);
+        if (on != null) for (String one : on.split(":")) if (service.equals(ComponentName.unflattenFromString(one))) return true;
+        return false;
     }
 
     /** Switched off by the person, or the company left the phone (any thread). With the last company the phone is as it was before. */

@@ -7,7 +7,7 @@ package com.teydralab.autark.android.shell;
 // agent left running (AgentProcesses), ending itself.
 // Never: a port or a socket others can reach, an answer to any other app (the caller's uid is checked on every call), or
 // starting Autark: a stopped app stays stopped. It ends itself, and before that what
-// agents left running, when Autark is removed or full access is switched off.
+// agents left running, when Autark is removed or force-stopped, or full access is switched off.
 
 import android.annotation.SuppressLint;
 import android.app.ActivityManager;
@@ -45,7 +45,7 @@ import java.util.concurrent.CountDownLatch;
 
 @SuppressLint({"PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "NewApi"}) // runs only from Android 12 on, as shell
 public final class ShellHelper extends Binder {
-    static final int OPEN = 1, RUN = 2, TRUST = 3, UNPAIR = 4, EXIT = 5, PAIR = 6, PAIRED = 7, END = 8;
+    static final int OPEN = 1, RUN = 2, TRUST = 3, UNPAIR = 4, EXIT = 5, PAIR = 6, PAIRED = 7, END = 8, KEEP = 9;
     static final String HELPER = "helper", APP = "app";
     private static final String TAG = "AutarkHelper";
     private static final long GONE_MS = 60_000;
@@ -83,6 +83,7 @@ public final class ShellHelper extends Binder {
                 if (SystemClock.elapsedRealtime() - missing > GONE_MS) { end(null); return; }
             } else {
                 missing = 0;
+                if ((now.flags & ApplicationInfo.FLAG_STOPPED) != 0) { end(null); return; } // the person's "Force stop"; Android switches phone use off with it
                 if (own != null && !own.equals(now.sourceDir)) { // Autark was updated: go on with its new code
                     try { command(start(now.sourceDir, app, name)); return; } catch (IOException failed) { Log.w(TAG, "not started anew", failed); }
                 }
@@ -166,6 +167,7 @@ public final class ShellHelper extends Binder {
                 case PAIR: adb("enablePairingByQrCode", in.readString(), in.readString()); out.writeNoException(); return true;
                 case PAIRED: adb("disablePairing"); out.writeNoException(); return true;
                 case END: end(in.readString()); out.writeNoException(); return true;
+                case KEEP: keep(in.createStringArrayList()); out.writeNoException(); return true;
                 case EXIT: System.exit(0); return true; // alone: a helper that a newer one replaces ends no work
                 default: return false;
             }
@@ -189,12 +191,16 @@ public final class ShellHelper extends Binder {
     }
 
     /** What this company's agents left running, null: every company's. */
-    private static void end(String device) {
-        int ended = AgentProcesses.end(new File("/proc"), Process.myPid(), device, pid -> {
-            try { Os.kill(pid, OsConstants.SIGKILL); } catch (ErrnoException gone) { /* by itself */ }
-        });
-        if (ended > 0) Log.i(TAG, ended + " processes of agents ended");
+    private static void end(String device) { told(AgentProcesses.end(new File("/proc"), Process.myPid(), device, ShellHelper::kill)); }
+
+    /** Only what the agents of these companies left running goes on. */
+    private static void keep(List<String> devices) { told(AgentProcesses.keep(new File("/proc"), Process.myPid(), devices, ShellHelper::kill)); }
+
+    private static void kill(int pid) {
+        try { Os.kill(pid, OsConstants.SIGKILL); } catch (ErrnoException gone) { /* by itself */ }
     }
+
+    private static void told(int ended) { if (ended > 0) Log.i(TAG, ended + " processes of agents ended"); }
 
     /** A short command of the app's own (never an agent's: those run in their adb stream), at most ten seconds. */
     private static String command(String line) throws IOException {
