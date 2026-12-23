@@ -12,7 +12,7 @@ ROUNDS = json.load(open('probe/run.json', encoding='utf8')).get('rounds', 1)
 KEEP = re.compile(r'^(PHONE (?!page: (?!call))|HEARD |ALONE |MODEL |NAMED |READ |RIG |WARN |REFUSED |AT |CALL (tasks\.addLine|messages\.send|calls\.said|calls\.named) )')
 UNLOCK = r'PHONE (says|shown|tells).*(Entsperr|Unlock)'
 JOINT, TAIL, LEAD = 0.15, 25, 1.0  # s: before the talk that goes on; of television after the last word; of the name before the television
-TRIES = 3
+TRIES = 5
 # name: what is said before, the order, whether talk goes on, dB the television is under the voice, what should happen
 CASES = [
     dict(name='call', before='talk', order='call', want='thomas'),
