@@ -5,8 +5,11 @@
 // a finger touches the cover, and after SILENT_MS without a step or a sign of life from the PC (it is off, or the net is gone).
 // The last run that stepped holds the phone: another run's end or sign of life does not count. A run that ends in the middle of
 // a step locks what that step still opens. `ending` stays until the lock screen is really seen, so a lock Android swallowed is
-// asked for again. Pure (the time comes in), so a host test pins it; Relock does it on the phone, on the main thread alone.
-// Never: locks a phone the person unlocked, or drops an unlock of the AI before the lock screen was seen.
+// asked for again. The key show gives the open phone to the person (23.12.2026: it stayed black in their hand): from then on no
+// end of the AI's work locks it, only its display going off does, once. Pure (the time comes in), so a host test pins it; Relock
+// does it on the phone, on the main thread alone.
+// Never: locks a phone the person unlocked, or one given to them while its display is on, or drops an unlock of the AI that was
+// not given before the lock screen was seen.
 package com.teydralab.autark.android.phoneuse;
 
 import java.util.Objects;
@@ -17,8 +20,8 @@ final class RelockRule {
     /** Without a step or a sign of life this long the phone locks itself; the PC gives one every 20 s while the run lives. */
     static final long SILENT_MS = 60_000;
 
-    /** Who took the lock screen away just now. */
-    enum Who { NOBODY, AI, PERSON }
+    /** Who took the lock screen away just now; GIVEN: the AI, for the person who was already given the phone. */
+    enum Who { NOBODY, AI, PERSON, GIVEN }
 
     private String job;
     private long heard;
@@ -32,6 +35,8 @@ final class RelockRule {
     private boolean locked;
     /** The screen went off since the AI's unlock. */
     private boolean wentDark;
+    /** The AI opened the phone and gave it to the person; what the step before still opens is theirs too. */
+    private boolean given, giving;
 
     /** A step of `run` begins (every step but the passive reads): it holds the phone now. */
     void step(String run, long now) {
@@ -44,6 +49,9 @@ final class RelockRule {
     void touches(boolean lockScreen) {
         if (!lockScreen) return;
         locked = true;
+        wentDark = false; // the lock screen shows, also if no look saw it: the next unlock is this step's
+        given = false;
+        giving = false;
         mineUntil = Long.MAX_VALUE;
     }
 
@@ -58,14 +66,20 @@ final class RelockRule {
             locked = true;
             opened = false;
             wentDark = false;
+            given = false;
             if (!covered) ending = false;
             return Who.NOBODY;
         }
         if (now <= mineUntil) {
             locked = false;
             mineUntil = 0;
-            opened = true;
             wentDark = false;
+            if (giving) {
+                giving = false;
+                given = true;
+                return Who.GIVEN;
+            }
+            opened = true;
             ending = over;
             return Who.AI;
         }
@@ -79,13 +93,27 @@ final class RelockRule {
         locked = false;
         opened = false;
         wentDark = false;
+        given = false;
         ending = false;
         return Who.PERSON;
     }
 
+    /** Key show: the phone is the person's as it is. An open one stays open, also when the step before opens it only now; one whose
+     *  display went off is still locked first. True: it stands open for them. */
+    boolean give(long now) {
+        if (opened && !wentDark) {
+            opened = false;
+            ending = false;
+            given = true;
+        } else if (!opened && !given && now <= mineUntil) giving = true;
+        return given;
+    }
+
     /** The screen went off (the person's key, a timeout): Android may keep the phone unlocked for a while, the AI's unlock ends
-     *  here, and the next unlock is the person's. */
+     *  here, and the next unlock is the person's. A phone given to the person is held again from here: nobody may have taken it. */
     void dark() {
+        if (given) opened = true;
+        given = false;
         if (!opened) return;
         ending = true;
         wentDark = true;
@@ -130,9 +158,15 @@ final class RelockRule {
     /** The AI opened this phone and it is not locked again yet. */
     boolean opened() { return opened; }
 
+    /** The phone stands open for the person, and is locked when its display goes off. */
+    boolean given() { return given; }
+
+    /** The lock is still due to somebody: the phone is held, or a step may have opened it just now. */
+    boolean owed(long now) { return holding() || ending || now <= mineUntil && !giving; }
+
     /** The run that stepped last. */
     String job() { return job; }
 
-    /** The next look is due: something is held, or a step may have opened the phone just now. */
-    boolean watching(long now) { return holding() || ending || now <= mineUntil; }
+    /** The next look is due: something is held or given, or a step may have opened the phone just now. */
+    boolean watching(long now) { return holding() || ending || given || now <= mineUntil; }
 }

@@ -109,6 +109,19 @@ for (const [version, view] of [['up to Android 16', LOCK_VIEW], ['of Android 17'
   assert.deepEqual(f.calls, ['key:wake', 'swipe', 'gesture']);
   assert.deepEqual(f.gestures[0].strokes[0].points, dotsOn(lockBox));
   assert.match(text(out), /The phone is unlocked now\. This time the phone was locked; it was recorded in /, 'what was and what is do not contradict each other');
+  assert.doesNotMatch(text(out), /cover/);
+});
+
+test('a pattern that opened the phone under the cover says that the person sees black, and how they get it (3.1.58)', async () => {
+  const f = setup({
+    covers: true, record: () => patternRecording(),
+    onWake: (screen) => { screen.interactive = true; screen.nodes = [ROOT, { index: 1, depth: 1, parent: 0, ...LOCK_VIEW, pkg: 'com.android.systemui', bounds: [140, 1200, 940, 2000] }]; },
+  });
+  const { secret } = await recorded(f);
+  Object.assign(f.screen, { interactive: false, locked: true, app: '', nodes: [] });
+  const out = await f.run('phone.act', { action: 'type', value: secret });
+  assert.equal(out.isError ?? false, false, text(out));
+  assert.match(text(out), /The phone is unlocked now\..*The phone is open under a black cover, so to the person it looks black: show gives it to them\./);
 });
 
 test('a phone busy waking up drops the swipe: Autark swipes once more, and the pattern waits for its field', async () => {

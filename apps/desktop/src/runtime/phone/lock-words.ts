@@ -11,6 +11,8 @@ export const WOKE = 'Its display was off: it is on now under a black cover, so n
 export const BLACK = "The phone's display is off, so this picture is black: phone.ui_tree reads its screen all the same.";
 /** Over ADB no cover lies over a display that a key turned on. */
 const LIT = ' The display is on now, and whoever is beside the phone sees it.';
+/** The phone is open, and Autark's cover lies over it. */
+export const COVERED = 'The phone is open under a black cover, so to the person it looks black: show gives it to them.';
 export const BEHIND = 'It started behind the lock screen and shows there once the phone is unlocked.';
 
 /** How the phone itself is, for the head of its tree: on a locked phone that is the lock screen, as a person holding it has it. */
@@ -25,5 +27,6 @@ export function pressedLine(pressed: PhonePressed): string {
   if (pressed.open) return 'The display is off, but the phone is not locked: it has no lock, or it locks only a while after its display goes off (a setting of the phone).';
   if (pressed.noCode) return 'Locked. This phone has no PIN or pattern, so whoever wakes it is in.';
   if (pressed.key === 'lock') return 'The phone is locked and its display is off.';
+  if (pressed.key === 'wakeup' && pressed.dark) return `Pressed wakeup. ${COVERED} ${VERIFY}`;
   return `Pressed ${pressed.key}.${pressed.dark ? ' The display is on under a black cover, so nobody there sees anything.' : ''}${pressed.here ? ' My steps go to its lock screen now, not to the second screen; phone.open goes back there.' : ''} ${VERIFY}`;
 }

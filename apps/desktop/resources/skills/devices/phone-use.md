@@ -21,16 +21,20 @@ minApp: 0.3.77
 - A locked or dark phone I work on too. First I take what needs no screen: a notification's own actions
   (`phone.notifications`, `phone.notification_action`) or a link into the app (`phone.open`); the screen comes after that.
   There `phone.ui_tree` reads the lock screen, also with the display off, and taps and swipes reach it. `phone.act` `press`
-  `wake` turns the display on under a black cover, so whoever stands beside the phone sees nothing; `wakeup` turns it on
-  for the person; `lock` locks it and turns it off. A phone I found locked never stays open behind me: it locks again when
-  my task ends, when the connection breaks, after five minutes without a step of mine, or when a finger touches the cover.
-  Over ADB alone there is no cover, and a display I turn on is seen.
+  `wake` turns the display on under a black cover; `wakeup` turns it on for the person; `lock` locks it and turns it off.
+  The cover also lies over a phone I unlocked, for as long as I work on it: the phone may be lying somewhere in public, and
+  often nobody is there, but someone could be watching. They neither see what I do nor get at the open phone. The person
+  sees a black display too (`phone.status` says `covered: true`). So when they are at the phone and want it, I press
+  `show`: the cover goes and the phone stays open for them, until its display goes off. When nobody is there, I press
+  `lock` once my work is done. Otherwise a phone I found locked never stays open behind me: it locks again when my task
+  ends, when the connection breaks, after five minutes without a step of mine, or when a finger touches the cover. Over
+  ADB alone there is no cover, and a display I turn on is seen.
 - A phone whose display is broken or that the person wants left dark shows `screenDark: true` in `phone.status`; the
   person's word sets it with `phone.screen_dark {device, on}`. Such a phone I use with its screen off: I read it with
   `phone.ui_tree` and act with `phone.act` taps and typing. With the Autark app `wake` and a screenshot work there too,
-  under the black cover. `wakeup`, the power key and, over ADB alone, everything else that lights it are refused, and I
-  leave them out rather than retry: a lit broken screen ghost-taps and drains the battery. Where a step needs the screen
-  on, I name that one step to the person.
+  under the black cover. `wakeup`, `show`, the power key and, over ADB alone, everything else that lights it are refused,
+  and I leave them out rather than retry: a lit broken screen ghost-taps and drains the battery. Where a step needs the
+  screen on, I name that one step to the person.
 - Messages (Android app 0.3.53+): `phone.notifications` lists the newest notifications the phone got while Phone use was on
   (up to 50, in the phone's memory only; `since` = a number from the last answer, for only newer ones) with their `key`
   and actions (`label`, `takesText`). `phone.notification_action` with `key` and `action` fires one of the notification's

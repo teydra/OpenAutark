@@ -4,8 +4,10 @@
 // neither the PC nor the net for the lock. An unlock of the AI always gets the cover, and is noted on the disk until the lock
 // screen was seen again: a service Android ended and started again locks at once. A call or an alarm that rings, and the power
 // key on the phone that looks dark, are the person's: the cover goes, a phone the AI opened is locked first, and the lock
-// screen is lit for them. The log (AutarkRelock) names each end.
-// Never: locks a phone the person unlocked, shows a phone the AI opened, or lights the display except for the person.
+// screen is lit for them. The key show gives them the phone the AI opened: the cover goes, the phone stays open for its own
+// display time, and is locked when its display goes off. The log (AutarkRelock) names each end.
+// Never: locks a phone the person unlocked, shows a phone the AI opened unless the AI gives it to the person (show), or lights
+// the display except for the person.
 package com.teydralab.autark.android.phoneuse;
 
 import android.content.BroadcastReceiver;
@@ -46,7 +48,7 @@ final class Relock {
     private boolean lit;
     /** For the log: what ends the hold. */
     private String why = "";
-    private volatile boolean held;
+    private volatile boolean held, given;
     private volatile String holder;
     private final BroadcastReceiver screen = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
@@ -72,9 +74,9 @@ final class Relock {
         look();
     }
 
-    /** The main thread, as the service ends: what is held is locked now, nobody else would. */
+    /** The main thread, as the service ends: what is held is locked now, nobody else would. A phone given to the person stays. */
     void close() {
-        if (rule.watching(now())) {
+        if (rule.owed(now())) {
             why = "service ends";
             lock();
         }
@@ -82,6 +84,7 @@ final class Relock {
         try { service.unregisterReceiver(screen); } catch (IllegalArgumentException gone) { /* never registered */ }
         uncover();
         held = false;
+        given = false;
     }
 
     /** A step of `run` was admitted (every step but the passive reads). */
@@ -117,14 +120,41 @@ final class Relock {
     /** The AI opened this phone, or lit it under the cover. */
     boolean held() { return held; }
 
+    /** The AI gave the open phone to the person (show): its own display time counts, no step of the AI holds it lit. */
+    boolean given() { return given; }
+
     DarkCover cover() { return cover; }
 
     /** The black cover goes up, before the display is lit (a step's thread). False: Android refused it. */
-    boolean goDark() { return onMain(this::coverUp); }
+    boolean goDark() {
+        return onMain(() -> {
+            if (lit && !service.interactive()) look(); // the display went off and Android did not say so: what was open is locked first
+            return coverUp();
+        });
+    }
 
     /** The AI shows the person the lock screen (wakeup), or the display did not go on after goDark (a step's thread). False: a
      *  phone the AI opened stays covered. */
     boolean bare() { return onMain(() -> { if (!rule.opened()) uncover(); return !cover.up(); }); }
+
+    /** The AI gives the phone to the person as it is (show, a step's thread): the cover goes, and one it opened stays open. One that
+     *  must be locked now, because its display went off, is locked first and its lock screen lit. False: the cover is still up. */
+    boolean give() {
+        return onMain(() -> {
+            if (lit && !service.interactive()) wentOff();
+            if (rule.give(now())) handedOver();
+            else if (rule.opened()) wanted = true;
+            if (!rule.opened()) uncover();
+            look();
+            return !cover.up();
+        });
+    }
+
+    private void handedOver() {
+        Log.i(TAG, "given to the person");
+        why = "";
+        service.letSee();
+    }
 
     private boolean onMain(BooleanSupplier act) {
         AtomicBoolean yes = new AtomicBoolean();
@@ -198,6 +228,9 @@ final class Relock {
             Log.i(TAG, "the AI opened the phone");
             kept.edit().putInt(OPENED, boot()).commit(); // now: Android may end the app at any moment
             coverUp();
+        } else if (who == RelockRule.Who.GIVEN) {
+            handedOver();
+            uncover();
         } else if (who == RelockRule.Who.PERSON) {
             if (held) {
                 Log.i(TAG, "the person opened the phone");
@@ -218,6 +251,7 @@ final class Relock {
     private void publish() {
         holder = rule.job();
         held = rule.holding();
+        given = rule.given();
     }
 
     private boolean rings() {

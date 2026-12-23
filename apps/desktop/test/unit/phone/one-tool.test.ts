@@ -220,6 +220,11 @@ test('a linked PC gets the call in the words it knows, and only what it cannot d
   }
   const steps = { steps: [{ action: 'tap', x: 1, y: 2 }, { action: 'press', key: 'enter' }], serial: 'S1' };
   assert.deepEqual(wire('phone.act', steps), { name: 'phone.act', args: steps, since: '0.3.70' });
+  assert.deepEqual(wire('phone.act', { action: 'press', key: 'show' }), { name: 'phone.key', args: { key: 'show' }, since: '0.3.76-beta.7' });
+  assert.deepEqual(wire('phone.key', { key: 'Show' }), { name: 'phone.key', args: { key: 'Show' }, since: '0.3.76-beta.7' });
+  assert.deepEqual(wire('phone.key', { key: 'wake' }), { name: 'phone.key', args: { key: 'wake' } });
+  const showing = { steps: [{ action: 'press', key: 'home' }, { action: 'press', key: 'show' }] };
+  assert.deepEqual(wire('phone.act', showing), { name: 'phone.act', args: showing, since: '0.3.76-beta.7' });
   assert.deepEqual(wire('phone.connect', { off: '192.168.1.5:5555' }), { name: 'phone.disconnect', args: { serial: '192.168.1.5:5555' } });
   assert.deepEqual(wire('phone.connect', { off: 4 }), { name: 'phone.connect', args: { off: 4 }, since: '0.3.70' });
   assert.deepEqual(wire('phone.connect', { phone: 4 }), { name: 'phone.connect', args: { phone: 4 }, since: '0.3.76-beta.6' });

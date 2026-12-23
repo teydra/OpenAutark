@@ -20,7 +20,7 @@ import { imageOutput } from '../computer/tools.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { connectTools } from './connect-tools.ts';
 import { phoneList } from './list.ts';
-import { leavingKey, movingKey } from './adb-args.ts';
+import { isShow, leavingKey, movingKey } from './adb-args.ts';
 import type { JobScope } from '../../shared/model/security-settings.ts';
 import { typedText } from '../secrets/handles.ts';
 import { PHONE_BUTTON_MAX, PHONE_SAY_BUTTONS_MAX, PHONE_SAY_MAX } from '../../shared/api/methods-phone.ts';
@@ -34,7 +34,7 @@ import type { MaintenancePhone } from './drivers.ts';
 import { maintenanceTools } from './maintenance-tools.ts';
 import { lockLine, PROMPT_LINE, phoneProbe, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
 import { waitLine } from '../waits/engine.ts';
-import { actTool } from './act-tool.ts';
+import { actTool, SHOW_SINCE } from './act-tool.ts';
 import { phone, phoneStep, VERIFY } from './step.ts';
 import { notificationTools } from './notification-tools.ts';
 import type { NoticePhone } from './notifications.ts';
@@ -200,8 +200,9 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   const key = defineTool<{ key: string; serial?: string }>({
     name: 'phone.key',
-    description: 'Presses a phone key such as back, home or notifications, which shows what just arrived. On the phone with the Autark app the keys are wake (turns a dark screen on under a black cover, for my work), wakeup (turns it on for the person; the lock stays), lock, back, home, recents, notifications (the shade with fresh messages and codes, which phone.ui_tree then reads), quick_settings and enter.',
-    inputSchema: { type: 'object', properties: { key: { type: 'string', minLength: 1, maxLength: 40, description: 'Autark app: wake, wakeup, lock, back, home, recents, notifications, quick_settings, enter. Over ADB: back, home, recents, enter, delete, tab, escape, arrows, page_up/page_down, wakeup or lock.' } }, required: ['key'], additionalProperties: false },
+    description: 'Presses a phone key such as back, home or notifications, which shows what just arrived. On the phone with the Autark app the keys are wake (turns a dark screen on under a black cover, for my work), wakeup (turns it on for the person; the lock stays), show (takes the cover off and gives the person the phone as it is), lock, back, home, recents, notifications (the shade with fresh messages and codes, which phone.ui_tree then reads), quick_settings and enter.',
+    inputSchema: { type: 'object', properties: { key: { type: 'string', minLength: 1, maxLength: 40, description: 'Autark app: wake, wakeup, show, lock, back, home, recents, notifications, quick_settings, enter. Over ADB: back, home, recents, enter, delete, tab, escape, arrows, page_up/page_down, wakeup or lock.' } }, required: ['key'], additionalProperties: false },
+    wire: (args) => ({ name: 'phone.key', args: { ...args }, ...(isShow(args.key) ? { since: SHOW_SINCE } : {}) }),
     category: 'device', remote: true, onPhone: true, hidden: 'phone.act',
     needs: { gate: 'phone', job: (args) => (leavingKey(String(args.key)) ? 'look' : movingKey(String(args.key)) ? 'use' : undefined), scope: inFront }, waitsOn: 'phone',
     describe: (args, ctx) => phone(`Press ${short(args.key)} on the phone`, ctx, movingKey(args.key)),

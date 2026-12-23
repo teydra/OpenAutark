@@ -14,7 +14,7 @@ import type { PhoneAdbLink } from './drivers.ts';
 export const DARK_FILE = 'phone-dark.json';
 
 /** Keys that turn a screen on: refused on a dark phone (KEYCODE_* or the bare name, any case, or their numbers). */
-const LIGHTING: ReadonlySet<string> = new Set(['WAKE', 'WAKEUP', 'POWER', 'CAMERA', 'MENU', '224', '26', '27', '82']);
+const LIGHTING: ReadonlySet<string> = new Set(['WAKE', 'WAKEUP', 'SHOW', 'POWER', 'CAMERA', 'MENU', '224', '26', '27', '82']);
 export const lightsScreen = (key: string): boolean => LIGHTING.has(key.trim().toUpperCase().replace(/^KEYCODE_/, ''));
 
 export const DARK_REFUSAL = (serial: string, what: string): string =>
