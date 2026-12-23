@@ -90,6 +90,8 @@ test('a further machine that had no job for half an hour is gone after a start o
   });
   assert.deepEqual(f.services.cloud!.machines.list().map((one) => one.id), ['cm_one', 'cm_new']);
   const { further } = f.services.cloud!;
+  assert.match((further.start(0, String) as { none: string }).none, /signed out/, 'their plan is not here');
+  f.accounts.push(claude('acc_one'));
   assert.match((further.start(0, String) as { none: string }).none, /is free/);
   const stop = new AbortController(); stop.abort();
   bindWorkStop(f.services, { signal: stop.signal } as WorkStop);

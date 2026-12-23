@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CloudError } from '../../../src/runtime/cloud/channel.ts';
 import { jobRow } from './fake.ts';
-import { MIN, TWO, world } from './line-world.ts';
+import { HOUR, MIN, TWO, world } from './line-world.ts';
 
 const WHY = 'the person stopped all agent work';
 const modes = (w: ReturnType<typeof world>, id: string) => w.at(id).sent.flatMap((one) => one.modes);
@@ -61,9 +61,10 @@ test('stopped in the moment the second machine takes it: while its files are rea
 
 test('Stop all with jobs on two machines, one of them silent: one is stopped, of the other nobody says so', async () => {
   const w = world(TWO());
+  w.at('cm_two').turnMs = MIN; // its model does not wait to the end of the job, so nothing there tells of that end by itself
   w.add('cj_a', 'cj_b', 'cj_c'); await w.clock.run(MIN);
   w.at('cm_two').deaf = Infinity;
-  w.jobs.stopAll(WHY); await w.clock.run(40 * MIN);
+  w.jobs.stopAll(WHY); await w.clock.run(HOUR);
   assert.deepEqual(w.states(), { cj_a: 'stopped', cj_b: 'failed', cj_c: 'stopped' });
   assert.equal(w.jobs.get('cj_b')!.why, 'not_stopped');
   assert.deepEqual([w.told.length, w.wakes, w.ran('cj_c')], [3, [], []]);
