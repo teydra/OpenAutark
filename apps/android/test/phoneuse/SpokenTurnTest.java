@@ -513,6 +513,15 @@ public final class SpokenTurnTest {
         f.turn.hint(CommandWords.Kind.STOP, f.now);
         check(f.speak(10_000).told().isEmpty(), "a note or a stop does nothing before the pause, so its word is no reason to look");
 
+        // an order that a usual pause had read, while somebody speaks on: no hint is needed (a television talks over the ear)
+        f = new Fake(false, false).speak(1_600).quiet(600).speak(1_000).answer(kept);
+        check(f.told().equals("look") && f.speak(1_800).told().isEmpty() && f.speak(200).told().equals("look") && f.amid, "read at the pause, and once more HINT_MS after it in the talk that goes on");
+        check(f.speak(2_000).answer(kept).told().equals("say Calling Thomas. | call c1 kept:The offer is ready."), "the same order twice: it rings under a television too");
+        f = new Fake(false, false).speak(1_600).quiet(600).speak(1_000).answer(thomas()).speak(2_000).speak(1_000).answer(said("note", "text", "Call Thomas back tomorrow"));
+        check(f.told().equals("look | look") && f.speak(20_000).told().isEmpty(), "\"call Thomas … back tomorrow\": nobody is called, and nothing more is asked before the pause");
+        f = new Fake(false, false).speak(1_600).quiet(600).speak(1_000).answer(thomas()).quiet(600);
+        check(f.told().equals("look | look") && f.answer(thomas()).quiet(600).told().startsWith("say Calling Thomas."), "who stops is not kept waiting");
+
         // in doubt, after a question back, and at the second listen the rules there hold
         f = hint(talking(false)).doubted();
         check(f.speak(10_000).told().isEmpty() && hint(f).speak(10_000).told().isEmpty(), "in doubt a hint asks for nothing, neither one from before");
@@ -521,8 +530,13 @@ public final class SpokenTurnTest {
         f = new Fake(false, false);
         f.speak(1_600).quiet(1_400).answer(said("ask", "action", "call", "among", Arrays.asList(who("a", "Anna Meyer"), who("b", "Anna Maier")))).spoken().told();
         check(hint(f.speak(400)).speak(8_000).told().isEmpty(), "\"Which Anna?\": the answer is read whole");
+        check(f.quiet(1_400).told().startsWith("look last call") && f.speak(400).answer(thomas()).speak(8_000).told().isEmpty(), "and an order read in the middle of it is not asked for again");
+        f = new Fake(false, false);
+        f.speak(1_600).quiet(1_400).answer(said("ask", "action", "call", "among", Arrays.asList(who("a", "Anna Meyer"), who("b", "Anna Maier")))).told();
+        check(hint(f.speak(400)).spoken().speak(8_000).told().isEmpty(), "nor does a word said into the question count after it");
         f = missed(false).spoken();
         check(hint(f.speak(400)).speak(8_000).told().isEmpty(), "after \"I did not understand that.\" too");
+        check(f.quiet(1_400).told().startsWith("look") && f.speak(400).answer(thomas()).speak(8_000).told().isEmpty(), "and there an order in the middle waits for the pause");
 
         // on the locked phone it waits for the unlocking as ever, also when the phone locks in between
         f = hint(talking(true)).speak(3_000).speak(2_000).answer(thomas()).speak(1_000).speak(2_000).answer(thomas());
@@ -769,8 +783,13 @@ public final class SpokenTurnTest {
         check(f.told().equals("say Not sent. It waits in the bubble.") && f.spoken().told().equals("over"), "and the phone says so");
         f = new Fake(false, true);
         check(f.speak(3_000).quiet(1_400).answer(said("note", "text", "Transfer the money", "hold", true)).quiet(SpokenTurn.NOTE_MS).told().equals("look | hold Transfer the money"), "a note as well");
-        f = new Fake(false, true);
-        check(f.speak(3_000).quiet(1_400).answer(said("send", "text", "Buy milk", "hold", "yes")).told().equals("look | send Buy milk"), "only a plain true holds; an older PC says nothing, and it goes");
+        // fourth review of 23.12.2026: an answer that is neither yes nor no is no yes
+        for (Object hold : new Object[] { "yes", "true", "false", 0, null, true, false }) {
+            Object read = said("send", "text", "Buy milk", "hold", hold);
+            check(new Fake(false, true).speak(3_000).quiet(1_400).answer(read).told().equals(Boolean.FALSE.equals(hold) ? "look | send Buy milk" : "look | hold Buy milk"), "only false lets them out: " + hold);
+            check(new Fake(false, false).speak(3_000).quiet(1_400).answer(read).told().startsWith("look | send Buy milk"), "unlocked it is not asked: " + hold);
+        }
+        check(new Fake(false, true).speak(3_000).quiet(1_400).answer(said("send", "text", "Buy milk")).told().equals("look | send Buy milk"), "and so does a PC that found nothing in them");
         // Keep for me, and a miss first: said again it waits like anything else, and what was no request leaves nothing behind
         for (Object then : new Object[] { said("send", "text", "Buy milk"), said("other"), null }) {
             f = new Fake(false, true, true);
