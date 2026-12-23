@@ -3,7 +3,8 @@
 // another PC), 'files.put' (receive-file.ts), 'security.answer' (security/answer-relay.ts) and 'computer.preview'. A
 // call from a linked PC goes through the registry's guest door (tools/registry.ts callAsGuest) – mode, arguments,
 // idempotency and journal as for this PC's own agent, refused while agents are off here (comm-only.ts), after this PC's
-// security gate. computer.* tools show in the activity pill and end at the person's Stop. localCaps: what this PC offers.
+// security gate – and ends with all agent work here, at the person's "Stop all" or when this device leaves the company
+// (agents/work-stop.ts). computer.* tools show in the activity pill and end at the person's Stop. localCaps: what this PC offers.
 // Owns: the device tool list and the executor side of a remote call. Never: executes a tool that is
 // not marked remote, forwards a received call to a third PC, or sends values of this PC's secrets back.
 
@@ -11,8 +12,10 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { GuestCall, ToolDef, ToolOutput } from '../tools/types.ts';
 import { DEVICE_ARG } from '../tools/types.ts';
 import { callAsGuest } from '../tools/guest.ts'; // Einfach-Runde 2, point 24: the registry's one pipeline for a guest
+import { nothingRan } from '../tools/call-ends.ts';
+import { holdWork, stopWords } from '../agents/work-stop.ts';
 import type { DeviceCaps } from '../../shared/model/devices.ts';
-import { WorkforceError } from '../../shared/errors.ts';
+import { toErrorData, WorkforceError } from '../../shared/errors.ts';
 import type { PeerHandler } from './rpc-peer.ts';
 import type { ComputerService } from '../computer/service.ts';
 import type { BrowserService } from '../browser/service.ts';
@@ -105,13 +108,26 @@ function parseCall(params: unknown): GuestCall {
 
 /** Runs a linked PC's call here ('tools.call') through the registry's guest door (tools/guest.ts): like a call of this
  *  PC's own agent – mode, arguments, idempotency, journal –, only with agents on here and after this PC's gate for that agent;
- *  values of this PC's secrets never go back in the output. */
+ *  values of this PC's secrets never go back in the output. One that the end of all agent work here cut says so: its agent
+ *  sees only that it ended early, and the stop was made on another PC than its own. */
 export async function runRemoteTool(services: RuntimeServices, params: unknown, fromDeviceId: string, signal: AbortSignal): Promise<ToolOutput> {
   const call = parseCall(params);
-  let from = 'a linked PC';
-  try { from = services.devices.list().find((device) => device.id === fromDeviceId)?.name ?? from; } catch { /* unnamed */ }
+  let from = 'a linked PC', here = 'that PC';
+  try {
+    from = services.devices.list().find((device) => device.id === fromDeviceId)?.name ?? from;
+    here = services.devices.self().name || here;
+  } catch { /* unnamed */ }
   const release = services.host.guestsKeepAwake ? services.host.keepAwake(`a call from ${from}`) : undefined;
-  try { return await callAsGuest(services, call, { kind: 'pc', id: fromDeviceId, name: from }, signal); } finally { release?.(); }
+  const work = holdWork(services, signal);
+  const cut = () => (work.signal.aborted && !signal.aborted ? `On ${here}, ${stopWords(toErrorData(work.signal.reason).message)} while this ran, so it may have ended early.` : undefined);
+  try {
+    const output = await callAsGuest(services, call, { kind: 'pc', id: fromDeviceId, name: from }, work.signal);
+    const why = cut();
+    return why ? { ...output, content: [{ type: 'text', text: why }, ...output.content] } : output;
+  } catch (error) {
+    const why = nothingRan(error) ? undefined : cut();
+    throw why ? new WorkforceError('cancelled', why) : error;
+  } finally { work.end(); release?.(); }
 }
 
 /** Registers the device peer handlers on the mesh once at startup. */
