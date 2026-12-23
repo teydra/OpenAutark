@@ -7,9 +7,9 @@
 // home project and browser sign-ins only its homes; who accepted the terms that person's PCs and the CEOs' (`beside`, one
 // rule both ways). `taken`: what arrives from a member's
 // device is checked here like a line from their phone – their own lines, chats they started with company agents, their
-// tasks (employee.ts takenFrom) – and a user or device entry only when it is new or the sender changes its own name or its
-// switch "Agents may work on this device" (removals, and what kinds/assigned.ts carries – whose a device is, roles, rights,
-// managers – only from a CEO user; a member's device is told whose a device is and the roles; a member's PC's security is
+// tasks (employee.ts takenFrom) – and a user or device entry only when it is new (a device: company/rules.ts mayPlace, asked
+// for a CEO's device too) or the sender changes its own name or its switch "Agents may work on this device" (removals, and
+// what kinds/assigned.ts carries – whose a device is, roles, rights, managers – only from a CEO user; a member's device is told whose a device is and the roles; a member's PC's security is
 // a CEO's word after its first, kept against its own later rows on a CEO's device).
 // The person's perspective (people/perspective.ts: 'human' is the person there, the CEO is 'owner') is swapped on the way
 // to a member's device and back (employee.ts asPerson): every id is kept for ever, and in a row 'human' is the person of
@@ -19,6 +19,7 @@
 import { sameSecurity } from '../../../shared/model/security-settings.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { DeviceEntry, UserEntry } from '../../numbers/types.ts';
+import { mayPlace } from '../../company/rules.ts';
 import { asPerson, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirMaker, type StatusMove } from './employee.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
@@ -155,15 +156,25 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, he
 }
 
 /**
- * §3.2 Authority for a user or device entry from a member's device: a new entry (Accept – a new user only as a member,
- * roles come from a CEO user), or the sender's own name and agents switch.
+ * §3.2 Authority for a user or device entry. A device not held here (its key says which it is): only from who may bring it,
+ * and over the row of another device only from who may bring that one too. From a member's device: a new entry (Accept – a
+ * new user only as a member, roles come from a CEO user), one held here that only changed its number, or the sender's own
+ * name and agents switch.
  */
 function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, heldBy: HeldBy): boolean {
-  if (ceo(from.user)) return true;
   const numbers = s.numbers;
+  if (!numbers) return ceo(from.user);
+  const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+  const known = wire.k === 'devices' ? numbers.deviceByKey(text(wire.s?.key)) : numbers.userOf(text(wire.s?.ref));
+  if (wire.k === 'devices' && wire.s && !known) {
+    const brings = (user: unknown) => mayPlace(numbers, from.user.n, Number.isSafeInteger(user) ? numbers.user(user as number) : undefined);
+    const row = numbers.deviceByRef(text(wire.s.ref));
+    if (!brings(wire.s.user) || (row && !(ceo(from.user) && brings(row.user)))) return false;
+  }
+  if (ceo(from.user)) return true;
   const n = Number(wire.id);
-  const before = wire.k === 'users' ? numbers?.user(n) : numbers?.device(n);
-  if (!before) return Boolean(wire.s) && (wire.k !== 'users' || wire.s!.role === 'member');
+  const before = wire.k === 'users' ? numbers.user(n) : numbers.device(n);
+  if (!before) return Boolean(wire.s) && (wire.k !== 'users' || wire.s!.role === 'member') && (!known || onlyMoved(wire.s!, known));
   if (wire.k !== 'devices' || n !== from.device.n || !wire.s) return false;
   // Whose it is travels on its own (kinds/assigned.ts) and stays as it is here. Agents off (commOnly) is the switch of the
   // person at that PC (comm-only.ts). A row refused for it would leave every CEO's PC without it, and that PC with a newer row
@@ -179,6 +190,12 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
   // the CEO's word. Its version made by the member's PC itself (its first word) stays against it: a member never changes its own.
   const securityKept = security === undefined || held === undefined || sameSecurity(security, held) || (ceo(self.user) && madeByCeo(s, heldBy()));
   return securityKept && JSON.stringify(Object.entries(rest).sort()) === JSON.stringify(Object.entries(kept).sort());
+}
+
+/** Whether `state` is the entry `held` under another number: nothing else in it differs (when a CEO set a security never comes from a member). */
+function onlyMoved(state: State, held: UserEntry | DeviceEntry): boolean {
+  const rest = ({ n: _n, securityAt: _at, ...entry }: State) => JSON.stringify(Object.entries(entry).sort());
+  return rest(state) === rest(JSON.parse(JSON.stringify(held)) as State);
 }
 
 /** Whether the device `id` (as a sync line names who made it) is a CEO user's. */

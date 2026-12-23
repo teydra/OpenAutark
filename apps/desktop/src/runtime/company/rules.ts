@@ -4,6 +4,8 @@
 //   itself; adding a device for another existing user, changing roles or managers of existing users, removing devices and
 //   a new Company ID are taken only from a device of a CEO user – and a CEO who has a device adds their next ones
 //   themselves: no other CEO accepts or gives one for them (addsOwn; company/give.ts asks it too);
+// - the entry of a device not held here yet is taken only from who may bring it, on every way it comes – the lists
+//   exchange, the sync, the row in a hello (mayPlace, placeable; devices/sync/lists.ts and access.ts, trust.ts);
 // - which devices show a pairing request: for a Company ID every device of the company, for a Personal ID only that
 //   person's own devices (CEO 17.12.2026: a My ID join is confirmed by devices of the same user);
 // - the relation a device row is stored with, from the two users (until P6 replaces the link kinds of devices/sync/home.ts
@@ -67,6 +69,37 @@ export function mayAccept(numbers: Numbers, decider: string, forUser: number | '
   if (forUser === 'new' || forUser === user.n) return undefined;
   if (!own && isCeo(user)) return addsOwn(numbers, user.n, forUser);
   return own ? 'Only a device of the person whose My ID was typed confirms it.' : 'Only a device of that person or of a CEO adds a device for an existing person.';
+}
+
+/**
+ * Whether the entry of a device not held here is taken from a device of user `by`; `forUser`: whose it is by that entry,
+ * as this device knows them (undefined: nobody it knows – taken from no one). A person's own devices bring theirs. A CEO's
+ * device brings the members' and passes on another CEO's, but none for the CEO this device belongs to: they add their own
+ * (addsOwn). A member's device brings besides only the first device of a new person (mayAccept 'new').
+ */
+export function mayPlace(numbers: Numbers, by: number, forUser: UserEntry | undefined): boolean {
+  const sender = numbers.user(by);
+  if (!forUser || !sender) return false;
+  if (forUser.n === by) return true;
+  if (isCeo(sender)) return !(isCeo(forUser) && forUser.n === numbers.self()?.user);
+  return forUser.kind === 'human' && forUser.status === 'active' && !isCeo(forUser) && !numbers.devices({ withRemoved: true }).some((device) => device.user === forUser.n);
+}
+
+/**
+ * The entries of `theirs.devices` that numbers.take may have, `theirs` coming from a device of user `by`: those held here
+ * already (whose they are stays as it is here) and those mayPlace lets in. Whose one is goes by the person's record in the
+ * same list, as take reads it, never by the number alone: numbers can differ until both lists are one. An entry that came
+ * without any users is in the company's numbers.
+ */
+export function placeable(numbers: Numbers, by: number, theirs: { users: UserEntry[]; devices: DeviceEntry[] }): DeviceEntry[] {
+  const userOf = (n: number): UserEntry | undefined => {
+    if (!theirs.users.length) return numbers.user(n);
+    const ref = theirs.users.find((user) => user.n === n)?.ref;
+    if (ref === undefined) return undefined;
+    return numbers.userOf(ref) ?? { ...theirs.users.find((user) => user.ref === ref)!, n: 0 }; // new here: no number of this list yet
+  };
+  const held = (entry: DeviceEntry) => (entry.key ? numbers.deviceByKey(entry.key) : entry.ref ? numbers.deviceByRef(entry.ref) : undefined);
+  return theirs.devices.filter((entry) => held(entry) !== undefined || mayPlace(numbers, by, userOf(entry.user)));
 }
 
 /** A refusal, or undefined: the device with key `by` may remove devices (a CEO user's device). */
