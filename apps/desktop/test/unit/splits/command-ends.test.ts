@@ -16,9 +16,9 @@ const lineOf = (nr: number) => `My background command "npm run test:${nr}" (${id
 const OUTPUT = Array.from({ length: 20 }, (_, index) => `line ${index + 1} ${'of the test run '.repeat(5)}`.trimEnd()).join('\n');
 
 /** `count` parts that are done while the commands of each (`each`, one after another in number) still run. */
-function finished(count: number, { answer = (nr: number) => `Part ${nr} stands.`, each = 1 } = {}): { w: World; end: (nr: number, output?: string) => void } {
+function finished(count: number, { answer = (nr: number) => `Part ${nr} stands.`, title = (nr: number) => `Page ${nr}`, each = 1 } = {}): { w: World; end: (nr: number, output?: string) => void } {
   const w = world({ partsAtOnce: count });
-  splitAndEnd(w, Array.from({ length: count }, (_, index) => part(`Page ${index + 1}`, { brief: 'Check the page.' })));
+  splitAndEnd(w, Array.from({ length: count }, (_, index) => part(title(index + 1), { brief: 'Check the page.' })));
   const ids = [...w.lanes.started];
   assert.equal(ids.length, count);
   ids.forEach((id, index) => {
@@ -128,14 +128,10 @@ test('ends that come after their parts were read: each line whole, their output 
 
 // Review of 23.12.2026: a line break in the title cut the line seen() looks for, so five late ends or more came back every turn.
 test('late ends of parts whose title has a line break are told once', () => {
-  const w = world({ partsAtOnce: 12 });
-  splitAndEnd(w, all(12).map((nr) => part(`Page ${nr}\nof the handbook`)));
-  const ids = [...w.lanes.started];
-  ids.forEach((id, index) => { w.splits.commandStarted(id, { id: idOf(index + 1), command: `npm run test:${index + 1}`, log: `${LOGS}\\${idOf(index + 1)}.log`, stop: () => {} }); w.lanes.end(id, 'done', { answer: 'It stands.' }); });
-  w.splits.markGathered('run_1', w.splits.pendingResults('ag_ava', CHAT)!.splitIds);
-  ids.forEach((id, index) => w.splits.commandEnded(id, idOf(index + 1), `${lineOf(index + 1)}\n${OUTPUT}`));
-  const late = w.splits.pendingResults('ag_ava', CHAT)!;
-  for (const nr of all(12)) assert.ok(late.text.includes(lineOf(nr)), `the end of #${nr}`);
-  w.splits.markGathered('run_2', late.splitIds);
-  assert.equal(w.splits.pendingResults('ag_ava', CHAT), undefined);
+  const { w, end } = finished(12, { title: (nr) => `Page ${nr}\nof the handbook` });
+  assert.equal(turns(w).length, 1, 'all parts are read');
+  for (const nr of all(12)) end(nr);
+  const texts = turns(w);
+  assert.equal(texts.length, 1);
+  assert.deepEqual(all(12).filter((nr) => !texts[0].includes(`${lineOf(nr)}\n`)), []);
 });
