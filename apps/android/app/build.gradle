@@ -9,6 +9,9 @@
 // every flavour and build type has it; nothing of it is committed.
 // 02.12.2026 (identity-sync §6 answer 4): no WebRTC on the phone any more – the libwebrtc build (F25, 16.11.2026), its ABI
 // filter and its compressed native packaging went with it; the APK carries no native library.
+// 23.12.2026: the live ear's recognizer, Vosk, is native again (phoneuse/VoskEar): some 3.5 MB of the website's APK, which has it for the
+// phones' own processor alone; on others the ear is off. Play's bundle has every processor's and gives each phone its own. No model is in
+// either (phoneuse/EarModels).
 // 22.12.2026 (docs/PHONE_RUNTIME.md): the flavour site is the exception – the phone as a PC of its own, behind a switch that is off. Its
 // code (src/site …/phonepc), its two native programs and its assets (build/generated/phonepc, filled by native/pack.sh) are in the
 // website's APKs and in no bundle for Play, which forbids programs an app fetches. The build type phonepc is that same app with the
@@ -96,6 +99,9 @@ androidComponents {
         // Android runs a program from the APK only as a file of its own, so these are unpacked at the install and kept as built.
         variant.packaging.jniLibs.useLegacyPackaging.set(true)
         variant.packaging.jniLibs.keepDebugSymbols.add('**/*.so')
+        // Vosk and the JNA it calls through; emulators (x86_64) have them in the debug build.
+        def without = variant.buildType == 'debug' ? ['armeabi-v7a', 'x86'] : ['armeabi-v7a', 'x86', 'x86_64']
+        without.each { abi -> ['libvosk.so', 'libjnidispatch.so'].each { variant.packaging.jniLibs.excludes.add("lib/$abi/$it") } }
     }
 }
 def copyUsageReceiver = tasks.register('copyUsageReceiver', Copy) {
@@ -107,4 +113,8 @@ dependencies {
     // Ed25519 and X25519 for Android 8+ (the platform has them only from Android 13); the same version Gradle already caches.
     implementation 'org.bouncycastle:bcprov-jdk18on:1.79'
     implementation 'com.google.zxing:core:3.5.3' // QR decoding for the in-app pairing scanner (pair/QrDecode), pure Java
+    // The live ear (phoneuse/VoskEar): Vosk's Java face and its library for each processor, and the JNA it calls it through. Both named here
+    // as they are, so that no other JNA comes with them.
+    implementation('com.alphacephei:vosk-android:0.3.75@aar') { transitive = false }
+    implementation('net.java.dev.jna:jna:5.18.1@aar') { transitive = false }
 }
