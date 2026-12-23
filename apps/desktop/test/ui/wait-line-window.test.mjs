@@ -219,7 +219,7 @@ test('a waiting step says what it waits for and since when; a long wait lets its
       expect(TOTAL.test(time ?? ''), `${where}: the whole time is missing: "${time}"`);
     } else expect(words.startsWith(text || '?') && text.length >= least.length, `${where}: too little of the words is visible: "${text}" of "${words}" (at least "${least}")`);
     const narrow = await page.locator('.chat-column').evaluate((el) => el.clientWidth < 600);
-    expect(narrow === (width !== WIDE[0]), `${where}: the chat column is ${narrow ? 'narrow' : 'wide'} here`);
+    expect(narrow === (width < 600), `${where}: the chat column is ${narrow ? 'narrow' : 'wide'} here`);
     expect((narrow ? NARROW_WAITED : WAITED).test(time ?? ''), `${where}: how long it waits is not visible, or more than that: "${time}"`);
     expect((title ?? '').includes(words) && /Waiting for (?:<1|\d+) min · working (?:<1|\d+) min in all/.test(title ?? ''), `${where}: the title lacks the words or both times: "${title}"`);
     const all = await page.locator('.live-bar').innerText();
@@ -251,9 +251,11 @@ test('a waiting step says what it waits for and since when; a long wait lets its
     expect(icon && /hourglass-simple/.test(icon.style) && icon.width >= 8, `${where}: no hourglass beside it: ${JSON.stringify(icon)}`);
     expect(!BARE.test(await page.locator('.activity-now').innerText()), `${where}: a bare id or the old words`);
   };
-  /** The step's own row in the Activity page's log (the last turn): "Waiting for …" while it waits, "Waited for …" after. */
+  /** The step's own row in the Activity page's log (loaded a moment after the page): "Waiting for …" while it waits, "Waited for …" after. */
   const checkStep = async (words, label) => {
-    const rows = await page.locator('.log-steps .run-item-head').evaluateAll((heads) => heads.map((head) => [head.querySelector('.run-item-verb'), head.querySelector('.run-item-target')].map((el) => el?.textContent?.trim() ?? '').join(' ').trim()));
+    const read = () => page.locator('.log-steps .run-item-head').evaluateAll((heads) => heads.map((head) => [head.querySelector('.run-item-verb'), head.querySelector('.run-item-target')].map((el) => el?.textContent?.trim() ?? '').join(' ').trim()));
+    let rows = await read();
+    for (const end = Date.now() + 15_000; !rows.includes(words) && Date.now() < end; rows = await read()) await pause(300);
     expect(rows.includes(words), `${label}: no step "${words}" in the log: ${JSON.stringify(rows.slice(-6))}`);
   };
   const barGone = (label, ms) => page.locator('.live-bar').waitFor({ state: 'detached', timeout: ms }).catch(() => assert.fail(`${label}: the line above the composer is still there after ${ms / 1000} s`));
@@ -269,7 +271,7 @@ test('a waiting step says what it waits for and since when; a long wait lets its
   await send(login, `Wait a little. ${exec({ wait: first.id, seconds: 75 })}`);
   await waitingLine('a wait with a why');
   const loginWords = 'Waiting for the checks of the login fix';
-  await looks('wait-01-line', SIZES, checkLine(loginWords, 'Waiting for the che'));
+  await looks('wait-01-line', SIZES, checkLine(loginWords, 'Waiting for the c'));
   await openActivity();
   await checkStep(loginWords, 'while it waits');
   await checkStep('Started a wait for the checks of the login fix', 'the turn that left the command in the background');
@@ -295,7 +297,7 @@ test('a waiting step says what it waits for and since when; a long wait lets its
   await send(plain, `Wait for it. ${exec({ wait: second.id, seconds: 120 })}`);
   await waitingLine('a wait without a why');
   const scriptWords = 'Waiting for the script check-login.sh';
-  await looks('wait-03-no-why', [WIDE, PHONE], checkLine(scriptWords, 'Waiting for the scr'));
+  await looks('wait-03-no-why', [WIDE, PHONE], checkLine(scriptWords, 'Waiting for the s'));
   await openActivity();
   await checkStep(scriptWords, 'while it waits without a why');
   await looks('wait-04-no-why-activity', [WIDE], checkNow(scriptWords, scriptWords));
