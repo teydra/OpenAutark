@@ -5,7 +5,8 @@
 // and no other voice opens the microphone again.
 // Join is the one way into a running call. When this device now holds the call's audio (no `joined`), it talks like any
 // start; a microphone that fails here shows its error and the call stays. Beside another person's device (`joined`) it talks
-// with the voice conversation, never a second voice of the call; when that cannot start, it leaves again.
+// with the voice conversation, never a second voice of the call; when that cannot start, it leaves again. A Call that finds the
+// chat's call held by another device does the same (LiveFailed `beside`).
 // A hang-up or a newer start ends a start that is still on its way (start-turn.ts): no voice of it opens, and a call the PC
 // opened or took for it is left; one that may have opened it, its answer lost with the connection, too. A ring it was to answer
 // and nobody took is declined, or its card would come back.
@@ -144,6 +145,7 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
       if (error instanceof LiveFailed) opened = error.callId;
       if (!still()) { over(error); return; }
       deps.discard(output);
+      if (error instanceof LiveFailed && error.beside) { await besideHolder(conversationId, error.callId, deps, still); return; }
       miss = { engine: live.engine, why: (error as Error)?.message || 'the live voice did not connect' };
       await free(opened ?? callId);
     }
@@ -186,8 +188,16 @@ async function join(conversationId: string, callId: string, deps: TalkDeps, outp
   // voice this device can open now, and says a miss). Else – beside another person's device, the voice conversation.
   if (!started.joined && started.voice && started.voice.transport !== 'device-speech') { await talk(conversationId, callId, deps, output, still, false, callId); return; }
   deps.discard(output);
-  // a device that holds the call is not "joined": it never ends the call from here (that would end it for everyone)
+  await besideHolder(conversationId, callId, deps, still, started.joined === true);
+}
+
+/**
+ * Beside the device that holds the call this one talks with the voice conversation, started without the call's id: with it, it
+ * would read out what that device says already. When it cannot start, this device leaves again – never one that holds the call
+ * itself (not `joined`): that would end it for everyone.
+ */
+async function besideHolder(conversationId: string, callId: string, deps: TalkDeps, still: () => boolean, joined = true): Promise<void> {
   if (await deps.voice(conversationId)) return;
   if (!still()) leaveUnheld(deps.call, conversationId, callId);
-  else if (started.joined) await deps.call('calls.end', { callId }).catch(() => undefined);
+  else if (joined) await deps.call('calls.end', { callId }).catch(() => undefined);
 }

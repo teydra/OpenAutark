@@ -255,13 +255,15 @@ export async function startRealtime(conversationId: string, onEnd: (reason?: str
 /** The engines whose voice a device carries over WebRTC (shared/model/call-live.ts TRANSPORT 'webrtc'). */
 const WEBRTC: readonly VoiceEngineId[] = ['codex-live', 'gpt-live'];
 
-/** A WebRTC start that did not connect; `callId`: the call it opened (the fallback takes it). */
+/** A WebRTC start that did not connect; `callId`: the call it opened (the fallback takes it). `beside`: no voice was tried – another device holds the call, this one is in it beside that one. */
 export class LiveFailed extends Error {
   readonly callId: string;
-  constructor(message: string, callId: string) {
+  readonly beside: boolean;
+  constructor(message: string, callId: string, beside = false) {
     super(message);
     this.name = 'LiveFailed';
     this.callId = callId;
+    this.beside = beside;
   }
 }
 
@@ -346,8 +348,8 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
     opening++;
     try { started = await open(); } finally { opening--; }
     if (!still()) { clearBefore(); discardRealtimeOutput(output); leaveUnheld(deps.call, conversationId, started.callId); return; }
+    if (started.joined) throw new LiveFailed('This device is in the call beside another one.', started.callId, true);
     if (started.voice && started.voice.transport !== 'webrtc') throw failed('The call runs on another voice.');
-    if (started.joined) throw failed('This device is in the call beside another one.');
   } catch (error) {
     clearBefore();
     throw error;

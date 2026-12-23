@@ -11,7 +11,7 @@ import type { Account } from '../../../src/shared/model/providers.ts';
 import type { LiveFetch } from '../../../src/runtime/calls/voice/live-webrtc.ts';
 import { stopVoice, wireVoice } from '../../../src/runtime/calls/voice/wiring.ts';
 import { VoiceSessions, type ConversationRpc } from '../../../src/shared/voice/conversation.ts';
-import { joinCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
+import { joinCall, startCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
 import type { MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
 import { RpcError } from '../../../src/ui/lib/rpc-error.ts';
@@ -22,10 +22,10 @@ const plan = { id: 'acc_plan', provider: 'codex', auth: 'cli', home: '/logins/pl
 const ON_PHONE = `dev_a/device:${PHONE}`, ON_WINDOW = 'dev_b/device:pc';
 const refused: LiveFetch = async () => ({ status: 401, headers: { get: () => null }, text: async () => '' });
 
-/** The phone in its call on A, and B's window as the page: its Join, its live voice and the voice conversation that stands in. */
-async function moving() {
+/** A call on A – the phone's, or `begin`'s –, and B's window as the page: its Join and Call, its live voice and the voice conversation that stands in. */
+async function moving(begin?: (w: Awaited<ReturnType<typeof world>>) => string) {
   const w = await world();
-  const { callId } = await w.phone.asPage('calls.start', { conversationId: w.chat.id });
+  const callId: string = begin ? begin(w) : (await w.phone.asPage('calls.start', { conversationId: w.chat.id })).callId;
   await settle();
   const opening: { until?: Promise<void> } = {};
   Object.assign(w.b.services, { accounts: { list: () => [plan], get: () => plan, apiKey: async () => '' } });
@@ -42,11 +42,11 @@ async function moving() {
   const on = (event: string, fn: (data: any) => void) => window.raw.onFrame((frame) => { const one = frame as { event?: string; data?: unknown }; if (one.event === event) fn(one.data); });
   await call('events.subscribe', { topics: ['chats', 'org', `chat:${w.chat.id}`] });
 
-  const told: string[] = [];
+  const told: string[] = [], read: string[] = [];
   let ids = 0;
   const standIn = new VoiceSessions({
     rpc: { call, on, subscribe: async () => () => undefined } as unknown as ConversationRpc,
-    publish: (_mic, error) => { if (error) told.push(error); }, speak: () => undefined, silence: () => undefined, newId: () => `w${++ids}`, after: (ms, fn) => w.time.after(ms, fn),
+    publish: (_mic, error) => { if (error) told.push(error); }, speak: (_mic, text) => { read.push(text); }, silence: () => undefined, newId: () => `w${++ids}`, after: (ms, fn) => w.time.after(ms, fn),
   });
   const track = { kind: 'audio', enabled: true, stop: () => undefined, clone: () => track };
   const stream = { getAudioTracks: () => [track], getTracks: () => [track] };
@@ -66,8 +66,10 @@ async function moving() {
     miss: (_chat, miss) => { told.push(miss.why); }, error: (error) => { told.push((error as Error).message); }, pause: async () => undefined, move: async () => false,
   } as unknown as TalkDeps;
   return {
-    ...w, callId, opening, asked, told, standIn,
+    ...w, callId, opening, asked, told, read, standIn,
     join: async () => { await joinCall(w.chat.id, callId, deps); await settle(); },
+    tap: async () => { await startCall(w.chat.id, undefined, deps); await settle(); },
+    says: async (body: string) => { w.a.h.chats.send({ conversationId: w.chat.id, body, authorId: 'ag_ava', authorKind: 'agent', meta: { call: { id: callId, participant: 'agent:ag_ava', name: 'Ava', spoken: true } } }); await settle(); },
     back: async () => { const got = await w.phone.asPage('calls.start', { conversationId: w.chat.id, callId }); await settle(); return got.holder as string; },
     holders: () => [w.holder(w.a, callId), w.holder(w.b, callId)],
     stop: () => { stopRealtime(); standIn.stopAll(); window.detach(); stopVoice(w.b.services); w.stop(); },
@@ -105,4 +107,15 @@ test('the phone takes the call back while the window\'s live voice still opens: 
   assert.deepEqual(w.holders(), [ON_PHONE, ON_PHONE]);
   assert.equal(w.standIn.sessions().length, 0);
   assert.deepEqual(w.told, [], 'no word of a voice that did not connect: nobody waits for it here');
+});
+
+test('7.1.11: Call while another person\'s device holds the call: the window comes in beside it, and does not read out what that device says already', async (t) => {
+  const w = await moving(({ a, chat }) => a.log.start(chat.id, { key: 'dev_bob', name: 'Bob', personId: 'per_bob' }));
+  t.after(w.stop);
+  await w.tap();
+  assert.deepEqual(w.holders(), ['dev_a/device:dev_bob', 'dev_a/device:dev_bob'], 'the call stays Bob\'s');
+  assert.equal(w.standIn.sessions().length, 1, 'the window is in the call');
+  await w.says('Bob, the report is ready.');
+  assert.deepEqual(w.read, []);
+  assert.deepEqual(w.told, [], 'its live voice did not fail: the call has one already');
 });
