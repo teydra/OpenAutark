@@ -135,9 +135,9 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private static final String LINK_TASK = "linkTask";
     private Intent sent; // the last one that came in while the app was open: a person just opened it
     private boolean started; // start() has opened the company or the pairing
-    /** What the app was opened with goes to arrive() when the screen can take it. Without a WebView, or with one too old, it waits here, in the saved state for the next start, and a pair link on the disk too (WaitingLink). */
+    /** What the app was opened with goes to arrive when the screen can take it. Without a WebView, or with one too old, it waits here, in the saved state for the next start, and a pair link on the disk too (WaitingLink). */
     private final Arrivals<Intent> arrivals = new Arrivals<>(() -> started && !WebViewScreen.on(content), this::arrive);
-    private static final String UNHANDLED = "unhandled", SINCE = "since", SENT = "sent";
+    private static final String UNHANDLED = "unhandled", SINCE = "since", SENT = "sent", PAGE = "page";
     private final Runnable look = this::lookAgain;
 
     @SuppressWarnings("deprecation") // the typed getParcelable needs Android 13
@@ -202,13 +202,14 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         List<String> live = new ArrayList<>();
         for (int used : companies.ports()) live.add(Entrance.originOf(used));
         List<String> wipes = owed.due(live, forgettingOrigin);
+        boolean paged = state != null && state.getBoolean(PAGE); // the company's page was open before Android made this screen anew
         Runnable proceed = () -> {
             PhoneConnection.Paired paired = companies.current();
             if (paired != null) open(paired); // onResume shows the update line (UpdateCheck)
             else showPair(null, false);
             started = true;
             boolean brought = arrivals.pass();
-            if (!brought && !WebViewScreen.on(content)) followWaiting(); // never over a call, a notice's place or a share: it waits on the disk for the next start
+            if (!brought && !paged && !WebViewScreen.on(content)) followWaiting(); // never over a call, a notice's place, a share or the page a person was in: it waits on the disk for the next start
             forgetNote();
         };
         if (wipes.isEmpty()) proceed.run(); else wipeLeft(wipes, proceed);
@@ -1299,6 +1300,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         super.onSaveInstanceState(out);
         String place = web == null || setup ? null : PhoneRoutes.place(web.getUrl());
         if (place != null) out.putString("route", place);
+        out.putBoolean(PAGE, web != null && !setup && !WebViewScreen.on(content));
         Intent waits = arrivals.last();
         if (waits == null || waits.hasExtra(CallSession.EXTRA_ACCEPT)) return; // a call is over by the next start; while it rings, its notice stays
         out.putParcelable(UNHANDLED, waits);

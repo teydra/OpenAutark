@@ -38,6 +38,7 @@ public final class PhoneRoutesTest {
                 "http://127.0.0.1:47920/#token=abc", "#/chat/a'b", "#/a b", "#/x?y=1", "#/" + "x".repeat(301)}) check(PhoneRoutes.place(url) == null);
         todoRoutes();
         ownIntents();
+        usedOnce();
         openedCall();
         arrivals();
         waitedForThePage();
@@ -76,6 +77,19 @@ public final class PhoneRoutesTest {
         for (String route : new String[] {null, "#/chat/abc", "#/tasks?task=t1", "#/chat/abc?answer=call_9&autoAudio=1", "#/chat/a'b?call=1"}) check(PhoneRoutes.called(route) == null, "no call in " + route);
     }
 
+    /** 23.12.2026: a task Android starts again after an app update brings the intent it began with: its mark was used, so no call opens. */
+    private static void usedOnce() {
+        String used = "";
+        check(!UsedOnce.has(used, "a1"), "a new one");
+        used = UsedOnce.with(used, "a1");
+        check(UsedOnce.has(used, "a1") && !UsedOnce.has(used, "a") && !UsedOnce.has(used, "b2"), "used now, and only that one");
+        used = UsedOnce.with(used, "b2");
+        check("a1 b2".equals(used) && "b2 a1".equals(UsedOnce.with(used, "a1")), "one that comes back is the newest again, not a second time in there");
+        for (int i = 0; i < UsedOnce.KEPT - 1; i++) used = UsedOnce.with(used, "n" + i);
+        check(used.split(" ").length == UsedOnce.KEPT && !UsedOnce.has(used, "a1") && UsedOnce.has(used, "b2"), "the oldest goes first");
+        for (int i = 0; i < 3 * UsedOnce.KEPT; i++) used = UsedOnce.with(UsedOnce.with(used, "b2"), "m" + i);
+        check(UsedOnce.has(used, "b2") && used.split(" ").length == UsedOnce.KEPT, "one that keeps coming back stays known");
+    }
     /** 23.12.2026: the page starts the call of a call route only when the app says that it opened it: once, and not long after. */
     private static void openedCall() {
         OpenedCall opened = new OpenedCall(20_000);

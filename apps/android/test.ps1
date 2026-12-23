@@ -52,6 +52,7 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/PhoneRoutes.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/OpenedCall.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/Arrivals.java') +
+    (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/UsedOnce.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/CallRingPlan.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/IncomingCalls.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/CallAudioRouteRule.java') +
