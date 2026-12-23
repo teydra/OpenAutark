@@ -201,13 +201,14 @@ test('the permission is the one of the app an entry opens, as with its package; 
   assert.equal(await id('place:home'), 'look', 'as the key home');
   assert.equal(await id('settings:android.settings.NFC_SETTINGS'), undefined, 'no kept yes for what is not there');
   await h.call('phone.open', { shortcut: `shortcut:${CHAT}/new_chat` });
-  assert.deepEqual(h.gate.map((need) => [need.capability, need.job, need.scope?.id]), [['phone', 'use', CHAT]]);
+  assert.deepEqual(h.gate.map((need) => [need.capability, need.job]), [['phone', 'use']]);
   await h.call('phone.shortcuts', { find: 'chat' });
   assert.deepEqual(h.gate.map((need) => [need.capability, need.job]), [['phone', 'look']], 'the list only looks');
 
   const strict = rig({ security: { phone: 'ask' } });
   const held = strict.call('phone.open', { shortcut: `shortcut:${CHAT}/new_chat` });
   assert.equal(await strict.decline(), 'phone');
+  assert.deepEqual(strict.gate.map((need) => [need.job, need.scope?.id]), [['use', CHAT]], 'the person is asked for the app');
   assert.equal((await held).out.isError, true);
   assert.deepEqual(strict.opened, []);
 });

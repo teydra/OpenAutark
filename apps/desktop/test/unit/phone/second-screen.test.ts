@@ -16,7 +16,7 @@ import { KEEP_OUT, secondScreens } from '../../../src/runtime/phone/second-scree
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { fakeSpawn, testSupervisor, tick, type FakeChild } from '../engines/fakes.ts';
-import { DEVICES, fakeAdb, out } from './fakes.ts';
+import { DEVICES, fakeAdb, out, utf8 } from './fakes.ts';
 
 const RESOURCES = new URL('../../../resources/phone-display/', import.meta.url);
 const JAR = fileURLToPath(new URL('autark-display.jar', RESOURCES));
@@ -472,7 +472,7 @@ function adbWithHelper(sdk: number, there: () => number) {
   const fake = fakeSpawn();
   const exec = async (_command: string, args: string[]): Promise<ExecResult> => {
     calls.push(args.join(' '));
-    if (args[0] === 'devices') return { code: 0, stdout: Buffer.from(DEVICES), stderr: '' };
+    if (args[0] === 'devices') return { code: 0, stdout: utf8(DEVICES), stderr: '' };
     if (args.some((arg) => arg.includes('ro.build.version.sdk'))) return { code: 0, ...out(`${sdk}\n${there() || ''}\n`), stderr: '' } as ExecResult;
     return { code: 0, stdout: new Uint8Array(), stderr: '' };
   };

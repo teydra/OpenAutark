@@ -12,13 +12,14 @@ import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { recordingBus } from '../devices/fakes.ts';
+import { utf8 } from './fakes.ts';
 
 const S9 = '414537364e473098';
 const APP_S9 = 'dev_s90000000001';
 const APP_S23 = 'dev_s23000000001';
 const READY = 'List of devices attached\n' + S9 + '\tdevice model:SM_G960U transport_id:5\n';
 const signal = () => new AbortController().signal;
-const ok = (text = '') => ({ code: 0, stdout: Buffer.from(text), stderr: '' });
+const ok = (text = '') => ({ code: 0, stdout: utf8(text), stderr: '' });
 type Run = (args: string[], command: string) => ReturnType<AdbExec> | ReturnType<typeof ok>;
 
 function rig(run: Run = () => ok(), deps: Partial<ConstructorParameters<typeof AdbPhone>[0]> = {}) {

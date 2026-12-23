@@ -16,7 +16,7 @@ import { SETTINGS_PAGES } from '../../../src/runtime/phone/settings-pages.ts';
 import type { PhoneUseRequest } from '../../../src/shared/api/methods-phone.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { recordingBus } from '../devices/fakes.ts';
-import { fakeAdb, out, type Answer } from './fakes.ts';
+import { fakeAdb, out, utf8, type Answer } from './fakes.ts';
 
 const S = '192.168.1.20:37099';
 const APP = 'dev_phone0000001';
@@ -168,7 +168,7 @@ test('over ADB the answer names what is in front when a page closed itself; one 
   const opened = async (...fronts: Array<Partial<PhoneState>>) => {
     let look = 0;
     const waits: number[] = [];
-    const said = (text: string) => ({ code: 0, stdout: Buffer.from(text), stderr: '' });
+    const said = (text: string) => ({ code: 0, stdout: utf8(text), stderr: '' });
     const opener = new AdbOpen({
       pick: async () => S, admit: () => {}, run: async (_args, options) => said(pagesFor(options?.stdin ?? '')), input: async () => said('Starting: Intent { }'),
       state: async () => ({ serial: S, interactive: true, locked: false, biometric: false, ...fronts[Math.min(look++, fronts.length - 1)] }), wait: async (ms) => { waits.push(ms); },

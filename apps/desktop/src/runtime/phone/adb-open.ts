@@ -9,6 +9,7 @@ import { LIST, listOf, startError, startOf } from './adb-shortcuts.ts';
 import type { AdbRun } from './connect.ts';
 import type { PhoneEntries, PhoneEntry, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneStepOptions } from './driver.ts';
 import { phoneLink } from './link.ts';
+import { decode } from './maintenance.ts';
 import { lockLine } from './wait.ts';
 
 /** An entry that is not in front yet gets this long to come up. */
@@ -53,7 +54,7 @@ export class AdbOpen {
     if (before?.front?.pkg === pkg && !before.locked) return { opened: pkg, already: true };
     deps.admit(step, device);
     const result = await deps.run(['-s', device, 'shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1'], { timeoutMs: 20_000, allowFailure: true });
-    if (/No activities found|monkey aborted/i.test(`${text(result.stdout)} ${result.stderr}`)) throw new WorkforceError('not_found', `The app ${pkg} is not installed or has no launcher screen.`);
+    if (/No activities found|monkey aborted/i.test(`${decode(result.stdout)} ${result.stderr}`)) throw new WorkforceError('not_found', `The app ${pkg} is not installed or has no launcher screen.`);
     if (result.code !== 0) throw new WorkforceError('unavailable', `The app ${pkg} could not be opened.`);
     return this.after(device, pkg, before, step);
   }
@@ -73,14 +74,14 @@ export class AdbOpen {
     const device = await this.deps.pick(serial);
     const start = await startOf(entry, (command) => this.list(device, command), display);
     if ('refused' in start) return start;
-    const error = startError(text((await this.deps.input(device, [start.command], step)).stdout));
+    const error = startError(decode((await this.deps.input(device, [start.command], step)).stdout));
     if (error === undefined) return { package: start.package };
     if (display !== undefined) return { refused: `Android did not start it on a second screen (${error}).` };
     throw new WorkforceError(/does not exist|unable to resolve/i.test(error) ? 'not_found' : 'unavailable', `Android did not open it (${error}).`);
   }
 
   private async list(device: string, command: string): Promise<string> {
-    return text((await this.deps.run(['-s', device, 'shell', 'sh'], { timeoutMs: 45_000, maxBytes: 16 * 1024 * 1024, stdin: `{ ${command}\n} </dev/null\nexit\n` })).stdout);
+    return decode((await this.deps.run(['-s', device, 'shell', 'sh'], { timeoutMs: 45_000, maxBytes: 16 * 1024 * 1024, stdin: `{ ${command}\n} </dev/null\nexit\n` })).stdout);
   }
 
   private async before(device: string, step?: PhoneStepOptions): Promise<PhoneState | undefined> {
@@ -112,5 +113,3 @@ export class AdbOpen {
     return before ? opened : { opened, stateUnknown: true };
   }
 }
-
-const text = (bytes: Buffer): string => bytes.toString('utf8');
