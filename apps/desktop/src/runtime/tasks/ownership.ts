@@ -258,8 +258,9 @@ export class TaskOwnership implements OwnershipService {
       // Round 18: the person's Stop (a pause) or a drop ends the task's background commands; they wake nobody then. 1.1.43: this
       // runs at every later change of the task too, so what started after that drop goes on (tools/work-task.ts)
       if (task.status === 'dropped' || isPaused(task)) {
-        stopBackgroundOf(task.id, task.status === 'dropped' ? 'its task was dropped' : 'its task was stopped', dropOf(task));
-        this.s.cloud?.jobs.stopOf(task.id, dropOf(task)); // 2.1.107: and its cloud jobs
+        const why = task.status === 'dropped' ? 'its task was dropped' : 'its task was stopped';
+        stopBackgroundOf(task.id, why, dropOf(task));
+        this.s.cloud?.jobs.stopOf(task.id, why, dropOf(task)); // 2.1.107: and its cloud jobs
       }
       if (isFinished(task.status)) return;
       if (task.assigneeKind === 'agent' && task.assigneeId && this.archived(task.assigneeId)) handOver(this.t, task.assigneeId);

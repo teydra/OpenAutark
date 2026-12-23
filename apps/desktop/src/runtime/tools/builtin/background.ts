@@ -61,6 +61,9 @@ export function stopBackgroundOf(taskId: string, why: string, drop?: number): nu
   return runs.length + stopHeldOf(taskId, drop);
 }
 
+/** What a part does while something it started still runs: a command here, a cloud job (cloud/tools.ts). */
+export const PART_WAITS = 'If nothing else is left to do, I end my turn: I wait for it then and go on with it. Last words that open with "Finished", or agents.split_tell with end, end me at once; it runs on and my origin reads how it ended.';
+
 const WAIT_SECONDS = 120;
 /** It waits for memory and has not started (agents/heavy-queue.ts). */
 const queued = (run: Running): boolean => run.begun !== undefined && run.begun() === undefined;
@@ -195,7 +198,7 @@ function follow(ctx: ToolContext, id: string, input: { command: string; words: C
   }
   void done.then((out) => ended(out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n')));
   const then = run.part
-    ? 'When it ends I read its exit code and last lines at my next step – no need to check on it. If nothing else is left to do, I end my turn: I wait for it then and go on with it. Last words that open with "Finished", or agents.split_tell with end, end me at once; it runs on and my origin reads how it ended.'
+    ? `When it ends I read its exit code and last lines at my next step – no need to check on it. ${PART_WAITS}`
     : `When it ends I am woken${taskId ? ` on ${taskId}` : ''} with its exit code and last lines – no need to check on it.`;
   return { content: [{ type: 'text', text: `${queued(run) ? `Not started yet: this PC is short of memory, and heavy commands run one after another until it is back. It starts by itself in the background as ${id}` : `${how} in the background as ${id}`}; its output goes to ${file} (files.read follows it). ${then} shell.exec with stop: "${id}" ends it.` }] };
 }

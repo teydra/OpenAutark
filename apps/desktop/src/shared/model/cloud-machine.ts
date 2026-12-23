@@ -41,6 +41,8 @@ export interface CloudJob {
   machine: string;
   name: string;
   agentId: string;
+  /** The part of the agent that started it: its end is that part's (splits/commands.ts). */
+  splitId?: string;
   taskId?: string;
   /** The drop its task already had when the job was given (Task.completedAt); only a later one ends the job. */
   drop?: number;
@@ -62,7 +64,9 @@ export interface CloudJob {
   results: CloudFile[];
   /** Its agent or the person wants it ended; the machine does not know yet. */
   stopping?: boolean;
-  /** Its agent was woken (or nobody has to be). */
+  /** Its agent or part was told that it waits for the plan's sign-in: the time of that sign-out (CloudMachine.since). */
+  held?: number;
+  /** Its agent was woken or its part has the end (or nobody has to be told). */
   told?: boolean;
 }
 

@@ -1,0 +1,181 @@
+// What the review of 23.12.2026 found in the ends of a part's cloud jobs: a stop that comes while a job is on its way to the
+// machine, a plan that is signed out for days, an agent that is archived, and a crash between a result and the job's end.
+// Owns: these checks (part-world.ts). Never: the usual ways of an end – those are part-jobs.test.ts.
+
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { CloudError } from '../../../src/runtime/cloud/channel.ts';
+import { CloudFiles } from '../../../src/runtime/cloud/files.ts';
+import { HELD_MS } from '../../../src/runtime/cloud/jobs.ts';
+import { cloudTools } from '../../../src/runtime/cloud/tools.ts';
+import { stopCloud } from '../../../src/runtime/compose/cloud.ts';
+import { CHAT, part, splitAndEnd } from '../splits/fixture.ts';
+import { jobRow } from './fake.ts';
+import { app, ENDED, hears, inputOf, jobWakes, rowsOf, statusOf, textOf, tick, times, waits, waitsOf, type App } from './part-world.ts';
+
+const DAY = 24 * 60 * 60_000;
+const signedOut = () => new CloudError('signed_out', 'signed out');
+const modes = (a: App) => a.machine.sent.flatMap((message) => message.modes);
+const ticks = async (count = 20) => { for (let i = 0; i < count; i++) await tick(); };
+function one(t: TestContext, data?: string) {
+  const a = app(t, data);
+  splitAndEnd(a.w, [part('A')]);
+  return { a, id: a.w.lanes.started[0] };
+}
+const folder = async (t: TestContext) => { const dir = await mkdtemp(path.join(os.tmpdir(), 'autark-cloud-')); t.after(() => rm(dir, { recursive: true, force: true })); return dir; };
+
+test('a part stopped while cloud.run still prepares its job: the script never goes out', async (t) => {
+  const { a, id } = one(t);
+  const run = cloudTools[0].run({ script: 'echo test' }, a.ctx(id));
+  a.w.splits.stop({ splitId: id }, 'Not needed.');
+  await run; await a.end();
+  assert.deepEqual([a.jobs().list()[0].state, a.machine.ran.size, modes(a), jobWakes(a)], ['stopped', 0, [], []]);
+});
+
+test('a part stopped while the files of its job are read: nothing goes out, and the next job on the machine runs', async (t) => {
+  const { a, id } = one(t);
+  let go = () => {};
+  a.w.services.cloud!.files.kept = () => new Promise((resolve) => { go = () => resolve(Buffer.from('content')); });
+  const job = 'cj_12345678';
+  a.jobs().add(jobRow(job, { splitId: id, agentId: 'ag_ava', files: [{ name: 'a.txt' }] }));
+  a.w.splits.commandStarted!(id, { id: job, command: 'test', cloud: true });
+  a.w.splits.stop({ splitId: id }, 'Not needed.');
+  const next = await a.start(undefined, { behind: true });
+  go(); await a.end();
+  assert.deepEqual([a.jobs().get(job)!.state, a.machine.ran.has(job), a.machine.ran.get(next.id)], ['stopped', false, 1]);
+});
+
+test('after a restart the waiting job of a part stopped meanwhile is not sent', async (t) => {
+  const { a, id } = one(t);
+  const first = await a.start(); const behind = await a.start(id, { behind: true });
+  waits(a, id);
+  a.restart('parts first', () => { a.kv.delete('cloud.jobs', first.id); a.w.db.run("UPDATE splits SET status='stopped' WHERE id=?", [id]); });
+  await a.end();
+  assert.deepEqual([a.jobs().get(behind.id)!.state, a.machine.ran.has(behind.id), rowsOf(a).length], ['stopped', false, 0]);
+});
+
+test('a job stopped while the plan is signed out is called off after the sign-in, not sent', async (t) => {
+  const { a, id } = one(t);
+  a.machine.faults.push(signedOut());
+  a.clock.held = () => true;
+  await cloudTools[0].run({ script: 'echo test' }, a.ctx(id)); await ticks();
+  const [job] = a.jobs().list();
+  assert.deepEqual([job.state, a.w.services.cloud!.machines.list()[0].state], ['sent', 'signed_out']);
+  waits(a, id);
+  a.w.splits.stop({ splitId: id }, 'Not needed.');
+  await a.w.services.cloud!.machines.check('cm_one'); await a.end();
+  assert.deepEqual([a.jobs().get(job.id)!.state, a.machine.ran.size, modes(a)], ['stopped', 0, ['run', 'cancel']]);
+});
+
+test('a script that got lost on its way is not sent again once its job is stopped; a late one would find its place taken', async (t) => {
+  const { a, id } = one(t);
+  a.machine.deaf = 1; a.clock.held = () => a.machine.sent.length > 0;
+  await cloudTools[0].run({ script: 'echo test' }, a.ctx(id)); await ticks();
+  const [job] = a.jobs().list(); const [lost] = a.machine.sent;
+  assert.deepEqual([job.state, modes(a)], ['sent', ['run']]);
+  a.w.splits.stop({ splitId: id }, 'Not needed.');
+  await a.end();
+  assert.deepEqual([a.jobs().get(job.id)!.state, modes(a)], ['stopped', ['run', 'cancel']]);
+  await a.machine.send(a.w.services.cloud!.machines.list()[0], lost.text);
+  assert.equal(a.machine.ran.size, 0);
+});
+
+test('signed out for longer: a waiting part hears so once and goes on without the job; the real end comes later, once, and wakes nobody', async (t) => {
+  const { a, id } = one(t);
+  const job = await a.start(id, { taskId: 'task_one' });
+  waits(a, id);
+  assert.equal(a.jobs().openFor('ag_ava', 'task_one'), true);
+  a.machine.faults.push(signedOut());
+  a.clock.go(); await ticks();
+  assert.equal(a.w.services.cloud!.machines.list()[0].state, 'signed_out');
+  assert.equal(statusOf(a, id), 'running');
+  assert.match(inputOf(a), /My cloud job "Tests" \(cj_\w+\) stands still: Claude Code is signed out on this PC/);
+  assert.equal(a.jobs().openFor('ag_ava', 'task_one'), false, 'nothing here wakes the task: it is reminded again');
+  for (let day = 0; day < 7; day++) { a.clock.at += DAY; a.jobs().poke('cm_one'); await ticks(3); }
+  assert.deepEqual([a.jobs().get(job.id)!.state, jobWakes(a)], ['running', []]);
+  a.w.lanes.end(id, 'done', { answer: 'All but the tests: the plan is signed out.' });
+  assert.equal(statusOf(a, id), 'done', 'it does not wait for that job again');
+  await a.w.services.cloud!.machines.check('cm_one'); await a.end();
+  assert.equal(times(a.w.splits.pendingResults('ag_ava', CHAT)!.text), 1);
+  assert.deepEqual(jobWakes(a), []);
+});
+
+test('signed out for longer: a part at work reads it at its next step, and an end that comes right after is not lost with it', async (t) => {
+  const { a, id } = one(t);
+  const offered = hears(a);
+  a.w.lanes.splitLanes = () => [{ splitId: id, runId: 'run_part' }] as never;
+  await a.start(id);
+  a.machine.faults.push(signedOut());
+  a.clock.go(); await ticks();
+  assert.equal(offered.length, 1);
+  assert.match(offered[0].read(), /stands still/);
+  await a.w.services.cloud!.machines.check('cm_one'); await a.end();
+  offered[0].take();
+  assert.equal(offered.length, 2);
+  assert.match(offered[1].read(), ENDED);
+  offered[1].take();
+  assert.deepEqual([rowsOf(a).length, jobWakes(a)], [0, []]);
+});
+
+test('signed out for longer: the job of a main turn wakes it once for that and once for the end; a short sign-out says nothing', async (t) => {
+  const { a } = one(t);
+  await a.start();
+  a.clock.held = () => true;
+  a.machine.faults.push(signedOut()); a.jobs().poke('cm_one'); await ticks();
+  assert.equal(a.w.services.cloud!.machines.list()[0].state, 'signed_out');
+  a.clock.at += HELD_MS - 1; a.jobs().poke('cm_one'); await ticks();
+  assert.deepEqual(jobWakes(a), []);
+  a.clock.at += 1; for (let i = 0; i < 3; i++) { a.jobs().poke('cm_one'); await ticks(); }
+  assert.equal(jobWakes(a).filter((note) => note.includes('stands still')).length, 1);
+  await a.w.services.cloud!.machines.check('cm_one'); await a.end();
+  assert.equal(jobWakes(a).filter((note) => ENDED.test(note)).length, 1);
+});
+
+test('an archived agent leaves no job behind: neither of a part whose result waits nor of one whose result was read', async (t) => {
+  for (const read of [false, true]) {
+    const { a, id } = one(t);
+    const job = await a.start(id);
+    a.w.lanes.end(id, 'done', { answer: 'Finished; the job still runs.' });
+    if (read) a.w.db.run("UPDATE split_groups SET status='gathered'");
+    a.w.bus.emit('agent.upserted', { id: 'ag_ava', name: 'Ava', archivedAt: a.clock.now() } as never);
+    await a.end();
+    assert.deepEqual([a.jobs().get(job.id)!.state, rowsOf(a).length, jobWakes(a)], ['stopped', 0, []]);
+  }
+});
+
+test('the app ended between a result and the job\'s end: the file that lies there is the result', async (t) => {
+  const { a, id } = one(t, await folder(t));
+  a.machine.plan = () => ({ ms: 5 * 60_000, files: { 'report.txt': Buffer.from('yes') } });
+  const job = /^Job (cj_\w+)/.exec(textOf(await cloudTools[0].run({ script: 'echo yes > report.txt', results: ['report.txt'] }, a.ctx(id)) as never))![1];
+  await a.until('running', job);
+  waits(a, id);
+  const { files } = a.w.services.cloud!; const save = files.save.bind(files); let saved = '';
+  files.save = async (...args) => { saved = await save(...args); stopCloud(a.w.services); return saved; };
+  await a.end();
+  assert.equal(a.jobs().get(job)!.state, 'running');
+  a.restart('parts first'); await a.end();
+  assert.deepEqual([a.jobs().get(job)!.results[0].path, await readFile(saved, 'utf8')], [saved, 'yes']);
+  assert.ok(inputOf(a).includes(saved));
+});
+
+test('only the very same file counts as a result that was saved before: another content or a link stays a refusal', async (t) => {
+  const dir = await folder(t); const files = new CloudFiles({ data: path.join(dir, 'data'), workspace: dir });
+  const file = await files.save('cj_12345678', 'a.txt', Buffer.from('one'));
+  assert.equal(await files.save('cj_12345678', 'a.txt', Buffer.from('one')), file);
+  await assert.rejects(files.save('cj_12345678', 'a.txt', Buffer.from('two')), /EEXIST/);
+  const other = path.join(dir, 'other.txt'); await writeFile(other, 'one'); await unlink(file);
+  try { await symlink(other, file); } catch { t.diagnostic('no links for this user on this PC'); return; }
+  await assert.rejects(files.save('cj_12345678', 'a.txt', Buffer.from('one')), /EEXIST/);
+});
+
+test('an end that cannot hold the whole output says so, and where the rest is', async (t) => {
+  const { a, id } = one(t);
+  a.machine.plan = () => ({ ms: 90_000, output: `FIRST${'a'.repeat(3_100)}LAST` });
+  await a.start(id);
+  waits(a, id); await a.end();
+  assert.match(inputOf(a), /The end of its output \(cloud\.job shows more of it\), as the machine printed it[^\n]*\n…a+LAST/);
+  assert.match((cloudTools[0].inputSchema.properties as Record<string, { description: string }>).script.description, /the last 1,800 characters come back by themselves/);
+});
