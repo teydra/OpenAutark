@@ -314,6 +314,17 @@ def by_hand(take):
     return dict(sound=round(sound - began, 1), **page_mic(take), during=[f'{at - began:.1f} {line}' for at, line in ours(began)][:40])
 
 
+def back_and_heard(uid):
+    """The PC is out of reach in Doze and comes back, then the words on fresh streams: run 51277973200 missed four of four there, on a stream that ran 90 s late."""
+    gone = away(uid, True, 12, 'server off', 'server on')
+
+    def act(take):
+        facts = gone(take)
+        base.room.on = True
+        return dict(facts, fresh=proof(4, fresh=True), gate=[f'{line}' for _, line in ours(time.time() - 240, 'the net ran for')][-6:])
+    return act
+
+
 def main():
     uid = rig()
     adb('logcat -G 16M'); clock()
@@ -323,6 +334,8 @@ def main():
             begin(build)
             step('the words twice after silence', twice, 2)
             step('our own microphone after silence', by_hand, 1)
+        step('PC out of reach 12 min, Doze, then the words', back_and_heard(uid), 1, said=False)  # the build with the fix is still on
+        adb('dumpsys battery reset')
         return
     if os.environ.get('REST'):
         return rest(uid)
