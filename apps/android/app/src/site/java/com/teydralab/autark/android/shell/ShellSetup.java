@@ -122,6 +122,7 @@ public final class ShellSetup extends Activity {
         main.removeCallbacks(watch);
         String over = two.agent(UseService.acted()) ? ShellWords.AGENT : two.late(SystemClock.elapsedRealtime()) ? ShellWords.LATE : null;
         if (over != null) { two.end(); refusal = over; }
+        if (ShellWords.READER.equals(refusal) && !reader()) refusal = null; // it was turned off, as the line asked
         if (!current()) two.end();
         TextView stands = under;
         Button holds = hold;
