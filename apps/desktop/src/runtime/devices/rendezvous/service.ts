@@ -92,6 +92,9 @@ export class Meeting {
   /** Phones pinned at the last sync, and removed ones still pinned for PHONE_DRAIN_MS. */
   private phonePins = new Map<string, string>();
   private readonly leaving = new Map<string, string>();
+  /** What the server was told last, and which of the two could not be read since (stillTold). */
+  private told: { findable: boolean; company: RelayCompany | undefined } = { findable: false, company: undefined };
+  private readonly unread = new Set<string>();
   /** Lookups waiting for the server connection (woken by its state changes). */
   private readonly waiters = new Set<() => void>();
 
@@ -294,10 +297,27 @@ export class Meeting {
     }
     let port: number | undefined;
     try { port = this.deps.port(); } catch { port = undefined; }
-    let company: RelayCompany | undefined;
-    try { company = this.deps.company?.relay(); } catch { company = undefined; }
-    this.relay.setPeers(peers.slice(0, MAX_PEERS), this.findable(), port, company?.cert ? company : undefined);
+    const findable = this.stillTold('findable', () => this.deps.findable());
+    const company = this.stillTold('company', () => this.deps.company?.relay());
+    this.told = { findable, company };
+    this.relay.setPeers(peers.slice(0, MAX_PEERS), findable, port, company?.cert ? company : undefined);
     this.changed();
+  }
+
+  /**
+   * 5.1.9: a read that fails is no answer. The server goes on with what it was told last: "not findable" or no certificate
+   * would take this PC off the list for every device outside the home. One line in the log until the read works again.
+   */
+  private stillTold<K extends 'findable' | 'company'>(what: K, read: () => (typeof this.told)[K]): (typeof this.told)[K] {
+    try {
+      const value = read();
+      this.unread.delete(what);
+      return value;
+    } catch (error) {
+      if (!this.unread.has(what)) this.deps.log.warn(`meeting server keeps what it was told: ${what} could not be read`, { error: String(error) });
+      this.unread.add(what);
+      return this.told[what];
+    }
   }
 
   private configure(): void {
