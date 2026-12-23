@@ -1,9 +1,10 @@
 // Headless runtime (bundled to app/runtime-cli.mjs): worker PCs without the desktop app,
 // development and end-to-end tests.
-//   node app/runtime-cli.mjs --data <dir> [--workspace <dir>] [--resources <dir>] [--ui <dir>] [--port <n>] [--peer lan|tailscale|off] [--relay <url>|off] [--fake] [--log] [--join <code>]
+//   node app/runtime-cli.mjs --data <dir> [--workspace <dir>] [--resources <dir>] [--ui <dir>] [--port <n>] [--peer lan|tailscale|self|off] [--relay <url>|off] [--fake] [--log] [--join <code>]
 // --workspace (or WORKFORCE_WORKSPACE): the agents' files; default ~/Workforce, but <data>/workspace with
 // --fake, so tests and demos never write into the person's real workspace.
-// --peer: where linked PCs may reach this PC (default settings.devices.peer, 'lan'); not saved.
+// --peer: where linked PCs may reach this PC (default settings.devices.peer, 'lan'); not saved. self (23.12.2026, no setting):
+// only this device itself dials it, on 127.0.0.1; other devices come through the meeting server.
 // --join (or AUTARK_JOIN, 2.1.87): a join code from devices.invite – the first start joins that company with no Accept
 // (remote/headless-join.ts); a start that is in a company already ignores it. AUTARK_JOIN leaves the environment at once,
 // so no agent's shell inherits it; the code is never printed.
@@ -17,6 +18,9 @@
 // --attended (2.1.101, 22.12.2026): an app runs it and talks to it over stdin and stdout (remote/attended.ts, the Android app's
 // own PC): the join code comes in there, the end of stdin stops it, and stdout says no token. With it --name <name> (what this
 // PC is called until a person renames it) and --phone <device id> (the phone whose app this PC lives in).
+// --own (23.12.2026, with --attended): a company that lives only here, made at the first start (remote/own-company.ts); refused
+// in a folder that holds another company. --key-in (with --attended): the key of the stored secrets is the first line of stdin
+// and in no file; without it within 30 s, or with a first line that holds none, this ends with 3 before any data is opened.
 // Owns: argument parsing, the node host and signal handling. Never: runs the runtime without a data dir.
 
 import { randomBytes } from 'node:crypto';
@@ -25,19 +29,21 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { relayOverride } from '../shared/model/relay.ts';
 import { makeCloudBundle } from './cloud/bundle.ts';
-import { createNodeHost } from './host-node.ts';
+import { createNodeHost, dropKeyFile } from './host-node.ts';
 import { createPowerWatch } from './host-node-power.ts';
 import { createRuntime } from './main.ts';
 import { LEFT } from './devices/away.ts';
 import { defaultPcName } from './devices/identity.ts';
-import { attend, awakeHolds, tolerateHiddenInterfaces, type AttendedSay } from './remote/attended.ts';
+import { attend, awakeHolds, readKey, tolerateHiddenInterfaces, type AttendedSay } from './remote/attended.ts';
+import { checkOwnFolder, linkOwnPhone, startOwn, tellPeerPort } from './remote/own-company.ts';
+import { phonePrograms } from './remote/phone-programs.ts';
 import { joinOnStart } from './remote/headless-join.ts';
 
 declare const __APP_VERSION__: string | undefined;
 
-type PeerMode = 'lan' | 'tailscale' | 'off';
-const PEER_MODES: readonly string[] = ['lan', 'tailscale', 'off'];
-const USAGE = 'usage: runtime-cli --data <dir> [--workspace <dir>] [--resources <dir>] [--ui <dir>] [--port <n>] [--peer lan|tailscale|off] [--relay <wss://…>|off] [--fake] [--log] [--join <code> | --attended [--name <name>] [--phone <device id>]]\n'
+type PeerMode = 'lan' | 'tailscale' | 'self' | 'off';
+const PEER_MODES: readonly string[] = ['lan', 'tailscale', 'self', 'off'];
+const USAGE = 'usage: runtime-cli --data <dir> [--workspace <dir>] [--resources <dir>] [--ui <dir>] [--port <n>] [--peer lan|tailscale|self|off] [--relay <wss://…>|off] [--fake] [--log] [--join <code> | --attended [--own] [--key-in] [--name <name>] [--phone <device id>]]\n'
   + '       runtime-cli --cloud-bundle <dir> [--relay <wss://…>|off] [--join <code>]';
 
 function arg(name: string): string | undefined {
@@ -63,6 +69,12 @@ async function main(): Promise<void> {
   if ((!dataDir && !bundleDir) || (process.argv.includes('--peer') && !PEER_MODES.includes(peer ?? '')) || (process.argv.includes('--join') && !join) || (attended && !!join)
     || relay === null || (process.argv.includes('--relay') && !arg('relay'))) {
     console.error(USAGE);
+    process.exit(2);
+  }
+  const own = process.argv.includes('--own');
+  const keyIn = process.argv.includes('--key-in');
+  if ((own || keyIn) && !attended) {
+    console.error(`${own ? '--own' : '--key-in'} needs --attended: an app has to talk to this runtime over stdin.`);
     process.exit(2);
   }
   const here = path.dirname(fileURLToPath(import.meta.url)); // app/ when bundled
@@ -91,10 +103,19 @@ async function main(): Promise<void> {
     console.log = console.info = console.debug = console.error; // stdout is the wire to the app: a library's debug line has no place in it
     process.stdout.on('error', () => undefined); // the app is gone; the end of stdin stops this runtime in order
   }
+  // The one reader of the app's lines, its iterator taken at once: whatever comes together with the key waits in it.
+  const appLines = () => createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+  const keyed = keyIn ? appLines() : undefined;
+  const key = keyed && await readKey(keyed);
+  if (key && 'why' in key) {
+    console.error(`runtime not started: ${key.why}.`);
+    process.exit(3);
+  }
+  if (own) checkOwnFolder(path.resolve(dataDir));
   const phone = attended ? arg('phone')?.trim() : undefined;
   const host = createNodeHost({
-    dataDir: path.resolve(dataDir), resourcesDir, version, power, onNotify: (input) => console.error(`[notify] ${input.title}: ${input.body}`),
-    ...(join || attended ? { start: 'join' as const } : {}), ...(attended ? { keepAwake: awakeHolds((awake) => say({ awake })) } : {}), ...(phone ? { noScreen: true as const } : {}),
+    dataDir: path.resolve(dataDir), resourcesDir, version, power, onNotify: (input) => console.error(`[notify] ${input.title}: ${input.body}`), ...(key ? { key } : {}),
+    ...(join || (attended && !own) ? { start: 'join' as const } : {}), ...(attended ? { keepAwake: awakeHolds((awake) => say({ awake })) } : {}), ...(phone ? { noScreen: true as const } : {}),
   });
   const runtime = await createRuntime({
     host, dataDir: path.resolve(dataDir), resourcesDir, staticDir, launchToken: token, personToken, version,
@@ -120,15 +141,24 @@ async function main(): Promise<void> {
   if (phone) mesh.updateSelf({ caps: { onPhone: phone } });
   if (name && self.name === defaultPcName()) mesh.rename(self.id, name); // a person's own name for it stays
   await remote.keyReady?.().catch(() => false); // a joined runtime's key, before its Company ID is read
-  const company = remote.ids().companyId ?? null;
+  const company = own ? await startOwn({ s: runtime.services, remote }) : remote.ids().companyId ?? null;
   // Awake only while agents work (day/keep-awake.ts): "awake all day on mains" is a PC's default, and the runtime cannot see
   // here that the phone runs on battery. Before the join, so a person's later choice stands.
   if (!company) runtime.services.settings.update({ preferences: { keepPcAwake: false } });
+  const log = (text: string) => console.error(text);
+  // Everything here opened with the app's key, so the file an earlier start kept the same key in has done its work.
+  try { if (key && dropKeyFile(path.resolve(dataDir), key)) log('[own] the key file is gone, the app keeps the key'); }
+  catch (error) { log(`[own] the key file could not be deleted, the next start tries again: ${(error as NodeJS.ErrnoException).code ?? 'unknown error'}`); }
   say({ ready: true, port: runtime.port });
   say({ company });
+  const offPeer = peer === 'self' ? tellPeerPort(runtime.network.peer, say) : undefined;
+  const programs = phone ? phonePrograms({ accounts: runtime.services.accounts, bus: runtime.services.bus, say, log }) : undefined;
+  void programs?.tell();
   await attend({
-    lines: createInterface({ input: process.stdin }), say, join: joinWith, leave: () => mesh.bye(LEFT), reconnect: () => power.resume(), log: (text) => console.error(text),
+    lines: keyed ?? appLines(), say, join: joinWith, leave: () => mesh.bye(LEFT), reconnect: () => power.resume(), get: programs?.get, log,
+    ...(own ? { phone: (value: unknown) => linkOwnPhone(remote, value, log) } : {}),
   });
+  offPeer?.();
   await mesh.bye('quit').catch(() => undefined); // switched off: the other devices know why it is away
   stop();
 }

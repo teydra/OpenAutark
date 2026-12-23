@@ -69,6 +69,20 @@
     "plain": "{\"v\":1,\"me\":{\"user\":2,\"device\":3},\"cert\":{\"company\":\"rNzISU1Fj0SnqqwdaoTsYk2u6IQ22yribme6ZFoQYig\",\"device\":3,\"user\":2,\"key\":\"0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc\",\"sig\":\"QmI8BnHjI_eUKv2jQaeJxQFiyym8Ryz3Fyp0KfFFOqJDTVb-ZQZ4NxhUPdpfjOGFBvuFBHgS4oRIUg1w5IgKCQ\"},\"row\":{\"device\":{\"n\":3,\"user\":2,\"kind\":\"phone\",\"name\":\"Pixel\",\"key\":\"0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc\",\"ref\":\"dev_0123456789abcdefghij\",\"addedAt\":1790000000000,\"addedBy\":1,\"token\":\"abababababababababababababababababababababababababababababababab\"},\"user\":{\"n\":2,\"kind\":\"human\",\"name\":\"Ana\",\"role\":\"member\",\"ref\":\"per_ana0000000\",\"manager\":1,\"addedAt\":1790000000000},\"by\":\"oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA\",\"sig\":\"U4VJQhK-KD4Zt6q9h-oWilt-p6Izrovwryt9rA-DaSjL7MrMBaLN4QubZOkUCg65_VdCGpVHRMicvc8yR5W5Bg\"}}",
     "sealed": "GbyTctwI1l0_KI9dzHytazHyIwJ52B3R870LPKhMgGPnrgkf1ozfUE_OYohTbX-iUgA-dc4pOwcRBjAFPgz7pJEYcPuATShH4E_mbRcLcwakR9DmlYhxA0elfD8FjCDOzh0uzvMMIizmZuaXsmOOKGIqeEnq2lWZmIQ2awYB85wJ2yqpGx8YiEd3q5pKa7mQb5IyCvfcAnNhGXqZ4c7aqeK8KHw-Wy26FwUP8rJxqcqNxmhR9VkwILi_kElGTikNkGqXasJApE4Do9X-N32s8mlAm8oNqep0DQcWIV_NQVKRWE7Gm5Vx4UMbCT_ftVzN_tX4ArDWn8WdaMswOOvydOlARki6kPBnTEMqRo1jykBB1hKHv1TRSWRsE9yKeNFIhnRDpMptDq8BsjTuU6gU7fVq-7SZB5V0k9uMs5aEgZcxBjA2V-qnwOsvT582vfu48bEAi2sSLE0AIdxjrK_jTA2bNUSAtLhCydCpa5RWs_qCQUooRQwUza5LxCXv7TaKsvOryG3u-grHVpD-QeYeG9dQbfYhww-gd8aB_ss4MW-tpo55QYI8VEK0xI_TzM3x4ErU7uWTVGwMHP1zeoSvnvfUc-k95-pYQTVILetNrjqNaFM7ibGAW3WkasLaOZV1rqGzrdop7dfA03zrKo2bP_TXa54Bm4QhoymzFQWWGOABdJKBfbpse7jYmMfrOG7hWvfshlWSzpTxjDUFskcZRwqOvb6ciqAHPwcFxLIvGs2BLmwrN9kNL4O_woEAfmd9B_l2GWZqEdRjT7iuVt_pk5Vtp_P67EwHaPclWxqHtaSiv6W3dGj0KpKd9aOnJqv2zNqD5Rt3OkHasVEZh4sbTeZ_Yi6CJZa0KjANZ7kTa24eHHK-90mVheq3wawTMFIeMCTeET2HptprJbhWsZ75OpDVh-CeBNAKEIV_NkVEHym5p5m3JT3_m7uEfF6CHMR5Rb-rhNz1arRGRBSZoBD6bCpTBTOUNyfKFtq8Alo9nR3V4u2ZRrsGUQAKfITFF1ZiZAKZByDn62RzR7ew1oxVLI1y00iPg3ntldkkIP5kJVBL67TDnXU"
   },
+  "marks": {
+    "android": {
+      "value": "9f8e7d6c5b4a3210",
+      "mark": "UVvbOqoHtsLKm1Ys4jMFANvoOmUbeqmV7HpxeEkZgUI"
+    },
+    "ios": {
+      "value": "b1b2c3d4-e5f6",
+      "mark": "4pPtG7kxpqoZjnVYwKY4sVuy6Fu-gJlGQInsRk9cpbI"
+    }
+  },
+  "about": {
+    "plain": "{\"have\":[\"rNzISU1Fj0SnqqwdaoTsYk2u6IQ22yribme6ZFoQYig\"],\"mark\":\"UVvbOqoHtsLKm1Ys4jMFANvoOmUbeqmV7HpxeEkZgUI\"}",
+    "sealed": "OlvCfsg5NbULveKtxh9bTe0xLlcoCym0m_P-uj1f0-QdceJTSke14Ax6j0KAJRaILZ61KhDm1oi9lOtEyi_cu2sK_rr2oKGQA-Xny_LBvI8XQywA55A03-G48edVyu8UDUD4kfBcJLYkNqGswgyNgzIWhen889Ajb85og3Q"
+  },
   "roles": {
     "company": "company",
     "personal2": "personal:2"

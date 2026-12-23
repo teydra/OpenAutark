@@ -82,6 +82,14 @@ public final class CompanyVectorsTest {
         check(Proofs.openGrant(otherKey, transcript, Json.str(grant, "sealed")) == null && Proofs.openGrant(sessionKey, otherT, Json.str(grant, "sealed")) == null, "it opens with this session only");
         check(Proofs.openGrant(sessionKey, transcript, "not base64!") == null && Proofs.openGrant(sessionKey, transcript, 7.0) == null, "garbage opens to nothing");
 
+        // this device's mark, and what a joining phone says about itself (AboutPhone)
+        Map<String, Object> androidMark = cast(cast(v.get("marks")).get("android")), about = cast(v.get("about"));
+        String mark = AboutPhone.mark(Json.str(androidMark, "value"));
+        equal(Json.str(androidMark, "mark"), mark);
+        check(AboutPhone.mark(null) == null && AboutPhone.mark("") == null, "no value, no mark");
+        equal(Json.str(about, "sealed"), AboutPhone.seal(sessionKey, transcript, java.util.Collections.singletonList(company), mark));
+        check(AboutPhone.seal(sessionKey, transcript, null, null) == null && AboutPhone.seal(sessionKey, transcript, new java.util.ArrayList<>(), null) == null, "nothing to say");
+
         // the role texts the transcript covers
         Map<String, Object> roles = cast(v.get("roles"));
         equal(Json.str(roles, "company"), Proofs.role("company", 0));

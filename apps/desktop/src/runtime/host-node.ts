@@ -1,34 +1,54 @@
 // Host for the headless runtime (worker PCs, the CLI, end-to-end tests): no Electron.
 // Owns: file-key secret encryption (AES-256-GCM, key file 0600 in the data dir), opening
 // URLs/paths with the OS opener (never via a shell), and inert notification/idle answers; 2.1.87: power is the clock
-// watch of host-node-power.ts ('resume' after a pause or a clock step).
+// watch of host-node-power.ts ('resume' after a pause or a clock step). 2.1.101 (23.12.2026): on a phone the app keeps that
+// key in Android's own key store and hands it in (`key`); it is then in no file here.
 // Never: pretends to have a screen – `capture` is absent, so computer use reports
-// "unavailable" honestly on a headless host; B-080: nor `install` – app.install and system.install say so there.
+// "unavailable" honestly on a headless host; B-080: nor `install` – app.install and system.install say so there. Nor does
+// it write a key that was handed in, or delete a key file that holds another one.
 
 import { startupOwnership } from '../host/company-ownership.ts';
 import { spawnDesktopApp } from '../host/child-process.ts';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Host } from './host.ts';
 import { createPowerWatch, type PowerWatch } from './host-node-power.ts';
 
 const KEY_FILE = 'runtime.key';
 
-function loadKey(dataDir: string): Buffer {
+/** The key in the folder's key file; undefined without one, or where the file holds no key. */
+function fileKey(dataDir: string): Buffer | undefined {
   const file = path.join(dataDir, KEY_FILE);
-  if (existsSync(file)) {
-    const key = Buffer.from(readFileSync(file, 'utf8').trim(), 'base64');
-    if (key.length === 32) return key;
-  }
+  if (!existsSync(file)) return undefined;
+  const key = Buffer.from(readFileSync(file, 'utf8').trim(), 'base64');
+  return key.length === 32 ? key : undefined;
+}
+
+function loadKey(dataDir: string, given?: Buffer): Buffer {
+  const kept = fileKey(dataDir);
+  // What is stored here opens with the kept key alone: going on with another would lose it.
+  if (given && kept && !kept.equals(given)) throw new Error('The secrets in this folder were stored with another key than the one handed in. Nothing was changed.');
+  if (kept) return kept;
   // Desktop safeStorage is not a headless key. Never generate a competing file key next to it.
   if (existsSync(path.join(dataDir, 'Local State'))) {
     throw new Error('The desktop app and the headless runtime use different secure storage. Use a separate --data folder for the headless runtime.');
   }
-  const key = randomBytes(32);
   mkdirSync(dataDir, { recursive: true }); // a fresh --data folder (new worker PC, first run)
-  writeFileSync(file, key.toString('base64'), { mode: 0o600 });
+  if (given) return given;
+  const key = randomBytes(32);
+  writeFileSync(path.join(dataDir, KEY_FILE), key.toString('base64'), { mode: 0o600 });
   return key;
+}
+
+/**
+ * Deletes the key file an earlier start left, once whoever started this runtime holds the same key (cli.ts, after a start
+ * that opened the data with it). True when a file went; one that holds anything else stays.
+ */
+export function dropKeyFile(dataDir: string, key: Buffer): boolean {
+  if (!fileKey(dataDir)?.equals(key)) return false;
+  rmSync(path.join(dataDir, KEY_FILE));
+  return true;
 }
 
 /** One fixed program that gets the target as one argument of data – never through a command interpreter. */
@@ -83,11 +103,13 @@ export interface NodeHostOptions {
   keepAwake?(reason: string): () => void;
   /** 22.12.2026: this PC can never have a screen (cli.ts --phone). */
   noScreen?: true;
+  /** 23.12.2026: the 32-byte key of the stored secrets, kept by whoever starts this runtime (cli.ts --key-in); default the key file. */
+  key?: Buffer;
 }
 
 export function createNodeHost(options: NodeHostOptions): Host {
   using startup = startupOwnership(options.dataDir);
-  const key = loadKey(options.dataDir);
+  const key = loadKey(options.dataDir, options.key);
   const power = options.power ?? createPowerWatch();
   return {
     kind: 'node',

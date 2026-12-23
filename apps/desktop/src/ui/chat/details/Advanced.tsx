@@ -31,7 +31,6 @@ function Rows(props: { chat: ConversationSummary }) {
   const editable = can('chats.update');
   const task = isTaskRoom(chat);
   const named = editable && !task && !chat.settings.direct; // the default 1:1 is named after the other member
-  const kept = task || chat.settings.defaultRoom === true; // the company room always stays (runtime/chat/default-room.ts)
   const archived = chat.archivedAt !== undefined;
   return (
     <Group>
@@ -41,10 +40,10 @@ function Rows(props: { chat: ConversationSummary }) {
       {named && <Row label="Image"><ActionButton label="Change" onClick={() => void changeImage(chat)} /></Row>}
       {editable && !task && <Under chat={chat} />}
       {!task && leaveShown(chat, isPersonSession(), can('chats.members')) && <Row label="Leave chat"><ActionButton label="Leave" class="danger" onClick={() => void leave(chat)} /></Row>}
-      {!kept && can(archived ? 'chats.unarchive' : 'chats.archive') && (
+      {!task && can(archived ? 'chats.unarchive' : 'chats.archive') && (
         <Row label={archived ? 'Archived' : 'Archive chat'}><ActionButton label={archived ? 'Unarchive' : 'Archive'} onClick={() => void (archived ? unarchive(chat) : archive(chat))} /></Row>
       )}
-      {!kept && can('chats.delete') && <Row label="Delete chat"><ActionButton label="Delete" class="danger" onClick={() => void remove(chat)} /></Row>}
+      {!task && can('chats.delete') && <Row label="Delete chat"><ActionButton label="Delete" class="danger" onClick={() => void remove(chat)} /></Row>}
     </Group>
   );
 }

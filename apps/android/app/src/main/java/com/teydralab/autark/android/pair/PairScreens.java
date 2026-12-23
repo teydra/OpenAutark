@@ -41,6 +41,10 @@ public final class PairScreens {
     private static BooleanSupplier usageOn;
     private static Consumer<Boolean> usageSet;
     private static Runnable feedback;
+    /** What the start gets for "without a PC" in place of a typed ID. */
+    public static final String OWN = "own";
+    private static java.util.function.Function<Boolean, String> ownLabel;
+    private static Runnable ownTap;
     private static int level, from;
     private static List<String> accounts;
     private static BiConsumer<String, Boolean> onAccount;
@@ -71,6 +75,12 @@ public final class PairScreens {
 
     /** Optional (CEO 18.12.2026: feedback also before there is a company): what "Feedback" at level 1's top right opens; null shows none. */
     public static void feedback(Runnable open) { feedback = open; }
+
+    /** Optional (23.12.2026): the way in without a PC, last on level 1. `label` (is this "Add a company"?) says what it is called, null shows none; `tap` asks first, then calls alone(). */
+    public static void own(java.util.function.Function<Boolean, String> label, Runnable tap) { ownLabel = label; ownTap = tap; }
+
+    /** Main thread: the person said yes to it; the wait begins as after an ID. */
+    public static void alone() { if (level == START && onCode != null) go(OWN); }
 
     /** No entered code, camera, open picture choice or outstanding pairing. */
     public static boolean updateIdle(Activity owner) {
@@ -175,6 +185,8 @@ public final class PairScreens {
         page.addView(look.quiet("Scan QR code", look.link, PairScreens::scan), look.spaced(8, 0));
         gallery = new ChooseImage(activity, PairScreens::picked);
         page.addView(look.quiet(ChooseImage.LABEL, look.link, gallery::choose), look.spaced(0, 0));
+        String own = ownLabel == null ? null : ownLabel.apply(cancelable);
+        if (own != null) page.addView(look.quiet(own, look.link, ownTap), look.spaced(8, 0));
         put(scrolling(page), look.bg, look.bg);
     }
 

@@ -90,6 +90,11 @@ export interface Numbers {
   /** The device whose row id on the link is `ref` (`dev_…`, DeviceEntry.ref), removed ones too. */
   deviceByRef(ref: string): DeviceEntry | undefined;
   /**
+   * 2.1.163: the entry that stands now for the device with this key or row id – its own, or the one it was merged into
+   * (merged.ts). For what is shown of something older, a message's device; never for whether a key may come in (deviceByKey).
+   */
+  deviceNow(id: string): DeviceEntry | undefined;
+  /**
    * A stamp of mine seen elsewhere (another device's vector or a unit): when its source is this device, its user's counter
    * here rises to at least its counter – a counter never goes back below what any device holds (a power cut that lost the
    * last write, a restored copy).
