@@ -3,7 +3,7 @@ name: Hey Autark, spoken sentences (throwaway)
 # login, behind a tunnel that is open only while this runs), which sentences are said and how the languages are split over the jobs.
 on:
   push:
-    branches: ['ci/hey-understands-*', 'ci/hey-listen-again-*']
+    branches: ['ci/hey-understands-*', 'ci/hey-listen-again-*', 'ci/hey-unclear-*']
 permissions:
   contents: read
 concurrency:

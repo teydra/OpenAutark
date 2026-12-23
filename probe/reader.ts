@@ -107,7 +107,7 @@ const line = (value: unknown, most: number): value is string => typeof value ===
 export function askOf(text: string): ReadingAsk | undefined {
   let came: Record<string, unknown>;
   try { came = JSON.parse(text); } catch { return undefined; }
-  if (!came || typeof came !== 'object' || !line(came.words, 1_600) || !Array.isArray(came.places) || came.places.length > 60) return undefined;
+  if (!came || typeof came !== 'object' || !line(came.words, 7_000) || !Array.isArray(came.places) || came.places.length > 60) return undefined;
   if (typeof came.now !== 'number' || !(came.now > 1.7e12 && came.now < 2e12) || came.zone !== ZONE) return undefined;
   if (came.question !== undefined && !line(came.question, 300)) return undefined;
   const places: SpokenPlace[] = [];
@@ -115,7 +115,7 @@ export function askOf(text: string): ReadingAsk | undefined {
     if (!one || (one.kind !== 'chat' && one.kind !== 'task') || !line(one.id, 60) || !line(one.name, 120) || !line(one.label, 200)) return undefined;
     places.push({ kind: one.kind, id: one.id, name: one.name, label: one.label, ...(one.people === true ? { people: true } : {}) });
   }
-  return { words: came.words, final: came.final === true, ...(came.question ? { question: came.question as string } : {}), places, now: came.now, zone: ZONE };
+  return { words: came.words, final: came.final === true, ...(came.question ? { question: came.question as string } : {}), ...(came.locked === true ? { locked: true } : {}), ...(came.doubt === true ? { doubt: true } : {}), places, now: came.now, zone: ZONE };
 }
 
 /** The words of a /name question, at most as many as the app asks about; undefined when it is anything else. */
@@ -297,7 +297,7 @@ if (import.meta.main) {
   const arg = (name: string, fallback = ''): string => { const at = process.argv.indexOf(`--${name}`); return at >= 0 ? process.argv[at + 1] ?? fallback : fallback; };
   const audience = arg('audience'), ref = arg('ref'), home = arg('home', path.join(homedir(), '.codex')), port = Number(arg('port', '8130')), hours = Number(arg('hours', '5'));
   const log = (text: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${text}`);
-  if (!/^[\w-]{12,80}$/.test(audience) || !/^refs\/heads\/ci\/hey-(understands|listen-again)-\d+$/.test(ref)) { console.error('--audience and --ref are needed'); process.exit(2); }
+  if (!/^[\w-]{12,80}$/.test(audience) || !/^refs\/heads\/ci\/hey-(understands|listen-again|unclear)-\d+$/.test(ref)) { console.error('--audience and --ref are needed'); process.exit(2); }
   const expiry = tokenExpiry(readLoginToken({ provider: 'codex', home } as never).token);
   if (expiry !== undefined && expiry < Date.now() + 60_000) { console.error('this login has run out: use Codex once with it, or name another --home'); process.exit(3); }
   if (expiry !== undefined && expiry < Date.now() + hours * 3_600_000) log(`the login's token runs out in ${((expiry - Date.now()) / 3_600_000).toFixed(1)} h; Codex renews it only when it is used`);

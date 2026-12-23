@@ -262,6 +262,11 @@ public final class UseService extends AccessibilityService {
     TodoButton todo() { return todo; }
 
     /** Throwaway: the ways the app's round icon has, without a finger on it. */
+    static void testWaiting() {
+        UseService service = current();
+        if (service != null && service.todo != null) service.todo.testWaiting(); else TestLink.log("waiting unknown");
+    }
+
     static void testBubble(boolean on) {
         UseService service = current();
         TodoButton button = service == null ? null : service.todo;

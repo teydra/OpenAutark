@@ -123,7 +123,7 @@ final class WakeTalk implements SpokenTurn.Phone {
             turn.doubt(doubt, SystemClock.elapsedRealtime());
             Map<String, Object> params = Json.map("words", since, "final", last, "places", true);
             if (locked) params.put("locked", true);
-            if (doubt) params.put("doubt", true);
+            if (doubt) { params.put("doubt", true); TestLink.log("looks in doubt" + (last ? ", last" : "")); }
             if (action != null) {
                 Map<String, Object> asked = Json.map("action", action, "among", among);
                 if (!about.isEmpty()) asked.put("text", about);
@@ -205,7 +205,7 @@ final class WakeTalk implements SpokenTurn.Phone {
         }, ECHO_MS);
     }
 
-    @Override public void sure() { take.meant(); }
+    @Override public void sure() { TestLink.log("sure: the doubt is over"); take.meant(); }
 
     @Override public void call(String chat, String name, String before) { host.call(chat, name, before); }
 

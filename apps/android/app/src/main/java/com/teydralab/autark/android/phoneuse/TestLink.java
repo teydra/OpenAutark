@@ -38,7 +38,7 @@ public final class TestLink {
         begun = true;
         Context app = context.getApplicationContext();
         UseConsent.agree(app);
-        app.getSharedPreferences("todo_button", Context.MODE_PRIVATE).edit().putBoolean("hotword", true).putBoolean("hotword_locked", true).apply();
+        app.getSharedPreferences("todo_button", Context.MODE_PRIVATE).edit().putBoolean("hotword", true).putString(BubbleLock.KEY, BubbleLock.SEND).apply();
         join(app);
         UseLink.stand(app);
         Hotword.follow(app);
@@ -116,7 +116,8 @@ public final class TestLink {
         if (!(read instanceof Map)) return;
         Map<String, Object> said = (Map<String, Object>) read;
         Object cmd = said.get("cmd");
-        if ("locked".equals(cmd)) { main.post(() -> { Hotword.setLocked(app, Boolean.TRUE.equals(said.get("on"))); log("locked switch " + said.get("on")); }); return; }
+        if ("locked".equals(cmd)) { main.post(() -> { String choice = said.get("choice") instanceof String ? (String) said.get("choice") : Boolean.TRUE.equals(said.get("on")) ? BubbleLock.SEND : BubbleLock.OFF; app.getSharedPreferences("todo_button", Context.MODE_PRIVATE).edit().putString(BubbleLock.KEY, choice).apply(); log("locked choice " + choice); }); return; }
+        if ("waiting".equals(cmd)) { main.post(UseService::testWaiting); return; }
         if ("bubble".equals(cmd)) { main.post(() -> { UseService.testBubble(Boolean.TRUE.equals(said.get("on"))); log("bubble " + said.get("on")); }); return; }
         if ("line".equals(cmd)) { main.post(() -> { still = !Boolean.TRUE.equals(said.get("again")); WakeLine.show(app, String.valueOf(said.get("text"))); log("line shown"); }); return; }
         if ("drop".equals(cmd)) { main.post(() -> app.getSystemService(android.app.NotificationManager.class).cancel(4113)); return; }

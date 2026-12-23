@@ -4996,6 +4996,7 @@ final class TodoButton {
     private void whenOpen(Runnable then) {
         opened = then;
         openedUntil = SystemClock.elapsedRealtime() + UnlockThen.GIVE_UP_MS;
+        TestLink.log("waits for the unlock");
         if (!UnlockThen.ask(service)) android.util.Log.w("autark", "Android did not show the unlock"); // unlocked by hand it goes on, too
     }
 
@@ -5006,7 +5007,18 @@ final class TodoButton {
         if (guarded()) return;
         Runnable then = opened;
         opened = null;
+        TestLink.log("unlocked, goes on");
         then.run();
+    }
+
+    /** THROWAWAY: what waits on this phone for the owner's tap or for the PC. */
+    void testWaiting() {
+        run(() -> {
+            StringBuilder all = new StringBuilder();
+            int n = 0;
+            for (Outbox.Entry one : outbox.waiting(company())) { n++; all.append(" | ").append(one.title()).append(" :: ").append(one.waits() ? "waits" : "goes").append(" :: ").append(one.text); }
+            TestLink.log("waiting " + n + all);
+        });
     }
 
     private void callUnheard(String english, String german) {
