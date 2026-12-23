@@ -3,7 +3,10 @@
 // change of the dropped one – every start and end of a turn on it is one ("Working") – ended the parts' background commands,
 // nine within two hours. What starts after a drop is work its agent goes on with, so only a later drop ends it. A drop by
 // someone else is no way around: tools/task-taken.ts refuses new commands then.
-// Owns: this one reading, for commands (builtin/command.ts, builtin/background.ts) and cloud jobs (cloud/tools.ts).
+// What starts takes a while – files are read, a command has its first wait – and stands in no list until then, so an end of its
+// task cannot reach it there, and a look at the task afterwards is not enough: by then it may be resumed or open again. So each
+// end leaves its trace here (workEnded), and what starts compares it right before it goes into its list (startsWork).
+// Owns: this one reading and the trace, for commands (builtin/command.ts, builtin/background.ts) and cloud jobs (cloud/tools.ts).
 // Never: ends anything (tasks/ownership.ts does), or changes a pause: it ends all that runs on its task, whenever that started.
 
 import { dropOf, isPaused } from '../../shared/model/tasks.ts';
@@ -17,14 +20,33 @@ export function workTask(ctx: ToolContext): { taskId?: string; drop?: number } {
   return { taskId, ...(drop === undefined ? {} : { drop }) };
 }
 
-/** What starts takes a while – files are read, a command has its first wait – and nobody can end by its task what does not stand
- *  in a list yet: so it is asked right before it goes there. The reason why it ends instead, or undefined: it goes on. */
-export function endedMeanwhile(ctx: ToolContext, work: ReturnType<typeof workTask>): 'dropped' | 'stopped' | undefined {
-  if (!work.taskId) return undefined;
-  try {
-    const task = ctx.services.tasks?.get(work.taskId);
-    if (task && isPaused(task)) return 'stopped';
-    const drop = dropOf(task);
-    return drop !== undefined && drop !== work.drop ? 'dropped' : undefined;
-  } catch (error) { ctx.services.log?.warn('the task of a command not read', { taskId: work.taskId, error: String(error) }); return undefined; }
+/** What has ended the work of a task since this runtime started: how often a pause or a Stop did, and its last drop. */
+const ends = new Map<string, { stops: number; drop?: number }>();
+
+/** An end of the work of this task: `drop` for a drop, none for a pause or a Stop. tasks/ownership.ts calls it at every end. */
+export function workEnded(taskId: string, drop?: number): void {
+  const was = ends.get(taskId) ?? { stops: 0 };
+  ends.set(taskId, drop === undefined ? { ...was, stops: was.stops + 1 } : { ...was, drop });
+}
+
+/** Called before the first wait of what starts. `over`, asked right before it goes into its list: the reason why it ends
+ *  instead, because its task was dropped or stopped meanwhile, also when that is undone by now; undefined: it goes on. */
+export function startsWork(ctx: ToolContext): { work: ReturnType<typeof workTask>; over: () => 'dropped' | 'stopped' | undefined } {
+  const work = workTask(ctx);
+  const was = work.taskId ? ends.get(work.taskId) : undefined;
+  return {
+    work,
+    over: () => {
+      if (!work.taskId) return undefined;
+      const now = ends.get(work.taskId);
+      if ((now?.stops ?? 0) !== (was?.stops ?? 0)) return 'stopped';
+      if (now?.drop !== was?.drop && now?.drop !== work.drop) return 'dropped';
+      try {
+        const task = ctx.services.tasks?.get(work.taskId);
+        if (task && isPaused(task)) return 'stopped';
+        const drop = dropOf(task);
+        return drop !== undefined && drop !== work.drop ? 'dropped' : undefined;
+      } catch (error) { ctx.services.log?.warn('the task of a command not read', { taskId: work.taskId, error: String(error) }); return undefined; }
+    },
+  };
 }

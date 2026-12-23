@@ -29,6 +29,7 @@ import { cutKey, forgetCuts } from '../agents/turn-cuts.ts';
 import { KvRepo } from '../store/kv.ts';
 import { HELD_AT } from '../wakes/queue.ts';
 import { backgroundRunning, recoverBackground, stopBackgroundOf } from '../tools/builtin/background.ts';
+import { workEnded } from '../tools/work-task.ts';
 import { approvalIdOf } from './approval-todo.ts';
 import { recoverDepends } from './depends.ts';
 import { placeTask, tell } from './give.ts';
@@ -256,6 +257,7 @@ export class TaskOwnership implements OwnershipService {
 
   /** Ends the background and held commands of a task and its cloud jobs (2.1.107). `drop`: what started after that drop goes on. */
   private endWork(taskId: string, why: string, drop?: number): void {
+    workEnded(taskId, drop); // what is only starting stands in no list yet: it asks for this
     stopBackgroundOf(taskId, why, drop);
     this.s.cloud?.jobs.stopOf(taskId, why, drop);
   }
