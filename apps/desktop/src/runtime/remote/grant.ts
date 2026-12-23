@@ -28,8 +28,8 @@ export interface GrantDeps {
   numbers(): Numbers | undefined;
   /** This device's row id on the link (devices/identity.ts). */
   selfId: string;
-  /** The company's name and – a Company ID join – the name proposed for this device's person; finishes a first run. */
-  named(company: string, person?: string): void;
+  /** The company's name, – a Company ID join – the name proposed for this device's person and, as it came, their time zone; finishes a first run. */
+  named(company: string, person?: string, zone?: unknown): void;
   /** Dials a PC of the list now (devices/mesh.ts linked 'joiner'). */
   dial(deviceId: string): void;
   /** Why this device may not join the company with this key: another company folder on this PC holds it (already-here.ts). */
@@ -50,7 +50,7 @@ export function joinRefusal(db: Db, company: Pick<Company, 'keys'>): string | un
 
 /** Checks the grant from the device `holder` and applies it here. */
 export async function applyGrant(deps: GrantDeps, value: unknown, holder: JoinerInfo, name?: string): Promise<void> {
-  const grant = (value ?? {}) as { company?: { key?: { pub?: unknown }; name?: unknown }; cert?: unknown; row?: unknown; me?: { user?: unknown; device?: unknown }; users?: unknown; devices?: unknown; removed?: unknown; terms?: unknown };
+  const grant = (value ?? {}) as { company?: { key?: { pub?: unknown }; name?: unknown }; cert?: unknown; row?: unknown; me?: { user?: unknown; device?: unknown }; users?: unknown; devices?: unknown; removed?: unknown; terms?: unknown; timezone?: unknown };
   const numbers = deps.numbers();
   if (!numbers) throw new WorkforceError('unavailable', 'This device has no numbers yet.');
   const companyPub = typeof grant.company?.key?.pub === 'string' ? grant.company.key.pub : '';
@@ -77,7 +77,7 @@ export async function applyGrant(deps: GrantDeps, value: unknown, holder: Joiner
   const terms = termsRecord(grant.terms);
   const mine = numbers.user(me.user)?.ref;
   if (terms && mine) deps.terms?.(mine, terms);
-  deps.named(typeof grant.company?.name === 'string' ? grant.company.name.trim().slice(0, 80) : '', name);
+  deps.named(typeof grant.company?.name === 'string' ? grant.company.name.trim().slice(0, 80) : '', name, grant.timezone);
   deps.company.changed();
   const repo = new DevicesRepo(deps.db);
   for (const device of valid) {
