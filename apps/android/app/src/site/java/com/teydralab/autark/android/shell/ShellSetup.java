@@ -91,7 +91,9 @@ public final class ShellSetup extends Activity {
     /** The person's tap on the notification connects, where one tap is all it takes. An agent can touch a notification, but not this page:
      *  right after its touch the page only opens, with Connect on it. */
     private void tapped(Intent intent) {
-        if (isFinishing() || !intent.getBooleanExtra(ASKED, false) || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0 || UseService.touched(AGENT_MS)) return;
+        if (isFinishing() || !intent.getBooleanExtra(ASKED, false) || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        FullAccess.settled(this); // the tap takes one of its two away, the other would stay
+        if (UseService.touched(AGENT_MS)) return;
         ShellWhy why = ShellReturn.why();
         boolean more = ShellState.paired(this) == 0 || why == ShellWhy.PAIR || why == ShellWhy.HAND || ShellState.byHand(this);
         if (!more && ShellPairing.doing() == null && ShellState.granted(this, device) && phoneUse() && !ShellDoor.here()) connect();

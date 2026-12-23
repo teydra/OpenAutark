@@ -244,6 +244,10 @@ public final class ShellWiringTest {
         String tapped = setup.substring(setup.indexOf("private void tapped(Intent intent) {"), setup.indexOf("private boolean current() {"));
         check(tapped.contains("UseService.touched(AGENT_MS)") && tapped.contains("FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY") && tapped.contains("ShellState.granted(this, device)") && setup.contains("if (saved == null) tapped(getIntent());"), "not an agent's touch, not the list of recent apps, not a turned page");
         check(shell("FullAccess.java").contains("ShellSetup.asked(context, device)") && setup.split("ASKED, true", -1).length == 2, "and only the notification carries it");
+        // Android's bundle of an app's notifications opens the app, not the page: this one has a group with a summary, and both go together
+        String full = shell("FullAccess.java"), gone = full.substring(full.indexOf("static void settled(Context context) {"));
+        check(full.contains(".setContentIntent(open).setGroup(\"full-access\")") && full.contains("PhoneUseAsk.post(context, NOTICE_GROUP, notice.setGroupSummary(true).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)"), "its tap opens the page, whatever else Autark shows");
+        check(gone.contains("notices.cancel(NOTICE);") && gone.contains("notices.cancel(NOTICE_GROUP);") && tapped.indexOf("FullAccess.settled(this);") > 0 && tapped.indexOf("FullAccess.settled(this);") < tapped.indexOf("touched(AGENT_MS)"), "and the tap takes all of it away");
         check(setup.contains("ShellReturn.wanted(this);") && back.contains("if (ShellState.paired(of) != 0) later(Cause.JOINED, 0);"), "and at once, not at the next Wi-Fi");
         // Android 12 and the beta after 17: only the helper can take the right, and one that came after twelve seconds found the door closed (3.1.62)
         int late = clear.indexOf("if (giveBack(app) == ShellGiveBack.LATE) { later(Cause.JOINED, 30_000); return; }");

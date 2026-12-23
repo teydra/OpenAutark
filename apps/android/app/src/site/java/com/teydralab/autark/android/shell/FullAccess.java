@@ -8,6 +8,7 @@ package com.teydralab.autark.android.shell;
 // ShellSetup; all are looked at on every request.
 
 import android.app.Activity;
+import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.ComponentName;
@@ -40,7 +41,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class FullAccess {
-    private static final int NOTICE = 4112, MOST_STREAMS = 16;
+    private static final int NOTICE = 4112, NOTICE_GROUP = 4114, MOST_STREAMS = 16;
     /** The PC waits 20 seconds for an answer. */
     private static final long COMES_MS = 17_000;
     private static final String OFF = "Full access is off on this phone.", FORGOTTEN = "Android has forgotten Autark. Tap to pair it again.";
@@ -134,17 +135,23 @@ public final class FullAccess {
         if (device != null) ask(context, device, FORGOTTEN);
     }
 
+    /** One tap has to reach the page. Android bundles an app's notifications from two on, and a tap on its bundle opens the app instead, so
+     *  this one stands in a group of its own; a group without its summary is bundled too (Android 16). Android shows the two as one. */
     private static void ask(Context context, String device, String words) {
         PendingIntent open = PendingIntent.getActivity(context, NOTICE, ShellSetup.asked(context, device).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        PhoneUseAsk.post(context, NOTICE, PhoneUseAsk.builder(context).setContentTitle("Full access is waiting for you")
-            .setContentText(words).setContentIntent(open).build());
+        Notification.Builder notice = PhoneUseAsk.builder(context).setContentTitle("Full access is waiting for you")
+            .setContentText(words).setContentIntent(open).setGroup("full-access");
+        PhoneUseAsk.post(context, NOTICE, notice.build());
+        PhoneUseAsk.post(context, NOTICE_GROUP, notice.setGroupSummary(true).setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN).build());
     }
 
-    /** It is back, or no longer wanted: nothing left to ask. */
+    /** Tapped, back, or no longer wanted: nothing left to ask. */
     static void settled(Context context) {
         NotificationManager notices = context.getSystemService(NotificationManager.class);
-        if (notices != null) notices.cancel(NOTICE);
+        if (notices == null) return;
+        notices.cancel(NOTICE);
+        notices.cancel(NOTICE_GROUP);
     }
 
     /** The bytes of one adb connection. An update of Autark waits for its end, as for every step on this phone. */
