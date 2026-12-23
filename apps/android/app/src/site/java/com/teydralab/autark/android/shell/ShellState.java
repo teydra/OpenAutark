@@ -42,8 +42,15 @@ final class ShellState {
 
     static void revoke(Context context, String device) { prefs(context).edit().remove(GRANT + device).commit(); }
 
-    /** The last company is gone: nothing of it stays. */
-    static void clear(Context context) { prefs(context).edit().clear().commit(); }
+    /** Switched off everywhere, and the key, the settings right or the helper still has to go: only clear() ends that. */
+    static boolean owes(Context context) { return !any(context) && paired(context) != 0; }
+
+    /** The last company is gone: nothing of it stays. One that is switched on in this moment keeps its switch. */
+    static void clear(Context context) {
+        SharedPreferences.Editor edit = prefs(context).edit();
+        for (String key : prefs(context).getAll().keySet()) if (!key.startsWith(GRANT)) edit.remove(key);
+        edit.commit();
+    }
 
     // ---- where wireless debugging was allowed
 

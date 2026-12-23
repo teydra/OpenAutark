@@ -240,8 +240,11 @@ restart the helper is still there and renews the pairing itself.
   alone. No port is open on the phone; on the PC there is one on 127.0.0.1, for the length of one `adb connect`.
 - The key lies in the Android key store, not in a backup, a log or on the PC. Switching off takes it back from Android, gives
   the settings right back, sets USB debugging as it was, and ends the helper. When no helper runs at that moment (after a restart,
-  away from Wi-Fi), the app deletes its key, but the settings right and the entry "Autark" in Android's list of paired devices stay;
-  without the key nobody can use that entry.
+  away from Wi-Fi), USB debugging goes back at once; the right only `adbd` can take, so the app still owes it (`ShellState.owes`): on
+  the next Wi-Fi it knows it switches wireless debugging on for some seconds, has the right revoked, switches it off and
+  deletes its key. No agent can use anything in between. The entry "Autark" in Android's list of paired devices then
+  stays; without the key nobody can use it. The right stays with the app where this way needs the person (Android 12, the beta after
+  17), or when Android has forgotten the key before such a Wi-Fi came: until full access is set up and switched off again, or Autark is removed.
 - Wireless debugging the person had on for themselves before the set-up stays on; what the set-up switched on goes off again.
 - On the PC an agent's shell runs `adb` only as `adb -s <serial> <step>`, with a serial `phone.connect` gave to that agent
   (`runtime/files/shell-phone.ts`). Every other phone command from a shell is refused, as before. That rule reads the command as it
@@ -267,7 +270,8 @@ restart the helper is still there and renews the pairing itself.
   [Kitsumed](https://kitsumed.github.io/blog/posts/android-may-soon-restrict-on-device-adb/)). As of 23 December 2026 we found no
   decision; the tracker itself needs a sign-in and was not read. Android 17's `adbd` still listens on every interface
   (`daemon/adb_wifi.cpp`, `android17-release`). If it came, neither the set-up nor the return after a restart would work.
-- From 17 on an app reads 0 for these settings whatever they are ([Settings][settings17]), so the app judges by what answers.
+- From 17 on an app reads 0 for these settings whatever they are ([Settings][settings17]), so the app judges by what answers. When a
+  search misses the port there, the page says "Debugging is off on this phone" although it may be on; Connect helps in both cases.
 - Announced for 2027: a permission for 127.0.0.1 between apps (`USE_LOOPBACK_INTERFACE`). The app names it already; whether
   `adbd` will hold it is not known. Without it the start after a restart would stop working.
 - **Google Play**: "your app must not contain code that gains elevated privileges or breaks the Android security sandbox"
