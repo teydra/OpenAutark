@@ -30,11 +30,15 @@ const PAIRING_MS = 60_000;
 /** A row that ended this shortly after another one of its name was made was replaced by it at the Accept ("Replace the old …"). */
 const REPLACED_MS = 10_000;
 
-/** What is kept for a device key, by this PC's clock; `at`: when the mark was said, `linkedAt`: when it was last known to be linked, `knownAt`: when this PC first heard anything about the key. */
-export interface MarkEntry { mark?: string; at?: number; linkedAt?: number; knownAt?: number; into?: string }
+/**
+ * What is kept for a device key, by this PC's clock; `at`: when the mark was said, `linkedAt`: when it was last known to be
+ * linked – for a phone when that link began, because a dead one may look open for hours –, `seenAt`: when a phone's link last
+ * looked open on another PC, `knownAt`: when this PC first heard anything about the key.
+ */
+export interface MarkEntry { mark?: string; at?: number; linkedAt?: number; seenAt?: number; knownAt?: number; into?: string }
 interface Told extends MarkEntry { key: string }
-/** The same on the wire: how long ago instead of when, because two PCs' clocks may be hours apart. */
-interface Sent { key: string; mark?: string; saidAgo?: number; linkedAgo?: number; into?: string }
+/** The same on the wire: how long ago instead of when, because two PCs' clocks may be hours apart; `begunAgo`: where a phone's link looked open until `linkedAgo`, when it began. */
+interface Sent { key: string; mark?: string; saidAgo?: number; linkedAgo?: number; begunAgo?: number; into?: string }
 
 export interface MarksDeps {
   db: Db;
@@ -59,11 +63,13 @@ const isAge = (value: unknown): value is number => Number.isSafeInteger(value) &
 
 /** An entry from another PC, every field checked; undefined: none. */
 function readTold(value: unknown, now: number): Told | undefined {
-  const { key, mark, saidAgo, linkedAgo, into } = (value ?? {}) as Record<keyof Sent, unknown>;
+  const { key, mark, saidAgo, linkedAgo, begunAgo, into } = (value ?? {}) as Record<keyof Sent, unknown>;
   if (!isKey(key)) return undefined;
+  const [linkedAt, begunAt] = [linkedAgo, begunAgo].map((ago) => (isAge(ago) && ago < now ? now - ago : undefined));
   return {
     key, ...(isMark(mark) ? { mark, at: isAge(saidAgo) ? Math.max(0, now - saidAgo) : 0 } : {}),
-    ...(isAge(linkedAgo) && linkedAgo < now ? { linkedAt: now - linkedAgo } : {}), ...(isKey(into) && into !== key ? { into } : {}),
+    ...(linkedAt === undefined ? {} : begunAt === undefined ? { linkedAt } : { linkedAt: begunAt, seenAt: linkedAt }),
+    ...(isKey(into) && into !== key ? { into } : {}),
   };
 }
 
@@ -212,7 +218,7 @@ export class DeviceMarks {
     this.look();
   }
 
-  /** The entries of the list, live rows first; a device linked here now is in use now. */
+  /** The entries of the list, live rows first. */
   private all(): Sent[] {
     const devices = [...this.deps.numbers()?.devices({ withRemoved: true }) ?? []].sort((a, b) => (b.removedAt ?? Infinity) - (a.removedAt ?? Infinity) || b.n - a.n);
     const told: Sent[] = [];
@@ -225,13 +231,15 @@ export class DeviceMarks {
   }
 
   private told(key: string, device = this.deps.numbers()?.deviceByKey(key)): Sent | undefined {
-    const { mark, at = 0, linkedAt, into } = this.of(key);
+    const { mark, at = 0, linkedAt, seenAt, into } = this.of(key);
     if (!mark && !linkedAt && !into) return undefined;
+    const now = this.deps.clock.now();
     const online = device?.ref !== undefined && device.removedAt === undefined && this.deps.mesh.online(device.ref);
-    const ago = (time: number) => Math.max(0, this.deps.clock.now() - time);
+    const last = online ? now : Math.max(linkedAt ?? 0, seenAt ?? 0);
+    const ago = (time: number) => Math.max(0, now - time);
     return {
       key, ...(mark ? { mark, saidAgo: ago(at) } : {}), ...(into ? { into } : {}),
-      ...(online ? { linkedAgo: 0 } : linkedAt ? { linkedAgo: ago(linkedAt) } : {}),
+      ...(last ? { linkedAgo: ago(last) } : {}), ...(device?.kind === 'phone' && linkedAt && linkedAt < last ? { begunAgo: ago(linkedAt) } : {}),
     };
   }
 
@@ -270,6 +278,7 @@ export class DeviceMarks {
     const next: MarkEntry = { ...before };
     if (entry.mark && !this.said.has(entry.key) && (!before.mark || entry.at! > (before.at ?? 0))) { next.mark = entry.mark; next.at = entry.at!; }
     if (entry.linkedAt && entry.linkedAt > (before.linkedAt ?? 0)) next.linkedAt = entry.linkedAt;
+    if (entry.seenAt && entry.seenAt > (before.seenAt ?? 0)) next.seenAt = entry.seenAt;
     if (entry.into && !before.into) next.into = entry.into;
     if (JSON.stringify(next) !== JSON.stringify(before)) this.put(entry.key, next);
   }
@@ -287,16 +296,21 @@ export class DeviceMarks {
     });
   }
 
+  /**
+   * A PC linked here now is in use now. A phone's link that looks open keeps its own row (`online`, `seenAt`), but against
+   * another row only its begin counts: the phone may have been installed again long before this PC notices the dead link.
+   */
   private row(device: DeviceEntry): TwinRow {
-    const { mark, at = 0, linkedAt, knownAt } = this.of(device.key!);
+    const { mark, at = 0, linkedAt, seenAt: open = 0, knownAt } = this.of(device.key!);
     const record = device.ref ? this.deps.repo.get(device.ref) : undefined;
-    const seenAt = record?.lastSeenAt !== undefined && record.lastSeenAt > device.addedAt + PAIRING_MS ? record.lastSeenAt : undefined;
+    const here = record?.lastSeenAt !== undefined && record.lastSeenAt > device.addedAt + PAIRING_MS ? record.lastSeenAt : 0;
+    const seenAt = Math.max(here, open) || undefined;
     const self = device.key === this.deps.selfKey;
     const online = !self && device.ref !== undefined && this.deps.mesh.online(device.ref);
     return {
       key: device.key!, user: device.user, kind: device.kind as TwinRow['kind'], addedAt: device.addedAt, self, online,
       ...(mark ? { mark, saidAt: at } : {}), ...(seenAt !== undefined ? { seenAt } : {}), ...(knownAt !== undefined ? { knownAt } : {}),
-      ...(online ? { linkedAt: this.deps.clock.now() } : linkedAt !== undefined ? { linkedAt } : {}),
+      ...(online && (device.kind === 'pc' || linkedAt === undefined) ? { linkedAt: this.deps.clock.now() } : linkedAt !== undefined ? { linkedAt } : {}),
     };
   }
 
