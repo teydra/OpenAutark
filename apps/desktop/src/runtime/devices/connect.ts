@@ -140,10 +140,11 @@ export function companyName(s: Pick<RuntimeServices, 'settings'>): string {
  * has in another company of this PC hold (settings/shared-values.ts), and a zone picked there stays.
  */
 export function joinedCompany(s: Pick<RuntimeServices, 'settings' | 'db'>, company: string, person?: string, zone?: unknown, system = systemEnvironment().timezone): void {
-  nameOwner(s, person);
-  const profile = s.settings.get().profile;
+  const owner = nameOwner(s, person);
+  const profile = (s.settings.latest?.() ?? s.settings.get()).profile; // a zone picked a moment ago counts
   const named = explicitCompanyName(profile?.company) ? '' : explicitCompanyName(company);
-  const timezone = zoneToTake(zone, profile?.timezone, system);
+  // Only beside a name written here: that makes this profile the newer one. Without one the person's own arrives with the sync.
+  const timezone = owner || named ? zoneToTake(zone, profile?.timezone, system) : undefined;
   if (named || timezone) s.settings.update({ profile: { ...(named ? { company: named } : {}), ...(timezone ? { timezone } : {}) } }); // one change, as before
   finishFirstRun(s);
 }
@@ -187,10 +188,12 @@ export function finishFirstRun(s: Pick<RuntimeServices, 'settings' | 'db'>, name
   isSetUp(s); // the mark
 }
 
-/** The name I joined with is this PC's person's name where none is set yet. */
-function nameOwner(s: Pick<RuntimeServices, 'settings'>, name?: string): void {
+/** The name I joined with is this PC's person's name where none is set yet; true when it was written. */
+function nameOwner(s: Pick<RuntimeServices, 'settings'>, name?: string): boolean {
   const own = name?.trim().slice(0, 80);
-  if (own && !s.settings.get().profile?.name?.trim()) s.settings.update({ profile: { name: own } });
+  if (!own || s.settings.get().profile?.name?.trim()) return false;
+  s.settings.update({ profile: { name: own } });
+  return true;
 }
 
 /** B-078 (D15): an employee's PC accepted here – the personal manager's one wake about that person (idempotent per person). */

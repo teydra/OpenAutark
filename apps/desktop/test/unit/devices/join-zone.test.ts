@@ -53,10 +53,23 @@ test('a server on its system\'s UTC hands none over: the laptop that joins it br
   assert.deepEqual([zoneOf(first), zoneOf(next)], ['Europe/Vienna', 'Europe/Vienna']);
 });
 
+test('a join that writes no name writes no zone: one the person picks meanwhile on their other PC counts', async () => {
+  const net = new Net();
+  const first = withStore(net, 'dev_a', { profile: { name: 'Alex', company: '', timezone: 'Europe/Vienna' } });
+  const next = withStore(net, 'dev_b', { profile: { name: '', company: '', timezone: 'UTC' } });
+  next.device.addedAt = first.device.addedAt + 1_000;
+  edit(first, { profile: { timezone: 'Asia/Tokyo' } }, 1);
+  next.h.clock.advance(10);
+  joinedCompany(next.h.services as unknown as RuntimeServices, '', undefined, 'Europe/Vienna', 'UTC');
+  link(first, next);
+  await settled();
+  assert.deepEqual([zoneOf(first), zoneOf(next)], ['Asia/Tokyo', 'Asia/Tokyo']);
+});
+
 test('what is handed over, and what is taken', () => {
   assert.equal(zoneToHand('Europe/Vienna', 'Europe/Vienna'), 'Europe/Vienna');
   assert.equal(zoneToHand('UTC', 'Europe/Vienna'), 'UTC', 'UTC the person picked');
-  for (const zone of ['UTC', 'Etc/UTC', 'Etc/UCT', 'GMT']) assert.equal(zoneToHand(zone, zone), undefined, zone);
+  for (const zone of ['UTC', 'Etc/UTC', 'Etc/UCT', 'GMT', 'GMT0', 'Etc/GMT+0', 'Etc/Greenwich', '+00:00']) assert.equal(zoneToHand(zone, zone), undefined, zone);
   assert.equal(zoneToHand(undefined, 'UTC'), undefined);
   assert.equal(zoneToTake('Europe/Vienna', 'UTC', 'UTC'), 'Europe/Vienna');
   assert.equal(zoneToTake('Europe/Vienna', 'Asia/Tokyo', 'UTC'), undefined, 'picked here');
@@ -93,6 +106,26 @@ test('a zone the person picked in another company of the new PC stays', (t) => {
   joinedCompany(two.s, 'Two', 'Alex', 'Europe/Vienna', 'UTC');
   const { name, company, timezone } = two.s.settings.get().profile;
   assert.deepEqual([name, company, timezone], ['Alex', 'Two', 'Asia/Tokyo']);
+});
+
+test('a zone picked in another company a moment before the join, not handed over yet, stays in both', (t) => {
+  const { one, two } = twoCompanies(t, 'UTC');
+  two.s.settings.update({ profile: { name: 'Alex' } });
+  one.s.settings.update({ profile: { timezone: 'Asia/Tokyo' } });
+  joinedCompany(two.s, 'Two', undefined, 'Europe/Vienna', 'UTC');
+  for (const { s } of [one, two]) assert.equal(s.settings.latest?.().profile.timezone, 'Asia/Tokyo');
+});
+
+test('so does one written into settings.json a moment before', (t) => {
+  const temp = tempDir();
+  t.after(() => temp.cleanup());
+  const db = memoryDb();
+  const settings = new SettingsStore({ db, bus: recordingBus().bus, clock: clock(), env: { timezone: 'UTC' }, dataDir: temp.dir });
+  t.after(() => settings.close());
+  settings.get();
+  writeFileSync(path.join(temp.dir, 'settings.json'), JSON.stringify({ profile: { timezone: 'Asia/Tokyo' } }));
+  joinedCompany({ settings, db }, 'Two', undefined, 'Europe/Vienna', 'UTC');
+  assert.equal(settings.get().profile.timezone, 'Asia/Tokyo');
 });
 
 test('company name and zone are one change; a zone that is none stops nothing', (t) => {

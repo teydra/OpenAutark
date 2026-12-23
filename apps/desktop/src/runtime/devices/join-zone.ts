@@ -6,7 +6,8 @@
 
 import { validTimezone } from '../settings/validate.ts';
 
-const UTC = /^(?:etc\/)?(?:utc|uct|gmt|universal|zulu)$/i;
+/** UTC under every name a system gives it; Node says '+00:00' for TZ=GMT. */
+const UTC = /^(?:(?:etc\/)?(?:utc|uct|gmt(?:[+-]?0)?|greenwich|universal|zulu)|[+-]00:?00)$/i;
 
 /** The zone a PC hands over: its person's – but not a UTC that is only its system's, as on a server nobody set. */
 export function zoneToHand(zone: string | undefined, system: string): string | undefined {
