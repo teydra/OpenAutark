@@ -11,7 +11,7 @@ source is named; what nobody has measured yet says so.
 | | Without a PC | How |
 | --- | --- | --- |
 | **Android** | **Yes, all of it** | Autark's own runtime – the same one that runs on worker PCs – runs inside the app, in a small Linux the app brings along. Agents have files, a shell and git there; Claude Code runs there too. |
-| **iPhone** | **Not on the iPhone itself; a home beside it, and the iPhone is its screen** | iOS lets an app start no program, so no Claude Code, and it stops an app that nobody uses, so no agent there can wake for a task or a message. The company lives on an Android phone or a small Linux server instead ("iPhone: the company on …"; not built yet). A prototype showed that API-key agents with a small shell and git do work inside an iPhone app while it is open; why that is not built into Autark stands under "iPhone, plainly". |
+| **iPhone** | **Not on the iPhone itself; a home beside it, and the iPhone is its screen** | iOS lets an app start no program, so no Claude Code, and it stops an app that nobody uses, so no agent there can wake for a task or a message. The company lives on an Android phone or a small Linux server instead ("iPhone: the company on …"; the Android home is built and not yet tried with an iPhone, the server is not built). A prototype showed on Apple's simulator that API-key agents with a small shell and git work inside an iPhone app while it is open; no real iPhone was used. Why that is not built into Autark stands under "iPhone, plainly". |
 
 Three stages are built, in the app from the website. A switch, off by default, makes the phone one of the person's PCs ("The switch"
 below). A phone without a company offers "Start without a PC" and holds a company alone ("A company that lives only on the phone").
@@ -487,9 +487,9 @@ What follows for the stages below:
 **What was tried** (`apps/ios/Inside`, a prototype for the simulator, in no app anyone gets): a small app that carries Autark's own runtime
 and starts it on a thread of its own process, on Node 24 from a [fork of nodejs-mobile][nodemobile], without JIT. Agents with an API key work
 there, several at once. The shell is one written in JavaScript that comes with the app ([just-bash][justbash]), with git beside it
-([isomorphic-git][isogit]: clone, commit, push over HTTPS); each line runs in a thread that ends with it. git and the shell reach the agents'
-work folder and a temporary one, also through no link in a cloned repository. The model was a stand-in that asks for real steps, as in the
-Android proof.
+([isomorphic-git][isogit]: clone, commit, push over HTTPS); each line runs in a thread that ends with it. git and the shell reach only the
+agents' work folder and a temporary one; a link in a cloned repository that points elsewhere is refused. The model was a stand-in that asks
+for real steps, as in the Android proof.
 
 Its numbers from the simulator are not in yet (run 51360404303).
 
@@ -498,8 +498,8 @@ Its numbers from the simulator are not in yet (run 51360404303).
 - An agent there cannot wake by itself. iOS stops an app a few seconds after the person leaves it. Since iOS 26 one job the person starts by a
   tap may go on in the background, shown to them with its progress, for minutes or more, until it ends or iOS takes the room back ([Apple][continued]).
   A task at nine in the evening, a line from a colleague or a watch on a page stays undone until somebody opens Autark. That is a tool, not a company.
-- It would need an API key. Claude Code does not run there. Codex can: a-Shell has carried it since Nov 2026, compiled into the app, from iOS 26.2 on,
-  one at a time ([its notes][ashell-codex]). That is a build of its own to keep up with each Codex release.
+- Claude Code does not run there, so an agent needs an API key, or Codex compiled into the app the way a-Shell carries it: from iOS 26.2 on, one
+  at a time ([its notes][ashell-codex]). That is a build of its own to keep up with each Codex release.
 - Rule 2.5.2 stays a question only a review answers. Everything that runs would be inside the app, and what a model writes is a line for that
   shell. But a cloned repository can hold scripts, and the shell would run them. iSH and a-Shell are in the App Store with more than that; Apple
   wanted both out in 2020 ([report][ish2020]).
@@ -513,6 +513,8 @@ jobs on the iPhone alone. Then this prototype, Codex the way a-Shell has it, and
 
 - Output comes only when a line has ended, not while it runs. A command shares the app's memory, and iOS ends an app that takes too much;
   the guard that watches a command's memory (`runtime/system/shell-job.ts`) needs a process id and skips these.
+- The check on links comes before each file call of git. Two commands at once, one swapping a folder for a link while the other reads, could in
+  principle get a file of the app's own container into a commit.
 - Not there: Python, `npm`, `curl`, `git diff`, merges with conflicts, and the sign-in for private repositories.
 - The runtime's own git (`runtime/git/exec.ts`) starts a program and fails here, so split parts get no worktree of their own.
 - What an agent is told about its shell (`runtime/tools/builtin/files.ts`) speaks of a PC's. It should name the programs that are there.
@@ -521,7 +523,7 @@ jobs on the iPhone alone. Then this prototype, Codex the way a-Shell has it, and
 
 ## iPhone: the company on a small server or an Android phone
 
-Not built yet. This is the plan and what it costs; prices and rules were read at their sources on 23 Dec 2026.
+The server is not built yet. This is the plan and what it costs; prices and rules were read at their sources on 23 Dec 2026.
 
 **Which home.** It has to run day and night and keep its disk. A Claude Code cloud session does neither: it pauses a few minutes after a
 turn, may be taken back with its data ([Claude Code on the web][cc-web]) and by default reaches only [listed hosts][cc-env]. So it can help a

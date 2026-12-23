@@ -150,7 +150,9 @@ note('in the background the runtime answers', lastAnswer > 85_000 ? 'for the who
 const before = pid, back = Date.now();
 pid = Number(/(\d+)\s*$/.exec(simctl('launch', udid, ID))?.[1]);
 while (!(await ask()).ok && Date.now() - back < 20_000) await sleep(200);
-note('back in front', `${(await ask()).ok ? `answers after ${seconds(Date.now() - back)}` : 'does not answer again'}, ${pid === before ? 'the same process' : 'a new process'}`);
+const answers = (await ask()).ok;
+if (!answers) wrong.push('back in front the runtime does not answer');
+note('back in front', `${answers ? `answers after ${seconds(Date.now() - back)}` : 'does not answer again'}, ${pid === before ? 'the same process' : 'a new process'}`);
 
 const old = container;
 simctl('terminate', udid, ID);
