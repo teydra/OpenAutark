@@ -207,13 +207,15 @@ export function register(table: HandlerTable): void {
   // Stanislaus, 22.12.2026: what the words after "Hey Autark" ask for (calls/spoken-command.ts); it only reads, the phone acts.
   table.add('calls.said', { agent: 'person', params: {
     type: 'object',
-    description: 'What the words after "Hey Autark" ask for: a chat to call, a meeting to join, a finished request (the end word was said), a note (something to note, to do or to pass on; sent once the person stays quiet), stop, a question back, or more (nothing sure yet, listen on). final: the person has been quiet for long. asked: the question back these words answer, with the text it was about. places: the caller can send to a chat or a task, so the answer names it, and the time of a reminder. unsure: only says whether the words begin with a "Hey Autark" that was written down wrong. Nothing is started or posted.',
+    description: 'What the words after "Hey Autark" ask for: a chat to call, a meeting to join, a finished request (the end word was said), a note (something to note, to do or to pass on; sent once the person stays quiet), stop, a question back, or more (nothing sure yet, listen on). final: the person has been quiet for long. asked: the question back these words answer, with the text it was about. places: the caller can send to a chat or a task, so the answer names it, and the time of a reminder. unsure: only says whether the words begin with a "Hey Autark" that was written down wrong. doubt: the phone could not make out its name in these words, which start where the take does; the answer says in meant whether they are for it, and names a deed only with a yes. locked: anybody may have spoken, so a request or a note that asks for something risky or strange comes with hold and waits for the person. Nothing is started or posted.',
     properties: {
       words: { type: ['string', 'null'], maxLength: 20000 },
       final: { type: ['boolean', 'null'] },
       asked: { type: ['object', 'null'], properties: { action: { type: 'string', enum: ['call', 'join', 'tell'] }, among: { type: 'array', maxItems: 5, items: { type: 'string', maxLength: 128 } }, text: { type: ['string', 'null'], maxLength: 20000 } }, additionalProperties: false },
       places: { type: ['boolean', 'null'] },
       unsure: { type: ['boolean', 'null'] },
+      doubt: { type: ['boolean', 'null'] },
+      locked: { type: ['boolean', 'null'] },
     },
     additionalProperties: false,
   } }, async (params, ctx) => {
@@ -225,7 +227,7 @@ export function register(table: HandlerTable): void {
     const about = back?.text ? text(back, 'text', { max: 20_000, multiline: true }) : '';
     const asked = back ? { action: oneOf(back, 'action', ['call', 'join', 'tell'] as const), among: (Array.isArray(back.among) ? back.among : []).filter((entry): entry is string => typeof entry === 'string'), ...(about ? { text: about } : {}) } : undefined;
     const running = new Set(callLogOf(ctx.services)?.running().map((call) => call.conversationId) ?? []);
-    return spokenCommand(ctx.services, { words, final: optBool(o, 'final') ?? false, places: optBool(o, 'places') ?? false, ...(asked ? { asked } : {}) }, ctx.services.chats.list(), running, spokenModel(ctx.services));
+    return spokenCommand(ctx.services, { words, final: optBool(o, 'final') ?? false, places: optBool(o, 'places') ?? false, doubt: optBool(o, 'doubt') ?? false, locked: optBool(o, 'locked') ?? false, ...(asked ? { asked } : {}) }, ctx.services.chats.list(), running, spokenModel(ctx.services));
   });
   table.add('calls.end', { agent: 'open', params: {
     type: 'object',
