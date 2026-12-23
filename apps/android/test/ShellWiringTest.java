@@ -192,6 +192,9 @@ public final class ShellWiringTest {
         check(setup.substring(hand, other).contains("if (ShellPairing.switching()) text("), "and while Autark waits for the switch the page says so");
         String open = setup.substring(setup.indexOf("private void open() {"), setup.indexOf("private void go("));
         check(open.contains("ShellPairing.connects(this, device);") && !open.contains("ShellPairing.begin") && pairing.contains("static boolean switching() { return looking != null && doing == null; }"), "Android's page is opened without a new pairing, which would take Connect away; Autark waits for the switch and connects");
+        String already = back.substring(back.indexOf("private static boolean already()"), back.indexOf("private static AdbClient reach("));
+        check(back.contains("if (!already()) through(true);") && already.contains("if (on && !stays) wireless(false);") && !already.contains("wireless(true)") && already.contains("ShellState.wirelessBefore(context, null);"), "a look that was quicker than the person's way leaves only the end of it: wireless debugging does not come on once more");
+        check(pairing.contains("if (!ShellDoor.here() && AdbPort.find("), "and the person is brought back all the same");
         check(pairing.contains("if (looking != Thread.currentThread()) return;") && setup.substring(setup.indexOf("private void connect() {"), setup.indexOf("private void approve() {")).contains("ShellPairing.stop();"), "the person's own Connect ends that wait, so it is not done twice");
         check(setup.contains("text(ShellWords.on(Build.VERSION.SDK_INT, ShellState.byHand(this)));"), "nothing promises a return by itself there (the words: ShellWordsTest)");
         check(back.contains("if (mayWrite(context)) ShellState.byHand(context, true);"), "only a refusal in spite of the right to settings counts; without it every Android refuses");

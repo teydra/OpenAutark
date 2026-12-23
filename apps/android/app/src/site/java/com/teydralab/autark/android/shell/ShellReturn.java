@@ -132,7 +132,7 @@ final class ShellReturn {
         try {
             WORK.submit(() -> {
                 seen = false;
-                try { through(true); } catch (AdbFailure failed) {
+                try { if (!already()) through(true); } catch (AdbFailure failed) {
                     ShellWhy now = ShellWhy.of(failed, 0);
                     if (now == ShellWhy.PAIR || now == ShellWhy.HAND) why = why.then(now);
                     throw failed;
@@ -279,6 +279,18 @@ final class ShellReturn {
         } finally { if (!stays) wireless(false); }
         trustHere(person, stays);
         if (before != null) ShellState.wirelessBefore(context, null);
+    }
+
+    /** The person's way when a look was quicker, with the port the person had just opened: only what through() does at its end is left. Going
+     *  through again, the helper would switch wireless debugging on once more (run 51424973667, the beta after 17: it stayed on). */
+    private static boolean already() throws IOException {
+        if (!ShellDoor.here() || !"1".equals(ShellDoor.run("settings get global " + USB).trim())) return false;
+        Boolean before = ShellState.wirelessBefore(context);
+        boolean on = wirelessOn(), stays = on && !ShellState.wirelessOurs(context) && (before == null || before);
+        if (on && !stays) wireless(false);
+        trustHere(true, stays);
+        if (before != null) ShellState.wirelessBefore(context, null);
+        return true;
     }
 
     private static AdbClient reach(AdbKey key, boolean person, AdbFailure refused) throws AdbFailure {

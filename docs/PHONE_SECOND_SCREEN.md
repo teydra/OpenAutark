@@ -199,6 +199,9 @@ Tried on emulators, "user" builds, Android 12, 14, 16 and 17:
 So full access needs USB debugging on: the set-up switches it on and switching off sets it back. That opens nothing by itself,
 because a computer on the cable still has to be allowed on the phone.
 
+If the person switches USB debugging off, that ends full access, and Autark does not switch it on again by itself. When an agent asks,
+a notification says so; the person's tap on it switches it on and connects.
+
 Up to Android 13 the phone's mDNS service ends ten seconds after the last search, and what `adbd` announced ends with it. `adbd`
 announces its port once, when wireless debugging comes on. The app therefore keeps one search open while the person is on Android's
 page (`AdbPort.awake`). Without it the pairing went through and the port was then not found (Android 13 on the emulator).

@@ -73,7 +73,7 @@ final class ShellPairing {
             String settings = page == null ? "com.android.settings" : page.activityInfo.packageName;
             for (long end = SystemClock.elapsedRealtime() + LOOK_MS; SystemClock.elapsedRealtime() < end && ShellState.granted(context, device); Thread.sleep(500)) {
                 if (known) {
-                    if (AdbPort.find(context, AdbPort.CONNECT, 10_000) == 0) continue;
+                    if (!ShellDoor.here() && AdbPort.find(context, AdbPort.CONNECT, 10_000) == 0) continue; // there already: ShellReturn's own look was quicker
                 } else {
                     ShellPairing seen = read(settings);
                     if (seen.code == null || seen.code.equals(tried)) continue;
