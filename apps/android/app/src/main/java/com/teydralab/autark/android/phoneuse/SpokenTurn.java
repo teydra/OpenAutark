@@ -28,8 +28,10 @@
 // television never pauses, so after DOUBT_MS it is judged as it stands. A tap on Send or on the mic is somebody meaning it (meant).
 // The live ear (hint; 23.12.2026) hears the word of a call or a meeting while somebody still speaks, or a television does: then the words
 // so far are looked at at the next breath, or HINT_MS after that word, and not only at a pause. It is a hint: the PC reads the real
-// words, and what it does not read as an order changes nothing. An order read while somebody still speaks may go on ("call Thomas …
-// back tomorrow"), so HINT_MS later the words are read once more, and only the same order twice acts. No hint counts in doubt, after a
+// words, and what it does not read as an order changes nothing.
+// An order read while somebody still speaks, whatever look read it, may go on ("call Thomas … back tomorrow"), so HINT_MS later the words
+// are read once more, and only the same order twice acts. Until 23.12.2026 such an answer was dropped: with a television on, the PC had
+// the call 1 to 5 seconds after it was said, and the phone rang only when the television stopped. Neither holds in doubt, after a
 // question back or after "I did not understand that.": there the words are few and have rules of their own.
 // Never: Android, the microphone, or a word of a chat – what is said back is fixed lines and the name of the chat it calls,
 // because anybody near a locked phone can ask for it (BubbleLock). So a locked phone asks back without naming anybody.
@@ -233,8 +235,11 @@ final class SpokenTurn {
     /** The live ear heard a word of an order (LiveEar.Heard). Only what may act while somebody still speaks is worth a look before the pause. */
     void hint(CommandWords.Kind kind, long now) {
         if (kind != CommandWords.Kind.CALL && kind != CommandWords.Kind.MEETING || order != null && !looking) return; // that look comes anyway
-        if (phase == Phase.LISTENING && !doubt && action == null && after == null) hinted = now;
+        if (open()) hinted = now;
     }
+
+    /** Whether an order may act before the pause: not where the words are few and have rules of their own. */
+    private boolean open() { return phase == Phase.LISTENING && !doubt && action == null && after == null; }
 
     /** Several times a second: `spokeAt` is when somebody was last heard speaking (0: not yet). */
     void tick(long now, long spokeAt) {
@@ -327,9 +332,9 @@ final class SpokenTurn {
         boolean only = first;
         first = false;
         if (phase == Phase.LISTENING && spokeAt > looked && !end) { // the sentence was not finished: the next pause looks again
-            String heard = hint && (kind.equals("call") || kind.equals("join")) ? string(read.get("conversationId")) : null;
+            String heard = open() && (kind.equals("call") || kind.equals("join")) ? string(read.get("conversationId")) : null;
             if (heard == null) return;
-            if (!heard.equals(before)) { // … or HINT_MS after this one, for an order the live ear heard: does it still stand with what was said since?
+            if (!heard.equals(before)) { // … or HINT_MS after this one, for an order: does it still stand with what was said since?
                 order = heard;
                 hinted = looked;
                 return;
