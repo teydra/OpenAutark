@@ -198,7 +198,16 @@ public final class PlanHearingTest {
         final List<String> saved = new ArrayList<>();
         final List<String> forgotten = new ArrayList<>();
         boolean throwing;
-        @Override public String load(String place) { if (throwing) throw new IllegalStateException("keystore"); return texts.get(place); }
+        /** Runs once, after the text was read and before the reader has it. */
+        Runnable reading;
+        @Override public String load(String place) {
+            if (throwing) throw new IllegalStateException("keystore");
+            String text = texts.get(place);
+            Runnable once = reading;
+            reading = null;
+            if (once != null) once.run();
+            return text;
+        }
         @Override public void save(String place, String value) { if (throwing) throw new IllegalStateException("keystore"); texts.put(place, value); saved.add(place); }
         @Override public void forget(String place) { if (throwing) throw new IllegalStateException("keystore"); texts.remove(place); forgotten.add(place); }
     }
@@ -437,6 +446,26 @@ public final class PlanHearingTest {
         };
         expectMissed(new PlanHearing(turned, refusing, () -> NOW, late), "audio/wav", "the old one is refused, and the PC is gone");
         check(String.valueOf(late.texts.get(turned.place)).contains("tok-2"), "the new one is still kept");
+
+        // just after the app's start: a new one comes while a dictation reads the kept one, and the old one is not put back over it
+        PlanHearing.forgetAll();
+        Kept file = new Kept();
+        Pc early = pc("m", NOW + 4 * DAY);
+        new PlanHearing(early, new Http().answer(200, "{\"text\":\"x\"}"), () -> NOW, file).hear(WAV, "audio/wav", "de");
+        PlanHearing.forgetAll();
+        early.expiresAt = NOW + 10 * DAY;
+        Thread link = new Thread(() -> {
+            try { new PlanHearing(early, new Http(), () -> NOW, file).upToDate(); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+        });
+        file.reading = () -> {
+            link.start();
+            try { link.join(300); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+        };
+        new PlanHearing(early, new Http().answer(200, "{\"text\":\"x\"}"), () -> NOW, file).hear(WAV, "audio/wav", "de");
+        link.join();
+        Http next = new Http().answer(200, "{\"text\":\"x\"}");
+        new PlanHearing(early, next, () -> NOW, file).hear(WAV, "audio/wav", "de");
+        check("Bearer tok-2".equals(next.headers.get(0).get("Authorization")) && file.texts.get(early.place).contains("tok-2"), "the new one is held and kept");
 
         // an older PC that names no hearing model renews the login, and one that names it has a shorter one: nothing good is lost
         Pc plainPc = heard("k", NOW + 4 * DAY);

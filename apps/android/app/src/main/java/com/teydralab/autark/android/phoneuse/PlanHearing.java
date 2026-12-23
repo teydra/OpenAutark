@@ -225,13 +225,12 @@ public final class PlanHearing {
     /** The cached login of this PC (memory, then the keep) for this language – `listens`: one that names the hearing model, in
      *  whatever language –, or a new one from the PC. */
     private Login login(String place, String asked, boolean listens, long now) throws Missed, InterruptedException {
-        Login known;
-        synchronized (PlanHearing.class) { known = logins.get(place); }
-        if (usable(known, asked, listens, now)) return known;
-        Login kept = kept(place);
-        if (usable(kept, asked, listens, now)) {
-            synchronized (PlanHearing.class) { logins.put(place, kept); }
-            return kept;
+        Login known, kept;
+        synchronized (PlanHearing.class) { // the keep is read under the lock too: a login that comes meanwhile is not replaced by an older one
+            known = logins.get(place);
+            if (usable(known, asked, listens, now)) return known;
+            kept = kept(place);
+            if (usable(kept, asked, listens, now)) { logins.put(place, kept); return kept; }
         }
         Login before = known != null ? known : kept; // the hearing model takes any language: the one asked for so far stays
         Login login = fetch(place, listens && before != null ? before.asked : asked, false, now);
