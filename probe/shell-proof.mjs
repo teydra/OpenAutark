@@ -231,6 +231,7 @@ async function byIntent(page) {
 }
 /** The person's way to the page: Settings, Devices, Full access. */
 async function openFullAccess() {
+  await awake('the page is to be opened:'); // after a restart Android 13 was unlocked and dark again within ten seconds, and every step from there on was read from a black screen (run 51389695900)
   await openApp(); const page = await appPage(); if (!page) { say('the app shows no page'); return false; }
   if (!pageLinks) { const open = await byIntent(page); page.close(); return open; }
   await page.run(`location.hash = '#/settings/devices'`);
