@@ -72,6 +72,11 @@ async function wayOf(folder: string, env: Record<string, string>, inPhone: boole
     assert.ok(serial, why);
     assert.match((await exec(['-s', serial, 'shell', 'echo hello'])).stdout.toString(), /^ran shell.*echo hello/);
     assert.deepEqual((await adb.devices()).map((one) => one.serial), [serial]);
+    if (inPhone) { // the one form of `forward` an agent may use there (files/shell-phone.ts)
+      const file = path.join(folder, 'forward');
+      await exec(['-s', serial, 'forward', `localfilesystem:${file}`, 'tcp:1']);
+      assert.ok(existsSync(file), 'adb listens on that file');
+    }
     await shell.stop();
     assert.deepEqual([await adb.devices(), phone.streams.size], [[], 0]);
     return serial;
