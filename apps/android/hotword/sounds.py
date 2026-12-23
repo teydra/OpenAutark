@@ -16,6 +16,7 @@ import split
 
 ROWS = 160
 CLIP = (ROWS - 1) * HOP + WINDOW
+FAR = float(os.environ.get("FAR", 0))  # so many of the clips are heard from across a room with the television on; 0: as before
 
 
 def loud(x):
@@ -78,9 +79,27 @@ class Place:
         return x / loud(x)
 
 
+def across(rng, x, place, a, b):
+    """Said quietly some metres away: more room than voice, the television nearly as loud, the level close to the microphone's own noise."""
+    room = place.room(rng).copy()
+    room[:RATE // 400] *= 10 ** (-rng.uniform(0, 12) / 20)  # the direct way is the weak one
+    x = fftconvolve(x, room)[:len(x)]
+    f = np.fft.rfftfreq(len(x), 1 / RATE)
+    curve = np.interp(np.log(f + 30), np.linspace(np.log(30), np.log(8030), 7), rng.uniform(-6, 6, 7)) - np.where(f > 1000, np.log2(np.maximum(f, 1000) / 1000) * rng.uniform(0, 4), 0)
+    x = np.fft.irfft(np.fft.rfft(x) * 10 ** (curve / 20), len(x))
+    level = loud(x[a:b])
+    if rng.random() < .8:
+        x = x + place.behind(rng, len(x)) * level * 10 ** (-rng.uniform(0, 14) / 20)
+    x = x / level * 10 ** (rng.uniform(-56, -32) / 20)
+    x = x + rng.standard_normal(len(x)) * 10 ** (rng.uniform(-90, -62) / 20)
+    return np.clip(np.round(x * 32768), -32768, 32767).astype(np.float32) / 32768
+
+
 def worn(rng, sound, place, said=None, far=.75, back=.85):
     """The same sound as a phone in a room would hear it. said: the stretch whose loudness counts against the background."""
     x, (a, b) = sound, said or (0, len(sound))
+    if FAR and rng.random() < FAR:
+        return across(rng, x, place, a, b)
     if rng.random() < far:
         x = fftconvolve(x, place.room(rng))[:len(x)]
     f = np.fft.rfftfreq(len(x), 1 / RATE)
