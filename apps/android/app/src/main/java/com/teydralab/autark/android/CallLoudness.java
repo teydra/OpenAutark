@@ -36,8 +36,8 @@ final class CallLoudness {
     private static final String PREFS = "call-volume", OWED = "owed";
     /** Android switches an output a moment after it was asked to: looks at this long after it. */
     private static final long SOON_MS = 150, SETTLE_MS = 700;
-    /** The phone is back on its own output this long after a call (CallAudioRoute.LEAVE_MS and the switch); the second time for a slow Bluetooth headset. */
-    private static final long[] PAY_MS = { 2_000, 4_500 };
+    /** The phone is back on its own output this long after `owed`; the second time for a slow Bluetooth headset. */
+    private static final long[] PAY_MS = { 1_000, 4_500 };
     /** Somebody else's call has the sound: asked again after this long, until it is over. */
     private static final long BUSY_MS = 5_000;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -204,7 +204,8 @@ final class CallLoudness {
     }
 
     /**
-     * What earlier calls still owe the phone's outputs is given back shortly, once no call has the sound: after a call, for a new page,
+     * What earlier calls still owe the phone's outputs is given back shortly, once no call has the sound: after a call, again when its route
+     * is let go for good (CallAudioRoute.leaveAgain), for a new page,
      * and when a headset came or went, because the output that is back then may be the one that is owed.
      */
     static synchronized void owed(Context context) {

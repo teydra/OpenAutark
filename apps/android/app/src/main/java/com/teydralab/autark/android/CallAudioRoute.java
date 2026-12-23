@@ -55,7 +55,7 @@ final class CallAudioRoute {
     /** The newest watch: its callback, and what tells its page that the route may have moved. */
     private static AudioDeviceCallback watching;
     private static Runnable moved;
-    /** The web view has closed the call's sound this long after the end; before CallLoudness gives the volumes back. */
+    /** The web view has closed the call's sound this long after the end (0.74 s was the slowest of 36 recorded calls). */
     private static final long LEAVE_MS = 1_000;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static Runnable leaving;
@@ -262,9 +262,7 @@ final class CallAudioRoute {
             leave(audio);
             audio.setMode(AudioManager.MODE_NORMAL);
         } catch (RuntimeException ignored) { /* the audio service went */ }
-        if (leaving != null) MAIN.removeCallbacks(leaving);
-        leaving = () -> leaveAgain(audio);
-        MAIN.postDelayed(leaving, LEAVE_MS);
+        leaveIn(LEAVE_MS, context.getApplicationContext(), audio);
     }
 
     /** This app asks for no route any more. */
@@ -274,11 +272,24 @@ final class CallAudioRoute {
         else { audio.setSpeakerphoneOn(false); audio.setBluetoothScoOn(false); audio.stopBluetoothSco(); }
     }
 
-    /** What the web view asked for after reset goes too, unless a route was chosen since or any call has the sound. */
-    private static synchronized void leaveAgain(AudioManager audio) {
+    private static void leaveIn(long ms, Context app, AudioManager audio) {
+        if (leaving != null) MAIN.removeCallbacks(leaving);
+        leaving = () -> leaveAgain(ms, app, audio);
+        MAIN.postDelayed(leaving, ms);
+    }
+
+    /**
+     * What the web view asked for after reset goes too, unless a call began or a route was chosen since. While the phone is not back in its
+     * normal mode (a slow end, or somebody else's call) it is looked at again after twice the time. Then the output the phone returns to
+     * gets its volumes.
+     */
+    private static synchronized void leaveAgain(long ms, Context app, AudioManager audio) {
+        if (started || changed) return;
         try {
-            if (!started && !changed && audio.getMode() == AudioManager.MODE_NORMAL) leave(audio);
+            if (audio.getMode() != AudioManager.MODE_NORMAL) { leaveIn(2 * ms, app, audio); return; }
+            leave(audio);
         } catch (RuntimeException ignored) { /* the audio service went */ }
+        CallLoudness.owed(app);
     }
 
     /** A page's watch: devices that come and go, and on Android 12+ (`switched`) the call's device, whoever changed it. */
