@@ -283,7 +283,7 @@ test('a time zone and notes changed on one PC reach a PC that holds only the per
   two.y.pc.h.clock.advance(50);
   two.y.store.update({ profile: { timezone: 'Europe/Vienna', notes: null } as never }); // cleared notes travel too
   await rest();
-  assert.deepEqual(own(), Array(3).fill(['Europe/Vienna', undefined]), 'back to the company on the first PC alone');
+  assert.deepEqual(own(), Array(3).fill(['Europe/Vienna', '']), 'back to the company on the first PC alone');
   const after = rows();
   await rest();
   assert.equal(rows(), after, 'nothing goes on');
