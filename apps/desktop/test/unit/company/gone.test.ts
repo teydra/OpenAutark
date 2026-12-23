@@ -2,11 +2,13 @@
 // companies (rig.ts) and the real meeting server (stage.ts). One test per case: told to a PC that is online, which passes it
 // on; nobody online, so the first PC that comes back hears it; what is not signed by that device, not about it, changed or
 // older than its new entry removes nothing; a device somebody took out stays "taken out", whatever it says later; the person
-// stays in the company after their last device; the company put back from the recycle bin; a phone's own goodbye.
+// stays in the company after their last device; the company put back from the recycle bin; a phone's own goodbye; one that is
+// known from the list only; two PCs that cannot end the row tell each other once, not without end.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { goneText, type Gone } from '../../../src/shared/company/index.ts';
+import { STATE_METHOD } from '../../../src/runtime/company/index.ts';
 import { fingerprintOf } from '../../../src/runtime/devices/keys.ts';
 import { settle, type Dev } from './rig.ts';
 import { Stage, off, parcels, targets, until } from './stage.ts';
@@ -201,4 +203,59 @@ test('a phone says its own goodbye: its row goes once the answer is out; a chang
   assert.equal(live(a, phone), true, 'the answer goes out first');
   await until('its row goes', () => !live(a, phone));
   assert.ok(a.company.wentItself(rowOf(a, phone)));
+});
+
+test('a phone this PC knows from the list only, as one that is paired with another PC: its goodbye takes it off here too', async (t) => {
+  const stage = await Stage.open(t, true);
+  const a = await stage.add('Alpha', 'http://10.0.0.1:47812');
+  const b = await stage.add('Beta', 'http://10.0.0.2:47812', a);
+  const phone = await stage.world.add('Phone', 'http://10.0.0.8:47812', { setUp: false }); // for its key
+  const [ref, key, at] = ['dev_phone0000000001', phone.company.selfKey, a.clock.now()];
+  for (const dev of [a, b]) dev.numbers.put({ list: 'devices', entry: { n: 40, user: a.numbers.self()!.user, kind: 'phone', name: 'Phone', key, commOnly: false, addedAt: at, ref } });
+  assert.ok(live(a, phone) && live(b, phone));
+  assert.equal(await a.company.takeGone([signed(phone, { ref, key, at })], b.company.selfKey), 1);
+  await until('both have it off the list', () => !live(a, phone) && !live(b, phone));
+});
+
+/** What a company does its work with, to stand something else in its place. */
+interface Inside { removeHere(key: string, at: number): void; mesh: { call(id: string, method: string, params: unknown, timeoutMs?: number): Promise<unknown> } }
+const inside = (dev: Dev): Inside => (dev.company as unknown as { deps: Inside }).deps;
+
+for (const [how, removeHere] of [
+  ['does nothing', () => {}],
+  ['fails', () => { throw new Error('the database is locked'); }],
+] as Array<[string, Inside['removeHere']]>) test(`two linked PCs where ending the row ${how}: each tells the other of the goodbye once, and the next start still ends it on both`, async (t) => {
+  const stage = await Stage.open(t, true);
+  const [a, b, c] = await three(stage);
+  const { ref, key } = rowOf(a, c);
+  off(c, a, b);
+  const LIMIT = 20; // a message above it is refused: without end the exchange would never let this test go on
+  const told = new Map([a, b].map((dev) => [dev, 0]));
+  const real = new Map([a, b].map((dev) => [dev, inside(dev).removeHere]));
+  for (const dev of [a, b]) {
+    const { mesh } = inside(dev);
+    const call = mesh.call.bind(mesh);
+    mesh.call = (id, method, params, timeoutMs) => {
+      if (method === STATE_METHOD && (params as { gone?: unknown }).gone) {
+        told.set(dev, told.get(dev)! + 1);
+        if (told.get(dev)! > LIMIT) return Promise.reject(new Error('told without end'));
+      }
+      return call(id, method, params, timeoutMs);
+    };
+    inside(dev).removeHere = removeHere;
+  }
+  const gone = signed(c, { ref, key, at: a.clock.now() });
+  await a.company.takeGone([gone]);
+  await settle(30);
+  assert.deepEqual([told.get(a), told.get(b)], [1, 1], 'Alpha tells Beta, Beta tells its links once');
+  await a.company.takeGone([gone], b.company.selfKey);
+  await settle(10);
+  assert.deepEqual([told.get(a), told.get(b)], [1, 1], 'the same goodbye again goes nowhere');
+  assert.ok(live(a, c) && live(b, c), 'neither could end the row');
+
+  for (const dev of [a, b]) inside(dev).removeHere = real.get(dev)!;
+  await a.company.takeGone(a.company.gones.list()); // as at the start of the app
+  await until('it is off both lists', () => !live(a, c) && !live(b, c));
+  await settle(10);
+  assert.deepEqual([told.get(a), told.get(b)], [2, 2], 'once more, now that the row went');
 });

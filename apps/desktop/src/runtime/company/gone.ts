@@ -46,8 +46,10 @@ export class Gones {
   }
 
   /**
-   * Takes a goodbye in (see the header); `by`: a listed PC passed it on, or the device itself says it on its link. 'ended': its row went now; 'known': that
-   * device is off this list already; undefined: it is not signed by its device, or not about a device of this list.
+   * Takes a goodbye in (see the header); `by`: a listed PC passed it on, or the device itself says it on its link. 'ended': it goes on to the links – it is
+   * new here, or its row went now; 'known': that device is off this list already, or its row could not be ended here and the links have this goodbye from
+   * here: passed on once more, two PCs that both cannot end it would send it to each other without end; undefined: it is not signed by its device, or not
+   * about a device of this list.
    */
   async take(numbers: Numbers, value: unknown, by?: 'pc' | 'itself'): Promise<'ended' | 'known' | undefined> {
     const gone = await goneOk(value);
@@ -60,15 +62,17 @@ export class Gones {
     }
     // a clock that is far off dates it now: the row then says when this company heard of it
     const at = gone.at >= row.addedAt && gone.at <= this.deps.now() + SKEW_MS ? gone.at : this.deps.now();
-    this.keep(gone);
+    const fresh = this.keep(gone);
     this.deps.removeHere(gone.key, at, by === 'itself');
-    return 'ended';
+    return fresh || numbers.deviceByRef(gone.ref)?.removedAt !== undefined ? 'ended' : 'known';
   }
 
-  private keep(gone: Gone): void {
+  /** Keeps a goodbye; whether it is new here. */
+  private keep(gone: Gone): boolean {
     const before = this.list();
-    if (before.some((entry) => entry.ref === gone.ref)) return;
+    if (before.some((entry) => entry.ref === gone.ref)) return false;
     new KvRepo(this.deps.db).set(NS, 'gone', [gone, ...before].slice(0, MAX_GONE), this.deps.now());
+    return true;
   }
 
   /** Whether this removed row went by its device's own goodbye, not because somebody took it out. */

@@ -171,8 +171,8 @@ export class Company {
 
   /**
    * Goodbyes of single devices (gone.ts), brought by the listed device with key `from`, or by nobody of the list (a phone
-   * that says its own, one that was carried here): how many of them are about a device that is off the list now. Those that
-   * ended a row here go on to every link.
+   * that says its own, one that was carried here): how many of them are about a device that is off the list now, or were heard before. Those
+   * that are new here or ended a row go on to every link (gone.ts take).
    */
   async takeGone(values: unknown, from?: string): Promise<number> {
     const numbers = this.deps.numbers();
