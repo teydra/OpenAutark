@@ -14,7 +14,8 @@ import { VOICE_ENDED, VOICE_RENEW } from '../../../src/shared/model/call-live.ts
 import { ARRIVAL, CUT_MAX_MS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
 import { callMicrophone } from '../../../src/ui/chat/call/call-sound.ts';
 import { playMeter } from '../../../src/ui/chat/call/levels.ts';
-import { MediaLeg, type LegAudio, type LegChannel, type LegPeer, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
+import { MediaLeg, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
+import type { LegAudio, LegChannel, LegPeer } from '../../../src/ui/chat/call/leg-peer.ts';
 import type { PhoneSound } from '../../../src/ui/chat/call/phone-sound.ts';
 import { LOOK_MS } from '../../../src/ui/chat/call/playback.ts';
 import { callMuted, setCallMuted } from '../../../src/ui/chat/call/mute.ts';
@@ -786,4 +787,15 @@ test('playback: a mouth nobody hears goes, and the runtime lets the shared voice
   assert.equal(s.told().at(-1)?.type, 'session.closed');
   assert.equal(s.h.peer.closed, false);
   s.leg.stop();
+});
+
+test('2.1.114: the microphone\'s turns are followed from the leg\'s start to its end, once', async () => {
+  const h = harness();
+  const turns: string[] = [];
+  const leg = new MediaLeg(CALL, ME, { ...h.deps, turns: (callId) => { turns.push(`on ${callId}`); return () => { turns.push('off'); }; } }, events().events);
+  await leg.start();
+  assert.deepEqual(turns, [`on ${CALL}`]);
+  leg.stop();
+  leg.stop();
+  assert.deepEqual(turns, [`on ${CALL}`, 'off']);
 });

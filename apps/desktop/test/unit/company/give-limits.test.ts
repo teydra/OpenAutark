@@ -1,6 +1,7 @@
 // The limits of giving devices and of its reverse (runtime/company/give.ts; review of 18.12.2026):
 // - a browser is never given: its sign-in names a person, so it would keep working as the one before;
 // - a browser is no device a person is left with;
+// - a CEO who has a device is given none by another CEO: they add their own;
 // - the reverse refuses once anything it would change was decided anew, here or on another device, and once it would leave
 //   the person without the device they had before the gift; devices.given tells of nothing then.
 // Owns: these assertions only. Never: a network or real data.
@@ -39,6 +40,29 @@ test('a browser is not given: its sign-in stays the person\'s it was made for', 
     assert.deepEqual(whose(pc), before);
   }
   assert.equal(pc.deps.people.tokens.authenticate(token)?.personId, ANNA);
+});
+
+test('a CEO who has a device is given no other by another CEO; one without gets their first, and a member as before', (t) => {
+  const pc = one(t);
+  const [galaxy, pixel] = [idOf(pc, 'Galaxy'), idOf(pc, 'Pixel')];
+  give(pc.deps, { devices: [galaxy], to: ANNA });
+  pc.deps.people.save({ id: ANNA, role: 'ceo' });
+  const before = lists(pc);
+  for (const input of [{ devices: [pixel], to: ANNA }, { devices: [pixel], to: ANNA, ceo: true }, { devices: [first, pixel], to: ANNA }]) {
+    assert.throws(() => give(pc.deps, input), { code: 'conflict', message: /Anna is a CEO and adds their own devices/ });
+  }
+  assert.deepEqual(lists(pc), before);
+  for (const id of [galaxy, idOf(pc, 'Anna PC')]) remove(pc, id);
+  give(pc.deps, { devices: [pixel], to: ANNA });
+  assert.equal(whose(pc).Pixel, ANNA);
+});
+
+test('on another CEO\'s PC the company\'s first person is given no device either', (t) => {
+  const pc = one(t);
+  give(pc.deps, { devices: [first, idOf(pc, 'Galaxy')], to: ANNA, ceo: true }); // this PC is Anna's now
+  assert.throws(() => give(pc.deps, { devices: [idOf(pc, 'Anna PC')], to: 'human' }), { code: 'conflict', message: /is a CEO and adds their own devices/ });
+  giveBack(pc.deps, first);
+  assert.equal(whose(pc).Tower, 'human', 'what was theirs before the gift goes back');
 });
 
 test('a browser alone is no device to be left with', (t) => {
@@ -89,13 +113,13 @@ test('what another device decided since the gift is not undone either: the role,
   notebook.core.online(first);
   await quiet(world);
   const [galaxy, pixel] = [idOf(tower, 'Galaxy'), idOf(tower, 'Pixel')];
-  give(tower.deps, { devices: [galaxy], to: ANNA, ceo: true });
   give(tower.deps, { devices: [pixel], to: ANNA });
+  give(tower.deps, { devices: [galaxy], to: ANNA, ceo: true });
   await quiet(world);
   notebook.deps.people.save({ id: ANNA, role: 'member' });
-  notebook.deps.people.save({ id: ANNA, role: 'ceo' });
   give(notebook.deps, { devices: [pixel], to: 'human' });
   give(notebook.deps, { devices: [pixel], to: ANNA });
+  notebook.deps.people.save({ id: ANNA, role: 'ceo' });
   await quiet(world);
   assert.deepEqual(whose(tower), whose(notebook));
   stays(tower, galaxy, /changed since/);

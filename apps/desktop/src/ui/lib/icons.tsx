@@ -28,7 +28,8 @@ export type IconName =
   | 'lock-simple' | 'speaker-slash' | 'dots-three-vertical' | 'clock-counter-clockwise' | 'browsers' // B-055: the browser's connection, a muted tab, its menu, history, the chat's browser
   | 'sign-out' // F-52: Leave chat (a person's app)
   | 'cursor-click' // B-081: the browser's Pin button
-  | 'microphone-slash' | 'video-camera' | 'video-camera-slash' | 'monitor-arrow-up' | 'camera-rotate' | 'record'; // 3.1.184: the meeting screen's controls
+  | 'microphone-slash' | 'video-camera' | 'video-camera-slash' | 'monitor-arrow-up' | 'camera-rotate' | 'record' // 3.1.184: the meeting screen's controls
+  | 'device-mobile'; // 2.1.163: a phone in the devices list
 
 /** An engine's brand mark (engine-logos.ts), inline so it keeps its own colour; the terminal icon for an engine without one. */
 export function EngineIcon(props: { provider: string; size?: number }) {

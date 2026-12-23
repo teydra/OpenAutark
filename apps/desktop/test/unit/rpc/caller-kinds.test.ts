@@ -16,7 +16,7 @@ import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 /** A person of the organisation (member), on plain LAN http or a secure transport alike. */
 const MEMBER = [
    'agents.activity', 'agents.list', 'browser.input', 'browser.navigate', 'browser.pull', 'browser.pullPart',
-   'browser.takeover', 'calendar.add', 'calendar.addIcs', 'calendar.list', 'calendar.move', 'calendar.remove', 'calendar.removeSource', 'calendar.sources', 'calls.resume', 'calls.state', 'chats.create', 'chats.direct',
+   'browser.takeover', 'calendar.add', 'calendar.addIcs', 'calendar.list', 'calendar.move', 'calendar.remove', 'calendar.removeSource', 'calendar.sources', 'calls.state', 'chats.create', 'chats.direct',
    'chats.get', 'chats.list', 'chats.markRead', 'chats.members', 'chats.search', 'chats.thread', 'chats.threadNews',
    'events.subscribe', 'events.unsubscribe', 'feed.pull', 'files.get', 'files.piece', 'files.read', 'files.upload', 'files.uploadChunk',
    'messages.delete', 'messages.edit', 'messages.list', 'messages.send', 'messages.stop', 'models.list', 'notes.get',
@@ -32,6 +32,9 @@ const CEO = [
    'people.remove', 'people.removeDevice', 'people.revoke', 'people.save',
 ];
 
+/** A CEO on a secure transport alone: the company's devices (22.12.2026, companies with several CEOs). */
+const CEO_SECURE = ['devices.list'];
+
 const person = (role: 'member' | 'ceo', secure: boolean): ClientScope => ({ kind: 'person', personId: 'per_x', deviceId: 'd', tokenId: 't', role, secure });
 const reach = (scope: ClientScope): string[] => {
   const table = createHandlerTable();
@@ -45,9 +48,9 @@ test('a person of the organisation reaches exactly the member methods, on any tr
 
 // identity-sync P5 (30.11.2026): people.invite and people.closeInvite are gone – a person's device joins with a code through
 // the one pairing flow (runtime/remote), so a CEO has no invite methods left, on any transport.
-test('a CEO reaches the member methods and the CEO ones, on any transport', () => {
+test('a CEO reaches the member methods and the CEO ones on any transport, the devices list only on a secure one', () => {
   assert.deepEqual(reach(person('ceo', false)), [...MEMBER, ...CEO].sort());
-  assert.deepEqual(reach(person('ceo', true)), [...MEMBER, ...CEO].sort());
+  assert.deepEqual(reach(person('ceo', true)), [...MEMBER, ...CEO, ...CEO_SECURE].sort());
 });
 
 test('one handler serves every kind of caller where the registration says so; a second handler for the same callers is refused', async () => {

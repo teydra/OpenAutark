@@ -162,7 +162,7 @@ export function openCompany(args: HostOps['company.open']['args'], deps: Company
     return { ok: true, id };
   }
   // 07.12.2026: this window stays open – the other company's window opens beside it (or comes to the front when it runs)
-  // background: a company of the person's other PC that follows here (runtime/remote/profile-pc.ts) – tray and runtime, no window
+  // background: a company of the person's other PC that they add to this one (runtime/remote/profile-pc.ts) – tray and runtime, no window
   try { deps.spawn([...companyArgs(id), ...(start ? [`${START_FLAG}${start}`] : []), ...(raw.background === true ? [BACKGROUND_FLAG] : [])]); } catch { throw new WorkforceError('unavailable', 'The company could not be started.'); }
   return { ok: true, id };
 }

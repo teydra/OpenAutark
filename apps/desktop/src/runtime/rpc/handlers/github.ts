@@ -1,6 +1,6 @@
 // RPC handlers of the one GitHub sign-in (task 3.1.152): github.status (open), github.signIn and github.signOut (the
 // 'accounts' switch, like connecting an app; only on a secure transport – the code signs this app in).
-// Owns: who may call. Never: the flow itself (github/signin.ts), or a token in an answer.
+// Owns: who may call. Never: the flow itself (github/signin.ts), or a token in an answer (git's one: github-git.ts).
 
 import '../../../shared/api/methods-github.ts'; // the method shapes (module augmentation)
 import '../../contracts/github.ts';

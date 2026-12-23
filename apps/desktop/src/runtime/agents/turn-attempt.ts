@@ -81,7 +81,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   // this running turn (with its next Autark tool result – app-notes.ts, CEO 19.12.2026: never as a person's line), not only
   // to the next turn; a note it never gets runs `lost`. The queue opens with the engine's run below and closes with it.
   const appNote = (line: string, lost?: () => void) => addAppNote(request.runId, line, lost);
-  const appNoteTaken = (line: string) => { try { services.runs.item(request.runId, { kind: 'note', data: { appNote: line }, effectStatus: 'none' }); } catch { /* the run log only */ } };
+  const appNoteTaken = (line: string) => { try { services.runs.item(request.runId, { kind: 'note', data: { appNote: safeRedact(services.secrets, line) }, effectStatus: 'none' }); } catch { /* the run log only */ } }; // a gate's note names a step by its command: masked as the step's own arguments are
   out?.attach((line, _aside, lost) => appNote(line, lost));
   const watch = new StallWatch({ now: () => services.clock.now(), parent: request.signal, local: localRuntime(turn.account), onWait: (note) => status(note ?? WORKING) }); // 23.1.108 D: a local model's long wait is the run's note; undefined = it answered
   // Our calls also end with the attempt itself (a failover starts the next one): a call still holding – a waiting

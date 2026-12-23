@@ -7,7 +7,7 @@
 // there), and a third wrong code declines the row. Who joins is the joining side's
 // pick (CEO 17.12.2026), so the answer is yes or no, sent with the row's own `as` (who joins changed meanwhile: refused); a
 // phone that pairs again ends its older rows, as the window's ticked box does; a phone or PC of this PC's own account is accepted
-// for this company only (the window's "This company only" – its "Link profile" stays a choice of the window).
+// for this company; the person adds their other companies on the device itself (runtime/remote/company-offers.ts).
 // Deciding needs Trust AI mode – in Secure mode it is the person's own step (decideText) – on this PC and, for an Accept,
 // on the PC that holds the request: the Accept says it is an agent's (`byAgent`), and a holder in Secure mode refuses it
 // (remote/requests.ts decide). Only this company's own agents list or decide (localAgentOnly): never a linked PC's
@@ -18,7 +18,6 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import type { RemoteIncoming, RemoteOutgoing } from '../../shared/model/remote.ts';
-import { acceptScope } from '../remote/profile-phone.ts';
 import { modeOf, personName } from '../security/policy.ts';
 import { failure, json, localAgentId, type ToolContext, type ToolDef } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
@@ -159,11 +158,9 @@ export function devicesDecide(link: DeviceLink): ToolDef {
         return failure(`${why}, so I declined its request. It can ask again; I tell the person.`);
       }
       const ends = replaced(row) > 0 && args.replace !== false;
-      // a phone or PC of this PC's own account: "This company only", as the window's button of that name (acceptScope)
-      const scope = row.account && !row.via ? acceptScope(ctx.services.host.app) : {};
       try {
         // byAgent: the holder – this PC or the one the row waits on – takes it only in Trust AI mode
-        await link.remote.decide(row.id, true, { ...(row.as !== undefined ? { as: row.as } : {}), ...(ends ? { replace: true } : {}), ...scope, byAgent: true });
+        await link.remote.decide(row.id, true, { ...(row.as !== undefined ? { as: row.as } : {}), ...(ends ? { replace: true } : {}), byAgent: true });
       } catch (error) {
         if (!(error instanceof WorkforceError)) throw error;
         if (error.code === 'forbidden') return failure(error.message); // refused there, nothing accepted
@@ -173,7 +170,7 @@ export function devicesDecide(link: DeviceLink): ToolDef {
       wrongCodes.delete(row.id);
       return json({
         accepted: row.name, joinsAs: joinsAs(row), ...(ends ? { replacedOlder: replaced(row) } : {}),
-        ...(scope.alone ? { only: 'this company: Settings › Devices would also have offered Link profile, which links it into this profile\'s other companies here' } : {}),
+        ...(row.account ? { only: 'this company: the person adds their other companies on the device itself, under Companies in Settings › Devices' } : {}),
         next: `${row.via ? `${row.via.name} holds the request and hands` : 'I hand'} ${row.name} the company's key when it asks next; devices.list shows it once it has joined.`,
       });
     },

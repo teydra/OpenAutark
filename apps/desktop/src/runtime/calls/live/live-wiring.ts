@@ -1,4 +1,4 @@
-// Wires the call's live state – the hub, the Bridge into the agents' turns, the Digest of their work, the voice Stop – into
+// Wires the call's live state – the hub, the Bridge into the agents' turns, the Digest of their work – into
 // the calls (wiring.ts createCalls calls wireLive once the call rows, realtime sessions and rings exist; stopCalls calls
 // stopLive). One set per runtime; the hub hears the call log's start and end, the call's chat rows (voice-events.ts
 // tapMessages) and its voice session. The call floor grants through the pick path: the agent comes in by 'gate', is
@@ -16,9 +16,9 @@ import { CallFloor } from '../floor/floor-of.ts';
 import { quiet } from '../call-row.ts';
 import { CallLive, type CallSource } from './hub.ts';
 import { briefed } from './roster.ts';
-import { readShown, watchShown } from './shown.ts';
+import { readShown, sight, watchShown } from './shown.ts';
+import { followMicTurns } from './mic-turns.ts';
 import { followParticipants } from './speakers.ts';
-import { CallStops } from './stop.ts';
 import { briefText, voiceBrief } from './voice-context.ts';
 import { createChatOpener, type ChatOpener } from '../../decision/engine-runner.ts';
 import { tapMessages } from './voice-events.ts';
@@ -28,10 +28,11 @@ import { voiceTool } from './voice-tools.ts';
 export interface Live {
   hub: CallLive;
   bridge: Bridge;
-  stops: CallStops;
   digest: Digest;
-  /** A share was said or ended on a leg: the call's live state takes it (shown.ts). */
+  /** A share, a received video or a choice was said or ended: the call's live state takes it (shown.ts). */
   shown(callId: string): void;
+  /** Whom an agent sees in the call from now on, all of them by CallShare.device (tool call.look). */
+  see(callId: string, agentId: string, devices: readonly string[]): void;
   stop(): void;
 }
 
@@ -42,9 +43,8 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
   const hub = new CallLive({ services: () => services, log, timers });
   let made = opener;
   const chats: ChatOpener = (request) => (made ??= createChatOpener(services))(request);
-  const bridge = new Bridge({ services: () => services, hub, timers, chats, shares: (callId) => log.shares(callId) });
+  const bridge = new Bridge({ services: () => services, hub, timers, chats, shares: (callId) => hub.state(callId)?.shares ?? log.shares(callId) });
   const digest = new Digest({ services: () => services, hub, timers });
-  const stops = new CallStops({ services: () => services, hub, bridge, timers });
   const warn = (what: string) => (error: unknown) => services.log.warn(`call live: ${what} failed`, { error: String(error) });
   hub.floor = new CallFloor({
     hub, timers,
@@ -52,7 +52,6 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
     grant: (entry, agentId, about) => {
       const callId = entry.state.callId;
       hub.setRole(callId, agentId, 'in', 'gate', about || 'given the floor');
-      if (entry.state.stop) return;
       void bridge.addressed(callId, [agentId]).catch(warn('floor grant'));
       hub.mouths.granted(entry, agentId); // The device opens its own voice while its post is written
     },
@@ -61,8 +60,6 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
     utterance: (entry) => bridge.utterance(entry),
     answered: (entry) => bridge.answered(entry),
     delegated: (entry, agentId, text, mode) => { void bridge.voiceRead(entry.state.callId, agentId, text, mode).catch(warn('hand-over')); },
-    stop: (entry, by) => { void stops.stop(entry, by).catch(warn('stop')); },
-    resume: (entry, how, note) => { stops.resume(entry, how, note); },
     brief: (entry, key, as) => voiceBrief(hub, entry, key, digest, as),
     roles: (entry) => {
       const callId = entry.state.callId;
@@ -73,17 +70,19 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
         } catch (error) { services.log.warn('call voice instructions not sent', { callId, error: String(error) }); }
       }
     },
-    // The stop first: what it decided for its agents, the end's verdict leaves alone.
-    ended: (entry, handOver) => { const decided = stops.ended(entry, handOver); bridge.end(entry, handOver, decided); },
-    toolCall: (entry, name, args) => voiceTool({ hub, bridge, stops, digest }, entry, name, args),
+    ended: (entry, handOver) => bridge.end(entry, handOver),
+    toolCall: (entry, name, args) => voiceTool({ hub, bridge, digest }, entry, name, args),
   };
   const untap = tapMessages(hub, () => services);
   const unshown = watchShown(services, hub, log);
+  const eyes = sight(services, hub, log, timers);
   const unpeople = followParticipants(hub); // the voices hear who is in (the transcript's names, speakers.ts)
+  const unturns = followMicTurns(hub);
   return {
-    hub, bridge, stops, digest,
-    shown: (callId) => readShown(hub, log, callId),
-    stop: () => { untap(); unshown(); unpeople(); digest.stop(); bridge.stop(); hub.stop(); },
+    hub, bridge, digest,
+    shown: (callId) => readShown(services, hub, log, callId),
+    see: eyes.see,
+    stop: () => { untap(); unshown(); eyes.stop(); unpeople(); unturns(); digest.stop(); bridge.stop(); hub.stop(); },
   };
 }
 

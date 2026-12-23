@@ -105,16 +105,22 @@ function patternNow(recorded: Box, element: InputElement, now: ScreenNow): Box |
 }
 
 type Match = { b: Box; how: 'same' | 'followed' | 'relabelled' };
-/** A pressed element on the screen now: at its place with its label, else the nearest one with that label, else what stands at its place. */
+/** A pressed element on the screen now: at its place with its label, else the nearest one with that label, else what stands at its place, else the one of its id. */
 function elementNow(recorded: Box, element: InputElement, now: ScreenNow, dx: number, dy: number): Match | undefined {
   const tol = toleranceOf(now.w, now.h), label = labelKey(element.label);
   const byPlace = (a: { b: Box }, b: { b: Box }) => away(a.b, recorded) - away(b.b, recorded);
   const here = now.nodes.filter((node) => (!element.cls || node.cls === element.cls) && (!element.id || node.id === element.id) && near(recorded, node.b, dx, dy, tol)).sort(byPlace);
   const kept = here.find((node) => !label || labelKey(node.label) === label);
   if (kept) return { b: kept.b, how: 'same' };
-  const followed = !label ? undefined : now.nodes.filter((node) => node.clickable && labelKey(node.label) === label && (!element.cls || node.cls === element.cls)).sort(byPlace)[0];
+  const named = !label ? [] : now.nodes.filter((node) => node.clickable && labelKey(node.label) === label).sort(byPlace);
+  // A digit is the same key on every keypad, whatever its app builds it from (the lock screen's, then a prompt's keyboard).
+  const followed = named.find((node) => !element.cls || node.cls === element.cls) ?? (/^\d$/.test(label) ? named[0] : undefined);
   if (followed) return { b: followed.b, how: 'followed' };
-  return here[0] ? { b: here[0].b, how: 'relabelled' } : undefined;
+  if (here[0]) return { b: here[0].b, how: 'relabelled' };
+  // The Enter of another keypad is built from other classes and lies on another row (Android 17.0's prompt after its lock screen);
+  // at its recorded place there is a digit. A digit's id says nothing where keys shuffle.
+  const byId = !element.id || /^\d$/.test(label) ? [] : now.nodes.filter((node) => node.clickable && node.id === element.id);
+  return byId.length === 1 ? { b: byId[0].b, how: 'followed' } : undefined;
 }
 
 const across = (n: number, from0: number, from1: number, to0: number, to1: number) => to0 + (n - from0) * ((to1 - to0) / Math.max(1e-6, from1 - from0));

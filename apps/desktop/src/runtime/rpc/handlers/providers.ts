@@ -36,7 +36,7 @@ import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type Account, t
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
 import { inTrustMode, isPersonScope } from '../../security/rpc-guard.ts';
-import { asCaller, callingAgent } from './provider-caller.ts';
+import { asCaller, callingAgent, offersFor, offersOnly, registerPlanPcs } from './provider-caller.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { awayAsk, openOnPc, registerSignIns } from './sign-ins.ts';
 import { nextTurnRoute } from '../../agents/route-ask.ts';
@@ -152,9 +152,14 @@ function tooSmall(ctx: HandlerContext, agentId: string, messageId: string): bool
   return Boolean(message && message.authorId === agentId && message.state === 'failed' && message.meta.modelContextRejected);
 }
 
-/** The person's own click – in Trust AI mode also whatever has the owner token: an agent (order 14.12.2026), a `wf --data` that names none (CEO 20.12.2026: "just do it"). */
+/**
+ * The person's own click – in Trust AI mode also whatever has the owner token: an agent (order 14.12.2026), a `wf --data` that names none
+ * (CEO 20.12.2026: "just do it"). Never a guest (an agent of a linked PC or of another company), as in security/rpc-guard.ts.
+ */
 function personOnly(ctx: HandlerContext, what: string): void {
-  if (isPersonScope(ctx.scope) || (ctx.scope.kind === 'owner' && inTrustMode(ctx))) return;
+  const guest = ctx.scope.kind === 'owner' && ctx.scope.guest === true;
+  if (isPersonScope(ctx.scope) || (ctx.scope.kind === 'owner' && !guest && inTrustMode(ctx))) return;
+  if (guest) throw new WorkforceError('forbidden', `${what} is the person's own click; an agent of another PC or company cannot do it for them here.`);
   throw new WorkforceError('forbidden', `${what} is the person's own click${ctx.scope.kind === 'owner' ? ' – in Secure mode an agent or a script cannot do it for them' : ', in Autark\'s window or on their phone'}.`);
 }
 
@@ -175,7 +180,7 @@ export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- accounts
   table.add('accounts.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.accounts.list());
   table.add('accounts.running', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.dispatcher.accountsInUse?.() ?? {});
-  table.add('accounts.detect', { agent: 'open', secure: true, params: { type: 'object', properties: { force: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.accounts.detect(optBool(input(params), 'force') ?? false));
+  table.add('accounts.detect', { agent: 'open', secure: true, params: { type: 'object', properties: { force: { type: ['boolean', 'null'] } } } }, async (params, ctx) => offersFor(ctx, await ctx.services.accounts.detect(optBool(input(params), 'force') ?? false)));
   table.add('accounts.add', { agent: 'accounts', secure: true, params: {
     type: 'object',
     description: 'apiKey: typed, or a handle secret://<id> of the catalog (the account then only names that entry); PR5: envVar = key variable name, detected = "Add again"; B-051: signInUrl = the page the CLI\'s sign-in printed (when it did within a few seco…',
@@ -199,7 +204,7 @@ export function register(table: HandlerTable): void {
     // PR5: `envVar` names a key variable of the one table (its value never travels), `detected` = "Add again".
     const envVar = optOneOf(o, 'envVar', ENV_KEY_NAMES);
     const detected = optBool(o, 'detected');
-    if (detected) personOnly(ctx, 'Adding a found sign-in again');
+    if (detected) { personOnly(ctx, 'Adding a found sign-in again'); offersOnly(ctx); }
     const apiKey = optText(o, 'apiKey', { max: 4096 });
     const ownKey = isPersonScope(ctx.scope) && Boolean(apiKey || envVar);
     return ctx.services.accounts.add({
@@ -259,8 +264,11 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     personOnly(ctx, 'Using a found sign-in');
-    const o = input(params);
-    return ctx.services.accounts.useFound?.(text(o, 'key', { max: 300 })) ?? notFound('Found sign-ins');
+    offersOnly(ctx);
+    const key = text(input(params), 'key', { max: 300 });
+    // Another PC makes that plan by the person's word, which its answer to this one rests on: no agent gives it in any mode
+    if (key.startsWith('device:') && !isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', 'Only the person uses a plan of their other PC, in Autark\'s window or on their phone.');
+    return ctx.services.accounts.useFound?.(key) ?? notFound('Found sign-ins');
   });
   table.add('accounts.declineFound', { agent: 'accounts', secure: true, params: {
     type: 'object',
@@ -269,10 +277,12 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, async (params, ctx) => {
     personOnly(ctx, 'Declining a found sign-in');
+    offersOnly(ctx);
     const o = input(params);
     await (ctx.services.accounts.declineFound?.(text(o, 'key', { max: 300 })) ?? notFound('Found sign-ins'));
     return { ok: true as const };
   });
+  registerPlanPcs(table); // accounts.planPc (provider-caller.ts)
   registerSignIns(table); // accounts.login, loginCode, loginReturn, pendingLogin (sign-ins.ts)
   table.add('accounts.logout', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, async (params, ctx) => {
     await ctx.services.accounts.logout(id(input(params)));
@@ -284,6 +294,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('accounts.install', { agent: 'accounts', secure: true, params: { type: 'object', properties: { provider: { type: 'string', enum: [...INSTALLABLE_CLIS, null] } } } }, async (params, ctx) => {
     const provider = oneOf(input(params), 'provider', INSTALLABLE_CLIS);
+    if (ctx.services.host.noScreen) personOnly(ctx, 'Fetching a program of about 160 MB on this phone'); // task 2.1.101: their data plan
     await ctx.services.accounts.install(provider);
     return { ok: true };
   });

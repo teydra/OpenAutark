@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
@@ -17,6 +17,7 @@ import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import { QUIET_END_MS, Recordings, ROOM_MIN } from '../../../src/runtime/calls/recording.ts';
 import { headWithDuration } from '../../../src/runtime/calls/recording-duration.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
+import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { Blobs } from '../../../src/runtime/files/store.ts';
 import { withMediaHook } from '../../../src/runtime/media/hook.ts';
 import { matroskaFacts } from '../../../src/runtime/media/probe-container.ts';
@@ -153,7 +154,7 @@ test('a stopped recording comes into the chat once: sound with its length, trans
 }));
 
 /** A line the live voice heard in the call, with the speaker it named (Owner 20.12.2026, meta.call.speaker). */
-const heardLine = (h: Setup, callId: string, text: string, speaker: string) => h.chats.send({ conversationId: h.chat.id, body: text, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], meta: { call: { id: callId, participant: 'device:pc', name: 'Anna', speaker } } as never });
+const heardLine = (h: Setup, callId: string, text: string, speaker: string, said?: { from: number; to: number }) => h.chats.send({ conversationId: h.chat.id, body: text, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], meta: { call: { id: callId, participant: 'device:pc', name: 'Anna', speaker, ...(said ? { said } : {}) } } as never });
 
 test('2.1.114: a model that hears writes each turn\'s words again; the better ones are in the transcript, what it missed stays plain', () => within(async (h) => {
   const plain = ['wir senden es nach Verona morgen früh', 'ja genau', 'das macht der Thomas bei Teidra'];
@@ -199,6 +200,27 @@ test('one microphone, several voices: each turn takes the name the live voice ga
   await h.recordings.settled();
   const transcript = h.read(h.posted()[0]!, /transcript\.md$/).toString('utf8');
   assert.match(transcript, /\[00:00:02\] Klaus: words 1\n\n\[00:01:02\] Anna: words 2\n\n\[00:02:02\] Anna: words 3\n/);
+}));
+
+test('2.1.114: a line written long after it was said names the turn that holds its words, also one written after the end', () => within(async (h) => {
+  const plain = ['wir fangen mit dem Angebot an', 'die Zahlen sind schon geprüft', 'dann fehlt nur noch die Bank', 'das hat niemand aufgeschrieben'];
+  h.state.hear = () => plain[h.heard.length - 1]!;
+  const callId = h.log.start(h.chat.id, PC);
+  const { id } = await h.recordings.start(h.chat.id, callId, PC);
+  const from = h.clock.now();
+  await h.recordings.audio(id, 'pc', webm());
+  for (const [i] of plain.entries()) { h.clock.advance(5_000); await h.recordings.speech(id, 'pc', part(i + 1, 'Anna', 1_000 + i * 5_000)); }
+  h.clock.advance(20_000);
+  heardLine(h, callId, 'Wir fangen mit dem Angebot an.', 'Klaus', { from: from + 1_400, to: from + 5_400 });
+  const second = heardLine(h, callId, 'Die Zahlen sind schon geprüft.', 'Speaker 2', { from: from + 6_400, to: from + 10_400 });
+  h.chats.setCallSpeaker(second.id, 'Katja'); // its name came up later; its time stays
+  const stopped = h.recordings.stop(id, 'pc');
+  h.clock.advance(2_000);
+  heardLine(h, callId, 'Dann fehlt nur noch die Bank.', 'Klaus', { from: from + 11_400, to: from + 15_400 });
+  await stopped;
+  await h.recordings.settled();
+  const transcript = h.read(h.posted()[0]!, /transcript\.md$/).toString('utf8');
+  assert.match(transcript, /\] Klaus: wir fangen .*\n\n.*\] Katja: die Zahlen .*\n\n.*\] Klaus: dann fehlt .*\n\n.*\] Anna: das hat niemand/);
 }));
 
 test('turns of several connections keep their own names; a label does not move a turn to another person', () => within(async (h) => {
@@ -369,7 +391,186 @@ test('a stop of the app between message and summary posts no second message; the
   assert.match(h.posted()[0]!.body, /Written later\.$/);
 }));
 
-test('a recording that does not come into its chat is tried five times, then its folder stays with the sound', () => within(async (h) => {
+test('a step that fails once is tried again a minute later, in the same run: one message, its summary, and nothing left', () => within(async (h) => {
+  const send = h.chats.send.bind(h.chats), putPath = h.s.files.putPath.bind(h.s.files), edit = h.chats.edit.bind(h.chats);
+  const breaks: Record<string, (id: string) => void> = { // before the message, at the message, and after it
+    sound: () => { h.s.files.putPath = (async () => { h.s.files.putPath = putPath; throw new Error('EBUSY'); }) as typeof putPath; },
+    message: (id) => { h.chats.send = ((input: Parameters<typeof send>[0]) => { if (input.clientId !== id) return send(input); h.chats.send = send; throw new Error('busy'); }) as typeof h.chats.send; },
+    summary: () => { h.chats.edit = (() => { h.chats.edit = edit; throw new Error('busy'); }) as typeof h.chats.edit; },
+  };
+  for (const [step, fail] of Object.entries(breaks)) {
+    const { id } = await recorded(h);
+    const before = h.timers.waited.length, asked = h.asked.length;
+    fail(id);
+    await h.recordings.stop(id, 'pc');
+    await h.recordings.settled();
+    const mine = h.posted().filter((message) => (message.meta.recording as { id: string }).id === id);
+    assert.equal(mine.length, 1, step);
+    assert.match(mine[0]!.body, /Anna sends the offer by Friday\.$/, step);
+    assert.equal(mine[0]!.attachments.length, 2, step);
+    assert.deepEqual(h.timers.waited.slice(before), [60_000], step);
+    assert.equal(h.asked.length - asked, 1, step);
+    assert.deepEqual(h.left(), [], step);
+  }
+}));
+
+test('a recording that is in its chat is not posted a second time, not even when the person deletes the message before the second try', () => within(async (h) => {
+  const send = h.chats.send.bind(h.chats), edit = h.chats.edit.bind(h.chats), set = h.timers.set.bind(h.timers);
+  const waits: string[] = [];
+  h.timers.set = (fn, ms) => set(ms === 60_000 ? () => { for (const message of h.posted()) h.chats.removeMessage(message.id, HUMAN_ID); waits.push('deleted'); fn(); } : fn, ms);
+
+  const { id } = await recorded(h); // the sending fails when the message is already there: it goes on at once, without a second try
+  h.chats.send = ((input: Parameters<typeof send>[0]) => { if (input.clientId !== id) return send(input); h.chats.send = send; send(input); throw new Error('busy'); }) as typeof h.chats.send;
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  assert.deepEqual(waits, []);
+  assert.equal(h.posted().length, 1);
+  assert.match(h.posted()[0]!.body, /Anna sends the offer by Friday\.$/);
+
+  const { id: later } = await recorded(h); // the summary cannot be put in, and the message is deleted while it waits
+  h.chats.edit = (() => { h.chats.edit = edit; throw new Error('busy'); }) as typeof h.chats.edit;
+  await h.recordings.stop(later, 'pc');
+  await h.recordings.settled();
+  assert.deepEqual(waits, ['deleted']);
+  assert.equal(h.posted().length, 0);
+  assert.equal(h.asked.length, 2, 'one summary for each');
+  assert.deepEqual(h.left(), []);
+}));
+
+/** Recording `id` as a crash right after the sending leaves it: its message is in the chat, and the log does not know that. */
+async function crashedAfterSending(h: Setup, id: string) {
+  const summary = h.state.summary, asked = h.asked.length;
+  let go = (): void => undefined;
+  h.state.summary = () => new Promise<string>((resolve) => { go = () => resolve('too late'); });
+  await h.recordings.stop(id, 'pc');
+  while (h.asked.length === asked) await new Promise((resolve) => { setImmediate(resolve); });
+  h.recordings.close();
+  go();
+  await h.recordings.settled();
+  h.state.summary = summary;
+  const log = path.join(h.folder, id, 'log.jsonl'), lines = readFileSync(log, 'utf8').split('\n');
+  assert.ok(lines.some((line) => line.startsWith('{"posted"')));
+  writeFileSync(log, lines.filter((line) => !/^{"(posted|kept)"/.test(line)).join('\n'));
+  h.recordings = h.make();
+}
+
+test('a message sent right before a crash is known at the next start, and one that was deleted since does not come back', () => within(async (h) => {
+  const { id } = await recorded(h);
+  await crashedAfterSending(h, id);
+  h.chats.removeMessage(h.posted()[0]!.id, HUMAN_ID); // while the app is away, on another device
+  const asked = h.asked.length;
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  assert.equal(h.posted().length, 0);
+  assert.equal(h.asked.length, asked, 'no summary for a message that is gone');
+  assert.deepEqual(h.left(), []);
+
+  const off = new Feed(h.db, () => h.clock.now()).watch();
+  const { id: synced } = await recorded(h); // its deletion came from another device, the mark in its place has not come yet
+  await crashedAfterSending(h, synced);
+  h.chats.removeMessage(h.posted()[0]!.id, HUMAN_ID);
+  h.db.run("DELETE FROM messages WHERE json_extract(meta, '$.status.details.tombstone') IS NOT NULL");
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  off();
+  assert.equal(h.posted().length, 0);
+  assert.deepEqual(h.left(), []);
+
+  const { id: later } = await recorded(h); // still there: nothing is made for it again, so nothing can fail and wait
+  await crashedAfterSending(h, later);
+  const putPath = h.s.files.putPath.bind(h.s.files), before = h.timers.waited.length;
+  h.s.files.putPath = (async () => { h.s.files.putPath = putPath; throw new Error('EBUSY'); }) as typeof putPath;
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  assert.deepEqual(h.timers.waited.slice(before), []);
+  assert.equal(h.posted().length, 1);
+  assert.match(h.posted()[0]!.body, /Anna sends the offer by Friday\.$/);
+  assert.deepEqual(h.left(), []);
+}));
+
+test('the app that stops while the message is made posts nothing and asks no model any more; the next start does both once', () => within(async (h) => {
+  const { id } = await recorded(h);
+  const putPath = h.s.files.putPath.bind(h.s.files);
+  h.s.files.putPath = (async (...given: Parameters<typeof putPath>) => { h.s.files.putPath = putPath; h.recordings.close(); return putPath(...given); }) as typeof putPath;
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  assert.equal(h.posted().length, 0);
+  assert.equal(h.asked.length, 0);
+  assert.deepEqual(h.left(), [id]);
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  assert.equal(h.posted().length, 1);
+  assert.equal(h.asked.length, 1);
+  assert.deepEqual(h.left(), []);
+}));
+
+/** The message of recording `id` cannot be sent once, and the second try waits until h.timers.fire(): `waits` resolves when it does, `held` says whether it still does. */
+function failsAndWaits(h: Setup, id: string) {
+  const send = h.chats.send.bind(h.chats), set = h.timers.set.bind(h.timers);
+  let handle: unknown;
+  h.chats.send = ((input: Parameters<typeof send>[0]) => { if (input.clientId !== id) return send(input); h.chats.send = send; throw new Error('busy'); }) as typeof h.chats.send;
+  const waits = new Promise<void>((go) => { h.timers.set = (fn, ms) => { if (ms !== 60_000) return set(fn, ms); go(); return (handle = set(fn, QUIET_END_MS)); }; });
+  return { waits, held: () => h.timers.held.some((timer) => timer.id === handle) };
+}
+
+test('the app that stops while the second try waits leaves the recording to the next start, and the try is not counted', () => within(async (h) => {
+  const { id } = await recorded(h);
+  const second = failsAndWaits(h, id);
+  await h.recordings.stop(id, 'pc');
+  await second.waits;
+  h.recordings.close();
+  await h.recordings.settled();
+  assert.equal(h.posted().length, 0);
+  assert.doesNotMatch(readFileSync(path.join(h.folder, id, 'log.jsonl'), 'utf8'), /"failed"/);
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  assert.equal(h.posted().length, 1);
+  assert.deepEqual(h.left(), []);
+}));
+
+test('another recording that ends does not use up the wait before a second try', () => within(async (h) => {
+  const { callId, id } = await recorded(h);
+  const second = failsAndWaits(h, id);
+  await h.recordings.stop(id, 'pc');
+  await second.waits;
+  const other = await h.recordings.start(h.chat.id, callId, PC);
+  await h.recordings.audio(other.id, 'pc', webm());
+  await h.recordings.stop(other.id, 'pc');
+  assert.ok(second.held());
+  h.timers.fire();
+  await h.recordings.settled();
+  assert.deepEqual(h.posted().map((message) => (message.meta.recording as { id: string }).id).sort(), [id, other.id].sort());
+  assert.deepEqual(h.left(), []);
+}));
+
+test('a recording whose log cannot be read at the start stays on the disk, and a later start brings it in', () => within(async (h) => {
+  const { id } = await recorded(h);
+  h.recordings.close();
+  await h.recordings.settled();
+  const log = path.join(h.folder, id, 'log.jsonl'), lines = readFileSync(log);
+  rmSync(log);
+  mkdirSync(log); // reading it now fails, and not because it is missing
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 0);
+  assert.deepEqual(h.left(), [id]);
+  h.recordings.close();
+  rmSync(log, { recursive: true });
+  writeFileSync(log, Buffer.concat([Buffer.from('x'), lines])); // damaged: nobody knows any more which call it was, but its sound is there
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 0);
+  assert.ok(existsSync(path.join(h.folder, id, 'sound.webm')));
+  h.recordings.close();
+  writeFileSync(log, lines);
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  assert.equal(h.posted().length, 1);
+  assert.deepEqual(h.left(), []);
+}));
+
+test('a recording that does not come into its chat is tried twice in each of five runs, then its folder stays with the sound', () => within(async (h) => {
   const { id } = await recorded(h);
   const send = h.chats.send.bind(h.chats);
   let tries = 0;
@@ -379,7 +580,7 @@ test('a recording that does not come into its chat is tried five times, then its
   await h.recordings.stop(id, 'pc');
   await h.recordings.settled();
   for (let start = 0; start < 7; start++) await nextStart();
-  assert.equal(tries, 5);
+  assert.equal(tries, 10);
   assert.equal(await nextStart(), 0);
   assert.deepEqual(h.left(), [id]);
   assert.ok(existsSync(path.join(h.folder, id, 'sound.webm')), 'the sound is never thrown away');

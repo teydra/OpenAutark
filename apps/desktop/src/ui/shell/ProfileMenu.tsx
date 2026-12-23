@@ -34,7 +34,7 @@ import { bridge, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { choose } from '../lib/dialog.tsx';
-import { phonePcMayGo, usePhonePc } from '../lib/phone-pc.ts';
+import { phonePcMayGo, phonePcOwns, usePhonePc } from '../lib/phone-pc.ts';
 import { act } from '../settings/controls.tsx';
 import { OwnProfilePanel } from '../settings/ProfilePage.tsx';
 import { companyLine, companyMenu, deleteQuestion, phoneDeleteQuestion, plural } from '../settings/company-actions.ts';
@@ -101,9 +101,9 @@ async function exportCompany(entry: CompanyEntry): Promise<void> {
   }
 }
 
-/** Delete…: one question (deleteQuestion) – only here (companies.remove) or on all my devices (companies.leave). */
+/** Delete…: one question (deleteQuestion) – from this device (companies.remove), or the person leaves it everywhere (companies.leave). */
 async function deleteCompany(entry: CompanyEntry): Promise<void> {
-  const where = await choose({ ...deleteQuestion(entry, companies.value.length < 2), value: 'here', confirmLabel: 'Delete', danger: true });
+  const where = await choose({ ...deleteQuestion(entry, companies.value.filter((other) => other.id !== entry.id)), value: 'here', confirmLabel: 'Delete', danger: true });
   if (where === 'all') {
     if (!await act(() => rpc.call('companies.leave', { id: entry.id }), 'Could not delete the company')) return;
     pushToast({ title: `${entry.label} is being removed`, body: 'From your other devices too – one that is off now when it next connects.' });
@@ -114,9 +114,10 @@ async function deleteCompany(entry: CompanyEntry): Promise<void> {
   loadCompanies();
 }
 
-/** The phone list's Delete…: the same question; the app does it – its Forget here, or the leave, which it keeps until a PC of the company has it (phone.leave). */
+/** The phone list's Delete…: the same question; the app does it – this phone's goodbye, or the leave, which it keeps until a PC of the company has it (phone.leave). */
 async function deletePhoneCompany(company: PhoneCompany): Promise<void> {
-  const where = await choose({ ...phoneDeleteQuestion(companyMenuName(company.name), phonePcMayGo(company.current)), value: 'here', confirmLabel: 'Delete', danger: true });
+  if (phonePcOwns(company.id)) { sendNative({ t: 'leave', id: company.id, all: false }); return; } // it lives on this phone: "your PCs keep it" would be wrong, the app asks
+  const where = await choose({ ...phoneDeleteQuestion(companyMenuName(company.name), company.person, { pc: phonePcMayGo(company.current), again: nativeCan('offers') }), value: 'here', confirmLabel: 'Delete', danger: true });
   if (where) sendNative({ t: 'leave', id: company.id, all: where === 'all' });
 }
 

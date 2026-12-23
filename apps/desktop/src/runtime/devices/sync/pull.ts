@@ -22,6 +22,7 @@ import { DevicesRepo } from '../repo.ts';
 import type { Self } from './access.ts';
 import { applyLines, hashState } from './apply.ts';
 import { errorText, unref } from '../basics.ts';
+import { dropDeletedChats } from './deleted-chats.ts';
 import { Feed, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
 import { FeedNotices } from './notices.ts';
@@ -72,8 +73,8 @@ export class DeviceSync {
   /** The kind order: what a thing names is applied before it. */
   readonly order: Map<string, number>;
   readonly pageSize: number;
-  /** Lists exchanged on this link. */
-  private readonly greeted = new Set<string>();
+  /** Lists exchanged on this link; one taken out (apply.ts) exchanges them again before its next pull. */
+  readonly greeted = new Set<string>();
   /** What each linked PC and this one last agreed on (agrees). */
   private readonly agreements = new Map<string, string>();
   private readonly waiting = new Map<string, Array<() => void>>();
@@ -158,6 +159,7 @@ export class DeviceSync {
   attach(): () => void {
     this.stopped = false;
     const offs = [this.feed.watch(), this.notices.attach()];
+    dropDeletedChats(this.s, this.feed);
     const kv = new KvRepo(this.s.db);
     offs.push(this.s.bus.on('agent.upserted', (agent) => {
       // A device that became one of an agent's homes gets its home project and sign-ins, although they are older than its position.
@@ -170,8 +172,7 @@ export class DeviceSync {
     const changed: Changed = (kind, key, gone, quiet) => { void this.touch(kind, key, gone, quiet); };
     const known = new Set(this.feed.names());
     for (const kind of this.kinds.values()) {
-      // Table rows are noted by their triggers, so the event only says "tell the others". Not for a row that can be kept on
-      const table = TABLE.has(kind.name);
+      const table = TABLE.has(kind.name); // its rows are noted by their triggers, so the event only says "tell the others"
       for (const [event, gone, field = 'id'] of kind.events ?? []) {
         offs.push(this.s.bus.on(event, (data: unknown) => {
           if (table) { this.poke(); return; }

@@ -72,6 +72,7 @@ public final class PageLink {
     #endif
     private var served = [String: (JSONObject, Reply) -> Void]()
     private var lives = [(String, JSONObject) -> Void]()
+    private var tolds = [(JSONObject) -> Void]()
     private var linkedListeners = [() -> Void]()
     private var unlinkedListeners = [() -> Void]()
     private var pageTopics = Set<String>()
@@ -161,6 +162,9 @@ public final class PageLink {
     /// `live` hears every live frame from now on (event, data).
     public func onLive(_ live: @escaping (String, JSONObject) -> Void) { lock.lock(); lives.append(live); lock.unlock() }
 
+    /// `told` hears the device's {t} frames that are the app's own (CompanyOffers); the page never sees them.
+    public func onTold(_ told: @escaping (JSONObject) -> Void) { lock.lock(); tolds.append(told); lock.unlock() }
+
     /// `listener` runs whenever the page's frames move to another device or come back after none (the app attaches again).
     public func onLinked(_ listener: @escaping () -> Void) { lock.lock(); linkedListeners.append(listener); lock.unlock() }
 
@@ -193,6 +197,11 @@ public final class PageLink {
             return
         }
         if message["t"] as? String == "beat" { deliver(message); return }
+        if id == nil, method == nil, message["t"] is String { // the device's word on the companies this phone's person has elsewhere
+            lock.lock(); let ears = tolds; lock.unlock()
+            for told in ears { told(message) }
+            return
+        }
         if let n = id, let method = method {
             var tag: String?
             #if AUTARK_SIM_E2E && (targetEnvironment(simulator) || os(Linux))
@@ -317,6 +326,9 @@ public final class PageLink {
         lock.lock(); let now = page; lock.unlock()
         now?.frame(frame)
     }
+
+    /// One frame to the page's device that wants no answer (this phone's device mark).
+    public func tell(_ frame: JSONObject) { send(channels(), frame) }
 
     private func send(_ channel: PeerChannel?, _ frame: JSONObject, listsTrace: String? = nil) {
         guard let channel = channel else {

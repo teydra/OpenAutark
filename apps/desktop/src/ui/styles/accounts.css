@@ -73,6 +73,9 @@
   /* a phone (Mika 17.11.2026): the On/Off switch stays up beside the name – an empty slot gives its width back, the control no longer drops under the text */
   .set-row.account-row:not(.stack) > .set-row-control { flex: 0 0 auto; margin-left: auto; }
   .set-row.account-row .account-slot:empty { display: none; }
+  /* a plan on offer: where it comes from stands under its name, never pushed to the right */
+  .found-row .set-row-hint { flex: 1 0 100%; margin-left: 0; }
+  .found-row.has-mark .set-row-hint { box-sizing: border-box; padding-left: 32px; }
 }
 
 /* ---------------------------------------------------------------- the nine tiles and the inline forms */
@@ -118,3 +121,34 @@
 .device-row .set-row-label > .set-input { height: 28px; }
 /* identity-sync P4: the device's number before its name – the one the legend, the AI and its tools say */
 .device-n { display: inline-block; min-width: 1.6em; padding: 0 5px; border-radius: 6px; background: var(--hover); color: var(--secondary); font-size: 0.85em; font-variant-numeric: tabular-nums; text-align: center; }
+/* 2.1.163: each person with their devices below. Icon and name start one line, state and facts stand under the name; "This phone"
+   is the one filled mark, so the device in the hand is found first. */
+.device-person + .device-person { margin-top: 20px; }
+.device-person-head { display: flex; align-items: center; gap: 10px; padding: 14px 0 10px; border-bottom: 1px solid var(--line); }
+.device-person-head h4 { min-width: 0; margin: 0; color: var(--text); font-size: calc(15px * var(--ui-text, 1)); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.device-you { flex: none; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
+/* a long name goes on under itself, not under the icon */
+.device-person .set-row-label { flex-wrap: nowrap; align-items: flex-start; }
+.device-person .set-row-label > .device-n { flex: none; }
+.device-person .set-row-label > .device-icon { flex: none; color: var(--secondary); }
+.device-person .device-name { min-width: 0; overflow-wrap: anywhere; }
+.device-person .set-row-hint { padding-left: 28px; }
+.device-here { flex: none; padding: 1px 8px; border-radius: 999px; background: var(--text); color: var(--surface); font-size: calc(11px * var(--ui-text, 1)); font-weight: 600; line-height: 1.6; white-space: nowrap; }
+.device-state { display: flex; align-items: baseline; gap: 7px; color: var(--secondary); }
+.device-state > .dot { position: relative; top: -1px; }
+.device-facts { display: block; }
+.device-person .device-row.under { padding-left: 28px; }
+/* the "…" stays beside its row on a phone too, where other controls drop below; a question's buttons still do */
+.device-person .device-row:has(> .set-row-control > .device-more) { flex-wrap: nowrap; }
+.device-person .device-row > .set-row-control:has(> .device-more) { flex: none; }
+/* "Companies" below, folded: the whole head is the switch */
+.companies-head { margin: 0 0 4px; }
+.companies-head > button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; border-radius: 8px; color: var(--text); font-size: calc(15px * var(--ui-text, 1)); font-weight: 600; text-align: start; }
+.companies-head > button > svg { flex: none; color: var(--secondary); }
+.companies-head > button:hover > svg { color: var(--text); }
+.companies-left { margin-inline-start: auto; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); font-weight: 400; }
+.company-offer .set-row-label { flex-wrap: nowrap; align-items: center; gap: 8px; }
+.company-offer .set-row-hint { padding-left: 36px; }
+.company-offer-name { min-width: 0; overflow-wrap: anywhere; }
+@container (max-width: 460px) { .company-offer .set-row-control { padding-left: 36px; } } /* under its text, not under the icon */
+.companies-none { margin: 0; padding: 12px 0; color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); }

@@ -11,17 +11,18 @@
 // and the summary added when it is written (recording-summary.ts). Everything that reads it – people, agents, a later delete – follows that chat's
 // rights; the transcript is also what an agent gets when it opens the sound. Both also get the media tags and a copy in the
 // workspace's media folder (recording-media.ts, owner 20.12.2026), a step of its own in the log: a crash right after the
-// message still gets them. Then the folder goes. What a stop or a crash left here is finished at the next start (finishLeftOver).
-// Owns: that folder, the order of these steps and the message. Never: the microphone, the sign's rules, who may read a chat.
+// message still gets them. Then the folder goes. A step that fails is tried once more a minute later; what that, a stop or a
+// crash left here is finished at the next start (finishLeftOver).
+// Owns: that folder, the order of these steps and the message. Never: the log's lines (recording-log.ts), the microphone, the sign's rules, who may read a chat.
 
-import { appendFile, copyFile, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { appendFile, copyFile, mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, newId } from '../../shared/ids.ts';
 import { isOutsideLeg, type CallDevice } from '../../shared/model/call.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
-import { speakerAt } from '../../shared/voice/speaker.ts';
 import { pcm16Wav } from '../../shared/voice/wav.ts';
+import { messageIdFor } from '../chat/message-repo.ts';
 import { queueReclaim } from '../chat/reclaim.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { ChatOpener } from '../decision/engine-runner.ts';
@@ -33,7 +34,9 @@ import { awaitRetakes, retakeOf } from '../voice/retake.ts';
 import type { CallLog } from './call-log.ts';
 import { unseen } from './call-row.ts';
 import { writeWithDuration } from './recording-duration.ts';
+import { append, blank, load, SOUND, type Line, type Recording, type Start, type Turn } from './recording-log.ts';
 import { keepRecording } from './recording-media.ts';
+import { saidIn } from './recording-said.ts';
 import { PENDING, summarise, type Said } from './recording-summary.ts';
 import { BROKE_OFF, clock, day, ended, lasted, mustShow, naming, plain, transcriptHead, two, whose, type Why } from './recording-text.ts';
 import { flat } from './voice-text.ts';
@@ -50,46 +53,13 @@ const SIGN_LOOK_MS = 100;
 const DEAF_AFTER = 3;
 /** A turn of fewer words is not heard once more (better). */
 const BETTER_WORDS = 4;
-/** A recording that could not be brought into its chat so many times is left where it is, sound and all. */
+/** What kept a recording out of its chat, such as a file in use, may be gone after this long: then it is tried once more. */
+const AGAIN_MS = 60_000;
+/** A recording that could not be brought into its chat in so many runs of the app is left where it is, sound and all. */
 const FINISH_TRIES = 5;
-const LOG = 'log.jsonl';
-const SOUND = 'sound.webm';
 const RATE = 16_000;
-/** A turn and the live voice's labelled line of the same words: the line is written when the turn ends, a long turn later. */
-const LABEL_NEAR_MS = 20_000;
-
-interface Start { id: string; conversationId: string; callId: string; device: CallDevice; startedAt: number; title: string; wish?: string }
-interface Turn { turn: number; name: string; at: number; done?: true; text?: string; lost?: true }
-/** One line of the log; together they are the recording as far as it is known. */
-type Line = { start: Start } | { turn: number; name: string; at: number } | { done: number } | { heard: number; text?: string } | { end: Why; at: number; who?: string } | { posted: string } | { kept: true } | { failed: true };
-interface Recording {
-  start: Start; dir: string; turns: Map<number, Turn>; end?: { why: Why; at: number; who?: string }; posted?: string;
-  /** Its media tags and the media folder's copy were tried (keep); one that failed is in the log, and the message has it all. */
-  kept?: true;
-  /** How often it could not be finished. */
-  failed: number;
-  /** Bytes of sound, and when the last of it came. */
-  bytes: number; lastAt: number;
-  writes: Promise<void>; hearing: Promise<void>; idle?: unknown; lostInARow: number;
-  /** The turns a model that hears is hearing once more just now, and how many in a row it could not (better). */
-  again: Set<Promise<void>>; missedInARow: number;
-}
 
 export interface RecordingPart { turn: number; name: string; at: number; data: Uint8Array; done: boolean }
-
-/** What a line of the log adds. */
-function take(rec: Recording, line: Line): void {
-  if ('start' in line) rec.start = line.start;
-  else if ('turn' in line) rec.turns.set(line.turn, { turn: line.turn, name: line.name, at: line.at });
-  else if ('done' in line) { const turn = rec.turns.get(line.done); if (turn) turn.done = true; } else if ('heard' in line) {
-    const turn = rec.turns.get(line.heard);
-    if (turn && line.text !== undefined) turn.text = line.text;
-    else if (turn) turn.lost = true;
-  } else if ('end' in line) rec.end = { why: line.end, at: line.at, ...(line.who ? { who: line.who } : {}) };
-  else if ('failed' in line) rec.failed++;
-  else if ('kept' in line) rec.kept = true;
-  else rec.posted = line.posted;
-}
 
 export interface RecordingsOptions {
   services: () => RuntimeServices;
@@ -104,6 +74,8 @@ export class Recordings {
   private readonly options: RecordingsOptions;
   private readonly all = new Map<string, Recording>();
   private readonly waits = new Map<unknown, () => void>();
+  /** The waits before a second try (complete): only the stop of the runtime ends them early. */
+  private readonly pauses = new Map<unknown, () => void>();
   /** Recordings on their way from the end to the chat. */
   private readonly ending = new Set<Promise<void>>();
   private stopped = false;
@@ -129,8 +101,8 @@ export class Recordings {
       log.tellRecording(conversationId, callId, device, { id, startedAt: this.s.clock.now() });
       await this.shown(conversationId, callId, id);
       const start: Start = { id, conversationId, callId, device, startedAt: this.s.clock.now(), title: plain(this.s.chats.get(conversationId)?.title ?? '') || 'Meeting', ...(wish?.trim() ? { wish: wish.trim() } : {}) };
-      const rec = this.blank(start, dir);
-      await this.append(rec, { start });
+      const rec = blank(start, dir);
+      await append(rec, { start });
       this.all.set(id, rec);
       this.watch(rec);
     } catch (error) {
@@ -158,10 +130,10 @@ export class Recordings {
     return this.write(rec, async () => {
       const known = rec.turns.get(part.turn);
       if (known?.done) return;
-      if (!known) await this.append(rec, { turn: part.turn, name: plain(part.name) || 'Someone', at: Math.max(0, part.at) });
+      if (!known) await append(rec, { turn: part.turn, name: plain(part.name) || 'Someone', at: Math.max(0, part.at) });
       if (part.data.byteLength) await appendFile(this.turnFile(rec, part.turn), part.data);
       if (!part.done) return;
-      await this.append(rec, { done: part.turn });
+      await append(rec, { done: part.turn });
       this.hearSoon(rec, part.turn);
     });
   }
@@ -180,7 +152,11 @@ export class Recordings {
     let found = 0;
     for (const name of names) {
       if (this.all.has(name)) continue;
-      const rec = await this.load(path.join(this.root, name));
+      let rec: Recording | undefined;
+      try { rec = await load(path.join(this.root, name)); } catch (error) {
+        this.s.log.warn('call recording left in its folder: it cannot be read; the next start tries again', { recording: name, error: String(error) });
+        continue;
+      }
       if (!rec) { await rm(path.join(this.root, name), { recursive: true, force: true }); continue; } // stopped before its first sound
       if (!rec.posted && rec.failed >= FINISH_TRIES) { this.s.log.warn('call recording left in its folder: it could not be finished', { recording: rec.start.id, folder: rec.dir, tries: rec.failed }); continue; }
       found++;
@@ -197,14 +173,11 @@ export class Recordings {
     this.stopped = true;
     for (const rec of this.all.values()) this.options.timers.clear(rec.idle);
     this.waitNoMore();
+    this.waitNoMore(this.pauses);
   }
 
   /** Resolves when every recording that has ended is in its chat (tests). */
   async settled(): Promise<void> { while (this.ending.size) await Promise.all(this.ending); }
-
-  private blank(start: Start, dir: string): Recording {
-    return { start, dir, turns: new Map(), failed: 0, bytes: 0, lastAt: start.startedAt, writes: Promise.resolve(), hearing: Promise.resolve(), lostInARow: 0, again: new Set(), missedInARow: 0 };
-  }
 
   private running(id: string, deviceKey: string): Recording {
     const rec = this.all.get(id);
@@ -217,14 +190,14 @@ export class Recordings {
 
   private async full(dir: string): Promise<boolean> { const free = await this.options.free(dir); return free !== undefined && free < ROOM_MIN; }
 
-  private wait(ms: number): Promise<void> {
+  private wait(ms: number, waits = this.waits): Promise<void> {
     if (this.stopped) return Promise.resolve();
-    return new Promise((go) => { const handle = this.options.timers.set(() => { this.waits.delete(handle); go(); }, ms); this.waits.set(handle, go); });
+    return new Promise((go) => { const handle = this.options.timers.set(() => { waits.delete(handle); go(); }, ms); waits.set(handle, go); });
   }
 
-  private waitNoMore(): void {
-    for (const [handle, go] of this.waits) { this.options.timers.clear(handle); go(); }
-    this.waits.clear();
+  private waitNoMore(waits = this.waits): void {
+    for (const [handle, go] of waits) { this.options.timers.clear(handle); go(); }
+    waits.clear();
   }
 
   /** The sign stands in this PC's own copy of the call's row; the PC that holds the call writes it. */
@@ -266,26 +239,9 @@ export class Recordings {
     return mine;
   }
 
-  private async append(rec: Recording, line: Line): Promise<void> {
-    take(rec, line);
-    await appendFile(path.join(rec.dir, LOG), `${JSON.stringify(line)}\n`, { flush: true }); // also after a power loss: the sound means nothing without it
-  }
-
   /** As append, for a line that may be missing: the step it names is then done again after a restart. */
   private async jot(rec: Recording, line: Line): Promise<void> {
-    try { await this.append(rec, line); } catch (error) { this.s.log.warn('call recording log not written', { recording: rec.start.id, error: String(error) }); }
-  }
-
-  private async load(dir: string): Promise<Recording | undefined> {
-    const text = await readFile(path.join(dir, LOG), 'utf8').catch(() => '');
-    const rec = this.blank({ startedAt: 0 } as Start, dir);
-    for (const line of text.split('\n')) { if (line) try { take(rec, JSON.parse(line) as Line); } catch { /* the line a crash cut off */ } }
-    if (!rec.start.id) return undefined;
-    if (!text.endsWith('\n')) await appendFile(path.join(dir, LOG), '\n').catch(() => undefined);
-    rec.lastAt = rec.start.startedAt;
-    const sound = await stat(path.join(dir, SOUND)).catch(() => undefined);
-    if (sound) { rec.bytes = sound.size; rec.lastAt = Math.max(rec.lastAt, Math.round(sound.mtimeMs)); }
-    return rec;
+    try { await append(rec, line); } catch (error) { this.s.log.warn('call recording log not written', { recording: rec.start.id, error: String(error) }); }
   }
 
   private finish(rec: Recording, why: Why, who?: string): void {
@@ -302,31 +258,43 @@ export class Recordings {
     this.ending.add(way);
   }
 
-  /** From the end to the message and its summary; whatever stops it leaves the folder for the next start. */
+  /** From the end to the message and its summary. What fails is tried once more; if it fails again, the folder stays for the next start. */
   private async complete(rec: Recording): Promise<void> {
-    const { conversationId, callId, device, id } = rec.start;
+    const recording = rec.start.id;
     try {
-      await this.jot(rec, { end: rec.end!.why, at: rec.end!.at, ...(rec.end!.who ? { who: rec.end!.who } : {}) });
-      try { if (this.options.log.record(conversationId, callId)?.recording?.id === id) this.options.log.tellRecording(conversationId, callId, device, { id }); } catch (error) {
-        this.s.log.warn('call recording sign not taken back', { callId, error: String(error) });
+      try { await this.bring(rec); } catch (error) {
+        this.s.log.warn('call recording not finished; tried once more soon', { recording, error: String(error) });
+        await this.wait(AGAIN_MS, this.pauses);
+        if (!this.stopped) await this.bring(rec);
       }
-      await rec.writes;
-      for (const turn of rec.turns.values()) if (!turn.done) { await this.jot(rec, { done: turn.turn }); this.hearSoon(rec, turn.turn); }
-      await rec.hearing;
-      await awaitRetakes([...rec.again]);
-      if (this.stopped) return;
-      const said = this.said(rec);
-      if (this.s.chats.get(conversationId) && (rec.bytes || rec.turns.size || BROKE_OFF[rec.end!.why])) {
-        if (!rec.posted) await this.post(rec, said);
-        if (!rec.kept) await this.keep(rec);
-        await summarise({ s: this.s, open: this.options.open, stopped: () => this.stopped }, rec, said);
-        if (this.stopped) return;
-      }
-      await rm(rec.dir, { recursive: true, force: true, maxRetries: 3 });
     } catch (error) {
-      this.s.log.warn('call recording not finished; the next start tries again', { recording: id, error: String(error) });
+      this.s.log.warn('call recording not finished; the next start tries again', { recording, error: String(error) });
       if (!this.stopped) await this.jot(rec, { failed: true });
-    } finally { this.all.delete(id); }
+    } finally { this.all.delete(recording); }
+  }
+
+  /** The steps from the end to the chat, each only as far as it is not done yet: after a failure or a restart it goes on from there. */
+  private async bring(rec: Recording): Promise<void> {
+    const { conversationId, callId, device, id } = rec.start;
+    await this.jot(rec, { end: rec.end!.why, at: rec.end!.at, ...(rec.end!.who ? { who: rec.end!.who } : {}) });
+    try { if (this.options.log.record(conversationId, callId)?.recording?.id === id) this.options.log.tellRecording(conversationId, callId, device, { id }); } catch (error) {
+      this.s.log.warn('call recording sign not taken back', { callId, error: String(error) });
+    }
+    const sent = rec.posted ? undefined : this.sent(rec);
+    if (sent) await this.jot(rec, { posted: sent });
+    await rec.writes;
+    for (const turn of rec.turns.values()) if (!turn.done) { await this.jot(rec, { done: turn.turn }); this.hearSoon(rec, turn.turn); }
+    await rec.hearing;
+    await awaitRetakes([...rec.again]);
+    if (this.stopped) return;
+    const said = saidIn(this.s, rec);
+    if (this.s.chats.get(conversationId) && (rec.bytes || rec.turns.size || BROKE_OFF[rec.end!.why])) {
+      if (!rec.posted) await this.post(rec, said);
+      if (!this.stopped && !rec.kept) await this.keep(rec);
+      if (!this.stopped) await summarise({ s: this.s, open: this.options.open, stopped: () => this.stopped }, rec, said);
+      if (this.stopped) return;
+    }
+    await rm(rec.dir, { recursive: true, force: true, maxRetries: 3 });
   }
 
   private hearSoon(rec: Recording, turn: number): void { rec.hearing = rec.hearing.then(() => this.hear(rec, rec.turns.get(turn)!)); }
@@ -376,32 +344,13 @@ export class Recordings {
     if (text && !this.stopped && this.all.get(rec.start.id) === rec) await this.jot(rec, { heard: turn.turn, text });
   }
 
-  /**
-   * Everything said, in order: the people's heard turns and the agents' own lines of the call. A turn takes the speaker the
-   * live voice named on the call's line nearest to it (Owner 20.12.2026, meta.call.speaker), else its connection's name.
-   */
-  private said(rec: Recording): Said[] {
-    const { conversationId, callId, startedAt } = rec.start;
-    const out: Said[] = [];
-    const labelled: Array<{ at: number; speaker: string }> = [];
-    for (let beforeSeq: number | undefined; ;) {
-      const page = this.s.chats.messages(conversationId, { limit: 200, ...(beforeSeq === undefined ? {} : { beforeSeq }) });
-      for (const line of page) {
-        if (line.meta?.call?.id !== callId || line.kind !== 'text' || !line.body.trim()) continue;
-        if (line.createdAt < startedAt || line.createdAt > rec.end!.at) continue;
-        const speaker = line.authorKind === 'agent' ? undefined : plain(String((line.meta.call as { speaker?: unknown }).speaker ?? ''));
-        if (speaker) labelled.push({ at: line.createdAt - startedAt, speaker });
-        if (line.authorKind === 'agent') out.push({ at: line.createdAt - startedAt, name: plain(this.s.org.get(line.authorId)?.name ?? '') || 'Agent', text: flat(line.body, 20_000) });
-      }
-      if (page.length < 200 || page.some((line) => line.createdAt < startedAt)) break;
-      beforeSeq = Math.min(...page.map((line) => line.seq));
-    }
-    // turns of several connections are told apart by them already; one connection (a room around one microphone) by the labels
-    const oneSource = new Set([...rec.turns.values()].map((turn) => turn.name)).size <= 1;
-    for (const turn of rec.turns.values()) {
-      if (turn.lost || turn.text) out.push({ at: turn.at, name: (oneSource ? speakerAt(labelled, turn.at, LABEL_NEAR_MS) : undefined) ?? turn.name, text: turn.text || '[not understood]' });
-    }
-    return out.sort((a, b) => a.at - b.at);
+  /** Its message, when that was sent and the log does not say so (a crash or an error right after it). Also one that a person deleted since: it does not come back. */
+  private sent(rec: Recording): string | undefined {
+    const { conversationId, id } = rec.start, message = messageIdFor(conversationId, id, 0);
+    // deleted: the mark in its place says so, or the change list, when it was deleted on another device whose mark has not come yet
+    const deleted = () => this.s.db.get(`SELECT id FROM messages WHERE conversation_id = ? AND kind = 'status' AND json_extract(meta, '$.status.details.tombstone') = ?
+      UNION ALL SELECT id FROM feed WHERE kind = 'messages' AND id = ? AND gone = 1 LIMIT 1`, [conversationId, message, message]);
+    return this.s.chats.message(message) || deleted() ? message : undefined;
   }
 
   private async post(rec: Recording, said: Said[]): Promise<void> {
@@ -432,9 +381,15 @@ export class Recordings {
       ...(!lost && !words ? ['No words were heard in it.'] : []),
       ...(words ? [PENDING] : []),
     ].join('\n\n');
-    const message = this.s.chats.send({ conversationId, body, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], attachments, clientId: id, meta: { recording: { id } } });
-    await this.jot(rec, { posted: message.id });
-    this.s.log.info('call recording posted', { recording: id, message: message.id, spoke: names.length, lost });
+    if (this.stopped) return; // posted at the next start
+    let posted: string | undefined;
+    try { posted = this.s.chats.send({ conversationId, body, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], attachments, clientId: id, meta: { recording: { id } } }).id; } catch (error) {
+      posted = this.sent(rec); // it can fail when the message is already in the chat: then it is posted
+      if (!posted) throw error;
+      this.s.log.warn('call recording posted, with an error after it', { recording: id, error: String(error) });
+    }
+    await this.jot(rec, { posted });
+    this.s.log.info('call recording posted', { recording: id, message: posted, spoke: names.length, lost });
   }
 
   /**

@@ -5,6 +5,7 @@ import type { Bus } from '../bus.ts';
 import type { Db } from '../db/database.ts';
 import type { Host } from '../host.ts';
 import type { Engine } from '../engines/types.ts';
+import type { HomeOffer, OtherPcs } from '../accounts/adoption.ts';
 import type { ToolContext, ToolDef, ToolOutput, ToolSpec } from '../tools/types.ts';
 import type { Agent, AgentTemplate, OrgNode, Space } from '../../shared/model/org.ts';
 import type {
@@ -125,6 +126,10 @@ export interface AccountService {
   /** 17.11.2026: a plan login on offer (DetectionReport.found) becomes an account here only by the person's word (accounts/adoption.ts); optional so simple fakes stay valid. */
   useFound?(key: string): Promise<Account>;
   declineFound?(key: string): Promise<void>;
+  /** 22.12.2026 (2.1.164): the offers between the person's own PCs (remote/plan-offers.ts), and the person's word that a PC is theirs. */
+  ownOffers?(): Promise<HomeOffer[]>;
+  setOtherPcs?(pcs: OtherPcs & { answer(device: string, mine: boolean): void }): void;
+  planPc?(device: string, mine: boolean): void;
   login(id: string): Promise<{ started: boolean; url?: string }>;
   logout(id: string): Promise<void>;
   /** `synced`: a linked PC took the account back (devices/sync/tables.ts) – its dismissal stays this PC's own. */

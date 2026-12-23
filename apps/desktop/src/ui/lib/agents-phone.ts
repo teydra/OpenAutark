@@ -2,7 +2,7 @@
 // phone itself and all companies on it, with everything beneath it – its screen and apps, shared files, agents that run on it. The
 // app holds the choice and refuses by itself (apps/android AgentsHere); this page shows it and passes the person's taps on, and each
 // company's PC is told (RPC phoneUse.agents), so its Devices list says it too. page → app {t:'agentsHere'} (ask), {on}, {screen};
-// app → page {t:'agentsHere', on, asks, screen} (replayed), never from the Lite app: no message, no rows.
+// app → page {t:'agentsHere', on, asks, screen, screenAsks} (replayed), never from the Lite app: no message, no rows.
 // Owns: the signal, reading the message, the words of both places. Never: decides whether an agent may (the phone does).
 
 import { signal } from '@preact/signals';
@@ -18,6 +18,8 @@ export interface PhoneAgentsState {
   asks: boolean;
   /** Its screen and apps: 'step' when only Android's own Accessibility switch for Autark is missing. */
   screen: typeof SCREENS[number];
+  /** Its screen is off because they never agreed to that: an agent may still ask for it there. */
+  screenAsks?: true;
 }
 
 /** Null before the app said it, and in an app without the switch. */
@@ -26,7 +28,7 @@ let listening = false;
 
 export function readPhoneAgents(msg: Record<string, unknown>): PhoneAgentsState | null {
   const screen = SCREENS.find((one) => one === msg.screen);
-  return typeof msg.on === 'boolean' && screen ? { on: msg.on, asks: !msg.on && msg.asks === true, screen } : null;
+  return typeof msg.on === 'boolean' && screen ? { on: msg.on, asks: !msg.on && msg.asks === true, screen, ...(msg.on && screen === 'off' && msg.screenAsks === true ? { screenAsks: true as const } : {}) } : null;
 }
 
 export function usePhoneAgents(): PhoneAgentsState | null {
@@ -43,14 +45,16 @@ export function usePhoneAgents(): PhoneAgentsState | null {
 export const letAgentsWork = (on: boolean): boolean => sendNative({ t: 'agentsHere', on });
 export const letAgentsUseScreen = (on: boolean): boolean => sendNative({ t: 'agentsHere', screen: on });
 
-/** The line under the switch. `runs`: agents run on this phone (the row below), which counts as much as its screen. */
-export function agentsHint(state: PhoneAgentsState, runs: boolean): string {
+/** The line under the switch. `runs`: agents run on this phone (the row below), which counts as much as its screen. `own`: the company on the screen lives here and runs either way. */
+export function agentsHint(state: PhoneAgentsState, runs: boolean, own = false): string {
   if (state.asks) return 'Off. An agent that wants to use this phone has to ask you here first.';
+  if (!state.on && own) return 'Off. No agent can see or tap anything on this phone. This company lives here, so its agents still work inside Autark.';
   if (!state.on) return 'Off. No agent can see, tap or run anything on this phone, whatever your PC says.';
   return state.screen === 'on' || runs ? 'On for what is on below, in all your companies on this phone.' : 'On, but nothing below is on yet.';
 }
 
 export function screenHint(state: PhoneAgentsState): string {
+  if (state.screenAsks) return 'Off. An agent that wants to see the screen, tap and type has to ask you here first.';
   if (state.screen === 'step') return 'One step is left: turn on Autark in Android’s Accessibility settings.';
   return state.screen === 'on' ? 'Agents can see the screen, tap and type. A bubble shows it, and its ✕ ends it.' : 'Agents can see the screen, tap and type';
 }

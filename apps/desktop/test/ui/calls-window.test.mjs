@@ -72,9 +72,9 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   const direct = { id: directResult.id ?? directResult.conversationId };
   const group = await rpc.call('chats.create', { title: 'Leadership', agentIds: [ava.id, ben.id] });
   const allChats = await rpc.call('chats.list', { includeHidden: true });
-  const defaultRoom = allChats.find((chat) => chat.settings.defaultRoom);
-  assert.ok(defaultRoom, 'runtime creates the default room');
-  assert.ok(!(await rpc.call('chats.list')).some((chat) => chat.id === defaultRoom.id), 'default room is not in the chat list');
+  assert.equal(allChats.some((chat) => chat.settings.room), false, 'no meeting comes by itself: only a company\'s setup makes one (company-room-window.test.mjs)');
+  const lounge = await rpc.call('chats.create', { title: 'Lounge', agentIds: [], room: true });
+  assert.ok(!(await rpc.call('chats.list')).some((chat) => chat.id === lounge.id), 'an empty meeting is not in the chat list');
 
   const go = async (hash, selector) => {
     await page.evaluate((to) => { location.hash = to; }, hash);
@@ -173,8 +173,8 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   const entry = (chat) => page.locator(`.calls-page .calls-section:not([aria-label="Meetings"]) .calls-entry[data-chat="${chat.id}"]`).first();
   const rooms = page.locator('.calls-section[aria-label="Meetings"]');
   assert.equal(await page.locator('.calls-section').first().getAttribute('aria-label'), 'Meetings', 'meetings appear first');
-  assert.equal(await rooms.locator('.meeting-card').first().getAttribute('data-chat'), defaultRoom.id, 'default room is first');
-  await rooms.locator(`.meeting-card[data-chat="${defaultRoom.id}"] .calls-pill.join`).waitFor();
+  assert.equal(await rooms.locator('.meeting-card').first().getAttribute('data-chat'), lounge.id, 'the one meeting');
+  await rooms.locator(`.meeting-card[data-chat="${lounge.id}"] .calls-pill.join`).waitFor();
   if (new Date().getHours() >= 4) assert.deepEqual((await page.locator('.calls-section:not([aria-label="Meetings"]) .calls-day').allTextContents()).slice(0, 2), ['Today', 'Yesterday'], 'day sections, newest first'); // the demo's calls lie 25 min, 3 h and 26 h back
   assert.equal(await entry(group).getAttribute('class').then((name) => name.includes('bar')), true, 'a group is a bar');
   assert.match(await entry(group).locator('.calls-name').textContent(), /Leadership · 2/);
@@ -240,7 +240,6 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   assert.match(await panel.locator('.call-knock').textContent(), /Noel/);
   assert.equal((await panel.locator('.call-engine-badge').textContent()).trim(), 'ChatGPT Live');
   assert.match(await panel.locator('.in-call-notice').textContent(), /AI voice/);
-  assert.equal(await panel.locator('.call-stop-banner').count(), 0, 'not stopped');
   await shot('pc-incall-normal');
   await panel.locator('.call-engine-badge').click();
   const details = page.locator('.call-engine-details');
@@ -328,17 +327,14 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   await shot('phone-voice-switch-limit');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
-  // a stop is said ("Stop"); the screen shows it as the runtime sends it
-  await demo({ state: 'stopped', chat: group.id, recent: true });
+  // the call made small: its pill goes along on every screen, and Open brings the call back
+  await demo({ state: 'normal', chat: group.id, recent: true });
   await openChat(group);
   await layer.waitFor({ timeout: 10_000 });
-  await layer.locator('.call-stop-banner').waitFor({ timeout: 5_000 });
-  assert.match(await layer.locator('.call-stop-banner').textContent(), /Ava's work is on hold/);
-  await shot('phone-incall-stopped');
   await layer.getByRole('button', { name: 'Shrink the call' }).click();
   const pill = page.locator('.call-pill');
   await pill.waitFor({ timeout: 5_000 });
-  assert.match(await pill.textContent(), /\d+:\d{2} Ava.*Stopped/);
+  assert.match(await pill.textContent(), /\d+:\d{2} Ava/);
   await go('#/tasks', '.tab-bar');
   assert.equal(await pill.count(), 1, 'the pill stays on other screens');
   await shot('phone-pill-tasks');
@@ -347,29 +343,22 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   assert.equal(await pill.count(), 1, 'the global call bar stays on the Calls page');
   await page.locator('.calls-page .calls-entry[data-state="running"] .calls-pill').first().click(); // Open: back to the call
   await layer.waitFor({ timeout: 5_000 });
-  await layer.locator('.call-continue').click();
-  await layer.locator('.call-stop-banner').waitFor({ state: 'detached', timeout: 5_000 });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(overflow <= 1, `no horizontal page scroll at phone width (${overflow}px)`);
 
-  // ---------------------------------------------------------------- the stopped and the quiet-voice states as the runtime sends them
-  for (const state of ['stopped', 'quiet']) {
-    await demo({ state, chat: group.id });
-    await size(...PC);
-    await openChat(group);
-    await panel.waitFor({ timeout: 15_000 });
-    if (state === 'stopped') assert.match(await panel.locator('.call-stop-banner').textContent(), /Ava's work is on hold/);
-    if (state === 'quiet') {
-      assert.equal((await panel.locator('.call-engine-badge').textContent()).trim(), 'ChatGPT Live · quiet');
-      assert.match(await panel.locator('.in-call-notice').textContent(), /listens quietly/);
-      assert.match(await panel.locator('.call-gate-line').textContent(), /Checking who's needed/);
-    }
-    await shot(`pc-incall-${state}`);
-    await size(...PHONE);
-    await openChat(group);
-    await layer.waitFor({ timeout: 10_000 });
-    await shot(`phone-incall-${state}`);
-  }
+  // ---------------------------------------------------------------- the quiet-voice state as the runtime sends it
+  await demo({ state: 'quiet', chat: group.id });
+  await size(...PC);
+  await openChat(group);
+  await panel.waitFor({ timeout: 15_000 });
+  assert.equal((await panel.locator('.call-engine-badge').textContent()).trim(), 'ChatGPT Live · quiet');
+  assert.match(await panel.locator('.in-call-notice').textContent(), /listens quietly/);
+  assert.match(await panel.locator('.call-gate-line').textContent(), /Checking who's needed/);
+  await shot('pc-incall-quiet');
+  await size(...PHONE);
+  await openChat(group);
+  await layer.waitFor({ timeout: 10_000 });
+  await shot('phone-incall-quiet');
 
   // ---------------------------------------------------------------- an agent's ring: with sound, display only
   for (const ring of ['sound', 'display']) {

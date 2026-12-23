@@ -92,6 +92,9 @@
 - `main/power-source.ts` - reports mains/battery to the runtime's one keep-awake rule
 - `main/window-reveal.ts` - first show of a hidden window; fallback when ready-to-show never fires on Wayland
 - `main/workspace-live.ts` - safe accessor for a tab's webContents that may be destroyed after window.close()
+- `main/call-windows.ts` - the hidden windows of calls in one place: bridges to other services and agents' pictures
+- `main/capture-source.ts` - which screen, window or area a capture takes, and its crop, for call.show and call.outside
+- `main/picture-window.ts` - hidden window that captures or plays what an agent shows in a call and sends it as its video
 - `main/workspace-capture.ts` - JPEG picture of a loaded tab for Send page to chat and Mark a region | worth a look: second capture path beside capture.ts
 - `main/box-window.ts` - the plain Electron window a message box page shows in | worth a look: tiny file; fold into box-in-window.ts
 - `main/timers.ts` - main's one real timer pair (one-shot, unref'd) with injectable hooks | worth a look: updates/timers.ts adds a second timer wrapper

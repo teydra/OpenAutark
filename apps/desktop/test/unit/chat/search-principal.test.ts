@@ -112,19 +112,19 @@ function replayFixture(t: TestContext) {
 }
 
 test('registry refuses or withholds search pairs and lone results before opening either journal row', async t => {
-  const { registry, turn, check, reads } = replayFixture(t);
+  const { registry, turn, check, reads, ordinary } = replayFixture(t);
   for (const id of ['sc_pair', 'solo']) {
     const denied = await registry.call(searchChats.name, { query: 'other' }, base, id);
     assert.match(JSON.stringify(denied), /verified agent/);
     assert.match(JSON.stringify(await registry.call(searchChats.name, { query: 'other' }, turn, id)), /withheld/);
   }
-  for (const id of ['sc_pair', 'solo', 'unknown', 'conflict']) {
+  for (const id of ['sc_pair', 'solo', 'unknown', 'conflict', 'good_solo']) {
     assert.match(JSON.stringify(await registry.call('ordinary', {}, turn, id)), /withheld/);
   }
   check();
   assert.equal(reads.length, 0);
-  for (const id of ['sc_good', 'good_solo']) assert.deepEqual(await registry.call('ordinary', {}, turn, id), text('visible output'));
-  assert.equal(reads.length, 2);
+  assert.deepEqual(await registry.call('ordinary', {}, turn, 'sc_good'), text('visible output'));
+  assert.deepEqual(reads, [ordinary]);
   check();
 });
 

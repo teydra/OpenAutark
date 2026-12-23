@@ -14,7 +14,7 @@
 // Never: reads credential files, prints env values, scans the LAN, or starts/pulls models.
 
 import os from 'node:os';
-import { ENV_KEY_PROVIDERS, type DetectionReport } from '../../shared/model/providers.ts';
+import { ENV_KEY_PROVIDERS, PHONE_CLI_DOWNLOADS, type DetectionReport } from '../../shared/model/providers.ts';
 import type { Supervisor } from '../system/supervisor.ts';
 import type { CliId, Executable, ExecutableFinder } from './executables.ts';
 import { CLAUDE_EXIT_GRACE_MS, parseClaudeStatus, parseCodexStatus, runCli } from './cli.ts';
@@ -42,6 +42,8 @@ export interface DetectDeps {
   version?: string;
   /** How long an ACP plan CLI may take for its sign-in probe (default 15 s). */
   acpProbeMs?: number;
+  /** This runtime is on a phone: a missing Claude Code or Codex says what fetching it takes. */
+  phone?: boolean;
   /** How long one CLI command (status, version) may take (default CLI_TIMEOUT_MS). */
   cliTimeoutMs?: number;
 }
@@ -79,6 +81,7 @@ export async function detect(deps: DetectDeps): Promise<DetectionReport> {
   return {
     clis, localServers, tailscale,
     envKeys: ENV_KEYS.filter((name) => Boolean(env[name]?.trim())),
+    ...(deps.phone ? { phone: true as const } : {}),
     checkedAt: (deps.now ?? Date.now)(),
   };
 }
@@ -88,7 +91,7 @@ async function detectClis(deps: DetectDeps, env: NodeJS.ProcessEnv): Promise<Cli
   const launches = deps.launches ?? new AcpLaunches({ finder: deps.finder, supervisor: deps.supervisor, cwd, env });
   return Promise.all(CLIS.map(async ({ provider, exe: id }): Promise<Cli> => {
     const exe = await deps.finder.find(id);
-    if (!exe) return { provider };
+    if (!exe) return { provider, ...(deps.phone && PHONE_CLI_DOWNLOADS[provider] ? { download: PHONE_CLI_DOWNLOADS[provider] } : {}) };
     const cli: Cli = { provider, path: exe.path };
     const childEnvironment = childEnv(env, {});
     // One process of this CLI at a time: the status first, then the version (none after a status that timed out).

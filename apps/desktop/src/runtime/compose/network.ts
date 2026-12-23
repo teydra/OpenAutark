@@ -54,8 +54,8 @@ export interface NetworkOptions {
   startedAt: number;
   /** Fixed port (tests: 0 = ephemeral). Default from settings/47811. */
   port?: number;
-  /** Peer listener mode for this process (headless CLI `--peer`); default settings.devices.peer. */
-  peer?: PeerMode;
+  /** Peer listener mode for this process (headless CLI `--peer`; 'self': devices/connect.ts); default settings.devices.peer. */
+  peer?: PeerMode | 'self';
   /** 2.1.87: the meeting server for this process (headless CLI `--relay`; '' = off); default settings.devices.relay. */
   relay?: string;
 }
@@ -177,6 +177,7 @@ export function createNetwork(options: NetworkOptions): Network {
       return { models: status.models, fetchedAt: status.refreshedAt ?? s.clock.now() };
     },
     remote: devices.remote, // pairing devices to the company (Settings › Devices)
+    offers: devices.offers,
     company: { // identity-sync P5: removals everywhere, communication only
       keyOf: (deviceId) => s.devices.list().some((device) => device.id === deviceId) ? new DevicesRepo(s.db).get(deviceId)?.publicKey : undefined,
       remove: (key) => devices.company.remove(key),
@@ -184,6 +185,9 @@ export function createNetwork(options: NetworkOptions): Network {
       give: (input) => devices.company.give(input),
       giveBack: (deviceId) => devices.company.giveBack(deviceId),
       given: (deviceId) => devices.company.given(deviceId),
+      marked: (key, mark, was) => devices.marks.sibling(key, mark, was),
+      leaveAlone: () => devices.leaving.alone(),
+      phoneGone: async (key, gone) => (await devices.company.takeGone([gone], key)) > 0,
       leaveAll: async () => { await devices.leaving.leaveAll(); },
       leaveForPhone: (key, answer, at) => devices.leaving.forPhone(key, answer, at),
     },
@@ -197,7 +201,7 @@ export function createNetwork(options: NetworkOptions): Network {
     services, rpc, mcp: core.mcp, pwa: devices.pwa, pairing: devices.http, mesh: core.mesh,
     staticDir: options.staticDir, launchToken: options.launchToken, personToken: options.personToken, log: s.log,
     bind: () => ({ host: bindHostFor(s.settings.get().pwa.bind), port: options.port ?? DEFAULT_PORT }),
-    peerMode: () => options.peer ?? s.settings.get().devices.peer,
+    peerMode: () => (options.peer === 'self' ? 'off' : options.peer ?? s.settings.get().devices.peer), // this computer passes in every mode
   });
   const listen = http.listen.bind(http);
   http.listen = async () => { const result = await listen(); port = result.port; core.mesh.updateSelf({ addresses: devices.peer.state().addresses }); return result; };

@@ -383,6 +383,18 @@ final class FakePcRemote {
     private var acceptedTold = false
     private(set) var wasCancelled = false
     private(set) var waits = 0
+    /// The `about` of every wait, in order; "" for a wait without one.
+    private(set) var abouts = [String]()
+    /// remote2 said that the phone was in this company before.
+    private(set) var comesBack = false
+    /// Who joins, as remote2 said it: "Ana Berg" for someone in the company already, "new Ana Berg" for a new person; nil: it named nobody.
+    private(set) var joins: String?
+    /// What the first wait said about the phone, opened as the PC opens it; nil when it does not open.
+    var about: JSONObject? {
+        guard let text = abouts.first, let sealed = Crypto.fromB64url(text) else { return nil }
+        let own = Crypto.hkdf(ikm: key, salt: transcript, info: "wf-about-v1 seal", length: 32)
+        return Crypto.open(key: own, counter: 0, sealed: sealed).flatMap { try? Json.object(Crypto.string($0)) }
+    }
 
     init(seed: Bytes, company: FakeCompany, device: Int = 1, user: Int = 1, name: String = "Studio PC") {
         self.seed = seed
@@ -430,6 +442,13 @@ final class FakePcRemote {
                   let pubB = Crypto.fromB64url(Json.str(phoneInfo, "pub") ?? ""),
                   Crypto.verify(publicKey: pubB, message: RemotePair.signed("B", transcript), signature: Crypto.fromB64url(Json.str(body, "sig") ?? "")) else { return fail("bad remote2") }
             code = RemotePair.code(t: transcript, na: na, nb: nb)
+            comesBack = body["back"] as? Bool == true
+            joins = nil
+            if let named = Json.str(body, "name") {
+                let new = body["new"] as? Bool == true
+                guard Json.str(body, "mac") == RemotePair.mac(key: key, label: "remote-name", parts: [session, named, new]) else { return fail("bad name") }
+                joins = (new ? "new " : "") + named
+            }
             return ["ok": true, "na": Crypto.b64url(na), "sig": Crypto.b64url(Crypto.sign(seed: seed, message: RemotePair.signed("A", transcript)))]
         case "remote3":
             if body["part"] != nil {
@@ -440,6 +459,7 @@ final class FakePcRemote {
             }
             guard Json.str(body, "session") == session, Json.str(body, "mac") == RemotePair.mac(key: key, label: "remote-wait", parts: [session]) else { return fail("bad mac") }
             waits += 1
+            abouts.append(Json.str(body, "about") ?? "")
             guard let accepted = try? decision.get(timeout: 0.4) else { return ["ok": true, "status": "pending"] }
             if !accepted { return ["ok": true, "status": "declined", "reason": "The person declined on the other device."] }
             let device: JSONObject = ["id": deviceId, "name": name, "pub": pubText]

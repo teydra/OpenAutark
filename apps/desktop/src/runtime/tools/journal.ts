@@ -6,6 +6,7 @@
 // Never: fails a call because the journal could not be written, or stores a hidden argument's value.
 
 import type { RuntimeServices } from '../contracts.ts';
+import type { Db } from '../db/database.ts';
 import { toErrorData } from '../../shared/errors.ts';
 import type { ToolDef, ToolOutput } from './types.ts';
 import { outputText, preview, safeRedact } from './outputs.ts';
@@ -48,28 +49,61 @@ export function journalArgs(input: Record<string, unknown>, hidden: readonly str
 interface JournalEntry {
   id: string;
   run_id: string;
+  seq: number;
   idem_key: string;
   kind: string;
   name: string | null;
 }
 
 /** Either write can have failed independently. Checking both keys must never open the item. */
-export function journaled(services: RuntimeServices, idemKey: string): JournalEntry[] {
-  return services.db.all<JournalEntry>('SELECT id, run_id, idem_key, kind, name FROM run_items WHERE idem_key IN (?, ?)', [idemKey, `${idemKey}:result`]);
+export function journaled(db: Db, idemKey: string): JournalEntry[] {
+  return db.all<JournalEntry>('SELECT id, run_id, seq, idem_key, kind, name FROM run_items WHERE idem_key IN (?, ?)', [idemKey, `${idemKey}:result`]);
 }
 
-/** Only after the original record passed the replay policy. Bind the read to that same result. */
-export function cachedResult(services: RuntimeServices, result: JournalEntry): ToolOutput | undefined {
+type Replay = 'empty' | 'cut-off' | ToolOutput | undefined;
+
+/** Only 'empty' permits execution. An unavailable lookup or unreadable result is withheld. */
+export function cachedResult(services: RuntimeServices, runId: string, idemKey: string, allowed: (name: string) => boolean): Replay {
   try {
-    const row = services.db.get<{ data: string }>(
-      "SELECT data FROM run_items WHERE id = ? AND run_id = ? AND kind = 'tool_result' AND name = ? AND idem_key = ?",
-      [result.id, result.run_id, result.name, result.idem_key]);
-    if (!row) return undefined;
-    const data = JSON.parse(row.data) as { output?: ToolOutput };
-    return data.output;
+    return readPair(services.db, runId, idemKey, allowed);
   } catch {
     return undefined;
   }
+}
+
+function readPair(db: Db, runId: string, idemKey: string, allowed: (name: string) => boolean): Replay {
+  const entries = journaled(db, idemKey);
+  if (!Array.isArray(entries)) return undefined;
+  if (entries.length === 0) return 'empty';
+  const call = entries.find(row => row.idem_key === idemKey);
+  if (!call?.id || !call.name || call.run_id !== runId || call.kind !== 'tool_call' || !Number.isSafeInteger(call.seq) || call.seq < 1) return undefined;
+  if (entries.length === 1) return 'cut-off';
+  const result = entries.find(row => row.idem_key === `${idemKey}:result`);
+  if (entries.length !== 2 || !result?.id || result.id === call.id || result.run_id !== runId || result.kind !== 'tool_result' || result.name !== call.name
+    || !Number.isSafeInteger(result.seq) || result.seq <= call.seq || !allowed(call.name)) return undefined;
+
+  // Open only the result, after policy, and require both exact rows again at the read.
+  const row = db.get<{ data: string }>(
+    `SELECT r.data FROM run_items r JOIN run_items c ON c.run_id = r.run_id AND c.name = r.name AND c.seq < r.seq
+     WHERE c.id = ? AND c.seq = ? AND c.kind = 'tool_call' AND c.idem_key = ?
+       AND r.id = ? AND r.seq = ? AND r.kind = 'tool_result' AND r.idem_key = ? AND r.run_id = ? AND r.name = ?`,
+    [call.id, call.seq, idemKey, result.id, result.seq, result.idem_key, runId, call.name]);
+  return row ? replayOutput(row.data, runId, idemKey) : undefined;
+}
+
+/** Validate the compact text and effect receipt written by journalResult before passing them to a caller. */
+function replayOutput(data: string, runId: string, idemKey: string): ToolOutput | undefined {
+  const { output, callId, ok } = JSON.parse(data) as { output?: ToolOutput; callId?: string; ok?: boolean };
+  if (callId !== undefined && (typeof callId !== 'string' || `${runId}:${callId}` !== idemKey)) return undefined;
+  if (!output || !Array.isArray(output.content) || output.content.some(part => part?.type !== 'text' || typeof part.text !== 'string')) return undefined;
+  if (output.isError !== undefined && typeof output.isError !== 'boolean') return undefined;
+  if (ok !== undefined && ok !== !output.isError) return undefined;
+  const { effect } = output;
+  if (effect !== undefined) {
+    if (!effect || !['confirmed', 'unknown', 'failed'].includes(effect.status)) return undefined;
+    if (effect.externalId !== undefined && typeof effect.externalId !== 'string') return undefined;
+  }
+  return output;
 }
 
 /** Journals a call's result under '<idemKey>:result'. B-048 E1: a text

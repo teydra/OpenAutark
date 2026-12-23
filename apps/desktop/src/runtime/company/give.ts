@@ -3,6 +3,7 @@
 // can get their own name (a company whose first device was set up by someone else shows that person's). `giveBack` is the
 // reverse, read from the audit line the gift left.
 // An invited person has joined with the device they get (19.12.2026); someone whose access was removed gets none.
+// Another CEO who has a device gets none this way: they add their own (rules.ts addsOwn). A reverse brings back what was theirs.
 // Asked of a device of a CEO only; it stays one – a step after which it would not be is refused. Everything is one
 // transaction: the entries go through the numbers door and the people service, whose stamps (devices/sync) are written in it
 // too, so the change travels to the other devices whole or never happened.
@@ -25,7 +26,7 @@ import { ASSIGNED, deviceKey, leftWith, noteGift, personKey } from '../devices/s
 import type { DeviceEntry, Numbers, UserEntry } from '../numbers/types.ts';
 import { cleanName } from '../org/validate.ts';
 import type { PeopleService } from '../people/service.ts';
-import { isCeo } from './rules.ts';
+import { addsOwn, isCeo } from './rules.ts';
 
 export interface GiveDeps { db: Db; clock: Clock; bus: Pick<Bus, 'emit'>; numbers: Numbers; people: PeopleService }
 
@@ -128,6 +129,8 @@ export function give(deps: GiveDeps, input: DeviceGiveInput): string[] {
   if (chosen.some((device) => device.user !== left.n)) refuse('bad_request', 'Choose devices of one person.');
   const to = presentUser(deps, input.to);
   if (to.n === left.n) refuse('conflict', `${chosen[0]!.name} belongs to ${to.name} already.`);
+  const own = addsOwn(numbers, me.user.n, to.n); // by the lists: 'human' is the company's first person on every PC
+  if (own) refuse('conflict', own);
   const moved = new Set(chosen.map((device) => device.n));
   if (!hasDevice(numbers, left.n, moved)) refuse('conflict', `${left.name} would have no device left.`);
   const becomes = input.ceo === true && to.role !== 'ceo';

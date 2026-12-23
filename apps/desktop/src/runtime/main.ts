@@ -6,6 +6,7 @@
 // headless CLI (cli.ts) alike. The restore call and the stop steps live in compose/lifecycle.ts.
 // Owns: the start order, what a host power event restarts (afterPower) and when the stop runs. Never: business logic; never polls.
 
+import { settleHeld } from './agents/held-turns.ts';
 import { recoverTurns } from './agents/turn-wakes.ts';
 import { startupOwnership } from '../host/company-ownership.ts';
 import { adoptSchedules } from './tasks/old-schedules.ts';
@@ -39,7 +40,7 @@ import { useSignInForGitHubApps } from './github/connected-app.ts';
 import { followProfile, profileLogins } from './root/profiles.ts';
 import { startOwnPicture } from './root/own-picture.ts';
 import { askedStart } from './devices/connect.ts';
-import { startSync } from './devices/sync/service.ts';
+import { firstPulled, startSync } from './devices/sync/service.ts';
 import { wakeWhenBack } from './devices/back-wake.ts';
 import { startMoves } from './agents/move.ts'; // Umzug 21.11.2026
 import { startRouteAnswers } from './agents/route-ask.ts';
@@ -69,8 +70,8 @@ export interface RuntimeOptions {
   fakeEngine?: boolean;
   port?: number;
   consoleLog?: boolean;
-  /** Peer listener mode for this process (CLI `--peer lan|tailscale|off`); default settings.devices.peer. */
-  peer?: 'lan' | 'tailscale' | 'off';
+  /** Peer listener mode for this process (CLI `--peer lan|tailscale|self|off`; 'self' is no setting); default settings.devices.peer. */
+  peer?: 'lan' | 'tailscale' | 'self' | 'off';
   /** 2.1.87: the meeting server for this process (CLI `--relay`, AUTARK_RELAY; '' = off); default settings.devices.relay. */
   relay?: string;
 }
@@ -136,7 +137,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const reconcileAt = Date.now();
   const stopped = s.chats.reconcileStreaming();
   const calls = endCallsLeftOpen(s); // B-075: a call left open at a stop or crash ends at its last line, and that travels
-  const { runs, wakes } = recoverTurns(s);
+  const { runs, wakes, stuck } = recoverTurns(s);
   let asks = 0; // 10.12.2026: a permission ask from before the start has no call waiting for it – it leaves "Needs you" (security/service.ts)
   try { asks = s.security?.reconcile?.() ?? 0; } catch (error) { log.warn('security requests not reconciled', { error: String(error) }); }
   const reconcileMs = Date.now() - reconcileAt;
@@ -172,7 +173,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     await s.accounts.add({ provider: 'compatible', label: 'Demo engine', baseUrl: 'http://127.0.0.1:9/v1', demoEngine: true });
   }
   // B-057: a split's cut run is its part's (put back by splits/reconcile.ts) – no recovery note wakes its main self.
-  const continued = s.ownership.recover({ interruptedRuns: recoveryRuns(s.runs, runs.runIds) });
+  const continued = s.ownership.recover({ interruptedRuns: recoveryRuns(s.runs, runs.runIds), stuck });
+  settleHeld(s); // 3.1.37: a turn that kept taking the app down has its line, with the tap that takes it up again
   try { adoptSchedules(s, core.scheduler); } catch (error) { log.warn('old schedules not taken over', { error: String(error) }); }
   sendUpdateNote(s, options.version); // before recordStart advances the version marker
   try { giveTeamFaceTasks(s); } catch (error) { log.warn('face tasks not made', { error: String(error) }); } // 3.4.24: every agent without a face gets its own quiet task, once (org/own-face.ts)
@@ -189,7 +191,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   core.scheduler.start();
   const watches = new Watches(s); // 3.4.53: page and folder watches (runtime/watch)
   watches.start();
-  core.accountMonitor.start(); // initial read, provider pushes and bounded automatic refreshes
+  // Initial read, provider pushes and bounded automatic refreshes; the first checks wait for logins the person's other PCs renewed meanwhile.
+  core.accountMonitor.start(firstPulled(s, sync.core));
   // The peer listener opens when a PC is linked or this PC accepts connect requests (a bind error shows in Settings › Devices).
   await network.peer.start();
   core.mesh.start(); // dials every linked PC; a newly connected PC is stored and dialled by the mesh itself

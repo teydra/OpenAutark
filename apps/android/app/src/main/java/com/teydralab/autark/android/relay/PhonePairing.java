@@ -23,6 +23,7 @@ final class PhonePairing {
         try {
             RelayLink link = connect(relay, seed, pairing);
             List<RelayLink.Found> found = link.find(code);
+            pairing.nobody = found.isEmpty();
             if (found.isEmpty()) throw new IOException("No device with this code is online. Open Autark on a device of that company – its Devices page shows the Company ID and My ID.");
             // The certificate says what the code means before anything is asked: a Company ID needs to know who joins.
             String account = pairing.whoJoins != null && code.equals(Crypto.companyId(found.get(0).cert.company)) ? pairing.account() : null;
@@ -40,6 +41,9 @@ final class PhonePairing {
                     if (pairing.cancelled && !"remoteCancel".equals(body.get("kind"))) throw new IOException("Cancelled.");
                     return over.request(device, Json.map("op", "pair", "body", body), timeoutMs);
                 }, seed, deviceId, name);
+                exchange.have = pairing.have;
+                exchange.mark = pairing.mark;
+                exchange.back = pairing.back == null ? null : pairing.back.apply(Crypto.b64url(Crypto.ed25519Public(seed)));
                 pairing.exchange = exchange;
                 RemotePair.Asked asked;
                 try { asked = exchange.ask(code, Crypto.b64url(device.publicKey), device.cert.company, account, pairing.fresh); }

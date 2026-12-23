@@ -418,8 +418,8 @@
    ]
   },
   "skills/chats/team-chats.md": {
-   "v": 2,
-   "sha256": "53c239ac945f360556c30bdcb637b7d73c55e27d9cf178de92f84b8d0191b69d",
+   "v": 3,
+   "sha256": "5d603fdb55d82ac7cfd66aacf8e407c17903ab0f6a755e3b5e7fa1c827daa23c",
    "minApp": "0.3.75",
    "uses": [
     "agents.list",
@@ -427,6 +427,7 @@
     "call.invite",
     "call.leave",
     "call.ring",
+    "call.show",
     "chat.open",
     "chat.update",
     "knowledge.open",
@@ -466,8 +467,8 @@
    ]
   },
   "skills/devices/SKILL.md": {
-   "v": 3,
-   "sha256": "0d5742e127914073e2fdb70d0e6ee080db2d44d941627f8cc29273b69c85a175",
+   "v": 4,
+   "sha256": "a1ae3715282b09d9eebb70b671d9d1de369ce445ef9dfee6860db89d5c990dd0",
    "minApp": "0.3.77",
    "uses": [
     "cloud.run",
@@ -481,8 +482,8 @@
    ]
   },
   "skills/devices/adb.md": {
-   "v": 4,
-   "sha256": "a9c039b9406fca76b2042b577ff8f790383bc979764b9ec0add4ebdabb75c335",
+   "v": 5,
+   "sha256": "cf84c814107fac4d75f70c29627afe0627fea34886894e8f129c2d334a650dd3",
    "minApp": "0.3.77",
    "uses": [
     "devices.list",
@@ -521,13 +522,12 @@
    ]
   },
   "skills/devices/input-recordings.md": {
-   "v": 4,
-   "sha256": "d921b3749652322416df085c22232d07b680532f51c22c8513a835b8a3cea035",
+   "v": 9,
+   "sha256": "825a65eef5f83b0d51b95ed1b911de63ab394800372d508a1ed069ce5c3c8018",
    "minApp": "0.3.77",
    "uses": [
     "phone.act",
     "phone.record_input",
-    "phone.ui_tree",
     "secrets.save"
    ]
   },
@@ -543,13 +543,14 @@
    ]
   },
   "skills/devices/phone-app.md": {
-   "v": 3,
-   "sha256": "18b398123d05505b6acb80e8ccc7775fff90d31f809eec6c003c89fedddbd563",
+   "v": 4,
+   "sha256": "e6041c103dd067177eb9813c9b485837e4d0067341599dfd85197f4f4f25f7b2",
    "minApp": "0.3.76",
    "uses": [
     "devices.decide",
     "devices.requests",
-    "knowledge.open"
+    "knowledge.open",
+    "phone.status"
    ]
   },
   "skills/devices/phone-calls.md": {
@@ -563,8 +564,8 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 6,
-   "sha256": "cc1e35df299b814cb9be4c4937d30f4749c9aa4f7e144f460573bcb630ee5aa2",
+   "v": 7,
+   "sha256": "c50bd1cc96551408479f7db4fc3209a5fd7e6570561ae888b4d2a56263a9a368",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",
@@ -583,8 +584,8 @@
    ]
   },
   "skills/devices/second-screen.md": {
-   "v": 4,
-   "sha256": "12a8647f40f976b899fc45f85296e2a9153124b37032ab2627cc186e780d2c75",
+   "v": 5,
+   "sha256": "bcfbc255869c2f79e9ebf77a6deca467f8206d9220ab12b783afda2d46b3715d",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",

@@ -7,6 +7,7 @@
 // ownership.recover() like runtime/main.ts.
 // Owns: nothing in production. Never imported by src/; no real timers, sleeps or network.
 
+import { settleHeld } from '../../../src/runtime/agents/held-turns.ts';
 import { recoverTurns } from '../../../src/runtime/agents/turn-wakes.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
@@ -159,8 +160,9 @@ export function boot(options: { agents: Agent[]; db?: Db; clock?: ManualClock; b
   /** Startup like runtime/main.ts: reconcile, recover, then the event-driven parts. */
   const start = () => {
     services.chats.reconcileStreaming();
-    const { runs, wakes } = recoverTurns(services);
-    const continued = services.ownership.recover({ interruptedRuns: runs.runIds });
+    const { runs, wakes, stuck } = recoverTurns(services);
+    const continued = services.ownership.recover({ interruptedRuns: runs.runIds, stuck });
+    settleHeld(services);
     services.scheduler.start();
     dispatcher.start();
     return { runs, wakes, continued };
