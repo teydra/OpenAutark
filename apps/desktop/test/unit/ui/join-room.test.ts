@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { callTap, joinRoomPath, startOnce } from '../../../src/ui/calls/join-room.ts';
+import { callTap, joinRoomPath } from '../../../src/ui/calls/join-room.ts';
+import { startOnce } from '../../../src/ui/chat/call/start-turn.ts';
 
 test('empty room starts; running room joins the existing call', async () => {
   const steps: unknown[][] = [];

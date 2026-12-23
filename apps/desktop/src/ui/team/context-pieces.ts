@@ -33,10 +33,10 @@ export function textRows(text: string): number {
 }
 
 /** A key per block that stays with it when the view refreshes and blocks before it come or go: its drawn text stays. */
-export function blockKeys(blocks: ReadonlyArray<{ kind: string; title: string; text: string }>): string[] {
+export function blockKeys(blocks: ReadonlyArray<{ kind: string; head: string; body: string }>): string[] {
   const seen = new Map<string, number>();
-  return blocks.map(({ kind, title, text }) => {
-    const key = `${kind} ${title} ${text.slice(0, 80)}`, nth = (seen.get(key) ?? 0) + 1;
+  return blocks.map(({ kind, head, body }) => {
+    const key = `${kind} ${head} ${body.slice(0, 80)}`, nth = (seen.get(key) ?? 0) + 1;
     seen.set(key, nth);
     return `${key} ${nth}`;
   });

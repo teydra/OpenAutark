@@ -11,7 +11,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
-import { backgroundRunning } from '../../../src/runtime/tools/builtin/background.ts';
+import { backgroundRunning, stopBackgroundIn } from '../../../src/runtime/tools/builtin/background.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { WakeRequest } from '../../../src/runtime/contracts/wakes.ts';
 import { agent, harness } from '../chat/harness.ts';
@@ -143,4 +143,26 @@ test('background log: its output goes, masked, to the log file the start result 
 
 test('shell.exec says the agent ends only processes it started, by PID', () => {
   assert.match(tool(fakeShell().shell).description, /A process I did not start may be someone's work, so I end only my own, by PID\./);
+});
+
+test('5.1.19: this device left one company: that one\'s background commands end and wake nobody, another company\'s runs on', async (t) => {
+  const data = mkdtempSync(path.join(os.tmpdir(), 'r18-bg-'));
+  t.after(() => rmSync(data, { recursive: true, force: true }));
+  const { shell, children } = fakeShell();
+  const exec = tool(shell);
+  const wakes: WakeRequest[] = [];
+  const dbs = [{}, {}];
+  const start = async (db: object, id: string) => {
+    const ctx = context(wakes, data, { agent: { id } as never });
+    Object.assign(ctx.services, { db });
+    await exec.run({ command: 'npm run dev', background: true }, ctx);
+  };
+  await start(dbs[0]!, 'ag_left');
+  await start(dbs[1]!, 'ag_stays');
+  t.after(() => children.forEach((child) => child.end(0)));
+  assert.equal(stopBackgroundIn(dbs[0] as never, 'removed'), 1);
+  await settle();
+  assert.deepEqual([backgroundRunning('ag_left', 'task_r18'), backgroundRunning('ag_stays', 'task_r18'), wakes.length], [false, true, 0]);
+  assert.equal(stopBackgroundIn(dbs[1] as never, 'removed'), 1);
+  await settle();
 });

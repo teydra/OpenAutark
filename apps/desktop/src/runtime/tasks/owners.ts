@@ -26,6 +26,7 @@ import { takenFrom, takenLine, type Taken } from './taken.ts';
 import { endPause, heldBy } from './depends.ts';
 import { goesOn, stoodStill } from './givers.ts';
 import { nameOf } from './names.ts';
+import { keepNotices } from './stop-notices.ts';
 import { addAppNote } from '../agents/app-notes.ts';
 
 
@@ -111,15 +112,18 @@ export function pauseTask(t: TaskServiceImpl, id: string, by: string, why?: stri
   const before = t.require(id);
   if (isFinished(before.status) || isPaused(before)) return undefined;
   const since = t.s.clock.now();
-  const task = t.mutate(id, (draft) => {
-    draft.status = 'waiting';
-    draft.waitingOn = { ...pausedWait(by === SYSTEM_ID ? HUMAN_ID : by, since), ...heldBy(before) };
+  return t.s.db.tx(() => { // whole or not at all: a pause that kept its wake would start the task again
+    const task = t.mutate(id, (draft) => {
+      draft.status = 'waiting';
+      draft.waitingOn = { ...pausedWait(by === SYSTEM_ID ? HUMAN_ID : by, since), ...heldBy(before) };
+    });
+    keepNotices(t.s, id);
+    if (before.assigneeId) t.s.wakes.cancel(before.assigneeId, { taskId: id });
+    withdrawWait(t.s, before);
+    t.line(task, { type: 'note', text: `Paused: ${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
+    stoodStill(t, task, by, `was paused: ${why ?? `${nameOf(t.s, by)} stopped it`}. It goes on when ${nameOf(t.s, HUMAN_ID)} says so.`);
+    return task;
   });
-  if (before.assigneeId) t.s.wakes.cancel(before.assigneeId, { taskId: id });
-  withdrawWait(t.s, before);
-  t.line(task, { type: 'note', text: `Paused: ${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
-  stoodStill(t, task, by, `was paused: ${why ?? `${nameOf(t.s, by)} stopped it`}. It goes on when ${nameOf(t.s, HUMAN_ID)} says so.`);
-  return task;
 }
 
 /** Ends a pause: open again, its owner hears it and goes on – or waits on its tasks again. Undefined when not paused. */
@@ -173,7 +177,8 @@ export function onPersonLine(t: TaskServiceImpl, message: Message): void {
  * the old exception for to-dos was a relic of steps that ran inside their parent's turn; runs are matched by the to-do's
  * own id). Anyone else – a colleague agent or Autark itself – never cuts another agent's turn: that turn gets a note at
  * once (takenLine), and the tool boundary refuses its further outside steps (tools/task-taken.ts). The one who made the
- * change hears nothing of its own change.
+ * change hears nothing of its own change. A turn cut here, now or after its grace, was not stopped by a person: it says so
+ * (interrupt's `taken`), so a server it left running on a done task goes on (tasks/ownership.ts afterTurn).
  */
 export function stopRuns(t: TaskServiceImpl, task: Task, by: string): void {
   const dispatcher = t.s.dispatcher;
@@ -183,7 +188,7 @@ export function stopRuns(t: TaskServiceImpl, task: Task, by: string): void {
   try { (t.s as Partial<Pick<RuntimeServices, 'splits'>>).splits?.stop({ taskId: task.id }, by, undefined, true); } catch (error) { t.s.log?.warn('stopping the task\'s splits failed', { taskId: task.id, error: String(error) }); }
   try { running = dispatcher.activity().filter(run => run.taskId === task.id); } catch { return; }
   for (const run of running) {
-    dispatcher.interrupt(run.agentId, run.conversationId).catch((error: unknown) => {
+    dispatcher.interrupt(run.agentId, run.conversationId, true).catch((error: unknown) => {
       t.s.log?.warn('stopping the task turn failed', { taskId: task.id, agentId: run.agentId, error: String(error) });
     });
   }
@@ -216,7 +221,7 @@ function cutAfterGrace(t: TaskServiceImpl, dispatcher: NonNullable<RuntimeServic
         const run = dispatcher.activity().find(item => item.agentId === agentId && item.runId === runId && item.taskId === taskId);
         if (!run) return; // the turn ended in time
         t.s.log?.warn('the turn on a taken task did not end in time – interrupting it', { taskId, agentId, runId });
-        dispatcher.interrupt(run.agentId, run.conversationId).catch((error: unknown) => {
+        dispatcher.interrupt(run.agentId, run.conversationId, true).catch((error: unknown) => {
           t.s.log?.warn('interrupting the turn on a taken task failed', { taskId, agentId, error: String(error) });
         });
       } catch (error) {

@@ -28,6 +28,7 @@ public final class LinksTest {
         firstStays();
         wanted();
         held();
+        monotonicPin();
         failover();
         refusals();
         behind();
@@ -153,6 +154,18 @@ public final class LinksTest {
         check(old.pick(order, 2_000) == current, "a PC that refused the page cannot hold it, voice or not");
         old.held(null);
         check(old.pick(order, 3_000) == current, "and nothing pulls it back afterwards");
+    }
+
+    /** A pin's minute runs on the clock that never jumps: setting the phone's time neither ends nor stretches it. */
+    private static void monotonicPin() {
+        List<String> order = Arrays.asList("notebook", "server");
+        PcLinks<Fake> links = links();
+        Fake server = new Fake("server");
+        links.put("notebook", new Fake("notebook"));
+        links.pick(order);
+        links.put("server", server);
+        links.want("server", System.nanoTime() / 1_000_000 + 60_000);
+        check(links.pick(order) == server, "a minute from now on the clock that never jumps is not over");
     }
 
     private static void failover() {

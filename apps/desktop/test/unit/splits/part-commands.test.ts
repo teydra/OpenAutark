@@ -371,6 +371,64 @@ test('who ends a part\'s command: itself hears nothing more, its origin ending i
   assert.equal(wakesOf(w), 0);
 });
 
+test('2.1.204: word of a command that runs on reaches a part at work at its next step, once', async () => {
+  const w = world();
+  splitAndEnd(w, [part('A'), part('B')]);
+  const [a] = w.lanes.started;
+  const offered = hears(w);
+  const bg = await shell(w).start(a);
+  w.splits.commandNews(a, bg.id, 'My command shows no sign of work.');
+  assert.deepEqual([offered.length, offered[0].read()], [1, 'My command shows no sign of work.']);
+  offered[0].take();
+  assert.equal(offered[0].read(), '');
+  w.splits.commandNews(a, bg.id, 'It is quiet once more.');
+  await bg.end(0, 'all green');
+  assert.match(offered.at(-1)!.read(), /^My background command "npm test" \(bg_\w+\) ended – exit 0\nall green/, 'its end takes the place of a word not read yet');
+  assert.equal(wakesOf(w), 0);
+});
+
+test('2.1.204: a part that waits goes on with such a word and can wait again, without a loop, a failed attempt in between included', async () => {
+  const w = world();
+  splitAndEnd(w, [part('A'), part('B')]);
+  const [a] = w.lanes.started;
+  const bg = await shell(w).start(a);
+  w.lanes.end(a, 'done', { answer: 'The tests run; I read them when they end.' });
+  const since = w.splits.list({}).flatMap((group) => group.splits).find((split) => split.id === a)!.waits!.since;
+  const before = w.lanes.started.length;
+  w.splits.commandNews(a, bg.id, 'My command shows no sign of work.');
+  assert.deepEqual([w.lanes.started.length, w.lanes.started.at(-1)], [before + 1, a]);
+  assert.match(inputOf(w), /My command shows no sign of work\.\nI had ended my turn to wait for "npm test" \(bg_\w+\), which still runs; I go on from here\. Ending my turn again waits on\. My last words now/);
+  w.lanes.end(a, 'failed', { error: 'overloaded', retryable: true });
+  assert.equal(w.lanes.started.length, before + 2);
+  assert.match(inputOf(w), /My command shows no sign of work/, 'nobody read it: the next attempt has it');
+  w.lanes.end(a, 'done', { answer: 'It waits in a line; I leave it.' });
+  assert.deepEqual([statusOf(w, a), errorOf(w, a)], ['queued', COMMAND_WAIT]);
+  w.splits.pump();
+  assert.equal(w.lanes.started.length, before + 2, 'read: it waits on');
+  assert.equal(w.splits.list({}).flatMap((group) => group.splits).find((split) => split.id === a)!.waits!.since, since, 'since when it waits stays');
+  await bg.end(0, 'all green');
+  assert.equal(w.lanes.started.length, before + 3);
+  assert.match(inputOf(w), /ended – exit 0\nall green\nI had ended my turn to wait for this; I go on from here\. My last/);
+});
+
+test('2.1.204: of a part that ended for good such a word wakes nobody; its line in the results says it', async () => {
+  const w = world();
+  splitAndEnd(w, [part('A'), part('B')]);
+  const [a] = w.lanes.started;
+  const bg = await shell(w).start(a, 'npm run dev');
+  w.lanes.end(a, 'done', { answer: 'Finished: the page stands.' });
+  const wakes = wakesOf(w);
+  w.splits.commandNews(a, bg.id, 'My command shows no sign of work.\nready on 5173');
+  assert.equal(wakesOf(w), wakes);
+  const first = w.splits.pendingResults('ag_ava', CHAT)!;
+  assert.match(first.text, /Its background command: My command shows no sign of work\./);
+  w.splits.markGathered('run_next', first.splitIds);
+  w.splits.commandNews(a, bg.id, 'My command is quiet once more.');
+  assert.deepEqual([w.splits.pendingResults('ag_ava', CHAT), wakesOf(w)], [undefined, wakes]);
+  await bg.end(1, 'port in use');
+  assert.match(w.splits.pendingResults('ag_ava', CHAT)!.text, /ended – exit 1\nport in use/);
+});
+
 test('the main turn\'s own command wakes it as before, and so does one whose part nobody knows', async () => {
   const w = world();
   const { start } = shell(w);
