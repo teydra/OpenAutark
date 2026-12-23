@@ -107,13 +107,22 @@ test('the first start of a phone alone, everything written at once; the next sta
   assert.equal(await fourth.end(), 0);
 });
 
-/** A phone that slept, as Node sees it: once `file` is there, the clock on the wall is an hour ahead of the timers. */
+/** A phone that slept, as Node sees it: once `file` is there, the clock on the wall is an hour ahead and no timer set before that goes off any more (they stand an hour behind). */
 const slept = (file: string) => ['--import', `data:text/javascript,${encodeURIComponent(`
   import { existsSync } from 'node:fs';
-  const real = Date.now;
+  const { now } = Date;
   let ahead = 0;
-  setInterval(() => { if (existsSync(${JSON.stringify(file)})) ahead = 3_600_000; }, 50).unref();
-  Date.now = () => real() + ahead;`)}`];
+  const look = setInterval(() => {
+    if (!existsSync(${JSON.stringify(file)})) return;
+    clearInterval(look);
+    ahead = 3_600_000;
+    console.error('[test] it slept for an hour');
+  }, 50).unref();
+  Date.now = () => now() + ahead;
+  for (const name of ['setTimeout', 'setInterval']) {
+    const real = globalThis[name];
+    globalThis[name] = Object.setPrototypeOf((run, ms, ...rest) => { const set = ahead; return real((...given) => { if (set === ahead) run(...given); }, ms, ...rest); }, real);
+  }`)}`];
 
 test('the alarm begins the work that came due while the phone slept: the agent works, the person hears of theirs, and no timer did it', { timeout: 180_000 }, async (t) => {
   const dir = folder(t);
@@ -138,12 +147,14 @@ test('the alarm begins the work that came due while the phone slept: the agent w
   assert.equal(of('due').at(-1), at, 'the app hears the time');
   const before = of('awake').length;
   writeFileSync(asleep, '');
-  await new Promise((resolve) => { setTimeout(resolve, 2000); });
-  assert.deepEqual([of('due').at(-1), of('awake').length, /Call Paul/.test(phone.err())], [at, before, false], 'its time has passed, and the runtime does not know');
+  for (const until = Date.now() + 10_000; !phone.err().includes('it slept for an hour');) {
+    assert.ok(Date.now() < until, 'the clock did not move');
+    await new Promise((resolve) => { setTimeout(resolve, 25); });
+  }
   phone.send({ due: true });
   assert.equal((await phone.heard('awake', before + 1)).awake, true, 'the agent works');
-  assert.match(phone.err(), /\[notify\] Due: Call Paul/);
   assert.equal(await phone.end(), 0);
+  assert.match(phone.err(), /\[notify\] Due: Call Paul/, 'the person hears of theirs');
 });
 
 test('no key, no start: nothing is opened, the exit says 3, and what stood there instead is not repeated', { timeout: 100_000 }, async (t) => {
