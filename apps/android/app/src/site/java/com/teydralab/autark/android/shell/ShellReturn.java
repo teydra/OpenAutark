@@ -39,9 +39,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class ShellReturn {
-    /** Why it stands still. WIFI: not on an allowed Wi-Fi. TAP: Android 12 asks the person again after each restart. PAIR: Android
-     *  forgot the key. SETUP: Android or the person keeps debugging off. */
-    enum Why { NOTHING, WIFI, TAP, PAIR, SETUP }
     private enum Cause { JOINED, GONE, ASKED }
 
     private static final String TAG = "AutarkFullAccess", WIRELESS = "adb_wifi_enabled", USB = "adb_enabled";
@@ -58,7 +55,8 @@ final class ShellReturn {
     private static long began, tried;
     private static volatile long came;
     private static volatile String wifi;
-    private static volatile Why why = Why.NOTHING;
+    private static volatile ShellWhy why = ShellWhy.NOTHING;
+    private static volatile boolean undoing;
 
     private ShellReturn() { }
 
@@ -80,11 +78,17 @@ final class ShellReturn {
         WORK.scheduleWithFixedDelay(() -> look(Cause.JOINED), COMES_MS, 6 * 3_600_000L, TimeUnit.MILLISECONDS);
     }
 
-    static Why why() { return why; }
+    static ShellWhy why() { return why; }
+
+    /** The person has just paired it: what Android forgot before no longer counts. */
+    static void paired(Context of) {
+        ShellState.pairedNow(of);
+        why = ShellWhy.NOTHING;
+    }
 
     static void here(Context of) {
         came = SystemClock.elapsedRealtime();
-        why = Why.NOTHING;
+        why = ShellWhy.NOTHING;
         FullAccess.settled(of);
         later(Cause.JOINED, 5_000);
     }
@@ -107,7 +111,7 @@ final class ShellReturn {
         start(of);
         try {
             WORK.submit(() -> {
-                try { through(true); } catch (AdbFailure failed) { if (failed.kind == AdbFailure.Kind.NOT_PAIRED) why = Why.PAIR; throw failed; }
+                try { through(true); } catch (AdbFailure failed) { if (failed.kind == AdbFailure.Kind.NOT_PAIRED) why = ShellWhy.PAIR; throw failed; }
                 return null;
             }).get();
         }
@@ -115,26 +119,34 @@ final class ShellReturn {
         catch (InterruptedException stopped) { Thread.currentThread().interrupt(); throw new IOException("stopped"); }
     }
 
-    /** The last company is switched off: Android forgets Autark's key, the app gives back what it was allowed, the helper ends. */
+    /** The last company is off, and its helper still has to clear up: until then the door lets it in. */
+    static boolean undoing() { return undoing; }
+
+    /** The last company is switched off: Android forgets Autark's key, the app gives back what it was allowed, the helper ends. Only
+     *  the helper can do the first two, so one that is away for the seconds of a new app process is waited for. */
     static void undo(Context of) {
         Context app = of.getApplicationContext();
-        WORK.execute(() -> {
-            if (ShellState.any(app)) return; // switched on again meanwhile
-            boolean usb = ShellState.switchedUsb(app);
-            if (ShellDoor.here()) {
-                try { ShellDoor.end(null); } catch (IOException failed) { Log.w(TAG, "something of an agent may still run", failed); }
-                try { if (AdbKey.kept()) ShellDoor.unpair(AdbKey.of().fingerprint()); } catch (IOException failed) { Log.w(TAG, "not unpaired", failed); }
-                try {
-                    ShellDoor.run("pm revoke " + app.getPackageName() + " " + Manifest.permission.WRITE_SECURE_SETTINGS
-                        + (usb ? "; settings put global " + USB + " 0" : "")); // debugging as the person had it; that also ends the helper
-                } catch (IOException failed) { Log.w(TAG, "not given back", failed); }
-                ShellDoor.exit();
-            } else if (usb) {
-                try { Settings.Global.putInt(app.getContentResolver(), USB, 0); } catch (SecurityException failed) { Log.w(TAG, "USB debugging stays on", failed); }
-            }
-            try { AdbKey.forget(); } catch (AdbFailure failed) { Log.w(TAG, "the key stays", failed); return; } // the next start tries again
-            ShellState.clear(app);
-        });
+        undoing = true;
+        WORK.execute(() -> { try { clear(app); } finally { undoing = false; } });
+    }
+
+    private static void clear(Context app) {
+        boolean here = ShellDoor.await(COMES_MS);
+        if (ShellState.any(app)) return; // switched on again meanwhile
+        boolean usb = ShellState.switchedUsb(app);
+        if (here) {
+            try { ShellDoor.end(null); } catch (IOException failed) { Log.w(TAG, "something of an agent may still run", failed); }
+            try { if (AdbKey.kept()) ShellDoor.unpair(AdbKey.of().fingerprint()); } catch (IOException failed) { Log.w(TAG, "not unpaired", failed); }
+            try {
+                ShellDoor.run("pm revoke " + app.getPackageName() + " " + Manifest.permission.WRITE_SECURE_SETTINGS
+                    + (usb ? "; settings put global " + USB + " 0" : "")); // debugging as the person had it; that also ends the helper
+            } catch (IOException failed) { Log.w(TAG, "not given back", failed); }
+            ShellDoor.exit();
+        } else if (usb) {
+            try { Settings.Global.putInt(app.getContentResolver(), USB, 0); } catch (SecurityException failed) { Log.w(TAG, "USB debugging stays on", failed); }
+        }
+        try { AdbKey.forget(); } catch (AdbFailure failed) { Log.w(TAG, "the key stays", failed); return; } // the next start tries again
+        ShellState.clear(app);
     }
 
     private static void later(Cause cause, long ms) { WORK.schedule(() -> look(cause), ms, TimeUnit.MILLISECONDS); }
@@ -143,21 +155,21 @@ final class ShellReturn {
 
     private static void look(Cause cause) {
         try {
-            if (!ShellState.any(context)) return;
+            if (context == null || !ShellState.any(context)) return; // without one the helper only comes to clear up
             long now = SystemClock.elapsedRealtime();
             if (ShellDoor.await(began + COMES_MS - now)) { care(); return; }
             if (!AgentsHere.screen(context)) return; // agents may not use this phone: nothing is started for them
             if (cause == Cause.ASKED && tried != 0 && now - tried < AGAIN_MS) return;
             if (cause == Cause.GONE && now - came < SHORT_LIFE_MS) { later(Cause.JOINED, LATER_MS); return; }
-            if (!ShellState.known(context, wifi)) { why = Why.WIFI; return; }
-            if (Build.VERSION.SDK_INT < 33) { why = Why.TAP; return; } // its list of trusted networks does not outlive a restart
-            if (Build.VERSION.SDK_INT <= 36 && Settings.Global.getInt(context.getContentResolver(), USB, 0) == 0) { why = Why.SETUP; return; } // from 17 on an app always reads 0
+            if (!ShellState.known(context, wifi)) { why = why.then(ShellWhy.WIFI); return; }
+            if (Build.VERSION.SDK_INT < 33) { why = why.then(ShellWhy.TAP); return; } // its list of trusted networks does not outlive a restart
+            if (Build.VERSION.SDK_INT <= 36 && Settings.Global.getInt(context.getContentResolver(), USB, 0) == 0) { why = why.then(ShellWhy.SETUP); return; } // from 17 on an app always reads 0
             for (int left = 3; ; ) {
                 try { through(false); return; } catch (AdbFailure failed) {
                     Log.w(TAG, "not back yet: " + failed.getMessage());
-                    if (failed.kind == AdbFailure.Kind.NOT_PAIRED && why != Why.PAIR) FullAccess.forgotten(context); // here, on Wi-Fi, the person can pair again
-                    why = failed.kind == AdbFailure.Kind.NOT_PAIRED ? Why.PAIR : failed.kind == AdbFailure.Kind.NOT_THERE ? Why.SETUP : Why.NOTHING;
-                    if (why != Why.NOTHING || --left == 0) return;
+                    if (failed.kind == AdbFailure.Kind.NOT_PAIRED && why != ShellWhy.PAIR) FullAccess.forgotten(context); // here, on Wi-Fi, the person can pair again
+                    why = why.then(ShellWhy.of(failed.kind));
+                    if (why != ShellWhy.NOTHING || --left == 0) return;
                 } finally { tried = SystemClock.elapsedRealtime(); }
             }
         } catch (IOException | RuntimeException failed) { Log.w(TAG, "the look failed", failed); }

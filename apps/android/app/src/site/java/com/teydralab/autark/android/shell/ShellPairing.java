@@ -57,6 +57,7 @@ final class ShellPairing {
     private static void look(Context context, String device) {
         String tried = null;
         boolean paired = false;
+        Runnable rest = AdbPort.awake(context);
         try {
             ShellReturn.pairing(context);
             ResolveInfo page = context.getPackageManager().resolveActivity(ShellSetup.debuggingPage(), 0);
@@ -74,7 +75,7 @@ final class ShellPairing {
                 }
                 paired = true;
                 doing = "Connecting…";
-                ShellState.pairedNow(context);
+                ShellReturn.paired(context);
                 ShellReturn.connect(context);
                 return;
             }
@@ -84,6 +85,7 @@ final class ShellPairing {
             Log.w("AutarkFullAccess", "the pairing did not work", broken);
             if (looking == Thread.currentThread()) failed = ShellSetup.words(broken);
         } finally {
+            rest.run();
             boolean mine = looking == Thread.currentThread();
             if (mine) looking = null;
             if (mine && (paired || failed != null)) ShellSetup.front(context, device); // not before: leaving the page closes the window with the code
