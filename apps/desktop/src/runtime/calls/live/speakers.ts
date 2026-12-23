@@ -148,6 +148,11 @@ export function callParticipants(state: Pick<CallLiveState, 'people' | 'agents' 
   return participantsText(people.length ? people : [person], state.agents.filter((agent) => agent.role === 'in').map((agent) => agent.name), showing(state, person), state.voiceVideo);
 }
 
+/** Only who is in the call, for the model that tells the voices apart: how the voice deals with a video is not for it. */
+export function callNames(state: Pick<CallLiveState, 'people' | 'agents'>, person: string): string {
+  return callParticipants({ people: state.people, agents: state.agents }, person);
+}
+
 /**
  * The people of a call or what they show changed: each of its voices hears the new list beside its text (inform 'participants', never a new
  * system text – owner 20.12.2026). A role change already sends the whole brief (live-wiring.ts roles). Returns the off switch.
