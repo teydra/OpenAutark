@@ -23,6 +23,7 @@ import type { DeviceEntry } from '../numbers/types.ts';
 import { isCeo, mayAccept, mayShow } from '../company/index.ts';
 import { acceptDevice, grantFor } from './accept.ts';
 import { keepScope, type Later } from './profile-phone.ts';
+import { forgetWord } from './plan-offers.ts';
 import { keepPcScope, type PcApproval, type PcGrant } from './profile-pc.ts';
 import { applyGrant, joinRefusal } from './grant.ts';
 import { findCode, refuseHeld } from './find.ts';
@@ -86,6 +87,7 @@ export class RemoteService {
         else { // a PC of this company's own person: the account's companies follow it, and it keeps that too (profile-pc.ts)
           const account = accepted.except && !accepted.alone && accepted.user !== undefined && accepted.user === numbers()?.self()?.user;
           keepPcScope(deps.db, accepted.info.pub, account ? accepted.except : undefined, now());
+          forgetWord(deps.db, accepted.info.pub);
           if (account) return { ...grant, account: true };
         }
         if (!accepted.accountLink) return accepted.alone ? { ...grant, alone: true } : grant;

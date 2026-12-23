@@ -16,11 +16,12 @@ import { settingsPatch, syncedSettings } from '../../../src/runtime/devices/sync
 import assert from 'node:assert/strict';
 import { HandlerTable, allowedScope, secureScope, type HandlerContext } from '../../../src/runtime/rpc/table.ts';
 import { register as registerProviders } from '../../../src/runtime/rpc/handlers/providers.ts';
+import { offersFor, offersOnly } from '../../../src/runtime/rpc/handlers/provider-caller.ts';
 import { inTrustMode } from '../../../src/runtime/security/rpc-guard.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { RpcExtras } from '../../../src/runtime/rpc/extras.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
-import type { Account, LimitWindow, ProviderId } from '../../../src/shared/model/providers.ts';
+import type { Account, DetectionReport, LimitWindow, ProviderId } from '../../../src/shared/model/providers.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { extraUsageOf } from '../../../src/shared/model/charge.ts';
 import { blockedUntil, inOverage, isHealthy, selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
@@ -142,9 +143,11 @@ function handlers(mode?: 'trust' | 'secure', more: object = {}) {
     ...(mode ? { settings: { get: () => ({ security: { mode } }) } } : {}),
     ...more,
     accounts: {
+      detect: async () => ({ clis: [], envKeys: [], found: [CODEX], planPcs: { asks: [], waits: ['dev_laptop000001'] } }),
       useFound: async (key: string) => { log.push(`use ${key}`); return { id: 'acc_x' }; },
       declineFound: async (key: string) => { log.push(`decline ${key}`); },
       install: async (provider: string) => { log.push(`install ${provider}`); },
+      planPc: (device: string, mine: boolean) => { log.push(`planPc ${device} ${mine}`); },
       add: async (input: { provider: string }) => { log.push(`add ${input.provider}`); return { id: 'acc_x' }; },
       update: (id: string, patch: object) => { log.push(`update ${id} ${JSON.stringify(patch)}`); return { id }; },
     },
@@ -204,6 +207,60 @@ test('Trust AI mode opens the person\'s click to this company\'s own agents, nev
   assert.deepEqual(log, [], 'nothing reached the service');
   for (const [method, params] of clicks) await call(method, params, AGENT_WF);
   assert.deepEqual(log, ['use codex:default', 'update acc_x {"extraUsage":true}', 'install codex'], 'its own agent does them');
+});
+
+test('the offers are this PC\'s person\'s alone: another CEO\'s phone, which works this PC as its own, sees none and answers none (22.12.2026)', async () => {
+  // user 1 = this PC's; dev_full00000001 is their phone, dev_ceo000000001 the phone of user 2, a CEO too (devices/phones/scope.ts: 'device' as well)
+  const users: Record<string, number> = { dev_pc0000000001: 1, dev_full00000001: 1, dev_ceo000000001: 2 };
+  const numbers = { self: () => ({ user: 1 }), deviceByRef: (ref: string) => (ref in users ? { user: users[ref] } : undefined) };
+  const CEO_PHONE: ClientScope = { kind: 'device', deviceId: 'dev_ceo000000001', secure: true };
+  const UNLISTED: ClientScope = { kind: 'device', deviceId: 'dev_new000000001', secure: true };
+  const { call, log } = handlers('trust', { numbers });
+  const whole = { clis: [], envKeys: [], found: [CODEX], planPcs: { asks: [], waits: ['dev_laptop000001'] } };
+  for (const scope of [WINDOW, PHONE, UNLISTED]) assert.deepEqual(await call('accounts.detect', {}, scope), whole);
+  assert.deepEqual(await call('accounts.detect', {}, CEO_PHONE), { clis: [], envKeys: [], found: [] }, 'the rest of the report stays');
+  for (const [method, params] of [
+    ['accounts.useFound', { key: 'codex:default' }],
+    ['accounts.declineFound', { key: 'codex:default' }],
+    ['accounts.planPc', { device: 'dev_laptop000001', mine: true }],
+    ['accounts.add', { provider: 'codex', detected: true }],
+  ] as const) await forbidden(call(method, params, CEO_PHONE));
+  assert.deepEqual(log, [], 'nothing reached the service');
+  assert.deepEqual(await call('accounts.add', { provider: 'codex' }, CEO_PHONE), { id: 'acc_x' }, 'a plan they sign in to themselves is no offer');
+  assert.deepEqual(await call('accounts.useFound', { key: 'codex:default' }, PHONE), { id: 'acc_x' });
+  assert.deepEqual(log, ['add codex', 'use codex:default']);
+});
+test('the same for another CEO\'s phone that arrives as that person (scope person, role ceo): the table lets it reach no offer, and the check behind it holds alone', async () => {
+  const CEO_PERSON: ClientScope = { kind: 'person', personId: 'per_ceo00000001', deviceId: 'dev_ceo000000001', secure: true, role: 'ceo' };
+  const { call, log } = handlers('trust', { numbers: { self: () => ({ user: 1 }), deviceByRef: () => ({ user: 2 }) } });
+  for (const [method, params] of [
+    ['accounts.detect', {}],
+    ['accounts.useFound', { key: 'codex:default' }],
+    ['accounts.declineFound', { key: 'codex:default' }],
+    ['accounts.planPc', { device: 'dev_laptop000001', mine: true }],
+    ['accounts.add', { provider: 'codex', detected: true }],
+  ] as const) await forbidden(call(method, params, CEO_PERSON));
+  assert.deepEqual(log, [], 'nothing reached the service');
+  const ctx = { scope: CEO_PERSON, services: {} as RuntimeServices }; // no devices list to ask: the scope says it
+  const report = { clis: [], envKeys: [], found: [CODEX], planPcs: { asks: [], waits: ['dev_laptop000001'] } } as unknown as DetectionReport;
+  assert.deepEqual(offersFor(ctx, report), { clis: [], envKeys: [], found: [] });
+  assert.throws(() => offersOnly(ctx), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
+});
+
+test('a plan of the person\'s other PC is used by the person alone, and only they see the offers: no agent or script in any mode', async () => {
+  const key = 'device:dev_laptop000001:claude:plan-1';
+  for (const mode of ['trust', 'secure'] as const) {
+    const { call, log } = handlers(mode);
+    const uses = async (scope: ClientScope): Promise<void> => assert.deepEqual(await call('accounts.useFound', { key }, scope), { id: 'acc_x' });
+    for (const scope of [WINDOW, PHONE]) await uses(scope);
+    assert.deepEqual(log, [`use ${key}`, `use ${key}`]);
+    for (const scope of [OWNER, MAIN, AGENT_WF, MCP, PHONE_PLAIN]) await forbidden(call('accounts.useFound', { key }, scope));
+    assert.equal(log.length, 2, mode);
+  }
+  const report = { clis: [], envKeys: [], found: [CODEX], planPcs: { asks: [], waits: ['dev_laptop000001'] } } as unknown as DetectionReport;
+  const seen = (scope: ClientScope): DetectionReport => offersFor({ scope, services: {} as RuntimeServices }, report);
+  assert.deepEqual([seen(WINDOW), seen(PHONE)], [report, report]);
+  for (const scope of [OWNER, MAIN, AGENT_WF, MCP]) assert.deepEqual(seen(scope), { clis: [], envKeys: [], found: [] });
 });
 
 // ------------------------------------------------------------------ who else gets a used login (U14)
@@ -337,5 +394,16 @@ test('2.1.101: on a phone a program of 160 MB is fetched by the person, in Trust
     if (runs) await call('accounts.install', { provider: 'claude' }, scope);
     else await forbidden(call('accounts.install', { provider: 'claude' }, scope));
     assert.deepEqual(log, runs ? ['install claude'] : [], `${mode} ${JSON.stringify(scope)}`);
+  }
+});
+
+test('"It is mine" about another PC opens this PC\'s plans to it: only the person says it, in the window or on the phone, and no agent in any mode (22.12.2026)', async () => {
+  for (const mode of ['trust', 'secure'] as const) {
+    const { call, log } = handlers(mode);
+    assert.deepEqual(await call('accounts.planPc', { device: 'dev_desk00000001', mine: true }, WINDOW), { ok: true });
+    assert.deepEqual(await call('accounts.planPc', { device: 'dev_desk00000001', mine: false }, PHONE), { ok: true });
+    for (const scope of [OWNER, MAIN, AGENT_WF, MCP, PHONE_PLAIN]) await forbidden(call('accounts.planPc', { device: 'dev_desk00000001', mine: true }, scope));
+    assert.deepEqual(log, ['planPc dev_desk00000001 true', 'planPc dev_desk00000001 false'], mode);
+    await assert.rejects(call('accounts.planPc', { device: 'dev_desk00000001' }, WINDOW), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request');
   }
 });
