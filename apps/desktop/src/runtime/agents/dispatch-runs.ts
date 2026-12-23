@@ -2,7 +2,7 @@
 // The main turn owns its wakes until settlement (turn-wakes.ts); splits have their own queue.
 // Owns: live turns, aborts and handing the lane back. Never: chooses what runs next.
 
-import { saveClaim, settleWakes } from './turn-wakes.ts';
+import { endStoppedWork, saveClaim, settleWakes } from './turn-wakes.ts';
 import { mailMarker } from '../tools/mail-scope.ts';
 import { verifyWakeInitiator } from '../chat/delivery-initiator.ts';
 import { roomOf } from '../tasks/thread.ts';
@@ -61,6 +61,8 @@ export interface RunEntry {
   attempts: number;
   controller: AbortController;
   control: TurnControl;
+  /** The person's Stop of this turn has not ended its task's work yet (turn-wakes.ts endStoppedWork). */
+  owed?: true;
   note: string;
   /** 11.12.2026: waits at the memory gate, not started (AgentActivity.queued). */
   queued?: AgentActivity['queued'];
@@ -269,6 +271,7 @@ export class RunningTurns {
     if (this.running.get(entry.lane) === entry) this.running.delete(entry.lane);
     if (!entry.split) { // B-057: a split lane has no wakes
       try {
+        endStoppedWork(services, entry); // once more, when it failed at the press: with the claim its mark goes
         settleWakes(services, entry, this.accountsUsable);
         settleHeld(services); // a chat this turn read has its answer
       } catch (error) {

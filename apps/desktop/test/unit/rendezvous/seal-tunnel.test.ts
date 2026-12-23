@@ -1,14 +1,14 @@
 // Sealing to a box key and the relay tunnel framing (the link core's seal.ts and tunnel.ts, shared/link – identity-sync
 // P3; the runtime's relay client uses them): both directions open, tampering/wrong keys fail, box
 // keys need the device key's signature, large messages are split into relay-sized chunks and joined again, text frames
-// never travel in the clear, closing tells the relay once, and nothing big is held before the other end proved it holds
-// the tunnel keys.
+// never travel in the clear, closing tells the relay once, nothing big is held before the other end proved it holds
+// the tunnel keys, and a refused device hears why before the tunnel ends (5.1.19).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { acceptSecure, connectSecure } from '../../../src/runtime/devices/channel.ts';
 import { b64url, fingerprintOf, generateEd25519, rawPublic, signEd25519 } from '../../../src/runtime/devices/keys.ts';
-import { PAIR_INFO, TUNNEL_INFO, boxSigned, boxText, fromSender, newBox, openJson, sealJson, toBox, CHUNK, HEADER, MAX_TEXT, Tunnel } from '../../../src/shared/link/index.ts';
+import { PAIR_INFO, RefusedError, TUNNEL_INFO, boxSigned, boxText, fromSender, newBox, openJson, sealJson, toBox, CHUNK, HEADER, MAX_TEXT, Tunnel } from '../../../src/shared/link/index.ts';
 import { until } from '../link/helpers.ts';
 
 const text = (data: Uint8Array) => Buffer.from(data).toString('utf8');
@@ -125,4 +125,23 @@ test('the peer channel runs over a tunnel; messages right behind the handshake r
   dialed.onMessage((message) => back.push(message));
   await until(() => back.length === 1);
   assert.deepEqual(back, [{ back: true }]);
+});
+
+test('5.1.19: a refused device hears the reason through a tunnel, where the text is sealed first and a close would overtake it', async () => {
+  const owner = await newBox();
+  const { e, cipher } = await toBox(owner.pub, TUNNEL_INFO);
+  const sides: { a?: Tunnel; b?: Tunnel } = {};
+  sides.a = new Tunnel(1, 'b', { send: (frame) => sides.b!.receive(frame), close: () => sides.b!.ended() }, cipher);
+  sides.b = new Tunnel(1, 'a', { send: (frame) => sides.a!.receive(frame), close: () => sides.a!.ended() }, (await fromSender(owner, e, TUNNEL_INFO))!);
+  const signer = (deviceId: string) => {
+    const keys = generateEd25519();
+    return { deviceId, publicKey: rawPublic(keys.publicKey), sign: (data: Uint8Array) => signEd25519(keys.privateKey, data) };
+  };
+  const server = signer('dev_server00000');
+  const refused = acceptSecure(sides.b, server, () => undefined, undefined, () => ({ removed: { at: 5 } })).catch((error: unknown) => error);
+  const heard = await connectSecure(sides.a, signer('dev_client00000'), fingerprintOf(server.publicKey)).catch((error: unknown) => error);
+  assert.ok(heard instanceof RefusedError, String(heard));
+  assert.deepEqual(heard.said.removed, { at: 5 });
+  assert.match(String(await refused), /Unknown device/);
+  assert.deepEqual([sides.a.closed, sides.b.closed], [true, true]);
 });

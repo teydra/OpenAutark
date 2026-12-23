@@ -6,7 +6,7 @@
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { commandsOf, parseUsage, processesOf, usageOf, type UsageRow } from '../../../src/runtime/system/pc-usage.ts';
+import { commandsOf, familyOf, parseUsage, processesOf, usageOf, type UsageRow } from '../../../src/runtime/system/pc-usage.ts';
 
 const MIB = 1024 ** 2;
 const row = (pid: number, parent: number, name: string, mib: number, created = pid): UsageRow => ({ pid, parent, name, bytes: mib * MIB, created });
@@ -50,7 +50,15 @@ test('a runtime without the app above it (headless) counts itself, not the shell
   assert.equal(usageOf(list, [6]).bytes / MIB, 320);
 });
 
+test('2.1.204: a command\'s family is its whole tree, a browser too, and those of an earlier look whose parent is gone', () => {
+  const list = [row(10, 1, 'AutarkDesktopBroker', 5), row(11, 10, 'pwsh', 60), row(12, 11, 'chrome', 300), row(30, 29, 'node', 80), row(31, 30, 'node', 80), row(40, 1, 'code', 500)];
+  assert.deepEqual([...familyOf(list, 10).keys()].sort(), [10, 11, 12]);
+  assert.deepEqual([...familyOf(list, 10, [row(11, 10, 'pwsh', 60), row(30, 29, 'node', 80), row(50, 11, 'gone', 1)]).keys()].sort(), [10, 11, 12, 30, 31]);
+  assert.equal(familyOf(list, 77, [row(30, 29, 'node', 80)]).size, 0, 'its top one is gone: it ended');
+});
+
 test('the list of Windows and of ps, names with spaces and broken lines', () => {
-  assert.deepEqual(parseUsage('12 4 1765990000000 1048576 Autark Helper.exe\r\nnonsense\r\n', 'win32'), [{ pid: 12, parent: 4, created: 1765990000000, bytes: 1048576, name: 'Autark Helper.exe' }]);
-  assert.deepEqual(parseUsage('   12     4  2048 /opt/Autark/autark\n', 'linux'), [{ pid: 12, parent: 4, bytes: 2048 * 1024, name: 'autark' }]);
+  assert.deepEqual(parseUsage('12 4 1765990000000 1048576 1250 7340032 Autark Helper.exe\r\nnonsense\r\n', 'win32'), [{ pid: 12, parent: 4, created: 1765990000000, bytes: 1048576, cpuMs: 1250, ioBytes: 7340032, name: 'Autark Helper.exe' }]);
+  assert.deepEqual(parseUsage('   12     4  2048 00:01:02 /opt/Autark/autark\n', 'linux'), [{ pid: 12, parent: 4, bytes: 2048 * 1024, cpuMs: 62_000, name: 'autark' }]);
+  assert.deepEqual(parseUsage('12 4 2048 1-02:00:00 sleep\n13 4 2048 0:01.25 sleep\n', 'darwin').map((one) => one.cpuMs), [26 * 3600_000, 1_250]);
 });
