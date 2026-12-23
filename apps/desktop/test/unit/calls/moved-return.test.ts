@@ -7,8 +7,9 @@ import assert from 'node:assert/strict';
 import { spokenMeta } from '../../../src/shared/voice/conversation-parts.ts';
 import { leaving, staying } from '../../../src/ui/chat/call/stay.ts';
 import { RpcError } from '../../../src/ui/lib/rpc-error.ts';
+import { writeCallRow } from '../../../src/runtime/calls/call-row.ts';
 import { PHONE, settle } from './two-pcs.ts';
-import { HELD, ON_A, ON_B, nowhere, stage, underway } from './moved-stage.ts';
+import { HELD, ON_A, ON_B, ORDERS, nowhere, stage, underway } from './moved-stage.ts';
 
 for (const held of HELD) {
   test(`${held}: a hang-up said again after the person is back, on the same PC or the other, throws nobody out`, async (t) => {
@@ -119,4 +120,27 @@ test('the phone on both PCs keeps out of a call only what is over: a Join after 
   await land(['B', 'A']);
   assert.deepEqual([p.seen(p.a), p.seen(p.b)], [[ON_A], [ON_A]]);
   assert.equal(p.a.log.live(p.chat.id, p.callId, PHONE), true);
+});
+
+for (const held of HELD) for (const order of ORDERS) test(`beside an older PC (${held}, ${order.join(' then ')}): hung up on A with a stay, back on B, which knows none – the person stays in`, async () => {
+  const p = await stage(held);
+  if (held !== 'phone') await p.join();
+  const land = underway(p);
+  await p.hangUp();
+  await p.move(p.a);
+  await p.phone.call('calls.start', { conversationId: p.chat.id, callId: p.callId }); // what the page asks an older PC
+  await settle();
+  await land(order);
+  assert.deepEqual([p.seen(p.a), p.seen(p.b)], [[ON_B], [ON_B]]);
+  p.stop();
+});
+
+test('an older PC takes the call over and takes the phone out, its row still says the stay it does not know: A does not say the phone in again', async () => {
+  const p = await stage('phone');
+  const row = p.a.h.chats.messages(p.chat.id).find((message: { meta: { call?: { id: string } } }) => message.meta.call?.id === p.callId)!.id;
+  writeCallRow(p.b.services, row, ({ joined: _out, ...record }) => ({ ...record, pc: 'dev_b', participant: 'device:pc', name: 'PC' }));
+  await settle();
+  assert.ok(Object.keys(p.record(p.a, p.callId).stays ?? {}).includes(ON_A));
+  assert.deepEqual([p.seen(p.a), p.seen(p.b)], [[], []]);
+  p.stop();
 });

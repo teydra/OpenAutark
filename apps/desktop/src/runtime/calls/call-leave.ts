@@ -11,7 +11,7 @@ import { release, type Guest, type OpenCall } from './call-members.ts';
 import { otherPerson } from './call-peer.ts';
 import { joinOf, quiet, thisPc, withoutDevices } from './call-row.ts';
 import { keepOpenRow } from './open-rows.ts';
-import { legStay, sameStay, unstayed } from './stay.ts';
+import { left, legStay, sameStay, unstayed } from './stay.ts';
 
 /** What a leave reaches in the call log. */
 export interface LeaveWays {
@@ -56,15 +56,15 @@ export function hushOut(ways: LeaveWays, call: OpenCall): void {
   ways.write(call.rowId, (record) => withoutDevices(record, quietLegs(call.holder.device, (record.joined ?? []).filter((leg) => leg.participant !== `device:${call.holder.device.key}` || sameStay(call.holder.device.stay, legStay(record, leg))).map((leg) => ({ device: leg }))).map((leg) => callHolder(leg.device)))); // theirs on other PCs of theirs
 }
 
-/** The holder leaves while other devices are in: one of this PC holds the call next, else one on a reachable PC; false: none. */
-export function handOn(ways: LeaveWays, call: OpenCall): boolean {
-  const { s } = ways;
+/** The holder leaves while other devices are in: one of this PC holds the call next, else one on a reachable PC; false: none. `stay`: the holder's, when it hung up – said in the same write, so this row is no newer than an older app's would be. */
+export function handOn(ways: LeaveWays, call: OpenCall, stay?: string): boolean {
+  const { s } = ways, was = ways.who(call.holder.device.key);
   const at = call.joined.findIndex((member) => !isNobodysKey(member.device.key));
   const next = at < 0 ? undefined : call.joined.splice(at, 1)[0];
   if (next) {
     call.holder.off();
     call.holder = next;
-    ways.write(call.rowId, (record) => heldBy({ ...withoutDevices(record, [ways.who(next.device.key)]), participant: `device:${next.device.key}`, name: next.device.name, signs: next.device.signs && ways.who(next.device.key) }, next.device));
+    ways.write(call.rowId, (record) => heldBy({ ...withoutDevices(left(record, stay, was), [ways.who(next.device.key)]), participant: `device:${next.device.key}`, name: next.device.name, signs: next.device.signs && ways.who(next.device.key) }, next.device));
     return true;
   }
   const pc = thisPc(s);
@@ -75,8 +75,8 @@ export function handOn(ways: LeaveWays, call: OpenCall): boolean {
     if (!joined.length) return false;
     call.holder.off();
     delete call.holder.shows; // the leg stays as the call's place, its device is gone
-    return ways.write(call.rowId, (record) => ({ ...record, holderOut: true }));
+    return ways.write(call.rowId, (record) => ({ ...left(record, stay), holderOut: true }));
   }
   // that PC writes the call from now on (guest() there); here left() lets it go
-  return ways.write(call.rowId, (record) => ({ ...withoutDevices(record, [callHolder(away)]), participant: away.participant, name: away.name, pc: away.pc, person: away.person, personId: away.personId, signs: away.signs && callHolder(away) }));
+  return ways.write(call.rowId, (record) => ({ ...withoutDevices(left(record, stay, was), [callHolder(away)]), participant: away.participant, name: away.name, pc: away.pc, person: away.person, personId: away.personId, signs: away.signs && callHolder(away) }));
 }
