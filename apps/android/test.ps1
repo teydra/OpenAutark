@@ -144,7 +144,10 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     @(Get-ChildItem (Join-Path $root 'test/routes') -Filter '*.java' | ForEach-Object FullName) +
     @(Get-ChildItem (Join-Path $root 'test/calls') -Filter '*.java' | ForEach-Object FullName) +
     @(Get-ChildItem (Join-Path $root 'test/relay') -Filter '*.java' -ErrorAction SilentlyContinue | ForEach-Object FullName)
-& $javac -encoding UTF-8 -Xlint:all -cp $libs -d $out @sources
+# The sources go through javac's argument file: named one by one they outgrow the length Windows allows a command line.
+$list = Join-Path $root 'app/build/host-tests.txt'
+[IO.File]::WriteAllLines($list, [string[]]($sources | ForEach-Object { '"' + $_.Replace('\', '/') + '"' }))
+& $javac -encoding UTF-8 -Xlint:all -cp $libs -d $out "@$list"
 if ($LASTEXITCODE -ne 0) { throw 'Host test compilation failed.' }
 $classpath = "$out;$libs"
 # B-078: the SAS interop vectors (desktop shared/link/sas.ts) and phone use's screen tree and gestures run here too; identity-sync P3:

@@ -203,7 +203,7 @@ export class RealtimeCalls {
     if (!session) return;
     if (session.device.key !== deviceKey) throw new WorkforceError('forbidden', 'This realtime session belongs to another device.');
     this.end(session, 'Realtime voice ended.');
-    this.deps.log.end(session.callId, deviceKey); // the person ended the call on this device
+    this.deps.log.hangUp(session.callId, deviceKey); // the person ended the call on this device
   }
 
   stop(): void {

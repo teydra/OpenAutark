@@ -276,6 +276,9 @@ public final class PhoneConnection {
         return false;
     }
 
+    /** The page's live voice runs in this chat, or none any more (null): the page belongs to the PC that holds it (PcLinks.held). */
+    public void held(String chat) { links.held(chat); }
+
     /** Try now instead of after the pause. */
     public void nudge() {
         synchronized (lock) { wake = true; lock.notifyAll(); }
