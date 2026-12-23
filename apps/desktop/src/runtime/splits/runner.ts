@@ -137,8 +137,11 @@ export class SplitRunner {
   }
 
   // ---------------------------------------------------------------- starting
-  /** Starts ready parts while their agent has room and the dispatcher takes them (re-entrant calls run once more). */
-  pump(): void {
+  /** Starts ready parts while their agent has room and the dispatcher takes them (re-entrant calls run once more).
+   *  Never inside an open transaction: a part started on rows that are then undone would run a second time. */
+  pump(): void { this.core.deps.db.afterCommit(() => this.pumpNow()); }
+
+  private pumpNow(): void {
     if (this.pumping) { this.again = true; return; }
     this.pumping = true;
     const changed = new Set<string>();
