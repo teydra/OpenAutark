@@ -49,12 +49,15 @@ async function call(hears: boolean) {
   void probe.until(new AbortController().signal, 3_600_000).then((line) => { waited.push({ at: s.clock.now() - from, line: String(line) }); });
   let text = '';
   let taken = 0;
-  const say = async ([voice, said]: readonly [number, string]) => {
+  /** `wordsLate`: the microphone's turn is here before the live voice wrote its first word. */
+  const say = async ([voice, said]: readonly [number, string], wordsLate = false) => {
     const at = s.clock.now();
     s.timers.advance(1_200);
-    for (const word of said.split(' ')) { text = text ? `${text} ${word}` : word; sink.heardPartial(text, 'person-mic'); s.timers.advance(200); }
+    const write = () => { for (const word of said.split(' ')) { text = text ? `${text} ${word}` : word; sink.heardPartial(text, 'person-mic'); s.timers.advance(200); } };
+    if (!wordsLate) write();
     words.set(++taken, said);
     takeMicTurn(s.hub, 'call_1', { began: s.clock.now() - at, ended: 500, whole: true, pcm: Uint8Array.of(voice, taken) });
+    if (wordsLate) write();
     await tick();
     s.timers.advance(500);
     await s.flush();
@@ -102,6 +105,18 @@ test('early lines: at the end no word stands twice, in the chat or in the captio
   assert.deepEqual(c.rows().slice(0, early.length).map((row) => row.body), early, 'what stood there stays as it was');
   assert.deepEqual(c.rows().map((row) => [c.speaker(row), row.body]), TALK.map(([voice, said]) => [`Speaker ${voice}`, said]));
   assert.equal(new Set(c.rows().map((row) => row.id)).size, TALK.length);
+  c.s.live.stop();
+});
+
+test('a first turn that is here before its first word is not lost', async () => {
+  const c = await call(true);
+  await c.say(TALK[0]!, true);
+  for (const turn of TALK.slice(1)) await c.say(turn);
+  c.sink.heard(c.text(), 'person-mic');
+  await tick();
+  c.s.timers.advance(5_000);
+  await tick();
+  assert.deepEqual(c.rows().map((row) => [c.speaker(row), row.body]), TALK.map(([voice, said]) => [`Speaker ${voice}`, said]));
   c.s.live.stop();
 });
 

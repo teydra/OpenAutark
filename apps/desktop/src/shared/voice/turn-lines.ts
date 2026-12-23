@@ -30,7 +30,7 @@ export interface HeardSpan { from: number; to: number; turn?: MicTurn; speaker?:
 const FIRST_WORD_MS = 700;
 /** Its words are looked for from its beginning up to so much later (a slow line). */
 const SEEK_MS = 5_000;
-/** A word this long after a turn's end is not its own. */
+/** A word this long after a turn's end is not its own, unless the hearing model heard it in the turn. */
 const AFTER_END_MS = 800;
 /** So many of a turn's first words are compared. */
 const COMPARED = 5;
@@ -151,9 +151,12 @@ export function spansOf(tape: HeardTape, turns: readonly MicTurn[], from = tape.
   starts.forEach((start, i) => {
     const next = starts[i + 1]?.at ?? tape.length;
     let to = start.at;
-    while (to < next && tape.word(to)!.at <= start.turn.end + AFTER_END_MS) to++;
     const { turn } = start;
-    const heard = keysOf(turn.words ?? '').length;
+    const words = keysOf(turn.words ?? '');
+    const heard = words.length;
+    // A word that comes later (the live voice fell behind) is still the turn's own where the hearing model heard it there.
+    const own = (i: number) => start.sure && words.slice(Math.max(0, i - start.at - 1), i - start.at + 2).some((key) => sameWord(tape.word(i)!.key, key));
+    while (to < next && (tape.word(to)!.at <= turn.end + AFTER_END_MS || own(to))) to++;
     const fits = !turn.whole || to - start.at <= heard + Math.max(EXTRA_WORDS, heard / 2);
     add({ from: start.at, to, turn, ...(start.sure && fits && turn.speaker ? { speaker: turn.speaker } : {}) });
     add({ from: to, to: next });
