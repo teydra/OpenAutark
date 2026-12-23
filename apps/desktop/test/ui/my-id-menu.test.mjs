@@ -706,6 +706,14 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await see('This device is connecting to your My ID.');
     await signs('joining');
     assert.deepEqual(await calls('first', 'connect', 'again', 'cancel', 'enter', 'decline', 'remove', 'falls'), []);
+
+    // The first company of a PC has no id: it is null, and null is a window like any other.
+    await put({ ...inOne(), joining: undefined, elsewhere: { company: null }, asking: asks() });
+    await see('A new PC asks to join');
+    await signs('the rows, the first company speaking');
+    await page.getByRole('menuitem', { name: 'Show Harbor Lab' }).click();
+    await page.locator('.popover').waitFor({ state: 'detached', timeout: 5000 });
+    assert.deepEqual((await opened()).at(-1), { id: null });
     assert.deepEqual(errors, []);
   });
 

@@ -36,8 +36,8 @@ export interface MyIdMenuProps {
   close: () => void;
   settings: () => void;
   /** A company of this device: its name, and its window to the front. */
-  nameOf: (company: string) => string | undefined;
-  openCompany: (company: string) => void;
+  nameOf: (company: string | null) => string | undefined;
+  openCompany: (company: string | null) => void;
   gear: RefObject<HTMLElement>;
 }
 
