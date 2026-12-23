@@ -146,6 +146,14 @@ final class Outbox {
         return out;
     }
 
+    /** The marks of words whose take still ran at the tap on Send: what held at the tap holds, and what came since (the phone locked) too. */
+    static List<String> stricter(List<String> then, List<String> now) {
+        if (then == null || now == null) return null;
+        List<String> out = new ArrayList<>(then);
+        for (String mark : now) if (!out.contains(mark)) out.add(mark);
+        return out;
+    }
+
     private static final String SAID = "calls.said";
     /** calls.said takes 20,000 characters; longer words from a locked phone wait unread. */
     private static final int SAID_MAX = 19_900;
@@ -334,17 +342,15 @@ final class Outbox {
         return round;
     }
 
-    /** Whether an entry from the locked phone waits from now on: the PC finds its words strange or risky, or could not be asked about
-     *  all of it – sound without words, a text in a file, a PC that does not know the question. A photo alone goes. Sending is the same as saying the end word, so that is said to it. */
+    /** Whether an entry from the locked phone waits from now on: the PC did not read its words as something to send (checked), or could not
+     *  be asked about all of it – sound without words, a text in a file, a PC that does not know the question. A photo alone goes. Sending is the same as saying the end word, so that is said to it. */
     private boolean holds(Entry entry, Wire wire) throws Waiting, IOException, InterruptedException {
         if (!entry.is(ASK)) return false;
         String words = entry.text.trim();
         boolean hold = words.length() > SAID_MAX || unread(entry);
         if (!hold && !words.isEmpty()) {
-            Object said = null;
-            try { said = wire.call(SAID, Json.map("words", words + "\n" + SpokenTurn.END_WORD, "final", true, "places", true, "locked", true)); }
+            try { hold = !checked(wire.call(SAID, Json.map("words", words + "\n" + SpokenTurn.END_WORD, "final", true, "places", true, "locked", true)), words); }
             catch (Refused older) { hold = true; } // it cannot say what is risky
-            hold |= said instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) said).get("hold"));
         }
         synchronized (this) {
             entry.fields.remove(ASK);
@@ -352,6 +358,20 @@ final class Outbox {
             save(entry);
         }
         return hold;
+    }
+
+    /** Whether the PC read these very words as something to send and found nothing in them. All else is no yes: "Call Thomas", which it
+     *  reads as a call and never looks at for a risk, a question back, a part of the words, an answer nobody knows. */
+    private static boolean checked(Object said, String words) {
+        if (!(said instanceof Map)) return false;
+        Map<?, ?> read = (Map<?, ?>) said;
+        return "send".equals(read.get("kind")) && !Boolean.TRUE.equals(read.get("hold")) && read.get("text") instanceof String && letters((String) read.get("text")).equals(letters(words));
+    }
+
+    private static String letters(String text) {
+        StringBuilder out = new StringBuilder();
+        text.toLowerCase(java.util.Locale.ROOT).codePoints().filter(Character::isLetterOrDigit).forEach(out::appendCodePoint);
+        return out.toString();
     }
 
     /** Whether it brings something its words do not have: a recording or a video nobody heard, a text too long for a line. */
