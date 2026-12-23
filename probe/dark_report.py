@@ -181,6 +181,7 @@ def window(folder):
                 bytes=before and after and {key: after[key] - before[key] for key in after}, sockets=sockets, locks=held(file(folder, 'power.txt')), battery=battery_uid(file(folder, 'batterystats.txt'), uid), memory=memory)
 
 
+RANK = ['before', 'after', 'tiny-ear', 'quiet-dark']
 GROUPS = ['app', 'web page renderer', 'audioserver', 'audio HAL', 'system_server', 'rest']
 
 
@@ -235,7 +236,7 @@ def thread_name(t):
 def summary(windows):
     """Per state and build, over the counted windows only: CPU s/h and wake-ups/s, then every thread of the app and the sound's processes."""
     out = ['| state | build | windows | app CPU s/h | app wake-ups/s | page renderer CPU s/h | audioserver CPU s/h | audio HAL CPU s/h | sound wake-ups/s | system_server CPU s/h | whole phone busy CPU s/h | words heard | s after the words |', '|' + '---|' * 13]
-    keys = sorted({(w['state'], w['build']) for w in windows}, key=lambda k: (k[0], k[1] != 'before'))
+    keys = sorted({(w['state'], w['build']) for w in windows}, key=lambda k: (k[0], RANK.index(k[1])))
     of = {key: [w for w in windows if (w['state'], w['build']) == key and w['valid']] for key in keys}
     for (state, build), some in of.items():
         cpu = lambda name, key='cpu': middle([w['groups'].get(name, {}).get(key, 0) for w in some])
@@ -275,7 +276,7 @@ if __name__ == '__main__':
     for out in sys.argv[1:]:
         windows = load(out)
         print(f'\n## {out}\n' + table(windows))
-        for build in ('before', 'after'):
+        for build in sorted({w['build'] for w in windows}, key=RANK.index):
             got, far = spread(windows, 'B', build)
             print(f'\nState B, {build}, app CPU s/h: {[round(one, 2) for one in got]}, apart {"–" if far is None else f"{far:.1%}"}')
         print('\n' + summary(windows))

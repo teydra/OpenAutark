@@ -1,6 +1,6 @@
 # THROWAWAY (task 2.1.171): what "Hey Autark" costs while the screen is off. dark.py <de|en> <voice folder> <out>
 # ORDER: the states, one window each – A switch off, B on in a silent room, C on beside steady talk without the words, D on with the
-# app's page and its bubble closed; behind the letter the build, 1 before.apk, 2 after.apk: both on this one phone, by turns. MINUTES a
+# app's page and its bubble closed; behind the letter the build, the first or the second of NAMES (<name>.apk): both on this one phone, by turns. MINUTES a
 # window lasts, SETTLE seconds before it, no window begins later than LAST minutes. The numbers: dark_report.py.
 import base, random
 from base import *
@@ -8,7 +8,7 @@ import dark_report as report
 
 ORDER = os.environ.get('ORDER', 'A1 B1 B2 C1 C2 B2 B1 D1 D2').split()
 LAST = float(os.environ.get('LAST', '225'))
-BUILDS = {'1': 'before', '2': 'after'}
+BUILDS = dict(zip('12', os.environ.get('NAMES', 'tiny-ear quiet-dark').split()))
 MINUTES, SETTLE, READINGS = float(os.environ.get('MINUTES', '12')), int(os.environ.get('SETTLE', '200')), 5
 APP = PKG + '/com.teydralab.autark.android.MainActivity'
 NOTE = 'notiere dir, dass wir am Freitag Milch brauchen.' if DE else 'note that we need milk on Friday.'
@@ -296,46 +296,55 @@ def measure(token, minutes, uid, perf=False):
     return not why
 
 
-base.start()
-for script in ('snap.sh', 'wakers.sh'):
-    subprocess.run(['adb', 'push', 'probe/' + script, '/data/local/tmp/' + script], check=True)
-if 'uid=0' not in root('id'):
-    note('no root on this image: nothing can be read'); sys.exit(1)
-base.room = Live()
-for index in range(len(TALK)):
-    speech_of(index)
-for take in range(4):
-    words(HEY[take % len(HEY)], take=take); words(NOTE, take=take)
-base.room.on = True
-time.sleep(6)
-note('before the first window, the phone open: ' + str(proof(1)))  # the stream reaches the app at all?
-if not wait('PHONE woke', 0, 1):
-    note('the microphone brings no sound to the app: nothing after this would count')
-    sys.exit(1)
-adb('locksettings set-pin 1234'); adb('settings put secure lock_screen_lock_after_timeout 0')
-uid = app_uid()
-note(f'uid {uid}, order {ORDER}, {MINUTES} min each, {SETTLE} s before')
-
-
 def late():
     return time.time() - T0 > LAST * 60
 
 
-built = ''  # the first one is installed anew too: both builds come onto the phone the same way
-looked = set()
-for token in ORDER:
-    if late():
-        note(f'{token}: no time left, not measured'); continue
-    perf = token[0] == 'B' and token not in looked
-    looked.add(token) if perf else None
-    if not measure(token, MINUTES, uid, perf=perf) and not late():
-        note(f'{token}: does not count, once more')
-        measure(token, MINUTES, uid)
-far = {build: report.spread(report.load(OUT), 'B', build) for build in BUILDS.values()}
-note(f'B {far}')
-if any(one[1] is None or one[1] > 0.15 for one in far.values()):
-    note('B apart by more than 15 %: one more of each while there is time')
-    for token in ('B1', 'B2'):
-        if not late():
+def rig():
+    """The phone is ready: the app linked and listening, the room's sound, a PIN. The app's uid."""
+    global built
+    base.start()
+    for script in ('snap.sh', 'wakers.sh'):
+        subprocess.run(['adb', 'push', 'probe/' + script, '/data/local/tmp/' + script], check=True)
+    if 'uid=0' not in root('id'):
+        note('no root on this image: nothing can be read'); sys.exit(1)
+    base.room = Live()
+    for index in range(len(TALK)):
+        speech_of(index)
+    for take in range(4):
+        words(HEY[take % len(HEY)], take=take); words(NOTE, take=take)
+    base.room.on = True
+    time.sleep(6)
+    note('before the first window, the phone open: ' + str(proof(1)))  # the stream reaches the app at all?
+    if not wait('PHONE woke', 0, 1):
+        note('the microphone brings no sound to the app: nothing after this would count')
+        sys.exit(1)
+    adb('locksettings set-pin 1234'); adb('settings put secure lock_screen_lock_after_timeout 0')
+    built = ''  # the first one is installed anew too: both builds come onto the phone the same way
+    return app_uid()
+
+
+def main():
+    uid = rig()
+    note(f'uid {uid}, order {ORDER}, {MINUTES} min each, {SETTLE} s before')
+    looked = set()
+    for token in ORDER:
+        if late():
+            note(f'{token}: no time left, not measured'); continue
+        perf = token[0] == 'B' and token not in looked
+        looked.add(token) if perf else None
+        if not measure(token, MINUTES, uid, perf=perf) and not late():
+            note(f'{token}: does not count, once more')
             measure(token, MINUTES, uid)
-adb('dumpsys battery reset')
+    far = {build: report.spread(report.load(OUT), 'B', build) for build in BUILDS.values()}
+    note(f'B {far}')
+    if any(one[1] is None or one[1] > 0.15 for one in far.values()):
+        note('B apart by more than 15 %: one more of each while there is time')
+        for token in ('B1', 'B2'):
+            if not late():
+                measure(token, MINUTES, uid)
+    adb('dumpsys battery reset')
+
+
+if __name__ == '__main__':
+    main()
