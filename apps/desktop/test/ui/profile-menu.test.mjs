@@ -360,7 +360,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     const remove = button('Remove Desk PC');
     await remove.click();
     const question = account.getByRole('alert');
-    assert.match(await question.innerText(), /^Remove this device from Harbor Lab\? .*Its agents, chats, tasks and files on this PC go to the recycle bin\./);
+    assert.match(await question.innerText(), /^Remove this device from Harbor Lab\? .*Its agents, chats, tasks and files on this device go to the recycle bin\./);
     assert.deepEqual(await inside(page), [], 'the question stays in the menu');
     await shoot('pc-remove-here');
     await shoot('pc-remove-here-dark', 'dark');
