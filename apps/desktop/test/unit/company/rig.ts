@@ -70,7 +70,7 @@ export class World {
   constructor(options: { realNumbers?: boolean } = {}) { this.realNumbers = options.realNumbers === true; }
 
   /** A device; `ceo`: its user (1, the owner) is a CEO and its company exists (it makes the company key). */
-  async add(name: string, address: string, options: { setUp?: boolean; db?: Db; companyHost?: Pick<Host, 'encrypt' | 'decrypt'> } & Pick<RemoteDeps, 'lanOpen' | 'linkingWindow' | 'handed' | 'alreadyHere' | 'trustAi' | 'terms'> = {}): Promise<Dev> {
+  async add(name: string, address: string, options: { setUp?: boolean; db?: Db; companyHost?: Pick<Host, 'encrypt' | 'decrypt'> } & Pick<RemoteDeps, 'lanOpen' | 'linkingWindow' | 'handed' | 'alreadyHere' | 'trustAi' | 'terms' | 'timezone' | 'joinedCompany'> = {}): Promise<Dev> {
     const db = options.db ?? memoryDb(); // `db`: the same device started again (5.1.7)
     const bus = recordingBus().bus;
     const clock = new ManualClock();
@@ -92,7 +92,7 @@ export class World {
     dev.remote = new RemoteService({
       db, identity, clock, bus, log: silentLog, company: dev.company, numbers: () => dev.numbers, mesh: dev.mesh, timers,
       companyName: () => `${name} Co`,
-      joinedCompany: () => undefined,
+      joinedCompany: options.joinedCompany ?? (() => undefined),
       joinedPc: (personId) => { dev.joined.push(personId); },
       rejoined: (key) => { dev.rejoins.push(key); },
       createPerson: (person) => {
@@ -109,7 +109,7 @@ export class World {
       findable: () => dev.findable && !dev.off,
       responder: { answer: (hello) => { dev.hello = hello; } },
       ...(options.lanOpen ? { lanOpen: options.lanOpen } : {}), ...(options.linkingWindow ? { linkingWindow: options.linkingWindow } : {}), ...(options.handed ? { handed: options.handed } : {}),
-      ...(options.alreadyHere ? { alreadyHere: options.alreadyHere } : {}), ...(options.trustAi ? { trustAi: options.trustAi } : {}), ...(options.terms ? { terms: options.terms } : {}),
+      ...(options.alreadyHere ? { alreadyHere: options.alreadyHere } : {}), ...(options.trustAi ? { trustAi: options.trustAi } : {}), ...(options.terms ? { terms: options.terms } : {}), ...(options.timezone ? { timezone: options.timezone } : {}),
       lan: async () => [...this.devs.values()].filter((other) => other !== dev && !other.off && other.hello).map((other) => other.hello!()).filter((found): found is Candidate => Boolean(found)).map((found) => json(found)),
       notify: (view) => dev.shown.push(view),
       linked: (note) => dev.notes.push(note),
