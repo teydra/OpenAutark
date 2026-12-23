@@ -84,7 +84,7 @@ export function commandAction(ctx: ToolContext, action: ActionDescription, env: 
 /** A waited command past its soft wait (20.12.2026): it runs on under its id until its agent waits it out or stops it, its
  *  hard limit ends it, or the abort of the call it came from does (the end of the turn, the person's Stop). Its end waits
  *  HELD_KEEP_MS to be read. `splitId`: the part that started it; `given`: when it was given; `reading`: how many calls wait for its end now. */
-type Held = Run & { agentId: string; splitId?: string; taskId?: string; drop?: number; command: string; words: CommandWords; given: number; reading: { now: number }; kind: CommandKind; soft: number; limit: Limit; fromPc: boolean; ended?: number; free: () => void };
+type Held = Run & { agentId: string; db: ToolContext['services']['db']; splitId?: string; taskId?: string; drop?: number; command: string; words: CommandWords; given: number; reading: { now: number }; kind: CommandKind; soft: number; limit: Limit; fromPc: boolean; ended?: number; free: () => void };
 /** The two lines of a wait on a command, its secrets masked: `runs` while it runs, `queued` while it waits for memory. */
 export type CommandWords = { runs: string; queued: string };
 /** Masked before they are made: the words cut a command, and half a key is no longer known as one. */
@@ -138,9 +138,9 @@ export function takeHeld(id: string, agentId: string): (Pick<Held, 'command' | '
   held.delete(id);
   return { command: one.command, words: one.words, given: one.given, reading: one.reading, done: one.done, stop: one.stop, started: one.started, turn: one.turn, news: one.limit.news, move: (seconds, log, most) => { one.free(); Object.assign(one.limit, { seconds, log, most }); one.limit.moved?.(); } };
 }
-/** Ends the held commands of a task, all but those that started after `drop`; how many ran. */
-export function stopHeldOf(taskId: string, drop?: number): number {
-  const holds = [...held.entries()].filter(([, one]) => one.taskId === taskId && one.ended === undefined && (drop === undefined || one.drop !== drop));
+/** Ends the held commands `which` names that still run – a task's, one company's (background.ts); how many ran. */
+export function stopHolds(which: (one: Pick<Held, 'taskId' | 'drop' | 'db'>) => boolean): number {
+  const holds = [...held.entries()].filter(([, one]) => which(one) && one.ended === undefined);
   for (const [id, one] of holds) { held.delete(id); one.stop(); }
   return holds.length;
 }
@@ -226,7 +226,7 @@ export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { 
     return !spawned ? notStarted(over) : textResult(`Stopped: its task was ${over} while it ran.${goesOn(over)} Output so far:\n${sofar}`, true);
   }
   const id = `run_${randomUUID().slice(0, 8)}`;
-  const one: Held = { agentId: ctx.agent?.id ?? '', ...(ctx.split ? { splitId: ctx.split.splitId } : {}), ...work, command: input.command, words: commandWords(ctx, input.command, input.why), given, reading: { now: 0 }, kind: commandKind(input.command), soft: soft!, limit, fromPc: Boolean(ctx.fromPc), free: turn!.free, ...run };
+  const one: Held = { agentId: ctx.agent?.id ?? '', db: ctx.services.db, ...(ctx.split ? { splitId: ctx.split.splitId } : {}), ...work, command: input.command, words: commandWords(ctx, input.command, input.why), given, reading: { now: 0 }, kind: commandKind(input.command), soft: soft!, limit, fromPc: Boolean(ctx.fromPc), free: turn!.free, ...run };
   held.set(id, one);
   void run.done.then(() => {
     one.free();

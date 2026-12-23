@@ -154,12 +154,16 @@ export function viewPerson(self: string, person: Person, ceo = false): Person {
   return { ...rest, id: viewId(self, person.id), managerId: viewId(self, person.managerId), scopes: person.id === self ? person.scopes : DEFAULT_PERSON_SCOPES };
 }
 
-/** Settings a person's app reads: defaults with the person's name; nothing of the owner's setup. */
+/** Settings a person's app reads: defaults with the person's name and picture and the company's name and logo; nothing of the owner's setup. */
 export function personSettings(owner: Settings, person: Person): Settings {
   const base = defaultSettings({ timezone: owner.profile.timezone });
   return {
     ...base,
-    profile: { ...base.profile, name: person.name, timezone: owner.profile.timezone },
+    profile: {
+      ...base.profile, name: person.name, company: owner.profile.company, timezone: owner.profile.timezone,
+      ...(owner.profile.logoFileId ? { logoFileId: owner.profile.logoFileId } : {}),
+      ...(person.avatar.kind === 'image' ? { avatarFileId: person.avatar.value } : {}),
+    },
     onboarding: { completed: true, step: 'done' },
   };
 }

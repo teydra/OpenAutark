@@ -20,7 +20,8 @@ const folderOf = (call: SpawnCall) => String(call.options.env?.OTEL_LOG_RAW_API_
 
 const agents = (text: string) => ({ model: 'claude-opus-5-5', max_tokens: 32_000, metadata: { user_id: 'acc-1' }, system: [{ type: 'text', text: 'STABLE' }], tools: [{ name: 'Read', description: 'Reads a file', input_schema: {} }, { name: 'mcp__workforce__chat__send' }], messages: [{ role: 'user', content: text }] });
 const search = { model: 'claude-opus-5-5', tool_choice: { type: 'tool', name: 'web_search' }, system: [], tools: [{ type: 'web_search_20250305', name: 'web_search' }], messages: [{ role: 'user', content: 'Perform a web search' }] };
-const seen = (text: string) => { const { system, tools, messages } = agents(text); return ['http', { system, tools, messages }]; };
+/** What the view gets of it: everything but the account's ids. */
+const seen = (text: string) => { const { metadata: _ids, ...request } = agents(text); return ['http', request]; };
 
 const writes = (h: Setup, call: SpawnCall, name: string, body: unknown) => { h.disk.set(path.join(folderOf(call), name), typeof body === 'string' ? body : JSON.stringify(body)); };
 function turn(patch: Record<string, unknown> = {}) {
@@ -28,13 +29,13 @@ function turn(patch: Record<string, unknown> = {}) {
   return { records, input: turnInput({ model: 'claude-opus-5-5', account: claudeAccount(), onRequest: (boundary: string, body: unknown) => { records.push([boundary, body]); }, ...patch }).input };
 }
 
-test('claude bodies: the request is recorded as Claude Code wrote it – prompt, tools and messages – and its folder goes with the turn', async () => {
+test('claude bodies: the request is recorded whole, as Claude Code wrote it, and its folder goes with the turn', async () => {
   const h: Setup = claudeSetup({ turn: (call, session) => { writes(h, call, 'a.request.json', agents('hello')); writes(h, call, 'index.jsonl', '{}'); return [started, ok(session)]; } });
   const { input, records } = turn();
   assert.equal((await h.engine.run(input)).stop, 'done');
   const folder = folderOf(h.cli.of('turn')[0]);
   assert.ok(folder.startsWith(path.join(TEMP, 'claude-run_1-')), 'a folder of this turn in the temp dir');
-  assert.deepEqual(records, [seen('hello')], 'once, without the account id and limits');
+  assert.deepEqual(records, [seen('hello')], 'once, without the account id');
   assert.equal(h.disk.size, 0, 'no body stays on disk');
   assert.ok(h.removed.includes(folder));
   await h.engine.dispose();
@@ -105,7 +106,7 @@ test('claude bodies: a request that sends only what is new is recorded whole –
     writes(h, call, `req_${n}.response.json`, { id: `msg_${n}`, ...asked(n), usage: { input_tokens: 1 } });
   };
   const next = (n: number, ...messages: unknown[]) => ({ model: 'claude-opus-5-5', system: [{ type: 'text', text: 'billing' }], messages, previous_message_id: `msg_${n}` });
-  const whole = (...messages: unknown[]) => { const { system, tools, messages: first } = agents('one'); return ['http', { system, tools, messages: [...first, ...messages] }]; };
+  const whole = (...messages: unknown[]) => { const { metadata: _ids, messages: first, ...request } = agents('one'); return ['http', { ...request, messages: [...first, ...messages] }]; };
 
   answers(1, 'z.request.json');
   writes(h, call, 'y.request.json', next(1, result(1), note));
