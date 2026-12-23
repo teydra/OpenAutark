@@ -23,10 +23,16 @@ const MARK = '@ ';
 /** One settings action as the phone resolves it; `data`: with an app's package as its data. */
 const ask = (action: string, data?: string): string => `echo ${shQuote(`${MARK}${action}${data ? ' data' : ''}`)}; cmd package query-activities -a ${shQuote(action)} -c android.intent.category.DEFAULT${data ? ` -d ${shQuote(`package:${data}`)}` : ''} | grep -E '^ *(ActivityInfo:|ApplicationInfo:|name=|packageName=|enabled=|permission=)'`;
 
+/** The settings actions are one command each, some hundred in all: this many shells share them. */
+const SHELLS = 4;
+
 /** The three questions behind the list; they are asked side by side. */
 export const LIST = {
   apps: `${LAUNCHER}; true`,
-  settings: (): string => `${SETTINGS_PAGES.flatMap(({ action, needs, takes }) => (needs || takes ? [ask(action, 'android'), ask(action)] : [ask(action)])).join('\n')}\ntrue`,
+  settings: (): string[] => {
+    const all = SETTINGS_PAGES.flatMap(({ action, needs, takes }) => (needs || takes ? [ask(action, 'android'), ask(action)] : [ask(action)]));
+    return Array.from({ length: SHELLS }, (_, shell) => [...all.filter((_one, at) => at % SHELLS === shell), 'true'].join('\n'));
+  },
   shortcuts: `for p in $(${LAUNCHER} | grep / | cut -d/ -f1 | tr -d ' ' | sort -u); do echo "${MARK}$p"; cmd shortcut get-shortcuts $p 2>/dev/null | grep -E '^ *(ShortcutInfo \\{|shortLabel=|longLabel=|intents=)'; done; true`,
 };
 

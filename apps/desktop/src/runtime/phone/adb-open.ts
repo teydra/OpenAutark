@@ -63,9 +63,11 @@ export class AdbOpen {
   async entries(serial?: string, step?: PhoneStepOptions): Promise<PhoneEntries> {
     const device = await this.deps.pick(serial);
     this.deps.admit(step);
-    const [apps, settings, shortcuts] = await Promise.all([this.list(device, LIST.apps), this.list(device, LIST.settings()), this.list(device, LIST.shortcuts).catch(() => undefined)]);
+    const [apps, settings, shortcuts] = await Promise.all([
+      this.list(device, LIST.apps), Promise.all(LIST.settings().map((part) => this.list(device, part))), this.list(device, LIST.shortcuts).catch(() => undefined),
+    ]);
     this.deps.admit(step);
-    return listOf(apps, settings, shortcuts);
+    return listOf(apps, settings.join('\n'), shortcuts);
   }
 
   /** Starts one listed entry in front of the person, or on the second screen `display`; `refused`: why Android has it not there.

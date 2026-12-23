@@ -89,6 +89,8 @@ test('over ADB the phone is asked for all three and nothing is started; shortcut
   assert.equal(entries.apps.length, 3);
   assert.equal(entries.cut, undefined);
   assert.ok(calls.every((args) => !/am start|input |monkey|statusbar/.test(args.join(' '))), 'it only reads');
+  const asked = calls.flatMap((args) => [...args.join(' ').matchAll(/echo '@ ([^']+)'/g)].map(([, one]) => one));
+  assert.deepEqual(asked.filter((one) => !one.endsWith(' data')).sort(), SETTINGS_PAGES.map((page) => page.action).sort(), 'several shells share the pages, and each is asked for once');
   const broken = fakeAdb([LISTING((args) => { if (args.join(' ').includes('get-shortcuts')) throw new WorkforceError('unavailable', 'too slow'); return undefined; })]);
   const rest = await broken.phone.entries(S);
   assert.deepEqual([rest.shortcuts, rest.cut, rest.apps.length], [[], true, 3]);
@@ -112,7 +114,7 @@ test('the commands run in a real shell: what they filter is what the list needs,
     assert.equal(stderr, '', command.slice(0, 200));
     return stdout;
   };
-  const list = listOf(await run(LIST.apps), await run(LIST.settings()), await run(LIST.shortcuts));
+  const list = listOf(await run(LIST.apps), (await Promise.all(LIST.settings().map(run))).join('\n'), await run(LIST.shortcuts));
   assert.equal(list.apps.length, 3);
   assert.deepEqual(list.settings, [{ action: BLUETOOTH, package: SETTINGS, activity: 'com.android.settings.Bluetooth' }]);
   assert.deepEqual(list.shortcuts.map((item) => item.id), ['new_chat', 'back']);
