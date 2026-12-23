@@ -207,6 +207,7 @@ page (`AdbPort.awake`). Without it the pairing went through and the port was the
 | Android 13 and later, on a Wi-Fi where it was used before | It comes back by itself, without a tap: the app switches wireless debugging on, connects with its key, starts the helper and switches it off again | The set-up gave the app `WRITE_SECURE_SETTINGS`, and the network is trusted already ([AdbDebuggingManager 16][adm16]) |
 | The same on another Wi-Fi | Android would ask "Allow wireless debugging on this network?". The app does not cause that question by itself; the person taps Connect in Full access | as above |
 | Android 12 | Its list of trusted networks does not last over a restart, so Android asks each time: Autark's notification, Connect, Allow | tried on the emulator |
+| The beta after Android 17 (December 2026) | It lets no app switch wireless debugging on. The person does it once after each restart: Full access, Open Wireless debugging, switch it on, back, Connect | the refusal seen on the emulator; "What may stop it" |
 | No Wi-Fi at all since the restart | **Impossible.** Wireless debugging does not start without Wi-Fi, classic TCP is gone, and no other door was found. The agent hears that Android starts it again only on Wi-Fi, and works in the app's way until then | [AdbDebuggingManager 16][adm16], [17][adm17] |
 
 Android forgets a paired key seven days after the pairing, however often it is used ([AdbDebuggingManager 17][adm17],
@@ -239,8 +240,11 @@ restart the helper is still there and renews the pairing itself.
   alone. No port is open on the phone; on the PC there is one on 127.0.0.1, for the length of one `adb connect`.
 - The key lies in the Android key store, not in a backup, a log or on the PC. Switching off takes it back from Android, gives
   the settings right back, sets USB debugging as it was, and ends the helper. When no helper runs at that moment (after a restart,
-  away from Wi-Fi), the app deletes its key, but the settings right and the entry "Autark" in Android's list of paired devices stay;
-  without the key nobody can use that entry.
+  away from Wi-Fi), USB debugging goes back at once; the right only `adbd` can take, so the app still owes it (`ShellState.owes`): on
+  the next Wi-Fi it knows it switches wireless debugging on for some seconds, has the right revoked, switches it off and
+  deletes its key. No agent can use anything in between. The entry "Autark" in Android's list of paired devices then
+  stays; without the key nobody can use it. The right stays with the app where this way needs the person (Android 12, the beta after
+  17), or when Android has forgotten the key before such a Wi-Fi came: until full access is set up and switched off again, or Autark is removed.
 - Wireless debugging the person had on for themselves before the set-up stays on; what the set-up switched on goes off again.
 - On the PC an agent's shell runs `adb` only as `adb -s <serial> <step>`, with a serial `phone.connect` gave to that agent
   (`runtime/files/shell-phone.ts`). Every other phone command from a shell is refused, as before. That rule reads the command as it
@@ -255,10 +259,19 @@ restart the helper is still there and renews the pairing itself.
 - **Samsung's Auto Blocker** may grey the switches out; an app cannot read its state. The page names it on Samsung phones.
 - Phones without a USB gadget service restart `adbd` when a cable changes the USB mode; "Default USB configuration" on "No data
   transfer" helps ([UsbDeviceManager][usb]). By the source, not tried.
-- A beta of Android 17 of December 2026 is reported to refuse an app these settings even with the right to them
-  ([Shizuku 2869](https://github.com/RikkaApps/Shizuku/issues/2869)). The helper then switches them for the app. After a restart,
-  when there is no helper yet, the person switches wireless debugging on and taps Connect.
-- From 17 on an app reads 0 for these settings whatever they are ([Settings][settings17]), so the app judges by what answers.
+- The beta after Android 17 (build DP21.261204.009, December 2026) refuses an app these settings even with the right to them: it
+  asks for `MANAGE_DEBUGGING`, which an app cannot get (seen on the emulator, not on 13, 14, 16 and 17; also
+  [Shizuku 2869](https://github.com/RikkaApps/Shizuku/issues/2869)). While the helper runs, it switches them for the app. After a
+  restart there is no helper yet, so the person switches wireless debugging on and taps Connect. The app remembers the refusal
+  (`ShellState.byHand`), and its page says so already before the restart.
+- **Google may close adbd to the phone itself.** Everything here needs `adbd` to accept a connection from the same phone. In July
+  2026 an ADB maintainer asked in Google's issue tracker (526109803) whether to bind it to `wlan0` only
+  ([Android Authority](https://www.androidauthority.com/google-android-on-device-adb-changes-discussion-3691371/),
+  [Kitsumed](https://kitsumed.github.io/blog/posts/android-may-soon-restrict-on-device-adb/)). As of 23 December 2026 we found no
+  decision; the tracker itself needs a sign-in and was not read. Android 17's `adbd` still listens on every interface
+  (`daemon/adb_wifi.cpp`, `android17-release`). If it came, neither the set-up nor the return after a restart would work.
+- From 17 on an app reads 0 for these settings whatever they are ([Settings][settings17]), so the app judges by what answers. When a
+  search misses the port there, the page says "Debugging is off on this phone" although it may be on; Connect helps in both cases.
 - Announced for 2027: a permission for 127.0.0.1 between apps (`USE_LOOPBACK_INTERFACE`). The app names it already; whether
   `adbd` will hold it is not known. Without it the start after a restart would stop working.
 - **Google Play**: "your app must not contain code that gains elevated privileges or breaks the Android security sandbox"
