@@ -176,7 +176,8 @@ test('a PC with a company of her own that joins after her seat keeps its to-dos,
   assert.deepEqual(titles(a), ['Prepare the slides']);
 });
 
-for (const [name, founder] of [['', false], [' (it does not say who accepted the PC that founded it)', true]] as const) test(`a company she founded later at home keeps its to-dos when only a PC that made none of them joins${name}`, async () => {
+for (const [name, founder, bySeat] of [['', false, false], [' (it does not say who accepted the PC that founded it)', true, false],
+  [', accepted by her seat, which knows the PC at home from its lists', true, true]] as const) test(`a company she founded later at home keeps its to-dos when only a PC that made none of them joins${name}`, async () => {
   const net = new Net();
   const a = employer(net);
   const seat = makePc(net, 'dev_first');
@@ -198,9 +199,14 @@ for (const [name, founder] of [['', false], [' (it does not say who accepted the
   await settled();
   assert.deepEqual(titles(laptop), ['Pick up the prescription'], 'her company at home is on both');
   laptop.h.clock.advance(WEEK);
-  joinToday(a, laptop, LENA, { mine: [seat] });
+  joinToday(a, laptop, LENA, { ...(bySeat ? { by: seat } : {}), mine: [seat] });
   if (founder) laptop.h.db.run('UPDATE devices SET added_by = NULL WHERE id = ?', [home.id]);
-  learns(seat, laptop, a);
+  learns(seat, laptop, bySeat ? seat : a);
+  if (bySeat) {
+    const door = (pc: Pc) => createNumbers({ db: pc.h.db, clock: pc.h.clock, stampIds: true });
+    door(seat).take({ users: door(laptop).users(), devices: door(laptop).devices() });
+    assert.deepEqual({ ...seat.h.db.get('SELECT added_by AS by, user_n AS user FROM devices WHERE id = ?', [home.id]) }, { by: null, user: seat.device.user }, 'her seat has the PC at home as hers');
+  }
   relink(net);
   await settled();
   todo(laptop, 'Call the bank');

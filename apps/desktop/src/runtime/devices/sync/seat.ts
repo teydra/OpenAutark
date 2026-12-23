@@ -28,7 +28,9 @@ export function seatAt(db: Db, now = Date.now()): boolean {
   const mine = joinedAt(db);
   const joined = [mine, ...pcs.filter((pc) => pc.company && pc.at !== null).map((pc) => Number(pc.at))].filter((at) => at !== undefined);
   if (!joined.length) return false;
-  if (!heldOwn(db, Math.min(...joined)) && !heldOwn(db, outside(pcs, mine, Math.max(...joined)))) return true;
+  // The last of all to join: also one that another PC of theirs accepted.
+  const last = Math.max(...joined, ...pcs.filter((pc) => pc.by !== null && pc.at !== null).map((pc) => Number(pc.at)));
+  if (!heldOwn(db, Math.min(...joined)) && !heldOwn(db, outside(pcs, mine, last))) return true;
   kv.set(HELD, KEY, true, now);
   return false;
 }
