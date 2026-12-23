@@ -13,7 +13,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { DeviceMesh } from '../devices/mesh.ts';
 import { fingerprintOf, fromB64url } from '../devices/keys.ts';
-import { removedHere, setRemovedHere } from '../devices/removed-here.ts';
+import { REMOVED_REASON, removedHere, setRemovedHere } from '../devices/removed-here.ts';
 import { versionOrder } from '../system/update-note.ts';
 import type { Removal } from '../../shared/company/index.ts';
 import type { Company } from './index.ts';
@@ -89,7 +89,7 @@ export class Removed {
     if (removedHere(s.db)) return;
     setRemovedHere(s.db, removal, s.clock.now());
     s.log.info('this device was removed from the company', { at: removal.at });
-    this.deps.endWork('This device was removed from the company.');
+    this.deps.endWork(REMOVED_REASON);
     mesh.unlink();
     const n = s.numbers?.self()?.device;
     if (n !== undefined) s.bus.emit('numbers.changed', { list: 'devices', n }); // the dispatcher and the clients read it again

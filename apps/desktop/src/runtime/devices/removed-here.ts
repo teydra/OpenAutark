@@ -12,6 +12,8 @@ import { DevicesRepo } from './repo.ts';
 
 const NS = 'company';
 const KEY = 'removed-here';
+/** Why the work here ended, as its turns, commands and cloud jobs name it. */
+export const REMOVED_REASON = 'This device was removed from the company.';
 
 export type RemovedHere = Pick<Removal, 'key' | 'at' | 'by'>;
 

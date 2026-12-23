@@ -1,6 +1,6 @@
 // CI workflow paths (SM12): every script a GitHub workflow step runs exists where the step runs it
 // (step working-directory, else the job's or the workflow's defaults), every `npm run <name>` is a
-// script of that folder's package.json, the unit tests run once per job (`npm run check` already
+// script of that folder's package.json, a package's unit tests run once per job (`npm run check` already
 // runs them), and the npm cache key file exists. The workflows are read from `.github/workflows`
 // and from `openautark/.github/workflows` (the public repository's own, which the open-source
 // snapshot merges into its `.github`), so the same test runs in this tree and in the public one.
@@ -193,7 +193,7 @@ test('every script path a workflow step runs exists in its working directory', {
   if (files.some((file) => file.name === 'desktop.yml')) assert.ok(checked.includes('apps/desktop/scripts/stage-build.py'), 'the build storage script is among the checked paths');
 });
 
-test('npm scripts exist, the unit tests run once per job and the npm cache key file exists', { skip: files.length === 0 && 'no workflows' }, () => {
+test('npm scripts exist, a package’s unit tests run once per job and the npm cache key file exists', { skip: files.length === 0 && 'no workflows' }, () => {
   for (const file of fromSource()) {
     const name = file.name;
     const steps = runSteps(workflowOf(file));
@@ -201,10 +201,11 @@ test('npm scripts exist, the unit tests run once per job and the npm cache key f
     for (const step of steps) {
       const scripts = packageScripts(step.cwd);
       for (const script of npmScripts(step.command)) assert.ok(scripts[script], `${name} (${step.job}): npm script "${script}" is missing in ${step.cwd}/package.json`);
-      testRuns.set(step.job, (testRuns.get(step.job) ?? 0) + runsOf('test', step.command, scripts));
+      const tests = `${step.job}, ${path.posix.normalize(step.cwd)}`; // two packages in one job (the app, the meeting server) each have tests of their own
+      testRuns.set(tests, (testRuns.get(tests) ?? 0) + runsOf('test', step.command, scripts));
       const cacheKey = asText(step.with['cache-dependency-path']);
       if (cacheKey) assert.ok(existsSync(path.join(repo, cacheKey)), `${name} (${step.job}): ${cacheKey} does not exist`);
     }
-    for (const [job, count] of testRuns) assert.ok(count <= 1, `${name} (${job}): the unit tests run ${count} times`);
+    for (const [tests, count] of testRuns) assert.ok(count <= 1, `${name} (${tests}): the unit tests run ${count} times`);
   }
 });

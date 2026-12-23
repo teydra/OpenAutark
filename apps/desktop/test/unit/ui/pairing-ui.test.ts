@@ -122,7 +122,7 @@ test('the device list: Remove on every user\'s device, Agents off per device wit
   // the account view of the profile menu lists the same devices (CEO 23.12.2026), so the rule and the question are one for both
   assert.match(group, /export const canRemove = \(device: Device\): boolean => device\.status !== 'revoked' && can\('devices\.revoke'\);/, 'also the PC this page is connected to (5.1.20)');
   assert.match(group, /const removable = \(!here \|\| device\.self\) && canRemove\(device\);/, 'not on the phone in hand, but on the PC in its own window');
-  assert.match(code('shell/AccountView.tsx'), /canRemove\(device\) && <button[^\n]*inline\.ask\(removeQuestion\(device\)\)/, 'no second rule there');
+  assert.match(code('shell/AccountView.tsx'), /removing: RemoveHere \| undefined = here \? props\.removeHere : canRemove\(device\) \? \(ask\) => ask\(removeQuestion\(device\)\) : undefined;/, 'no second rule there; on the device in use the company goes off it');
   assert.match(group, /removeQuestion = \(device: Device\) => \(\{[\s\S]*?yes: 'Remove',\s*run: async \(\) => \{ await rpc\.call\('devices\.revoke', \{ id: device\.id \}\)/, 'Remove asks once, in its row, before it revokes that device');
   assert.match(group, /const remove = \(\) => inline\.ask\(removeQuestion\(device\)\);/);
   assert.match(group, /menu=\{sections\} inline=\{inline\}/, 'the right click and the "…" button share one menu; the question and errors stay in the row');
