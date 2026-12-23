@@ -340,6 +340,14 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         web.setWebChromeClient(chrome);
     }
 
+    /** The WebView goes, with everything it still held, and an empty one takes its place. */
+    private void freshWebView() {
+        chrome.dispose();
+        content.removeView(web);
+        web.destroy();
+        createWebView();
+    }
+
     // ------------------------------------------------------------------ companies and the link
 
     /** The current company's link without a screen, by itself: after a restart of the phone or an update (LinkReturn), or once
@@ -411,6 +419,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void loadPage() {
         if (tooOld()) return;
         chrome.cancelMedia();
+        if (setup) freshWebView(); // WebView 91 never hands a port to a page that follows about:blank: the chat stayed loading after a pairing (3.1.59)
         setup = false;
         pageUp = false;
         feedbackLeft.pageLoads();
@@ -883,10 +892,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (view != web) return;
         String place = PhoneRoutes.place(view.getUrl());
         port.dispose();
-        chrome.dispose();
-        content.removeView(view);
-        view.destroy();
-        createWebView();
+        freshWebView();
         pageUp = false;
         if (setup) return;
         pendingRoute = place;
