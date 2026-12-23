@@ -17,9 +17,9 @@ export const doneOpen = signal(false);
 export const calendarMode = signal<CalendarMode>('week');
 export const calendarDate = signal<string | null>(null);
 export const calendarOff = signal<ReadonlySet<string>>(new Set());
-/** The calendar entry in the form beside the list: an existing one (`row`), or a new one at `minute` of `date`. */
-export interface Draft { row?: CalendarEvent; date?: string; minute?: number }
-export const editing = signal<Draft | null>(null);
+/** Each mounted calendar selects an entry by identity, or a free slot for a new entry. */
+export type Draft = { entry: Pick<CalendarEvent, 'id' | 'ownerId' | 'sourceId' | 'externalId' | 'createdAt'> }
+  | { entry?: never; date: string; minute: number };
 
 /** The one unsent line: its text, what the person did with its time phrases, the files and recordings for the new task. `field`: where this page shows it. */
 export interface Line {
