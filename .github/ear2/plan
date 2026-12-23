@@ -1,3 +1,7 @@
-# voices of other languages in up to 1061 people of 16 languages
-1 into a3 .5 foreign-300+clean1 1400 fr:0:150:0/1 es:0:150:0/1 it:0:120:0/1 pt:0:120:0/1 nl:0:25:0/1 pl:0:60:0/1 hu:0:50:0/1 ru:0:100:0/1 uk:0:40:0/1 zh-CN:0:100:0/1 fa:0:60:0/1 tr:0:20:0/1 sv-SE:0:20:0/1 cs:0:16:0/1 ro:0:10:0/1 ar:0:20:0/1 as:into-a3-xx
-2 clean into-a3-xx as:clean-a3-xx
+# Qwen3-TTS in full, only if the second try is good
+1 clone de c2 17000 de:4:600:2/4 as:clone-c2-de
+1 clone en c3 17000 en:3:600:1/4 as:clone-c3-en
+1 clone own c4 17000 tr:0:20:0/1 pl:0:60:0/1 fr:3:150:0/1 ru:0:100:0/1 it:2:100:0/1 es:1:150:0/1 pt:1:100:0/1 as:clone-c4-own
+2 clean clone-c2-de as:clean-c2-de
+2 clean clone-c3-en as:clean-c3-en
+2 clean clone-c4-own as:clean-c4-xx
