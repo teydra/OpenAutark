@@ -16,7 +16,7 @@ const src = readFileSync(fileURLToPath(new URL('../../../src/ui/tasks/EventPane.
 const jsx = src.slice(src.indexOf('  return (\n    <form'), src.indexOf('/** The open form'));
 const body = src.slice(src.indexOf('const DAY_MS'), src.indexOf('  return (\n    <form')).replace(/^export /gm, '');
 const factory = new Function('useState', 'wallOf', 'wallTime', 'addDays', 'COMPANY_CALENDAR', 'LOCAL_SOURCE_ID', 'hhmm', 'minuteOf',
-  'sources', 'addEntry', 'moveRow', 'removeRow', 'editing', 'firstMeetingUrl', 'joinLink', 'splitNotes', 'withNotesLink',
+  'sources', 'addEntry', 'moveRow', 'removeRow', 'firstMeetingUrl', 'joinLink', 'splitNotes', 'withNotesLink',
   `${stripTypeScriptTypes(`${body}return {span,save,busy,readOnly,close,notes,link,badLink,linked,join}\n}`)}\nreturn Form`);
 
 const zone = 'Europe/Vienna';
@@ -34,13 +34,13 @@ function open(row: ReturnType<typeof entry>) {
     calls.push({ row: r, startAt, endAt, patch });
     return new Promise<boolean>((resolve) => { answer = resolve; });
   };
-  const editing = { value: { row } as unknown };
+  const editing = { value: { entry: row } as unknown };
   const form = factory((initial: unknown) => {
     const i = index++;
     if (!(i in slots)) slots[i] = initial;
     return [slots[i], (v: unknown) => { slots[i] = typeof v === 'function' ? (v as (x: unknown) => unknown)(slots[i]) : v; }];
-  }, wallOf, wallTime, addDays, COMPANY_CALENDAR, LOCAL_SOURCE_ID, hhmm, minuteOf, { value: [] }, async () => true, moveRow, async () => true, editing, firstMeetingUrl, joinLink, splitNotes, withNotesLink);
-  const show = () => { index = 0; return form({ draft: editing.value, zone }); };
+  }, wallOf, wallTime, addDays, COMPANY_CALENDAR, LOCAL_SOURCE_ID, hhmm, minuteOf, { value: [] }, async () => true, moveRow, async () => true, firstMeetingUrl, joinLink, splitNotes, withNotesLink);
+  const show = () => { index = 0; return form({ draft: editing.value, zone, row, editing }); };
   /** Sets the n-th state slot (title 0, notes 1, date 2, from 3, to 4, allDay 5, link 9) like a typed edit would. */
   const set = (slot: number, value: unknown) => { slots[slot] = value; };
   return { show, set, calls, editing, finish: async (done: boolean) => { answer(done); await new Promise((r) => setImmediate(r)); } };
@@ -93,7 +93,7 @@ test('B: a Save that answers after another entry was opened closes nothing, and 
   const first = page.show();
   page.set(0, 'edited');
   void page.show().save({ preventDefault() {} });
-  const next = { row: entry(at('2026-03-26', 600), at('2026-03-26', 660), { id: 'next' }) };
+  const next = { entry: entry(at('2026-03-26', 600), at('2026-03-26', 660), { id: 'next' }) };
   page.editing.value = next;
   await page.finish(true);
   assert.equal(page.editing.value, next, 'the next entry stays open with its draft');
@@ -109,7 +109,7 @@ test('B: the form that is still the open one closes on success; the same row ope
   assert.equal(page.editing.value, null);
   const again = open(row);
   void again.show().save({ preventDefault() {} });
-  const reopened = { row };
+  const reopened = { entry: row };
   again.editing.value = reopened;
   await again.finish(true);
   assert.equal(again.editing.value, reopened);

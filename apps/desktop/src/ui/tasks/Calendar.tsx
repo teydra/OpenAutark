@@ -10,13 +10,13 @@ import type { Task } from '../../shared/model/tasks.ts';
 import { wallOf } from '../../shared/text/when.ts';
 import { Icon, IconButton } from '../lib/ui.tsx';
 import {
-  CALENDAR_MODES, chipOf, DAY_MINUTES, dayEntries, daysOf, headingOf, hhmm, MIN_ENTRY_MINUTES, movable, movedTo, snapped, stepped, weekdayOf, type CalendarMode, type Placed,
+  CALENDAR_MODES, chipOf, DAY_MINUTES, dayEntries, headingOf, hhmm, MIN_ENTRY_MINUTES, movable, movedTo, snapped, stepped, weekdayOf, type CalendarMode, type Placed,
 } from './calendar-model.ts';
 import { setSourceVisible, sources, watchSources } from './calendar-sources.ts';
 import { openTask } from './jump.ts';
 import { moveRow } from './page-actions.ts';
-import { useCalendarRange } from './page-data.ts';
-import { calendarDate, calendarMode, calendarOff, editing } from './page-state.ts';
+import type { useCalendar } from './page-data.ts';
+import { calendarDate, calendarMode, calendarOff, type Draft } from './page-state.ts';
 
 const HOUR_PX = 40;
 const px = (minute: number) => (minute / 60) * HOUR_PX;
@@ -24,14 +24,16 @@ const DRAG_TYPE = 'application/x-autark-entry';
 
 interface View {
   rows: CalendarEvent[];
+  edit: (draft: Draft) => void;
   zone: string;
   titleOf: (row: CalendarEvent) => string;
   move: (id: string, date: string, minute: number | undefined) => void;
 }
 
-function open(row: CalendarEvent): void {
-  if (row.kind === 'todo') openTask(row.id);
-  else editing.value = { row };
+function open(view: View, row: CalendarEvent): void {
+  if (row.kind === 'todo') return openTask(row.id);
+  const { id, ownerId, sourceId, externalId, createdAt } = row;
+  view.edit({ entry: { id, ownerId, sourceId, externalId, createdAt } });
 }
 
 /** One entry as a button; `grab` is where in it the drag took hold (kept, so it lands where it looks). */
@@ -45,7 +47,7 @@ function Entry(props: { view: View; row: CalendarEvent; time?: string; style?: R
         const grab = event.clientY - (event.currentTarget as HTMLElement).getBoundingClientRect().top;
         event.dataTransfer?.setData(DRAG_TYPE, JSON.stringify({ id: row.id, grab }));
       }}
-      onClick={(event) => { event.stopPropagation(); open(row); }}>
+      onClick={(event) => { event.stopPropagation(); open(view, row); }}>
       <span class="cal-entry-title">{title}</span>
       {props.time && <span class="cal-entry-time">{props.time}</span>}
     </button>
@@ -75,7 +77,7 @@ function Month(props: { view: View; days: string[]; month: string; today: string
         const showDay = () => { calendarDate.value = date; calendarMode.value = 'day'; };
         return (
           <div key={date} class={`cal-cell${date.startsWith(props.month) ? '' : ' other'}${date === props.today ? ' today' : ''}`}
-            {...wholeDay(view, date, () => { editing.value = { date, minute: 9 * 60 }; })}>
+            {...wholeDay(view, date, () => view.edit({ date, minute: 9 * 60 }))}>
             <button type="button" class="cal-cell-day" onClick={(event) => { event.stopPropagation(); showDay(); }}>{Number(date.slice(8))}</button>
             {all.slice(0, 3).map((row) => <Entry key={row.id} view={view} row={row} />)}
             {all.length > 3 && <button type="button" class="cal-more" onClick={(event) => { event.stopPropagation(); showDay(); }}>+{all.length - 3} more</button>}
@@ -92,7 +94,7 @@ function Column(props: { view: View; date: string; items: Placed[]; nowMinute?: 
     snapped(((event.clientY - grab - (event.currentTarget as HTMLElement).getBoundingClientRect().top) / HOUR_PX) * 60);
   return (
     <div class="cal-column" style={{ height: `${px(DAY_MINUTES)}px` }}
-      onClick={(event) => { editing.value = { date, minute: minuteAt(event) }; }}
+      onClick={(event) => view.edit({ date, minute: minuteAt(event) })}
       onDragOver={allowDrop}
       onDrop={(event) => { const what = dragged(event); if (what) { event.preventDefault(); view.move(what.id, date, minuteAt(event, what.grab)); } }}>
       {Array.from({ length: 24 }, (_, hour) => <span key={`h${hour}`} class="cal-line" style={{ top: `${hour * HOUR_PX}px` }} />)}
@@ -116,7 +118,7 @@ function Hours(props: { view: View; days: string[]; today: string; now: number }
       <div class="cal-head" style={columns}>
         <span />
         {days.map((date, i) => (
-          <div key={date} class={`cal-head-day${date === props.today ? ' today' : ''}`} {...wholeDay(view, date, () => { editing.value = { date, minute: 9 * 60 }; })}>
+          <div key={date} class={`cal-head-day${date === props.today ? ' today' : ''}`} {...wholeDay(view, date, () => view.edit({ date, minute: 9 * 60 }))}>
             <button type="button" class="cal-weekday" onClick={(event) => { event.stopPropagation(); calendarDate.value = date; calendarMode.value = 'day'; }}>
               {weekdayOf(date)} {Number(date.slice(8))}
             </button>
@@ -156,18 +158,13 @@ function Chips() {
   );
 }
 
-export function Calendar(props: { now: number; zone: string; lookup: (id: string) => Task | undefined }) {
+export function Calendar(props: { calendar: ReturnType<typeof useCalendar>; now: number; zone: string; lookup: (id: string) => Task | undefined }) {
   const { zone, now } = props;
-  const today = wallOf(now, zone).date;
-  const mode = calendarMode.value;
-  const date = calendarDate.value ?? today;
-  const days = daysOf(mode, date);
-  const { window, view: dayView } = useCalendarRange(days[0], days.length, zone);
+  const { mode, date, days, today, view: dayView, list, rows, editing } = props.calendar;
   useEffect(() => watchSources(), []);
-  const list = window?.list;
-  const rows = (list?.events ?? []).filter((row) => !calendarOff.value.has(chipOf(row)));
   const view: View = {
     rows,
+    edit: (draft) => { editing.value = draft; },
     zone,
     titleOf: (row) => (row.kind === 'todo' ? props.lookup(row.id)?.title ?? list?.tasks.find((task) => task.id === row.id)?.title ?? 'To-do' : row.title || '(no title)'),
     move: (id, day, minute) => {
@@ -188,7 +185,7 @@ export function Calendar(props: { now: number; zone: string; lookup: (id: string
         <div class="cal-modes" role="group" aria-label="View">
           {CALENDAR_MODES.map((one) => <button key={one} type="button" aria-pressed={mode === one} onClick={() => show(one)}>{one[0].toUpperCase() + one.slice(1)}</button>)}
         </div>
-        <IconButton icon="plus" size="small" label="New entry" onClick={() => { editing.value = { date, minute: 9 * 60 }; }} />
+        <IconButton icon="plus" size="small" label="New entry" onClick={() => view.edit({ date, minute: 9 * 60 })} />
       </div>
       <Chips />
       {mode === 'month' ? <Month view={view} days={days} month={date.slice(0, 7)} today={today} /> : <Hours view={view} days={days} today={today} now={now} />}
