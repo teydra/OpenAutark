@@ -29,6 +29,7 @@ import { isCeo } from '../company/rules.ts';
 import type { Db } from '../db/database.ts';
 import type { DeviceRecord } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
+import type { Logger } from '../contracts.ts';
 import { companyFolder, listCompanies } from '../root/companies.ts';
 import { KvRepo } from '../store/kv.ts';
 import { listedAsOwn, proven, type Here } from './profile-pc.ts';
@@ -49,6 +50,7 @@ export interface PlanOffersDeps {
   removed(): RemovedLogin[];
   takeRemoved(logins: readonly RemovedLogin[]): Promise<boolean>;
   now(): number;
+  log?: Logger;
 }
 
 const HEARD = 'plan-pc.heard'; // PC key → what it answered last
@@ -187,8 +189,12 @@ export class PlanOffers implements OtherPcs {
     return { ok: true };
   }
 
-  /** Tells each PC of this person that is on and does not know it yet; one that is off hears it once it is on again (came). */
+  /** Tells each PC of this person that is on and does not know it yet; one that is off hears it once it is on again (came). Never throws. */
   async tellRemoved(): Promise<void> {
+    try { await this.tell(); } catch (error) { this.deps.log?.warn('removed plans not told to the other PCs yet', { error: String(error) }); }
+  }
+
+  private async tell(): Promise<void> {
     if (!this.only()) return;
     const logins = this.deps.removed();
     if (!logins.length) return;

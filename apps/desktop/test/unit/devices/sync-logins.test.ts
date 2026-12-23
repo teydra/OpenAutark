@@ -239,6 +239,22 @@ test('a login whose mark changes while it is read leaves without a name', async 
   assert.equal(crossed?.signer, undefined, 'the file may be the new one already, the name the old one');
 });
 
+test('a sign-out made while the login is read stays; one from before ends, as the login there now came later', async (t) => {
+  const net = new Net();
+  const a = withLogins(net, 'dev_a', [plan('acc_cx', 'codex', { home: 'own', email: 'lena@example.com' })]);
+  t.after(() => a.done());
+  await put(path.join(a.own('acc_cx'), 'auth.json'), codexLogin('r1', '2026-11-04T10:00:00Z'));
+  const kind = loginsKind(a.h.services, { platform: 'win32', env: {}, homeDir: a.home });
+  const mark = (at: number) => signedOut.mark(a.h.db, { id: 'acc_cx', home: a.own('acc_cx') }, at);
+  mark(1);
+  assert.ok(await kind.read('acc_cx'));
+  assert.equal(readNote(a.own('acc_cx')).signedOut, undefined);
+  const reading = kind.read('acc_cx');
+  mark(2);
+  await reading;
+  assert.equal(readNote(a.own('acc_cx')).signedOut, 2);
+});
+
 test('a login found in a CLI\'s default home travels and comes back there – never over a file of another account', async (t) => {
   const net = new Net();
   const a = withLogins(net, 'dev_a', [plan('acc_found', 'codex', { detected: true, email: 'lena@example.com' })]); // in ~/.codex

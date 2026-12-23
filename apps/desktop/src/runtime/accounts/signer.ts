@@ -270,6 +270,16 @@ export function offersDefault(app: App | undefined, provider: ProviderId): boole
   } catch { return false; }
 }
 
+/** Whether this PC's person signed in to a plan: by its note, and where it has none, because nobody else can have; undefined: not known. While a sign-in runs, what was before it counts. */
+export function signedByMe(app: App, plan: Pick<Plan, 'home' | 'provider'>): boolean | undefined {
+  const place = placeOf(app, plan);
+  const { signer, was } = place ? readNote(place) : {};
+  const who = signer === 'open' ? was : signer;
+  if (who === 'own' || who === 'other') return who === 'own';
+  if (who === 'unclear') return undefined;
+  return (plan.home ? surelyOwn(app, plan.home) : offersDefault(app, plan.provider)) || undefined;
+}
+
 /** What each company of this person here says about a home (factsOf); `gone`: also the removed ones, of which one without its plans throws, as it may have run it. */
 function companiesOf(app: App, runs: (row: Record<string, unknown>) => boolean, gone = true): Array<{ since?: number; alone: boolean }> {
   const me = bound(app)!.id;

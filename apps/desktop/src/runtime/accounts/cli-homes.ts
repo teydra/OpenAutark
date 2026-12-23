@@ -92,18 +92,21 @@ export const signedOut = {
 /** A plan login in this PC's logins folder, whichever company made it; `signedIn` undefined: its login is no file here (macOS Keychain). */
 export interface SharedLogin { provider: 'codex' | 'claude'; id: string; home: string; email?: string; signedIn?: boolean; signer?: HomeNote['signer']; company?: string }
 
+/** The homes Autark made for plans of one CLI in a store, <accounts>/<provider>/<id>; none behind a link. */
+export function storedHomes(accounts: string, provider: ProviderId): Array<{ id: string; home: string }> {
+  try {
+    const dir = path.join(accounts, provider);
+    if (!lstatSync(accounts).isDirectory() || !lstatSync(dir).isDirectory()) return [];
+    return readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name !== 'default' && /^[\w-]{1,100}$/.test(entry.name))
+      .map(({ name }) => ({ id: name, home: path.join(dir, name) }));
+  } catch { return []; }
+}
+
 /** The Codex and Claude Code homes in <accounts>/<provider>/<id> with their notes and whether their login file is signed in. */
 export function sharedLogins(accounts: string, platform: NodeJS.Platform = process.platform): SharedLogin[] {
   const found: SharedLogin[] = [];
   for (const provider of ['codex', 'claude'] as const) {
-    let ids: string[] = [];
-    try {
-      const dir = path.join(accounts, provider);
-      if (!lstatSync(accounts).isDirectory() || !lstatSync(dir).isDirectory()) continue;
-      ids = readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name !== 'default' && /^[\w-]{1,100}$/.test(entry.name)).map((entry) => entry.name);
-    } catch { continue; }
-    for (const id of ids) {
-      const home = path.join(accounts, provider, id);
+    for (const { id, home } of storedHomes(accounts, provider)) {
       const note = readNote(home);
       const file = loginFiles(provider, platform)[0];
       const signedIn = note.signedOut !== undefined ? false : file ? (loginIn(provider, home, file)?.at ?? 0) > 0 : undefined;
@@ -190,12 +193,14 @@ export function onePerPc(provider: ProviderId, own: boolean): boolean {
 /**
  * The home here of a plan that arrives from a linked PC. `own`: it is no one-per-PC login there. The one home of that login
  * on this PC (by its note's e-mail), else a new one; null: the CLI's default home – undefined when that may be another
- * person's and the CLI has no other.
+ * person's and the CLI has no other. A plan added after that home was signed out here ends the sign-out: its login may come.
  */
-export function arrivingHome(app: AccountServiceDeps['app'], accounts: string, { id, provider, email }: Pick<Account, 'id' | 'provider' | 'email'>, own: boolean): string | null | undefined {
+export function arrivingHome(app: AccountServiceDeps['app'], accounts: string, { id, provider, email, createdAt }: Pick<Account, 'id' | 'provider' | 'email' | 'createdAt'>, own: boolean): string | null | undefined {
   if (!own && claimDefault(app, provider)) return null;
   if (!own && !ownHomes(provider)) return undefined;
-  return (own ? sharedHome(accounts, provider, email, app) : undefined) ?? claimHome(app, accounts, provider, id, true);
+  const kept = own ? sharedHome(accounts, provider, email, app) : undefined;
+  if (kept && createdAt > (readNote(kept).signedOut ?? Infinity)) writeNote(kept, { signedOut: undefined });
+  return kept ?? claimHome(app, accounts, provider, id, true);
 }
 
 /** A CLI's default home, where a login this PC finds lives; undefined: none known. */

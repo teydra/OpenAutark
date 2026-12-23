@@ -197,8 +197,9 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     async: true,
     read: async (id) => {
       const account = plans().find((plan) => plan.id === id);
+      const out = account && signedOut.has(s.db, account); // before the read: a sign-out made while it runs stays
       const login = account ? await read(account).catch(() => undefined) : undefined;
-      if (login && account) signedOut.clear(s.db, account); // a login here ends a sign-out mark: the person signed in here again
+      if (login && out) signedOut.clear(s.db, account); // a login here ends a sign-out mark: the person signed in here again
       return login as unknown as State | undefined;
     },
     compared: ({ files, ...rest }) => ({ ...rest, digest: digestOf(files) }),

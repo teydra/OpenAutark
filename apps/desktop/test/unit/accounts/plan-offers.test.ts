@@ -4,7 +4,8 @@
 // one of theirs; used with one click, whereupon the row and the login arrive by the real sync; a PC that is off is named; a
 // plan declined before stays under "Not used here" and still works; the two PCs renew the same login one after the other and
 // neither is signed out. A PC hands on only offers of its own, and "Not mine" about a PC refuses it, can be taken back and
-// ends with that PC. 23.12.2026: Remove takes a plan from both PCs, from one that was off once it is on again.
+// ends with that PC. 23.12.2026: Remove takes a plan from both PCs, from one that was off once it is on again, whichever of the
+// row's end and the word of the removal comes first; one added again since works on both, and another CEO's plan stays theirs.
 // Owns: these assertions only. Never: a real CLI, account, login or network; every login here is invented.
 
 import { test } from 'node:test';
@@ -36,10 +37,11 @@ const code = (value: string) => (error: unknown) => (error as { code?: string })
 
 /** A PC that runs Team, and Studio beside it when `studio`: real account service, real plan sync, invented logins. */
 function plansPc(t: { after(fn: () => void): void }, net: Net, id: string, { user = 1, studio = false } = {}) {
-  const root = mkdtempSync(path.join(os.tmpdir(), `plan-offers-${id}-`));
+  const base = mkdtempSync(path.join(os.tmpdir(), `plan-offers-${id}-`));
+  const root = path.join(base, 'companies');
   const companies = { dir: root, first: path.join(root, 'first') };
-  const homeDir = path.join(root, 'user');
-  mkdirSync(homeDir);
+  const homeDir = path.join(base, 'user');
+  for (const made of [root, homeDir]) mkdirSync(made);
   for (const [folder, company] of studio ? [['first', 'Team'], ['company-2', 'Studio']] : [['first', 'Team']]) {
     mkdirSync(path.join(root, folder));
     writeFileSync(path.join(root, folder, 'settings.json'), JSON.stringify({ profile: { name: 'Lena', company } }));
@@ -50,7 +52,7 @@ function plansPc(t: { after(fn: () => void): void }, net: Net, id: string, { use
   const app = { dataDir: companies.first, companies };
   const logins = profileLogins(app)!;
   const pc = makePc(net, id, { user });
-  const accounts = harness({ app, db: pc.h.db, bus: pc.h.bus, accounts: logins, homeDir, realMkdir: true });
+  const accounts = harness({ app, db: pc.h.db, bus: pc.h.bus, accounts: logins, homeDir, realMkdir: true, numbers: pc.numbers });
   accounts.login.codex = false;
   Object.assign(pc.h.services.host, { app });
   Object.assign(pc.h.services, { accounts: accounts.service, paths: { data: app.dataDir, workspace: path.join(root, 'workspace'), accounts: logins, blobs: path.join(root, 'blobs'), resources: root } });
@@ -76,7 +78,7 @@ function plansPc(t: { after(fn: () => void): void }, net: Net, id: string, { use
     await settle();
     pc.detach();
     pc.h.db.close();
-    rmSync(root, { recursive: true, force: true });
+    rmSync(base, { recursive: true, force: true });
   });
   const file = (plan: string) => path.join(accounts.repo.get(plan)?.home ?? path.join(logins, 'claude', plan), '.credentials.json');
   return Object.assign(pc, {
@@ -90,12 +92,28 @@ function plansPc(t: { after(fn: () => void): void }, net: Net, id: string, { use
       const db = new Db(path.join(root, 'company-2', 'workforce.db'));
       try { migrate(db); new AccountRepo(db).save(row(plan, { provider: 'claude', auth: 'cli', home, email })); } finally { db.close(); }
     },
+    /** A plan signed in to in Team on this PC; it goes to the PCs Team shares it with. */
+    teamPlan: (plan: string, refresh: string, { signer = 'own', email = EMAIL, thisPcOnly = true }: { signer?: 'own' | 'unclear'; email?: string; thisPcOnly?: boolean } = {}) => {
+      const home = claimHome(app, logins, 'claude', plan, false);
+      mkdirSync(home, { recursive: true });
+      writeFileSync(path.join(home, '.credentials.json'), claudeLogin(refresh, T1 + 5 * HOUR));
+      writeNote(home, { email, signer });
+      accounts.repo.save(row(plan, { provider: 'claude', auth: 'cli', home, email, thisPcOnly, createdAt: accounts.clock.now() }));
+      pc.h.bus.emit('account.upserted', accounts.repo.get(plan)!);
+    },
+    later: (ms: number) => { accounts.clock.advance(ms); pc.h.clock.advance(ms); },
     login: (plan: string) => { try { return readFileSync(file(plan), 'utf8'); } catch { return undefined; } },
     /** The CLI on this PC renewed the login: its home's watch fires. */
     renew: (plan: string, text: string, at = file(plan)) => { writeFileSync(at, text); watchers.get(path.dirname(at))?.('rename', '.credentials.json'); },
     others: async (): Promise<FoundLogin[]> => ((await accounts.service.detect()).found ?? []).filter((found) => found.where === 'other-device'),
     notMine: async () => (await accounts.service.detect()).notMine,
   });
+}
+
+/** Waits until `check` holds and fails when it never does (`until` alone gives up in silence). */
+async function soon(check: () => boolean): Promise<void> {
+  await until(check);
+  assert.ok(check(), `never came: ${check}`);
 }
 
 /** Lena's laptop (Team and Studio) and desk (Team), linked; with `max`, his PC in Team, linked to both. */
@@ -120,7 +138,7 @@ test('a plan signed in to in the other company on the other PC is offered on thi
 
   const used = await desk.service.useFound(KEY);
   assert.equal(used.id, 'plan-1');
-  await until(() => desk.login('plan-1') !== undefined && readNote(path.dirname(desk.file('plan-1'))).signer === 'own'); // the mark comes last, after the file
+  await soon(() => desk.login('plan-1') !== undefined && readNote(path.dirname(desk.file('plan-1'))).signer === 'own'); // the mark comes last, after the file
   assert.equal(desk.login('plan-1'), claudeLogin('r1', T1), 'the login came over the plan sync');
   assert.equal(readNote(path.dirname(desk.file('plan-1'))).signer, 'own', 'still known as hers here');
   assert.deepEqual(await desk.others(), [], 'in use: not offered any more');
@@ -135,13 +153,13 @@ test('Use says for whom: only her own PCs, or everyone in this company, and she 
   laptop.studioPlan('plan-1', 'r1');
   assert.equal((await desk.others()).length, 1);
   await desk.service.useFound(KEY, true);
-  await until(() => colleague!.login('plan-1') !== undefined);
+  await soon(() => colleague!.login('plan-1') !== undefined);
   assert.equal(colleague!.login('plan-1'), claudeLogin('r1', T1), 'for everyone: the colleague has it too');
   assert.deepEqual([laptop, desk].map((pc) => !!pc.accounts.repo.get('plan-1')!.thisPcOnly), [false, false], 'both of her PCs say the same');
 
   laptop.service.update('plan-1', { thisPcOnly: true });
-  await until(() => !!desk.accounts.repo.get('plan-1')!.thisPcOnly);
-  await until(() => colleague!.login('plan-1') === undefined);
+  await soon(() => !!desk.accounts.repo.get('plan-1')!.thisPcOnly);
+  await soon(() => colleague!.login('plan-1') === undefined);
   assert.equal(desk.login('plan-1'), claudeLogin('r1', T1), 'back to only her: her other PC keeps it');
 });
 
@@ -153,7 +171,7 @@ test('for everyone also holds when the PC that has the plan is from before that 
   assert.equal((await desk.others()).length, 1);
   const used = await desk.service.useFound(KEY, true);
   assert.equal(!!used.thisPcOnly, false);
-  await until(() => !laptop.accounts.repo.get('plan-1')!.thisPcOnly);
+  await soon(() => !laptop.accounts.repo.get('plan-1')!.thisPcOnly);
 });
 
 test('no other user\'s PC gets a plan: not by asking, not with an entry for the devices list that calls one the person\'s, not after its removal', async (t) => {
@@ -213,7 +231,7 @@ test('with another CEO in the company nothing of another PC is offered or used, 
   role('member');
   assert.deepEqual((await desk.others()).map((found) => found.key), [KEY], 'offered again');
   assert.equal((await desk.service.useFound(KEY)).id, 'plan-1');
-  await until(() => desk.login('plan-1') !== undefined);
+  await soon(() => desk.login('plan-1') !== undefined);
   assert.equal(desk.login('plan-1'), claudeLogin('r1', T1));
 });
 
@@ -252,19 +270,20 @@ test('Remove takes the plan from her other PC too, and ends its sign-in there; t
   laptop.studioPlan('plan-2', 'r2', 'own', 'lena.second@example.com');
   await desk.others();
   await desk.service.useFound(KEY);
-  await until(() => desk.login('plan-1') !== undefined && readNote(path.dirname(desk.file('plan-1'))).signer === 'own'); // the mark comes last, after the file
+  await soon(() => desk.login('plan-1') !== undefined && readNote(path.dirname(desk.file('plan-1'))).signer === 'own'); // the mark comes last, after the file
   const [laptopFile, deskFile] = [laptop.file('plan-1'), desk.file('plan-1')];
 
   await desk.service.remove('plan-1', { everywhere: true });
   assert.equal(existsSync(deskFile), false, 'signed out here at once');
-  await until(() => !existsSync(laptopFile));
+  await soon(() => !existsSync(laptopFile));
   assert.deepEqual([laptop, desk].map((pc) => pc.accounts.repo.list().length), [0, 0]);
   assert.deepEqual(laptop.service.removedPlans(), desk.service.removedPlans(), 'both know it, so Studio drops it at its next start');
   assert.equal(laptop.service.removedPlans().length, 1);
   assert.ok(!JSON.stringify(laptop.service.removedPlans()).includes('example.com'), 'no address travels');
   assert.deepEqual((await desk.others()).map((found) => found.key), ['device:laptop:claude:plan-2'], 'her other plan stays');
 
-  const say = (from: string) => laptop.handlers.get('plans.removed')!({ logins: [{ key: 'claude:lena.second@example.com', at: T1 }] }, from);
+  const known = laptop.service.removedPlans()[0]!; // what is said wrongly has the form of a real one
+  const say = (from: string) => laptop.handlers.get('plans.removed')!({ logins: [{ ...known, key: known.key.replace(/.$/, (last) => (last === '0' ? '1' : '0')) }] }, from);
   assert.deepEqual(colleague!.service.removedPlans(), [], 'nobody else hears of it');
   await assert.rejects(say('max-pc'), code('forbidden'));
   laptop.service.planPc('desk', false);
@@ -277,7 +296,7 @@ test('a PC that was off when a plan was removed hears of it once it is on, and o
   laptop.studioPlan('plan-1', 'r1');
   await desk.others();
   await desk.service.useFound(KEY);
-  await until(() => desk.login('plan-1') !== undefined && readNote(path.dirname(desk.file('plan-1'))).signer === 'own'); // the mark comes last, after the file
+  await soon(() => desk.login('plan-1') !== undefined && readNote(path.dirname(desk.file('plan-1'))).signer === 'own'); // the mark comes last, after the file
   const laptopFile = laptop.file('plan-1');
   net.part(laptop, desk);
   await desk.service.remove('plan-1', { everywhere: true });
@@ -288,7 +307,7 @@ test('a PC that was off when a plan was removed hears of it once it is on, and o
   relink(net);
   const on = { id: 'laptop', kind: 'pc', self: false, status: 'online' } as const;
   desk.offers.came(on);
-  await until(() => !existsSync(laptopFile));
+  await soon(() => !existsSync(laptopFile));
   assert.equal(laptop.accounts.repo.get('plan-1'), undefined);
   await settle();
   const told = () => net.calls.filter(({ method }) => method === 'plans.removed').length;
@@ -302,6 +321,76 @@ test('a PC that was off when a plan was removed hears of it once it is on, and o
   assert.equal(told(), before, 'what a PC knows it is not told again');
 });
 
+for (const first of ['row', 'word'] as const) test(`the sign-in on the other PC ends when the ${first} of the removal gets there first`, async (t) => {
+  const net = new Net();
+  const [laptop, desk] = [plansPc(t, net, 'laptop'), plansPc(t, net, 'desk')];
+  link(laptop, desk);
+  laptop.teamPlan('plan-1', 'r1');
+  await soon(() => desk.login('plan-1') !== undefined);
+  const file = laptop.file('plan-1');
+  for (const pc of [laptop, desk]) pc.later(10_000);
+  const hear = laptop.handlers.get('plans.removed')!;
+  let word: (() => Promise<unknown>) | undefined;
+  laptop.handlers.set('plans.removed', async (params, from) => { word = async () => hear(params, from); if (first === 'word') await word(); return {}; });
+  await desk.service.remove('plan-1', { everywhere: true });
+  await soon(() => word !== undefined && laptop.accounts.repo.get('plan-1') === undefined);
+  if (first === 'row') {
+    await settle();
+    assert.ok(existsSync(file), 'the row alone does not say that it is removed everywhere');
+    await word!();
+  }
+  await soon(() => !existsSync(file));
+  assert.equal(laptop.service.removedPlans().length, 1);
+});
+
+for (const again of ['laptop', 'desk'] as const) test(`a plan signed in to again on the ${again} after its Remove works on both PCs`, async (t) => {
+  const { laptop, desk } = world(t);
+  laptop.studioPlan('plan-1', 'r1');
+  await desk.others();
+  await desk.service.useFound(KEY);
+  await soon(() => desk.login('plan-1') !== undefined && readNote(path.dirname(desk.file('plan-1'))).signer === 'own');
+  const homes = [laptop, desk].map((pc) => path.dirname(pc.file('plan-1')));
+  for (const home of homes) writeNote(home, { email: EMAIL }); // as a PC's own check of the plan writes it
+  for (const pc of [laptop, desk]) pc.later(10_000);
+  await desk.service.remove('plan-1', { everywhere: true });
+  await soon(() => homes.every((home) => readNote(home).signedOut !== undefined));
+  await settle();
+
+  for (const pc of [laptop, desk]) pc.later(10_000);
+  const [there, other] = again === 'laptop' ? [laptop, desk] : [desk, laptop];
+  there.teamPlan('plan-3', 'r9');
+  await soon(() => other.login('plan-3') !== undefined);
+  await settle();
+  for (const pc of [there, other]) {
+    assert.equal(pc.accounts.repo.get('plan-3')?.state, 'ok');
+    assert.equal(pc.login('plan-3'), claudeLogin('r9', T1 + 5 * HOUR));
+    assert.equal(readNote(path.dirname(pc.file('plan-3'))).signedOut, undefined, 'and nothing says that it is signed out');
+  }
+});
+
+test('with two CEOs, Remove everywhere is for one\'s own plans: the other\'s, and one nobody knows whose it is, go from this company only', async (t) => {
+  const net = new Net();
+  const [lena, max] = [plansPc(t, net, 'lena-pc', { studio: true }), plansPc(t, net, 'max-pc')];
+  link(lena, max, MAX);
+  const other = net.member(MAX);
+  for (const pc of [lena, max]) pc.numbers.put({ list: 'users', entry: { ...other, role: 'ceo' } });
+  await settle();
+  max.teamPlan('max-1', 'm1', { email: 'max@example.com', thisPcOnly: false });
+  await soon(() => lena.login('max-1') !== undefined && readNote(path.dirname(lena.file('max-1'))).signer === 'other');
+  lena.teamPlan('odd', 'o1', { signer: 'unclear', email: 'office@example.com' });
+  lena.teamPlan('hers', 'h1');
+  for (const pc of [lena, max]) pc.later(10_000);
+
+  for (const plan of ['max-1', 'odd']) {
+    await lena.service.remove(plan, { everywhere: true });
+    assert.equal(lena.accounts.repo.get(plan), undefined, 'it goes from this company');
+    assert.deepEqual(lena.service.removedPlans(), [], 'and nothing says that she removed it everywhere');
+  }
+  const file = lena.file('hers');
+  await lena.service.remove('hers', { everywhere: true });
+  assert.deepEqual([lena.service.removedPlans().length, existsSync(file)], [1, false], 'her own goes everywhere');
+});
+
 test('a plan declined before stays visible as not used here, and Use still brings it', async (t) => {
   const { laptop, desk } = world(t);
   laptop.studioPlan('plan-1', 'r1');
@@ -309,7 +398,7 @@ test('a plan declined before stays visible as not used here, and Use still bring
   await desk.service.declineFound(KEY);
   assert.deepEqual((await desk.others()).map(({ key, declined }) => [key, declined]), [[KEY, true]]);
   await desk.service.useFound(KEY);
-  await until(() => desk.login('plan-1') !== undefined && readNote(path.dirname(desk.file('plan-1'))).signer === 'own'); // the mark comes last, after the file
+  await soon(() => desk.login('plan-1') !== undefined && readNote(path.dirname(desk.file('plan-1'))).signer === 'own'); // the mark comes last, after the file
   assert.equal(desk.login('plan-1'), claudeLogin('r1', T1));
 });
 
@@ -328,18 +417,18 @@ test('the two PCs renew the login they share one after the other: the newest rea
   laptop.studioPlan('plan-1', 'r1');
   await desk.others();
   await desk.service.useFound(KEY);
-  await until(() => desk.login('plan-1') !== undefined && readNote(path.dirname(desk.file('plan-1'))).signer === 'own'); // the mark comes last, after the file
+  await soon(() => desk.login('plan-1') !== undefined && readNote(path.dirname(desk.file('plan-1'))).signer === 'own'); // the mark comes last, after the file
 
   const second = claudeLogin('r2', T1 + HOUR);
   desk.renew('plan-1', second);
-  await until(() => laptop.login('plan-1') === second);
+  await soon(() => laptop.login('plan-1') === second);
   assert.equal(laptop.login('plan-1'), second, 'one home at the laptop, so Studio runs on the renewed login too');
   const third = claudeLogin('r3', T1 + 2 * HOUR);
   laptop.renew('plan-1', third);
-  await until(() => desk.login('plan-1') === third);
+  await soon(() => desk.login('plan-1') === third);
   assert.equal(desk.login('plan-1'), third);
   laptop.renew('plan-1', second); // the spent one appears again
-  await until(() => laptop.login('plan-1') === third);
+  await soon(() => laptop.login('plan-1') === third);
   assert.deepEqual([laptop.login('plan-1'), desk.login('plan-1')], [third, third]);
   for (const pc of [laptop, desk]) assert.notEqual(pc.accounts.repo.get('plan-1')?.state, 'needs_login');
 });
@@ -353,11 +442,11 @@ test('a plan in the other PC\'s own Claude Code sign-in is used the same way, an
   const [offer] = await desk.others();
   assert.deepEqual([offer?.key, offer?.device, offer?.company], ['device:laptop:claude:default', 'laptop', undefined]);
   const { id } = await desk.service.useFound(offer.key);
-  await until(() => desk.login(id) !== undefined);
+  await soon(() => desk.login(id) !== undefined);
   assert.equal(desk.login(id), claudeLogin('r1', T1));
   const second = claudeLogin('r2', T1 + HOUR);
   desk.renew(id, second);
-  await until(() => readFileSync(own, 'utf8') === second);
+  await soon(() => readFileSync(own, 'utf8') === second);
   assert.equal(readFileSync(own, 'utf8'), second);
   assert.equal((await desk.service.useFound(offer.key)).id, id, 'Use again of what is in use here gives the same plan');
 });
@@ -404,17 +493,17 @@ test('"Not mine" about a PC takes back that a login signed in there counts as th
   await desk.others();
   await desk.service.useFound(KEY);
   const signer = () => readNote(path.dirname(desk.file('plan-1'))).signer;
-  await until(() => desk.login('plan-1') !== undefined && signer() === 'own');
+  await soon(() => desk.login('plan-1') !== undefined && signer() === 'own');
   desk.service.planPc('laptop', false);
   assert.equal(signer(), 'other');
   const second = claudeLogin('r2', T1 + HOUR);
   laptop.renew('plan-1', second);
-  await until(() => desk.login('plan-1') === second && signer() !== 'unclear');
+  await soon(() => desk.login('plan-1') === second && signer() !== 'unclear');
   assert.equal(signer(), 'other');
   desk.service.planPc('laptop', true);
   const third = claudeLogin('r3', T1 + 2 * HOUR);
   laptop.renew('plan-1', third);
-  await until(() => desk.login('plan-1') === third && signer() !== 'unclear');
+  await soon(() => desk.login('plan-1') === third && signer() !== 'unclear');
   assert.equal(signer(), 'own', 'said again that it is theirs: the next login from there counts');
 });
 

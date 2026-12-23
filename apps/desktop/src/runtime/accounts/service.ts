@@ -128,7 +128,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     });
     if (!deps.demo) this.signers.recover(this.repo.list());
     this.removed = new RemovedLogins({
-      db: deps.db, app: deps.demo ? undefined : deps.app, accounts: deps.paths.accounts, list: () => this.repo.list(), drop: async (id) => { if (this.repo.get(id)) await this.remove(id); },
+      db: deps.db, app: deps.demo ? undefined : deps.app, numbers: deps.numbers, accounts: deps.paths.accounts, list: () => this.repo.list(), drop: async (id) => { if (this.repo.get(id)) await this.remove(id); },
       env: () => this.env(), homeDir: () => deps.homeDir ?? os.homedir(), now: () => this.now(), log: deps.log, call: deps.callCompany,
     });
     this.acp = new AcpPlans({

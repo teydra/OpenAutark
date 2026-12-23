@@ -25,11 +25,12 @@ const bundle = await build({
   }],
 });
 const { removeText, signOutText } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0]!.text).toString('base64')}`) as {
-  removeText(account: Account, employed?: boolean): string; signOutText(account: Account): string;
+  removeText(account: Account, shared?: boolean): string; signOutText(account: Account): string;
 };
 
 const plan = (patch: Partial<Account>): Account => ({ id: 'acc', provider: 'kimi-cli', label: 'Kimi Code', auth: 'cli', home: '/homes/acc', state: 'needs_login', priority: 0, enabled: true, detected: false, createdAt: 1, ...patch });
-const REST = ' A PC that is off follows once it is on again; for a lost one, end the sign-in at the provider. To stop using it in this company only, turn it off instead.';
+const OFF = ' To stop using it in this company only, turn it off instead.';
+const REST = ` A PC that is off follows once it is on again; for a lost one, end the sign-in at the provider.${OFF}`;
 
 test('remove text: a plan row that never signed in has nothing to sign out and no sign-in to keep or take along', () => {
   assert.equal(removeText(plan({})),
@@ -44,14 +45,15 @@ test('remove text: a signed-in plan (and one whose login ran out) goes from all 
   assert.equal(removeText(plan({ state: 'ok' })), `This removes the plan from all your companies and signs it out, here and on your other PCs.${REST}`, 'signed in, address not read');
 });
 
-test('remove text: where an employer\'s plans show too, it promises nothing about one that is not the person\'s own', () => {
+test('remove text: where an employer\'s or another CEO\'s plans show too, it promises nothing about one that is not the person\'s own, and nothing for their other PCs', () => {
   assert.equal(removeText(plan({ state: 'ok', email: 'sam@example.com' }), true),
-    `This company stops using sam@example.com. If it is your own plan, it also goes from all your companies and is signed out, here and on your other PCs.${REST}`);
+    `This company stops using sam@example.com, on its other PCs too. If it is your own plan, it also goes from your other companies on this PC and is signed out here.${OFF}`);
 });
 
 test('remove text: the sign-in the program itself has on this PC stays, and the text says whose', () => {
   for (const patch of [{ home: undefined }, { detected: true }]) {
     assert.match(removeText(plan({ provider: 'claude', state: 'ok', ...patch })), / The sign-in Claude Code itself has on this PC stays\. A PC that is off/);
+    for (const shared of [false, true]) assert.doesNotMatch(removeText(plan({ provider: 'claude', state: 'ok', ...patch }), shared), /signs it out|signed out here/, 'and it does not say the opposite');
   }
 });
 

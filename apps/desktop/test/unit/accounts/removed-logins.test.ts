@@ -1,12 +1,12 @@
 // 23.12.2026 (CEO): a person's Remove takes their plan from every company of theirs on this PC and ends its sign-in here
 // (accounts/removed-logins.ts), also in a company that did not run then; a plan added again later stays, an employer's plan
-// and a plan another person ran too are left alone. What another PC may say of removed plans, and the PC's record of them.
+// and a plan another person ran too are left alone. While a company here cannot be read the sign-in stays and is tried again. What another PC may say of removed plans, and the PC's record of them.
 // Two PCs: plan-offers.test.ts.
 // Owns: these assertions only. Never: a real CLI, account or login; every login here is invented.
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { claimHome } from '../../../src/runtime/accounts/home-access.ts';
@@ -170,6 +170,24 @@ test('a plan in a home another person ran too goes from the one who removes it, 
   await max.service.detect(true);
   assert.deepEqual([plans(lena), plans(max), signedIn(home)], [[], ['acc_both'], true]);
   assert.deepEqual((await lena.service.detect(true)).found ?? [], []);
+});
+
+test('while a company here cannot be read the sign-in stays, and goes at the first look once it can; a folder that is no company has no say', async (t) => {
+  const pc = onePc(t);
+  for (const name of ['first', 'company-2']) pc.make(name);
+  mkdirSync(pc.folder('user')); // beside the companies, never one of them
+  const home = pc.signIn('first', 'acc_one');
+  const team = pc.open('first');
+  const books = path.join(pc.folder('company-2'), 'workforce.db');
+  const whole = readFileSync(books);
+  writeFileSync(books, 'not a database');
+  await team.service.remove('acc_one', { everywhere: true });
+  assert.deepEqual([plans(team), signedIn(home)], [[], true], 'somebody may use it there');
+  await team.service.detect(true);
+  assert.equal(signedIn(home), true);
+  writeFileSync(books, whole);
+  await team.service.detect(true);
+  assert.equal(signedIn(home), false);
 });
 
 test('when the record of this PC cannot be written, nothing is removed and the person is told', async (t) => {

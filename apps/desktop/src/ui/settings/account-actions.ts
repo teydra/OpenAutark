@@ -38,8 +38,8 @@ export async function replaceKey(account: Pick<Account, 'id' | 'label'>): Promis
 }
 
 /** What removing an account does (the confirm text); 17.11.2026: it also leaves this company's other PCs, where the account row travels to. */
-export function removeText(account: Account, employed = false): string {
-  if (account.auth === 'cli' && !noSignIn(account)) return removePlan(account, employed);
+export function removeText(account: Account, shared = false): string {
+  if (account.auth === 'cli' && !noSignIn(account)) return removePlan(account, shared);
   const base = removeWhat(account);
   // an environment key and a local server a PC found never travel
   if (account.detected && account.auth !== 'cli') return base;
@@ -51,14 +51,17 @@ const noSignIn = (account: Account) => account.auth === 'cli' && account.state =
 
 /**
  * 23.12.2026 (CEO): a plan is its person's, so their Remove takes it from all their companies and PCs (accounts/removed-logins.ts);
- * switching it off is for one company. `employed`: this PC also shows an employer's plans, whose Remove stays in this company.
+ * switching it off is for one company. `shared`: an employer's or another CEO's plans show here too, whose Remove stays in this company;
+ * then the person's other PCs are not told of one of their own either (remote/plan-offers.ts), so this PC alone signs it out.
  */
-function removePlan(account: Account, employed: boolean): string {
+function removePlan(account: Account, shared: boolean): string {
   const plan = account.email ?? 'the plan';
-  const goes = employed ? `This company stops using ${plan}. If it is your own plan, it also goes from all your companies and is signed out, here and on your other PCs.`
-    : `This removes ${plan} from all your companies and signs it out, here and on your other PCs.`;
-  const own = !account.home || account.detected ? ` The sign-in ${PROVIDER_NAMES[account.provider]} itself has on this PC stays.` : '';
-  return `${goes}${own} A PC that is off follows once it is on again; for a lost one, end the sign-in at the provider. To stop using it in this company only, turn it off instead.`;
+  const own = !account.home || account.detected; // the CLI's own sign-in is never ended here
+  const goes = shared ? `This company stops using ${plan}, on its other PCs too. If it is your own plan, it also goes from your other companies on this PC${own ? '' : ' and is signed out here'}.`
+    : `This removes ${plan} from all your companies${own ? '' : ' and signs it out'}, here and on your other PCs.`;
+  const stays = own ? ` The sign-in ${PROVIDER_NAMES[account.provider]} itself has on this PC stays.` : '';
+  const off = shared ? '' : ' A PC that is off follows once it is on again; for a lost one, end the sign-in at the provider.';
+  return `${goes}${stays}${off} To stop using it in this company only, turn it off instead.`;
 }
 
 function removeWhat(account: Account): string {
@@ -71,7 +74,8 @@ function removeWhat(account: Account): string {
 
 /** Asks before a connection is removed, with the words of removeText; true when the person confirmed. The account row and the first run's connection row both use it. */
 export function confirmRemove(account: Account): Promise<boolean> {
-  return confirm({ title: `Remove ${account.label}?`, body: removeText(account, people.value.some((person) => person.fromEmployer)), confirmLabel: 'Remove', danger: true });
+  const shared = people.value.some((person) => person.fromEmployer || (person.role === 'ceo' && !person.owner && person.status !== 'revoked'));
+  return confirm({ title: `Remove ${account.label}?`, body: removeText(account, shared), confirmLabel: 'Remove', danger: true });
 }
 
 /** The confirm text of "Sign out": it ends the sign-in on this PC, for every company here that uses it; Remove takes the plan from all PCs. */

@@ -62,10 +62,13 @@ export function homesOf(folder: string, leases: DisposableStack, after?: number)
   return existsSync(path.join(folder, REMOVED_FILE)) ? new Set() : homesIn(folder, after);
 }
 
-/** Whether another company here has a plan account on `home` – also true when its accounts cannot be read. `mine`: companies not to ask;
- * `after`: only accounts added later than that count. */
-export function usedByAnotherCompany(app: CompanyApp, home: string, leases: DisposableStack, mine: (folder: string) => boolean = () => false, after?: number): boolean {
+/** Whether another company here has a plan account on `home`; undefined: it cannot be told now (missing DB, lock conflict or
+ * unreadable accounts). `skip`: companies not to ask; `after`: only accounts added later than that count. */
+export function otherUse(app: CompanyApp, home: string, leases: DisposableStack, skip: (folder: string) => boolean = () => false, after?: number): boolean | undefined {
   try {
-    return otherCompanies(app).some((folder) => !mine(folder) && homesOf(folder, leases, after).has(homeKey(home)));
-  } catch { return true; } // missing DB, lock conflict or unreadable accounts
+    return otherCompanies(app).some((folder) => !skip(folder) && homesOf(folder, leases, after).has(homeKey(home)));
+  } catch { return undefined; }
 }
+
+/** The same for whoever leaves a home alone in doubt: true also when it cannot be told. */
+export const usedByAnotherCompany = (...of: Parameters<typeof otherUse>): boolean => otherUse(...of) !== false;
