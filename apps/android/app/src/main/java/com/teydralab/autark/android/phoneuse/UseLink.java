@@ -102,7 +102,7 @@ public final class UseLink {
     String origin() { return origin; }
 
     /** Whether the paired company has a live device link now. */
-    boolean reachable() { return TestLink.up(); }
+    boolean reachable() { return !stopped && link.linked(); }
 
     static void stand(Context context) {
         if (linked != null) { tellLinked(); return; }
