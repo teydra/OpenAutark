@@ -3,15 +3,16 @@
 // own picture carries a pencil and the name is a field – both only with the right to change them, the way Settings ›
 // Profile saves them (settings/ProfilePage.tsx). Below: Back, and my own devices as the open company knows them, with the
 // same Remove as Settings › Devices (settings/DevicesGroup.tsx); this device, and the PC a phone's page talks to, have none.
+// Escape and the phone's Back close an open "Remove …?" first; Escape puts a half-typed name back.
 // Owns: this view and the two parts of the bar it changes. Never: a right or a way of saving or removing of its own.
 
 import type { ComponentChildren } from 'preact';
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { seenTime } from '../lib/format.ts';
 import { Icon } from '../lib/icons.tsx';
 import { people } from '../lib/people.ts';
 import { platform } from '../lib/platform.ts';
-import { Menu } from '../lib/popover.tsx';
+import { Menu, useBackStep } from '../lib/popover.tsx';
 import type { MenuItem } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { canEditOwnerSettings, session } from '../lib/session.ts';
@@ -59,12 +60,25 @@ function OwnDevice(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {
   const { device, here } = props.node;
   const inline = useInline();
   const state = deviceState(device, seenTime, { here, open: rpc.status.value === 'open' });
+  const remove = useRef<HTMLButtonElement>(null);
+  const stepped = useRef(false); // the question went by Escape or Back: the focus returns to its Remove
+  useBackStep(() => {
+    if (!inline.asking || inline.busy) return false;
+    stepped.current = true;
+    inline.cancel();
+    return true;
+  });
+  useEffect(() => {
+    if (inline.asking || !stepped.current) return; // still asking: an Escape before the first paint runs this effect once more, late
+    stepped.current = false;
+    remove.current?.focus({ preventScroll: true });
+  }, [inline.asking]);
   return (
     <>
       <Row class={`own-device${props.under ? ' under' : ''}`} inline={inline}
         label={<><Icon name={deviceIcon(device)} size={18} class="device-icon" /><span class="own-device-name">{device.name}</span></>}
         hint={<span class="device-state"><span class={`dot ${state.dot}`} aria-hidden="true" /><span>{here ? THIS_DEVICE : [state.text, props.under ? INSIDE_ITS_APP : ''].filter(Boolean).join(' · ')}</span></span>}>
-        {!here && canRemove(device, props.ceo) && <button type="button" class="button secondary small" aria-label={`Remove ${device.name}`} onClick={() => inline.ask(removeQuestion(device))}>Remove</button>}
+        {!here && canRemove(device, props.ceo) && <button ref={remove} type="button" class="button secondary small" aria-label={`Remove ${device.name}`} onClick={() => inline.ask(removeQuestion(device))}>Remove</button>}
       </Row>
       {props.node.inside.map((node) => <OwnDevice key={node.device.id} node={node} ceo={props.ceo} under />)}
     </>

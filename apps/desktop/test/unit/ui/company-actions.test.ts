@@ -50,7 +50,7 @@ test('the profile menu: a ⋯ on every company row; Export…, Import and one qu
   const menu = read('shell', 'ProfileMenu.tsx');
   assert.equal(existsSync(path.join(UI, 'settings', 'CompaniesGroup.tsx')), false, 'one place for companies: the profile menu');
   assert.match(menu, /more: \{ label: `More for \$\{companyMenuName\(company\.label, company\.folder\)\}`, onSelect: \(\) => more\(company\) \},/);
-  assert.match(menu, /companySections\(companies\.value, setActing\)/);
+  assert.match(menu, /companyItems\(companies\.value, setActing\)/);
   assert.match(menu, /<Menu anchor=\{ref\.current\} open=\{!!acting\}[^\n]*width=\{256\} class="profile-menu"/, 'the same place and width as the profile menu');
   assert.match(menu, /companyMenu\(acting, \{ canExport: !!bridge\?\.files\.pickFolder \}\)/);
   assert.match(menu, /if \(action === 'profile'\) go\.settings\('team'\);\n\s*else if \(action === 'devices'\) go\.settings\('devices'\);\n\s*else if \(action === 'models'\) go\.settings\('models'\);\n\s*else if \(action === 'export'\) void exportCompany\(entry\);\n\s*else void deleteCompany\(entry\);/, 'account pages that exist, no new settings');
@@ -68,7 +68,7 @@ test('Stanislaus 21.12.2026 – the phone list: the same ⋯ and question once t
   const menu = read('shell', 'ProfileMenu.tsx');
   assert.match(menu, /const canLeave = nativeCan\('leave'\);/, 'an older app has no ⋯ (it would not understand the message)');
   assert.match(menu, /\.\.\.\(canLeave \? \{ more: \{ label: `More for \$\{label\}`, onSelect: \(\) => more\(company\) \} \} : \{\}\),/);
-  assert.match(menu, /phoneSections\(phoneCompanies\.value, setPhoneActing\)/);
+  assert.match(menu, /phoneItems\(phoneCompanies\.value, setPhoneActing\)/);
   assert.match(menu, /\{ label: 'Delete…', description: 'From this device or all your devices', danger: true, onSelect: \(\) => \{ void deletePhoneCompany\(phoneActing\); \} \}/);
   assert.match(menu, /choose\(\{ \.\.\.phoneDeleteQuestion\(companyMenuName\(company\.name\), company\.person, \{ pc: phonePcMayGo\(company\.current\), again: nativeCan\('offers'\) \}\), value: 'here', confirmLabel: 'Delete', danger: true \}\);\n\s*if \(where\) sendNative\(\{ t: 'leave', id: company\.id, all: where === 'all' \}\);/, 'Cancel sends nothing');
   assert.match(menu, /if \(phonePcOwns\(company\.id\)\) \{ sendNative\(\{ t: 'leave', id: company\.id, all: false \}\); return; \}[^\n]*\n\s*const where = await choose/, 'a company that lives on the phone: only the app asks, no PC keeps it');
@@ -80,7 +80,7 @@ test('the question: from this device, or the person by name leaves the company; 
   const own = deleteQuestion(entry({ role: 'owner', running: true, linkedPcs: tower, profile }), [entry({ id: 'other', linkedPcs: tower })]);
   assert.equal(own.title, 'Delete Side Shop?');
   assert.deepEqual(own.choices.map((choice) => [choice.value, choice.label]), [['here', 'Delete from this device'], ['all', 'Remove Kim Berger from Side Shop']]);
-  assert.equal(own.choices[0].hint, 'Your other devices keep it. If they run a current Autark, you can add it again in Settings › Devices.');
+  assert.equal(own.choices[0].hint, 'Your other devices keep it. If they run a current Autark, you can add it again in the profile menu.');
   assert.equal(own.choices[1].hint, 'You leave it on all your PCs and phones; one that is off now deletes it when it next connects');
   assert.equal(own.body, 'Its agents, chats, tasks and files on this device go to the recycle bin.');
   const here = (over: Partial<CompanyEntry>, others: CompanyEntry[] = []) => deleteQuestion(entry(over), others).choices[0].hint;

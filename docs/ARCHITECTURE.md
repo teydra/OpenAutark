@@ -118,8 +118,9 @@ the workspace of every company but the first is `<data>/workspace`, and `AUTARK_
 at its own runtime. `logins` is a reserved name: `<appData>/Autark Companies/logins` is the PC's one folder of plan
 logins that all its companies share (§6). Every `CompanyEntry` carries its `folder` (`first` or the id, shared
 `folderOf`), so two companies of the same name are told apart. The profile menu (`ui/shell/ProfileMenu.tsx`, desktop)
-lists the companies (the label from the profile's company or name, the folder under a name another company shares);
-its plus offers "New company", "Connect to an existing company" and "Import a company"; `companies.open` (host op `company.open`) starts the target
+lists the companies (the label from the profile's company or name, under it only the person's name; two of the same name
+get no folder or number, their logos tell them apart); its plus offers "New company", "Connect to an existing company" and
+"Import a company"; `companies.open` (host op `company.open`) starts the target
 detached or shows it if it runs, and the asking window hides to its tray while its agents keep working; a new company's
 first window runs the normal first run. **Delete from this device, export, import** (16.11.2026; 17.12.2026: the profile menu's ⋯ alone,
 `ui/shell/ProfileMenu.tsx`, desktop window only, facts from `companies.list {facts: true}`; other devices keep it): `companies.remove
@@ -2128,7 +2129,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   `devices.list` also shows `meetingServer` (connected | connecting | off).
 * **Companies of a person's other devices** (2.1.180, 23.12.2026; `runtime/remote/company-offers.ts`, `profile-pc.ts`,
   `profile-phone.ts`, UI `settings/CompaniesField.tsx`): a new company comes to no other device by itself. Settings › Devices ›
-  Companies lists what the person's other PCs hold and this device does not: `companies.offers` asks the linked PCs of the same
+  Companies lists what the person's other PCs hold and this device does not, and the profile menu shows the same as tiles under
+  its companies (`shell/CompanyTiles.tsx`; both from `settings/company-offers.ts`): `companies.offers` asks the linked PCs of the same
   person (`account.offers`; name, icon and which device, no key and no data), a phone asks the PC it is linked to
   (`{t:'companies', offers}`). "Add to this device" (`companies.addHere`, a phone's signed `{t:'add'}`) gets the grant for a new
   key from the PC that has the company, without a code. A device that said its own goodbye comes back the same way; one that

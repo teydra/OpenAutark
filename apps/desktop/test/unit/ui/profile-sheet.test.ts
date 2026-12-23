@@ -37,6 +37,9 @@ const STUBS: Record<string, string> = {
   'shell/AccountView.tsx': `import { h } from 'preact'; export const OwnPicture = ({ face }) => h('span', null, face); export const OwnName = ({ name }) => h('span', null, name);
     export const AccountView = ({ onBack }) => h('button', { class: 'menu-item account-back', onClick: onBack }, 'Back');`,
   'lib/devices.ts': 'export const deviceList = { use() {} };',
+  'settings/company-offers.ts': `import { signal } from '@preact/signals'; export const offerRows = signal(undefined); export const offerSteps = signal(new Map());
+    export const offersHere = () => false; export const useOffers = () => {};`,
+  'shell/CompanyTiles.tsx': 'export const CompanyTiles = () => null;', // the tiles: test/ui/profile-menu.test.mjs
   'settings/company-actions.ts': `export const companyLine = () => ''; export const companyMenu = () => []; export const plural = () => '';
     export const deleteQuestion = () => ({ title: '', message: '', options: [] }); export const phoneDeleteQuestion = () => ({ title: '', message: '', options: [] });`,
   'pwa/native.ts': 'export const isAndroidApp = () => true; export const inNativeApp = () => true; export const isPhoneApp = () => true;',
