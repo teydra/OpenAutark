@@ -579,7 +579,7 @@ const servicesOf = (p: ReturnType<typeof pc>, n: number, h: Accounts) => {
 /** A sign-in of account `id` arrives in company `n` from a linked PC. */
 const arrive = (p: ReturnType<typeof pc>, n: number, h: Accounts, id: string, provider: string, name: string, json: unknown, at = 1893456000000) =>
   loginsKind(servicesOf(p, n, h), { platform: 'win32', env: {}, homeDir: path.join(p.dir, 'user') })
-    .write(id, { provider, at, files: [{ name, data: Buffer.from(JSON.stringify(json)).toString('base64') }] } as never, { from: { user: { role: 'ceo' } } } as never, true);
+    .write(id, { provider, at, files: [{ name, data: Buffer.from(JSON.stringify(json)).toString('base64') }] } as never, { from: { user: { role: 'ceo' }, device: { key: 'pc-b' } } } as never, true);
 const claudeLogin = (token: string, expiresAt = 1893456000000) => ({ claudeAiOauth: { accessToken: 'a', refreshToken: token, expiresAt } });
 
 for (const [label, left] of [['missing', undefined], ['emptied', '{}'], ['another', JSON.stringify(claudeLogin('old', 1793900000000))]] as const) {
