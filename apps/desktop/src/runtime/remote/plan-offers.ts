@@ -5,8 +5,8 @@
 // here the way a plan of one company reaches the person's PCs (devices/sync, encrypted, the newest login wins) – so this
 // file copies no login, and a renewed one keeps reaching every PC that runs on it.
 // Who may ask: the devices list is no proof that a PC is this person's (a member's PC can add an entry to it), and an
-// answer tells of the person's other companies. So this PC answers only a PC it has its person's word for: accepted for
-// the account (profile-pc.ts covered, without the companies left out there), or "It is mine" said here once (`answer`).
+// answer tells of the person's other companies. So this PC answers only a PC it has its person's word for: "It is mine",
+// said here once (`answer`).
 // Until then the asking PC gets no plan, only that the word is missing, and this PC shows the question.
 // In a company with another CEO than this PC's person nothing of this is offered yet: neither PC asks, answers or uses (only).
 // Owns: the two methods between PCs, that word per PC key, and the last offers heard from each PC (one that is off is still
@@ -16,11 +16,10 @@ import path from 'node:path';
 import type { Account, PlanPcs, ProviderId } from '../../shared/model/providers.ts';
 import { PROVIDER_NAMES } from '../../shared/model/providers.ts';
 import type { Device } from '../../shared/model/devices.ts';
-import { folderOf } from '../../shared/model/companies.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import type { DeviceOffer, HomeOffer, OtherPcs, OwnOffer } from '../accounts/adoption.ts';
-import { homeKey, homesOf, otherCompanies } from '../accounts/company-homes.ts';
+import { homeKey, homesOf } from '../accounts/company-homes.ts';
 import { disown, PC_WORD as WORD } from '../accounts/signer.ts';
 import { isCeo } from '../company/rules.ts';
 import type { Db } from '../db/database.ts';
@@ -28,7 +27,7 @@ import type { DeviceRecord } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import { companyFolder, listCompanies } from '../root/companies.ts';
 import { KvRepo } from '../store/kv.ts';
-import { covered, listedAsOwn, type Here } from './profile-pc.ts';
+import { listedAsOwn, type Here } from './profile-pc.ts';
 
 export interface PlanOffersDeps {
   here(): Here;
@@ -50,7 +49,7 @@ const HEARD = 'plan-pc.heard'; // PC key → what it answered last
 const ASK_MS = 4000;
 const USE_MS = 30_000;
 const MAX = 50;
-interface Company { folder: string; label: string; runs(home: string): boolean }
+interface Company { label: string; runs(home: string): boolean }
 interface Heard { plans: OwnOffer[]; ask?: true }
 
 /** One address or id without a space, control or invisible character: it stands in a line the person reads, or is compared. */
@@ -111,49 +110,34 @@ export class PlanOffers implements OtherPcs {
     if (!this.only()) throw new WorkforceError('forbidden', 'This company has another CEO, so plans from your other PCs cannot be used here yet.');
   }
 
-  /** The company folders whose plans the PC with this row may not hear of; undefined without this person's word for it. */
-  private leftOut(id: string): string[] | undefined {
-    const here = this.deps.here();
-    const record = this.deps.device(id);
-    const pc = listedAsOwn(here, record);
-    const word = pc && this.kv().get<boolean>(WORD, pc.pub);
-    if (!pc || word === false) return undefined;
-    return covered(here, record)?.except ?? (word === true ? [] : undefined);
+  /** This person said here that the PC with this row is theirs. */
+  private isMine(id: string): boolean {
+    const pc = listedAsOwn(this.deps.here(), this.deps.device(id));
+    return !!pc && this.kv().get<boolean>(WORD, pc.pub) === true;
   }
 
-  /** The other companies here with the homes their plans run in; `all`: every one of them could be read. */
-  private companies(): { all: boolean; list: Company[] } {
+  /** The other companies here with the homes their plans run in. */
+  private companies(): Company[] {
     const { app } = this.deps.here();
-    const list: Company[] = [];
-    let all = true;
-    let dirs: string[] = [];
-    try { dirs = otherCompanies(app).map(homeKey); } catch { all = false; }
-    for (const entry of listCompanies(app)) {
+    return listCompanies(app).flatMap((entry) => {
       const dir = entry.current ? undefined : companyFolder(app, entry.id);
-      if (!dir) continue;
+      if (!dir) return [];
       const at = homeKey(dir);
-      dirs = dirs.filter((other) => other !== at);
       let homes = new Set<string>();
       using leases = new DisposableStack();
-      try { homes = homesOf(dir, leases); } catch { all = false; }
+      try { homes = homesOf(dir, leases); } catch { /* it names nothing then */ }
       // a home inside the company's folder is from before the one logins folder
-      list.push({ folder: folderOf(entry), label: entry.label, runs: (home) => homes.has(home) || home.startsWith(at + path.sep) });
-    }
-    return { all: all && !dirs.length, list };
+      return [{ label: entry.label, runs: (home: string) => homes.has(home) || home.startsWith(at + path.sep) }];
+    });
   }
 
-  /**
-   * What such a PC may be offered, each named by a company here that runs it: nothing that only companies left out run. With
-   * any left out, one that no company is known to run counts as theirs, unless it is a CLI's own and every company was read.
-   */
-  private offersFor(plans: HomeOffer[], except: string[]): OwnOffer[] {
+  /** What such a PC is offered, each named by a company here that runs it. */
+  private offersFor(plans: HomeOffer[]): OwnOffer[] {
     if (!plans.length) return [];
-    const { all, list } = this.companies();
-    return plans.flatMap(({ homes, company: _, ...plan }) => {
-      const runs = list.filter((company) => homes.some((home) => company.runs(home)));
-      const free = runs.find(({ folder }) => !except.includes(folder));
-      if (!free && except.length && (runs.length || !all || plan.where !== 'this-pc')) return [];
-      return [{ ...plan, ...(free && plan.where === 'other-company' ? { company: free.label } : {}) }];
+    const list = this.companies();
+    return plans.map(({ homes, company: _, ...plan }) => {
+      const runs = plan.where === 'other-company' ? list.find((company) => homes.some((home) => company.runs(home))) : undefined;
+      return { ...plan, ...(runs ? { company: runs.label } : {}) };
     });
   }
 
@@ -162,10 +146,9 @@ export class PlanOffers implements OtherPcs {
     const pc = listedAsOwn(this.deps.here(), this.deps.device(from));
     if (!pc) return deny();
     if (!this.only()) return { plans: [] };
-    const except = this.leftOut(from);
-    if (except) {
+    if (this.isMine(from)) {
       const all = await this.deps.own();
-      return { plans: this.only() ? this.offersFor(all, except).slice(0, MAX) : [] };
+      return { plans: this.only() && this.isMine(from) ? this.offersFor(all).slice(0, MAX) : [] };
     }
     if (this.kv().get<boolean>(WORD, pc.pub) === false) return { plans: [] };
     this.kv().insert(ASKED, pc.pub, true, this.deps.now());
@@ -174,13 +157,12 @@ export class PlanOffers implements OtherPcs {
 
   /** plans.use: this person's click at their other PC, for a login of this PC that it offers that one, or did a moment ago. Only the account's id goes back. */
   private async useHere(from: string, key: unknown): Promise<{ id: string }> {
-    if (typeof key !== 'string' || key.length > 200 || !this.leftOut(from)) return deny();
+    if (typeof key !== 'string' || key.length > 200 || !this.isMine(from)) return deny();
     const all = await this.deps.own();
     this.open();
-    const except = this.leftOut(from); // read again: the word may have gone meanwhile
-    if (!except) return deny();
+    if (!this.isMine(from)) return deny(); // asked again: the word may have gone meanwhile
     const click = `${from} ${key}`;
-    if (this.offersFor(all, except).some((plan) => plan.key === key)) {
+    if (all.some((plan) => plan.key === key)) {
       const use = this.deps.use(key);
       this.made.set(click, use);
       use.catch(() => { if (this.made.get(click) === use) this.made.delete(click); });
@@ -247,7 +229,7 @@ export class PlanOffers implements OtherPcs {
     const kv = this.kv();
     const pcs = this.pcs();
     const only = this.only(); // else no question: the answer would offer nothing
-    const asks = pcs.filter((pc) => only && kv.has(ASKED, pc.pub) && !this.leftOut(pc.id) && kv.get<boolean>(WORD, pc.pub) !== false).map(({ id, name }) => {
+    const asks = pcs.filter((pc) => only && kv.has(ASKED, pc.pub) && kv.get<boolean>(WORD, pc.pub) === undefined).map(({ id, name }) => {
       const added = this.deps.device(id)?.pairedAt;
       return { device: id, name, ...(added ? { added } : {}) };
     });

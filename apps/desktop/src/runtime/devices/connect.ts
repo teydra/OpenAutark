@@ -24,7 +24,6 @@ import { admitByRow } from '../company/trust.ts';
 import type { Company } from '../company/index.ts';
 import { grantFor } from '../remote/accept.ts';
 import { alreadyHere } from '../remote/already-here.ts';
-import { laterCompanies, scopeOf } from '../remote/profile-phone.ts';
 import { KvRepo } from '../store/kv.ts';
 import type { CompanyStart } from '../../shared/model/companies.ts';
 import type { RemoteIncoming } from '../../shared/model/remote.ts';
@@ -76,8 +75,8 @@ import { PersonTerms } from '../people/terms.ts';
 import { modeOf } from '../security/policy.ts';
 import { systemEnvironment } from '../settings/defaults.ts';
 import { dropHandedCode, handedCode, madeToJoin } from '../root/profiles.ts';
-import { followAccount, servePcAccount, startPcAccount } from '../remote/profile-pc.ts';
-import { forgetRemoved } from '../remote/company-keys.ts';
+import { AccountOffers } from '../remote/company-offers.ts';
+import { addingHere, useByHand } from '../remote/profile-pc.ts';
 import { PlanOffers } from '../remote/plan-offers.ts';
 
 import { deviceTools, localCaps, registerDeviceHandlers } from './tools.ts';
@@ -112,6 +111,8 @@ export interface Devices {
   leaving: Leaving;
   /** 22.12.2026: which device is behind a key, so that one device is one entry (devices/marks.ts). */
   marks: DeviceMarks;
+  /** 23.12.2026: the companies the person has on their other devices, for "Add to this device" (remote/company-offers.ts). */
+  offers: AccountOffers;
   /** Pairing devices – PCs and phones – to the company (one flow, two codes). */
   remote: RemoteService;
   meeting: Meeting;
@@ -258,13 +259,14 @@ export function createDevices(input: DevicesInput): Devices {
     lanOpen: () => !selfOnly && peer?.state().status === 'open', linkingWindow: () => peer?.holdFor(LINKING_WINDOW_MS),
     handed: { code: () => (isSetUp(s) ? undefined : handedCode(s.host.app)), drop: () => dropHandedCode(s.host.app) },
     alreadyHere: (key) => alreadyHere(s.host.app, key), // CEO 21.12.2026: a company once per PC
+    adding: () => addingHere(s.host.app), byHand: () => useByHand(s.host.app), // 23.12.2026: a folder "Add to this device" made
     addPhone: (phone) => entries.paired(phone.publicKey, pwa.pairPhone(phone)), endPhones: entries.end, twins: (name) => pwa.twinsOf(name),
-    mark: (key, mark) => entries.marks.says(key, mark), mergedAway: (key) => entries.marks.mergedAway(key),
+    mark: (key, mark) => entries.marks.says(key, mark), isDevice: (key, mark) => entries.marks.isDevice(key, mark), mergedAway: (key) => entries.marks.mergedAway(key),
     linked: (note) => s.notifications.notify({ kind: 'important', ...note }),
     companyName: () => companyName(s),
     timezone: () => zoneToHand(s.settings.get().profile?.timezone, systemEnvironment().timezone),
     joinedCompany: (name, person, zone) => joinedCompany(s, name, person, zone), terms: { of: (ref) => new PersonTerms(s).of(ref), take: (ref, record) => { new PersonTerms(s).take(ref, record); } },
-    rejoined: (key) => { if (s.host.app.companies) forgetRemoved(s.host.app, key); courier.withdrawOf(key); }, // a company removed here and joined again follows again
+    rejoined: (key) => courier.withdrawOf(key),
     joinedPc: (personId, device) => {
       try { s.people?.joinedWith(personId, device); }
       catch (error) { s.log.warn('accepted PC: its person is not marked as joined', { error: String(error) }); }
@@ -287,9 +289,17 @@ export function createDevices(input: DevicesInput): Devices {
       return typeof kind === 'string' && REMOTE_KINDS.has(kind) ? remote.handle(body as Record<string, unknown>, from) : fail('bad_request', 'Unknown request.');
     },
   };
-  // The person's other PCs get the account's companies they lack, and this PC gets theirs (remote/profile-pc.ts)
   const here = () => ({ app: s.host.app, db: s.db, numbers: s.numbers });
-  servePcAccount(mesh, here, (id) => devicesRepo.get(id));
+  // 23.12.2026: the companies the person has on their other devices, for this PC and for their phones linked here (remote/company-offers.ts)
+  const { openCompany, removeCompany } = s.host;
+  const offers = new AccountOffers({
+    bus: s.bus, log: s.log, mesh, now: () => s.clock.now(),
+    here, name: () => devicesRepo.get(identity.deviceId)?.name ?? '',
+    records: () => devicesRepo.list(), mark: (key) => entries.marks.saidBy(key), isDevice: (key, mark) => entries.marks.isDevice(key, mark), ownKey: () => company.keys.pub(),
+    open: async (what) => { if (!openCompany) throw new WorkforceError('unavailable', 'This device cannot open a company.'); return openCompany.call(s.host, what); },
+    ...(removeCompany ? { remove: (what: { id: string }) => removeCompany.call(s.host, what) } : {}),
+  });
+  offers.start();
   // 2.1.164: the plans the person signed in to on their other PCs are offered here, and this PC's there
   let planOffers: PlanOffers | undefined;
   if (s.accounts.setOtherPcs) {
@@ -300,15 +310,6 @@ export function createDevices(input: DevicesInput): Devices {
     });
     s.accounts.setOtherPcs(planOffers);
   }
-  const openCompany = s.host.openCompany?.bind(s.host);
-  const removeCompany = s.host.removeCompany?.bind(s.host);
-  const offAccount = openCompany ? startPcAccount({
-    bus: s.bus, log: s.log,
-    follow: (peer) => followAccount({
-      ...here(), ownKey: () => company.keys.pub(), mesh: (...args) => mesh.call(...args), open: openCompany, log: s.log,
-      ...(removeCompany ? { remove: (input: { id: string }) => removeCompany(input) } : {}),
-    }, peer, devicesRepo.get(peer)),
-  }) : () => {};
   // P8: a phone's channel serves the one frame set with the scope its row gives (devices/phones), and devices.call reaches it
   const links = new PhoneLinks({ rpc: { attach: (connection, scope) => input.rpc().attach(connection, scope) }, scope: (deviceId) => phoneScope({ db: s.db, numbers: () => s.numbers }, deviceId), bus: s.bus, log: s.log });
   mesh.setPhones(links);
@@ -335,7 +336,7 @@ export function createDevices(input: DevicesInput): Devices {
       if (!record?.publicKey) throw new WorkforceError('not_found', 'This phone is not in the devices list here.');
       return grantFor({ db: s.db, company, numbers: () => s.numbers, companyName: () => companyName(s) }, record.publicKey, deviceId);
     },
-    companies: (deviceId, have) => laterCompanies({ app: s.host.app, numbers: s.numbers, scope: (key) => scopeOf(s.db, key) }, devicesRepo.get(deviceId), have),
+    offers: (deviceId, mark) => offers.forPhone(deviceId, mark), add: (deviceId, tap) => offers.addToPhone(deviceId, tap),
     mark: entries.said,
     left: (key) => company.leaves.naming(s.numbers, key), // 21.12.2026: its person left the company (company/leave.ts)
     carried: (key) => { const dir = parcelsDir(s.host.app); return dir ? parcelsFor(dir, key, s.clock.now()) : []; }, // 22.12.2026: and other companies of this PC
@@ -415,8 +416,8 @@ export function createDevices(input: DevicesInput): Devices {
   void adbPhone.firstLook().then(() => announceCaps()).catch(() => undefined);
 
   return {
-    pwa, push, company, leaving, marks: entries.marks, remote, meeting: meet, peer: listener, http,
+    pwa, push, company, leaving, marks: entries.marks, remote, offers, meeting: meet, peer: listener, http,
     announceCaps,
-    stop: () => { offAccount(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
+    stop: () => { offers.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
   };
 }

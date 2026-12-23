@@ -1,7 +1,8 @@
-// Owns: telling a PC of a company that already left this phone the kept wish "All my devices" (2.1.118): one quiet
-// PhoneConnection from the kept pairing – no local entrance, no phone use, no question for more companies –, on the first PC
-// that carries it phone.leave {at: the time of the wish}, and how that ended. A PC that says no (one from before `at` takes
-// no such parameter) goes to the end of the row, so another PC of the person is asked next.
+// Owns: telling a PC of a company that already left this phone the kept wish: one quiet PhoneConnection from the kept
+// pairing – no local entrance, no phone use, no question for more companies –, on the first PC that carries it phone.leave
+// {at: the time of the wish} for all devices (2.1.118), or phone.forget {gone: the signed goodbye} for this phone alone
+// (23.12.2026; a PC from before knows no `gone` and is asked once more without), and how that ended. A PC that says no (one
+// from before `at` takes no such parameter) goes to the end of the row, so another PC of the person is asked next.
 // While the connection on screen has the same device key, it goes through that one's meeting-server link (`lender`).
 // The same quiet connection, asking nothing, looks whether a PC says a company behind the one on screen was left (LeaveLook).
 // Never: keeps or wipes the wish (LeaveWishes does), asks two PCs at once, or runs on once `goOn` says no.
@@ -25,33 +26,37 @@ public final class LeaveTeller {
     public static final long ANSWER_MS = 500;
     private static final long LOOK_MS = 250;
 
-    private final long at;
+    private final String method;
+    private final Map<String, Object> wish;
     private final BooleanSupplier goOn;
-    private final Set<String> refused;
+    private final Set<String> refused, away;
     private final Object lock = new Object();
     private PhoneConnection link;
-    private boolean asking, told, heard, away, met, over;
+    private boolean asking, told, heard, met, over;
 
-    private LeaveTeller(long at, BooleanSupplier goOn, Set<String> refused) { this.at = at; this.goOn = goOn; this.refused = refused; }
+    private LeaveTeller(String method, Map<String, Object> wish, BooleanSupplier goOn, Set<String> refused, Set<String> away) {
+        this.method = method; this.wish = wish; this.goOn = goOn; this.refused = refused; this.away = away;
+    }
 
     /** Tries until a PC took the wish, every PC said no, or `goOn` ends it; blocks (network: never on Android's main thread).
+     *  `alone`: for this phone only; `away` collects the PCs (fingerprints) that turned this phone away;
      *  `lender`: the connection on screen while it has this device key, else null. */
-    public static End tell(PhoneConnection.Paired paired, long at, Supplier<PhoneConnection> lender, BooleanSupplier goOn, Consumer<String> log) {
+    public static End tell(PhoneConnection.Paired paired, long at, boolean alone, Set<String> away, Supplier<PhoneConnection> lender, BooleanSupplier goOn, Consumer<String> log) {
+        Map<String, Object> wish = alone ? Json.map("gone", Proofs.gone(paired, at)) : Json.map("at", at);
         Set<String> refused = new HashSet<>();
         PhoneConnection.Paired next = paired;
-        boolean away = false, met = false;
+        boolean met = false;
         while (goOn.getAsBoolean()) {
             int before = refused.size();
-            LeaveTeller one = new LeaveTeller(at, goOn, refused);
+            LeaveTeller one = new LeaveTeller(alone ? "phone.forget" : "phone.leave", wish, goOn, refused, away);
             one.run(next, lender, log);
             if (one.told) return End.TOLD;
-            away |= one.away;
             met |= one.met;
             if (refused.size() == before) break;
             next = lastly(paired, refused);
             if (next == null) break;
         }
-        return away && !met ? End.TURNED_AWAY : End.LATER; // a PC that let this phone in: the company still knows it
+        return !away.isEmpty() && !met ? End.TURNED_AWAY : End.LATER; // a PC that let this phone in: the company still knows it
     }
 
     /** One look: `left` hears a {t:'left'} with what answers it (PhoneConnection.onLeft). Ends `linkedMs` after a PC was reached,
@@ -90,7 +95,7 @@ public final class LeaveTeller {
         link.through(lender);
         link.onLinked(this::ask);
         link.onLeft(answer -> { answer.run(); synchronized (lock) { told = heard = true; } end(); });
-        link.onTurnedAway(() -> { synchronized (lock) { away = true; } });
+        link.onTurnedAway(pc -> { synchronized (lock) { away.add(pc); } });
         link.start();
         try {
             synchronized (lock) { while (!over && goOn.getAsBoolean()) lock.wait(LOOK_MS); }
@@ -109,15 +114,20 @@ public final class LeaveTeller {
             asking = !refused.contains(pc);
             if (!asking) { over = true; lock.notifyAll(); return; } // only one that said no is there
         }
-        link.pageLink().appCall("phone.leave", Json.map("at", at), new PageLink.Answer() {
+        ask(pc, wish);
+    }
+
+    private void ask(String pc, Map<String, Object> params) {
+        link.pageLink().appCall(method, params, new PageLink.Answer() {
             @Override public void result(Object value) {
                 if (!(value instanceof Map) || !Boolean.TRUE.equals(((Map<?, ?>) value).get("ok"))) { no(pc); return; }
                 synchronized (lock) { told = true; }
                 end();
             }
             @Override public void error(String message, String code) {
-                if (!"unavailable".equals(code)) no(pc);
-                else synchronized (lock) { asking = false; } // the link went: the next one asks again
+                if ("unavailable".equals(code)) synchronized (lock) { asking = false; } // the link went: the next one asks again
+                else if (params.containsKey("gone")) ask(pc, Json.map()); // a PC from before takes this phone out without the record
+                else no(pc);
             }
         });
     }
