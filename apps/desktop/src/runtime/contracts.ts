@@ -341,6 +341,8 @@ export interface RuntimeServices {
   deviceInfo?: import('./system/device-info.ts').DeviceInfo;
   /** The memory budget all companies of this PC share (compose/pc-memory.ts); the turn gate asks it. */
   pcMemory?: import('./system/pc-memory.ts').PcMemory;
+  /** Notices a command that shows no sign of work (compose/pc-memory.ts); absent in narrow tests: nobody does. */
+  quietCommands?: import('./agents/quiet-commands.ts').QuietCommands;
   /** When a build, a test or a type check of an agent may start (compose/pc-memory.ts); absent in narrow tests: at once. */
   heavyCommands?: import('./agents/heavy-queue.ts').HeavyQueue;
   context: ContextService;

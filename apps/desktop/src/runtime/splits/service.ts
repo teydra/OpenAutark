@@ -61,6 +61,8 @@ declare module '../contracts/splits.ts' {
     commandSays?(splitId: string, id: string, line: string): void;
     /** 2.1.177: that command ended; `note` is what the part reads, none when the part ended it itself. False when nobody waits for it here. Optional for fakes. */
     commandEnded?(splitId: string, id: string, note: string | undefined): boolean;
+    /** 2.1.204: word of that command while it runs on – it shows no sign of work, say. The part reads it at its next step; one that waits for the command goes on with it. Optional for fakes. */
+    commandNews?(splitId: string, id: string, news: string): void;
     /**
      * Its origin called this live part back (agents.split_tell {end}): its end wakes the origin (`wake`), or is quiet unless
      * the part chooses "wake" itself (ended.ts wakesOrigin). False when the part ended already. Optional for fakes.
@@ -253,6 +255,11 @@ export class SplitServiceImpl implements SplitService {
     const known = this.core.commands.ended(splitId, id, note);
     this.pump(); // a part that waited for it goes on
     return known;
+  }
+
+  commandNews(splitId: string, id: string, news: string): void {
+    this.core.commands.news(splitId, id, news);
+    this.pump(); // as its end
   }
 
   noteFor(splitId: string, text: string): boolean {
