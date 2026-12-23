@@ -220,8 +220,10 @@ that follows at once together with that one. The app therefore tries a second ti
 Android forgets a paired key seven days after the pairing, however often it is used ([AdbDebuggingManager 17][adm17],
 `adb_allowed_connection_time`). The helper therefore opens a new pairing once a day, without a window and with a code of its own,
 and the same key pairs again. That happens inside the phone: Android's system process opens the port whether or not there is a
-Wi-Fi, and wireless debugging stays off. Android announces that port only on a Wi-Fi, so the helper reads it from `/proc/net/tcp` and
-`tcp6`, which `shell` may do (`ShellPorts`). The app looks every hour the phone is awake whether a day is over. The helper also tells
+Wi-Fi, and wireless debugging stays off. Tried on emulators with Android 12, 13, 14, 16, 17 and the beta after it, also in airplane
+mode: with a limit of 100 seconds in place of the week, a key renewed without Wi-Fi still opened the door after 143, and from Android 13
+on one that was not renewed did not. Android announces that port only on a Wi-Fi, so the helper reads it from `/proc/net/tcp` and `tcp6`,
+which `shell` may do (`ShellPorts`). The app looks every hour the phone is awake whether a day is over. The helper also tells
 Android each further access point of an allowed Wi-Fi, because up to 16 Android trusts access points, not networks.
 
 One case stays with the person: after a restart the phone met no allowed Wi-Fi for about a week (six to seven days, counted from

@@ -321,7 +321,7 @@ final class ShellReturn {
     }
 
     /** Android counts its week from the pairing. The helper opens a new one without a window, and the same key pairs again, all inside
-     *  the phone: it takes neither Wi-Fi nor wireless debugging (Android 12, 17 and the beta after it, run 51414778000). */
+     *  the phone: it takes neither Wi-Fi nor wireless debugging (seen on Android 12, 13, 14, 16, 17 and the beta after it, run 51414778000). */
     private static void renew() throws IOException {
         SecureRandom random = new SecureRandom();
         String code = String.format(Locale.ROOT, "%06d", random.nextInt(1_000_000));
