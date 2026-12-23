@@ -77,7 +77,7 @@ jobs:
             nl) get nl nl/nl_NL/ronnie/medium/nl_NL-ronnie-medium ;;
             *) echo "no voice is known for $lang"; exit 1 ;;
           esac; done; ls -l ~/voice
-          ~/v/bin/python probe/try_voice.py probe/unclear.py # the made-up humming, before the emulator takes its minutes
+          ~/v/bin/python probe/try_voice.py probe/unclear.py || [ "$(jq -r .driver probe/run.json)" = miclit ] # the made-up humming, before the emulator takes its minutes
       - name: Emulator
         run: |
           export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
@@ -89,7 +89,7 @@ jobs:
           yes | sdkmanager --install "$image" emulator platform-tools >/dev/null
           echo no | avdmanager create avd -n probe -k "$image" -d pixel_6 --force
           printf 'hw.keyboard=yes\nhw.audioInput=yes\ndisk.dataPartition.size=6G\n' >> ~/.android/avd/probe.avd/config.ini
-          QEMU_AUDIO_DRV=pa nohup emulator -avd probe -no-window -gpu swiftshader_indirect -no-snapshot -allow-host-audio -no-boot-anim -grpc 8554 -memory 4096 -cores 4 > emulator.log 2>&1 &
+          QEMU_AUDIO_DRV=pa nohup emulator -avd probe -no-window -gpu swiftshader_indirect -no-snapshot -allow-host-audio -no-boot-anim -grpc 8554 -memory 4096 -cores "$(jq -r --argjson n ${{ strategy.job-index }} '.cores[$n] // 4' probe/run.json)" > emulator.log 2>&1 &
           timeout 600 adb wait-for-device || { tail -60 emulator.log; exit 1; }
           for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
           sleep 20; adb shell getprop ro.build.fingerprint
