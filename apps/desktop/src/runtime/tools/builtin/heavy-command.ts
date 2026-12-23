@@ -20,7 +20,7 @@ const HEAVY_WITH: Readonly<Record<string, ReadonlySet<string>>> = {
   docker: new Set(['build', 'buildx']),
 };
 /** A server is no build: it stays, and nothing should wait for its end. */
-const SERVERS = new Set(['dev', 'start', 'serve', 'watch', 'preview', '--watch', '-w']);
+const SERVERS = new Set(['dev', 'start', 'serve', 'watch', 'preview', '--watch']);
 /** Only asks: a version, the help. */
 const ASKS = new Set(['--version', '-v', '-version', '--help', '-h', 'help', 'version']);
 /** Words before the program itself. */
@@ -48,7 +48,7 @@ function heavyStatement(given: string[], windows: boolean, depth: number): boole
   const program = (first.split(/[\\/]/).pop() ?? '').replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
   const words = rest.map((word) => word.toLowerCase());
   if (words.length > 0 && words.length <= 2 && ASKS.has(words[0])) return false;
-  if (HEAVY.has(program)) return !words.some((word) => SERVERS.has(word));
+  if (HEAVY.has(program)) return !words.some((word) => SERVERS.has(word) || word === '-w'); // npm's -w names a workspace
   const near = HEAVY_WITH[program];
   if (near) return words.slice(0, 5).some((word) => near.has(word)) && !words.slice(0, 5).some((word) => SERVERS.has(word));
   if (program === 'node') return (words.includes('--test') && !fewTests(words)) || rest.some((word) => NODE_TOOL.test(word) || SCRIPT.test(word));
@@ -69,7 +69,7 @@ function fewTests(words: string[]): boolean {
 function statementsOf(command: string, windows: boolean): string[][] {
   const text = windows
     ? command.replace(/@(['"])[ \t]*\r?\n[\s\S]*?\r?\n\1@/g, "''").replace(/<#[\s\S]*?#>/g, ' ')
-    : command.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\s|$)/g, '$3');
+    : command.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n[ \t]*\2(?=\s|$)/g, '$3');
   const escape = windows ? '`' : '\\';
   const statements: string[][] = [];
   let words: string[] = [];

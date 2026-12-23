@@ -15,6 +15,7 @@ import { helperOf } from '../day/helper.ts';
 import { profileZone } from '../context/time.ts';
 import { legacyNativeShell } from '../engines/call-rules.ts';
 import type { RunPlace } from './acl.ts';
+import { colleaguesCall } from './run-text.ts';
 import { partOf } from './saved-runs.ts';
 
 /** A chat is tagged once this many of its lines are untagged, at most BATCH lines at a time. */
@@ -179,8 +180,9 @@ export function rangesOf(reply: unknown, numbers: number[]): Range[] {
   return ranges;
 }
 
-/** One turn as the tagger and an opened runtime note show it: when, what it was, what woke it, what it did and answered. */
-export function turnDigest(db: Db, run: TurnRow, zone?: string): string {
+/** One turn as the tagger and an opened runtime note show it: when, what it was, what woke it, what it did and answered.
+ *  `forColleague`: another agent reads it, so its calls show what a colleague may see (run-text.ts). */
+export function turnDigest(db: Db, run: TurnRow, zone?: string, forColleague = false): string {
   const head = [new Date(run.ended_at).toLocaleString('en-GB', { timeZone: zone, dateStyle: 'short', timeStyle: 'short' })];
   const part = run.split_id ? partOf(db, run.split_id) : undefined;
   head.push(part ?? `a turn woken by ${run.trigger}`);
@@ -206,6 +208,7 @@ export function turnDigest(db: Db, run: TurnRow, zone?: string): string {
       // The engine's own shell of an older version kept its command unmasked (as run-text.ts).
       const hidden = legacyNativeShell({ name, ...(data.managed === true ? { managed: true as const } : {}) }, run.engine ?? undefined);
       args = hidden ? '' : typeof data.args === 'string' ? data.args : JSON.stringify(data.args ?? '');
+      if (forColleague && args) args = colleaguesCall(name, args).args;
     } catch { /* a cut preview */ }
     return `${name}(${clip(args, ARGS_CHARS)})`;
   });

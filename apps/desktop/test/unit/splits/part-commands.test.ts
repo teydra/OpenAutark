@@ -4,6 +4,7 @@
 // Owns: these checks over the real shell.exec and the real split service (fixture.ts). Never: a real shell, an engine.
 
 import { EventEmitter } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,7 +16,18 @@ import { COMMAND_WAIT } from '../../../src/runtime/splits/commands.ts';
 import type { AgentActivity } from '../../../src/shared/model/runs.ts';
 import { CHAT, part, splitAndEnd, world, type World } from './fixture.ts';
 
-const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** The background commands a test started: `closed` once their process is gone. */
+const commands = new Set<{ closed: boolean; file?: string }>();
+/** Until every command whose process is gone has told its end: its log's last line is written right after (background.ts). */
+const settle = async () => {
+  await pause(20);
+  for (const one of commands) {
+    if (!one.closed || !one.file) continue;
+    for (let i = 0; i < 500 && !/\n\[ended: /.test(await readFile(one.file, 'utf8').catch(() => '')); i++) await pause(10);
+    commands.delete(one);
+  }
+};
 const wakesOf = (w: World) => w.wakes.list('ag_ava').length;
 const statusOf = (w: World, id: string) => w.splits.get(id)!.split.status;
 const errorOf = (w: World, id: string) => w.splits.get(id)!.split.error;
@@ -24,14 +36,14 @@ const inputOf = (w: World, lanes = w.lanes) => lanes.turns.at(-1)!.notes.map((no
 
 /** shell.exec with a shell whose commands end on demand. */
 function shell(w: World) {
-  const children: Array<{ end: (code: number, output?: string) => Promise<void> }> = [];
+  const children: Array<{ one: { closed: boolean; file?: string }; end: (code: number, output?: string) => Promise<void> }> = [];
   const tool = fileTools({
     shell: () => {
       const child = new EventEmitter();
       const out = new PassThrough();
-      let closed = false;
-      const close = (code: number | null) => { if (!closed) { closed = true; out.end(); setImmediate(() => child.emit('close', code)); } };
-      children.push({ end: async (code, output) => { if (output) out.write(output); close(code); await settle(); } });
+      const one: { closed: boolean; file?: string } = { closed: false };
+      const close = (code: number | null) => { if (!one.closed) { one.closed = true; out.end(); setImmediate(() => child.emit('close', code)); } };
+      children.push({ one, end: async (code, output) => { if (output) out.write(output); close(code); await settle(); } });
       return Object.assign(child, { stdout: out, stderr: null, kill: () => { close(null); return true; } }) as never;
     },
   }).find((item) => item.name === 'shell.exec')!;
@@ -43,7 +55,10 @@ function shell(w: World) {
   /** Starts a background command and gives its id. */
   const start = async (splitId?: string, command = 'npm test') => {
     const text = await run({ command, background: true }, splitId);
-    return { text, id: /bg_\w+/.exec(text)![0], ...children.at(-1)! };
+    const child = children.at(-1)!;
+    child.one.file = /its output goes to (.+?) \(files\.read/.exec(text)![1];
+    commands.add(child.one);
+    return { text, id: /bg_\w+/.exec(text)![0], ...child };
   };
   return { run, start };
 }
@@ -196,6 +211,26 @@ test('"Finished" or its own end ends the part although its command runs: its ori
   }
 });
 
+test('a sibling part that reads the results in between takes the late end from nobody: the origin still gets it', async () => {
+  const w = world();
+  splitAndEnd(w, [part('A'), part('B')]);
+  const [a] = w.lanes.started;
+  const bg = await shell(w).start(a, 'npm run dev');
+  w.lanes.end(a, 'done', { answer: 'Finished: the page stands.' });
+  w.runs.start({ id: 'run_main', agentId: 'ag_ava', conversationId: CHAT, trigger: 'message' });
+  const byOrigin = () => w.splits.results('ag_ava', { thread: CHAT, runId: 'run_main' });
+  assert.match(byOrigin(), /still runs/);
+  await bg.end(1, 'port in use');
+  assert.match(w.splits.results('ag_ava', {}), /port in use/, 'a part reads it (its call names no run)');
+  w.splits.afterParentTurn('run_main', 'done');
+  assert.match(w.splits.pendingResults('ag_ava', CHAT)?.text ?? '', /port in use/);
+
+  w.runs.start({ id: 'run_again', agentId: 'ag_ava', conversationId: CHAT, trigger: 'message' });
+  assert.match(w.splits.results('ag_ava', { thread: CHAT, runId: 'run_again' }), /port in use/);
+  w.splits.afterParentTurn('run_again', 'done');
+  assert.equal(w.splits.pendingResults('ag_ava', CHAT), undefined, 'read by the origin itself it is read');
+});
+
 test('a running turn of the origin reads such a late end at its next step', async () => {
   const w = world();
   splitAndEnd(w, [part('A'), part('B')]);
@@ -253,6 +288,19 @@ test('a stopped part takes its commands with it, and nobody hears of them', asyn
   await settle();
   assert.equal(anyBackground('ag_ava'), false, 'both commands ended');
   assert.equal(w.splits.pendingResults('ag_ava', CHAT)?.text.includes('background command') ?? false, false);
+});
+
+test('the person stops the turn of a part: its command ends with it, and nobody hears of it', async () => {
+  const w = world();
+  splitAndEnd(w, [part('A'), part('B')]);
+  const [a] = w.lanes.started;
+  await shell(w).start(a, 'npm run dev');
+  w.lanes.end(a, 'stopped', { error: 'Stopped by the person.' });
+  await settle();
+  assert.equal(statusOf(w, a), 'stopped');
+  assert.equal(anyBackground('ag_ava'), false);
+  assert.doesNotMatch(w.splits.pendingResults('ag_ava', CHAT)?.text ?? '', /background command/);
+  assert.doesNotMatch(w.wakes.list('ag_ava').map((wake) => wake.note).join('\n'), /npm run dev/, 'its origin hears of the part, not of the command');
 });
 
 test('who ends a part\'s command: itself hears nothing more, its origin ending it is told to it', async () => {

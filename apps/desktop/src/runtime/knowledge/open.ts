@@ -82,7 +82,7 @@ function openNote(services: RuntimeServices, tree: MemoryTree, agentId: string, 
   // A tagged range of an agent's runtime brings its turns, a teammate's those the reader may open.
   const whose = runReach(services.db, agentId);
   const turns = runtime ? turnsBetween(services.db, runtime[1], Number(runtime[2]), Number(runtime[3])).filter((turn) => whose(turn) !== undefined)
-    .map((turn) => `${services.secrets.redact(turnDigest(services.db, turn, zone))}\n  (knowledge.open turn:${turn.id} shows it whole)`).join('\n') : '';
+    .map((turn) => `${services.secrets.redact(turnDigest(services.db, turn, zone, runtime![1] !== agentId))}\n  (knowledge.open turn:${turn.id} shows it whole)`).join('\n') : '';
   const lines = range ? `\n\nThe chat lines then:\n${chatLines(services, agentId, range[1], Number(range[2]), Number(range[3]))}`
     : turns ? `\n\n${runtime![1] === agentId ? 'My' : 'Its'} turns then:\n${turns}` : '';
   const opened = paged(`${head}\n${item.description ? `${item.description}\n` : ''}\n${item.body}${lines}`, page);
