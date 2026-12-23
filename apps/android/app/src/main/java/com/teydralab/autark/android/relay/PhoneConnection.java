@@ -314,7 +314,8 @@ public final class PhoneConnection {
      *  (LeaveHeard.others), with what tells the PC that this phone has it. */
     public void onOthers(java.util.function.BiConsumer<Map<String, Object>, Runnable> listener) { others = listener; }
 
-    /** Runs on the connection's thread when a pinned PC that is online ended the handshake before its welcome (as for a phone it removed). */
+    /** Runs on the connection's thread when a pinned PC that is online ended the handshake before its welcome, with that
+     *  PC's fingerprint. It does so for a phone it removed, for one it does not know yet, and while it quits: once proves nothing. */
     public void onTurnedAway(java.util.function.Consumer<String> listener) { turnedAway = listener; }
 
     /** While `lender` names another connection (one with this device key), its meeting-server link is used and never closed here. */
