@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { BrowserService } from '../../../src/runtime/browser/service.ts';
 import { consoleOf, evaluate, networkOf } from '../../../src/runtime/browser/inspect.ts';
-import { maskCodes, PASSWORD_MASK } from '../../../src/runtime/browser/page.ts';
+import { maskCodes, PASSWORD_MASK } from '../../../src/runtime/browser/page-secrets.ts';
 import { holdsCode, spelledAt } from '../../../src/shared/secrets/code-boxes.ts';
 import { HiddenFields } from '../../../src/shared/secrets/hidden-fields.ts';
 import { MemoryLogger } from '../fakes.ts';

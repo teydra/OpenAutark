@@ -15,7 +15,8 @@ import { findSetupKeys, type TotpParams } from '../secrets/totp.ts';
 import type { BrowserChannel } from './channel.ts';
 import type { Launcher } from './launch.ts';
 import { maskDrawnText } from '../../shared/secrets/code-boxes.ts';
-import { hiddenBoxes, hostOf, locate, maskCodes, maskPasswords, normaliseUrl, orLate, pageSecrets, PASSWORD_MASK, readField, safeTitle, snapshotText, translateError, type PageLike } from './page.ts';
+import { hostOf, locate, normaliseUrl, orLate, readField, safeTitle, snapshotText, translateError, type PageLike } from './page.ts';
+import { hiddenBoxes, maskCodes, maskPasswords, pageSecrets, PASSWORD_MASK } from './page-secrets.ts';
 import { workspaceFile } from './downloads.ts';
 import { activePage, BrowserSessions, openPages, type BrowserChange, type Session, type ViewSession } from './sessions.ts';
 import { PERSON_USING, Takeovers, type UseContext } from './takeover.ts';
@@ -118,7 +119,7 @@ export class BrowserService {
       tab, motion: input.motion ?? DEFAULT_MOTION, pace: input.pace, timeoutMs: this.timeout(), file: (file) => workspaceFile(this.deps.paths.workspace, file), before: input.before,
       ...(input.secret ? { secret: async (id: string, host: string) => {
         const value = await input.secret!(id, host);
-        session.hidden.typed(value); // 23.12.2026: found again in split fields the page gives no name (page.ts pageSecrets)
+        session.hidden.typed(value); // 23.12.2026: found again in split fields the page gives no name (page-secrets.ts)
         return value;
       } } : {}),
       stop: () => (this.takeovers.active(agentId) ? PERSON_USING : undefined),
@@ -174,7 +175,7 @@ export class BrowserService {
   async screenshot(agentId: string, input: { tab?: string; fullPage?: boolean; use?: UseContext } = {}): Promise<{ data: Uint8Array; mime: string; tab: string; url: string; title: string }> {
     const { session, page, tab } = await this.tabOf(agentId, input.tab, input.use);
     try {
-      const mask = await hiddenBoxes(page, session.hidden.known()); // 22.11.2026: card, code and password fields are painted over (page.ts)
+      const mask = await hiddenBoxes(page, session.hidden.known()); // 22.11.2026: card, code and password fields are painted over (page-secrets.ts)
       const data = await page.screenshot({ type: 'jpeg', quality: 70, fullPage: input.fullPage ?? false, scale: 'css', timeout: 20_000, ...(mask.length ? { mask, maskColor: '#000000' } : {}) });
       if (data.byteLength > 8 * 1024 * 1024) throw new WorkforceError('conflict', 'The page screenshot is too large; take a viewport screenshot instead of fullPage.');
       return { data: new Uint8Array(data), mime: 'image/jpeg', tab, url: session.hidden.redactCodes(page.url()), title: session.hidden.redactCodes(await safeTitle(page)) };

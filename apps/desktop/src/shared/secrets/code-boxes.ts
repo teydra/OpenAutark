@@ -2,7 +2,7 @@
 // Each field was judged alone, so only the first one (its label named the code) was masked; and its single digit was then
 // hidden wherever it stood on the page. A run of such boxes is one secret: it is hidden as a whole or not at all, and only
 // the whole code is ever looked for in other text, never one of its digits.
-// Used by the agent's own browser (runtime/browser/page.ts), the observer in every page (hidden-fields.ts), the person's
+// Used by the agent's own browser (runtime/browser/page-secrets.ts), the observer in every page (hidden-fields.ts), the person's
 // side tabs (main/side-driver) and the vault's redactor (runtime/secrets/redact.ts).
 // Owns: which fields form a code, and where a known code stands one character at a time. Never: keeps or logs a value.
 

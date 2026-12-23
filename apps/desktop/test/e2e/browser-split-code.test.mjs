@@ -15,7 +15,7 @@ import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { detectChannel } from '../../src/runtime/browser/channel.ts';
 import { BrowserService } from '../../src/runtime/browser/service.ts';
-import { hiddenBoxes } from '../../src/runtime/browser/page.ts';
+import { hiddenBoxes } from '../../src/runtime/browser/page-secrets.ts';
 import { consoleOf, evaluate, networkOf } from '../../src/runtime/browser/inspect.ts';
 import { pageScript } from '../../src/main/side-driver/page-script.ts';
 import { pageText, takeLook } from '../../src/main/side-driver/read.ts';
