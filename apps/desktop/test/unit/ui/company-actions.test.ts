@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { companyLine, companyMenu, deleteQuestion, phoneDeleteQuestion } from '../../../src/ui/settings/company-actions.ts';
+import { companyLine, companyMenu, deleteQuestion, phoneDeleteQuestion, removeHereQuestion } from '../../../src/ui/settings/company-actions.ts';
 import type { CompanyEntry } from '../../../src/shared/model/companies.ts';
 
 const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
@@ -54,10 +54,11 @@ test('the profile menu: a ⋯ on every company row; Export…, Import and one qu
   assert.match(menu, /<Menu anchor=\{ref\.current\} open=\{!!acting\}[^\n]*width=\{256\} class="profile-menu"/, 'the same place and width as the profile menu');
   assert.match(menu, /companyMenu\(acting, \{ canExport: !!bridge\?\.files\.pickFolder \}\)/);
   assert.match(menu, /if \(action === 'profile'\) go\.settings\('team'\);\n\s*else if \(action === 'devices'\) go\.settings\('devices'\);\n\s*else if \(action === 'models'\) go\.settings\('models'\);\n\s*else if \(action === 'export'\) void exportCompany\(entry\);\n\s*else void deleteCompany\(entry\);/, 'account pages that exist, no new settings');
-  assert.match(menu, /const where = await choose\(\{ \.\.\.deleteQuestion\(entry, companies\.value\.filter\(\(other\) => other\.id !== entry\.id\)\), value: 'here', confirmLabel: 'Delete', danger: true \}\);/, 'one question, "only this device" picked first');
+  assert.match(menu, /const questionFor = \(entry: CompanyEntry\) => deleteQuestion\(entry, companies\.value\.filter\(\(other\) => other\.id !== entry\.id\)\);/);
+  assert.match(menu, /const where = await choose\(\{ \.\.\.questionFor\(entry\), value: 'here', confirmLabel: 'Delete', danger: true \}\);/, 'one question, "only this device" picked first');
   assert.match(menu, /if \(where === 'all'\) \{\n\s*if \(!await act\(\(\) => rpc\.call\('companies\.leave', \{ id: entry\.id \}\)/, 'all my devices: the leave');
-  assert.match(menu, /\} else if \(where === 'here'\) \{\n\s*if \(!await act\(\(\) => rpc\.call\('companies\.remove', \{ id: entry\.id \}\)/, 'only here: the removal');
-  assert.match(menu, /\} else return;\n\s*loadCompanies\(\);/, 'Cancel changes nothing');
+  assert.match(menu, /async function removeFromHere\(entry: CompanyEntry\): Promise<void> \{\n\s*await rpc\.call\('companies\.remove', \{ id: entry\.id \}\);/);
+  assert.match(menu, /\} else if \(where === 'here'\) await act\(\(\) => removeFromHere\(entry\), 'Could not remove the company'\);\n\}/, 'only here: the removal; Cancel changes nothing');
   assert.match(menu, /rpc\.call\('companies\.export', \{ id: entry\.id, dir \}\)/);
   assert.match(menu, /async function importCompany\(\): Promise<void> \{[\s\S]*?pick\('restore'\)[\s\S]*?rpc\.call\('companies\.import', \{ path \}\)/);
   assert.match(menu, /\{ label: 'Import a company', icon: '[^']+', description: '[^']+', onSelect: \(\) => \{ void importCompany\(\); \} \}/);
@@ -70,8 +71,18 @@ test('Stanislaus 21.12.2026 – the phone list: the same ⋯ and question once t
   assert.match(menu, /\.\.\.\(canLeave \? \{ more: \{ label: `More for \$\{label\}`, onSelect: \(\) => more\(company\) \} \} : \{\}\),/);
   assert.match(menu, /phoneItems\(phoneCompanies\.value, setPhoneActing\)/);
   assert.match(menu, /\{ label: 'Delete…', description: 'From this device or all your devices', danger: true, onSelect: \(\) => \{ void deletePhoneCompany\(phoneActing\); \} \}/);
-  assert.match(menu, /choose\(\{ \.\.\.phoneDeleteQuestion\(companyMenuName\(company\.name\), company\.person, \{ pc: phonePcMayGo\(company\.current\), again: nativeCan\('offers'\) \}\), value: 'here', confirmLabel: 'Delete', danger: true \}\);\n\s*if \(where\) sendNative\(\{ t: 'leave', id: company\.id, all: where === 'all' \}\);/, 'Cancel sends nothing');
+  assert.match(menu, /choose\(\{ \.\.\.phoneQuestionFor\(company\), value: 'here', confirmLabel: 'Delete', danger: true \}\);\n\s*if \(where\) sendNative\(\{ t: 'leave', id: company\.id, all: where === 'all' \}\);/, 'Cancel sends nothing');
   assert.match(menu, /if \(phonePcOwns\(company\.id\)\) \{ sendNative\(\{ t: 'leave', id: company\.id, all: false \}\); return; \}[^\n]*\n\s*const where = await choose/, 'a company that lives on the phone: only the app asks, no PC keeps it');
+});
+
+test('Stanislaus 23.12.2026 – Remove on the device in use: the first choice of its Delete… alone, on the PC and the phone', () => {
+  const menu = read('shell', 'ProfileMenu.tsx');
+  const pc = removeHereQuestion('Side Shop', deleteQuestion(entry({ current: true, linkedPcs: [] }), [entry({ id: 'other' })]));
+  assert.deepEqual(pc, { title: 'Remove this device from Side Shop?', body: 'No other PC has its files, so use Export… first to keep a copy. Its agents, chats, tasks and files on this device go to the recycle bin. This window closes and another company opens.', yes: 'Remove' });
+  const phone = removeHereQuestion('Side Shop', phoneDeleteQuestion('Side Shop', 'Kim Berger', { pc: false, again: true }));
+  assert.equal(phone.body, 'Your other devices keep it. If they run a current Autark, you can add it to this device again. Its unsent messages and drafts on this device go too.');
+  assert.match(menu, /if \(phonePcOwns\(mine\.id\)\) leave\(\);/, 'a company that lives on the phone: only the app asks, no other device keeps it');
+  assert.match(menu, /platform === 'desktop' && can\('companies\.remove'\) \? companies\.value\.find\(\(company\) => company\.current\) : undefined;/, 'only the open company');
 });
 
 test('the question: from this device, or the person by name leaves the company; each in one plain sentence', () => {

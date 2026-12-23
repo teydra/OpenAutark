@@ -22,6 +22,7 @@
 
 import { Badge, OwnFace, profileLine, ProfileForm } from './LocalProfile.tsx';
 import { AccountView, OwnName, OwnPicture } from './AccountView.tsx';
+import type { RemoveHere } from './AccountView.tsx';
 import { CompanyTiles } from './CompanyTiles.tsx';
 import type { ComponentChildren, RefObject } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -41,7 +42,7 @@ import { pushToast, toastError } from '../lib/toasts.ts';
 import { choose } from '../lib/dialog.tsx';
 import { phonePcMayGo, phonePcOwns, usePhonePc } from '../lib/phone-pc.ts';
 import { act } from '../settings/controls.tsx';
-import { companyLine, companyMenu, deleteQuestion, phoneDeleteQuestion, plural } from '../settings/company-actions.ts';
+import { companyLine, companyMenu, deleteQuestion, phoneDeleteQuestion, plural, removeHereQuestion } from '../settings/company-actions.ts';
 import { offerRows, offersHere, offerSteps, useOffers } from '../settings/company-offers.ts';
 import { companyList } from '../settings/settings-lists.ts';
 import type { CompanyAction } from '../settings/company-actions.ts';
@@ -108,24 +109,44 @@ async function exportCompany(entry: CompanyEntry): Promise<void> {
   }
 }
 
+const questionFor = (entry: CompanyEntry) => deleteQuestion(entry, companies.value.filter((other) => other.id !== entry.id));
+
+/** The company goes off this device (companies.remove). */
+async function removeFromHere(entry: CompanyEntry): Promise<void> {
+  await rpc.call('companies.remove', { id: entry.id });
+  pushToast({ title: `${entry.label} is being removed`, body: 'Its folder goes to the recycle bin once it has stopped.' });
+  loadCompanies();
+}
+
 /** Delete…: one question (deleteQuestion) – from this device (companies.remove), or the person leaves it everywhere (companies.leave). */
 async function deleteCompany(entry: CompanyEntry): Promise<void> {
-  const where = await choose({ ...deleteQuestion(entry, companies.value.filter((other) => other.id !== entry.id)), value: 'here', confirmLabel: 'Delete', danger: true });
+  const where = await choose({ ...questionFor(entry), value: 'here', confirmLabel: 'Delete', danger: true });
   if (where === 'all') {
     if (!await act(() => rpc.call('companies.leave', { id: entry.id }), 'Could not delete the company')) return;
     pushToast({ title: `${entry.label} is being removed`, body: 'From your other devices too – one that is off now when it next connects.' });
-  } else if (where === 'here') {
-    if (!await act(() => rpc.call('companies.remove', { id: entry.id }), 'Could not remove the company')) return;
-    pushToast({ title: `${entry.label} is being removed`, body: 'Its folder goes to the recycle bin once it has stopped.' });
-  } else return;
-  loadCompanies();
+    loadCompanies();
+  } else if (where === 'here') await act(() => removeFromHere(entry), 'Could not remove the company');
 }
+
+const phoneQuestionFor = (company: PhoneCompany) => phoneDeleteQuestion(companyMenuName(company.name), company.person, { pc: phonePcMayGo(company.current), again: nativeCan('offers') });
 
 /** The phone list's Delete…: the same question; the app does it – this phone's goodbye, or the leave, which it keeps until a PC of the company has it (phone.leave). */
 async function deletePhoneCompany(company: PhoneCompany): Promise<void> {
   if (phonePcOwns(company.id)) { sendNative({ t: 'leave', id: company.id, all: false }); return; } // it lives on this phone: "your PCs keep it" would be wrong, the app asks
-  const where = await choose({ ...phoneDeleteQuestion(companyMenuName(company.name), company.person, { pc: phonePcMayGo(company.current), again: nativeCan('offers') }), value: 'here', confirmLabel: 'Delete', danger: true });
+  const where = await choose({ ...phoneQuestionFor(company), value: 'here', confirmLabel: 'Delete', danger: true });
   if (where) sendNative({ t: 'leave', id: company.id, all: where === 'all' });
+}
+
+/** Remove on this very device in the account view: the open company goes off it, asked in the device's row. None where there is no list, or an app that cannot leave. */
+function removeHere(phone: boolean): RemoveHere | undefined {
+  const mine = phone && nativeCan('leave') ? phoneCompanies.value.find((company) => company.current) : undefined;
+  if (mine) return (ask) => {
+    const leave = () => { sendNative({ t: 'leave', id: mine.id, all: false }); };
+    if (phonePcOwns(mine.id)) leave(); // it lives on this phone: the app asks
+    else ask({ ...removeHereQuestion(companyMenuName(mine.name), phoneQuestionFor(mine)), run: async () => leave() });
+  };
+  const entry = platform === 'desktop' && can('companies.remove') ? companies.value.find((company) => company.current) : undefined;
+  return entry && ((ask) => ask({ ...removeHereQuestion(entry.label, questionFor(entry)), run: () => removeFromHere(entry) }));
 }
 
 /** What a row of a company's ⋯ menu does: an account page of Settings, Export… or Delete…. */
@@ -188,7 +209,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
   const [phoneActing, setPhoneActing] = useState<PhoneCompany | null>(null); // on the phone
   const profile = settings.value?.profile;
   const name = profile?.name || 'Profile';
-  if (phoneActing) usePhonePc(); // the app answers before Delete… asks
+  if (phoneActing || account) usePhonePc(); // the app answers before Delete… or Remove asks
   const phone = inNativeApp(); // the page is the app's own (owner 27.11.2026; Android or the native iPhone app): it always has the companies
   const current = phoneCompanies.value.find((company) => company.current);
   // Stanislaus 21.12.2026: in the app the picture the phone keeps of this company's person is there at once, also right
@@ -228,7 +249,7 @@ export function ProfileButton(props: { size?: number; placement?: 'right-end' | 
           <UserBar face={face(40)} name={name} account={account} gear={gear} onProfile={() => { close(); go.person(HUMAN_ID); }} onGear={() => (account ? back() : setAccount(true))} />
           <BarLine onAdd={account ? undefined : add} />
         </>}
-        view={account && <AccountView onBack={back} />}
+        view={account && <AccountView onBack={back} removeHere={removeHere(phone)} />}
         sections={[...(here.length || elsewhere ? [{ items: here, below: elsewhere }] : []), settingsSection()]}
       />
       <Menu anchor={ref.current} open={!!phoneActing} onClose={() => setPhoneActing(null)} placement={props.placement ?? 'right-end'} width={256} class="profile-menu" label={phoneActing ? companyMenuName(phoneActing.name) : undefined}

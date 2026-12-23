@@ -307,7 +307,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.deepEqual(errors, [], 'no page errors');
   });
 
-  await t.test('the PC: Remove asks the question of Settings › Devices, and only a yes removes; this device and other people’s have none', async () => {
+  await t.test('the PC: Remove asks the question of Settings › Devices, and only a yes removes; other people’s devices are not there', async () => {
     const { page, errors, menu, account, button, gear, calls, open } = await start(false, pcFixture, { devices: pcDevices() });
     await open();
     await gear.click();
@@ -316,8 +316,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.match(text, /Desk PC\s+This device/);
     assert.match(text, /Test Phone\s+Last seen/);
     assert.doesNotMatch(text, /Kim/, 'only my own devices');
-    assert.equal(await account.getByRole('button', { name: /^Remove / }).count(), 2);
-    assert.equal(await button('Remove Desk PC').count(), 0, 'this device has no Remove');
+    assert.equal(await account.getByRole('button', { name: /^Remove / }).count(), 3, 'this device too');
     await button('Remove Laptop').click();
     const question = account.getByRole('alert');
     assert.match(await question.innerText(), /^Remove Laptop\? It leaves the company on every device at once\. It comes back only after Accept/);
@@ -354,14 +353,42 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.deepEqual(errors, [], 'no page errors');
   });
 
-  await t.test('the PC: a device of a user who is no CEO removes nothing', async () => {
+  await t.test('the PC: Remove on this device takes the open company off it, after one question; the other devices are left alone', async () => {
+    const { page, errors, menu, account, button, gear, calls, open, shoot } = await start(false, pcFixture, { devices: pcDevices() });
+    await open();
+    await gear.click();
+    const remove = button('Remove Desk PC');
+    await remove.click();
+    const question = account.getByRole('alert');
+    assert.match(await question.innerText(), /^Remove this device from Harbor Lab\? .*Its agents, chats, tasks and files on this PC go to the recycle bin\./);
+    assert.deepEqual(await inside(page), [], 'the question stays in the menu');
+    await shoot('pc-remove-here');
+    await shoot('pc-remove-here-dark', 'dark');
+    await account.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await question.waitFor({ state: 'detached', timeout: 5000 });
+    await remove.click();
+    await question.waitFor({ timeout: 5000 });
+    await page.keyboard.press('Escape');
+    await question.waitFor({ state: 'detached', timeout: 5000 });
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Remove Desk PC', undefined, { timeout: 5000 });
+    assert.deepEqual(await calls('companies.remove'), [], 'neither Cancel nor Escape removes it');
+    await remove.click();
+    await account.getByRole('button', { name: 'Remove', exact: true }).click();
+    await page.waitForFunction(() => window.rpcCalls.some(({ method }) => method === 'companies.remove'), undefined, { timeout: 5000 });
+    assert.deepEqual(await calls('companies.remove'), [{ method: 'companies.remove', params: { id: null } }], 'the open company, on this device');
+    assert.deepEqual([await calls('devices.revoke'), await calls('companies.leave')], [[], []], 'no other device and no other company');
+    assert.deepEqual(errors, [], 'no page errors');
+  });
+
+  await t.test('the PC: a user who is no CEO can remove the device in use, and no other', async () => {
     const { page, account, button, gear, open } = await start(false, pcFixture, { devices: pcDevices() });
     await page.evaluate(() => { window.fixture.ceo = false; });
     await open();
     await gear.click();
     await account.getByText('Laptop', { exact: true }).waitFor({ timeout: 5000 });
     await page.waitForTimeout(200); // the answer that would bring the buttons
-    assert.equal(await account.getByRole('button', { name: /^Remove / }).count(), 0);
+    assert.equal(await button('Remove Desk PC').count(), 1);
+    assert.equal(await account.getByRole('button', { name: /^Remove / }).count(), 1);
     assert.equal(await button('Change your picture').count(), 1, 'the own name and picture are theirs');
   });
 
@@ -453,7 +480,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.deepEqual(errors, [], 'no page errors');
   });
 
-  await t.test('the phone: the account in the same sheet; this phone and the PC that answers it have no Remove', async () => {
+  await t.test('the phone: the account in the same sheet; the PC that answers it has no Remove', async () => {
     const { page, errors, menu, account, button, gear, calls, open, shoot } = await start(true, phoneFixture, { devices: pcDevices(), methods: OWNER, plans });
     await open();
     const before = await barBox(page);
@@ -464,7 +491,8 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.equal(await page.locator('.popover').count(), 1, 'one sheet');
     assert.deepEqual(await inside(page), [], 'nothing runs out of the sheet');
     assert.match(await account.innerText(), /Test Phone\s+This device/);
-    assert.equal(await account.getByRole('button', { name: /^Remove / }).count(), 1, 'only the laptop');
+    assert.equal(await account.getByRole('button', { name: /^Remove / }).count(), 2, 'the laptop and this phone');
+    assert.equal(await button('Remove Desk PC').count(), 0, 'the PC that answers');
     assert.equal(await account.locator('.profile-quota').count(), 0, 'no rings here');
     await shoot('phone-account');
     await shoot('phone-account-dark', 'dark');
@@ -491,6 +519,37 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     assert.deepEqual(await calls('settings.update'), [{ method: 'settings.update', params: { profile: { name: 'Test Meadow' } } }]);
     await back();
     await page.locator('.popover').waitFor({ state: 'detached', timeout: 5000 });
+    assert.deepEqual(errors, [], 'no page errors');
+  });
+
+  await t.test('the phone: Remove on this phone takes the open company off it, after one question; an app that cannot leave has no such button', async () => {
+    const { page, errors, account, button, gear, calls, open, shoot } = await start(true, phoneFixture, { devices: pcDevices(), methods: ['devices.list', 'remote.state'], plans });
+    const left = () => page.evaluate(() => window.shellMessages.filter(({ t: kind }) => kind === 'leave'));
+    await open();
+    await gear.click();
+    const remove = button('Remove Test Phone');
+    await remove.click();
+    const question = account.getByRole('alert');
+    assert.match(await question.innerText(), /^Remove this device from Harbor Lab\? Your other devices keep it\. If they run a current Autark, you can add it to this device again\./);
+    assert.deepEqual(await inside(page), [], 'the question stays in the sheet');
+    const under = await question.evaluate((node) => { const row = node.closest('.own-device'); return row.querySelector('.set-row-control').getBoundingClientRect().top - row.querySelector('.set-row-text').getBoundingClientRect().bottom; });
+    assert.ok(under >= 0, 'the question has the whole width, its buttons stand under it');
+    await shoot('phone-remove-here');
+    await shoot('phone-remove-here-dark', 'dark');
+    assert.equal(await page.evaluate(() => window.autarkBack()), true);
+    await question.waitFor({ state: 'detached', timeout: 5000 });
+    assert.deepEqual(await left(), [], 'Back is no yes');
+    await remove.click();
+    await account.getByRole('button', { name: 'Remove', exact: true }).click();
+    await page.waitForFunction(() => window.shellMessages.some(({ t: kind }) => kind === 'leave'), undefined, { timeout: 5000 });
+    assert.deepEqual(await left(), [{ t: 'leave', id: 'harbor', all: false }], 'the open company, on this phone alone');
+    assert.deepEqual([await calls('devices.revoke'), await calls('companies.leave')], [[], []]);
+    await page.evaluate(() => window.toPage({ t: 'status', connected: true, offers: true }));
+    await page.waitForTimeout(200);
+    await gear.click();
+    await gear.click();
+    await account.getByText('Test Phone', { exact: true }).waitFor({ timeout: 5000 });
+    assert.equal(await remove.count(), 0);
     assert.deepEqual(errors, [], 'no page errors');
   });
 

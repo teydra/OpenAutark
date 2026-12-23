@@ -71,6 +71,11 @@ export function deleteQuestion(entry: CompanyEntry, others: readonly CompanyEntr
   return { title: `Delete ${entry.label}?`, body, choices: [{ value: 'here', label: 'Delete from this device', hint: here }, leaveChoice(entry.profile?.name, entry.label)] };
 }
 
+/** Remove on this very device under "My devices" (shell/AccountView.tsx): the first choice of its "Delete…" alone, asked in the device's row. */
+export const removeHereQuestion = (company: string, { body, choices }: DeleteQuestion): { title: string; body: string; yes: string } => ({
+  title: `Remove this device from ${company}?`, body: `${choices[0]!.hint} ${body}`, yes: 'Remove',
+});
+
 /** What "Delete…" asks in the phone app's company list (the app does it). `pc`: this phone may be a PC of it; `again`: the app can offer it again. */
 export function phoneDeleteQuestion(name: string, person: string | undefined, { pc, again }: { pc: boolean; again: boolean }): DeleteQuestion {
   return {
