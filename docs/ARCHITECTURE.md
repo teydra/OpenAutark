@@ -2986,7 +2986,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
 ## 10. Browser, the global pane and the areas
 
 **The person's browser** (desktop only): `main/workspace-browser.ts` hosts native website tabs
-(`WebContentsView`) in a separate persistent session – sandboxed, no preload, no Node, no runtime access. Tabs live in
+(`WebContentsView`) in a separate persistent session – sandboxed, no Node, no runtime access; their preload (`preload/site.ts`) only refuses a passkey window nobody clicked for. Tabs live in
 spaces in `<data>/side-tabs.json` (`workspace-tabs.ts`: `{version:2, spaces:{global, "chat:<id>", "agent:<id>"}}`;
 main reloads it when an AI or an editor writes it; a tab not shown is only an entry until used). **One shown tab per
 space** (`workspace-shown.ts`): the global pane, a chat's area and an agent's area each show their own native page at

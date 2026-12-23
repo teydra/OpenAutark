@@ -70,6 +70,27 @@ test('quiet hours in the profile timezone suppress replies and finished work (al
   assert.equal(inQuietHours(at, 'Europe/Berlin', { from: '07:00', to: '07:00' }), false);
 });
 
+test('the bus event says whether the settings let it interrupt: the phone apps show a notice from it (finished work came although left out)', () => {
+  const { service, settings, chats, of } = setup();
+  const pushes = () => of('notify').map((note) => [(note as EventMap['notify']).title, (note as EventMap['notify']).push]);
+  service.notify({ kind: 'done', title: 'left out', body: '', taskId: 'task_1' });
+  service.notify({ kind: 'todo', title: 'needs you', body: '', taskId: 'task_2' });
+  settings.update({ notifications: { pushFor: ['done'] } });
+  service.notify({ kind: 'done', title: 'wanted', body: '', taskId: 'task_3' });
+  service.notify({ kind: 'done', title: 'wanted, again at once', body: '', taskId: 'task_3' });
+  settings.update({ notifications: { quietHours: { from: '10:30', to: '12:00' } } }); // now 11:00 Berlin
+  chats.set('ch_all', { notifications: 'all' });
+  service.notify({ kind: 'done', title: 'quiet hours', body: '', taskId: 'task_4' });
+  service.notify({ kind: 'reply', title: 'quiet hours, all messages', body: '', conversationId: 'ch_all' });
+  service.notify({ kind: 'todo', title: 'urgent', body: '', taskId: 'task_5', urgent: true });
+  settings.update({ notifications: { quietHours: { from: '00:00', to: '00:00' }, enabled: false } });
+  service.notify({ kind: 'done', title: 'off', body: '', taskId: 'task_6' });
+  assert.deepEqual(pushes(), [
+    ['left out', false], ['needs you', true], ['wanted', true], ['wanted, again at once', true],
+    ['quiet hours', false], ['quiet hours, all messages', false], ['urgent', true], ['off', false],
+  ]);
+});
+
 test('in quiet hours a to-do that can wait is held and comes as ONE notice when they end; urgent ones and blockers go at once (16.12.2026, changes B-078)', (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { service, settings, pushed, time, of } = setup();
