@@ -48,7 +48,7 @@ function fixture(t: TestContext) {
   const wakes: string[] = [];
   const news: string[] = [];
   const services = {
-    paths: { workspace: process.cwd(), data }, secrets: { redact: (value: string) => value }, quietCommands, wakes: { wake: (wake: { note: string }) => wakes.push(wake.note) },
+    paths: { workspace: process.cwd(), data }, secrets: { redact: (value: string) => value, unfinished: () => 0 }, quietCommands, wakes: { wake: (wake: { note: string }) => wakes.push(wake.note) },
     splits: { commandStarted: () => true, get: () => undefined, commandEnded: () => true, commandNews: (splitId: string, id: string, text: string) => news.push(`${splitId} ${id} ${text}`) },
   };
   const run = (args: Record<string, unknown>, extra = {}) => tool.run(args as never, {

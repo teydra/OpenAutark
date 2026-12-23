@@ -48,6 +48,8 @@ export interface SecretService {
   generate(input: { label: string; agentId: string; site?: string; length?: number; symbols?: boolean; username?: string; groupId?: string; replace?: boolean }): Promise<SecretInfo>;
   /** Replaces any known secret value in text with its handle (`secret://<id>`). */
   redact(text: string): string;
+  /** 6.1.14: how many characters at the end of `text` may be the start of a value redact() replaces, cut in two there; 0: none. */
+  unfinished?(text: string): number;
   // --- X05: grouped secrets (logins, cards) – metadata only; each field keeps its own handle
   groups(): SecretGroup[];
   /** Checks every field (names, kinds, 2FA key) before anything is written; an empty value keeps the stored one. `createdBy`: the agent creating a new group (never from an RPC). `createOnly`: fails with 'conflict' when `input.id` is already taken (the import's new entries – two imports at once must not write one id). `synced`: as in save(). */

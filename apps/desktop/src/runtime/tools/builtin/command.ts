@@ -282,6 +282,8 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
   const streams = [new ShellOutput(), new ShellOutput()];
   const secretEnv = handlesIn(Object.values(input.env ?? {})).length > 0; // a value of its env cut at the end could show
   const redact = (value: string) => maskKeyShapes(ctx.services.secrets.redact(mask(value)));
+  // Whether a stored value begins at the end of what came (6.1.14); 1, so the end stays out, where nobody can tell.
+  const starts = (raw: string) => { try { return ctx.services.secrets.unfinished?.(raw) ?? 1; } catch { return 1; } };
   // Bounded per pipe: whole up to its half of MAX_CAPTURE, beyond it start and end (shell-output.ts).
   // Round 18: a background command's log gets whole lines, each masked as the result is, before it is written.
   const open = ['', ''];
@@ -301,10 +303,10 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
   // Output of a command that has not ended, masked as a timed-out one's is: its end may hold a value cut in two, unless it is silent.
   const sofar = () => {
     if (secretEnv) return WITHHELD;
-    const parts = streams.map((stream) => (silent ? stream.atRest(redact) : stream.stopped(redact, 'running')));
+    const parts = silent ? ShellOutput.silent(streams, redact, starts, 'running') : streams.map((stream) => stream.stopped(redact, 'running'));
     return parts.some((part) => part === null) ? WITHHELD : ShellOutput.cap(parts.filter(Boolean).join('\n')) || '(none yet)';
   };
-  limit.news.open = () => (silent && !done && !secretEnv ? streams.map((stream, index) => (open[index] ? stream.atRest(redact, true) ?? WITHHELD : '')).filter(Boolean).join('\n') : '');
+  limit.news.open = () => (silent && !done && !secretEnv && !streams.some((stream) => stream.half(starts)) ? streams.map((stream, index) => (open[index] ? stream.atRest(redact, true) ?? WITHHELD : '')).filter(Boolean).join('\n') : '');
   const cut = () => { timedOut = true; abort(); };
   const arm = () => {
     clearTimeout(timer);
@@ -353,7 +355,8 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
     open.forEach((rest) => { if (rest) toLog(rest); });
     const completed = code !== null && !controller.signal.aborted;
     const stopped = timedOut && !secretEnv;
-    const parts = streams.map((stream) => (stopped ? silent ? stream.atRest(redact) : stream.stopped(redact) : stream.safe(completed, redact)));
+    const parts = stopped && silent ? ShellOutput.silent(streams, redact, starts, 'stopped')
+      : streams.map((stream) => (stopped ? stream.stopped(redact) : stream.safe(completed, redact)));
     const body = parts.some((part) => part === null) ? WITHHELD : ShellOutput.cap(parts.filter(Boolean).join('\n'));
     const note = timedOut ? `${commandCapNote(limit.seconds, limit.log ? LONGER.background : LONGER.waited, limit.most !== undefined)}\n` : byAndroid ? `${COMMAND_ENDED}\n` : '';
     return { content: [{ type: 'text', text: `${note}exit ${timedOut ? 'timeout' : code ?? 'killed'}\n${body}` }], isError: timedOut || code !== 0 };
