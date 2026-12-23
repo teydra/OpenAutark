@@ -246,6 +246,13 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 240_000 }
     await field.fill('Test Orchard');
     await field.press('Enter');
     await page.waitForFunction(() => window.rpcCalls.filter(({ method }) => method === 'profiles.save').length === 1, undefined, { timeout: 5000 });
+    // Not every browser says "blur" for a field that leaves the page while it has the focus: only one the menu asks for counts here.
+    await page.evaluate(() => {
+      const { blur } = HTMLElement.prototype;
+      let asked = false;
+      HTMLElement.prototype.blur = function () { asked = true; blur.call(this); asked = false; };
+      for (const kind of ['blur', 'focusout']) addEventListener(kind, (event) => { if (!asked) event.stopImmediatePropagation(); }, true);
+    });
     await field.fill('Test Meadow');
     await page.keyboard.press('Escape');
     await menu.getByRole('button', { name: 'Test Meadow', exact: true }).waitFor({ timeout: 5000 });
