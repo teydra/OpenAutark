@@ -7,14 +7,17 @@
 // device has (Android's ANDROID_ID, an iPhone's keychain value, a PC's machine id and data folder). It proves nothing about
 // a person – a device that is not listed as the same user's is never the same entry – and a company keeps only a hash of it
 // made with its own key (runtime/devices/marks.ts).
+// `back` (23.12.2026): a phone that deleted this company itself and has no other one shows its goodbye, signed over to its new
+// key, and comes in again without an Accept (runtime/remote/service.ts back).
 // Everything here is optional: an app from before sends no `about`, a PC from before does not read it.
 // Owns: the text of the mark, the sealing and the check of what comes in. Never: storage, or what follows from it.
 
 import { b64url, concat, fromB64url, fromUtf8, utf8 } from '../bytes.ts';
 import { aesKey, hkdf, open, seal, sha256 } from '../link/crypto.ts';
+import type { Back } from './proofs.ts';
 
-/** `have`: the companies (public keys) the phone holds or is leaving; `mark`: this device's mark. */
-export interface About { have?: string[]; mark?: string }
+/** `have`: the companies (public keys) the phone holds or is leaving; `mark`: this device's mark; `back`: unchecked (proofs.ts backOk). */
+export interface About { have?: string[]; mark?: string; back?: Back }
 
 /** At most this many companies are named. */
 export const HAVE_MAX = 100;
@@ -31,9 +34,9 @@ export async function markOf(platform: string, value: string): Promise<string> {
 
 /** What came in, without what is not as it must be; undefined when nothing of it is left. */
 export function readAbout(value: unknown): About | undefined {
-  const { have, mark } = (value ?? {}) as { have?: unknown; mark?: unknown };
-  const about: About = { ...(isHave(have) ? { have } : {}), ...(isMark(mark) ? { mark } : {}) };
-  return about.have || about.mark ? about : undefined;
+  const { have, mark, back } = (value ?? {}) as { have?: unknown; mark?: unknown; back?: unknown };
+  const about: About = { ...(isHave(have) ? { have } : {}), ...(isMark(mark) ? { mark } : {}), ...(back && typeof back === 'object' ? { back: back as Back } : {}) };
+  return about.have || about.mark || about.back ? about : undefined;
 }
 
 const sealKey = async (sessionKey: Uint8Array, t: Uint8Array) => aesKey(await hkdf(sessionKey, t, 'wf-about-v1 seal', 32));

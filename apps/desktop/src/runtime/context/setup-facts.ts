@@ -121,12 +121,15 @@ export function modelsTable(services: RuntimeServices): string {
   }, '');
 }
 
-/** The linked PCs (not this one, not removed or half-paired) and whether each is online now; throws without devices. Also
- *  context/environment.ts and companies.list (B-075). */
-export function linkedPcs(services: RuntimeServices): Array<{ n?: number; name: string; online: boolean }> {
-  return services.devices.list()
+/** The linked PCs (not this one, not removed or half-paired) and whether each is online now, `others`: another person's; throws
+ *  without devices. Also context/environment.ts and companies.list (B-075). */
+export function linkedPcs(services: RuntimeServices): Array<{ n?: number; name: string; online: boolean; others?: true }> {
+  const all = services.devices.list();
+  const me = all.find((device) => device.self)?.user;
+  return all
     .filter((device) => device.kind === 'pc' && !device.self && !device.revokedAt && device.status !== 'revoked' && device.status !== 'pairing')
-    .map((device) => ({ ...(device.n !== undefined ? { n: device.n } : {}), name: device.name, online: services.devices.online(device.id) }));
+    .map((device) => ({ ...(device.n !== undefined ? { n: device.n } : {}), name: device.name, online: services.devices.online(device.id),
+      ...(me !== undefined && device.user !== undefined && device.user !== me ? { others: true as const } : {}) }));
 }
 
 /** Collects every fact; a source that throws (or is not wired) is skipped and logged. */

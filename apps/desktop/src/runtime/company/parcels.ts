@@ -5,24 +5,31 @@
 // certificate for it, so the meeting server and the phones know the caller as one of the company. This PC's own key stays in
 // the company's folder and goes with it. Any Autark that runs on this PC delivers them (devices/rendezvous/courier.ts); a
 // device that heard it leaves the file, and with the last one the file goes. After PARCEL_MS nobody is looked for any more.
-// Owns: these files (<companies>/.leaving, one per leave, readable by this user only). Never: the company's name or data (the
+// 23.12.2026: a device deleted alone ("Delete from this device") while no PC of the company answered goes the same way: its
+// file holds its goodbye (gone.ts) in place of a leave, for any one PC of the company – that one passes it on.
+// Owns: these files (<companies>/.leaving, one per leave or goodbye, readable by this user only). Never: the company's name or data (the
 // rows name the signer's device and person, as they do in every hello), this PC's own key, or the delivery.
 
 import { createHash, createPublicKey } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
-import type { Cert, Leave, SignedRow } from '../../shared/company/index.ts';
+import type { Cert, Gone, Leave, SignedRow } from '../../shared/company/index.ts';
 import { b64url, exportPrivate, generateEd25519, rawPublic } from '../devices/keys.ts';
 import { writeAtomic } from '../root/text-doc.ts';
 import { leaveId } from './leave.ts';
 
-/** A device still to be told; `any`: a PC of another person – once one of these keeps the leave, the others need no word. */
+/** What a parcel says: a person left on all their devices, or one device left. */
+export type Parting = Leave | Gone;
+export const isGone = (parting: Parting): parting is Gone => 'ref' in parting;
+export const partingId = (parting: Parting): string => (isGone(parting) ? `gone|${parting.ref}|${parting.at}` : leaveId(parting));
+
+/** A device still to be told; `any`: a PC of another person, or any PC for a goodbye – once one of these has it, the others need no word. */
 export interface ParcelTarget { key: string; kind: 'pc' | 'phone'; any?: true }
 
 export interface Parcel {
   v: 1;
-  leave: Leave;
+  leave: Parting;
   /** About the leave's signer, signed by devices of the company: a PC that was off when it joined knows it by them. */
   rows: SignedRow[];
   /** The company's meeting server. */
@@ -43,17 +50,22 @@ const FILE = /^[0-9a-f]{24}\.json$/;
 /** Where this PC keeps them: beside the company folders (undefined where the host has none). */
 export const parcelsDir = (app: Pick<AppInfo, 'companies'>): string | undefined => (app.companies ? path.join(app.companies.dir, '.leaving') : undefined);
 
-const fileOf = (dir: string, leave: Leave): string => path.join(dir, `${createHash('sha256').update(leaveId(leave)).digest('hex').slice(0, 24)}.json`);
+const fileOf = (dir: string, leave: Parting): string => path.join(dir, `${createHash('sha256').update(partingId(leave)).digest('hex').slice(0, 24)}.json`);
 
 const isTarget = (value: unknown): value is ParcelTarget => {
   const target = value as ParcelTarget | null;
   return typeof target?.key === 'string' && (target.kind === 'pc' || target.kind === 'phone');
 };
 
+const isParting = (value: unknown): value is Parting => {
+  const parting = value as Partial<Leave & Gone> | null;
+  return typeof parting?.at === 'number' && (typeof parting.ref === 'string' ? typeof parting.key === 'string' : typeof parting.user === 'string' && typeof parting.by === 'string');
+};
+
 function parcelOf(text: string): Parcel | undefined {
   try {
     const parcel = JSON.parse(text) as Parcel | null;
-    return parcel?.v === 1 && typeof parcel.leave?.user === 'string' && typeof parcel.leave.at === 'number' && typeof parcel.leave.by === 'string'
+    return parcel?.v === 1 && isParting(parcel.leave)
       && Array.isArray(parcel.rows) && Array.isArray(parcel.told) && typeof parcel.relay === 'string'
       && typeof parcel.key?.pub === 'string' && typeof parcel.key.pkcs8 === 'string' && typeof parcel.cert?.sig === 'string'
       && Number.isFinite(parcel.made) && Array.isArray(parcel.to) && parcel.to.every(isTarget) ? parcel : undefined;
@@ -74,10 +86,10 @@ export function writeParcel(dir: string, parcel: Omit<Parcel, 'v' | 'key' | 'cer
 function save(dir: string, parcel: Parcel): void { writeAtomic(fileOf(dir, parcel.leave), `${JSON.stringify(parcel)}\n`); }
 
 /** Nobody is told about this leave from here any more. */
-export function dropParcel(dir: string, leave: Leave): void { rmSync(fileOf(dir, leave), { force: true }); }
+export function dropParcel(dir: string, leave: Parting): void { rmSync(fileOf(dir, leave), { force: true }); }
 
 /** The parcel of this leave as it is now (it may have been taken back, or another Autark here told somebody). */
-export const parcelNow = (dir: string, leave: Leave): Parcel | undefined => read(fileOf(dir, leave));
+export const parcelNow = (dir: string, leave: Parting): Parcel | undefined => read(fileOf(dir, leave));
 
 /** The parcels on their way; one that is over goes. A file that cannot be read is left alone. */
 export function readParcels(dir: string, now: number): Parcel[] {
@@ -91,26 +103,28 @@ export function readParcels(dir: string, now: number): Parcel[] {
   return parcels;
 }
 
-/** The person joined the company with this key here again: this PC tells nobody any more that they left it. */
+/** The person is in the company with this key here again: this PC tells nobody any more that they left it. A goodbye of this
+ *  device alone stays: it ends the entry the device had before, by that entry's own key, never the one it has now (gone.ts). */
 export function dropParcelsOf(dir: string, companyKey: string): void {
-  for (const parcel of readParcels(dir, 0)) if (parcel.cert.company === companyKey) dropParcel(dir, parcel.leave);
+  for (const parcel of readParcels(dir, 0)) if (parcel.cert.company === companyKey && !isGone(parcel.leave)) dropParcel(dir, parcel.leave);
 }
 
 /** The leaves still to reach the phone with `key`, each with the public key of its company. A phone uses one device key for the
  *  companies that came to it along with another, and the meeting server knows a key once: the link of one of them says the
  *  others' (devices/rendezvous/phone.ts). */
 export const parcelsFor = (dir: string, key: string, now: number): Array<Leave & { company: string }> =>
-  readParcels(dir, now).filter((parcel) => parcel.to.some((target) => target.kind === 'phone' && target.key === key)).map((parcel) => ({ ...parcel.leave, company: parcel.cert.company }));
+  readParcels(dir, now).filter((parcel) => parcel.to.some((target) => target.kind === 'phone' && target.key === key))
+    .flatMap((parcel) => (isGone(parcel.leave) ? [] : [{ ...parcel.leave, company: parcel.cert.company }]));
 
 /** The phone with `key` has the leave it names that way: it is told no more. */
 export function phoneHeard(dir: string, key: string, said: { user?: unknown; at?: unknown; by?: unknown }, now: number): void {
   for (const parcel of readParcels(dir, now)) {
-    if (parcel.leave.user === said.user && parcel.leave.at === said.at && parcel.leave.by === said.by) heardBy(dir, parcel.leave, key);
+    if (!isGone(parcel.leave) && parcel.leave.user === said.user && parcel.leave.at === said.at && parcel.leave.by === said.by) heardBy(dir, parcel.leave, key);
   }
 }
 
-/** The device with `key` has it: it is told no more (with the first PC of another person, none of these). Those still to be told. */
-export function heardBy(dir: string, leave: Leave, key: string): ParcelTarget[] {
+/** The device with `key` has it: it is told no more (with the first `any`, none of these). Those still to be told. */
+export function heardBy(dir: string, leave: Parting, key: string): ParcelTarget[] {
   const parcel = parcelNow(dir, leave);
   if (!parcel) return [];
   const heard = parcel.to.find((target) => target.key === key);

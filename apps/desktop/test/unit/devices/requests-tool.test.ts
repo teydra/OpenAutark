@@ -10,14 +10,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { deviceTools } from '../../../src/runtime/devices/tools.ts';
 import type { DeviceLink } from '../../../src/runtime/devices/connect-tool.ts';
 import { codeNeededText, decideText } from '../../../src/runtime/devices/requests-tool.ts';
 import { secureHolderText } from '../../../src/runtime/remote/request-limits.ts';
-import { profileLogins } from '../../../src/runtime/root/profiles.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { ComputerService } from '../../../src/runtime/computer/service.ts';
 import type { BrowserService } from '../../../src/runtime/browser/service.ts';
@@ -56,7 +54,7 @@ const NO_INVITES = {
   revokeInvite: () => 0,
 } satisfies Pick<DeviceLink['remote'], 'invite' | 'invites' | 'revokeInvite'>;
 
-function rig(opts: { mode?: 'trust' | 'secure'; rows?: RemoteIncoming[]; app?: unknown; answer?: RemoteOutgoing; remote?: Omit<DeviceLink['remote'], 'invite' | 'invites' | 'revokeInvite'> } = {}) {
+function rig(opts: { mode?: 'trust' | 'secure'; rows?: RemoteIncoming[]; answer?: RemoteOutgoing; remote?: Omit<DeviceLink['remote'], 'invite' | 'invites' | 'revokeInvite'> } = {}) {
   const decided: Array<[string, boolean, Record<string, unknown>]> = [];
   const asked: Array<Record<string, unknown>> = [];
   const link: DeviceLink = opts.remote ? { remote: ('invite' in opts.remote ? opts.remote : { ...NO_INVITES, ...opts.remote }) as DeviceLink['remote'], meeting: { state: () => ({ status: 'connected', peersOnline: 0, relayed: [] }) } } : {
@@ -74,7 +72,7 @@ function rig(opts: { mode?: 'trust' | 'secure'; rows?: RemoteIncoming[]; app?: u
     org: { get: (id: string) => (id === MIRA.id ? MIRA : undefined) },
     security: { current: () => ({ mode: opts.mode ?? 'trust' }) },
     settings: { get: () => ({ profile: { name: 'Mia' } }) },
-    host: { app: opts.app ?? { dataDir: path.join(os.tmpdir(), 'wf-no-such-company'), companies: { first: path.join(os.tmpdir(), 'wf-no-such-company'), dir: path.join(os.tmpdir(), 'wf-no-such-companies') } } },
+    host: { app: { dataDir: path.join(os.tmpdir(), 'wf-no-such-company'), companies: { first: path.join(os.tmpdir(), 'wf-no-such-company'), dir: path.join(os.tmpdir(), 'wf-no-such-companies') } } },
   } as unknown as RuntimeServices;
   const base = { mode: 'general', signal: new AbortController().signal, status: () => undefined };
   const own = { ...base, ...localAgentTurn(services, MIRA, 'run_1'), services } as ToolContext;
@@ -303,28 +301,14 @@ test('only this company\'s own agent lists or decides: an unverified caller, a l
   assert.deepEqual(decided, []);
 });
 
-test('a phone of this PC\'s own account is accepted for this company only, as the window\'s "This company only"', async () => {
-  const tmp = mkdtempSync(path.join(os.tmpdir(), 'wf-trust-join-'));
-  try {
-    const first = path.join(tmp, 'Autark');
-    const companies = { first, dir: first + ' Companies' };
-    for (const [i, company] of ['YMAD', 'Company 2'].entries()) {
-      const data = i ? path.join(companies.dir, `company-${i + 1}`) : first;
-      mkdirSync(data, { recursive: true });
-      writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ profile: { name: 'Mia', company } }));
-    }
-    const app = { dataDir: first, companies };
-    profileLogins(app); // both companies on one profile
-    const mine: RemoteIncoming = { ...PHONE, id: ID.mine, user: { n: 1, name: 'Mia' }, as: '1:', account: true, via: undefined, replaces: undefined };
-    const { decided, run } = rig({ rows: [mine], app });
-    const out = await run('devices.decide', { id: ID.mine, accept: true, code: '0937' });
-    assert.deepEqual(decided, [[ID.mine, true, { as: '1:', alone: true, byAgent: true }]]);
-    assert.match((out.structured as Record<string, string>).only, /^this company: Settings › Devices would also have offered Link profile/);
-    const listed = (await run('devices.requests', {})).structured as { waiting: Array<Record<string, unknown>> };
-    assert.equal(listed.waiting[0]!.account, true);
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
-  }
+test('a device of the person is accepted for this company only: they add their other companies on the device itself', async () => {
+  const mine: RemoteIncoming = { ...PHONE, id: ID.mine, user: { n: 1, name: 'Mia' }, as: '1:', account: true, via: undefined, replaces: undefined };
+  const { decided, run } = rig({ rows: [mine] });
+  const out = await run('devices.decide', { id: ID.mine, accept: true, code: '0937' });
+  assert.deepEqual(decided, [[ID.mine, true, { as: '1:', byAgent: true }]]);
+  assert.match((out.structured as Record<string, string>).only, /^this company: the person adds their other companies on the device itself/);
+  const listed = (await run('devices.requests', {})).structured as { waiting: Array<Record<string, unknown>> };
+  assert.equal(listed.waiting[0]!.account, true);
 });
 
 test('devices.connect from this company\'s own agent in Trust AI mode asks as the window does: the profile name, no stop at confirm', async () => {

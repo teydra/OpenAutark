@@ -231,8 +231,7 @@ export class RemoteJoiner {
     const mine = this.deps.self();
     const eph = await sas.newEphemeral();
     const named = invite ? { invite: await inviteIdOf(invite.secret) } : {};
-    // account: this PC takes the account's other companies itself once it is in (profile-pc.ts) – the other side offers them only to its own person
-    const first = await this.postAny(candidate.addresses, { kind: 'remote1', v: PAIR_PROTOCOL, device: mine, eph: b64url(eph.pub), code, account: true, ...named });
+    const first = await this.postAny(candidate.addresses, { kind: 'remote1', v: PAIR_PROTOCOL, device: mine, eph: b64url(eph.pub), code, ...named });
     const reply = first.reply;
     const info = parseJoiner(reply.device);
     const ephA = sas.bytesOf(reply.eph);

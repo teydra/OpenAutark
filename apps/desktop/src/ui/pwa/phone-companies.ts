@@ -35,7 +35,8 @@ export const phoneStatus = signal<PhoneStatus | null>(null);
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 const AVATAR = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const AVATAR_MAX = 16 * 1024;
-const picture = (value: unknown) => typeof value === 'string' && value.length <= AVATAR_MAX && AVATAR.test(value) ? value : undefined;
+/** A picture the app sends: a small image data URL, or none. */
+export const picture = (value: unknown, max = AVATAR_MAX) => typeof value === 'string' && value.length <= max && AVATAR.test(value) ? value : undefined;
 
 /** The 'companies' message's list; rows without an id are skipped, a picture is kept only as a small image data URL. */
 export function parseCompanies(msg: Record<string, unknown>): PhoneCompany[] {
