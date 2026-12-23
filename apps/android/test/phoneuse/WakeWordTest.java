@@ -299,7 +299,7 @@ public final class WakeWordTest {
                 "an unchecked take of the locked phone in which nobody spoke is not kept (SpokenTurn.waits)");
         // second review of 23.12.2026: Send tapped in such a take is what it was at the tap, also when the phone is unlocked before the words are there
         String tapped = part(button, "    private void submit(boolean omitPage, SpokenTurn.Request said, boolean wasDark, List<String> before) {", "\n    }"), heardWords = part(button, "    private void dictated(", "\n    }");
-        check(tapped.contains("Outbox.marks(lockChoiceNow(), locked() || dictation != null && dictation == darkTake)") && tapped.contains("sendMarks = marks;") && tapped.indexOf("sendMarks = marks;") < tapped.indexOf("finishDictation();"), "the marks are the tap's");
+        check(tapped.contains("Outbox.marks(lockChoiceNow(), dark || dictation != null && dictation == darkTake)") && tapped.split("locked\\(\\)", -1).length == 2 && tapped.contains("sendMarks = marks;") && tapped.indexOf("sendMarks = marks;") < tapped.indexOf("finishDictation();"), "the marks are the tap's");
         // third review: a large video still on its way holds that Send up, and the phone is unlocked before it is there
         check(tapped.contains("boolean dark = wasDark || locked();") && tapped.contains("List<String> marks = Outbox.stricter(before, Outbox.marks(")
                 && tapped.contains("main.postDelayed(() -> submit(omitPage, said, dark, marks), 100);") && tapped.indexOf("List<String> marks =") < tapped.indexOf("if (!joining.isEmpty())")
