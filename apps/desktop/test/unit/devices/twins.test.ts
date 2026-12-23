@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SETTLE_MS, mergesOf, type TwinRow } from '../../../src/runtime/devices/twins.ts';
+import { SETTLE_MS, UNUSED_MS, mergesOf, type TwinRow } from '../../../src/runtime/devices/twins.ts';
 
 const T = 1_000_000_000;
 const DAY = 86_400_000;
@@ -44,6 +44,25 @@ test('both stay where they are not surely one device of one person', () => {
   assert.deepEqual(ends(row('x', { mark: undefined }), row('y', { mark: undefined, linkedAt: T + DAY })), []);
   assert.deepEqual(ends(used, row('anna', { user: 5 })), [], 'one phone two people use');
   assert.deepEqual(ends(used, row('pc', { kind: 'pc' })), []);
+});
+
+test('a phone\'s row from before marks that nothing ever linked with goes after a day, for its person\'s phone of that name', () => {
+  const pc = row('pc', { kind: 'pc', mark: 'PC', name: 'Desk', addedAt: T - DAY, self: true });
+  const used = row('used', { name: 'S23', linkedAt: T + 3 * DAY, online: true });
+  const left = (extra: Partial<TwinRow> = {}) => row('left', { name: 'S23', mark: undefined, addedAt: T + DAY, ...extra });
+  assert.deepEqual(ends(pc, used, left(), row('left2', { name: 'S23', mark: undefined, addedAt: T - 1 })), ['left2>used', 'left>used'], 'made before or after the one in use');
+  assert.deepEqual(ends(pc, used, left({ addedAt: T + 3 * DAY - UNUSED_MS })), [], 'not before the day is over');
+  assert.deepEqual(ends(pc, used, left({ knownAt: T + 3 * DAY - UNUSED_MS })), [], 'a day by this PC\'s clock too');
+  assert.deepEqual(ends(pc, used, left({ linkedAt: T + DAY })), [], 'it linked once');
+  assert.deepEqual(ends(pc, used, left({ seenAt: T + DAY })), [], 'it was seen once');
+  assert.deepEqual(ends(pc, used, left({ online: true })), []);
+  assert.deepEqual(ends(pc, used, left({ name: 'S9' })), [], 'another model');
+  assert.deepEqual(ends(pc, used, left({ user: 5 })), [], 'another person\'s');
+  assert.deepEqual(ends(pc, used, left({ kind: 'pc' })), [], 'a PC');
+  assert.deepEqual(ends(pc, row('used', { name: 'S23' }), left()), [], 'no phone of that name is in use');
+  assert.deepEqual(ends(pc, row('used', { name: 'S23', mark: undefined, linkedAt: T + 3 * DAY }), left()), [], 'and none whose mark is known');
+  assert.deepEqual(ends({ ...pc, addedAt: T + 2 * DAY }, used, left()), [], 'a PC that came later does not know what linked before');
+  assert.deepEqual(ends(used, left()), [], 'nor one that does not find itself in the list');
 });
 
 test('a row that is in use stays', () => {
