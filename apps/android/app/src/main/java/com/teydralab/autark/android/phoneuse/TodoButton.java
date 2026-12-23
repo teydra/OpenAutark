@@ -3859,11 +3859,15 @@ final class TodoButton {
     private boolean wakeDeaf; // its microphone went: the notice says "Listening" again only once a new one gives sound
     private boolean wakeDark; // the running listener was started for the locked phone (its limit is another: Hotword.listener)
 
+    private String earFor; // the language the live ear's model was last asked for
+
     private void listen() {
         Hotword.follow(service); // the service may have lost the microphone type meanwhile (a new process)
         boolean dark = guarded();
         WakeWord listener = Hotword.listener(service, dark);
         wakeDark = dark;
+        String speaks = language();
+        if (!speaks.equals(earFor)) LiveEars.prepare(service, earFor = speaks); // switched on, or another language: the live ear's model may come
         wakeAny = Hotword.anyVoice(service, dark);
         // both come from the microphone's thread: a listener that was stopped meanwhile has nothing to say any more
         if (listener.start(() -> main.post(() -> { if (wake == listener) woke(); }), () -> main.post(() -> { if (wake == listener) { wakeLost(listener); followWake(); } }),

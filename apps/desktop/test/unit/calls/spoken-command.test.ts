@@ -290,6 +290,20 @@ test('a reminder carries its time, a message does not', async () => {
   assert.deepEqual(await read({ words: 'Tell the programmers I come in an hour', places: true }, says('tell', 'Programmers', { at })), { kind: 'note', text: 'Tell the programmers I come in an hour', to: { kind: 'chat', id: 'c-dev', name: 'Programmers' } });
 });
 
+test('an order in the middle of talk: only a very sure one acts, nothing is asked back, and the dictation before it is kept', async () => {
+  const before = 'The meeting with the printer is on Monday, and we still need two boxes of paper for the office.';
+  const after = 'And now the sport. The team won in the last minute yesterday.';
+  const call = { kind: 'call' as const, conversationId: 'c-thomas', name: 'Thomas' };
+  let asked: ReadingAsk | undefined;
+  const reads: Model = async (ask) => { asked = ask; return says('call', 'Thomas')(ask); };
+  assert.deepEqual(await read({ words: `${before} Call Thomas. ${after}`, amid: true }, reads), { ...call, text: `${before} ${after}` });
+  assert.equal(asked?.amid, true, 'the reading knows that the words are cut off');
+  assert.deepEqual(await read({ words: `Call Thomas. ${after}`, amid: true }, says('call', 'Thomas')), call, 'alone, what a television says behind it is no draft');
+  assert.deepEqual(await read({ words: `${before} Call Thomas.` }, says('call', 'Thomas')), { ...call, text: before }, 'and at a pause it is as ever');
+  assert.deepEqual(await read({ words: 'Please call our Thomas now. The weather', amid: true }, says('call', 'Thomas', { sure: 0.7 })), { kind: 'more' });
+  assert.deepEqual(await read({ words: 'Please call our friend now. The weather', amid: true }, says('call')), { kind: 'more' }, 'nobody is asked "Call whom?" while they speak');
+});
+
 test('talk near the phone sends nothing and rings nobody', async () => {
   for (const words of ['Und dann hat Thomas gesagt, wir müssen das Dach reparieren', 'The weather tomorrow: rain in the north']) assert.deepEqual(await read(words, says('talk')), { kind: 'more' }, words);
 });

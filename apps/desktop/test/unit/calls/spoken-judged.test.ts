@@ -181,7 +181,7 @@ test('whether all was said is asked beside the reading, and not after a long qui
   assert.ok(!systems.includes(DONE_SYSTEM));
 });
 
-test('calls.said takes doubt and locked, and without a model it holds and stays unsure', async (t) => {
+test('calls.said takes doubt, locked and amid, and without a model it holds and stays unsure', async (t) => {
   const table = s1Table();
   calls(table);
   const f = rpcFixture({ table });
@@ -191,5 +191,7 @@ test('calls.said takes doubt and locked, and without a model it holds and stays 
   const words = 'The button is too small. Mission complete.';
   assert.deepEqual(await owner.call('calls.said', { words, locked: true }), { kind: 'send', text: 'The button is too small', hold: true });
   assert.deepEqual(await owner.call('calls.said', { words, locked: null, doubt: false }), { kind: 'send', text: 'The button is too small' });
+  assert.deepEqual(await owner.call('calls.said', { words: 'The button is too small and', amid: true }), { kind: 'more' }, 'running talk without an order');
   await assert.rejects(owner.call('calls.said', { words, locked: 'yes' }), /locked/);
+  await assert.rejects(owner.call('calls.said', { words, amid: 'yes' }), /amid/);
 });

@@ -43,7 +43,8 @@ declare module '../api/methods.ts' {
      * `unsure`: the phone could not find the name in what a recognizer wrote, only something near it. Then nothing else is read: the answer says whether it was the name.
      * `doubt`: it could not make out its name, but somebody speaks. `words` then start where the take does, with what the recognizer made of the name.
      * `locked`: the phone was locked, so anybody may have spoken.
+     * `amid`: somebody is still speaking, so the words are cut off somewhere, and an order may stand in the middle of them.
      * `after`: the line the phone said before them, which it listens on after without the name (at most 200 characters). */
-    'calls.said': { params: { words: string; final?: boolean; asked?: SpokenAsk; places?: boolean; unsure?: boolean; doubt?: boolean; locked?: boolean; after?: string }; result: SpokenJudged | SpokenNamed | SpokenOther };
+    'calls.said': { params: { words: string; final?: boolean; asked?: SpokenAsk; places?: boolean; unsure?: boolean; doubt?: boolean; locked?: boolean; amid?: boolean; after?: string }; result: SpokenJudged | SpokenNamed | SpokenOther };
   }
 }

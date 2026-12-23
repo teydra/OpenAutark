@@ -49,6 +49,8 @@ export interface SpokenInput {
   doubt?: boolean;
   /** Anybody may have spoken. */
   locked?: boolean;
+  /** Somebody still speaks: the phone heard the word of an order in running talk and did not wait for a pause. */
+  amid?: boolean;
 }
 
 /** Of a longer dictation the model reads its start and its end: who it is for stands in one of them. */
@@ -127,6 +129,18 @@ function alike(picked: Pick<SpokenPlace, 'id'>, all: readonly CallTarget[], said
   return all.filter((one) => one !== target && (soundOf(one.name) === soundOf(target.name) || (hits.includes(target) && hits.includes(one))));
 }
 
+/**
+ * What stands around the order for `target`: the last sentence, or the one that names it when talk went on behind it. That talk is the
+ * person's or a television's, nobody can tell: it is kept with a dictation before the order, and alone it is not worth a draft.
+ */
+function orderIn(text: string, target: CallTarget): { before: string; after: string } {
+  const sentences = text.match(/[^.!?…\n]+[.!?…\s]*/gu) ?? [text];
+  const names = (sentence: string) => heardNames(plain(sentence), [target]).filter((hit) => hit.full).map((hit) => hit.from);
+  let at = sentences.findLastIndex((one) => { const from = names(one); return from.length > 0 && verb(plain(one), from) !== undefined; });
+  if (at < 0) at = sentences.findLastIndex((one) => names(one).length > 0);
+  return at < 0 ? { before: lastSentence(text).before, after: '' } : { before: sentences.slice(0, at).join('').trim(), after: sentences.slice(at + 1).join('').trim() };
+}
+
 /** What the words ask for (see the header). `model` reads them; without one only what is sure as it stands counts. */
 export async function spokenCommand(s: S, input: SpokenInput, chats: readonly ConversationSummary[], running: ReadonlySet<string>, model?: ReadSpoken): Promise<SpokenJudged> {
   if (!input.locked) return commandOf(s, input, chats, running, model);
@@ -159,7 +173,7 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   const clock = () => s.clock?.now() ?? Date.now();
   const by = clock() + TOTAL_MS; // the phone waits once, also when the words are read a second time
   const read: Reads = async (said, final, question) =>
-    model?.({ words: input.locked ? clipped(said, LOCKED_CHARS) : clipped(said), final, question, ...(input.locked && !question ? { locked: true } : {}), ...(input.doubt ? { doubt: true } : {}), places: spokenPlaces(s, all, said, roleOf), now: clock(), zone: dayZone(s), by });
+    model?.({ words: input.locked ? clipped(said, LOCKED_CHARS) : clipped(said), final, question, ...(input.locked && !question ? { locked: true } : {}), ...(input.doubt ? { doubt: true } : {}), ...(input.amid && !final && !question ? { amid: true } : {}), places: spokenPlaces(s, all, said, roleOf), now: clock(), zone: dayZone(s), by });
   const sent = ended(words, all.map((target) => target.name));
   if (input.doubt) {
     let reading = plain(words).length ? await read(sent ?? words, !!input.final || sent !== undefined) : undefined;
@@ -181,8 +195,8 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
   const kindOf = (target: CallTarget, want: SpokenReading['want']) => (want === 'join' || target.room || running.has(target.id) ? 'join' : 'call');
   /** The call the model is sure of – unless nobody can hear which of two was meant. */
   const callOf = (target: CallTarget, want: SpokenReading['want'], text: string): SpokenCommand => {
-    const { before } = lastSentence(text);
-    const kept = short ? (plain(before).length >= KEEP_WORDS ? before : '') : before || text;
+    const { before, after } = orderIn(text, target);
+    const kept = short || !before && after ? (plain(before).length >= KEEP_WORDS ? `${before} ${after}`.trim() : '') : before ? `${before} ${after}`.trim() : text;
     const others = alike(target, all, plain(text));
     if (others.length && kept && !input.places) return rest; // an older phone would not give the dictation back with its answer
     return others.length ? ask(kindOf(target, want), [target, ...others], kept) : act(kindOf(target, want), target, kept);
@@ -240,8 +254,8 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     case 'call':
     case 'join': {
       const target = all.find((one) => one.id === reading.place?.id);
-      if (target && (short ? sure : reading.sure >= VERY_SURE)) return callOf(target, reading.want, words);
-      if (!short) return rest; // in a longer dictation a call that is not very sure is a part of it
+      if (target && (short && !input.amid ? sure : reading.sure >= VERY_SURE)) return callOf(target, reading.want, words);
+      if (!short || input.amid) return rest; // in a longer dictation a call that is not very sure is a part of it
       if (target) return ask(kindOf(target, reading.want), [target, ...(reading.second ? [reading.second] : [])]);
       return ask(reading.want, reading.want === 'join' ? (now.length ? now : meetings) : hits.map((hit) => hit.target)); // whom?
     }
