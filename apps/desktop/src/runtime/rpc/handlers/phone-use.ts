@@ -174,7 +174,8 @@ export function register(table: HandlerTable): void {
   });
 
   // 21.12.2026: "Remove <person> from <company>" in the phone app's company menu – the answer goes out once this PC keeps the leave, before
-  // it acts on it and the phone's channel ends (as phone.forget; runtime/company/leaving.ts forPhone).
+  // it acts on it and the phone's channel ends (as phone.forget; runtime/company/leaving.ts forPhone). A phone that was given to
+  // another person is refused without `at`, or with one from before that: the wish may be of whoever had it before.
   table.add('phone.leave', { agent: 'setup', person: 'member', personSecure: true, params: {
     type: 'object',
     description: 'The paired phone itself: its person leaves this company on every device of theirs. at: when they asked (epoch ms), for a wish the phone kept while no PC answered.',

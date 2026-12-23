@@ -48,7 +48,8 @@ public final class RemovedMarkTest {
         check(link.contains("connection.onServed(() -> removedMark(app).clear(company));"), "a PC that serves the phone clears it");
         check(link.indexOf("connection.onServed(") < link.indexOf("connection.start("), "both listen before the first channel");
         check(main.contains("boolean removed = !connected && link != null && CompanyLink.removedMark(this).on(link.company, companies.deviceIdOf(link.company));"), "it shows only while no PC of the company is linked");
-        check(main.contains("String added = companies.add(paired);\n                CompanyLink.removedMark(this).clear(added);"), "a finished pairing clears it");
+        String finished = main.substring(main.indexOf("String added = companies.add(paired);"), main.indexOf("PhonePc.added(this, added, paired);"));
+        check(finished.contains("CompanyLink.removedMark(this).clear(added);"), "a finished pairing clears it");
         check(source("CompanyOffers.java").contains("CompanyLink.removedMark(app).clear(id);"), "so does a company added again from another device's list");
         String kept = main.substring(main.indexOf("private static boolean forgetKept("), main.indexOf("private static void forgetNative("));
         check(kept.contains("CompanyLink.removedMark(context).clear(company);"), "it goes with every Forget");

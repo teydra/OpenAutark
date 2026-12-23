@@ -14,6 +14,7 @@ import type { DeviceIdentity } from '../devices/identity.ts';
 import type { DeviceMesh } from '../devices/mesh.ts';
 import { removedHere } from '../devices/removed-here.ts';
 import { DevicesRepo } from '../devices/repo.ts';
+import { deviceKey, givenAt } from '../devices/sync/kinds/assigned.ts';
 import { Company } from './index.ts';
 import type { Leave } from '../../shared/company/index.ts';
 import { admitByRow } from './trust.ts';
@@ -123,6 +124,7 @@ export function createLeaving(input: LeavingInput): Leaving {
     removed: () => removedHere(s.db) !== undefined,
     tellPhones: input.tellPhones,
     removeHere: () => removeThisCompany(s),
+    givenAt: (device) => givenAt(s.db, deviceKey(device)),
     inPhone: () => repo.list().some((record) => record.self && record.caps.onPhone !== undefined),
     revoke: (ref) => {
       const person = s.people?.get(ref);

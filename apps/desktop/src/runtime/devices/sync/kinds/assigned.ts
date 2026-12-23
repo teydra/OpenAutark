@@ -39,6 +39,10 @@ export function noteGift(db: Db, key: string, gift: Gift, at: number): void {
   if (gift.from || gift.keep) kv.set(ASSIGNED, key, gift, at); else kv.delete(ASSIGNED, key);
 }
 
+/** When a CEO gave the device of this key to whom it belongs now, the same time on every device; undefined for one that never changed hands. */
+export const givenAt = (db: Db, key: string): number | undefined =>
+  giftOf(db, key).from === undefined ? undefined : new Feed(db, Date.now).get(ASSIGNED, key)?.at;
+
 /** The keys of the devices a user is left with `without` these; a browser is none. */
 export const leftWith = (numbers: Numbers, user: number, without: ReadonlySet<number> = new Set()): string[] =>
   numbers.devices().filter((device) => device.user === user && device.kind !== 'web' && !without.has(device.n)).map(deviceKey);
