@@ -23,6 +23,7 @@
 // the live frames of the chat topic it subscribed (listen(): every live frame besides the two above, and the link's end).
 // `task.draft` (the PC's unsent line changed) goes to the bubble's draft alone (onDraft, DraftSync).
 // The app's incoming calls use it too (CallNotice: calls.live after each attach answer, calls.decline at a tap).
+// Each attach answer also keeps the plan login the phone hears with by itself young, for a time without the PC (T62).
 // Never: acts on a request for another device, or keeps a step beyond its answer.
 package com.teydralab.autark.android.phoneuse;
 
@@ -220,7 +221,7 @@ public final class UseLink {
 
     /** STIMME 21.11.2026: the phone's own dictation hearing (PlanHearing) with the plan login this PC hands to this phone
      *  (voice.planLogin, proven with the device key `seed` – only this native side has it; `fresh` after the plan refused
-     *  the copy). */
+     *  the copy, or when it and the PC's own are ageing). */
     public PlanHearing hearing() {
         return PlanHearing.of(new PlanHearing.Pc() {
             @Override public Map<String, Object> login(String language, boolean fresh) throws PlanHearing.Missed, InterruptedException {
@@ -267,9 +268,20 @@ public final class UseLink {
                 tellAgents();
                 tellLinked(); // the link stands (again): the bubble's outbox goes out now (TodoButton.sync)
                 CallNotice.restore(context, UseLink.this); // rings missed or ended while it was away
+                readyWithoutPc();
             }
             @Override public void error(String message) { /* the next link attaches again */ }
         });
+    }
+
+    /** T62: the login the phone hears with by itself is made young again while a PC is there to do it (PlanHearing.upToDate); on a
+     *  thread of its own, because the PC's answers come on the link's. */
+    private void readyWithoutPc() {
+        Thread worker = new Thread(() -> {
+            try { hearing().upToDate(); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+        }, "autark-login");
+        worker.setDaemon(true);
+        worker.start();
     }
 
     /** What the person decided here about agents, to this company's PC, which shows it. An older PC does not know the call; the phone
