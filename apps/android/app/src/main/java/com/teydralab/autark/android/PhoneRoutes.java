@@ -1,7 +1,7 @@
 // Owns: the few places of the phone UI that a notification, a home-screen shortcut or a share may open (#/chats,
 // #/tasks, #/chat/<id>, #/settings/<page>, the router's own hashes; the to-do button's call #/chat/<id>?call=1 and
 // its task #/tasks?task=<id>, phoneuse/TodoButton; an accepted ring #/chat/<id>?answer=<call>&autoAudio=1, CallNotice), and which 'notify' event becomes a phone
-// notification (every kind but 'info', unless its chat is quiet: toast false) with its route (the notice's own place,
+// notification (every kind but 'info', unless its chat is quiet: toast false, or the PC's settings leave it out: push false) with its route (the notice's own place,
 // e.g. a connect request's #/settings/devices, else its chat, else #/tasks), tag and count (chat messages accumulate;
 // a task remains one outstanding notice; a notice's own route never carries a query). A notice's own tag (the due notice)
 // comes first, then a task's, then the chat it belongs to.
@@ -46,8 +46,8 @@ public final class PhoneRoutes {
     }
 
     /** A 'notify' event's route (its own `route` when that is a phone UI place), or null when the phone shows nothing for it. */
-    static String forNotice(String kind, Object toast, String conversationId, String route) {
-        if (kind == null || kind.equals("info") || Boolean.FALSE.equals(toast)) return null;
+    static String forNotice(String kind, Object toast, Object push, String conversationId, String route) {
+        if (kind == null || kind.equals("info") || Boolean.FALSE.equals(toast) || Boolean.FALSE.equals(push)) return null; // an older PC sends no push
         if (valid(route) != null && route.indexOf('?') < 0) return route; // a notice's tap never starts a call by itself
         String chat = chat(conversationId);
         return chat != null ? chat : "#/tasks";
