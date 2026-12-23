@@ -17,6 +17,9 @@ on:
       - apps/android/app/src/phonepc/**
       - apps/android/app/src/*/java/com/teydralab/autark/android/phonepc/**
       - apps/android/app/src/main/java/com/teydralab/autark/android/Agents*.java
+      - apps/android/app/src/main/java/com/teydralab/autark/android/ForgetJournal.java
+      - apps/android/app/src/main/java/com/teydralab/autark/android/MainActivity.java
+      - apps/android/app/src/main/java/com/teydralab/autark/android/NativePort.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/pair/PairScreens.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/Use*.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/relay/OnThisPhone.java
