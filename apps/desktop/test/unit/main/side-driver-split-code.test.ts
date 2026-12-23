@@ -10,9 +10,10 @@ import { BINDING } from '../../../src/main/side-driver/cdp.ts';
 import { hiddenNodes } from '../../../src/main/side-driver/codes.ts';
 import { SideDriver } from '../../../src/main/side-driver/driver.ts';
 import { pageScript } from '../../../src/main/side-driver/page-script.ts';
-import { evaluate } from '../../../src/main/side-driver/read.ts';
+import { evaluate, takeLook } from '../../../src/main/side-driver/read.ts';
 import { coveredNodes, type DomNode } from '../../../src/main/side-driver/redact.ts';
-import { axTree, CODE, El, h, Doc, leak, PAGES, SECOND, TEXT } from '../browser/split-code-page.ts';
+import { axTree, CODE, El, h, Doc, filled, leak, PAGES, SECOND, TEXT } from '../browser/split-code-page.ts';
+import { snapshotLines } from '../../../src/main/side-driver/snapshot.ts';
 import type { SideTab } from '../../../src/main/side-driver/tab.ts';
 import { FakeContents, fakeBrowser, pageHandlers } from './side-driver-fakes.ts';
 
@@ -122,11 +123,29 @@ test('title, address, the list of tabs, console, network and eval show no digit 
 
 test('one see-through field over six drawn boxes: the field, the boxes and their text are hidden', async () => {
   const rig = await open(PAGES.drawn);
-  await rig.clean(await rig.type('48', 0, false), 'half');
+  const half = await rig.clean(await rig.type('48', 0, false), 'half');
+  assert.doesNotMatch(half.replace(TEXT, ''), /4 ?8/, 'the drawn digits, joined to one text line');
   rig.doc.fields()[0]!.value = '';
   await rig.clean(await rig.type(CODE), 'drawn', 'You have 6 new letters since 2026, room ');
   const ids = await rig.hidden();
   assert.ok(rig.doc.body.querySelectorAll('[class="box"]').every((box) => ids.has(box.node)));
+  const nodes = [{ nodeId: '1', role: { value: 'RootWebArea' }, name: { value: '' }, childIds: ['2', '3'] }, ...['2', '3'].map((nodeId) => ({ nodeId, parentId: '1', backendDOMNodeId: Number(nodeId), role: { value: 'listitem' }, name: { value: '4' } }))];
+  assert.deepEqual(snapshotLines(nodes, { secret: new Set([3]) }).lines, ['- listitem "4" [ref=s2]', '- listitem "[hidden]" [ref=s3]'], 'a box named by its digit; another "4" stays');
+});
+
+test('a code the page filled in itself is known from the first look on: its fields gone, and in the title and address a step changed', async () => {
+  const rig = await open(() => filled(PAGES.bare(), CODE));
+  rig.doc.body.childNodes = [];
+  rig.doc.body.append(h('p', {}, TEXT));
+  rig.doc.body.append(h('p', {}, `Your code ${CODE} was accepted.`));
+  const { text } = await rig.call({ action: 'snapshot', full: true });
+  assert.ok(text!.includes('was accepted') && text!.includes(TEXT));
+  assert.equal(leak(text!), undefined);
+  // the look a change list is made from
+  rig.contents.url = `https://id.example/done/${CODE}`;
+  rig.contents.title = `Code ${CODE}`;
+  const { look } = await takeLook(rig.tab);
+  assert.equal(leak(`${look.url}\n${look.title}`), undefined);
 });
 
 test('a page that does not tell what is on it: its secret fields are looked for all the same', async () => {

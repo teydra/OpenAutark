@@ -177,12 +177,17 @@ export const NAMED = ['Enter the verification code. Digit 1', 'Digit 2', 'Digit 
 const row = (names: string[], attrs: Record<string, string>) => h('div', { class: 'code' }, ...names.map((name) => h('div', {}, h('input', { 'data-jump': '', ...attrs, ...(name ? { 'aria-label': name } : {}) }))));
 const ONE = { inputmode: 'numeric', maxlength: '1' };
 
+/** `text` in the fields without a key pressed, as a page or a password manager fills them. */
+export const filled = (doc: Doc, text: string): Doc => { doc.fields().forEach((field, i) => { field.value = text[i] ?? ''; }); return doc; };
+
 /** The pages of the cases. */
 export const PAGES = {
   six: () => new Doc(h('body', {}, ...heading(), row(NAMED, ONE))),
   bare: () => new Doc(h('body', {}, ...heading(), row(Array(6).fill(''), ONE))),
   /** Neither a name nor a length nor digits only: nothing but the typed code tells what these are. */
   plain: () => new Doc(h('body', {}, ...heading(), row(Array(6).fill(''), { class: 'd' }))),
+  /** Letters may be in it, only the group's heading says what it is. */
+  legend: () => new Doc(h('body', {}, ...heading(), h('fieldset', {}, h('legend', {}, 'Verification code'), row(Array(6).fill(''), { maxlength: '1' })))),
   two: () => new Doc(h('body', {}, ...heading(), row(NAMED, ONE), row(NAMED.map((name) => name.replace('verification', 'backup')), ONE))),
   frame: () => {
     const frame = h('iframe', { title: 'Code' });
@@ -196,11 +201,11 @@ export const PAGES = {
     return doc;
   },
   /** One see-through field over six drawn boxes. */
-  drawn: () => {
+  drawn: (label = false) => {
     const boxes = Array.from({ length: 6 }, () => h('div', { class: 'box' }));
-    const field = h('input', { autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: '6', 'aria-label': 'One-time code' });
+    const field = h('input', { autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: '6', ...(label ? {} : { 'aria-label': 'One-time code' }) });
     field.onInput = () => boxes.forEach((box, i) => { box.textContent = field.value[i] ?? ''; });
-    return new Doc(h('body', {}, ...heading(), h('div', { class: 'otp' }, field, h('div', {}, ...boxes))));
+    return new Doc(h('body', {}, ...heading(), h(label ? 'label' : 'div', { class: 'otp' }, field, h('div', {}, ...boxes))));
   },
 };
 export type PageName = keyof typeof PAGES;
@@ -236,7 +241,12 @@ export class SplitPage {
     return one as LocatorLike;
   }
   getByRole() { return this.locator('none'); } getByText() { return this.locator('none'); } getByLabel() { return this.locator('none'); } getByPlaceholder() { return this.locator('none'); }
-  async screenshot() { return new Uint8Array([0xff, 0xd8, 0xff]); }
+  /** What the last screenshot painted over. */
+  painted: El[] = [];
+  async screenshot(options?: { mask?: unknown[] }) {
+    this.painted = ((options?.mask ?? []) as Array<{ found(): El[] }>).flatMap((box) => box.found());
+    return new Uint8Array([0xff, 0xd8, 0xff]);
+  }
   keyboard = { press: async (key: string) => { if (key === 'Backspace') for (const doc of this.docs()) if (doc.focused) doc.backspace(); } };
   mouse = { wheel: async () => {} };
   on(event: string, listener: (payload: unknown) => void) { this.emit.set(event, listener); }

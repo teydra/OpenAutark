@@ -11,11 +11,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { BrowserService } from '../../../src/runtime/browser/service.ts';
 import { consoleOf, evaluate, networkOf } from '../../../src/runtime/browser/inspect.ts';
-import { hiddenBoxes, maskCodes, PASSWORD_MASK } from '../../../src/runtime/browser/page.ts';
+import { maskCodes, PASSWORD_MASK } from '../../../src/runtime/browser/page.ts';
 import { holdsCode, spelledAt } from '../../../src/shared/secrets/code-boxes.ts';
 import { HiddenFields } from '../../../src/shared/secrets/hidden-fields.ts';
 import { MemoryLogger } from '../fakes.ts';
-import { asContext, CODE, El, h, Doc, leak, PAGES, SECOND, SplitContext, TEXT } from './split-code-page.ts';
+import { asContext, CODE, h, Doc, filled, leak, PAGES, SECOND, SplitContext, TEXT } from './split-code-page.ts';
 
 const dirs: string[] = [];
 after(() => { for (const dir of dirs) rmSync(dir, { recursive: true, force: true }); });
@@ -47,8 +47,8 @@ async function open(make: () => Doc) {
   };
   /** The elements a screenshot paints over. */
   const covered = async () => {
-    const { session, page } = await browser.tabOf(AG);
-    return (await hiddenBoxes(page, session.hidden.known()) as Array<{ found(): El[] }>).flatMap((box) => box.found());
+    await browser.screenshot(AG);
+    return context.page.painted;
   };
   return { browser, page: context.page, fields, type, byHand, clean, covered, held: () => fields().map((field) => field.value).join('') };
 }
@@ -68,6 +68,21 @@ test('six one-digit fields nothing names, a code typed from a secret: hidden wit
     const fresh = await rig.clean(await rig.type(CODE), name);
     assert.equal(masked(fresh), 6, name);
     assert.deepEqual(await rig.covered(), rig.fields(), name);
+  }
+});
+
+test('a code nobody typed here (the page or a password manager filled it in) is found by the fields alone', async () => {
+  // digits in boxes nothing names; letters where one field, or the group's heading, names the code
+  for (const [name, code] of [['bare', CODE], ['six', 'KTQXWB'], ['legend', 'KTQXWB']] as const) {
+    const rig = await open(() => filled(PAGES[name](), code));
+    const fresh = (await rig.browser.snapshot(AG)).snapshot;
+    assert.equal(masked(fresh), 6, name);
+    assert.doesNotMatch(fresh, /textbox[^\n]*: "?\w"?$/m, name);
+    assert.deepEqual(await rig.covered(), rig.fields(), name);
+    // it is known from that look on, also when its fields are gone
+    rig.page.doc = new Doc(h('body', {}, h('p', {}, TEXT), h('p', {}, `Your code ${code} was accepted.`)));
+    const later = (await rig.browser.snapshot(AG)).snapshot;
+    assert.ok(!later.includes(code) && later.includes('was accepted') && later.includes(TEXT), name);
   }
 });
 
@@ -118,6 +133,8 @@ test('the page puts the code into its title, address, console, a request and its
   const all = 'Array.from(document.querySelectorAll("input"), (box) => box.value)';
   for (const expression of [`${all}.join("")`, all]) assert.equal(leak((await evaluate(rig.browser, AG, { expression })).text), undefined, expression);
   assert.equal((await evaluate(rig.browser, AG, { expression: '"6 of 2026"' })).text, '6 of 2026');
+  page.doc.url = `https://id.example/done/${CODE}`;
+  assert.equal(leak((await evaluate(rig.browser, AG, { expression: '1' })).url), undefined, 'the address beside eval');
 });
 
 test('two codes on one page, and a code in a frame', async () => {
@@ -143,6 +160,12 @@ test('one see-through field over six drawn boxes: the field and the boxes are hi
   // one field typed key by key is remembered from its third character on (a card's check number is no longer), so "room 481" goes here
   await rig.clean(await rig.type(CODE), 'drawn', 'You have 6 new letters since 2026, room ');
   assert.equal((await rig.covered()).length, 7);
+  // a label around field and boxes makes the digits part of the field's name
+  const label = await open(() => PAGES.drawn(true));
+  assert.doesNotMatch((await label.byHand('48')).snapshot, /textbox[^\n]*4 ?8/);
+  // one digit stands elsewhere too: only the box beside the field is the code's
+  const near = maskCodes(['- generic [ref=e1]: "4"', '- paragraph [ref=e2]: Stars', '- textbox "Code" [ref=e3]: "4"', '- generic [ref=e4]: "4"'].join('\n'), { groups: [], shown: ['4'] }).split('\n');
+  assert.deepEqual(near.map((line) => line.endsWith(PASSWORD_MASK)), [false, false, true, true]);
 });
 
 test('a puzzle\'s grid of one-digit fields stays readable, also after a code was typed elsewhere', async () => {
@@ -162,6 +185,12 @@ test('a page that leaves on the last digit: the code is known from the fields be
   const { snapshot } = await rig.browser.snapshot(AG);
   assert.equal(leak(snapshot), undefined);
   assert.ok(snapshot.includes('was accepted') && snapshot.includes(TEXT));
+  // gone before the step's own look: what the observer told while the fields still stood is all there is
+  const quick = await open(PAGES.six);
+  quick.fields()[5]!.onInput = () => { quick.page.doc = new Doc(h('body', {}, h('p', {}, TEXT), h('p', {}, `Your code ${CODE} was accepted.`))); };
+  const acted = await quick.byHand(CODE);
+  assert.ok(acted.snapshot.includes('was accepted'));
+  assert.equal(leak(acted.snapshot), undefined);
 });
 
 test('fields that only look alike stay: a quantity each, one letter each of a name, a rating', async () => {
