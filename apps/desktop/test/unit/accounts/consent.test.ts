@@ -240,8 +240,9 @@ test('a plan of the person\'s other PC is used by the person alone, and only the
     assert.equal(log.length, 2, mode);
   }
   const report = { clis: [], envKeys: [], found: [CODEX], planPcs: { asks: [], waits: ['dev_laptop000001'] } } as unknown as DetectionReport;
-  for (const scope of [WINDOW, PHONE]) assert.equal(offersFor({ scope, services: {} as RuntimeServices }, report), report);
-  for (const scope of [OWNER, MAIN, AGENT_WF, MCP]) assert.deepEqual(offersFor({ scope, services: {} as RuntimeServices }, report), { clis: [], envKeys: [], found: [] });
+  const seen = (scope: ClientScope): DetectionReport => offersFor({ scope, services: {} as RuntimeServices }, report);
+  assert.deepEqual([seen(WINDOW), seen(PHONE)], [report, report]);
+  for (const scope of [OWNER, MAIN, AGENT_WF, MCP]) assert.deepEqual(seen(scope), { clis: [], envKeys: [], found: [] });
 });
 
 // ------------------------------------------------------------------ who else gets a used login (U14)
