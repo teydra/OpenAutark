@@ -263,3 +263,43 @@ test('review 907: two companies on two PCs follow the picture changed in either 
   assert.equal(rows(), quiet, 'nothing goes on');
   assert.deepEqual(all.map((company) => company.theme()), ['light', 'light', 'light', 'light'], 'the other values as they were');
 });
+
+// Task 2.1.200 (Stanislaus 22.12.2026: his time zone and how he wants to be spoken to differed between his devices): the
+// two are carried like the picture.
+test('a time zone and notes changed on one PC reach a PC that holds only the person\'s other company, both ways, and come to rest', async (t) => {
+  const { pcOf, rest, rows } = pcs(t);
+  const one = pcOf('x', 'y'); const two = pcOf('y');
+  link(one.y.pc, two.y.pc);
+  await rest();
+  const own = () => [one.x, one.y, two.y].map(({ store }) => { const { timezone, notes } = store.get().profile; return [timezone, notes]; });
+  one.x.pc.h.clock.advance(10);
+  one.x.store.update({ profile: { timezone: 'Europe/Lisbon', notes: 'English, short' } }); // x is on this PC only
+  await rest();
+  assert.deepEqual(own(), Array(3).fill(['Europe/Lisbon', 'English, short']));
+  const quiet = rows();
+  await rest();
+  assert.equal(rows(), quiet, 'nothing goes on');
+
+  two.y.pc.h.clock.advance(50);
+  two.y.store.update({ profile: { timezone: 'Europe/Vienna', notes: null } as never }); // cleared notes travel too
+  await rest();
+  assert.deepEqual(own(), Array(3).fill(['Europe/Vienna', '']), 'back to the company on the first PC alone');
+  const after = rows();
+  await rest();
+  assert.equal(rows(), after, 'nothing goes on');
+});
+
+test('two companies on two PCs follow a time zone and notes changed in either and come to rest', async (t) => {
+  const { one, two, rest, rows, all } = twoByTwo(t);
+  await rest();
+  one.x.pc.h.clock.advance(10);
+  one.x.store.update({ profile: { timezone: 'Europe/Lisbon', notes: 'one' } });
+  await rest();
+  two.y.pc.h.clock.advance(50);
+  two.y.store.update({ profile: { timezone: 'America/New_York', notes: 'two' } });
+  await rest();
+  assert.deepEqual(all.map(({ store }) => [store.get().profile.timezone, store.get().profile.notes]), Array(4).fill(['America/New_York', 'two']));
+  const quiet = rows();
+  await rest();
+  assert.equal(rows(), quiet, 'nothing goes on');
+});

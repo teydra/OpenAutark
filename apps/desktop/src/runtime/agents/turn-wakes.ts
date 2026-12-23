@@ -13,6 +13,7 @@ import { isFinished, isPaused } from '../../shared/model/tasks.ts';
 import { mailMarker } from '../tools/mail-scope.ts';
 import { HELD_AT } from '../wakes/queue.ts';
 import type { RunEntry } from './dispatch-runs.ts';
+import type { Lap } from '../system/laps.ts';
 import { restartNote } from './restart-note.ts';
 import { countCut, cutKey, forgetCuts } from './turn-cuts.ts';
 
@@ -74,12 +75,14 @@ export function settleWakes(s: RuntimeServices, e: RunEntry, usable?: (agentId: 
 
 // Before taking new work, close unfinished runs, return their original claims and sweep
 // claims made before a run could be assigned (including those from older versions). `stuck`: see StuckTask.
-export function recoverTurns(s: RuntimeServices) {
+// `lap` hears when the first two steps end.
+export function recoverTurns(s: RuntimeServices, lap?: Lap) {
   return s.db.tx(() => {
     const kv = new KvRepo(s.db);
     const claims = kv.list<Claim>(CLAIMS);
     const quit = new Set(claims.filter(({ key }) => cutByShutdown(s.db, key)).map(({ key }) => key)); // before reconcile takes that list
     const runs = s.runs.reconcile();
+    lap?.('runs');
     const stuck: StuckTask[] = [];
     let wakes = 0;
     for (const { key: id, value: claim } of claims) {
@@ -98,6 +101,7 @@ export function recoverTurns(s: RuntimeServices) {
       }
       kv.delete(CLAIMS, id);
     }
+    lap?.('claims');
     return { runs, wakes: wakes + s.wakes.reconcile(), stuck };
   });
 }

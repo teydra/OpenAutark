@@ -207,9 +207,9 @@ export function link(a: Pc, b: Pc, person?: string): void {
  * `pc` joins `a`'s company as `person`'s – left out: as the owner's own –, as a PC does today (remote/grant.ts): the
  * company's lists come in through the real numbers door, each PC of the company dated when the company added it – here long
  * before `pc` had anything. `by`: the PC that accepted it, when that is another one of the person's (`mine`: those the
- * company knows already). The links are the test's to bring up (relink).
+ * company knows already); `at`: the time on that PC's clock, when it is not this one's. The links are the test's to bring up (relink).
  */
-export function joinToday(a: Pc, pc: Pc, person?: string, options: { by?: Pc; mine?: Pc[] } = {}): void {
+export function joinToday(a: Pc, pc: Pc, person?: string, options: { by?: Pc; mine?: Pc[]; at?: number } = {}): void {
   const net = nets.get(a)!;
   const { db, clock, services } = pc.h;
   const user = person ? net.member(person) : OWNER;
@@ -218,7 +218,7 @@ export function joinToday(a: Pc, pc: Pc, person?: string, options: { by?: Pc; mi
     return { ...other.device, user: user.n, ref: other.id, addedAt: Number(own.at), addedBy: Number(own.by ?? a.device.n) };
   });
   const theirs = [{ ...a.device, ref: a.id, addedAt: 1000 }, { ...a.device, n: 90, name: 'Office', key: 'key_office', ref: 'dev_office', addedAt: 2000 }, ...hers];
-  const me = { ...pc.device, user: user.n, ref: pc.id, addedAt: clock.now(), addedBy: (options.by ?? a).device.n };
+  const me = { ...pc.device, user: user.n, ref: pc.id, addedAt: options.at ?? clock.now(), addedBy: (options.by ?? a).device.n };
   const numbers = createNumbers({ db, clock, stampIds: true });
   numbers.join({ users: [...net.users.values()], devices: [...theirs, me] }, { user: user.n, device: me.n });
   settleRows(db, numbers, theirs, services.log);

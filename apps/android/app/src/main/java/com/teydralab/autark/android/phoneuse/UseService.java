@@ -5,8 +5,8 @@
 // on 19.11.2026), swipe (a curved, jittered finger path, Gestures), type (ACTION_SET_TEXT on the focused field, Enter
 // between lines; answers what the field reads afterwards, TypedText.readback), key (wakeup – the dark screen goes on,
 // WakeActivity, below Android 14 a short wake lock when the screen stayed dark; Awake keeps the phone reachable and a
-// woken screen lit –, wake – the same under a black cover, so the phone still looks dark (DarkCover; 22.12.2026) –, lock –
-// the display goes off and the phone locks –, back, home, recents, notifications,
+// woken screen lit –, wake – the same under a black cover, so the phone still looks dark (DarkCover; 22.12.2026) –, show – the
+// cover goes and the phone is the person's as it is (23.12.2026) –, lock – the display goes off and the phone locks –, back, home, recents, notifications,
 // quick_settings, enter), open (an app by its package or by the name under its icon – AppNames –, or a link) and say
 // (16.11.2026: the AI's short line in the
 // bubble, or with ask its question with ✓ and ✕ – {answer: yes|no|none}, none after ASK_MS; a ✓ makes the job active;
@@ -218,6 +218,8 @@ public final class UseService extends AccessibilityService {
     void stayLit() { Awake hold = awake; if (hold != null) hold.keepLit(RelockRule.SILENT_MS + 5_000); }
 
     void letDark() { Awake hold = awake; if (hold != null) hold.done(); }
+
+    void letSee() { Awake hold = awake; if (hold != null) hold.letSee(); }
 
     void light() {
         try { wakeActivity(); }
@@ -459,7 +461,11 @@ public final class UseService extends AccessibilityService {
                 if (refused != null) throw new UseError(refused.code, refused.message);
                 // No show(), Awake hold, or new typing target on a passive read. status and logcat (10.12.2026) only read: Android's plain
                 // facts and Autark's own log (PhoneReport), nothing on the screen.
-                if ("status".equals(op)) return () -> PhoneReport.status(this);
+                if ("status".equals(op)) return () -> {
+                    Map<String, Object> out = PhoneReport.status(this);
+                    if (dark()) out.put("covered", true); // its display is on, and black to the person
+                    return out;
+                };
                 if ("logcat".equals(op)) return () -> PhoneReport.logcat(args);
                 if ("notifications".equals(op)) return () -> noticesNow().list(Json.num(args, "since", 0));
                 return "state".equals(op) ? () -> readState(step, args, by) : () -> passiveTree();
@@ -486,8 +492,17 @@ public final class UseService extends AccessibilityService {
         }
         return () -> {
             boolean locked = locked();
-            return kept(job, locked, runStep(step, op, args));
+            Object answer = runStep(step, op, args);
+            if (locked && "gesture".equals(op)) opened(answer);
+            return kept(job, locked, answer);
         };
+    }
+
+    /** A pattern or PIN was entered on the lock screen: `dark` in its answer when the phone is open now, under the cover (Relock puts it
+     *  up a moment after Android took the lock screen away; after wakeup 1.5 s were too short on an emulator, 23.12.2026). */
+    @SuppressWarnings("unchecked") private void opened(Object answer) {
+        for (int i = 0; i < 30 && !(dark() && !locked()); i++) SystemClock.sleep(100);
+        if (dark() && !locked() && answer instanceof Map) ((Map<String, Object>) answer).put("dark", true);
     }
 
     /** The step's answer, with `relock` while the phone is held open for `job`, or may be in a moment (the step met the lock
@@ -502,8 +517,8 @@ public final class UseService extends AccessibilityService {
         TodoButton button = todo;
         if (button != null) button.clearAgent(); // an open panel moves below the AI's bubble (it would cover its buttons)
         // An unlock while such a step runs is the AI's, also one by the person's face as the display goes on under the cover.
-        // wakeup shows the person their phone, so there it is theirs.
-        boolean touches = RecordRule.TOUCHING.contains(op) && !RecordSession.busy() && !"wakeup".equals(Json.str(args, "key"))
+        // wakeup and show are for the person, so there it is theirs.
+        boolean touches = RecordRule.TOUCHING.contains(op) && !RecordSession.busy() && !forPerson(Json.str(args, "key"))
                 || "screenshot".equals(op) && !interactive();
         Relock lock = touches ? relock : null;
         if (lock != null) lock.touches(locked());
@@ -544,6 +559,14 @@ public final class UseService extends AccessibilityService {
             synchronized (state) { if (state.presenting(step)) show(); }
         }
     }
+
+    /** The keys that show the person their phone. */
+    private static boolean forPerson(String key) {
+        String name = keyName(key);
+        return "wakeup".equals(name) || "show".equals(name);
+    }
+
+    private static String keyName(String key) { return key == null ? "" : key.trim().toLowerCase(java.util.Locale.ROOT); }
 
     /** The notifications heard (Messages); a step that arrives as the service goes off finds none. */
     private Notices noticesNow() throws UseError {
@@ -1052,7 +1075,8 @@ public final class UseService extends AccessibilityService {
         }
         synchronized (state) {
             Awake hold = awake;
-            if (hold != null && state.presenting(step)) hold.keepLit();
+            Relock lock = relock;
+            if (hold != null && state.presenting(step) && !(lock != null && lock.given())) hold.keepLit();
         }
         return "wakeup";
     }
@@ -1168,7 +1192,7 @@ public final class UseService extends AccessibilityService {
 
     /** A key and what came of it: `dark` – the phone looks dark, its display is on under the cover. */
     private Map<String, Object> pressed(UseState.Run step, String name) throws UseError {
-        String key = name == null ? "" : name.trim().toLowerCase(java.util.Locale.ROOT);
+        String key = keyName(name);
         if ("lock".equals(key)) return lock();
         if ("wake".equals(key)) wakeDark(step);
         else key = key(step, key);
@@ -1185,6 +1209,14 @@ public final class UseService extends AccessibilityService {
                 if (lock != null) lock.bare(); // for the person: the lock screen shows, a phone the AI opened stays dark
                 return wake(step);
             }
+            case "show": {
+                notLate();
+                if (!state.acting()) throw interrupted();
+                Relock lock = relock;
+                if (lock != null && !lock.give()) SystemClock.sleep(1_000); // it is locked first; its lock screen is lit then
+                wake(step);
+                return "show";
+            }
             case "back": action = GLOBAL_ACTION_BACK; break;
             case "home": action = GLOBAL_ACTION_HOME; break;
             case "recents": case "app_switch": action = GLOBAL_ACTION_RECENTS; break;
@@ -1199,7 +1231,7 @@ public final class UseService extends AccessibilityService {
                 enter(field);
                 return "enter";
             }
-            default: throw new UseError("bad_request", "Through the Autark app the keys are wake, wakeup, lock, back, home, recents, notifications, quick_settings and enter.");
+            default: throw new UseError("bad_request", "Through the Autark app the keys are wake, wakeup, show, lock, back, home, recents, notifications, quick_settings and enter.");
         }
         notLate(); // p22: a step the deadline gave up on presses nothing afterwards
         if (!state.acting()) throw interrupted();
