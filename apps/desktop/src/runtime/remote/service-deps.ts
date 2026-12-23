@@ -30,8 +30,10 @@ export interface RemoteDeps {
     & Partial<Pick<ShownMesh, 'register' | 'call'>>;
   /** This company's name (its profile), told to a device that asks to join ("Joining Dojo"). */
   companyName(): string;
-  /** A company's name and the name proposed for my person arrived with a grant: kept, and a first run finishes (devices/connect.ts). */
-  joinedCompany?(company: string, person?: string): void;
+  /** The person's time zone here, for a further PC of theirs that joins (devices/join-zone.ts; undefined: none to hand over). */
+  timezone?(): string | undefined;
+  /** A company's name, the name proposed for my person and their time zone arrived with a grant: kept, and a first run finishes (devices/connect.ts). */
+  joinedCompany?(company: string, person?: string, zone?: unknown): void;
   /** Makes the person Accept named (people.save) and returns their id. */
   createPerson?(input: NewPerson): string;
   joinedPc?(personId: string, device: { id: string; name: string }): void;

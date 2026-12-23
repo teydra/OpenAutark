@@ -4,7 +4,7 @@
 // gets no token – its link and row name it), the device number (the numbers island numbers every stored row), its certificate signed with the
 // company key, its list row signed with this device's key, and the grant: the company key and name, the certificate and
 // row, the new device's numbers, the users and devices lists (with addresses and link ids), the removals and, for a PC,
-// its person's acceptance of the terms – sealed by
+// its person's acceptance of the terms and, when that is this device's own person, their time zone – sealed by
 // remote/requests.ts under the session key. The authority rule ran before (requests.ts decide). A grant the new device could
 // not take is refused before anything is stored (refuseTooLong): a device is never in the lists without its answer.
 // The device's number goes to the user Accept named (addPc / addPhone carry it to the numbers door): on a member's device a
@@ -49,6 +49,8 @@ export interface AcceptDeps {
   linked?(note: { title: string; body: string }): void;
   /** What is known here of that person's acceptance of the terms: a PC of theirs that joins does not ask again (2.1.118). */
   terms?(ref: string): TermsRecord | undefined;
+  /** My person's time zone, for a further PC of theirs (devices/join-zone.ts). */
+  timezone?(): string | undefined;
 }
 
 /** Accept: the new device stored here, numbered and certified; returns the grant for it. */
@@ -149,7 +151,7 @@ function refuseTooLong(deps: GrantDeps, numbers: Numbers, companyKey: CompanyKey
     : `The answer for ${name} is too long for its version of Autark. Update Autark on it, then ask again.`);
 }
 
-type GrantDeps = Pick<AcceptDeps, 'db' | 'company' | 'numbers' | 'companyName' | 'terms'>;
+type GrantDeps = Pick<AcceptDeps, 'db' | 'company' | 'numbers' | 'companyName' | 'terms' | 'timezone'>;
 type CompanyKey = NonNullable<ReturnType<Company['keys']['grant']>>;
 interface Lists { users: RowUser[]; devices: Array<RowDevice & { addresses?: string[] }>; removed: Removal[] }
 
@@ -161,7 +163,8 @@ function termsFor(deps: GrantDeps, ref: string | undefined): { terms?: TermsReco
 
 /** The one shape of a grant: the real one (grantFor) and the one measured before (refuseTooLong). */
 function grantOf(deps: GrantDeps, companyKey: CompanyKey, own: { cert: Cert; row: SignedRow; me: { user: number; device: number } }, lists: Lists): Record<string, unknown> {
-  return { v: 1, company: { key: companyKey, name: deps.companyName().slice(0, 80) }, ...own, ...lists };
+  const zone = own.row.device.kind === 'pc' && own.me.user === deps.numbers()?.self()?.user ? deps.timezone?.() : undefined; // my own person's PC only
+  return { v: 1, company: { key: companyKey, name: deps.companyName().slice(0, 80) }, ...own, ...lists, ...(zone ? { timezone: zone } : {}) };
 }
 
 function listsOf(deps: GrantDeps, numbers: Numbers): Lists {

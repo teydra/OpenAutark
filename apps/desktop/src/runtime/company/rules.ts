@@ -57,7 +57,7 @@ export function relationOf(numbers: Numbers, mine: number, theirs: number): Rela
 export function addsOwn(numbers: Numbers, by: number, forUser: number): string | undefined {
   const user = numbers.user(forUser);
   if (by === forUser || !isCeo(user) || !numbers.devices().some((device) => device.user === forUser && device.kind !== 'web')) return undefined;
-  return `${user!.name} is a CEO and adds their own devices: on the new device, join with ${user!.name}'s My ID.`;
+  return `${user!.name} is a CEO and adds their own devices: the device joins with ${user!.name}'s My ID. If ${user!.name} has no working device left, remove the lost ones from the company first; then you can add one.`;
 }
 
 /** A refusal (why not), or undefined: the device with key `decider` may accept a device for `forUser` ('new': a new user). */
