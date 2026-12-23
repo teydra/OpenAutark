@@ -4,7 +4,8 @@
      UpdateReceiver for the install session's status and the "installed" notification after MY_PACKAGE_REPLACED, and the
      one ask for Android's battery exemption (BatteryExempt, phone use behind a dark screen).
      Also owns the website-only shared-file permission and native owner disclosure, and the phone as a PC (docs/PHONE_RUNTIME.md): the
-     service that runs its Linux and the page of licences; it runs only after the person switched it on. Never: part of the Play build. -->
+     service that runs its Linux and the page of licences; it runs only after the person switched it on. Its agents' work in the phone's
+     Files app (WorkFiles) is behind a permission that only Android itself holds. Never: part of the Play build. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- From Android 12: lets SelfUpdate's USER_ACTION_NOT_REQUIRED count, so Android may install Autark's own update
@@ -32,6 +33,12 @@
         <service android:name=".phonepc.PhonePcService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Runs the person's own AI agents, their shell and their files on this phone while the app is not on the screen" />
         </service>
+        <provider android:name=".phonepc.WorkFiles" android:authorities="${applicationId}.work" android:exported="true"
+            android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
         <receiver android:name=".UpdateReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
