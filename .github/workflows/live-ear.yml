@@ -1,0 +1,91 @@
+name: Live ear, proof (throwaway)
+# The phone app itself with the live ear in it: its builds for both stores, and an emulator where it fetches its models and hears played
+# sentences through them. Beside it four more languages through Vosk's small models, scored as the first eight were (run 51392092106).
+on:
+  push:
+    branches: ['ci/live-ear-*']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: Both stores' release builds, unsigned
+        working-directory: apps/android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteRelease :app:assemblePlayRelease 2>&1 | tail -40
+          test "${PIPESTATUS[0]}" = 0
+          for apk in $(find app/build/outputs/apk -name '*.apk'); do
+            echo "APK $apk $(stat -c %s "$apk")"; unzip -lv "$apk" 'lib/*' || true
+            "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$apk" && echo "16 KB pages: right"
+          done
+          for lib in $(find ~/.gradle/caches -path '*transforms*' -name 'lib*.so' -path '*arm64*' | sort -u); do echo "$lib"; readelf -lW "$lib" | awk '/LOAD/{print $NF}' | sort -u; done
+      - name: With the probe
+        working-directory: apps/android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"; d=app/src/debug
+          cp ../../probe/LiveEarProbe.java -t "$(mkdir -p $d/java/com/teydralab/autark/android/phoneuse; echo $d/java/com/teydralab/autark/android/phoneuse)"
+          sed -i 's|</application>|<activity android:name=".phoneuse.LiveEarProbe" android:exported="true" /></application>|' $d/AndroidManifest.xml
+          sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteDebug 2>&1 | tail -30
+          test "${PIPESTATUS[0]}" = 0
+          cp "$(find app/build/outputs/apk/site/debug -name '*.apk')" "$RUNNER_TEMP/probe.apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: probe-apk, path: '${{ runner.temp }}/probe.apk', retention-days: 7 }
+  emulator:
+    needs: [app]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { IMAGE: 'system-images;android-36;google_apis;x86_64', PKG: com.teydralab.autark.android.preview }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: probe-apk, path: apk }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: more-sounds, path: more, run-id: 51400155181, github-token: '${{ github.token }}' }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: sounds, path: first, run-id: 51392092106, github-token: '${{ github.token }}' }
+      - name: Start Android 36
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          (yes || true) | "$sdk/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$sdk/sdkmanager" --install emulator platform-tools "$IMAGE" >/dev/null
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd -n phone -k "$IMAGE" -d pixel_6 >/dev/null
+          printf 'hw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swangle >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          timeout 420 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+      - name: Listen
+        timeout-minutes: 75
+        run: |
+          mkdir -p out; sleep 20; adb logcat -G 8M; adb install -g apk/probe.apk; adb shell svc power stayon true
+          run() { # langs, sound, folder
+            for lang in ${1//,/ }; do adb push "$3/$lang-$2.raw" /data/local/tmp/x.raw >/dev/null; adb shell "cat /data/local/tmp/x.raw | run-as $PKG sh -c 'cat > files/$lang-$2.raw'"; done
+            adb logcat -c; adb shell am force-stop $PKG; adb shell am start -W -n $PKG/com.teydralab.autark.android.phoneuse.LiveEarProbe --es langs "$1" --es sound "$2"
+            for i in $(seq 1 1200); do adb logcat -d -s LiveEarProbe:* AndroidRuntime:E libc:F > out/$2.txt; grep -qE 'DONE|FAILED|FATAL|Fatal signal' out/$2.txt && break; sleep 3; done
+            adb logcat -d -s LiveEarProbe:* AutarkLiveEar:* AndroidRuntime:E libc:F VoskAPI:W | cut -c1-900
+            for lang in ${1//,/ }; do adb exec-out run-as $PKG cat files/$lang-$2.tsv > out/$lang-$2.tsv; done
+            python3 probe/check.py "$3/truth.json" out "$2" "$1"
+          }
+          bad=0
+          run de,en,fr,es,it,pl,tr,ru normal first || bad=1
+          run de tv10 first || bad=1
+          run pt,nl,cs,hi normal more || echo "not every one of the four more"
+          adb logcat -d -s LiveEarProbe:* | grep -q DONE || bad=1
+          exit $bad
+      - if: always()
+        run: timeout 40 adb logcat -d > out/logcat.txt || true
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: heard, path: out, retention-days: 7 }
