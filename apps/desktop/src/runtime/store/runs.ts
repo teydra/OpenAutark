@@ -212,7 +212,8 @@ export class RunItemRepo {
     if (patch.effectStatus !== undefined) this.db.run('UPDATE run_items SET effect_status = ? WHERE id = ?', [patch.effectStatus, id]);
   }
 
-  /** pending effects → unknown (we cannot know whether the external action happened). */
+  /** pending effects → unknown (we cannot know whether the external action happened), whichever run they are in. Both
+   *  statements name 'pending' as it stands in the index run_items_pending, else every start reads the whole table. */
   markPendingUnknown(): RunItem[] {
     const rows = this.db.all(`SELECT * FROM run_items WHERE effect_status = 'pending'`).map(toItem);
     if (rows.length) this.db.run(`UPDATE run_items SET effect_status = 'unknown' WHERE effect_status = 'pending'`);
