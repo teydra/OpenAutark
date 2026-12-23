@@ -10,7 +10,10 @@ import { defaultShell } from '../../../src/runtime/tools/builtin/files.ts';
 // The real shell comes with the iPhone app; here a thread that knows a few lines stands in for it.
 const SHELL = `
 import { parentPort, workerData } from 'node:worker_threads';
-parentPort.once('message', ({ line, cwd, env }) => {
+let lines = 0;
+parentPort.on('message', ({ line, cwd, env }) => {
+  lines += 1;
+  if (line === 'count') { setTimeout(() => { parentPort.postMessage({ stdout: String(lines), stderr: '', code: 0 }); }, 300); return; }
   if (line === 'loop') for (;;);
   if (line === 'eat') { const all = []; for (;;) all.push(new Array(1e5).fill(Math.random())); }
   if (line === 'break') throw new Error('broken');
@@ -44,6 +47,26 @@ test('a shell line runs in a thread and looks like a child process', async () =>
   assert.deepEqual(got.events, ['exit', 'close']);
   assert.equal(child.exitCode, 3);
   assert.equal(child.kill(), false, 'it has ended');
+});
+
+test('the thread of a line that ended well takes the next one, that of a stopped line does not', async () => {
+  await line('hello').closed;
+  const first = line('count');
+  await first.closed;
+  const next = line('count');
+  assert.deepEqual(await next.closed, [0, null]);
+  assert.equal(Number(next.got.out), Number(first.got.out) + 1, 'the same thread');
+  assert.equal(next.child.listenerCount('exit'), 1);
+  const both = [line('count'), line('count')];
+  first.child.unref(); // long ended: it must not touch the thread, which has another line now
+  await Promise.all(both.map((one) => one.closed));
+  assert.deepEqual(both.map((one) => one.got.out), [String(Number(next.got.out) + 1), '1'], 'two at once are two threads');
+  const loop = line('loop');
+  setTimeout(() => { loop.child.kill(); }, 100);
+  await loop.closed;
+  const after = line('count');
+  await after.closed;
+  assert.equal(after.got.out, '1');
 });
 
 test('output nobody reads does not keep the end away', async () => {

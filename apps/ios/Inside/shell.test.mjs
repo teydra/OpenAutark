@@ -22,8 +22,10 @@ before(async () => {
 });
 after(() => { runInside(undefined); server.close(); rmSync(base, { recursive: true, force: true }); });
 
+/** The PATH an app has on a simulator: the Mac's folders, none of them the shell's. */
+const PATH = '/Library/Developer/CoreSimulator/iOS.simruntime/Contents/Resources/RuntimeRoot/usr/bin:/opt/homebrew/bin';
 const run = (line, cwd = work) => new Promise((resolve) => {
-  const child = spawn(line, { shell: true, cwd, env: { NAME: 'Jürgen' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(line, { shell: true, cwd, env: { NAME: 'Jürgen', PATH }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '', err = '';
   child.stdout.on('data', (chunk) => { out += chunk; });
   child.stderr.on('data', (chunk) => { err += chunk; });
@@ -37,9 +39,9 @@ test('files, pipes, variables and letters', async () => {
   assert.equal((await run('claude --version')).code, 127, 'what the app does not carry is missing');
 });
 
-test('a temporary file is there for the next line', async () => {
-  await run('echo kept > /scratch/note');
-  assert.equal((await run('cat /scratch/note')).out, 'kept\n');
+test('the next line finds the files, not the variables and folders, of the one before', async () => {
+  await run('echo kept > /scratch/note; MINE=left; cd /scratch; NAME=other');
+  assert.equal((await run('cat /scratch/note; echo "$MINE$NAME"; pwd')).out, `kept\nJürgen\n${work}\n`);
 });
 
 test('nothing outside the open folders', async () => {

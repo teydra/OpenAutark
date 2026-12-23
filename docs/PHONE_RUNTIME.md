@@ -488,8 +488,8 @@ What follows for the stages below:
 and starts it on a thread of its own process, on Node 24 from a [fork of nodejs-mobile][nodemobile], without JIT. Agents with an API key work
 there, several at once. The shell is one written in JavaScript that comes with the app ([just-bash][justbash]), with git beside it
 ([isomorphic-git][isogit]: clone, commit, push over HTTP or HTTPS; the proof pushes over HTTP to a server on the same machine); each line
-runs in a thread that ends with it. git and the shell reach only the agents' work folder and a temporary one; a link in a cloned repository
-that points elsewhere is refused. The model was a stand-in that asks for real steps, as in the Android proof.
+gets a fresh shell in a thread beside the runtime, and a line that is stopped takes its thread with it. git and the shell reach only the
+agents' work folder and a temporary one; a link in a cloned repository that points elsewhere is refused. The model was a stand-in that asks for real steps, as in the Android proof.
 
 Not shown on the simulator yet: run 51385226647 still waits for a Mac from GitHub. Until it is green, "works" on this page means the same
 proof on Linux, with the runtime and the shell in one process as in the app.

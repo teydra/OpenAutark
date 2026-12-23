@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { clip, logger, rpcTo, sleep, standIn, useStandIn } from '../../android/tools/phonepc/stand-in.mjs';
+import { crashReport } from './crash.mjs';
 import { gitServer } from './git-server.mjs';
 
 const [udid, app, workArg] = process.argv.slice(2);
@@ -47,13 +48,15 @@ let container = '', pid = 0, port = 0, token = '', call;
 /** What the runtime logged since it was opened, without its token. */
 const said = () => ['autark-out.jsonl', 'autark-err.log'].map((name) => { try { return readFileSync(path.join(container, 'Library/Caches', name), 'utf8'); } catch { return ''; } }).join('\n')
   .split('\n').filter((line) => !line.startsWith('{"port"')).join('\n').replaceAll(token || '\0', '<token>');
+const lives = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const began = Date.now();
 const fail = (why) => {
   log(`FAIL: ${why}`);
+  if (pid && !lives()) console.log(`--- the app has ended by itself\n${crashReport('AutarkInside', began)}`);
   console.log(`--- the runtime's last lines\n${said().slice(-6000)}`);
   process.exit(1);
 };
-process.on('uncaughtException', (error) => fail(error?.stack ?? error));
-process.on('unhandledRejection', (error) => fail(error?.stack ?? error));
+for (const event of ['uncaughtException', 'unhandledRejection']) process.on(event, (error) => fail(`${error?.stack ?? error}${error?.cause ? `\n    because of ${error.cause.code ?? ''} ${error.cause.message ?? error.cause}` : ''}`));
 setTimeout(() => fail('not done after 15 minutes'), 15 * 60_000).unref();
 
 /** Opens the app and waits for the runtime's own first line; how long that took. */
@@ -67,7 +70,7 @@ async function open() {
     const first = existsSync(out) && readFileSync(out, 'utf8').split('\n').find((line) => line.startsWith('{"port"') && line.endsWith('}'));
     if (first) { ({ port, token } = JSON.parse(first)); break; }
     if (Date.now() - began > 180_000) fail('the runtime inside the app did not come up within 180 s');
-    try { process.kill(pid, 0); } catch { fail('the app ended before its runtime was up'); }
+    if (!lives()) fail('the app ended before its runtime was up');
     await sleep(100);
   }
   call = rpcTo(port, token);

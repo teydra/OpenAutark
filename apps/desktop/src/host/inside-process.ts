@@ -1,7 +1,7 @@
 // Program starts on a device that lets an app start none (the iPhone, 2.1.120): a shell line runs in a worker thread of this process,
 // in the shell that comes with the app (apps/ios/Inside/shell-worker.mjs), and looks to its caller like a child process without a pid.
-// A thread per line: a busy line never holds the runtime up, and ending the thread ends the line at once, whatever it does.
-// Owns: the threads, one kept warm (loading the shell costs about a second), and what a caller sees of them.
+// One line at a time per thread: a busy line never holds the runtime up, and ending the thread ends the line at once, whatever it does.
+// Owns: the threads, one kept for the next line (loading the shell costs a phone about two seconds), and what a caller sees of them.
 // Never: starts a program. A start without a shell ends like a program that is not installed (ENOENT).
 // Not there: a start's own `timeout` and `maxBuffer` (the shell tool stops its line itself, by kill), and output before the line ends.
 
@@ -12,12 +12,13 @@ import type { ChildProcess, SpawnOptions } from './child-process.ts';
 
 /** `worker`: the shell's file. `mounts`: the folders a line sees, `dir` at the path `at`; nothing else of the device is there. */
 export interface Inside { worker: string; mounts: ReadonlyArray<{ at: string; dir: string }>; memoryMb?: number }
-/** What the thread gets, once, and what it answers, once. */
+/** What the thread gets for each line, and what it answers to each. */
 export interface InsideLine { line: string; cwd: string; env: Record<string, string> }
 export interface InsideResult { stdout: string; stderr: string; code: number }
 
 const MEMORY_MB = 256;
 let inside: Inside | undefined;
+/** A thread with nothing to do: new, or done with its last line. */
 let warm: Worker | undefined;
 
 /** From now on no program is started and every shell line runs in a thread; undefined ends that (tests). */
@@ -62,7 +63,9 @@ class InsideProcess extends EventEmitter {
   exitCode: number | null = null;
   signalCode: NodeJS.Signals | null = null;
   killed = false;
+  private readonly from = inside;
   private thread?: Worker;
+  private deaf: Array<() => void> = [];
   private ended = false;
 
   constructor(file: string, args: string[], options: SpawnOptions) {
@@ -80,13 +83,14 @@ class InsideProcess extends EventEmitter {
     const thread = this.thread = warm ?? startThread(inside);
     warm = undefined;
     thread.ref();
-    thread.once('message', (result: InsideResult) => { this.say(result.stdout, result.stderr); this.end(result.code, null); });
-    thread.once('error', (error: NodeJS.ErrnoException) => {
+    const hear = <T,>(event: string, listener: (value: T) => void) => { thread.on(event, listener); this.deaf.push(() => { thread.off(event, listener); }); };
+    hear('message', (result: InsideResult) => { this.say(result.stdout, result.stderr); this.end(result.code, null, true); });
+    hear('error', (error: NodeJS.ErrnoException) => {
       const full = error.code === 'ERR_WORKER_OUT_OF_MEMORY';
       this.say('', full ? 'The command needed more memory than it gets on this device.\n' : `The shell failed: ${error.message}\n`);
       this.end(full ? 137 : 1, null);
     });
-    thread.once('exit', () => { this.end(1, null); }); // without an answer; after one this changes nothing
+    hear('exit', () => { this.end(1, null); }); // without an answer
     const env = Object.fromEntries(Object.entries(options.env ?? process.env).filter((one): one is [string, string] => typeof one[1] === 'string'));
     thread.postMessage({ line: [file, ...args].join(' '), cwd: String(options.cwd ?? process.cwd()), env } satisfies InsideLine);
     process.nextTick(() => { this.emit('spawn'); });
@@ -100,7 +104,7 @@ class InsideProcess extends EventEmitter {
     return true;
   }
   ref(): void { if (!this.ended) this.thread?.ref(); }
-  unref(): void { this.thread?.unref(); }
+  unref(): void { if (!this.ended) this.thread?.unref(); } // after its end the thread may have another line
   disconnect(): void { /* no channel */ }
   send(): boolean { return false; }
 
@@ -110,14 +114,17 @@ class InsideProcess extends EventEmitter {
     if (stderr) this.stderr?.write(stderr);
   }
 
-  /** Once: 'exit' now, 'close' when both outputs are read, as with a real process. */
-  private end(code: number | null, signal: NodeJS.Signals | null): void {
+  /** Once: 'exit' now, 'close' when both outputs are read, as with a real process. `well`: the thread answered and can take the next line. */
+  private end(code: number | null, signal: NodeJS.Signals | null, well = false): void {
     if (this.ended) return;
     this.ended = true;
     this.exitCode = code;
     this.signalCode = signal;
-    void this.thread?.terminate();
-    if (inside && this.thread) warm ??= startThread(inside);
+    for (const off of this.deaf) off();
+    if (this.thread) {
+      if (well && !warm && inside === this.from) { warm = this.thread; warm.unref(); } else void this.thread.terminate();
+      if (inside) warm ??= startThread(inside);
+    }
     const open = [this.stdout, this.stderr].filter((one) => one !== null);
     let left = open.length;
     const closed = () => { this.emit('close', code, signal); };
