@@ -2,6 +2,8 @@
 //   node test/e2e/meeting-quality/run.mjs <work folder> <out folder> good slow-1000 slow-1000
 // a is the host in the app, b a guest without it; b sits on the shaped line, as one person in a real meeting would. Both
 // speak and show the same as in every other run (input.py). Each line gets a meeting of its own, joined on the good line.
+// With MEET_LINK set both are guests in that Google Meet instead: a browser of ours, signed in elsewhere, has it open and
+// lets them in. Same files, same line, same measure().
 // Needs setup.sh and input.py first and the built app; .github/workflows/meeting-quality.yml does all of it.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -16,6 +18,8 @@ import { offers, watch } from './watch.mjs';
 const [work, out, ...lines] = process.argv.slice(2).map((arg, at) => (at < 2 ? path.resolve(arg) : arg));
 const here = import.meta.dirname;
 const PEOPLE = ['a', 'b'];
+const { MEET_LINK } = process.env;
+const product = MEET_LINK ? 'meet' : 'autark';
 const SETTLE_MS = 12_000; // after the line changed, before anything counts
 const WINDOW = { width: 1280, height: 860 };
 const { seconds } = JSON.parse(readFileSync(path.join(work, 'turns.json'), 'utf8'));
@@ -111,6 +115,34 @@ async function autark(folder) {
   }
 }
 
+/** The same two as guests in a Google Meet. A person has to let them in, so there is time for that. */
+async function google(folder) {
+  const browsers = {};
+  const pages = {};
+  const errors = [];
+  const stop = async () => { for (const browser of Object.values(browsers)) await browser.close().catch(() => undefined); };
+  try {
+    for (const [person, name] of [['a', 'Ada'], ['b', 'Bea']]) {
+      browsers[person] = await open(person);
+      const page = pages[person] = await (await browsers[person].newContext({ viewport: null, colorScheme: 'dark', locale: 'en-US' })).newPage();
+      page.on('pageerror', (error) => errors.push(String(error)));
+      await page.addInitScript(watchPeers);
+      await prepare(page, person, folder);
+      await page.goto(MEET_LINK);
+      await page.getByRole('textbox', { name: 'Your name' }).fill(name);
+      await page.getByRole('button', { name: /^(Ask to join|Join now)$/ }).click();
+      say(name, 'waits to be let in');
+    }
+    // sound only flows there while somebody speaks, and nobody does yet
+    for (const person of PEOPLE) await until(person + ' sees the other', () => received(pages[person]), (all) => all.some((one) => one.frames > 20), 240_000);
+    return { pages, errors, stop };
+  } catch (error) {
+    for (const [person, page] of Object.entries(pages)) await page.screenshot({ path: path.join(folder, `failed-${person}.png`) }).catch(() => undefined);
+    await stop();
+    throw error;
+  }
+}
+
 /** The part every product shares: the line, the voices, what is shown and what the connections say. */
 async function measure(name, folder, { pages, errors }) {
   line('b', name);
@@ -150,7 +182,7 @@ let failed = 0;
   await first.close();
 }
 for (const [at, name] of lines.entries()) {
-  const folder = path.join(out, `${name}.${lines.slice(0, at + 1).filter((one) => one === name).length}`);
+  const folder = path.join(out, `${product}-${name}.${lines.slice(0, at + 1).filter((one) => one === name).length}`);
   mkdirSync(path.join(folder, 'pictures'), { recursive: true });
   line('b', 'good');
   const dark = cameras(folder);
@@ -158,7 +190,7 @@ for (const [at, name] of lines.entries()) {
   let meeting;
   try {
     say(name, 'joining');
-    meeting = await autark(folder);
+    meeting = await (MEET_LINK ? google : autark)(folder);
     await measure(name, folder, meeting);
   } catch (error) {
     failed += 1;
