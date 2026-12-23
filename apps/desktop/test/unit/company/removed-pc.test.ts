@@ -183,9 +183,13 @@ test('its folder does not come back into that company, and works again once it i
   assert.match(b.dev.remote.state().outgoing?.reason ?? '', /does not come back with the same key/);
   assert.equal(out(b)?.by, key(a), 'the mark stands');
   const other = await makePc(world, 'Other', 'http://10.0.0.9:47812', { setUp: true });
+  const heard: boolean[] = []; // as the dispatcher hears it: work that waited goes on when a change of the devices finds this one free
+  const off = b.s.bus.on('numbers.changed', (change) => { if (change?.list === 'devices') heard.push(commOnlyDevice(b.dev.db) === undefined); });
   await join(b, other, 'Bea');
+  off();
   assert.equal(out(b), undefined, 'the mark is over');
   assert.equal(toolRefusal(b.dev.db), undefined);
+  assert.equal(heard.at(-1), true, 'what waited for the agents here runs now');
   assert.ok(b.dev.mesh.online(id(other)));
   assert.equal(halted.length, 1);
   // a dial that failed is made again by itself, as on any PC

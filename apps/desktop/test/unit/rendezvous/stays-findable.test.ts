@@ -25,7 +25,7 @@ import { startRelay, until } from './rig.ts';
 
 interface Told { findable: boolean; cert: boolean }
 interface Server {
-  told: Told[]; warned: string[]; fails: { now: boolean }; settings: { findable: boolean }; relay: RelayClient;
+  told: Told[]; warned: string[]; fails: { now: boolean; pins: boolean }; settings: { findable: boolean }; relay: RelayClient;
   /** The removed devices it named last. */
   removed(): string[];
   /** The devices it let in last, by fingerprint; a removed phone stays among them for a moment, to hear why its link ends. */
@@ -37,13 +37,13 @@ interface Server {
   sync(): void; stop(): void;
 }
 
-/** The PC's connection to the meeting server (at `url`, else none), with what it tells the server; `fails` makes its reads throw. */
+/** The PC's connection to the meeting server (at `url`, else none), with what it tells the server; `fails` makes its reads throw, `pins` the one of the removed PCs alone. */
 function meetingOf(pc: Pc, url?: string): Server {
   const told: Told[] = [];
   let last: RelayCompany | undefined;
   let named: string[] = [];
   const warned: string[] = [];
-  const fails = { now: false };
+  const fails = { now: false, pins: false };
   const settings = { findable: true };
   const tries = new Map<object, () => void>();
   const looks = new Map<object, { fn: () => void; ms: number }>();
@@ -60,7 +60,10 @@ function meetingOf(pc: Pc, url?: string): Server {
       clear: (handle) => { if (!looks.delete(handle as object) && !tries.delete(handle as object)) realTimers.clear(handle); },
     },
     findable: () => read(() => settings.findable && !removedHere(dev.db)),
-    company: { relay: () => read(() => dev.company.relay()), onChange: (listener) => dev.company.onChange(listener), pins: () => (dev.company as typeof dev.company & { removed: Removed }).removed.pins() },
+    company: {
+      relay: () => read(() => dev.company.relay()), onChange: (listener) => dev.company.onChange(listener),
+      pins: () => { if (fails.pins) throw new Error('not now'); return (dev.company as typeof dev.company & { removed: Removed }).removed.pins(); },
+    },
   });
   const { relay, repo } = meeting as unknown as { relay: RelayClient; repo: Record<'list' | 'byFingerprint' | 'get', (query: never) => unknown> };
   for (const name of ['list', 'byFingerprint', 'get'] as const) { const real = repo[name].bind(repo); repo[name] = (query) => read(() => real(query)); }
@@ -263,6 +266,31 @@ test('5.1.19: after 30 days a removed PC is not waited for any more, although no
   assert.equal(a.dev.clock.now(), at + KEEP_MS);
   assert.deepEqual([waits(), waited, server.look()], [false, [...Array<number>(29).fill(PINS_LOOK_MS), 43_200_000], []]);
   assert.ok(PINS_LOOK_MS < 2 ** 31);
+});
+
+test('5.1.19: the removed PCs cannot be read for a moment: they are read again by themselves, and one that was named stays named until its own end', async (t) => {
+  const { a, b } = await companyOf(new World({ realNumbers: true }));
+  const server = meetingOf(a);
+  t.after(() => server.stop());
+  const waits = () => server.peers().includes(b.dev.identity.fingerprint);
+  server.fails.pins = true;
+  a.dev.clock.advance(1000);
+  a.dev.company.remove(b.dev.company.selfKey);
+  await level(a);
+  assert.deepEqual([waits(), server.look()], [false, []], 'nothing else would look again');
+  server.fails.pins = false;
+  assert.equal(server.again(), 1);
+  assert.equal(waits(), true, 'named, although nothing happened here');
+
+  const { at } = a.dev.company.state.removals()[0]!;
+  server.fails.pins = true;
+  a.dev.clock.advance(PINS_LOOK_MS);
+  assert.deepEqual([server.look(), waits()], [[PINS_LOOK_MS], true], 'a look that fails takes nobody off');
+  a.dev.clock.advance(at + KEEP_MS - a.dev.clock.now());
+  assert.deepEqual([server.look(), waits(), server.look()], [[PINS_LOOK_MS], false, []], 'its end counts all the same, and is not looked at over and over');
+  server.fails.pins = false;
+  assert.equal(server.again(), 1);
+  assert.deepEqual([waits(), server.again(), server.warned.length], [false, 0, 2]);
 });
 
 test('a list that cannot be read takes no phone out; one taken out meanwhile still hears why once it can be read', async (t) => {

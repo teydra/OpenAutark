@@ -154,7 +154,7 @@ test('the add ends in the moment the person takes its folder by hand: no error o
   assert.equal(addingHere(app), false);
 });
 
-test('the mark of an add cannot be taken off now: the folder is not set up by hand, or it would be tidied away later with what is in it', async (t) => {
+test('the mark of an add cannot be read or taken off now: the folder is not set up by hand, or it would be tidied away later with what is in it', async (t) => {
   const { two, a2Dir, b, b1Dir } = await twoPcs('by-hand-busy');
   const deps = depsOf(two, a2Dir);
   const { remove } = deps;
@@ -162,14 +162,16 @@ test('the mark of an add cannot be taken off now: the folder is not set up by ha
   loopback.linkFails = b1Dir;
   try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { loopback.linkFails = undefined; deps.remove = remove; }
   const app = two.app(two.dir(two.ids()[1]!));
-  const real = fs.unlinkSync;
-  t.mock.method(fs, 'unlinkSync', (file: Parameters<typeof real>[0]) => {
-    if (String(file).endsWith(FOLLOW_FILE)) throw Object.assign(new Error('EBUSY: resource busy or locked, unlink'), { code: 'EBUSY' });
-    return real(file);
-  });
-  syncBuiltinESMExports();
-  try { assert.throws(() => claimByHand(app), /using this company's folder right now/); } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
-  assert.equal(existsSync(path.join(app.dataDir, FOLLOW_FILE)), true);
+  for (const call of ['readFileSync', 'unlinkSync'] as const) {
+    const real = fs[call] as (...args: unknown[]) => unknown;
+    t.mock.method(fs, call, ((...args: unknown[]) => {
+      if (String(args[0]).endsWith(FOLLOW_FILE)) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+      return real(...args);
+    }) as never);
+    syncBuiltinESMExports();
+    try { assert.throws(() => claimByHand(app), /using this company's folder right now/, call); } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+    assert.equal(existsSync(path.join(app.dataDir, FOLLOW_FILE)), true);
+  }
   claimByHand(app); // free again
   assert.equal(existsSync(path.join(app.dataDir, FOLLOW_FILE)), false);
 });

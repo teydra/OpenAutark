@@ -241,7 +241,8 @@ export function addingHere(app: App): boolean {
  */
 export function useByHand(app: App): string | undefined {
   const refusal = () => (existsSync(path.join(app.dataDir, REMOVED_FILE)) ? WAS_REMOVED : undefined);
-  const mark = followMarkAt(app.dataDir);
+  const mark = readMark(app.dataDir);
+  if (mark === 'held') return refusal() ?? MARK_STAYS; // an add may still run for it
   if (!mark || !app.companies) return refusal();
   const lock = lockOf(app.companies.dir, mark.key);
   if (!takeLock(lock)) return BEING_ADDED;
@@ -258,8 +259,16 @@ export function claimByHand(app: App): void {
 }
 
 function followMarkAt(dir: string): { key: string; from: string } | undefined {
+  const mark = readMark(dir);
+  return mark === 'held' ? undefined : mark;
+}
+
+/** The mark in `dir`; 'held': there is one, and it cannot be read now (another program has the file). */
+function readMark(dir: string): { key: string; from: string } | 'held' | undefined {
+  let text: string;
+  try { text = readFileSync(path.join(dir, FOLLOW_FILE), 'utf8'); } catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT' ? undefined : 'held'; }
   try {
-    const mark = JSON.parse(readFileSync(path.join(dir, FOLLOW_FILE), 'utf8')) as { key?: unknown; from?: unknown } | null;
+    const mark = JSON.parse(text) as { key?: unknown; from?: unknown } | null;
     return typeof mark?.key === 'string' && typeof mark.from === 'string' ? { key: mark.key, from: mark.from } : undefined;
   } catch { return undefined; }
 }
