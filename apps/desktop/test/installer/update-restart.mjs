@@ -300,8 +300,9 @@ try {
     rpc = await connect(info.port, info.token);
     let done;
     for (let tries = 0; tries < 120 && done?.status !== 'done'; tries += 1) { done = await rpc.call('tasks.get', { id: work.id }); if (done.status !== 'done') await pause(1000); }
-    assert.equal(done.status, 'done', 'the turn the restart cut off went on to its end');
     const said = (await rpc.call('messages.list', { conversationId: chat.id })).filter(message => message.authorId === manager.id).map(message => message.body);
+    if (done.status !== 'done') console.log(JSON.stringify({ task: done.status, said, runs: (await rpc.call('agents.runs', { id: manager.id })).map(({ id, status, trigger, error }) => ({ id, status, trigger, error })) }, null, 1));
+    assert.equal(done.status, 'done', 'the turn the restart cut off went on to its end');
     assert.ok(said.some(body => /not started again/.test(body)), 'the command it was in was not repeated blindly');
     const { version, notice } = await rpc.call('system.info');
     assert.equal(version, '0.0.4');
