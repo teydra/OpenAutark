@@ -19,8 +19,10 @@ const HEAVY_WITH: Readonly<Record<string, ReadonlySet<string>>> = {
   go: new Set(['build', 'test', 'vet', 'install', 'run']), swift: new Set(['build', 'test', 'run']),
   docker: new Set(['build', 'buildx']),
 };
-/** A server is no build: it stays, and nothing should wait for its end. */
-const SERVERS = new Set(['dev', 'start', 'serve', 'watch', 'preview', '--watch']);
+/** A server is no build: it stays, and nothing should wait for its end. So is a watcher (`--watch`). */
+const SERVERS = new Set(['dev', 'start', 'serve', 'watch', 'preview']);
+/** Where -w means --watch. Elsewhere it is something else: npm's workspace, jest's workers, gradle's warnings. */
+const WATCH_W = new Set(['tsc', 'vitest', 'mocha', 'webpack', 'rollup']);
 /** Only asks: a version, the help. */
 const ASKS = new Set(['--version', '-v', '-version', '--help', '-h', 'help', 'version']);
 /** Words before the program itself. */
@@ -43,12 +45,12 @@ function heavyStatement(given: string[], windows: boolean, depth: number): boole
   let at = 0;
   while (at < given.length && (PREFIXES.has(given[at].toLowerCase()) || /^\w+=/.test(given[at]))) at++;
   const [first, ...rest] = given.slice(at);
-  if (!first) return false;
+  if (!first || rest.some((word) => word.toLowerCase() === '--watch')) return false; // wherever it stands: npm run test -w app -- --watch
   if (SCRIPT.test(first)) return true;
   const program = (first.split(/[\\/]/).pop() ?? '').replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
   const words = rest.map((word) => word.toLowerCase());
   if (words.length > 0 && words.length <= 2 && ASKS.has(words[0])) return false;
-  if (HEAVY.has(program)) return !words.some((word) => SERVERS.has(word) || word === '-w'); // npm's -w names a workspace
+  if (HEAVY.has(program)) return !words.some((word) => SERVERS.has(word)) && !(WATCH_W.has(program) && rest.includes('-w'));
   const near = HEAVY_WITH[program];
   if (near) return words.slice(0, 5).some((word) => near.has(word)) && !words.slice(0, 5).some((word) => SERVERS.has(word));
   if (program === 'node') return (words.includes('--test') && !fewTests(words)) || rest.some((word) => NODE_TOOL.test(word) || SCRIPT.test(word));

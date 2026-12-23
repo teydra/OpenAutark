@@ -25,8 +25,9 @@ import { waitPieces } from '../../../shared/text/wait-words.ts';
 
 /** `part`: the part that started it and reads its end; `comesBack`: whether that part still works; `byItself`: it stopped the command.
  *  `reading`: how many calls of whoever started it wait for its end now; `done`: its result once it ends; `begun`: set when it
- *  waits for memory first – has it started? `turn`: when its turn comes; `words`: the lines of a wait on it. */
-type Running = { id: string; agentId: string; words: CommandWords; turn?: Promise<unknown>; taskId?: string; controller: AbortController; stopped?: string; file: string; started: number; reading: { now: number }; done?: Promise<ToolOutput>; begun?: () => boolean; part?: { splitId: string; comesBack: () => boolean; byItself?: boolean } };
+ *  waits for memory first – when it started, undefined while it waits; `started`: when it was given; `turn`: when its turn
+ *  comes; `words`: the lines of a wait on it. */
+type Running = { id: string; agentId: string; words: CommandWords; turn?: Promise<unknown>; taskId?: string; controller: AbortController; stopped?: string; file: string; started: number; reading: { now: number }; done?: Promise<ToolOutput>; begun?: () => number | undefined; part?: { splitId: string; comesBack: () => boolean; byItself?: boolean } };
 /** Background commands running now, by their id (round 18: each can be stopped – by its agent, the person's Stop, a drop). */
 const background = new Map<string, Running>();
 /** Its end brings the agent back: it wakes it, or the part that goes on with it does as it ends. What a finished part left running wakes nobody. */
@@ -60,7 +61,7 @@ export function stopBackgroundOf(taskId: string, why: string): number {
 
 const WAIT_SECONDS = 120;
 /** It waits for memory and has not started (agents/heavy-queue.ts). */
-const queued = (run: Running): boolean => run.begun?.() === false;
+const queued = (run: Running): boolean => run.begun !== undefined && run.begun() === undefined;
 /** The line of a wait on this id: what the command is (shared/text/wait-words.ts); of one this PC does not know, its id.
  *  `move`: it goes to the background, nobody waits: "Moved to the background: tests". */
 export function waitLine(id: string, agentId: string, move = false): string {
@@ -80,7 +81,7 @@ export async function waitBackground(id: string, ctx: ToolContext, seconds = WAI
   let end: ToolOutput | undefined | 'aborted';
   try { end = await within(run.done, seconds * 1000, ctx.signal); } finally { over(); if (mine) run.reading.now--; }
   if (end === 'aborted') return textResult(`Stopped waiting for ${id}; it runs on.`, true);
-  const ran = Math.round((Date.now() - run.started) / 1000);
+  const ran = Math.round((Date.now() - (run.begun?.() ?? run.started)) / 1000); // from its start; while it waits, from when it was given
   if (end) return { ...end, content: [{ type: 'text', text: `${id} ended after ${ran} s.` }, ...end.content] };
   const sofar = (await readFile(run.file, 'utf8').catch(() => '')).split('\n').slice(1).join('\n').trim().slice(-2000);
   return textResult(`${id} ${queued(run) ? `has not started yet: it has waited ${ran} s for memory and starts by itself` : `still runs after ${ran} s; it has not ended`}. ${mine ? 'I need not wait for it: its end comes to me by itself' : 'Its end goes to the one of me who started it'}. Output so far:\n${sofar || '(none yet)'}`);
@@ -133,7 +134,7 @@ export async function toBackground(id: string, ctx: ToolContext, timeoutSeconds?
   return follow(ctx, id, one, 'It runs on', (run, log) => {
     run.controller.signal.addEventListener('abort', one.stop, { once: true });
     run.started = one.started() ?? run.started;
-    run.begun = () => one.started() !== undefined;
+    run.begun = one.started;
     run.turn = one.turn;
     one.move(Math.max(1, Math.min(timeoutSeconds ?? DEFAULT_BACKGROUND_SECONDS, MAX_BACKGROUND_SECONDS)), log);
     run.done = one.done;
@@ -152,13 +153,13 @@ function follow(ctx: ToolContext, id: string, input: { command: string; words: C
   const run: Running = { id, agentId, words: input.words, ...(taskId ? { taskId } : {}), controller: new AbortController(), file, started: Date.now(), reading: input.reading ?? { now: 0 } };
   background.set(id, run);
   const target = taskId ? { taskId } : ctx.conversationId ? { conversationId: ctx.conversationId } : {};
-  const command = input.command.slice(0, 120);
+  const command = input.command.trim().replace(/\s+/g, ' ').slice(0, 120); // one line: the first line of its end says which command and how it ended
   const { splits } = ctx.services;
   const splitId = ctx.split?.splitId;
   if (splitId) {
     try {
       const stop = (why: string) => { run.stopped = why; run.controller.abort(); };
-      if (splits?.commandStarted?.(splitId, { id, command, line: input.words.runs, stop })) run.part = { splitId, comesBack: () => { const part = splits.get(splitId); return part !== undefined && !SPLIT_TERMINAL.includes(part.split.status); } };
+      if (splits?.commandStarted?.(splitId, { id, command, log: file, line: input.words.runs, stop })) run.part = { splitId, comesBack: () => { const part = splits.get(splitId); return part !== undefined && !SPLIT_TERMINAL.includes(part.split.status); } };
     } catch (error) { ctx.services.log?.warn('background command not handed to its part', { splitId, error: String(error) }); }
   }
   let writing = mkdir(dir, { recursive: true }).then(() => writeFile(file, `$ ${command}\n`)).catch(() => {});
@@ -171,7 +172,8 @@ function follow(ctx: ToolContext, id: string, input: { command: string; words: C
     background.delete(id);
     const lines = text.split('\n');
     log(`\n[ended: ${run.stopped ?? lines[0]}]\n`);
-    const tail = [lines[0], ...lines.slice(1).slice(-20)].join('\n').slice(-2000);
+    // How it ended always stays, however long its last lines are.
+    const tail = [lines[0].slice(0, 300), ...(lines.length > 1 ? [lines.slice(1).slice(-20).join('\n').slice(-1700)] : [])].join('\n');
     const read = run.reading.now > 0; // a wait of whoever started it has the end in its result
     try {
       // 'schedule': automatic, as a watch's wake – it counts against the task's brake. A stopped one wakes nobody:

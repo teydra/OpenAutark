@@ -107,6 +107,11 @@ export function heldCommand(id: string, agentId: string): { words: CommandWords;
   const one = held.get(id);
   return one?.agentId === agentId ? { words: one.words, queued: one.started() === undefined } : undefined;
 }
+/** Whether a held command still waits for memory, as its wait would say now: it has not started. */
+export function heldWaits(id: string): boolean {
+  const one = held.get(id);
+  return one !== undefined && one.ended === undefined && one.started() === undefined;
+}
 /** The refusal when another one of this agent – its main turn, another part – started this held command: its end is read there. */
 export function heldElsewhere(id: string, ctx: ToolContext): ToolOutput | undefined {
   const one = held.get(id);
@@ -190,7 +195,7 @@ export async function waitHeld(id: string, ctx: ToolContext, seconds?: number): 
 /** Runs a command and returns its result. With `soft` (shell.exec's waited calls, a list's commands too), a command still
  *  running at its kind's soft wait (command-kinds.ts) is held under an id and the call answers with the question; background
  *  commands pass none. `waits`: told within this call when a heavy one waits for memory first, with the promise of its turn. */
-export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string>; log?: (masked: string) => void; soft?: boolean; why?: string; waits?: (started: () => boolean, turn?: Promise<unknown>) => void }): Promise<ToolOutput> {
+export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string>; log?: (masked: string) => void; soft?: boolean; why?: string; waits?: (started: () => number | undefined, turn?: Promise<unknown>) => void }): Promise<ToolOutput> {
   const env = checkEnv(input.env);
   const [usual, most] = input.log ? [DEFAULT_BACKGROUND_SECONDS, MAX_BACKGROUND_SECONDS] : [DEFAULT_COMMAND_SECONDS, MAX_COMMAND_SECONDS]; // only a background command has a log
   const seconds = Math.max(1, Math.min(input.timeoutSeconds ?? usual, most));
@@ -207,7 +212,7 @@ export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { 
   const run = queue && isHeavyCommand(input.command) ? startInTurn(queue, ctx, !input.log, start, working) : await start();
   if (!run) return textResult(NOT_STARTED, true);
   if (run.started() === undefined) {
-    input.waits?.(() => run.started() !== undefined, run.turn);
+    input.waits?.(run.started, run.turn);
     if (input.soft) call.waiting?.(commandWords(call, input.command).queued);
   }
   // One that waits for memory answers after a build's soft wait too, also when its own limit is shorter.
