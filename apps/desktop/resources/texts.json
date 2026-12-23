@@ -482,8 +482,8 @@
    ]
   },
   "skills/devices/adb.md": {
-   "v": 6,
-   "sha256": "4526cea50bac1ab58f6a74caa60950c94d32d4cdfd1df505ac80268c1e1c7125",
+   "v": 7,
+   "sha256": "2479152771caac22cf1440fb9c3c9fbe07378ae1cc891290d264b8083d1dc336",
    "minApp": "0.3.77",
    "uses": [
     "devices.list",
@@ -498,6 +498,7 @@
     "phone.pair",
     "phone.screenshot",
     "phone.setting",
+    "phone.shortcuts",
     "phone.status",
     "phone.ui_tree",
     "phone.wait"
@@ -564,8 +565,8 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 13,
-   "sha256": "a43f02fc46e9f17ae4fef3c70414a4f0de44e85a7ec2c3311fd87fad13861587",
+   "v": 14,
+   "sha256": "47d8deeee28613ed6886c112be0470adacb72728de70cdfc0aa39b0cf7e51ccd",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",
@@ -578,18 +579,20 @@
     "phone.say",
     "phone.screen_dark",
     "phone.screenshot",
+    "phone.shortcuts",
     "phone.status",
     "phone.ui_tree",
     "tasks.save"
    ]
   },
   "skills/devices/second-screen.md": {
-   "v": 6,
-   "sha256": "fd27671bb034d0364eaf2321bea01471595cd57f4a2433d8a347f034e4861ff4",
+   "v": 7,
+   "sha256": "9b4014bed399518f088bda966b6c641c539a38b4b857d72f740c2beecfcd227b",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",
     "phone.open",
+    "phone.shortcuts",
     "phone.ui_tree"
    ]
   },

@@ -29,14 +29,13 @@ import { isPng, pngSize, shrinkPng } from '../computer/png.ts';
 import { parseDevices, parseDump, parseWmSize, renderDump, screenOf, type PhoneDevice } from './uiautomator.ts';
 import { adbServerRuns, spawnAdb, type AdbExec, type ExecResult } from './adb-exec.ts';
 import { connectPhone, disconnectPhone, discoverPhones, pairPhone, type AdbRun } from './connect.ts';
-import { inputText, keycode, KEYS, sdkCandidates, shQuote } from './adb-args.ts';
+import { inputText, keycode, KEYS, sdkCandidates } from './adb-args.ts';
+import { AdbOpen } from './adb-open.ts';
 import { AdbRelock } from './adb-relock.ts';
 import { parseAdbState, parseFrontApp } from './adb-state.ts';
-import { lockLine } from './wait.ts';
-import { phoneLink } from './link.ts';
 import { maintain, type CheckPhone, type Maintenance } from './maintenance.ts';
 import { SdkTools, type EmulatorArgs } from './sdk-tools.ts';
-import type { PhoneApp, PhoneDriver, PhoneOpened,PhoneOpenTarget, PhonePressed, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneTree, PhoneWireless } from './driver.ts';
+import type { PhoneApp, PhoneDriver, PhoneEntries, PhoneOpened, PhoneOpenTarget, PhonePressed, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneTree, PhoneWireless } from './driver.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 import { realTimers } from '../flow/timers.ts';
 
@@ -69,8 +68,6 @@ export interface AdbDeps {
 }
 
 const DUMP_PATH = '/data/local/tmp/workforce-ui.xml';
-/** Over ADB an app opens by its package; the name under its icon works through the Autark app. */
-const OPEN_BY_NAME_ADB = 'Over ADB I open an app by its package (phone.apps lists them); the name under its icon works on a phone with the Autark app.';
 /** The one folder adb's own user may write and start from; no app on the phone can. */
 const DISPLAY_DIR = '/data/local/tmp';
 const MAX_EDGE = 1600;
@@ -88,6 +85,10 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
   private serials = new Set<string>();
   /** adb was found on this PC at the last look (installed()). */
   private found = false;
+  private readonly opener = new AdbOpen({
+    pick: (serial) => this.pick(serial), admit: (step, device) => this.admit(step, device), run: this.runner,
+    input: (device, args, step) => this.input(device, args, step), state: (device, step) => this.state(device, step),
+  });
   private readonly now: () => number;
   private readonly sdk: SdkTools;
   private readonly timers: Timers;
@@ -265,42 +266,9 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     return { key: 'lock', open: true };
   }
 
-  async open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<PhoneOpened> {
-    const device = await this.pick(serial);
-    if (target.app && !target.url && !target.package) throw new WorkforceError('bad_request', OPEN_BY_NAME_ADB);
-    if (target.url) {
-      const url = phoneLink(target.url);
-      const action = url.startsWith('tel:') ? 'android.intent.action.DIAL' : 'android.intent.action.VIEW'; // never CALL
-      const before = await this.beforeOpen(device, step);
-      await this.input(device, ['am', 'start', '-a', action, '-d', shQuote(url)], step);
-      return this.afterOpen(device, url, before, step);
-    }
-    const pkg = target.package?.trim() ?? '';
-    if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(pkg)) throw new WorkforceError('bad_request', 'Give a URL or an app package name like com.whatsapp.');
-    const before = await this.beforeOpen(device, step);
-    if (before?.front?.pkg === pkg && !before.locked) return { opened: pkg, already: true };
-    this.admit(step, device);
-    const result = await this.run(['-s', device, 'shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1'], { timeoutMs: 20_000, allowFailure: true });
-    if (/No activities found|monkey aborted/i.test(`${text(result.stdout)} ${result.stderr}`)) throw new WorkforceError('not_found', `The app ${pkg} is not installed or has no launcher screen.`);
-    if (result.code !== 0) throw new WorkforceError('unavailable', `The app ${pkg} could not be opened.`);
-    return this.afterOpen(device, pkg, before, step);
-  }
-
-  private async beforeOpen(serial: string, step?: PhoneStepOptions): Promise<PhoneState | undefined> {
-    // Older vendor builds may not expose these dump fields. Preserve their existing launch behavior.
-    const before = await this.state(serial, step).catch(() => undefined);
-    this.admit(step); // a cancelled preflight must not become a launch
-    // On a locked phone an app starts behind the lock screen, as from a notification there.
-    if (before?.biometric && !before.locked) throw new WorkforceError('conflict', `Nothing was opened. ${lockLine(before)}`);
-    return before;
-  }
-
-  private async afterOpen(serial: string, opened: string, before: PhoneState | undefined, step?: PhoneStepOptions): Promise<PhoneOpened> {
-    const after = await this.state(serial, step).catch(() => undefined);
-    if (after?.locked && (before?.locked || !before)) return { opened, behind: true };
-    if (after?.biometric) return { opened, biometric: true };
-    return before ? opened : { opened, stateUnknown: true };
-  }
+  open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<PhoneOpened> { return this.opener.open(serial, target, step); }
+  entries(serial?: string, step?: PhoneStepOptions): Promise<PhoneEntries> { return this.opener.entries(serial, step); }
+  startEntry(...args: Parameters<AdbOpen['startEntry']>): ReturnType<AdbOpen['startEntry']> { return this.opener.startEntry(...args); }
 
   /** ADB has no bubble on the phone: a line or question for the person goes only through the Autark app. */
   async say(): Promise<PhoneSaid> {

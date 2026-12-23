@@ -1,0 +1,99 @@
+// Opening things on a phone over ADB: a link, an app by its package, an entry of the phone's own list – and that list (adb-shortcuts.ts
+// has its commands). AdbPhone carries the three as its own.
+// Owns: the start, and the look at the phone before and after it. Never: runs adb itself, or places a call.
+
+import { WorkforceError } from '../../shared/errors.ts';
+import { shQuote } from './adb-args.ts';
+import type { ExecResult } from './adb-exec.ts';
+import { LIST, listOf, startError, startOf } from './adb-shortcuts.ts';
+import type { AdbRun } from './connect.ts';
+import type { PhoneEntries, PhoneEntry, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneStepOptions } from './driver.ts';
+import { phoneLink } from './link.ts';
+import { lockLine } from './wait.ts';
+
+/** Over ADB an app opens by its package; the name under its icon works through the Autark app. */
+const OPEN_BY_NAME_ADB = 'Over ADB I open an app by its package (phone.apps lists them); the name under its icon works on a phone with the Autark app.';
+
+export interface AdbOpenDeps {
+  pick(serial?: string): Promise<string>;
+  admit(step?: PhoneStepOptions, device?: string): void;
+  run: AdbRun;
+  input(device: string, args: string[], step?: PhoneStepOptions): Promise<ExecResult>;
+  state(device: string, step?: PhoneStepOptions): Promise<PhoneState>;
+}
+
+export class AdbOpen {
+  private readonly deps: AdbOpenDeps;
+  constructor(deps: AdbOpenDeps) { this.deps = deps; }
+
+  async open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<PhoneOpened> {
+    const { deps } = this;
+    const device = await deps.pick(serial);
+    if (target.shortcut) {
+      const before = await this.before(device, step);
+      const started = await this.startEntry(device, target.shortcut, step);
+      if ('refused' in started) throw new WorkforceError('unavailable', started.refused);
+      return this.after(device, target.shortcut.kind === 'place' ? target.shortcut.place : started.package, before, step);
+    }
+    if (target.app && !target.url && !target.package) throw new WorkforceError('bad_request', OPEN_BY_NAME_ADB);
+    if (target.url) {
+      const url = phoneLink(target.url);
+      const action = url.startsWith('tel:') ? 'android.intent.action.DIAL' : 'android.intent.action.VIEW'; // never CALL
+      const before = await this.before(device, step);
+      await deps.input(device, ['am', 'start', '-a', action, '-d', shQuote(url)], step);
+      return this.after(device, url, before, step);
+    }
+    const pkg = target.package?.trim() ?? '';
+    if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(pkg)) throw new WorkforceError('bad_request', 'Give a URL or an app package name like com.whatsapp.');
+    const before = await this.before(device, step);
+    if (before?.front?.pkg === pkg && !before.locked) return { opened: pkg, already: true };
+    deps.admit(step, device);
+    const result = await deps.run(['-s', device, 'shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1'], { timeoutMs: 20_000, allowFailure: true });
+    if (/No activities found|monkey aborted/i.test(`${text(result.stdout)} ${result.stderr}`)) throw new WorkforceError('not_found', `The app ${pkg} is not installed or has no launcher screen.`);
+    if (result.code !== 0) throw new WorkforceError('unavailable', `The app ${pkg} could not be opened.`);
+    return this.after(device, pkg, before, step);
+  }
+
+  /** The phone's list for phone.shortcuts. It only reads. */
+  async entries(serial?: string, step?: PhoneStepOptions): Promise<PhoneEntries> {
+    const device = await this.deps.pick(serial);
+    this.deps.admit(step);
+    const [apps, settings, shortcuts] = await Promise.all([this.list(device, LIST.apps), this.list(device, LIST.settings()), this.list(device, LIST.shortcuts).catch(() => undefined)]);
+    this.deps.admit(step);
+    return listOf(apps, settings, shortcuts);
+  }
+
+  /** Starts one listed entry in front of the person, or on the second screen `display`; `refused`: why Android has it not there.
+   *  `package`: the app that shows it. */
+  async startEntry(serial: string, entry: PhoneEntry, step?: PhoneStepOptions, display?: number): Promise<{ package: string } | { refused: string }> {
+    const device = await this.deps.pick(serial);
+    const start = await startOf(entry, (command) => this.list(device, command), display);
+    if ('refused' in start) return start;
+    const error = startError(text((await this.deps.input(device, [start.command], step)).stdout));
+    if (error === undefined) return { package: start.package };
+    if (display !== undefined) return { refused: `Android did not start it on a second screen (${error}).` };
+    throw new WorkforceError(/does not exist|unable to resolve/i.test(error) ? 'not_found' : 'unavailable', `Android did not open it (${error}).`);
+  }
+
+  private async list(device: string, command: string): Promise<string> {
+    return text((await this.deps.run(['-s', device, 'shell', 'sh'], { timeoutMs: 45_000, maxBytes: 16 * 1024 * 1024, stdin: `{ ${command}\n} </dev/null\nexit\n` })).stdout);
+  }
+
+  private async before(device: string, step?: PhoneStepOptions): Promise<PhoneState | undefined> {
+    // Older vendor builds may not expose these dump fields. Preserve their existing launch behavior.
+    const before = await this.deps.state(device, step).catch(() => undefined);
+    this.deps.admit(step); // a cancelled preflight must not become a launch
+    // On a locked phone an app starts behind the lock screen, as from a notification there.
+    if (before?.biometric && !before.locked) throw new WorkforceError('conflict', `Nothing was opened. ${lockLine(before)}`);
+    return before;
+  }
+
+  private async after(device: string, opened: string, before: PhoneState | undefined, step?: PhoneStepOptions): Promise<PhoneOpened> {
+    const after = await this.deps.state(device, step).catch(() => undefined);
+    if (after?.locked && (before?.locked || !before)) return { opened, behind: true };
+    if (after?.biometric) return { opened, biometric: true };
+    return before ? opened : { opened, stateUnknown: true };
+  }
+}
+
+const text = (bytes: Buffer): string => bytes.toString('utf8');

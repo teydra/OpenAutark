@@ -25,9 +25,10 @@ import { idleStop, type IdleStop } from '../../shared/flow/lazy.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { AdbPhone } from './adb.ts';
 import { keycode } from './adb-args.ts';
-import type { PhoneApp, PhoneDriver, PhoneOpened, PhoneOpenTarget, PhoneSecondScreen, PhoneShot, PhoneState, PhoneStepOptions, PhoneTree } from './driver.ts';
+import type { PhoneApp, PhoneDriver, PhoneEntry, PhoneOpened, PhoneOpenTarget, PhoneSecondScreen, PhoneShot, PhoneState, PhoneStepOptions, PhoneTree } from './driver.ts';
 import type { PhoneAdbLink } from './drivers.ts';
 import { phoneLink } from './link.ts';
+import { openEntry, type EntryOpened } from './second-screen-entry.ts';
 import { helperFile, PhoneDisplay } from './second-screen-helper.ts';
 import { parseDump, renderDump, screenOf } from './uiautomator.ts';
 
@@ -83,7 +84,7 @@ interface Seat {
 
 export interface SecondScreenDeps<P extends Phones> {
   phones: P;
-  adb: Pick<AdbPhone, 'startDisplay'>;
+  adb: Pick<AdbPhone, 'startDisplay' | 'startEntry'>;
   /** The helper's file, outside the app archive: adb reads it. */
   jar: string;
   log: Logger;
@@ -249,8 +250,13 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
     const no = refused.get(adb);
     if (no && now() < no.until) return onMain(no.why);
 
-    let item: { url: string } | { package: string };
-    if (what.url !== undefined) item = { url: phoneLink(what.url) };
+    let item: { url: string } | { package: string } | { entry: PhoneEntry };
+    if (what.shortcut) {
+      const entry = what.shortcut;
+      if (entry.kind === 'place' && entry.place !== 'home') return onMain('Notifications and quick settings belong to the phone\'s own screen.');
+      if ((entry.kind === 'app' || entry.kind === 'shortcut') && KEEP_OUT.includes(entry.package)) return onMain('Autark\'s own app runs on the person\'s screen only.');
+      item = { entry };
+    } else if (what.url !== undefined) item = { url: phoneLink(what.url) };
     else {
       const pkg = what.package?.trim() || (what.app?.trim() ? await packageOf(to, what.app.trim(), step) : undefined);
       if (pkg === undefined && what.app?.trim()) {
@@ -284,10 +290,16 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
     }
     /** Nothing of this open is on the second screen: one that was made for it goes again. */
     const undo = () => { if (fresh && seat.display) end(seat); };
-    let told: { opened?: string; busy?: string; elsewhere?: string; nothing?: string };
+    let told: EntryOpened & { busy?: string };
     try {
-      told = await use(seat, 'act', (display) => display.call('open', item, { signal: step.signal }));
+      told = await use(seat, 'act', (display) => ('entry' in item
+        ? openEntry(item.entry, { display, start: (...args) => deps.adb.startEntry(...args), adb: seat.adb, state: () => phones.state(to, step, true), timers, step })
+        : display.call('open', item, { signal: step.signal })));
     } catch (error) { undo(); throw error; }
+    if (told.refused) {
+      undo();
+      return onMain(told.refused);
+    }
     if (told.busy) {
       undo();
       throw new WorkforceError('conflict', `${told.busy} is open in front of the person right now and has only one window, so it stays with them. I wait until they are done with it, or open it on their screen with screen "main" when they agree.`);
@@ -302,7 +314,7 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
       throw new WorkforceError('unavailable', `${told.nothing ?? 'The app'} opened no window on the second screen. phone.open with screen "main" opens it in front of the person.`);
     }
     seat.main = false;
-    return { opened: told.opened, screen: 'second' };
+    return { opened: told.opened, ...(told.front ? { front: told.front } : {}), screen: 'second' };
   }
 
   /** Whole pixels inside the second screen. */

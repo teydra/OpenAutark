@@ -6,6 +6,9 @@ import { WorkforceError } from '../../shared/errors.ts';
 
 export const NEEDS_BUBBLE_APP = 'Seeing and tapping Autark’s bubble needs a newer Autark app on this phone (it updates itself).';
 export const NEEDS_RECORD_APP = 'Input recordings need a newer Autark app on this phone (it updates itself).';
+export const NEEDS_SHORTCUTS_APP = 'Listing what this phone can open needs a newer Autark app on it (it updates itself).';
+/** The first version whose phone app and tools know phone.shortcuts and what it lists. */
+export const SHORTCUTS_SINCE = '0.3.76-beta.8';
 /** The first version whose phone app and tools know the key show. */
 export const SHOW_SINCE = '0.3.76-beta.8';
 const NO_SHOW = 'The Autark app on this phone does not know show yet; it needs an app newer than 0.3.76-beta.7. So I press lock, then wakeup: the cover goes, and the person unlocks the phone themselves.';

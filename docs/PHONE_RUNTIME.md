@@ -149,6 +149,23 @@ phone goes the same way as one on a PC, over the app's link to it, with three di
 adb's server and one `adb shell` for each second screen are programs of the app like any other: they count among Android's 32 ("It
 keeps going"), and they end with the runtime. Without Full access, or on Android 13 and older, it stays the person's screen.
 
+**What the phone can open.** `phone.shortcuts` finds what one step opens on this very phone – its apps, its settings pages (also those
+about one app), its apps' own long-press shortcuts, the home screen, notifications and quick settings – and `phone.open` takes the id it
+gives as `shortcut`. It is the same on a phone a PC reaches (`runtime/phone/shortcuts.ts`):
+
+- **Two readers, one list.** The Autark app answers what it can start itself, with the names people see (step `shortcuts`,
+  `shared/api/methods-phone.ts`); over ADB the runtime reads the same with Android's own commands (`adb-shortcuts.ts`). What only ADB lists
+  opens only over ADB. The settings pages asked for are those in `settings-pages.ts`; a phone lists the ones it has. The list is
+  kept for two minutes and read again when something is missing in it.
+- **Only what is listed opens.** An id is looked up in the phone's list; an intent, a component or an extra from the model never reaches
+  Android. Over ADB too an entry is only what any app could start: exported, and without a permission of its own.
+- **Nobody is called.** A shortcut that calls somebody at once is left out, by its action and its words, as a `tel:` link only fills the
+  dialer. One that does something else at once, such as a recording, says `acts`.
+- **The person's yes is the app's.** An entry asks for the app it opens, as `phone.open` with a package does; a settings page asks for the
+  settings.
+- **On the second screen** `am start --display` starts it, and the helper then says what shows there. The home screen is the version the
+  phone's own launcher has for second screens (SECONDARY_HOME). What cannot be there opens in front of the person, and `why` says why.
+
 ## A company that lives only on the phone
 
 **What the person sees.** A phone without a company offers a third way in beside "Enter ID" and "Scan QR code": **Start without a PC**.
