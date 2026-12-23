@@ -1,5 +1,7 @@
 // Owns: when the "Hey Autark" listener may open its microphone again after it lost it (TodoButton.followWake, main thread).
-// Each loss in a row waits longer (again), so its green dot does not go on and off (review of PR 837, finding 5). Anything
+// Each loss in a row waits longer (again), so its green dot does not go on and off (review of PR 837, finding 5). A listener whose
+// microphone gives only silence stays open through that pause and is opened anew after it, so sound that comes back is heard (run
+// 51199462408: closed for its silence, it was deaf for minutes in a room where someone spoke). Anything
 // the person does to bring it back – the switch off and on, a new screen-on, Autark coming to the front (where Android 14+ gives
 // the service its microphone type back, MainActivity) – starts anew, so the listener tries at once (second review of PR 837,
 // finding B: up to 5 minutes of words that did nothing), and so does the end of the call or recording it lost it to (free).
@@ -37,7 +39,7 @@ final class WakePace {
         return pause;
     }
 
-    /** The words were heard: the microphone works, the next loss is a first one again. */
+    /** It gives sound, or the words were heard: the microphone works, the next loss is a first one again. */
     void heard() { losses = 0; }
 
     /** Each look: whether the locked phone's processor stays on until the next one. `reached`: the PC is there. The time counts from the

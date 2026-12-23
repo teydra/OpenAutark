@@ -73,6 +73,7 @@ public final class WakeLookTest {
         switchedOff();
         sleepsDeep();
         due();
+        silent();
         always();
         System.out.println("WakeLookTest: " + assertions + " assertions passed");
     }
@@ -232,6 +233,41 @@ public final class WakeLookTest {
         for (int i = 0; i < 9; i++) { past.byTime(); past.next(0, true, false, Long.MAX_VALUE); }
         past.byTime();
         check(past.next(100, true, false, 99) == 1, "what was due a moment ago is looked at now, not never"); // -1 would be NONE
+    }
+
+    /** The microphone is switched off in the quick settings, on a phone that lies there dark: the listener stays open, says when it is
+     *  mute and when sound is back (WakeEar's turned), and is opened anew when the pace says so. */
+    private static void silent() {
+        WakeLook look = new WakeLook();
+        WakePace pace = new WakePace();
+        long now = 0, at = 0, opened = 0, longest = 0, last = 0;
+        int opens = 1, looks = 0;
+        boolean told = false;
+        while (now < 2 * 60 * 60_000L) {
+            long mutes = told ? Long.MAX_VALUE : opened + 30_000;
+            now = Math.min(at, mutes);
+            if (now == mutes) told = true; else look.byTime();
+            looks++;
+            boolean deaf = told;
+            if (deaf && pace.may(now, true, true, false)) { // followWake: closed, and opened in the same look
+                look.stir();
+                pace.lost(now);
+                opens++;
+                longest = Math.max(longest, now - last);
+                opened = last = now;
+                told = false;
+            }
+            pace.awake(now, true);
+            check(!look.rare(), "each look has its reason, none is the rare one");
+            at = now + look.next(now, true, !told, pace.due(now)); // just opened: something goes on
+        }
+        check(longest == 300_000 && now - last <= 300_000, "a silent microphone is opened anew on time, at the latest after 5 minutes: " + longest);
+        check(opens <= 30, "and not all the time: " + opens);
+        check(looks <= 2 * 12 * 25, "between that the phone is left alone: " + looks);
+        look.next(now, true, false, pace.due(now)); // the sound is back, the listener says so
+        pace.heard();
+        pace.free();
+        check(pace.lost(now) == WakePace.AGAIN_MS, "the next loss is a first one");
     }
 
     /** Whatever comes in whatever order: with the switch on a next look stands (checked in look()), and it ends up listening. */

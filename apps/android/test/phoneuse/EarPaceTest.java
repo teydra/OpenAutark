@@ -138,7 +138,7 @@ public final class EarPaceTest {
         }
     }
 
-    /** A dead one is still found and given up as soon as before (LiveMicTest.deafListener has the silent one). */
+    /** A dead one is still found and given up as soon as before (LiveMicTest.silenceEnds has the silent one). */
     private static void gone() {
         Room ear = new Room(120_000, true, LISTENER);
         ear.dead = true;
