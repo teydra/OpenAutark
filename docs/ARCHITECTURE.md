@@ -2804,7 +2804,9 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   (`ui/blocks/ui/live-words.ts`: the recorder's own stream – `microphone.ts` option `stream` – feeds a second Dictation
   whose pieces of 1.5–3.5 s go to `voice.transcribe` `live`, about 1–4 s behind). The `record` widget shows the same
   line, and its teleprompter follows the speaker when it carries a script (`prompter.ts` `followScript`, `prompterPace`;
-  the heard word coloured through the CSS Custom Highlight API, so nothing moves).
+  the heard word coloured through the CSS Custom Highlight API, so nothing moves). A take, audio or video, takes in what can
+  be heard, a call running on the same device too: it opens its microphone without the echo canceller, on Android without
+  any processing (`microphone.ts` `recordingPlain`; an iPhone's page has one microphone, which stays as the call has it).
 * **One voice mode** (`shared/voice/conversation.ts` `VoiceSessions`, page side `ui/chat/composer/voice.ts`,
   `pwa-conversation.ts`): utterance → `voice.transcribe` → `messages.send` (marked spoken) → the reply is read aloud →
   listen. Up to three chats at once over one microphone: the chat started or focused last listens; replies are read

@@ -23,7 +23,8 @@
 
 import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { openMicrophone } from '../../lib/microphone.ts';
+import { microphoneConstraints } from '../../../shared/voice/capture.ts';
+import { openMicrophone, recordingPlain } from '../../lib/microphone.ts';
 import { bridge, platform } from '../../lib/platform.ts';
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { dropTake as dropStored, loadTake, saveTake } from '../../pwa/idb.ts';
@@ -81,9 +82,10 @@ export async function armMedia(kinds: CaptureMode[]): Promise<void> {
   try { await bridge?.armMedia?.(kinds); } catch { /* not on this host */ }
 }
 
-export async function openStream(mode: RecordMode, camera: string, device: string | undefined): Promise<MediaStream> {
+/** The stream a take records. `plain`: how the microphone opens – as a recording's, unless the caller wants the voice alone. */
+export async function openStream(mode: RecordMode, camera: string, device: string | undefined, plain = recordingPlain()): Promise<MediaStream> {
   if (mode === 'audio') { // the app's one microphone (it arms the gate itself); a missing chosen device falls back to the default
-    const audio = (value: MediaStreamConstraints) => openMicrophone(undefined, { constraints: typeof value.audio === 'object' ? value.audio : undefined }).then((mic) => mic.stream);
+    const audio = (value: MediaStreamConstraints) => openMicrophone(undefined, { plain, constraints: typeof value.audio === 'object' ? value.audio : undefined }).then((mic) => mic.stream);
     return openMediaStream(audio, { audio: deviceConstraint(device) });
   }
   await armMedia(['audio', 'video']);
@@ -93,7 +95,7 @@ export async function openStream(mode: RecordMode, camera: string, device: strin
     const facingMode = camera === 'back' ? 'environment' : camera === 'front' ? 'user' : undefined;
     const pick = device ? deviceConstraint(device) : facingMode ? { facingMode } : {};
     const mic = rememberedDevice('audio');
-    return open({ audio: mic ? deviceConstraint(mic) : true, video: { ...pick, width: { ideal: 1280 }, height: { ideal: 720 } } });
+    return open({ audio: microphoneConstraints(plain, deviceConstraint(mic)), video: { ...pick, width: { ideal: 1280 }, height: { ideal: 720 } } });
   }
   // Not the preload's capture.screen(): a PNG screenshot (shared/api/desktop.ts) cannot feed a recorder.
   return navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
