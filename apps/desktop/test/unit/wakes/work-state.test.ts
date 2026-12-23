@@ -1,7 +1,8 @@
 // 23.12.2026 (12.1.3) the work state (runtime/wakes/work-state.ts), on a real database with the real dispatcher, clock and stop steps:
 // - open: a running turn, a due wake, a queued part, a background command; not a held wake, a paused agent, one whose work
 //   runs on another PC, or a device on which agents may not work (its due time stays);
-// - a device that was removed from the company: nothing open and nothing due, until it is let in again (12.1.6);
+// - a device that was removed from the company: nothing open and nothing due, until it is let in again (12.1.6); so it is when
+//   the removal comes while the company ends itself to rest, and then nothing starts it again;
 // - work that waits for a usage limit is due when the limit ends;
 // - a stop that cuts a turn leaves open: true, and so does a kill; the next start writes what the database says;
 // - new work is written at once, the rest once a moment later, nothing when nothing changed; a failed write is tried again.
@@ -9,8 +10,10 @@
 
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { companyLaunchMode } from '../../../src/main/launcher-companies.ts';
+import { RunStateMarks, beginLaunch, readNeed, readRunState } from '../../../src/main/launcher.ts';
 import { bindWorkStop, WorkStop } from '../../../src/runtime/agents/work-stop.ts';
 import { stopSteps } from '../../../src/runtime/compose/lifecycle.ts';
 import type { Core } from '../../../src/runtime/compose/services.ts';
@@ -175,6 +178,31 @@ test('this device was removed from the company: nothing open and nothing due, so
   assert.deepEqual(word(back), { open: true, next: w.now() + 5 * MIN });
   assert.equal('removed' in back, false);
 });
+
+for (const taken of [false, true]) {
+  test(`at rest, "Keep agents running" on: ${taken ? 'removed from the company while it went there, nothing starts it again' : 'its due time starts it'}`, async () => {
+    const w = world(), dir = path.dirname(w.work.file), due = w.now() + 5 * 60 * MIN;
+    writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ preferences: { openAtLogin: true } }));
+    new DevicesRepo(w.db).upsert(pc('dev_here', { self: true, publicKey: 'key_here' }));
+    w.wakes.wake({ agentId: 'ag_a', reason: 'task', dueAt: due });
+    await w.boot(false);
+    if (taken) setRemovedHere(w.db, { key: 'key_here', at: 1, by: 'key_other' }, w.now()); // after the last look: nothing has told the file yet
+    new RunStateMarks(dir, undefined, () => w.now()).quit('rest');
+    const steps = stopSteps({ services: w.services, dispatcher: w.dispatcher, workState: w.work } as unknown as Core, new Proxy({}, { get: () => undefined }) as unknown as Network);
+    await steps[0]!.run(); // the work state
+    const { at: _at, ...said } = await w.read();
+    assert.deepEqual(said, taken ? { v: 1, open: false, next: null, removed: true } : { v: 1, open: false, next: due });
+    assert.equal(readRunState(dir)?.by, 'rest');
+
+    const mode = companyLaunchMode(path.join(dir, 'companies'), dir), before = w.now() - 60 * MIN, now = due + MIN;
+    assert.equal(mode, taken ? 'wake' : 'login');
+    assert.equal(readNeed(dir, now, before)?.at, taken ? undefined : due, 'what the wake helper goes by');
+    for (const [session, bootAt] of [['the same session', before], ['after a restart of the PC', now - MIN]] as const) {
+      assert.equal(beginLaunch({ dataDir: dir, source: 'task', mode, now, bootAt, pid: 1 }).start, !taken, session);
+    }
+    assert.equal(beginLaunch({ dataDir: dir, source: 'person', mode, now, bootAt: before, pid: 1 }).start, true, 'by hand it opens');
+  });
+}
 
 test("the person's emergency stop: what waits is not open until Resume", async () => {
   const w = world();

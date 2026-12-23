@@ -14,6 +14,7 @@ import { missed } from '../../../src/runtime/devices/back-wake.ts';
 import { foldersOf } from '../../../src/runtime/devices/folders/service.ts';
 import { b64url, fingerprintOf, generateEd25519, rawPublic } from '../../../src/runtime/devices/keys.ts';
 import { receivePiece } from '../../../src/runtime/devices/receive-file.ts';
+import { clearRemovedHere, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { HAS_NS } from '../../../src/runtime/devices/sync/pull.ts';
 import { SERVICE_ACCOUNT_IDS } from '../../../src/runtime/feedback/receive.ts';
@@ -188,6 +189,15 @@ test('linking: a request in or out, a code being entered, and an open invitation
   assert.deepEqual(c.busy(), []);
   c.from.open.push({ status: 'open' });
   assert.deepEqual(c.busy(), ['linking']);
+});
+
+test('a PC that was taken out of the company does not rest: it has no wake helper any more; let in again, it may', (t) => {
+  const c = stillCompany(t);
+  assert.deepEqual(c.busy(), []);
+  setRemovedHere(c.f.db, { key: c.repo.self()!.publicKey!, at: 1, by: 'key_other' }, c.now());
+  assert.deepEqual(c.busy(), ['no-helper']);
+  clearRemovedHere(c.f.db);
+  assert.deepEqual(c.busy(), []);
 });
 
 test('programs: a kept engine server and a short look hold nothing, a turn and everything unnamed do', () => {
