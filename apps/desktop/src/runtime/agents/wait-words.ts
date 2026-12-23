@@ -9,10 +9,11 @@ import type { WaitNote } from './dispatch-memory.ts';
  * (calls/live/digest.ts) and the long-wait line below read them here (11.12.2026: three copies, one table). `line` is the
  * status text, `why` the reason as a sentence.
  */
-export const QUEUE_WORDS: Record<'memory' | 'busy' | 'budget', { line: string; why: string }> = {
+export const QUEUE_WORDS: Record<'memory' | 'busy' | 'budget' | 'programs', { line: string; why: string }> = {
   memory: { line: 'Waiting for available memory', why: 'this PC is short of free memory' },
   busy: { line: 'Waiting – Autark is busy', why: 'Autark is busy with many turns on the PC where it works' },
   budget: { line: 'Waiting – Autark uses all the memory it may', why: 'Autark already uses all the memory it may on the PC where it works' },
+  programs: { line: 'Waiting for its turn on this phone', why: 'Android allows only a few programs at once on this phone' },
 };
 
 /**
@@ -24,6 +25,7 @@ export const QUEUE_WORDS: Record<'memory' | 'busy' | 'budget', { line: string; w
 export function longWaitLine(note: WaitNote): string {
   const minutes = Math.max(1, Math.round((note.waitedMs ?? 0) / 60_000));
   if (note.short === 'busy') return `Waiting ${minutes} min – ${QUEUE_WORDS.busy.why}. It starts by itself.`;
+  if (note.short === 'programs') return `Waiting ${minutes} min – ${QUEUE_WORDS.programs.why}. It starts by itself.`;
   if (note.short === 'budget') {
     const numbers = note.usedMiB !== undefined && note.budgetMiB !== undefined ? ` (${(note.usedMiB / 1024).toFixed(1)} of ${(note.budgetMiB / 1024).toFixed(1)} GB)` : '';
     return `Waiting ${minutes} min – ${QUEUE_WORDS.budget.why}${numbers}. It starts by itself.`;

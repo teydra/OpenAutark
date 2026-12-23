@@ -19,6 +19,9 @@
 // agent line of the chat is read – the agent's opening line first. When the speaker changes, its name goes in front
 // (one reading voice for every agent). A chat whose call row shows another holder (another device took it over) ends
 // quietly, without calls.end; one the PC ended itself (the row, or resync after a reconnect) ends the chat with CALL_LOST.
+// 7.1.6: so does one whose PC died while this page is on another PC of the company: that PC takes the call out of calls.live
+// once it finds the first one gone (runtime/calls/ring.ts goesOn), often only after the reconnect and its one question. This
+// device leaves such a call there (calls.end): a line said on that PC made it a guest of the call, and its next call would be that one.
 // add() puts a pin from the browser in as a line of the call. Shapes, helpers: conversation-parts.ts.
 // Owner 19.11.2026: several devices of the person can be in one call (calls.start `joined`: this one is in beside the
 // holder; it ends quietly when the call ends). Every device's microphone feeds the call, and a reply is read only on the
@@ -35,6 +38,7 @@
 
 import { HUMAN_ID } from '../ids.ts';
 import { callRecord } from '../model/call.ts';
+import { DROP_GRACE_MS } from '../model/call-share.ts';
 import type { Attachment, Message } from '../model/chat.ts';
 import { runsFor } from '../model/runs.ts';
 import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, ownEcho, languageHint, lineMeta, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, speakable } from './conversation-parts.ts';
@@ -53,11 +57,14 @@ export class VoiceSessions {
   private transcribing = false;
   private held: { chat: Chat; fileId: string }[] = []; // takes said while the one before is heard or a reply is read, in order, each for the chat that listened when it was said
   private hint: string | undefined;
+  private live = new Set<string>(); // the calls in the PC's newest list
+  private cancelMissing: (() => void) | undefined;
 
   constructor(deps: VoiceSessionsDeps) {
     this.deps = deps;
     deps.rpc.on('message.created', (message) => this.observe(message));
     deps.rpc.on('message.updated', (message) => this.observe(message));
+    deps.rpc.on('calls.live', ({ calls }) => this.listed(calls));
   }
 
   get active(): boolean { return this.chats.length > 0; }
@@ -122,8 +129,28 @@ export class VoiceSessions {
 
   /** The connection to the PC is back: a chat whose call ended while it was away ends here and says why. */
   async resync(): Promise<void> {
-    const quiet = (chat: Chat) => noLineOut(chat) && !(this.transcribing && chat === this.chats[0]);
-    for (const chat of await lostCalls(this.deps.rpc, () => this.chats, quiet)) { chat.callId = undefined; this.end(chat, CALL_LOST); }
+    const quiet = (chat: Chat) => noLineOut(chat) && !(this.transcribing && chat === this.chats[0]) && !this.held.some((take) => take.chat === chat);
+    for (const chat of await lostCalls(this.deps.rpc, () => this.chats, quiet, (calls) => this.listed(calls))) this.end(chat, CALL_LOST);
+  }
+
+  /** The PC's list of running calls: a call that was in it and stays out for DROP_GRACE_MS is asked for and ends (two PCs may lose each other for a moment). */
+  private listed(calls: readonly { callId: string }[]): void {
+    const before = this.live;
+    this.live = new Set(calls.map((call) => call.callId));
+    for (const chat of this.chats) if (chat.callId && (before.has(chat.callId) || this.live.has(chat.callId))) chat.listed = true;
+    this.watchMissing();
+  }
+
+  private watchMissing(): void {
+    if (!this.chats.some((chat) => chat.listed && chat.callId && !this.live.has(chat.callId))) {
+      this.cancelMissing?.();
+      this.cancelMissing = undefined;
+      return;
+    }
+    this.cancelMissing ??= this.deps.after(DROP_GRACE_MS, () => {
+      this.cancelMissing = undefined;
+      void this.resync().then(() => this.watchMissing()); // a line was on its way, or no answer came: once more
+    });
   }
 
   /** Ends every chat (the page hid, the microphone failed, a dictation takes the microphone). */
@@ -133,11 +160,12 @@ export class VoiceSessions {
     this.publish(error);
   }
 
-  /** One utterance the page cut and uploaded: transcribed, then sent in the listening chat; one said while the last is heard or a reply is read is the next line. */
-  async utterance(micId: string, fileId: string): Promise<void> {
-    if (micId !== this.micId || !this.chats[0]) return;
-    if (this.transcribing || this.reading) { this.held.push({ chat: this.chats[0], fileId }); return; } // KI-Runde 17.11.: words said while the last line is heard or a reply is read are kept
-    await this.hear(micId, this.chats[0], fileId);
+  /** One utterance the page cut and uploaded: transcribed, then sent in the chat that listened when it was cut (`session`, else the one that listens now); one said while the last is heard or a reply is read is the next line. */
+  async utterance(micId: string, fileId: string, session = this.chats[0]?.id): Promise<void> {
+    const chat = this.chats.find((one) => one.id === session);
+    if (micId !== this.micId || !chat) return;
+    if (this.transcribing || this.reading) { this.held.push({ chat, fileId }); return; } // KI-Runde 17.11.: words said while the last line is heard or a reply is read are kept
+    await this.hear(micId, chat, fileId);
     await this.drainHeld(micId);
   }
 
@@ -187,7 +215,7 @@ export class VoiceSessions {
       chat.sentSeq = Math.max(chat.sentSeq ?? 0, message.seq);
       this.awaitReply(chat);
     } catch {
-      this.hint = REPEAT_HINT; // not even sent: say it again
+      if (this.chats.includes(chat)) this.hint = REPEAT_HINT; // not even sent: say it again
     } finally {
       chat.out = (chat.out ?? 1) - 1;
     }
@@ -402,6 +430,7 @@ export class VoiceSessions {
       this.transcribing = false;
       this.hint = undefined;
     } else if (!this.reading) this.readNext();
+    this.watchMissing(); // nothing waits for a chat that is gone
     if (publish) this.publish(error);
   }
 

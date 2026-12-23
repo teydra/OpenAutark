@@ -46,18 +46,21 @@ interface Work {
   tellTimer?: unknown;
 }
 
-/** The target as the voice may say it: a command's first two words, a path's file name, a URL's host. */
+/** The target as the voice may say it: a command's first two words, a path's file name, a URL's host. A command without a verb is
+ *  a line of its own ("Started a wait for the checks") and stays whole. */
 export function shortTarget(step: StepLabel): string {
   const target = step.target.replace(/^"|"$/g, '');
-  if (step.kind === 'command') return `"${target.split(/\s+/).slice(0, 2).join(' ')}"`;
+  if (step.kind === 'command' && step.verb) return `"${target.split(/\s+/).slice(0, 2).join(' ')}"`;
   if (step.kind === 'read' || step.kind === 'edit' || step.kind === 'list') return target.split(/[\\/]/).filter(Boolean).at(-1) ?? target;
   if (step.kind === 'web' || step.kind === 'browser') return target.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split(/[/?#]/)[0] || target;
   return target;
 }
 
-/** One tool call as a step label from its arguments only (no summary, no title: those may be the model's words). */
+/** One tool call as a step label from its arguments only (no summary, no title, no `why`: those may be the model's words). */
 export function digestStep(item: Pick<RunItem, 'name' | 'data'>): StepLabel {
-  const step = stepLabel(item.name, parsedArgs(item.data.args), { own: item.data.own === true });
+  const given = parsedArgs(item.data.args);
+  const args = given && typeof given === 'object' && !Array.isArray(given) ? { ...given, why: undefined, description: undefined } : given;
+  const step = stepLabel(item.name, args, { own: item.data.own === true });
   return step.kind === 'agent' ? { ...step, target: 'a part of its work' } : step;
 }
 

@@ -354,7 +354,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     onTab: (id, contents) => sideDriver.tab(id, contents), guard: sideDriver.guardHooks(), // B-055 F1; 25.11.2026: Secure mode's guard (workspace-guard.ts)
     keep: id => caster.watched(id), // B-076: a page watched from another PC or a phone stays loaded
     pick: (id, on) => void sideDriver.pick(id, on), // B-081: the Pin button – the tab's element picker (side-driver/pick-script.ts)
-    tabsFile: path.join(paths.data, 'side-tabs.json'),
+    tabsFile: path.join(paths.data, 'side-tabs.json'), sitePreload: paths.sitePreload,
     oldTabsFile: path.join(paths.data, 'workspace-tabs.json'),
     historyFile: path.join(paths.data, 'browser-history.json'),
     zoomFile: path.join(paths.data, 'workspace-zoom.json'),

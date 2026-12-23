@@ -1,8 +1,8 @@
 // The turn executor: one agent turn from wake to integrated result.
 //   plan → route (without images when no model can read them; a model the person asked for when the engine cannot start –
 //   model-ask.ts) → build (session, prompt, input) → bindTurn → the attempt loop → finish (turn-finish.ts) → keep the window.
-// The attempt loop: retryWhy is the one list of reasons to try again – a session that cannot continue (renewed once, before any
-// tool), a declined model (one other model), a model gone for the account, a usage limit, an unavailable account. Each retry's
+// The attempt loop: retryWhy (turn-retry.ts) is the one list of reasons to try again – a session that cannot continue (renewed once, before any
+// tool), a declined model (one other model), a model gone for the account, a usage limit, an unavailable account, a program Android ended (once). Each retry's
 // input carries one restart line (restart-note.ts); every failed account or model stays out of the next route (B-083); the
 // account learns what each attempt said about it (accounts/failure.ts); mergeAttempts keeps every attempt's tools, tokens and price.
 // A turn that cannot start ends as a failed run (failBeforeEngine); an account outage is no failure – the run is cut, nothing
@@ -18,7 +18,7 @@ import { toErrorData, type WorkforceErrorData } from '../../shared/errors.ts';
 import type { StatusLine } from '../../shared/model/chat.ts';
 import { buildTurn, planTurn, routeRequest, visionUnavailable, withoutImages } from './turn-prepare.ts';
 import { renewSession } from './session-choice.ts';
-import { canFailover, liveRoute, runAttempt, sendsTemperature } from './turn-attempt.ts';
+import { liveRoute, runAttempt, sendsTemperature } from './turn-attempt.ts';
 import { effectsKnown } from '../context/recent-actions.ts';
 import { accountOutage, errorOutcome, finishTurn, isMember, saveRepairNotes, takeRepairNotes, waitAfter } from './turn-finish.ts';
 import { ChatOutbox, chatBlocks } from './chat-out.ts';
@@ -35,6 +35,8 @@ import { clockText, profileZone } from '../context/time.ts';
 import { postRunLine, routeLine, type SwitchFrom } from './route-line.ts';
 import { takeNextRoute } from './next-route.ts';
 import { applyAsk, dropAsk } from './model-ask.ts';
+import { PERSON_REMEDY, PROGRAM_ENDED } from '../system/phone-programs.ts';
+import { MAX_ATTEMPTS, byAndroid, retryWhy, sessionEnded } from './turn-retry.ts';
 import { splitTurnFailed } from './split-turn.ts'; // B-057
 import { addCache, declinedError, isDeclined } from '../engines/shared.ts';
 import { hadTo, type AttemptResult, type RoutedTurn, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
@@ -45,28 +47,6 @@ const SWITCH_WINDOW = 50;
 /** The account a route names, when the service has it (a name for the restart line; a test's fake may not). */
 function accountOf(services: RuntimeServices, id: string): Account | undefined {
   try { return services.accounts.get(id); } catch { return undefined; }
-}
-
-/** The engine says its native session cannot continue (context window full, thread gone). */
-export function sessionEnded(attempt: AttemptResult): boolean {
-  return attempt.result.stop === 'error' && attempt.result.error?.details?.rebase === true;
-}
-
-/** Most attempts of one turn – the first, one session renewal and failovers; routing normally runs out of accounts long before. */
-export const MAX_ATTEMPTS = 8;
-
-/**
- * Why a turn's attempt is tried again – the one list; undefined: the attempt stands. Nothing after the signal aborts; a session
- * that cannot continue is renewed once, only before any tool ran; an account failure (accounts/failure.ts) fails over – before
- * any tool or after tools whose effects are all known (`known`), never after an unknown effect.
- */
-export type RetryWhy = 'session' | 'declined' | 'gone' | 'limit' | 'unavailable';
-export function retryWhy(attempt: AttemptResult, signal: AbortSignal, known: boolean, renewed: boolean): RetryWhy | undefined {
-  if (!renewed && sessionEnded(attempt) && attempt.toolCalls === 0 && !signal.aborted) return 'session';
-  if (!canFailover(attempt, signal, known)) return undefined;
-  if (isDeclined(attempt.result.error)) return 'declined';
-  const failure = accountFailure(attempt.result);
-  return failure === 'gone' || failure === 'limit' ? failure : 'unavailable';
 }
 
 /**
@@ -185,6 +165,7 @@ export class TurnExecutor {
           route = await services.router.route(routeRequest(plan));
           services.runs.item(request.runId, { kind: 'note', data: { imagesHidden: true }, effectStatus: 'none' });
         }
+        await request.beforeEngine?.(route.engine);
         turn = await buildTurn(services, plan, request, turnRoute(plan, route), repairNotes);
         break;
       } catch (error) {
@@ -221,16 +202,21 @@ export class TurnExecutor {
       words = refused ? merged : undefined;
       return refused ? { ...merged, result: refused.result } : merged;
     };
-    let attempt = take(await runAttempt(services, plan, turn, request, out));
+    const run = async (plan: TurnPlan): Promise<AttemptResult> => { // on what `turn` is now
+      const since = services.clock.now();
+      return byAndroid(services, turn, request, since, await runAttempt(services, plan, turn, request, out));
+    };
+    let attempt = take(await run(plan));
     // The one attempt loop: retryWhy names why an attempt is tried again; anything else stands. Every account or model that
     // failed stays out of the next route (B-083); a second decline, a kept refusal, no other route or MAX_ATTEMPTS end it.
     const declinedBy: string[] = [];
     const failedAccounts: string[] = [];
     let kept = false; // a refusal about accounts, money or security: no other model
     let renewed = false;
+    let again = false; // Android ended its program once
     for (let tries = 1; ; tries++) {
       const known = attempt.toolCalls > 0 && effectsKnown(services, request.runId, attempt.toolCalls);
-      const why = tries < MAX_ATTEMPTS ? retryWhy(attempt, request.signal, known, renewed) : undefined;
+      const why = tries < MAX_ATTEMPTS ? retryWhy(attempt, request.signal, known, renewed, again) : undefined;
       if (why !== 'session') this.accountFailed(services, turn, attempt);
       if (!why) break;
       const failed = turn;
@@ -246,9 +232,24 @@ export class TurnExecutor {
           turn = await buildTurn(services, plan, retry, turn.route, repairNotes);
           bindTurn(request, turn);
           if (!folder) this.statusLine(services, plan, request.runId, 'note', 'Continued where it stopped', { renewed: true, cause: error?.message });
-          attempt = take(await runAttempt(services, plan, turn, request, out), attempt);
+          attempt = take(await run(plan), attempt);
         } catch (failure) {
           services.log.warn('session renewal retry could not start', { agentId: plan.agent.id, error: toErrorData(failure).message });
+        }
+        continue;
+      }
+      if (why === 'ended') { // the same account and session: only its program is gone
+        again = true;
+        const at = services.clock.now();
+        const note = restartNote({ cause: 'ended', engine: accountName(failed.account), at: clockText(at, profileZone(services)) });
+        try {
+          turn = await buildTurn(services, plan, { ...request, interruption: { at, reason: PROGRAM_ENDED, note } }, failed.route, repairNotes);
+          bindTurn(request, turn);
+          services.runs.item(request.runId, { kind: 'note', data: { androidEnded: { account: failed.account.id, ...(attempt.toolCalls ? { afterTools: attempt.toolCalls } : {}) } }, effectStatus: 'none' });
+          attempt = take(await run(plan), attempt);
+        } catch (failure) {
+          services.log.warn('the turn could not start its program again', { agentId: plan.agent.id, error: toErrorData(failure).message });
+          break;
         }
         continue;
       }
@@ -278,6 +279,7 @@ export class TurnExecutor {
           ...(error?.details?.quietMs !== undefined ? { quietMs: Number(error.details.quietMs) } : {}),
           ...(DETAILED.has(cause) ? { detail: services.secrets.redact(reason) } : {}),
         });
+        await request.beforeEngine?.(alternative.engine);
         turn = await buildTurn(services, plan, { ...request, interruption: { at: services.clock.now(), reason, note } }, alternative, repairNotes);
         bindTurn(request, turn);
         // Once in the log, also for a start model the person had set on that plan (pin): nothing is replaced unseen.
@@ -287,7 +289,7 @@ export class TurnExecutor {
         const text = why === 'declined' ? switchText(plan.agent.name, this.runsOn(turn), `${failed.modelName} declined`)
           : failoverText(plan.agent.name, this.runsOn(turn), { failedName: failed.modelName, sameModel: failed.route.modelId === alternative.modelId, limited, switchedOff });
         this.statusLine(services, plan, request.runId, 'model_switched', text, { from: failed.route.modelId, to: alternative.modelId, effort: alternative.effort, reason: kind });
-        attempt = take(await runAttempt(services, plan, turn, request, out), attempt);
+        attempt = take(await run(plan), attempt);
       } catch (failure) {
         services.log.info('no failover route', { agentId: plan.agent.id, error: toErrorData(failure).message });
         break;
@@ -308,6 +310,7 @@ export class TurnExecutor {
     out?.refusals(!isDeclined(attempt.result.error)); // the turn went on: a block that only refused goes out as written
     await out?.done();
     unseen();
+    if (services.phonePrograms?.tellPerson()) this.statusLine(services, plan, request.runId, 'note', PERSON_REMEDY, { androidEnds: true });
     const outcome = finishTurn(services, plan, turn, request, attempt, out);
     chatRun?.(); // after finishTurn, which reads it
     if (attempt.result.stop === 'done' && !plan.split) dropAsk(services, plan.agent.id, startedAt); // a turn that read the ask answered it

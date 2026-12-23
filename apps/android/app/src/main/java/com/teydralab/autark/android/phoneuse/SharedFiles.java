@@ -36,11 +36,11 @@ public final class SharedFiles {
     private final Runnable cleanup = new Runnable() {
         @Override public void run() {
             if (stopped.get()) return;
-            try { worker.execute(() -> { if (!approved(app, FILES, device) || !permission(app)) files.clear(true); else files.sweep(); }); }
-            catch (RejectedExecutionException ignored) {}
-            timer.postDelayed(this, 15_000);
+            try { worker.execute(() -> { if (!approved(app, FILES, device) || !permission(app)) files.clear(true); else files.sweep(); watch(); }); }
+            catch (RejectedExecutionException busy) { timer.postDelayed(this, SWEEP_MS); }
         }
     };
+    private static final long SWEEP_MS = 15_000;
     private final boolean site;
     private boolean swept;
     private long observedGrant;
@@ -48,7 +48,13 @@ public final class SharedFiles {
     SharedFiles(Context app, String device) {
         this.app = app; this.device = device; site = available(app);
         files = new FileTransfer(SystemClock::elapsedRealtime, file -> android.media.MediaScannerConnection.scanFile(app, new String[] { file.toString() }, null, null));
-        if (site) timer.postDelayed(cleanup, 15_000);
+    }
+
+    /** After each request and each sweep (the worker): a copy under way is looked after until it ends. Without one nothing runs –
+     *  this woke the app every 15 s, day and night (task 2.1.171). */
+    private void watch() {
+        timer.removeCallbacks(cleanup);
+        if (files.open() && !stopped.get()) timer.postDelayed(cleanup, SWEEP_MS);
     }
 
     private static ThreadPoolExecutor worker(String name) {
@@ -159,6 +165,7 @@ public final class SharedFiles {
             // Internal chunks are not user commands. Log requests plus their final outcomes, never bytes or hashes.
             if ("list".equals(action) || "pull".equals(action) || "push".equals(action) || "finish".equals(action) || "abort".equals(action) || "pause".equals(action))
                 audit(app, device, action, path, by, outcome);
+            watch();
         }
     }
 

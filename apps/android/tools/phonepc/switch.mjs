@@ -125,7 +125,10 @@ async function main() {
       await phone.tell('relay', { relay: `ws://127.0.0.1:${relay.port}` });
       await phone.tell('on', { code: (await pc.call('remote.invite', { role: 'own', name: (await phone.state()).name })).code });
       await phone.isOn(600_000); await itsPc('online');
-      await phone.install(apk); await phone.openSettings();
+      await phone.install(apk);
+      await phone.backAlone(await phone.drawn(), 120_000); // Android says that the app is a new one, and that is enough
+      fact('updated, and the phone’s own agents are back with nobody opening the app');
+      await phone.openSettings(); await phone.battery();
       await stands(true, 'off', 'updated, agents ran on it, phone use was off');
       await phone.isOn(600_000); await itsPc('online'); await phone.picture('updated-ran-agents');
       await phone.letAgents(false); await phone.quiet(); await itsPc('offline');

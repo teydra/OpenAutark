@@ -39,7 +39,7 @@ export interface PhonePcState {
   phone?: string;
   /** The company that lives on this phone itself (started without a PC), by the app's id; '': one that is here and in no list any more. */
   own?: string;
-  /** Why it failed or waits: offline, download, space, processor, packages, code, join, key, ended, other. */
+  /** Why it failed or waits: offline, download, space, processor, packages, code, join, key, hangs, killed, ended, other. */
   why?: string;
   detail?: string;
   step?: string;
@@ -135,6 +135,8 @@ function failure(state: PhonePcState): string {
     case 'join': return `It could not join this company${state.detail ? `: ${state.detail.replace(/[.\s]+$/, '')}` : ''}. Try again.`;
     case 'key': return livesHere(state) ? 'This phone cannot open the key to this company’s data. Nothing was deleted. Restart the phone, then open Autark again.'
       : 'This phone cannot open the key to its stored sign-ins. Restart the phone. If that does not help, remove it here, then turn it on again.';
+    case 'hangs': return 'It started and then did nothing more. Restart the phone, then try again.';
+    case 'killed': return 'Android keeps ending it. Close other apps, and on Android 14 or newer also turn on “Disable child process restrictions” in Developer options. Then try again.';
     case 'ended': return 'It stopped again and again. Try again.';
     default: return `It stopped${state.detail ? `: ${state.detail.replace(/[.\s]+$/, '')}` : ''}. Try again.`;
   }
@@ -143,7 +145,8 @@ function failure(state: PhonePcState): string {
 function waiting(state: PhonePcState): string {
   if (state.why === 'offline') return 'Waiting for a connection, then it goes on by itself';
   const minutes = Math.round((state.pause ?? 0) / 60_000);
-  return `${state.why === 'ended' ? 'It stopped' : 'That did not work'} and it tries again ${minutes < 1 ? 'in a moment' : `in ${minutes} min`}`;
+  const what = state.why === 'ended' || state.why === 'killed' ? 'It stopped' : state.why === 'hangs' ? 'It did not answer' : 'That did not work';
+  return `${what} and it tries again ${minutes < 1 ? 'in a moment' : `in ${minutes} min`}`;
 }
 
 /** The line under the switch. */
@@ -158,8 +161,8 @@ export function phonePcHint(state: PhonePcState, gone: boolean): string {
     case 'setup': return `${STEPS[state.step ?? ''] ?? 'Setting up its Linux'}${state.percent === undefined ? '' : ` · ${state.percent} %`}`;
     case 'starting': return 'Starting';
     case 'joining': return 'Joining this company';
-    case 'on': return livesHere(state) ? 'This company lives on this phone and works here, also while the app is in the background. After a restart of the phone, open Autark once.'
-      : `On as “${state.name}”, also while the app is in the background or your PC is off. After a restart of the phone, open Autark once.`;
+    case 'on': return livesHere(state) ? 'This company lives on this phone and works here, also while the app is in the background. After a restart of the phone it is back once you unlock it.'
+      : `On as “${state.name}”, also while the app is in the background or your PC is off. After a restart of the phone it is back once you unlock it.`;
     case 'again': return waiting(state);
     case 'failed': return failure(state);
     case 'removing': return 'Removing it';

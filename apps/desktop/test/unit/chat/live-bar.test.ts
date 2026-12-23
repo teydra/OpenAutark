@@ -8,6 +8,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AgentActivity, RunItem } from '../../../src/shared/model/runs.ts';
 import { allActivity, chatLiveOf } from '../../../src/runtime/chat/live.ts';
+import { Journal } from '../../../src/runtime/runs/journal.ts';
+import { waitingStep } from '../../../src/runtime/tools/journal.ts';
 import { agent, harness } from './harness.ts';
 
 function setup() {
@@ -132,4 +134,44 @@ test('b1 G3: a run carries since when its step is its step; the same step again 
   h.bus.emit('run.item', { ...call('run_tom', 'Bash', { command: 'npm test' }), id: 'ri_again', seq: 2 });
   assert.equal(live.of(home.id)[0]!.stepSince, first.stepSince, 'the same command again is still the same step');
   active([]);
+});
+
+test('2.1.189: a waiting step shows at once with what it waits for, keeps its time when the same wait goes on, and ends with its result', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const { h, home, active, tom, live } = setup();
+  active([tom]);
+  const now = () => live.of(home.id)[0]!;
+  const waits = (callId: string, summary = 'Waiting for the checks of PR 975 on GitHub'): RunItem => ({ id: `ri_${callId}`, runId: 'run_tom', seq: 1, kind: 'tool_call', name: 'shell.exec', data: { callId, summary, args: '{"wait":"run_7dbaa38e","seconds":600}' }, createdAt: 1 });
+  const result = (callId: string): RunItem => ({ id: `rr_${callId}`, runId: 'run_tom', seq: 2, kind: 'tool_result', name: 'shell.exec', data: { callId }, createdAt: 2 });
+  h.bus.emit('run.item', { id: 'ri_said', runId: 'run_tom', seq: 1, kind: 'note', name: 'Update', data: { text: 'I fix the login.' }, createdAt: 1 });
+  h.bus.emit('run.item', waits('c1'));
+  assert.deepEqual([now().step, now().waiting, now().stepSince], ['Waiting for the checks of PR 975 on GitHub', true, 1_000_000], 'not hidden under the sentence before it');
+  t.mock.timers.tick(600_000);
+  h.bus.emit('run.item', result('c1'));
+  assert.equal(now().waiting, undefined, 'the wait is over');
+  h.bus.emit('run.item', waits('c2'));
+  assert.deepEqual([now().waiting, now().stepSince], [true, 1_000_000], 'the same wait taken up again: since when it really waits');
+  h.bus.emit('run.item', result('c1'));
+  assert.equal(now().waiting, true, 'another call\'s result ends nothing');
+  h.bus.emit('run.item', call('run_tom', 'Read', { file_path: 'C:/data/a.pdf' }));
+  assert.deepEqual([now().waiting, now().stepSince], [undefined, 1_600_000], 'a step that works');
+  h.bus.emit('run.item', waits('c3'));
+  assert.equal(now().stepSince, 1_600_000, 'after other work a wait begins anew');
+});
+
+test('2.1.189: a call that waits for memory first says so, and then what it runs', () => {
+  const { h, home, active, tom, live } = setup();
+  const runs = h.services.runs = new Journal({ db: h.db, bus: h.bus, clock: h.clock });
+  const run = runs.start({ id: 'run_real', agentId: 'ag_tom', conversationId: home.id, trigger: 'message' });
+  active([{ ...tom, runId: run.id }]);
+  const item = runs.item(run.id, { kind: 'tool_call', name: 'shell.exec', data: { callId: 'c1', own: true, summary: 'Run: npm test', args: { command: 'npm test' } } });
+  assert.equal(live.of(home.id)[0]!.step, 'Running npm test');
+  const waiting = waitingStep(h.services, item.id);
+  waiting('Waiting for free memory to start tests');
+  assert.deepEqual([live.of(home.id)[0]!.step, live.of(home.id)[0]!.waiting], ['Waiting for free memory to start tests', true]);
+  waiting(undefined);
+  assert.deepEqual([live.of(home.id)[0]!.step, live.of(home.id)[0]!.waiting], ['Running npm test', undefined]);
+  waiting('Waiting for a command: curl https://shop.example/report?token=madeup-7341-made-up');
+  assert.match(live.of(home.id)[0]!.step!, /^Waiting for a command: curl /);
+  assert.doesNotMatch(live.of(home.id)[0]!.step!, /madeup/, 'masked as every step is');
 });

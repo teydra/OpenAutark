@@ -27,7 +27,7 @@ import * as path from 'node:path';
 import type { FileScope, SecurityService } from '../../security/service.ts';
 import { siteOfUrl, type SecuritySwitch } from '../../../shared/model/security-settings.ts';
 import type { AskAbout } from '../../../shared/text/permission-words.ts';
-import { effectOf, GATE_FAILED, gateNative, nativeFingerprint, WaitedSteps, type NativeTurn } from '../codex/native-gate.ts';
+import { effectOf, GATE_FAILED, gateNative, maskedSummary, nativeFingerprint, WaitedSteps, type NativeTurn } from '../codex/native-gate.ts';
 import { HUB_SERVER, isRecord, str } from '../shared.ts';
 import { nativeNeed } from '../../security/native-needs.ts';
 
@@ -127,7 +127,7 @@ export function secureTurn(security: SecurityService, turn: NativeTurn, platform
       const step = nativeStep(tool, input, str(request.blocked_path));
       const result = await gateNative(security, { ...turn, ...step, fingerprint: nativeFingerprint('claude', tool, effectOf(input)), signal });
       waited.note(str(request.tool_use_id), result);
-      if (result.ok && result.note) onWaited?.(result.note, step.summary); // an app note: the model reads it with its next Autark tool result (agents/app-notes.ts)
+      if (result.ok && result.note) onWaited?.(result.note, maskedSummary(security, step.summary)); // an app note: the model reads it with its next Autark tool result (agents/app-notes.ts)
       return result.ok ? allow : { behavior: 'deny', message: result.text };
     },
   };

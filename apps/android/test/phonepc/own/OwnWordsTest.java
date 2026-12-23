@@ -24,6 +24,8 @@ public final class OwnWordsTest {
         check(space.contains("300 MB are needed") && space.contains("121 MB are free"), "space in MB: " + space);
         check(OwnWords.failure(failed(PcRun.Why.KEY, 0, 0)).contains("Nothing was deleted"), "an unreadable key frightens nobody");
 
+        check(OwnWords.failure(failed(PcRun.Why.KILLED, 0, 0)).contains("Developer options"), "what helps against Android's limit is named");
+
         String only = OwnWords.delete("Hees Bau", 1), more = OwnWords.delete("Hees Bau", 2);
         check(only.contains("Hees Bau") && only.contains("no other copy"), "the only copy is named as that: " + only);
         check(more.contains("Hees Bau") && !more.contains("no other copy"), "with another PC it is not the only copy: " + more);

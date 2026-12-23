@@ -10,7 +10,7 @@
 // member's PC's has Security… on a CEO's device (2.1.83).
 // "Add a device" (above the devices while one asks to join): those asking, then the Company ID (new people) and My ID (more devices of the same person), each
 // with its QR on show (AddPanel.tsx's body – Team's "+" and a person's own entry show it in a small window). They are for
-// others to enter; another company's code goes into the "+" beside the company name (ProfileMenu.tsx, CEO 18.12.2026).
+// others to enter; another company's code goes into the "+" of the profile menu (ProfileMenu.tsx, CEO 18.12.2026).
 // Last, "Join code" (InviteRows.tsx, 2.1.87): a one-time code for a cloud PC that joins without anyone accepting.
 // "Synced folders" (SyncedFolders.tsx), once the AI has set one up.
 // "Cloud machine" (CloudMachineRows.tsx, 2.1.107): it is no device, so it has a group of its own.
@@ -63,7 +63,7 @@ const FRESH_MS = 60_000;
 
 /** The device list: the window's one list (lib/devices.ts – live from the device, again whenever the connection opens, kept
  *  current by its events); on a phone or browser the kept one until then. */
-function useDevices() {
+export function useDevices() {
   const open = rpc.status.value === 'open';
   const live = deviceList.use();
   const answered = !can('devices.list') ? [] : deviceList.loaded.value ? live : undefined;
@@ -81,7 +81,14 @@ function useDevices() {
   return { data: keeps && data && !(open && answered) ? unreachableView(data) : data, error: data ? null : deviceList.error.value };
 }
 
-const deviceIcon = (device: Device): IconName => (device.kind === 'phone' ? 'device-mobile' : device.kind === 'browser' ? 'globe' : device.caps.onPhone ? 'terminal-window' : 'monitor');
+export const deviceIcon = (device: Device): IconName => (device.kind === 'phone' ? 'device-mobile' : device.kind === 'browser' ? 'globe' : device.caps.onPhone ? 'terminal-window' : 'monitor');
+
+/** Remove, the same here and in the profile menu's account view (shell/AccountView.tsx): who may, and its question. */
+export const canRemove = (device: Device, ceo: boolean): boolean => !device.self && ceo && can('devices.revoke'); // only a CEO's device removes devices
+export const removeQuestion = (device: Device) => ({
+  title: `Remove ${device.name}?`, body: `${insideGoes(device, deviceList.items.value)}It leaves the company on every device at once. It comes back only after Accept on a device of the company.`, yes: 'Remove',
+  run: () => rpc.call('devices.revoke', { id: device.id }),
+});
 
 /** One device, and below a phone the PC inside its app (`under`: it is that PC). */
 function DeviceRow(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {
@@ -97,17 +104,14 @@ function DeviceRow(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {
     setRenaming(false);
     if (name.trim() && name.trim() !== device.name) void inline.run(() => rpc.call('devices.rename', { id: device.id, name: name.trim() }));
   };
-  const remove = () => inline.ask({
-    title: `Remove ${device.name}?`, body: `${insideGoes(device, deviceList.items.value)}It leaves the company on every device at once. It comes back only after Accept on a device of the company.`, yes: 'Remove',
-    run: () => rpc.call('devices.revoke', { id: device.id }),
-  });
+  const remove = () => inline.ask(removeQuestion(device));
   // the runtime refuses while an agent has its home there – its words are the row's error
   const flipCommOnly = async () => {
     const on = !commOnly;
     if (await inline.run(() => rpc.call('devices.commOnly', { id: device.id, on }))) setCommOnly(on);
   };
   const start = startView(device); // Autark closed on a PC of mine: started from here
-  const removable = !device.self && props.ceo && can('devices.revoke'); // only a CEO's device removes devices
+  const removable = canRemove(device, props.ceo);
   // 2.1.83: a CEO's device sets a member's PC's mode and switches on Settings › Security (shownPc picks it there)
   const securable = props.ceo && device.kind === 'pc' && device.member === true && !device.self && device.status !== 'revoked' && can('devices.setSecurity');
   const givable = platform === 'desktop' && props.ceo && can('devices.give') && device.status !== 'revoked' && device.kind !== 'browser'; // a browser is whose sign-in it holds
