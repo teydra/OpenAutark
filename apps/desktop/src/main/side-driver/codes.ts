@@ -34,8 +34,8 @@ export async function hiddenNodes(tab: SideTab): Promise<HiddenNodes> {
   const ids = new Set<number>();
   let missed = false;
   try {
-    const found = await tab.cdp.send('Runtime.evaluate', { expression: `__wfSide.passwords(${JSON.stringify(loose)})`, contextId: await tab.cdp.world(), objectGroup: GROUP }) as { result?: { objectId?: string } };
-    if (!found.result?.objectId) return { ids, shown };
+    const found = await tab.cdp.send('Runtime.evaluate', { expression: `__wfSide.passwords(${JSON.stringify(loose)})`, contextId: await tab.cdp.world(), objectGroup: GROUP }) as { result?: { objectId?: string }; exceptionDetails?: unknown };
+    if (!found.result?.objectId || found.exceptionDetails) throw new Error('the page did not name its secret fields');
     const props = await tab.cdp.send('Runtime.getProperties', { objectId: found.result.objectId, ownProperties: true }) as { result?: Array<{ name: string; value?: { objectId?: string } }> };
     for (const prop of props.result ?? []) {
       if (!/^\d+$/.test(prop.name) || !prop.value?.objectId) continue;

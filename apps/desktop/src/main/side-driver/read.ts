@@ -34,9 +34,10 @@ export async function takeLook(tab: SideTab): Promise<{ snap: Snapshot; look: Lo
   const url = tab.contents.getURL();
   const facts = await tab.cdp.inWorld<{ human?: boolean; passwords?: number }>('__wfSide.facts()').catch(() => ({ human: false, passwords: 1 })); // not known: look for them
   const none: HiddenNodes = { ids: new Set(), shown: [] };
-  const secret = facts.passwords || tab.hidden.known().length ? await hiddenNodes(tab).catch(() => hiddenNodes(tab)).catch(() => none) : none;
+  const read = facts.passwords || tab.hidden.known().length ? await hiddenNodes(tab).catch(() => hiddenNodes(tab)).catch(() => undefined) : none;
+  const secret = read ?? none;
   const tree = await tab.cdp.send('Accessibility.getFullAXTree', {}, AX_MS) as { nodes?: AXNode[] };
-  const snap = snapshotLines(tree.nodes ?? [], { origin: origin(url), secret: secret.ids });
+  const snap = snapshotLines(tree.nodes ?? [], { origin: origin(url), secret: secret.ids, unsure: !read });
   tab.refs = snap.refs;
   // 23.12.2026: a code of this tab that the page moved to other elements meanwhile, or shows in one piece
   const known = tab.hidden.known();

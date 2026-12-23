@@ -155,6 +155,19 @@ test('a page that does not tell what is on it: its secret fields are looked for 
   await rig.clean(await rig.type('481', 0, false), 'half');
 });
 
+test('a page that never names its secret fields shows no value of any field, and its text stays', async () => {
+  for (const fail of [() => { throw new Error('no answer'); }, () => ({ result: { objectId: 'error' }, exceptionDetails: { text: 'Uncaught' } })]) {
+    const rig = await open(PAGES.six);
+    rig.doc.fields().forEach((field, at) => { field.value = CODE[at]!; });
+    const answer = rig.dbg.handlers['Runtime.evaluate']!;
+    rig.dbg.handlers['Runtime.evaluate'] = (p) => (String(p.expression).startsWith('__wfSide.passwords(') ? fail() : answer(p));
+    const { text, error } = await rig.call({ action: 'snapshot', full: true });
+    assert.equal(error, undefined);
+    assert.equal(masked(text!), 6);
+    assert.ok(text!.includes('2026'));
+  }
+});
+
 test('a grid of one-digit fields stays readable, also after a code was typed in this tab', async () => {
   const rig = await open(PAGES.grid);
   rig.tab.hidden.typed(SECOND);
