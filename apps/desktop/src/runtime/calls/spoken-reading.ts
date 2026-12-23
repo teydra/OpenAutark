@@ -226,7 +226,7 @@ export function withTime(reading: SpokenReading, answer: string | undefined, ask
 const keyOf = (place: SpokenPlace, n: number): string => `${place.kind === 'chat' ? 'c' : 't'}${n + 1}`;
 
 /** Only for words cut out of running talk. Without it a whole order with the television behind it was read as unfinished, 11 of 36 times (spoken-amid-eval.ts). */
-const AMID = 'Somebody is still speaking, the person or a television behind them, so the words were cut off in the middle: that the last sentence breaks off says nothing about the ones before it. When an order to call or to join somebody or something from the list stands in them as a whole sentence of its own, that is want, whatever other talk comes after it. It is not when what comes after belongs to it ("Call Thomas … back tomorrow", "… and send him the offer"), changes it or takes it back, or when the call is only told, planned or wished for.';
+const AMID = 'Somebody is still speaking, the person or a television behind them, so the words were cut off in the middle: that the last sentence breaks off says nothing about the ones before it. When an order to call or to join somebody or something from the list stands in them as a whole sentence of its own, that is want, whatever other talk comes after it. It is not when what comes after belongs to it ("Call Thomas … back tomorrow", "… and send him the offer"), changes it or takes it back, or when the call is only told, planned or wished for. Nor is it when the very last words only begin to do that, be it with a single word like "No", "Oh", "Wait" or "But" in any language: then it is unfinished.';
 
 /** What the model reads for one question. */
 export function readingInput(ask: ReadingAsk): string {

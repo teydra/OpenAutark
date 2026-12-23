@@ -49,7 +49,7 @@ export interface SpokenInput {
   doubt?: boolean;
   /** Anybody may have spoken. */
   locked?: boolean;
-  /** Somebody still speaks: the phone heard the word of an order in running talk and did not wait for a pause. */
+  /** Somebody still speaks: the phone did not wait for a pause to have an order read. */
   amid?: boolean;
 }
 
