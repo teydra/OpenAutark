@@ -1,4 +1,4 @@
-# The second round, ready: copy this over "plan" and push. It needs rows-old (stage mix) and, for the lines with it, rows-new.
+# The second round, ready: copy this over "plan" and push. It needs rows-old and rows-short (stage mix) and, for the lines with it, rows-new.
 # Each line differs from two-plain in one thing; two-all takes together what should help most.
 3 train 16000 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old as:two-plain
 3 train 16000 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old from=mid1 rate=5e-4 as:two-on
@@ -7,5 +7,6 @@
 3 train 16000 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old look=600000 floor=.01 as:two-listen
 3 train 16000 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old warp=.1 as:two-warp
 3 train 16000 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old teach=mid1,wide1,small1 as:two-taught
+3 train 16000 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old rows-short as:two-short
 3 train 16000 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old try:rows-new as:two-voices
 3 train 16000 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-old try:rows-new look=600000 floor=.01 warp=.1 as:two-all

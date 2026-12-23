@@ -84,16 +84,17 @@ talk) # talk <part> <copies> <hours of each archive>
   go plain split.py talk "$2" > list; head -2 list | awk -v h="$4" '{ print $0, 1, h }' | xargs -P 4 -L 1 bash -c 'set -e; one "$@"' _
   tail -n +3 list | awk -v c="$3" -v h="$4" '{ print $0, c, h }' | xargs -P 4 -L 1 bash -c 'set -e; one "$@"' _
   rm out/{rooms,music,noise}-*; ls -la out ;;
-voices) # voices <lang> <percent of the full count> [marvin]: Piper's voices, for the training and for the choice
+voices) # voices <lang> <percent of the full count> [marvin | short]: Piper's voices, for the training and for the choice. short: "Hey 'tark" in one breath, for the training only; its sets count together as one more voice
   say; L=$2; : > jobs
   for part in train choose; do
+    [ "$part-${4:-}" != choose-short ] || continue
     go say split.py piper $part "$L" > list
     while read -r name url first last; do
-      voice "$name" "$url"
+      voice "$name" "$url"; as=${name}_; [ "${4:-}" != short ] || as=$L-short_${name#*-}
       case $part-$name in
         choose-*) n=1500; pieces=1 ;; *-thorsten) n=5000; pieces=1 ;; *-mls) n=5000; pieces=4 ;; *-vctk) n=5000; pieces=2 ;; *-libritts) n=3000; pieces=4 ;; *) n=4000; pieces=1 ;;
       esac
-      for ((i = 1; i <= pieces; i++)); do echo "$((n * $3 / 100)) $W/down/voices/$name ${name}_$i $first $last $((n * $3 / 100)) $W/out/$part ${4:-autark}" >> jobs; done
+      for ((i = 1; i <= pieces; i++)); do echo "$((n * $3 / 100)) $W/down/voices/$name $as$i $first $last $((n * $3 / 100)) $W/out/$part ${4:-autark}" >> jobs; done
     done < list
   done
   sort -rn jobs | cut -d' ' -f2- | xargs -P 4 -L 1 bash -c 'set -e; go say speak.py piper "$@"' _

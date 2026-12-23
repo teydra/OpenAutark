@@ -2,7 +2,7 @@
 Owns: the voices (Piper, Pocket TTS), the change into other people's voices (OpenVoice), where in each clip the words end.
 Never: rooms, noise or the numbers the net sees (sounds.py).
 
-speak.py piper <voice folder> <name> <first speaker> <after the last> <count> <out folder> [autark|marvin]
+speak.py piper <voice folder> <name> <first speaker> <after the last> <count> <out folder> [autark|short|marvin]
 speak.py foreign <voice folder> <name> <first speaker> <after the last> <count> <out folder>   a Piper voice of another language
 speak.py pocket <name> <count> <out folder>                                  Pocket TTS, German, texts instead of sounds
 speak.py people <Common Voice .tsv> <its .tar> <out folder> <count>          a few seconds of so many people, half of them high voices
@@ -66,11 +66,11 @@ def piper(folder, name, first, last, count, out, which="autark"):
     words, right, wrong = lists(which, voice.config.espeak_voice.startswith("de"))
     say = lambda text: [p for line in voice.phonemize(text) for p in line]
     then, other, whole = [say(t) for t in words["then"]], [say(t) for t in words["other"]], [p for p in say(words["whole"]) if p not in ".!?,"]
-    many = voice.config.num_speakers > 1
+    many, pace, gap, least = voice.config.num_speakers > 1, words.get("pace", (.72, 1.35)), words.get("gap", [" ", " ", " ", ", "]), words.get("least", .35)
     yes, no, near = Dry(out, name + "-yes"), Dry(out, name + "-no"), Dry(out, name + "-near")
 
     def speak(phonemes, who):
-        how = SynthesisConfig(speaker_id=who if many else None, length_scale=float(rng.uniform(.72, 1.35)),
+        how = SynthesisConfig(speaker_id=who if many else None, length_scale=float(rng.uniform(*pace)),
                               noise_scale=float(rng.uniform(.3, .85)), noise_w_scale=float(rng.uniform(.2, .95)))
         sound, lengths = voice.phoneme_ids_to_audio(voice.phonemes_to_ids(phonemes), how, include_alignments=True)
         # played faster or slower the same voice is a smaller or larger person: few German voices become many
@@ -81,12 +81,12 @@ def piper(folder, name, first, last, count, out, which="autark"):
     while kept < int(count):
         tried += 1
         who = int(rng.integers(int(first), int(last)))
-        head = whole if rng.random() < .25 else list((pick(rng, words["hey"]) + pick(rng, [" ", " ", " ", ", "])).lstrip(" ,") + pick(rng, words["name"]))
+        head = whole if whole and rng.random() < .25 else list((pick(rng, words["hey"]) + pick(rng, gap)).lstrip(" ,") + pick(rng, words["name"]))
         tail = list(pick(rng, [", ", " ", ". "])) + pick(rng, then) if rng.random() < .6 else list(pick(rng, [".", "!", "?", ""]))
         sound, ends = speak(head + tail, who)
         end = int(ends[min(len(ends) - 1, 1 + 2 * len(head))])  # the ids are ^ _ and then each phoneme with a _ after it
         long = (end - ends[1]) / RATE
-        if not (.35 if which == "autark" else .25) < long < 1.35:  # dragged or swallowed: nobody says it like that
+        if not least < long < 1.35:  # dragged or swallowed: nobody says it like that
             if tried > 20 * int(count) + 100:
                 raise RuntimeError(f"{name}: almost nothing it says is of a usable length")
             continue

@@ -1,6 +1,12 @@
-# A small try of every word of train.py, and beside it the clips of the real round mixed once. No new net comes out of this.
+# A small try of every word of train.py, and beside it the clips of the real round: rows-old mixed once, and the calls with a short
+# or missing "Au" (voices ... short) spoken, turned into real people, cleaned and mixed as rows-short. No new net comes out of this.
 side mix 3 talk-train-3-10 talk-choose-2-10 voices-de-60 voices-en-75 turn-de-1-400-1500-9500 try:turn-en-0-400-1500-9500 try:foreign-300 try:pocket-0-40 try:joined-20 others-supertonic-de others-supertonic-en try:others-supertonic-xx try:clean1 as:rows-old
 1 mix 2 talk-train-3-10 talk-choose-2-10 pocket-0-40 joined-20 others-supertonic-de others-supertonic-en others-supertonic-xx clean1 as:rows-tiny
+1 voices de 20 short as:voices-de-short
+1 voices en 20 short as:voices-en-short
 2 train 300 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-tiny as:tiny-plain
 2 train 300 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-tiny from=wide1 rate=5e-4 every=150 as:tiny-from
 2 train 300 128 1,2,4,8,4,2 1 talk-train-3-10 talk-choose-2-10 rows-tiny teach=wide1,marvin1 wrong=2.5 look=600000 every=150 floor=.01 holes=2 warp=.1 seed=2 as:tiny-words
+2 turn de 2 400 0 6000 from voices-de-short as:turn-de-short
+3 clean voices-de-short voices-en-short turn-de-short as:clean-short
+4 mix 3 talk-train-3-10 talk-choose-2-10 voices-de-short voices-en-short turn-de-short clean-short as:rows-short

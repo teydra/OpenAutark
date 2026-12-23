@@ -37,7 +37,7 @@ EN = dict(
 # A word real people have recorded by the thousand (Google Speech Commands, CC BY 4.0). The same recipe learns it from made-up
 # voices alone, and those people show how much is lost on the way from made-up voices to real ones.
 MARVIN = dict(
-    whole="Marvin",
+    whole="Marvin", least=.25,
     hey=[""],
     name=["mˈɑːɹvɪn", "mˈɑːvɪn", "mˈɑːɹvən", "mˈaːɹvɪn"],
     then=EN["then"],
@@ -101,10 +101,30 @@ RIGHT_MARVIN = (["m"], ["ˈɑːɹ", "ˈɑː"], ["v"], ["ɪ", "ə"], ["n"])
 WRONG_MARVIN = (["b", "d", "s", "k", "h", "l", "st"], ["ˈiː", "ˈuː", "ˈoʊ", "ˈɪ", "ˈɛ", "ˈeɪ"], ["k", "t", "b", "s", "ʃ", "l", "dʒ"], ["oʊ", "eɪ", "uː", "aɪ"], ["l", "t", "s", "k", "ks", "z"])
 
 
+# "Hey 'tark" in one breath: the "Au" short and without stress, or gone. A voice of the choice says one call in eight so, and the
+# first nets missed nearly all of those and hardly any other. Half of the forms keep a rest of the vowel. The look-alikes are what
+# such a call may be taken for: without the "Au" it is close to "Hey Mark". "Hey Tag" and "Hey, tock" are left out, because they sound
+# the same as the call and would teach the net the opposite.
+SHORT = dict(whole="", gap=["", "", " "], pace=(.6, 1.05), least=.28)
+DE_SHORT = dict(DE, **SHORT) | dict(
+    name=["aʊtˈaɾk", "aʊtˈaːk", "ʊtˈaɾk", "ʊtˈaːk", "ətˈaɾk", "ətˈaːk", "ɔtˈaɾk", "ɔtˈaːk", "tˈaɾk", "tˈaɾk", "tˈaɾk", "tˈaɾk", "tˈaːk", "tˈaːk", "tˈaːɾk", "tˈɑːɾk"],
+    other=DE["other"] + ["Hey Mark, warte.", "Hey, Park!", "Hey Talk.", "Hey Tante!", "Hey Tanja.", "Hey, tanken wir?", "Hey Takt.", "Hey, Quark!", "Hey, hart!", "Hey, da!",
+                         "Hey, danke.", "Hey, arg!", "Hey Tarzan.", "Hey, dahinten!", "Hey Dackel.", "Hey, Karte!", "Hey, der Tag war lang.", "Heidi, Tag!", "bei Tag", "Er hat Takt.",
+                         "Haydar, komm.", "Hey, tagsüber.", "Hey, ein Tag.", "Hey, was sagt er?", "Heikle Tat.", "Hey, Tat!", "Hey Target."])
+EN_SHORT = dict(EN, **SHORT) | dict(
+    name=["aʊtˈɑːɹk", "oʊtˈɑːɹk", "ətˈɑːɹk", "ətˈɑːk", "ʊtˈɑːɹk", "ɔtˈɑːɹk", "ɔtˈɑːk", "ɐtˈɑːɹk", "tˈɑːɹk", "tˈɑːɹk", "tˈɑːɹk", "tˈɑːɹk", "tˈɑːɹk", "tˈaːɹk", "tˈɑːk", "tˈɑːk"],
+    other=EN["other"] + ["Hey Mark, wait.", "Hey, park here.", "Hey Clark!", "Hey, talk!", "Hey, dark!", "Hey, start!", "Hey target.", "Hey, tart!", "Hey, shark!", "Hey, bark!", "Hey, tuck it in.",
+                         "Hey Tucker.", "Hey, talking again?", "He talks a lot.", "They talk.", "a day talk", "Hey, top!", "Hey, task done.", "Hey, tar!", "Hey, chart!", "Hey, art!", "Hey Tarzan.",
+                         "Hey Todd.", "Hey, hard luck.", "Hey, what a mark.", "Hey Tyke.", "Hey, take it.", "Hey, tack!"])
+RIGHT_SHORT = (None, ["", "", "ə", "ʊ"], *RIGHT[2:])
+
+
 def lists(which, german):
-    """(words, right parts, wrong parts) of a word set, "autark" or "marvin"."""
+    """(words, right parts, wrong parts) of a word set, "autark", "short" or "marvin"."""
     if which == "marvin":
         return MARVIN, RIGHT_MARVIN, WRONG_MARVIN
+    if which == "short":
+        return (DE_SHORT, RIGHT_SHORT, WRONG) if german else (EN_SHORT, RIGHT_SHORT, WRONG_EN)
     return (DE, RIGHT, WRONG) if german else (EN, RIGHT, WRONG_EN)
 
 
@@ -119,6 +139,6 @@ def miss(rng, words, right, wrong):
         parts[k] = pick(rng, wrong[k])
     if right[0]:
         return list("".join(parts))
-    at = rng.integers(2)
-    parts[1 if at else 3] = "ˈ" + parts[1 if at else 3]
+    at = 1 if rng.integers(2) and parts[1] else 3
+    parts[at] = "ˈ" + parts[at]
     return list(parts[0] + " " + "".join(parts[1:]))
