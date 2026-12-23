@@ -12,6 +12,7 @@ export interface AppPaths {
   root: string;
   preload: string;
   meetingPreload: string; // an agent's meeting window (main/meeting-window.ts)
+  sitePreload: string; // the person's website tabs (main/workspace-browser.ts)
   runtime: string;
   ui: string;
   sandboxLib: string; // app/ui/sandbox (wf.js)
@@ -41,6 +42,7 @@ export function appPaths(input: PathInput): AppPaths {
     root,
     preload: path.join(build, 'preload.cjs'),
     meetingPreload: path.join(build, 'meeting.cjs'),
+    sitePreload: path.join(build, 'site.cjs'),
     runtime: path.join(build, 'runtime.mjs'),
     ui: path.join(build, 'ui'),
     sandboxLib: path.join(build, 'ui', 'sandbox'),
