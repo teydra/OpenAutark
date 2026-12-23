@@ -312,9 +312,17 @@ export class EmulatorPhone {
    *  The proof's own looks as root go through su from here on. */
   async unroot() {
     this.page?.close(); this.page = undefined;
-    await adb('unroot'); await sleep(3000); await adb('wait-for-device'); root.su = true;
-    const [theirs, ours] = [await run(['shell', 'id -u'], undefined, { asShell: true }), await run(['shell', 'id -u'])].map((id) => String(id).trim());
-    if (theirs !== '2000' || ours !== '0') throw new Error(`adb's shell is user ${theirs} and su is ${ours}, not 2000 and 0`);
+    const user = async (asShell) => String(await run(['shell', 'id -u'], undefined, { asShell })).trim();
+    // adbd starts anew on this very line, and its answer is lost when it is quicker than that: whoever its shell is afterwards tells
+    for (let tries = 1, lost = ''; ; tries++) {
+      await adb('unroot').catch((error) => { lost = `; ${error.message}`; }); await sleep(3000); await adb('wait-for-device');
+      const theirs = await user(true).catch((error) => error.message);
+      if (theirs === '2000') break;
+      if (tries === 5) throw new Error(`adb's shell is user ${theirs}, not 2000${lost}`);
+    }
+    root.su = true;
+    const ours = await user(false);
+    if (ours !== '0') throw new Error(`su is user ${ours}, not 0`);
     await this.ways();
   }
   /** Bytes the app and its Linux received, by Android's own count, and the whole device over its networks (loopback left out). */
