@@ -1,0 +1,59 @@
+name: Live ear, proof (throwaway)
+# The phone app itself with the live ear in it: its builds for both stores, and an emulator where it fetches its models and hears played
+# sentences through them. Beside it four more languages through Vosk's small models, scored as the first eight were (run 51392092106).
+on:
+  push:
+    branches: ['ci/live-ear-*']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  sounds:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - run: |
+          python3 -m venv ~/v; ~/v/bin/pip -q install piper-tts scipy numpy vosk
+          mkdir -p ~/work sounds out classes; ~/v/bin/python bench/sounds.py ~/work sounds
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: more-sounds, path: sounds, retention-days: 7 }
+      - run: |
+          ~/v/bin/python bench/engines.py sounds out vosk; cat out/cost*.tsv
+          p=apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse
+          "$JAVA_HOME_17_X64/bin/javac" -encoding UTF-8 -d classes $p/CommandWords.java $p/LiveWords.java bench/Score.java
+          "$JAVA_HOME_17_X64/bin/java" -Dfile.encoding=UTF-8 -cp classes com.teydralab.autark.android.phoneuse.Score sounds/truth.json out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: more-engines, path: out, retention-days: 7 }
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: Both stores' release builds, unsigned
+        working-directory: apps/android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteRelease :app:assemblePlayRelease 2>&1 | tail -40
+          test "${PIPESTATUS[0]}" = 0
+          for apk in $(find app/build/outputs/apk -name '*.apk'); do
+            echo "APK $apk $(stat -c %s "$apk")"; unzip -lv "$apk" 'lib/*' || true
+            "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$apk" && echo "16 KB pages: right"
+          done
+          for lib in $(find ~/.gradle/caches -path '*transforms*' -name 'lib*.so' -path '*arm64*' | sort -u); do echo "$lib"; readelf -lW "$lib" | awk '/LOAD/{print $NF}' | sort -u; done
+      - name: With the probe
+        working-directory: apps/android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"; d=app/src/debug
+          cp ../../probe/LiveEarProbe.java -t "$(mkdir -p $d/java/com/teydralab/autark/android/phoneuse; echo $d/java/com/teydralab/autark/android/phoneuse)"
+          sed -i 's|</application>|<activity android:name=".phoneuse.LiveEarProbe" android:exported="true" /></application>|' $d/AndroidManifest.xml
+          sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteDebug 2>&1 | tail -30
+          test "${PIPESTATUS[0]}" = 0
+          cp "$(find app/build/outputs/apk/site/debug -name '*.apk')" "$RUNNER_TEMP/probe.apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: probe-apk, path: '${{ runner.temp }}/probe.apk', retention-days: 7 }

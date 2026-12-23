@@ -1,0 +1,28 @@
+# language / kind | words before | the command | words behind it. Said in one breath, so that no pause helps.
+pt
+call | então ontem estive com a equipa no escritório e falámos muito tempo sobre o contrato | liga para o Thomas | porque temos de rever os números juntos mais uma vez
+send | e depois pensei que o texto está bom assim como está agora | envia isso para a Ana | e depois vemos o que acontece na segunda-feira
+task | a fatura de novembro ainda está aberta e ninguém está a tratar disso | cria uma tarefa | para que fique resolvido até sexta-feira
+note | o fornecedor disse que a mercadoria só chega em janeiro | anota isso | senão esqueço até à próxima conversa
+remind | o comboio sai muito cedo na quinta-feira e ainda tenho de fazer a mala | lembra-me | de preferência na noite anterior
+stop | não era nada disso que eu queria dizer e está a demorar demasiado | cancela isso | amanhã fazemos tudo de novo com calma
+nl
+call | dus gisteren was ik met het team bij de klant en we hebben lang gepraat | bel Thomas even op | want we moeten de cijfers nog een keer samen bekijken
+send | en toen dacht ik dat de tekst eigenlijk goed is zoals hij nu is | stuur dat naar Anna | en daarna zien we wel wat er maandag gebeurt
+task | de rekening van november staat nog steeds open en niemand doet er iets aan | maak daar een taak van | zodat het voor vrijdag eindelijk klaar is
+note | de leverancier zei dat de spullen pas in januari komen | maak een notitie | anders vergeet ik het voor het volgende gesprek
+remind | de trein vertrekt donderdag heel vroeg en ik moet nog inpakken | herinner me daaraan | het liefst op de avond ervoor
+stop | nee dat is niet wat ik bedoelde en het duurt veel te lang | hou op | we doen het morgen rustig nog een keer
+cs
+call | včera jsem byl s týmem u zákazníka a mluvili jsme opravdu dlouho | zavolej Tomášovi | protože musíme ta čísla ještě jednou společně projít
+send | a pak jsem si řekl že ten text je vlastně dobrý tak jak je | pošli to Anně | a potom uvidíme co se stane v pondělí
+task | faktura z listopadu je pořád otevřená a nikdo se o ni nestará | udělej z toho úkol | aby to bylo do pátku konečně hotové
+note | dodavatel říkal že zboží přijde až v lednu | zapiš to | jinak na to do příštího rozhovoru zapomenu
+remind | vlak odjíždí ve čtvrtek dost brzy a ještě si musím zabalit | připomeň mi to | nejlépe večer předtím
+stop | ne to není to co jsem myslel a trvá to moc dlouho | přestaň | uděláme to zítra v klidu ještě jednou
+hi
+call | कल मैं ऑफिस में था और हमने नए काम के बारे में बहुत देर तक बात की | थॉमस को कॉल करो | क्योंकि हमें हिसाब एक बार फिर साथ में देखना है
+send | फिर मैंने सोचा कि यह पाठ अभी जैसा है वैसा ही अच्छा है | इसे अन्ना को भेज दो | और उसके बाद देखेंगे कि सोमवार को क्या होता है
+note | दुकानदार ने कहा कि सामान जनवरी से पहले नहीं आएगा | यह लिख लो | नहीं तो मैं अगली बातचीत तक भूल जाऊंगा
+remind | गाड़ी गुरुवार को बहुत सुबह जाती है और मुझे अभी सामान बांधना है | मुझे याद दिलाना | एक दिन पहले शाम को अच्छा रहेगा
+stop | नहीं मेरा मतलब यह नहीं था और इसमें बहुत समय लग रहा है | बंद करो | हम कल इसे आराम से फिर करेंगे
