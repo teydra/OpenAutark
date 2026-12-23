@@ -41,7 +41,9 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
             case "remove": PhonePc.remove(app); said(no, "asked"); return;
             case "state": said(no, Json.write(PhonePc.state(app, companies.currentId()))); return;
             case "agents": said(no, Json.write(AgentsHere.state(app))); return;
-            case "received": said(no, String.valueOf(TrafficStats.getUidRxBytes(Process.myUid()))); return;
+            case "hear": new Thread(() -> said(no, com.teydralab.autark.android.phoneuse.TestLogin.hear()), "test-hear").start(); return;
+            case "login": { String place = intent.getStringExtra("place"); new Thread(() -> said(no, com.teydralab.autark.android.phoneuse.TestLogin.known(app, place)), "test-login").start(); return; }
+            case "received":said(no, String.valueOf(TrafficStats.getUidRxBytes(Process.myUid()))); return;
             case "agree": // as UseConsent stores it; any later version of the notice counts too (ConsentRule)
                 app.getSharedPreferences("phone-use-disclosure", Context.MODE_PRIVATE).edit().putInt("disclosureAgreed", Integer.MAX_VALUE).apply();
                 said(no, "agreed"); return;
