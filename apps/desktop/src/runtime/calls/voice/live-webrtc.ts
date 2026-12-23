@@ -113,7 +113,7 @@ export interface SidebandOptions {
   quiet?: boolean;
   instructions: string;
   /**
-   * The leg's playback cut (a stop, calls.stop): on – drop the voice's audio now; off – play again. Live has no command
+   * The leg's playback cut (an answer out of turn, live/mouths.ts): on – drop the voice's audio now; off – play again. Live has no command
    * that cuts its speech, so the leg does it (OpenAI's guide: "control playback at the client or media relay").
    */
   cut?: (on: boolean) => void;
@@ -181,7 +181,7 @@ export class LiveSideband implements LiveVoiceSession {
         if (this.last.on) { this.last.end(); return; } // hung up: the person's turn is over and no one hears the answer
         if (!this.answering) this.startAnswer();
         this.saidText += text;
-        events.answerDelta?.(this.saidText);
+        events.answerDelta?.();
         return;
       }
       case 'turn.created': {
@@ -307,7 +307,7 @@ export class LiveSideband implements LiveVoiceSession {
   }
 
   /**
-   * The Stop button (stop.ts): the voice's audio is cut at the leg in this tick. The answer being spoken is dropped; the
+   * An answer out of turn (live/mouths.ts): the voice's audio is cut at the leg in this tick. The answer being spoken is dropped; the
    * cut ends when the person talks, when the voice's next answer begins, or after CUT_MAX_MS.
    */
   interrupt(): void {

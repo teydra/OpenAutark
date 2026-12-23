@@ -1,11 +1,12 @@
 // The live hub (runtime/calls/live/hub.ts, DESIGN calls §5.1), the calls.* RPC (rpc/handlers/calls-live.ts) and the tool
-// call.say (tools/builtin/call-say.ts): default roles, calls.state at most every 250 ms with immediate emits on a role or
-// stop change, the event's topic; the Stop button and Continue over RPC; say / know / correct with and without a voice session.
+// call.say (tools/builtin/call-say.ts): default roles, calls.state at most every 250 ms with immediate emits on a role
+// change, the event's topic; the Stop button during a call; say / know / correct with and without a voice session.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
+import { stopInChat } from '../../../src/runtime/agents/stop-in-chat.ts';
 import { topicOf } from '../../../src/shared/api/events.ts';
 import type { CallLiveState, CallSayResult } from '../../../src/shared/model/call-live.ts';
 import type { CallRecord } from '../../../src/shared/model/call.ts';
@@ -36,7 +37,7 @@ test('default roles: the ringing agent is in, the chat\'s other agents listen; a
   assert.equal(s.hub.entry('call_1'), undefined, 'an ended call is gone');
 });
 
-test('calls.state: at once on open, a role or a stop change; lines coalesce to one emit per 250 ms; its topic is the chat', () => {
+test('calls.state: at once on open and on a role change; lines coalesce to one emit per 250 ms; its topic is the chat', () => {
   const s = liveSetup();
   const entry = s.startCall();
   assert.equal(states(s).length, 1, 'at once on open');
@@ -53,7 +54,7 @@ test('calls.state: at once on open, a role or a stop change; lines coalesce to o
   assert.equal(entry.state.caption.length, 6, 'the caption keeps its last six lines');
 });
 
-test('RPC: calls.state shows a call\'s live state; a stop ends the turn where it runs, with one line in the call; an unknown call is not_found', async (t) => {
+test('RPC: calls.state shows a call\'s live state; the Stop button ends the turn where it runs and the agent stays in the call; an unknown call is not_found', async (t) => {
   const f = rpcFixture({ table: (() => { const table = new HandlerTable(); chats(table); callsLive(table); return table; })() });
   t.after(f.cleanup);
   f.org.add(agent('ag_ava', 'Ava'));
@@ -67,9 +68,9 @@ test('RPC: calls.state shows a call\'s live state; a stop ends the turn where it
   f.dispatcher.active = [{ agentId: 'ag_ava', runId: 'run_1', conversationId: 'task_1', taskId: 'task_1', note: '', startedAt: 0 }];
   const owner = new TestClient(f.server, OWNER);
 
-  assert.deepEqual(await live.stops.stop(live.hub.entry('call_r')!, 'button', { id: 'human' }), ['ag_ava']); // a stop is said by voice; the same path
+  assert.deepEqual(await stopInChat(f.services, 'task_1', undefined, 'human'), ['ag_ava']); // what messages.stop does
   assert.deepEqual(f.dispatcher.interrupts, [{ agentId: 'ag_ava', conversationId: 'task_1' }], "stopped in the chat its turn runs in (the task's)");
-  assert.match(live.hub.entry('call_r')!.lines.at(-1)!.text, /stopped Ava's work at/);
+  assert.deepEqual(live.hub.entry('call_r')!.lines, [], 'and nothing is said about it in the call');
   assert.deepEqual((await owner.call<CallLiveState>('calls.state', { callId: 'call_r' })).agents.map((one) => [one.agentId, one.role]), [['ag_ava', 'in']], 'she stays in the call');
   assert.equal((await owner.request('calls.state', { callId: 'call_nope' })).error?.code, 'not_found');
 });

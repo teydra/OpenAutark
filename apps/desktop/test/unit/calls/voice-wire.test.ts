@@ -1,6 +1,6 @@
-// Calls rebuilt (DESIGN 07.12.2026 §5): every voice a call can run on – a WebRTC live voice, a socket realtime model, the hub's one session (runtime/calls/voice/voice-calls.ts). For each, on the real hub and dispatcher: a
-// spoken stop – the voice answers "Stopped." – ends the agent's running turn, an injected line reaches the voice, and the
-// voice is told of the agent's tool call. A leg's audio source stays what it is.
+// Calls rebuilt (DESIGN 07.12.2026 §5): every voice a call can run on – a WebRTC live voice, a socket realtime model, the hub's one session (runtime/calls/voice/voice-calls.ts). For each, on the real hub and dispatcher:
+// "stop" and a voice that answers "Stopped." leave the agent's running turn alone, an injected line reaches the voice, and
+// the voice is told of the agent's tool call. A leg's audio source stays what it is.
 // Owns: these assertions only. Never: a provider, a socket or a model.
 
 import assert from 'node:assert/strict';
@@ -55,7 +55,7 @@ async function avaWorks(s: ReturnType<typeof setup>) {
   return { run, tool };
 }
 
-test('a WebRTC live voice: told of the tool call, takes an injected line, a stop it takes for one ends the turn', async () => {
+test('a WebRTC live voice: told of the tool call, takes an injected line, and "stop" is a line like any other', async () => {
   const session = fakeSession();
   let events: LiveVoiceEvents | undefined;
   const live: EngineCandidate = { offer: { id: 'codex-live', label: 'ChatGPT Live', paid: 'plan', available: true }, model: 'live' } as EngineCandidate;
@@ -68,10 +68,13 @@ test('a WebRTC live voice: told of the tool call, takes an injected line, a stop
   s.chats.send({ conversationId: s.call, authorId: 'ag_ava', authorKind: 'agent', body: 'Urgent: the disk is full.' });
   assert.ok(session.said.some((line) => line.startsWith('tell: ') && line.includes('Urgent: the disk is full.')), 'the agent\'s line reaches the voice');
   events!.heard('Stop, not like that', 'person-mic');
-  assert.equal(run.done, false, 'the word alone stops nothing');
   events!.answerStarted();
-  events!.answerDelta!('Stopped.');
-  assert.equal(run.done, true, 'the agent\'s turn ended with the voice\'s first word');
+  events!.answerDelta?.();
+  events!.said('Stopped.', { words: 1 });
+  events!.answerDone();
+  await s.flush();
+  assert.equal(run.done, false, 'neither the word nor the voice\'s answer stops the turn');
+  assert.ok(s.entry.lines.some((line) => line.who === 'person' && line.text === 'Stop, not like that'), 'it is a line of the call');
   s.voices.stop();
 });
 
@@ -89,7 +92,7 @@ test('a WebRTC shared voice in a call Ben rang (chat lead Ava) opens as Ben, the
 /** A provider session that does nothing. */
 const SILENT: VoiceEngineSession = { sendAudio: () => undefined, interrupt: () => undefined, addText: () => undefined, inform: () => undefined, redirect: () => undefined, setQuiet: () => undefined, close: () => undefined };
 
-test('a socket realtime voice: told of the tool call, takes an injected line, a stop it takes for one ends the turn', async () => {
+test('a socket realtime voice: told of the tool call, takes an injected line, and "stop" ends no turn', async () => {
   const did: string[] = [];
   let provider: VoiceEngineEvents | undefined;
   const engine: VoiceEngine = {
@@ -116,11 +119,11 @@ test('a socket realtime voice: told of the tool call, takes an injected line, a 
   s.chats.send({ conversationId: s.call, authorId: 'ag_ava', authorKind: 'agent', body: 'Urgent: the disk is full.' });
   assert.ok(did.some((line) => line.startsWith('user: ') && line.includes('"Urgent: the disk is full."')), 'the agent\'s line reaches the voice, as quoted data');
   provider!.heard('Stop, not like that');
-  assert.equal(run.done, false, 'the word alone stops nothing');
   provider!.answerStarted();
   provider!.said('Stopped.');
-  assert.equal(run.done, true, 'the agent\'s turn ended');
-  assert.ok(!did.includes('interrupt') && cut === 0, 'the voice\'s own word is heard to the end');
+  await s.flush();
+  assert.equal(run.done, false, 'neither the word nor the voice\'s answer stops the turn');
+  assert.ok(!did.includes('interrupt') && cut === 0, 'and the voice is heard to the end');
   handle.close();
   assert.ok(did.includes('close'));
   s.voices.stop();

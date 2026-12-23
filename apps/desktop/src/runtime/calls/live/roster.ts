@@ -2,7 +2,7 @@
 // seat a member had at the start (start-scope.ts lateSeat), one that left goes out – and is no longer the agent the voice
 // speaks as (voiceAgent) –, and when the lead left the next one leads (leadAfter). A room's voice adds its lead just after
 // the call opened, and that agent must hear the call like any member. At the end the call's summary on its row: who was
-// in, who only listened, the stops, the voice engine and its cost.
+// in, who only listened, the voice engine and its cost.
 // Owns: reading the chat's agents against the call's last view of them, the voices' brief after such a change, and that
 // summary. Never: the roles' state (the hub's applyRole), which seat an agent gets (start-scope.ts) or the call row's
 // other fields (call-log.ts).
@@ -90,11 +90,11 @@ function briefSoon(hub: CallLive, entry: LiveEntry): void {
   });
 }
 
-/** A call's summary on its call row: who was in, who only listened, the stops, the voice engine and its cost – written once, at the end. */
+/** A call's summary on its call row: who was in, who only listened, the voice engine and its cost – written once, at the end. */
 export function writeCallSummary(s: RuntimeServices, entry: LiveEntry, nameOf: (agentId: string) => string): void {
   const names = (ids: Iterable<string>) => [...ids].map(nameOf);
   const summary: CallSummary = {
-    in: names(entry.inEver), listened: names([...entry.listened].filter((id) => !entry.inEver.has(id))), stops: [...entry.stops],
+    in: names(entry.inEver), listened: names([...entry.listened].filter((id) => !entry.inEver.has(id))), stops: [],
     ...(entry.state.voice ? { engine: entry.state.voice.engine } : {}), ...(entry.state.voice?.costUsd !== undefined ? { costUsd: entry.state.voice.costUsd } : {}),
   };
   try {

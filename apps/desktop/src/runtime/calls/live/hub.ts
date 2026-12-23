@@ -6,8 +6,8 @@
 // comes); while a call runs its roster follows the chat's members (roster.ts).
 // Keeps the call's final lines and the caption; emits calls.state at most every 250 ms, at once on a role or voice
 // change; tells the call floor (when there is one) about role changes and the person speaking.
-// Owns: the state, roles, the line log and the emitting. Never: delivery to agents (bridge.ts), what a stop does
-// (stop.ts), the work lines (digest.ts), voice engines, the call row's lines (call-log.ts), the floor's rules, or who joins
+// Owns: the state, roles, the line log and the emitting. Never: delivery to agents (bridge.ts), stopping their work (the
+// Stop button does, agents/stop-in-chat.ts), the work lines (digest.ts), voice engines, the call row's lines (call-log.ts), the floor's rules, or who joins
 // with the chat and the summary's fields (roster.ts).
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
@@ -51,14 +51,12 @@ export interface LiveEntry {
   /** Final lines, oldest first; `lines[i].seq` grows by one. */
   lines: LoggedLine[];
   nextSeq: number;
-  /** The call's voice sessions: the shared voice under SHARED_VOICE, an agent's own mouth under its id. A stop reaches all. */
+  /** The call's voice sessions: the shared voice under SHARED_VOICE, an agent's own mouth under its id. */
   voices: Map<string, LiveVoiceSession>;
   /** The key of the one session that hears the call: its transcripts are the person's words; every other mouth is deaf. */
   ear?: string;
   /** The ear's session – a one-voice call's only one (derived from voices and ear). */
   readonly session?: LiveVoiceSession;
-  /** When the person stopped the work in it (the summary counts them). */
-  stops: number[];
   inEver: Set<string>;
   listened: Set<string>;
   /** The chat's agents as last read: who joins or leaves it while the call runs is told by this (roster.ts). */
@@ -73,12 +71,10 @@ export interface LiveEntry {
 
 /** What the other live parts do at the hub's moments (live-wiring.ts connects them). */
 export interface LiveParts {
-  /** A final line someone said; `own`: it is the person's own words. */
-  utterance(entry: LiveEntry, own?: LoggedLine): void;
+  /** A final line someone said. */
+  utterance(entry: LiveEntry): void;
   answered(entry: LiveEntry): void;
   delegated(entry: LiveEntry, agentId: string, text: string, mode: 'next' | 'now'): void;
-  /** The voice said its stop word: the person wants the work stopped. */
-  stop(entry: LiveEntry): void;
   roles(entry: LiveEntry): void;
   brief(entry: LiveEntry, key: string, as?: string): Array<{ name: string; text: string }>;
   ended(entry: LiveEntry, handOver: boolean): void;
@@ -175,7 +171,7 @@ export class CallLive implements CallLiveHub {
       people: [], caption: [], media: { leg: 'device', holder: record ? callHolder(record) : '', transport: 'device-speech' }, seq: 0,
     };
     const entry: LiveEntry = {
-      state, lines: [], nextSeq: 0, voices: new Map(), get session() { return this.ear === undefined ? undefined : this.voices.get(this.ear); }, stops: [], inEver: new Set(ins), listened: new Set(ids.filter((id) => !ins.has(id))), members: new Set(ids), seen: new Set(), lastEmit: 0,
+      state, lines: [], nextSeq: 0, voices: new Map(), get session() { return this.ear === undefined ? undefined : this.voices.get(this.ear); }, inEver: new Set(ins), listened: new Set(ids.filter((id) => !ins.has(id))), members: new Set(ids), seen: new Set(), lastEmit: 0,
     };
     if (record) this.refresh(entry, record);
     this.entries.set(callId, entry);
@@ -310,7 +306,7 @@ export class CallLive implements CallLiveHub {
 
   // ------------------------------------------------------------------ lines (voice-events.ts feeds them)
 
-  /** A final line of the call: the log and the caption – a system line (a stop, stop.ts) is for the agents, not for the caption. */
+  /** A final line of the call: the log and the caption – a system line is for the agents, not for the caption. */
   addLine(entry: LiveEntry, line: Omit<LoggedLine, 'seq'>): LoggedLine {
     const logged: LoggedLine = { ...line, seq: entry.nextSeq++ };
     entry.lines.push(logged);
@@ -329,14 +325,14 @@ export class CallLive implements CallLiveHub {
     this.touch(entry);
   }
 
-  /** A final transcript of the person (or of a caller or app leg). `other`: another person of a Team-Call – their words never stop the work. */
+  /** A final transcript of the person (or of a caller or app leg). `other`: another person of a Team-Call. */
   heard(entry: LiveEntry, text: string, source: AudioSource, other?: string): void {
     const own = !other && personSource(source);
     const who: CallDeltaLine['who'] = other || own ? 'person' : source.startsWith('caller:') ? 'caller' : 'app';
     const line = this.addLine(entry, { at: this.nowMs(), who, name: other ?? (own ? this.person() : source.slice(source.indexOf(':') + 1)), text, ...(other ? {} : { source }) });
     if (own && entry.state.floor) this.floor?.input(entry, { t: 'person', phase: 'final', at: line.at }); // before the gate names anyone
     for (const listener of this.utterances) { try { listener(entry.state.callId, text, source); } catch { /* a listener's own failure */ } }
-    this.parts?.utterance(entry, own ? line : undefined);
+    this.parts?.utterance(entry);
   }
 
   /** The voice speaks as this agent now, or stopped (CallAgentState.speaking – the one truth of who speaks). */
@@ -405,7 +401,7 @@ export class CallLive implements CallLiveHub {
   }
 }
 
-/** Every voice session of the call (a stop, a quiet switch, a redirect reach them all). */
+/** Every voice session of the call (a quiet switch, a redirect reach them all). */
 export function voicesOf(entry: LiveEntry): LiveVoiceSession[] {
   return [...entry.voices.values()];
 }

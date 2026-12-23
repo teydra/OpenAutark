@@ -90,7 +90,7 @@ export interface CallVoiceState {
 
 export { ARRIVAL, LAST_WORDS_MS, MAX_MOUTHS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type MouthControl, type VoiceMouth } from './call-voice-keys.ts';
 
-/** Where a piece of audio came from. Only person-mic and person may stop agents or count as the person's instruction (personSource). */
+/** Where a piece of audio came from. Only person-mic and person count as the person's instruction (personSource). */
 export type AudioSource = 'person-mic' | 'person' | `app:${string}` | `caller:${string}`;
 /** The person's own words, spoken here or on a device of theirs – no caller's and no other app's. */
 export const personSource = (source: AudioSource | undefined): boolean => source === 'person-mic' || source === 'person';
@@ -164,7 +164,7 @@ export interface CallSummary {
   engine?: VoiceEngineId;
   /** API engines: money at list price (an estimate). */
   costUsd?: number;
-  /** When the person stopped the work (ms timestamps). */
+  /** Older calls: when a spoken "Stop" stopped the work (ms timestamps). Words stop nothing any more, so new calls keep []. */
   stops: number[];
   /** The end verdict per agent name, one line each ("yes – moves the build to the server"). */
   verdicts?: Record<string, string>;
@@ -237,8 +237,8 @@ export interface LiveVoiceEvents {
   said(text: string, heard: { words: number; heardChars?: number; unasked?: true; by?: string }): void;
   speechStarted(): void;
   answerStarted(): void;
-  /** A piece of the running answer arrived (audio or its transcript): the floor's sign its holder is alive. `soFar`: the answer's words until now, where the engine streams them – a spoken stop acts on its first one (live/spoken-stop.ts). */
-  answerDelta?(soFar?: string): void;
+  /** A piece of the running answer arrived (audio or its transcript): the floor's sign its holder is alive. */
+  answerDelta?(): void;
   answerDone(): void;
   /** The voice hands work to the agent: GPT-Live delegation, realtime hand_over. */
   delegated(request: string, mode: 'next' | 'now'): void;

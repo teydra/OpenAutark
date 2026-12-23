@@ -6,7 +6,6 @@
 // A WebRTC voice runs between the device and the provider, so voiceSink stores its lines as the call's quiet chat rows – a
 // caller's or another app's words as system rows, never as the person's. With a floor the sink also tells it the person's
 // speech start and the voice's answer (started, deltas, done, the session's end).
-// An answer that opens with the voice's stop word (spoken-stop.ts) stops the agents' work while it is still being said.
 // Owns: turning those into hub lines and a WebRTC voice's rows. Never: what follows from a line (hub.ts parts).
 
 import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
@@ -19,7 +18,6 @@ import { onlyAccountName, quiet } from '../call-row.ts';
 import { spokenPost } from '../voice-text.ts';
 import { agentNote } from '../realtime/setup.ts';
 import { voiceFor, type CallLive, type LiveEntry } from './hub.ts';
-import { saysStopped, stopMeant } from './spoken-stop.ts';
 import { writeHeard } from './utterance.ts';
 
 type Row = Parameters<RuntimeServices['chats']['send']>[0];
@@ -77,12 +75,6 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
   let startedAs: string | undefined;
   let refused = false;
   const speaking = () => startedAs ?? speaker();
-  let stopped = false; // this answer was a stop already
-  const spokenStop = (text: string, whole = false) => {
-    if (stopped || !hears() || !saysStopped(text, whole) || !stopMeant(entry)) return;
-    stopped = true;
-    hub.parts?.stop(entry);
-  };
   const answer = (agentId: string, phase: 'start' | 'delta' | 'done' | 'end') => {
     if (entry.state.floor) hub.floor?.input(entry, { t: 'answer', agentId, phase, at: hub.nowMs() });
   };
@@ -95,8 +87,6 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
     },
     said: (text, heard) => {
       if (!live() || !text.trim()) return;
-      spokenStop(text, true);
-      stopped = false;
       if (refused) return;
       if (heard.unasked) return; // spoken filler ("one moment…"): said aloud, kept nowhere – the one place that decides what is stored
       const agentId = heard.by ?? speaking(); // an engine that stores its own row names its author, the label is that agent
@@ -110,7 +100,6 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
     speechStarted: () => { if (entry.state.floor && hears()) hub.floor?.input(entry, { t: 'person', phase: 'start', at: hub.nowMs() }); },
     answerStarted: () => {
       if (!live()) return;
-      stopped = false;
       refused = !hub.mouths.admit(entry, key);
       if (refused) return;
       const agentId = (startedAs = speaker());
@@ -121,8 +110,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       answer(key === SHARED_VOICE && next && !entry.voices.has(next) ? next : agentId, 'start');
     },
     // audio chunks come many times a second: the floor needs one sign of life per half second (its guard waits 2.5 s)
-    answerDelta: (soFar) => {
-      if (soFar) spokenStop(soFar);
+    answerDelta: () => {
       const floor = entry.state.floor;
       const agentId = speaking();
       if (floor && agentId && live() && !refused && !(floor.aliveAt !== undefined && hub.nowMs() - floor.aliveAt < 500)) answer(agentId, 'delta');

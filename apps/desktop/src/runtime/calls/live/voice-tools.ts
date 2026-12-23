@@ -2,7 +2,7 @@
 // delegates instead): pass_on({mode: next | now, note}) hands work to the agent it speaks for, agent_status({agent?}) reads
 // the Digest and the last tool events, bring_in({agent, why}) puts an agent of the chat in, rename_speaker({placeholder, name}) gives a "Speaker N" of the
 // transcript its name on every line (live/speakers.ts). Each answer is the short text the voice reads as the result.
-// A stop is no tool: the voice's word is it, the same for every engine (spoken-stop.ts).
+// None of them stops work: a "Stop" the person says goes to the agents like every other sentence, and they decide.
 // Owns: argument checks and these answers. Never: the effects themselves (bridge.ts, hub.ts).
 
 import type { VoiceToolName } from '../../../shared/model/call-live.ts';

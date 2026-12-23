@@ -1,5 +1,5 @@
-// Calls rebuilt (workspace DESIGN.md 07.12.2026 §6, package P2): the RPC method of a call's live state, calls.state (a
-// stop is said by voice); shapes in shared/model/call-live.ts. Registered from handlers/index.ts. It reads the call's chat
+// Calls rebuilt (workspace DESIGN.md 07.12.2026 §6, package P2): the RPC method of a call's live state, calls.state;
+// shapes in shared/model/call-live.ts. Registered from handlers/index.ts. It reads the call's chat
 // as its caller may (rpc/actor.ts): a person who is in it, an agent of it, the owner.
 // Owns: that method's params and scope. Never: the hub's logic (runtime/calls/live/).
 

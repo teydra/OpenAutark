@@ -97,7 +97,7 @@ export class DeliveryRouter {
     if (message.authorKind === 'human') this.guard.reset(message.conversationId);
     // K3: addressed only to people (the owner, a colleague) – no agent is woken or steered.
     if (!mentioned.length && message.mentions.some(id => id !== message.authorId && isPersonMention(id))) return;
-    if (message.authorKind === 'human' && isPauseLine(message.body)) { // audit 20.12.2026: the person's stop goes before every queue
+    if (message.authorKind === 'human' && isPauseLine(message.body)) { // audit 20.12.2026: the person's pause goes before every queue
       const names = pauseTeam(this.s, mentioned.length ? mentioned : agents);
       this.s.chats.status(message.conversationId, { type: 'note', text: `Paused: ${nameList(names)}. Their queued work is cleared; Resume is yours.` });
       return;

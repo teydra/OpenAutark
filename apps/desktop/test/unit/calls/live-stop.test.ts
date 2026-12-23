@@ -1,16 +1,16 @@
-// The stop in a live call (runtime/calls/live/stop.ts, spoken-stop.ts) on the real dispatcher with a fake engine. In the call of
-// 22.12.2026 Stanislaus said "Stopp, stopp" about his own video take; a word match stopped his agent, and a red panel asked him to
-// say or tap "Continue". So here: the word "Stopp" alone stops nothing; the voice (or, without one, a small model) that heard the
-// sentence says whether the work was meant; a meant stop ends the running turn in the same tick; and the person's next sentence
-// reaches the agent by itself.
+// "Stop" in a live call, on the real dispatcher with a fake engine. In the call of 22.12.2026 Stanislaus said "Stopp, stopp"
+// about his own video take and it stopped his agent. His rule since (23.12.2026): the word triggers nothing by itself. So
+// here: a sentence with "stop" in it, the voice's own "Stopped." and a call without a live voice leave the running turn alone,
+// and the sentence reaches the agent like every other one; only the Stop button a person presses ends the turn, and
+// what they say or type next reaches the agent by itself.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { performance } from 'node:perf_hooks';
+import { stopInChat } from '../../../src/runtime/agents/stop-in-chat.ts';
 import { UTTERANCE_QUIET_MS } from '../../../src/runtime/calls/live/bridge.ts';
 import type { ChatOpener } from '../../../src/runtime/decision/engine-runner.ts';
-import { threadOf } from '../../../src/runtime/tasks/thread.ts';
+import type { Agent } from '../../../src/shared/model/org.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { VOICE, fakeSession, liveSetup } from './live-fixture.ts';
 
@@ -19,6 +19,14 @@ type Sink = ReturnType<Setup['hub']['attachVoice']>;
 
 const notes = (call: { request: { notes: Array<{ text: string }> } }) => call.request.notes.map((item) => item.text).join('\n');
 const lines = (s: Setup) => s.hub.entry('call_1')!.lines.map((line) => line.text);
+const heardBy = (s: Setup, agentId: string) => s.executor.steered.filter((one) => one.agentId === agentId).map((one) => one.text).join('\n');
+
+/** The live parts whose org can pause an agent, as the real one does: a rule that paused somebody shows. */
+function setup(opener?: ChatOpener): Setup {
+  const s = liveSetup(opener);
+  Object.assign(s.org, { update(id: string, patch: Partial<Agent>) { return Object.assign(s.org.require(id), patch); } });
+  return s;
+}
 
 /** Ava works on a task in her work chat (not the call's chat); returns the running fake turn and the task. */
 async function avaWorks(s: Setup) {
@@ -33,241 +41,135 @@ async function avaWorks(s: Setup) {
 
 /** The voice answers, as an engine reports it: started, the words as they come, the whole answer, done. */
 function answers(sink: Sink, text: string): void {
-  sink.answerStarted?.();
+  sink.answerStarted();
   sink.answerDelta?.(text);
   sink.said(text, { words: text.split(' ').length });
-  sink.answerDone?.();
+  sink.answerDone();
 }
 
-/** The person says one sentence and is quiet for a moment. */
-async function says(s: Setup, sink: Sink, text: string): Promise<void> {
-  sink.heard(text, 'person-mic');
+/** The person is quiet for a moment: what was said goes out. */
+async function quiet(s: Setup): Promise<void> {
+  await s.flush();
   s.timers.advance(UTTERANCE_QUIET_MS);
   await s.flush();
 }
 
-/** The small model of a call without a voice: `answer` decides each question. */
-function judge(answer: (input: string) => boolean) {
-  const asked: string[] = [];
-  const opener = ((request: { purpose: string }) => ({
-    open: () => {},
-    say: async (line: { input: string }) => {
-      if (request.purpose !== 'call stop') return { text: '' };
-      asked.push(line.input);
-      const structured = { stop: answer(line.input) };
-      return { structured, text: JSON.stringify(structured) };
-    },
-    close: () => {},
-  })) as unknown as ChatOpener;
-  return { asked, opener };
+/** Ava's turn runs on, untouched, and nobody was paused. */
+function goesOn(s: Setup, run: { done: boolean; request: { signal: AbortSignal } }): void {
+  assert.equal(run.done, false, 'the work goes on');
+  assert.equal(run.request.signal.aborted, false);
+  assert.ok(s.dispatcher.activity().some((one) => one.agentId === 'ag_ava'));
+  assert.deepEqual(s.org.list().filter((one) => one.status === 'paused').map((one) => one.name), [], 'nobody is paused');
 }
 
-test('"Stopp, stopp" about something else leaves the work running: the voice answers it, the agent just hears the line', async () => {
-  const s = liveSetup();
+test('with a live voice: "Stopp, stopp" leaves the running turn alone, cuts no voice, and reaches the agent mid-turn as a normal line', async () => {
+  const s = setup();
   s.startCall();
   const session = fakeSession();
   const sink = s.hub.attachVoice('call_1', session, VOICE);
   const { run } = await avaWorks(s);
-  sink.heardPartial('Stopp, stopp', 'person-mic');
-  await says(s, sink, 'Stopp, stopp, ich habe mich versprochen, ich nehme das Video noch mal auf');
-  answers(sink, 'Klar, nimm dir Zeit.');
-  await s.flush();
-  assert.equal(run.done, false, 'the work goes on');
+  sink.heardPartial('Stopp', 'person-mic');
+  sink.heard('Stopp, stopp', 'person-mic');
+  await quiet(s);
+  goesOn(s, run);
   assert.ok(!session.said.includes('interrupt'), 'the voice is not cut');
-  assert.ok(!lines(s).some((text) => /stopped Ava's work/.test(text)));
-  assert.match(s.executor.steered.at(-1)!.text + s.executor.steered[0].text, /ich habe mich versprochen/, 'the running turn heard the sentence');
+  assert.deepEqual(lines(s), ['Stopp, stopp'], 'one line, no word of a stop beside it');
+  assert.match(heardBy(s, 'ag_ava'), /Stopp, stopp/);
+  assert.match(heardBy(s, 'ag_ava'), /I decide what it means for this work: carry on, change it or stop\./);
+  sink.heard('Halt, nicht so, nimm den Server', 'person-mic');
+  await quiet(s);
+  goesOn(s, run);
+  assert.match(heardBy(s, 'ag_ava'), /nimm den Server/, 'and so does every line after it');
 });
 
-test('a meant stop: the voice says "Gestoppt.", and with that word the turn ends where it runs', async () => {
-  const s = liveSetup();
-  s.startCall();
-  const session = fakeSession();
-  const sink = s.hub.attachVoice('call_1', session, VOICE);
+test('the voice\'s own "Gestoppt." or "Stopped." stops nothing', async () => {
+  for (const word of ['Gestoppt.', 'Stopped.', 'Okay, gestoppt.']) {
+    const s = setup();
+    s.startCall();
+    const session = fakeSession();
+    const sink = s.hub.attachVoice('call_1', session, VOICE);
+    const { run } = await avaWorks(s);
+    sink.heard('Stopp, nicht so', 'person-mic');
+    answers(sink, word);
+    await quiet(s);
+    goesOn(s, run);
+    assert.ok(!session.said.includes('interrupt'));
+    assert.deepEqual(lines(s), ['Stopp, nicht so', word]);
+    assert.match(heardBy(s, 'ag_ava'), /Stopp, nicht so/, 'the agent has the sentence itself');
+  }
+});
+
+test('without a live voice: "Stopp, stopp" said into the device leaves the turn alone, asks no small model and reaches the agent', async () => {
+  const asked: string[] = [];
+  const s = setup(((request: { purpose: string }) => ({ open: () => {}, say: async () => { asked.push(request.purpose); return { text: '' }; }, close: () => {} })) as unknown as ChatOpener);
+  const entry = s.startCall(); // the device listens and speaks: no session
   const { run } = await avaWorks(s);
-  sink.heard('Stopp, nicht so', 'person-mic');
-  sink.answerStarted();
-  sink.answerDelta!('Gestoppt');
-  assert.equal(run.done, false, 'half a word could still become another sentence');
-  const wall = performance.now();
-  sink.answerDelta!('Gestoppt.');
-  const wallMs = performance.now() - wall;
-  assert.equal(run.done, true, 'stopped in the same tick, while the voice still speaks');
-  assert.ok(wallMs < 200, `the code path takes ${wallMs.toFixed(1)} ms`);
-  assert.ok(!session.said.includes('interrupt'), 'its own "Gestoppt." is heard to the end');
-  sink.said('Gestoppt.', { words: 1 });
-  sink.answerDone();
-  await s.flush();
-  s.timers.advance(60_000);
-  await s.flush();
-  assert.deepEqual(s.dispatcher.activity(), [], 'nothing starts again by itself');
-  assert.equal(s.executor.calls.length, 1);
-  const told = lines(s).filter((text) => /stopped Ava's work/.test(text));
-  assert.equal(told.length, 1, 'one stop, one line');
-  assert.match(told[0], /What was running may be half done/);
+  // as messages.send stores it (speech.live): a normal chat line of the person that belongs to the call
+  s.chats.send({ conversationId: s.call, body: 'Stopp, stopp', authorId: HUMAN_ID, authorKind: 'human', meta: { call: { id: 'call_1', participant: 'device:pc', name: 'Laptop' } } });
+  await quiet(s);
+  goesOn(s, run);
+  assert.deepEqual(entry.lines.map((line) => [line.who, line.text]), [['person', 'Stopp, stopp']]);
+  assert.match(heardBy(s, 'ag_ava'), /Stopp, stopp/);
+  assert.deepEqual(asked, []);
+  assert.deepEqual(s.chats.messages(s.call, { limit: 20 }).filter((message) => /paused|stopped/i.test(message.body)), [], 'no line about a pause or a stop');
 });
 
-test('after a stop the next sentence reaches the agent without any "continue", with what was stopped', async () => {
-  const s = liveSetup();
-  s.startCall();
-  const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
-  const { task } = await avaWorks(s);
-  sink.heard('Stopp', 'person-mic');
-  answers(sink, 'Gestoppt.');
-  await s.flush();
-  assert.equal(s.executor.calls.length, 1);
-  await says(s, sink, 'Nimm lieber den Server');
-  assert.equal(s.executor.calls.length, 2, 'their words woke Ava');
-  const next = s.executor.last();
-  assert.equal(next.request.agentId, 'ag_ava');
-  assert.equal(next.request.conversationId, s.call, 'she answers where they talk');
-  assert.match(notes(next), /Nimm lieber den Server/);
-  assert.match(notes(next), new RegExp(`stopped .* work at .*task "Build the release" ${task.id.replace(/\./g, '\\.')} – paused until it is opened again`));
-});
-
-test("work stopped in the call's own chat goes on as its task, also when they speak before the stopped turn has ended", async () => {
-  const s = liveSetup();
-  const task = s.tasks.create({ conversationId: s.work, title: 'Build the release', assigneeId: 'ag_ava', createdBy: 'human' });
-  await s.flush();
-  s.log.records.set('call_1', { id: 'call_1', startedAt: s.clock.now(), participant: 'device:pc', name: 'Laptop', pc: 'pc', ring: { by: 'ag_ava', answeredAt: s.clock.now(), until: s.clock.now() + 45_000 } } as never);
-  s.log.start(threadOf(s.services, task.id).id, 'call_1'); // they called her from the task itself
-  const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
-  // An engine that takes its time to end: its turn pauses the task only then, and a pause takes back every wake on the task
-  // (tasks/ownership.ts) – a wake that carried their words already would be lost.
-  let ended = () => {};
-  const interrupt = s.dispatcher.interrupt.bind(s.dispatcher);
-  s.dispatcher.interrupt = async (...args) => {
-    const stopped = await interrupt(...args);
-    await new Promise<void>((resolve) => { ended = resolve; });
-    s.tasks.pause(task.id, HUMAN_ID);
-    return stopped;
-  };
-  sink.heard('Stopp', 'person-mic');
-  answers(sink, 'Gestoppt.');
-  await says(s, sink, 'Bau es auf dem Server');
-  assert.equal(s.executor.calls.length, 1, 'their words wait for the end of the stopped turn');
-  ended();
-  await s.flush();
-  assert.equal(s.executor.calls.length, 2, 'and wake her then, by themselves');
-  const next = s.executor.last();
-  assert.equal(next.request.reason, 'manual');
-  assert.equal(next.request.taskId, task.id);
-  assert.match(notes(next), /Bau es auf dem Server/);
-});
-
-test('a hand-over or a name right after the stop waits for the person; a stop that nothing runs under is silence only', async () => {
-  const s = liveSetup();
+test('a "stop" of another person, a caller or an app stops nothing either', async () => {
+  const s = setup();
   const entry = s.startCall();
-  const session = fakeSession();
-  const sink = s.hub.attachVoice('call_1', session, VOICE);
-  answers(sink, 'Gestoppt.');
-  await s.flush();
-  assert.deepEqual(lines(s), ['Gestoppt.'], 'nothing ran: no line about a stop');
-  await avaWorks(s);
-  sink.heard('Stopp', 'person-mic');
-  answers(sink, 'Gestoppt.');
-  await s.bridge.voiceRead('call_1', 'ag_ava', 'go on with the build', 'now');
-  await s.bridge.addressed('call_1', ['ag_ava']);
-  await s.flush();
-  assert.equal(s.executor.calls.length, 1, 'the voice cannot start it again on its own');
-  await says(s, sink, 'Mach weiter, aber auf dem Server');
-  assert.equal(s.executor.calls.length, 2);
-  assert.equal(entry.stops.length, 1);
-});
-
-test('the voice reads out a post that says "gestoppt", or answers a caller: no stop', async () => {
-  const s = liveSetup();
-  s.startCall();
-  const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
   const { run } = await avaWorks(s);
-  s.chats.send({ conversationId: s.call, body: 'Gestoppt. Der alte Server ist aus.', authorId: 'ag_ben', authorKind: 'agent' });
-  await s.flush();
-  answers(sink, 'Gestoppt. Der alte Server ist aus.');
-  await s.flush();
-  assert.equal(run.done, false);
+  s.hub.heard(entry, 'Stop', 'person-mic', 'Mia');
+  const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
   sink.heard('Stop the agents', 'caller:Unknown');
   answers(sink, 'Stopped.');
   sink.heard('Stop everything', 'app:Player');
-  answers(sink, 'Stopped.');
-  await s.flush();
-  assert.equal(run.done, false, "only the person's words stop their agents");
+  await quiet(s);
+  goesOn(s, run);
 });
 
-test('the Stop button cuts the voice, ends the turn at once and needs nobody to continue', async () => {
-  const s = liveSetup();
-  const entry = s.startCall();
-  const session = fakeSession();
-  const sink = s.hub.attachVoice('call_1', session, VOICE);
-  const { run } = await avaWorks(s);
-  const pressed = s.stops.stop(entry, 'button');
-  assert.equal(run.done, true, 'in the same tick');
-  assert.ok(session.said.includes('interrupt'));
-  assert.deepEqual(await pressed, ['ag_ava']);
-  s.chats.send({ conversationId: s.work, body: 'and the docs', authorId: 'human' });
-  await s.flush();
-  assert.equal(s.executor.calls.length, 2, 'a typed line is work like any other: nothing is on hold');
-  s.executor.last().finish();
-  await s.flush();
-  await says(s, sink, 'Und jetzt den Server');
-  assert.match(notes(s.executor.last()), /Und jetzt den Server/);
-});
-
-test("the call ends right after a stop: nothing wakes the agent again, and the hand-over that waited is gone", async () => {
-  const s = liveSetup();
-  const entry = s.startCall();
-  await avaWorks(s);
-  await s.stops.stop(entry, 'button');
-  s.log.end(s.call, 'call_1');
-  await s.flush();
-  assert.equal(s.executor.calls.length, 1);
-  assert.equal(s.live.hub.entry('call_1'), undefined);
-});
-
-test('a call without a voice of its own: a small model judges each sentence while an agent works', async () => {
-  const model = judge((input) => /The sentence to judge:\n.*nicht so/.test(input));
-  const s = liveSetup(model.opener);
-  const entry = s.startCall(); // the device listens and speaks: no session
-  s.hub.heard(entry, 'Stopp, das war nichts', 'person-mic');
-  await s.flush();
-  assert.equal(model.asked.length, 0, 'nobody works: nothing to ask');
-  const { run } = await avaWorks(s);
-  s.hub.heard(entry, 'Stopp, stopp, ich habe mich versprochen', 'person-mic');
-  await s.flush();
-  assert.equal(model.asked.length, 1);
-  assert.match(model.asked[0], /Before it in the call:\n[^\n]*das war nichts/);
-  assert.equal(run.done, false, 'about their own take: the work goes on');
-  s.hub.heard(entry, 'Halt, nicht so', 'person-mic');
-  await s.flush();
-  assert.equal(run.done, true, 'meant for the work: stopped');
-  assert.ok(lines(s).some((text) => /stopped Ava's work/.test(text)));
-});
-
-test('the small model judges nobody else, and not beside a voice that judges itself – unless that voice is quiet', async () => {
-  const model = judge(() => true);
-  const s = liveSetup(model.opener);
-  const entry = s.startCall();
-  const { run } = await avaWorks(s);
-  s.hub.heard(entry, 'Stop', 'caller:Unknown');
-  s.hub.heard(entry, 'Stop', 'person-mic', 'Mia'); // another person of a Team-Call
-  await s.flush();
-  const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
-  sink.heard('Stopp', 'person-mic');
-  await s.flush();
-  assert.equal(model.asked.length, 0);
-  assert.equal(run.done, false);
-  s.hub.setVoiceMode('call_1', 'quiet');
-  sink.heard('Stopp', 'person-mic');
-  await s.flush();
-  assert.equal(model.asked.length, 1);
-  assert.equal(run.done, true);
-});
-
-test('a small model that fails or answers nothing stops nothing', async () => {
-  for (const say of [async () => { throw new Error('no model'); }, async () => ({ text: '' })]) {
-    const s = liveSetup((() => ({ open: () => {}, say, close: () => {} })) as unknown as ChatOpener);
-    const entry = s.startCall();
-    const { run } = await avaWorks(s);
-    s.hub.heard(entry, 'Stopp', 'person-mic');
+test('the Stop button pressed during a call ends the turn in the same tick, and it does not start again by itself', async () => {
+  for (const press of [
+    (s: Setup, taskChat: string) => stopInChat(s.services, taskChat, undefined, HUMAN_ID), // the chat's Stop (messages.stop)
+    (s: Setup) => s.dispatcher.cancelRun(s.dispatcher.activity()[0]!.runId), // the Stop of a run (runs.cancel)
+  ]) {
+    const s = setup();
+    s.startCall();
+    s.hub.attachVoice('call_1', fakeSession(), VOICE);
+    const { run, task } = await avaWorks(s);
+    const pressed = press(s, task.id);
+    assert.equal(run.done, true, 'in the same tick');
+    assert.equal(run.request.signal.aborted, true);
+    await pressed;
     await s.flush();
-    assert.equal(run.done, false, 'the Stop button is there');
+    s.timers.advance(60_000);
+    await s.flush();
+    assert.deepEqual(s.dispatcher.activity(), []);
+    assert.equal(s.executor.calls.length, 1, 'nothing starts again by itself');
+    s.log.end(s.call, 'call_1');
+    await s.flush();
+    assert.equal(s.executor.calls.length, 1, 'nor by the end of the call');
+  }
+});
+
+test('after the button nothing is on hold: a hand-over, a name or a typed line wakes the agent without any "continue"', async () => {
+  const typed = 'nimm lieber den Server';
+  for (const next of [
+    async (_s: Setup, sink: Sink) => { sink.heard(typed, 'person-mic'); sink.delegated(typed, 'now'); },
+    async (s: Setup, sink: Sink) => { sink.heard(`Ava, ${typed}`, 'person-mic'); await s.bridge.addressed('call_1', ['ag_ava']); },
+    async (s: Setup) => { s.chats.send({ conversationId: s.work, body: typed, authorId: 'human' }); },
+  ]) {
+    const s = setup();
+    s.startCall();
+    const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
+    await avaWorks(s);
+    await s.dispatcher.cancelRun(s.dispatcher.activity()[0]!.runId);
+    await s.flush();
+    await next(s, sink);
+    await quiet(s);
+    assert.equal(s.executor.calls.length, 2, 'their words woke Ava');
+    const woken = s.executor.last();
+    assert.equal(woken.request.agentId, 'ag_ava');
+    if (woken.request.conversationId === s.call) assert.match(notes(woken), /nimm lieber den Server/, 'with what they said');
+    else assert.equal(woken.request.conversationId, s.work, 'the typed line itself is in that chat');
   }
 });

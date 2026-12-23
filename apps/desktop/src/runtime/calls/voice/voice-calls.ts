@@ -1,7 +1,7 @@
 // Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.2, package P4): the call's one voice session – whatever voice speaks.
 // Every voice a call can run on is an engine behind the seam (shared/model/call-live.ts LiveVoiceEngine, built in
-// voice-engines.ts engineFor) and its session is attached to the live hub, so a spoken stop, the Digest's status lines, the
-// agents' posts and a redirect reach the voice actually speaking:
+// voice-engines.ts engineFor) and its session is attached to the live hub, so the Digest's status lines, the agents'
+// posts and a redirect reach the voice actually speaking:
 //   – WebRTC (codex-live, gpt-live): a media leg – a device's RTCPeerConnection (calls.voiceOffer) or the Audio Port's runtime
 //     leg – hands its SDP offer for a running call (connect); the engines are tried in Auto's order (engine-choice.ts), the
 //     provider call is created with the runtime's credential, the answer SDP goes back and the sideband is held until the
@@ -10,7 +10,7 @@
 //     (openSocket); the device keeps the audio queue and the call's chat lines, the hub gets the session.
 // What the session hears, says and hands over goes to the hub (liveHubOf → attachVoice), which stores a WebRTC voice's lines
 // in the chat (live/voice-events.ts); without a hub nothing is stored and the agents' written answers are still told by the
-// voice. A stop's interrupt cuts the voice at the leg (the port's leg drops it, a device hears calls.voiceControl, a socket
+// voice. An interrupt (an answer out of turn, live/mouths.ts) cuts the voice at the leg (the port's leg drops it, a device hears calls.voiceControl, a socket
 // call's device gets an 'interrupted' event). ≤ PLAN_LIVE_PER_LOGIN live calls per
 // ChatGPT login; a paid engine ends when the cost lock closes; a forgotten WebRTC call ends by itself (call-limits.ts). One
 // place decides which voice a call runs on: candidates() (engine-choice.ts); a live voice that ends while its call goes on –
@@ -146,7 +146,7 @@ export class VoiceCalls {
   /**
    * A device's realtime session (realtime/session.ts) opens its socket voice here: the engine of its provider account, the
    * session attached to the hub like every voice. The device keeps the audio queue and the call's chat lines (`listener`
-   * hears the events first); a stop's interrupt reaches the provider and, through `onInterrupt`, the device's playback.
+   * hears the events first); an interrupt reaches the provider and, through `onInterrupt`, the device's playback.
    * As in connect(), the call's voice is its holder's: only the holder, or a way in that takes the call (`takes`), gets one;
    * a joined device is refused and the running voice stays. Another device's session of a taken call is left to its owner
    * to end (a take-over says TAKEN_OVER); a live voice that held the call gives way.
@@ -184,7 +184,7 @@ export class VoiceCalls {
     return addTo(this.renewers, callId, listener);
   }
 
-  /** The shared voice cut its audio (a stop, an answer out of turn) or plays again: its leg mutes it (OUTPUT_CUT); never sent to the provider. A mouth is never cut – one that must stop is closed. */
+  /** The shared voice cut its audio (an answer out of turn) or plays again: its leg mutes it (OUTPUT_CUT); never sent to the provider. A mouth is never cut – one that must stop is closed. */
   cut(callId: string, on: boolean): void {
     const held = this.voice(callId);
     if (!held || held.closed) return;
@@ -255,8 +255,8 @@ export class VoiceCalls {
   }
 
   /**
-   * One engine for one voice, from its first byte to its place in the hub: the engine opens, its session goes to the hub (so a
-   * stop can cut it before its first word) and the guards start. Throws what the engine throws; the call keeps no trace then.
+   * One engine for one voice, from its first byte to its place in the hub: the engine opens, its session goes to the hub (so an
+   * interrupt can cut it before its first word) and the guards start. Throws what the engine throws; the call keeps no trace then.
    */
   private async begin(held: Held, candidate: EngineCandidate, base: LiveVoiceConfig, media: { offer?: string }, legs: EngineLegs, signal?: StopSignal, onInterrupt?: () => void): Promise<{ session: LiveVoiceSession; answer?: string }> {
     const config = standingConfig(this.s, this.deps.hub?.(), held, candidate, base);

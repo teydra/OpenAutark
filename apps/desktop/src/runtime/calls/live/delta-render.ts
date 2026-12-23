@@ -130,7 +130,7 @@ export function renderSteer(delta: CallDelta, view: DeltaView & { chatTitle: str
     ? `[Live call in "${clip(view.chatTitle, 80)}": my voice passes this on now] I take it into account in this work now.`
     : wake
       ? `[Live call in "${clip(view.chatTitle, 80)}": my voice hands this to me]`
-      : `[Live call in "${clip(view.chatTitle, 80)}": new since my last step] Nothing of it has to stop my work.`;
+      : `[Live call in "${clip(view.chatTitle, 80)}": new since my last step] I decide what it means for this work: carry on, change it or stop.`;
   return [head, ...body(delta, view, CALL_DELTA_TOKENS - estimateTokens(head))].join('\n');
 }
 
