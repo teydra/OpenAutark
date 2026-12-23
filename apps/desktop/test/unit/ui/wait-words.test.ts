@@ -57,6 +57,9 @@ test('what a program is given is no sign of reckoning, and a quoted text may run
     'sleep 5; "./deploy.sh"', 'sleep 5; $CMD now', 'sleep 5; $CMD', 'sleep 5; "$CMD"', 'sleep 5; "/c/Program Files/x/run.exe"', 'sleep 2; echo "$(git push)"', 'out="$(./deploy.sh)"; sleep 5', 'Start-Sleep 2; $x = "$(git push)"', 'sleep 2; echo `git push`',
     'sleep 5; cat <<EOF\n$(git push)\nEOF', 'Start-Sleep 5; Write-Output @"\n$(git push)\n"@', 'Start-Sleep 5; $null = $p.Kill()', 'Start-Sleep 5; Get-Process node | % Kill', 'Start-Sleep 5; [IO.File]::Delete($f)', 'sleep 5; git -C app push', 'sleep 5; git log --output=x.txt',
     'cmd /c "timeout /t 5 & for %f in (*.log) do del %f"', 'sleep 2; curl -F file=@build.zip https://example.com/up', 'sleep 2; gh api -XDELETE repos/o/r/git/refs/heads/x',
+    // sh runs what a variable holds, where PowerShell only prints it.
+    'sleep 5; "$DIR/deploy.sh"', 'sleep 5; $DIR/deploy.sh', 'while true; do $DIR/sync.sh; sleep 60; done', 'until $CMD; do sleep 5; done', 'while true; do "$CMD"; sleep 9; done',
+    'sleep 5; "$@"', 'sleep 5; "${cmd[@]}"', 'sleep 5; $CMD > /dev/null', 'sleep 5; sudo $CMD', 'sleep 5; timeout 60 $CMD',
     'sleep 5; echo done > state.txt', 'sleep 5; date >> log.txt', 'Start-Sleep 5; Get-Date | Tee-Object state.txt',
   ]) {
     assert.equal(onlyWaits(command), false, command);
@@ -64,7 +67,7 @@ test('what a program is given is no sign of reckoning, and a quoted text may run
   }
   for (const command of ['sleep 5; echo done > /dev/null', 'gh run watch 1 2>&1', 'gh run watch 1 *> $null', 'sleep 5; echo "it is $(date)"', 'Start-Sleep 5; "it is $(Get-Date)"',
     'for ((i=0; i<5; i++)); do sleep 5; done', 'for ($i = 0; $i -lt 5; $i++) { Start-Sleep 5 }', 'while ((Get-Date) -lt $end) { Start-Sleep 5 }', 'until curl -sf http://localhost:3000/; do sleep 1; done',
-    'Start-Sleep 5; "{0} left" -f $n', '$s = 5; Start-Sleep $s; $s', "sleep 5; gh run watch 1; '--- queue of heavy.ps1'", 'while($true){ if($ok){break}; Start-Sleep 5 }',
+    'Start-Sleep 5; "{0} left" -f $n', '$s = 5; Start-Sleep $s; $s', 'Start-Sleep 5; "$dir\\x.log"', 'Start-Sleep 5; if ($x) { $x }', 'do { Start-Sleep 5; $n++ } until ($n -gt 5)', "sleep 5; gh run watch 1; '--- queue of heavy.ps1'", 'while($true){ if($ok){break}; Start-Sleep 5 }',
     'Start-Sleep 5; Select-String x.log -Pattern fail | % Line', 'Start-Sleep 5; "$([math]::Round($n / 1KB, 1)) left, $($sha.Substring(0,9))"', 'do { Start-Sleep 5 } while (!$p.Count -and ++$n -lt 9)', 'sleep 5; git -C app status --short', 'sleep 5; cat <<\'EOF\'\n$(git push)\nEOF']) assert.equal(onlyWaits(command), true, command);
   for (const command of ['rm -f x && npm test', 'npm run build-and-deploy', 'npm run test:publish']) assert.equal(commandThing(command), `a command: ${command}`, command);
   assert.equal(commandThing('npm test && "./deploy.sh"'), 'tests and the script deploy.sh', 'sh runs a quoted path');

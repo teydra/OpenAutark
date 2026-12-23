@@ -50,6 +50,11 @@ const SCRIPT = /\.(?:ps1|sh|py|mjs|cjs|js|ts|bat|cmd)$/i;
 /** Quoted text that sh would run: `"./deploy.sh"`. */
 const PATH = /^(?:\S*[\\/]\S*|\S+\.(?:exe|ps1|sh|py|bat|cmd)|(?:\w:|~|\.{1,2})?[\\/].*\.(?:exe|ps1|sh|py|bat|cmd))$/i;
 /** Where a redirect writes nothing to keep, or is a comparison: `2>&1`, `> /dev/null`, `i>=5`. */
+/** What only sh runs, never a value of PowerShell: `"$DIR/deploy.sh"`, `"$@"`, `"${cmd[@]}"`. */
+const SH_RUNS = /^\$(?:[@*]$|\{\w+(?:\[|:-)|\{?\w+\}?\/[a-z._]\S*$)/i;
+/** A variable that sh runs, by the word before it: `until $CMD`, `do "$CMD"`, `sudo $CMD`. PowerShell has brackets there. */
+const HELD = /^\$\{?\w+\}?$/;
+const RUNS_NEXT = /^(?:do|then|else|elif|if|while|until|!|sudo|time|nice|nohup|env|exec|command|\w+=.*)$/i;
 const NO_FILE = /^(?:&[\d-]|\/dev\/(?:null|stdout|stderr|tty)|\$null|nul|=?\d+)$/i;
 /** A package script that does more than its first word says: `build-and-deploy`, `test:publish`. */
 const DOES_MORE = /(?:^|[-_:.])(?:and|deploy|publish|release|push|upload|ship|migrate|seed|reset)(?=$|[-_:.])/i;
@@ -227,7 +232,9 @@ function statementIs(words: Word[], depth: number): Does[] {
   if (method) return [...loops, UNKNOWN];
   // An expression, no program: `$p.state -eq 'open'`, `"text"`, `18`, the `-lt $end` behind a bracket. What stands behind a
   // program is never an operator, whatever it looks like: `rm -f x`, `rm *`, `./deploy.sh > out.log`.
-  if (!called()) {
+  const redirects = /^[<>]$/.test(args[0] ?? '') && !/^\d+$/.test(args[1] ?? ''); // `$CMD > /dev/null`, not `$i < 60`
+  if (!called() && HELD.test(first.text) && (redirects || (args.length === 0 && RUNS_NEXT.test(words[at - 1]?.text ?? '')))) return [...loops, UNKNOWN];
+  if (!called() && !SH_RUNS.test(first.text)) {
     const named = first.text.startsWith('$');
     const value = first.quoted ? !PATH.test(first.text) : /^(?:[$@(\d]|\w$)/.test(first.text);
     const operator = OPERATOR.test(args[0] ?? '') && !(named && args[0] === '-f'); // `$compose -f prod.yml up`
@@ -237,7 +244,7 @@ function statementIs(words: Word[], depth: number): Does[] {
   if (first.text.toLowerCase() === 'timeout') { // cmd's pause, or sh's limit around a command: `timeout 600 gh run watch 1`
     const limit = args.findIndex((arg) => /^\d+[smh]?$/.test(arg));
     if (args.some((arg) => /^\/t$/i.test(arg))) return [...loops, pause(args.slice(limit))];
-    return [...loops, ...(limit < 0 ? [UNKNOWN] : statementDoes(words.slice(at + 2 + limit), depth))];
+    return [...loops, ...(limit < 0 || HELD.test(args[limit + 1] ?? '') ? [UNKNOWN] : statementDoes(words.slice(at + 2 + limit), depth))];
   }
   const name = baseOf(first.text.replace(/^\$(?=\w+$)/, '')); // `& $gh` whose value is not in the line: a program of that name
   if (SCRIPT.test(name) && !/^(?:gradlew|npm|npx|pnpm|yarn|tsc|playwright)\.(?:bat|cmd|ps1)$/i.test(name)) return [...loops, script(name, args, depth)];
