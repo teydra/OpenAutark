@@ -200,3 +200,10 @@ export function runTimes(run: { startedAt: number; stepSince?: number; waiting?:
   if (!step) return { text: `${total} total`, title: `Working ${total} ${whole}` };
   return { text: `this step ${step} · ${total} total`, title: `The same step for ${step} · working ${total} ${whole}` };
 }
+
+/** 2.1.189: runTimes' text in the two pieces the bar draws – what counts now ("waiting 17 min") and the whole run beside
+ *  it (" · 40 min total"), which a narrow chat hides (live-bar.css). A text that is only a total stays whole. */
+export function timePieces(text: string): { now: string; total: string } {
+  const at = text.indexOf(' · ');
+  return at < 0 ? { now: text, total: '' } : { now: text.slice(0, at), total: text.slice(at) };
+}

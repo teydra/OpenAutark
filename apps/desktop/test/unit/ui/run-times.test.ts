@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runTimes, sinceText } from '../../../src/ui/chat/live-text.ts';
+import { runTimes, sinceText, timePieces } from '../../../src/ui/chat/live-text.ts';
 import { partReason, partStartedText } from '../../../src/ui/splits/split-text.ts';
 
 const MIN = 60_000;
@@ -45,4 +45,11 @@ test('2.1.189: a step that waits says so with its own time, from its first secon
   assert.equal(partStartedText(T0, T0 + 18 * MIN, clock, true), 'This part started t+0 · waiting since t+18');
   assert.equal(partReason({ error: 'It waits.', waits: { line: 'Waiting for tests', since: T0 + 5 * MIN } }, clock), 'Waiting for tests, since t+5');
   assert.equal(partReason({ error: 'Its model was away.' }, clock), 'Its model was away.');
+});
+
+test('2.1.189: the time is two pieces – what counts now, and the total a narrow chat hides; a total alone stays whole', () => {
+  const pieces = (run: Parameters<typeof runTimes>[0], at: number) => timePieces(runTimes(run, at).text);
+  assert.deepEqual(pieces({ startedAt: T0, stepSince: T0 + 23 * MIN, waiting: true }, T0 + 40 * MIN), { now: 'waiting 17 min', total: ' · 40 min total' });
+  assert.deepEqual(pieces({ startedAt: T0, stepSince: T0 + 31 * MIN }, T0 + 40 * MIN), { now: 'this step 9 min', total: ' · 40 min total' });
+  assert.deepEqual(pieces({ startedAt: T0 }, T0 + 12 * MIN), { now: '12 min total', total: '' });
 });

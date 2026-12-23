@@ -276,9 +276,9 @@ test('2.1.189: while it waits for memory the step says so; handed to the backgro
 test('2.1.189: the line of a command that waits for memory shows no secret of it', async (t) => {
   const f = shell(t);
   void f.run({ command: BUILD, timeoutSeconds: 3600 }); await flush();
-  const second = f.run({ command: './sign.ps1 -Key hunter2; npm run build' }); await flush();
+  const second = f.run({ command: 'dotnet publish -p:Key=hunter2' }); await flush();
   assert.equal(f.said.length, 1);
-  assert.match(f.said[0]!, /^Waiting for free memory to start /);
+  assert.match(f.said[0]!, /^Waiting for free memory to start a command: dotnet publish -p:Key=/);
   assert.doesNotMatch(f.said[0]!, /hunter2/);
   f.turn.abort(); await flush(); await second;
 });

@@ -11,7 +11,8 @@
 // line stays right above it; nothing in it moves on a click. The minutes advance on one 30 s clock while it shows.
 // b1 G3 (20.12.2026): the time says it is the whole run's ("12 min total"); a step that runs a minute or longer is named
 // before it ("this step 9 min · 12 min total", live-text.ts runTimes). 2.1.189: while its step waits, the time says
-// "waiting 17 min" and the dot rests: a grey ring.
+// "waiting 17 min" and the dot rests: a grey ring. In a narrow chat (a phone, a small window) the words of the step come
+// first: the total beside the time is hidden there (the title has it) and Stop is its icon alone (live-bar.css).
 // 22.11.2026: a context fold's line says "Folding its context" instead of its step (its steps stay in the ▾ list).
 // Owner 19.11.2026: each line starts with a ▾ in a fixed cell that opens it a little – its recent steps to scroll and
 // "Watch live" (LiveBarMore.tsx); the cell only swaps ▾ for ▴, and an open line stays open while its run runs.
@@ -31,7 +32,7 @@ import { can } from '../lib/session.ts';
 import { Icon } from '../lib/ui.tsx';
 import { StopRun } from './StopRun.tsx';
 import { LiveBarMore } from './LiveBarMore.tsx';
-import { barStopRun, keptHeight, lineText, modelLine, openLines, runTimes, shownOf, withTemperature } from './live-text.ts';
+import { barStopRun, keptHeight, lineText, modelLine, openLines, runTimes, shownOf, timePieces, withTemperature } from './live-text.ts';
 import type { KeptBar } from './live-text.ts';
 
 const TICK_MS = 30_000;
@@ -90,6 +91,7 @@ export function LiveBar(props: { chat: Pick<ConversationSummary, 'id'> }) {
         const stop = barStopRun(run, stops);
         const isOpen = open.has(run.runId);
         const times = runTimes(run, now); // b1 G3: the whole run, and one step that runs long
+        const time = timePieces(times.text);
         return (
           <div key={run.runId} class="live-bar-item">
             <div class="live-bar-row">
@@ -102,7 +104,7 @@ export function LiveBar(props: { chat: Pick<ConversationSummary, 'id'> }) {
                 <span class={`live-bar-dot${run.waiting ? ' waiting' : ''}`} aria-hidden="true" />
                 <span class="live-bar-name">{name}</span>
                 <span class="live-bar-text">{text}</span>
-                <span class="live-bar-time tabular">{times.text}</span>
+                <span class="live-bar-time tabular">{time.now}{time.total && <span class="live-bar-total">{time.total}</span>}</span>
               </button>
               {stops && <span class="live-bar-stop">{stop && <StopRun key={stop} runId={stop} name={name} shown={{ agentId: run.agentId, chatId: props.chat.id }} />}</span>}
             </div>

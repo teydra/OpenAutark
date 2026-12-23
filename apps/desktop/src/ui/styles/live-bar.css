@@ -1,6 +1,6 @@
 /* The chat's live bar above the composer (ui/chat/LiveBar.tsx): one 28 px line per agent or part at work – dot, name,
    what it does (ellipsis), the time, and (F21) the agent's Stop in a fixed 92 px slot at the row's end, wide enough for
-   "Stopping…", so the line never changes width; a split part's slot stays empty. Same axis and width as the composer and the question
+   "Stopping…", so the line never changes width (a narrow chat: a square, below); a split part's slot stays empty. Same axis and width as the composer and the question
    strip; at most four lines show, more scroll inside the bar (a stable gutter), so the messages above
    keep their room. Hover only colours the line. Tokens only – light and dark – and phone width.
    Owner 19.11.2026: a 24 px ▾ cell starts each line (LiveBar.tsx); an open line adds its box under it
@@ -56,5 +56,15 @@
   .live-bar.open { max-height: min(60vh, 420px); }
   .live-bar-caret { width: 30px; }
   .live-bar-more { margin-left: 32px; }
+}
+/* 2.1.189: a narrow chat column (a phone, a small window, a pane beside it) gives its room to the words – what the agent does or
+   waits for. The whole run's time stays in the line's title, Stop is a square with its icon (its aria-label says the word;
+   "Stopping…" keeps the size). From 600 px on the words have about 170 px beside the full time and Stop. */
+@container chat-column (max-width: 599px) {
+  .live-bar-total { display: none; }
+  .live-bar-stop { width: 28px; }
+  .live-bar-stop > .stop-run { justify-content: center; width: 100%; padding: 0; }
+  .live-bar-stop > .stop-run > span { display: none; }
+  @media (pointer: coarse) { .live-bar-stop { width: 34px; } }
 }
 .mobile-shell .live-bar { width: auto; margin: 0 10px 6px; } /* the phone composer's side margin (mobile.css) */
