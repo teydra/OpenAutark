@@ -1,0 +1,178 @@
+// What the menu sees when the key or the list is not simply there (sealed, copied, damaged, newer), when the person begins
+// anew, and what the devices tell each other about themselves. The rule under all of it: nothing begins anew without a press.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { WorkforceError } from '../../../src/shared/errors.ts';
+import type { MyIdDeps } from '../../../src/runtime/person/service.ts';
+import { cardOf, plain } from '../../../src/runtime/person/notes.ts';
+import { ANNA, open, root, TWO } from './app.ts';
+import { comesIn, home, press, until, type Home } from './homes.ts';
+import { meetingServer } from './meeting-server.ts';
+import { seal } from './pcs.ts';
+
+const numberOf = (one: Home) => until('its number', async () => (await one.get()).number);
+const rest = (ms = 250) => new Promise((resolve) => setTimeout(resolve, ms));
+/** What the record says, without the files of the lock. */
+const record = (one: Home) => one.pc.files().get('legacy.my-id.db')!.toString('hex');
+
+test('a key that does not open right now: "sealed", nothing begins, and it goes on by itself once it opens', async (t) => {
+  const at = await meetingServer(t);
+  const office = await home(t, 'Office', at);
+  await office.service.start();
+  const number = await numberOf(office);
+  office.stop();
+  const was = record(office);
+  office.pc.seal = { ...seal, open: async () => { throw new Error('the keychain is locked'); } };
+  let now = Date.now();
+  await office.restart({ clock: { now: () => now } as MyIdDeps['clock'] });
+  const sealed = await office.get();
+  assert.deepEqual([sealed.is, sealed.number, sealed.devices], ['sealed', undefined, []]);
+  await rest();
+  assert.equal(record(office), was);
+  office.service.wake();
+  await rest();
+  assert.equal((await office.get()).is, 'sealed'); // still locked: asked again, nothing else
+  // The keychain opens; the person opens the menu a while later.
+  office.pc.seal = seal;
+  await office.restart();
+  assert.equal(await numberOf(office), number);
+  now += 1;
+  assert.equal(record(office), was);
+});
+
+test('the menu alone tries a sealed key again', async (t) => {
+  const office = await home(t, 'Office', undefined);
+  await office.service.start();
+  office.stop();
+  let locked = true;
+  let now = Date.now();
+  const store = office.pc.store;
+  const shut = new Proxy(store, { get: (one, key) => {
+    if (key === 'speak') return async (...args: Parameters<typeof store.speak>) => (locked ? 'sealed' : one.speak(...args));
+    const value: unknown = Reflect.get(one, key, one);
+    return typeof value === 'function' ? value.bind(one) as unknown : value;
+  } });
+  await office.restart({ store: shut, clock: { now: () => now } as MyIdDeps['clock'], timers: { set: () => 0, clear: () => undefined } });
+  assert.equal((await office.get()).is, 'sealed');
+  locked = false;
+  assert.equal((await office.get()).is, 'sealed'); // not at every look
+  now += 6_000;
+  await office.get();
+  await until('it speaks again', async () => (await office.get()).is === 'in');
+});
+
+test('a key made on another PC: "lost", though the list is whole, and only a press begins anew', async (t) => {
+  const office = await home(t, 'Office', undefined);
+  await office.service.start();
+  const { root: before, me } = office.pc.store.look();
+  office.pc.mark = 'another machine';
+  await office.restart();
+  assert.equal((await office.get()).is, 'lost');
+  await rest();
+  assert.equal(office.pc.store.look().root, before);
+  await assert.rejects(office.service.first({}, {} as never), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
+  assert.equal(office.pc.store.look().root, before);
+  assert.equal((await office.service.first({}, press())).is, 'in');
+  assert.notEqual(office.pc.store.look().root, before);
+  assert.notEqual(office.pc.store.look().me, me);
+});
+
+test('a damaged record: "lost", never a first start, though this PC has no other device beside it', async (t) => {
+  const office = await home(t, 'Office', undefined);
+  await office.service.start();
+  office.stop();
+  writeFileSync(office.pc.db, 'no database '.repeat(1000));
+  const was = record(office);
+  await office.restart();
+  assert.equal((await office.get()).is, 'lost');
+  office.service.wake();
+  await rest();
+  assert.equal(record(office), was);
+  assert.equal((await office.service.first({}, press())).is, 'in');
+  assert.equal((await office.get()).devices.length, 1);
+});
+
+test('a record of a newer Autark: it says so and touches nothing, a press included', async (t) => {
+  const office = await home(t, 'Office', undefined);
+  await office.service.start();
+  office.stop();
+  const was = record(office);
+  const store = office.pc.store;
+  const newer = new Proxy(store, { get: (one, key) => {
+    if (key === 'look') return () => ({ is: 'newer', days: new Map() });
+    const value: unknown = Reflect.get(one, key, one);
+    return typeof value === 'function' ? value.bind(one) as unknown : value;
+  } });
+  await office.restart({ store: newer });
+  assert.equal((await office.get()).is, 'newer');
+  await assert.rejects(office.service.first({}, press()), /newer version of Autark/);
+  assert.equal(record(office), was);
+});
+
+test('a device that is not alone says "ask" and begins nothing until the person says yes', async (t) => {
+  const office = await home(t, 'Office', undefined, { alone: () => false });
+  await office.service.start();
+  office.service.wake();
+  await rest();
+  assert.equal((await office.get()).is, 'ask');
+  assert.equal(office.pc.is, 'none');
+  assert.equal((await office.service.first({}, press())).is, 'in');
+  await assert.rejects(office.service.first({}, press()), /already has a My ID/); // a second tap makes no second one
+});
+
+test('"Use another My ID" as a first device: it leaves, the others keep it with Remove, and both have a number', async (t) => {
+  const at = await meetingServer(t);
+  const [office, laptop] = [await home(t, 'Office', at), await home(t, 'Laptop', at)];
+  await office.service.start();
+  const number = await numberOf(office);
+  await comesIn(laptop, office);
+  await until('they see each other', async () => (await laptop.get()).devices.some(({ online }) => online) && (await office.get()).devices.some(({ online }) => online));
+  const old = laptop.pc.me;
+  await laptop.service.first({ instead: true }, press());
+  const other = await numberOf(laptop);
+  assert.notEqual(other, number);
+  assert.notEqual(laptop.pc.me, old);
+  assert.deepEqual((await laptop.get()).devices.map(({ name }) => name), ['Laptop']);
+  const left = await until('the office hears that it left', async () => (await office.get()).devices.find(({ left: day }) => day !== undefined));
+  assert.deepEqual([left.key, left.name], [old, 'Laptop']);
+  assert.equal(await numberOf(office), number);
+  assert.deepEqual(await office.service.remove({ key: old, asked: [], mine: [] }, press()), { ok: true });
+  assert.deepEqual((await office.get()).devices.map(({ name }) => name), ['Office']);
+});
+
+test('a new name of a device is told to the others', async (t) => {
+  const at = await meetingServer(t);
+  let name = 'Office';
+  const [office, laptop] = [await home(t, 'Office', at, { card: () => ({ name, kind: 'pc' }) }), await home(t, 'Laptop', at)];
+  await office.service.start();
+  await comesIn(laptop, office);
+  await until('the old name', async () => (await laptop.get()).devices.some((one) => one.name === 'Office'));
+  name = 'Studio\u202e\n' + 'x'.repeat(500);
+  office.service.renamed();
+  const heard = await until('the new name', async () => (await laptop.get()).devices.find((one) => one.name?.startsWith('Studio')));
+  assert.equal(heard.name!.length, 60);
+  assert.doesNotMatch(heard.name!, /[\p{C}\n]/u);
+});
+
+test('a card is one short line of plain text and a kind, and nothing else is kept of it', () => {
+  assert.deepEqual(cardOf({ name: 'S23', kind: 'phone', root: 'x', url: 'https://example.com' }), { name: 'S23', kind: 'phone' });
+  for (const bad of [undefined, null, 7, [], 'S23', {}, { name: '', kind: 'pc' }, { name: '\u200b', kind: 'pc' }, { name: 'S23', kind: 'tv' }, { name: 7, kind: 'pc' }, { name: { toString: () => 'S23' }, kind: 'pc' }]) assert.equal(cardOf(bad), undefined);
+  assert.equal(plain('a\u0000b\u2028c\td'), 'a b c d');
+  assert.equal(plain('😀'.repeat(200))!.length, 120); // sixty characters, none cut in half
+});
+
+test('links and My IDs from before the update stay as they are: beginning, removing and a new My ID change no row of a company', async (t) => {
+  const app = open(t, root(t), { seed: TWO, person: ANNA });
+  const tables = ['devices', 'people', 'agents'];
+  const rows = () => JSON.stringify(tables.map((name) => app.db.all(`SELECT * FROM ${name} ORDER BY id`)));
+  const was = rows();
+  assert.equal((await app.get()).is, 'ask');
+  await app.call('myId.first');
+  await app.call('myId.first', { instead: true });
+  assert.equal((await app.get()).is, 'in');
+  await rest();
+  assert.equal(rows(), was);
+  assert.equal(app.s.numbers!.devices().length, 2);
+});
