@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { hashOf } from '../../../src/runtime/devices/sync/feed.ts';
+import type { Wire } from '../../../src/runtime/devices/sync/kinds/kind.ts';
 import { joinToday, link, makePc, Net, record, relink, settle, type Pc } from './sync-net.ts';
 
 const LENA = 'per_lena000001';
@@ -168,25 +169,46 @@ test('a to-do she shares again reaches the company again, and its later changes 
   assert.deepEqual([a, b].map((pc) => pc.h.tasks.get(slides.id)?.status), ['done', 'done']);
 });
 
+test('a to-do she shares again counts over a change made at the company meanwhile, also when her PC fetched nothing from there in between', async () => {
+  const { net, a, lena } = await start();
+  const slides = todo(lena, 'Prepare the slides');
+  await settled();
+  const sent = net.calls.flatMap((call) => (call.from === lena.id && call.method === 'rows' ? (call.params as { rows: Wire[] }).rows : [])).findLast((row) => row.id === slides.id)!;
+  net.part(a, lena);
+  renamed(a, slides.id);
+  /** What her PC says of it now, as the company's PC would fetch it. */
+  const says = async (title: string | undefined): Promise<void> => {
+    later(lena, () => lena.h.tasks.update(slides.id, title ? { private: false, title } : { private: true }, 'human'));
+    const { l, at, by } = lena.sync.core.feed.get('tasks', slides.id)!;
+    assert.ok(l <= a.sync.core.feed.get('tasks', slides.id)!.l, 'by the count alone the company\'s would be the newer one');
+    await a.sync.receive([{ ...sent, l, at, by, s: title ? { ...sent.s, title, updated_at: at } : null }], lena.id);
+  };
+  for (const [title, there] of [[undefined, []], ['Slides', ['Slides']], ['Slides, short', ['Slides, short']]] as const) {
+    await says(title);
+    assert.deepEqual(titles(a), there);
+  }
+});
+
 test('the company\'s own task never goes because a member\'s PC says so', async () => {
   const { net, a, lena } = await start();
   const theirs = a.h.tasks.create({ title: 'Call the client', assigneeKind: 'human', assigneeId: LENA, createdBy: 'human' });
   const mine = todo(lena, 'Prepare the slides');
   const agents = todo(lena, 'Send the offer', { createdBy: 'ag_boss' }); // an agent of the company made it for her, on her PC
+  const desk = a.h.tasks.create({ title: 'Book the desk', assigneeKind: 'human', assigneeId: LENA, createdBy: LENA }); // her own, made at the company's PC
   await settled();
-  const all = ['Call the client', 'Prepare the slides', 'Send the offer'];
+  const all = ['Book the desk', 'Call the client', 'Prepare the slides', 'Send the offer'];
   assert.deepEqual([titles(a), titles(lena)], [all, all]);
-  for (const task of [theirs, agents]) later(lena, () => lena.h.tasks.remove(task.id, 'human'));
+  for (const task of [theirs, agents, desk]) later(lena, () => lena.h.tasks.remove(task.id, 'human'));
   await back(net);
   assert.deepEqual(titles(a), all, 'she deletes her copy');
   const says = (id: string, by: string) => a.sync.receive([{ k: 'tasks', id, l: 1e6, at: a.h.clock.now() + WEEK, by, s: null }], lena.id);
-  for (const by of [lena.id, a.id, 'dev_nobody', '']) for (const task of [theirs, agents]) await says(task.id, by);
+  for (const by of [lena.id, a.id, 'dev_nobody', '']) for (const task of [theirs, agents, desk]) await says(task.id, by);
   for (const by of [a.id, 'dev_nobody', '']) await says(mine.id, by); // her own, but not said by a PC of hers
   await settled();
   assert.deepEqual(titles(a), all);
   a.h.tasks.remove(theirs.id, 'human');
   await settled();
-  assert.deepEqual(titles(a), ['Prepare the slides', 'Send the offer'], 'the company removes its own');
+  assert.deepEqual(titles(a), ['Book the desk', 'Prepare the slides', 'Send the offer'], 'the company removes its own');
 });
 
 test('nobody else\'s PC takes a to-do of hers from the company, nor does hers one the company gave to someone else', async () => {
