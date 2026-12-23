@@ -6,9 +6,8 @@
 // request shows here and on every device that may accept (remote/shown.ts) with the 4-digit code the new device shows too.
 // A phone names its account in remote2 itself, so nobody can accept before the name is here; `new` never becomes someone
 // who is in the company already. A PC names its person after it (remoteName); until a Company ID join names someone (or
-// its key is listed here already), Accept is refused – the device's own name never becomes a person (2.1.83). A My ID join
-// whose device says it can take the account (a phone's accountPhone, a PC's account in remote1) may be accepted for the
-// account (profile-phone.ts, profile-pc.ts).
+// its key is listed here already), Accept is refused – the device's own name never becomes a person (2.1.83). A phone's My
+// ID join that says it can take the account (accountPhone in remote1) may be accepted for the account (profile-phone.ts).
 // The new device is stored only when it collects the acceptance with its session key (remote3): one that gave up never
 // leaves a one-sided entry; the accepted answer carries the grant (remote/accept.ts – the company key, its certificate and
 // row, the lists), sealed under the session key. The meeting server passes frames of 16 KB at most, and an account with
@@ -108,7 +107,7 @@ export class TargetRequests {
       throw new WorkforceError('conflict', 'Who joins has changed. Check the name and accept again.');
     }
     // only a phone's grant carries more companies; a PC adds them itself once it is in (company-offers.ts)
-    if (naming.accountLink && (!personal || !request.account || request.info.kind !== 'phone' || decider)) throw new WorkforceError('forbidden', 'Link a profile on its own PC with My ID.');
+    if (naming.accountLink && (!personal || !request.account || decider)) throw new WorkforceError('forbidden', 'Link a profile on its own PC with My ID.');
     request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(user !== undefined ? { user } : { newPerson: { name: request.proposedName ?? request.label } }), ...(naming.replace ? { replace: true } : {}) };
     request.acceptedAt = this.deps.now();
     this.hold(request);
@@ -181,7 +180,7 @@ export class TargetRequests {
     if (open.some((request) => request.info.id === info.id || request.info.pub === info.pub)) return fail('conflict', 'A request from this device already waits for an answer.');
     if (open.length >= MAX_OPEN) return fail('rate_limited', 'Other devices are already asking here. Try again in a few minutes.');
     const request: Request = {
-      ...((info.kind === 'phone' ? body.accountPhone : body.account) === true && meaning.kind === 'personal' ? { account: true } : {}),
+      ...(info.kind === 'phone' && body.accountPhone === true && meaning.kind === 'personal' ? { account: true } : {}),
       ...(typeof invite === 'string' ? { invite } : {}),
       id: `rr_${randomBytes(8).toString('hex')}`, session: randomBytes(16).toString('base64url'), meaning, info,
       label: plainLabel(info.name) || (info.kind === 'pc' ? 'PC' : 'Phone'), mine: self,

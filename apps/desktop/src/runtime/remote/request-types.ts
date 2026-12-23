@@ -44,7 +44,7 @@ export interface PairRequest {
   acceptedAt?: number;
   /** The pieces of it collected so far: only a new one keeps the answer longer. */
   collected?: Set<number>;
-  /** A My ID join that may cover this person's account here: a phone's `accountPhone`, a PC's `account` (profile-phone.ts, profile-pc.ts). */
+  /** A phone's My ID join that may cover this person's account here: its `accountPhone` (profile-phone.ts). */
   account?: boolean;
   /** What the phone's wait said about itself (requests.ts onWait); empty when it did not open. */
   about?: About;
