@@ -4,6 +4,7 @@
 // Never: decides when, holds the processor (Android does until rang returned, then followWake), or rings for anybody to hear.
 package com.teydralab.autark.android.phoneuse;
 
+import android.annotation.SuppressLint;
 import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
@@ -33,6 +34,7 @@ final class WakeAlarm {
     }
 
     /** Main thread: it rings at `time` (SystemClock.elapsedRealtime), WakePace.NONE: not at all. */
+    @SuppressLint("UnspecifiedRegisterReceiverFlag") // before Android 13 there is no such flag: another app that sends it only makes the phone try once
     void at(long time) {
         if (time == at) return;
         AlarmManager alarms = context.getSystemService(AlarmManager.class);
@@ -45,7 +47,7 @@ final class WakeAlarm {
         if (ring == null) {
             IntentFilter filter = new IntentFilter(RINGS);
             if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
-            else context.registerReceiver(receiver, filter); // another app that sends it only makes the phone try once
+            else context.registerReceiver(receiver, filter);
             ring = PendingIntent.getBroadcast(context, 0, new Intent(RINGS).setPackage(context.getPackageName()),
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         }

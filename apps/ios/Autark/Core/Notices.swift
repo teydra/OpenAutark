@@ -49,7 +49,7 @@ public struct PushPayload: Equatable {
                   silent: json["silent"] as? Bool == true, id: text("id", 100), clear: text("clear", 100), ring: json["ring"] as? Bool == true,
                   buttons: Array(labels.prefix(PushPayload.maxButtons)), ask: json["ask"] as? Bool == true,
                   closeAfterMs: close > 0 ? min(close, PushPayload.maxCloseAfterMs) : nil)
-        if json.isEmpty { return nil }
+        if json.isEmpty || json["push"] as? Bool == false { return nil } // push false: the PC's settings or quiet hours leave it out
     }
 
     /// From a remote notification's user info: the payload sits under "autark" (our key beside Apple's "aps"), else at the top.
