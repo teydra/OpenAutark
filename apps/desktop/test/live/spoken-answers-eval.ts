@@ -14,7 +14,8 @@ import type { ModelInfo } from '../../src/shared/model/providers.ts';
 import { spokenCommand } from '../../src/runtime/calls/spoken-command.ts';
 import { READING_SCHEMA, READING_SYSTEM, readingInput, readingOf, type ReadingAsk, type SpokenReading } from '../../src/runtime/calls/spoken-reading.ts';
 import { readLoginToken } from '../../src/runtime/calls/voice/login-token.ts';
-import { leanBody, leanRead, LEAN_URL } from '../../src/runtime/engines/lean-codex.ts';
+import { leanBody, leanRead } from '../../src/runtime/engines/lean-codex.ts';
+import { planAsk } from './plan-ask.ts';
 
 const arg = (name: string, fallback: string): string => {
   const at = process.argv.indexOf(`--${name}`);
@@ -41,14 +42,11 @@ const services = {
 
 /** What the model read for the answer at hand. */
 const read: string[] = [];
+let waited = 0;
 const model = async (ask: ReadingAsk): Promise<SpokenReading | undefined> => {
   const body = JSON.stringify(leanBody({ system: READING_SYSTEM, input: readingInput(ask), schema: READING_SCHEMA, effort: 'low' as never }, { model: 'gpt-6-luna', efforts: ['low', 'medium', 'high'] } as unknown as ModelInfo));
-  const response = await fetch(LEAN_URL, {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15_000), body,
-    headers: { Authorization: `Bearer ${login.token}`, 'chatgpt-account-id': login.accountId, 'Content-Type': 'application/json', Accept: 'text/event-stream', originator: 'autark' },
-  });
-  const text = await response.text();
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const { text, waitedMs } = await planAsk(login, body);
+  waited += waitedMs;
   const reading = readingOf(leanRead(text).text, ask);
   read.push(reading ? `${reading.want} ${reading.place?.id ?? '-'} ${reading.sure}` : 'none');
   return reading;
@@ -94,10 +92,10 @@ for (const [asked, name, answers] of CASES.filter((one) => !only || one[1] === o
   let right = 0, said = 0;
   for (let round = 0; round < rounds; round++) for (const [words, want] of Object.entries(answers)) {
     const started = performance.now();
-    read.length = 0;
+    read.length = waited = 0;
     let got: string;
     try { got = deedOf(await spokenCommand(services, { words, final: true, places: true, asked }, chats, new Set(), model)); } catch (error) { got = `failed: ${error instanceof Error ? error.message.slice(0, 80) : 'error'}`; }
-    all.push(performance.now() - started);
+    all.push(performance.now() - started - waited);
     said++;
     if (got === want) right++;
     else {

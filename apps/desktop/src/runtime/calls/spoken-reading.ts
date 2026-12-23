@@ -70,7 +70,7 @@ A person or a command word inside a longer request does not make it a call: "cal
 
 to: the key of the place for call, join, tell and add, else "". Use only keys from the list. When no place fits, leave it "" and keep the want.
 second: the key of another place that could be meant as well, else "".
-at: when the person themselves wants to be reminded or has an appointment, as local time YYYY-MM-DDTHH:MM, else "". Only when they said a time of day or a length from now; a day alone is "". A deadline or a start for work that others do ("build it by nine tomorrow") is "".
+at: the moment of a reminder or an appointment of the person's own, as local time YYYY-MM-DDTHH:MM, worked out from Now: "remind me tomorrow at nine to call the bank", "I have the dentist at three", "in two hours". "" when they said no time of day, only a day, or when the time is a deadline or a start for work that others do ("build it by nine tomorrow").
 sure: 0 to 1, how sure you are of want and to together. Two places that could both be meant are below 0.5: the wrong phone would ring.`;
 
 /** Stands with a question back only: what its answer is. The wish is named: left to find it in "Send it to Thomas or Clara?", the model read every pick as a call (23.12.2026). */

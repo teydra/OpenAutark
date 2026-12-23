@@ -259,6 +259,10 @@ public final class WakeEarTest {
         ear.stop();
         ear.start(() -> { }, () -> { });
         check(!ear.mute() && !ear.sounds(), "a new start knows nothing of the old one");
+        for (int i = 0; i <= blocks; i++) to[0].heard(silence, LiveMic.BLOCK);
+        check(ear.mute() && "gave only silence".equals(ear.why()), "zeros from the start on: the log tells the two apart");
+        to[0].heard(quiet, LiveMic.BLOCK);
+        check(ear.sounds() && !ear.mute(), "and still open: it hears once there is sound");
     }
 
     private static void goesAway() throws Exception {

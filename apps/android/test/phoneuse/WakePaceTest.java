@@ -66,6 +66,13 @@ public final class WakePaceTest {
         dark.may(lost + 1_000, true, false, false);
         check(dark.may(lost + 1_500, true, true, false), "screen off or locked, then on: it tries at once");
 
+        // run 51199462408: silence, opened anew, silence again – once the listener gives sound, the losses before count no more
+        WakePace sounds = new WakePace();
+        lost = lostThrice(sounds, 0);
+        sounds.heard();
+        check(!sounds.may(lost + 1_000, true, true, false), "sound alone opens no second one");
+        check(sounds.may(lost + 300_000, true, true, false) && sounds.lost(lost + 300_000) == WakePace.AGAIN_MS, "but the next loss is a first one");
+
         // a hit: the microphone works, the next loss is a first one
         WakePace hit = new WakePace();
         hit.lost(0);

@@ -29,12 +29,9 @@ public final class Mic implements MicSource { // 28.11.2026: MicSource – or Mi
     private final MicRun run;
     private volatile String name;
 
-    Mic(Context context) { this(context, false); }
-
-    /** `listener`: "Hey Autark"'s, for which a microphone that stays silent after every try is lost (LiveMic). */
-    Mic(Context context, boolean listener) {
+    Mic(Context context) {
         this.context = context;
-        this.run = new MicRun(this::open, this::openAgain, CLOCK, listener);
+        this.run = new MicRun(this::open, this::openAgain, CLOCK);
     }
 
     /** Whether this app may record (the app asks for the right where the person sees why). */

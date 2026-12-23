@@ -161,7 +161,7 @@ public final class Hotword {
     /** A new listener, its microphone not open yet (WakeEar over the bubble's Mic, WordEar hears the words). */
     static WakeWord listener(Context context, boolean locked) {
         WakeEar.Spotter ear = anyVoice(context, locked) ? new VoiceStart() : new WordEar(net(context, R.raw.hey_autark), locked ? WordEar.LOCKED : 0); // b1 G2: any voice, else the words
-        return new WakeEar(new Mic(context, true), ear, SpokenAudio.samples(BACK_MS));
+        return new WakeEar(new Mic(context), ear, SpokenAudio.samples(BACK_MS));
     }
 
     /** One of the app's own small nets, as WordEar and VoiceEar read it. */
