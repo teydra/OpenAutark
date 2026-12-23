@@ -37,7 +37,7 @@ export function leaving(callId: string): { callId: string; stay?: string } {
 }
 
 /** Asks with the stay; a PC that does not know the word (it names it) is asked without. */
-async function ask(call: Ask, method: string, params: { stay?: string }, timeoutMs?: number): Promise<unknown> {
+async function ask(call: Ask, method: string, params: { callId?: string; stay?: string }, timeoutMs?: number): Promise<unknown> {
   try { return await call(method, params, timeoutMs); } catch (error) {
     if (params.stay === undefined || (error as { data?: { details?: { param?: unknown } } }).data?.details?.param !== 'params.stay') throw error;
     const { stay: _stay, ...known } = params;
