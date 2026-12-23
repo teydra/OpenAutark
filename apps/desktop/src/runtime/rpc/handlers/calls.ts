@@ -230,7 +230,7 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    callLog(ctx).end(text(o, 'callId', { max: 64 }), callDevice(ctx).key);
+    callLog(ctx).hangUp(text(o, 'callId', { max: 64 }), callDevice(ctx).key);
     return { ok: true };
   });
   table.add('calls.showsRecording', { agent: 'person', params: {

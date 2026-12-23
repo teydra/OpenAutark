@@ -7,8 +7,9 @@
 import type { EventMap } from '../api/events.ts';
 import type { MethodName, ParamsOf, ResultOf } from '../api/methods.ts';
 import type { Topic } from '../api/protocol.ts';
-import { callMember, type CallRecord } from '../model/call.ts';
+import { callDevices, callMember, type CallRecord } from '../model/call.ts';
 import type { Attachment, SpeechMeta } from '../model/chat.ts';
+import { samePhone } from '../model/same-phone.ts';
 import { linkWords } from '../text/clean.ts';
 
 /** What the microphone does: the listening chat and its state ('speaking' while any reply is read). */
@@ -97,9 +98,11 @@ export function readingAloud(reading: Reading, chats: readonly TalkingChat[]): s
   return name ? `${name}: ${reading.text}` : reading.text;
 }
 
-/** B-081 / owner 19.11.2026: this device is out of the call – another device took it (the holder), or it is over (joined). */
+/** B-081 / owner 19.11.2026: this device is out of the call – another device took it (the holder), or it is over (joined). 7.1.7: a phone the call names on another PC now is still in it. */
 export function outOf(chat: TalkingChat, record: CallRecord): boolean {
-  return chat.joined ? record.endedAt !== undefined : !callMember(record, chat.holder!);
+  if (chat.joined) return record.endedAt !== undefined;
+  const me = { participant: chat.holder!.slice(chat.holder!.indexOf('/') + 1) };
+  return !callMember(record, chat.holder!) && !callDevices(record).some((leg) => samePhone(leg, me));
 }
 
 /** Owner 19.11.2026: another device of the call reads the replies – it heard the person's newest line (or this one joined and heard none yet). */
