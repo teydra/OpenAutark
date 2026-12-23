@@ -112,6 +112,32 @@ test('the holder went offline meanwhile: the row says which device to turn on; o
   assert.equal(offerSteps.value.size, 1);
 });
 
+test('a tap that takes long says so after 20 seconds and still waits; one tapped before the page opened anew shows the same', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  adoptPort({ postMessage: () => undefined, close: () => undefined, onmessage: null } as unknown as MessagePort);
+  startOffers();
+  takeOffers([LAB]);
+  await addOffer(LAB, noJoin);
+  t.mock.timers.tick(19_999);
+  assert.equal(offerLine(LAB, offerSteps.value.get('a')), 'Adding it to this phone…');
+  t.mock.timers.tick(1);
+  assert.equal(offerLine(LAB, offerSteps.value.get('a')), 'Still adding it. It can take a few minutes.');
+  assert.equal(addingOne(), true);
+  startOffers(); // left and came back
+  assert.equal(offerLine(LAB, offerSteps.value.get('a')), 'Still adding it. It can take a few minutes.');
+  takeAdded({ key: 'a', ok: true, id: 'c-lab' });
+  t.mock.timers.tick(60_000);
+  assert.equal(offerLine(LAB, offerSteps.value.get('a')), 'Added to this phone');
+
+  const running = { ...SHOP, off: true, adding: 3_000 }; // a PC's list
+  assert.equal(offerLine(running, undefined, 'device'), 'Adding it to this device…');
+  assert.equal(offerLine({ ...running, adding: 20_000 }, undefined, 'device'), 'Still adding it. This device is busy, so it can take a few minutes.');
+  await addOffer(running, noJoin);
+  assert.equal(offerSteps.value.get('b'), undefined, 'no second tap');
+  assert.equal(offerLine(running, { at: 'in', id: 'c-shop' }, 'device'), 'Added to this device', 'how it ended counts before a list from before');
+  assert.equal(offerLine(running, { at: 'failed', text: 'It could not be added.' }, 'device'), 'It could not be added.');
+});
+
 test('one line per state, in plain words', async () => {
   const taken = { ...LAB, ask: true };
   assert.equal(offerLine(LAB, undefined), 'On Office PC');

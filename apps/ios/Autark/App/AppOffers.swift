@@ -42,7 +42,7 @@ extension AppModel {
     }
 
     private func offerAnswered(_ key: String, _ added: CompanyOffers.Added, relay: String) {
-        if case .joined(let paired) = added { offerJoined(key, paired); return } // also one that came after its minute
+        if case .joined(let paired) = added { offerJoined(key, paired); return } // also one that came after its time
         guard let tap = adding, tap.key == key, tap.run == nil else { return }
         switch added {
         case .ask(let code): request(key, code: code, relay: relay)

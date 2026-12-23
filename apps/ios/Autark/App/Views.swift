@@ -299,8 +299,8 @@ struct PageScreen: View {
             PageView(bridge: model.bridge).ignoresSafeArea()
         }
         .preferredColorScheme(CssLight.isLight(model.topColor) ? .light : .dark)
-        .confirmationDialog("Forget this phone?", isPresented: $model.askForget, titleVisibility: .visible) {
-            Button("Forget this phone", role: .destructive) { model.forgetCurrent() }
+        .confirmationDialog("Delete from this phone?", isPresented: $model.askForget, titleVisibility: .visible) {
+            Button("Delete from this phone", role: .destructive) { model.forgetCurrent() }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The company and its data go from this phone now. Its other devices take this phone off their list. You stay in the company.")

@@ -151,6 +151,8 @@ export interface Offer {
   /** This device was taken out on another one: it asks there with `code`, and somebody accepts it. */
   ask?: true;
   code?: string;
+  /** This PC is adding it now, for so many milliseconds. */
+  adding?: number;
 }
 /** What a tap on an offer brings a phone. */
 export type Added = { grant: object } | { ask: true; code: string } | { off: true; on: string } | { error: string };

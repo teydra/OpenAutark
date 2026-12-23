@@ -9,7 +9,6 @@
 // (account.phone) – with its own signature, so no PC adds a device in a phone's name.
 // Owns: what is offered to whom, the kept answers, and the way of one tap. Never: brings a company to a device by itself,
 // offers one to someone else's device, or decides who may come in (service.ts).
-import { setTimeout as delay } from 'node:timers/promises';
 import type { CompanyEntry } from '../../shared/model/companies.ts';
 import type { Device } from '../../shared/model/devices.ts';
 import type { Added, Offer } from '../../shared/model/remote.ts';
@@ -22,7 +21,8 @@ import type { PeerHandler } from '../devices/rpc-peer.ts';
 import { callCompany, companyRuns, withPictures } from '../root/companies.ts';
 import { KvRepo } from '../store/kv.ts';
 import { storedKey } from './company-keys.ts';
-import { NOT_ADDED, dirOf, followCompany, grantForPc, heldHere, ownPc, siblings, type FollowDeps, type Here, type PcGrant } from './profile-pc.ts';
+import { startCompany } from './follow-lock.ts';
+import { GRANT_MS, NOT_ADDED, addingSince, dirOf, followCompany, followedBy, grantForPc, heldHere, ownPc, siblings, tidyFollows, type FollowDeps, type Here, type PcGrant } from './profile-pc.ts';
 import { grantPhone, ownerOf } from './profile-phone.ts';
 
 /** The device that asks, as this PC's list knows it: `key` its key here, `mark` what it says about itself. */
@@ -35,8 +35,11 @@ const OFFERS_MAX = 20;
 /** A company's picture goes along up to this size; a bigger one shows the first letter. */
 const ICON_MAX = 48_000;
 const ASK_MS = 6_000;
-/** A company that has to start first, and its grant. */
-const ADD_MS = 45_000;
+/** A company just started for a tap answers slowly on a busy PC; one that runs is asked only this long for the list. */
+const STARTED_MS = 30_000;
+const STANDING_MS = 5_000;
+/** So long after this runtime's start, an add that a restart broke off is tidied away (profile-pc.ts tidyFollows). */
+const TIDY_MS = 30_000;
 const KEY = /^[A-Za-z0-9_-]{43}$/;
 /** The kinds the app makes itself and the phones show (ui/pwa/phone-companies.ts). */
 const ICON = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
@@ -82,11 +85,14 @@ export class AccountOffers {
   private readonly deps: OffersDeps;
   private readonly offs: Array<() => void> = [];
   private readonly linked = new Set<string>();
+  private tidy?: ReturnType<typeof setTimeout>;
 
   constructor(deps: OffersDeps) { this.deps = deps; }
 
   start(): void {
-    const { bus, mesh } = this.deps;
+    const { bus, mesh, log } = this.deps;
+    this.tidy = setTimeout(() => void this.tidyNow().catch((error: unknown) => log.warn('broken off adds were not tidied', { error: errorText(error) })), TIDY_MS);
+    this.tidy.unref();
     mesh.register('account.offers', (params, from) => this.asked(params, from), ['ceo']);
     mesh.register('account.phone', (params, from) => this.phoneThrough(params, from), ['ceo']);
     mesh.register('account.companies', async () => ({ companies: [] }), ['ceo']); // a PC before 23.12.2026 takes every company named here by itself
@@ -99,13 +105,18 @@ export class AccountOffers {
       void this.fromPc(device.id).catch(() => undefined);
     }));
   }
-  stop(): void { for (const off of this.offs.splice(0)) off(); }
+  stop(): void { clearTimeout(this.tidy); for (const off of this.offs.splice(0)) off(); }
+  tidyNow(): Promise<void> { return tidyFollows({ ...this.deps, app: this.deps.here().app }); }
 
-  /** The companies this PC lacks and the person's other PCs have. */
+  /** The companies this PC lacks and the person's other PCs have; one that is being added stays in the list until it is here. */
   async forThisPc(): Promise<Offer[]> {
-    const held = heldHere(this.deps.here().app, this.deps.ownKey(), this.deps.read);
+    const { app } = this.deps.here();
+    const held = heldHere(app, this.deps.ownKey(), this.deps.read);
     if (!held) throw new WorkforceError('unavailable', 'A company on this PC is busy. Try again in a moment.');
-    return (await this.others()).filter((offer) => !held.includes(offer.key));
+    return (await this.others()).flatMap((offer) => {
+      const adding = addingSince(app, offer.key);
+      return adding !== undefined ? { ...offer, adding } : held.includes(offer.key) ? [] : offer;
+    });
   }
 
   /** What a linked phone of this company's own person can add: the companies here and on the person's other PCs. */
@@ -129,14 +140,16 @@ export class AccountOffers {
       if (!this.deps.mesh.online(pc.id)) { if (kept) off ??= kept; continue; }
       if (!kept && !(await this.fromPc(pc.id).catch(() => [])).some((offer) => offer.key === company)) continue;
       try {
-        return readAdded(await this.deps.mesh.call(pc.id, 'account.phone', { company, phone: phone.key, device: { pub }, ...(phone.mark ? { mark: phone.mark } : {}), sig }, undefined, ADD_MS));
+        return readAdded(await this.deps.mesh.call(pc.id, 'account.phone', { company, phone: phone.key, device: { pub }, ...(phone.mark ? { mark: phone.mark } : {}), sig }, undefined, GRANT_MS));
       } catch (error) { this.deps.log.warn('another PC did not add its company to a phone', { error: errorText(error) }); }
     }
     return off ? { off: true, on: off.on } : { error: NOT_ADDED };
   }
 
-  /** "Add to this device" on this PC: the company is here afterwards, or `ask`: the request it takes. */
+  /** "Add to this device" on this PC: the company is here afterwards, or `ask`: the request it takes. A second tap waits with the first. */
   async addHere(key: string): Promise<{ ok: true; id: string } | { ask: true; code: string }> {
+    const { app } = this.deps.here();
+    if (addingSince(app, key) !== undefined) return { ok: true, id: await followedBy({ ...this.deps, app }, key) };
     const offer = (await this.forThisPc()).find((one) => one.key === key);
     if (!offer) throw new WorkforceError('not_found', 'None of your devices offers this company now.');
     if (offer.off) throw new WorkforceError('unavailable', `${offer.on} is offline. Turn it on to add ${offer.name}.`);
@@ -178,9 +191,9 @@ export class AccountOffers {
     return merged([offers.filter((offer): offer is Offer => offer !== undefined)]);
   }
 
-  private async standing(entry: CompanyEntry, folder: string, person: string, device: Asking): Promise<Standing | undefined> {
+  private async standing(entry: CompanyEntry, folder: string, person: string, device: Asking, timeoutMs = STANDING_MS): Promise<Standing | undefined> {
     try {
-      const reply = await (this.deps.call ?? callCompany)(dirOf(this.deps.here().app, entry), 'profiles.standing', { folder, person, device }, { timeoutMs: 5_000 }) as Partial<Standing> | null;
+      const reply = await (this.deps.call ?? callCompany)(dirOf(this.deps.here().app, entry), 'profiles.standing', { folder, person, device }, { timeoutMs }) as Partial<Standing> | null;
       return reply?.as === 'tap' || reply?.as === 'accept' ? { as: reply.as, ...(reply.code ? { code: reply.code } : {}) } : undefined;
     } catch { return undefined; } // busy now: it is offered the next time
   }
@@ -192,14 +205,9 @@ export class AccountOffers {
   }
 
   /** A company here that does not run starts for the tap: only it decides who comes in. */
-  private async started(entry: CompanyEntry): Promise<string> {
-    const { runs = companyRuns, startMs = 30_000 } = this.deps;
-    const dir = dirOf(this.deps.here().app, entry);
-    if (!runs(dir)) {
-      await this.deps.open({ id: entry.id, background: true });
-      for (let waited = 0; waited < startMs && !runs(dir); waited += 250) await delay(250);
-    }
-    return dir;
+  private async started(entry: CompanyEntry): Promise<void> {
+    const { runs = companyRuns, startMs, time, open } = this.deps;
+    await startCompany(dirOf(this.deps.here().app, entry), { runs, open: () => open({ id: entry.id, background: true }), startMs, time });
   }
 
   /** A company of this PC for the phone's new key, as it stands there. */
@@ -210,7 +218,7 @@ export class AccountOffers {
     if (!mine || !person) return { error: NOT_ADDED };
     try {
       await this.started(entry);
-      const stands = await this.standing(entry, mine.own.folder, person, phone);
+      const stands = await this.standing(entry, mine.own.folder, person, phone, STARTED_MS);
       if (stands?.as === 'accept') return stands.code ? { ask: true, code: stands.code } : { error: NOT_ADDED };
       const grant = stands && await grantPhone(app, entry, { name: phone.name, pub }, { person, ...(phone.key ? { key: phone.key } : {}) }, phone.mark, this.deps.call);
       return grant ? { grant } : { error: NOT_ADDED };

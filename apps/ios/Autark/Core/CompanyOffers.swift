@@ -3,7 +3,7 @@
 // signed by the key of the link it goes over, and what comes back ({t:'added'}: the sealed-off company, a request to accept, a device that
 // is off, or a sentence) – a company is taken only when it is the one asked for and for that fresh key; and the companies deleted from
 // this phone (DeletedCompanies: name, small logo, old key and signed goodbye for a year), offered again until they are back.
-// A tap without an answer ends for the person after a minute, or with its link; its key waits on for the answer, so a company that comes
+// A tap without an answer ends for the person after tapMs, or with its link; its key waits on for the answer, so a company that comes
 // late is added still, and a second tap says the same key again: no device ever keeps an entry nobody uses.
 // Never: adds a company nobody tapped, or gives the page a key, a code or a goodbye.
 import Foundation
@@ -78,8 +78,10 @@ public final class CompanyOffers {
     }
 
     public static let notAdded = "This company could not be added now. Try again in a moment."
-    /// How long a tap, and a question for the list, waits for its answer.
-    public static let waitMs = 60_000
+    /// How long a question for the list waits for its answer.
+    public static let listMs = 60_000
+    /// How long a tap waits: a bit over what the PCs need at most, where a busy one starts the company first (follow-lock.ts, 5 min).
+    public static let tapMs = 7 * 60_000
 
     private let link: PageLink
     private let paired: Paired
@@ -96,7 +98,7 @@ public final class CompanyOffers {
     private var turn = 0
 
     /// `paired`: the company of `link`; `name`: this phone's. Both listeners run on the link's threads.
-    public init(link: PageLink, paired: Paired, name: String, mark: String?, waitMs: Int = CompanyOffers.waitMs, onList: @escaping () -> Void,
+    public init(link: PageLink, paired: Paired, name: String, mark: String?, waitMs: Int = CompanyOffers.tapMs, onList: @escaping () -> Void,
                 onAdded: @escaping (_ key: String, _ added: Added) -> Void) {
         self.link = link
         self.paired = paired
@@ -118,7 +120,7 @@ public final class CompanyOffers {
         guard link.linked else { return }
         let now = Clock.nowMs()
         let waits: Bool = lock.guarded {
-            if let at = askedAt, now - at < Int64(waitMs) { return true }
+            if let at = askedAt, now - at < Int64(min(waitMs, CompanyOffers.listMs)) { return true }
             askedAt = now
             return false
         }

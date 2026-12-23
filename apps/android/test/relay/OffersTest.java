@@ -2,7 +2,7 @@
 // (PeerChannel over a pipe that answers with link-v1.json's welcome): the question goes to one PC at a time, the next one after
 // an answer, a closed channel or WAIT_MS; an answer from a channel not asked is taken off it and never kept; offers add nothing
 // by themselves; a tap sends one signed `add` with a fresh key and counts only a grant for that company and that key; ask, off,
-// an error, a closed channel and 60 s end it; a grant after that still counts and the next tap has the same key. Also the
+// an error, a closed channel and TAP_MS end it; a grant after that still counts and the next tap has the same key. Also the
 // grant's `alone` mark: kept in the stored company. Never: a network test, or the company list (OfferRowsTest).
 package com.teydralab.autark.android.relay;
 
@@ -172,7 +172,7 @@ public final class OffersTest {
         Rig pc = new Rig();
         String fresh = phone.taps(pc), key = pub(SECOND);
         phone.offers.turn(9 + Offers.TAP_MS);
-        check(phone.told.isEmpty(), "it has its 60 seconds");
+        check(phone.told.isEmpty(), "it has its whole time");
         phone.offers.turn(10 + Offers.TAP_MS);
         equal("[failed " + key + "]", phone.told.toString());
         phone.offers.tap(key);

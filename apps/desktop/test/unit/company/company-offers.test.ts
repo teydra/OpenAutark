@@ -7,7 +7,8 @@ import { existsSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { folderOf } from '../../../src/shared/model/companies.ts';
 import { merged } from '../../../src/runtime/remote/company-offers.ts';
-import { approvedPc, FOLLOW_FILE, followHere, grantForPc, takeFollow, takeLock, takePc, type Here } from '../../../src/runtime/remote/profile-pc.ts';
+import { approvedPc, FOLLOW_FILE, followHere, grantForPc, takeFollow, takePc, type Here } from '../../../src/runtime/remote/profile-pc.ts';
+import { takeLock } from '../../../src/runtime/remote/follow-lock.ts';
 import { linkKindOf } from '../../../src/runtime/company/index.ts';
 import { localProfile } from '../../../src/runtime/root/profiles.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
@@ -391,7 +392,7 @@ test('a lock a crash left is taken over once; a fresh one stays', () => {
   const file = path.join(tmp, 'follow-test.lock');
   writeFileSync(file, '1');
   assert.equal(takeLock(file), false, 'another company here follows now');
-  const old = new Date(Date.now() - 11 * 60_000);
+  const old = new Date(Date.now() - 21 * 60_000);
   utimesSync(file, old, old);
   assert.equal(takeLock(file), true);
   assert.equal(takeLock(file), false, 'now this one holds it');

@@ -25,6 +25,7 @@ interface Approval { phone: JoinerInfo; later?: Later; about?: About; was?: stri
 /** How a sibling company on this PC is reached (tests). */
 export interface SiblingCalls { call?: typeof callCompany; runs?: typeof companyRuns }
 const pending = new Map<string, Approval & { folder: string }>();
+const LATER_MS = 30_000;
 const deny = (): never => { throw new WorkforceError('forbidden', 'Approve linking this phone on the profile’s PC.'); };
 const isWas = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 20 && value.every((key) => typeof key === 'string' && /^[A-Za-z0-9_-]{43}$/.test(key));
 
@@ -37,10 +38,10 @@ function profile(app: App) {
 }
 
 /** One call to a sibling that redeems a ticket for this phone; null: it does not run, or refuses. */
-async function ask(app: App, folder: string, entry: CompanyEntry, method: string, approval: Approval, call: typeof callCompany): Promise<unknown> {
+async function ask(app: App, folder: string, entry: CompanyEntry, method: string, approval: Approval, call: typeof callCompany, timeoutMs = 8000): Promise<unknown> {
   const ticket = randomBytes(32).toString('hex');
   pending.set(ticket, { ...approval, folder: entry.folder, phone: { ...approval.phone, id: 'dev_' + randomBytes(10).toString('hex') } });
-  try { return await call(companyFolder(app, entry.id)!, method, { folder, ticket }, { timeoutMs: 8000 }); }
+  try { return await call(companyFolder(app, entry.id)!, method, { folder, ticket }, { timeoutMs }); }
   catch { return null; }
   finally { pending.delete(ticket); }
 }
@@ -48,7 +49,8 @@ async function ask(app: App, folder: string, entry: CompanyEntry, method: string
 /** One sibling's grant for the phone, or null: it does not run, or refuses; undefined: the phone holds that company already. */
 async function grantOf(app: App, folder: string, entry: CompanyEntry, approval: Approval, call: typeof callCompany): Promise<object | null | undefined> {
   // a method of its own: a sibling still running an older version would not see `later` and admit without its checks
-  const reply = await ask(app, folder, entry, approval.later ? 'profiles.linkLater' : 'profiles.linkPhone', approval, call) as { grant: object | null; held?: boolean } | null;
+  // a tap may have started that company just now: on a busy PC it answers slowly, and the phone waits for it (company-offers.ts)
+  const reply = await (approval.later ? ask(app, folder, entry, 'profiles.linkLater', approval, call, LATER_MS) : ask(app, folder, entry, 'profiles.linkPhone', approval, call)) as { grant: object | null; held?: boolean } | null;
   return reply?.held ? undefined : reply?.grant ?? null;
 }
 
@@ -113,7 +115,7 @@ export async function approvedPhone(app: App, ticket: string, issuer: string, ca
   const { folder, others } = profile(app);
   const from = others.find((entry) => entry.folder === issuer);
   if (!from) return deny();
-  const reply = await call(companyFolder(app, from.id)!, 'profiles.takePhone', { ticket, folder }, { timeoutMs: 3000 }) as Approval;
+  const reply = await call(companyFolder(app, from.id)!, 'profiles.takePhone', { ticket, folder }, { timeoutMs: 15_000 }) as Approval;
   const phone = parseJoiner(reply.phone);
   const about = readAbout(reply.about);
   if (phone?.kind !== 'phone' || (reply.was !== undefined && !isWas(reply.was))) return deny();

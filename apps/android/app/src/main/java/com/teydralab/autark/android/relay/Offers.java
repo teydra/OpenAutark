@@ -21,7 +21,8 @@ import java.util.Set;
 
 public final class Offers {
     static final long WAIT_MS = 20_000;
-    public static final long TAP_MS = 60_000;
+    /** A bit over what the PCs need at most, where a busy one starts the company first (follow-lock.ts, 5 min): no error while an answer can still come. */
+    public static final long TAP_MS = 7 * 60_000;
     private static final int MAX = 100, NAME_MAX = 80, ICON_MAX = 48_000;
 
     /** One company: `on` the device that has it (off: that one is offline), ask: a device of the company accepts first, with the Company ID `code`. */

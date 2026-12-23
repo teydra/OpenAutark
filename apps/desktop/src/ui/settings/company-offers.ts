@@ -12,10 +12,10 @@ import { errorText, rpc } from '../lib/rpc.ts';
 import { nativeCan, onNative, sendNative } from '../pwa/native-port.ts';
 import { phoneStatus, picture, switchCompany } from '../pwa/phone-companies.ts';
 
-/** One company of the field; `on`: the device that has it, `off`: that one is offline, `ask`: needs an Accept, `again`: deleted from this phone earlier. */
-export interface OfferRow { key: string; name: string; icon?: string; on?: string; off?: boolean; ask?: boolean; again?: boolean }
-/** What the tap on a row came to: on its way, waiting for the Accept, in (`id` opens it), or why not. */
-export type OfferStep = { at: 'busy' } | { at: 'asking' } | { at: 'in'; id: string } | { at: 'failed'; text: string };
+/** One company of the field; `on`: the device that has it, `off`: that one is offline, `ask`: needs an Accept, `again`: deleted from this phone earlier, `adding`: this PC has been adding it for so many ms. */
+export interface OfferRow { key: string; name: string; icon?: string; on?: string; off?: boolean; ask?: boolean; again?: boolean; adding?: number }
+/** What the tap on a row came to: on its way (`slow`: for a while now), waiting for the Accept, in (`id` opens it), or why not. */
+export type OfferStep = { at: 'busy'; slow?: true } | { at: 'asking' } | { at: 'in'; id: string } | { at: 'failed'; text: string };
 type Steps = ReadonlyMap<string, OfferStep>;
 
 /** The rows (undefined until the first answer), why the last look failed, and the taps. */
@@ -51,6 +51,17 @@ function step(key: string, to: OfferStep | undefined): void {
   if (to) steps.set(key, to); else steps.delete(key);
   offerSteps.value = steps;
 }
+
+/** After this long the row says that it takes longer. A device under load needs minutes to start one more company, and the tap waits for it. */
+const SLOW_MS = 20_000;
+function begin(key: string): void {
+  const busy: OfferStep = { at: 'busy' };
+  step(key, busy);
+  const timer = setTimeout(() => { if (offerSteps.peek().get(key) === busy) step(key, { at: 'busy', slow: true }); }, SLOW_MS) as unknown as { unref?(): void };
+  timer.unref?.(); // node only: a test does not wait for it
+}
+/** It is on its way: by a tap on this page, or by one before the page was opened anew. */
+export const isAdding = (row: OfferRow, now: OfferStep | undefined): boolean => now?.at === 'busy' || (row.adding !== undefined && now?.at !== 'in' && now?.at !== 'failed');
 
 const text = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
 /** As runtime/remote/company-offers.ts bounds them. */
@@ -115,10 +126,11 @@ export function startOffers(): void {
 export const addingOne = (): boolean => phone() && [...offerSteps.value.values()].some(({ at }) => at === 'busy');
 
 /** "Add to this device"; `askToJoin`: on a PC, what an Accept takes – the join with the company's code filled in. */
-export async function addOffer({ key }: OfferRow, askToJoin: (code: string) => Promise<void>): Promise<void> {
-  const at = offerSteps.peek().get(key)?.at;
-  if (at === 'busy' || at === 'asking' || addingOne()) return;
-  step(key, { at: 'busy' });
+export async function addOffer(row: OfferRow, askToJoin: (code: string) => Promise<void>): Promise<void> {
+  const { key } = row;
+  const now = offerSteps.peek().get(key);
+  if (now?.at === 'asking' || isAdding(row, now) || addingOne()) return;
+  begin(key);
   if (phone()) {
     if (!sendNative({ t: 'offerAdd', key })) step(key, { at: 'failed', text: NOT_ADDED });
     return;
@@ -139,7 +151,10 @@ export async function openAdded(id: string): Promise<void> {
 
 /** The line under a company's name. */
 export function offerLine(row: OfferRow, now: OfferStep | undefined, where = here()): string {
-  if (now?.at === 'busy') return `Adding it to this ${where}…`;
+  if (isAdding(row, now)) {
+    if (!(now?.at === 'busy' && now.slow) && (row.adding ?? 0) < SLOW_MS) return `Adding it to this ${where}…`;
+    return where === 'phone' ? 'Still adding it. It can take a few minutes.' : 'Still adding it. This device is busy, so it can take a few minutes.';
+  }
   if (now?.at === 'asking') return `Press Accept on one of your devices that is in ${row.name}.`;
   if (now?.at === 'in') return `Added to this ${where}`;
   if (row.off) return `${row.on} is offline. Turn it on to add ${row.name}.`;

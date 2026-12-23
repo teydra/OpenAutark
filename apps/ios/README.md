@@ -368,7 +368,7 @@ Belegt (Linux):
    Mal kompiliert; Fehler darin sind Tippfehler einer ungeprüften Schicht, keine Protokollfragen (der Kern ist unter Linux geprüft).
 3. Signieren (SIGNING.md: Team, App-IDs, App Group `group.com.teydralab.autark`), auf ein iPhone spielen und prüfen: QR-Code bzw. Code einer Firma eingeben,
    die 4 Ziffern vergleichen und auf einem Gerät der Firma annehmen, die Seite lädt und zeigt Chats, eine Nachricht geht; Handy sperren und entsperren
-   (Neuverbindung), im WLAN „Lokales Netzwerk“ erlauben (Statuszeile „directly“), ablehnen (Tunnel), „Save to phone“, „Forget this phone“.
+   (Neuverbindung), im WLAN „Lokales Netzwerk“ erlauben (Statuszeile „directly“), ablehnen (Tunnel), „Save to phone“, „Delete from this phone“.
 4. App-Store-Build (Release, `APP_STORE`): `Tools/archive-release.sh` und `Tools/verify-archive.sh`, dann TestFlight (`.github/workflows/testflight.yml`).
 
 ## Nicht portiert
