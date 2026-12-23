@@ -13,11 +13,11 @@ export const myId = signal<MyId | null>(null);
 /** When the digits that stand now were first shown here (ms): "Nothing arrives?" counts from it, also over a closed menu. */
 export const digitsSince = signal(0);
 export const myIdQr = signal<MyIdQr | null>(null);
-/** Counts the taps on "A new PC wants to join" outside the menu; the menu opens with that request (ProfileMenu.tsx). */
-export const requestWanted = signal(0);
+/** A tap on "A new PC wants to join" outside the menu, until the menu has opened with that request (menu.tsx). */
+export const requestWanted = signal(false);
 
 /** Opens the profile menu with the request of a new device (a notification's tap). */
-export function showMyIdRequest(): void { requestWanted.value++; }
+export function showMyIdRequest(): void { if (myIdHere()) requestWanted.value = true; }
 
 let watching = false;
 let turn = 0; // goes up with every pressed button: an answer asked for before it is old

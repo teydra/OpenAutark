@@ -91,7 +91,7 @@ export function useMyIdMenu(props: MyIdMenuProps) {
     props.show();
     setViews(now?.asking && !now.elsewhere ? ['ask'] : []);
   }); };
-  useEffect(() => { if (wanted) openRequest.current(); }, [wanted]);
+  useEffect(() => { if (wanted) { requestWanted.value = false; openRequest.current(); } }, [wanted]);
   useEffect(() => onShowRequest(() => openRequest.current()), []);
 
   // The code is asked for while the menu shows it, and runs out with the menu.

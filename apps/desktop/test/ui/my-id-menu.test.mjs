@@ -126,6 +126,7 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
       window.app = { route, session, settings, companyList, myIdOn, digitsSince, showMyIdRequest };
       if (window.phoneTest) { startNativePort(); startPhoneShell(); startBack(); isMobile.value = true; }
       rpc.status.value = 'open';
+      window.hide = () => render(null, document.getElementById('root'));
       window.show = () => render(h('div', { class: window.phoneTest ? 'mobile-shell' : undefined, style: 'padding:24px' }, h(ProfileButton, { placement: 'bottom-end' }), h(ConfirmHost, {}),
         window.withRows ? h(IdRows, { self: { id: '700000000', name: 'Harbor Lab', companyId: '700000000', myId: '800000000', ceo: true } }) : null), document.getElementById('root'));
     ` },
@@ -657,6 +658,9 @@ test('My ID in the profile menu', { timeout: 600_000 }, async (t) => {
     await open();
     await item(/A new PC wants to join/).waitFor({ timeout: 5000 }); // seen: a line, not the view again
     await page.keyboard.press('Escape');
+    await page.evaluate(() => { window.hide(); window.show(); }); // the shell drew itself anew: an old tap opens nothing
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator('.popover').count(), 0);
 
     // Three in a row came to nothing: no line of a request, one sentence that leads to the code.
     await put({ quiet: true, asking: asks({ until: AT + 360_000 }) });

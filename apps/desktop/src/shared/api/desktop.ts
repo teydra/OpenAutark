@@ -115,7 +115,7 @@ export interface AgentFolderChoice { home: string; name: string; role: string }
 export type FolderSelection<P extends FolderPurpose> = P extends 'agent-home' ? AgentFolderChoice : string;
 
 /** Where the app window opens: a chat or a task; `call` (the floating to-do button, owner 18.11.2026) starts the chat's call there. */
-export interface NavigateRequest { conversationId?: string; taskId?: string; call?: true; view?: 'tasks' | 'chats' } // view: the bubble's quick area (float-quick.ts)
+export interface NavigateRequest { conversationId?: string; taskId?: string; call?: true; view?: 'tasks' | 'chats' | 'my-id' } // view: the bubble's quick area (float-quick.ts); my-id: a new device asks to join (host-services.ts)
 
 /**
  * `window.workforce` (desktop only; the PWA has no such object).
