@@ -10,7 +10,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 import { moveTo, POINTER_ACTIONS, type PointerMove } from './motion.ts';
 import { pageSelectScript, SELECT_WAIT_MS } from '../../shared/model/page-select.ts';
-import { groupAt, holdsCode, maskSpread, spelledAt } from '../../shared/secrets/code-boxes.ts';
+import { groupAt, holdsCode, maskDrawnNames, maskSpread, spelledAt } from '../../shared/secrets/code-boxes.ts';
 import { PAYMENT_FRAME, SECRET_FIELD } from '../../shared/secrets/hidden-fields.ts';
 import { isSecretLabel } from '../../shared/secrets/secret-places.ts';
 
@@ -410,19 +410,15 @@ const hiddenExpression = (all: boolean, marked: readonly number[] = []) => `(() 
 ${SECRET_FIELD}
   const all = ${all ? 'true' : 'false'};
   const fields = Array.from(document.querySelectorAll('input, textarea, select'));
-  const { groups, single } = hiddenFields(fields, all);
-  const known = new Set(groups.flat());
-  const { runs, box } = boxRuns(fields, (field) => secretField(field, all));
-  const loose = runs.filter((run) => run.length <= 12 && !run.some((field) => known.has(field)));
-  const drawn = single.map((field) => [field, shownBoxes(field)]).filter(([, boxes]) => boxes.length);
-  for (const item of [...single, ...known, ...drawn.flatMap(([, boxes]) => boxes), ...${JSON.stringify(marked)}.flatMap((at) => loose[at] || [])]) {
+  const { groups, single, loose, drawn, sure } = pageCodes(fields, all);
+  for (const item of [...single, ...groups.flat(), ...drawn.flatMap(([, boxes]) => boxes), ...${JSON.stringify(marked)}.flatMap((at) => loose[at] || [])]) {
     if (typeof item.setAttribute === 'function') item.setAttribute('${HIDDEN_MARK}', '');
   }
   return [
     ...single.map((field) => String(field.value || '')).filter(Boolean).slice(0, 20),
     ...groups.map((group) => ({ group: boxValues(group) })),
     ...drawn.map(([field]) => ({ shown: String(field.value) })),
-    ...loose.map((run) => ({ loose: boxValues(run), sure: run.every(box) })),
+    ...loose.map((run) => ({ loose: boxValues(run), sure: sure(run) })),
   ].slice(0, 80);
 })()`;
 
@@ -540,14 +536,8 @@ export function maskCodes(text: string, secrets: Pick<PageSecrets, 'groups' | 's
     const found = FIELD_VALUE.exec(lines[index]) ?? TEXT_LINE.exec(lines[index]) ?? DRAWN_LINE.exec(lines[index]);
     if (found) lines[index] = `${found[1]}${PASSWORD_MASK}`;
   }
-  return maskSpread(lines.join('\n'), known, PASSWORD_MASK);
+  return maskSpread(maskDrawnNames(lines.join('\n'), secrets.shown, PASSWORD_MASK), known, PASSWORD_MASK);
 }
-
-/** A page's plain text without the characters it draws in boxes, one per line, for a code still being typed (the whole code: HiddenFields.redact). */
-export function maskDrawnText(text: string, shown: readonly string[]): string {
-  return shown.filter(isDrawable).reduce((out, code) => out.replace(new RegExp(`(^|\\n)[ \\t]*${[...code].join('\\s{1,4}')}[ \\t]*(?=\\n|$)`, 'g'), `$1${PASSWORD_MASK}`), text);
-}
-const isDrawable = (code: string): boolean => /^[A-Za-z0-9]{1,10}$/.test(code);
 
 /** Host of a page URL ('' for about:blank or invalid). */
 export function hostOf(url: string): string {

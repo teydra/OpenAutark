@@ -16,7 +16,7 @@
 // Owns: the in-page part of the driver. Hidden field edits go only to main's in-memory output redactor.
 // Never: reads cookies or storage, or acts for an agent.
 
-import { observeHiddenFieldsScript } from '../../shared/secrets/hidden-fields.ts';
+import { observeHiddenFieldsScript, SECRET_FIELD } from '../../shared/secrets/hidden-fields.ts';
 import { CARD_FIELDS } from '../../shared/model/commit-target.ts';
 import { cursorScript } from './cursor-script.ts';
 import { pickScript } from './pick-script.ts';
@@ -29,7 +29,7 @@ export const CHALLENGE_TEXT = /verify (?:that )?you(?:'re| are) (?:a )?human|are
 /**
  * The fields whose values an agent never reads, whatever their label says: password inputs, and inputs whose
  * autocomplete names a card, a one-time code or a password, or whose name or id names a card number or card code
- * (01.12.2026: only type=password counted; the own browser has the wider rule in runtime/browser/page.ts).
+ * (01.12.2026: only type=password counted). 23.12.2026: beside them the rule every reader shares (hidden-fields.ts, code-boxes.ts).
  */
 export const SECRET_FIELDS = ['input[type=password]', '[autocomplete*="one-time-code" i]', '[autocomplete$="-password" i]', CARD_FIELDS].join(',');
 
@@ -117,6 +117,22 @@ ${pickScript()}
   };
   // ---- named cursors (cursor-script.ts: cursor and state)
 ${cursorScript()}
+  // ---- secret fields
+  const secrets = (() => {
+${SECRET_FIELD}
+    return () => pageCodes(Array.from(document.querySelectorAll('input, textarea, select')), false);
+  })();
+  // What each box holds, for main's in-memory redactor and its answer which loose runs hold a known code.
+  const codes = () => {
+    const { groups, loose, drawn, sure } = secrets(), held = (run) => run.map((field) => String(field.value || ''));
+    return { groups: groups.map(held), shown: drawn.map(([field]) => String(field.value)), loose: loose.map((run) => ({ boxes: held(run), sure: sure(run) })) };
+  };
+  // Drawn boxes with their text nodes: the accessibility tree knows a plain box by its text only.
+  const passwords = (marked = []) => {
+    const { groups, single, loose, drawn } = secrets();
+    const boxes = drawn.flatMap(([, list]) => list);
+    return [...new Set([...groups.flat(), ...boxes, ...boxes.flatMap((box) => [...box.childNodes]), ...marked.flatMap((at) => loose[at] || []), ...single, ...document.querySelectorAll(SECRET_FIELDS)])].slice(0, 200);
+  };
   // ---- page facts
   const SECRET_FIELDS = ${JSON.stringify(SECRET_FIELDS)};
   const CHALLENGE = new RegExp(${JSON.stringify(CHALLENGE_URL.source)}, 'i');
@@ -138,7 +154,7 @@ ${cursorScript()}
       const body = document.body ? document.body.innerText || '' : '';
       if (body.length < 6000 && WORDS.test((document.title || '') + ' ' + body)) human = true;
     }
-    return { human, passwords: document.querySelectorAll(SECRET_FIELDS).length }; // "passwords": every secret field
+    return { human, passwords: passwords().length }; // "passwords": every secret field
   };
   const text = (max) => { const b = document.body || document.documentElement; return b ? String(b.innerText || '').slice(0, max ?? Infinity) : ''; };
   const editing = () => {
@@ -151,6 +167,6 @@ ${cursorScript()}
     if (!el || el.disabled || el.readOnly || el.tagName === 'IFRAME') return false;
     return (el.tagName === 'INPUT' && !/^(checkbox|radio|submit|button|reset|image|file|range|color|hidden)$/i.test(el.type)) || el.tagName === 'TEXTAREA' || el.isContentEditable === true;
   };
-  globalThis.__wfSide = { cursor, state, watch, facts, text, editing, pick: picker.set, passwords: () => [...document.querySelectorAll(SECRET_FIELDS)].slice(0, 40) };
+  globalThis.__wfSide = { cursor, state, watch, facts, text, editing, pick: picker.set, codes, passwords };
 })();`;
 }

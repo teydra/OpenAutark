@@ -18,6 +18,8 @@ const MAX_CODES = 20;
  * request that sends the boxes one by one), &b=8 (a form).
  */
 const BETWEEN = '(?:\\s{1,4}|\\\\?["\']?\\s*,\\s*(?:\\\\?["\'][\\w.-]{1,40}\\\\?["\']\\s*:\\s*)?\\\\?["\']?|&[^=&\\s]{1,60}=)';
+/** A code read one character at a time. */
+const spread = (code: string): string => `(?<![A-Za-z0-9])${[...code].join(BETWEEN)}(?![A-Za-z0-9])`;
 export type Scrub = (text: string) => string;
 export const identity: Scrub = (text) => text;
 
@@ -73,7 +75,7 @@ export class HiddenFields {
   known(): string[] { return [...this.codes].reverse(); }
 
   /** An address or a title without the codes of this session. Other field values stay: the agent goes on with the address. */
-  redactCodes: Scrub = (text) => [...this.codes].filter((code) => code.length >= 5).reduce((out, code) => out.split(code).join(WITHHELD), text);
+  redactCodes: Scrub = (text) => [...this.codes].filter((code) => code.length >= 5).reduce((out, code) => out.split(code).join(WITHHELD).replace(new RegExp(spread(code), 'g'), WITHHELD), text);
 
   redact: Scrub = (text) => {
     if (!text) return text;
@@ -81,7 +83,7 @@ export class HiddenFields {
     if (!this.values.size) return text;
     if (!this.pattern) {
       const variants = new Set<string>();
-      const spread: string[] = [];
+      const apart: string[] = [];
       for (const value of this.values) {
         variants.add(value);
         variants.add(JSON.stringify(value).slice(1, -1));
@@ -99,11 +101,11 @@ export class HiddenFields {
           variants.add(digits.replace(/(\d{4})(?=\d)/g, '$1 '));
           variants.add(digits.replace(/(\d{4})(?=\d)/g, '$1-'));
         }
-        if (value.length >= 5 && isBoxCode(value)) spread.push(`(?<![A-Za-z0-9])${[...value].join(BETWEEN)}(?![A-Za-z0-9])`);
+        if (value.length >= 5 && isBoxCode(value)) apart.push(spread(value));
       }
       const literal = [...variants].filter(Boolean).sort((a, b) => b.length - a.length)
         .map((value) => value.replace(/[.*+?^\$\{\}()|[\]\\]/g, '\\$&'));
-      this.pattern = new RegExp([...literal, ...spread].join('|'), 'g');
+      this.pattern = new RegExp([...literal, ...apart].join('|'), 'g');
     }
     return text.replace(this.pattern, WITHHELD);
   };
@@ -118,7 +120,8 @@ export const PAYMENT_FRAME = /(^|\.)(stripe\.com|stripe\.network|adyen\.com|adye
 /**
  * In-page source, one rule for every reader of a page: `secretField(field, all)` – a field that holds a secret by its type,
  * autocomplete, name or label (`all`: every field, a payment provider's frame) – and `hiddenFields(fields, all)`: the split
- * codes among `fields` (code-boxes.ts) and the single secret fields beside them.
+ * codes among `fields` (code-boxes.ts) and the single secret fields beside them. `pageCodes` adds what a reader has to look
+ * at once more: runs of boxes nothing names (`loose`; `sure`: each takes one character), and the boxes that draw one field's code.
  */
 export const SECRET_FIELD = [
   'const labels = new RegExp(' + JSON.stringify(SECRET_LABEL.source) + ', "iu");',
@@ -140,6 +143,14 @@ export const SECRET_FIELD = [
   '  return { groups, single: fields.filter((field) => !boxes.has(field) && secret(field)) };',
   '};',
   'const boxValues = (group) => group.map((field) => String(field.value || ""));',
+  'const pageCodes = (fields, all) => {',
+  '  const { groups, single } = hiddenFields(fields, all);',
+  '  const grouped = new Set(groups.flat());',
+  '  const { runs, box } = boxRuns(fields, (field) => secretField(field, all));',
+  '  const loose = runs.filter((run) => run.length <= 12 && !run.some((field) => grouped.has(field)));',
+  '  const drawn = single.map((field) => [field, shownBoxes(field)]).filter(([, boxes]) => boxes.length);',
+  '  return { groups, single, loose, drawn, sure: (run) => run.every(box) };',
+  '};',
 ].join('\n');
 const SOURCE = [
   'const controls = "input, textarea, select";',

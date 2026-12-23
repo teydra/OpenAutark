@@ -14,7 +14,8 @@ import { DEFAULT_MOTION, type MotionStyle } from '../../shared/model/pointer-mot
 import { findSetupKeys, type TotpParams } from '../secrets/totp.ts';
 import type { BrowserChannel } from './channel.ts';
 import type { Launcher } from './launch.ts';
-import { hiddenBoxes, hostOf, locate, maskCodes, maskDrawnText, maskPasswords, normaliseUrl, orLate, pageSecrets, readField, safeTitle, snapshotText, translateError, type PageLike } from './page.ts';
+import { maskDrawnText } from '../../shared/secrets/code-boxes.ts';
+import { hiddenBoxes, hostOf, locate, maskCodes, maskPasswords, normaliseUrl, orLate, pageSecrets, PASSWORD_MASK, readField, safeTitle, snapshotText, translateError, type PageLike } from './page.ts';
 import { workspaceFile } from './downloads.ts';
 import { activePage, BrowserSessions, openPages, type BrowserChange, type Session, type ViewSession } from './sessions.ts';
 import { PERSON_USING, Takeovers, type UseContext } from './takeover.ts';
@@ -202,7 +203,7 @@ export class BrowserService {
       const clean = new Error(session.hidden.redact(error instanceof Error ? error.message : String(error)));
       throw translateError(clean, input.css ? { css: session.hidden.redact(input.css) } : undefined);
     }
-    const text = maskDrawnText(session.hidden.redact(raw), shown).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    const text = maskDrawnText(session.hidden.redact(raw), shown, PASSWORD_MASK).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
     const title = await page.title().catch(() => '');
     return { text: text.slice(0, max), truncated: text.length > max, tab, url: session.hidden.redact(page.url()), title: session.hidden.redact(title).slice(0, 300) };
   }
@@ -263,7 +264,7 @@ export class BrowserService {
     let snapshot: { text: string; truncated: boolean };
     try { snapshot = await snapshotText(page); } catch (error) { throw translateError(error, undefined); }
     const secrets = await pageSecrets(page, session.hidden.known());
-    session.hidden.learn([...secrets.values, ...secrets.groups]);
+    session.hidden.learn([...secrets.values, ...secrets.groups, ...secrets.shown.map((code) => [...code])]);
     // BEFUND §6: card, code and password fields in every frame; a split code first, while its boxes still show what they hold
     const text = session.hidden.redactCodes(maskPasswords(maskCodes(snapshot.text, secrets, session.hidden.known()), secrets.values));
     const url = session.hidden.redactCodes(page.url());

@@ -61,6 +61,9 @@ export function maskUrl(raw: string, origin?: string, max = 200): string {
   return one(text, max);
 }
 
+/** What stands for a hidden value. */
+export const HIDDEN = '[hidden]';
+
 interface Item { text?: string; role?: string; name?: string; extra?: string; ref?: string; children?: Item[] }
 
 function props(node: AXNode): Map<string, unknown> {
@@ -89,8 +92,8 @@ function states(p: Map<string, unknown>): string {
 }
 
 /**
- * The tree as lines. `secret`: backend node ids of password, one-time-code and card inputs (their values are
- * hidden like every field named like a secret); `origin`: the page's own (its links show as paths).
+ * The tree as lines. `secret`: backend node ids of password, one-time-code and card inputs, a split code's boxes and what
+ * draws them (codes.ts; their values are hidden like every field named like a secret); `origin`: the page's own (its links show as paths).
  */
 export function snapshotLines(nodes: readonly AXNode[], options: { origin?: string; secret?: ReadonlySet<number>; max?: number } = {}): Snapshot {
   const byId = new Map<string, AXNode>();
@@ -108,11 +111,13 @@ export function snapshotLines(nodes: readonly AXNode[], options: { origin?: stri
     const role = ROLE_ALIAS[raw] ?? raw;
     if (node.ignored) return kids();
     const ref = typeof node.backendDOMNodeId === 'number' ? `s${node.backendDOMNodeId}` : undefined;
+    const secret = node.backendDOMNodeId !== undefined && options.secret?.has(node.backendDOMNodeId) === true;
     if (role === 'statictext') {
-      const text = one(str(node.name), TEXT_LINE_MAX);
+      const text = secret && str(node.name).trim() ? HIDDEN : one(str(node.name), TEXT_LINE_MAX);
       return text ? [{ text, ...(ref ? { ref } : {}) }] : [];
     }
-    const name = one(str(node.name), NAME_MAX);
+    const said = one(str(node.name), NAME_MAX);
+    const name = secret && said.length === 1 ? HIDDEN : said; // a box named by the one character it draws
     if (NOISE.has(role) || !role || (NAMED_ONLY.has(role) && !name)) return kids();
     const p = props(node);
     const parts = [states(p)];
@@ -120,7 +125,7 @@ export function snapshotLines(nodes: readonly AXNode[], options: { origin?: stri
     if (role === 'link' && typeof url === 'string' && url) parts.push(`[url=${maskUrl(url, options.origin)}]`);
     let value = VALUE_ROLES.has(role) ? one(str(node.value), NAME_MAX) : '';
     if (!value && (role === 'slider' || role === 'progressbar') && typeof p.get('valuetext') === 'string') value = one(String(p.get('valuetext')), 80);
-    if (value && ((node.backendDOMNodeId !== undefined && options.secret?.has(node.backendDOMNodeId)) || isSecretLabel(name) || /^[•●*]+$/.test(value))) value = '[hidden]';
+    if (value && (secret || isSecretLabel(name) || /^[•●*]+$/.test(value))) value = HIDDEN;
     if (ref) refs.set(ref, { role, name });
     const item: Item = { role, name, extra: parts.filter(Boolean).join(' '), ...(ref ? { ref } : {}), children: NO_CHILDREN.has(role) ? [] : kids() };
     if (value) item.text = value;

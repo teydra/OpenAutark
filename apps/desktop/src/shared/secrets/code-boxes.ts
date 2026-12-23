@@ -117,6 +117,17 @@ export function groupAt(values: readonly string[], group: readonly string[]): nu
   return out;
 }
 
+/** A page's plain text without the characters it draws in boxes, one per line, for a code still being typed (the whole code: HiddenFields.redact). */
+export function maskDrawnText(text: string, shown: readonly string[], mark: string): string {
+  return shown.filter(isDrawable).reduce((out, code) => out.replace(new RegExp(`(^|\\n)[ \\t]*${[...code].join('\\s{1,4}')}[ \\t]*(?=\\n|$)`, 'g'), (_all, start: string) => `${start}${mark}`), text);
+}
+const isDrawable = (code: string): boolean => /^[A-Za-z0-9]{1,10}$/.test(code);
+
+/** A label around the field and its drawn boxes makes the digits part of the field's name: `- textbox "Code 4 8"`. */
+export function maskDrawnNames(text: string, shown: readonly string[], mark: string): string {
+  return shown.filter((code) => isDrawable(code) && code.length > 1).reduce((out, code) => out.replace(new RegExp(`^(\\s*(?:[-+−]\\s+)+'?(?:textbox|searchbox|spinbutton)\\s+"[^"\\n]*?)${[...code].join('\\s?')}(?![A-Za-z0-9])`, 'gm'), (_all, head: string) => `${head}${mark}`), text);
+}
+
 /** A known value that can stand one character per box: short, and in one piece. */
 export const isBoxCode = (value: string): boolean => /^[\p{L}\p{N}]{4,12}$/u.test(value);
 
