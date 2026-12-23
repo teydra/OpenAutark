@@ -13,6 +13,8 @@ import { phoneUseWait } from '../../../src/runtime/devices/phones/link.ts';
 import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
 import { DEFAULT_PERSON_SCOPES } from '../../../src/shared/model/people.ts';
 import { connectSecure } from '../../../src/runtime/devices/channel.ts';
+import { b64url } from '../../../src/runtime/devices/keys.ts';
+import { FakeNumbers } from '../company/fake-numbers.ts';
 import { socketPair } from '../devices/socket-pair.ts';
 import { PHONE_ID, PhoneEnd, link, pairedPhone, pc, settle, until, type Pc } from './rig.ts';
 
@@ -214,6 +216,27 @@ test('rescope: a phone given to another person loses the link with the scope it 
   desk.links.rescope();
   await settle();
   assert.equal(again.channel.closed, false);
+});
+
+test('rescope: a phone whose person becomes CEO links again as theirs, with the new role', async (t) => {
+  let numbers: FakeNumbers | undefined;
+  const desk = await pc({ numbers: () => numbers });
+  t.after(() => desk.stop());
+  const handset = await pairedPhone(desk);
+  const user = (role: 'ceo' | 'member') => {
+    numbers!.join({ users: [{ n: 1, kind: 'human', name: 'Lena', role: 'ceo', ref: 'human', status: 'active', addedAt: 0 }, { n: 2, kind: 'human', name: 'Ana', role, ref: 'per_anaaaaaaaa', status: 'active', addedAt: 0 }], devices: [] }, { user: 1, device: 1 });
+    numbers!.give(b64url(handset.publicKey), 2);
+    new PeopleRepo(desk.db).save({ id: 'per_anaaaaaaaa', name: 'Ana', title: '', avatar: { kind: 'initials', value: 'A' }, status: 'active', owner: false, role, scopes: DEFAULT_PERSON_SCOPES, createdAt: 0, updatedAt: 0 });
+  };
+  numbers = new FakeNumbers(desk.db, 'Lena');
+  user('member');
+  const scopeOf = async (phone: PhoneEnd) => (await phone.call('test.who') as { scope: unknown }).scope;
+  const phone = await link(desk, handset);
+  assert.deepEqual(await scopeOf(phone), { kind: 'person', personId: 'per_anaaaaaaaa', deviceId: PHONE_ID, secure: true, role: 'member' });
+  user('ceo');
+  desk.links.rescope();
+  await until(() => phone.channel.closed && !desk.links.online(PHONE_ID), 'the link with the old scope ends');
+  assert.deepEqual(await scopeOf(await link(desk, handset)), { kind: 'person', personId: 'per_anaaaaaaaa', deviceId: PHONE_ID, secure: true, role: 'ceo' });
 });
 
 test('a phone of a revoked person is refused in its handshake – its link never comes up, nothing is closed after it', async (t) => {

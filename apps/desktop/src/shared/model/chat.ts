@@ -192,6 +192,12 @@ export interface MessageMeta {
   marks?: TextMarks;
 }
 
+export interface MessageMeta {
+  /** 2.1.173: the public key of the device a person sent this line from (chat/service.ts send, from the connection, never from
+   *  the page). Agents read it as numbers (context/user-device.ts); no other person gets it (perspective.ts, sync/employee.ts). */
+  device?: string;
+}
+
 // ------------------------------------------------------------------ added by C2 (archive, agent membership tools)
 
 export interface ConversationSettings {

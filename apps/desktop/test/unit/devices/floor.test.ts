@@ -11,7 +11,7 @@ import { LINK_PROTOCOL, clientHello, peerVersionOf, serverWelcome } from '../../
 import { generateEd25519, rawPublic, signEd25519 } from '../../../src/runtime/devices/keys.ts';
 import { LINK_FLOOR, belowFloor, outdatedText } from '../../../src/runtime/devices/floor.ts';
 import { statusLines } from '../../../src/runtime/root/status.ts';
-import { deviceHint } from '../../../src/ui/settings/connect-text.ts';
+import { deviceState } from '../../../src/ui/settings/connect-text.ts';
 import { canWake } from '../../../src/ui/settings/device-wake.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
@@ -102,7 +102,7 @@ test('the words: STATUS.md needs you, Settings › Devices names the version, de
   assert.match(line.reason, /^2 Tower: outdated – runs Autark 0\.3\.21, below the version floor, and links only for its update; update it/);
   assert.match(statusLines({ devices: [{ n: 2, name: 'Tower', kind: 'pc', state: 'outdated', version: '' }], problems: [] })[0].reason, /runs an older Autark/);
   const tower = { id: 'dev_tower', name: 'Tower', kind: 'pc', role: 'home', fingerprint: 'f', addresses: [], caps: { version: '0.3.21' }, status: 'offline', self: false, outdated: { version: '0.3.21' } } as Device;
-  assert.equal(deviceHint(tower, () => undefined, () => '12:00'), 'PC · Older Autark 0.3.21 – update it to link');
+  assert.equal(deviceState(tower, () => '12:00').text, 'Older Autark 0.3.21 – update it to link');
   assert.equal(canWake({ ...tower, caps: { ...tower.caps, wakeKey: 'k' } }), false, 'no Wake: it is running');
   assert.match(outdatedText('Tower', undefined), /^Tower runs an older Autark, older than this PC links with – it links only for its update\. Update Autark on Tower/);
 });

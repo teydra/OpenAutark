@@ -20,6 +20,7 @@ import { undoTask } from '../../files/undo.ts';
 
 import { bad, capJson, id, input, notFound, num, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text } from '../params.ts';
 import type { Obj } from '../params.ts';
+import { readerDevice } from '../actor.ts';
 import { secureScope, type HandlerContext, type HandlerTable } from '../table.ts';
 
 const STATUSES: readonly TaskStatus[] = ['open', 'waiting', 'done', 'dropped'];
@@ -71,7 +72,7 @@ async function finish(params: unknown, ctx: HandlerContext): Promise<TaskView> {
   if ((task.widget || askerOf(ctx.services, task)) && status === 'done') {
     const typed = o.answer !== undefined ? o.answer : { done: true, ...(note ? { note } : {}) };
     const view = await answerWithSecrets(ctx.services, { taskId }, typed, { secure: secureScope(ctx.scope) },
-      (answer) => tasks.answer({ taskId, answer, by: HUMAN_ID, clientId }));
+      (answer) => tasks.answer({ taskId, answer, by: HUMAN_ID, clientId, readOn: readerDevice(ctx) }));
     return view ?? taskOrThrow(ctx.services, taskId);
   }
   return tasks.finish(taskId, {
@@ -202,7 +203,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const taskId = taskOrThrow(ctx.services, id(o)).id;
     const reason = optText(o, 'reason', { max: MAX_DECLINE_REASON, allowEmpty: true });
-    const view = ctx.services.tasks.answer({ taskId, answer: declineAnswer(reason), by: HUMAN_ID, clientId: optText(o, 'clientId', { max: 100 }), decline: true });
+    const view = ctx.services.tasks.answer({ taskId, answer: declineAnswer(reason), by: HUMAN_ID, clientId: optText(o, 'clientId', { max: 100 }), decline: true, readOn: readerDevice(ctx) });
     return view ?? taskOrThrow(ctx.services, taskId);
   });
   table.add('todos.remove', { agent: 'open', params: {

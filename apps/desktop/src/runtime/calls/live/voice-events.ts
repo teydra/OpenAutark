@@ -16,7 +16,7 @@ import type { Message } from '../../../shared/model/chat.ts';
 import { SHARED_VOICE, type AudioSource, type LiveVoiceEvents, type LiveVoiceSession } from '../../../shared/model/call-live.ts';
 import { spokenMeta } from '../../../shared/voice/conversation-parts.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import { onlyAccountName, quiet } from '../call-row.ts';
+import { legDevice, onlyAccountName, quiet } from '../call-row.ts';
 import { spokenPost } from '../voice-text.ts';
 import { agentNote } from '../realtime/setup.ts';
 import { voiceFor, type CallLive, type LiveEntry } from './hub.ts';
@@ -52,7 +52,8 @@ function storeHeard(hub: CallLive, entry: LiveEntry, text: string, source: Audio
     }
     const holder = entry.state.media.holder;
     const call: CallLineMeta = { id, participant: holder.slice(holder.indexOf('/') + 1) || 'device:call', name: source === 'person' ? 'Audio Port' : 'Call', voice: 'realtime', ...(heard.speaker ? { speaker: heard.speaker } : {}), ...(heard.said ? { said: heard.said } : {}), ...(heard.early ? { early: true } : {}) };
-    return { body: text, authorId: HUMAN_ID, authorKind: 'human', silent: true, mentions: [], speech: spokenMeta(true), meta: { call } };
+    const readOn = source === 'person' ? undefined : legDevice(hub.services(), holder); // the Audio Port is a program: which device they speak at is not known
+    return { body: text, authorId: HUMAN_ID, authorKind: 'human', silent: true, mentions: [], speech: spokenMeta(true), meta: { call }, readOn };
   }, heard);
 }
 
