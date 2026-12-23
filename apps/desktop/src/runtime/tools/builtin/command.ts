@@ -38,7 +38,7 @@ import { isHeavyCommand } from './heavy-command.ts';
 import { HEAVY_MAX_MS, type HeavyQueue } from '../../agents/heavy-queue.ts';
 import { waitWords } from '../../../shared/text/wait-words.ts';
 import { safeRedact } from '../outputs.ts';
-import { workTask } from '../work-task.ts';
+import { endedMeanwhile, workTask } from '../work-task.ts';
 
 /** How long a command runs without its own `timeoutSeconds`, and the most one may ask for. */
 export const DEFAULT_COMMAND_SECONDS = 600;
@@ -222,6 +222,12 @@ export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { 
   const early = await (soft === undefined ? run.done : within(run.done, soft * 1000));
   answered = true;
   if (early) { turn?.free(); return early as ToolOutput; }
+  const over = endedMeanwhile(ctx, work); // no list held it until here, so the drop itself did not reach it
+  if (over) {
+    const sofar = run.sofar();
+    run.stop(); turn?.free();
+    return textResult(`Stopped: its task was ${over} while it ran. ${over === 'dropped' ? 'What I start from now on goes on. ' : ''}Output so far:\n${sofar}`, true);
+  }
   const id = `run_${randomUUID().slice(0, 8)}`;
   const one: Held = { agentId: ctx.agent?.id ?? '', ...(ctx.split ? { splitId: ctx.split.splitId } : {}), ...work, command: input.command, words: commandWords(ctx, input.command, input.why), given, reading: { now: 0 }, kind: commandKind(input.command), soft: soft!, limit, fromPc: Boolean(ctx.fromPc), free: turn!.free, ...run };
   held.set(id, one);

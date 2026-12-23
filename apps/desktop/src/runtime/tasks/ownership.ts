@@ -77,7 +77,10 @@ export class TaskOwnership implements OwnershipService {
 
   afterTurn(input: TurnInput): void {
     const task = this.t.repo.get(input.taskId);
-    if (!task || isFinished(task.status) || task.assigneeKind !== 'agent' || task.assigneeId !== input.agentId) return; // another agent's turn changes nothing
+    if (!task || task.assigneeKind !== 'agent' || task.assigneeId !== input.agentId) return; // another agent's turn changes nothing
+    // 1.1.43: a dropped task takes no pause, but the person's Stop ends what its agent started after the drop as well
+    if (input.outcome === 'stopped' && task.status === 'dropped') this.endWork(task.id, 'I was stopped');
+    if (isFinished(task.status)) return;
     if (input.outcome === 'stopped') { this.t.pause(task.id, HUMAN_ID); return; }
     if (isPaused(task)) return;
     const now = this.s.clock.now();
@@ -251,6 +254,12 @@ export class TaskOwnership implements OwnershipService {
     return continued;
   }
 
+  /** Ends the background and held commands of a task and its cloud jobs (2.1.107). `drop`: what started after that drop goes on. */
+  private endWork(taskId: string, why: string, drop?: number): void {
+    stopBackgroundOf(taskId, why, drop);
+    this.s.cloud?.jobs.stopOf(taskId, drop);
+  }
+
   /** Rows that arrive or change (from here or another PC) with an archived owner go to its successor; the quiet pass every
    *  QUIET_PASS_MS on the runtime's clock; returns the stop. */
   start(): () => void {
@@ -258,8 +267,7 @@ export class TaskOwnership implements OwnershipService {
       // Round 18: the person's Stop (a pause) or a drop ends the task's background commands; they wake nobody then. 1.1.43: this
       // runs at every later change of the task too, so what started after that drop goes on (tools/work-task.ts)
       if (task.status === 'dropped' || isPaused(task)) {
-        stopBackgroundOf(task.id, task.status === 'dropped' ? 'its task was dropped' : 'its task was stopped', dropOf(task));
-        this.s.cloud?.jobs.stopOf(task.id, dropOf(task)); // 2.1.107: and its cloud jobs
+        this.endWork(task.id, task.status === 'dropped' ? 'its task was dropped' : 'its task was stopped', dropOf(task));
       }
       if (isFinished(task.status)) return;
       if (task.assigneeKind === 'agent' && task.assigneeId && this.archived(task.assigneeId)) handOver(this.t, task.assigneeId);
