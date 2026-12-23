@@ -27,6 +27,8 @@ final class WakeEar implements WakeWord {
     /** Guarded by this, as all below: the last sound, a ring; `kept` samples end at `at`. */
     private final short[] ring = new short[KEEP];
     private int at, kept;
+    /** How much was kept when the words were heard: `back`, or less when it had only just begun to listen. */
+    private int hit;
     private Phase phase = Phase.OVER;
     private int zeros;
     private boolean sounded;
@@ -81,6 +83,7 @@ final class WakeEar implements WakeWord {
         synchronized (this) {
             if (phase != Phase.LISTENING) return;
             phase = Phase.HEARD;
+            hit = kept;
         }
         heard.run();
     }
@@ -137,7 +140,10 @@ final class WakeEar implements WakeWord {
     @Override public synchronized MicSource take() {
         if (phase != Phase.HEARD || gone) return null;
         phase = Phase.TAKEN;
+        int words = hit;
         return new MicSource() {
+            @Override public int words() { return words; }
+
             @Override public boolean start(MicSource.Sink to, Runnable end) {
                 synchronized (WakeEar.this) {
                     if (gone || phase != Phase.TAKEN) return false;

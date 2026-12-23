@@ -14,7 +14,7 @@ final class WordEar implements WakeEar.Spotter {
      *  check folds it away, WakeCheck), while a miss leaves the person talking to a phone they cannot tap. Measured 22.12.2026,
      *  1,800 calls in voices the net does not know: 69 instead of 60 of 100 heard, for twice the wrong reactions – 8 instead of
      *  4 in an hour of steady talk, and none of them passed the text check. 0.5 hears 80, but reacts 15 times an hour, and each
-     *  reaction sends four seconds of the room to the hearing (hotword/README.md). */
+     *  reaction sends four seconds of the room to the hearing, parts of them more than once (WakeCheck.CUTS; hotword/README.md). */
     static final float LOCKED = 0.7f;
     static final int HOP = 320;
     static final int WINDOW = 512;

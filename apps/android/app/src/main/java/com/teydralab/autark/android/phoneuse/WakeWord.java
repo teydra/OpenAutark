@@ -45,6 +45,11 @@ public interface WakeWord {
     int SOUND_COMMAND = 7;
     /** … inside a word, where the name runs into the next one ("Heotagbuch einen Tisch"). */
     int SOUND_GLUED = 3;
+    /** Up to here the first words may still be the name written down wrong, and the PC's model is asked (WakeCheck.holds): 206 of
+     *  the 252 real calls that came back as a text without the words lie within it, and 53 of 186 wrong wakes (23.12.2026). */
+    int SOUND_NEAR = 11;
+    /** A greeting and one word, nothing else (nameOnly). */
+    Pattern NAME_ONLY = Pattern.compile("[^a-z0-9]*(hey|hei|hej|hi|hay|he|hallo)[^a-z0-9]+[a-z0-9]+[^a-z0-9]*");
     /** "call", "ruf", "join", "tritt" as recognizers write them; the PC reads what they ask for (spoken-words.ts). */
     Pattern COMMAND = Pattern.compile("[^a-z0-9]*(call|cole?|cold|coal|kohl|[ck]?ruf+[et]?|gruf+t|join(ed|t)?|tritt|trete?|dritte?)(?![a-z0-9])");
     String VOWELS = "aeo";
@@ -90,6 +95,39 @@ public interface WakeWord {
 
     /** Whether the text of a take's first seconds holds the words near its start: somebody called, it was no wrong reaction. */
     static boolean heard(String text) { return wordsEnd(text) >= 0; }
+
+    /** Whether the first words of a text that does not hold the words still sound near them. Never for other letters than Latin ones. */
+    static boolean near(String text) { return nearest(plain(text))[0] <= SOUND_NEAR; }
+
+    /** `text` without a name that only the PC's model knew. Where it ends is a guess, so it goes only when a comma or a full
+     *  stop stands there: a wrong word before the request harms it less than a missing one. */
+    static String afterNear(String text) {
+        int end = nearest(plain(text))[1];
+        if (end < 0) return text;
+        while (end < text.length() && !Character.isLetterOrDigit(text.charAt(end))) end++;
+        String rest = text.substring(end);
+        return rest.isEmpty() ? rest : rest.substring(0, 1).toUpperCase(Locale.ROOT) + rest.substring(1);
+    }
+
+    /** Whether a text in which the name is known to be is nothing else: a greeting and one word near it ("Hey Ottawa."). */
+    static boolean nameOnly(String text) { return NAME_ONLY.matcher(plain(text)).matches() && near(text); }
+
+    /** The beginning of the text (its first words, or a part of the last of them) that sounds most like the words: how far off
+     *  it is, and where the comma or full stop behind it stands, or one inside it when that much is near already: the first
+     *  sound of the request can pass for the name's k ("Hi El Tar. When …"). -1: none does. */
+    private static int[] nearest(String plain) {
+        Matcher word = WORD.matcher(plain);
+        StringBuilder said = new StringBuilder();
+        int best = 99, end = -1, close = SOUND_NEAR + 1, stop = -1;
+        for (int n = 0; n <= NAME_WORDS && word.find(); n++) {
+            int low = 99;
+            for (int at = word.start() + 2; at <= word.end(); at++) low = Math.min(low, soundOff(sound(said + plain.substring(word.start(), at))));
+            said.append(word.group());
+            if (low < close && (word.end() == plain.length() || ",.!?:;".indexOf(plain.charAt(word.end())) >= 0)) { close = low; stop = word.end(); }
+            if (low < best) { best = low; end = stop; }
+        }
+        return new int[] { best, end };
+    }
 
     /** `text` in small letters without accents, letter by letter, so the places stay those of `text`. */
     private static String plain(String text) {
