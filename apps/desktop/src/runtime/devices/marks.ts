@@ -32,8 +32,6 @@ export const MARKS_METHOD = 'company.marks';
 const MOST = 256;
 /** A row seen only this shortly after it was made was seen by its pairing, not by a link. */
 const PAIRING_MS = 60_000;
-/** A row that ended this shortly after another one of its name was made was replaced by it at the Accept ("Replace the old …"). */
-const REPLACED_MS = 10_000;
 
 /**
  * What is kept for a device key, by this PC's clock; `at`: when the mark was said, `linkedAt`: when it was last known to be
@@ -187,23 +185,12 @@ export class DeviceMarks {
   }
 
   /**
-   * The keys this phone had here before its present one, for the account's other companies (remote/profile-phone.ts): rows
-   * merged into it or replaced by it – before entries were kept, that is a row of its name that ended as it was accepted.
-   * One that is known as another phone is left out.
+   * The keys this phone had here before its present one, for the account's other companies (remote/profile-phone.ts): only
+   * rows that went and had its mark. One it replaced without that proof may be another phone, and stays listed there.
    */
   earlier(key: string): string[] {
-    const numbers = this.deps.numbers();
-    const phone = numbers && liveDevice(numbers, key);
-    if (!phone) return [];
-    const { mark } = this.of(key);
-    return numbers.devices({ withRemoved: true }).filter((device) => {
-      if (device.kind !== 'phone' || !device.key || device.removedAt === undefined || device.key === key) return false;
-      const known = this.of(device.key);
-      if (known.mark && known.mark !== mark) return false;
-      if (this.into(numbers, device.key)) return this.stays(numbers, device.key) === key;
-      const after = device.removedAt - phone.addedAt;
-      return device.name === phone.name && after >= 0 && after <= REPLACED_MS;
-    }).map((device) => device.key!).slice(-20);
+    return this.sameDevice(key).filter((device) => device.kind === 'phone' && device.key !== key && device.removedAt !== undefined)
+      .map((device) => device.key!).slice(0, 20);
   }
 
   /**
@@ -362,13 +349,6 @@ export class DeviceMarks {
       this.deps.end([old.ref]);
     }
     this.follow(numbers);
-  }
-
-  /** The key of the row that stands for this one now: the first live one on the way, else the last. */
-  private stays(numbers: Numbers, key: string): string {
-    let at = key;
-    for (let i = 0; i < 20 && !liveDevice(numbers, at); i++) at = this.into(numbers, at) ?? at;
-    return at;
   }
 
   /**
