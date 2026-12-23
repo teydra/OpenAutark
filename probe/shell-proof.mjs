@@ -186,6 +186,18 @@ async function works(label) {
   return { ok: second && /Count \d/.test(seen), said, seen };
 }
 
+/** Developer options as a person switches them on. The setting alone does not do: Android's page of them stays shut until its own Settings did it (run 51228410795). */
+async function developerOptions() {
+  await tapText(/^Open About phone$/); await sleep(2500); const row = () => nodes().find((node) => /^Build number$/.test(of(node, 'text')));
+  for (let i = 0; i < 8 && !row(); i += 1) { sh(`input swipe ${W >> 1} ${Math.round(H * 0.75)} ${W >> 1} ${Math.round(H * 0.35)} 400`); await sleep(1200); }
+  shot('about-phone'); const found = row(), spot = found && middle(found); if (!spot) { say('no build number:', words()); return false; }
+  sh(`for i in 1 2 3 4 5 6 7; do input tap ${spot.x} ${spot.y}; done`); await sleep(2500);
+  if (nodes().some((node) => of(node, 'password') === 'true' || /password_entry/.test(of(node, 'resource-id')))) { sh(`input text ${PIN}`); await sleep(400); sh('input keyevent 66'); }
+  const on = await until(() => setting('development_settings_enabled') === '1', 10_000); await sleep(1500); shot('developer');
+  for (let i = 0; i < 4 && !front().includes('ShellSetup'); i += 1) { sh('input keyevent 4'); await sleep(1500); }
+  return !!on && front().includes('ShellSetup');
+}
+
 /** What the person does in Android's settings, from "Open Wireless debugging" until Autark comes back. */
 async function pairing(label) {
   await tapText(/^Open Wireless debugging$/); await sleep(2500); shot(`${label}developer-options`);
@@ -259,7 +271,7 @@ await step('2 the person sets it up', async () => {
   await tapText(/^Open Wireless debugging$/); await sleep(4000); shot('developer-options-off'); say('Android shows:', front(), words().slice(0, 300));
   if (!front().includes('ShellSetup')) { sh('input keyevent 4'); await sleep(2000); }
   const steps = words(); check(front().includes('ShellSetup') && /Open About phone/.test(steps) && /Open Wireless debugging/.test(steps), `sent back without developer options, the person still finds the steps: ${steps.slice(0, 600)}`);
-  sh('settings put global development_settings_enabled 1'); await sleep(2000); shot('steps');
+  check(await developerOptions(), 'Open About phone and seven taps switch developer options on'); shot('steps');
   await pairing('');
   check(/WRITE_SECURE_SETTINGS: granted=true/.test(sh(`dumpsys package ${APP}`)), 'the set-up gave the app its right to settings'); say(net()); say('listening after:', ports()); say('helper:', helper(), sh('ps -A -o PID,USER,PPID,NAME | grep autark_helper'));
   check(setting('adb_wifi_enabled') !== '1', 'wireless debugging is off again'); check(helper() !== '', 'the helper runs');
