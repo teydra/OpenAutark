@@ -3,8 +3,8 @@
 //     while it holds (setHalted) and aborts every running turn at once as the person's Stop (haltAll: a task pauses –
 //     "Stopped by you"); a computer drag or typing in progress is cut by ending the helper process
 //     (computer/activity.ts cutInput); every background command the engines' sessions left running ends
-//     (Engine.stopBackground), and so does each of shell.exec's (tools/builtin/background.ts follows `signal`); calls running
-//     here for a linked PC get the abort of `signal` (hold()).
+//     (Engine.stopBackground), and so does each of shell.exec's (tools/builtin/background.ts follows `signal`) and every
+//     open cloud job (cloud/jobs.ts stopAll); calls running here for a linked PC get the abort of `signal` (hold()).
 //   resume(): the latch goes off and what waited runs; the paused tasks wait for the person (task Resume, or a message).
 //   `working` (not stored): agent turns run here or calls held for linked PCs run – announced with 'work.state' when it
 //   flips, so main offers the global shortcut only then.
@@ -14,12 +14,15 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { WorkStopState } from '../../shared/model/work-stop.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import '../contracts/cloud.ts';
 import type { Engine } from '../engines/types.ts';
 import { computerActivityOf } from '../computer/activity.ts';
 import { KvRepo } from '../store/kv.ts';
 
 const KV = { ns: 'work', key: 'stop' };
 export const WORK_STOP_REASON = 'All agent work was stopped by the person.';
+/** Why a background command or a cloud job ended with that stop, as its agent reads it after the Resume. */
+export const ALL_STOPPED = 'the person had stopped all agent work';
 
 export interface WorkStopDeps {
   services: () => RuntimeServices;
@@ -114,6 +117,7 @@ export class WorkStop {
     this.stopper.abort(new WorkforceError('cancelled', WORK_STOP_REASON)); // calls run here for linked PCs
     const halted = dispatcher.haltAll(WORK_STOP_REASON);
     this.stopBackground(services);
+    try { services.cloud?.jobs.stopAll(ALL_STOPPED); } catch (error) { services.log.warn('agent work stop: cloud jobs not ended', { error: String(error) }); }
     services.log.warn('all agent work stopped by the person', { runs: halted.runIds.length, from: from ?? 'this PC' });
     this.state = { ...this.state, stoppedRuns: halted.runIds.length };
     this.save();

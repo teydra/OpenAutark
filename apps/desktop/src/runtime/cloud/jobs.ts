@@ -39,7 +39,8 @@ export interface JobDeps {
   files: JobFiles;
   /** Stores the wake of the job's agent, or gives the end to the part that started it; the job is handled once this returned. */
   wake(job: CloudJob): void;
-  /** A job of a part was stopped by somebody else, for this reason: the part may wait for it. */
+  /** A job was stopped by somebody else, for this reason, and who started it hears so: a part, which may wait for it, or after
+   *  "Stop all" the agent. */
   stopped?(job: CloudJob, why: string): void;
   /** Its end cannot come before the person signs the plan in again: its agent, or the part that started it, hears so once and
    *  waits no longer. The job stays, and its end is told as ever. */
@@ -103,8 +104,21 @@ export class CloudJobs {
     if (job.state === 'queued') this.finish(job, { state: 'stopped' });
     else this.save({ ...job, stopping: true });
     this.poke(job.machine);
-    if (why && job.splitId) try { this.deps.stopped?.(job, why); } catch (error) { this.deps.log.warn('cloud job stop not told to its part', { error: String(error) }); }
+    if (why && job.splitId) this.say(job, why);
     return this.get(id);
+  }
+
+  /** The person stopped all agent work: every job ends, also one without a task. The parts are stopped with it and read nothing;
+   *  the agent of any other job reads `why` once, after the Resume. */
+  stopAll(why: string): void {
+    for (const job of this.open()) {
+      if (job.stopping) continue;
+      this.stop(job.id);
+      if (!job.splitId) this.say(job, why);
+    }
+  }
+  private say(job: CloudJob, why: string): void {
+    try { this.deps.stopped?.(job, why); } catch (error) { this.deps.log.warn('cloud job stop not told', { error: String(error) }); }
   }
 
   /** Whether a job will still wake this agent on that task (the task's turn-end check). One that waits for a person's sign-in

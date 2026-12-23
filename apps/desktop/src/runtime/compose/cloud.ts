@@ -68,7 +68,10 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, .
     // The end of a part's job is that part's (splits/commands.ts); the agent's when no such part is known any more.
     wake: (job) => { if (!job.splitId || !s.splits?.commandEnded?.(job.splitId, job.id, jobNote(job))) wakeAgent(job, jobNote(job)); },
     held: (job) => { if (!job.splitId || !s.splits?.commandHeld?.(job.splitId, job.id, jobHeldNote(job))) wakeAgent(job, jobHeldNote(job)); },
-    stopped: (job, why) => { s.splits?.commandEnded?.(job.splitId!, job.id, `My cloud job "${job.name}" (${job.id}) was stopped: ${why}.`); },
+    stopped: (job, why) => {
+      const note = `My cloud job "${job.name}" (${job.id}) was stopped: ${why}.`;
+      if (job.splitId) s.splits?.commandEnded?.(job.splitId, job.id, note); else wakeAgent(job, note);
+    },
     comesBack: (job) => { const part = job.splitId ? s.splits?.get(job.splitId) : undefined; return !part || !SPLIT_TERMINAL.includes(part.split.status); },
   });
   s.cloud = { machines, jobs, files };

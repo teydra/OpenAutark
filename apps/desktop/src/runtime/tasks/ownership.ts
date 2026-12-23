@@ -79,7 +79,7 @@ export class TaskOwnership implements OwnershipService {
     const task = this.t.repo.get(input.taskId);
     if (!task || task.assigneeKind !== 'agent' || task.assigneeId !== input.agentId) return; // another agent's turn changes nothing
     // 1.1.43: a dropped task takes no pause, but the person's Stop ends what its agent started after the drop as well
-    if (input.outcome === 'stopped' && task.status === 'dropped') this.endWork(task.id, 'I was stopped');
+    if (input.outcome === 'stopped' && task.status === 'dropped') this.endWork(task.id, 'the person stopped this work');
     if (isFinished(task.status)) return;
     if (input.outcome === 'stopped') { this.t.pause(task.id, HUMAN_ID); return; }
     if (isPaused(task)) return;

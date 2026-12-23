@@ -20,7 +20,7 @@ import { randomUUID } from 'node:crypto';
 import { appendFile, mkdir, open, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { workStopSignal } from '../../agents/work-stop.ts';
+import { ALL_STOPPED, workStopSignal } from '../../agents/work-stop.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { KvRepo } from '../../store/kv.ts';
 import type { ToolContext, ToolOutput } from '../types.ts';
@@ -114,8 +114,6 @@ export async function waitBackground(id: string, ctx: ToolContext, seconds = WAI
   return textResult(`${id} ${queued(run) ? `has not started yet: it has waited ${ran} s for memory and starts by itself` : `still runs after ${ran} s; it has not ended`}. ${heard}${heard ? `shell.exec {stop: "${id}"} ends it. ` : ''}${mine ? 'I need not wait for it: its end comes to me by itself' : 'Its end goes to the one of me who started it'}. Output so far:\n${sofar || '(none yet)'}`);
 }
 
-/** Why a command ended with the person's stop of all agent work. */
-const ALL_STOPPED = 'the person had stopped all agent work';
 const BACKGROUND_NS = 'shell.background';
 type BackgroundRow = { agentId: string; command: string; taskId?: string; conversationId?: string };
 
