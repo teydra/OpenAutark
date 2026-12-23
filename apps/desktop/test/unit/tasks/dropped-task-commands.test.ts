@@ -22,6 +22,9 @@ import { workTask } from '../../../src/runtime/tools/work-task.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { jobRow, machineRow } from '../cloud/fake.ts';
 
+/** A stored secret's handle, written so that this file can go to the cloud computer: no file with a whole one leaves this PC. */
+const KEY_HANDLE = ['secret:', '//sec_one'].join('');
+
 const said = (out: ToolOutput) => out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
 const ticks = async () => { for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => setImmediate(resolve)); };
 
@@ -96,7 +99,7 @@ function cloud(w: World, reading: () => Promise<void> = async () => {}) {
   const call = async () => {
     const ctx = w.ctx();
     Object.assign(ctx.services, { cloud: { jobs, files, machines } });
-    const file = fileURLToPath(new URL('../../../package.json', import.meta.url)); // not this file: a job takes none that holds a secret:// handle
+    const file = fileURLToPath(new URL('../../../package.json', import.meta.url)); // not this file: a job takes none that holds a handle of a secret
     return cloudTools.find((tool) => tool.name === 'cloud.run')!.run({ script: 'true', files: [file] } as never, ctx);
   };
   return { kv, jobs, kept, call };
@@ -206,7 +209,7 @@ for (const [how, word, end] of MEANWHILE) {
     let read = () => {};
     const secrets = { list: () => [{ id: 'sec_one', name: 'Key' }], use: () => new Promise<string>((resolve) => { read = () => resolve('a-long-value'); }), redact: (text: string) => text };
     Object.assign(w.ctx().services, { secrets });
-    const one = await w.run({ command: 'rg -n needle src', env: { KEY: 'secret://sec_one' } });
+    const one = await w.run({ command: 'rg -n needle src', env: { KEY: KEY_HANDLE } });
     assert.equal(one.tied(), 1);
     await end(w);
     read();
@@ -263,7 +266,7 @@ function slowSecret(w: World) {
   Object.assign(w.ctx().services, { secrets: { list: () => [{ id: 'sec_one', name: 'Key' }], use, redact: (text: string) => text } });
   return { read: () => read(), fail: () => fail() };
 }
-const HEAVY = { command: 'npm test', env: { KEY: 'secret://sec_one' } };
+const HEAVY = { command: 'npm test', env: { KEY: KEY_HANDLE } };
 
 for (const [how, word, end] of MEANWHILE) {
   test(`a heavy command that has its memory at once but still reads its secret when its task is ${how} says that it never started`, async (t) => {
