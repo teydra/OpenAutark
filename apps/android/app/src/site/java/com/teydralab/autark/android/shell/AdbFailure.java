@@ -12,6 +12,8 @@ final class AdbFailure extends IOException {
         TOO_OLD,
         /** Nothing listens on this port: wireless debugging is off, the pairing window was closed, or the port is an old one. */
         NOT_THERE,
+        /** No port showed, and this Android tells no app whether wireless debugging is on (from 17 on): off, or only missed. */
+        SILENT,
         /** The six digits are not the ones the phone shows now. */
         WRONG_CODE,
         /** adbd does not know this key: never paired, removed under "Paired devices", or paired longer ago than Android keeps a key
@@ -31,5 +33,13 @@ final class AdbFailure extends IOException {
     AdbFailure(Kind kind, String message, Throwable cause) {
         super(kind + ": " + message, cause);
         this.kind = kind;
+    }
+
+    /** No port showed in time. `on`: the phone's setting reads 1; `refused`: Android did not let the app switch it on, so only what the person did counts. */
+    static AdbFailure missed(int sdk, boolean on, AdbFailure refused) {
+        // where Android does not let it come on it writes the 0 back itself, so a 1 means only the search missed the port; from 17 on an app always reads 0
+        if (on) return new AdbFailure(Kind.TIMEOUT, "wireless debugging is on, its port did not show");
+        if (refused != null) return refused;
+        return sdk > 36 ? new AdbFailure(Kind.SILENT, "no port showed, wireless debugging may be on or off") : new AdbFailure(Kind.NOT_THERE, "wireless debugging did not come on");
     }
 }

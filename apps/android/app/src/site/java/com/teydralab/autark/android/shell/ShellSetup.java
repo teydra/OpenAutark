@@ -1,7 +1,7 @@
 package com.teydralab.autark.android.shell;
 
 // The page "Full access": the person's switch for it, the one set-up on the phone step by step, how it stands, and the way off.
-// Owns: the approval with a strong biometric (per company), the jumps to Android's own pages, and the words for what failed.
+// Owns: the approval with a strong biometric (per company) and the jumps to Android's own pages; which sentence is true when: ShellWords.
 // Never: switches anything on without that approval, lets an agent see the page (FLAG_SECURE), or pairs and starts itself
 // (ShellPairing, ShellReturn).
 
@@ -34,7 +34,6 @@ import java.io.IOException;
 @TargetApi(31) // opened() sends everybody else away
 public final class ShellSetup extends Activity {
     private static final String DEVICE = "device";
-    private static final String AWAY = "Autark is not connected with this company right now. Open Autark, wait until it is, and tap Turn on again.";
     private static final boolean SAMSUNG = "samsung".equalsIgnoreCase(Build.MANUFACTURER);
     /** The person's own Connect: it runs on when the page is closed or turned. */
     private static volatile boolean connecting;
@@ -45,6 +44,7 @@ public final class ShellSetup extends Activity {
     private String device, shown;
     /** Why "Turn on" did not go through; it stands under that button. */
     private String refusal;
+    private TextView under;
     private CancellationSignal auth;
     private LinearLayout form;
 
@@ -64,17 +64,6 @@ public final class ShellSetup extends Activity {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
     }
 
-    static String words(Throwable broken) {
-        if (broken instanceof AdbFailure) switch (((AdbFailure) broken).kind) {
-            case TOO_OLD: return "This needs Android 12 or newer.";
-            case NOT_THERE: return broken.getCause() instanceof SecurityException ? "Wireless debugging is still off." : "Wireless debugging did not come on. Connect the phone to Wi-Fi and try again.";
-            case NOT_PAIRED: return "Android does not know Autark any more. Please pair it again.";
-            case KEY: return "The phone's key store did not answer. Restart the phone and try again.";
-            default: break;
-        }
-        return "The phone's debugging did not answer. Please try again.";
-    }
-
     // ---------------------------------------------------------------- the page
 
     @Override protected void onCreate(Bundle saved) {
@@ -89,13 +78,16 @@ public final class ShellSetup extends Activity {
     private void opened(Intent intent) {
         device = intent.getStringExtra(DEVICE);
         shown = refusal = null;
-        if (!FullAccess.available(this) || device == null || !ShellState.granted(this, device) && !current()) finish();
+        if (!FullAccess.available(this) || device == null) finish(); // off and without a link it stays and says what to do
     }
 
     /** The company the phone is linked with now is the only one that can be switched on. */
-    private boolean current() {
+    private boolean current() { return away() == null; }
+
+    /** Why it cannot be switched on now: no link, or one of another company, which waiting would not change. null: it can. */
+    private String away() {
         UseLink link = UseLink.linked();
-        return device != null && link != null && device.equals(link.deviceId());
+        return link == null ? ShellWords.AWAY : link.deviceId().equals(device) ? null : ShellWords.OTHER;
     }
 
     @Override protected void onResume() { super.onResume(); UseService.appFront(true); watch(); }
@@ -111,7 +103,15 @@ public final class ShellSetup extends Activity {
         String now = !ShellState.granted(this, device) ? "off" : phoneUse() + " " + AgentsHere.screen(this) + " " + ShellState.paired(this) + " " + ShellDoor.here() + " " + ShellReturn.why()
             + " " + ShellPairing.doing() + " " + ShellPairing.failed() + " " + connecting + " " + failed + " " + developer() + " " + ShellState.byHand(this);
         if (!now.equals(shown)) { shown = now; render(); }
+        under();
         main.postDelayed(watch, 1_000);
+    }
+
+    /** The line under "Turn on" changes in place, so the button above it stays where it is. */
+    private void under() {
+        if (under == null) return;
+        String line = ShellWords.off(refusal, away(), ShellReturn.owed(this));
+        if (!line.contentEquals(under.getText())) under.setText(line);
     }
 
     private boolean phoneUse() { return UseService.current() != null && UseConsent.agreed(this) && AgentsHere.screen(this); }
@@ -120,6 +120,7 @@ public final class ShellSetup extends Activity {
     private boolean developer() { return Settings.Global.getInt(getContentResolver(), Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1; }
 
     private void render() {
+        under = null;
         form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         int px = (int) (24 * getResources().getDisplayMetrics().density);
@@ -129,7 +130,7 @@ public final class ShellSetup extends Activity {
             + "It works wherever the phone is, over Autark's own connection, and only while phone use is on. Turn it off here at any time: what agents still run then ends, what they installed or changed stays.");
         if (!ShellState.granted(this, device)) {
             button("Turn on", this::approve);
-            if (refusal != null) text(refusal);
+            under = text("", 15);
         } else {
             granted();
             button("Turn off", () -> { FullAccess.off(this, device); failed = null; watch(); });
@@ -167,15 +168,13 @@ public final class ShellSetup extends Activity {
         } else if (why == ShellWhy.HAND || ShellState.byHand(this)) {
             text("It is not running.", 18);
             if (wrong != null) text(wrong);
-            text("Android lets only you switch on Wireless debugging. On Wi-Fi: open it, switch it on, come back here and tap Connect.");
+            text(ShellWords.hand(ShellState.byHand(this)));
             button("Open Wireless debugging", this::open);
             button("Connect", this::connect);
         } else {
             text("It is not running.", 18);
             if (wrong != null) text(wrong);
-            text(Build.VERSION.SDK_INT < 33 ? "It ended with the restart. On Wi-Fi, tap Connect, then Allow."
-                : why == ShellWhy.SETUP ? "Debugging is off on this phone. On Wi-Fi, tap Connect to switch it on again."
-                : "It ended with the restart. It comes back by itself on a Wi-Fi where you used it before. On another one, tap Connect.");
+            text(ShellWords.idle(Build.VERSION.SDK_INT, why));
             if (SAMSUNG) text("If it keeps ending when a cable goes in or out: Developer options, Default USB configuration, No data transfer.");
             button("Connect", this::connect);
             if (wrong != null) button("Open Wireless debugging", this::pair); // a new pairing also helps where the old key does not answer
@@ -197,12 +196,13 @@ public final class ShellSetup extends Activity {
 
     private void text(String line) { text(line, 15); }
 
-    private void text(String line, int size) {
+    private TextView text(String line, int size) {
         TextView view = new TextView(this);
         view.setTextSize(size);
         view.setText(line);
         view.setPadding(0, 0, 0, form.getPaddingLeft() / 2);
         form.addView(view);
+        return view;
     }
 
     private void button(String name, Runnable tap) {
@@ -240,15 +240,15 @@ public final class ShellSetup extends Activity {
         failed = null;
         Context app = getApplicationContext();
         new Thread(() -> {
-            try { ShellReturn.connect(app); } catch (IOException broken) { failed = words(broken); } finally { connecting = false; }
+            try { ShellReturn.connect(app); } catch (IOException broken) { failed = ShellWords.failed(broken); } finally { connecting = false; }
         }, "full-access-connect").start();
         watch();
     }
 
     private void approve() {
         if (auth != null && !auth.isCanceled()) return;
-        refusal = null;
-        if (!current()) { refused(AWAY); return; }
+        refused(null); // what the last tap ended with does not stand beside this one
+        if (!current()) return; // the line under the button says so
         auth = new CancellationSignal();
         try {
             new BiometricPrompt.Builder(this).setTitle("Turn on full access")
@@ -264,16 +264,16 @@ public final class ShellSetup extends Activity {
 
     private void approved() {
         auth = null;
-        if (!current()) { refused(AWAY); return; } // the link went while the finger was asked for
+        if (!current()) { under(); return; } // the link went while the finger was asked for: the line under the button says so
         if (isFinishing() || isDestroyed()) return;
         ShellState.grant(this, device);
-        ShellReturn.start(this);
+        ShellReturn.wanted(this);
         watch();
     }
 
     private void refused(String line) {
         refusal = line;
-        if (!isFinishing() && !isDestroyed()) render();
+        under();
     }
 
     /** Android 16's strictest mode, which forbids debugging. */
