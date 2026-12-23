@@ -304,6 +304,17 @@ test('the last agent left and another comes in before the voice went: the call g
   assert.deepEqual(w.ended, []);
 });
 
+test('the last agent left, another came in, and then the voice says goodbye itself: the call is over', async () => {
+  const w = await world();
+  w.voice.agentsLeft(w.hub.setRole('call_1', 'ag_ava', 'out', 'agent:ag_ava', 'I am off'), 'ag_ava', true);
+  await w.pass(500);
+  w.hub.setRole('call_1', 'ag_ben', 'in', 'person');
+  hears(w.socket, 'Danke, tschüss!');
+  answers(w.socket, BYE);
+  await w.pass(ANSWER_MS + PLAYED_MS);
+  assert.deepEqual(w.ended, ['call_1']);
+});
+
 test('without a note, or when the voice says nothing, it does not wait for ever', async () => {
   for (const note of [false, true]) {
     const w = await world();
