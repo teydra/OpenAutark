@@ -47,7 +47,9 @@ async function main() {
   /** The calls that chat has had: each leaves its row there. */
   const rows = async () => (await pc.call('messages.list', { conversationId: chat, limit: 100 })).filter((message) => message.meta?.call).length;
   const running = (what, ms) => until(async () => (await live()).find((call) => call.state === 'running'), (call) => Boolean(call?.callId), what, ms);
-  const hangUp = async (callId) => { await pc.call('calls.end', { callId }); await until(live, (calls) => calls.length === 0, 'the call to end', 30_000); };
+  // Hung up on the phone, as a person does: a call belongs to the device that holds it.
+  const ended = () => until(live, (calls) => calls.length === 0, 'the call to end', 30_000);
+  const END = `[...document.querySelectorAll('button')].find((button) => /^(Hang up|End call)$/.test(button.getAttribute('aria-label') ?? ''))`;
   /** The app in front with its page drawn, wherever that stands. */
   const opened = async () => { await phone.open(); await shown(); };
   const shown = () => until(() => phone.page.text(), (text) => typeof text === 'string' && text.trim().length > 20, 'Autark’s page to show something', 90_000);
@@ -71,7 +73,8 @@ async function main() {
     need(call.conversationId === chat, `${when}: the call runs in ${call.conversationId}`);
     await phone.picture(when.replace(/[^a-z]+/gi, '-').toLowerCase());
     fact(`${when}: the bubble's Call started a call in its chat`);
-    await hangUp(call.callId);
+    const end = await phone.tell('bubble-end'); need(end === 'ended', `${when}: the bubble's End: ${end}`);
+    await ended();
   };
   const ring = async (tag) => {
     await pc.call('messages.send', { conversationId: chat, body: `Call me. CHAT=${chat} WORKDIR=- TAG=${tag}` });
@@ -142,7 +145,8 @@ async function main() {
     const answered = await running('the accepted call', 40_000);
     need(answered.callId === call.callId, `another call runs: ${answered.callId}, it rang ${call.callId}`);
     fact('a ring, accepted in its notice: that call runs');
-    await phone.picture('ring-accepted'); await hangUp(call.callId);
+    await until(() => phone.page.eval(`Boolean(${END})`), (there) => there === true, 'Hang up on the page', 30_000);
+    await phone.picture('ring-accepted'); await phone.page.eval(`void ${END}.click()`); await ended();
   });
   await step('a ring goes on when only its chat is opened', async () => {
     await opened(); await phone.page.go('#/chats');

@@ -22,8 +22,8 @@ import java.nio.file.Files;
 /**
  * What the emulator tests of the phone's own switch for agents (tools/phonepc/emulator-phone.mjs) cannot do by tapping (build type phonepc; no
  * store and no website carries it): pair with a company behind another meeting server than Autark's, point the phone's runtime to
- * that server too, open the page to the test, say how much the app received, agree to the notice about phone use, press Call in the
- * bubble's panel (Android's own reader of the screen ends the app's phone use, and the bubble with it), and – where Android's WebView is
+ * that server too, open the page to the test, say how much the app received, agree to the notice about phone use, press Call and End in
+ * the bubble's panel (Android's own reader of the screen ends the app's phone use, and the bubble with it), and – where Android's WebView is
  * too old for Autark's page – flip the switch.
  * One broadcast per step, `do` names it and `no` numbers it; what came of it is a line in logcat under TAG with that number.
  * Never: is reachable for another app (not exported: root's `am` alone), or writes a code to the log.
@@ -50,6 +50,7 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
                 app.getSharedPreferences("phone-use-disclosure", Context.MODE_PRIVATE).edit().putInt("disclosureAgreed", Integer.MAX_VALUE).apply();
                 said(no, "agreed"); return;
             case "bubble-call": said(no, bubbleCall()); return;
+            case "bubble-end": said(no, bubbleEnd()); return;
             default: said(no, "failed: unknown");
         }
     }
@@ -57,11 +58,7 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
     /** The panel opened and its Call pressed, for the chat the bubble stands for; that chat's id. Without a chat or a bubble yet nothing is pressed. */
     private static String bubbleCall() {
         try {
-            UseService service = UseService.current();
-            if (service == null) return "no phone use";
-            Method todo = UseService.class.getDeclaredMethod("todo");
-            todo.setAccessible(true);
-            Object bubble = todo.invoke(service);
+            Object bubble = bubble();
             if (bubble == null) return "no bubble";
             press(bubble, "open"); // the panel looks up its chat as it opens; an open one stays
             Object chat = own(bubble, "headId").get(bubble);
@@ -70,6 +67,25 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
             press(bubble, "call");
             return "calls " + chat;
         } catch (ReflectiveOperationException error) { return "failed: " + error; }
+    }
+
+    /** The bubble's Call pressed while its call runs: End. */
+    private static String bubbleEnd() {
+        try {
+            Object bubble = bubble();
+            if (bubble == null) return "no bubble";
+            press(bubble, "endCall");
+            return "ended";
+        } catch (ReflectiveOperationException error) { return "failed: " + error; }
+    }
+
+    /** null: no phone use, or no bubble yet. */
+    private static Object bubble() throws ReflectiveOperationException {
+        UseService service = UseService.current();
+        if (service == null) return null;
+        Method todo = UseService.class.getDeclaredMethod("todo");
+        todo.setAccessible(true);
+        return todo.invoke(service);
     }
 
     private static Field own(Object bubble, String name) throws NoSuchFieldException { Field field = bubble.getClass().getDeclaredField(name); field.setAccessible(true); return field; }
