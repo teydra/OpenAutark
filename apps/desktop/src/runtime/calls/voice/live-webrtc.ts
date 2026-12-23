@@ -201,7 +201,7 @@ export class LiveSideband implements LiveVoiceSession {
         const text = deltaText(event);
         if (!text) return;
         this.flushHeard();
-        if (this.last.on) { this.last.end(); this.turn.sign('speaks'); return; } // hung up: the person's turn is over and no one hears the answer
+        if (this.last.on) { if (this.turn.due) this.last.end(); this.turn.sign('speaks'); return; } // hung up: the person's turn is over and no one hears the answer
         if (!this.answering) this.startAnswer(); else if (this.made.over) this.uncut();
         this.saidText += text;
         this.made.says(text);
@@ -212,7 +212,7 @@ export class LiveSideband implements LiveVoiceSession {
       case 'turn.created': {
         this.turns = true;
         const role = turnOf(event)?.role; if (role === 'user') this.asking.ask();
-        if (role === 'assistant') { this.flushHeard(); if (this.last.on) { this.last.end(); this.turn.sign('begins'); } else if (!this.answering) this.startAnswer(); }
+        if (role === 'assistant') { this.flushHeard(); if (this.last.on) { if (this.turn.due) this.last.end(); this.turn.sign('begins'); } else if (!this.answering) this.startAnswer(); }
         return;
       }
       case 'turn.done': {
@@ -230,7 +230,7 @@ export class LiveSideband implements LiveVoiceSession {
             this.flushHeard();
             this.turnFlushed = false;
           }
-          if (this.last.on) this.last.end();
+          if (this.turn.due) this.last.end();
           return;
         }
         if (turn?.role === 'assistant') { if (this.last.on) this.turn.sign('over'); else this.finishAnswer(transcript); }
@@ -248,7 +248,7 @@ export class LiveSideband implements LiveVoiceSession {
         this.made.pass();
         this.spokeOn.passed();
         events.delegated(asked, 'now');
-        if (this.last.on) this.turn.sign('handed'); // the last words' wait goes on to this turn's own end: more of it can still come
+        if (this.last.on) this.turn.sign('handed'); // the last words' wait goes on: more of this turn, or a new sentence, can still come
         return;
       }
       case 'usage.updated': {
@@ -411,10 +411,10 @@ export class LiveSideband implements LiveVoiceSession {
   }
 
   /**
-   * The person hung up (last-words.ts): the voice is cut at the leg at once and nothing it begins now is said; the wait
-   * ends when their last turn went out as a heard line, or at `maxMs`. Then its last turn when `ask` wants one
-   * (last-turn.ts): still cut, no word of it kept, only what the voice hands over goes out. It is asked only while their
-   * last line is not handed over: a hand-over always carries that line, so asked after it the voice can only repeat it.
+   * The person hung up (last-words.ts): the voice is cut at the leg at once and nothing it begins now is said. Then its last
+   * turn when `ask` wants one (last-turn.ts): still cut, no word of it kept, only what the voice hands over goes out. It is asked
+   * only while their last line is not handed over: a hand-over always carries that line, so asked after it the voice can only
+   * repeat it. The wait ends with their last line only when that turn follows and catches what still comes; else at `maxMs`.
    */
   drain(maxMs: number, ask?: LastAsk): Promise<void> {
     if (this.closed) return Promise.resolve();

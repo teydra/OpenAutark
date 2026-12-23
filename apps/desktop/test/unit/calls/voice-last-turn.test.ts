@@ -171,10 +171,47 @@ test('the voice handed the last words over by itself (as the real one does): it 
   assert.ok(w.voice.sessionOf('call_1'), 'the rest of that turn may still come');
   await w.pass(700);
   socket.message({ type: 'session.turn.done', turn: { role: 'user', transcript: 'Und schick Ben die Datei' } });
-  await w.flush();
+  await w.pass(LAST_WORDS_MS - 1_500 - 1);
+  assert.ok(w.voice.sessionOf('call_1'), 'a new sentence may still come');
+  await w.pass(1);
   assert.equal(w.asks(socket).length, 0, 'asked now, the real voice hands the same over again, up to three times');
   assert.equal(w.avaTurns().length, 1, 'Ava starts once');
   assertClosed(w, socket);
+});
+
+test('a sentence that comes in late, after a hand-over, is never lost: whatever the voice or the turn before does meanwhile, it is a line and the voice is asked for it', async () => {
+  const first = 'Der Bericht soll bis Freitag fertig sein';
+  const piece = (socket: FakeSocket, delta: string) => socket.message({ type: 'session.input_transcript.delta', delta });
+  const speaks = (socket: FakeSocket, delta: string) => socket.message({ type: 'session.output_transcript.delta', delta });
+  const done = (socket: FakeSocket, transcript: string) => socket.message({ type: 'session.turn.done', turn: { role: 'user', transcript } });
+  const hands = (socket: FakeSocket) => { piece(socket, first); handsOver(socket, first); };
+  type Step = [at: number, step: (socket: FakeSocket) => void];
+  const cases: Array<{ name: string; inCall?: (socket: FakeSocket) => void; steps: Step[]; late: number }> = [
+    { name: 'the voice still confirms the hand-over at the hang-up', inCall: (socket) => { hands(socket); done(socket, first); begins(socket); speaks(socket, 'Ich gebe das'); }, steps: [[100, (socket) => speaks(socket, ' weiter')]], late: 900 },
+    { name: 'the voice speaks after the hand-over', steps: [[800, hands], [1_000, (socket) => speaks(socket, 'Ich gebe')]], late: 1_100 },
+    { name: 'a turn of the voice begins after the hand-over', steps: [[800, hands], [1_000, begins]], late: 1_100 },
+    { name: 'the turn of the hand-over ends', steps: [[300, hands], [900, (socket) => done(socket, first)]], late: 1_100 },
+  ];
+  for (const { name, inCall, steps, late } of cases) {
+    const w = world('Ava: no');
+    const socket = await w.call();
+    inCall?.(socket);
+    await w.flush();
+    await w.hangUp();
+    let now = 0;
+    for (const [at, step] of steps) { await w.pass(at - now); now = at; step(socket); await w.flush(); }
+    assert.ok(w.voice.sessionOf('call_1'), `${name}: the wait goes on`);
+    await w.pass(late - now);
+    piece(socket, 'Und schick Ben die Datei');
+    await w.pass(600);
+    done(socket, 'Und schick Ben die Datei');
+    await w.flush();
+    assert.ok(w.lines().some((line) => line.includes('schick Ben die Datei')), `${name}: it is a line`);
+    assert.equal(w.asks(socket).length, 1, `${name}: the voice is asked, once`);
+    await w.pass(LAST_TURN_QUIET_MS);
+    assertClosed(w, socket);
+    assert.match(w.asked[0], /schick Ben die Datei/, `${name}: the check after the call reads it`);
+  }
 });
 
 test('a second sentence that comes in after the voice handed the first over is a line of the call, and the voice is asked for it', async () => {
@@ -355,10 +392,13 @@ test('an agent of ours ended the call: no last turn, the last words still come i
   assert.deepEqual(w.turnEvents(), [], 'the leg closes as it always did');
   assert.ok(w.voice.sessionOf('call_1'));
   says(socket, 'Bye');
-  await w.flush();
+  await w.pass(1_000);
+  says(socket, 'And send Ben the file'); // no last turn follows that would catch it
+  await w.pass(LAST_WORDS_MS - 1_000);
   assert.equal(w.asks(socket).length, 0);
   assertClosed(w, socket);
-  assert.ok(w.lines().some((line) => line.endsWith('Bye')), 'as the end of what they said');
+  assert.ok(w.lines().some((line) => line.includes('Bye')), 'as the end of what they said');
+  assert.ok(w.lines().some((line) => line.includes('send Ben the file')), 'and what they said after it');
 });
 
 test('the connection to the model is gone: no last turn, and the agent keeps the call\'s lines', async () => {
@@ -460,11 +500,16 @@ test('a new call right after the hang-up: the last words still come in, whole or
     first.message({ type: 'session.input_transcript.delta', delta: 'Send Anna a message' });
     await w.hangUp();
     const second = await w.call('call_2');
-    if (whole) first.message({ type: 'session.turn.done', turn: { role: 'user', transcript: 'Send Anna a message' } });
+    if (whole) {
+      first.message({ type: 'session.turn.done', turn: { role: 'user', transcript: 'Send Anna a message' } });
+      await w.pass(1_000);
+      says(first, 'And book the table');
+    }
     await w.pass(LAST_WORDS_MS);
     assertClosed(w, first);
     assert.equal(w.asks(first).length, 0);
     assert.ok(w.lines().some((line) => line.includes('Send Anna a message')), 'the line is in the chat');
+    assert.equal(w.lines().some((line) => line.includes('book the table')), whole, 'and a sentence after it');
     assert.equal(second.closedWith, undefined);
     w.voice.stop();
   }

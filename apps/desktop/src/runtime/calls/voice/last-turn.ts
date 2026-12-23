@@ -57,6 +57,9 @@ export class LastTurn {
   /** It runs now. */
   get on(): boolean { return this.done !== null; }
 
+  /** The voice would be asked if the last words' wait ended now. */
+  get due(): boolean { return !this.on && !this.closed && Boolean(this.ask?.()); }
+
   /** One is wanted (whoever says so first); without this there is none. */
   want(ask: LastAsk | undefined): void { this.ask ??= ask; }
 
