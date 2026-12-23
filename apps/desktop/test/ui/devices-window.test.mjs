@@ -151,7 +151,7 @@ test('Settings › Devices: Company ID and My ID with their QR, a request with t
     const towerRow = linked.locator('.device-row', { hasText: towerName }).first();
     const listed = (await rpc.call('devices.list')).find((device) => device.name === towerName);
     assert.equal((await towerRow.locator('.device-n').textContent()).trim(), String(listed.n), 'its number before its name');
-    const whose = linked.locator('.device-person', { has: towerRow }).locator('.device-person-head h4');
+    const whose = linked.locator('.device-person', { has: page.locator('.device-row', { hasText: towerName }) }).locator('.device-person-head h4'); // has looks inside the person's block only
     assert.equal((await whose.textContent()).trim(), listed.userName, 'whose device it is');
   } else {
     t.diagnostic('Tower did not find this device on loopback – the request part is not run');
