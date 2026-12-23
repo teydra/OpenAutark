@@ -149,6 +149,12 @@ test('a file on one and a folder of that name on the other: both stay as they ar
   await net.calm();
   assert.deepEqual([a.read('x'), b.read('x/y')], ['a file', 'in a folder']);
   assert.deepEqual([a.engine.problems().get('x/y'), b.engine.problems().get('x')], [WHY.blocked, WHY.blocked]);
+  let during: string | undefined;
+  const place = b.engine['place'].bind(b.engine);
+  b.engine['place'] = (rel) => { during = b.engine.problems().get('x'); return place(rel); };
+  b.engine.poke(0);
+  await net.calm();
+  assert.equal(during, WHY.blocked, 'who asks in the middle of a pass hears it too');
   a.write('k', 'k2');
   await net.calm();
   assert.equal(b.read('k'), 'k2', 'the rest goes on');

@@ -15,6 +15,7 @@ import { diskSource } from '../../../src/runtime/devices/folders/disk.ts';
 import { Engine } from '../../../src/runtime/devices/folders/engine.ts';
 import { OWN, type Source } from '../../../src/runtime/devices/folders/source.ts';
 import { FolderStore } from '../../../src/runtime/devices/folders/store.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 
 export const F = 'f1';
 export const shaOf = (text: string | Buffer): string => createHash('sha256').update(text).digest('hex');
@@ -30,6 +31,9 @@ export class Pc {
   online = true;
   /** Every piece others asked for, and whether this member hands any out. */
   asked: number[] = [];
+  /** How often it asked a member that cannot be reached, and what its log says. */
+  tried = 0;
+  logged: string[] = [];
   free = Infinity;
   readonly name: string;
   private readonly net: Net;
@@ -45,10 +49,10 @@ export class Pc {
   }
   start(source: Source = this.source, everyMs = 60_000): void {
     this.engine = new Engine({
-      id: F, store: this.store.of(F, this.name), source, everyMs, settleMs: 40, nameOf: (member) => `PC ${member}`, log: () => {},
+      id: F, store: this.store.of(F, this.name), source, everyMs, settleMs: 40, nameOf: (member) => `PC ${member}`, log: (message) => { this.logged.push(message); },
       fetch: async (member, sha, offset) => {
         const from = this.net.pcs.get(member)!;
-        if (!from.online || !this.online) return undefined;
+        if (!from.online || !this.online) { this.tried++; throw new WorkforceError('unavailable', `PC ${member} cannot be reached now.`); }
         from.asked.push(offset);
         return this.net.cut?.(from, offset) ? undefined : from.engine.piece(sha, offset);
       },
