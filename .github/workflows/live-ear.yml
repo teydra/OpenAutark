@@ -1,6 +1,5 @@
-name: Live ear, which model (throwaway)
-# Which small ear can listen along while a request is spoken: Android's own on-device recognizer in an emulator, fed through a pipe,
-# against Vosk's small models and Whisper on a rolling window, on the same made-up sentences.
+name: Live ear, proof (throwaway)
+# The hashes of Vosk's small models, which the phone's catalogue pins.
 on:
   push:
     branches: ['ci/live-ear-*']
@@ -10,66 +9,14 @@ concurrency:
   group: ${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  sounds:
+  models:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    outputs:
-      emulators: ${{ steps.plan.outputs.emulators }}
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with: { persist-credentials: false }
-      - id: plan
-        run: echo "emulators=$(jq -c .emulators run.json)" >> "$GITHUB_OUTPUT"
       - run: |
-          python3 -m venv ~/v; ~/v/bin/pip -q install piper-tts scipy numpy vosk faster-whisper
-          mkdir -p ~/work sounds out; ~/v/bin/python bench/sounds.py ~/work sounds; ls -l sounds | head -60
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: sounds, path: sounds, retention-days: 7 }
-      - run: for way in $(jq -r '.engines[]' run.json); do ~/v/bin/python bench/engines.py sounds out $way || echo "FAILED $way"; done; cat out/cost*.tsv || true
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: engines, path: out, retention-days: 7 }
-  android:
-    needs: sounds
-    if: needs.sounds.outputs.emulators != '[]'
-    runs-on: ubuntu-latest
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        one: ${{ fromJSON(needs.sounds.outputs.emulators) }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with: { persist-credentials: false }
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with: { name: sounds, path: sounds }
-      - name: Emulator
-        env: { IMAGE: '${{ matrix.one.image }}' }
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          yes | sdkmanager --install "$IMAGE" emulator platform-tools "platforms;android-36" "build-tools;36.0.0" >/dev/null
-          bash probe/build.sh
-          echo no | avdmanager create avd -n probe -k "$IMAGE" -d pixel_6 --force
-          printf 'hw.keyboard=yes\ndisk.dataPartition.size=6G\n' >> ~/.android/avd/probe.avd/config.ini
-          nohup emulator -avd probe -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -memory 4096 -cores 4 > emulator.log 2>&1 &
-          timeout 600 adb wait-for-device || { tail -60 emulator.log; exit 1; }
-          for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
-          sleep 30; adb logcat -G 8M; adb install -g probe.apk; adb shell svc power stayon true
-      - name: Listen
-        timeout-minutes: 60
-        env: { LANGS: '${{ matrix.one.langs }}', MORE: '${{ matrix.one.more }}' }
-        run: |
-          export PATH="$ANDROID_HOME/platform-tools:$PATH"; mkdir -p out
-          python3 probe/drive.py sounds out "$LANGS" $MORE | tee out/drive.txt
-      - if: always()
-        run: |
-          export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          timeout 40 adb logcat -d > out/logcat.txt || true; timeout 30 adb exec-out screencap -p > out/screen.png || true
-          grep -i -E 'liveear|AndroidRuntime' out/logcat.txt | tail -80 || true
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: 'android-${{ strategy.job-index }}', path: out, retention-days: 7 }
+          mkdir m; cd m
+          for n in de-0.15 en-us-0.15 es-0.42 fr-0.22 it-0.22 pl-0.22 tr-0.3 ru-0.22 pt-0.3 nl-0.22 cs-0.4-rhasspy hi-0.22 ja-0.22 cn-0.22 ko-0.22; do
+            f=vosk-model-small-$n.zip; curl -fsSL --retry 3 -o "$f" "https://alphacephei.com/vosk/models/$f"
+            echo "PIN $n $(stat -c %s "$f") $(sha256sum "$f" | cut -d' ' -f1) unpacked $(unzip -Zt "$f" | awk '{print $3}') top $(unzip -Z1 "$f" | cut -d/ -f1 | sort -u | tr '\n' ' ') files $(unzip -Z1 "$f" | grep -c -v '/$')"
+            unzip -Z1 "$f" | cut -d/ -f2- | tr '\n' ' '; echo; rm "$f"
+          done
