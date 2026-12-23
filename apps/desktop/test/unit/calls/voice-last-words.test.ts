@@ -1,7 +1,7 @@
 // Hand check 07.12.2026 F2/F3/F5/F6: the last words before a hang-up still reach the agent (the sideband drains up to
 // LAST_WORDS_MS for their transcript, the hub and VoiceCalls wait for it before the end), a normal hang-up is unchanged; the
-// Audio Port says a plan login is busy instead of "turn it on"; a stop is answered "Stopped." and a caller's stop is never
-// claimed.
+// Audio Port says a plan login is busy instead of "turn it on"; no voice says that something is stopped, to the
+// person or to an outside caller.
 // Owns: these checks. Never: a real socket, a real call.
 
 import assert from 'node:assert/strict';
@@ -14,7 +14,6 @@ import { takeRepairNotes } from '../../../src/runtime/agents/turn-finish.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { noPortVoice } from '../../../src/runtime/calls/audio-port/server.ts';
-import { STOPPED_RULE } from '../../../src/runtime/calls/live/stop.ts';
 import { VOICE_RULES } from '../../../src/runtime/calls/live/voice-context.ts';
 import { engineCandidates } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { CODEX_LIVE_MODEL, LiveSideband, type LiveRoute } from '../../../src/runtime/calls/voice/live-webrtc.ts';
@@ -233,10 +232,10 @@ test('#605 review: the Audio Port line says each live voice\'s own reason, true 
   assert.match(line([], 'off'), /; GPT-Live · API key – paid voices are off – ask the AI to allow paid use\.$/);
 });
 
-test('F5/F6: a stop is answered with one word in the call\'s language; a caller\'s stop is never claimed', () => {
-  assert.ok(VOICE_RULES.some((rule) => rule.includes('"Stopped."') && rule.includes('"Gestoppt."')));
-  assert.match(STOPPED_RULE, /"Stopped\."/);
-  assert.match(STOPPED_RULE, /"Gestoppt\."/);
+test('F5/F6: "stop" is a sentence like any other to the voice: it never says something is stopped, to the person or to a caller', () => {
+  const rule = VOICE_RULES.find((one) => one.startsWith('"Stop" (or "Stopp") is a sentence like any other'));
+  assert.match(rule ?? '', /I never say that something is stopped or paused, unless the record shows it/);
+  assert.ok(!VOICE_RULES.some((one) => one.includes('"Stopped."') || one.includes('"Gestoppt."')), 'no word it says for a stop');
   const s = { settings: { get: () => ({ profile: { name: 'Ben' } }) }, org: { get: () => ({ name: 'Ava', role: 'Builder' }) } } as unknown as Pick<RuntimeServices, 'settings' | 'org'>;
   const text = outsideInstructions(s, 'ag_ava');
   assert.ok(text.includes(CALLER_STOP_RULE));

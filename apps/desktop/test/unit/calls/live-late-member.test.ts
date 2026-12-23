@@ -1,7 +1,7 @@
 // An agent that comes into a call's chat while the call runs (runtime/calls/live/roster.ts followMembers, start-scope.ts
 // lateSeat / leadAfter): a room's voice adds its lead just after the call opened (21.12.2026) – that agent hears the call
 // like a member at the start; one that leaves the chat goes out, and is no longer the agent the voice speaks as (roster.ts
-// voiceAgent). The voices hear such a change once (never over a stop). And a call without an agent hands nothing to no
+// voiceAgent). The voices hear such a change once. And a call without an agent hands nothing to no
 // one: '' is never an agent id – not in the roster, a wake or the call's summary.
 // Owns: these assertions only.
 
@@ -195,25 +195,20 @@ test('the reason of a seat the chat changed shows on screen: by "chat", not the 
   assert.deepEqual(entry.state.agents.map((agent) => [agent.by, agent.why]), [['chat', 'joined the chat during the call']]);
 });
 
-test('a member change during a stop sends no brief over the stop\'s rule; the resume briefs every voice with it', async () => {
+test('a member change after the Stop button briefs the voice like any other: a stop leaves no rule behind', async () => {
   const s = liveSetup();
   s.org.add({ ...s.org.require('ag_ben'), id: 'ag_cid', name: 'Cid' });
-  const entry = s.startCall();
+  s.startCall();
   const session = fakeSession();
   s.hub.attachVoice('call_1', session, VOICE);
-  s.tasks.create({ conversationId: s.work, title: 'Build the release', assigneeId: 'ag_ava', createdBy: 'human' }); // Ava works: the stop holds her
+  s.tasks.create({ conversationId: s.work, title: 'Build the release', assigneeId: 'ag_ava', createdBy: 'human' }); // Ava works
   await s.flush();
-  await s.stops.stop(entry, 'button');
-  assert.ok(entry.state.stop, 'stopped');
+  await s.dispatcher.cancelRun(s.dispatcher.activity()[0]!.runId);
   session.said.length = 0;
   s.chats.setMembers(s.call, { add: ['ag_cid'] }, HUMAN_ID);
   await s.flush();
   assert.deepEqual(roles(s, 'call_1'), [['ag_ava', 'in'], ['ag_ben', 'listening'], ['ag_cid', 'listening']]);
-  assert.deepEqual(briefsOf(session), [], 'the stop\'s rule stands');
-  s.stops.resume(entry, 'button');
-  assert.equal(briefsOf(session).length, 1, 'the resume briefs the voice again');
-  await s.flush();
-  assert.equal(briefsOf(session).length, 1, 'and nothing after it');
+  assert.equal(briefsOf(session).length, 1);
 });
 
 test('an agent brought in from outside a room joins its chat and comes in with one brief to the voice, not two', async () => {

@@ -2,11 +2,11 @@
 // PC that holds the call writes (runtime/calls/live/hub.ts) and sends as the event 'calls.state' on the call's chat. It
 // keeps the newest `seq` per call (an older state that arrives late is dropped), loads a running call's state once when
 // calls.live names it (calls.state), and forgets a call when calls.live no longer lists it. The screens' actions go
-// through here: Continue after a stop (calls.resume; a stop is said – "Stop"), the person's role taps (calls.role) and
+// through here: the person's role taps (calls.role) and
 // + Add (calls.invite), and the engines a call could use (calls.engines). A linked PC on an older Autark answers 'Unknown
 // method' to the newer ones: then (and only then) a screen shows one plain notice naming that PC (runtimeNote) and, for
 // engines, today's one voice.
-// Dev and test builds only (the desktop window of an app that is not packaged): localStorage 'autark.demoCall' = {"state":"normal"|"stopped"|"quiet"|"api","chat":"<id>","ring":"sound"|"display","recent":true,"recentIn":{"direct":"<id>","other":"<id>","itemId":"<message id>"},"limit":"limit until Thu 08:38"}
+// Dev and test builds only (the desktop window of an app that is not packaged): localStorage 'autark.demoCall' = {"state":"normal"|"quiet"|"api","chat":"<id>","ring":"sound"|"display","recent":true,"recentIn":{"direct":"<id>","other":"<id>","itemId":"<message id>"},"limit":"limit until Thu 08:38"}
 // shows a fixed state of fake-live.ts in that chat (no audio, no runtime); its actions change only that copy.
 // Owns: that signal, its loading and the actions' calls. Never: decides roles, stops or engines (the runtime does).
 
@@ -235,15 +235,6 @@ export async function startScoped(params: { conversationId: string; scope?: Call
 function change(callId: string, edit: (state: CallLiveState) => CallLiveState): void {
   const kept = states.peek().get(callId);
   if (kept) putLive({ ...edit(kept), seq: kept.seq + 1 });
-}
-
-/** Continue after a stop. */
-export function resumeCall(callId: string): void {
-  if (demo) {
-    change(callId, (state) => ({ ...state, stop: undefined, agents: state.agents.map((agent) => (agent.held ? { ...agent, held: false, working: true } : agent)) }));
-    return;
-  }
-  void rpc.call('calls.resume', { callId }).catch((error: unknown) => toastError(error, 'Not continued'));
 }
 
 /** The person's tap on an agent: bring in, send to background, remove, let a knocking agent in (in) or not (out). */

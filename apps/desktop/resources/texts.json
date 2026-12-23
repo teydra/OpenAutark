@@ -418,8 +418,8 @@
    ]
   },
   "skills/chats/team-chats.md": {
-   "v": 2,
-   "sha256": "53c239ac945f360556c30bdcb637b7d73c55e27d9cf178de92f84b8d0191b69d",
+   "v": 3,
+   "sha256": "5d603fdb55d82ac7cfd66aacf8e407c17903ab0f6a755e3b5e7fa1c827daa23c",
    "minApp": "0.3.75",
    "uses": [
     "agents.list",
@@ -427,6 +427,7 @@
     "call.invite",
     "call.leave",
     "call.ring",
+    "call.show",
     "chat.open",
     "chat.update",
     "knowledge.open",

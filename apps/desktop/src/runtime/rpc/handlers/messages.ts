@@ -219,7 +219,7 @@ export function registerMessages(table: HandlerTable): void {
     const o = input(params);
     const who = actorOf(ctx);
     const conversationId = who.reads(id(o, 'conversationId')).chat.id;
-    await stopInChat(ctx.services, conversationId, optId(o, 'agentId'), who.id); // the same stop a call's "Stop" uses (agents/stop-in-chat.ts)
+    await stopInChat(ctx.services, conversationId, optId(o, 'agentId'), who.id);
     return { ok: true };
   });
   table.add('messages.retry', { agent: 'open', params: { type: 'object', properties: { messageId: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {

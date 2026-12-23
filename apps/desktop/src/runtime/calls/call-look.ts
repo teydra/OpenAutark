@@ -4,11 +4,11 @@
 // Owns: the looks that wait, per runtime. Never: who may look (the tool), who shows what (call-members.ts) or a picture.
 
 import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts';
-import type { LookFrame } from '../../shared/model/call-share.ts';
+import type { LookFrame, LookTile } from '../../shared/model/call-share.ts';
 import type { RuntimeServices } from '../contracts.ts';
 
 /** How long a device has to answer; a look over several seconds gets those on top. */
-export const LOOK_WAIT_MS = 4_000;
+export const LOOK_WAIT_MS = 8_000;
 
 const looks = new WeakMap<object, PendingCalls<{ device: string }>>();
 
@@ -22,11 +22,11 @@ function waiting(services: object): PendingCalls<{ device: string }> {
 }
 
 /** Asks the device for its pictures; rejects when none came in time or the caller stopped. */
-export function askFrames(services: RuntimeServices, ask: { callId: string; device: string; seconds: number; by: string }, signal?: AbortSignal): Promise<LookFrame[]> {
-  const { callId, device, seconds, by } = ask;
+export function askFrames(services: RuntimeServices, ask: { callId: string; device: string; seconds: number; by: string; tiles?: LookTile[] }, signal?: AbortSignal): Promise<LookFrame[]> {
+  const { callId, device, seconds, by, tiles } = ask;
   const frames = Math.max(1, seconds); // 0: one picture now; n: one a second
   return waiting(services).call<LookFrame[]>(
-    (requestId) => services.bus.emit('calls.look', { callId, requestId: Number(requestId), device, frames, by }),
+    (requestId) => services.bus.emit('calls.look', { callId, requestId: Number(requestId), device, frames, by, ...(tiles ? { tiles } : {}) }),
     { meta: { device }, deadline: LOOK_WAIT_MS + seconds * 1_000, ...(signal ? { signal } : {}) },
   );
 }

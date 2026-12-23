@@ -21,6 +21,7 @@ import { callLookTools } from '../../../src/runtime/tools/builtin/call-look.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { agent } from '../chat/harness.ts';
 import { OWNER, PHONE, TestClient, rpcFixture, s1Table, settle } from '../rpc/s1-helpers.ts';
+import { VOICE, fakeSession } from './live-fixture.ts';
 import { fakeVoice } from './voice-fake.ts';
 
 const look = callLookTools.find((tool) => tool.name === 'call.look')!;
@@ -267,4 +268,23 @@ test('"## Live call" says what is shown while it is, and no longer after Stop', 
   assert.ok(section().includes(`shares: screen (${one.name}) – call.look sees it.`), section());
   await f.share(f.owner, null);
   assert.doesNotMatch(section(), /shares:/);
+});
+
+test('asked about a video, the voice that will say the answer is silent from the look on: my own mouth, else the shared voice; a refused look silences nobody', async (t) => {
+  const f = await setup(t);
+  const hushed: string[] = [];
+  const voice = (name: string) => ({ ...fakeSession(), hush: () => { hushed.push(name); } });
+  f.live.hub.attachVoice(f.callId, voice('shared'), VOICE);
+  await f.run(); // nobody shows anything
+  assert.deepEqual(hushed, []);
+  await f.share(f.owner, 'screen');
+  const first = f.run();
+  await f.answer(f.owner, await f.next(), [frame()]);
+  await first;
+  assert.deepEqual(hushed, ['shared']);
+  f.live.hub.attachVoice(f.callId, voice('Ava'), VOICE, { agentId: 'ag_ava' });
+  const second = f.run();
+  await f.answer(f.owner, await f.next(2), [frame()]);
+  await second;
+  assert.deepEqual(hushed, ['shared', 'Ava']);
 });
