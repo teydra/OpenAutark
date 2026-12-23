@@ -76,6 +76,12 @@ const named = (keys: Iterable<string>): string => {
 /** The names of the devices that are in. */
 export const names = (list: Entries): string => named(standingOf(list).in);
 export const namesOf = named;
+/** Who was ever in and who is in, by name, as the committed test cases write it. */
+export function standingNames(list: Entries): { ever: string[]; in: string[] } {
+  const { ever, in: now } = standingOf(list);
+  const each = (keys: Iterable<string>) => [...keys].map((pub) => named([pub])).sort();
+  return { ever: each(ever), in: each(now) };
+}
 
 /** The model's rule, over entries that are checked: who is in. */
 export function model(entries: readonly Entry[]): Set<string> {
