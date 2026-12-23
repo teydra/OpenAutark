@@ -33,6 +33,7 @@ test('claude: a background task keeps the turn open past its first result; the r
   assert.equal(ended, false, 'the first result ends nothing while the task runs');
   assert.equal(call.child.stdin.writableEnded, false, 'its input stays open');
   assert.equal(await h.engine.steer('run_1', 'Und wie läufts?'), true, 'a line still goes in');
+  call.child.send({ ...(call.child.lines.at(-1) as object), isReplay: true }); // the CLI took it
   h.clock.now += 1300;
   call.child.send({ type: 'system', subtype: 'task_notification', task_id: 'bash_1', status: 'completed', output_file: '', summary: 'DONE' });
   call.child.send(assistant('DONE – der Test ist durch.'));

@@ -59,7 +59,7 @@ public final class PhoneConnection: RelayEvents {
     private var enrolledHandler: ((Paired) -> Void)?
     private var leftHandler: ((_ answer: () -> Void) -> Void)?
     private var leftKept = false
-    private var turnedAwayHandler: (() -> Void)?
+    private var turnedAwayHandler: ((_ pc: String) -> Void)?
     /// What the answer {t:'leftHeard'} gets to go out before its channel may end.
     public static let leftFlushMs = 500
     /// P5: unpinned devices of the company whose channel failed on this server connection (another phone never answers one).
@@ -145,8 +145,8 @@ public final class PhoneConnection: RelayEvents {
     /// has to go, then calls `answer` (whoever brought the word stops carrying it), then removes it.
     public func onLeft(_ listener: @escaping (_ answer: () -> Void) -> Void) { state.guarded { leftHandler = listener } }
 
-    /// Runs on the connection's thread when a pinned PC that is online ended this phone's handshake.
-    public func onTurnedAway(_ listener: @escaping () -> Void) { state.guarded { turnedAwayHandler = listener } }
+    /// Runs on the connection's thread when a pinned PC (its fingerprint) that is online ended this phone's handshake.
+    public func onTurnedAway(_ listener: @escaping (_ pc: String) -> Void) { state.guarded { turnedAwayHandler = listener } }
 
     /// {t:'left'}: true when it was one (nobody else reads it).
     private func heardLeft(_ channel: PeerChannel, _ fp: String, _ message: JSONObject) -> Bool {
@@ -259,7 +259,7 @@ public final class PhoneConnection: RelayEvents {
                     do { try openChannel(fp) } catch {
                         links.failed(fp, now: Clock.nowMs(), front: isFront)
                         if !paired.pcs.contains(where: { $0.fingerprint == fp }) { state.guarded { _ = unwilling.insert(fp) } } // an unpinned device: once per server connection
-                        else if error as? AutarkError == PeerChannel.turnedAway, current.isUp, current.online(fp) { state.guarded { turnedAwayHandler }?() }
+                        else if error as? AutarkError == PeerChannel.turnedAway, current.isUp, current.online(fp) { state.guarded { turnedAwayHandler }?(fp) }
                         failure = (error as? AutarkError)?.message ?? error.localizedDescription
                         continue
                     }

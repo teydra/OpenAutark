@@ -14,7 +14,8 @@ import { VOICE_ENDED, VOICE_RENEW } from '../../../src/shared/model/call-live.ts
 import { ARRIVAL, CUT_MAX_MS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
 import { callMicrophone } from '../../../src/ui/chat/call/call-sound.ts';
 import { playMeter } from '../../../src/ui/chat/call/levels.ts';
-import { MediaLeg, type LegAudio, type LegChannel, type LegPeer, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
+import { MediaLeg, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
+import type { LegAudio, LegChannel, LegPeer } from '../../../src/ui/chat/call/leg-peer.ts';
 import type { PhoneSound } from '../../../src/ui/chat/call/phone-sound.ts';
 import { LOOK_MS } from '../../../src/ui/chat/call/playback.ts';
 import { callMuted, setCallMuted } from '../../../src/ui/chat/call/mute.ts';

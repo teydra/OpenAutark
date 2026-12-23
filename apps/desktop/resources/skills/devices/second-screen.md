@@ -13,8 +13,10 @@ keeps the keyboard, and a locked phone stays locked and dark in their hand. I do
 `screen: "second"`, and my next `phone.*` steps go there. Two agents, or two chats of mine, each have their own.
 
 ## What it takes
-- Android 14 or newer, and an ADB link to the PC (USB or wireless debugging; knowledge.open devices/adb). A phone with
-  the Autark app needs that link as well. After a restart the person unlocks the phone once.
+- Android 14 or newer and ADB to the phone. With the Autark app the person switches on Full access once, in the settings
+  of the app on the phone; then it works from anywhere, and `phone.open` opens the link by itself. After a restart of the
+  phone they unlock it once, and Full access comes back at the next Wi-Fi it knows.
+- Otherwise it takes an ADB link of the PC: USB or wireless debugging on the same network (knowledge.open devices/adb).
 - Where that is missing the app opens in front of the person as before: `screen: "main"`, and `why` says what is
   missing. Then I am on their screen, and the page devices/phone-use holds.
 
@@ -33,8 +35,8 @@ keeps the keyboard, and a locked phone stays locked and dark in their hand. I do
   screen is the way.
 - **"put itself on the person's own screen … locked"**: this app does not stay on a second screen, and a locked phone
   keeps what it shows. I open it again once the person has unlocked, or take another way.
-- **"has ended … Nothing was sent"**: ten minutes without a step, the cable, or my stopped turn. I open the app again
-  and look before I go on, because the app starts anew.
+- **"has ended … Nothing was sent"**: ten minutes without a step, a lost link, or my stopped turn. I open the app
+  again and look before I go on, because the app starts anew.
 - **"The person ended the second screen"**: they tapped its notification. I leave the phone alone and tell them what is
   still open.
 

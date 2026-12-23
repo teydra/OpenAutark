@@ -129,7 +129,7 @@ export function liveSetup(opener?: ChatOpener) {
   /** The turn's first step (the model read its prompt), and its end, as the run journal announces them. */
   const step = (runId: string) => h.services.bus.emit('run.item', { runId, kind: 'reasoning', data: {} } as unknown as RunItem);
   const runEnded = (runId: string, status: Run['status']) => h.services.bus.emit('run.upserted', { id: runId, status } as unknown as Run);
-  return { ...h, executor, live, hub: live.hub, bridge: live.bridge, stops: live.stops, digest: live.digest, log, timers, call, work, cut, startCall, turn, flush, step, runEnded };
+  return { ...h, executor, live, hub: live.hub, bridge: live.bridge, digest: live.digest, log, timers, call, work, cut, startCall, turn, flush, step, runEnded };
 }
 
 export { flush };

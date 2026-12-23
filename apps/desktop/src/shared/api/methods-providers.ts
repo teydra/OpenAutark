@@ -39,6 +39,8 @@ declare module '../api/methods.ts' {
     'accounts.useFound': { params: { key: string }; result: Account };
     /** "Not here" – the offered login is dismissed in this company (it stays on the PC; "Add again" brings it back). The person – in Trust AI mode an agent too. */
     'accounts.declineFound': { params: { key: string }; result: { ok: true } };
+    /** 22.12.2026 (2.1.164): the person's word whether a PC in their devices is theirs (DetectionReport.planPcs.asks); only then it hears of the plans they signed in to here. Never an agent. */
+    'accounts.planPc': { params: { device: string; mine: boolean }; result: { ok: true } };
     /** 23.11.2026: "Let the AI set it up" – the personal manager's to-do for a Claude plan's monthly API credits (one open per plan). Only the person. */
     'accounts.login': { params: { id: string; returns?: boolean }; result: { started: boolean; url?: string } & AwaySignIn }; // returns (also add): the asking phone app can take the page's answer itself
     /** B-091: the code the sign-in page showed the person on their phone, handed to the running away sign-in; ok = the account works now. */

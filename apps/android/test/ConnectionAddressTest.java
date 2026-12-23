@@ -21,6 +21,11 @@ public final class ConnectionAddressTest {
         check(ConnectionAddress.fromLink("https://evil.test/autark/pair#482913076") == null);
         check(ConnectionAddress.fromLink("https://metajarvis.teydralab.com/autark/pair#12") == null);
         check(ConnectionAddress.fromLink(null) == null);
+        // 2.1.145: an update ends the app, and Android starts its task again with the pair link the task once began with
+        check(!ConnectionAddress.follows(false, 10, 10, true)); // linked by it already: the company opens, not "Enter ID"
+        check(ConnectionAddress.follows(false, 10, 10, false)); // not linked yet: the code stands there again
+        check(ConnectionAddress.follows(false, 11, 10, true) && ConnectionAddress.follows(false, 10, -1, true)); // opened from outside: a new task
+        check(ConnectionAddress.follows(true, 10, 10, true)); // opened again while the app runs
         equal("482913076", ConnectionAddress.scanned("https://metajarvis.teydralab.com/autark/pair/#482913076\n"));
         equal("482913076", ConnectionAddress.fromLink("https://openautark.com/pair/#482913076"));
         equal("482913076", ConnectionAddress.scanned("https://openautark.com/pair/#482 913 076"));

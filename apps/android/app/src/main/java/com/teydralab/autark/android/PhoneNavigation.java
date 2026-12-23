@@ -18,6 +18,7 @@ final class PhoneNavigation extends WebViewClient {
     interface Host {
         void confirmForget();
         void sharedFiles();
+        void fullAccess();
         boolean sameOrigin(String url);
         void openExternal(Uri uri);
         /** A main-frame page of the app's origin finished; newDocument is false for an in-page route change. */
@@ -39,6 +40,7 @@ final class PhoneNavigation extends WebViewClient {
         String url = request.getUrl().toString();
         if (FORGET.equals(url)) { host.confirmForget(); return true; }
         if ("autark-app:shared-files".equals(url)) { host.sharedFiles(); return true; }
+        if ("autark-app:full-access".equals(url)) { host.fullAccess(); return true; }
         if (host.sameOrigin(url)) return false;
         host.openExternal(request.getUrl());
         return true;

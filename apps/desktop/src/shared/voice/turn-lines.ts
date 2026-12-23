@@ -77,7 +77,10 @@ function changes(words: readonly string[], fresh: readonly string[]): number[] {
   return row;
 }
 
-/** Where the place `cut` of `old` is in `fresh`, the same text written anew (both as keys). Undefined: it is another text. */
+/**
+ * Where the place `cut` of `old` is in `fresh`, the same text written anew (both as keys). Undefined: it is another text –
+ * beside the words one of them is longer by, more than half of the shorter one would have to change.
+ */
 function sameCut(old: readonly string[], cut: number, fresh: readonly string[]): number | undefined {
   const before = changes(old.slice(0, cut), fresh);
   const after = changes(old.slice(cut).reverse(), [...fresh].reverse()).reverse();

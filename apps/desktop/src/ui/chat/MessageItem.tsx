@@ -5,7 +5,7 @@
 // (tasks/jump.ts openTask), same text and time). Quiet text messages use this same bubble as other messages.
 // Failed/stopped messages show
 // their short error and Retry. A person's line kept whole in a task's thread (a status line with details.quote) is a
-// quoted block of its own (KeptLine.tsx).
+// quoted block of its own (KeptLine.tsx); the line about a turn the app kept stopping in has its button (HeldLine.tsx).
 // The meta row every message reserves holds the markers (important, silent, Ultra, scheduled, voice, from a
 // messenger), the time and "edited"/"imported" – nothing moves on hover. The time's
 // title names what an agent's answer was written on (B-083: the model and effort the turn ended on, and its temperature).
@@ -31,6 +31,7 @@ import { useMemo, useState } from 'preact/hooks';
 import { messageLevel, type Message } from '../../shared/model/chat.ts';
 import { isAgentNotice } from '../../shared/model/message-changes.ts';
 import { fullQuestion } from '../../shared/model/ask-view.ts';
+import { heldOf } from '../../shared/model/held-turn.ts';
 import { AgentAvatar, Icon, IconButton } from '../lib/ui.tsx';
 import { agentMap, agentName, models, roomOf } from '../lib/store.ts';
 import { taskViews } from '../lib/task-map.ts';
@@ -57,6 +58,7 @@ import { ReplyQuote } from './ReplyQuote.tsx';
 import { statusText } from './status-text.ts';
 import { burstView, isWaitLine, quoteOf, spokenFile, takesOf } from './message-rows.ts';
 import { KeptLine } from './KeptLine.tsx';
+import { HeldLine } from './HeldLine.tsx';
 import { VoiceWords } from './VoiceWords.tsx';
 import { temperatureTitle } from './live-text.ts';
 import { canSaveFrom, keysIn, keysLine, maskedBody, saveAsSecret } from './message-keys.ts';
@@ -194,6 +196,7 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; supersed
     return <div class="message task-message" data-message-id={message.id}>{message.taskId ? <TaskChip id={message.taskId} text={message.body} card /> : plainPreview(message.body, 160)}</div>;
   }
   if (message.kind === 'status') {
+    if (heldOf(message)) return <HeldLine message={message} />;
     const quote = quoteOf(message); // a person's line kept whole in a task's thread
     return quote ? <KeptLine message={message} quote={quote} /> : <StatusGroup messages={[message]} />;
   }

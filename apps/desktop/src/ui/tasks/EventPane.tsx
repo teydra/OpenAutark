@@ -4,23 +4,25 @@
 // (Google Meet, Teams, Zoom) has its own field; the entry keeps it as a line of its notes (meeting-addresses.ts splitNotes).
 // Owns: the form. Never: the calls themselves (page-actions.ts).
 
+import type { Signal } from '@preact/signals';
 import { useState } from 'preact/hooks';
 import { wallOf, wallTime, addDays } from '../../shared/text/when.ts';
-import { COMPANY_CALENDAR, LOCAL_SOURCE_ID } from '../../shared/model/calendar.ts';
+import { COMPANY_CALENDAR, LOCAL_SOURCE_ID, type CalendarEvent } from '../../shared/model/calendar.ts';
 import { firstMeetingUrl, joinLink, LINK_PROBLEM, splitNotes, withNotesLink } from '../../shared/model/meeting-addresses.ts';
 import { can } from '../lib/session.ts';
 import { IconButton } from '../lib/ui.tsx';
 import { hhmm, minuteOf } from './calendar-model.ts';
 import { sources } from './calendar-sources.ts';
 import { addEntry, moveRow, removeRow } from './page-actions.ts';
-import { editing, type Draft } from './page-state.ts';
+import type { Draft } from './page-state.ts';
 
 const DAY_MS = 24 * 60 * 60_000;
 
-function Form(props: { draft: Draft; zone: string }) {
-  const { draft, zone } = props;
-  const { row } = draft;
-  const start = row ? wallOf(row.startAt, zone) : { date: draft.date!, minutes: draft.minute! };
+interface PaneProps { zone: string; editing: Signal<Draft | null>; row?: CalendarEvent }
+
+function Form(props: PaneProps & { draft: Draft }) {
+  const { draft, zone, editing, row } = props;
+  const start = draft.entry ? wallOf(row!.startAt, zone) : { date: draft.date, minutes: draft.minute };
   const end = row ? wallOf(row.endAt, zone).minutes : Math.min(start.minutes + 60, 24 * 60 - 1);
   // whole days between the entry's start date and end date (0 for a new entry)
   const spanDays = row ? Math.round((Date.parse(wallOf(row.endAt, zone).date) - Date.parse(start.date)) / DAY_MS) : 0;
@@ -118,9 +120,11 @@ function Form(props: { draft: Draft; zone: string }) {
   );
 }
 
-/** The open form, if any; a different entry or time starts it anew. */
-export function EventPane(props: { zone: string }) {
+/** The open form follows the current row. A new revision starts its fields afresh. */
+export function EventPane(props: PaneProps) {
+  const { row, editing } = props;
   const draft = editing.value;
-  if (!draft) return null;
-  return <Form key={draft.row ? draft.row.id : `${draft.date}:${draft.minute}`} draft={draft} zone={props.zone} />;
+  if (!draft || (draft.entry && !row)) return null;
+  const key = draft.entry ? `${row!.id}:${row!.rev}` : `${draft.date}:${draft.minute}`;
+  return <Form key={key} {...props} draft={draft} />;
 }

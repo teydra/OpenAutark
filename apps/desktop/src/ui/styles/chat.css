@@ -308,6 +308,8 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 .status-line.nested { margin: 0; padding-left: 19px; }
 .status-proof { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: calc(12px * var(--ui-text, 1)); }
 .status-proof > span { flex: none; }
+.held-line { gap: 6px; }
+.held-line > .button { align-self: flex-start; margin-left: 19px; } /* under the line's words (HeldLine.tsx) */
 
 /* ---------------------------------------------------------------- attachments */
 .attachments { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }

@@ -1,6 +1,6 @@
 // What a leave does on this device (21.12.2026, owner: "nur auf diesem Gerät oder auf allen Geräten"); leave.ts says whether
 // a leave is trusted and which devices it names, this file acts on it.
-// - All my devices (the profile menu's ⋯, or my phone's phone.leave): it holds from the moment it is asked for, whoever is
+// - The person leaves, on all their devices (the profile menu's ⋯, or my phone's phone.leave): it holds from the moment it is asked for, whoever is
 //   online (22.12.2026; before, nothing changed while no other PC answered). The leave is signed and kept here first, so an
 //   app that ends in between goes on with it at its next start. Then this device goes: the live phones it names hear
 //   {t:'left'}, every live PC is offered the leave ('company.leave': it keeps it, acts on it and passes it on; it hears who
@@ -12,7 +12,7 @@
 // - A leave that does not list this PC's key, though this PC's own list says that it is the leaving person's: whose it is
 //   may have changed while it was off (company/give.ts), and the new owner's company must stay. So the leave is kept, and a
 //   linked CEO's PC that has it says first whose this PC is (devices/sync/lists.ts; whose a device is counts only from a
-//   CEO's). Until one is linked nothing happens: every link-up brings the leave, and with it the question, again.
+//   CEO's, and that it is one its own list must say: this PC's may be from before). Until one is linked nothing happens: every link-up brings the leave, and with it the question, again.
 // - A leave of another person, or one my phone wished before this PC was added: kept and passed on; the live phones it names
 //   hear {t:'left'}; a CEO user's PC ends a member's access (people/service.ts revoke), unless that member was let in again
 //   since – then they have a device the leave does not name. Their devices' rows stay: each PC's goodbye takes its own.
@@ -29,7 +29,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { Leave } from '../../shared/company/index.ts';
 import { LEFT, type ByeReason } from '../devices/away.ts';
 import { leaveId, names, type Wish } from './leave.ts';
-import type { ParcelTarget } from './parcels.ts';
+import type { ParcelTarget, Parting } from './parcels.ts';
 import { isCeo, isCeoDevice } from './rules.ts';
 import type { Company } from './index.ts';
 
@@ -41,18 +41,18 @@ export const RESUME_MS = 15_000;
 export type LeftHere = 'removed' | 'kept';
 
 export interface LeavingDeps {
-  company: Pick<Company, 'leaves' | 'onLeft' | 'offerLeave' | 'linkUp' | 'broadcast' | 'selfKey' | 'self'>;
+  company: Pick<Company, 'leaves' | 'gones' | 'onLeft' | 'offerLeave' | 'offerGone' | 'linkUp' | 'broadcast' | 'selfKey' | 'self' | 'rowFor'>;
   numbers(): Numbers | undefined;
   /** The linked PCs (devices/mesh.ts): who is online, and the goodbye to every live link. */
   mesh: { online(deviceId: string): boolean; bye(reason: ByeReason): Promise<void> };
-  /** Takes the lists of the linked PC `deviceId` now: who is in the company and whose each device is (devices/sync/lists.ts). */
-  lists(deviceId: string): Promise<void>;
+  /** Takes the lists of the linked PC `deviceId` now: who is in the company and whose each device is (devices/sync/lists.ts). True when that PC is a CEO's by its own list. */
+  lists(deviceId: string): Promise<boolean>;
   /** The other devices' rows here (devices/repo.ts): row id, kind and key. */
   rows(): Array<{ id: string; kind: string; key?: string }>;
   /** These phones' live channels hear the leave; answers with those that said they heard it (rendezvous/phone.ts). */
   tellPhones(ids: string[], leave: Leave): Promise<string[]>;
   /** Writes down whom this PC still has to tell, and takes that back (parcels.ts). */
-  parcels: { write(leave: Leave, to: ParcelTarget[]): void; withdraw(leave: Leave): void };
+  parcels: { write(leave: Parting, to: ParcelTarget[]): void; withdraw(leave: Parting): void };
   /** Takes the company off this PC (companies.remove's way); 'kept' where no desktop app runs it. */
   removeHere(): Promise<LeftHere>;
   /** This PC runs inside a phone (its caps.onPhone). */
@@ -99,7 +99,27 @@ export class Leaving {
     else for (const leave of mine) void this.ask(leave);
   }
 
-  /** All my devices, this one now (see the header). Resolves once the company goes here. */
+  /**
+   * "Delete from this device" (gone.ts): this PC signs its goodbye and hands it to the PCs that are online; one that has it
+   * passes it on. With none reached the goodbye waits beside the companies for the first PC of this one that comes online.
+   * The company itself goes next (rpc/handlers/companies.ts). Answers how to take the goodbye back when it stays after all.
+   */
+  async alone(): Promise<() => void> {
+    const { company, mesh, parcels, log } = this.deps;
+    const pcs = (this.deps.numbers()?.devices() ?? []).filter((device) => device.kind === 'pc' && device.key && device.key !== company.selfKey);
+    const ref = company.rowFor(company.selfKey)?.device.ref;
+    const gone = ref && pcs.length ? company.gones.make(ref) : undefined;
+    if (gone) {
+      const heard = await Promise.all(this.deps.rows().filter((row) => row.kind === 'pc' && mesh.online(row.id)).map((row) => company.offerGone(row.id, gone, OFFER_MS)));
+      if (!heard.includes(true)) {
+        try { parcels.write(gone, pcs.map(({ key }) => ({ key, kind: 'pc', any: true }))); } catch (error) { log.warn('the other devices do not hear that this one left', { error: errorText(error) }); }
+      }
+    }
+    await mesh.bye(LEFT); // an older PC knows only this
+    return () => { if (gone) parcels.withdraw(gone); };
+  }
+
+  /** The person leaves on all their devices, this one now (see the header). Resolves once the company goes here. */
   async leaveAll(): Promise<LeftHere> {
     const numbers = this.deps.numbers();
     const self = this.deps.company.self();
@@ -110,7 +130,7 @@ export class Leaving {
   }
 
   /**
-   * A phone's "All my devices" (phone.leave) for its person: on a PC of that same person as above; on a CEO's PC for a
+   * A phone's "Remove <person> from <company>" (phone.leave) for its person: on a PC of that same person as above; on a CEO's PC for a
    * member, signed and kept here and passed on like a heard one. `at`: when the person asked, for a wish the phone kept
    * while no PC answered – the devices added since are not in it. `answer` replies to the phone once the leave is kept,
    * before its channel closes. Throws, with nothing changed, otherwise.
@@ -173,7 +193,7 @@ export class Leaving {
     for (const row of this.deps.rows()) {
       const before = this.deps.numbers();
       if (!before || row.kind !== 'pc' || !row.key || !has.has(row.key) || !isCeoDevice(before, row.key) || !this.deps.mesh.online(row.id)) continue;
-      try { await this.deps.lists(row.id); } catch (error) {
+      try { if (!await this.deps.lists(row.id)) continue; } catch (error) {
         this.deps.log.debug('whose this PC is was not told', { deviceId: row.id, error: errorText(error) });
         continue;
       }

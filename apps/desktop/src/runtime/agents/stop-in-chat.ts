@@ -1,8 +1,8 @@
 // The chat's Stop button as one function (calls rebuilt, DESIGN §5.5 step 3): the agents running in a chat (its main-lane
 // turn there, or still streaming an answer) stop – dispatcher.interrupt, abortTurn 'human', so the run's MCP lease is
-// released and in-flight hub calls end – and the chat's splits stop too (B-057 S13). messages.stop and a call's stop
-// (calls/live/stop.ts) both use it, so a spoken "Stop" is exactly the button.
-// Owns: who counts as running in a chat, and the order of the stop. Never: holds, wakes or call state.
+// released and in-flight hub calls end – and the chat's splits stop too (B-057 S13). messages.stop
+// uses it. It is pressed, never said: a line or a sentence in a call with "stop" in it goes to the agent as it is.
+// Owns: who counts as running in a chat, and the order of the stop. Never: wakes or call state.
 
 import type { RuntimeServices } from '../contracts.ts';
 

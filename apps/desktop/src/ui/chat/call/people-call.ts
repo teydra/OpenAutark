@@ -6,9 +6,9 @@
 // The first read of the peers is right at the start; refresh() follows every change of the call's devices.
 // The same connections carry this window's camera or screen (call-view.ts's one share, only in a
 // room or group chat) and the agents' live voice it plays (voice-out.ts); what comes back is for the meeting screen:
-// peopleVideo, peopleSpeaking, peopleHeard (whose sound plays here – the screen shows each of them), peopleUnlinked (whom
-// this window has no connection to yet) and tileKey that names
-// a roster member the way they all do.
+// peopleVideo, peopleWatching (which agents see this window's video, as another's window says), peopleSpeaking, peopleHeard
+// (whose sound plays here – the screen shows each of them), peopleUnlinked (whom this window has no connection to yet) and
+// tileKey that names a roster member the way they all do.
 // Owns: that glue and its lifetime, and those signals. Never: negotiation (people-audio.ts) or who is in the call (the
 // runtime).
 
@@ -26,15 +26,16 @@ import { callShare } from './call-view.ts';
 import { askMediaRelay, iceServers, mediaRelayServers, withMediaRelay } from './media-relay.ts';
 import { callMuted } from './mute.ts';
 import { PeopleAudio, type LinkState, type PeerLike, type PeopleAudioDeps } from './people-audio.ts';
-import type { Outgoing, PeerMedia } from './people-media.ts';
+import { vp8Codecs, type Outgoing, type PeerMedia } from './people-media.ts';
+import { Players } from './players.ts';
+import { pictureCircle } from './agent-pictures.ts';
 import { analyserMeter, METER_MS, Speaking } from './speaking.ts';
 import { peerVoiced, voiceOut } from './voice-out.ts';
-import { followCallVolume } from './call-volume.ts';
 
 export { SPEAKING_HOLD_MS } from './speaking.ts';
 
-/** One person's camera or screen as it arrives here. `personId`: as tileKey names them. */
-export interface PersonVideo { callId: string; personId: string; kind: CallShareKind; stream: MediaStream }
+/** One person's camera or screen as it arrives here. `personId`: as tileKey names them; `from`, `name`: whose end it comes from (CallVideo). */
+export interface PersonVideo { callId: string; personId: string; kind: CallShareKind; stream: MediaStream; from: string; name: string }
 
 /** A person whose sound plays in this window. `personId`: as tileKey names them; `name`: '' when none came with it. */
 export interface PersonHeard { callId: string; conversationId: string; personId: string; name: string; guest?: true }
@@ -43,9 +44,14 @@ const videos = signal<ReadonlyArray<PersonVideo>>([]);
 const heard = signal<ReadonlyArray<PersonHeard>>([]);
 const speaking = signal<ReadonlySet<string>>(new Set());
 const mutedPeople = signal<ReadonlySet<string>>(new Set());
+const watching = signal<ReadonlyMap<string, readonly string[]>>(new Map());
 const unlinked = signal<ReadonlyMap<string, Unlinked>>(new Map());
 /** The cameras and screens the other people in this window's calls show now. */
 export const peopleVideo: ReadonlySignal<ReadonlyArray<PersonVideo>> = videos;
+/** The agents that see this window's video on another person's side, by name, for each chat with such a call. */
+export const peopleWatching: ReadonlySignal<ReadonlyMap<string, readonly string[]>> = watching;
+/** The agents that see a person's video on this side, by name; key `<callId> <PersonVideo.from>` (seen-video.ts writes it). */
+export const seenPeers = signal<ReadonlyMap<string, readonly string[]>>(new Map());
 /** The other people whose received microphone is above speech level now (personId as tileKey names them). */
 export const peopleSpeaking: ReadonlySignal<ReadonlySet<string>> = speaking;
 /** Everybody whose sound plays in this window now, in any of its calls, speaking or not. */
@@ -84,20 +90,26 @@ export class PeopleSeen {
   private readonly voiced = new Map<string, string>();
   private readonly mute = new Map<string, string>();
   private readonly playing = new Map<string, PersonHeard>();
+  private readonly watch = new Map<string, { conversationId: string; names: readonly string[] }>();
   private readonly links = new Map<string, { personId: string; state: LinkState }>();
   private readonly speech = new Speaking();
   private timer: ReturnType<typeof setInterval> | undefined;
 
   /** What the peer `key` of `callId` sends now (null: gone). */
-  media(key: string, callId: string, conversationId: string, personId: string, media: PeerMedia | null): void {
+  media(key: string, callId: string, conversationId: string, personId: string, media: PeerMedia | null, source: Pick<PersonVideo, 'from' | 'name'>): void {
     const before = this.video.get(key);
     const video = media?.video;
     if (!video) this.video.delete(key);
-    else if (before?.stream !== video.stream || before.kind !== video.kind || before.personId !== personId) this.video.set(key, { callId, personId, kind: video.kind, stream: video.stream });
+    else if (before?.stream !== video.stream || before.kind !== video.kind || before.personId !== personId) this.video.set(key, { callId, personId, kind: video.kind, stream: video.stream, ...source });
     if (this.video.get(key) !== before) videos.value = [...this.video.values()];
     if (media?.muted ? this.mute.get(key) !== personId : this.mute.has(key)) {
       if (media?.muted) this.mute.set(key, personId); else this.mute.delete(key);
       mutedPeople.value = new Set(this.mute.values());
+    }
+    if ((this.watch.get(key)?.names ?? []).join() !== (media?.seenBy ?? []).join()) {
+      if (media?.seenBy) this.watch.set(key, { conversationId, names: media.seenBy }); else this.watch.delete(key);
+      const all = [...this.watch.values()];
+      watching.value = new Map(all.map((one) => [one.conversationId, [...new Set(all.filter((other) => other.conversationId === one.conversationId).flatMap((other) => other.names))]]));
     }
     if (media?.voiced) this.voiced.set(key, conversationId); else this.voiced.delete(key);
     const chats = new Set(this.voiced.values());
@@ -156,9 +168,6 @@ function meterOf(stream: MediaStream): (() => number) | null {
   return analyserMeter(ears, stream);
 }
 
-/** VP8 alone (with its retransmission): the SDP stays small enough for a signal. */
-const videoCodecs = (): unknown[] => RTCRtpReceiver.getCapabilities?.('video')?.codecs.filter((codec) => /\/(vp8|rtx)$/i.test(codec.mimeType)) ?? [];
-
 /**
  * What of this window's one share goes to the people of `conversationId`'s call: its camera or screen, only when it shows
  * on that call and the chat is a room or a group – the chats with a meeting screen, which shows it. A call in a one-to-one
@@ -182,24 +191,18 @@ export interface CircleInput {
   name(peerId: string): string;
   send: PeopleAudioDeps['send'];
   side?: PeopleAudioDeps['side'];
-  /** Guests: whatever one of them claims, nothing of theirs counts as the agents' voice. */
+  /** Guests: whatever one of them claims, nothing of theirs counts as the agents' voice or eyes. */
   guests?: true;
 }
 
 /** The connections of a circle with this window's microphone, camera or screen and the agents' voice on them, and their sound played here. */
 export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): void } {
   const { conversationId, callId, person } = input;
-  const players = new Map<string, HTMLAudioElement>();
+  const players = new Players();
   let mic: Microphone | undefined;
   let stopped = false;
   const key = (peerId: string) => `${callId} ${peerId}`;
-  const play = (id: string, stream: MediaStream | null) => {
-    const player = players.get(id) ?? new Audio();
-    players.set(id, player);
-    player.autoplay = true;
-    if (player.srcObject !== stream) { player.srcObject = stream; followCallVolume(player); } // at the call's level (call-volume.ts, 8-1.18)
-    if (stream) void player.play().catch(() => undefined); else players.delete(id);
-  };
+  const from = (peerId: string) => (input.guests ? person(peerId) : peerId); // as call-share.ts CallVideo names an end
   const audio = new PeopleAudio({
     peer: () => new RTCPeerConnection({ iceServers: iceServers(), bundlePolicy: 'max-bundle' }) as unknown as PeerLike,
     relayed: () => mediaRelayServers().length > 0,
@@ -213,24 +216,25 @@ export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): 
       return opened.stream;
     },
     play: (peerId, stream) => {
-      play(peerId, stream);
+      players.play(peerId, stream);
       soundArrived(key(peerId), stream && { callId, person: person(peerId), stream });
       seen.plays(key(peerId), stream && { callId, conversationId, personId: person(peerId), name: input.name(peerId), ...(input.guests ? { guest: true as const } : {}) });
       seen.hear(key(peerId), person(peerId), stream && meterOf(stream));
     },
     media: (peerId, sent) => {
-      const media = sent && input.guests ? { ...sent, voice: undefined, voiced: false } : sent;
-      play(`${peerId} voice`, media?.voice ?? null); // the agents' voice, in its own element: never part of this person's level
+      const media = sent && input.guests ? { ...sent, voice: undefined, voiced: false, seenBy: undefined } : sent;
+      players.play(`${peerId} voice`, media?.voice ?? null); // the agents' voice, in its own element: never part of this person's level
       soundArrived(`${key(peerId)} voice`, media?.voice ? { callId, stream: media.voice } : null);
-      seen.media(key(peerId), callId, conversationId, person(peerId), media);
+      seen.media(key(peerId), callId, conversationId, person(peerId), media, { from: from(peerId), name: input.name(peerId) });
     },
-    videoCodecs,
+    videoCodecs: vp8Codecs,
     send: input.send,
     ...(input.side ? { side: input.side } : {}),
   });
   const offs = [
     effect(() => audio.setMuted(callMuted.value)),
     effect(() => audio.setVideo(videoFor(conversationId))),
+    effect(() => { const now = seenPeers.value; audio.setSeen((peerId) => now.get(`${callId} ${from(peerId)}`) ?? []); }),
     effect(() => audio.setVoice(voiceOut.value?.conversationId === conversationId ? voiceOut.value.track : null)),
   ];
   return {
@@ -241,14 +245,13 @@ export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): 
       audio.close();
       microphoneIn(mic?.stream, false);
       mic?.close();
-      for (const player of players.values()) player.srcObject = null;
-      players.clear();
+      players.stop();
     },
   };
 }
 
 /** A member's window in the same call whose app knows guests too. */
-export interface MemberLine { conversationId: string; callId: string; peerId: string; name: string }
+export interface MemberLine { conversationId: string; callId: string; peerId: string; name: string; /** The line to this agent's picture (agent-pictures.ts). */ agent?: string }
 export interface MemberLines {
   /** The text line to it is open (`send`) or gone (null). */
   open(line: MemberLine, send: ((text: string) => boolean) | null): void;
@@ -262,15 +265,15 @@ export function onMemberLines(to: MemberLines): void { memberLines = to; }
 function startPeopleAudio(conversationId: string, callId: string): { refresh(): void; stop(): void } {
   const known = new Map<string, CallPeer>();
   const name = (peerId: string) => known.get(peerId)?.name ?? '';
-  const line = (peerId: string): MemberLine => ({ conversationId, callId, peerId, name: name(peerId) });
-  const { audio, stop } = peopleCircle({
+  const line = (peerId: string): MemberLine => { const agent = known.get(peerId)?.agent; return { conversationId, callId, peerId, name: name(peerId), ...(agent ? { agent } : {}) }; };
+  const wire: Pick<Required<CircleInput>, 'conversationId' | 'callId' | 'send' | 'side'> = {
     conversationId, callId,
-    person: (peerId) => peerKey(known.get(peerId) ?? { name: '' }),
-    name,
     send: (to, data) => rpc.call('calls.signal', { conversationId, callId, to, data }).then((answer) => answer.sent, () => false),
     side: { open: (peerId, send) => memberLines?.open(line(peerId), send), message: (peerId, text) => memberLines?.message(line(peerId), text) },
-  });
-  const off = rpc.on('calls.signal', (event) => { if (event.callId === callId && event.conversationId === conversationId) audio.receive(event.from, event.data); });
+  };
+  const people = peopleCircle({ ...wire, person: (peerId) => peerKey(known.get(peerId) ?? { name: '' }), name });
+  const pictures = pictureCircle({ ...wire, peer: (peerId) => known.get(peerId) }); // what the agents show
+  const off = rpc.on('calls.signal', (event) => { if (event.callId === callId && event.conversationId === conversationId) for (const { audio } of [people, pictures]) audio.receive(event.from, event.data); });
   let asked = 0;
   let taken = 0;
   let again = false;
@@ -283,7 +286,8 @@ function startPeopleAudio(conversationId: string, callId: string): { refresh(): 
       const update = (late: boolean) => {
         if (round < taken) return; // a newer answer was there first
         taken = round;
-        audio.update(me, peers, again || late);
+        people.audio.update(me, peers.filter((peer) => !peer.agent), again || late);
+        pictures.audio.update(me, peers.filter((peer) => peer.agent), again || late);
         again = false;
       };
       if (peers.some((peer) => peer.id !== me)) void withMediaRelay(update); else update(false);
@@ -291,12 +295,12 @@ function startPeopleAudio(conversationId: string, callId: string): { refresh(): 
   };
   const reopened = rpc.onOpen(() => refresh(true));
   refresh();
-  return { refresh, stop: () => { off(); reopened(); stop(); } };
+  return { refresh, stop: () => { off(); reopened(); people.stop(); pictures.stop(); } };
 }
 
 /** Team-Call: the running calls this window talks in (voice conversation or realtime, in any chat – wherever the window shows), each with a key that changes when its devices change. */
 export function peopleCalls(calls: readonly LiveCall[], talking: (conversationId: string) => boolean): Array<{ callId: string; conversationId: string; key: string }> {
-  return calls.filter((call) => call.state === 'running' && talking(call.conversationId)).map((call) => ({ callId: call.callId, conversationId: call.conversationId, key: [call.holder ?? '', call.device ?? ''].join(' ') }));
+  return calls.filter((call) => call.state === 'running' && talking(call.conversationId)).map((call) => ({ callId: call.callId, conversationId: call.conversationId, key: [call.holder ?? '', call.device ?? '', ...(call.pictures ?? [])].join(' ') }));
 }
 
 const running = new Map<string, { key: string; people: { refresh(): void; stop(): void } }>();
