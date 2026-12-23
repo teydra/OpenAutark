@@ -2,8 +2,8 @@
 //   node test/e2e/meeting-quality/run.mjs <work folder> <out folder> good slow-1000 slow-1000
 // a is the host in the app, b a guest without it; b sits on the shaped line, as one person in a real meeting would. Both
 // speak and show the same as in every other run (input.py). Each line gets a meeting of its own, joined on the good line.
-// With MEET_LINK set both are guests in that Google Meet instead: a browser of ours, signed in elsewhere, has it open and
-// lets them in. Same files, same line, same measure().
+// With MEET_LINK set both are guests in that Google Meet instead: a browser of ours, signed in elsewhere, has it open, lets them
+// in and then leaves, so that two people are left there too: a third one changes what Meet sends. Same files, line and measure().
 // Needs setup.sh and input.py first and the built app; .github/workflows/meeting-quality.yml does all of it.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -22,6 +22,7 @@ const PEOPLE = ['a', 'b'];
 const { MEET_LINK } = process.env;
 const product = MEET_LINK ? 'meet' : 'autark';
 const SETTLE_MS = 12_000; // after the line changed, before anything counts
+const HOST_LEAVES_MS = 30_000; // whoever let two guests into a Google Meet is out by then; window-*.png shows who is there
 const WINDOW = { width: 1280, height: 860 };
 const { seconds } = JSON.parse(readFileSync(path.join(work, 'turns.json'), 'utf8'));
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -136,6 +137,8 @@ async function google(folder) {
     await Promise.all([joinMeet(pages.a, MEET_LINK, 'Ada', { say }), joinMeet(pages.b, MEET_LINK, 'Bea', { say })]);
     // sound only flows there while somebody speaks, and nobody does yet
     for (const person of PEOPLE) await until(person + ' sees the other', () => received(pages[person]), (all) => all.some((one) => one.frames > 20), 240_000);
+    say('both are in and see each other: whoever let them in leaves now');
+    await wait(HOST_LEAVES_MS);
     return { pages, errors, stop };
   } catch (error) {
     for (const [person, page] of Object.entries(pages)) await page.screenshot({ path: path.join(folder, `failed-${person}.png`) }).catch(() => undefined);
@@ -148,7 +151,7 @@ async function google(folder) {
 async function measure(name, folder, { pages, errors }) {
   line('b', name);
   await wait(SETTLE_MS);
-  for (const page of Object.values(pages)) await page.evaluate(() => { window.meeting.on = true; });
+  for (const page of Object.values(pages)) await page.evaluate(() => { Object.assign(window.meeting, { on: true, begin: Date.now() }); });
   const sound = spawn('python3', [path.join(here, 'sound.py'), work, folder, ...PEOPLE], { stdio: 'inherit' });
   await wait(seconds * 500);
   for (const person of PEOPLE) await pages[person].screenshot({ path: path.join(folder, `window-${person}.png`) });
@@ -156,11 +159,11 @@ async function measure(name, folder, { pages, errors }) {
   for (const person of PEOPLE) {
     const seen = await pages[person].evaluate(() => {
       window.meeting.on = false;
-      const { shown, stats, errors: wrong, videos } = window.meeting;
-      return { shown, stats, errors: wrong, videos, sdp: window.testPeers.map((peer) => [peer.localDescription?.sdp.length, peer.remoteDescription?.sdp.length, peer.connectionState]) };
+      const { begin, shown, stats, errors: wrong, videos } = window.meeting;
+      return { begin, end: Date.now(), shown, stats, errors: wrong, videos, sdp: window.testPeers.map((peer) => [peer.localDescription?.sdp.length, peer.remoteDescription?.sdp.length, peer.connectionState]) };
     });
     writeFileSync(path.join(folder, `seen-${person}.json`), JSON.stringify(seen));
-    say(name, person, 'pictures shown', seen.shown.length, 'videos', seen.videos, 'offer/answer characters', JSON.stringify(seen.sdp), seen.errors.slice(0, 3).join(' | '));
+    say(name, person, 'pictures announced', seen.shown.length, 'videos', seen.videos, 'offer/answer characters', JSON.stringify(seen.sdp), seen.errors.slice(0, 3).join(' | '));
   }
   if (errors.length) say('page errors:', errors.slice(0, 5).join(' | '));
 }

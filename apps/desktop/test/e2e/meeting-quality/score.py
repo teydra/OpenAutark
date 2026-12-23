@@ -2,8 +2,11 @@
     score.py <work folder> <out folder>       every run in there; writes scores.json and table.md beside them
     score.py --table <table.md> <scores.json …>  one table of several outs, each value the middle of all runs of its line
 Every value is seen from outside the product (what went into microphone and camera, what came out of speaker and window);
-only codec, bitrate, loss and made-up sound come from the browser's own statistics. One row per line and direction:
-"a → b" is a's voice and picture as b hears and sees them. b sits on the shaped line."""
+only codec, bitrate, loss, round trip, decoded pictures and made-up sound come from the browser's own statistics. One row
+per line and direction: "a → b" is a's voice and picture as b hears and sees them. b sits on the shaped line.
+What the delays hold: the picture's ends when the browser hands it to the screen (which shows it about one refresh later);
+the sound's holds the buffers of this machine's own sound system. Both are the same for every product measured here, so
+compare two products or two lines, and do not read one value as what a person at home would have."""
 import json
 import os
 import re
@@ -18,6 +21,10 @@ from camera import EDGES, FIELDS, H, STRIP, W, fields
 
 RATE = 16000
 STILL = 250  # ms without a new picture that a person sees as standing still
+SAME = 500  # µs: two time stamps of one picture differ only by rounding
+# One row of watch.mjs: the <video>, whose camera and which picture could be read, when a picture was handed to the screen, its
+# size, the size of its tile, the stamp of the picture that was announced, the stamp of the one that was read, pictures so far.
+FIELDS_OF_SHOWN = ('video', 'who', 'number', 'at', 'wide', 'high', 'tile_wide', 'tile_high', 'announced', 'read', 'presented')
 # Regions of the clip (x, y, width, height at 1280x720): where the bits go.
 REGIONS = {'all': (0, STRIP, W, H - STRIP), 'face': (440, 130, 400, 400), 'wall': (60, 80, 300, 240), 'leaves': (924, 84, 312, 276)}
 
@@ -37,9 +44,9 @@ def spread(values):
 
 
 def sound_delay(mic, heard, shift):
-    """[(second in the microphone's recording, delay in ms)]: where each 1.5 s of the voice comes out again.
-    `shift`: how much later the second recording began, in samples."""
-    width, reach, found = int(1.5 * RATE), 5 * RATE, []
+    """[(second in the microphone's recording, delay in ms)]: where each 1.5 s of the voice comes out again, and how many such
+    pieces were looked for. `shift`: how much later the second recording began, in samples."""
+    width, reach, found, tried = int(1.5 * RATE), 5 * RATE, [], 0
     loud = float(np.sqrt((mic ** 2).mean())) + 1e-9
     for start in range(0, len(mic) - width, RATE // 2):
         piece = mic[start:start + width]
@@ -50,6 +57,7 @@ def sound_delay(mic, heard, shift):
         low, high = max(0, begin), min(len(heard), begin + width + reach)
         if high <= low:
             continue
+        tried += 1
         room[low - begin:high - begin] = heard[low:high]
         size = 1 << (len(room) + width).bit_length()
         fit = np.fft.irfft(np.fft.rfft(room, size) * np.conj(np.fft.rfft(piece, size)), size)[:reach]
@@ -60,7 +68,7 @@ def sound_delay(mic, heard, shift):
         best = int(near.argmax())
         if near[best] > 0.45:
             found.append(((start + width / 2) / RATE, best / RATE * 1000))
-    return found
+    return found, tried
 
 
 def words(text):
@@ -146,27 +154,40 @@ def quality(work, folder, speaker, listener, window):
     return {name: round(float(np.median(values)), 1) if values else None for name, values in found.items()} | {'pictures': len(found['all']), 'unread': wrong}
 
 
-def picture(shown, given, who):
-    """What of one camera appeared in the other's window: delay, pace and standstills."""
-    times = {}
-    for _, owner, number, at, wide, high, *tile in shown:
-        if owner == who and number in given and number not in times:
-            times[number] = (at, wide, high, tile)
-    order = sorted(times.items(), key=lambda one: one[1][0])
-    if len(order) < 2:
-        return None, []
-    moments = np.array([at for _, (at, *_) in order])
-    gaps = np.diff(moments)
-    long = moments[-1] - moments[0]
-    most = lambda values: max(set(values), key=values.count)
-    delays = [(at, at - given[number] * 1000) for number, (at, *_) in order]
+def picture(shown, given, who, begin, end):
+    """What of one camera appeared in the other's window between `begin` and `end` (ms): delay, pace and standstills."""
+    videos = {}
+    for one in shown:
+        row = dict(zip(FIELDS_OF_SHOWN, one, strict=True))
+        videos.setdefault(row['video'], []).append(row)
+    times, nameless, pace, sizes, tiles = {}, [], [0], [], []
+    for rows in videos.values():
+        owners = [row['who'] for row in rows if row['who'] >= 0]
+        if not owners or statistics.mode(owners) != who:
+            continue
+        numbers = {}  # which picture each row announced: read there, or in an earlier row that already showed the newer one
+        for at, row in enumerate(rows):
+            if row['who'] == who and row['number'] in given:
+                own = next((later for later in range(at, min(at + 4, len(rows))) if abs(rows[later]['announced'] - row['read']) <= SAME), None)
+                if own is not None:
+                    numbers[own] = row['number']
+        for at, row in enumerate(rows):
+            if at not in numbers:
+                nameless.append(row['at'])  # a new picture all the same, only its number was not read in time
+            else:
+                times[numbers[at]] = min(row['at'], times.get(numbers[at], row['at']))
+        pace.append(rows[-1]['presented'] - rows[0]['presented'] + 1)  # also the pictures whose announcement was missed
+        sizes += [f"{row['wide']}x{row['high']}" for row in rows]
+        tiles += [(row['tile_wide'], row['tile_high']) for row in rows]
+    # begin and end count as well: a picture that stands still for good does so until the end
+    moments = np.array([begin, *sorted(at for at in [*nameless, *times.values()] if begin < at < end), end])
+    gaps, long = np.diff(moments), end - begin
+    delays = sorted((at, at - given[number] * 1000) for number, at in times.items())
     return {
-        'delay_ms': spread([delay for _, delay in delays]), 'fps': round(1000 * len(order) / long, 1),
+        'delay_ms': spread([delay for _, delay in delays]), 'fps': round(1000 * max(pace) / long, 1),
         'still_per_minute': round(float((gaps > STILL).sum() / long * 60000), 1), 'still_percent': round(float(100 * gaps[gaps > STILL].sum() / long), 1),
-        'longest_ms': round(float(gaps.max())), 'size': most([f'{wide}x{high}' for _, (_, wide, high, _) in order]),
-        'tile': most([tuple(tile) for _, (*_, tile) in order]),
+        'longest_ms': round(float(gaps.max())), 'size': statistics.mode(sizes) if sizes else None, 'tile': statistics.mode(tiles) if tiles else None,
     }, delays
-
 
 def inside(stats, kind):
     """The listener's or the speaker's own statistics over the measured time."""
@@ -184,6 +205,8 @@ def inside(stats, kind):
         step = lambda name: last.get(name, 0) - first.get(name, 0)
         entry = {'codec': last.get('codec'), 'kbit': round(step(size) * 8 / seconds / 1000)}
         if kind == 'in':
+            if media == 'video':
+                entry['decoded_fps'] = round(step('framesDecoded') / seconds, 1)
             entry['lost_percent'] = round(100 * step('packetsLost') / max(1, step('packetsReceived') + step('packetsLost')), 1)
             if media == 'audio':
                 entry['made_up_percent'] = round(100 * (step('concealedSamples') - step('silentConcealedSamples')) / max(1, step('totalSamplesReceived')), 1)
@@ -196,7 +219,10 @@ def inside(stats, kind):
             entry['encoder'] = last.get('encoderImplementation')
             entry['encode_ms'] = round(1000 * step('totalEncodeTime') / max(1, step('framesEncoded')), 1)
         result.setdefault(media, []).append(entry | {'mid': mid})
-    return result
+    for all_ in result.values():
+        all_.sort(key=lambda entry: -entry['kbit'])  # the first is the other person, also where a page keeps more streams than people
+    trips = [one['rtt'] * 1000 for one in stats if one['type'] == 'pair' and one.get('rtt') is not None]
+    return result | {'round_trip_ms': spread(trips)}
 
 
 def main(work, out):
@@ -219,8 +245,8 @@ def main(work, out):
         for speaker, listener in (('a', 'b'), ('b', 'a')):
             mic, heard = load(os.path.join(folder, f'mic-{speaker}.wav')), load(os.path.join(folder, f'heard-{listener}.wav'))
             shift = round((begins[f'heard-{listener}'] - begins[f'mic-{speaker}']) * RATE)
-            sound = sound_delay(mic, heard, shift)
-            watched, delays = picture(seen[listener]['shown'], given[speaker], ord(speaker) - 97)
+            sound, tried = sound_delay(mic, heard, shift)
+            watched, delays = picture(seen[listener]['shown'], given[speaker], ord(speaker) - 97, seen[listener]['begin'], seen[listener]['end'])
             lips = []
             for second, delay in sound:
                 moment = (begins[f'mic-{speaker}'] + second) * 1000 + delay
@@ -229,8 +255,8 @@ def main(work, out):
                     lips.append(float(np.median(near)) - delay)
             truth = words(' '.join(turn['text'] for turn in turns if turn['person'] == speaker))
             row = {
-                'sound_delay_ms': spread([delay for _, delay in sound]), 'picture': watched, 'picture_minus_sound_ms': spread(lips),
-                'likeness_db': quality(work, folder, speaker, listener, watched['tile']) if watched else None, 'sent': inside(seen[speaker]['stats'], 'out'), 'got': inside(seen[listener]['stats'], 'in'),
+                'sound_delay_ms': spread([delay for _, delay in sound]), 'voice_found_percent': round(100 * len(sound) / max(1, tried), 1), 'picture': watched, 'picture_minus_sound_ms': spread(lips),
+                'likeness_db': quality(work, folder, speaker, listener, watched['tile']) if watched['tile'] else None, 'sent': inside(seen[speaker]['stats'], 'out'), 'got': inside(seen[listener]['stats'], 'in'),
                 'offer_characters': seen[speaker]['sdp'],
             }
             if listen:
@@ -246,10 +272,11 @@ def main(work, out):
 
 
 COLUMNS = {
-    'Words %': ('words_percent',), 'of (as spoken)': ('words_control_percent',), 'Sound delay ms': ('sound_delay_ms', 'middle'), '95 %': ('sound_delay_ms', 'p95'),
+    'Words %': ('words_percent',), 'of (as spoken)': ('words_control_percent',), 'Voice found %': ('voice_found_percent',), 'Sound delay ms': ('sound_delay_ms', 'middle'), '95 %': ('sound_delay_ms', 'p95'),
     'Picture delay ms': ('picture', 'delay_ms', 'middle'), '95 % ': ('picture', 'delay_ms', 'p95'), 'Picture minus sound ms': ('picture_minus_sound_ms', 'middle'),
-    'Likeness as shown dB': ('likeness_db', 'shown'), 'against 720p': ('likeness_db', 'all'), 'Face': ('likeness_db', 'face'), 'Wall': ('likeness_db', 'wall'), 'Leaves': ('likeness_db', 'leaves'), 'Pictures/s': ('picture', 'fps'),
+    'Likeness as shown dB': ('likeness_db', 'shown'), 'against 720p': ('likeness_db', 'all'), 'Face': ('likeness_db', 'face'), 'Wall': ('likeness_db', 'wall'), 'Leaves': ('likeness_db', 'leaves'), 'Pictures/s': ('picture', 'fps'), 'decoded/s': ('got', 'video', 0, 'decoded_fps'),
     'Standing still %': ('picture', 'still_percent'), 'Longest still ms': ('picture', 'longest_ms'), 'Made-up sound %': ('got', 'audio', 0, 'made_up_percent'),
+    'Sound packets lost %': ('got', 'audio', 0, 'lost_percent'), 'Round trip ms': ('got', 'round_trip_ms', 'middle'),
     'Video kbit/s': ('got', 'video', 0, 'kbit'), 'Codec': ('got', 'video', 0, 'codec'), 'Size': ('picture', 'size'), 'Shown': ('picture', 'tile', 0), 'Held back by the CPU %': ('sent', 'video', 0, 'limited', 'cpu'),
 }
 
@@ -264,7 +291,7 @@ def reach(value, way):
 
 
 def table(path, many):
-    """One row per line and direction, each value the middle of its runs."""
+    """One row per line and direction, each value the middle of its runs; one that some runs do not have says so."""
     rows = {}
     for scores in many:
         for name, row in scores.items():
@@ -275,10 +302,11 @@ def table(path, many):
         cells = []
         for way in COLUMNS.values():
             values = [value for value in (reach(row, way) for row in runs) if value is not None]
-            if values and isinstance(values[0], str):
-                cells.append('/'.join(sorted(set(values))))
-            else:
-                cells.append(f'{statistics.median(values):g}' if values else '–')
+            if not values:
+                cells.append('–')
+                continue
+            cell = '/'.join(sorted(set(values))) if isinstance(values[0], str) else f'{statistics.median(values):g}'
+            cells.append(cell if len(values) == len(runs) else f'{cell} ({len(values)} of {len(runs)})')
         lines.append(f"| {name} | {len(runs)} | {' | '.join(cells)} |")
     with open(path, 'w', encoding='utf-8') as file:
         file.write('\n'.join(lines) + '\n')

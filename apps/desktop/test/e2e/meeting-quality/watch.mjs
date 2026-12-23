@@ -2,7 +2,11 @@
 // knows nothing of the product: it looks at every <video> and every RTCPeerConnection (window.testPeers, kept by
 // watchPeers in ../lib/guest-rig.mjs). camera.py draws the bar code that is read here.
 
-/** For page.addInitScript(watch, person): fills window.meeting while window.meeting.on is true. */
+/**
+ * For page.addInitScript(watch, person): fills window.meeting while window.meeting.on is true. `shown` has one row for every
+ * time the browser announced a new picture; FIELDS_OF_SHOWN in score.py names them. The announcement and the picture that can be
+ * read at that moment are not always the same one (a newer one may be there already), so both carry their own time stamp.
+ */
 export const watch = (person) => {
   if (window.meeting) return;
   const self = person.charCodeAt(0) - 97;
@@ -16,8 +20,8 @@ export const watch = (person) => {
   const ink = small.getContext('2d', { willReadFrequently: true });
 
   /** Whose camera and which picture, or null. */
-  const read = (video) => {
-    ink.drawImage(video, 0, video.videoHeight * 6 / 720, video.videoWidth, video.videoHeight * 28 / 720, 0, 0, small.width, small.height);
+  const read = (picture) => {
+    ink.drawImage(picture, 0, picture.displayHeight * 6 / 720, picture.displayWidth, picture.displayHeight * 28 / 720, 0, 0, small.width, small.height);
     const { data } = ink.getImageData(0, 0, small.width, small.height);
     const light = Array.from({ length: FIELDS }, (_, field) => {
       let sum = 0;
@@ -43,23 +47,26 @@ export const watch = (person) => {
   });
   const follow = (video, index) => {
     let snapped = 0;
-    let before = -1;
     const look = (now, meta) => {
       video.requestVideoFrameCallback(look);
       if (!meeting.on || !video.videoWidth) return;
+      let picture;
       try {
-        const seen = read(video);
-        const at = performance.timeOrigin + meta.expectedDisplayTime;
-        if (seen && seen.number === before) return;
-        if (seen) before = seen.number;
-        meeting.shown.push([index, seen ? seen.who : -1, seen ? seen.number : -1, Math.round(at * 10) / 10, video.videoWidth, video.videoHeight, video.clientWidth, video.clientHeight]);
+        picture = new VideoFrame(video);
+        const seen = read(picture);
+        // presentationTime is when the picture was handed to the screen; expectedDisplayTime is only a forecast, up to 70 ms off
+        const at = performance.timeOrigin + meta.presentationTime;
+        meeting.shown.push([index, seen ? seen.who : -1, seen ? seen.number : -1, Math.round(at * 10) / 10, video.videoWidth, video.videoHeight, video.clientWidth, video.clientHeight,
+          Math.round(meta.mediaTime * 1e6), picture.timestamp, meta.presentedFrames]);
         if (!seen || seen.who === self || now - snapped < SNAP_MS) return;
         snapped = now;
-        const whole = new OffscreenCanvas(video.videoWidth, video.videoHeight);
-        whole.getContext('2d').drawImage(video, 0, 0);
+        const whole = new OffscreenCanvas(picture.displayWidth, picture.displayHeight);
+        whole.getContext('2d').drawImage(picture, 0, 0);
         void whole.convertToBlob({ type: 'image/png' }).then(base64).then((png) => window.keepPicture({ who: seen.who, number: seen.number, png })).catch((error) => meeting.errors.push(String(error)));
       } catch (error) {
         if (meeting.errors.length < 20) meeting.errors.push(String(error));
+      } finally {
+        picture?.close();
       }
     };
     video.requestVideoFrameCallback(look);
