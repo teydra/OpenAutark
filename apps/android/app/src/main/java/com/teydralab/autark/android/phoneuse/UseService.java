@@ -145,6 +145,10 @@ public final class UseService extends AccessibilityService {
         new BubbleSound(new File(files, BubbleSound.FOLDER)).wipe();
     }
 
+    /** 8.1.8 – the phone leaves the company at `origin`: the plan login its PC gave for the phone's own hearing goes, from memory and
+     *  from the disk. True once none of it is on the disk (the Forget may end). */
+    public static boolean forgetLogin(Context context, String origin) { return PlanHearing.leave(origin, KeptLogins.of(context)); }
+
     /** The AI's bubble or its question is on the screen (main thread). */
     boolean agentShows() { return (bubble != null && bubble.showing()) || asking != null; }
 

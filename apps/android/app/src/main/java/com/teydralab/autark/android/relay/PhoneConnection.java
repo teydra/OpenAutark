@@ -190,7 +190,7 @@ public final class PhoneConnection {
     /** 21.12.2026: a pinned PC said {t:'left'} – this phone's person left the company on all their devices (onLeft). */
     private volatile java.util.function.Consumer<Runnable> left;
     private volatile java.util.function.BiConsumer<Map<String, Object>, Runnable> others;
-    private volatile Runnable turnedAway;
+    private volatile java.util.function.Consumer<String> turnedAway;
     /** 2.1.118: the meeting server knows a device key once, a second registration ends the first. So a connection that shares
      *  its key with the one on screen uses that one's link (lender, lent), and that one pins the other's PCs as well (guests). */
     private volatile java.util.function.Supplier<PhoneConnection> lender = () -> null;
@@ -315,7 +315,7 @@ public final class PhoneConnection {
     public void onOthers(java.util.function.BiConsumer<Map<String, Object>, Runnable> listener) { others = listener; }
 
     /** Runs on the connection's thread when a pinned PC that is online ended the handshake before its welcome (as for a phone it removed). */
-    void onTurnedAway(Runnable listener) { turnedAway = listener; }
+    public void onTurnedAway(java.util.function.Consumer<String> listener) { turnedAway = listener; }
 
     /** While `lender` names another connection (one with this device key), its meeting-server link is used and never closed here. */
     void through(java.util.function.Supplier<PhoneConnection> lender) { this.lender = lender; }
@@ -365,7 +365,7 @@ public final class PhoneConnection {
     }
 
     /** The fingerprint of the PC the page uses now, or null while there is none. */
-    String usedPc() { return links.usedPc(); }
+    public String usedPc() { return links.usedPc(); }
 
     /** The name of the PC the page uses now, or null while there is none. */
     public String pcName() {
@@ -397,7 +397,7 @@ public final class PhoneConnection {
                     catch (IOException | RuntimeException error) {
                         links.failed(fp, System.currentTimeMillis(), front);
                         if (paired.pcs.stream().noneMatch(pc -> pc.fingerprint.equals(fp))) unwilling.add(fp); // P5: an unpinned device is tried once per server connection
-                        if (error instanceof PeerChannel.Refused && turnedAway != null && pinned(fp) && current.isUp() && current.online(fp)) turnedAway.run();
+                        if (error instanceof PeerChannel.Refused && turnedAway != null && pinned(fp) && current.isUp() && current.online(fp)) turnedAway.accept(fp);
                         failure = error.getMessage();
                         continue;
                     }

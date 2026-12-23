@@ -90,7 +90,7 @@ public final class LeaveTeller {
         link.through(lender);
         link.onLinked(this::ask);
         link.onLeft(answer -> { answer.run(); synchronized (lock) { told = heard = true; } end(); });
-        link.onTurnedAway(() -> { synchronized (lock) { away = true; } });
+        link.onTurnedAway((pc) -> { synchronized (lock) { away = true; } });
         link.start();
         try {
             synchronized (lock) { while (!over && goOn.getAsBoolean()) lock.wait(LOOK_MS); }

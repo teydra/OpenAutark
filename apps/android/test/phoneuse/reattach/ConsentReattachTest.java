@@ -22,7 +22,7 @@ public final class ConsentReattachTest {
         UseDisclosure disclosure = new UseDisclosure();
         var prefs = disclosure.getSharedPreferences("phone-use-disclosure", 0);
         prefs.edit().putInt("disclosureAgreed", ConsentRule.VERSION - 1).apply();
-        UseLink link = new UseLink(disclosure, "synthetic", "phone", new byte[32], pcs -> {}, page, () -> {});
+        UseLink link = new UseLink(disclosure, "synthetic", "phone", new byte[32], pcs -> {}, page, () -> {}, () -> null);
         try {
             UseService.notifyChanged(); // a connected service, but consent is stale
             link.start();
