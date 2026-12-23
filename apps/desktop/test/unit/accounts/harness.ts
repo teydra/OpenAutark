@@ -50,6 +50,8 @@ export interface HarnessOptions {
   accounts?: string;
   app?: Pick<import('../../../src/shared/api/host-bridge.ts').AppInfo, 'dataDir' | 'companies'>;
   homeDir?: string;
+  /** Calls into the PC's other companies (default: none answers). */
+  callCompany?: ConstructorParameters<typeof AccountServiceImpl>[0]['callCompany'];
   /** The company's data folder. */
   data?: string;
   /** Homes are made on disk (a temporary `accounts` folder), not only recorded in `made`. */
@@ -112,7 +114,7 @@ export function harness(options: HarnessOptions = {}) {
   const real = options.real?.({ db, bus, clock });
   const offline = async (): Promise<Response> => { throw new Error('offline'); };
   service = new AccountServiceImpl({
-    db, bus, clock, app: options.app, paths: { accounts: options.accounts ?? ACCOUNTS, ...(options.data ? { data: options.data } : {}) }, env, homeDir: options.homeDir ?? path.resolve('data', 'home'), finder: options.finder ?? fakeFinder(clis), supervisor, secrets: real?.secrets ?? secrets, signInUrlMs: options.signInUrlMs ?? 0,
+    db, bus, clock, app: options.app, callCompany: options.callCompany ?? (async () => { throw new Error('no other company runs'); }), paths: { accounts: options.accounts ?? ACCOUNTS, ...(options.data ? { data: options.data } : {}) }, env, homeDir: options.homeDir ?? path.resolve('data', 'home'), finder: options.finder ?? fakeFinder(clis), supervisor, secrets: real?.secrets ?? secrets, signInUrlMs: options.signInUrlMs ?? 0,
     engines: () => ({ get: (id: EngineId) => options.realEngine?.(id) ?? engine(id), all: () => [] }),
     log: options.log, demo: options.demo, testProfile: options.testProfile ?? false,
     mkdir: options.realMkdir ? undefined : async (dir) => { made.push(dir); },

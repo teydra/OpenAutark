@@ -269,16 +269,17 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   assert.match((await claude.locator('.account-tier').textContent())?.trim() ?? '', /^Max plan/, 'the plan tier as the person knows it');
   await shot('06-used-1280-light');
 
-  // ---- Remove: from the menu, one confirm that names the company's other PCs
+  // ---- Remove: from the menu, one confirm that says it goes from all their companies and PCs, and what stays
   await gemini.locator('.account-more').click();
   await menu.getByRole('menuitem', { name: 'Remove' }).click();
   const dialog = page.locator('.panel-view'); // the question shows in the window's one fixed area
   await dialog.waitFor({ timeout: 5_000 });
-  assert.match((await dialog.textContent()) ?? '', /It also goes from this company's other PCs\./);
-  assert.match((await dialog.textContent()) ?? '', /Nothing is signed out: the sign-in stays on this PC/, 'Remove never signs the PC out (#232)');
+  assert.match((await dialog.textContent()) ?? '', /from all your companies and signs it out, here and on your other PCs\. The sign-in Gemini CLI itself has on this PC stays\./, 'the CLI\'s own sign-in on the PC is never ended (#232)');
+  assert.match((await dialog.textContent()) ?? '', /To stop using it in this company only, turn it off instead\./);
+  await shot('06b-remove-1280-light');
   await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
   await page.waitForFunction(() => !document.querySelector('#settings-models .account-row.provider-gemini-cli'));
-  assert.deepEqual((await calls()).at(-1), { method: 'accounts.remove', params: { id: 'acc-gemini' } });
+  assert.deepEqual((await calls()).at(-1), { method: 'accounts.remove', params: { id: 'acc-gemini', everywhere: true } });
 
   // ---- (5) the person's other PCs: whose login, on which PC; no Use while that PC is off; no question whose PC it is
   await page.evaluate(() => window.__wfConsent.addPcs());

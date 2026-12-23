@@ -74,6 +74,8 @@ export interface OtherPcs {
   use(offer: Pick<DeviceOffer, 'device' | 'key'>, everyone: boolean): Promise<string>;
   /** The PCs in their devices that the person said are not theirs. */
   notMine(): NotMyPc[];
+  /** Tells them which plans the person removed, those that have not heard it. */
+  tellRemoved(): Promise<void>;
 }
 
 const ARRIVE_MS = 20_000;

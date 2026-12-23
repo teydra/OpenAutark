@@ -6,7 +6,8 @@
 // Owns: these flows and texts. Never: reads or shows tokens, or decides account state (the runtime does).
 
 import type { AwaySignIn } from '../../shared/api/methods-providers.ts';
-import type { Account, ProviderId } from '../../shared/model/providers.ts';
+import { PROVIDER_NAMES, type Account, type ProviderId } from '../../shared/model/providers.ts';
+import { people } from '../lib/people.ts';
 import { openExternal, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, forgetSignInFailure } from '../lib/store.ts';
@@ -37,21 +38,31 @@ export async function replaceKey(account: Pick<Account, 'id' | 'label'>): Promis
 }
 
 /** What removing an account does (the confirm text); 17.11.2026: it also leaves this company's other PCs, where the account row travels to. */
-export function removeText(account: Account): string {
+export function removeText(account: Account, employed = false): string {
+  if (account.auth === 'cli' && !noSignIn(account)) return removePlan(account, employed);
   const base = removeWhat(account);
   // an environment key and a local server a PC found never travel
   if (account.detected && account.auth !== 'cli') return base;
-  const copy = account.auth === 'cli' && account.home && !noSignIn(account) ? ' Their copy of the sign-in goes with it, unless another company on that PC uses it.' : '';
-  return `${base} It also goes from this company's other PCs.${copy}`;
+  return `${base} It also goes from this company's other PCs.`;
 }
 
 /** A plan row nobody signed in (or one signed out here): 'needs_login' and no login's e-mail. */
 const noSignIn = (account: Account) => account.auth === 'cli' && account.state === 'needs_login' && !account.email;
 
-/** 07.12.2026: a plan's sign-in is the PC's, not the company's – removing it here never signs it out (accounts/service.ts remove). */
+/**
+ * 23.12.2026 (CEO): a plan is its person's, so their Remove takes it from all their companies and PCs (accounts/removed-logins.ts);
+ * switching it off is for one company. `employed`: this PC also shows an employer's plans, whose Remove stays in this company.
+ */
+function removePlan(account: Account, employed: boolean): string {
+  const plan = account.email ?? 'the plan';
+  const goes = employed ? `This company stops using ${plan}. If it is your own plan, it also goes from all your companies and is signed out, here and on your other PCs.`
+    : `This removes ${plan} from all your companies and signs it out, here and on your other PCs.`;
+  const own = !account.home || account.detected ? ` The sign-in ${PROVIDER_NAMES[account.provider]} itself has on this PC stays.` : '';
+  return `${goes}${own} A PC that is off follows once it is on again; for a lost one, end the sign-in at the provider. To stop using it in this company only, turn it off instead.`;
+}
+
 function removeWhat(account: Account): string {
   if (noSignIn(account)) return 'This company stops using this account. It is not signed in, so there is nothing to sign out. You can add it again under Settings › Models.';
-  if (account.auth === 'cli') return `This company stops using ${account.email ?? 'this sign-in'}. Nothing is signed out: the sign-in stays on this PC, other companies that use it keep it, and you can add it again under Settings › Models.`;
   if (account.auth === 'env') return `Autark stops using the key in ${account.envVar}; the variable itself stays as it is.`;
   if (account.secretId?.startsWith('secret://')) return 'Autark stops using this connection; its key stays in Settings › Secrets.';
   if (account.auth === 'api_key') return 'Autark deletes the stored key and stops using this connection.';
@@ -60,12 +71,12 @@ function removeWhat(account: Account): string {
 
 /** Asks before a connection is removed, with the words of removeText; true when the person confirmed. The account row and the first run's connection row both use it. */
 export function confirmRemove(account: Account): Promise<boolean> {
-  return confirm({ title: `Remove ${account.label}?`, body: removeText(account), confirmLabel: 'Remove', danger: true });
+  return confirm({ title: `Remove ${account.label}?`, body: removeText(account, people.value.some((person) => person.fromEmployer)), confirmLabel: 'Remove', danger: true });
 }
 
-/** The confirm text of "Sign out": unlike Remove it ends the sign-in itself, for every company on this PC that uses it. */
+/** The confirm text of "Sign out": it ends the sign-in on this PC, for every company here that uses it; Remove takes the plan from all PCs. */
 export function signOutText(account: Account): string {
-  return `This signs ${account.email ?? 'this login'} out on this PC, so every company here that uses this sign-in loses it. To stop using it in this company only, choose Remove instead.`;
+  return `This signs ${account.email ?? 'this login'} out on this PC, so every company here that uses this sign-in loses it. To stop using it in this company only, turn it off instead.`;
 }
 
 const findAccount = (id: string) => accounts.value.find((account) => account.id === id);

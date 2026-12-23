@@ -6,6 +6,7 @@ import type { Db } from '../db/database.ts';
 import type { Host } from '../host.ts';
 import type { Engine } from '../engines/types.ts';
 import type { HomeOffer, OtherPcs } from '../accounts/adoption.ts';
+import type { RemovedLogin } from '../accounts/removed-logins.ts';
 import type { ToolContext, ToolDef, ToolOutput, ToolSpec } from '../tools/types.ts';
 import type { Agent, AgentTemplate, OrgNode, Space } from '../../shared/model/org.ts';
 import type {
@@ -129,11 +130,14 @@ export interface AccountService {
   /** 22.12.2026 (2.1.164): the offers between the person's own PCs (remote/plan-offers.ts), and the person's word that a PC is theirs. */
   ownOffers?(): Promise<HomeOffer[]>;
   setOtherPcs?(pcs: OtherPcs & { answer(device: string, mine: boolean): void }): void;
+  /** 23.12.2026: the plans this person removed from all their companies and PCs (accounts/removed-logins.ts), told and heard. */
+  removedPlans?(): RemovedLogin[];
+  takeRemoved?(logins: readonly RemovedLogin[]): Promise<boolean>;
   planPc?(device: string, mine: boolean): void;
   login(id: string): Promise<{ started: boolean; url?: string }>;
   logout(id: string): Promise<void>;
-  /** `synced`: a linked PC took the account back (devices/sync/tables.ts) – its dismissal stays this PC's own. */
-  remove(id: string, options?: { synced?: boolean }): Promise<void>;
+  /** `synced`: a linked PC took the account back (devices/sync/tables.ts) – its dismissal stays this PC's own. `everywhere`: the person's Remove of their plan. */
+  remove(id: string, options?: { synced?: boolean; everywhere?: boolean }): Promise<void>;
   /** 24.4.82: a new key for a key connection – the same account, checked at once. */
   replaceKey?(id: string, apiKey: string): Promise<Account>;
   /** 22.12.2026 (2.1.112): the person's own yes to the key the account runs on now (agents work on it without paid use on), or its end. */

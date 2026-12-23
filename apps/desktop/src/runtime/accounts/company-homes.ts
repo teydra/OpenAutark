@@ -47,24 +47,25 @@ export function otherCompanies(app: CompanyApp): string[] {
 }
 
 /** The homes (homeKey; defaultKey: a sign-in found on this PC, also one copied from there) a company's CLI accounts run in.
- * Throws when they cannot be read. */
-export function homesIn(folder: string): Set<string> {
+ * Throws when they cannot be read. `after`: only of accounts added later than that. */
+export function homesIn(folder: string, after = -1): Set<string> {
   using db = new DatabaseSync(path.join(folder, DB_FILE), { readOnly: true });
-  return new Set(db.prepare("SELECT provider, home, detected FROM accounts WHERE auth = 'cli'").all().flatMap((row) => [
+  return new Set(db.prepare("SELECT provider, home, detected FROM accounts WHERE auth = 'cli' AND created_at > ?").all(after).flatMap((row) => [
     ...(row.home === null ? [] : [homeKey(String(row.home))]),
     ...(row.home === null || (row.provider === 'codex' && row.detected) ? [defaultKey(row.provider as ProviderId)] : []),
   ]));
 }
 
 /** The same of another company, under its lease; none for a removed one. */
-export function homesOf(folder: string, leases: DisposableStack): Set<string> {
+export function homesOf(folder: string, leases: DisposableStack, after?: number): Set<string> {
   leases.use(companyOwnership(folder, 'shared'));
-  return existsSync(path.join(folder, REMOVED_FILE)) ? new Set() : homesIn(folder);
+  return existsSync(path.join(folder, REMOVED_FILE)) ? new Set() : homesIn(folder, after);
 }
 
-/** Whether another company here has a plan account on `home` – also true when its accounts cannot be read. `mine`: companies not to ask. */
-export function usedByAnotherCompany(app: CompanyApp, home: string, leases: DisposableStack, mine: (folder: string) => boolean = () => false): boolean {
+/** Whether another company here has a plan account on `home` – also true when its accounts cannot be read. `mine`: companies not to ask;
+ * `after`: only accounts added later than that count. */
+export function usedByAnotherCompany(app: CompanyApp, home: string, leases: DisposableStack, mine: (folder: string) => boolean = () => false, after?: number): boolean {
   try {
-    return otherCompanies(app).some((folder) => !mine(folder) && homesOf(folder, leases).has(homeKey(home)));
+    return otherCompanies(app).some((folder) => !mine(folder) && homesOf(folder, leases, after).has(homeKey(home)));
   } catch { return true; } // missing DB, lock conflict or unreadable accounts
 }

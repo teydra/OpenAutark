@@ -307,6 +307,7 @@ export function createDevices(input: DevicesInput): Devices {
       here, device: (id) => devicesRepo.get(id), mesh, now: () => s.clock.now(),
       own: () => s.accounts.ownOffers?.() ?? Promise.resolve([]),
       use: (key, everyone) => s.accounts.useFound?.(key, everyone) ?? Promise.reject(new WorkforceError('unavailable', 'Plans cannot be used on that PC.')),
+      removed: () => s.accounts.removedPlans?.() ?? [], takeRemoved: (logins) => s.accounts.takeRemoved?.(logins) ?? Promise.resolve(false),
     });
     s.accounts.setOtherPcs(planOffers);
   }
@@ -315,6 +316,7 @@ export function createDevices(input: DevicesInput): Devices {
   mesh.setPhones(links);
   // A phone given to another person, here or by the sync, keeps no link with the scope it had; after the step that changed the list
   let rescoping = false;
+  const offPlans = s.bus.on('device.upserted', (device) => planOffers?.came(device));
   const offScopes = s.bus.on('numbers.changed', () => {
     planOffers?.forgetRemoved();
     if (rescoping) return;
@@ -418,6 +420,6 @@ export function createDevices(input: DevicesInput): Devices {
   return {
     pwa, push, company, leaving, marks: entries.marks, remote, offers, meeting: meet, peer: listener, http,
     announceCaps,
-    stop: () => { offers.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
+    stop: () => { offers.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offPlans(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
   };
 }

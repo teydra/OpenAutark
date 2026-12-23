@@ -123,7 +123,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
     });
   };
   const remove = async () => {
-    if (await confirmRemove(account)) await run(() => rpc.call('accounts.remove', { id: account.id }));
+    if (await confirmRemove(account)) await run(() => rpc.call('accounts.remove', { id: account.id, ...(account.auth === 'cli' ? { everywhere: true } : {}) }));
   };
   // B-078: the name the rail and this card show; empty gives the provider's name back (the rail then names the plan by its e-mail)
   const rename = async () => {

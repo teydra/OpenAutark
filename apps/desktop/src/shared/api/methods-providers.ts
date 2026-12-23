@@ -50,7 +50,7 @@ declare module '../api/methods.ts' {
     /** 2.1.110: the sign-in this phone started that still waits for the person – its page after a reload. */
     'accounts.pendingLogin': { params: void; result: ({ id: string; url: string } & AwaySignIn) | null };
     'accounts.logout': { params: { id: string }; result: { ok: true } };
-    'accounts.remove': { params: { id: string }; result: { ok: true } };
+    'accounts.remove': { params: { id: string; everywhere?: boolean }; result: { ok: true } };
     'accounts.install': { params: { provider: InstallableCli }; result: { ok: true } };
     /** B-051, owner: one tiny real tool-less turn on this account (first run's "Works – answered in 2 s"). One that costs
      *  money is only checked for free (paid use is off). */

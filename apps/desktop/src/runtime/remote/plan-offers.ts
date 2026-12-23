@@ -9,9 +9,12 @@
 // what lets it hear of their companies too (profile-pc.ts proven). A PC that is listed as theirs and is not is put right in
 // Settings › Devices, and hears nothing from then on; one they once said "not mine" about stays refused (`answer` takes it back).
 // In a company with another CEO than this PC's person nothing of this is offered yet: neither PC asks, answers or uses (only).
-// Owns: the two methods between PCs, that refusal per PC key, and the last offers heard from each PC (one that is off is still
+// A plan the person removes goes from their other PCs too (accounts/removed-logins.ts): each is told once, by key and time, when it is
+// on (plans.removed), and tells its own other PCs what was new to it.
+// Owns: the three methods between PCs, that refusal per PC key, and the last offers heard from each PC (one that is off is still
 // named). Never: sends a login, a path or a token, uses a plan without a person's click, or answers a PC that is not proven.
 
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { Account, NotMyPc, ProviderId } from '../../shared/model/providers.ts';
 import { PROVIDER_NAMES } from '../../shared/model/providers.ts';
@@ -20,6 +23,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import type { DeviceOffer, HomeOffer, OtherPcs, OwnOffer } from '../accounts/adoption.ts';
 import { homeKey, homesOf } from '../accounts/company-homes.ts';
+import { removedFrom, type RemovedLogin } from '../accounts/removed-logins.ts';
 import { disown, PC_WORD as WORD } from '../accounts/signer.ts';
 import { isCeo } from '../company/rules.ts';
 import type { Db } from '../db/database.ts';
@@ -41,10 +45,14 @@ export interface PlanOffersDeps {
   /** This PC's own offers for this company, and "Use" of one of them (accounts/adoption.ts). */
   own(): Promise<HomeOffer[]>;
   use(key: string, everyone: boolean): Promise<Account>;
+  /** The plans the person removed, and what another PC of theirs says of it; true: something of it was new here. */
+  removed(): RemovedLogin[];
+  takeRemoved(logins: readonly RemovedLogin[]): Promise<boolean>;
   now(): number;
 }
 
 const HEARD = 'plan-pc.heard'; // PC key → what it answered last
+const TOLD = 'plan-pc.told'; // PC key → the removed plans it knows of
 const ASK_MS = 4000;
 const USE_MS = 30_000;
 const MAX = 50;
@@ -61,6 +69,8 @@ export function forgetWord(db: Db, pub: string): void {
   new KvRepo(db).delete(WORD, pub);
 }
 
+/** Which removals a list holds, whatever their order. */
+const markOf = (logins: readonly RemovedLogin[]): string => createHash('sha256').update(logins.map(({ key, at }) => `${key} ${at}`).sort().join('\n')).digest('hex');
 const deny = (): never => { throw new WorkforceError('forbidden', 'This PC does not share its plans with that one.'); };
 const short = (value: unknown, max: number): string | undefined => (typeof value === 'string' && value.length > 0 && value.length <= max ? value : undefined);
 
@@ -88,10 +98,12 @@ export class PlanOffers implements OtherPcs {
   private readonly deps: PlanOffersDeps;
   /** What a PC used here since the start: the same click may come twice, when its login is no longer on offer. */
   private readonly made = new Map<string, Promise<Account>>();
+  private readonly linked = new Set<string>(); // the PCs that are on
   constructor(deps: PlanOffersDeps) {
     this.deps = deps;
     deps.mesh.register('plans.offers', (_params, from) => this.answerAsk(from), ['ceo']);
     deps.mesh.register('plans.use', (params, from) => this.useHere(from, (params ?? {}) as { key?: unknown; everyone?: unknown }), ['ceo']);
+    deps.mesh.register('plans.removed', (params, from) => this.hearRemoved(from, (params ?? {}) as { logins?: unknown }), ['ceo']);
   }
 
   private kv(): KvRepo { return new KvRepo(this.deps.here().db); }
@@ -164,6 +176,38 @@ export class PlanOffers implements OtherPcs {
     return { id: (await (this.made.get(click) ?? deny())).id };
   }
 
+  /** plans.removed: this person removed plans at that PC of theirs. */
+  private async hearRemoved(from: string, { logins }: { logins?: unknown }): Promise<{ ok: true }> {
+    const pub = this.only() && this.isMine(from) ? this.deps.device(from)?.publicKey : undefined;
+    if (!pub) return deny();
+    const heard = removedFrom(logins, this.deps.now());
+    const fresh = await this.deps.takeRemoved(heard);
+    if (markOf(heard) === markOf(this.deps.removed())) this.kv().set(TOLD, pub, markOf(heard), this.deps.now());
+    if (fresh) void this.tellRemoved();
+    return { ok: true };
+  }
+
+  /** Tells each PC of this person that is on and does not know it yet; one that is off hears it once it is on again (came). */
+  async tellRemoved(): Promise<void> {
+    if (!this.only()) return;
+    const logins = this.deps.removed();
+    if (!logins.length) return;
+    const mark = markOf(logins);
+    await Promise.all(this.pcs().filter((pc) => pc.on && this.kv().get<string>(TOLD, pc.pub) !== mark && this.isMine(pc.id)).map(async (pc) => {
+      try {
+        await this.deps.mesh.call(pc.id, 'plans.removed', { logins }, undefined, USE_MS);
+        this.kv().set(TOLD, pc.pub, mark, this.deps.now());
+      } catch { /* refused, off again or from before this: it is told the next time */ }
+    }));
+  }
+
+  /** A device's row changed (device.upserted): a PC that just came on hears what it missed. */
+  came(device: Pick<Device, 'id' | 'kind' | 'self' | 'status'> | undefined): void {
+    if (!device || device.self || device.kind !== 'pc') return;
+    if (device.status !== 'online') this.linked.delete(device.id);
+    else if (!this.linked.has(device.id)) { this.linked.add(device.id); void this.tellRemoved(); }
+  }
+
   /** The other PCs the list has as this person's. */
   private pcs(): Array<{ id: string; name: string; pub: string; on: boolean }> {
     const here = this.deps.here();
@@ -177,7 +221,7 @@ export class PlanOffers implements OtherPcs {
   forgetRemoved(): void {
     const kv = this.kv();
     const { numbers } = this.deps.here();
-    for (const ns of [HEARD, WORD]) for (const { key } of kv.list(ns)) if (numbers?.deviceByKey(key)?.removedAt !== undefined) kv.delete(ns, key);
+    for (const ns of [HEARD, WORD, TOLD]) for (const { key } of kv.list(ns)) if (numbers?.deviceByKey(key)?.removedAt !== undefined) kv.delete(ns, key);
   }
 
   /** Asks the PCs that are on; one that does not answer in time keeps what it said last. */
@@ -186,7 +230,7 @@ export class PlanOffers implements OtherPcs {
     const pcs = this.pcs();
     const kv = this.kv();
     if (this.deps.here().numbers?.self()) { // no longer this person's: nothing said about it holds on
-      for (const ns of [HEARD, WORD]) for (const { key } of kv.list(ns)) if (!pcs.some((pc) => pc.pub === key)) kv.delete(ns, key);
+      for (const ns of [HEARD, WORD, TOLD]) for (const { key } of kv.list(ns)) if (!pcs.some((pc) => pc.pub === key)) kv.delete(ns, key);
     }
     await Promise.all(pcs.filter((pc) => pc.on).map(async (pc) => {
       try {

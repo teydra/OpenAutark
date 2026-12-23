@@ -36,7 +36,7 @@ import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type Account, t
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
 import { inTrustMode, isPersonScope } from '../../security/rpc-guard.ts';
-import { asCaller, callingAgent, offersFor, offersOnly, registerPlanPcs } from './provider-caller.ts';
+import { asCaller, callingAgent, offersFor, offersOnly, plansOwner, registerPlanPcs } from './provider-caller.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { awayAsk, openOnPc, registerSignIns } from './sign-ins.ts';
 import { nextTurnRoute } from '../../agents/route-ask.ts';
@@ -289,8 +289,11 @@ export function register(table: HandlerTable): void {
     await ctx.services.accounts.logout(id(input(params)));
     return { ok: true };
   });
-  table.add('accounts.remove', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, async (params, ctx) => {
-    await ctx.services.accounts.remove(id(input(params)));
+  table.add('accounts.remove', { agent: 'accounts', secure: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 }, everywhere: { type: ['boolean', 'null'] } } } }, async (params, ctx) => {
+    const o = input(params);
+    // 23.12.2026: a plan is its person's – only their own click takes it from all their companies and PCs, an agent's Remove from this one
+    const everywhere = optBool(o, 'everywhere') === true && plansOwner(ctx);
+    await ctx.services.accounts.remove(id(o), everywhere ? { everywhere } : {});
     return { ok: true };
   });
   table.add('accounts.install', { agent: 'accounts', secure: true, params: { type: 'object', properties: { provider: { type: 'string', enum: [...INSTALLABLE_CLIS, null] } } } }, async (params, ctx) => {

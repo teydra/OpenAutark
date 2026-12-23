@@ -4,14 +4,14 @@
 // one of theirs; used with one click, whereupon the row and the login arrive by the real sync; a PC that is off is named; a
 // plan declined before stays under "Not used here" and still works; the two PCs renew the same login one after the other and
 // neither is signed out. A PC hands on only offers of its own, and "Not mine" about a PC refuses it, can be taken back and
-// ends with that PC.
+// ends with that PC. 23.12.2026: Remove takes a plan from both PCs, from one that was off once it is on again.
 // Owns: these assertions only. Never: a real CLI, account, login or network; every login here is invented.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import { claimHome } from '../../../src/runtime/accounts/home-access.ts';
 import { placeable } from '../../../src/runtime/company/rules.ts';
@@ -23,7 +23,7 @@ import { profileLogins } from '../../../src/runtime/root/profiles.ts';
 import { LOCAL_PROFILE_FILE } from '../../../src/shared/model/companies.ts';
 import type { Device } from '../../../src/shared/model/devices.ts';
 import type { FoundLogin } from '../../../src/shared/model/providers.ts';
-import { link, makePc, Net, quietWatch, settle } from '../devices/sync-net.ts';
+import { link, makePc, Net, quietWatch, relink, settle } from '../devices/sync-net.ts';
 import { until } from '../devices/sync-kinds-rig.ts';
 import { harness, row } from './harness.ts';
 
@@ -67,7 +67,9 @@ function plansPc(t: { after(fn: () => void): void }, net: Net, id: string, { use
     },
     own: () => accounts.service.ownOffers(),
     use: (key, everyone) => accounts.service.useFound(key, everyone),
-    now: () => 1,
+    removed: () => accounts.service.removedPlans(),
+    takeRemoved: (logins) => accounts.service.takeRemoved(logins),
+    now: () => accounts.clock.now(),
   });
   accounts.service.setOtherPcs(offers);
   t.after(async () => { // a login that just came is still being checked: first that ends
@@ -194,7 +196,7 @@ test('with another CEO in the company nothing of another PC is offered or used, 
   const before = asked();
   assert.deepEqual(await desk.others(), [], 'what was heard before is not shown either');
   await assert.rejects(desk.service.useFound(KEY), (error: Error) => code('forbidden')(error) && /another CEO/.test(error.message));
-  await assert.rejects(desk.offers.use({ device: 'laptop', key: 'claude:plan-1' }), code('forbidden'));
+  await assert.rejects(desk.offers.use({ device: 'laptop', key: 'claude:plan-1' }, false), code('forbidden'));
   assert.equal(asked(), before, 'this PC does not even ask');
   assert.deepEqual(await ask(), { plans: [] }, 'a PC that asks all the same hears of none');
   await assert.rejects(use(), code('forbidden'));
@@ -242,6 +244,62 @@ test('a PC that is off is named and its plan cannot be used; the same login on a
   mini.studioPlan('plan-1', 'r1');
   const [offer, ...rest] = await desk.others();
   assert.deepEqual([offer.device, offer.off, rest.length], ['mini', undefined, 0]);
+});
+
+test('Remove takes the plan from her other PC too, and ends its sign-in there; the colleague can say no such thing', async (t) => {
+  const { laptop, desk, colleague } = world(t, { max: true });
+  laptop.studioPlan('plan-1', 'r1');
+  laptop.studioPlan('plan-2', 'r2', 'own', 'lena.second@example.com');
+  await desk.others();
+  await desk.service.useFound(KEY);
+  await until(() => desk.login('plan-1') !== undefined && readNote(path.dirname(desk.file('plan-1'))).signer === 'own'); // the mark comes last, after the file
+  const [laptopFile, deskFile] = [laptop.file('plan-1'), desk.file('plan-1')];
+
+  await desk.service.remove('plan-1', { everywhere: true });
+  assert.equal(existsSync(deskFile), false, 'signed out here at once');
+  await until(() => !existsSync(laptopFile));
+  assert.deepEqual([laptop, desk].map((pc) => pc.accounts.repo.list().length), [0, 0]);
+  assert.deepEqual(laptop.service.removedPlans(), desk.service.removedPlans(), 'both know it, so Studio drops it at its next start');
+  assert.equal(laptop.service.removedPlans().length, 1);
+  assert.ok(!JSON.stringify(laptop.service.removedPlans()).includes('example.com'), 'no address travels');
+  assert.deepEqual((await desk.others()).map((found) => found.key), ['device:laptop:claude:plan-2'], 'her other plan stays');
+
+  const say = (from: string) => laptop.handlers.get('plans.removed')!({ logins: [{ key: 'claude:lena.second@example.com', at: T1 }] }, from);
+  assert.deepEqual(colleague!.service.removedPlans(), [], 'nobody else hears of it');
+  await assert.rejects(say('max-pc'), code('forbidden'));
+  laptop.service.planPc('desk', false);
+  await assert.rejects(say('desk'), code('forbidden'));
+  assert.equal(laptop.service.removedPlans().length, 1);
+});
+
+test('a PC that was off when a plan was removed hears of it once it is on, and only once', async (t) => {
+  const { net, laptop, desk } = world(t);
+  laptop.studioPlan('plan-1', 'r1');
+  await desk.others();
+  await desk.service.useFound(KEY);
+  await until(() => desk.login('plan-1') !== undefined && readNote(path.dirname(desk.file('plan-1'))).signer === 'own'); // the mark comes last, after the file
+  const laptopFile = laptop.file('plan-1');
+  net.part(laptop, desk);
+  await desk.service.remove('plan-1', { everywhere: true });
+  await settle();
+  assert.ok(existsSync(laptopFile), 'it cannot know yet');
+
+  net.apart.clear();
+  relink(net);
+  const on = { id: 'laptop', kind: 'pc', self: false, status: 'online' } as const;
+  desk.offers.came(on);
+  await until(() => !existsSync(laptopFile));
+  assert.equal(laptop.accounts.repo.get('plan-1'), undefined);
+  await settle();
+  const told = () => net.calls.filter(({ method }) => method === 'plans.removed').length;
+  const before = told();
+  desk.offers.came(on);
+  desk.offers.came({ ...on, status: 'offline' });
+  desk.offers.came(on);
+  await desk.others();
+  await laptop.others();
+  await settle();
+  assert.equal(told(), before, 'what a PC knows it is not told again');
 });
 
 test('a plan declined before stays visible as not used here, and Use still brings it', async (t) => {
