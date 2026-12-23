@@ -81,8 +81,8 @@ export class CalendarServiceImpl implements CalendarService {
     return this.insert({ ...this.fresh(ownerId, 'event', setByOf(by), by, startAt, endAt), title, ...(notes ? { notes } : {}), ...(allDay ? { allDay } : {}) });
   }
 
-  add(input: CalendarAddInput, by: string): Promise<{ event: CalendarEvent; task?: TaskView }> {
-    try { return addFromSlot(this, input, by); } catch (error) { return Promise.reject(error); }
+  add(input: CalendarAddInput, by: string, readOn?: string): Promise<{ event: CalendarEvent; task?: TaskView }> {
+    try { return addFromSlot(this, input, by, readOn); } catch (error) { return Promise.reject(error); }
   }
 
   move(id: string, startAt: number, endAt: number, rev: number, by: string, patch: MovePatch = {}): CalendarEvent {

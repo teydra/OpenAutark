@@ -40,8 +40,8 @@ export function mayHear(ctx: Pick<HandlerContext, 'scope' | 'services'>, topic: 
 }
 
 /**
- * Migration 150: the device a person reads or writes on in this call (a devices row id) – this PC for its own window, the phone's
- * or browser's own for theirs; none for an agent's call, a shell's launch token or a link between my PCs (never a guess).
+ * Migration 150: the device a person reads or writes on in this call (a devices row id: their read cursor, and meta.device of the
+ * line they send, 2.1.173) – this PC for its own window, the phone's or browser's own for theirs, always the connection's; none for an agent's call, a shell's launch token or a link between my PCs (never a guess).
  */
 export function readerDevice(ctx: Pick<HandlerContext, 'scope' | 'services'>): string | undefined {
   const scope = ctx.scope;
