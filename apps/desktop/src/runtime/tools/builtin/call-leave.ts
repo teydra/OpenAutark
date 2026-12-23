@@ -2,13 +2,15 @@
 // it hangs up or stays in the background. Each agent decides that itself."): I am in a call and step back – to the
 // background ('listening': no turns from the call, no cost, I read it at my next turn and the switchboard may bring me
 // back) or out of it ('out'). The voice may say my note in one sentence. The lead may leave too; the voice then speaks for
-// whoever is still in.
+// whoever is still in. When the last agent goes out, the voice goes with it: a call between one person and it is over then, a
+// meeting goes on without it (calls/voice/voice-leaves.ts).
 // Registered in tools/builtin/index.ts; found through tools.find.
 // Owns: the arguments. Never: the roles' state (the hub).
 
 import type { CallLeaveResult } from '../../../shared/model/call-live.ts';
 import { mayJoin } from '../../calls/live/calls-chat.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
+import { voiceCallsOf } from '../../calls/voice/wiring.ts';
 import type { ToolDef } from '../types.ts';
 import { failure, json } from '../types.ts';
 import { defineTool, internal } from './util.ts';
@@ -19,7 +21,7 @@ const NOTE_MAX = 200;
 const leave = defineTool<{ call?: string; to: 'listening' | 'out'; note?: string }>({
   name: 'call.leave',
   oldFields: { callId: 'call' },
-  description: 'Steps back from the call I am in: to the background, or out of it. In the background I listen at no cost, read the call at my next turn and can be brought back.',
+  description: 'Steps back from the call I am in: to the background, or out of it. In the background I listen at no cost, read the call at my next turn and can be brought back. Out is how I hang up: with no agent left, a call with one person ends, and a meeting goes on without us.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -46,6 +48,7 @@ const leave = defineTool<{ call?: string; to: 'listening' | 'out'; note?: string
       return failure('I only knock at this call and am not in its chat: I can leave it (to: out).');
     }
     const state = hub.setRole(call.callId, ctx.agent.id, to, `agent:${ctx.agent.id}`, note || undefined);
+    if (to === 'out' && state.agents.every((agent) => agent.role === 'out')) voiceCallsOf(ctx.services)?.agentsLeft(state, ctx.agent.id, Boolean(note));
     const result: CallLeaveResult = { role: state.agents.find((agent) => agent.agentId === ctx.agent.id)?.role ?? to };
     return json({ ok: true, ...result });
   },

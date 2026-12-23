@@ -18,8 +18,8 @@ import { CORE_TOOLS } from './lean.ts';
 /** The CLI writes a body while it sends it: it is whole some 20 ms later (measured 18.12.2026), so a look waits for it, a second at most. */
 const WRITE_WAIT_MS = 25, WRITE_WAITS = 40;
 
-/** What the model has of a request; the account's ids, limits and switches stay out. */
-interface Whole extends Record<string, unknown> { system: unknown; tools: unknown; messages: unknown[] }
+/** A request with everything in it, but the account's ids and the mark of the answer it goes on from. */
+interface Whole extends Record<string, unknown> { messages: unknown[] }
 
 export class RequestBodies {
   readonly dir: string;
@@ -78,8 +78,8 @@ export class RequestBodies {
   /** A request as the model has it; none when it is not the agent's, or goes on from an answer that isn't one to the agent's last request. */
   private async whole(sent: Record<string, unknown>): Promise<Whole | undefined> {
     const messages = Array.isArray(sent.messages) ? sent.messages as unknown[] : [];
-    const id = sent.previous_message_id;
-    if (typeof id !== 'string' || sent.tools !== undefined) return this.isAgents(sent) ? { system: sent.system, tools: sent.tools, messages } : undefined;
+    const { metadata: _ids, previous_message_id: id, ...given } = sent;
+    if (typeof id !== 'string' || sent.tools !== undefined) return this.isAgents(sent) ? { ...given, messages } : undefined;
     if (this.answered?.id !== id) {
       const answer = await this.answer(id).catch(() => undefined);
       if (!answer || !this.last) return undefined;
@@ -90,7 +90,8 @@ export class RequestBodies {
     // A note the CLI marks so is taken out again once the next user message is there.
     const past = messages.some((message) => isRecord(message) && message.role === 'user')
       ? body.messages.filter((message) => !isRecord(message) || message.clear_at !== 'next_user_message') : body.messages;
-    return { ...body, messages: [...past, ...messages] };
+    const { system: _line, ...settings } = given; // its system is only the CLI's own first line, the prompt is the one before
+    return { ...body, ...settings, messages: [...past, ...messages] };
   }
 
   /** The answer `id` to the agent's last request: the CLI's index names the files of both. */

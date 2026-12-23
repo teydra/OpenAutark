@@ -6,11 +6,14 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { recoverTurns } from '../../../src/runtime/agents/turn-wakes.ts';
-import { bindWorkStop, WorkStop } from '../../../src/runtime/agents/work-stop.ts';
+import { bindWorkStop, endWork, WorkStop } from '../../../src/runtime/agents/work-stop.ts';
 import { CloudError } from '../../../src/runtime/cloud/channel.ts';
 import { HELD_MS } from '../../../src/runtime/cloud/jobs.ts';
 import { cloudTools } from '../../../src/runtime/cloud/tools.ts';
+import { REMOVED_REASON, setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
+import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { record } from '../devices/sync-net.ts';
 import { CHAT, part, splitAndEnd } from '../splits/fixture.ts';
 import { app, jobWakes, rowsOf, statusOf, textOf, tick, times, type App } from './part-world.ts';
 
@@ -40,6 +43,43 @@ test('"Stop all" ends the job that runs and the one behind it; each tells its ag
   a.restart('jobs first');
   await a.end();
   assert.deepEqual(notes(a), both);
+});
+
+test('5.1.19: this device left its company: its cloud jobs end too, for that reason, and then the work of its turns', async (t) => {
+  const { a } = stage(t);
+  const order: string[] = [];
+  const runs = await a.start();
+  const waits = await a.start(undefined, { name: 'Build', behind: true });
+  Object.assign(a.w.lanes, { haltAll: () => ({ runIds: [], endWork: () => order.push(a.jobs().get(waits.id)!.state) }) });
+  endWork(a.w.services, REMOVED_REASON);
+  assert.deepEqual(order, ['stopped'], 'after the jobs');
+  await a.until('stopped', runs.id);
+  assert.deepEqual([a.machine.ran.has(waits.id), modes(a).includes('cancel')], [false, true]);
+  assert.equal(notes(a).length, 2);
+  for (const note of notes(a)) assert.match(note, /: this device was removed from the company\.$/);
+});
+
+test('5.1.19: a job that is still being prepared when this device leaves its company is not given, and nothing says the person stopped it', async (t) => {
+  const { a } = stage(t);
+  const given = cloudTools[0].run({ script: 'echo test' }, a.ctx());
+  endWork(a.w.services, REMOVED_REASON);
+  assert.equal(textOf(await given as never), 'All agent work here ended while its files were read. Nothing was sent.');
+  await tick();
+  const [job] = a.jobs().list();
+  assert.deepEqual([job.state, modes(a), notes(a)], ['stopped', [], [`My cloud job "Job" (${job.id}) was stopped: this device was removed from the company.`]]);
+});
+
+test('5.1.19: Autark ends after it kept that this device left and before it reached the jobs: the next start ends them, and none begins', async (t) => {
+  const { a } = stage(t);
+  const runs = await a.start();
+  const waits = await a.start(undefined, { name: 'Build', behind: true });
+  const self = record('dev_self00000001', { self: true, publicKey: 'own-key' });
+  new DevicesRepo(a.w.db).upsert(self);
+  a.restart('jobs first', () => setRemovedHere(a.w.db, { key: 'own-key', at: 1, by: 'other-key' }, 1));
+  await a.end();
+  assert.deepEqual([a.jobs().get(runs.id)!.state, a.jobs().get(waits.id)!.state], ['stopped', 'stopped']);
+  assert.deepEqual([a.machine.ran.has(waits.id), modes(a).includes('cancel'), notes(a).length], [false, true, 2]);
+  for (const note of notes(a)) assert.match(note, /: this device was removed from the company\.$/);
 });
 
 test('a job that was stopped before says nothing more, and a part is stopped with its job', async (t) => {

@@ -9,7 +9,7 @@
 //   pairedAt); any other refusal ends the retries.
 // `after` returns what happens next in words, for the mesh's log line – a link that stays down says why.
 // Owns: the slots, the race history and the rule above. Never: dials itself (the mesh's `run` does), polls, or keeps a
-// timer after `cancel`/`clear` (after `clear` – the mesh closed – nothing is armed again).
+// timer after `cancel`/`cancelAll`/`clear` (after `clear` – the mesh closed – nothing is armed again).
 
 import type { Timers } from '../flow/timers.ts';
 import { againIn, jittered, PACE } from '../../shared/flow/again.ts';
@@ -75,9 +75,9 @@ export class MeshRetries {
     this.slots.delete(deviceId);
   }
 
+  /** Every link was ended (this device left its company): every timer goes; a later link or dial arms them again. */
+  cancelAll(): void { for (const id of [...this.slots.keys()]) this.cancel(id); }
+
   /** The mesh closed: every timer goes and none is armed again. */
-  clear(): void {
-    this.stopped = true;
-    for (const id of [...this.slots.keys()]) this.cancel(id);
-  }
+  clear(): void { this.stopped = true; this.cancelAll(); }
 }

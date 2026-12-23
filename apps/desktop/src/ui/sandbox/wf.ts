@@ -142,7 +142,8 @@ function drawChart(target: Element, spec: ChartSpec): void {
       svg.append(label);
     });
   }
-  target.replaceChildren(svg);
+  target.textContent = ''; // replaceChildren needs Chrome 86, the oldest phone here has 85
+  target.append(svg);
   reportSize();
 }
 
@@ -220,7 +221,8 @@ const wf = {
     const root = doc.documentElement;
     if (root.nodeName.toLowerCase() !== 'svg') return;
     root.querySelectorAll('script, foreignObject').forEach((node) => node.remove());
-    target.replaceChildren(document.importNode(root, true));
+    target.textContent = '';
+    target.append(document.importNode(root, true));
     reportSize();
   },
   expand(): Promise<unknown> {
