@@ -111,6 +111,21 @@ public final class DirectPipe implements Pipe, WebSocketClient.Listener {
         } catch (IllegalArgumentException error) { return null; }
     }
 
+    /**
+     * The own networks to order `addresses` by; none when they would change nothing: a single address, or a PC on this phone
+     * itself, whose loopback address stays first (OnThisPhone). Reading them asks the system for every interface, which held
+     * each dial back by 0.7 to 3.8 s on a busy machine with 42 of them (23.12.2026).
+     */
+    static List<int[]> ownNets(List<String> addresses) {
+        if (addresses.size() < 2 || onLoopback(addresses.get(0))) return new ArrayList<>();
+        return ownNets();
+    }
+
+    private static boolean onLoopback(String address) {
+        Integer ip = ipv4(address);
+        return ip != null && ip >>> 24 == 127;
+    }
+
     /** This phone's own IPv4 networks now ({address, prefix length}); none when they can't be read. */
     static List<int[]> ownNets() {
         List<int[]> out = new ArrayList<>();

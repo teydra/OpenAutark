@@ -123,6 +123,25 @@ test('the chat\'s voice conversation (no live or realtime voice): the ring is as
   assert.deepEqual(done, ['output', 'discard', 'calls.start there', 'app: move to dev_server', 'pause', 'calls.start there', 'voice call_far']);
 });
 
+test('realtime voice fails after the tries are used up: the voice conversation takes the call without a second round of asks', async () => {
+  const done: string[] = [];
+  await app(done, { callPc: true, move: 'gave up' });
+  const rang = () => Array.from({ length: RING_TRIES }, () => refused('dev_server'));
+  await answerRing('ch_a', 'call_far', deps(done, [...rang(), new Error('no realtime model'), ...rang()], 'realtime'));
+  assert.equal(done.filter((line) => line.endsWith(' there')).length, RING_TRIES);
+  assert.equal(done.filter((line) => line.startsWith('app: move')).length, RING_TRIES - 1);
+  assert.deepEqual(done.slice(-3), ['calls.realtimeOpen', 'discard', 'voice call_far']);
+});
+
+test('realtime voice fails before the tries are used up: the voice conversation asks only as often as is left', async () => {
+  const done: string[] = [];
+  await app(done, { callPc: true, move: 'gave up' });
+  const starts = [refused('dev_server'), refused('dev_server'), new Error('no realtime model'), refused('dev_server'), refused('dev_server'), refused('dev_server')];
+  await answerRing('ch_a', 'call_far', deps(done, starts, 'realtime'));
+  assert.equal(done.filter((line) => line.endsWith(' there')).length, RING_TRIES, 'the start that failed for its own reason counts too');
+  assert.equal(done.at(-1), 'voice call_far');
+});
+
 test('atRingingPc: true when the app says the page rides that PC, false when it gave up or says nothing', async () => {
   const done: string[] = [];
   await app(done, { callPc: true, move: 'on' });

@@ -26,7 +26,7 @@ import type { Agent } from '../../shared/model/org.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { originChat } from '../../shared/model/origin.ts';
-import type { OrgService } from '../contracts.ts';
+import type { OrgService, RuntimeServices } from '../contracts.ts';
 import { READS_WHOLE_PAST_SQL, readsWholePast, readsWholePastJson } from './history-seam.ts';
 import type { Db } from '../db/database.ts';
 
@@ -188,6 +188,11 @@ export function mayReadFile(db: Db, personId: string, fileId: string, options: {
     [id],
   )) return true;
   return avatarFile(db, id) || (options.ownUploads !== false && uploadedBy(db, personId, id));
+}
+
+/** mayReadFile, or the company's logo: everyone in the company sees it (perspective.ts personSettings names it). */
+export function mayFetchFile(s: Pick<RuntimeServices, 'db' | 'settings'>, personId: string, fileId: string): boolean {
+  return mayReadFile(s.db, personId, fileId) || fileId.toLowerCase() === s.settings.get().profile.logoFileId?.toLowerCase();
 }
 
 /** The person uploaded this file (into `conversationId`, when given – people/uploads.ts). */

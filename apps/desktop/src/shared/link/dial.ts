@@ -5,13 +5,15 @@
 // code starts no timer). Fest 02.12.2026 (main a9996d85): the dialing side may send its hello again, identical, until the
 // welcome comes (`again`: the caller's pace – Chromium can drop what the side that did not create a WebRTC data channel
 // sends right at open); the answering side passes over a text identical to the hello while it waits for the auth.
+// 23.12.2026: a refused device may be told why in the welcome's place (`refusal`, refusal.ts); dial() then fails with RefusedError.
 // Owns: the order of the handshake messages on a wire, the refusals and their close codes. Never: who is trusted (the
 // caller's `expect`/`trust`) or what runs on the channel.
 
 import { fromUtf8, same } from '../bytes.ts';
 import { FRESH, type Fresh } from './crypto.ts';
 import { REFUSED_CLOSE, SELF_CLOSE, SecureChannel, type Wire } from './channel.ts';
-import { clientFinish, clientHello, serverWelcome, type AuthMessage, type HelloMessage, type Signer, type WelcomeMessage } from './handshake.ts';
+import { clientFinish, clientHello, serverWelcome, type AuthMessage, type HelloMessage, type PeerVersion, type Signer, type WelcomeMessage } from './handshake.ts';
+import { RefusedError, refusalOf, refusalText } from './refusal.ts';
 
 /** The part of an AbortSignal used here (shared code has no DOM typings; an AbortSignal fits). */
 export interface Deadline {
@@ -36,6 +38,8 @@ export interface AnswerOptions {
    * list rows the hello carried, for a device not in the list yet (runtime/company/trust.ts); the answer may wait for that check.
    */
   trust(peerPub: Uint8Array, claimedId: string, rows: unknown[]): string | undefined | Promise<string | undefined>;
+  /** What a refused device is told before the close (refusal.ts); its key is only claimed at that point. Absent or undefined: nothing. */
+  refusal?(peerPub: Uint8Array, peer: PeerVersion): object | undefined;
   signal?: Deadline;
   fresh?: Fresh;
 }
@@ -95,6 +99,8 @@ export async function dial(wire: Wire, self: Signer, options: DialOptions): Prom
   let done: Awaited<ReturnType<typeof clientFinish>>;
   try {
     const welcome = await reply.finally(() => stop?.());
+    const refused = refusalOf(welcome);
+    if (refused) throw new RefusedError(refused);
     done = await clientFinish(self, hello.state, welcome as WelcomeMessage);
   } catch (error) {
     wire.close(); // no answer, a bad welcome or signature: not a refusal of the other side
@@ -128,6 +134,11 @@ export async function answer(wire: Wire, self: Signer, options: AnswerOptions): 
   wire.onMessage((data, isText) => { if (!isText && !ready) early.push(data); });
   const deviceId = await options.trust(server.peerPub, server.peerId, server.rows);
   if (!deviceId) {
+    const said = options.refusal?.(server.peerPub, server.peer);
+    const text = said && refusalText(said);
+    // The other side closes once it has read it (or the time is up): a close right behind the text would overtake it where
+    // the text is sealed first (tunnel.ts), and a device without a direct path would never hear the reason.
+    if (text) try { wire.send(text); await auth.catch(() => undefined); } catch { /* the wire went */ }
     wire.close(REFUSED_CLOSE, 'unknown device');
     throw new Error('Unknown device');
   }

@@ -34,6 +34,7 @@ export interface WorkState {
   at: number; // when this was written
   open: boolean; // agent work on this device runs, is queued for now, or was cut off and goes on at the next start
   next: number | null; // the next task time or wake (epoch ms); null when nothing is due
+  removed?: true; // this PC was taken out of the company: "Keep agents running" doesn't start it either (main/launcher-companies.ts)
 }
 /** When the earliest schedule or wake is due (epoch ms); null when nothing is. */
 export interface NextDue {

@@ -14,7 +14,7 @@ import path from 'node:path';
 import { stripJsonc } from '../shared/jsonc.ts';
 import { sharedValueFile } from '../shared/model/settings-files.ts';
 import { companyArgs, remainingCompanies, spawnApp } from './companies.ts';
-import { BACKGROUND_FLAG, LAUNCHER_FLAG, launchMode, readNeed, readRunState, sessionSince, type LaunchMode, type SessionStart } from './launcher.ts';
+import { BACKGROUND_FLAG, LAUNCHER_FLAG, launchMode, readNeed, readRunState, readWorkState, sessionSince, type LaunchMode, type SessionStart } from './launcher.ts';
 import { alive } from './wake-cleanup.ts';
 
 export const LAUNCHER_PEER_FLAG = '--launcher-peer';
@@ -42,9 +42,13 @@ function read(file: string): Record<string, unknown> | undefined {
   catch { return undefined; }
 }
 
-/** What may start this company without the person, as its settings files say it now. */
+/**
+ * What may start this company without the person, as its files say it now. "Keep agents running" is one switch for all companies
+ * of the PC, so it doesn't count for one this PC was taken out of (12.1.6): that one opens only by hand, until it is let in again.
+ */
 export function companyLaunchMode(companiesDir: string, dataDir: string): LaunchMode {
-  return launchMode(optedInToLogin(companiesDir, dataDir), wakesWhileClosed(dataDir));
+  const login = optedInToLogin(companiesDir, dataDir) && readWorkState(dataDir)?.removed !== true;
+  return launchMode(login, wakesWhileClosed(dataDir));
 }
 
 /** How the task's own company may start, after looking after the others once. */

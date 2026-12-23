@@ -18,7 +18,7 @@ import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { callRecord } from '../../../src/shared/model/call.ts';
+import { CALL_ENDED, callRecord } from '../../../src/shared/model/call.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { RealtimeCalls } from '../../../src/runtime/calls/realtime/session.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
@@ -66,6 +66,7 @@ async function fakeRealtime() {
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, received, until,
     send: (event: Record<string, unknown>) => socket!.send(JSON.stringify(event)),
+    leave: () => socket!.close(1000),
     closed: () => new Promise<void>((resolve) => { if (!socket || socket.readyState === socket.CLOSED) resolve(); else socket.once('close', () => resolve()); }),
     close: () => new Promise<void>((resolve) => { for (const client of server.clients) client.terminate(); server.close(() => resolve()); }),
   };
@@ -198,6 +199,26 @@ test('a realtime session: audio both ways, quiet transcripts, hand-over, the age
   assert.ok(callRow().endedAt !== undefined, 'the person\'s close ends the call');
 });
 
+test('the provider closes the voice in a running call: the device hears that the voice ended – and that the call ended only when it did', async (t) => {
+  const fake = await fakeRealtime();
+  t.after(() => fake.close());
+  const h = setup();
+  withAccount(h.services, fake.url);
+  const realtime = realtimeOf(h);
+  const row = () => h.chats.messages(h.solo.id, { limit: 50 }).map((m) => callRecord(m)).findLast(Boolean)!;
+  const until = async (sessionId: string) => { for (let next = 0; ;) { const pull = await realtime.pull(sessionId, PC.key, next); if (pull.closed) return pull.closed; next = pull.next; } };
+  const first = await realtime.open(h.solo.id, PC);
+  const left = until(first.sessionId);
+  fake.leave();
+  assert.equal(await left, 'The live voice ended.');
+  assert.equal(row().endedAt, undefined, 'the call goes on');
+  h.log.end(row().id);
+  const second = await realtime.open(h.solo.id, PC);
+  const over = until(second.sessionId);
+  h.log.end(row().id);
+  assert.equal(await over, CALL_ENDED);
+});
+
 test('a call\'s recording stands in the history as data, not as what the person said', () => {
   const h = setup();
   h.chats.send({ conversationId: h.solo.id, authorId: HUMAN_ID, body: 'Check the cut.' });
@@ -253,6 +274,55 @@ test('the device leaving ends the session; long polls and the session leave no l
   assert.equal(listeners(), 0);
   const call = h.chats.messages(h.solo.id, { limit: 10 }).map((m) => callRecord(m)).find(Boolean);
   assert.ok(call?.endedAt !== undefined, 'the device leaving ends its call');
+});
+
+test('a start that fails names the call it opened, so its page can end it; one that made room for a newer start names none', async (t) => {
+  const fake = await fakeRealtime();
+  t.after(() => fake.close());
+  const h = setup();
+  const keys: Array<{ give: (key: string) => void; fail: (error: Error) => void }> = [];
+  withAccount(h.services, fake.url, true, () => new Promise<string>((give, fail) => { keys.push({ give, fail }); }));
+  const realtime = realtimeOf(h);
+  const opened = (error: unknown) => (error as { details?: { opened?: string } }).details?.opened;
+  const first = realtime.open(h.solo.id, PC, new AbortController().signal).then(() => assert.fail('it opened'), (error: unknown) => error);
+  await tick();
+  const second = realtime.open(h.solo.id, PC, new AbortController().signal).then(() => assert.fail('it opened'), (error: unknown) => error);
+  await tick();
+  keys[0]!.give('sk-test-key');
+  assert.equal(opened(await first), undefined, 'the newer start has the call');
+  keys[1]!.fail(new Error('provider down'));
+  const error = await second;
+  assert.match((error as Error).message, /provider down/);
+  assert.deepEqual(h.log.running().map((call) => call.callId), [opened(error)]);
+});
+
+test('Call, Hang up, Call again: the second start has the call, the hung-up one\'s late answer and late close end nothing', async (t) => {
+  const fake = await fakeRealtime();
+  t.after(() => fake.close());
+  const h = setup();
+  const keys: Array<(key: string) => void> = [];
+  withAccount(h.services, fake.url, true, () => new Promise<string>((resolve) => { keys.push(resolve); }));
+  const realtime = realtimeOf(h);
+  const first = assert.rejects(realtime.open(h.solo.id, PC, new AbortController().signal), /another device|taken|moved|opened/i);
+  await tick();
+  const second = realtime.open(h.solo.id, PC, new AbortController().signal); // the first still connects
+  await tick();
+  for (const give of keys) give('sk-test-key');
+  await first;
+  const opened = await second;
+  assert.equal(h.log.running().length, 1);
+
+  withAccount(h.services, fake.url);
+  const third = await realtime.open(h.solo.id, PC, new AbortController().signal); // the second opened, but its page had hung up
+  assert.notEqual(third.sessionId, opened.sessionId);
+  realtime.close(opened.sessionId, PC.key); // that page's close comes late
+  assert.equal(h.log.running().length, 1, 'the call goes on');
+  const waiting = realtime.pull(third.sessionId, PC.key, 0);
+  fake.send({ type: 'response.output_audio.delta', item_id: 'it', delta: Buffer.from([1, 0]).toString('base64') });
+  assert.equal((await waiting).closed, undefined);
+  await assert.rejects(realtime.open(h.solo.id, PC, new AbortController().signal), /already runs in this chat/, 'a session its page took up stays');
+  realtime.close(third.sessionId, PC.key);
+  assert.equal(h.log.running().length, 0);
 });
 
 test('a session the device leaves while it connects never opens the provider; one nobody pulls from ends', async (t) => {

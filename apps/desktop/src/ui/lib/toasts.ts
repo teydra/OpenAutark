@@ -2,7 +2,9 @@
 // except one pushed with ttl 0 – a to-do or a blocker that has something to open – which stays until Open or Dismiss,
 // or until the person reaches where Open leads or the to-do is finished another way (lib/store-events.ts). Feedback
 // 16.11.2026 (F10): an important message (an agent's line, a mention, a link) leaves after NOTICE_ONLY_MS – it stays
-// unread in its chat and the OS/phone push still goes. F25: a start notice saying an update did not install stays too.
+// unread in its chat and the OS/phone push still goes. F25: a start notice saying an update did not install stays too –
+// until its PC says something else (23.12.2026: it stood red on the phone for half an hour after the good install): each PC
+// has one start line, a newer one replaces it, and the failed one goes once that PC runs another version (settleStartNotice).
 // They show as lines of the status line (shell/StatusLine.tsx). B-082: a toast may carry one `action` (its button, e.g.
 // a kept recording's "Transcribe again"); such a toast is the last one a newer toast pushes out. A notice with its own
 // `tag` replaces the toast shown under it and goes after its `closeAfterMs` – the due notice, which the runtime builds
@@ -26,8 +28,10 @@ export interface Toast {
   action?: { label: string; run: () => void };
   /** The notice's in-app place ('#/tasks'): Open goes there when the toast has no chat or to-do. */
   route?: string;
-  /** The notice's own tag: a newer toast with it replaces this one (the due notice). */
+  /** The notice's own tag: a newer toast with it replaces this one (the due notice, a PC's start notice). */
   tag?: string;
+  /** A failed start notice: the version its PC ran then. It is true only as long as that PC runs it. */
+  still?: string;
 }
 
 export const toasts = signal<Toast[]>([]);
@@ -78,10 +82,22 @@ export function toastNotification(note: EventMap['notify']): void {
     : LASTING.has(note.kind) ? (opens ? 0 : NOTICE_ONLY_MS) : note.kind === 'important' ? NOTICE_ONLY_MS : undefined);
 }
 
-/** RC1: the start notice ("Updated to X · …") as a toast; F25: one saying an update did not install stays until Dismiss. */
-export function toastStartNotice(notice: { text: string; failed?: true }): void {
-  if (notice.failed) pushToast({ title: notice.text, tone: 'error' }, 0);
-  else pushToast({ title: notice.text });
+/** The PC (with its company) a start notice is from, as system.info names it, and the version it runs. */
+export interface StartedPc { deviceId: string; version: string }
+const startTag = (pc: StartedPc): string => `start:${pc.deviceId}`;
+
+/** RC1: the start notice ("Updated to X · …") as a toast, in place of the same PC's older one; F25: one saying an update did not install stays until Dismiss or settleStartNotice. */
+export function toastStartNotice(notice: { text: string; failed?: true }, pc: StartedPc): void {
+  const tag = startTag(pc);
+  dismissToastsWhere((shown) => shown.tag === tag);
+  if (notice.failed) pushToast({ title: notice.text, tone: 'error', tag, still: pc.version }, 0);
+  else pushToast({ title: notice.text, tag });
+}
+
+/** "did not install · still on X" goes once its PC runs another version, also when that start has no notice to show. */
+export function settleStartNotice(pc: StartedPc): void {
+  const tag = startTag(pc);
+  dismissToastsWhere((shown) => shown.tag === tag && shown.still !== undefined && shown.still !== pc.version);
 }
 
 /**
