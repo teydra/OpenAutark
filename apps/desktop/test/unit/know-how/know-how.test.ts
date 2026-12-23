@@ -137,6 +137,7 @@ test('the order: open source before a page that speaks mostly of itself; for who
   assert.deepEqual(at(craftList([advert, found('https://blog.example.net/a'), found('https://shut.example.org/b', { shut: true, page: undefined }), repo, found('https://hbr.org/c', { known: true })])),
     ['hbr.org/c', 'github.com/a/postpilot', 'blog.example.net/a', 'www.postpilot.example.com/blog']);
   assert.equal(whoSpeaks(advert), 'says its own name 20 times');
+  assert.equal(whoSpeaks({ ...advert, asked: 'what to post, example by example' }), '', 'a name that is a word of the question is the subject, no advert');
   assert.equal(whoSpeaks(found('https://blog.example.net/a')), '', 'nothing is said where nothing can be seen');
   const closed = { shut: true, page: undefined };
   assert.deepEqual(at(toldList([

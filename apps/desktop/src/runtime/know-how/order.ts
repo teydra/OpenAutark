@@ -7,8 +7,8 @@ import type { SearchResult } from '../tools/builtin/web-search.ts';
 import { starsText } from '../library/entry.ts';
 import type { FoundPage } from './read.ts';
 
-/** A page as far as it is known when the list is made: `known` a listed place (places.ts), `shut` one that lets no program in, `stars` a repository. */
-export interface Found extends SearchResult { page?: FoundPage; known?: boolean; shut?: boolean; stars?: number }
+/** A page as far as it is known when the list is made: `asked` the question it answers, `known` a listed place (places.ts), `shut` one that lets no program in, `stars` a repository. */
+export interface Found extends SearchResult { asked?: string; page?: FoundPage; known?: boolean; shut?: boolean; stars?: number }
 
 /** Where people talk to each other: the address says so, in most languages with the same few words. */
 const FORUM = /(?:^|[./-])(?:forum|foren|forums|community|communities|boards?|discuss|discussions?|talk|threads?|topics?|showthread|viewtopic|questions?|frage|gutefrage|reddit|stackexchange|stackoverflow|superuser|serverfault|mumsnet|metafilter|ycombinator|lemmy|indiehackers)(?:[./-]|$)/i;
@@ -18,12 +18,13 @@ const isForum = (url: string): boolean => FORUM.test(url.replace(/^https?:\/\//,
 const OWN_NAME = 1.2;
 const OWN_NAME_LEAST = 4;
 
-/** How often a page says the name of its own site, when that is much: whoever writes "supergrow" twenty times on supergrow.ai has it to sell. */
-function ownName({ url, page, known, stars }: Found): number {
+/** How often a page says the name of its own site, when that is much: whoever writes "supergrow" twenty times on supergrow.ai has it to sell. A word of the question counts for nothing: remote.com on remote work. */
+function ownName({ url, asked = '', page, known, stars }: Found): number {
   const parts = new URL(url).hostname.split('.');
   const name = (parts.at(parts.length > 2 && parts.at(-2)!.length <= 3 ? -3 : -2) ?? '').replaceAll('-', '');
   if (!page || known || stars !== undefined || name.length < OWN_NAME_LEAST || isForum(url)) return 0;
-  const times = page.text.toLowerCase().replace(/[\s-]/g, '').split(name).length - 1;
+  const says = (text: string): number => text.toLowerCase().replace(/[\s-]/g, '').split(name).length - 1;
+  const times = says(asked) ? 0 : says(page.text);
   return times >= OWN_NAME_LEAST && times / (Math.max(1_500, page.text.length) / 1_000) > OWN_NAME ? times : 0;
 }
 

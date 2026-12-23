@@ -3,8 +3,8 @@
 // "forum" behind it. Each page is read once, so the agent chooses by what a page says of itself, and one read here opens at once.
 // Measured on 50 everyday tasks, blind. The craft (22.12.2026): the best text came from here in 45, from the catalogue of 20,000
 // skills in 5. For whom it went wrong (23.12.2026): among the first five hits somebody told his own case in 32 tasks, before in 8 or
-// 9 by the wording; in the 25 tasks nothing was tuned on 17, before 5 or 7. The order (order.ts) brought 10 of the 32, "forum" and
-// two wordings the rest. Left out: lists of words by which a teller speaks ("I lost", "habe ich") found 34 instead of 32, on the
+// 9 by the wording; in the 25 tasks nothing was tuned on 17, before 5 or 7. A second judge on another model: 29, before 7 or 10. The
+// order (order.ts) brought 10 of the 32, "forum" and two wordings the rest. Left out: lists of words by which a teller speaks ("I lost", "habe ich") found 34 instead of 32, on the
 // 25 tasks 18 instead of 17; the word "reddit" in the question, Hacker News, Marginalia and Bing found less.
 // Everything found is a stranger's text: hidden characters go, and it is named as what it is (shared/text/external.ts).
 // Owns: what is asked, the pages read lately, and the lines. Never: which hit comes first (order.ts), gets round a bot check (the
@@ -85,7 +85,7 @@ function hitLines(found: Found, told: boolean): string {
  * What a search found, each page read once: no left-out place, PER_SITE of one site. A page that did not answer in time stays
  * with the search page's words, so a slow line never empties the list; one that leads into this PC's own network is not mentioned.
  */
-async function look(ctx: ToolContext, out: Outside, results: readonly SearchResult[]): Promise<Found[]> {
+async function look(ctx: ToolContext, out: Outside, asked: string, results: readonly SearchResult[]): Promise<Found[]> {
   const places = placesOf(ctx.services, ctx.agent.id);
   // Branches of one organisation (wien.…, noe.arbeiterkammer.at) say the same: a listed place counts as one, any other by its host.
   const seen = new Map<string, number>();
@@ -98,7 +98,7 @@ async function look(ctx: ToolContext, out: Outside, results: readonly SearchResu
   });
   const ask = asker(ctx, out, LOOK_MS);
   const looks = await Promise.all(stay.map(async (result): Promise<Found | undefined> => {
-    const found = { ...result, known: placed(places.first, result.url) };
+    const found = { ...result, asked, known: placed(places.first, result.url) };
     // Secure mode asks before a site is opened: the hit stays with the search page's words, and opening it asks.
     if (!webSiteOpen(ctx.services.security, ctx.agent.id, new URL(result.url).hostname)) return found;
     const page = await pageAt(ctx, result.url, ask);
@@ -121,7 +121,7 @@ export async function askOutside(ctx: ToolContext, out: Outside, craft: string, 
   const ask = (question: string, where = ''): Promise<Asked> => {
     const answer = last.then(() => searchWeb(ctx, out.fetch as unknown as SearchFetch, question + where, 10, ctx.signal));
     last = Promise.race([answer.catch(() => undefined), wait(NEXT_MS, undefined, { ref: false })]);
-    return answer.then(async ({ results, note }) => ({ question, note, found: await look(ctx, out, results) })).catch((failed: Error) => ({ question, failed, found: [] }));
+    return answer.then(async ({ results, note }) => ({ question, note, found: await look(ctx, out, question, results) })).catch((failed: Error) => ({ question, failed, found: [] }));
   };
   const [repos, web, ...bad] = await Promise.all([
     findRepos(query, asker(ctx, out, LOOK_MS, true)).catch(() => []), // beside the web: what GitHub cannot give is missing, nothing more
