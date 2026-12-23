@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import type { CallRecord } from '../../../src/shared/model/call.ts';
+import type { CallJoin, CallRecord } from '../../../src/shared/model/call.ts';
 import type { CallVideo, LookFrame, LookTile } from '../../../src/shared/model/call-share.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { writeCallRow } from '../../../src/runtime/calls/call-log.ts';
@@ -55,7 +55,7 @@ async function setup(t: { after(fn: () => void): void }) {
   const owner = new TestClient(f.server, OWNER);
   const { callId } = await owner.call<{ callId: string }>('calls.start', { conversationId: chat.id });
   const row = f.db.get<{ id: string }>("SELECT id FROM messages WHERE conversation_id = ? AND meta LIKE '%' || ? || '%' ORDER BY seq LIMIT 1", [chat.id, callId])!;
-  const people = (...names: string[]) => writeCallRow(services, row.id, (record: CallRecord) => ({ ...record, joined: names.map((name) => ({ participant: 'device:pc', name: `${name}'s PC`, pc: `dev_${name.toLowerCase()}`, person: name })) }));
+  const people = (...legs: Array<string | CallJoin>) => writeCallRow(services, row.id, (record: CallRecord) => ({ ...record, joined: legs.map((leg) => typeof leg === 'string' ? { participant: 'device:pc', name: `${leg}'s PC`, pc: `dev_${leg.toLowerCase()}`, person: leg } : leg) }));
   people('Mia', 'Sam');
   const asked: Array<{ requestId: number; device: string; tiles?: LookTile[] }> = [];
   f.bus.on('calls.look', (data) => { asked.push(data as (typeof asked)[number]); });
@@ -89,6 +89,15 @@ test('the window says whose videos it receives: the agent reads who shows what, 
   assert.deepEqual(f.seen(), { Sam: [] }, 'the whole list each time');
   await f.videos({ from: 'dev_stranger/device:pc', kind: 'screen' });
   assert.deepEqual(f.seen(), {}, 'only who is in the call');
+});
+
+test('what an agent shows is no person\'s video: neither it nor another agent is offered it', async (t) => {
+  const f = await setup(t);
+  const leg = { participant: 'device:picture-ag_zoe', name: 'Zoe', pc: 'dev_mia' }; // an agent of Mia's PC
+  f.people('Mia', 'Sam', leg);
+  await f.videos(MIA, { from: `dev_mia/${leg.participant}`, kind: 'screen' });
+  assert.deepEqual(f.seen(), { Mia: [] });
+  assert.match(textOf(await f.run({ who: ['Zoe'] })), /Nothing is shared by "Zoe"/);
 });
 
 test('several named come in one picture, each tile with its owner\'s name; the choice is the whole list, [] ends it', async (t) => {

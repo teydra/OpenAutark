@@ -60,7 +60,7 @@ export function sharesNow(services: RuntimeServices, log: CallSource & Partial<L
     if (!log.live?.(conversationId, callId, device)) continue; // it is out of the call; back in, it still receives them
     const { peers } = callPeers(services, conversationId, callId, device, log as LiveLegs);
     for (const video of videos) {
-      const peer = peers.find((one) => one.id === video.from);
+      const peer = peers.find((one) => one.id === video.from && !one.agent); // what an agent shows is no person's video
       const guest = video.from.startsWith('guest:');
       if (!peer && !guest) continue;
       const key = shareKey(services, video.from);
