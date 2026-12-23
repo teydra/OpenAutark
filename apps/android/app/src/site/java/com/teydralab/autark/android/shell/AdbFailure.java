@@ -17,7 +17,7 @@ final class AdbFailure extends IOException {
         /** adbd does not know this key: never paired, removed under "Paired devices", or paired longer ago than Android keeps a key
          *  (seven days as shipped; connecting did not prolong it on Android 13, 14, 16 and 17, pairing again did). */
         NOT_PAIRED,
-        /** No answer in the time given. The connection is closed. */
+        /** No answer in the time given, or wireless debugging is on and its port did not show. The connection is closed. */
         TIMEOUT,
         /** The phone's keystore cannot make or read the key. AdbKey.forget and a new pairing help when it stays so. */
         KEY,

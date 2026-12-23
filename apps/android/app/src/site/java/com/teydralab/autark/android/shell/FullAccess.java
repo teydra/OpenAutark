@@ -106,20 +106,21 @@ public final class FullAccess {
 
     private static void state(Context context, String device, PageLink.Reply reply) {
         if (ShellReturn.need(context, COMES_MS)) { reply.result(Json.map("state", "on")); return; }
-        ShellReturn.Why why = ShellReturn.why();
-        if (why == ShellReturn.Why.PAIR) ask(context, device, FORGOTTEN);
-        else if (why == ShellReturn.Why.TAP || why == ShellReturn.Why.SETUP) ask(context, device, "An AI agent needs it. Tap to connect again.");
+        ShellWhy why = ShellReturn.why();
+        if (why == ShellWhy.PAIR) ask(context, device, FORGOTTEN);
+        else if (why == ShellWhy.TAP || why == ShellWhy.SETUP || why == ShellWhy.HAND) ask(context, device, "An AI agent needs it. Tap to connect again.");
         reply.result(Json.map("state", "waiting", "why", why(why)));
     }
 
     /** For the agent, who tells the person or goes on without. */
-    private static String why(ShellReturn.Why why) {
+    private static String why(ShellWhy why) {
         String ended = "Full access has ended on the phone, as at every restart. ";
         switch (why) {
             case WIFI: return ended + "Android starts it again only on Wi-Fi: by itself on one where the person allowed it, on another after Connect in Autark on the phone (Settings, Devices, Full access).";
-            case TAP: return ended + "Android 12 asks the person once after each restart: Autark's notification on the phone, then Connect, then Allow.";
+            case TAP: return ended + "Android 12 asks the person once after each restart: on Wi-Fi they tap Autark's notification on the phone, then Connect, then Allow.";
             case PAIR: return "Android no longer knows Autark's key. The person taps Autark's notification on the phone and pairs again.";
             case SETUP: return ended + "Debugging is off on the phone. The person taps Autark's notification there, then Connect.";
+            case HAND: return ended + "Android lets only the person switch wireless debugging on. On Wi-Fi they tap Autark's notification on the phone, then Open Wireless debugging, switch it on, go back to Autark and tap Connect.";
             default: return ended + "It is starting again; I ask once more in a minute.";
         }
     }

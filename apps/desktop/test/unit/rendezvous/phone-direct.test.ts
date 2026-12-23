@@ -286,32 +286,39 @@ test('meeting state names each phone\'s way and bytes; the drain after Remove pr
   }
 });
 
-test('{t:\'companies\'}: a linked phone asks for its account\'s other companies, one question at a time; a failure answers with none', async () => {
+test('{t:\'companies\'} and {t:\'add\'}: a linked phone asks what its person has elsewhere, one question at a time; an older app hears of none, and nothing stays unanswered', async () => {
   const pc = await identity('Desk');
   const handset = await identity('Pixel');
   const phone = record('dev_pixel0000001', 'phone', handset);
   const asked: unknown[] = [];
-  let answer!: (grants: unknown[]) => void;
+  const offer = { key: 'K'.repeat(43), name: 'Winery', on: 'Desk' };
+  let answer!: (offers: Array<typeof offer>) => void;
   let fail = false;
   const bridge = new PhoneBridge({
     identity: pc, log: silentLog, links: { add: () => true }, phone: () => phone,
-    companies: (id, have) => { asked.push([id, have]); return fail ? Promise.reject(new Error('busy')) : new Promise((resolve) => { answer = resolve; }); },
+    offers: (id, mark) => { asked.push([id, mark]); return fail ? Promise.reject(new Error('busy')) : new Promise((resolve) => { answer = resolve; }); },
+    add: () => Promise.reject(new Error('busy')),
   });
   const [mine, theirs] = socketPair();
   void bridge.accept(theirs, phone);
   const channel = await connectSecure(mine, handset, pc.fingerprint);
   const got: unknown[] = [];
-  channel.onMessage((value) => { if ((value as { t?: string }).t === 'companies') got.push(value); });
-  await channel.send({ t: 'companies', have: ['a'] });
-  await channel.send({ t: 'companies', have: ['b'] });
+  channel.onMessage((value) => { if (['companies', 'added'].includes((value as { t?: string }).t ?? '')) got.push(value); });
+  await channel.send({ t: 'companies', offers: { mark: 'a' } });
+  await channel.send({ t: 'companies', offers: { mark: 'b' } });
   await settle();
-  assert.deepEqual(asked, [['dev_pixel0000001', ['a']]]);
-  answer([{ v: 1 }]);
+  assert.deepEqual(asked, [['dev_pixel0000001', 'a']]);
+  answer([offer]);
   await settle();
   fail = true;
-  await channel.send({ t: 'companies', have: [] });
+  await channel.send({ t: 'companies', offers: {} });
   await settle();
-  assert.deepEqual(got, [{ t: 'companies', companies: [{ v: 1 }] }, { t: 'companies', companies: [] }]);
+  await channel.send({ t: 'companies', have: [] });
+  await channel.send({ t: 'add', company: offer.key });
+  await settle();
+  assert.equal(asked.length, 2, 'an app that only says what it has would add all it hears of: it is told of none');
+  assert.deepEqual(got.slice(0, 3), [{ t: 'companies', companies: [], offers: [offer] }, { t: 'companies', companies: [] }, { t: 'companies', companies: [] }]);
+  assert.deepEqual(got[3], { t: 'added', company: offer.key, error: 'This company could not be added now. Try again in a moment.' });
   bridge.closeAll();
 });
 test('my PCs for the phone carry their peer addresses (http(s) only, at most 8)', () => {

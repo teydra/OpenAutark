@@ -273,6 +273,17 @@ public final class RemotePairTest {
         RemotePair silent = new RemotePair(plainPc, PHONE_SEED, "dev_phone0000000000001", "Pixel 8");
         silent.await(silent.ask(code, PC, COMPANY), () -> false);
         check(!plainPc.seen.get(2).containsKey("about"), "a phone that knows neither says nothing");
+        check(!plainPc.seen.get(1).containsKey("back"), "and asks for no way back");
+
+        // a company deleted from this phone: the proof of its old key for the new one, sealed like the rest
+        StandIn knows = new StandIn(code, "personal", 2);
+        RemotePair home = new RemotePair(knows, PHONE_SEED, "dev_phone0000000000001", "Pixel 8");
+        home.back = Proofs.back(new PhoneConnection.Paired("wss://relay", Crypto.b64url(Crypto.newSeed()), "dev_old0000000000001", Collections.emptyList()), 7, PHONE);
+        home.await(home.ask(code, PC, COMPANY), () -> false);
+        check(Boolean.TRUE.equals(knows.seen.get(1).get("back")), "the PC hears that a proof follows");
+        byte[] about = Crypto.fromB64url(Json.str(knows.seen.get(2), "about"));
+        equal("{\"back\":" + Json.write(home.back) + "}", new String(Crypto.open(Crypto.hkdf(knows.key, knows.t, "wf-about-v1 seal", 32), 0, about, 0, about.length), java.nio.charset.StandardCharsets.UTF_8));
+        for (Map<String, Object> body : knows.seen) check(!Json.write(body).contains("dev_old0000000000001"), "the meeting server does not read the old entry");
     }
 
     /** The accepting PC as runtime/remote/requests.ts answers – every message goes through JSON, as on the wire. */
