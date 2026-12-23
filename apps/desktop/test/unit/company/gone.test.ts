@@ -138,6 +138,41 @@ test('taken out by somebody: what the device says afterwards does not make it on
   assert.equal(a.company.wentItself(rowOf(a, c)), false);
 });
 
+test('taken out by a PC that signs no removal, as a member\'s does: the row says when, and nothing the device says later changes how it went', async (t) => {
+  const stage = await Stage.open(t, true);
+  const [a, b, c] = await three(stage);
+  a.mesh.revoke(a.repo.list().find((record) => record.publicKey === c.company.selfKey)!.id);
+  const { ref, key, removedAt } = rowOf(a, c);
+  assert.ok(removedAt !== undefined, 'off the list');
+  assert.deepEqual(a.company.state.removals(), [], 'and no signed removal says so: only the row does');
+  a.clock.advance(1_000);
+  const late = signed(c, { ref, key, at: a.clock.now() });
+  assert.equal(await a.company.takeCarried(late), true, 'heard, so nobody brings it again');
+  await a.company.takeGone([late], c.company.selfKey);
+  await a.company.takeGone([late], b.company.selfKey);
+  assert.equal(a.company.wentItself(rowOf(a, c)), false, 'whoever brings it');
+});
+
+test('it said goodbye to one PC while somebody took it out on another: once both know, the signed removal counts', async (t) => {
+  const stage = await Stage.open(t, true);
+  const [a, b, c] = await three(stage);
+  const { ref, key } = rowOf(a, c);
+  off(b, a, c);
+  for (const dev of [a, b, c]) dev.clock.advance(1_000);
+  assert.equal(await a.company.takeGone([signed(c, { ref, key, at: a.clock.now() })], key), 1);
+  assert.ok(a.company.wentItself(rowOf(a, c)), 'all that Alpha knows so far');
+  c.off = true;
+  b.company.remove(key);
+  b.off = false;
+  await b.mesh.connect(a.identity.deviceId).catch(() => undefined);
+  await Promise.all([a.company.linkUp(b.identity.deviceId), b.company.linkUp(a.identity.deviceId)]);
+  await settle(20);
+  for (const dev of [a, b]) {
+    assert.ok(dev.company.state.removals().some((removal) => removal.key === key), `${dev.name} has the removal`);
+    assert.equal(dev.company.wentItself(rowOf(dev, c)), false, dev.name);
+  }
+});
+
 test('the company comes back out of the recycle bin before anybody was told: its goodbye is taken back', async (t) => {
   const stage = await Stage.open(t, true);
   const a = await stage.add('Alpha', 'http://10.0.0.1:47812');

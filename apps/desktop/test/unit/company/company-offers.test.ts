@@ -8,6 +8,7 @@ import path from 'node:path';
 import { folderOf } from '../../../src/shared/model/companies.ts';
 import { merged } from '../../../src/runtime/remote/company-offers.ts';
 import { approvedPc, FOLLOW_FILE, followHere, grantForPc, takeFollow, takeLock, takePc, type Here } from '../../../src/runtime/remote/profile-pc.ts';
+import { linkKindOf } from '../../../src/runtime/company/index.ts';
 import { localProfile } from '../../../src/runtime/root/profiles.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { FIRST, OWNER, Phone, SHOP, WINERY, accept, handlers, hasMark, listed, loopback, owner, share, tmp, twoPcs, type Pc } from './account-rig.ts';
@@ -142,7 +143,9 @@ test('an invited person and a second CEO are offered nothing and get nothing, on
     if (label === 'ceo') assert.equal(bea.role, 'ceo');
     assert.deepEqual(await two.offers(a2Dir).forThisPc(), [], label);
     assert.deepEqual(await one.offers(a1Dir).forThisPc(), [], 'nor is his PC offered hers');
-    await assert.rejects(a2.mesh.call(a1.identity.deviceId, 'account.grant', { company: b, device: newPc(1) }));
+    for (const method of ['account.offers', 'account.phone', 'account.grant', 'account.companies']) {
+      await assert.rejects(a2.mesh.call(a1.identity.deviceId, method, { company: b, device: newPc(1) }), /does not run/, `${label}: a link of another person does not even reach ${method}`);
+    }
 
     // her phone on his PC, listed as hers
     const phone = new Phone('Fold');
@@ -158,6 +161,27 @@ test('an invited person and a second CEO are offered nothing and get nothing, on
     assert.ok('error' in await phone.tap(two, a2Dir, b));
     assert.deepEqual([listed(b1, 'pc'), listed(b1, 'phone')], [['Desk'], []], `${label}: nobody came in`);
   }
+});
+
+test('whose a PC is, the list says at every question, whatever its link still counts as: listed as another person\'s it is offered nothing and gets nothing', async () => {
+  const { one, two, a1, b1, a2, a1Dir, a2Dir, b } = await twoPcs('who-list');
+  const phone = new Phone('Pixel');
+  await phone.accepted(a2);
+  share(a2, a1);
+  const ask = (method: string, params: object = {}) => a2.mesh.call(a1.identity.deviceId, method, params);
+  assert.equal((await ask('account.offers') as { offers: unknown[] }).offers.length, 2);
+  assert.ok(SHOP in await phone.list(two, a2Dir), 'its own person\'s: offered, to the phone on it too');
+
+  const owner1 = a1.numbers.user(1)!;
+  a1.numbers.put({ list: 'users', entry: { ...owner1, n: 77, name: 'Bea', ref: 'per_bea0000000' } });
+  a1.numbers.put({ list: 'devices', entry: { ...a1.numbers.deviceByKey(a2.company.selfKey)!, user: 77 } });
+  assert.equal(a1.numbers.deviceByKey(a2.company.selfKey)?.user, 77);
+  assert.equal(linkKindOf(a1.db, a2.company.selfKey), 'ceo', 'the link still counts as his own');
+  assert.deepEqual(await ask('account.offers'), { offers: [] });
+  await assert.rejects(ask('account.grant', { company: b, device: { ...newPc(4), name: 'Laptop' } }), refused);
+  assert.ok('error' in await phone.tap(two, a2Dir, b), 'nor does a phone that asks through it');
+  assert.deepEqual(await one.offers(a1Dir).forThisPc(), [], 'and it is not asked for its companies');
+  assert.deepEqual([listed(b1, 'pc'), listed(b1, 'phone')], [['Desk'], []]);
 });
 
 test('a company of another person that shares the profile by mistake is not offered: both must name one person', async () => {
@@ -241,6 +265,9 @@ test('a phone that deleted the company taps it back; one that was taken out asks
   assert.equal(stands({ name: 'pixel', mark: pub(50) }), 'accept', 'its name with a mark nobody knows');
   assert.equal(stands({ name: 'Renamed' }), 'accept', 'and an app that says nothing about itself');
   assert.equal(stands({ name: 'Tablet', mark: pub(51) }), 'tap', 'another phone of the person was never here');
+  // the offers of the other company turned the tap into a question; this company gives no place on their word alone either
+  const place = b1.remote.linkPhone({ id: 'dev_phoneagain001', pub: pub(52), kind: 'phone', addresses: [], name: 'Pixel' }, { person: OWNER }, { mark: phone.mark });
+  await assert.rejects(place, /cannot link/);
   assert.deepEqual(listed(b1, 'phone'), []);
 
   b1.clock.advance(60_000);
