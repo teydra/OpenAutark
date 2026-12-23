@@ -5,7 +5,8 @@
 // The media volume, when the web view plays the voice as media (task 2.1.193: at media volume 0 the agent was silent, and the volume
 // keys changed the call volume, which nobody heard). Android's web view picks the kind of sound itself: as a call's when it found an echo
 // canceller of the phone, else as media. For the second case the media volume follows the call volume (MediaVoice, MediaFollow), at each
-// volume key, also in another app or with the display off, where Android itself moves the call volume.
+// volume key, also in another app or with the display off, where Android itself moves the call volume. When the voice shows itself as a
+// call's after all, the media volume goes back at once.
 // Both are borrowed: Android keeps one level per output, and each gets its own back (Levels) – at the call's end the output the call is
 // on, a moment later the one the phone returns to, and one that is not in use when it is the current one again in a next call or after
 // the app's process was killed (PREFS). What the person moved since stays. A level Android did not take is read back, never assumed.
@@ -87,10 +88,10 @@ final class CallLoudness {
         else app.registerReceiver(VOLUME, filter);
     }
 
-    /** The page's voice is connected: what plays as media now is the agent. */
-    static synchronized void connected() {
+    /** The page's voice is connected: what plays as media now is the agent. `echo`: the phone has an echo canceller, or nobody knows. */
+    static synchronized void connected(boolean echo) {
         if (app == null) return;
-        voice.connected();
+        voice.connected(echo, SystemClock.elapsedRealtime());
         look();
     }
 
@@ -129,10 +130,14 @@ final class CallLoudness {
     }
 
     private static void media(AudioManager audio, int callStream, long now) {
-        long wait = voice.in(usages(audio), now);
-        if (wait > 0) again(wait, now);
-        if (wait != 0) return;
         int output = CallAudioRoute.output(audio, false), was = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+        long wait = voice.in(usages(audio), was == 0, now);
+        if (wait > 0) again(wait, now);
+        if (wait < 0 && voice.asCall()) {
+            pay(audio, false);
+            follow = new CallAudioRouteRule.MediaFollow();
+        }
+        if (wait != 0) return;
         int next = follow.look(output, audio.getStreamVolume(callStream), audio.getStreamMaxVolume(callStream), was, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
         if (next < 0) return;
         int got = write(audio, AudioManager.STREAM_MUSIC, was, next, CallAudioRouteRule.MediaFollow.guarded(output));
@@ -227,13 +232,16 @@ final class CallLoudness {
 
     /** The outputs of the moment, a call's and media's, get back what they had; a level Android refuses, or hides while it is muted, stays owed. */
     private static void pay(AudioManager audio) {
-        for (boolean call : new boolean[] { true, false }) {
-            int output = CallAudioRoute.output(audio, call), stream = call ? CallAudioRouteRule.callStream(output) : AudioManager.STREAM_MUSIC;
-            if (audio.isStreamMute(stream)) continue; // it reads 0 now, whatever it is
-            String key = CallAudioRouteRule.Levels.key(stream, output);
-            int now = audio.getStreamVolume(stream), back = levels.back(key, now);
-            if (back < 0 || write(audio, stream, now, back, false) == back) levels.drop(key);
-        }
+        pay(audio, true);
+        pay(audio, false);
+    }
+
+    private static void pay(AudioManager audio, boolean call) {
+        int output = CallAudioRoute.output(audio, call), stream = call ? CallAudioRouteRule.callStream(output) : AudioManager.STREAM_MUSIC;
+        if (audio.isStreamMute(stream)) return; // it reads 0 now, whatever it is
+        String key = CallAudioRouteRule.Levels.key(stream, output);
+        int now = audio.getStreamVolume(stream), back = levels.back(key, now);
+        if (back < 0 || write(audio, stream, now, back, false) == back) levels.drop(key);
     }
 
     private static AudioManager audio(Context context) { return context.getSystemService(AudioManager.class); }

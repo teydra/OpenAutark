@@ -78,7 +78,7 @@ final class CallSound {
         selfMends = 0;
         if (focused <= 0) take();
         CallAudioRoute.mend(app);
-        if ("connected".equals(why)) CallLoudness.connected();
+        if ("connected".equals(why)) CallLoudness.connected(!"no".equals(echo));
         say(why, asked);
     }
 

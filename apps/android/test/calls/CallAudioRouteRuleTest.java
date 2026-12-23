@@ -134,17 +134,33 @@ public final class CallAudioRouteRuleTest {
     /** Whether what plays as media is the call's voice. */
     private static void voice() {
         CallAudioRouteRule.MediaVoice early = new CallAudioRouteRule.MediaVoice();
-        check(early.in(List.of(13), 0) == -1 && early.in(List.of(1), 1_000) == 3_000 && early.in(List.of(1), 2_500) == 1_500 && early.in(List.of(1), 4_000) == 0, "not said to be connected: media counts after three seconds");
+        check(early.in(List.of(13), false, 0) == -1 && early.in(List.of(1), false, 1_000) == 3_000 && early.in(List.of(1), false, 2_500) == 1_500 && early.in(List.of(1), false, 4_000) == 0, "not said to be connected: media counts after three seconds");
         CallAudioRouteRule.MediaVoice said = new CallAudioRouteRule.MediaVoice();
-        said.connected();
-        check(said.in(List.of(1, 13), 0) == 300 && said.in(List.of(1, 13), 300) == 0, "the page's voice is connected: media is the voice a moment later");
-        check(said.in(List.of(2, 1), 310) == -1, "it plays as a call: the media volume is not its own");
-        check(said.in(List.of(1), 320) == 3_000 && said.in(List.of(1), 3_320) == 0, "then media alone may be another app's for a moment");
+        said.connected(true, 0);
+        check(said.in(List.of(1, 13), false, 0) == 300 && said.in(List.of(1, 13), false, 300) == 0, "the page's voice is connected: media is the voice a moment later");
+        check(!said.asCall() && said.in(List.of(2, 1), false, 310) == -1 && said.asCall(), "it plays as a call: the media volume is not its own");
+        check(said.in(List.of(1), false, 320) == 3_000 && said.in(List.of(1), false, 3_320) == 0, "then media alone may be another app's for a moment");
         CallAudioRouteRule.MediaVoice other = new CallAudioRouteRule.MediaVoice();
-        other.connected();
-        check(other.in(List.of(1), 0) == 300 && other.in(List.of(1, 2), 200) == -1, "another app's music as the call connects: the voice's own sound comes in time, the music stays as it is");
-        said.in(List.of(), 4_000);
-        check(said.in(List.of(1), 5_000) == 3_000, "each time anew");
+        other.connected(true, 0);
+        check(other.in(List.of(1), false, 0) == 300 && other.in(List.of(1, 2), false, 200) == -1, "another app's music as the call connects: the voice's own sound comes in time, the music stays as it is");
+        said.in(List.of(), false, 4_000);
+        check(said.in(List.of(1), false, 5_000) == 3_000, "each time anew");
+        // As recorded on Android 17, 23.12.2026: the page's own silent player at 0 ms, connected at 590, the voice as a call's at 640.
+        CallAudioRouteRule.MediaVoice page = new CallAudioRouteRule.MediaVoice();
+        check(page.in(List.of(1), false, 0) == 3_000, "the page's own player starts before the voice");
+        page.connected(true, 590);
+        check(page.in(List.of(1), false, 591) == 299 && page.in(List.of(1, 2), false, 640) == -1, "... and does not use up the voice's time to show itself");
+        page.connected(true, 2_000);
+        check(page.in(List.of(1), false, 2_001) == 3_000, "said again, the voice stays a call's");
+        CallAudioRouteRule.MediaVoice only = new CallAudioRouteRule.MediaVoice();
+        only.connected(false, 100);
+        check(only.in(List.of(1), false, 100) == 0 && only.in(List.of(1), false, 9_000) == 0, "no echo canceller: the voice can only be media, from its first word");
+        CallAudioRouteRule.MediaVoice hidden = new CallAudioRouteRule.MediaVoice();
+        check(hidden.in(List.of(), true, 0) == -1, "nothing plays before the voice is connected");
+        hidden.connected(true, 100);
+        check(hidden.in(List.of(), false, 100) == -1 && hidden.in(List.of(13), true, 100) == 300 && hidden.in(List.of(), true, 400) == 0, "Android 17 hides what plays at volume 0: nothing to be seen counts as media then");
+        check(hidden.in(List.of(1), false, 420) == 0 && hidden.in(List.of(), true, 9_000) == 0 && hidden.in(List.of(1), false, 9_100) == 0, "... seen once it is louder, and still the voice after the call volume was at 0");
+        check(hidden.in(List.of(2, 1), false, 9_200) == -1 && hidden.in(List.of(), true, 9_300) == -1, "... but not for a voice that was seen as a call's");
     }
 
     /** The media volume of a voice that plays as media. */
