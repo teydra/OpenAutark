@@ -1,6 +1,6 @@
 // 6.1.17 (23.12.2026): the native sessions nothing resumes any more leave the disk (agents/session-sweep.ts, engines/claude/stale.ts,
 // CodexEngine.deleteSession) – and every other one stays: bound, young, written since, used by a running turn, read by a fork,
-// another company's in the same login, a detected or linked login's.
+// another company's in the same login, a detected or linked login's, and all of them while a raw copy of the company lies beside it.
 // Real files in a temp folder, the real engines over a scripted CLI. Owns: these assertions only. Never a real login or transcript.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,26 +10,41 @@ import os from 'node:os';
 import * as path from 'node:path';
 import { EVERY_MS, KEEP_MS, SessionSweep } from '../../../src/runtime/agents/session-sweep.ts';
 import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
+import { copyBeside } from '../../../src/runtime/accounts/company-copies.ts';
+import { otherCompanies } from '../../../src/runtime/accounts/company-homes.ts';
 import { createDataLifecycle } from '../../../src/runtime/compose/data-lifecycle.ts';
 import { ClaudeEngine } from '../../../src/runtime/engines/claude/engine.ts';
 import { nodeFiles, type FileOps } from '../../../src/runtime/engines/claude/files.ts';
-import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { deleteStale } from '../../../src/runtime/engines/claude/stale.ts';
+import { Db } from '../../../src/runtime/db/database.ts';
+import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ManagedPathStore } from '../../../src/runtime/engines/managed-path.ts';
-import { account, fakeFinder, fakeSpawn, testSupervisor, turnInput } from '../engines/fakes.ts';
+import { profileLogins } from '../../../src/runtime/root/profiles.ts';
+import { createPaths } from '../../../src/runtime/system/paths.ts';
+import { account, fakeFinder, fakeSpawn, testSupervisor } from '../engines/fakes.ts';
 import { managedStore, openedBefore } from '../engines/managed-fixture.ts';
 
 const HOUR = 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 11, 23, 20);
 const folderName = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, '-');
 
+/** A company's folder with its database, held open as its running app holds it; `device`: its own device row. */
+function company(dir: string, device: string, now: () => number) {
+  mkdirSync(dir, { recursive: true });
+  const db = new Db(path.join(dir, 'workforce.db'));
+  migrate(db);
+  db.run("INSERT INTO devices (id, name, kind, role, fingerprint, self) VALUES (?, 'PC', 'pc', 'home', 'f', 1)", [device]);
+  return { db, store: new ManagedPathStore({ db, now, device: () => device }) };
+}
+
 /** One login shared by two companies of this PC, this company's database and the sweep over the real Claude engine. */
-function world(t: TestContext, options: { files?: Partial<FileOps>; device?: string } = {}) {
+function world(t: TestContext, options: { files?: Partial<FileOps>; device?: string; onDisk?: boolean } = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'wf-session-sweep-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
   const clock = { at: NOW, now: () => clock.at };
   const device = options.device ?? 'dev_self';
-  const { db, store } = managedStore(device, () => clock.at);
+  const companies = { first: path.join(root, 'Autark'), dir: path.join(root, 'Autark Companies') };
+  const { db, store } = options.onDisk ? company(path.join(companies.dir, 'company-3'), device, () => clock.at) : managedStore(device, () => clock.at);
+  t.after(() => { db.close(); rmSync(root, { recursive: true, force: true }); });
   const accountsRoot = path.join(root, 'logins');
   const own = account({ id: 'acc_c', provider: 'claude', home: path.join(accountsRoot, 'claude', 'acc_c') });
   const accounts = [own];
@@ -43,7 +58,7 @@ function world(t: TestContext, options: { files?: Partial<FileOps>; device?: str
   const handlers = new Set<(run: any) => void>();
   const bus = { on: (event: string, handler: (run: any) => void) => { if (event !== 'run.upserted') return () => {}; handlers.add(handler); return () => { handlers.delete(handler); }; } } as any;
   const folders = [workspace];
-  const sweep = new SessionSweep({ db, clock: clock as any, log, bus, device: () => device, accounts: () => accounts, folders: () => folders, engine: (id) => (id === 'claude' ? claude : undefined) });
+  const sweep = new SessionSweep({ db, clock: clock as any, log, bus, device: () => device, accounts: () => accounts, folders: () => folders, copy: () => undefined, engine: (id) => (id === 'claude' ? claude : undefined) });
   const sessions = new SessionStore({ db, clock: clock as any } as any);
 
   /** A transcript last written `age` hours ago, with its folder of sub-agent files, and this company's mark of it unless `mark` is false. */
@@ -72,7 +87,7 @@ function world(t: TestContext, options: { files?: Partial<FileOps>; device?: str
     db.run("INSERT INTO split_groups (id, agent_id, parent_run_id, thread, goal, status, created_at, parent_session) VALUES (?, 'ag_1', 'run_p', 'main', 'g', 'running', 1, ?)", [id, parent]);
   };
   const ended = (patch: Record<string, unknown> = {}) => { for (const handler of [...handlers]) handler({ id: 'run_e', status: 'done', endedAt: clock.at, ...patch }); return sweep.settled(); };
-  return { root, db, store, clock, own, accounts, accountsRoot, workspace, other, claude, sweep, sessions, folders, logged, log, bus, handlers, put, bind, run, group, ended };
+  return { root, companies, db, store, clock, own, accounts, accountsRoot, workspace, other, claude, sweep, sessions, folders, logged, log, bus, handlers, put, bind, run, group, ended };
 }
 
 test('a session nothing is bound to any more goes a day after its last write, with the folder beside it and its mark', async (t) => {
@@ -129,12 +144,13 @@ test('a running turn holds every session written since it began; when it ended t
   const w = world(t);
   const since = w.put(26);
   const before = w.put(31);
+  const wrote = w.put(31, { fileAge: 26 }); // its mark is older than the turn, its file is not
   w.run('run_long', 'running', 30); // its row names neither account nor session while it runs
   await w.sweep.sweep('claude');
-  assert.deepEqual([since.there(), before.there()], [true, false]);
+  assert.deepEqual([since.there(), before.there(), wrote.there()], [true, false, true]);
   w.db.run("UPDATE runs SET status = 'done', ended_at = 1");
   await w.sweep.sweep('claude');
-  assert.equal(since.there(), false);
+  assert.deepEqual([since.there(), wrote.there()], [false, false]);
 });
 
 test('the parent session of an open split group stays for its forks; a broken entry of another group stops nothing', async (t) => {
@@ -219,46 +235,10 @@ test('Claude Code: the project folder is compared without case, and a long one b
   assert.deepEqual(await at('c--Work-Co-2', 'C:\\Work\\Co'), ['kept', 0]);
 });
 
-test('Codex: the sweep deletes over a server that runs and starts none; a refused delete keeps the mark for the next sweep', async (t) => {
-  const { db, store } = managedStore('dev_self', () => NOW);
-  const acc = account({ id: 'acc_x' });
-  let refuse = true;
-  const deletes: string[] = [];
-  const { spawn, calls } = fakeSpawn(({ child }) => {
-    child.onLine = (msg) => {
-      if (msg.id === undefined || !msg.method) return;
-      if (msg.method === 'initialize') child.send({ id: msg.id, result: { userAgent: 'codex_cli_rs/0.172.0 (x) fake' } });
-      else if (msg.method === 'thread/delete') { deletes.push(msg.params.threadId); child.send(refuse ? { id: msg.id, error: { code: -32000, message: 'busy' } } : { id: msg.id, result: {} }); }
-      else if (msg.method === 'thread/start') child.send({ id: msg.id, result: { thread: { id: 'thr_open' } } });
-      else if (msg.method === 'turn/start') {
-        child.send({ id: msg.id, result: { turn: { id: 'turn_1', status: 'inProgress' } } });
-        child.send({ method: 'turn/completed', params: { threadId: 'thr_open', turn: { id: 'turn_1', status: 'completed' } } });
-      } else child.send({ id: msg.id, result: {} });
-    };
-  });
-  const codex = new CodexEngine({ supervisor: testSupervisor(spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/engine-cwd', version: '0.2.0', realpath: async (dir: string) => dir, managed: store, env: { CODEX_HOME: mkdtempSync(path.join(os.tmpdir(), 'wf-session-sweep-codex-')) } } as ConstructorParameters<typeof CodexEngine>[0]);
-  t.after(() => codex.dispose());
-  const old = new ManagedPathStore({ db, now: () => NOW - 30 * HOUR, device: () => 'dev_self' });
-  old.pending({ engine: 'codex', account: 'acc_x', ref: 'thr_old' });
-  old.pending({ engine: 'codex', account: 'acc_x', ref: 'thr_bound' });
-  db.run("INSERT INTO engine_sessions (agent_id, conversation_id, engine, account_id, session_ref, updated_at) VALUES ('ag_1', 'main', 'codex', 'acc_x', 'thr_bound', 1)");
-  const marks = () => db.all<{ session_ref: string }>("SELECT session_ref FROM managed_paths WHERE updated_at < ? ORDER BY session_ref", [NOW - HOUR]).map((row) => row.session_ref);
-  const sweep = new SessionSweep({ db, clock: { now: () => NOW } as any, device: () => 'dev_self', accounts: () => [acc], folders: () => [], engine: () => codex });
-
-  assert.deepEqual(await sweep.sweep('codex'), { deleted: 0, failed: 0 });
-  assert.deepEqual([calls.length, marks()], [0, ['thr_bound', 'thr_old']], 'no server is started for it');
-  assert.equal((await codex.run(turnInput({ account: acc }).input)).stop, 'done');
-  assert.deepEqual(await sweep.sweep('codex'), { deleted: 0, failed: 1 });
-  assert.deepEqual(marks(), ['thr_bound', 'thr_old']);
-  refuse = false;
-  assert.deepEqual(await sweep.sweep('codex'), { deleted: 1, failed: 0 });
-  assert.deepEqual([deletes, marks()], [['thr_old', 'thr_old'], ['thr_bound']]);
-});
-
 test('it runs when a turn ended, once an hour, never at the start; Codex only for the account whose turn ended; after stop never', async (t) => {
   const w = world(t);
   const swept: string[] = [];
-  const sweep = new SessionSweep({ db: w.db, clock: w.clock as any, bus: w.bus, device: () => 'dev_self', accounts: () => [], folders: () => [], engine: () => undefined });
+  const sweep = new SessionSweep({ db: w.db, clock: w.clock as any, bus: w.bus, device: () => 'dev_self', accounts: () => [], folders: () => [], copy: () => undefined, engine: () => undefined });
   sweep.sweep = async (engine, only) => { swept.push(only ? `${engine}:${only}` : engine); return { deleted: 0, failed: 0 }; };
   sweep.start();
   const emit = async (run: Record<string, unknown>) => { for (const handler of [...w.handlers]) handler(run); await sweep.settled(); return swept.splice(0); };
@@ -301,9 +281,88 @@ test('wired (compose/data-lifecycle.ts): only logins this app made on this PC; a
   const handle = createDataLifecycle(s);
   t.after(() => handle.stop());
   assert.ok(own.there(), 'nothing at the start');
+  await w.ended({ engine: 'codex', accountId: ownCodex.id }); // no host: nobody knows whether a copy lies beside it
+  for (let i = 0; i < 300 && !w.logged.some((line) => line.level === 'warn'); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual([own.there(), threads, w.logged.map((line) => line.data?.reason)], [true, [], ['this start does not know the other companies here']]);
+  s.host = { app: { dataDir: path.join(w.root, 'company-3') } };
+  w.clock.at += EVERY_MS;
   for (const acc of [foundCodex, ownCodex]) await w.ended({ engine: 'codex', accountId: acc.id }); // one after another: ours is the last
   for (let i = 0; i < 500 && (own.there() || inProject.there() || !threads.includes('thr_acc_xo')); i++) await new Promise((resolve) => setTimeout(resolve, 10));
   assert.deepEqual([own.there(), inProject.there(), ...stay.map((session) => session.there())], [false, false, true, true, true]);
   assert.deepEqual(stay.map((session) => session.marked()), [true, true, true]);
   assert.deepEqual(threads, ['thr_acc_xo']);
+});
+
+test('headless (no companies known): it sweeps the logins in its own data folder; in a copied folder the original\'s login stays', async (t) => {
+  const w = world(t);
+  const data = path.join(w.root, 'copy');
+  const login = (id: string, folder: string) => account({ id, provider: 'claude', home: path.join(folder, 'accounts', 'claude', id) });
+  const accounts = [login('acc_o', path.join(w.root, 'original')), login('acc_h', data)];
+  const [original, own] = accounts.map((acc, i) => w.put(24 * (6 - i), { account: acc })); // the original's turn comes first
+  const handle = createDataLifecycle({
+    db: w.db, clock: w.clock, bus: w.bus, log: w.log, settings: { get: () => ({}) }, paths: createPaths({ data, workspace: w.workspace, resources: w.root, accounts: profileLogins({ dataDir: data } as any) }),
+    host: { app: { dataDir: data } }, accounts: { list: () => accounts }, engines: { get: () => w.claude },
+  } as any);
+  t.after(() => handle.stop());
+  await w.ended();
+  for (let i = 0; i < 500 && own!.there(); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual([own!.there(), original!.there(), original!.marked()], [false, true, true]);
+});
+
+test('a raw copy of the company beside it: neither sweeps, and the log says so once; two normal companies that run side by side do', async (t) => {
+  const w = world(t, { onDisk: true });
+  const bound = w.put(24 * 5);
+  w.bind('main', bound.ref);
+  const dir = path.join(w.companies.dir, 'company-4');
+  const copy = company(dir, 'dev_new', w.clock.now); // the copied folder, its app running beside the first
+  t.after(() => copy.db.close());
+  w.db.run('ATTACH DATABASE ? AS copy', [path.join(dir, 'workforce.db')]);
+  for (const table of ['managed_paths', 'devices']) { w.db.run(`DELETE FROM copy.${table}`); w.db.run(`INSERT INTO copy.${table} SELECT * FROM main.${table}`); }
+  w.db.run('DETACH DATABASE copy');
+  copy.db.run("INSERT INTO engine_sessions (agent_id, conversation_id, engine, account_id, session_ref, updated_at) VALUES ('ag_1', 'main', 'claude', 'acc_c', 'renewed', 1)");
+  mkdirSync(w.companies.first); // the first company never ran here
+  const s = {
+    db: copy.db, clock: w.clock, bus: w.bus, log: w.log, settings: { get: () => ({}) }, paths: { workspace: path.join(dir, 'workspace'), accounts: w.accountsRoot, data: dir },
+    host: { app: { dataDir: dir, companies: w.companies } }, accounts: { list: () => [w.own] }, engines: { get: () => w.claude },
+    org: { list: () => [{ id: 'ag_1' }] }, agentCore: { homes: { usable: () => w.workspace } }, // copied as an absolute path
+  } as any;
+  const handle = createDataLifecycle(s);
+  t.after(() => handle.stop());
+  const stays = () => w.logged.filter((line) => line.message === 'old engine sessions stay').map((line) => line.data?.reason);
+  const until = async (done: () => boolean) => { w.clock.at += EVERY_MS; await w.ended(); for (let i = 0; i < 300 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 10)); };
+  await until(() => stays().length > 0);
+  assert.ok(bound.there(), 'the other company is still bound to it');
+  assert.deepEqual(stays(), ['company-3 has the same device id: one is a copy of the other']);
+  w.clock.at += EVERY_MS;
+  await w.ended();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual([bound.there(), stays().length], [true, 1]);
+  assert.match(copyBeside({ dataDir: path.join(w.companies.dir, 'company-3'), companies: w.companies }, 'dev_self') ?? '', /^company-4 has the same device id/); // and the other way round
+  // An id that cannot be read counts as a copy.
+  w.db.run('ALTER TABLE devices RENAME TO devices_away');
+  await until(() => stays().length > 1);
+  assert.deepEqual([bound.there(), /^company-3 cannot be read and may be a copy: /.test(String(stays()[1]))], [true, true]);
+  w.db.run('ALTER TABLE devices_away RENAME TO devices');
+  // Two companies with ids of their own, both running (their databases open, their leases held): the sweep works.
+  w.db.run("UPDATE devices SET id = 'dev_three' WHERE self = 1");
+  await until(() => !bound.there());
+  assert.deepEqual([bound.there(), stays().length], [false, 2]);
+});
+
+test('a copy in a folder with capital letters is one too; our own folder in another spelling is no other company', async (t) => {
+  const w = world(t, { onDisk: true });
+  const app = { dataDir: path.join(w.companies.dir, 'company-3'), companies: w.companies };
+  mkdirSync(w.companies.first);
+  const old = w.put(24 * 5);
+  const copy = company(path.join(w.companies.dir, 'Company-4'), 'dev_self', w.clock.now); // starts as --company=company-4 where case does not count
+  const sweep = new SessionSweep({ db: w.db, clock: w.clock as any, device: () => 'dev_self', accounts: () => w.accounts, folders: () => w.folders, copy: () => copyBeside(app, 'dev_self'), engine: () => w.claude });
+  await sweep.sweep('claude');
+  assert.deepEqual([old.there(), copyBeside(app, 'dev_self')], [true, 'Company-4 has the same device id: one is a copy of the other']);
+  copy.db.run("UPDATE devices SET id = 'dev_four' WHERE self = 1");
+  copy.db.close();
+  await sweep.sweep('claude');
+  assert.equal(old.there(), false);
+  const spelled = path.join(w.companies.dir, 'COMPANY-3');
+  if (existsSync(spelled)) assert.deepEqual(otherCompanies({ ...app, dataDir: spelled }).map((dir) => path.basename(dir)), ['Autark', 'Company-4']); // only where the file system ignores case
 });

@@ -16,6 +16,7 @@
 
 import { ManagedSessions, LEGACY_SESSION, type ManagedPathStore } from '../managed-session.ts';
 import { codexRollout } from './rollout.ts';
+import { staleThread } from './stale.ts';
 import { promises as fsp } from 'node:fs';
 import type { Account, AccountLimits, Effort, EngineId } from '../../../shared/model/providers.ts';
 import type { AccountCheck, Engine, EngineCaps, EngineForkInput, EngineForkResult, EngineModel, EngineTurnInput, EngineTurnResult, KeepOpenInput, RealtimeLink, StaleSession } from '../types.ts';
@@ -23,7 +24,7 @@ import { forkParams, forkThread } from './fork.ts';
 import type { Supervisor } from '../../system/supervisor.ts';
 import type { ExecutableFinder } from '../../accounts/executables.ts';
 import { CodexServer, pickAgain } from './server.ts';
-import { RPC_TIMEOUT, RpcError, threadGone, type RpcClient } from './rpc.ts';
+import { RPC_TIMEOUT, RpcError, threadGone, threadHeld, type RpcClient } from './rpc.ts';
 import { runCodexTurn, retryAfterFrom, setTurnModel, type TurnControl } from './turn.ts';
 import { threadIsolation, trustKeys, turnAccess } from './isolation.ts';
 import { codexSecure } from './approvals.ts';
@@ -319,19 +320,18 @@ export class CodexEngine implements Engine {
   managedResume(account: Account, ref: string): Promise<boolean> { return this.trust.trusted(account, ref); } // 0.3.19 (managed-session.ts)
 
   /**
-   * Wave 2 (privacy): deletes a thread this app started, with the app-server's own `thread/delete` (official protocol
-   * schema of the installed Codex; not marked experimental). Only an answer about the thread itself ("thread … not found", "no such thread", B-080: "no rollout found") counts as gone; a Codex without the
-   * method (-32601, "method not found", "unknown variant …"), a timeout or another refusal throws and leaves the mark. The mark goes only with the thread; the session sweep (agents/session-sweep.ts, `stale`) uses the open connection only and starts no server.
+   * Wave 2 (privacy): deletes a thread this app started, with the app-server's own `thread/delete` (official protocol schema of the installed Codex; not marked experimental). Only an answer about the thread itself ("thread … not found", "no such thread", B-080: "no rollout found") counts as gone; a Codex without the method (-32601, "method not found", "unknown variant …"), a timeout or another refusal throws and leaves the mark. The mark goes only with the thread.
+   * The session sweep (agents/session-sweep.ts, `stale`) uses the open connection only, starts no server, and asks at the rollout itself (stale.ts), once more after the clean-up.
    */
   async deleteSession(account: Account, ref: string, stale?: StaleSession): Promise<'deleted' | 'missing' | 'kept'> {
     const rpc = stale ? this.servers.get(account.id)?.current : await this.server(account).rpc();
-    if (!rpc || (stale && !stale.free())) return 'kept';
+    const may = async () => !stale || staleThread(account, ref, stale, this.deps.managed?.transcript({ engine: 'codex', account: account.id, ref }));
+    if (!rpc || !(await may())) return 'kept';
     // C4: a deleted thread still loaded here leaves nothing running in the background (a refusal is ignored).
-    if (this.loaded.get(account.id)?.has(ref)) await rpc.request('thread/backgroundTerminals/clean', { threadId: ref }, 5_000).catch(() => undefined);
-    try {
-      await rpc.request('thread/delete', { threadId: ref }, 30_000);
-    } catch (error) {
+    if (this.loaded.get(account.id)?.has(ref) && !(await rpc.request('thread/backgroundTerminals/clean', { threadId: ref }, 5_000).then(may, may))) return 'kept';
+    try { await rpc.request('thread/delete', { threadId: ref }, 30_000); } catch (error) {
       if (error instanceof RpcError && threadGone(error)) { this.trust.forget(account, ref); return 'missing'; }
+      if (stale && error instanceof RpcError && threadHeld(error)) return 'kept'; // a fork of it is there: it goes in a later sweep
       throw error;
     }
     this.trust.forget(account, ref);

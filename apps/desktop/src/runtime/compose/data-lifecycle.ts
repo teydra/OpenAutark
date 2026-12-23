@@ -11,6 +11,7 @@ import { SessionSweep } from '../agents/session-sweep.ts';
 import { selfId } from '../devices/sync/home.ts';
 import { homeRoots } from '../system/paths.ts';
 import { usedByAnotherPerson } from '../accounts/home-access.ts';
+import { copyBeside } from '../accounts/company-copies.ts';
 
 export function createDataLifecycle(s: RuntimeServices): { stop(): void } {
   // Accounts and engines are built later: late-bound.
@@ -29,6 +30,7 @@ export function createDataLifecycle(s: RuntimeServices): { stop(): void } {
     db: s.db, clock: s.clock, bus: s.bus, log: s.log, device: () => selfId(s.db),
     accounts: () => (s.accounts?.list() ?? []).filter((account) => ownHome(account, homeRoots(s.paths))),
     engine: (id) => { try { return s.engines?.get(id); } catch { return undefined; } },
+    copy: () => (s.host?.app ? copyBeside(s.host.app, selfId(s.db)) : 'this start does not know the other companies here'),
     folders: () => [s.paths.workspace, ...(s.org?.list() ?? []).flatMap((agent) => {
       try { return s.agentCore?.homes.usable(agent.id) ?? []; } catch { return []; }
     })],

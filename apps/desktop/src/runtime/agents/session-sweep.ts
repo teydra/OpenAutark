@@ -9,9 +9,13 @@
 //   account nor its session, so every running turn counts);
 // - the parent session of a split group that is not over: its 'fork' parts may start from it much later (splits/fork.ts);
 // - any of an account that is not ours to clean: a detected login, a home outside this app's, another device's.
-// The engine checks again at the file itself (Engine.deleteSession with StaleSession) and drops the mark once it is gone.
+// The engine checks again at the file itself (Engine.deleteSession with StaleSession: its last write, its folder) and drops the
+// mark once it is gone. While another company folder here may be a raw copy of this one, nothing goes: the copy holds the same
+// marks and may be bound to a session this company let go (accounts/company-copies.ts).
 // It runs when a turn ended, at most once in EVERY_MS – no timer, nothing at the start. Codex deletes through its app-server, so
-// an account's threads go after a Codex turn of it, when the server is up anyway; the sweep never starts one.
+// an account's threads go after a Codex turn of it, when the server is up anyway; the sweep never starts one. Codex reads all
+// rollouts of the login for each delete (1.3–3.2 s among 1,000 on 23.12.2026), so a sweep ends after SWEEP_MS and the next goes on:
+// with those not tried yet, then the longest ago tried. So one that Codex refuses (a fork still reads it) blocks no other.
 // Owns: which sessions go and when. Never: deletes a file itself, reads a transcript, starts a process for it.
 
 import type { Clock, Logger, RuntimeServices } from '../contracts.ts';
@@ -24,6 +28,8 @@ import type { Run } from '../../shared/model/runs.ts';
 export const KEEP_MS = 24 * 60 * 60 * 1000;
 /** At most one sweep of an engine's sessions in this time. */
 export const EVERY_MS = 60 * 60 * 1000;
+/** A sweep starts no further delete after this time. */
+export const SWEEP_MS = 20 * 1000;
 
 export interface SessionSweepDeps {
   db: Db;
@@ -35,6 +41,8 @@ export interface SessionSweepDeps {
   /** The accounts whose home is this app's own on this PC (privacy/native-history.ts ownHome). */
   accounts: () => Account[];
   engine: (id: EngineId) => Engine | undefined;
+  /** Why another company folder here may be a copy of this one (accounts/company-copies.ts); undefined: none is. */
+  copy: () => string | undefined;
   /** The folders this company's turns run in: its workspace and its agents' home projects. */
   folders: () => string[];
 }
@@ -44,8 +52,10 @@ interface Row { account_id: string; session_ref: string; transcript_bytes: numbe
 export class SessionSweep {
   private readonly d: SessionSweepDeps;
   private readonly last = new Map<string, number>(); // 'claude' or 'codex:<account>' → when it was swept
+  private readonly tried = new Map<string, number>(); // a session that was due and is still there → when a sweep last tried it
   private off: (() => void) | undefined;
   private stopped = false;
+  private told: string | undefined; // the copy the log named last
   private work: Promise<unknown> = Promise.resolve();
 
   constructor(deps: SessionSweepDeps) {
@@ -104,23 +114,31 @@ export class SessionSweep {
     if (this.stopped || !engine?.deleteSession) return done;
     const { rows, before } = this.stale(engineId, only);
     if (!rows.length) return done;
+    const copy = this.d.copy();
+    if (copy && copy !== this.told) this.d.log?.warn('old engine sessions stay', { reason: copy });
+    this.told = copy ?? this.told;
+    if (copy) return done;
     const accounts = new Map(this.d.accounts().map((account) => [account.id, account]));
     const folders = this.d.folders();
     let bytes = 0;
     let why: unknown;
-    for (const row of rows) {
-      if (this.stopped) break;
+    const began = this.d.clock.now();
+    const tried = (row: Row) => this.tried.get(row.session_ref) ?? 0;
+    for (const row of rows.sort((a, b) => tried(a) - tried(b))) { // the oldest first among equals
+      if (this.stopped || this.d.clock.now() - began >= SWEEP_MS) break;
       const account = accounts.get(row.account_id);
       if (!account) continue;
       const stale: StaleSession = { before, folders, free: () => !this.stopped && this.free(engineId, row, before) };
+      this.tried.set(row.session_ref, began);
       try {
         if (await engine.deleteSession(account, row.session_ref, stale) !== 'deleted') continue;
+        this.tried.delete(row.session_ref);
         done.deleted++;
         bytes += row.transcript_bytes ?? 0;
       } catch (error) {
         done.failed++;
         why ??= error;
-        if (engineId === 'codex') break; // its server does not answer: the next sweep tries again
+        if (engineId === 'codex') break; // its server does not answer (a refusal of one thread is 'kept'): the next sweep tries again
       }
     }
     if (done.deleted) this.d.log?.info('old engine sessions deleted', { engine: engineId, count: done.deleted, mb: Math.round(bytes / 1048576) });
