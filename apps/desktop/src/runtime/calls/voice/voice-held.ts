@@ -10,6 +10,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import type { CallLog } from '../call-log.ts';
 import type { SocketFactory, VoiceEngine } from '../realtime/engine.ts';
+import type { Arrival } from './arrival.ts';
 import type { LiveFetch } from './live-webrtc.ts';
 import type { GuardedSession } from './outside-leg.ts';
 import type { EngineLegs } from './voice-engines.ts';
@@ -96,6 +97,8 @@ export interface Held {
   /** Tells it took before its first answer (sent again to a renewed session). */
   pending: string[];
   muteTimer?: unknown;
+  /** Whether its answers reach the device, once that offers to say (arrival.ts). */
+  arrival?: Arrival;
   renews: number;
   /** What the session stands on now, for a renewed one: the last redirect, quiet, the keyed informs. */
   rules?: string;

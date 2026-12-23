@@ -10,10 +10,12 @@
 
 import { randomUUID } from 'node:crypto';
 import type { LiveVoiceConfig, LiveVoiceEvents, LiveVoiceSession, VoiceEngineId } from '../../../shared/model/call-live.ts';
+import { CUT_MAX_MS, PLAYBACK } from '../../../shared/model/call-voice-keys.ts';
 import type { SocketFactory } from '../realtime/engine.ts';
+import { HeardMark, sayAgain } from './heard-mark.ts';
 import { LastWords, later, type Later } from './last-words.ts';
 import { Asked, Hush, HUSH_WAIT_MS, SpokeOn, spokeOnNote } from './live-answers.ts';
-import { contentText, deltaText, errorText, parseJson, turnOf } from './live-fields.ts';
+import { chunks, contentText, deltaText, errorText, parseJson, turnOf } from './live-fields.ts';
 import { liveVoice } from './live-voices.ts';
 import { redactSecrets } from './login-token.ts';
 import { SidebandLink, type Redialed } from './sideband-link.ts';
@@ -135,9 +137,6 @@ export interface SidebandOptions {
   later?: Later;
 }
 
-/** A cut ends when the person talks or the voice's next answer begins; at the latest after this. */
-export const CUT_MAX_MS = 15_000;
-
 /**
  * The runtime's side of one Live call (transport webrtc): the sideband socket, the event mapping to
  * LiveVoiceEvents and the controls. Audio never passes here – it runs on the media leg.
@@ -159,6 +158,7 @@ export class LiveSideband implements LiveVoiceSession {
   private instructions: string;
   private quiet: boolean;
   private readonly last = new LastWords();
+  private readonly mark = new HeardMark();
 
   constructor(options: SidebandOptions) {
     this.options = options;
@@ -259,6 +259,11 @@ export class LiveSideband implements LiveVoiceSession {
         events.error(redactSecrets(String(error?.message ?? event.message ?? 'The voice service reported an error.'), this.options.route.secrets));
         return;
       }
+      case PLAYBACK: {
+        const lost = this.mark.playback(event.still === true);
+        if (lost) this.tell(sayAgain(lost));
+        return;
+      }
       case 'session.closed': case 'session.ended': case 'call.ended': this.end(String(event.reason ?? '') || undefined); return;
       default: return;
     }
@@ -285,6 +290,7 @@ export class LiveSideband implements LiveVoiceSession {
   /** A new answer: after a cut it is the voice's next words (e.g. "Stopped."), so the leg plays again. */
   private startAnswer(): void {
     if (this.made.on ? this.made.over : this.cutAnswerOver) this.uncut();
+    if (this.made.on) this.mark.cut(0);
     this.answering = true;
     this.options.events.answerStarted();
   }
@@ -301,7 +307,7 @@ export class LiveSideband implements LiveVoiceSession {
     this.cutTimer?.stop();
     this.cutTimer = null;
     try { this.options.cut?.(false); } catch { /* the leg's own */ }
-    if (this.made.on) this.madeUp = this.saidText.length;
+    if (this.made.on) { this.madeUp = this.saidText.length; this.mark.plays(); }
     this.say(this.made.end(this.saidText));
   }
 
@@ -317,7 +323,8 @@ export class LiveSideband implements LiveVoiceSession {
     const was = this.answering;
     this.saidText = '';
     this.answering = false;
-    if (text && !this.made.on) this.options.events.said(text, { words: text.split(/\s+/).filter(Boolean).length, ...this.asking.mark() });
+    const heard = this.mark.take(this.made.on ? '' : text); // made up: never said again either
+    if (text && !this.made.on) this.options.events.said(text, { words: text.split(/\s+/).filter(Boolean).length, ...heard, ...this.asking.mark() });
     if (was || text) this.options.events.answerDone();
     this.say(this.made.due('')); // what it made up is over
   }
@@ -345,10 +352,7 @@ export class LiveSideband implements LiveVoiceSession {
     this.made.drop();
     this.spokeOn.take();
     this.cutAnswerOver = !this.answering;
-    if (!this.cutting) {
-      this.cutting = true;
-      try { this.options.cut?.(true); } catch { /* the leg's own */ }
-    }
+    if (this.answering) this.mark.cut(this.saidText.length - this.madeUp);
     this.cutFor(CUT_MAX_MS);
   }
 
@@ -374,12 +378,13 @@ export class LiveSideband implements LiveVoiceSession {
   /** An agent looks at what the person asked about (live-answers.ts Hush): the leg plays nothing the voice says before its answer. */
   hush(): void {
     if (this.closed || this.cutting || this.last.on || !this.made.begin()) return;
-    this.cutting = true;
-    try { this.options.cut?.(true); } catch { /* the leg's own */ }
+    if (this.answering) this.mark.cut(this.saidText.length);
     this.cutFor(CUT_MAX_MS);
   }
 
   private cutFor(ms: number): void {
+    this.cutting = true;
+    try { this.options.cut?.(true); } catch { /* the leg's own */ } // each time: the leg counts CUT_MAX_MS too
     this.cutTimer?.stop();
     this.cutTimer = (this.options.later ?? later)(ms, () => { this.cutTimer = null; this.uncut(); });
   }
@@ -429,20 +434,4 @@ export class LiveSideband implements LiveVoiceSession {
     try { this.options.hangup?.(); } catch { /* best effort */ }
     this.options.events.closed(reason);
   }
-}
-
-/** UTF-8-safe pieces of at most `max` bytes, split at spaces where it can. */
-export function chunks(text: string, max: number): string[] {
-  const out: string[] = [];
-  let rest = text;
-  while (Buffer.byteLength(rest) > max) {
-    let cut = rest.length;
-    while (cut > 0 && Buffer.byteLength(rest.slice(0, cut)) > max) cut = Math.floor(cut * 0.9);
-    const space = rest.lastIndexOf(' ', cut);
-    if (space > cut / 2) cut = space + 1; // the space ends this piece: the pieces joined are the text again ("rules in", not "rulesin")
-    out.push(rest.slice(0, cut));
-    rest = rest.slice(cut);
-  }
-  if (rest.trim()) out.push(rest);
-  return out.filter((piece) => piece.trim());
 }
