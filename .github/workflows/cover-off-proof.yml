@@ -1,0 +1,91 @@
+name: Phone cover proof (throwaway)
+on:
+  push:
+    branches: ['ci/cover-off-1']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ['34', '36', 'newest']
+    env:
+      ROOT: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Emulator
+        env:
+          API: ${{ matrix.api }}
+        run: |
+          export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          { echo "ANDROID_USER_HOME=$ANDROID_USER_HOME"; echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME"; } >> "$GITHUB_ENV"; echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          sdkmanager --list 2>/dev/null | grep -oE 'system-images;android-(3[3-9]|4[0-9])[^ ]*;google_apis[a-z0-9_]*;x86_64' | sort -uV > images.txt
+          if [ "$API" = newest ]; then image=$(grep -E ';google_apis(_ps16k)?;' images.txt | grep -vE 'android-[A-Za-z]' | sort -t'-' -k3 -V | tail -1); else image="system-images;android-$API;google_apis;x86_64"; fi
+          echo "IMAGE $image"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          yes | sdkmanager --install "$image" emulator platform-tools "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          echo no | avdmanager create avd -n proof -k "$image" -d pixel_6 --force
+          printf 'hw.keyboard=yes\ndisk.dataPartition.size=6G\n' >> "$ANDROID_AVD_HOME/proof.avd/config.ini"
+          nohup emulator -avd proof -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -memory 4096 -cores 3 > emulator.log 2>&1 &
+      - name: This run's meeting server
+        run: |
+          set -e
+          A=apps/android/app/src/main/java/com/teydralab/autark/android
+          sed -i 's#wss://telecoding-relay.onrender.com/autark#ws://127.0.0.1:18080#' $A/ConnectionAddress.java
+          sed -i 's#runtimePort: runtime.port, store#runtimePort: runtime.port, runtimeToken: runtime.token, store#' apps/ios/Tools/e2e-pc.mjs
+          sed -i 's#25 \* 60_000#80 * 60_000#' apps/ios/Tools/e2e-pc.mjs
+          grep -q '80 \* 60_000' apps/ios/Tools/e2e-pc.mjs
+          F=apps/desktop/src/runtime/engines/fake.ts
+          sed -i 's#for (const match of source.matchAll(TOOL)) {#for (const match of source.matchAll(TOOL)) { if (input.signal.aborted) return;#; s#^    await tools(fresh);#    await tools(fresh); if (input.signal.aborted) return stopped();#' $F
+          test "$(grep -c 'input.signal.aborted) return;\|await tools(fresh); if' $F)" = 2
+          R=apps/desktop/src/runtime/phone/input-tools.ts
+          sed -i "s#raw = await adb.record(state?.serial ?? args.serial, step(ctx));#raw = { ...JSON.parse((await import('node:fs')).readFileSync('/tmp/proof-recording.json', 'utf8')), serial: state?.serial ?? args.serial };#" $R
+          grep -q 'proof-recording' $R
+          grep -q 'runtimeToken' apps/ios/Tools/e2e-pc.mjs && grep -q '127.0.0.1:18080' $A/ConnectionAddress.java
+      - name: The PC
+        run: |
+          export WORKFORCE_ADB=none
+          bash apps/ios/Tools/pc-up.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out"
+      - name: The app's build
+        run: |
+          set -e
+          mkdir -p apps/android/app/build/generated/ui && cp -r apps/desktop/app/ui apps/android/app/build/generated/ui/ui
+          node apps/desktop/scripts/ui-list.mjs apps/android/app/build/generated/ui/ui | tail -1
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          cd apps/android && sh ./gradlew --no-daemon -q -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteDebug
+      - name: Proof
+        timeout-minutes: 45
+        run: |
+          timeout 400 adb wait-for-device
+          for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
+          sleep 15; adb logcat -G 8M
+          if [ "$ROOT" = 1 ]; then adb root; sleep 3; adb wait-for-device; fi
+          RELAY=$(node -p "new URL(JSON.parse(require('fs').readFileSync('$RUNNER_TEMP/pc-out/pc.json')).relay).port")
+          for i in 1 2 3 4 5; do adb wait-for-device; adb reverse tcp:18080 tcp:$RELAY; adb reverse tcp:$RELAY tcp:$RELAY; sleep 4; [ "$(adb reverse --list | grep -c tcp:$RELAY)" -ge 2 ] && break; done; adb reverse --list
+          adb install -r -g apps/android/app/build/outputs/apk/site/debug/*.apk | tail -1
+          node probe/proof.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out" out-proof
+      - if: always()
+        run: |
+          mkdir -p out-proof
+          echo "--- crashes"; timeout 60 adb logcat -d 2>/dev/null | grep -E 'AndroidRuntime|FATAL|ANR in' | tail -30 || true
+          echo "--- Autark's own lines"; timeout 60 adb logcat -d 2>/dev/null | grep -iE ' autark|AutarkRelock' | tail -60 | cut -c1-240 || true
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: cover-${{ matrix.api }}
+          path: out-proof
+          retention-days: 7
