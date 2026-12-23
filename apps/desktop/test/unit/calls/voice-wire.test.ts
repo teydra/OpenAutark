@@ -72,15 +72,6 @@ test('a WebRTC live voice: told of the tool call, takes an injected line, a stop
   events!.answerStarted();
   events!.answerDelta!('Stopped.');
   assert.equal(run.done, true, 'the agent\'s turn ended with the voice\'s first word');
-  await s.flush();
-  events!.heard('stop it', 'person-mic', 1); // the engine's mark that these words are late reaches the hub (live/stop.ts)
-  s.timers.advance(60_000);
-  await s.flush();
-  assert.equal(s.executor.calls.length, 1, 'the rest of the stop wakes nobody');
-  events!.heard('Take the server', 'person-mic');
-  s.timers.advance(60_000);
-  await s.flush();
-  assert.equal(s.executor.calls.length, 2, 'the next words do');
   s.voices.stop();
 });
 

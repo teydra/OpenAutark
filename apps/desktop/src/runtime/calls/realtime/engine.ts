@@ -40,8 +40,8 @@ export interface VoiceEngineEvents {
   speechStarted(): void;
   answerStarted(): void;
   answerDone(): void;
-  /** What the person said (the engine's input transcription). `answered`: it comes late, the n-th last begun answer (1: the newest) had already taken that utterance up. */
-  heard(text: string, answered?: number): void;
+  /** What the person said (the engine's input transcription). */
+  heard(text: string): void;
   /** What the person has said so far in the utterance still running (the whole text so far, not the new piece). */
   heardPartial(text: string): void;
   /** config.speakers: who spoke the turn heard as `heard` – a name or "Speaker N"; `was`: the placeholder the name replaces. */

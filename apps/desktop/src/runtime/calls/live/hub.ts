@@ -44,8 +44,7 @@ export interface CallSource {
   shares(callId: string): CallShare[]; // who shows a screen or camera in it
 }
 
-/** `ofStop`: words of the very utterance that stopped the work, transcribed after the stop – read later, never the next words. */
-export interface LoggedLine extends CallDeltaLine { seq: number; agentId?: string; ofStop?: true }
+export interface LoggedLine extends CallDeltaLine { seq: number; agentId?: string }
 
 export interface LiveEntry {
   state: CallLiveState;
@@ -331,10 +330,10 @@ export class CallLive implements CallLiveHub {
   }
 
   /** A final transcript of the person (or of a caller or app leg). `other`: another person of a Team-Call – their words never stop the work. */
-  heard(entry: LiveEntry, text: string, source: AudioSource, other?: string, ofStop = false): void {
+  heard(entry: LiveEntry, text: string, source: AudioSource, other?: string): void {
     const own = !other && personSource(source);
     const who: CallDeltaLine['who'] = other || own ? 'person' : source.startsWith('caller:') ? 'caller' : 'app';
-    const line = this.addLine(entry, { at: this.nowMs(), who, name: other ?? (own ? this.person() : source.slice(source.indexOf(':') + 1)), text, ...(other ? {} : { source }), ...(ofStop ? { ofStop } : {}) });
+    const line = this.addLine(entry, { at: this.nowMs(), who, name: other ?? (own ? this.person() : source.slice(source.indexOf(':') + 1)), text, ...(other ? {} : { source }) });
     if (own && entry.state.floor) this.floor?.input(entry, { t: 'person', phase: 'final', at: line.at }); // before the gate names anyone
     for (const listener of this.utterances) { try { listener(entry.state.callId, text, source); } catch { /* a listener's own failure */ } }
     this.parts?.utterance(entry, own ? line : undefined);
