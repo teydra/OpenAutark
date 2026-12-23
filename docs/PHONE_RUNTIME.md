@@ -223,7 +223,8 @@ the app when its next work is due (`{"due":…}`, the time that also stands in `
 `DueAlarm`. The alarm goes off, the phone stays awake for a minute, three when the runtime has to start first (more while it pauses after failed starts), and the app says
 `{"due":true}`: the runtime does what is due, and from then on the working agent keeps the phone awake. If the runtime is gone, it comes back by the same
 rule as after a restart. The alarm goes away with the switch and with "Stop" in the notice. After a restart of the phone Android has
-forgotten it; the runtime comes back by itself then and names the time again.
+forgotten it; the runtime comes back by itself then and names the time again. In Android's log (`PhonePc`) the app then says how late the alarm went off
+and for how long the processor had stood still, so a real phone shows it too.
 
 **What Android allows**, read at the source on 23 December 2026:
 
