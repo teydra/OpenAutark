@@ -83,6 +83,13 @@ async function shortcut(target, args = '') {
   await run(path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', command], 'shortcut.log');
 }
 
+/** What the app and its update helper wrote about updates and starts. */
+async function updateLog() {
+  const read = name => readFile(path.join(profile, 'logs', name), 'utf8').catch(() => '');
+  const main = (await read('main.log')).split(/\r?\n/).filter(line => /update|drained|starting 0/i.test(line));
+  return [...main, '--- update-helper.log', await read('update-helper.log')].join('\n');
+}
+
 let feedVersion = '0.0.2';
 const built = new Map();
 const server = http.createServer(async (req, res) => {
@@ -282,10 +289,12 @@ try {
     rpc.close(); rpc = undefined;
     const lines = (await relaunched).trim().split('\n').map(line => JSON.parse(line));
     const minutes = (Date.now() - readyAt) / 60_000;
-    say(`Restarted by itself after ${minutes.toFixed(1)} min: ${lines.map(line => line.version).join(' -> ')}`);
+    // `launches` has one line per window, and a start opens more than one: the floating bar follows the main page. A start is a process.
+    const starts = lines.filter((line, at) => lines.findIndex(other => other.pid === line.pid && other.version === line.version) === at);
+    say(`Restarted by itself after ${minutes.toFixed(1)} min: ${starts.map(line => line.version).join(' -> ')} (windows: ${lines.map(line => `${line.version} pid ${line.pid}`).join(', ')})`);
     app = undefined;
     reopenedPid = lines.at(-1).pid;
-    assert.deepEqual(lines.map(line => line.version), ['0.0.2', '0.0.4'], 'one restart, into the newest version');
+    assert.deepEqual(starts.map(line => line.version), ['0.0.2', '0.0.4'], 'one restart, into the newest version');
     assert.ok(minutes >= 14.5 && minutes <= 20, `the agents kept their time, and no more (${minutes.toFixed(1)} min)`);
     const info = JSON.parse(await fileWhere(path.join(profile, 'runtime.json'), text => JSON.parse(text).token !== runtimeToken));
     rpc = await connect(info.port, info.token);
@@ -296,13 +305,13 @@ try {
     assert.ok(said.some(body => /not started again/.test(body)), 'the command it was in was not repeated blindly');
     const { version, notice } = await rpc.call('system.info');
     assert.equal(version, '0.0.4');
-    const log = (await readFile(path.join(profile, 'logs/main.log'), 'utf8')).split(/\r?\n/).filter(line => /update|drained|starting 0/i.test(line));
-    console.log(log.join('\n'));
-    await writeFile(path.join(out, 'verification.json'), JSON.stringify({ mode: 'busy agent, nobody clicks', minutesFromReadyToRestart: Number(minutes.toFixed(1)), versions: lines.map(line => line.version), workAfterRestart: done.status, notice: notice?.text }, null, 2));
+    console.log(await updateLog());
+    await writeFile(path.join(out, 'verification.json'), JSON.stringify({ mode: 'busy agent, nobody clicks', minutesFromReadyToRestart: Number(minutes.toFixed(1)), versions: starts.map(line => line.version), workAfterRestart: done.status, notice: notice?.text }, null, 2));
     say('PASS: a busy PC updated itself once, into the newest version, and its work went on');
   }
 } catch (error) {
   console.error(error); // retain the actual failure even if cleanup also fails
+  if (busy) console.log(await updateLog()); // the runner keeps no files: without these lines a failure after 15 minutes says too little
   if (app) {
     console.log(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(w => ({ visible: w.isVisible(), minimized: w.isMinimized(), bounds: w.getBounds() }))).catch(() => 'window closed'));
     await app.windows()[0]?.screenshot({ path: path.join(out, 'failure.png'), timeout: 10_000 }).catch(() => {});
