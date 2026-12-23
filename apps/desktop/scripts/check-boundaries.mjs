@@ -51,6 +51,7 @@ export const ENTRIES = [
   'src/runtime/texts/feed-keys.ts', // 19.12.2026: these three by scripts/texts-feed.mjs, which signs with the app's own code
   'src/runtime/texts/manifest.ts',
   'src/runtime/texts/signature.ts',
+  'src/shared/model/local-speech-models.ts', // 23.12.2026: the pinned speech models scripts/speech-models-watch.mjs holds against their source
   'src/runtime/wf-cli/wf.ts',
   'src/ui/main.tsx',
   'src/ui/pwa/sw.ts',

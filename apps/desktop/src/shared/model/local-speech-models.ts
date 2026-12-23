@@ -9,6 +9,9 @@
 //   stt tiny   NVIDIA Canary-180M-Flash int8 (en/de/es/fr, punctuation and capitals; CC-BY-4.0) – English,
 //              Spanish, French
 //   stt small  NVIDIA Parakeet-TDT-0.6B-v3 int8 (25 European languages, token timestamps; CC-BY-4.0)
+// 23.12.2026: Parakeet's archive was replaced under the same name on 14.12.2026, so no download passed its check. The new
+// one (same folder and model files, plus bpe.vocab) is pinned and the old one stays valid for copies installed from it
+// (`earlier`). scripts/speech-models-watch.mjs compares every pin with what its source serves, once a day.
 // B-058 G2, measured on the 8 GB reference PC (i3-1215U, 4 threads, 29.10.2026, the app's engine, synthetic
 // German speech 41 s clean / echo + 20 dB / echo + 12 dB, the 16.8 s "Hallo." + run-on take; WER):
 // FastConformer 0 / 0 / 5.6 / 2.9 %, RTF 0.10–0.20, process peak 460–520 MB; Canary (de) 2–9 %, RTF 0.45–0.65,
@@ -32,6 +35,8 @@ export interface LocalSpeechDownload {
   url: string;
   sha256: string;
   bytes: number;
+  /** SHA-256 of files served at this address before: a copy installed from one stays installed, nobody fetches it again. */
+  earlier?: readonly string[];
   /** 'tar.bz2': unpacked, `folder` is its top folder; 'file': stored as `file`. */
   format: 'tar.bz2' | 'file';
   folder?: string;
@@ -88,8 +93,8 @@ export const LOCAL_SPEECH_MODELS: readonly LocalSpeechModel[] = [
     id: 'parakeet-tdt-0.6b-v3-int8', purpose: 'stt', tier: 'small', kind: 'nemo-transducer', label: 'Parakeet TDT 0.6B v3', publisher: 'NVIDIA',
     languages: PARAKEET_LANGUAGES, licence: 'CC-BY-4.0', licenceUrl: CC_BY,
     files: ['encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt'],
-    download: archive(ASR, 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8', '5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf', 487_170_055),
-    sizeMb: 650, ramMb: 1_100, timestamps: true, note: '25 European languages with word timing; more accurate, needs more memory.',
+    download: { ...archive(ASR, 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8', 'a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1', 488_251_891), earlier: ['5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf'] },
+    sizeMb: 670, ramMb: 1_100, timestamps: true, note: '25 European languages with word timing; more accurate, needs more memory.',
   },
 ];
 
