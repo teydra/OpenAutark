@@ -16,7 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   CAP_WINDOW_MS, NOTICES, QUIT_SETTLE_MS, RunStateMarks, beginLaunch, clearFails, decideLaunch, launchSource, readNextDue, readRunState,
-  quitBy, writeRunState, type LaunchInput,
+  quitBy, writeRunState, type LaunchInput, type LaunchMode,
 } from '../../../src/main/launcher.ts';
 import { needOf } from '../../../src/shared/model/company-need.ts';
 import { UPDATE_GRACE_MS } from '../../../src/shared/model/launch.ts';
@@ -196,7 +196,7 @@ test('a company at rest: a launcher start in the same session starts it only whe
   const dir = path.join(tmp, 'rest');
   const word = (open: boolean, next: number | null = null) => writeFileSync(path.join(dir, 'work-state.json'), JSON.stringify({ v: 1, at: NOW - 60 * MIN, open, next }));
   const rest: RunState = { state: 'quit', by: 'rest', at: NOW - 60 * MIN };
-  const begin = (source: LaunchInput['source'], mode?: LaunchInput['mode']) => beginLaunch({ dataDir: dir, source, now: NOW, bootAt: BOOT, pid: 11, ...(mode ? { mode } : {}) });
+  const begin = (source: LaunchInput['source'], mode?: LaunchMode) => beginLaunch({ dataDir: dir, source, now: NOW, bootAt: BOOT, pid: 11, ...(mode ? { mode } : {}) });
   for (const mode of ['login', 'wake', undefined] as const) for (const source of ['unit', 'task'] as const) {
     writeRunState(dir, rest);
     word(false);

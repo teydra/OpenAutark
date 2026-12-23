@@ -8,7 +8,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { useCallHub } from '../../../src/runtime/calls/live/hub-of.ts';
+import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { BROWSER_USED_MS, CHECKS, restReadiness, worksFor, type RestSources } from '../../../src/runtime/compose/rest-readiness.ts';
 import { missed } from '../../../src/runtime/devices/back-wake.ts';
 import { foldersOf } from '../../../src/runtime/devices/folders/service.ts';
@@ -19,7 +19,6 @@ import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/rep
 import { HAS_NS } from '../../../src/runtime/devices/sync/pull.ts';
 import { SERVICE_ACCOUNT_IDS } from '../../../src/runtime/feedback/receive.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
-import type { CallLiveHub } from '../../../src/shared/model/call-live.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { agent } from '../chat/harness.ts';
 import { rpcFixture } from '../rpc/s1-helpers.ts';
@@ -29,7 +28,7 @@ const MINUTE = 60_000;
 /** A company at rest-readiness: set up, one own phone that is offline, a meeting server, nothing going on. */
 function stillCompany(t: TestContext) {
   const f = rpcFixture();
-  t.after(f.cleanup);
+  t.after(() => { stopCalls(f.services); f.cleanup(); });
   const s = f.services as RuntimeServices;
   const repo = new DevicesRepo(f.db);
   const kv = new KvRepo(f.db);
@@ -81,6 +80,15 @@ function stillCompany(t: TestContext) {
 }
 type Company = ReturnType<typeof stillCompany>;
 
+/** A running call of this PC, with the runtime's real call parts; returns its end. */
+function startCall(c: Company): () => void {
+  const { log } = createCalls(c.s);
+  const chat = c.f.chats.create({ agentIds: ['ag_a'], createdBy: HUMAN_ID });
+  assert.deepEqual(c.busy(), [], 'call parts without a call');
+  const id = log.start(chat.id, { key: 'desk', name: 'Desk' });
+  return () => log.end(id);
+}
+
 /** What makes each word true. */
 const CASES: Record<string, (c: Company) => unknown> = {
   work: (c) => { c.f.dispatcher.active = [{ agentId: 'ag_a' } as never]; },
@@ -90,7 +98,7 @@ const CASES: Record<string, (c: Company) => unknown> = {
   phone: (c) => c.repo.seen('dev_phone', 'online', c.now()),
   page: (c) => c.device('dev_page', 'browser', { lastSeenAt: c.now() - BROWSER_USED_MS + MINUTE }),
   typing: (c) => { c.from.typed = c.now() - 1_000; },
-  call: (c) => useCallHub(c.s, { all: () => [{ conversationId: 'c1' }] } as unknown as CallLiveHub),
+  call: (c) => startCall(c),
   'phone-answering': (c) => c.s.settings.update({ calls: { phone: { answer: true } } } as never),
   watch: (c) => c.f.tasks.create({ title: 'Watch the folder', assigneeId: 'ag_a', createdBy: HUMAN_ID, watch: { on: { folder: 'C:/in' }, since: c.now() } } as never),
   mail: (c) => c.held.mailboxes.push({ transport: 'mail' }),
@@ -135,6 +143,14 @@ for (const [word, make] of Object.entries(CASES)) {
     if (word === 'file') await receivePiece(c.s, { id: '0'.repeat(36), abort: true }, 'dev_phone'); // its idle timer ends
   });
 }
+
+test('a call keeps it awake while it runs and no longer', (t) => {
+  const c = stillCompany(t);
+  const end = startCall(c);
+  assert.deepEqual(c.busy(), ['call']);
+  end();
+  assert.deepEqual(c.busy(), []);
+});
 
 test('open work and the next due time come from the work state; none to be had is no stillness', (t) => {
   const c = stillCompany(t);

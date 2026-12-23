@@ -12,10 +12,9 @@ import '../contracts/apps.ts'; // services.apps
 import type { RestFacts } from '../../shared/model/company-rest.ts';
 import type { RemoteState } from '../../shared/model/remote.ts';
 import { daySettingsOf } from '../../shared/model/day-settings.ts';
-import { callHub } from '../calls/live/hub-of.ts';
 import { phoneSettings, routeConfig } from '../calls/phone-wiring.ts';
 import { relaysMeeting } from '../calls/relay/relay-wiring.ts';
-import { recordingsOf, ringsOf } from '../calls/wiring.ts';
+import { callLogOf, recordingsOf, ringsOf } from '../calls/wiring.ts';
 import { dayZone } from '../day/clock.ts';
 import { nightOf } from '../day/keep-awake.ts';
 import { waitsForDevice } from '../devices/back-wake.ts';
@@ -87,7 +86,7 @@ export const CHECKS: readonly Check[] = [
   ['phone', ({ s }) => s.devices.list().some((device) => device.kind === 'phone' && device.status === 'online')],
   ['page', ({ s }, now) => new DevicesRepo(s.db).list({ kinds: ['browser'] }).some((page) => !page.revokedAt && page.status !== 'revoked' && now - (page.lastSeenAt ?? page.pairedAt ?? now) < BROWSER_USED_MS)],
   ['typing', (from, now) => now - from.typedAt() < TYPING_MS],
-  ['call', ({ s }) => (callHub(s)?.all().length ?? 0) > 0 || ringsOf(s)?.ringing() !== undefined || (ringsOf(s)?.live().length ?? 0) > 0 || recordingsOf(s)?.busy === true || relaysMeeting(s)],
+  ['call', ({ s }) => (callLogOf(s)?.running().length ?? 0) > 0 || ringsOf(s)?.ringing() !== undefined || (ringsOf(s)?.live().length ?? 0) > 0 || recordingsOf(s)?.busy === true || relaysMeeting(s)],
   ['phone-answering', ({ s }) => phoneSettings(s).answer === true || !('missing' in routeConfig(s))],
   // What tells this company something from outside, only while it runs
   ['watch', ({ s }) => s.db.all<{ owner: string }>(`SELECT DISTINCT assignee_id AS owner FROM tasks WHERE status IN ('open', 'waiting') AND assignee_kind = 'agent'
