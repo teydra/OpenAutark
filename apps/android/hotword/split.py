@@ -8,6 +8,7 @@ A test voice comes from another speech engine than the training voices, or is at
 split.py piper <part> <de|en>   one line a voice: name, folder on the server, first speaker, after the last
 split.py foreign                the same for the voices of other languages, all for the training
 split.py talk <part>            one line an archive: name, address
+split.py tested                 the languages of Common Voice whose test people belong to the final test
 """
 import sys
 
@@ -50,7 +51,10 @@ POCKET = ["anna", "vera", "fantine", "charles", "paul", "eponine", "george", "ma
 # Real people, heard for a few seconds in Common Voice (CC0), whose own train, dev and test parts share nobody. Training clips
 # are turned into the voices of its train people by OpenVoice V2 (MIT); its test people speak the final test through another
 # engine, Chatterbox Multilingual (MIT). MOSS-TTS-Nano (Apache-2.0) was tried for the training and says "Autark" wrong.
-PEOPLE = dict(openvoice=("train", "train"), chatterbox=("test", "final"))
+PEOPLE = dict(openvoice=("train", "train"), qwen=("train", "train"), chatterbox=("test", "final"))
+# Qwen3-TTS 0.6B Base (Apache-2.0) lets train people say the call themselves. The languages whose test people speak the final test:
+# speak.py takes nobody for a training who is in one of these lists, whatever language they recorded there.
+TESTED = ["de", "en", "zh-CN", "hi", "ar", "tr", "fr", "ru", "es", "vi", "ja", "it", "pt", "fa"]
 
 # Engines with voices of their own: Supertonic 3 (OpenRAIL-M) and Kokoro 82M (Apache-2.0). Neither trains. Accents to choose by:
 # Supertonic, told to read as in another language. Accents of the final test: Kokoro's Spanish, French, Hindi, Italian, Japanese,
@@ -93,6 +97,8 @@ if __name__ == "__main__":
         for name, many in FOREIGN.items():
             place, who = name.split("-")
             print(f"xx-{place[:2]}.{who.replace('_', '')}", f"{PIPER}{place[:2]}/{place}/{who}/medium/{name}-medium", 0, many)
+    elif sys.argv[1] == "tested":
+        print(*TESTED)
     else:
         for url in TALK[sys.argv[2]]:
             source = "fleurs" if "fleurs" in url else "yodas" if "yodas" in url else "vox"

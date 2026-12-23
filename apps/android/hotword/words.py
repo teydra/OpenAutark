@@ -48,6 +48,8 @@ MARVIN = dict(
 # For an engine that reads letters: the call as Germans might say it, and calls with a wrong part
 WRITTEN = ["Hey Autark!", "Hey Autark.", "Hey Autark!", "Hey, Autark!", "Hey, Autark.", "Hey Autark?", "Hei Autark!", "Hey Autaak!", "Hey Autarrk!", "Hey Au-Tark!", "He Autark!"]
 
+WRITTEN_EN = ["Hey Autark!", "Hey, Autark!", "Hey Autark.", "Hey Autark?", "Hey Owtark!", "Hey Out-ark!", "Hey Awtark!", "Hey Ohtark!", "Hey Ow Tark!"]
+
 
 def near_written(rng):
     while True:
