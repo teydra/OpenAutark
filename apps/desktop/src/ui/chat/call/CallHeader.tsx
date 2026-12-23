@@ -15,12 +15,13 @@ import { answerRing, joinCall } from './call-start.ts';
 import { takeRing } from '../../calls/accepted-call.ts';
 import { joinsDirectly } from '../../calls/calls-list-model.ts';
 import { CallSheet } from '../../calls/CallSheet.tsx';
-import { callTap, joinRoomPath, startOnce } from '../../calls/join-room.ts';
+import { callTap, joinRoomPath } from '../../calls/join-room.ts';
 import { conversationMap } from '../../lib/store.ts';
 import { demo, demoHere, demoSeat, dropLive, liveInChat, startScoped } from '../../calls/call-live-store.ts';
 import { liveCalls } from './call-notices.ts';
 import { stopShare } from './call-view.ts';
 import { stopRealtime, talking } from './realtime-call.ts';
+import { startOnce } from './start-turn.ts';
 
 export { talking };
 

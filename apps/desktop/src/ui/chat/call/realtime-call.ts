@@ -106,9 +106,11 @@ export class RealtimeCall {
     this.sessionId = opened.sessionId;
     this.output = this.prepared ?? this.deps.newOutput();
     this.relay = openVoiceOut(this.conversationId, this.output, soundLog(this.deps.call, this.conversationId, this.callId));
-    this.mic = await this.deps.openMicrophone((samples, rate) => this.capture(samples, rate));
-    microphoneIn(this.mic.stream, true);
-    if (!this.closed) realtimePhase.value = 'listening';
+    const mic = await this.deps.openMicrophone((samples, rate) => this.capture(samples, rate));
+    if (this.closed) { mic.close(); return; } // hung up while it opened: stop() had no microphone to close yet
+    this.mic = mic;
+    microphoneIn(mic.stream, true);
+    realtimePhase.value = 'listening';
     void this.pullLoop(onEnd);
   }
 
@@ -382,9 +384,8 @@ function clear(): void {
 
 /** The person hangs up: this device's live or realtime voice ends, and a start still on its way no longer counts. With `conversationId` only that chat's. */
 export function stopRealtime(conversationId?: string): void {
-  const shown = conversationId === undefined || realtimeChat.peek() === conversationId;
-  cancelStart(shown ? undefined : conversationId);
-  if (!shown) return;
+  cancelStart(conversationId); // the chat shown may be the last call's, while another chat's start is on its way
+  if (conversationId !== undefined && realtimeChat.peek() !== conversationId) return;
   const call = current;
   clear();
   call?.stop();

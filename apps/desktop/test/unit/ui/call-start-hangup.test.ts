@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import { startCall, joinCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
 import type { LegAudio, LegPeer } from '../../../src/ui/chat/call/leg-peer.ts';
 import type { MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
-import { realtimeChat, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
+import { callMicrophone } from '../../../src/ui/chat/call/call-sound.ts';
+import { realtimeChat, startLive, startRealtime, stopRealtime, type RealtimeDeps } from '../../../src/ui/chat/call/realtime-call.ts';
+import { startOnce } from '../../../src/ui/chat/call/start-turn.ts';
 import { LOST_TEXT } from '../../../src/ui/lib/rpc-error.ts';
 
 const CHAT = 'ch_hangup0001';
@@ -152,6 +154,66 @@ test('Hang up in another chat leaves a start alone', async () => {
   d.starts[0]!.answer('call_1');
   await talk;
   assert.equal(realtimeChat.peek(), CHAT);
+});
+
+test('a call runs in one chat and another chat\'s start is on its way: Hang up in the first, still shown, leaves that start alone', async () => {
+  for (const engineLate of [false, true]) {
+    let known: () => void = () => undefined;
+    let asks = 0;
+    const engine = { engine: 'codex-live' as const };
+    const d = device({ engine: () => (engineLate && asks++ ? new Promise((resolve) => { known = () => resolve(engine); }) : Promise.resolve(engine)) });
+    const first = startCall(CHAT, undefined, d.deps);
+    await flush();
+    d.starts[0]!.answer('call_1');
+    await first;
+    const second = startCall(NEXT, undefined, d.deps);
+    await flush();
+    assert.equal(realtimeChat.peek(), CHAT, 'the first chat is shown until the second one talks');
+    stopRealtime(CHAT);
+    known();
+    await flush();
+    d.starts[1]!.answer('call_2');
+    await second;
+    assert.equal(realtimeChat.peek(), NEXT);
+    assert.deepEqual(d.done, [`start ${CHAT}`, 'microphone', 'end call_1', `start ${NEXT}`, 'microphone']);
+    stopRealtime();
+  }
+});
+
+test('Call, Hang up and Call again at once in one chat: the second one talks, though the first has not settled', async () => {
+  const d = device();
+  const ask = () => startOnce(CHAT, () => startCall(CHAT, undefined, d.deps));
+  const first = ask();
+  await flush();
+  stopRealtime(CHAT);
+  const second = ask();
+  await flush();
+  assert.equal(d.starts.length, 2, 'the call asked for after Hang up starts');
+  await ask(); // the phone's bubble asks again: one start at a time still
+  d.starts[0]!.answer('call_1');
+  await first;
+  await ask(); // the first one's end does not free the chat while the second is on its way
+  d.starts[1]!.answer('call_1');
+  await second;
+  assert.equal(realtimeChat.peek(), CHAT);
+  assert.deepEqual(d.done, [`start ${CHAT}`, `start ${CHAT}`, 'microphone']);
+});
+
+test('realtime voice hung up while the microphone opens: that microphone closes again', async () => {
+  let give: () => void = () => undefined;
+  let closed = 0;
+  const deps = {
+    call: async (method: string) => (method === 'calls.realtimeOpen' ? { sessionId: 'rts_1' } : { ok: true }),
+    openMicrophone: () => new Promise((resolve) => { give = () => resolve({ stream: { id: 'mic' }, close: () => { closed++; } }); }),
+    newOutput: () => ({ currentTime: 0, close: async () => undefined, createMediaStreamDestination: () => { throw new Error('none'); } }),
+  } as unknown as RealtimeDeps;
+  const start = startRealtime(CHAT, () => undefined, deps);
+  await flush();
+  stopRealtime(CHAT);
+  give();
+  await start;
+  assert.equal(closed, 1);
+  assert.equal(callMicrophone.peek(), null);
 });
 
 test('hung up while the PC that rang takes the answer for the voice conversation: no conversation starts, the taken call ends', async () => {
