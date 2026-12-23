@@ -3,11 +3,13 @@
 // waited as long. This is the one home of the rule, for background commands and for those a call waits on.
 // - Signs of work: output; processor time or data read, written or sent anywhere in the command's processes; a process that
 //   came or went. Without one for QUIET_MS the command is quiet: whoever started it hears that once, and nothing is stopped.
-//   After a new sign it can be reported again.
+//   After a new sign it can be reported again, each time only after twice the silence: a server that is used now and then
+//   would else wake its agent all day.
 // - Measured on teydra-server: within a minute a sleeping command has 0 ms and 0 bytes, the quietest working one had 0 ms but
 //   17,906 bytes. So a command is quiet only when both are nearly zero (CPU_MS, IO_BYTES a minute).
 // - All processes are listed at most once a minute for all commands together, and only while one has shown nothing for a
-//   minute. One already reported is looked at every QUIET_MS only, so a server left alone costs next to nothing.
+//   minute. One already reported is looked at every QUIET_MS only, and one whose next report is further away less often, so a
+//   server left alone costs next to nothing.
 // - No list means no judgement. After the PC slept, the quiet time begins again.
 // - The first look only learns where the counts stand, so a report comes about 6 to 7 min after the last output.
 // - A command that waits for memory (agents/heavy-queue.ts) has not started and is not watched yet.
@@ -50,8 +52,9 @@ export interface QuietDeps {
   everyMs?: number;
 }
 
-/** `since`: its last sign of work, or when the looking began; `seen`, `at`: its processes at the last look, and when that was. */
-interface One { pid: number; hears: QuietHears; since: number; seen?: Map<number, UsageRow>; at: number; told: boolean }
+/** `since`: its last sign of work, or when the looking began; `seen`, `at`: its processes at the last look, and when that was;
+ *  `needs`: the silence its next report takes. */
+interface One { pid: number; hears: QuietHears; since: number; seen?: Map<number, UsageRow>; at: number; told: boolean; needs: number }
 
 export class QuietCommands {
   private readonly deps: QuietDeps;
@@ -71,7 +74,7 @@ export class QuietCommands {
 
   /** Watches a command that has just started, by its top process. */
   watch(pid: number, hears: QuietHears): Watched {
-    const one: One = { pid, hears, since: this.deps.now(), at: -Infinity, told: false };
+    const one: One = { pid, hears, since: this.deps.now(), at: -Infinity, told: false, needs: this.quietMs };
     this.watched.add(one);
     if (!this.timer) this.arm();
     return {
@@ -95,9 +98,11 @@ export class QuietCommands {
     if (this.watched.size) this.arm();
   }
 
-  /** It showed nothing for a minute; one already reported is asked less often. A little early counts: timers are not exact. */
+  /** It showed nothing for a minute; one already reported, or far from its next report, is asked less often. A little early
+   *  counts: timers are not exact. */
   private wants(one: One, now: number): boolean {
-    return now - Math.max(one.since, one.told ? one.at : -Infinity) >= 0.9 * (one.told ? this.quietMs : this.everyMs);
+    const every = one.told ? this.quietMs : Math.min(this.quietMs, this.everyMs * one.needs / this.quietMs);
+    return now - Math.max(one.since, one.at) >= 0.9 * every;
   }
 
   /** The PC slept: nothing could show meanwhile. */
@@ -129,8 +134,9 @@ export class QuietCommands {
     one.at = at;
     if (!before) one.since = Math.max(one.since, at);
     else if (worked(before, family, Math.max(1, (at - last) / EVERY_MS))) this.sign(one, at);
-    else if (!one.told && at - one.since >= this.quietMs) {
+    else if (!one.told && at - one.since >= one.needs) {
       one.told = true;
+      one.needs *= 2;
       one.hears.quiet({ ms: at - one.since, processes: family.size, data: [...family.values()].some((row) => row.ioBytes !== undefined) });
     }
   }

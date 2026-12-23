@@ -65,18 +65,28 @@ test('output is a sign of work, and while it flows nobody lists', async (t) => {
   assert.deepEqual([f.heard, f.pc.lists], [[], 0]);
 });
 
-test('it works again and falls silent again: reported again, and not before the time is over again', async (t) => {
+test('it works again and falls silent again: reported again, after twice the silence', async (t) => {
   const f = fixture(t);
   const watched = f.watch();
   await f.minutes(7);
   watched.output();
   assert.deepEqual(f.heard.slice(1), ['again'], 'at once with output');
-  await f.minutes(4);
+  await f.minutes(9);
   assert.equal(f.heard.length, 2);
-  await f.minutes(3);
+  await f.minutes(2);
   assert.equal(f.heard.length, 3, 'the second quiet phase');
   await f.minutes(6, () => { f.program().cpuMs! += 500; });
   assert.equal(f.heard[3], 'again', 'and with processor time, seen at the next look');
+});
+
+test('a server somebody uses every 20 min does not wake its agent all day', async (t) => {
+  const f = fixture(t);
+  f.watch();
+  let minute = 0;
+  await f.minutes(24 * 60, () => { if (minute++ % 20 === 0) f.program().cpuMs! += 500; });
+  const reports = f.heard.filter((one) => one !== 'again').length;
+  assert.ok(reports >= 1 && reports <= 3, `${reports} reports in 24 hours`);
+  assert.ok(f.pc.lists <= 24 * 60 / 3, `${f.pc.lists} lists in 24 hours`);
 });
 
 test('without a list nobody judges; a list that comes back counts from what it shows', async (t) => {
