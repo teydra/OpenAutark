@@ -106,6 +106,14 @@ export function validTimezone(zone: unknown): boolean {
   try { new Intl.DateTimeFormat('en', { timeZone: zone }); return true; } catch { return false; }
 }
 
+/** UTC under every name a system gives it; Node says '+00:00' for TZ=GMT. */
+const UTC = /^(?:(?:etc\/)?(?:utc|uct|gmt(?:[+-]?0)?|greenwich|universal|zulu)|[+-]00:?00)$/i;
+
+/** A UTC that is only this PC's system's, as on a server nobody set: no zone a person picked, so no other PC gets it from here. */
+export function unsetUtc(zone: unknown, system: unknown): boolean {
+  return typeof zone === 'string' && zone === system && UTC.test(zone);
+}
+
 const HHMM = new RegExp(PATTERNS.clock);
 const GOOGLE_CLIENT_ID = new RegExp(PATTERNS.googleClientId);
 const MICROSOFT_CLIENT_ID = new RegExp(PATTERNS.microsoftClientId);
