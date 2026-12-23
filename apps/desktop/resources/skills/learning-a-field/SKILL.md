@@ -81,7 +81,9 @@ reader's reaction, a number, a run is.
 
 **Where it stays.** What I learn I write as I go into one skill of my own for this field (skills.save): what good looks
 like here with the examples, the numbers, what goes wrong, who judges and how their answer reaches me, the field's own
-words. My later turns and my colleagues start from those lines; without them each of us starts from the average again.
+words. My later turns and my colleagues start from those lines; without them each of us starts from the average again. A
+way of working I took over from others goes in once finished pieces made with it won against my usual ones, read blind
+(skills/finding, "Does it beat my usual way?").
 While the work runs it is a loop – my prediction before a piece goes out, what happened after, the difference into the
 skill – and the skill changes by what people did and what the numbers show, not by how good my work felt to me: in
 Autark's tests, lessons drawn from an agent's own impression made the next results worse (skill briefing).

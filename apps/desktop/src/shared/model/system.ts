@@ -148,7 +148,7 @@ export interface Settings {
   chat?: { rankedSearch: boolean };
   /** KI-Texte 02.12.2026: how the AI works – Settings › AI (read it with aiOf); absent in settings read before it existed. */
   ai?: AiSettings;
-  /** Calls rebuilt (DESIGN 07.12.2026 §2.8): ringing, stop words, the Audio Port; absent = CALL_SETTINGS_DEFAULT (shared/model/call-live.ts). */
+  /** Calls rebuilt (DESIGN 07.12.2026 §2.8): ringing, the Audio Port; absent = CALL_SETTINGS_DEFAULT (shared/model/call-live.ts). */
   calls?: CallSettings;
 }
 

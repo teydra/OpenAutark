@@ -5,7 +5,8 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { heldBy } from './call-attach.ts';
 import { grantAudio, pinAudio, settleAudio, soundLeg } from '../../shared/model/call-audio.ts';
-import { AUDIO_PORT_LEG, CALL_LINES, CALL_LINE_TEXT, OUTSIDE_LEG, callDevices, callHolder, callMember, callRecord, callState, isOutsideLeg, type CallDevice, type CallJoin, type CallLine, type CallRecord, type CallRecording } from '../../shared/model/call.ts';
+import { AUDIO_PORT_LEG, CALL_LINES, CALL_LINE_TEXT, callDevices, callHolder, callMember, callRecord, callState, isNobodysKey, isOutsideLeg, type CallDevice, type CallJoin, type CallLine, type CallRecord, type CallRecording } from '../../shared/model/call.ts';
+import { pictureAgent } from '../../shared/model/picture-leg.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -20,6 +21,17 @@ export const quiet = <T>(read: () => T, fallback: T): T => { try { return read()
 /** A heard line that only spells a login's name – the voice made it up for silence. */
 export const onlyAccountName = (s: Pick<RuntimeServices, 'accounts'>, text: string): boolean =>
   isOnlyAccountName(text, accountTerms(quiet(() => s.accounts.list(), [])));
+
+/** The devices row (chat send's readOn) of a call leg here, `<pc>/device:<key>`: this PC for 'pc', the paired device's own id; none for another PC's, a program's or an agent's leg. */
+export function legDevice(s: Pick<RuntimeServices, 'db'>, leg: string): string | undefined {
+  const [, pc, key] = /^(?:([^/]*)\/)?device:(.+)$/.exec(leg) ?? [];
+  if (!key) return undefined;
+  return quiet(() => {
+    const devices = new DevicesRepo(s.db), self = devices.self();
+    if (pc && pc !== self?.id) return undefined;
+    return (key === 'pc' ? self : devices.get(key))?.id;
+  }, undefined);
+}
 
 /** The record without the devices `out` (callHolder form) among its joined ones, and without a recording of theirs; the same record when none of them is in. */
 export function withoutDevices(before: CallRecord, out: readonly string[]): CallRecord {
@@ -115,9 +127,9 @@ export function takenRow(s: RuntimeServices, record: CallRecord, device: CallDev
 /** The row with its holder's person's sound on the holder. */
 export const soundToHolder = <T extends CallRecord>(record: T): T => grantAudio(record, callHolder(record));
 
-/** A device's join or leave as a quiet note in the call's chat; the holder PC writes it into the row. */
-export function deviceNote(conversationId: string, callId: string, device: CallJoin, left: boolean, hungUp = false, handoff?: AudioHandoff): Parameters<RuntimeServices['chats']['send']>[0] {
-  const text = `${device.name} ${left ? 'left' : 'joined'} the call`;
+/** A device's join or leave as a quiet note in the call's chat; the holder PC writes it into the row. Nobody joins or leaves with an agent's picture: that note reads `says`, or in general what the agent shows. */
+export function deviceNote(conversationId: string, callId: string, device: CallJoin, left: boolean, hungUp = false, handoff?: AudioHandoff, says?: string): Parameters<RuntimeServices['chats']['send']>[0] {
+  const text = says ?? (pictureAgent(device) ? `${device.name} ${left ? 'shows its look again' : 'shows something'}.` : `${device.name} ${left ? 'left' : 'joined'} the call`);
   return { conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text, details: { callId, device, ...(left ? { left: true } : {}), ...(hungUp ? { hungUp: true } : {}), ...(handoff ? { handoff } : {}) } } } };
 }
 
@@ -193,7 +205,7 @@ export const personHere = (s: RuntimeServices): { person?: string } => { const n
 /** How the call row names a device of this PC (CallRecord.joined). */
 export function joinOf(s: RuntimeServices, device: CallDevice): CallJoin {
   const pc = thisPc(s);
-  return { participant: `device:${device.key}`, name: device.name, ...(pc ? { pc } : {}), ...(device.key === OUTSIDE_LEG ? { person: device.name } : personHere(s)), ...(device.personId ? { personId: device.personId } : {}), ...(device.signs ? { signs: true } : {}) };
+  return { participant: `device:${device.key}`, name: device.name, ...(pc ? { pc } : {}), ...(isNobodysKey(device.key) ? { person: device.name } : personHere(s)), ...(device.personId ? { personId: device.personId } : {}), ...(device.signs ? { signs: true } : {}) };
 }
 
 /** The person who owns this PC as an id that holds on every PC of the company: their user number, else this PC alone. Never a name or device label. */

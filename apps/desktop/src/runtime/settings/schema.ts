@@ -215,7 +215,7 @@ export const SECTIONS: readonly SectionDef[] = [
     // 16.12.2026 (research: cost while it runs): past it the task brake pauses a task with one question (tasks/ownership.ts spentCheck)
     int('taskSpendUsd', 'USD one task may use – its own turns and its split parts, plan turns at list price – before Autark pauses it and asks; 0 = no limit', 0, 10000, 0),
   ] },
-  CALLS_SECTION, // Calls rebuilt 07.12.2026: ringing, stop words, the Audio Port (call-keys.ts)
+  CALLS_SECTION, // Calls rebuilt 07.12.2026: ringing, the Audio Port (call-keys.ts)
   { key: 'pointer', title: 'Pointer – how fast the agents move the mouse in your style', optional: true, keys: [
     num('pace', "Speed of the agents' pointer: 1 = as fast as the recorded hand, 0.5 = twice as fast; every way has its own default (side browser and own browser 1, computer use 0.5)", PACE_MIN, PACE_MAX, "null = each way's default"),
   ] },

@@ -21,6 +21,7 @@ test('two guests are in a meeting from their browsers: let in, sound, camera, sh
   t.after(async () => { await browser.close(); await runtime.stop(); await relay.close(); });
   const shot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, name + '.png') }); };
 
+  await runtime.client.call('chats.create', { title: 'Company room', agentIds: [], room: true }); // the setup, which this runtime skips, would have made it
   const host = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
   host.setDefaultTimeout(20_000);
   await host.addInitScript(watchPeers);

@@ -1,6 +1,7 @@
 // 2.1.114: a recording heard again by the ChatGPT plan's own hearing model in one direct request (src/runtime/voice/plan-hear.ts),
 // before the listener: the strongest model that hears on that login, the recording as input_audio, no tool, nothing stored;
 // the listener goes on without a plan, for another format or after a failure; a login the caller rules out is not asked.
+// The same request asks whose turn at one microphone it is (planVoices): never without a plan login, never a word in the log.
 // Owns: these assertions. Never: the network (scripted fetch), a real login or a real recording.
 
 import { after, test } from 'node:test';
@@ -10,7 +11,8 @@ import path from 'node:path';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 import type { ListenInput } from '../../../src/runtime/decision/listener.ts';
 import { LEAN_URL, type LeanServices } from '../../../src/runtime/engines/lean-codex.ts';
-import { planFirst } from '../../../src/runtime/voice/plan-hear.ts';
+import { planFirst, planVoices } from '../../../src/runtime/voice/plan-hear.ts';
+import { voicesAsk } from '../../../src/shared/voice/voices.ts';
 import { tempDir } from '../store/helpers.ts';
 
 const TEMP = tempDir('wf-plan-hear-');
@@ -43,9 +45,11 @@ function rig(accounts: Account[], answers: Array<{ status?: number; text?: strin
     return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), { status: next.status ?? 200 });
   }) as unknown as typeof globalThis.fetch;
   const listened: ListenInput[] = [];
+  const deps = { fetch, readToken: () => ({ token: 'token-secret-1234', accountId: 'acct-9' }), refresh: async () => false };
   const hear = planFirst(s, async (input) => { listened.push(input); return { text: 'from the listener', modelId: 'other', paid: false }; },
-    { fetch, readToken: () => ({ token: 'token-secret-1234', accountId: 'acct-9' }), refresh: async () => false });
-  return { hear, sent, listened, lines };
+    deps);
+  const voices = (signal = new AbortController().signal) => planVoices(s, voicesAsk([{ label: 'Tomasz', pcm: new Uint8Array(64) }], [{ turn: 7, pcm: new Uint8Array(32) }], [{ label: 'Tomasz', words: 'Guten Morgen' }], 'Stefan'), signal, deps);
+  return { hear, voices, sent, listened, lines };
 }
 const input = (patch: Partial<ListenInput> = {}): ListenInput =>
   ({ audio: { path: take, name: 'take.wav', mime: 'audio/wav' }, system: 'The rules.', prompt: 'Names: hunter2', allowPaid: false, use: 'stt', effort: 'low', best: true, ...patch });
@@ -89,4 +93,32 @@ test('a hearing its caller gave up asks nobody else', async () => {
   stop.abort(new Error('given up'));
   await assert.rejects(t.hear(input({ signal: stop.signal })), /given up/);
   assert.equal(t.listened.length, 0);
+});
+
+test('whose turns these are: one request with the known pieces and the new turns as sound, no word, name or login in the log', async () => {
+  const t = rig([plan('a')], [{ text: '{"turns":[{"turn":7,"words":"Hallo Tomasz","speaker":"Tomasz","was":null}]}' }]);
+  assert.deepEqual(await t.voices(), { text: '{"turns":[{"turn":7,"words":"Hallo Tomasz","speaker":"Tomasz","was":null}]}' });
+  assert.equal(t.sent.length, 1);
+  const { body } = t.sent[0]!;
+  assert.deepEqual([body.model, body.tools, body.store, body.reasoning.effort], ['gpt-6.3-astra', [], false, 'low']);
+  const sounds = body.input[0].content.filter((one: { type: string }) => one.type === 'input_audio');
+  assert.equal(sounds.length, 2);
+  assert.ok(sounds.every((one: { audio_url: string }) => Buffer.from(one.audio_url.split(',')[1]!, 'base64').subarray(0, 4).toString() === 'RIFF'));
+  assert.doesNotMatch(JSON.stringify(t.lines), /Tomasz|Morgen|Stefan|token-secret|acct-9/);
+  assert.match(JSON.stringify(t.lines), /speakers/);
+});
+
+test('whose turns these are: no plan login that hears is no question at all, a failing one gives way, and an ended call asks nobody else', async () => {
+  for (const accounts of [[], [plan('a', { auth: 'api_key' })]]) {
+    const t = rig(accounts);
+    assert.equal(await t.voices(), 'none');
+    assert.equal(t.sent.length, 0);
+  }
+  const next = rig([plan('a'), plan('b')], [{ status: 500 }, { text: '{}' }]);
+  assert.deepEqual(await next.voices(), { text: '{}' });
+  const bad = rig([plan('a')], [{ status: 500 }]);
+  assert.equal(await bad.voices(), 'failed');
+  const over = rig([plan('a'), plan('b')], [{ status: 500 }, {}]);
+  assert.equal(await over.voices(AbortSignal.abort()), 'failed');
+  assert.ok(over.sent.length <= 1);
 });

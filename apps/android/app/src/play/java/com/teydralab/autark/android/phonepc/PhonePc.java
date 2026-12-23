@@ -1,7 +1,10 @@
 package com.teydralab.autark.android.phonepc;
 
+import android.app.Activity;
 import android.content.Context;
+import com.teydralab.autark.android.relay.PhoneConnection;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * The Play build's half of src/site's PhonePc: nothing. Play forbids apps to fetch programs, and the phone's Linux is fetched.
@@ -21,5 +24,15 @@ public final class PhonePc {
     public static void remove(Context context) {}
     public static void opened(Context context) {}
     public static void forget(Context context, String company) {}
+    public static void get(String program) {}
     public static void licences(Context context) {}
+    /** Null: the start screen offers no company without a PC. */
+    public static String offer(Context context, boolean adding) { return null; }
+    public static void ask(Activity activity, Runnable yes) {}
+    public static PhoneConnection.Pairing own(Context context, Consumer<PhoneConnection.Paired> done) { return new PhoneConnection.Pairing(); }
+    public static void dropped(Context context) {}
+    public static void added(Context context, String id, PhoneConnection.Paired paired) {}
+    public static boolean isOwn(Context context, String company) { return false; }
+    public static String question(String name, int pcs) { return null; }
+    public static void agreed(Context context, String company) {}
 }

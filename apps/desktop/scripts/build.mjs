@@ -80,8 +80,8 @@ const targets = {
       banner: { js: `${esmBanner.js}\n${readFileSync(path.join(root, 'scripts/runtime-node22-shim.mjs'), 'utf8')}` } });
     await addLicences(built.metafile, 'app/runtime-cli.mjs', root);
   },
-  // C7: the wf terminal client – self-contained (node: builtins and the global WebSocket only).
-  wf: () => build({ ...common, entryPoints: ['src/runtime/wf-cli/wf.ts'], outfile: 'app/wf.mjs', platform: 'node', format: 'esm', target: 'node24' }),
+  // C7: the wf terminal client – self-contained (node: builtins and the global WebSocket only). node22: it runs beside the headless runtime too.
+  wf: () => build({ ...common, entryPoints: ['src/runtime/wf-cli/wf.ts'], outfile: 'app/wf.mjs', platform: 'node', format: 'esm', target: 'node22' }),
   // The meeting server (services/remote-relay) in one file, so a PC with a public address runs it from the app
   // (`node app/meet.mjs` or the app's Node); its `ws` comes from this package when the service has no install.
   meet: () => build({
@@ -129,6 +129,8 @@ const targets = {
   mediapreview: () => build({ ...common, entryPoints: ['src/ui/preview/page.ts'], outfile: 'app/media-preview-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
   // 19.12.2026: the page that carries a call's sound into an outside meeting (main/bridge-window.ts reads it as wf-file://meeting-bridge/page.js).
   meetingbridge: () => build({ ...common, entryPoints: ['src/ui/meeting/bridge-page.ts'], outfile: 'app/meeting-bridge-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
+  // 22.12.2026: the page that sends what an agent shows in a call (main/picture-window.ts reads it as wf-file://call-picture/page.js).
+  callpicture: () => build({ ...common, entryPoints: ['src/ui/meeting/picture-page.ts'], outfile: 'app/call-picture-page.js', platform: 'browser', format: 'iife', target: 'chrome140' }),
 };
 
 const names = only ? only.split(',') : Object.keys(targets);

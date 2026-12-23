@@ -53,6 +53,12 @@ export interface CompanyApi {
   give(input: DeviceGiveInput): void;
   giveBack(deviceId: string): void;
   given(deviceId: string): DeviceGift;
+  /** 22.12.2026: a sibling company of the account here names a phone's device mark and the keys it had there before (devices/marks.ts sibling). */
+  marked(key: string, mark: string, was: readonly string[]): void;
+  /** 23.12.2026: this device leaves alone: the others hear its goodbye (company/leaving.ts alone()); the answer takes it back. */
+  leaveAlone(): Promise<() => void>;
+  /** A phone's own signed goodbye (phone.forget): whether that phone is off the list now, or as soon as the answer to it is out. */
+  phoneGone(key: string, gone: unknown): Promise<boolean>;
   /** 21.12.2026: this company off all my devices (company/leaving.ts). */
   leaveAll(): Promise<void>;
   /** The same for the phone with this key (phone.leave), asked `at` when no PC answered it then; `answer` replies to the phone before this PC goes. */
@@ -123,14 +129,12 @@ export interface RemoteApi {
   /** Whom this device joins as (a Company ID request): one of the company's people, or a new person's name. */
   joinAs(name: string): Promise<RemoteOutgoing>;
   cancel(): void;
-  /** A phone of this account, vouched for by a sibling company here; `later`: it asked itself, without a fresh Accept; `except`: the companies its Accept left out. */
-  linkPhone(info: JoinerInfo, later?: import('../remote/profile-phone.ts').Later, except?: string[]): Promise<Record<string, unknown>>;
+  /** A phone of this account, vouched for by a sibling company here; `later`: the person tapped it there, without an Accept. */
+  linkPhone(info: JoinerInfo, later?: import('../remote/profile-phone.ts').Later, about?: import('../../shared/company/index.ts').About): Promise<Record<string, unknown> | undefined>;
   /** A new folder on the person's other PC, vouched for by a sibling company here (remote/profile-pc.ts). */
   linkPc(approval: import('../remote/profile-pc.ts').PcApproval): Promise<import('../remote/profile-pc.ts').PcGrant>;
-  /** Would linkPc admit a new PC folder of this person now? Its user number, else undefined. */
-  mayLinkPc(person: string): number | undefined;
-  /** This company's key (its public part), once this device holds it. */
-  companyKey(): string | undefined;
+  /** How a device of this company's own person stands with it (remote/company-offers.ts); undefined: it is offered nothing. */
+  standing(person: string, device: import('../remote/company-offers.ts').Asking): import('../remote/company-offers.ts').Standing | undefined;
   /** This new folder's company followed from the person's other PC: `take` gets its grant for this device. */
   followed(take: (self: JoinerInfo) => Promise<import('../remote/profile-pc.ts').PcGrant>): Promise<{ ok: true }>;
   /** A request waiting on another device is decided there (the promise); one waiting here at once. */
@@ -163,5 +167,7 @@ export interface RpcExtras {
   catalogRefresh(): Promise<{ models: number; fetchedAt?: number }>;
   company: CompanyApi;
   remote: RemoteApi;
+  /** The companies the person has on their other devices (remote/company-offers.ts). */
+  offers: Pick<import('../remote/company-offers.ts').AccountOffers, 'forThisPc' | 'addHere'>;
   relay: RelayApi;
 }

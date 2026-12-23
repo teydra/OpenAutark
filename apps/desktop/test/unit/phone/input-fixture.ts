@@ -12,7 +12,7 @@ import { phoneInputTools } from '../../../src/runtime/phone/input-tools.ts';
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
 import { parseInput, type RawRecording } from '../../../src/runtime/secrets/input-sequence.ts';
 import type { PhoneNode } from '../../../src/runtime/phone/uiautomator.ts';
-import type { PhoneStroke, PhoneExpect } from '../../../src/runtime/phone/driver.ts';
+import type { PhonePromptLink, PhoneStroke, PhoneExpect } from '../../../src/runtime/phone/driver.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 
@@ -56,7 +56,7 @@ export function recording(): RawRecording {
 
 export interface Screen { app: string; locked: boolean; w: number; h: number; nodes: PhoneNode[]; interactive: boolean; biometric?: boolean }
 
-export function setup(options: { works?: (strokes: PhoneStroke[]) => boolean; answer?: 'yes' | 'no' | 'none'; record?: () => RawRecording; adbOnly?: boolean; noCover?: boolean; data?: string; onWake?: (screen: Screen) => void; onSwipe?: (screen: Screen) => void; onTree?: (screen: Screen) => void } = {}) {
+export function setup(options: { overPrompt?: PhonePromptLink['overPrompt']; works?: (strokes: PhoneStroke[]) => boolean; answer?: 'yes' | 'no' | 'none'; record?: () => RawRecording; adbOnly?: boolean; noCover?: boolean; data?: string; onWake?: (screen: Screen) => void; onSwipe?: (screen: Screen) => void; onTap?: (screen: Screen) => void; onTree?: (screen: Screen) => void } = {}) {
   const db = new Db(':memory:');
   migrate(db);
   const vault = new SecretVault({ db, host, clock: new ManualClock() });
@@ -80,6 +80,8 @@ export function setup(options: { works?: (strokes: PhoneStroke[]) => boolean; an
       return name;
     },
     swipe: async () => { calls.push('swipe'); options.onSwipe?.(screen); },
+    tap: async (_serial: unknown, x: number, y: number) => { calls.push(`tap ${x},${y}`); options.onTap?.(screen); },
+    ...(options.overPrompt ? { overPrompt: options.overPrompt } : {}),
     ...(options.adbOnly ? {} : {
       record: async () => ({ serial: SERIAL, ...(options.record ?? recording)() }),
       gesture: async (_serial: unknown, strokes: PhoneStroke[], expect: PhoneExpect) => {

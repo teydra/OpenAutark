@@ -68,7 +68,7 @@ test("a stopped run's lease refuses its later tool calls (401) and aborts what i
   const lease = hub.lease({ agent: AGENT, runId: 'run_1', mode: 'general' }, OFFER);
   const pending = hub.handle(lease.token, call(1, 'shell__exec', { command: 'sleep 60' }));
   await new Promise((resolve) => setImmediate(resolve));
-  lease.release(); // turn-attempt does this when the turn's signal aborts (calls.stop → stopInChat → interrupt)
+  lease.release(); // turn-attempt does this when the turn's signal aborts (messages.stop → stopInChat → interrupt)
   assert.equal(running[0].signal.aborted, true);
   assert.equal(text(await pending), 'shell.exec: stopped');
   const late = await hub.handle(lease.token, call(2, 'files__write', { path: 'x', content: 'y' }));

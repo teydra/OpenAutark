@@ -16,7 +16,7 @@ import { compared, readRow, TABLE } from '../../../src/runtime/devices/sync/tabl
 import { hashOf } from '../../../src/runtime/devices/sync/feed.ts';
 import { getNotes, saveNotes } from '../../../src/runtime/notes/store.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
-import { link, makePc, Net, settle, unitCalls, unitsIn, type Pc } from './sync-net.ts';
+import { joinToday, link, makePc, Net, relink, settle, unitCalls, unitsIn, type Pc } from './sync-net.ts';
 
 const LENA = 'per_lena000001';
 
@@ -387,6 +387,30 @@ test('a PC that joins the company retires its own untouched first-run Manager on
   await settle();
   assert.deepEqual(archived, ['ag_seed'], 'one chief of staff: the company\'s');
   assert.equal(b.h.chats.get(direct.id), undefined, 'its empty chat went too');
+});
+
+/** The agents that go from the company of `pc`, in order. */
+function goes(pc: Pc): string[] {
+  const archived: string[] = [];
+  const { db, org, clock } = pc.h;
+  Object.assign(org, { archive: (id: string) => { archived.push(id); db.run('UPDATE agents SET archived_at = ? WHERE id = ?', [clock.now(), id]); } });
+  return archived;
+}
+
+test('so does one that joins today, although the company\'s PCs are older than its Manager; the company keeps its own', async () => {
+  const net = new Net();
+  const a = makePc(net, 'dev_a');
+  const b = makePc(net, 'dev_b');
+  const now = a.h.clock.now();
+  new AgentRepo(a.h.db).save(agent('ag_boss', 'Manager', { template: 'manager', createdAt: now - 10_000 }));
+  const seed = agent('ag_seed', 'Manager', { template: 'manager', createdAt: now - 5_000 });
+  new AgentRepo(b.h.db).save(seed);
+  b.h.org.add(seed);
+  const [here, there] = [goes(a), goes(b)];
+  joinToday(a, b);
+  relink(net);
+  await settle();
+  assert.deepEqual({ here, there }, { here: [], there: ['ag_seed'] }, 'one chief of staff: the company\'s');
 });
 
 test('Schlank 26.11.2026: the agents row carries no instructions (SYSTEM.md travels as a file); an older release\'s copy in a row is no change and is not written', async () => {

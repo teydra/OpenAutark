@@ -156,7 +156,7 @@ test('lineDeps: tell is the dispatcher’s (held when it cannot tell); post is t
   const lost = () => undefined;
   assert.equal(await deps.tell('agent_1', 'run_1', 'hi', lost), 'refused');
   assert.deepEqual(asked, [['agent_1', 'run_1', 'hi', lost]]);
-  deps.post(f.vid.id, 'hello');
-  assert.deepEqual(sent, [{ conversationId: direct, body: 'hello', authorId: HUMAN_ID, authorKind: 'human', meta: { via: 'phone' } }]);
+  deps.post(f.vid.id, 'hello', PHONE);
+  assert.deepEqual(sent, [{ conversationId: direct, body: 'hello', authorId: HUMAN_ID, authorKind: 'human', meta: { via: 'phone' }, readOn: PHONE }]);
   assert.equal(await lineDeps(() => ({ dispatcher: {} }) as unknown as RuntimeServices).tell('a', 'r', 't', lost), 'held');
 });

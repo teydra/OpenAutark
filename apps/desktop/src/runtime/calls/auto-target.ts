@@ -12,7 +12,8 @@ import type { RuntimeServices } from '../contracts.ts';
 
 type S = Pick<RuntimeServices, 'chats' | 'decisions'> & NameDeps & Partial<Pick<RuntimeServices, 'log'>>;
 
-export interface CallTarget { id: string; name: string; label: string; room?: boolean }
+/** `people`: somebody else than the person and their agents is in it. */
+export interface CallTarget { id: string; name: string; label: string; room?: boolean; people?: true }
 export interface AutoPick { conversationId: string; name: string; why: string }
 
 const PICK_TIMEOUT_MS = 8_000;
@@ -32,7 +33,7 @@ export function callTargets(s: S, chats: readonly ConversationSummary[], running
     const name = chat.displayTitle || displayTitle(chat, active, HUMAN_ID, nameOf) || chat.title || chat.id;
     const kind = running.has(chat.id) ? 'meeting running now' : room ? 'meeting room' : agents.length === 1 && active.length <= 2 ? '1:1' : 'group';
     const who = active.filter((member) => member.memberId !== HUMAN_ID).map((member) => nameOf(member.memberId) ?? member.memberId).join(', ');
-    out.push({ id: chat.id, name, label: `${out.length + 1}. ${name} (${kind}${who ? `: ${who}` : ''})`, ...(room ? { room } : {}) });
+    out.push({ id: chat.id, name, label: `${out.length + 1}. ${name} (${kind}${who ? `: ${who}` : ''})`, ...(room ? { room } : {}), ...(active.some((member) => member.kind !== 'agent' && member.memberId !== HUMAN_ID) ? { people: true as const } : {}) });
   }
   return out;
 }
@@ -53,8 +54,8 @@ export function namedTarget(words: string, targets: readonly CallTarget[]): Call
   return chats.length === 1 && !ROOM_WORDS.test(said) ? chats[0] : undefined;
 }
 
-/** The chat the words pick (a sure name first, else the router's decision), with the words posted there (not in a room: "join the daily" is no message to the people in it); undefined: no pick. */
-export async function autoCall(s: S, words: string, chats: readonly ConversationSummary[], running: ReadonlySet<string>): Promise<AutoPick | undefined> {
+/** The chat the words pick (a sure name first, else the router's decision), with the words posted there (not in a room: "join the daily" is no message to the people in it) as said on `readOn` (a devices row); undefined: no pick. */
+export async function autoCall(s: S, words: string, chats: readonly ConversationSummary[], running: ReadonlySet<string>, readOn?: string): Promise<AutoPick | undefined> {
   const targets = callTargets(s, chats, running);
   let pick = namedTarget(words, targets);
   let why = pick ? `"${pick.name}" was said.` : '';
@@ -75,6 +76,6 @@ export async function autoCall(s: S, words: string, chats: readonly Conversation
     }
   }
   if (!pick) return undefined;
-  if (!pick.room) s.chats.send({ conversationId: pick.id, body: words, authorId: HUMAN_ID, authorKind: 'human', silent: true, meta: { via: 'phone' } });
+  if (!pick.room) s.chats.send({ conversationId: pick.id, body: words, authorId: HUMAN_ID, authorKind: 'human', silent: true, meta: { via: 'phone' }, ...(readOn ? { readOn } : {}) });
   return { conversationId: pick.id, name: pick.name, why };
 }

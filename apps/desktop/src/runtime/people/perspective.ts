@@ -2,7 +2,7 @@
 // UI (built around 'human' = the one using it) works unchanged – in a person's session 'human' is
 // the caller and the CEO appears as OWNER_ALIAS ('owner'); other people and agents keep their ids.
 // Incoming ids are mapped back (realId) before anything is checked or stored. Projections also drop
-// what a person never sees: the owner's drafts, a message's secret handles, chat settings beyond the shared ones, agents'
+// what a person never sees: the owner's drafts, a message's secret handles, the device of someone else's message, chat settings beyond the shared ones, agents'
 // instructions and policies, other people's devices and scopes, the owner's
 // settings and this PC's data folder. F13: a CEO edits agents and manages members, so they see those whole (ids projected).
 // Owns: the id mapping and the per-type projections. Never: decides access (people/access.ts).
@@ -74,6 +74,7 @@ export function viewMember(self: string, member: Member): Member {
 export function viewMessage(self: string, message: Message, nameOf?: (id: string) => string | undefined): Message {
   const meta = { ...message.meta };
   delete meta.secrets; // secret handles belong to the owner's vault
+  if (message.authorId !== self) delete meta.device; // which device someone else wrote on is theirs
   const view = { ...message, authorId: viewId(self, message.authorId), mentions: message.mentions.map((id) => viewId(self, id)), meta };
   const status = message.kind === 'status' ? message.meta.status : undefined;
   const memberId = typeof status?.details?.memberId === 'string' ? status.details.memberId : undefined;

@@ -73,8 +73,8 @@ export class DeviceSync {
   /** The kind order: what a thing names is applied before it. */
   readonly order: Map<string, number>;
   readonly pageSize: number;
-  /** Lists exchanged on this link. */
-  private readonly greeted = new Set<string>();
+  /** Lists exchanged on this link; one taken out (apply.ts) exchanges them again before its next pull. */
+  readonly greeted = new Set<string>();
   /** What each linked PC and this one last agreed on (agrees). */
   private readonly agreements = new Map<string, string>();
   private readonly waiting = new Map<string, Array<() => void>>();
@@ -159,7 +159,7 @@ export class DeviceSync {
   attach(): () => void {
     this.stopped = false;
     const offs = [this.feed.watch(), this.notices.attach()];
-    dropDeletedChats(this.s);
+    dropDeletedChats(this.s, this.feed);
     const kv = new KvRepo(this.s.db);
     offs.push(this.s.bus.on('agent.upserted', (agent) => {
       // A device that became one of an agent's homes gets its home project and sign-ins, although they are older than its position.

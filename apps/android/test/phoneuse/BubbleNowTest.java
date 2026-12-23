@@ -174,9 +174,9 @@ public final class BubbleNowTest {
         check(method(button, "private void finish(").contains("aiTap()"), "Done stays the person's");
         check(method(button, "private void open()").contains("place.getBoolean(QUICK_OPEN, true)"), "it stands open until the person closes it");
         // the destination: what the head says at the tap, also when the words are still being heard; nothing else decides it
-        String tap = method(button, "    private void submit(boolean omitPage) {");
-        check(tap.contains("BubbleNow.Row to = openRow;") && tap.contains("String toPlace = openPlace;") && tap.contains("sendRow = to;") && tap.contains("sendPlace = toPlace;")
-                && tap.contains("submit(text, picture, to, toPlace);"), "Send takes the open row along");
+        String tap = method(button, "    private void submit(boolean omitPage, SpokenTurn.Request said) {");
+        check(tap.contains("BubbleNow.Row to = placed ? said.to : openRow;") && tap.contains("String toPlace = placed ? company() : openPlace;") && tap.contains("sendRow = to;") && tap.contains("sendPlace = toPlace;")
+                && tap.contains("submit(text, picture, to, toPlace, placed ? said.at : 0);"), "Send takes the open row along, and what was said goes where that says");
         String heard = method(button, "private void dictated(");
         check(heard.contains("BubbleNow.Row to = sendRow;") && heard.contains("sendRow = null;") && !heard.contains("openRow"), "dictated words go where the tap said");
         String dropped = method(button, "private void dropDictation()");
@@ -209,7 +209,7 @@ public final class BubbleNowTest {
         String ended = method(button, "private void roundEnded(");
         check(ended.contains("if (\"chat\".equals(round.sent.get(i).kind)) { lineSent(round.sent.get(i)); continue; }") && ended.contains("\"Not sent to “\""), "a line's end");
         String sent = method(button, "private void lineSent(");
-        check(sent.contains("loadLines();") && !sent.contains("fold()") && sent.contains("if (!here || look != Look.PANEL) {"), "it stands in the row at once, the panel stays");
+        check(sent.contains("loadLines();") && !sent.contains("fold()") && sent.contains("if (!here || look != Look.PANEL || openRow == null) {"), "it stands in the row at once, the panel stays");
         // the list: its own scroll box of limited height that keeps its place
         check(button.contains("before == null ? 0 : before.place()") && button.contains("nowRow(up.get(i), now), listScroll)") && button.contains("Math.min(dp(240), screen()[1] * 3 / 10)") && button.contains("MeasureSpec.makeMeasureSpec(max, View.MeasureSpec.AT_MOST)"), "further ones by scrolling");
     }

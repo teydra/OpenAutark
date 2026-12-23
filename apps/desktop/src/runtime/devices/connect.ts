@@ -24,7 +24,6 @@ import { admitByRow } from '../company/trust.ts';
 import type { Company } from '../company/index.ts';
 import { grantFor } from '../remote/accept.ts';
 import { alreadyHere } from '../remote/already-here.ts';
-import { laterCompanies, scopeOf } from '../remote/profile-phone.ts';
 import { KvRepo } from '../store/kv.ts';
 import type { CompanyStart } from '../../shared/model/companies.ts';
 import type { RemoteIncoming } from '../../shared/model/remote.ts';
@@ -47,6 +46,8 @@ import '../contracts/phones.ts';
 import { AppPhones } from '../phone/app-driver.ts';
 import { lineDeps } from '../phone/bubble-input.ts';
 import { mergedPhones } from '../phone/drivers.ts';
+import { appShell } from '../phone/app-shell.ts';
+import { promptOverAdb } from '../phone/prompt-over-adb.ts';
 import { secondScreens } from '../phone/second-screen.ts';
 import { DiscoveryResponder, discover } from './discovery.ts';
 import { loopbackOnly } from '../root/test-network.ts';
@@ -58,8 +59,12 @@ import { Meeting, RELAY_PREFIX } from './rendezvous/service.ts';
 import { PhoneBridge, hasRelayPhone } from './rendezvous/phone.ts';
 import { Courier } from './rendezvous/courier.ts';
 import { PhoneLinks, phoneScope } from './phones/index.ts';
+import { ownDevice } from './phones/whose.ts';
 import { rtcStun } from './rendezvous/rtc.ts';
 import { DevicesRepo } from './repo.ts';
+import { endRemoved } from './removals.ts';
+import { oneEntry } from './one-entry.ts';
+import type { DeviceMarks } from './marks.ts';
 import { takeLists } from './sync/lists.ts';
 import { running } from './sync/pull.ts';
 import { meetingAddress } from './meeting-address.ts';
@@ -68,8 +73,9 @@ import { PersonTerms } from '../people/terms.ts';
 import { modeOf } from '../security/policy.ts';
 import { systemEnvironment } from '../settings/defaults.ts';
 import { dropHandedCode, handedCode, madeToJoin } from '../root/profiles.ts';
-import { followAccount, servePcAccount, startPcAccount } from '../remote/profile-pc.ts';
-import { forgetRemoved } from '../remote/company-keys.ts';
+import { AccountOffers } from '../remote/company-offers.ts';
+import { addingHere, useByHand } from '../remote/profile-pc.ts';
+import { PlanOffers } from '../remote/plan-offers.ts';
 
 import { deviceTools, localCaps, registerDeviceHandlers } from './tools.ts';
 
@@ -85,8 +91,11 @@ export interface DevicesInput {
   port(): number;
   /** identity-sync P8: the RPC server a linked phone's calls run on (devices/phones). */
   rpc(): RpcAttach;
-  /** Peer listener mode of this process (the headless CLI's `--peer`); default settings.devices.peer. */
-  peerMode?: PeerMode;
+  /**
+   * Peer listener mode of this process (the headless CLI's `--peer`); default settings.devices.peer. 'self' (23.12.2026): only
+   * this device dials it – it listens on 127.0.0.1, and no address or port of it goes out; others come through the meeting server.
+   */
+  peerMode?: PeerMode | 'self';
   /** 2.1.87: the meeting server of this process (the headless CLI's `--relay`, AUTARK_RELAY; '' = off); default settings.devices.relay. */
   relay?: string;
 }
@@ -98,6 +107,10 @@ export interface Devices {
   company: Company;
   /** 21.12.2026: leaving the company on all my devices, and what a leave from elsewhere does here (company/leaving.ts). */
   leaving: Leaving;
+  /** 22.12.2026: which device is behind a key, so that one device is one entry (devices/marks.ts). */
+  marks: DeviceMarks;
+  /** 23.12.2026: the companies the person has on their other devices, for "Add to this device" (remote/company-offers.ts). */
+  offers: AccountOffers;
   /** Pairing devices – PCs and phones – to the company (one flow, two codes). */
   remote: RemoteService;
   meeting: Meeting;
@@ -164,6 +177,9 @@ export function isSetUp(s: Pick<RuntimeServices, 'settings' | 'db'>): boolean {
   return true;
 }
 
+/** A company that exists before its first-run cards are through (remote/own-company.ts): the mark alone, the step stays. */
+export function markSetUp(s: Pick<RuntimeServices, 'db'>): void { new KvRepo(s.db).set(COMPANY.ns, COMPANY.key, true, Date.now()); }
+
 /**
  * How this company was asked for under "+": this start's `--start=`, or the join it was made for while its first run
  * stands at the first card – a restart (a crash, an update) comes without the flag.
@@ -207,19 +223,21 @@ function welcomeEmployee(s: RuntimeServices, personId: string): void {
 export function createDevices(input: DevicesInput): Devices {
   const { s, mesh, identity } = input;
   let vapid: Promise<VapidKeys> | undefined;
+  const mine = (deviceId: string): boolean => ownDevice({ db: s.db, numbers: () => s.numbers }, deviceId);
   const push = new PushService({
-    db: s.db, clock: s.clock, log: s.log,
+    db: s.db, clock: s.clock, log: s.log, mine,
     vapid: () => (vapid ??= VapidKeys.load({ db: s.db, host: s.host, clock: s.clock, log: s.log }).catch((error: unknown) => {
       s.log.warn('web-push key unavailable');
       throw error;
     })),
   });
-  const pwa = new PwaService({ db: s.db, clock: s.clock, bus: s.bus, log: s.log, settings: s.settings, push, port: input.port, qr: qrDataUrl });
+  const pwa = new PwaService({ db: s.db, clock: s.clock, bus: s.bus, log: s.log, settings: s.settings, push, port: input.port, qr: qrDataUrl, mine });
   s.notifications.addChannel?.((message) => { void pwa.pushNotify(message).catch((error) => s.log.warn('web push failed', { error: String(error) })); });
   const offPeoplePush = pushPeopleMessages(s, push); // employees' devices: a new message in a chat they are in
   const offReadClear = startReadClear(s); // B-078: a chat read anywhere closes its notice on every phone
 
-  const peerMode = (): PeerMode => input.peerMode ?? s.settings.get().devices.peer;
+  const selfOnly = input.peerMode === 'self';
+  const peerMode = (): PeerMode => (input.peerMode === 'self' ? 'lan' : input.peerMode ?? s.settings.get().devices.peer);
   const findable = () => findableNow(s, peerMode());
   const responder = new DiscoveryResponder();
   let meeting: Meeting | undefined;
@@ -227,20 +245,26 @@ export function createDevices(input: DevicesInput): Devices {
   const post = (address: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }) =>
     address.startsWith(RELAY_PREFIX) && meeting ? meeting.post(address, body, options) : postJson(address, body, options);
   const notify = (view: RemoteIncoming) => s.notifications.notify(connectNotice(view));
-  const company = createCompany({ s, identity, mesh, setUp: () => isSetUp(s), removePhone: (deviceId) => { void pwa.revoke(deviceId); } });
+  // One that left is ended here: its access, its push address, its link (devices/removals.ts)
+  const endHere = (record: { id: string; kind: string }) => { if (record.kind === 'pc') mesh.revoke(record.id); else void pwa.revoke(record.id); };
+  const company = createCompany({ s, identity, mesh, setUp: () => isSetUp(s), removePhone: (deviceId, at) => { void pwa.revoke(deviceId, undefined, at); } });
+  const devicesRepo = new DevicesRepo(s.db);
+  const entries = oneEntry({ s, selfKey: company.selfKey, mesh, company, repo: devicesRepo, end: endHere }); // one device is one entry
   const remote = new RemoteService({
     db: s.db, identity, clock: s.clock, bus: s.bus, log: s.log, company, numbers: () => s.numbers, mesh, findable, post, responder, notify,
     trustAi: () => modeOf(s.security) === 'trust', // 2.1.82: in Secure mode an agent's Accept is refused here, also from a linked PC
     // 11.12.2026: LAN answers only while the peer listener is open; looking at the codes opens it for a while (Windows Firewall)
-    lanOpen: () => peer?.state().status === 'open', linkingWindow: () => peer?.holdFor(LINKING_WINDOW_MS),
+    lanOpen: () => !selfOnly && peer?.state().status === 'open', linkingWindow: () => peer?.holdFor(LINKING_WINDOW_MS),
     handed: { code: () => (isSetUp(s) ? undefined : handedCode(s.host.app)), drop: () => dropHandedCode(s.host.app) },
     alreadyHere: (key) => alreadyHere(s.host.app, key), // CEO 21.12.2026: a company once per PC
-    addPhone: (phone) => pwa.pairPhone(phone), twins: (name) => pwa.twinsOf(name),
+    adding: () => addingHere(s.host.app), byHand: () => useByHand(s.host.app), // 23.12.2026: a folder "Add to this device" made
+    addPhone: (phone) => entries.paired(phone.publicKey, pwa.pairPhone(phone)), endPhones: entries.end, twins: (name) => pwa.twinsOf(name),
+    mark: (key, mark) => entries.marks.says(key, mark), isDevice: (key, mark) => entries.marks.isDevice(key, mark), mergedAway: (key) => entries.marks.mergedAway(key),
     linked: (note) => s.notifications.notify({ kind: 'important', ...note }),
     companyName: () => companyName(s),
     timezone: () => zoneToHand(s.settings.get().profile?.timezone, systemEnvironment().timezone),
     joinedCompany: (name, person, zone) => joinedCompany(s, name, person, zone), terms: { of: (ref) => new PersonTerms(s).of(ref), take: (ref, record) => { new PersonTerms(s).take(ref, record); } },
-    rejoined: (key) => { if (s.host.app.companies) forgetRemoved(s.host.app, key); courier.withdrawOf(key); }, // a company removed here and joined again follows again
+    rejoined: (key) => courier.withdrawOf(key),
     joinedPc: (personId, device) => {
       try { s.people?.joinedWith(personId, device); }
       catch (error) { s.log.warn('accepted PC: its person is not marked as joined', { error: String(error) }); }
@@ -254,7 +278,7 @@ export function createDevices(input: DevicesInput): Devices {
     lan: (also) => discover({ self: identity.deviceId, ...(also?.length ? { also } : {}) }),
     meeting: (code, signal) => meeting?.find(code, signal) ?? Promise.resolve([]),
     holdListener: () => peer?.hold().catch(() => undefined) ?? Promise.resolve(undefined),
-    peerPort: () => peer?.port(),
+    peerPort: () => (selfOnly ? undefined : peer?.port()),
   });
   const http: PairingHttp = {
     wellKnown: () => remote.wellKnown(),
@@ -263,33 +287,43 @@ export function createDevices(input: DevicesInput): Devices {
       return typeof kind === 'string' && REMOTE_KINDS.has(kind) ? remote.handle(body as Record<string, unknown>, from) : fail('bad_request', 'Unknown request.');
     },
   };
-  const devicesRepo = new DevicesRepo(s.db);
-  // The person's other PCs get the account's companies they lack, and this PC gets theirs (remote/profile-pc.ts)
   const here = () => ({ app: s.host.app, db: s.db, numbers: s.numbers });
-  servePcAccount(mesh, here, (id) => devicesRepo.get(id));
-  const openCompany = s.host.openCompany?.bind(s.host);
-  const removeCompany = s.host.removeCompany?.bind(s.host);
-  const offAccount = openCompany ? startPcAccount({
-    bus: s.bus, log: s.log,
-    follow: (peer) => followAccount({
-      ...here(), ownKey: () => company.keys.pub(), mesh: (...args) => mesh.call(...args), open: openCompany, log: s.log,
-      ...(removeCompany ? { remove: (input: { id: string }) => removeCompany(input) } : {}),
-    }, peer, devicesRepo.get(peer)),
-  }) : () => {};
+  // 23.12.2026: the companies the person has on their other devices, for this PC and for their phones linked here (remote/company-offers.ts)
+  const { openCompany, removeCompany } = s.host;
+  const offers = new AccountOffers({
+    bus: s.bus, log: s.log, mesh, now: () => s.clock.now(),
+    here, name: () => devicesRepo.get(identity.deviceId)?.name ?? '',
+    records: () => devicesRepo.list(), mark: (key) => entries.marks.saidBy(key), isDevice: (key, mark) => entries.marks.isDevice(key, mark), ownKey: () => company.keys.pub(),
+    open: async (what) => { if (!openCompany) throw new WorkforceError('unavailable', 'This device cannot open a company.'); return openCompany.call(s.host, what); },
+    ...(removeCompany ? { remove: (what: { id: string }) => removeCompany.call(s.host, what) } : {}),
+  });
+  offers.start();
+  // 2.1.164: the plans the person signed in to on their other PCs are offered here, and this PC's there
+  let planOffers: PlanOffers | undefined;
+  if (s.accounts.setOtherPcs) {
+    planOffers = new PlanOffers({
+      here, device: (id) => devicesRepo.get(id), mesh, now: () => s.clock.now(),
+      own: () => s.accounts.ownOffers?.() ?? Promise.resolve([]),
+      use: (key) => s.accounts.useFound?.(key) ?? Promise.reject(new WorkforceError('unavailable', 'Plans cannot be used on that PC.')),
+    });
+    s.accounts.setOtherPcs(planOffers);
+  }
   // P8: a phone's channel serves the one frame set with the scope its row gives (devices/phones), and devices.call reaches it
   const links = new PhoneLinks({ rpc: { attach: (connection, scope) => input.rpc().attach(connection, scope) }, scope: (deviceId) => phoneScope({ db: s.db, numbers: () => s.numbers }, deviceId), bus: s.bus, log: s.log });
   mesh.setPhones(links);
   // A phone given to another person, here or by the sync, keeps no link with the scope it had; after the step that changed the list
   let rescoping = false;
   const offScopes = s.bus.on('numbers.changed', () => {
+    planOffers?.forgetRemoved();
     if (rescoping) return;
     rescoping = true;
-    queueMicrotask(() => { rescoping = false; links.rescope(); });
+    queueMicrotask(() => { rescoping = false; endRemoved(devicesRepo, endHere); links.rescope(); });
   });
   // A phone's row says whether it is linked here (as a PC's does): the devices list shows it, and the sync hears it (device.upserted)
   const offLinks = links.onChange((deviceId, online) => {
     const next = devicesRepo.seen(deviceId, online ? 'online' : 'offline', s.clock.now());
     if (next && !next.revokedAt) mesh.emit(deviceId); // as every row goes out: with its user's name (mesh view)
+    entries.marks.phone(deviceId, online);
   });
   const bridge = new PhoneBridge({
     identity, log: s.log, links, phone: (fingerprint) => devicesRepo.byFingerprint(fingerprint), version: () => devicesRepo.get(identity.deviceId)?.caps.version,
@@ -300,13 +334,14 @@ export function createDevices(input: DevicesInput): Devices {
       if (!record?.publicKey) throw new WorkforceError('not_found', 'This phone is not in the devices list here.');
       return grantFor({ db: s.db, company, numbers: () => s.numbers, companyName: () => companyName(s) }, record.publicKey, deviceId);
     },
-    companies: (deviceId, have) => laterCompanies({ app: s.host.app, numbers: s.numbers, scope: (key) => scopeOf(s.db, key) }, devicesRepo.get(deviceId), have),
+    offers: (deviceId, mark) => offers.forPhone(deviceId, mark), add: (deviceId, tap) => offers.addToPhone(deviceId, tap),
+    mark: entries.said,
     left: (key) => company.leaves.naming(s.numbers, key), // 21.12.2026: its person left the company (company/leave.ts)
     carried: (key) => { const dir = parcelsDir(s.host.app); return dir ? parcelsFor(dir, key, s.clock.now()) : []; }, // 22.12.2026: and other companies of this PC
     carriedHeard: (key, said) => { const dir = parcelsDir(s.host.app); if (dir) phoneHeard(dir, key, said, s.clock.now()); },
   });
   const relayUrl = () => meetingAddress(input.relay ?? s.settings.get().devices.relay);
-  const lists = async (id: string) => { const sync = running.get(s); if (!sync) throw new Error('the sync does not run'); await takeLists(sync, id); };
+  const lists = async (id: string) => { const sync = running.get(s); if (!sync) throw new Error('the sync does not run'); return takeLists(sync, id); };
   const leaving = createLeaving({ s, company, mesh, lists, tellPhones: (ids, leave) => bridge.tellLeft(ids, leave), relay: relayUrl });
   // 22.12.2026: whoever was off when a company was left here hears it from any company of this PC (rendezvous/courier.ts)
   const courier = new Courier({ dir: parcelsDir(s.host.app), log: s.log, now: () => s.clock.now() });
@@ -317,10 +352,11 @@ export function createDevices(input: DevicesInput): Devices {
     linked: () => hasLinkedPc(mesh.list()) || hasRelayPhone(devicesRepo.list({ kinds: ['phone'] })), // F29: my phone's direct socket
     // B-078: the home router maps the peer port while it listens, b7 G1: and opens its IPv6 firewall for it (a test
     // profile never touches the router)
-    ...(process.env.WORKFORCE_TEST_DATA || process.env.WORKFORCE_FAKE_ENGINE === '1' ? {} : { portmap: new PortMap({ log: () => s.log }), pinhole: new Pinhole({ log: () => s.log }) }),
+    ...(selfOnly || process.env.WORKFORCE_TEST_DATA || process.env.WORKFORCE_FAKE_ENGINE === '1' ? {} : { portmap: new PortMap({ log: () => s.log }), pinhole: new Pinhole({ log: () => s.log }) }),
     // A test profile's listener stays on this PC (no Windows Firewall question on a shared screen) and says so: it
     // advertises the loopback address it listens on, not this PC's LAN addresses (another Autark may hold that port there).
-    ...(loopbackOnly() ? { hosts: () => ['127.0.0.1'], advertise: (port: number) => [`http://127.0.0.1:${port}`] } : {}),
+    ...(selfOnly ? { hosts: () => ['127.0.0.1'], advertise: () => [] }
+      : loopbackOnly() ? { hosts: () => ['127.0.0.1'], advertise: (port: number) => [`http://127.0.0.1:${port}`] } : {}),
   });
   peer = listener;
   const meet = new Meeting({
@@ -329,7 +365,7 @@ export function createDevices(input: DevicesInput): Devices {
     relayUrl,
     carried: ({ left, rows, told }, answered) => company.takeCarried(left, rows, told, answered),
     findable,
-    port: () => listener.port(),
+    port: () => (selfOnly ? undefined : listener.port()),
     phones: bridge,
     company: { relay: () => company.relay(), onChange: (listener) => company.onChange(listener) }, // P5: protocol 2
     stun: () => rtcStun(s.settings.get().devices), // 18.11.2026: PC ↔ PC over WebRTC too (rendezvous/pc-rtc.ts)
@@ -360,8 +396,11 @@ export function createDevices(input: DevicesInput): Devices {
   const adbChanged = () => { void announceCaps().catch(() => undefined); };
   const adbPhone = new AdbPhone({ ...input.adb, log: s.log, ...adbOverride(), changed: adbChanged, bus: s.bus });
   // 2.1.98: an agent works on a second screen of the phone where that is possible (phone/second-screen.ts).
-  const screens = secondScreens({ phones: mergedPhones(adbPhone, appPhones), adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log, bus: s.bus });
-  const { phone } = screens;
+  // ADB over the link the Autark app has, from anywhere (phone/app-shell.ts).
+  const shell = appShell({ bus: s.bus, adb: adbPhone, log: s.log, useOf: (id) => appPhones.useOf(id), agentsOff: (id) => s.devices.list().some((device) => device.id === id && Boolean(device.commOnly)), direct: (id) => links.direct(id) });
+  const screens = secondScreens({ phones: mergedPhones(adbPhone, appPhones, shell), adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log, bus: s.bus });
+  // 2.1.74: a recording in Android's own prompt, where Android keeps the Autark app out of it.
+  const phone = Object.assign(screens.phone, { overPrompt: promptOverAdb({ phones: screens.phone, app: appPhones, adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log }) });
   s.phones = { useOf: (deviceId) => appPhones.useOf(deviceId), here: () => phone.here(), adbInstalled: () => phone.adbInstalled(), inputs: appPhones.inputs, files: (deviceId, args, limitMs) => appPhones.fileStep(deviceId, args, undefined, limitMs), notices: (deviceId, since, signal) => phone.notices(deviceId, since, { signal }) }; // phone use, the phones on this PC and adb here (contracts/phones.ts)
   for (const tool of deviceTools({ computer: input.computer, browser: input.browser, phone, link: { remote, meeting: meet } })) s.tools.register(tool);
   registerDeviceHandlers(mesh, { services: () => s, computer: input.computer });
@@ -375,8 +414,8 @@ export function createDevices(input: DevicesInput): Devices {
   void adbPhone.firstLook().then(() => announceCaps()).catch(() => undefined);
 
   return {
-    pwa, push, company, leaving, remote, meeting: meet, peer: listener, http,
+    pwa, push, company, leaving, marks: entries.marks, remote, offers, meeting: meet, peer: listener, http,
     announceCaps,
-    stop: () => { offAccount(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offScopes(); offLinks(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
+    stop: () => { offers.stop(); offSettings(); offWakeFile(); offPower(); offNet(); offPeoplePush(); offReadClear(); offPhones(); screens.stop(); void shell.stop(); appPhones.stop(); adbPhone.stop(); bridge.closeAll(); offScopes(); offLinks(); entries.stop(); links.closeAll(); mesh.setPhones(undefined); mesh.setWaker(undefined); meet.stop(); remote.stop(); leaving.stop(); courier.stop(); company.stop(); mesh.setCompany(undefined); responder.close(); },
   };
 }

@@ -1,7 +1,8 @@
 // The one word index: an in-memory SQLite FTS5 table (title, description, body; folded ä→a, bm25 10 / 4 / 1) that the memory search,
 // the secrets search and the related-tasks search rank by. A query is the OR of its words, each a prefix (ae/oe/ue also as a/o/u, stemmed); words
 // more than half the texts hold are left out, so no hand-made stop-word list is needed. sync() makes the table hold exactly the given
-// texts and rewrites only the ones whose version changed.
+// texts and rewrites only the ones whose version changed. The table keeps the words alone, not the texts (contentless, 23.12.2026):
+// a caller has them, and every agent's saved answers take 5 MB instead of 9.
 // Owns: the table, the query and the ranking (score = bm25 relative to the best kept hit, 0..1). Never: decides which texts a caller
 // may see (`keep`), reads a file or calls a model.
 
@@ -30,13 +31,14 @@ const spelled = (word: string): string[] => spellings(word).filter((form) => for
 
 export class WordIndex {
   private readonly db = new Db(':memory:');
-  /** id → the version and row of the text the table holds. */
+  /** id → the version and row of the text the table holds, and back. */
   private readonly rows = new Map<string, { version: string; rowid: number }>();
+  private readonly ids = new Map<number, string>();
   /** word → how many texts hold it (fts5vocab), read again after a change. */
   private vocab?: Map<string, number>;
 
   constructor() {
-    this.db.exec(`CREATE VIRTUAL TABLE words USING fts5(id UNINDEXED, title, description, body, tokenize = 'unicode61 remove_diacritics 2');
+    this.db.exec(`CREATE VIRTUAL TABLE words USING fts5(title, description, body, content = '', contentless_delete = 1, tokenize = 'unicode61 remove_diacritics 2');
       CREATE VIRTUAL TABLE words_vocab USING fts5vocab('words', 'row');`);
   }
 
@@ -45,28 +47,34 @@ export class WordIndex {
     return this.rows.size;
   }
 
-  /** The table holds exactly `docs` afterwards; only a new id or version is read and written. */
-  sync(docs: readonly WordDoc[]): void {
+  /** The table holds exactly `docs` afterwards; only a new id or version is read and written. With `most`, at most so many texts
+   *  are, and false says some are left: a large corpus is read in several calls, with a breath between them. */
+  sync(docs: readonly WordDoc[], most = Infinity): boolean {
     const wanted = new Map<string, WordDoc>();
     for (const doc of docs) if (!wanted.has(doc.id)) wanted.set(doc.id, doc);
     const gone = [...this.rows.keys()].filter((id) => !wanted.has(id));
-    const changed = [...wanted.values()].filter((doc) => this.rows.get(doc.id)?.version !== doc.version);
-    if (!gone.length && !changed.length) return;
+    const news = [...wanted.values()].filter((doc) => this.rows.get(doc.id)?.version !== doc.version);
+    const changed = news.slice(0, most);
+    if (!gone.length && !changed.length) return true;
     this.db.tx(() => {
       for (const id of [...gone, ...changed.map((doc) => doc.id)]) {
         const row = this.rows.get(id);
-        if (row) this.db.run('DELETE FROM words WHERE rowid = ?', [row.rowid]);
+        if (!row) continue;
+        this.db.run('DELETE FROM words WHERE rowid = ?', [row.rowid]);
         this.rows.delete(id);
+        this.ids.delete(row.rowid);
       }
       for (const doc of changed) {
         let text: WordText;
         try { text = doc.text(); } catch { continue; } // unreadable now: the next sync tries again
-        const { lastInsertRowid } = this.db.run('INSERT INTO words (id, title, description, body) VALUES (?, ?, ?, ?)',
-          [doc.id, foldText(text.title), foldText(text.description), foldText(text.body.slice(0, BODY_CHARS))]);
-        this.rows.set(doc.id, { version: doc.version, rowid: Number(lastInsertRowid) });
+        const rowid = Number(this.db.run('INSERT INTO words (title, description, body) VALUES (?, ?, ?)',
+          [foldText(text.title), foldText(text.description), foldText(text.body.slice(0, BODY_CHARS))]).lastInsertRowid);
+        this.rows.set(doc.id, { version: doc.version, rowid });
+        this.ids.set(rowid, doc.id);
       }
     });
     this.vocab = undefined;
+    return changed.length === news.length;
   }
 
   /** How many texts hold the (folded) word. */
@@ -94,7 +102,8 @@ export class WordIndex {
       if (!terms.size) return [];
       const match = [...terms].map((term) => `"${term.replace(/"/g, '')}"*`).join(' OR ');
       try {
-        return this.db.all<{ id: string; s: number }>('SELECT id, bm25(words, 0.0, 10.0, 4.0, 1.0) AS s FROM words WHERE words MATCH ? ORDER BY s', [match]).filter((row) => keep(row.id));
+        return this.db.all<{ row: number; s: number }>('SELECT rowid AS row, bm25(words, 10.0, 4.0, 1.0) AS s FROM words WHERE words MATCH ? ORDER BY s', [match])
+          .map(({ row, s }) => ({ id: this.ids.get(Number(row))!, s })).filter((row) => keep(row.id));
       } catch { return []; }
     };
     // The rare words found nothing to keep: the common ones may still (one word that matches nothing must not hide them).

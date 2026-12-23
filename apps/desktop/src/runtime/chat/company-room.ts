@@ -1,4 +1,5 @@
-// The meeting a new company starts with: made once, when its setup is done (onboarding/service.ts), with everyone in the
+// The meeting a new company starts with: made once, when its setup is done (onboarding/service.ts; for a company that lives
+// only on a phone at its first start, remote/own-company.ts), with everyone in the
 // company invited (chat/everyone.ts) and no agent. From then on it is a meeting like any other – renamed, changed, archived,
 // deleted for good; its name and its id carry no rule. The id is fixed only so that PCs set up apart, and apps up to
 // 0.3.76-beta.2, which make this row at every start, meet in one meeting instead of two (devices/sync/deleted-chats.ts).

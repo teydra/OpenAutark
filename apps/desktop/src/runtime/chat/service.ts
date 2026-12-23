@@ -1,6 +1,6 @@
 // ChatService: conversations (one type for 1:1s, groups and agent-only rooms), members, the message log (per-chat
 // monotonic seq), streaming agent lines, quiet status lines, read cursors (a person's with the device they read on: markRead's
-// `device`, send's `readOn` – a devices row id, for context/read-receipts.ts), search and drafts. Archive, delete and
+// `device`, send's `readOn` – a devices row id, for context/read-receipts.ts; a person's line keeps its key, speech-meta.ts withDevice), search and drafts. Archive, delete and
 // publishing live in chat/lifecycle.ts, mentions in mentions.ts, creating and member changes in create.ts and members-change.ts, edits in message-edits.ts, file clean-up hand-off in reclaim.ts.
 // Rules: a rename records who named the chat; a lead change posts one 'lead_changed' line; a reply names a message of
 // the same chat only; the person's reply to an agent's line addresses that agent when they @mention nobody. A chat
@@ -41,7 +41,7 @@ import { mentionCandidates } from './mentions.ts';
 import { agentBody, forColleaguesOnly, isGroupChat, postAgentMessage, quietUnlessPerson, type AnswerFinal } from './publish-message.ts';
 import { completeWrittenPaths } from './written-paths.ts';
 import { canReclaim, chatFileIds, messageFileIds, queueReclaim } from './reclaim.ts';
-import { unmarked, withSpeech } from './speech-meta.ts';
+import { unmarked, withDevice, withSpeech } from './speech-meta.ts';
 import { cleanSettings } from './clean-settings.ts';
 import { ChatLive, handedChat } from './live.ts';
 import { isPersonId } from '../../shared/model/people.ts';
@@ -193,7 +193,7 @@ export class ChatServiceImpl implements ChatService {
       // 22.12.2026: a quiet line delivered to nobody stays quiet whatever names it holds (tasks/human.ts postAsk, the repair at start)
       silent: authorKind === 'agent' && (input.kind ?? 'text') === 'text' && !(input.silent && input.deliver === false) ? quietUnlessPerson(input.silent || forColleaguesOnly(mentions, input.priority, { group: isGroupChat(members), repliesToPerson: replyTo?.authorKind === 'human' }), mentions) : input.silent ?? input.kind === 'status',
       // SM8: a dictated/spoken human message carries the recognizer's uncertainty (validated, capped).
-      meta: authorKind === 'human' ? withSpeech(input.meta ?? {}, input.speech, input.body, input.marks, input.attachments) : input.meta ?? {}, // B-082: + meta.marks; a voice message: + meta.dictation
+      meta: withDevice(this.s.db, authorKind === 'human' ? withSpeech(input.meta ?? {}, input.speech, input.body, input.marks, input.attachments) : input.meta ?? {}, authorKind === 'human' ? input.readOn : undefined), // B-082: + meta.marks; a voice message: + meta.dictation; 2.1.173: + meta.device
       createdAt: now,
     };
     if (replyTo) message.replyTo = replyTo.id;
@@ -292,12 +292,12 @@ export class ChatServiceImpl implements ChatService {
   }
 
   /** Owner 20.12.2026: who spoke a call's transcript line, as the live voice heard it (calls/live/speakers.ts) – no edit mark, no notice. */
-  setCallSpeaker(messageId: string, speaker: string): Message {
+  setCallSpeaker(messageId: string, speaker: string, said?: { from: number; to: number }): Message {
     const message = this.requireMessage(messageId);
     const call = message.meta?.call;
     if (!call || message.kind !== 'text') throw new WorkforceError('bad_request', 'Only a call\u2019s transcript line has a speaker.', { details: { messageId } });
-    if (call.speaker === speaker) return message;
-    message.meta = { ...message.meta, call: { ...call, speaker } };
+    if (call.speaker === speaker && (!said || (call.said?.from === said.from && call.said.to === said.to))) return message;
+    message.meta = { ...message.meta, call: { ...call, speaker, ...(said ? { said } : {}) } };
     this.msgs.update(message);
     this.s.bus.emit('message.updated', message);
     this.core().emitConversation(message.conversationId);

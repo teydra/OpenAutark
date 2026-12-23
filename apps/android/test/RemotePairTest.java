@@ -31,6 +31,7 @@ public final class RemotePairTest {
         refusals();
         longGrant();
         lostAnswer();
+        aboutItself();
         System.out.println(assertions + " phone pairing (SAS, P5 request and grant) assertions passed.");
     }
 
@@ -251,6 +252,40 @@ public final class RemotePairTest {
         }
     }
 
+    /** What the phone says about itself: sealed once, the same with every wait, never readable on the way; nothing to say, nothing sent. */
+    private static void aboutItself() throws Exception {
+        String code = Crypto.personalId(COMPANY, 2), mark = AboutPhone.mark("9f8e7d6c5b4a3210");
+        StandIn pc = new StandIn(code, "personal", 2);
+        pc.pending = 2;
+        RemotePair pair = new RemotePair(pc, PHONE_SEED, "dev_phone0000000000001", "Pixel 8");
+        pair.have = Collections.singletonList(OTHER);
+        pair.mark = mark;
+        pair.await(pair.ask(code, PC, COMPANY), () -> false);
+        List<String> said = new ArrayList<>();
+        for (Map<String, Object> body : pc.seen) if ("remote3".equals(body.get("kind"))) said.add(Json.str(body, "about"));
+        check(said.size() == 3 && said.get(0) != null && new TreeSet<>(said).size() == 1, "one sealed text with all three waits");
+        byte[] raw = Crypto.fromB64url(said.get(0));
+        byte[] plain = Crypto.open(Crypto.hkdf(pc.key, pc.t, "wf-about-v1 seal", 32), 0, raw, 0, raw.length);
+        equal("{\"have\":[\"" + OTHER + "\"],\"mark\":\"" + mark + "\"}", new String(plain, java.nio.charset.StandardCharsets.UTF_8));
+        for (Map<String, Object> body : pc.seen) check(!Json.write(body).contains(mark) && !Json.write(body).contains(OTHER), "the meeting server reads neither");
+
+        StandIn plainPc = new StandIn(code, "personal", 2);
+        RemotePair silent = new RemotePair(plainPc, PHONE_SEED, "dev_phone0000000000001", "Pixel 8");
+        silent.await(silent.ask(code, PC, COMPANY), () -> false);
+        check(!plainPc.seen.get(2).containsKey("about"), "a phone that knows neither says nothing");
+        check(!plainPc.seen.get(1).containsKey("back"), "and asks for no way back");
+
+        // a company deleted from this phone: the proof of its old key for the new one, sealed like the rest
+        StandIn knows = new StandIn(code, "personal", 2);
+        RemotePair home = new RemotePair(knows, PHONE_SEED, "dev_phone0000000000001", "Pixel 8");
+        home.back = Proofs.back(new PhoneConnection.Paired("wss://relay", Crypto.b64url(Crypto.newSeed()), "dev_old0000000000001", Collections.emptyList()), 7, PHONE);
+        home.await(home.ask(code, PC, COMPANY), () -> false);
+        check(Boolean.TRUE.equals(knows.seen.get(1).get("back")), "the PC hears that a proof follows");
+        byte[] about = Crypto.fromB64url(Json.str(knows.seen.get(2), "about"));
+        equal("{\"back\":" + Json.write(home.back) + "}", new String(Crypto.open(Crypto.hkdf(knows.key, knows.t, "wf-about-v1 seal", 32), 0, about, 0, about.length), java.nio.charset.StandardCharsets.UTF_8));
+        for (Map<String, Object> body : knows.seen) check(!Json.write(body).contains("dev_old0000000000001"), "the meeting server does not read the old entry");
+    }
+
     /** The accepting PC as runtime/remote/requests.ts answers – every message goes through JSON, as on the wire. */
     static final class StandIn implements RemotePair.Transport {
         final String typed, kind;
@@ -261,6 +296,8 @@ public final class RemotePairTest {
         boolean sealWrong, takesName, silent, partsEnded, mixParts;
         /** Above 0: the grant comes in pieces of this length; `failParts` requests for the second piece fail first. */
         int partSize, failParts, parts;
+        /** So many waits end undecided first. */
+        int pending;
         private String sealed;
         String grantFor = PHONE;
         String role, code, refuse;
@@ -317,6 +354,7 @@ public final class RemotePairTest {
                         return Json.map("ok", true, "status", "part", "part", part, "grant", sealed.substring(from, Math.min(sealed.length(), from + partSize)));
                     }
                     if (!RemotePair.mac(key, "remote-wait", "sess1").equals(body.get("mac"))) return Json.map("ok", true, "status", "expired");
+                    if (pending-- > 0) return Json.map("ok", true, "status", "pending");
                     Map<String, Object> main = grant();
                     Map<String, Object> extra = grant();
                     extra.put("company", Json.map("key", Json.map("pub", OTHER)));

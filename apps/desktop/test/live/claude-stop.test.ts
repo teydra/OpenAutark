@@ -1,5 +1,5 @@
 // LIVE (opt-in, calls rebuilt P2, DESIGN calls §9.2): how fast a Stop ends a real Claude Code turn whose own shell tool runs
-// a 60-s sleep. The Stop is what calls.stop → stopInChat → the dispatcher's interrupt does to a turn (unit-tested in
+// a 60-s sleep. The Stop is what messages.stop → stopInChat → the dispatcher's interrupt does to a turn (unit-tested in
 // test/unit/calls/live-stop.test.ts): the turn's signal aborts, and engines/claude/turns.ts sends the CLI an interrupt
 // request (its 3-s fallback ends the wait if the CLI does not answer). Measured: the ms from the abort to the turn's end, and
 // whether the CLI ended it itself. Runs in the Claude Code config dir the person names; prints timings and event kinds only –

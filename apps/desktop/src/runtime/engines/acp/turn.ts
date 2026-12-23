@@ -128,7 +128,7 @@ export async function runAcpTurn(args: {
       }
       // Native ACP tools may ask before executing. A rejection option has no field for a reason.
       const command = (call.kind === 'execute' || call.kind === undefined) && isRecord(call.rawInput) ? str(call.rawInput.command) : undefined;
-      if (input.readOnly || (command && shellPhoneRefusal(command))) return permissionOutcome(options, 'deny');
+      if (input.readOnly || (command && shellPhoneRefusal(command, input.agentId))) return permissionOutcome(options, 'deny');
       // Sicher-Runde 19.11.2026: Secure mode – the agent's own step goes through the gate.
       if (args.security) return permissionOutcome(options, (await acpAllowed(args.security, { agentId: input.agentId, runId: input.runId }, call, input.signal, waited)) ? 'allow' : 'deny');
       return permissionOutcome(options, 'allow');

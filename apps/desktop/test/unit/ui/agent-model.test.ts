@@ -45,8 +45,8 @@ test('19.12.2026 (owner): the profile shows the model that runs – in a turn th
   assert.equal(runningModel({ pin: SOL, last: OPUS, next: HAIKU }), HAIKU, 'a stand-in while the pin cannot run');
   assert.equal(runningModel({ last: OPUS, next: SOL }), OPUS, 'no pin: the model of the last request');
   assert.equal(runningModel({ last: OPUS, next: SOL, standIn: true }), SOL, '22.12.2026: the company\'s model cannot run – the one that stands in');
-  assert.equal(standInWhy('Claude Opus 5.5 cannot run now (Claude Max signed out) – GPT-6.1 Sol stands in'), 'Claude Opus 5.5 cannot run now (Claude Max signed out)');
-  assert.equal(standInWhy('Claude Opus 5.5 cannot run now (Claude Max signed out) – Grok 4.7 stands in, billed per use'), 'Claude Opus 5.5 cannot run now (Claude Max signed out), billed per use');
+  assert.equal(standInWhy('Claude Opus 5.5 cannot run now (Claude Max signed out) – GPT-6.1 Sol stands in'), 'Stand-in: Claude Opus 5.5 cannot run now (Claude Max signed out)');
+  assert.equal(standInWhy('Claude Opus 5.5 cannot run now (Claude Max signed out) – Grok 4.7 stands in, billed per use'), 'Stand-in: Claude Opus 5.5 cannot run now (Claude Max signed out), billed per use');
   assert.equal(runningModel({ pin: 'auto', last: OPUS, next: SOL }), OPUS, "'auto' is no pin");
   assert.equal(runningModel({ next: SOL }), SOL, 'never run: the model its next turn would use');
   assert.equal(runningModel({ pin: SOL }), SOL);

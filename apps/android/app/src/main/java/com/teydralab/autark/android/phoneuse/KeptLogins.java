@@ -19,6 +19,7 @@ import java.security.Key;
 import java.security.KeyStore;
 import java.security.MessageDigest;
 import java.util.Arrays;
+import javax.crypto.AEADBadTagException;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -55,9 +56,11 @@ final class KeptLogins implements PlanHearing.Keep {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(TAG_BITS, Arrays.copyOfRange(stored, 1, 1 + ivLength)));
             return new String(cipher.doFinal(stored, 1 + ivLength, stored.length - 1 - ivLength), StandardCharsets.UTF_8);
-        } catch (GeneralSecurityException | IOException | RuntimeException unreadable) {
+        } catch (AEADBadTagException damaged) {
             forget(place); // a key that changed or a damaged file never reads again
             return null;
+        } catch (GeneralSecurityException | IOException | RuntimeException unreadable) {
+            return null; // the Keystore may answer the next time: the login stays
         }
     }
 

@@ -15,14 +15,18 @@
 import type { RemoteIncoming, RemoteOutgoing, RemoteState } from '../../shared/model/remote.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { personalIdOf } from '../../shared/company/index.ts';
+import { backOk, personalIdOf, type About, type Back } from '../../shared/company/index.ts';
 import type { Candidate } from '../devices/discovery.ts';
 import type { JoinerInfo, Reply } from '../devices/pair-proof.ts';
 import { DevicesRepo } from '../devices/repo.ts';
+import type { DeviceEntry } from '../numbers/types.ts';
 import { isCeo, mayAccept, mayShow } from '../company/index.ts';
 import { acceptDevice, grantFor } from './accept.ts';
-import { keepScope, type Later } from './profile-phone.ts';
-import { keepPcScope, type PcApproval, type PcGrant } from './profile-pc.ts';
+import type { Later } from './profile-phone.ts';
+import type { PcApproval, PcGrant } from './profile-pc.ts';
+import type { Asking, Standing } from './company-offers.ts';
+import { sameName } from './company-keys.ts';
+import { forgetWord } from './plan-offers.ts';
 import { applyGrant, joinRefusal } from './grant.ts';
 import { findCode, refuseHeld } from './find.ts';
 import { RemoteJoiner, type ConnectInput } from './join.ts';
@@ -42,7 +46,6 @@ const realTimers: Timers = {
 /** Request kinds of POST /peer/pair. */
 export const REMOTE_KINDS: ReadonlySet<string> = new Set(['remote1', 'remote2', 'remote3', 'remoteCancel', 'remoteName', 'remoteInvite']);
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
-const sameName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, ' ');
 
 export class RemoteService {
   private readonly deps: RemoteDeps;
@@ -81,20 +84,17 @@ export class RemoteService {
       mayAccept: (decider, forUser, own, agent) => { const n = numbers(); return agent && deps.trustAi?.() !== true ? secureHolderText(this.self().name || 'This PC') : n ? mayAccept(n, decider ?? deps.company.selfKey, forUser, own) : 'This device has no numbers yet.'; }, // agent: an agent's Accept, only in Trust AI mode (2.1.82)
       link: async (accepted) => {
         const grant = await this.link(accepted);
-        if (accepted.info.kind === 'phone') keepScope(deps.db, accepted.info.pub, accepted.except, now());
-        else { // a PC of this company's own person: the account's companies follow it, and it keeps that too (profile-pc.ts)
-          const account = accepted.except && !accepted.alone && accepted.user !== undefined && accepted.user === numbers()?.self()?.user;
-          keepPcScope(deps.db, accepted.info.pub, account ? accepted.except : undefined, now());
-          if (account) return { ...grant, account: true };
-        }
-        if (!accepted.accountLink) return accepted.alone ? { ...grant, alone: true } : grant;
+        if (accepted.info.kind === 'phone') deps.mark?.(accepted.info.pub, accepted.about?.mark);
+        else forgetWord(deps.db, accepted.info.pub);
+        if (!accepted.accountLink) return grant;
         try {
-          return { ...grant, companies: await accepted.accountLink(accepted.info, accepted.wanted) };
+          return { ...grant, companies: await accepted.accountLink(accepted.info, accepted.wanted, accepted.about) };
         } catch (error) { // the phone is stored here by now: it gets this company
           deps.log.warn('the other companies of the account were not linked', { error: errorText(error) });
           return grant;
         }
       },
+      back: (back, info, mark) => this.back(back, info, mark),
       notLinked: (note) => deps.linked?.(note),
       shown: (view) => deps.notify?.(view),
       changed: () => this.changed(),
@@ -102,12 +102,12 @@ export class RemoteService {
     this.joiner = new RemoteJoiner({
       now, timers, log: deps.log, signer: deps.identity,
       self: () => this.self(),
-      refusal: () => joinRefusal(deps.db, deps.company),
+      refusal: () => joinRefusal(deps.db, deps.company) ?? deps.byHand?.(),
       alreadyHere: (company) => deps.alreadyHere?.(company),
       holdListener: () => deps.holdListener?.() ?? Promise.resolve(undefined),
       post: deps.post,
       find: (code, at) => this.search(code, at),
-      joined: (grant, holder, name, kind) => this.joined(grant, holder, { ...(name ? { name } : {}), mine: kind === 'personal', typed: true }),
+      joined: (grant, holder, name) => this.joined(grant, holder, name),
       changed: () => this.changed(),
     });
     const { register, call } = deps.mesh;
@@ -137,7 +137,7 @@ export class RemoteService {
         ...(mine ? { user: mine.user, device: mine.device } : {}), ...(ceo ? { ceo: true as const } : {}),
       },
       incoming: [...this.incomingHere(), ...(this.shown?.rows() ?? [])],
-      ...(outgoing ? { outgoing } : {}), ...(enter ? { enter } : {}),
+      ...(outgoing ? { outgoing } : {}), ...(enter ? { enter } : {}), ...(this.deps.adding?.() ? { adding: true as const } : {}),
     };
   }
 
@@ -228,84 +228,115 @@ export class RemoteService {
     return acceptDevice({
       db: deps.db, log: deps.log, company: deps.company, numbers: () => deps.numbers(),
       addPc: (info, row) => { deps.mesh.add(info, { side: 'inviter', ...row }); },
-      ...(deps.addPhone ? { addPhone: deps.addPhone } : {}), ...(deps.createPerson ? { createPerson: deps.createPerson } : {}), ...(deps.joinedPc ? { joinedPc: deps.joinedPc } : {}),
+      ...(deps.addPhone ? { addPhone: deps.addPhone } : {}), ...(deps.endPhones ? { endPhones: deps.endPhones } : {}), ...(deps.createPerson ? { createPerson: deps.createPerson } : {}), ...(deps.joinedPc ? { joinedPc: deps.joinedPc } : {}),
       companyName: () => deps.companyName(), ...(deps.linked ? { linked: deps.linked } : {}), terms: (ref) => deps.terms?.of(ref), timezone: () => deps.timezone?.(),
     }, accepted);
   }
 
   /**
-   * A phone of this PC's account that a sibling company vouches for (profile-phone.ts): this company's own admission, for
-   * its own person only. `later`: the phone asked itself, with no fresh Accept – then the two companies' person must
-   * also carry one name (a shared profile binding alone mixed up two people once), and a phone removed here stays out.
+   * How a device of this company's own person that asks through one of their other companies here stands with this one
+   * (company-offers.ts): undefined – it is offered nothing; `tap` – it comes in as they tap; `accept` – somebody took it out, so it
+   * needs an Accept on a device still in, asked for with `code`. Two companies' person must also carry one name: a shared
+   * profile binding alone mixed up two people once. The device is known by its key or its mark (devices/marks.ts); then its
+   * last entry counts, and only a goodbye it signed itself (company/gone.ts) says that it went by itself. One not known
+   * comes in as new, unless an entry of its name – without a mark any of its kind – was taken out: that may be it. The same
+   * holds for one taken out after a known device went.
    */
-  async linkPhone(info: JoinerInfo, later?: Later, except?: string[]) {
+  standing(person: string, device: Asking): Standing | undefined {
+    const { deps } = this;
+    const numbers = deps.numbers();
+    const user = numbers?.self()?.user;
+    if (!numbers || !user || !this.findable() || mayAccept(numbers, deps.company.selfKey, user)) return undefined;
+    const name = sameName(numbers.user(user)?.name ?? '');
+    if (!name || name !== sameName(person)) return undefined;
+    const listed = device.key ? numbers.deviceByKey(device.key) : undefined;
+    if (listed && (listed.user !== user || listed.kind !== device.kind)) return undefined;
+    const rows = numbers.devices({ withRemoved: true }).filter((row) => row.user === user && row.kind === device.kind && !deps.mergedAway?.(row.key));
+    const known = rows.filter((row) => row.key === device.key || (device.mark !== undefined && deps.isDevice?.(row.key, device.mark) === true));
+    if (known.some((row) => row.removedAt === undefined)) return { as: 'tap' };
+    const last = known.sort((a, b) => b.removedAt! - a.removedAt!)[0];
+    const maybe = (row: DeviceEntry) => row === last || ((last || device.mark !== undefined ? sameName(row.name) === sameName(device.name) : true) && row.removedAt! >= (last?.removedAt ?? 0));
+    if (rows.every((row) => row.removedAt === undefined || !maybe(row) || deps.company.wentItself(row))) return { as: 'tap' };
+    const { companyId, myId } = deps.company.ids();
+    const code = device.kind === 'pc' ? myId ?? companyId : companyId; // a PC's window then need not ask who joins; a phone names its person
+    return { as: 'accept', ...(code ? { code } : {}) };
+  }
+
+  /**
+   * A phone that deleted its only company asks again (About.back): the user it is in as with no Accept – this device's own
+   * person, when the phone's goodbye is signed over to the new key and it stands so (standing) –, else undefined. A phone
+   * whose goodbye never got here goes with it now.
+   */
+  private async back(back: Back, info: JoinerInfo, mark?: string): Promise<number | undefined> {
+    const { company, mergedAway } = this.deps;
+    const gone = await backOk(back, info.pub);
+    if (!gone) return undefined;
+    await company.takeGone([gone]);
+    const numbers = this.deps.numbers();
+    const row = numbers?.deviceByRef(gone.ref);
+    const user = numbers?.self()?.user;
+    if (!row || row.key !== gone.key || row.kind !== 'phone' || row.user !== user || mergedAway?.(row.key)) return undefined;
+    return this.standing(numbers!.user(user)?.name ?? '', { kind: 'phone', name: row.name, key: row.key, mark })?.as === 'tap' ? user : undefined;
+  }
+
+  /**
+   * A phone of this PC's account that a sibling company vouches for (profile-phone.ts): this company's own admission, for
+   * its own person only. `later`: the person tapped it on the linked phone, with no Accept – then it must stand so (standing).
+   * `about`: what the phone said about itself – one that holds this company already gets no second row and no grant (undefined).
+   * `here`: the phone this company lives on, heard over its app's own pipe (own-company.ts). Whether other devices may ask
+   * (devices.findable) does not lock it out: there is no other way in.
+   */
+  async linkPhone(info: JoinerInfo, later?: Later, about?: About & { here?: boolean }) {
     const { deps } = this;
     const numbers = deps.numbers();
     const user = numbers?.self()?.user;
     const refuse = (): never => { throw new WorkforceError('forbidden', 'This company cannot link the phone.'); };
-    if (!numbers || !user || info.kind !== 'phone' || !this.findable() || mayAccept(numbers, deps.company.selfKey, user)) return refuse();
+    if (!numbers || !user || info.kind !== 'phone' || !(about?.here ? this.holdsKey() : this.findable()) || mayAccept(numbers, deps.company.selfKey, user)) return refuse();
     const listed = numbers.deviceByKey(info.pub);
     if (listed && listed.user !== user) return refuse();
+    await deps.company.keys.ready();
+    const own = deps.company.keys.pub();
+    if (own && !listed && about?.have?.includes(own)) return undefined;
     if (later) {
-      await deps.company.keys.ready();
-      const own = deps.company.keys.pub();
-      const name = sameName(numbers.user(user)?.name ?? '');
-      if (!own || later.have.includes(own) || !name || name !== sameName(later.person)) return refuse();
-      const gone = (device: { user: number; kind: string; name: string; removedAt?: number }) => device.removedAt !== undefined && device.user === user && device.kind === 'phone' && sameName(device.name) === sameName(info.name);
-      if (numbers.devices({ withRemoved: true }).some(gone)) return refuse();
-      if (listed?.ref) { // its last answer got lost: the same place again, no second row and no second notice
-        keepScope(deps.db, info.pub, except, deps.clock.now());
+      if (!own || listed?.removedAt !== undefined || this.standing(later.person, { kind: 'phone', name: info.name, ...(later.key ? { key: later.key } : {}), ...(about?.mark ? { mark: about.mark } : {}) })?.as !== 'tap') return refuse();
+      if (listed?.ref) // its last answer got lost: the same place again, no second row and no second notice
         return { ...grantFor({ db: deps.db, company: deps.company, numbers: deps.numbers, companyName: deps.companyName }, info.pub, listed.ref), phone: { deviceId: listed.ref } };
-      }
     }
-    const grant = await this.link({ kind: 'personal', user, info: listed?.ref ? { ...info, id: listed.ref } : info });
-    keepScope(deps.db, info.pub, except, deps.clock.now());
+    const grant = await this.link({ kind: 'personal', user, info: listed?.ref ? { ...info, id: listed.ref } : info, byHand: true, ...(about ? { about } : {}) });
+    deps.mark?.(info.pub, about?.mark);
     return grant;
   }
 
   /**
-   * A new company folder on the person's other PC, for a company of the account there that this PC's sibling vouches
-   * for (profile-pc.ts grantForPc): this company's own admission, for its own person only, whose name the other side carries
-   * too – never a device of someone else's or one removed here.
+   * A new company folder on the person's other PC, where they tapped this company, and this PC's sibling vouches for it
+   * (profile-pc.ts grantForPc): this company's own admission, for its own person's PC only, and only as it stands (standing).
    */
-  async linkPc({ pc, person, except }: PcApproval): Promise<PcGrant> {
+  async linkPc({ pc, person, mark }: PcApproval): Promise<PcGrant> {
     const { deps } = this;
     const refuse = (): never => { throw new WorkforceError('forbidden', 'This company cannot link the PC.'); };
-    const user = this.mayLinkPc(person);
     const numbers = deps.numbers();
-    if (!user || !numbers || pc.kind !== 'pc') return refuse();
+    const user = numbers?.self()?.user;
+    if (!user || !numbers || pc.kind !== 'pc' || this.standing(person, { kind: 'pc', name: pc.name, ...(mark ? { mark } : {}) })?.as !== 'tap') return refuse();
     const listed = numbers.deviceByKey(pc.pub);
     if (listed && (listed.user !== user || listed.removedAt !== undefined || listed.kind !== 'pc')) return refuse();
     await deps.company.keys.ready();
     const grant = listed?.ref // its last answer got lost: the same place again, no second row
       ? grantFor({ db: deps.db, company: deps.company, numbers: deps.numbers, companyName: deps.companyName, terms: (ref) => deps.terms?.of(ref), timezone: () => deps.timezone?.() }, pc.pub, listed.ref)
-      : await this.link({ kind: 'personal', user, info: pc });
-    keepPcScope(deps.db, pc.pub, except, deps.clock.now());
-    return { grant: { ...grant, account: true }, holder: this.self() };
+      : await this.link({ kind: 'personal', user, info: pc, byHand: true });
+    return { grant, holder: this.self() };
   }
 
-  /**
-   * Would this company admit a new PC folder of `person` now (linkPc's own rules but the PC's key, which a folder not
-   * made yet has none of)? Asked before its key is offered to the other PC (profile-pc.ts offered), so a refusal never
-   * leaves an empty company there. The user number, else undefined.
-   */
-  mayLinkPc(person: string): number | undefined {
-    const numbers = this.deps.numbers();
-    const user = numbers?.self()?.user;
-    if (!numbers || !user || !this.findable() || mayAccept(numbers, this.deps.company.selfKey, user)) return undefined;
-    const name = sameName(numbers.user(user)?.name ?? '');
-    return name && name === sameName(person) ? user : undefined;
-  }
-
-  /** This company's key (its public part), once this device holds it. */
-  companyKey(): string | undefined { return this.deps.company.keys.pub(); }
-
-  /** This new folder's company followed from the person's other PC (profile-pc.ts followHere): its grant, applied as an accepted answer. */
+  /** This new folder's company followed from the person's other PC (profile-pc.ts followHere): its grant, applied as an accepted answer – never over a company this folder holds by then. */
   async followed(take: (self: JoinerInfo) => Promise<PcGrant>): Promise<{ ok: true }> {
-    const refusal = joinRefusal(this.deps.db, this.deps.company);
-    if (refusal) throw new WorkforceError('conflict', refusal);
+    const { keys } = this.deps.company;
+    const free = (): void => {
+      const refusal = joinRefusal(this.deps.db, this.deps.company) ?? (keys.hasStoredRow() ? 'This device has a company of its own already.' : undefined);
+      if (refusal) throw new WorkforceError('conflict', refusal);
+    };
+    free();
     const { grant, holder } = await take(this.self());
-    await this.joined(grant, holder, { mine: true });
+    free(); // the other PC may have taken minutes
+    await this.joined(grant, holder);
     return { ok: true };
   }
 
@@ -337,8 +368,12 @@ export class RemoteService {
 
   /** Accepting requests: settings, the listener and the company – and this device holds the company key and its certificate. */
   private findable(): boolean {
+    try { return this.deps.findable() && this.holdsKey(); } catch { return false; }
+  }
+
+  private holdsKey(): boolean {
     // 5.1.7: a stored key the keychain has not opened yet counts – a request loads it again (meaning, acceptDevice)
-    try { return this.deps.findable() && (Boolean(this.deps.company.cert()) || this.deps.company.keys.stored()); } catch { return false; }
+    try { return Boolean(this.deps.company.cert()) || this.deps.company.keys.stored(); } catch { return false; }
   }
 
   private self(): JoinerInfo {
@@ -375,24 +410,16 @@ export class RemoteService {
     this.target.decide(id, accept, naming, key);
   }
 
-  /**
-   * My request was accepted: the grant is applied here and the company's devices are dialed. `mine`: I joined by my own
-   * My ID, or followed from my other PC; `typed`: by a code the person entered here.
-   */
-  private async joined(grant: unknown, holder: JoinerInfo, how: { name?: string; mine?: boolean; typed?: boolean } = {}): Promise<void> {
-    // a PC accepted for the account (profile-pc.ts) is covered here too – only once the grant checked out (applyGrant dials
-    // last, after every check) and only for my own My ID: the grant's `account` alone never covers a PC
-    let covered = !(how.mine && (grant as { account?: unknown } | null)?.account === true);
-    const cover = () => { if (!covered) keepPcScope(this.deps.db, holder.pub, [], this.deps.clock.now()); covered = true; };
+  /** My request was accepted, or I added the company from my other PC: the grant is applied here and the company's devices are dialed. `name`: my person's own, proposed. */
+  private async joined(grant: unknown, holder: JoinerInfo, name?: string): Promise<void> {
     await applyGrant({
       db: this.deps.db, log: this.deps.log, company: this.deps.company, numbers: () => this.deps.numbers(), selfId: this.deps.identity.deviceId,
       named: (company, person, zone) => { try { this.deps.joinedCompany?.(company, person, zone); } catch (error) { this.deps.log.warn('first run not finished', { error: errorText(error) }); } },
-      dial: (deviceId) => { cover(); this.deps.mesh.linked(deviceId, 'joiner'); }, // before the dial, so the accepting PC's first ask finds it
+      dial: (deviceId) => this.deps.mesh.linked(deviceId, 'joiner'),
       alreadyHere: (company) => this.deps.alreadyHere?.(company), terms: (ref, record) => this.deps.terms?.take(ref, record),
-    }, grant, holder, how.name);
-    cover();
-    const key = how.typed ? this.deps.company.keys.pub() : undefined;
-    if (key) { try { this.deps.rejoined?.(key); } catch (error) { this.deps.log.warn('a removed company stays kept out', { error: errorText(error) }); } }
+    }, grant, holder, name);
+    const key = this.deps.company.keys.pub();
+    if (key) { try { this.deps.rejoined?.(key); } catch (error) { this.deps.log.warn('what this device left waiting for the company stays', { error: errorText(error) }); } }
     const company = this.deps.companyName() || 'the company'; // 03.12.2026: a company without a name of its own
     this.deps.linked?.({ title: `This device is now in ${company}`, body: `It joined through ${holder.name}. Its devices are in Settings › Devices.` });
     this.refresh();

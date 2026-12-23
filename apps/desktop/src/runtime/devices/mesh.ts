@@ -210,9 +210,10 @@ export class DeviceMesh implements DeviceService {
     return this.view(next);
   }
 
-  revoke(id: string): void {
+  /** Ends a PC here; `at`: when it was removed (a signed removal), else the time its row already says, else now. */
+  revoke(id: string, at?: number): void {
     if (id === this.deps.identity.deviceId) throw new WorkforceError('bad_request', 'This device cannot remove itself.');
-    const next = this.repo.patch(id, { status: 'revoked', revokedAt: this.deps.clock.now() });
+    const next = this.repo.end(id, at, this.deps.clock.now());
     if (!next) throw new WorkforceError('not_found', 'Device not found.');
     this.retries.cancel(id);
     const link = this.links.get(id);

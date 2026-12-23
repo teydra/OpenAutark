@@ -6,7 +6,7 @@
 // takes whichever PC of the company answers (owner 27.11.2026: no PC picker). A PC that refused the page (the
 // page's 'refused', 16.11.2026) gives the page to the next PC of the company that has not refused in this link.
 // Also where the company list and the entrance's gate secret are kept (SharedPreferences under Companies).
-// Events go to the activity on screen (MainActivity forwards them); the connection's state shows in the page's status
+// Events go to MainActivity, which shows them on its screen and keeps what must last without one; the connection's state shows in the page's status
 // line only (the KeepAlive notice is fixed). stop() ends the sockets on a thread of its own – Android refuses network
 // writes on the main thread (16.11.2026 crash on a company switch). W (19.11.2026): wake() wakes a PC whose app is closed
 // through the connection's own meeting-server link, on a thread of its own. identity-sync P5: a re-enrolment's pairing goes
@@ -16,8 +16,11 @@ package com.teydralab.autark.android;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
+import com.teydralab.autark.android.pair.DeviceMark;
 import com.teydralab.autark.android.phoneuse.UseLink;
 import com.teydralab.autark.android.relay.Crypto;
+import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.NetworkWake;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import com.teydralab.autark.android.relay.UiFiles;
@@ -35,8 +38,7 @@ final class CompanyLink {
         void pcs(String company, List<PhoneConnection.Pc> pcs);
         /** identity-sync P5: a phone paired before re-enrolled (certificate, row, company, PCs): the caller stores it for `company`. */
         void enrolled(String company, PhoneConnection.Paired paired);
-        /** A PC let this phone into more companies of its account: the caller stores them. */
-        void companies(List<PhoneConnection.Paired> more);
+
         /** Stanislaus 21.12.2026: a PC of `company` said this phone's person left it on all their devices: it goes here too;
          *  `heard` runs once that is sure to happen (the PC then hears it). `app`: it counts with no screen open too. */
         void left(Context app, String company, Runnable heard);
@@ -62,11 +64,11 @@ final class CompanyLink {
 
     static Companies companies(Context context) { return companies(context, context.getSharedPreferences("pairing", Context.MODE_PRIVATE)); }
 
-    /** The kept wishes "All my devices", next to the company list (LeaveWishes). */
+    /** The kept wishes to leave a company, next to the company list (LeaveWishes). */
     static LeaveWishes wishes(Context context) { return new LeaveWishes(store(context.getSharedPreferences("companies", Context.MODE_PRIVATE))); }
 
     /** The connection on screen while it registers at the same meeting server with the same device key as `paired` (one PC let
-     *  this phone into both: MoreCompanies), else null. */
+     *  this phone into both, before 23.12.2026), else null. */
     static PhoneConnection sharing(PhoneConnection.Paired paired) {
         PhoneConnection now = live;
         return now != null && LeaveWishes.oneKey(now.paired(), paired) ? now : null;
@@ -104,9 +106,14 @@ final class CompanyLink {
             @Override public void log(String line) { android.util.Log.i("AutarkRelay", line); } // F25 p14: why and when a link or channel ended
         };
         PhoneConnection connection = new PhoneConnection(paired, status); // a stored or seen address directly, else the tunnel
-        connection.onLinked(() -> { events.linked(); LeaveLook.look(app, events); });
+        String mark = DeviceMark.of(app);
+        connection.onLinked(() -> {
+            if (mark != null) connection.pageLink().tell(Json.map("t", "mark", "mark", mark)); // the PC knows this device again after a reinstall; an older one does not listen
+            events.linked();
+            LeaveLook.look(app, events);
+        });
         connection.onEnrolled(next -> events.enrolled(company, next));
-        connection.onCompanies(events::companies);
+        connection.offers((Build.MANUFACTURER + " " + Build.MODEL).trim(), mark, CompanyOffers.listener(app));
         connection.onLeft(heard -> events.left(app, company, heard));
         connection.onOthers((left, heard) -> events.carried(app, left, heard));
         connection.guests(wishes(app).guests(paired));
@@ -138,11 +145,13 @@ final class CompanyLink {
     /** task_7h78g0xj (Konrad 1.12.2026): "Forget this phone" asks the device the link is on to remove this phone's row
      *  (phone.forget over the link – UseLink on PageLink, identity-sync P8; a device ends only the caller's own row, and it
      *  answers before that ends the link) on a thread of its own – network never on the main thread; `done` hears true once
-     *  the device confirmed, false when it refused, was not reached or not within `ms`. */
-    void forgetOnPc(long ms, java.util.function.Consumer<Boolean> done) {
+     *  the device confirmed, false when it refused, was not reached or not within `ms`. The kept goodbye goes along and is
+     *  over once confirmed; else LeaveJob tells it later. */
+    void forgetOnPc(Context context, long ms, java.util.function.Consumer<Boolean> done) {
+        LeaveWishes wishes = wishes(context);
         Thread asker = new Thread(() -> {
             boolean revoked = false;
-            try { revoked = use.forgetHere(ms); }
+            try { revoked = use.forgetHere(ms, wishes.gone(company)); if (revoked) wishes.told(company); }
             catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
             catch (RuntimeException error) { android.util.Log.w("Autark", "forget on the PC failed: " + error.getClass().getName()); }
             done.accept(revoked);

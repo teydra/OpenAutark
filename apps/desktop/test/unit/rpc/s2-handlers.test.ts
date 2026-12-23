@@ -17,6 +17,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { tempDir } from '../store/helpers.ts';
 import { pendingAsk } from '../../../src/runtime/agents/model-ask.ts';
+import { noteInjectedInput, useInjectedFile } from '../../../src/runtime/computer/injected.ts';
 
 const OWNER: ClientScope = { kind: 'owner', person: true }; // FX1: the person
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001' };
@@ -39,7 +40,7 @@ function setup() {
   const services = {
     db,
     paths: { data: data.dir },
-    host: { app: { companies: { first: data.dir, dir: data.dir } } },
+    host: { app: { dataDir: data.dir, companies: { first: data.dir, dir: data.dir } } },
     clock: { now: () => 1_000 },
     settings: { get: () => ({ profile }) },
     accounts: {
@@ -127,6 +128,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'accounts.loginCode', // B-091: the Claude page's code from the phone (handler: rpc/phone-access.test.ts)
     'accounts.loginReturn', 'accounts.pendingLogin', // 2.1.110: the page's own answer from the phone app (same test)
     'accounts.useFound', 'accounts.declineFound', // 17.11.2026: the person's "Use" / "Not here" for a found plan login (accounts/consent.test.ts)
+    'accounts.planPc', // 2.1.164: the person's word whether a PC is theirs (accounts/plan-offers.test.ts)
     'usage.list', 'models.list', 'models.setPolicy', 'routing.preview',
     'models.runnable', // 3.4.60: what the router could run now, for the "too small" card (routing/runnable-now.test.ts)
     'accounts.useReset', 'accounts.test', // B-044 (owner)
@@ -145,6 +147,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'devices.list', 'devices.rename', 'devices.revoke', 'devices.commOnly', 'devices.setSecurity', 'devices.give', 'devices.giveBack', 'devices.given', 'devices.bye', 'devices.wake', 'folders.list', 'folders.settle', 'folders.end', // 2.1.83: a member's PC's mode; P5: communication only; 19.11.2026: the goodbye (main) and Wake
     'pwa.state', 'pwa.enable', 'pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'computer.preview',
     'computer.activity', 'computer.stop', 'computer.resume',
+    'computer.agentInput', // 5.1.2: whose input a window got (ui/lib/at-device.ts)
     'theme.get', 'voice.transcribe', 'voice.retranscribe', // B-082: Transcribe again on a sent recording
     'voice.best', // 2.1.114: the hearing model's words for a take in a text field
     'onboarding.reset', 'onboarding.start', // B-044 first run
@@ -154,12 +157,26 @@ test('all S2 methods are registered once with the specified scopes', () => {
   // Einfach-Runde 2 (one statement per method): every paired phone calls all of these; the rest is `secure` – plans, keys
   // and sign-ins, secrets and spend, devices, the voice download, and what was the owner's alone (B-078, B-084).
   const PLAIN = new Set(['pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'usage.list', 'models.list', 'models.runnable', 'models.setPolicy',
-    'routing.preview', 'computer.activity', 'computer.stop', 'computer.resume', 'voice.transcribe',
+    'routing.preview', 'computer.activity', 'computer.agentInput', 'computer.stop', 'computer.resume', 'voice.transcribe',
     'voice.retranscribe', 'voice.best', 'voice.localModels']);
   for (const method of expected) {
-    const want = method === 'theme.get' ? { person: 'member' } : PLAIN.has(method) ? {} : { secure: true }; // theme.get: also an employee's device
+    const want = method === 'theme.get' ? { person: 'member' } : method === 'devices.list' ? { secure: true, person: 'ceo', personSecure: true } : PLAIN.has(method) ? {} : { secure: true }; // theme.get: also an employee's device
     assert.deepEqual(table.get(method)!.rule, want, method);
   }
+});
+
+test('computer.agentInput: an input at the time of an agent\'s step is the agent\'s, one well before or after it the person\'s', async () => {
+  const { call, data } = setup(); // its clock stands at 1,000
+  useInjectedFile(path.join(data, 'injected.json'));
+  const agents = async (at: number) => (await call('computer.agentInput', { at })).agent;
+  assert.equal(await agents(1_000), false, 'no agent used the mouse');
+  noteInjectedInput(-9_000, -6_000);
+  assert.equal(await agents(-7_000), true);
+  assert.equal(await agents(-4_500), true, 'its last move may arrive a little later');
+  assert.equal(await agents(1_000), false);
+  assert.equal(await agents(-12_000), false);
+  await rejectsCode(call('computer.agentInput', { at: 'now' }), 'bad_request');
+  useInjectedFile(path.join(data, 'none.json'));
 });
 
 test('a phone on plain LAN http reaches the plain methods; secrets and accounts need a secure transport', async () => {

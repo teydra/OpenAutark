@@ -5,7 +5,7 @@
 //   * the Company ID hint says "only this network (meeting server off)" – no meeting server is set in a test profile;
 //   * Tower enters My ID → "<Tower> asks to join" with "as <me>'s device" and the same 4-digit code big, Accept… / Decline;
 //     Accept opens the small form with the device's name prefilled; Accept there makes Tower a device row – with its
-//     number before its name and its user's name in the line under it (identity-sync P4);
+//     number before its name (identity-sync P4), under its person's name and picture (2.1.163);
 //   * a device row's "…" menu: Rename (inline) saves devices.rename;
 //   * a phone with its own switch for agents: the row says how it stands and where it is changed, and its menu has no second one;
 //     a phone whose app has no such switch keeps the menu's "Agents off";
@@ -147,11 +147,12 @@ test('Settings › Devices: Company ID and My ID with their QR, a request with t
     await form.getByRole('button', { name: 'Accept', exact: true }).click();
     await request.waitFor({ state: 'detached', timeout: 15_000 });
     await linked.locator('.device-row .set-row-label', { hasText: towerName }).first().waitFor({ timeout: 30_000 });
-    // identity-sync P4: a row names its device by its number (the legend's) and says whose it is (its user's name).
+    // identity-sync P4: a row names its device by its number (the legend's); whose it is stands above it (2.1.163).
     const towerRow = linked.locator('.device-row', { hasText: towerName }).first();
     const listed = (await rpc.call('devices.list')).find((device) => device.name === towerName);
     assert.equal((await towerRow.locator('.device-n').textContent()).trim(), String(listed.n), 'its number before its name');
-    assert.ok(listed.userName && (await towerRow.locator('.set-row-hint').textContent()).includes(listed.userName), 'whose device it is');
+    const whose = linked.locator('.device-person', { has: page.locator('.device-row', { hasText: towerName }) }).locator('.device-person-head h4'); // has looks inside the person's block only
+    assert.equal((await whose.textContent()).trim(), listed.userName, 'whose device it is');
   } else {
     t.diagnostic('Tower did not find this device on loopback – the request part is not run');
   }

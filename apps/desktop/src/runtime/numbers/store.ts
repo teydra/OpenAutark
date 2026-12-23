@@ -145,7 +145,7 @@ export function deviceRows(db: Db, options: { numbered?: boolean } = {}): Device
 }
 
 export function deviceRow(db: Db, where: 'id' | 'n' | 'public_key', value: string | number): DeviceRow | undefined {
-  const row = db.get<RawDevice>(`SELECT ${deviceColumns(db)} FROM devices WHERE ${where} = ? ORDER BY revoked_at IS NOT NULL LIMIT 1`, [value]);
+  const row = db.get<RawDevice>(`SELECT ${deviceColumns(db)} FROM devices WHERE ${where} = ? ORDER BY revoked_at IS NOT NULL, n DESC LIMIT 1`, [value]);
   return row ? device(row) : undefined;
 }
 

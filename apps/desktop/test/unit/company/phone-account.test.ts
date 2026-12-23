@@ -2,15 +2,10 @@
 // account never becomes someone who is in the company, and a name two people share decides nothing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign } from 'node:crypto';
-import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { giveUser } from '../../../src/runtime/numbers/index.ts';
-import { scopeOf } from '../../../src/runtime/remote/profile-phone.ts';
-import { sas } from '../../../src/shared/link/index.ts';
+import { ask, type Body } from './phone.ts';
 import { World, settle, type Dev } from './rig.ts';
 
-type Body = Record<string, unknown>;
-let phones = 0;
 const message = (reply: Body) => (reply.error as { message: string } | undefined)?.message ?? '';
 
 async function desk(): Promise<Dev> {
@@ -23,25 +18,6 @@ function addPerson(dev: Dev, id: string, name: string): number {
   dev.db.run(`INSERT INTO people (id, name, status, scopes, created_at, updated_at) VALUES (?, ?, 'invited', '{}', 1, 1)`, [id, name]);
   giveUser(dev.db, id, 'human', 1);
   return dev.numbers.userOf(id)!.n;
-}
-
-/** A phone's remote1 and remote2 as RemotePair.java sends them; `account` goes along in remote2. */
-async function ask(dev: Dev, account?: { name: string; new: boolean; mac?: string }, mine = false) {
-  const n = ++phones;
-  const pair = generateKeyPairSync('ed25519');
-  const info = { id: `dev_phone00000${n}0`, name: 'Pixel', kind: 'phone', pub: pair.publicKey.export({ format: 'jwk' }).x!, addresses: [] };
-  const eph = await sas.newEphemeral();
-  const send = async (body: Body) => JSON.parse(JSON.stringify(await dev.remote.handle(body, { address: `10.0.1.${n}` }))) as Body;
-  const first = await send({ kind: 'remote1', v: 2, accountPhone: true, device: info, eph: b64url(eph.pub), code: mine ? dev.company.ids().myId : dev.company.ids().companyId });
-  const ephA = sas.bytesOf(first.eph)!;
-  const session = first.session as string;
-  const t = await sas.transcript(first.device as never, info as never, ephA, eph.pub, first.commit as string, mine ? `personal:${first.user}` : 'company');
-  const key = await sas.sessionKey(eph.privateKey, ephA, t);
-  const named = account && { name: account.name, new: account.new, mac: account.mac ?? await sas.mac(key, 'remote-name', session, account.name, account.new) };
-  const second = await send({ kind: 'remote2', session, nb: b64url(sas.newNonce()), sig: b64url(sign(null, sas.signedBytes('B', t), pair.privateKey)), ...named });
-  const wait = async () => send({ kind: 'remote3', session, mac: await sas.mac(key, 'remote-wait', session) });
-  const rename = async (name: string) => send({ kind: 'remoteName', session, name, mac: await sas.mac(key, 'remote-name', session, name) });
-  return { second, wait, rename, pub: info.pub };
 }
 
 test('the account is there when the request first shows; a new one becomes a new person', async () => {
@@ -101,16 +77,4 @@ test('a phone from before whose name is refused leaves no request behind; a free
   const free = await ask(dev);
   assert.equal((await free.rename('Isa')).ok, true);
   assert.equal(dev.remote.state().incoming[0].proposedName, 'Isa');
-});
-
-test('only a My ID Accept on this PC covers the account; a Company ID join never does', async () => {
-  const dev = await desk();
-  const own = await ask(dev, undefined, true);
-  dev.remote.decide(dev.shown[0].id, true, { except: ['company-3'] });
-  assert.equal((await own.wait()).status, 'accepted');
-  assert.deepEqual(scopeOf(dev.db, own.pub), ['company-3']);
-  const joined = await ask(dev, { name: 'Isa', new: true });
-  dev.remote.decide(dev.shown[1].id, true, { except: [] });
-  assert.equal((await joined.wait()).status, 'accepted');
-  assert.equal(scopeOf(dev.db, joined.pub), undefined);
 });

@@ -44,6 +44,15 @@ export function takePeople(list: Person[]): void {
   peopleRead.value = true;
 }
 
+/** The people as the device's copy keeps them (pwa/device-copy.ts): none where the local store holds them. */
+export const peopleToKeep = (): Person[] => (fromStore ? [] : people.peek());
+
+/** The last known people at a start without a PC (22.12.2026: the own row and every colleague were missing then). peopleRead
+ *  stays as it is: who is not among them may have come since. */
+export function restorePeople(list: Person[]): void {
+  if (!fromStore && list.length) people.value = list;
+}
+
 export async function loadPeople(current?: () => boolean): Promise<void> {
   if (fromStore) return;
   if (!can('people.list')) { people.value = []; return; }

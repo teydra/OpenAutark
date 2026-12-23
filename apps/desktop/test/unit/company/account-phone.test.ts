@@ -1,17 +1,17 @@
 // A phone of this PC's account at a sibling company's own door (remote/service.ts linkPhone): what that company decides by
-// itself. With `later` nobody pressed Accept, so it is stricter: one person, one name, nothing a removal took away.
+// itself. With `later` nobody pressed Accept, the person tapped "Add to this device" on the phone (offers.test.ts has the whole
+// way), so it is stricter: one person, one name, nothing a removal took away.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { b64url, fingerprintOf } from '../../../src/runtime/devices/keys.ts';
 import { giveUser } from '../../../src/runtime/numbers/index.ts';
-import { scopeOf } from '../../../src/runtime/remote/profile-phone.ts';
 import { World, type Dev } from './rig.ts';
 
 const pub = (seed: number) => b64url(Buffer.alloc(32, seed));
 const info = (seed: number, id = `dev_phone00000${seed}`, name = 'Pixel') => ({ id, pub: pub(seed), kind: 'phone' as const, addresses: [], name });
 const phones = (dev: Dev) => dev.repo.list({ kinds: ['phone'] }).filter((row) => !row.revokedAt).map((row) => row.id);
 const desk = () => new World({ realNumbers: true }).add('Desk', 'http://10.0.0.1:47812');
-const later = (person = 'Desk\'s owner', have: string[] = []) => ({ person, have });
+const later = (person = 'Desk\'s owner') => ({ person });
 
 test('a later company admits its own person\'s phone; a lost answer gives the same place again, without a second notice', async () => {
   const dev = await desk();
@@ -25,12 +25,12 @@ test('a later company admits its own person\'s phone; a lost answer gives the sa
   assert.equal(dev.notes.length, 1);
 });
 
-test('a later company refuses another person, a company the phone has or forgot, and a phone removed there', async () => {
+test('a later company refuses another person, a phone that has it and a phone removed there', async () => {
   const dev = await desk();
   const refused = (seed: number, asked: ReturnType<typeof later>) => assert.rejects(dev.remote.linkPhone(info(seed), asked), /cannot link/);
   await refused(1, later('Isa'));
   await refused(1, later(''));
-  await refused(1, later(undefined, [dev.company.keys.pub()!]));
+  assert.equal(await dev.remote.linkPhone(info(1), later(), { have: [dev.company.keys.pub()!] }), undefined, 'it holds this company already');
   assert.deepEqual([phones(dev), dev.notes], [[], []], 'a refusal leaves nothing behind');
 
   await dev.remote.linkPhone(info(2), later());
@@ -42,6 +42,16 @@ test('a later company refuses another person, a company the phone has or forgot,
   assert.deepEqual(phones(dev), ['dev_phone000003']);
 });
 
+test('a later company gives no grant for a key that went because another entry took its place', async () => {
+  const dev = await new World({ realNumbers: true }).add('Desk', 'http://10.0.0.1:47812', { mergedAway: () => true });
+  await dev.remote.linkPhone(info(6), later());
+  dev.repo.patch('dev_phone000006', { revokedAt: dev.clock.now(), status: 'revoked' });
+  await assert.rejects(dev.remote.linkPhone(info(6), later()), /cannot link/);
+  assert.deepEqual(phones(dev), []);
+  await dev.remote.linkPhone(info(7), later()); // the same phone by a key of its own is let in
+  assert.deepEqual(phones(dev), ['dev_phone000007']);
+});
+
 test('a key listed as another person\'s device is refused, with an Accept too', async () => {
   const dev = await desk();
   dev.db.run(`INSERT INTO people (id, name, status, scopes, created_at, updated_at) VALUES ('per_isa', 'Isa', 'invited', '{}', 1, 1)`);
@@ -50,14 +60,4 @@ test('a key listed as another person\'s device is refused, with an Accept too', 
   assert.notEqual(dev.numbers.deviceByKey(pub(4))!.user, dev.numbers.self()!.user);
   await assert.rejects(dev.remote.linkPhone(info(4)), /cannot link/);
   await assert.rejects(dev.remote.linkPhone(info(4), later()), /cannot link/);
-});
-
-test('what the Accept covered is kept per phone key, and the newest Accept counts', async () => {
-  const dev = await desk();
-  await dev.remote.linkPhone(info(5), undefined, ['company-3']);
-  assert.deepEqual(scopeOf(dev.db, pub(5)), ['company-3']);
-  await dev.remote.linkPhone(info(5), later(), []);
-  assert.deepEqual(scopeOf(dev.db, pub(5)), []);
-  await dev.remote.linkPhone(info(5));
-  assert.equal(scopeOf(dev.db, pub(5)), undefined);
 });

@@ -52,14 +52,20 @@ export interface SecureSandbox { write: 'all' | string[]; commands: Allow; web?:
 /** A Secure-mode agent turn: its sandbox and the gate its approval requests go through. */
 export interface CodexSecure { sandbox: SecureSandbox; gate: CodexGate }
 
-/** Secure mode's part of an agent turn (`access` 'full'); undefined in Trust mode or for a read turn (today's answers). */
-export function codexSecure(lookup: SecurityLookup | undefined, turn: NativeTurn, access: TurnAccess, signal: AbortSignal): CodexSecure | undefined {
+/**
+ * Secure mode's part of an agent turn (`access` 'full'); undefined in Trust mode or for a read turn (today's answers).
+ * `noSandbox` (2.1.101): on a phone Android refuses Codex's sandbox, so nothing there could keep a command to the open folders. The
+ * turn then runs without it and Codex asks before each command it does not know as safe and each file change: the gate judges
+ * them by their switches, as it does Claude Code's (which has no sandbox anywhere).
+ */
+export function codexSecure(lookup: SecurityLookup | undefined, turn: NativeTurn, access: TurnAccess, signal: AbortSignal, noSandbox = false): CodexSecure | undefined {
   if (access !== 'full') return undefined;
   const security = secureService(lookup);
   if (!security) return undefined;
   let sandbox: SecureSandbox;
   try { const scope = security.fileScope(turn.agentId); sandbox = { write: scope.write, commands: scope.commands, web: scope.web }; }
   catch { sandbox = { write: [], commands: 'ask', web: 'ask' }; } // no scope: writes stay in the turn's folder, every command asks
+  if (noSandbox && sandbox.write !== 'all') sandbox = { ...sandbox, write: 'all', commands: 'ask' };
   return { sandbox, gate: new CodexGate(security, turn, sandbox.commands, signal) };
 }
 
@@ -109,14 +115,14 @@ export class CodexGate {
   /**
    * The answer to one approval request (the gate's, for this step only) and the gate's text for the model, when there is one (25.11.2026): a refusal – Codex's decline carries no
    * words of ours, the model only reads Codex's own "rejected" – or, for a step that waited and was let through (11.12.2026),
-   * the wait's note; the turn steers this text in (turn.ts).
+   * the wait's note; the turn hands it over as an app note that names the step by its `summary` (turn.ts).
    */
-  async decide(method: string, params: Record<string, unknown>): Promise<{ response: Record<string, unknown>; steer?: string }> {
+  async decide(method: string, params: Record<string, unknown>): Promise<{ response: Record<string, unknown>; steer?: string; summary?: string }> {
     const step = this.step(method, params);
     const result = step ? await gateNative(this.security, { ...step, ...this.turn, signal: this.signal }) : { ok: false as const, text: UNKNOWN_STEP };
     this.waited.note(str(params.itemId) ?? str(params.callId), result); // the item's id is the call id its result comes under
     const steer = result.ok ? result.note : result.text;
-    return { response: approvalResponse(method, params, result.ok, true), ...(steer ? { steer } : {}) };
+    return { response: approvalResponse(method, params, result.ok, true), ...(steer ? { steer, ...(step ? { summary: step.summary } : {}) } : {}) };
   }
 
   /** The request as a step: which kind of the shared native table it is (security/native-needs.ts), its files, site and line. */

@@ -125,6 +125,8 @@ export interface RemoteState {
   outgoing?: RemoteOutgoing;
   /** A first run only: the code typed under "+" › Connect before this company existed here – its Connect card asks with it. */
   enter?: string;
+  /** This company was made for one of the person's other device that is being added here right now: its first run waits for that. */
+  adding?: true;
 }
 
 /** A code with its QR, as the Devices page shows it. */
@@ -140,6 +142,23 @@ export interface InviteView { id: string; name: string; role: InviteRole; status
 export const INSTALL_URL = 'https://github.com/teydra/OpenAutark/releases/latest/download/install-runtime.sh';
 export const joinCommand = (code: string) => `curl -fsSL ${INSTALL_URL} -o install-runtime.sh && AUTARK_JOIN=${code} AUTARK_START=1 sh install-runtime.sh`;
 
+/** A company the person has on another device of theirs ("Add to this device", runtime/remote/company-offers.ts): `key` its public key, `on` the device that has it. */
+export interface Offer {
+  key: string;
+  name: string;
+  icon?: string;
+  on: string;
+  /** That device is offline: it must be on to add the company. */
+  off?: true;
+  /** This device was taken out on another one: it asks there with `code`, and somebody accepts it. */
+  ask?: true;
+  code?: string;
+  /** This PC is adding it now, for so many milliseconds. */
+  adding?: number;
+}
+/** What a tap on an offer brings a phone. */
+export type Added = { grant: object } | { ask: true; code: string } | { off: true; on: string } | { error: string };
+
 declare module '../api/methods.ts' {
   interface Methods {
     /** Owner: this device (name, codes, numbers, findable), the devices asking here, and this device's own request. */
@@ -154,12 +173,15 @@ declare module '../api/methods.ts' {
     'remote.joinAs': { params: { name: string }; result: RemoteOutgoing };
     /** Owner: cancels this device's open request, or closes its last outcome. */
     'remote.cancel': { params: void; result: { ok: true } };
-    'profiles.takePhone': { params: { ticket: string; folder: string }; result: { phone: object; later?: { person: string; have: string[] }; except?: string[] } };
-    'profiles.linkPhone': { params: { ticket: string; folder: string }; result: { grant: object } };
-    'profiles.linkLater': { params: { ticket: string; folder: string }; result: { grant: object } };
-    'profiles.takePc': { params: { ticket: string; folder: string }; result: { pc: object; person: string; except: string[] } };
+    'profiles.takePhone': { params: { ticket: string; folder: string }; result: { phone: object; later?: { person: string; key?: string }; about?: { have?: string[]; mark?: string }; was?: string[] } };
+    /** `held`: the phone said it holds this company already, so it got no second entry here (and no grant). */
+    'profiles.linkPhone': { params: { ticket: string; folder: string }; result: { grant: object | null; held?: true } };
+    'profiles.linkLater': { params: { ticket: string; folder: string }; result: { grant: object | null; held?: true } };
+    'profiles.markPhone': { params: { ticket: string; folder: string }; result: { ok: true } };
+    'profiles.takePc': { params: { ticket: string; folder: string }; result: { pc: object; person: string; mark?: string } };
     'profiles.linkPc': { params: { ticket: string; folder: string }; result: { grant: object; holder: object } };
-    'profiles.mayLinkPc': { params: { folder: string; person: string }; result: { ok: boolean } };
+    /** How a device of this company's own person stands with it (runtime/remote/company-offers.ts); empty: it is offered nothing. */
+    'profiles.standing': { params: { folder: string; person: string; device: { kind: 'pc' | 'phone'; name: string; key?: string; mark?: string } }; result: { as?: 'tap' | 'accept'; code?: string } };
     'profiles.takeFollow': { params: { ticket: string; folder: string; device: object }; result: { grant: object; holder: object } };
     'profiles.followPc': { params: { ticket: string; folder: string }; result: { ok: true } };
     /** Owner: accept or decline a request waiting here or on another device (`via`) – the joining side names its person. */
