@@ -134,7 +134,7 @@ test('"sie" about others, "meld dich bei Ben" and a message read out are no good
 
 test('"im Moment" after the sentence takes nothing back, "Moment" does; a condition before it counts like one after it', () => {
   for (const line of ['Ich lege jetzt auf. Im Moment ist sonst nichts offen.', "I'm hanging up now. At the moment nothing else is open.", 'Alles außer dem Termin ist erledigt, ich lege jetzt auf.']) assert.equal(hangsUp(line), true, line);
-  for (const line of ['Ich lege jetzt auf. Moment, da ist noch was.', 'Ich lege jetzt auf. Einen Moment bitte.', 'Außer du brauchst mich noch, lege ich jetzt auf.', 'Außer dir fällt noch was ein, lege ich jetzt auf.', 'Es sei denn, du brauchst mich noch, lege ich jetzt auf.']) assert.equal(hangsUp(line), false, line);
+  for (const line of ['Ich lege jetzt auf. Moment, da ist noch was.', 'Ich lege jetzt auf. Einen Moment bitte.', 'Außer du brauchst mich noch, lege ich jetzt auf.', 'Außer dir fällt noch was ein, lege ich jetzt auf.', 'Es sei denn, du brauchst mich noch, lege ich jetzt auf.', 'Bis sie auch da sind, lege ich jetzt auf.', 'Ich lege jetzt auf, bis sie auch da sind.']) assert.equal(hangsUp(line), false, line);
 });
 
 test('its goodbye is heard to the end, then it goes, once', () => {
@@ -298,6 +298,16 @@ test('a goodbye back and only "Danke!" from the voice is the end; "Danke!" to ne
     [['Der Schlüssel liegt bei Ben.'], 'Danke!', false],
     [['Tschüss, aber der Schlüssel fehlt.'], 'Danke!', false],
     [['Danke, tschüss!'], 'Danke, ich höre.', false],
+    [['Danke, du auch!'], 'Danke!', true],
+    [['Okay, vielen Dank für deine Hilfe, bis morgen!'], 'Danke dir!', true],
+    [['Ich schicke dir die Unterlagen bis morgen'], 'Super, danke!', false],
+    [['Du hast bis morgen Zeit'], 'Super, danke!', false],
+    [['Ben wünscht dir viel Erfolg'], 'Danke!', false],
+    [['Servus wie geht es dir'], 'Gut, danke!', false],
+    [['Servus alles gut'], 'Danke!', false],
+    [['Servus alles klar'], 'Ja, danke!', false],
+    [['Hattest du einen schönen Tag'], 'Ja, danke!', false],
+    [['Danke dir auch soll ich dir die Liste schicken'], 'Ja, gerne, danke!', false],
   ] as const) {
     const w = world();
     w.answers(BYE);
@@ -307,6 +317,18 @@ test('a goodbye back and only "Danke!" from the voice is the end; "Danke!" to ne
     w.answers(says);
     w.pass(60_000);
     assert.equal(w.gone.length, goes ? 1 : 0, `${heard.join('')} | ${says}`);
+  }
+});
+
+test('a goodbye after another line nobody answered yet: "Danke!" may be the answer to that line', () => {
+  for (const [lines, goes] of [[['Der Schlüssel liegt bei Ben.', 'Danke'], false], [['Danke', 'Tschüss!'], true]] as const) {
+    const w = world();
+    w.answers(BYE);
+    w.pass(200);
+    for (const line of lines) { w.ups.event(w.held, 'heard', line); w.pass(200); }
+    w.answers('Danke!');
+    w.pass(60_000);
+    assert.equal(w.gone.length, goes ? 1 : 0, lines.join(' | '));
   }
 });
 

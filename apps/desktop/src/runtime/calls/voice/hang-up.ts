@@ -51,7 +51,7 @@ const GOODBYE = new RegExp(`${LEAD}(?:${FAREWELL}|(?:bis|until|till) ${WHEN}${WH
 const RETURNED = new RegExp(String.raw`${LEAD}(?:(?:du|ihr|sie) auch|(?:dir |euch |ihnen )?ebenso|you as well|and you|jederzeit|any ?time|gerne? geschehen|you're (?:very |most )?welcome|my pleasure)$`, 'u');
 const NOTHING_ELSE = new RegExp(String.raw`${LEAD}(?:(?:vielen dank|thank you|danke (?:dir|euch|ihnen)) )?$`, 'u');
 /** A message read out before it is sent is no goodbye of its own: "Ich schreibe Ben: Viel Erfolg morgen!" */
-const READS_OUT = /(?<!\p{L})(?:schreib|schick|text|write|send|tell)\p{L}*(?!\p{L})[^.!?:]*:/u;
+const READS_OUT = /(?<!\p{L})(?:schreib|geschrieb|schick|sag|text|write|send|tell)\p{L}*(?!\p{L})[^.!?:]*:/u;
 /** The same words anywhere in what follows the sentence itself: with it they are the end, however the wish is built. */
 const CLOSING = new RegExp(String.raw`(?<!\p{L})(?:${FAREWELL}|(?:(?:bis|until|till) ${WHEN}|${SAME}|${KEEP_IN_TOUCH}|${WISH})(?!\p{L}))`, 'u');
 /** With the sentence before it, or as the answer to a goodbye, also a thank-you is the end; alone it is an answer like any other. */
@@ -74,9 +74,9 @@ const TAIL_WORDS = 20;
 /** What may stand between the sentence and what follows it: a mark, or a joining word. "Ich lege jetzt auf deinen Tisch …" is none. */
 const JOINED = /^\s*(?:[^\p{L}\s]|(?:und|and|dann|also|so|then)(?!\p{L}))/u;
 
-/** "Ja, sie auch.", "Dann melden sie sich morgen.": about others. To somebody it is written large, which is gone in small letters, so it is taken out before. */
+/** "Ja, sie auch.", "Dann melden sie sich morgen.": about others. To somebody it is written large, which is gone in small letters, so it is marked before. */
 const THEY = /(?<!\p{L})(?:sie auch|(?:[Mm]elden|[Pp]assen|[Ss]chlafen) sie)(?!\p{L})/gu;
-const plain = (text: string): string => text.replace(THEY, ' – ').toLowerCase().replace(/[’`´]/g, "'").replace(/\s+/g, ' ').trim();
+const plain = (text: string): string => text.replace(THEY, (they) => they.replace(' ', '_ ')).toLowerCase().replace(/[’`´]/g, "'").replace(/\s+/g, ' ').trim();
 const bare = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const clauses = (said: string): string[] => said.split(CLAUSE).map((one) => one.trim()).filter(Boolean);
 const sentenceIn = (said: string): RegExpExecArray | undefined => [...said.matchAll(HANG_UP)].at(-1);
@@ -103,10 +103,18 @@ function onlyThanks(said: string): boolean {
   return !said.includes('?') && parts.some((one) => THANKS.test(one)) && parts.every((one) => NOTHING_ELSE.test(`${one} `));
 }
 
-/** The person says goodbye back, or thanks: then the voice's "Danke!" is the end too. After "Wie geht es dir heute" its "Gut, danke!" is none. */
+const CLOSINGS = new RegExp(`${CLOSING.source}|${/(?<!\p{L})(?:(?:du|ihr|sie) auch|you as well)(?!\p{L})/u.source}`, 'gu');
+/** What may stand around the goodbyes in a line that is nothing else. Not "alles gut": "Servus, alles gut" asks. */
+const AROUND = /^(?:(?:und|dann|also|ja|na|oh|ach|gut|okay|ok|klar|alles(?! gut)|super|perfekt|danke|dankeschön|vielen|besten|herzlichen|dank|sehr|lieb|nett|von|für|deine|eure|ihre|hilfe|dir|euch|ihnen|du|ihr|ich|wir|wünschen?|dich|auch|noch|schon|mal|ganz|einen?|eine|schönen?|heute|morgen|abend|allen|zusammen|and|so|well|yes|sure|great|alright|thanks|thank|you|very|much|for|your|help|everything|i|wish|have|a|too|as|to|the|everyone|all) )*$/u;
+
+/** "Ja, danke!" and "Gut, danke!" answer a question, also one written without its mark. */
+const REPLIES = /(?<!\p{L})(?:ja|nein|gut|gerne?|yes|no|good|great|well|sure)(?!\p{L})/u;
+/** All the person says is a goodbye back or a thank-you: then the voice's "Danke!" is the end too. After "Wie geht es dir heute" or "Ich schicke es dir bis morgen" it is none. */
 function goodbyeBack(words: string): boolean {
   const said = plain(words);
-  return !said.includes('?') && !HOLDS.test(said) && (CLOSING.test(said) || onlyThanks(said));
+  if (said.includes('?') || HOLDS.test(said)) return false;
+  const rest = said.replace(CLOSINGS, ' ');
+  return (rest !== said && AROUND.test(`${bare(rest)} `.trimStart())) || onlyThanks(said);
 }
 
 /** What stands after the sentence leaves it the end: it takes nothing back and asks nothing. Did somebody speak into that answer, it may be meant for them, so then it has to be a goodbye, a wish, a thank-you or their name. */
@@ -130,10 +138,10 @@ export function hangsUp(text: string, spokenInto = false): boolean {
   return !bare(after) || ends(after, text.replace(/\s+/g, ' '), spokenInto);
 }
 
-/** A goodbye: its timer, whether somebody spoke since, and whether they wanted more with it ("Bis wann ist Ben weg?" – "Bis Freitag.") or said goodbye back. `said`: by the voice itself. `left`: its last agent left, so no answer keeps it; `note`: that one's note may still come after the answer it is in. */
-export interface Goodbye { timer?: unknown; answered?: true; asked?: boolean; bye?: boolean; said?: true; left?: true; note?: true }
-/** When somebody else was last heard, whether they had only begun (no word of it yet), whether they wanted more (wantsMore), and whether all they said was a goodbye back. */
-interface Heard { at: number; begins: boolean; asked: boolean; bye: boolean }
+/** A goodbye: its timer, whether somebody spoke since, and whether they wanted more with it ("Bis wann ist Ben weg?" – "Bis Freitag.") or only said goodbye back (`bye`; `more`: one of their lines was something else, and the voice has not answered yet). `said`: by the voice itself. `left`: its last agent left, so no answer keeps it; `note`: that one's note may still come after the answer it is in. */
+export interface Goodbye { timer?: unknown; answered?: true; asked?: boolean; bye?: boolean; more?: boolean; said?: true; left?: true; note?: true }
+/** When somebody else was last heard, whether they had only begun (no word of it yet), whether they wanted more (wantsMore), and whether all they said was a goodbye back (as in Goodbye). */
+interface Heard { at: number; begins: boolean; asked: boolean; bye: boolean; more: boolean }
 /** The answer a voice is in: when it began, how much sound of it came, who spoke into it, and the open sentence it may go on with. */
 export interface Speaking { began: number; bytes: number; heard?: Heard; over?: true; open?: Open }
 /** Words the voice stopped in the middle of: whoever speaks into a sentence cuts it into two answers ("… Ich lege" and "jetzt auf."). */
@@ -203,14 +211,14 @@ export class HangUps {
       speaking.over = true;
       speaking.open = left === undefined ? undefined : { text: left, at: now };
     }
-    const says = alone || joined || (!!before?.said && (!before.answered || (!before.asked && (onlyGoodbye(text) || (before.bye === true && onlyThanks(plain(text)))))));
+    const says = alone || joined || (!!before?.said && (!before.answered || (!before.asked && (onlyGoodbye(text) || (before.bye === true && onlyThanks(plain(text)) && !REPLIES.test(plain(text)))))));
     if (!says && !before?.left) { this.forget(held); return; }
     this.stop(held);
     held.goodbye = { ...(says ? { said: true as const } : {}), ...(before?.left ? { left: true as const } : {}) };
     const played = PLAYED_MS + Math.max(0, speaking ? speaking.began + speaking.bytes / BYTES_PER_MS - now : 0);
     const heard = joined ? between : speaking?.heard; // somebody spoke into it, or into its first half
     const other = heard ? heard.at + (heard.begins ? TALK_MS : ANSWER_MS) - now : 0;
-    if (heard && other > 0) Object.assign(held.goodbye, { answered: true, asked: heard.asked, bye: heard.bye });
+    if (heard && other > 0) Object.assign(held.goodbye, { answered: true, asked: heard.asked, bye: heard.bye, more: heard.more });
     this.wait(held, Math.max(played, other, before?.note ? ANSWER_MS : 0));
   }
 
@@ -222,13 +230,14 @@ export class HangUps {
 
   /** Somebody else is heard: `words` so far, none when they only begin; `whole` when that is all they said. */
   private other(held: Held, words: string, whole = false): void {
-    const begins = !words, asks = wantsMore(words), bye = whole && goodbyeBack(words);
-    const asked = (before?: boolean): boolean => asks || (!begins && !whole && before === true); // a piece that wants nothing leaves the one before it
-    if (held.speaking) held.speaking.heard = { at: this.deps.now(), begins, asked: asked(held.speaking.heard?.asked), bye };
+    const begins = !words, asks = wantsMore(words), back = whole && goodbyeBack(words);
+    const wants = (before?: { asked?: boolean; more?: boolean }): Pick<Heard, 'asked' | 'bye' | 'more'> => {
+      const more = before?.more === true || (whole && !back);
+      return { asked: asks || (!begins && !whole && before?.asked === true), bye: back && !more, more }; // a piece that wants nothing leaves the one before it
+    };
+    if (held.speaking) held.speaking.heard = { at: this.deps.now(), begins, ...wants(held.speaking.heard) };
     if (!held.goodbye) return;
-    held.goodbye.answered = true;
-    held.goodbye.asked = asked(held.goodbye.asked);
-    held.goodbye.bye = bye;
+    Object.assign(held.goodbye, { answered: true }, wants(held.goodbye));
     if (held.goodbye.timer !== undefined) this.wait(held, begins ? TALK_MS : ANSWER_MS);
   }
   private wait(held: Held, ms: number): void {
