@@ -34,6 +34,7 @@ import type { CaptureMode } from './media-devices.ts';
 import { openMediaStream } from './media-stream.ts';
 import { PcmRecorder } from './pcm-recorder.ts';
 import type { TakeRecorder } from './pcm-recorder.ts';
+import { appMicrophoneInCall } from './take-microphone.ts';
 
 export type RecordMode = 'audio' | 'video' | 'screen';
 export type RecorderState = 'idle' | 'preparing' | 'ready' | 'recording' | 'recorded' | 'error';
@@ -82,8 +83,12 @@ export async function armMedia(kinds: CaptureMode[]): Promise<void> {
   try { await bridge?.armMedia?.(kinds); } catch { /* not on this host */ }
 }
 
-/** The stream a take records. `plain`: how the microphone opens – as a recording's, unless the caller wants the voice alone. */
-export async function openStream(mode: RecordMode, camera: string, device: string | undefined, plain = recordingPlain()): Promise<MediaStream> {
+/**
+ * The stream a take records. `plain`: how the microphone opens – as a recording's, unless the caller wants the voice alone. An
+ * audio take in a call in the Android app records from the app's own microphone (take-microphone.ts), so its stream only shares
+ * the call's.
+ */
+export async function openStream(mode: RecordMode, camera: string, device: string | undefined, plain = mode === 'audio' && appMicrophoneInCall() ? false : recordingPlain()): Promise<MediaStream> {
   if (mode === 'audio') { // the app's one microphone (it arms the gate itself); a missing chosen device falls back to the default
     const audio = (value: MediaStreamConstraints) => openMicrophone(undefined, { plain, constraints: typeof value.audio === 'object' ? value.audio : undefined }).then((mic) => mic.stream);
     return openMediaStream(audio, { audio: deviceConstraint(device) });
