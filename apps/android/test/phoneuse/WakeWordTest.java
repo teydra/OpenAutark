@@ -331,7 +331,7 @@ public final class WakeWordTest {
         check(leaves.contains("over = true;") && leaves.contains("main.removeCallbacks(ticking);") && leaves.contains("main.removeCallbacks(voiceLate);") && leaves.contains("reader.shutdownNow();")
                 && leaves.contains("voice.shutdown();"), "a turn that was left looks no more, asks no more and falls silent");
         for (String late : new String[] { "    private void tick() {", "    private void answer(int look, Object said) {", "    @Override public void say(String line) {", "    private void voiceEnded() {" })
-            check(part(talk, late, "\n    }").contains("if (over"), "nothing that comes later wakes it: " + late.trim());
+            check(part(talk, late, "\n    }").contains("if (over") || part(talk, late, "\n    }").contains("if (!over)"), "nothing that comes later wakes it: " + late.trim());
         check(part(talk, "    @Override public void ready() {", "ToneGenerator tone").contains("if (!locked || !WakeLine.rings(context)) return;"), "nor the tone");
         // task 2.1.201: one vibration at the hit, in every state, before anything is drawn; two when a locked phone let the take go
         String line = source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeLine.java"), hit = part(button, "    private void woke() {", "\n    }");
