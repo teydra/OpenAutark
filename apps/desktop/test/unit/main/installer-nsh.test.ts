@@ -3,6 +3,8 @@
 // not build the full installer template, and nothing here installs anything (skipped where makensis is not cached).
 // B-078: the fast running check (customCheckAppRunning) runs in a stub too, once with nothing running and once against
 // a copied ping.exe under a throwaway image name, which it ends.
+// 23.12.2026 (2.1.214): the steps the setup notes in the update helper's log (setupNote) and how it stops when the old
+// version's uninstaller failed (customUnInstallCheck) run in stubs too; no uninstaller runs.
 import { after, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -126,18 +128,25 @@ test('the windowless page for installers with pages compiles with warnings as er
  * GetTickCount before and after, so Windows' scan of the fresh file is not counted); null when Windows refused three
  * new stubs. `updated` is what electron-builder's ${isUpdated} answers (an installer started with --updated).
  */
-function runRunningCheck(image: string, updated = false, brokerKey = NO_BROKER): { status: number | null; ms: number; moves: number } | null {
+function runRunningCheck(image: string, updated = false, brokerKey = NO_BROKER, log?: string): { status: number | null; ms: number; moves: number } | null {
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const result = runRunningCheckOnce(image, updated, brokerKey);
+    const result = runRunningCheckOnce(image, updated, brokerKey, log);
     if (result) return result;
   }
   return null;
 }
 
+/** The environment of a stub: with the update helper's log named, or surely without. */
+function withLog(log?: string): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  delete env.AUTARK_UPDATE_LOG;
+  return log ? { ...env, AUTARK_UPDATE_LOG: log } : env;
+}
+
 /** B-084: a service key that exists on no PC – the broker is absent, whatever this PC has installed. */
 const NO_BROKER = 'SYSTEM\\CurrentControlSet\\Services\\AutarkDesktopBrokerTestNone';
 
-function runRunningCheckOnce(image: string, updated: boolean, brokerKey: string): { status: number | null; ms: number; moves: number } | null {
+function runRunningCheckOnce(image: string, updated: boolean, brokerKey: string, log?: string): { status: number | null; ms: number; moves: number } | null {
   counter += 1;
   const script = path.join(root, `check${counter}.nsi`);
   const exe = path.join(root, `check${counter}.exe`);
@@ -186,7 +195,7 @@ function runRunningCheckOnce(image: string, updated: boolean, brokerKey: string)
   ].join('\r\n'));
   const compile = spawnSync(makensis!, ['-WX', '-V2', script], { encoding: 'utf8' });
   assert.equal(compile.status, 0, `${compile.stdout}\n${compile.stderr}`);
-  const run = spawnSync(exe, ['/S'], { encoding: 'utf8', timeout: 60_000 });
+  const run = spawnSync(exe, ['/S'], { encoding: 'utf8', timeout: 60_000, env: withLog(log) });
   if (run.error || !existsSync(timing)) return null;
   const moves = existsSync(`${timing}.moves`) ? readFileSync(`${timing}.moves`, 'utf8').length : 0;
   return { status: run.status, ms: Number(readFileSync(timing, 'utf8')), moves };
@@ -207,7 +216,7 @@ test('the running check: a broker service whose image is not under Program Files
   // Tcpip's ImagePath (System32\drivers) stands in for a legacy broker run from the app folder: read-only, present on every Windows.
   const result = runRunningCheck(`wf-nsh-none-${process.pid}.exe`, true, 'SYSTEM\\CurrentControlSet\\Services\\Tcpip');
   if (!result) { t.diagnostic('not run, Windows refused the stub'); return; }
-  assert.equal(result.status, 2);
+  assert.equal(result.status, 3, 'not 2, which the update helper answers with a second run');
   assert.equal(result.moves, 1, 'one move tried; a silent run answers Cancel to the Retry box');
   const none = runRunningCheck(`wf-nsh-none-${process.pid}.exe`, true);
   if (none) assert.equal(none.moves, 0, 'no service: no move, no PowerShell');
@@ -263,8 +272,11 @@ test('the running check ends a running process of this user with the app\'s imag
 });
 
 test('the running check during an update gives the app at least 3 s to quit by itself before it ends it', { skip: makensisSkip }, async (t) => {
-  const result = await againstRunning(t, 'upd', image => runRunningCheck(image, true));
-  if (result) assert.ok(result.ms >= 3000, `waited ${result.ms} ms before the first kill`);
+  const log = path.join(root, 'update helper Ä.log');
+  const result = await againstRunning(t, 'upd', image => runRunningCheck(image, true, NO_BROKER, log));
+  if (!result) return;
+  assert.ok(result.ms >= 3000, `waited ${result.ms} ms before the first kill`);
+  assert.match(readFileSync(log, 'latin1'), /^[^\n]*\d setup: wf-nsh-upd-\d+\.exe still runs \(pid \d+\)\s*$/, 'named once, before the first close request');
 });
 
 // 02.12.2026 (task_yr9qwymd): customUnInstall asks resources/broker/uninstall-plan.ps1 (broker-uninstall.test.ts holds
@@ -294,4 +306,58 @@ test('the uninstall macro compiles with warnings as errors', { skip: makensisSki
   ].join('\r\n'));
   const compile = spawnSync(makensis!, ['-WX', '-V2', script], { encoding: 'utf8' });
   assert.equal(compile.status, 0, `${compile.stdout}\n${compile.stderr}`);
+});
+
+/** customUnInstallCheck after an uninstaller that ended with `code` ('none': it could not be started): exit code and log; null when refused. */
+function runUninstallCheck(code: number | 'none', log?: string): { status: number | null; passed: boolean } | null {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    counter += 1;
+    const script = path.join(root, `old${counter}.nsi`);
+    const exe = path.join(root, `old${counter}.exe`);
+    writeFileSync(script, [
+      'Unicode true',
+      'SetCompressor zlib',
+      '!define PRODUCT_NAME "Autark"',
+      '!include LogicLib.nsh',
+      '!include FileFunc.nsh',
+      '!include nsDialogs.nsh',
+      `!include "${installerNsh}"`,
+      'LangString uninstallFailed 1033 "Uninstall failed"',
+      `OutFile "${exe}"`,
+      'SilentInstall silent',
+      'RequestExecutionLevel user',
+      'Section',
+      `  StrCpy $R0 ${code === 'none' ? 0 : code}`,
+      code === 'none' ? '  SetErrors' : '  ClearErrors',
+      '  !insertmacro customUnInstallCheckCurrentUser',
+      `  FileOpen $0 "${exe}.passed" w`,
+      '  FileClose $0',
+      'SectionEnd',
+      '',
+    ].join('\r\n'));
+    const compile = spawnSync(makensis!, ['-WX', '-V2', script], { encoding: 'utf8' });
+    assert.equal(compile.status, 0, `${compile.stdout}\n${compile.stderr}`);
+    const run = spawnSync(exe, ['/S'], { encoding: 'utf8', timeout: 30_000, env: withLog(log) });
+    if ((run.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') assert.fail('it waits for a click');
+    if (!run.error) return { status: run.status, passed: existsSync(`${exe}.passed`) };
+  }
+  return null;
+}
+
+test('the old version\'s uninstaller failed: a silent setup ends with 2 and waits for no click; each way is noted, without a log nothing is', { skip: makensisSkip }, (t) => {
+  const log = path.join(root, 'uninstall note.log');
+  const failed = runUninstallCheck(5, log);
+  if (!failed) { t.diagnostic('not run, Windows refused the stub'); return; }
+  assert.deepEqual(failed, { status: 2, passed: false });
+  assert.match(readFileSync(log, 'latin1'), /setup: the uninstaller of the old version ended with exit code 5; stopping with 2\s*$/);
+  for (const [code, note] of [[0, /is done; the new files follow\s*$/], ['none', /could not be started; going on\s*$/]] as const) {
+    const result = runUninstallCheck(code, log);
+    if (!result) { t.diagnostic('not run, Windows refused the stub'); return; }
+    assert.deepEqual(result, { status: 0, passed: true });
+    assert.match(readFileSync(log, 'latin1'), note);
+  }
+  const before = readFileSync(log, 'latin1');
+  const quiet = runUninstallCheck(5);
+  if (quiet) assert.equal(quiet.status, 2);
+  assert.equal(readFileSync(log, 'latin1'), before);
 });

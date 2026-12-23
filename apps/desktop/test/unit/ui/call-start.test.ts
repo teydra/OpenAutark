@@ -6,7 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TAKEN_OVER } from '../../../src/shared/model/call.ts';
+import { CALL_ENDED, TAKEN_OVER } from '../../../src/shared/model/call.ts';
+import { VOICE_LEFT } from '../../../src/shared/model/call-voice-keys.ts';
 import { CALL_LOST } from '../../../src/shared/voice/conversation-parts.ts';
 import { joinCall, startCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
 import { LiveFailed } from '../../../src/ui/chat/call/realtime-call.ts';
@@ -73,6 +74,21 @@ test('7.1.6: a live voice that ends by itself goes on in the voice conversation 
   assert.deepEqual(await after(CALL_LOST), [`Call ended: ${CALL_LOST}`]);
   assert.deepEqual(await after(TAKEN_OVER), []);
   assert.deepEqual(await after(undefined), []);
+  assert.deepEqual(await after(VOICE_LEFT), ['voice'], '2.1.211: the voice left a meeting by itself – nothing is shown, and this device stays in it');
+});
+
+test('2.1.211: a realtime voice that hung up ends quietly – no error, no new call; one that left a meeting goes on in the voice conversation', async () => {
+  const after = async (reason: string) => {
+    const said: string[] = [];
+    let end: (reason?: string) => void = () => undefined;
+    const { done, all } = deps({ engine: async () => null, realtime: async (_conversationId, onEnd) => { end = onEnd; }, error: (error) => { said.push((error as Error).message); } }, { voice: REALTIME });
+    await joinCall('ch_a', 'call_x', all);
+    end(reason);
+    return [...said, ...done.slice(2)];
+  };
+  assert.deepEqual(await after(CALL_ENDED), []);
+  assert.deepEqual(await after(VOICE_LEFT), ['voice']);
+  assert.deepEqual(await after('The voice is gone.'), ['The voice is gone.', 'voice']);
 });
 
 test('a join the runtime refuses starts nothing', async () => {

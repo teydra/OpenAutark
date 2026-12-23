@@ -22,6 +22,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
 public final class OnThisPhoneTest {
+    /** For what has to happen: only a fault reaches it, a PC that is short of memory does not (23.12.2026: 5 s were too few). */
+    private static final long MUST_MS = 30_000;
+    /** Below the 15 s a silent meeting server is waited for: longer, and a page that did wait for it would pass. */
+    private static final long BLOCKED_MS = 10_000;
     private static int assertions;
 
     public static void main(String[] args) throws Exception {
@@ -71,25 +75,25 @@ public final class OnThisPhoneTest {
         OnThisPhone.at(fp, 0);
         connection.start();
         try {
-            check(until(5_000, () -> said.contains("false Autark is starting on this phone…")), "while it has no port the phone says that it starts: " + said);
+            check(until(MUST_MS, () -> said.contains("false Autark is starting on this phone…")), "while it has no port the phone says that it starts: " + said);
             check(connection.used() == null, "nothing is dialed without a port");
             Runtime first = new Runtime(seed);
             OnThisPhone.at(fp, first.port());
-            check(until(5_000, () -> connection.used() != null), "the runtime's port is dialed without a meeting server: " + said);
+            check(until(MUST_MS, () -> connection.used() != null), "the runtime's port is dialed without a meeting server: " + said);
             check(connection.used().direct() && fp.equals(connection.usedPc()), "the page rides a direct channel to it");
-            check(until(2_000, () -> said.contains("true Connected to This phone directly.")), "the page hears it: " + said);
+            check(until(MUST_MS, () -> said.contains("true Connected to This phone directly.")), "the page hears it: " + said);
             int then = said.size();
             Thread.sleep(2_500); // the loop goes on trying the meeting server meanwhile
             check(said.size() == then, "the tries towards the meeting server do not take the page's connection away: " + said);
 
             OnThisPhone.at(fp, 0); // the runtime ended and starts again
             first.close();
-            check(until(5_000, () -> connection.used() == null), "its channel ended with it");
+            check(until(MUST_MS, () -> connection.used() == null), "its channel ended with it");
             OnThisPhone.stopped(fp, "Not enough space on this phone.");
-            check(until(5_000, () -> said.contains("false Not enough space on this phone.")), "when it stopped for good the person reads why: " + said);
+            check(until(MUST_MS, () -> said.contains("false Not enough space on this phone.")), "when it stopped for good the person reads why: " + said);
             Runtime second = new Runtime(seed);
             OnThisPhone.at(fp, second.port());
-            check(until(8_000, () -> connection.used() != null), "after a restart it is dialed at its new port: " + said);
+            check(until(MUST_MS, () -> connection.used() != null), "after a restart it is dialed at its new port: " + said);
             second.close();
         } finally { connection.stop(); OnThisPhone.gone(); }
     }
@@ -103,7 +107,7 @@ public final class OnThisPhoneTest {
             PhoneConnection connection = connection("ws://127.0.0.1:" + silent.getLocalPort() + "/relay", fp, pub, new ArrayList<>());
             connection.start();
             try {
-                check(until(4_000, () -> connection.used() != null), "the page is up while the meeting server still has not answered");
+                check(until(BLOCKED_MS, () -> connection.used() != null), "the page is up while the meeting server still has not answered");
             } finally { connection.stop(); OnThisPhone.gone(); }
         }
     }
@@ -118,7 +122,7 @@ public final class OnThisPhoneTest {
             PhoneConnection connection = connection(relay.url(), fp, pub, said);
             connection.start();
             try {
-                check(until(5_000, () -> other.dialed.get() > 0), "the port was dialed");
+                check(until(MUST_MS, () -> other.dialed.get() > 0), "the port was dialed");
                 Thread.sleep(1_500);
                 check(connection.used() == null && said.stream().noneMatch(line -> line.startsWith("true")), "a wrong key on the port carries nothing: " + said);
             } finally { connection.stop(); OnThisPhone.gone(); }

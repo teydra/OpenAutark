@@ -1,6 +1,6 @@
 // CEO 21.12.2026: a company once per PC (remote/already-here.ts). A join of a company another company folder here holds
 // already is refused – before anything is sent to its devices, and again when its answer comes; a removed folder, this
-// very folder and another company's key do not stop it.
+// very folder and another company's key do not stop it; nor does a copy whose device was removed from that company (5.1.19).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,6 +10,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import { alreadyHere, alreadyHereText, storedCompanyKey } from '../../../src/runtime/remote/already-here.ts';
+import { storedKey } from '../../../src/runtime/remote/company-keys.ts';
 import { World, settle } from './rig.ts';
 
 /** A PC's company folders in a temp dir: the first one and "<first> Companies/<id>". */
@@ -62,6 +63,23 @@ test('a removed folder and this very folder do not count; a folder without a rea
     assert.equal(storedCompanyKey(p.folder('company-6')), undefined, 'no db: no key, nothing thrown');
     assert.equal(alreadyHere(p.app('company-6'), 'key-other'), undefined);
     assert.equal(alreadyHere({ dataDir: p.folder('company-5') }, 'key-orenda'), undefined, 'no other companies known (headless, a test profile)');
+  } finally { p.done(); }
+});
+
+test('a copy whose device was removed from the company does not stop a join: the folder still has its key, but this PC is not in it', () => {
+  const p = pc();
+  try {
+    p.company('company-4', 'key-orenda', 'ORENDA Nachfolge GmbH');
+    p.company('company-5', undefined, '');
+    const db = new DatabaseSync(path.join(p.folder('company-4'), 'workforce.db'));
+    const mark = (value: string | undefined) => { if (value) db.prepare('INSERT INTO kv VALUES (?, ?, ?, ?)').run('company', 'removed-here', value, 1); else db.exec("DELETE FROM kv WHERE key = 'removed-here'"); };
+    mark(JSON.stringify({ key: 'this-device', at: 1, by: 'another-device' }));
+    assert.equal(alreadyHere(p.app('company-5'), 'key-orenda'), undefined);
+    assert.equal(storedCompanyKey(p.folder('company-4')), undefined, 'not a company of this PC');
+    assert.equal(storedKey(p.folder('company-4')), 'key-orenda', 'the folder is not taken for an empty one');
+    mark(undefined);
+    assert.equal(alreadyHere(p.app('company-5'), 'key-orenda'), alreadyHereText('ORENDA Nachfolge GmbH'), 'added again: it counts');
+    db.close();
   } finally { p.done(); }
 });
 

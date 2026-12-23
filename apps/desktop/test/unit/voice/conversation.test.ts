@@ -562,6 +562,10 @@ test('a call the PC ended without this device ends the chat and says to call aga
   await told.voice.start('ch_a');
   told.emit('message.updated', row({ endedAt: 2 }));
   assert.deepEqual([told.voice.active, told.states.at(-1)?.error, told.ended], [false, CALL_LOST, []]);
+  const hungUp = setup();
+  await hungUp.voice.start('ch_a');
+  hungUp.emit('message.updated', row({ endedAt: 2, hungUp: 'ag_ava' }));
+  assert.deepEqual([hungUp.voice.active, hungUp.states.at(-1)?.error, hungUp.ended], [false, undefined, []], '2.1.211: its agent hung up – no lost connection');
 
   // the row's update went by while the connection was away: calls.live no longer lists the call
   const gone = setup();

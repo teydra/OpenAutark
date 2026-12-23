@@ -6,7 +6,7 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import type os from 'node:os';
+import os from 'node:os';
 import { RelayHost, type HostDeps, type Proof, type RelayPlace } from '../../../../src/runtime/calls/relay/relay-host.ts';
 import type { RelayEvents } from '../../../../src/runtime/calls/relay/relay-process.ts';
 import type { Word } from '../../../../src/runtime/calls/relay/turn.ts';
@@ -17,7 +17,7 @@ const words = (from: string, count = 1): Word[] => Array.from({ length: count },
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 const interfaceOf = (address: string, family: 'IPv4' | 'IPv6') => ({ address, family, internal: false, netmask: family === 'IPv4' ? '255.255.255.0' : 'ffff:ffff:ffff:ffff::', mac: '02:00:00:00:00:01', cidr: null, ...(family === 'IPv6' ? { scopeid: 0 } : {}) }) as unknown as os.NetworkInterfaceInfo;
 
-function rig(t: TestContext, options: { router?: string | false; enabled?: boolean; firewall?: boolean; six?: boolean; own?: string } = {}) {
+function rig(t: TestContext, options: { router?: string | false; enabled?: boolean; firewall?: boolean; six?: boolean; own?: string; asInApp?: boolean } = {}) {
   const seen = { processes: 0, stopped: 0, mapped: new Set<string>(), asked: 0, holds: [] as Array<{ meeting: string; words: readonly Word[] }>, opened: [] as string[][], events: [] as RelayEvents[] };
   const state = { now: 1_000_000, enabled: options.enabled ?? true, proof: undefined as Proof | undefined, lan: options.own ?? LAN, router: options.router ?? '93.184.216.34' };
   const mapper = (what: string, host: () => string | false) => ({
@@ -46,7 +46,7 @@ function rig(t: TestContext, options: { router?: string | false; enabled?: boole
     pinhole: (protocol) => mapper(`${protocol}6`, () => (options.six ? '[::1]' : false)) as never,
     mapped: () => false,
     proof: { get: () => state.proof, set: (proof) => { state.proof = proof; } },
-    interfaces: () => ({ Ethernet: [interfaceOf(state.lan, 'IPv4'), ...(options.six ? [interfaceOf(SIX, 'IPv6')] : [])] }),
+    ...(options.asInApp ? {} : { interfaces: () => ({ Ethernet: [interfaceOf(state.lan, 'IPv4'), ...(options.six ? [interfaceOf(SIX, 'IPv6')] : [])] }) }),
     gateways: async () => ['192.168.178.1'],
     now: () => state.now,
   };
@@ -124,6 +124,14 @@ test('a carrier\'s shared address in front of the router counts as closed', asyn
     assert.deepEqual(await host.hold('pc-a', 'call-1', words('one')), { no: 'unreachable' }, router);
     assert.equal(seen.mapped.size, 0);
   }
+});
+
+test('as the app opens it, with this PC\'s own network cards: behind a home router it finds its address there', async (t) => {
+  t.mock.method(os, 'networkInterfaces', () => ({ Loopback: [{ ...interfaceOf('127.0.0.1', 'IPv4'), internal: true }], WLAN: [interfaceOf(LAN, 'IPv4')] }));
+  const { host, seen } = rig(t, { asInApp: true });
+  const at = place(await host.hold('pc-a', 'call-1', words('one')));
+  assert.deepEqual(at.outside, ['turn:93.184.216.34:47814?transport=udp', 'turn:93.184.216.34:47814?transport=tcp']);
+  assert.deepEqual(seen.opened, [[LAN]]);
 });
 
 test('IPv6 beside IPv4, and a server with an address of its own asks no router', async (t) => {

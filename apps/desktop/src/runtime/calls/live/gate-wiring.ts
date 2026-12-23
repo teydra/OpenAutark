@@ -17,6 +17,7 @@ import { LEAN_DECISIONS, leanCodex, leanDecides, type LeanDeps } from '../../eng
 import { realTimers } from '../../flow/timers.ts';
 import type { CallParts } from '../wiring.ts';
 import { isCallsChat, joinCallsChat, mayJoin } from './calls-chat.ts';
+import { amongPeople } from './deaf-agents.ts';
 import { Gate, GATE_HEDGE_MS, GATE_TIMEOUT_MS, type GateAsk } from './gate.ts';
 import { GATE_SCHEMA, GATE_SYSTEM, gateLine } from './gate-prompt.ts';
 import { callHub } from './hub-of.ts';
@@ -100,6 +101,7 @@ export function wireGate(services: object, calls: CallParts, options: { opener?:
     close: (callId) => { chats.get(callId)?.close(); chats.delete(callId); },
     card: (state, agentId) => rosterCard(s, state, agentId),
     mayJoin: (state, agentId) => mayJoin(s, state, agentId, 'gate'),
+    amongPeople: (state) => amongPeople(s, state),
     bids: (callId, bids, heard, asked) => floorOf(services)?.bids(callId, bids, heard, asked),
     named: (callId, agentIds) => floorOf(services)?.named(callId, agentIds),
     down: (callId) => floorOf(services)?.release(callId),

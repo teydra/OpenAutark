@@ -6,12 +6,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MediaLibrary } from '../../../src/runtime/media/library.ts';
 import { MediaRepo } from '../../../src/runtime/media/repo.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import type { SplitTurn } from '../../../src/shared/model/splits.ts';
 import { png } from '../media/fixtures.ts';
-import { account, call, listen, textOf, tool, toolSetup } from '../media/generate-fixture.ts';
+import { account, call, listen, textOf, toolSetup } from '../media/generate-fixture.ts';
 
 const ANNA = 'per_anna000000';
 const BEN = 'per_benn000000';
@@ -44,3 +43,18 @@ let made = 0;
 /** A new picture per call (identical bytes would be one stored file). */
 const answer = () => ({ type: 'application/json', body: JSON.stringify({ data: [{ b64_json: Buffer.from(png(48 + made++, 24)).toString('base64') }] }) });
 
+test('a picture a part makes belongs to the chat it was split in, as one of that chat\'s own turn does', async () => {
+  const { server, base } = await listen(answer);
+  const t = scene(base);
+  try {
+    for (const chat of [t.chats.anna, t.chats.ab, t.chats.mixed]) {
+      for (const asSplit of [true, false]) {
+        const { out } = await call('media.image', { prompt: 'a red kite over a lake' }, t.ctx(chat, asSplit));
+        assert.equal(out.isError, undefined, textOf(out));
+        const row = new MediaRepo(t.h.db).get((out.structured as { fileId: string }).fileId)!;
+        assert.equal(row.conversationId, chat, asSplit ? 'made by a part' : 'made by the turn itself');
+        assert.ok(row.description, 'described there too, so it is found again');
+      }
+    }
+  } finally { server.close(); t.temp.cleanup(); }
+});

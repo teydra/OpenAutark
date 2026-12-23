@@ -85,6 +85,8 @@ export interface CallRecord extends CallLineMeta {
   pc?: string;
   startedAt: number;
   endedAt?: number;
+  /** The agent that hung up (its voice did, or tool call.leave): the call ended on purpose. */
+  hungUp?: string;
   lines: CallLine[];
   /** B-081: an agent's call – it rang until `until`; answeredAt when a device took it, declined when the person said no. */
   ring?: CallRing;
@@ -110,13 +112,9 @@ export interface CallRecord extends CallLineMeta {
   summary?: CallSummary;
   /** The recording that runs in this call (runtime/calls/recording.ts): every screen of the call shows it. One at a time; it goes with its device. */
   recording?: CallRecording;
-  /**
-   * The holder whose app draws the recording sign (callHolder form), as `signs` of a joined device. It names the holder and
-   * counts only for that one: an older app that takes the call over copies every field of the row it does not know.
-   */
+  /** The holder whose app draws the recording sign (callHolder form), as `signs` of a joined device. It names the holder and counts only for that one: an older app that takes the call over copies every field of the row it does not know. */
   signs?: string;
-  /** 7.1.9: which stay each leg belongs to (by callHolder form), and the stays that are over: runtime/calls/stay.ts. */
-  stays?: Record<string, string>; out?: string[];
+  /** 7.1.9: which stay each leg belongs to (by callHolder form), and the stays that are over: runtime/calls/stay.ts. */ stays?: Record<string, string>; out?: string[];
   /** Voices that failed in this call, newest last, with the raw reason – for debugging; the screen shows the plain line only (voice-line.ts). */
   voiceFailures?: CallVoiceFailure[];
 }
@@ -151,6 +149,8 @@ export const RING_MS = 45_000;
 export const SHORT_CALL_WHY = 'a short call';
 /** B-081: why a device's part of a call ended when another device took it over (no fallback, no error). */
 export const TAKEN_OVER = 'The call goes on on another device.';
+/** Why a realtime session ended when its call did, and not by this device (its voice hung up): no fallback, no error. */
+export const CALL_ENDED = 'The call ended.';
 /**
  * Konrad 27.11.2026 (a call's voice is an AI voice – a clear notice says its speech is machine-generated; kept 17.12.2026
  * when the local voice went, for the cloud voices): the words the call card shows for as long as it shows, and every ring notice carries (the Android app: CallVoiceNote).

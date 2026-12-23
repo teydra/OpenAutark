@@ -18,7 +18,7 @@
 // B-081: start with a callId takes that call (an agent's ring, or a call on another device): from then on every new
 // agent line of the chat is read – the agent's opening line first. When the speaker changes, its name goes in front
 // (one reading voice for every agent). A chat whose call row shows another holder (another device took it over) ends
-// quietly, without calls.end, also while the row keeps it as that person's `quiet` leg (8.1.22); one the PC ended itself (the row, or resync after a reconnect) ends the chat with CALL_LOST.
+// quietly, without calls.end, also while the row keeps it as that person's `quiet` leg (8.1.22), and so does one whose agent hung up; one the PC ended itself (the row, or resync after a reconnect) ends the chat with CALL_LOST.
 // 7.1.6: so does one whose PC died while this page is on another PC of the company: that PC takes the call out of calls.live
 // once it finds the first one gone (runtime/calls/ring.ts goesOn), often only after the reconnect and its one question. This
 // device leaves such a call there (calls.end): a line said on that PC made it a guest of the call, and its next call would be that one. add() puts a pin from the browser in as a line of the call. Shapes, helpers: conversation-parts.ts.
@@ -303,7 +303,7 @@ export class VoiceSessions {
     if (chat && record && record.id === chat.callId && chat.holder) {
       if (outOf(chat, record)) { chat.callId = undefined; this.end(chat); return; } // taken over, or over
       // Ended at the PC, not by this device. With a line on its way the chat stays: the runtime answers it with a new call.
-      if (record.endedAt !== undefined && noLineOut(chat)) { chat.callId = undefined; this.end(chat, CALL_LOST); return; }
+      if (record.endedAt !== undefined && noLineOut(chat)) { chat.callId = undefined; this.end(chat, record.hungUp ? undefined : CALL_LOST); return; }
     }
     if (chat?.callId !== undefined && message.authorKind === 'human' && message.authorId === HUMAN_ID && message.kind !== 'status' && message.meta.call?.id === chat.callId) { this.personSaid(chat, message); return; }
     if (chat?.callId !== undefined && message.authorKind === 'human' && message.kind !== 'status' && message.meta.call?.id === chat.callId) remember(chat, message.id, message.body); // another person's line: its sound may reach my microphone (echoOf)

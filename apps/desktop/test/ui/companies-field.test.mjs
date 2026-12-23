@@ -180,22 +180,22 @@ test('Companies: folded at the bottom of Devices, one tap adds one, on the PC an
     await head.tap();
     await row('Northlight Studio').waitFor({ timeout: 5000 });
     assert.equal(await row('Northlight Studio').locator('img').count(), 1, 'its icon');
-    assert.match(await row('Old Mill').textContent(), /You deleted it from this phone/);
+    assert.match(await row('Old Mill').textContent(), /You deleted it from this device/);
     assert.equal(await sideways(), false);
-    const add = row('Northlight Studio').getByRole('button', { name: 'Add to this phone' });
+    const add = row('Northlight Studio').getByRole('button', { name: 'Add to this device' });
     assert.ok((await add.boundingBox()).height >= 36, 'big enough for a thumb');
     await page.setViewportSize({ width: 360, height: 1500 });
     await field.scrollIntoViewIfNeeded();
     await shoot('phone-2-open', field);
     await add.tap();
-    await row('Northlight Studio').getByText('Adding it to this phone…').waitFor({ timeout: 5000 });
+    await row('Northlight Studio').getByText('Adding it to this device…').waitFor({ timeout: 5000 });
     await page.waitForFunction(() => window.shellMessages.some(({ t }) => t === 'offerAdd'), undefined, { timeout: 5000 }); // the shell hears it as a message of its own, a moment after the row
     assert.deepEqual(await taps(), [{ t: 'offerAdd', key: 'north' }]);
     assert.equal(await row('Old Mill').getByRole('button').isDisabled(), true, 'one at a time');
     await say({ t: 'offerAdded', key: 'north', ok: true, id: 'c-north' });
     await say({ t: 'offers', list: list.slice(1) });
     await row('Northlight Studio').getByRole('button', { name: 'Open' }).waitFor({ timeout: 5000 });
-    await row(LONG).getByRole('button', { name: 'Add to this phone' }).tap();
+    await row(LONG).getByRole('button', { name: 'Add to this device' }).tap();
     await say({ t: 'offerAdded', key: 'wine', asking: true });
     await row(LONG).getByText('Press Accept on one of your devices that is in').waitFor({ timeout: 5000 });
     assert.equal(await sideways(), false);

@@ -186,7 +186,7 @@ export class LiveSideband implements LiveVoiceSession {
     switch (type) {
       case 'input_transcript.added': case 'input_transcript.delta': {
         const text = deltaText(event);
-        if (!text) return;
+        if (!text || (!this.heardText && !text.trim())) return; // a blank piece behind words that went out already: nobody speaks
         if (!this.last.on) {
           if (this.answering && !this.turns) this.finishAnswer(''); // no turn events (public dialect): the person talks, the answer is over
           this.uncut(); // the person talks: what the voice says next is an answer to them

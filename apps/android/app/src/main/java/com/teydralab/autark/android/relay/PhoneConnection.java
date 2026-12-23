@@ -682,7 +682,8 @@ public final class PhoneConnection {
         Membership company = paired.company; // P5: its signed row goes in the hello, so a PC that has not heard of this phone takes it
         PeerChannel next;
         try {
-            next = Route.open(DirectPipe.openers(addressesOf(fp), fp, directOnly ? DirectPipe.UPGRADE_ANSWER_MS : DirectPipe.CONNECT_MS, DirectPipe.ownNets()),
+            List<String> addresses = addressesOf(fp);
+            next = Route.open(DirectPipe.openers(addresses, fp, directOnly ? DirectPipe.UPGRADE_ANSWER_MS : DirectPipe.CONNECT_MS, DirectPipe.ownNets(addresses)),
                     directOnly ? Route.UPGRADE_MS : Route.DIRECT_MS, tunnel,
                     (pipe) -> PeerChannel.connect(pipe, seed, paired.deviceId, pcPub, listener, company == null ? null : company.row));
             openedAt[0] = System.currentTimeMillis();
