@@ -22,6 +22,7 @@ import type { Leaving } from '../company/leaving.ts';
 import { parcelsDir, parcelsFor, phoneHeard } from '../company/parcels.ts';
 import { admitByRow } from '../company/trust.ts';
 import type { Company } from '../company/index.ts';
+import { removedHere } from './removed-here.ts';
 import { grantFor } from '../remote/accept.ts';
 import { alreadyHere } from '../remote/already-here.ts';
 import { KvRepo } from '../store/kv.ts';
@@ -240,7 +241,7 @@ export function createDevices(input: DevicesInput): Devices {
 
   const selfOnly = input.peerMode === 'self';
   const peerMode = (): PeerMode => (input.peerMode === 'self' ? 'lan' : input.peerMode ?? s.settings.get().devices.peer);
-  const findable = () => findableNow(s, peerMode());
+  const findable = () => !removedHere(s.db) && findableNow(s, peerMode());
   const responder = new DiscoveryResponder();
   let meeting: Meeting | undefined;
   let peer: PeerServer | undefined;
@@ -249,7 +250,7 @@ export function createDevices(input: DevicesInput): Devices {
   const notify = (view: RemoteIncoming) => s.notifications.notify(connectNotice(view));
   // One that left is ended here: its access, its push address, its link (devices/removals.ts)
   const endHere = (record: { id: string; kind: string }) => { if (record.kind === 'pc') mesh.revoke(record.id); else void pwa.revoke(record.id); };
-  const company = createCompany({ s, identity, mesh, setUp: () => isSetUp(s), removePhone: (deviceId, at) => { void pwa.revoke(deviceId, undefined, at); } });
+  const company = createCompany({ s, identity, mesh, setUp: () => isSetUp(s), removePhone: (deviceId, at) => { void pwa.revoke(deviceId, undefined, at); }, mergedAway: (key) => entries.marks.mergedAway(key) });
   const devicesRepo = new DevicesRepo(s.db);
   const entries = oneEntry({ s, selfKey: company.selfKey, mesh, company, repo: devicesRepo, end: endHere }); // one device is one entry
   const remote = new RemoteService({
@@ -260,6 +261,7 @@ export function createDevices(input: DevicesInput): Devices {
     handed: { code: () => (isSetUp(s) ? undefined : handedCode(s.host.app)), drop: () => dropHandedCode(s.host.app) },
     alreadyHere: (key) => alreadyHere(s.host.app, key), // CEO 21.12.2026: a company once per PC
     adding: () => addingHere(s.host.app), byHand: () => useByHand(s.host.app), // 23.12.2026: a folder "Add to this device" made
+    removed: () => { const mark = removedHere(s.db), company = mark && explicitCompanyName(s.settings.get().profile?.company); return mark && { at: mark.at, ...(company ? { company } : {}) }; },
     addPhone: (phone) => entries.paired(phone.publicKey, pwa.pairPhone(phone)), endPhones: entries.end, twins: (name) => pwa.twinsOf(name),
     mark: (key, mark) => entries.marks.says(key, mark), isDevice: (key, mark) => entries.marks.isDevice(key, mark), mergedAway: (key) => entries.marks.mergedAway(key),
     linked: (note) => s.notifications.notify({ kind: 'important', ...note }),
@@ -295,7 +297,7 @@ export function createDevices(input: DevicesInput): Devices {
   const offers = new AccountOffers({
     bus: s.bus, log: s.log, mesh, now: () => s.clock.now(),
     here, name: () => devicesRepo.get(identity.deviceId)?.name ?? '',
-    records: () => devicesRepo.list(), mark: (key) => entries.marks.saidBy(key), isDevice: (key, mark) => entries.marks.isDevice(key, mark), ownKey: () => company.keys.pub(),
+    records: () => devicesRepo.list(), mark: (key) => entries.marks.saidBy(key), isDevice: (key, mark) => entries.marks.isDevice(key, mark), ownKey: () => (removedHere(s.db) ? undefined : company.keys.pub()),
     open: async (what) => { if (!openCompany) throw new WorkforceError('unavailable', 'This device cannot open a company.'); return openCompany.call(s.host, what); },
     ...(removeCompany ? { remove: (what: { id: string }) => removeCompany.call(s.host, what) } : {}),
   });
@@ -344,7 +346,7 @@ export function createDevices(input: DevicesInput): Devices {
     carried: (key) => { const dir = parcelsDir(s.host.app); return dir ? parcelsFor(dir, key, s.clock.now()) : []; }, // 22.12.2026: and other companies of this PC
     carriedHeard: (key, said) => { const dir = parcelsDir(s.host.app); if (dir) phoneHeard(dir, key, said, s.clock.now()); },
   });
-  const relayUrl = () => meetingAddress(input.relay ?? s.settings.get().devices.relay);
+  const relayUrl = () => (removedHere(s.db) ? undefined : meetingAddress(input.relay ?? s.settings.get().devices.relay)); // off the server once removed
   const lists = async (id: string) => { const sync = running.get(s); if (!sync) throw new Error('the sync does not run'); return takeLists(sync, id); };
   const leaving = createLeaving({ s, company, mesh, lists, tellPhones: (ids, leave) => bridge.tellLeft(ids, leave), relay: relayUrl });
   // 22.12.2026: whoever was off when a company was left here hears it from any company of this PC (rendezvous/courier.ts)
@@ -371,7 +373,7 @@ export function createDevices(input: DevicesInput): Devices {
     findable,
     port: () => (selfOnly ? undefined : listener.port()),
     phones: bridge,
-    company: { relay: () => company.relay(), onChange: (listener) => company.onChange(listener) }, // P5: protocol 2
+    company: { relay: () => company.relay(), onChange: (listener) => company.onChange(listener), pins: () => company.removed.pins() }, // P5: protocol 2
     stun: () => rtcStun(s.settings.get().devices), // 18.11.2026: PC ↔ PC over WebRTC too (rendezvous/pc-rtc.ts)
   });
   meeting = meet;

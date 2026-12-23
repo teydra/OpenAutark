@@ -69,7 +69,10 @@ passThrough.on('connection', (client, request) => {
     } catch { return undefined; }
   };
   note('open');
-  const server = new WebSocket(realRelay + (request.url ?? '/'));
+  // The server's ping goes on to the phone/PC and only its own pong comes back: answered here, a phone that went silent would look alive for ever.
+  const server = new WebSocket(realRelay + (request.url ?? '/'), { autoPong: false });
+  server.on('ping', (data) => { if (client.readyState === WebSocket.OPEN) client.ping(data); });
+  client.on('pong', (data) => { if (server.readyState === WebSocket.OPEN) server.pong(data); });
   const queue = [];
   server.on('open', () => { note('up'); for (const [data, isBinary] of queue.splice(0)) server.send(data, { binary: isBinary }); });
   client.on('message', (data, isBinary) => {

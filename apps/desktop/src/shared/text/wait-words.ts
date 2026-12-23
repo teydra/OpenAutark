@@ -28,6 +28,9 @@ export function waitWords(command?: string, why?: string, queued = false): strin
   return `Waiting for ${command?.trim() ? commandThing(command) : 'a command'}`;
 }
 
+/** The same for a part that waits for a job it gave the cloud machine. */
+export const cloudWaitWords = (name: string): string => `Waiting for the cloud job "${flat(name)}"`;
+
 /** A wait's line in a step's three pieces: [done, running, what] – "Waited for" / "Waiting for" "tests". The person's own
  *  language stands whole. A journal row from before 2.1.189 ("Wait for command run_…") waits for "a command". */
 export function waitPieces(line: string): [string, string, string] {

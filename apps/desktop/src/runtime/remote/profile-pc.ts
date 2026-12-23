@@ -30,7 +30,7 @@ import { createForProfile, profileEntries } from '../root/profiles.ts';
 import { writeAtomic } from '../root/text-doc.ts';
 import { KvRepo } from '../store/kv.ts';
 import { isMark } from '../../shared/company/index.ts';
-import { keysHere, storedKey, type KeyRead } from './company-keys.ts';
+import { heldKey, keysHere, storedKey, type KeyRead } from './company-keys.ts';
 import { freeLock, heldSince, lockFree, lockOf, startCompany, takeLock, type Time } from './follow-lock.ts';
 
 type App = Pick<AppInfo, 'dataDir' | 'companies'>;
@@ -136,7 +136,7 @@ const grantOf = (reply: unknown): PcGrant => {
  * company's list has for that PC and the mark this company knows it by (`isDevice`), never by a name it gives itself.
  */
 export async function grantForPc(here: Here, record: Linked, params: unknown, checks: Checks & { isDevice?(key: string, mark: string): boolean } = {}): Promise<PcGrant> {
-  const { read = storedKey, runs = companyRuns, call = callCompany } = checks;
+  const { read = heldKey, runs = companyRuns, call = callCompany } = checks;
   const { company, device, mark } = (params ?? {}) as { company?: unknown; device?: unknown; mark?: unknown };
   const own = provenPc(here, record);
   const pc = parseJoiner(device);
@@ -225,6 +225,8 @@ function stillEmpty(dir: string, read: (dir: string) => KeyRead = storedKey): bo
 
 const BEING_ADDED = 'A company from your other device is being added here right now. This can take a few minutes.';
 const WAS_REMOVED = 'This company was removed from this PC. Close this window and open Autark again.';
+/** With its mark left the folder would still count as one being added, and could be removed as such. */
+const MARK_STAYS = 'Another program is using this company\'s folder right now. Please try again in a moment.';
 
 /** This folder is made for a company that is being added to it right now (remote.state `adding`). */
 export function addingHere(app: App): boolean {
@@ -239,14 +241,14 @@ export function addingHere(app: App): boolean {
  */
 export function useByHand(app: App): string | undefined {
   const refusal = () => (existsSync(path.join(app.dataDir, REMOVED_FILE)) ? WAS_REMOVED : undefined);
-  const mark = followMarkAt(app.dataDir);
+  const mark = readMark(app.dataDir);
+  if (mark === 'held') return refusal() ?? MARK_STAYS; // an add may still run for it
   if (!mark || !app.companies) return refusal();
   const lock = lockOf(app.companies.dir, mark.key);
   if (!takeLock(lock)) return BEING_ADDED;
   try {
     const removed = refusal(); // looked at under the lock: the tidying removes under it too
-    if (!removed) unlinkSync(path.join(app.dataDir, FOLLOW_FILE));
-    return removed;
+    return removed ?? (dropMark(app.dataDir) ? undefined : MARK_STAYS); // the add may have ended before the lock was held: its mark is gone then
   } finally { freeLock(lock); }
 }
 
@@ -257,8 +259,16 @@ export function claimByHand(app: App): void {
 }
 
 function followMarkAt(dir: string): { key: string; from: string } | undefined {
+  const mark = readMark(dir);
+  return mark === 'held' ? undefined : mark;
+}
+
+/** The mark in `dir`; 'held': there is one, and it cannot be read now (another program has the file). */
+function readMark(dir: string): { key: string; from: string } | 'held' | undefined {
+  let text: string;
+  try { text = readFileSync(path.join(dir, FOLLOW_FILE), 'utf8'); } catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT' ? undefined : 'held'; }
   try {
-    const mark = JSON.parse(readFileSync(path.join(dir, FOLLOW_FILE), 'utf8')) as { key?: unknown; from?: unknown } | null;
+    const mark = JSON.parse(text) as { key?: unknown; from?: unknown } | null;
     return typeof mark?.key === 'string' && typeof mark.from === 'string' ? { key: mark.key, from: mark.from } : undefined;
   } catch { return undefined; }
 }
@@ -369,8 +379,9 @@ export async function followHere(app: App, ticket: string, issuer: string, devic
 }
 
 /** The new folder joined: its mark goes. */
-export const dropFollowMark = (app: App): void => dropMark(app.dataDir);
+export const dropFollowMark = (app: App): void => { dropMark(app.dataDir); };
 
-function dropMark(dir: string): void {
-  try { unlinkSync(path.join(dir, FOLLOW_FILE)); } catch { /* none */ }
+/** Whether no mark is left. */
+function dropMark(dir: string): boolean {
+  try { unlinkSync(path.join(dir, FOLLOW_FILE)); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT'; }
 }

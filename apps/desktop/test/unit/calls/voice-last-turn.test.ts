@@ -393,7 +393,7 @@ test('an agent of ours ended the call: no last turn, the last words still come i
   says(socket, 'Good, you can leave now');
   w.voice.parting.leaves('call_1');
   await w.hangUp();
-  assert.deepEqual(w.turnEvents(), [], 'the leg closes as it always did');
+  assert.deepEqual(w.turnEvents().map((one) => one.ms), [LAST_WORDS_MS], 'the device lets go of microphone and loudspeaker at once, and waits for the last words alone');
   assert.ok(w.voice.sessionOf('call_1'));
   says(socket, 'Bye');
   await w.pass(1_000);
