@@ -17,12 +17,12 @@ import { KvRepo } from '../../store/kv.ts';
 import type { ToolContext, ToolOutput } from '../types.ts';
 import { SPLIT_TERMINAL } from '../../../shared/model/splits.ts';
 import type { ShellSpawn } from './files.ts';
-import { runCommand, stopHeld, stopHeldOf, textResult, within } from './command.ts';
+import { runCommand, stopHeld, stopHeldIn, stopHeldOf, textResult, within } from './command.ts';
 
 /** `part`: the part that started it and reads its end; `comesBack`: whether that part still works; `byItself`: it stopped the command.
  *  `reading`: how many calls of whoever started it wait for its end now; `done`: its result once it ends; `begun`: set when it
- *  waits for memory first – has it started? */
-type Running = { agentId: string; taskId?: string; controller: AbortController; stopped?: string; file: string; started: number; reading: number; done?: Promise<ToolOutput>; begun?: () => boolean; part?: { splitId: string; comesBack: () => boolean; byItself?: boolean } };
+ *  waits for memory first – has it started? `db`: whose company it runs for; one process can hold several. */
+type Running = { agentId: string; db?: RuntimeServices['db']; taskId?: string; controller: AbortController; stopped?: string; file: string; started: number; reading: number; done?: Promise<ToolOutput>; begun?: () => boolean; part?: { splitId: string; comesBack: () => boolean; byItself?: boolean } };
 /** Background commands running now, by their id (round 18: each can be stopped – by its agent, the person's Stop, a drop). */
 const background = new Map<string, Running>();
 /** Its end brings the agent back: it wakes it, or the part that goes on with it does as it ends. What a finished part left running wakes nobody. */
@@ -52,6 +52,12 @@ export function stopBackgroundOf(taskId: string, why: string): number {
   const runs = [...background.values()].filter((run) => run.taskId === taskId);
   for (const run of runs) { run.stopped = why; run.controller.abort(); }
   return runs.length + stopHeldOf(taskId);
+}
+/** This device left the company with this database (agents/work-stop.ts endWork): its background and held commands end, waking nobody. */
+export function stopBackgroundIn(db: RuntimeServices['db'], why: string): number {
+  const runs = [...background.values()].filter((run) => run.db === db);
+  for (const run of runs) { run.stopped = why; run.controller.abort(); }
+  return runs.length + stopHeldIn(db);
 }
 
 const WAIT_SECONDS = 120;
@@ -103,7 +109,7 @@ export function runInBackground(shell: ShellSpawn, ctx: ToolContext, input: { co
   // Round 18: its output, masked line by line before the write, goes to a log file files.read can follow while it runs.
   const dir = path.join(ctx.services.paths?.data ?? os.tmpdir(), 'logs', 'background');
   const file = path.join(dir, `${id}.log`);
-  const run: Running = { agentId, ...(taskId ? { taskId } : {}), controller: new AbortController(), file, started: Date.now(), reading: 0 };
+  const run: Running = { agentId, db: ctx.services.db, ...(taskId ? { taskId } : {}), controller: new AbortController(), file, started: Date.now(), reading: 0 };
   background.set(id, run);
   const target = taskId ? { taskId } : ctx.conversationId ? { conversationId: ctx.conversationId } : {};
   const command = input.command.slice(0, 120);

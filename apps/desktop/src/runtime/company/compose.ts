@@ -9,6 +9,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/numbers.ts'; // RuntimeServices.numbers
 import '../contracts/people.ts'; // RuntimeServices.people
+import { endWork } from '../agents/work-stop.ts';
 import type { DeviceIdentity } from '../devices/identity.ts';
 import type { DeviceMesh } from '../devices/mesh.ts';
 import { removedHere } from '../devices/removed-here.ts';
@@ -57,7 +58,7 @@ export function createCompany(input: CompanyInput): Company & { removed: Removed
     },
     removedHere: (removal) => removed.here(removal),
   });
-  const removed: Removed = new Removed({ s, company, mesh, ...(input.mergedAway ? { mergedAway: input.mergedAway } : {}) });
+  const removed: Removed = new Removed({ s, company, mesh, endWork: (reason) => endWork(s, reason), ...(input.mergedAway ? { mergedAway: input.mergedAway } : {}) });
   mesh.setCompany({
     rows: () => company.state.rows(),
     admit: async (rows, key, claimedId) => {
@@ -65,7 +66,7 @@ export function createCompany(input: CompanyInput): Company & { removed: Removed
       return numbers && !removedHere(s.db) ? admitByRow({ db: s.db, numbers, log: s.log }, rows, key, claimedId, 'pc') : false;
     },
     refusal: (key, app) => removed.refusal(key, app),
-    refused: (said) => void removed.hear(said).catch((error: unknown) => s.log.warn('a refusal was not read', { error: String((error as Error)?.message ?? error) })),
+    refused: (said) => removed.hear(said).catch((error: unknown) => { s.log.warn('a refusal was not read', { error: String((error as Error)?.message ?? error) }); return false; }),
     removed: () => removedHere(s.db) !== undefined,
   });
   void company.start().catch((error: unknown) => s.log.warn('company island not started', { error: String((error as Error)?.message ?? error) }));

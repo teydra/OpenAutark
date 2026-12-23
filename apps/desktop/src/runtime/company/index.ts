@@ -283,13 +283,28 @@ export class Company {
     const refusal = numbers ? mayRemove(numbers, this.selfKey) : 'This device has no numbers yet.';
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (key === this.selfKey) throw new WorkforceError('bad_request', 'This device cannot remove itself.');
-    const body = { key, at: this.deps.clock.now(), by: this.selfKey };
     const device = liveDevice(numbers!, key);
-    if (device) noteGift(this.deps.db, deviceKey(device), { keep: leftWith(numbers!, device.user, new Set([device.n])) }, body.at); // what their person had left then (devices/sync/keep-one.ts)
-    this.state.keepRemoval({ ...body, sig: b64url(this.deps.identity.sign(Buffer.from(removalText(body), 'utf8'))) });
-    this.deps.removeHere(key, body.at);
+    // never before it was added, also when this clock runs behind: such a removal is taken for an old one (state.ts takeOwn)
+    const at = Math.max(this.deps.clock.now(), (device?.addedAt ?? 0) + 1);
+    if (device) noteGift(this.deps.db, deviceKey(device), { keep: leftWith(numbers!, device.user, new Set([device.n])) }, at); // what their person had left then (devices/sync/keep-one.ts)
+    this.state.keepRemoval(this.signedRemoval(key, at));
+    this.deps.removeHere(key, at);
     this.changed();
     this.broadcast();
+  }
+
+  private signedRemoval(key: string, at: number): Removal {
+    const body = { key, at, by: this.selfKey };
+    return { ...body, sig: b64url(this.deps.identity.sign(Buffer.from(removalText(body), 'utf8'))) };
+  }
+
+  /**
+   * A kept removal the way its device hears it from here (removed.ts): under this device's own signature, at the time it has,
+   * where this device may remove – the removed one may not know who signed it first. A member's device passes it on as it is.
+   */
+  confirmed(removal: Removal): Removal {
+    const numbers = this.deps.numbers();
+    return removal.by !== this.selfKey && numbers && !mayRemove(numbers, this.selfKey) ? this.signedRemoval(removal.key, removal.at) : removal;
   }
 
   /** A new Company ID (owner 30.11.2026, answer 1: for someone who left on bad terms): a new key, handed to every link. */

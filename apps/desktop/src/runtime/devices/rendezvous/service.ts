@@ -50,6 +50,8 @@ const PHONE_DRAIN_MS = 2_000;
 /** A read that failed is tried again this often; what the server was told before stands for so many tries at the most. */
 export const UNREAD_RETRY_MS = 10_000;
 const UNREAD_TRIES = 6;
+/** The end of a removed PC's pin is waited for in steps of at most a day: a timer holds 24.8 days, a pin lasts longer. */
+export const PINS_LOOK_MS = 86_400_000;
 
 export type PostOptions = { timeoutMs: number; signal?: AbortSignal };
 
@@ -73,7 +75,7 @@ export interface MeetingDeps {
   /** Phone apps over the server: their tunnels (F29: and their traffic, direct and through the server; P5: an unknown one by its row). */
   phones?: Pick<PhoneBridge, 'accept' | 'closeAll'> & Partial<Pick<PhoneBridge, 'counts' | 'onChange' | 'prune' | 'acceptUnknown'>>;
   /** identity-sync P5: what protocol 2 registers (runtime/company relay()) and when it changes; absent: pins only. */
-  company?: { relay(): RelayCompany; onChange(listener: () => void): () => void; pins?(): { fp: string; pub: string }[] }; // pins: PCs removed from here lately (company/removed.ts)
+  company?: { relay(): RelayCompany; onChange(listener: () => void): () => void; pins?(): { fp: string; pub: string; until: number }[] }; // pins: PCs removed lately, each until its time (company/removed.ts)
   /** 18.11.2026: the STUN servers for PC ↔ PC over WebRTC (settings.devices.stun; undefined while devices.rtc is off).
    * Absent: linked PCs in other networks go through a tunnel only. */
   stun?(): readonly string[] | undefined;
@@ -105,6 +107,8 @@ export class Meeting {
   private readonly unread = new Set<keyof Told>();
   private readonly timers: Timers;
   private again?: unknown;
+  /** The next look at the removed PCs' pins (removedPins). */
+  private pinsEnd?: unknown;
   private tries = 0;
   private stopped = false;
   /** Lookups waiting for the server connection (woken by its state changes). */
@@ -158,7 +162,8 @@ export class Meeting {
   stop(): void {
     this.stopped = true;
     if (this.again !== undefined) this.timers.clear(this.again);
-    this.again = undefined;
+    if (this.pinsEnd !== undefined) this.timers.clear(this.pinsEnd);
+    this.again = this.pinsEnd = undefined;
     for (const off of this.offs.splice(0)) off();
     this.deps.mesh.setMeeting(undefined);
     this.relay.stop();
@@ -368,8 +373,17 @@ export class Meeting {
     }, UNREAD_RETRY_MS);
   }
 
+  /** The removed PCs that are waited for now. Nothing changes on the day one of them ends, so that end is looked at by itself. */
   private removedPins(): { fp: string; pub: string }[] {
-    try { return this.deps.company?.pins?.() ?? []; } catch { return []; } // a busy database: the next look has them
+    let pins: ReturnType<NonNullable<NonNullable<MeetingDeps['company']>['pins']>> = [];
+    try { pins = this.deps.company?.pins?.() ?? []; } catch { /* a busy database: the next look has them */ }
+    if (this.pinsEnd !== undefined) this.timers.clear(this.pinsEnd);
+    this.pinsEnd = undefined;
+    if (pins.length && !this.stopped) {
+      const left = Math.min(...pins.map((pin) => pin.until)) - this.deps.clock.now();
+      this.pinsEnd = this.timers.set(() => { this.pinsEnd = undefined; this.syncPeers(); }, Math.max(1, Math.min(left, PINS_LOOK_MS)));
+    }
+    return pins;
   }
 
   private configure(): void {

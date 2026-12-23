@@ -35,8 +35,8 @@ export interface MeshCompany {
   admit(rows: unknown[], key: string, claimedId: string): Promise<boolean>;
   /** What a refused device that claims this key is told; `app`: the version it names. */
   refusal?(key: string, app?: string): object | undefined;
-  /** Another device refused this one and said this (unchecked). */
-  refused?(said: unknown): void;
+  /** Another device refused this one and said this (unchecked); true: it was believed. */
+  refused?(said: unknown): Promise<boolean>;
   /** This device was removed from the company: it links with no PC. */
   removed?(): boolean;
 }
@@ -85,15 +85,16 @@ export async function firstOpen(opens: Array<() => Promise<SocketLike>>): Promis
 /**
  * Opens the routes in order and runs the handshake on the first socket that opens. `refused`: a
  * socket closed with an explicit refusal before answering the handshake. A close without a code
- * (including a broken tunnel) is retryable. A 'not_found' from the handshake is thrown. `said`: the first refusal that
- * came with a reason (RefusedError); the other routes are tried first, because a wrong device may answer at an old address.
+ * (including a broken tunnel) is retryable. A 'not_found' from the handshake is thrown. `said`: what the routes that
+ * refused with a reason said (RefusedError), at most one each, in their order. Nobody has checked it, so it does not count
+ * as `refused` by itself, and every other route is still tried: a wrong device may answer at an old address.
  */
 export async function openChannel(
   routes: Array<() => Promise<SocketLike>>, signer: Signer, fingerprint: string, stale?: () => boolean,
-): Promise<{ channel: SecureChannel } | { stale: true } | { refused: boolean; error: unknown; said?: unknown }> {
+): Promise<{ channel: SecureChannel } | { stale: true } | { refused: boolean; error: unknown; said: unknown[] }> {
   let error: unknown;
   let refused = false;
-  let said: unknown;
+  const said: unknown[] = [];
   for (const open of routes) {
     let socket: SocketLike;
     try { socket = await open(); } catch (failure) { error = failure; continue; }
@@ -112,10 +113,10 @@ export async function openChannel(
     } catch (failure) {
       if (failure instanceof WorkforceError && failure.code === 'not_found') throw failure;
       socket.close();
-      refused ||= closedUnanswered || failure instanceof RefusedError;
-      if (failure instanceof RefusedError) said ??= failure.said;
+      refused ||= closedUnanswered;
+      if (failure instanceof RefusedError) said.push(failure.said);
       error = failure;
     }
   }
-  return { refused, error, ...(said ? { said } : {}) };
+  return { refused, error, said };
 }

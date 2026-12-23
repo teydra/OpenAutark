@@ -225,6 +225,8 @@ function stillEmpty(dir: string, read: (dir: string) => KeyRead = storedKey): bo
 
 const BEING_ADDED = 'A company from your other device is being added here right now. This can take a few minutes.';
 const WAS_REMOVED = 'This company was removed from this PC. Close this window and open Autark again.';
+/** With its mark left the folder would still count as one being added, and could be removed as such. */
+const MARK_STAYS = 'Another program is using this company\'s folder right now. Please try again in a moment.';
 
 /** This folder is made for a company that is being added to it right now (remote.state `adding`). */
 export function addingHere(app: App): boolean {
@@ -245,8 +247,7 @@ export function useByHand(app: App): string | undefined {
   if (!takeLock(lock)) return BEING_ADDED;
   try {
     const removed = refusal(); // looked at under the lock: the tidying removes under it too
-    if (!removed) dropMark(app.dataDir); // the add may have ended before the lock was held: its mark is gone then
-    return removed;
+    return removed ?? (dropMark(app.dataDir) ? undefined : MARK_STAYS); // the add may have ended before the lock was held: its mark is gone then
   } finally { freeLock(lock); }
 }
 
@@ -369,8 +370,9 @@ export async function followHere(app: App, ticket: string, issuer: string, devic
 }
 
 /** The new folder joined: its mark goes. */
-export const dropFollowMark = (app: App): void => dropMark(app.dataDir);
+export const dropFollowMark = (app: App): void => { dropMark(app.dataDir); };
 
-function dropMark(dir: string): void {
-  try { unlinkSync(path.join(dir, FOLLOW_FILE)); } catch { /* none */ }
+/** Whether no mark is left. */
+function dropMark(dir: string): boolean {
+  try { unlinkSync(path.join(dir, FOLLOW_FILE)); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT'; }
 }

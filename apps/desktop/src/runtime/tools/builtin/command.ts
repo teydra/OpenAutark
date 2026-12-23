@@ -73,7 +73,7 @@ export function commandAction(ctx: ToolContext, action: ActionDescription, env: 
 /** A waited command past its soft wait (20.12.2026): it runs on under its id until its agent waits it out or stops it, its
  *  hard limit ends it, or the abort of the call it came from does (the end of the turn, the person's Stop). Its end waits
  *  HELD_KEEP_MS to be read. */
-type Held = Run & { agentId: string; taskId?: string; kind: CommandKind; soft: number; seconds: number; fromPc: boolean; ended?: number };
+type Held = Run & { agentId: string; db: ToolContext['services']['db']; taskId?: string; kind: CommandKind; soft: number; seconds: number; fromPc: boolean; ended?: number };
 /** A command: `done` is its result once it ends, `sofar` its masked output until now, `stop` ends it, `started` is when it
  *  started (undefined: it still waits for memory). */
 type Run = { done: Promise<ToolOutput>; sofar: () => string; stop: () => void; started: () => number | undefined };
@@ -88,8 +88,11 @@ export function stopHeld(id: string, agentId: string): boolean {
   return true;
 }
 /** Ends the held commands of a task; how many ran. */
-export function stopHeldOf(taskId: string): number {
-  const holds = [...held.entries()].filter(([, one]) => one.taskId === taskId && one.ended === undefined);
+export const stopHeldOf = (taskId: string): number => stopHolds((one) => one.taskId === taskId);
+/** Ends the held commands of one company, also those a linked PC runs here (background.ts stopBackgroundIn). */
+export const stopHeldIn = (db: ToolContext['services']['db']): number => stopHolds((one) => one.db === db);
+function stopHolds(which: (one: Held) => boolean): number {
+  const holds = [...held.entries()].filter(([, one]) => which(one) && one.ended === undefined);
   for (const [id, one] of holds) { held.delete(id); one.stop(); }
   return holds.length;
 }
@@ -163,7 +166,7 @@ export async function runCommand(shell: ShellSpawn, ctx: ToolContext, input: { c
   if (early) return early as ToolOutput;
   const id = `run_${randomUUID().slice(0, 8)}`;
   const taskId = ctx.taskId ?? ctx.split?.parentTaskId;
-  const one: Held = { agentId: ctx.agent?.id ?? '', ...(taskId ? { taskId } : {}), kind: commandKind(input.command), soft, seconds, fromPc: Boolean(ctx.fromPc), ...run };
+  const one: Held = { agentId: ctx.agent?.id ?? '', db: ctx.services.db, ...(taskId ? { taskId } : {}), kind: commandKind(input.command), soft, seconds, fromPc: Boolean(ctx.fromPc), ...run };
   held.set(id, one);
   void run.done.then(() => {
     one.ended = Date.now();

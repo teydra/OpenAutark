@@ -68,8 +68,8 @@ export async function applyGrant(deps: GrantDeps, value: unknown, holder: Joiner
   if (!devices.some((device) => device?.key === holder.pub)) throw fail('the device that accepted is not in its own list');
   if (!(await deps.company.keys.take(grant.company?.key, true)) && deps.company.keys.pub() !== companyPub) throw fail('the company key does not open');
   const valid = devices.filter((device) => device && typeof device.key === 'string' && typeof device.ref === 'string' && Number.isSafeInteger(device.n));
-  clearRemovedHere(deps.db); // accepted with this key: an old mark is over
   numbers.join({ users: users.filter((user) => user && Number.isSafeInteger(user.n) && typeof user.ref === 'string').map(userEntryOf), devices: valid.map(deviceEntryOf) }, me);
+  clearRemovedHere(deps.db); // in the company again: an old mark is over, and only now – a join that failed leaves it
   settleRows(deps.db, numbers, valid.map((device) => ({
     key: device.key,
     addresses: device.key === holder.pub ? holder.addresses : Array.isArray(device.addresses) ? device.addresses.filter((item): item is string => typeof item === 'string') : [],

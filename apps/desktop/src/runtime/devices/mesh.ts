@@ -256,8 +256,8 @@ export class DeviceMesh implements DeviceService {
     this.retry(deviceId, 'closed');
   }
 
-  close(): void { this.closed = true; this.unlink(); }
-  unlink(): void { const ids = [...this.links.keys()], ended = [...this.links.values()]; this.retries.clear(); this.links.clear(); for (const link of ended) link.peer.stop(); if (!this.closed) for (const id of ids) { this.unreachable.add(id); this.markSeen(id, 'offline'); } } // every link ends (removed-here.ts)
+  close(): void { this.closed = true; this.retries.clear(); this.unlink(); }
+  unlink(): void { const ids = [...this.links.keys()], ended = [...this.links.values()]; this.retries.cancelAll(); this.links.clear(); for (const link of ended) link.peer.stop(); if (!this.closed) for (const id of ids) { this.unreachable.add(id); this.markSeen(id, 'offline'); } } // every link ends (removed-here.ts)
 
   // ---------------------------------------------------------------- connections
 
@@ -334,7 +334,8 @@ export class DeviceMesh implements DeviceService {
       if (peer.channel === result.channel) this.deps.log.info('peer dialed', { deviceId, way }); // accepted links log 'peer connected' (http/peer.ts)
       return peer;
     }
-    const { refused, error, said } = 'stale' in result ? { refused: false, error: new Error('the link that came up meanwhile closed again'), said: undefined } : result; if (said) this.company?.refused?.(said);
+    const { error, said, ...ended } = 'stale' in result ? { refused: false, error: new Error('the link that came up meanwhile closed again'), said: [] } : result; let { refused } = ended;
+    for (const text of said) if (await this.company?.refused?.(text)) { refused = true; break; } // each until one is believed: a wrong device may have said the first
     const latest = this.repo.get(deviceId) ?? record;
     const message = `${latest.name} is not reachable (${seenText(latest.lastSeenAt, this.deps.clock.now())}).`;
     throw new WorkforceError('unavailable', message, { cause: error, details: { deviceId, reachable: false, ...(refused ? { refused } : {}) } }); // connect logs it

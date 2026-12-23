@@ -59,20 +59,25 @@ export class RpcPeer {
   /**
    * B-080: this PC ends the link on purpose: every handler running here for that PC is aborted, then the channel closes.
    * `last`: what the other PC still hears. The close waits for its answer (at most LAST_WORD_MS), because a channel drops a
-   * message that is still being opened when the close arrives; meanwhile nothing of that PC is served here any more.
+   * message that is still being opened when the close arrives; meanwhile nothing of that PC is served here any more, the
+   * calls that wait for it end as with a dropped link, and no other call leaves (`call`).
    */
   stop(last?: { method: string; params: unknown }): void {
     this.stopped = true;
     for (const controller of this.running.values()) controller.abort();
     if (!last || this.channel.closed) { this.channel.close(); return; }
-    void this.call(last.method, last.params, { timeoutMs: LAST_WORD_MS }).catch(() => undefined).finally(() => this.channel.close());
+    this.calls.close(new WorkforceError('unavailable', LINK_DROPPED));
+    void this.send(last.method, last.params, { timeoutMs: LAST_WORD_MS }).catch(() => undefined).finally(() => this.channel.close());
   }
 
   /** No call in flight either way (tests read it). */
   idle(): boolean { return this.calls.size === 0 && this.running.size === 0; }
 
   call(method: string, params: unknown, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<unknown> {
-    if (this.channel.closed) return Promise.reject(unsent());
+    return this.stopped || this.channel.closed ? Promise.reject(unsent()) : this.send(method, params, options);
+  }
+
+  private send(method: string, params: unknown, options: { signal?: AbortSignal; timeoutMs?: number }): Promise<unknown> {
     return this.calls.call((id) => {
       try { this.channel.send({ id, method, params }); } catch (error) {
         throw error instanceof WorkforceError ? error : unsent(); // B-087: too large for the link says so, not "offline"

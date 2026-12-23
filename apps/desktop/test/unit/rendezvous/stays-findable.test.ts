@@ -5,19 +5,19 @@
 // the old answer is a short bridge: read again without an event, never repeated on a new connection, over after a minute,
 // also when no row can be read while other devices are online.
 // 5.1.19: the PC that took another one out still shows itself to that one at the server, so that its next dial gets there and
-// hears why; the removed one leaves the server once it heard it.
+// hears why; the removed one leaves the server once it heard it. After 30 days it is not waited for any more, by itself.
 // Owns: these assertions. Never: the server itself (relay-flow.test.ts), or how often a removal is said (removed-everywhere.test.ts).
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Logger, SettingsService } from '../../../src/runtime/contracts.ts';
-import { Meeting, UNREAD_RETRY_MS } from '../../../src/runtime/devices/rendezvous/service.ts';
+import { Meeting, PINS_LOOK_MS, UNREAD_RETRY_MS } from '../../../src/runtime/devices/rendezvous/service.ts';
 import { RelayClient, type RelayCompany } from '../../../src/runtime/devices/rendezvous/relay-client.ts';
 import { realTimers } from '../../../src/runtime/flow/timers.ts';
 import { removedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { sharePcSecurity } from '../../../src/runtime/security/pc-security.ts';
 import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
-import { READS_REFUSAL, type Removed } from '../../../src/runtime/company/removed.ts';
+import { KEEP_MS, READS_REFUSAL, type Removed } from '../../../src/runtime/company/removed.ts';
 import { apart, company as companyOf, level, pair, phonesOf, type Pc } from '../company/pcs.ts';
 import { World } from '../company/rig.ts';
 import { silentLog } from '../devices/fakes.ts';
@@ -30,6 +30,8 @@ interface Server {
   removed(): string[]; pinned(): string[];
   /** Runs the tries that wait after a failed read; how many there were. */
   again(): number;
+  /** Runs the look at the removed PCs' pins that waits; after how long it was due. */
+  look(): number[];
   sync(): void; stop(): void;
 }
 
@@ -41,6 +43,7 @@ function meetingOf(pc: Pc, url?: string): Server {
   const fails = { now: false };
   const settings = { findable: true };
   const tries = new Map<object, () => void>();
+  const looks = new Map<object, { fn: () => void; ms: number }>();
   const read = <T>(value: () => T): T => { if (fails.now) throw new Error('not now'); return value(); };
   const { dev, s } = pc;
   const meeting = new Meeting({
@@ -50,8 +53,8 @@ function meetingOf(pc: Pc, url?: string): Server {
     remote: { handle: async () => ({}), wellKnown: () => ({ deviceId: dev.identity.deviceId, name: dev.name, fingerprint: dev.identity.fingerprint }), kinds: new Set() },
     relayUrl: () => (removedHere(dev.db) ? undefined : url), port: () => undefined,
     timers: {
-      set: (fn, ms) => { if (ms !== UNREAD_RETRY_MS) return realTimers.set(fn, ms); const handle = {}; tries.set(handle, fn); return handle; },
-      clear: (handle) => { if (!tries.delete(handle as object)) realTimers.clear(handle); },
+      set: (fn, ms) => { if (ms >= 3_600_000) { const look = { fn, ms }; looks.set(look, look); return look; } if (ms !== UNREAD_RETRY_MS) return realTimers.set(fn, ms); const handle = {}; tries.set(handle, fn); return handle; },
+      clear: (handle) => { if (!looks.delete(handle as object) && !tries.delete(handle as object)) realTimers.clear(handle); },
     },
     findable: () => read(() => settings.findable && !removedHere(dev.db)),
     company: { relay: () => read(() => dev.company.relay()), onChange: (listener) => dev.company.onChange(listener), pins: () => (dev.company as typeof dev.company & { removed: Removed }).removed.pins() },
@@ -64,6 +67,7 @@ function meetingOf(pc: Pc, url?: string): Server {
   return {
     told, warned, fails, settings, relay, removed: () => last?.removed ?? [], pinned: () => pinned,
     again: () => { const due = [...tries.values()]; tries.clear(); for (const fn of due) fn(); return due.length; },
+    look: () => { const due = [...looks.values()]; looks.clear(); for (const { fn } of due) fn(); return due.map(({ ms }) => ms); },
     sync: () => meeting.portChanged(), stop: () => meeting.stop(),
   };
 }
@@ -233,4 +237,27 @@ test('5.1.19: a PC taken out while it was off sees the PC that did it at the ser
   await until(() => back.relay.state().status, (status) => status === 'off', 'the removed PC to leave the server');
   assert.equal(back.told.at(-1)!.findable, false);
   await until(() => server.relay.online(fpB), (on) => !on, 'the server to show it to nobody');
+});
+
+test('5.1.19: after 30 days a removed PC is not waited for any more, although nothing else happens here; no single wait is too long for a timer', async (t) => {
+  const { a, b } = await companyOf(new World({ realNumbers: true }));
+  a.dev.clock.advance(1000);
+  a.dev.company.remove(b.dev.company.selfKey);
+  await level(a);
+  const { at } = a.dev.company.state.removals()[0]!;
+  a.dev.clock.advance(at + 43_200_000 - a.dev.clock.now()); // half a day after it
+  const server = meetingOf(a);
+  t.after(() => server.stop());
+  const waited: number[] = [];
+  const waits = () => server.pinned().includes(b.dev.identity.fingerprint);
+  for (let day = 0; day < 29; day++) {
+    a.dev.clock.advance(PINS_LOOK_MS);
+    waited.push(...server.look());
+    assert.equal(waits(), true, `day ${day}`);
+  }
+  a.dev.clock.advance(43_200_000);
+  waited.push(...server.look());
+  assert.equal(a.dev.clock.now(), at + KEEP_MS);
+  assert.deepEqual([waits(), waited, server.look()], [false, [...Array<number>(29).fill(PINS_LOOK_MS), 43_200_000], []]);
+  assert.ok(PINS_LOOK_MS < 2 ** 31);
 });

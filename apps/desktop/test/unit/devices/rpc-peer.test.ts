@@ -177,3 +177,20 @@ test('B-087: an answer too large for the link comes back as an error naming it (
   assert.equal(reachable(request), false, 'it never left this PC');
   assert.equal(caller.idle(), true);
 });
+
+test('5.1.19: after stop(last) a call from here is refused as never sent, and an answer to one from before does not count any more', async () => {
+  const fake = fakeChannel();
+  const peer = new RpcPeer(fake.channel, () => undefined);
+  const before = peer.call('files.read', {}).catch((error: unknown) => error);
+  const { id } = fake.sent[0] as { id: number };
+  peer.stop({ method: 'company.state', params: { removed: ['x'] } });
+  assert.equal((await before as WorkforceError).message, LINK_DROPPED, 'it was sent: its effect is not known');
+  const after = await peer.call('agents.deliver', {}).catch((error: unknown) => error);
+  assert.equal(reachable(after), false);
+  fake.deliver({ id, result: { text: 'late' } });
+  await tick();
+  assert.deepEqual([fake.sent.length, fake.closes], [2, []], 'only the last word went out, and the link still waits for its answer');
+  fake.deliver({ id: (fake.sent[1] as { id: number }).id, result: {} });
+  await tick();
+  assert.deepEqual(fake.closes, [true]);
+});
