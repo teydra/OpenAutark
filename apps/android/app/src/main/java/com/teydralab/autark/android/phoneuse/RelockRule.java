@@ -125,8 +125,11 @@ final class RelockRule {
         if (!up && !opened) ending = false;
     }
 
-    /** The service came back after Android ended it in the middle of the AI's work: nobody holds this phone any more. */
-    void left() {
+    /** The service came back after Android ended it, and the phone it noted (noted) is still open. `theirs`: it was given to the
+     *  person and its display is on, so it is watched as before. Else nobody holds it any more: it is locked now. */
+    void left(boolean theirs) {
+        given = theirs;
+        if (theirs) return;
         opened = true;
         ending = true;
     }
@@ -160,6 +163,9 @@ final class RelockRule {
 
     /** The phone stands open for the person, and is locked when its display goes off. */
     boolean given() { return given; }
+
+    /** What a service that Android ends and starts again has to know of: the phone stands open through the AI, for it or given. */
+    boolean noted() { return opened || given; }
 
     /** The lock is still due to somebody: the phone is held, or a step may have opened it just now. */
     boolean owed(long now) { return holding() || ending || now <= mineUntil && !giving; }
