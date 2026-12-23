@@ -1,7 +1,7 @@
 // The limits of giving devices and of its reverse (runtime/company/give.ts; review of 18.12.2026):
 // - a browser is never given: its sign-in names a person, so it would keep working as the one before;
 // - a browser is no device a person is left with;
-// - a CEO who has a device is given none by another CEO: they add their own;
+// - a CEO who has a device is given none by another CEO, and none back: they add their own;
 // - the reverse refuses once anything it would change was decided anew, here or on another device, and once it would leave
 //   the person without the device they had before the gift; devices.given tells of nothing then.
 // Owns: these assertions only. Never: a network or real data.
@@ -57,12 +57,12 @@ test('a CEO who has a device is given no other by another CEO; one without gets 
   assert.equal(whose(pc).Pixel, ANNA);
 });
 
-test('on another CEO\'s PC the company\'s first person is given no device either', (t) => {
+test('on another CEO\'s PC the company\'s first person is given no device either, and none back', (t) => {
   const pc = one(t);
   give(pc.deps, { devices: [first, idOf(pc, 'Galaxy')], to: ANNA, ceo: true }); // this PC is Anna's now
   assert.throws(() => give(pc.deps, { devices: [idOf(pc, 'Anna PC')], to: 'human' }), { code: 'conflict', message: /is a CEO and adds their own devices/ });
-  giveBack(pc.deps, first);
-  assert.equal(whose(pc).Tower, 'human', 'what was theirs before the gift goes back');
+  stays(pc, first, /is a CEO and adds their own devices/);
+  assert.equal(whose(pc).Tower, ANNA);
 });
 
 test('a browser alone is no device to be left with', (t) => {

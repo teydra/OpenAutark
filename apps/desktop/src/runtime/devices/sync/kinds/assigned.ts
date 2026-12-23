@@ -44,7 +44,7 @@ export const leftWith = (numbers: Numbers, user: number, without: ReadonlySet<nu
   numbers.devices().filter((device) => device.user === user && device.kind !== 'web' && !without.has(device.n)).map(deviceKey);
 
 /** The device of a key here (a device without a public key goes by its row id). */
-function deviceOf(numbers: Numbers, key: string): DeviceEntry | undefined {
+export function deviceOf(numbers: Numbers, key: string): DeviceEntry | undefined {
   if (!key.startsWith(DEVICE)) return undefined;
   const id = key.slice(DEVICE.length);
   return numbers.deviceByKey(id) ?? numbers.deviceByRef(id);

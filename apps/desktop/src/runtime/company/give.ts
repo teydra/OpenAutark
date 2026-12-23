@@ -3,7 +3,8 @@
 // can get their own name (a company whose first device was set up by someone else shows that person's). `giveBack` is the
 // reverse, read from the audit line the gift left.
 // An invited person has joined with the device they get (19.12.2026); someone whose access was removed gets none.
-// Another CEO who has a device gets none this way: they add their own (rules.ts addsOwn). A reverse brings back what was theirs.
+// Another CEO who has a device gets none this way: they add their own (rules.ts addsOwn), also what a gift took from them –
+// their own device takes it back.
 // Asked of a device of a CEO only; it stays one – a step after which it would not be is refused. Everything is one
 // transaction: the entries go through the numbers door and the people service, whose stamps (devices/sync) are written in it
 // too, so the change travels to the other devices whole or never happened.
@@ -165,7 +166,7 @@ export function give(deps: GiveDeps, input: DeviceGiveInput): string[] {
  */
 function lastGift(deps: GiveDeps, ref: string): { gift: Gift; at: number; from: UserEntry; to: UserEntry; devices: DeviceEntry[]; member: boolean; invited: boolean } {
   const { numbers, people } = deps;
-  leader(numbers);
+  const me = leader(numbers);
   const line = people.repo.auditWith(['devices_given', 'devices_returned']).find((entry) => (entry.details as unknown as Gift).devices?.includes(ref));
   if (line?.action !== 'devices_given') return refuse('not_found', 'This device was not given to anyone.');
   const gift = line.details as unknown as Gift;
@@ -178,10 +179,13 @@ function lastGift(deps: GiveDeps, ref: string): { gift: Gift; at: number; from: 
     refuse('conflict', `${to.name} or the devices were changed since: use Belongs to… for a device, People for the role.`);
   }
   if (!gift.alone && !hasDevice(numbers, to.n, new Set(back.map((device) => device.n)))) refuse('conflict', `${to.name} would have no device left.`);
+  const from = presentUser(deps, gift.from);
+  const own = addsOwn(numbers, me.user.n, from.n);
+  if (own) refuse('conflict', own);
   const invited = gift.joined === true && people.get(to.ref)?.status === 'active'
     && !numbers.devices().some((device) => device.user === to.n && !gift.devices.includes(device.ref!))
     && !people.repo.auditWith(['joined']).some((entry) => entry.personId === to.ref && entry.at >= line.at);
-  return { gift, at: line.at, from: presentUser(deps, gift.from), to, devices: back, member, invited };
+  return { gift, at: line.at, from, to, devices: back, member, invited };
 }
 
 /** What giveBack would do for this device; empty when there is nothing to give back. */

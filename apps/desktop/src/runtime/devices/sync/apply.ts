@@ -9,9 +9,10 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { isStamp } from '../../../shared/stamp.ts';
 import { DevicesRepo } from '../repo.ts';
-import { heldAs } from '../../company/rules.ts';
+import { addTheirOwn, heldAs } from '../../company/rules.ts';
 import type { DeviceEntry } from '../../numbers/types.ts';
 import { taken, type Self, type Taken } from './access.ts';
+import { bringsBack, keepOne } from './keep-one.ts';
 import { areaKey } from './kinds/area.ts';
 import { moveStatus, takeSetup } from './employee.ts';
 import { hashOf, type Entry } from './feed.ts';
@@ -47,6 +48,7 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
   const applied: Array<{ took: Taken; existed: boolean; ctx: Ctx }> = [];
   const partial: Array<{ took: Taken; ctx: Ctx; wire: Wire }> = [];
   let again = false; // what stands here goes out again
+  const own = addTheirOwn(sync.numbers); // as before this answer
   const strangers = new Set<string>(); // people of this answer not taken here (users before devices, by the kind order): their devices are not asked for again
   const people = new Map(wires.filter((wire) => wire.k === 'users' && wire.s).map((wire) => [Number(wire.id), wire.s!.ref])); // whom this answer means by a number
   for (const wire of wires) {
@@ -56,7 +58,8 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
         sync.greeted.delete(from.id); // the lists once more before it is asked for again: their one rule numbers both alike, whichever line is newer
         throw new Error('that number is another person here: asked for again until both PCs number them alike');
       }
-      const took = wire.k === 'devices' && strangers.has(String(wire.s?.user)) ? undefined : taken(s, wire, self, from, () => sync.feed.get(wire.k, wire.id)?.by);
+      const back = bringsBack(sync, wire, from.user);
+      const took = wire.k === 'devices' && strangers.has(String(wire.s?.user)) ? undefined : taken(s, wire, self, from, () => sync.feed.get(wire.k, wire.id)?.by, back ? new Set() : own);
       if (!took && wire.k === 'users' && !sync.numbers.user(Number(wire.id))) strangers.add(wire.id);
       if (!took || sync.refused.has(`${key}@${wire.l}.${wire.at}`)) continue;
       if (wire.k === 'area' && isStamp(took.wire.id)) sync.numbers.atLeast(took.wire.id);
@@ -78,6 +81,7 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
       sync.stuck.clear('refused', wire.k, wire.id);
       if (outcome === 'same') continue;
       applied.push({ took, existed, ctx });
+      if (back) keepOne(sync); // before anything else is read or sent
       if (outcome === 'partial') partial.push({ took, ctx, wire });
     } catch (error) {
       if (error instanceof Refused) {

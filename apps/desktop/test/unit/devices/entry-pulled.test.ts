@@ -235,6 +235,38 @@ test('whose a device is can come before the device: it is asked for again', asyn
   assert.equal(here.ownerOf('key_max_phone'), MAX);
 });
 
+test('a device another CEO\'s PC calls this CEO\'s stays whose it is, and nothing is left to ask that PC for; the CEO\'s own PC brings it', async () => {
+  const net: Net = new Map();
+  const first = pc(net, STANS);
+  const second = pc(net, SECOND);
+  const lena = pc(net, LENAS);
+  for (const [at, from] of [[first, SECOND], [first, LENAS], [second, STANS]] as const) await at.pull(from, true);
+  await lena.say({ device: { ...MAXS, user: STAN } });
+  for (const anew of [false, false, true, true]) {
+    assert.deepEqual([await first.pull(LENAS, anew), first.ownerOf('key_max_pc'), first.warned], [[], MAX, []]);
+  }
+  net.delete('lena_pc');
+  await second.say({ device: { ...MAXS_SECOND, user: STAN } });
+  assert.deepEqual([await first.pull(SECOND), first.ownerOf('key_max_second')], [[], STAN]);
+});
+
+test('two PCs given to another CEO apart: the one given last stays its giver\'s, whichever line comes first', async () => {
+  const net: Net = new Map();
+  const lena = pc(net, LENAS);
+  pc(net, SECOND);
+  await lena.pull(SECOND, true);
+  // The founder's PC went to Lena by a gift, the second one says the same of itself: made before that gift, and after it.
+  for (const [later, expected] of [[false, [STAN, LENA]], [true, [LENA, STAN]]] as const) {
+    const at = pc(net, STANS);
+    for (const from of [SECOND, LENAS]) await at.pull(from, true);
+    const gift = (device: DeviceEntry, time: number) => ({ k: 'assigned', id: `device:${device.key}`, l: 50, at: time, by: device.ref!, s: { user: 'per_lena', from: 'human', keep: [`device:key_${device === STANS ? SECOND.ref : STANS.ref}`] } });
+    await at.core.apply([gift(STANS, 5000)], at.core.peer(LENAS.ref!)!, false);
+    assert.equal(at.ownerOf(STANS.key!), LENA);
+    await at.core.apply([gift(SECOND, later ? 6000 : 4000)], at.core.peer(SECOND.ref!)!, false);
+    assert.deepEqual([at.ownerOf(STANS.key!), at.ownerOf(SECOND.key!)], expected);
+  }
+});
+
 test('a CEO\'s phone passed on by another CEO\'s PC: nothing is left to ask that PC for, and the CEO\'s own PC brings it', async () => {
   const net: Net = new Map();
   const first = pc(net, STANS);

@@ -62,6 +62,10 @@ export function addsOwn(numbers: Numbers, by: number, forUser: number): string |
   return `${user!.name} is a CEO and adds their own devices: the device joins with ${user!.name}'s My ID. If ${user!.name} has no working device left, remove the lost ones from the company first; then you can add one.`;
 }
 
+/** Everyone addsOwn holds for, by record id: the CEOs who have a device. */
+export const addTheirOwn = (numbers: Numbers): Set<string> =>
+  new Set(numbers.users().filter((user) => addsOwn(numbers, -1, user.n) !== undefined).map((user) => user.ref));
+
 /** A refusal (why not), or undefined: the device with key `decider` may accept a device for `forUser` ('new': a new user). */
 export function mayAccept(numbers: Numbers, decider: string, forUser: number | 'new', own = false): string | undefined {
   const user = userOfKey(numbers, decider);
