@@ -262,7 +262,8 @@ function startNormalDesktop(launch: NonNullable<ReturnType<typeof beginLaunch>>)
     .catch((error) => reportStartFailure(error, flags.background && !showWhenStarted));
 }
 
-/** `unattended`: nobody pressed this start. It ends like a crash, and the next start waits by the same rule (company-need.ts). */
+/** `unattended`: nobody pressed this start. It ends like a crash, and the next start waits by the same rule (company-need.ts);
+ *  before its launch began nothing is counted, there the desktop broker's own pauses hold the next one (Waker.cs). */
 function reportStartFailure(error: unknown, unattended: boolean): void {
   const message = error instanceof Error ? error.message : 'Unknown error.';
   console.error('Could not start:', message);

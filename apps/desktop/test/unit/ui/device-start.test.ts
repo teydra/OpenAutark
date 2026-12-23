@@ -123,6 +123,23 @@ test('"the PC is on" is asked again while it stands in a view somebody can see, 
   assert.equal(asked('stands'), 4, 'a view that is gone asks nothing');
 });
 
+test('several views of one PC do not add up their questions', async (t) => {
+  page(t, [pc('seen-twice')], { 'devices.waiting': () => ({ waiting: true }) });
+  const after = async (ms: number) => { t.mock.timers.tick(ms); await settle(); };
+  const chat = followWaiting(['seen-twice']);
+  await settle();
+  await after(ASK_PAUSE_MS + 1_000);
+  const settings = followWaiting(['seen-twice']);
+  await settle();
+  assert.equal(asked('seen-twice'), 2);
+  await after(FRESH_MS - ASK_PAUSE_MS - 1_000); // the chat's minute
+  assert.equal(asked('seen-twice'), 3);
+  await after(ASK_PAUSE_MS + 1_000); // the settings' minute
+  assert.equal(asked('seen-twice'), 3, 'the chat asked just now');
+  chat();
+  settings();
+});
+
 test('from chat to chat a PC is asked about at most once in 15 s; after a reconnect, or when it was back in between, at once', async (t) => {
   const tower = pc('chats');
   page(t, [tower]);

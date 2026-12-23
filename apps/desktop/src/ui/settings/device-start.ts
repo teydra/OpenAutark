@@ -117,7 +117,8 @@ export function followWaiting(ids: readonly string[]): () => void {
   const page = typeof document === 'undefined' ? undefined : document;
   const holds = setInterval(() => {
     if (page && page.visibilityState !== 'visible') return;
-    for (const id of ids) if (answers.peek().get(id)?.waiting && !starts.peek().get(id)?.busy) void askWaiting(id);
+    const now = Date.now(); // another view may have asked just now: the meeting server takes few questions a minute
+    for (const id of ids) if (answers.peek().get(id)?.waiting && !starts.peek().get(id)?.busy && now - (askedAt.get(id) ?? 0) >= LOOK_AGAIN_MS) void askWaiting(id);
   }, FRESH_MS);
   const seen = () => {
     if (page?.visibilityState !== 'visible' || Date.now() - looked < FRESH_MS) return;
