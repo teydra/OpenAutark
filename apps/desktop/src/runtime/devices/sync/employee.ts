@@ -7,7 +7,7 @@
 // assigned to them (origin marks, kv 'sync.origin') – checked like a line from their phone; anything else is left out
 // quietly. An agent moved to that PC runs there with its setup; its finished lines come back like the person's. Every
 // company agent reaches that PC without its setup; a chat started there with company agents goes to the company once
-// (startedWith). On a PC that is only the person's seat (seatAt) their shared open to-dos go to the company as tasks
+// (startedWith). On a PC that is only the person's seat (seat.ts) their shared open to-dos go to the company as tasks
 // assigned to them, and a status change runs the task service there (heldStatus, moveStatus).
 // Owns: the id mapping on this link, the way back and its checks. Never: writes synced rows or sends.
 
@@ -18,8 +18,8 @@ import type { Db } from '../../db/database.ts';
 import { membership } from '../../people/access.ts';
 import { realId, viewId } from '../../people/perspective.ts';
 import { KvRepo } from '../../store/kv.ts';
-import { DevicesRepo } from '../repo.ts';
 import { ownRoom } from './own-room.ts';
+import { seatAt } from './seat.ts';
 import type { Wire } from './tables.ts';
 
 /** A row as it travels (a unit of kinds/rows.ts). */
@@ -28,8 +28,6 @@ interface Unit { t: string; id: string; row?: Wire; gone?: true }
 const ORIGIN = 'sync.origin';
 /** The person's own to-dos that went to their company once (task key → that PC). */
 const OWN = 'sync.own';
-/** Per employer link: whether this PC is only the person's seat there (seatAt). */
-const SEAT = 'sync.seat';
 /** Columns that hold a member id, per table. */
 const IDS: Readonly<Record<string, readonly string[]>> = {
   conversations: ['created_by'],
@@ -137,23 +135,6 @@ export function fromEmployer(db: Db, agentId: string, strict = false): boolean {
 const ownOpen = (row: Wire) => !['done', 'dropped', 'cancelled'].includes(String(row.status));
 
 /**
- * Whether this PC's company is only the person's seat at `peer` (started for it, "+" › Join a company as employee): no
- * agent and no task here is older than that link. A company that held the person's own life or business before it
- * joined keeps its own to-dos to itself. Decided once per link (kv ns 'sync.seat').
- */
-export function seatAt(db: Db, peer: string, now = Date.now()): boolean {
-  const kv = new KvRepo(db);
-  const known = kv.get<boolean>(SEAT, peer);
-  if (typeof known === 'boolean') return known;
-  const pairedAt = new DevicesRepo(db).get(peer)?.pairedAt;
-  if (!pairedAt) return false;
-  const older = db.get(`SELECT 1 AS hit FROM agents WHERE created_at < ? UNION ALL SELECT 1 AS hit FROM tasks WHERE created_at < ? LIMIT 1`, [pairedAt, pairedAt]);
-  const seat = older === undefined;
-  kv.set(SEAT, peer, seat, now);
-  return seat;
-}
-
-/**
  * On an employee's PC: whether a changed row goes back to `peer` – this person's own line in a chat from there, their
  * change of a task from there that is theirs, or (D20, seat PCs only) a shared open to-do of their own: once
  * it went there, its later changes (done) follow it.
@@ -182,12 +163,12 @@ export function goesBack(item: Unit, peer: string, db: Db, now: number): boolean
   if (item.t !== 'tasks' || row.assignee_kind !== 'human' || (row.assignee_id ?? null) !== null) return false;
   const origin = cameFrom(db, `tasks/${item.id}`);
   if (origin) return origin === peer;
-  // Their own to-do (only from a seat PC): open, or done after it went there once.
-  if (row.private || !seatAt(db, peer, now)) return false;
+  // Their own to-do: one that went there once keeps following (done), a new one goes while it is open, and only from a seat.
+  if (row.private) return false;
   const kv = new KvRepo(db);
-  const sent = kv.get<string>(OWN, `tasks/${item.id}`);
-  if (sent !== peer && !ownOpen(row)) return false;
-  if (sent !== peer) kv.set(OWN, `tasks/${item.id}`, peer, now);
+  if (kv.get<string>(OWN, `tasks/${item.id}`) === peer) return true;
+  if (!ownOpen(row) || !seatAt(db, now)) return false;
+  kv.set(OWN, `tasks/${item.id}`, peer, now);
   return true;
 }
 

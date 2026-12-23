@@ -8,8 +8,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createNumbers } from '../../../src/runtime/numbers/index.ts';
 import { agent } from '../chat/harness.ts';
-import { link, makePc, Net, record, settle } from './sync-net.ts';
+import { joinToday, link, makePc, Net, record, relink, settle, type Pc } from './sync-net.ts';
 
 const LENA = 'per_lena000001';
 
@@ -78,6 +79,129 @@ test('a PC that held her own life before it joined keeps her own to-dos: only a 
   await settle();
   assert.equal(e.h.tasks.get(fromThere.id)?.status, 'open', 'the tasks of the company still reach her');
 });
+
+const WEEK = 7 * 24 * 60 * 60_000;
+const settled = async (): Promise<void> => { for (let i = 0; i < 4; i++) await settle(); };
+const todo = (pc: Pc, title: string, more: { private?: boolean } = {}) => pc.h.tasks.create({ title, assigneeKind: 'human', createdBy: 'human', ...more });
+const titles = (pc: Pc): string[] => pc.h.db.all<{ title: string }>('SELECT title FROM tasks ORDER BY title').map((row) => row.title);
+/** The company Lena joins today: its agent is older than anything of hers. */
+function employer(net: Net): Pc {
+  const a = makePc(net, 'dev_a');
+  a.h.db.run("INSERT INTO people (id, name, status, created_at, updated_at) VALUES (?, 'Lena', 'active', 0, 0)", [LENA]);
+  a.h.db.run("INSERT INTO agents (id, name, avatar, created_by, created_at, updated_at) VALUES ('ag_boss', 'Boss', '{}', 'human', 500, 500)");
+  a.h.clock.advance(WEEK);
+  return a;
+}
+
+test('a PC with a company of her own that joins today keeps her to-dos, although the employer\'s PCs are older than all of hers', async () => {
+  const net = new Net();
+  const a = employer(net);
+  const lena = makePc(net, 'dev_lena');
+  todo(lena, 'Pick up the prescription');
+  lena.h.clock.advance(WEEK);
+  joinToday(a, lena, LENA);
+  relink(net);
+  await settled();
+  todo(lena, 'Call the bank');
+  todo(lena, 'Dentist', { private: true });
+  await settled();
+  assert.deepEqual(titles(a), []);
+  assert.doesNotMatch(JSON.stringify(net.calls.filter((call) => call.to === 'dev_a')), /prescription|the bank|Dentist/, 'nor do their words go there in any other shape');
+});
+
+test('a PC that joins today as her seat only sends her open to-dos, although the company\'s agents are older than the join', async () => {
+  const net = new Net();
+  const a = employer(net);
+  const lena = makePc(net, 'dev_lena');
+  lena.h.clock.advance(60_000);
+  joinToday(a, lena, LENA);
+  relink(net);
+  await settled();
+  lena.h.clock.advance(60_000);
+  todo(lena, 'Prepare the slides');
+  await settled();
+  assert.deepEqual(titles(a), ['Prepare the slides']);
+});
+
+/** Her first PC learns of her second from the company's list: accepted now, by `by`. */
+function learns(first: Pc, second: Pc, by: Pc): void {
+  first.repo.upsert(record(second.id));
+  first.h.db.run('UPDATE devices SET n = ?, user_n = ?, added_by = ?, added_at = ? WHERE id = ?', [second.device.n, second.device.user, by.device.n, second.h.clock.now(), second.id]);
+  for (const pc of [first, second]) for (const other of [first, second]) pc.numbers.know({ list: 'devices', entry: other.device });
+}
+
+test('her own company on two PCs: neither sends its to-dos, also not the one that knows the employer only through her first', async () => {
+  const net = new Net();
+  const a = employer(net);
+  const lena = makePc(net, 'dev_lena');
+  const second = makePc(net, 'dev_second');
+  link(lena, second);
+  todo(lena, 'Pick up the prescription');
+  todo(second, 'Renew the passport');
+  await settled();
+  for (const pc of [lena, second]) pc.h.clock.advance(WEEK);
+  joinToday(a, lena, LENA);
+  joinToday(a, second, LENA, { by: lena, mine: [lena] });
+  relink(net);
+  await settled();
+  todo(lena, 'Call the bank');
+  todo(second, 'Book the flight');
+  await settled();
+  assert.deepEqual(titles(a), []);
+});
+
+test('a PC with a company of her own that joins after her seat keeps its to-dos, and her seat does not pass them on', async () => {
+  const net = new Net();
+  const a = employer(net);
+  const first = makePc(net, 'dev_first');
+  joinToday(a, first, LENA);
+  relink(net);
+  await settled();
+  first.h.clock.advance(60_000);
+  todo(first, 'Prepare the slides');
+  await settled();
+  assert.deepEqual(titles(a), ['Prepare the slides']);
+  const second = makePc(net, 'dev_second');
+  createNumbers({ db: second.h.db, clock: second.h.clock, stampIds: true }); // its own ids are stamps before it joins too
+  second.h.clock.advance(WEEK);
+  todo(second, 'Pick up the prescription');
+  second.h.clock.advance(WEEK);
+  joinToday(a, second, LENA, { mine: [first] });
+  learns(first, second, a);
+  relink(net);
+  await settled();
+  todo(second, 'Call the bank');
+  await settled();
+  assert.ok(titles(first).includes('Call the bank'), 'her two PCs share it');
+  assert.deepEqual(titles(a), ['Prepare the slides']);
+});
+
+for (const [name, own] of [['her first PC', true], ['the company', false]] as const) {
+  test(`a fresh second PC beside her seat, accepted by ${name}, sends her open to-dos like the first`, async () => {
+    const net = new Net();
+    const a = employer(net);
+    const first = makePc(net, 'dev_first');
+    joinToday(a, first, LENA);
+    relink(net);
+    await settled();
+    first.h.clock.advance(60_000);
+    const slides = todo(first, 'Prepare the slides');
+    await settled();
+    const second = makePc(net, 'dev_second');
+    second.h.clock.advance(WEEK);
+    const by = own ? first : a;
+    joinToday(a, second, LENA, { by, mine: [first] });
+    learns(first, second, by);
+    relink(net);
+    await settled();
+    second.h.clock.advance(60_000);
+    second.h.tasks.update(slides.id, { title: 'Prepare all slides' }, 'human'); // changed there, still made on the first
+    await settled();
+    todo(second, 'Order the badge');
+    await settled();
+    assert.deepEqual(titles(a), ['Order the badge', 'Prepare all slides']);
+  });
+}
 
 
 test('a to-do an agent on her PC made for her reaches the company as hers, with her as its maker there', async () => {

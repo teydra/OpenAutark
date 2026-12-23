@@ -21,6 +21,8 @@ import type { Bus } from '../../../src/runtime/bus.ts';
 import type { DeviceEntry, Numbers, Renumbered, UserEntry } from '../../../src/runtime/numbers/types.ts';
 import type { Stamp } from '../../../src/shared/stamp.ts';
 import type { PcSecurity } from '../../../src/shared/model/security-settings.ts';
+import { settleRows } from '../../../src/runtime/company/rows.ts';
+import { createNumbers } from '../../../src/runtime/numbers/index.ts';
 
 export const record = (id: string, extra: Partial<DeviceRecord> = {}): DeviceRecord => ({
   id, name: id, kind: 'pc', role: 'home', fingerprint: `fp_${id}`, publicKey: `key_${id}`, addresses: [], caps: {}, status: 'online', self: false, ...extra,
@@ -198,6 +200,35 @@ export function link(a: Pc, b: Pc, person?: string): void {
   if (net) for (const pc of [a, b]) for (const user of net.users.values()) pc.numbers.know({ list: 'users', entry: user });
   a.sync.core.online(b.id);
   b.sync.core.online(a.id);
+}
+
+/**
+ * `pc` joins `a`'s company as `person`'s, as a PC does today (remote/grant.ts): the company's lists come in through the real
+ * numbers door, each PC of the company dated when the company added it – here long before `pc` had anything. `by`: the PC
+ * that accepted it, when that is another one of the person's (`mine`: those the company knows already). The links are the
+ * test's to bring up (relink).
+ */
+export function joinToday(a: Pc, pc: Pc, person: string, options: { by?: Pc; mine?: Pc[] } = {}): void {
+  const net = nets.get(a)!;
+  const { db, clock, services } = pc.h;
+  const user = net.member(person);
+  const hers = (options.mine ?? []).map((other) => {
+    const own = other.h.db.get<{ at: number; by: number | null }>('SELECT added_at AS at, added_by AS by FROM devices WHERE self = 1')!;
+    return { ...other.device, user: user.n, ref: other.id, addedAt: Number(own.at), addedBy: Number(own.by ?? a.device.n) };
+  });
+  const theirs = [{ ...a.device, ref: a.id, addedAt: 1000 }, { ...a.device, n: 90, name: 'Office', key: 'key_office', ref: 'dev_office', addedAt: 2000 }, ...hers];
+  const me = { ...pc.device, user: user.n, ref: pc.id, addedAt: clock.now(), addedBy: (options.by ?? a).device.n };
+  const numbers = createNumbers({ db, clock, stampIds: true });
+  numbers.join({ users: [...net.users.values()], devices: [...theirs, me] }, { user: user.n, device: me.n });
+  settleRows(db, numbers, theirs, services.log);
+  const rows = (): string[] => db.all<{ id: string; at: number }>("SELECT id, paired_at AS at FROM devices WHERE self = 0 AND json_extract(allow, '$.joinedAs') = 'employee' ORDER BY id").map((row) => `${row.id} ${row.at}`);
+  const joined = rows();
+  if (joined.join() !== 'dev_a 1000,dev_office 2000') throw new Error(`the company's PCs came in otherwise: ${joined.join()}`);
+  net.part(a, pc);
+  link(a, pc, person); // the rig's link dates the row now; a join leaves the company's date
+  db.run('UPDATE devices SET paired_at = 1000 WHERE id = ?', [a.id]);
+  if (rows().join() !== joined.join()) throw new Error('the rig changed what the join wrote');
+  net.together(a, pc);
 }
 
 /** Every link of every device goes down and comes up again. */

@@ -91,7 +91,7 @@ export function staysOwn(db: Db, id: string, by: string): boolean {
  * company added it, often long before. Only a link from before there were lists has a time of its own. Undefined: it joined
  * nothing itself (another PC of the person did, and it knows the company through the lists).
  */
-function joinedAt(db: Db): number | undefined {
+export function joinedAt(db: Db): number | undefined {
   const accepted = db.get<{ at: number | null }>(
     `SELECT me.added_at AS at FROM devices me JOIN devices there ON there.n = me.added_by
       WHERE me.self = 1 AND json_extract(there.allow, '$.joinedAs') IN ('employee', 'colleague')`)?.at;
@@ -126,13 +126,18 @@ function mine(by: string | null, devices: readonly DeviceRecord[]): boolean {
   return device !== undefined && !device.personId && (!device.joinedAs || device.joinedAs === 'ceo');
 }
 
-/** Agents or tasks of the person's own from before they joined; a first-run Manager nobody wrote with is none (apply.ts retireSeed). */
-function heldOwn(db: Db, joined: number): boolean {
+/**
+ * Agents or tasks of the person's own from before they joined; a first-run Manager nobody wrote with is none (apply.ts
+ * retireSeed). `on`: only those made on that PC – a stamp names it, for an old id the change list does.
+ */
+export function heldOwn(db: Db, joined: number, on?: { id: string; n: number }): boolean {
+  const made = (row: 'a' | 't', kind: 'agents' | 'tasks') => (!on ? '' : ` AND CASE WHEN ${row}.id GLOB '[0-9]*.[0-9]*.[0-9]*' THEN ${row}.id GLOB '[0-9]*.${Number(on.n)}.[0-9]*'
+          ELSE COALESCE(NULLIF((SELECT f.by FROM feed f WHERE f.kind = '${kind}' AND f.id = ${row}.id), ''), (SELECT id FROM devices WHERE self = 1)) = ? END`);
   return Boolean(db.get(
     `SELECT 1 FROM agents a WHERE a.created_at < ? AND NOT EXISTS (SELECT 1 FROM kv WHERE ns = 'sync.origin' AND key = 'agents/' || a.id)
         AND NOT (a.template IS 'manager' AND NOT EXISTS (SELECT 1 FROM members x JOIN messages m ON m.conversation_id = x.conversation_id
-                  WHERE x.member_id = a.id AND m.author_kind = 'human'))
+                  WHERE x.member_id = a.id AND m.author_kind = 'human'))${made('a', 'agents')}
      UNION ALL
-     SELECT 1 FROM tasks t WHERE t.created_at < ? AND NOT EXISTS (SELECT 1 FROM kv WHERE ns = 'sync.origin' AND key = 'tasks/' || t.id)
-     LIMIT 1`, [joined, joined]));
+     SELECT 1 FROM tasks t WHERE t.created_at < ? AND NOT EXISTS (SELECT 1 FROM kv WHERE ns = 'sync.origin' AND key = 'tasks/' || t.id)${made('t', 'tasks')}
+     LIMIT 1`, on ? [joined, on.id, joined, on.id] : [joined, joined]));
 }
