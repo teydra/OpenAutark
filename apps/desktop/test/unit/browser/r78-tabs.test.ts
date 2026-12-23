@@ -2,6 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { HiddenFields } from '../../../src/shared/secrets/hidden-fields.ts';
 import { BrowserService } from '../../../src/runtime/browser/service.ts';
 
 async function rig(fail: 'close' | 'switch' | 'none', goneOnFail = false) {
@@ -15,7 +16,7 @@ async function rig(fail: 'close' | 'switch' | 'none', goneOnFail = false) {
   });
   const a = make('t1');
   const b = make('t2');
-  const session = { active: a, downloads: [], context: { pages: () => [a, b] }, ids: new WeakMap([[a, 't1'], [b, 't2']]) };
+  const session = { active: a, downloads: [], context: { pages: () => [a, b] }, ids: new WeakMap([[a, 't1'], [b, 't2']]), hidden: new HiddenFields() };
   const service = new BrowserService({} as never);
   (service as any).pool.session = async () => session;
   const run = async (input?: { close?: string; activate?: string }) => {
