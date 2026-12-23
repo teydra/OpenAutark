@@ -79,7 +79,7 @@ export class PhoneDisplay {
   }
 
   /** Opens the screen; its process ends again when that fails. A phone that cannot do it throws with `details.unsupported`. */
-  static async open(deps: DisplayDeps, options: { notice: DisplayNotice; keepOut: readonly string[] }): Promise<PhoneDisplay> {
+  static async open(deps: DisplayDeps, options: { notice: DisplayNotice; sign?: string }): Promise<PhoneDisplay> {
     const display = new PhoneDisplay(deps);
     try {
       const { width, height, facts } = await display.call<{ width: number; height: number; facts?: unknown }>('start', { ...options });

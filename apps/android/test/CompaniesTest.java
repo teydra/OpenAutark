@@ -178,6 +178,48 @@ public final class CompaniesTest {
         check(old.current().company != null && old.current().pcs.size() == 2 && "dev_p".equals(old.current().deviceId), "the record has its company and pins, its id unchanged");
         later(seed, phone, company, member);
         held(seed, phone, company, member);
+        agentScreen(seed, phone, company, member);
+    }
+
+    /** On an agents' screen only the company it is for is here; what the person chose stays, and is back with their own screen. */
+    private static void agentScreen(String seed, String phone, String company, Membership member) {
+        equal("b2988384a4b8baf9", Companies.signOf("pub-of-a-company")); // the same example as in second-screen.test.ts
+        equal(null, Companies.signIn(null));
+        equal(null, Companies.signIn("Built-in Screen"));
+        equal(null, Companies.signIn("AutarkX"));
+        equal("", Companies.signIn("Autark"));
+        equal("abc", Companies.signIn("Autark abc"));
+        byte[] secondSeed = Crypto.random(32);
+        String second = Crypto.b64url(Crypto.ed25519Public(secondSeed));
+        MapStore store = new MapStore();
+        Companies companies = new Companies(store, new MapStore());
+        companies.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_p", Arrays.asList(pc("PC A")), member));
+        companies.add(new PhoneConnection.Paired("wss://relay.test", seed, "dev_x", Arrays.asList(pc("PC B")), Membership.of(grant(secondSeed, second, phone), phone)));
+        check(companies.setCurrent("c1") && companies.shows("c1") && companies.shows("c2"), "the person's own screen has every company");
+        String chosen = store.get("current");
+        companies.screen(Companies.signOf(second));
+        equal("c2", companies.currentId());
+        equal("dev_x", companies.current().deviceId);
+        equal(47921, companies.port());
+        List<?> rows = (List<?>) Json.parse(companies.listJson("PC B"));
+        equal(1, rows.size());
+        equal("c2", ((Map<?, ?>) rows.get(0)).get("id"));
+        equal(Boolean.TRUE, ((Map<?, ?>) rows.get(0)).get("current"));
+        check(!companies.setCurrent("c1") && !companies.shows("c1") && companies.shows("c2"), "no way to another company there");
+        check(companies.setCurrent("c2"), "its own company is there already");
+        companies.setCard("Second", null, null, null); // the page's card is the shown company's
+        equal("Second", companies.nameOf("c2"));
+        check(!"Second".equals(companies.nameOf("c1")), "the other one's card stays");
+        equal("c1", companies.chosen());
+        equal(chosen, store.get("current"));
+        for (String unknown : new String[] { "", "0000000000000000" }) {
+            companies.screen(unknown);
+            check(companies.current() == null && companies.currentId() == null && "[]".equals(companies.listJson(null)) && !companies.shows("c1") && !companies.shows(null), "a screen of no company this phone knows shows none");
+        }
+        companies.screen(null);
+        equal("c1", companies.currentId());
+        equal(2, ((List<?>) Json.parse(companies.listJson(null))).size());
+        equal("c1", new Companies(store, new MapStore()).currentId());
     }
 
     /** A company the account got later: it comes in behind the one on screen, once; a forgotten one comes back by a pairing only. */

@@ -404,6 +404,7 @@ public final class KeepAlive extends Service {
         if (sharing) builder.addAction(new Notification.Action.Builder(null, "Stop sharing", PendingIntent.getService(this, ID + 3,
                 new Intent(this, KeepAlive.class).setAction(SCREEN_STOP), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build());
         return builder.setContentIntent(open).setOngoing(true).setShowWhen(true).setWhen(since).setUsesChronometer(true)
+                .setSortKey("live") // the second screen's helper reads it (PhoneDisplay.speaks): this window is not taken over there now
                 .setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(call ? Notification.CATEGORY_CALL : Notification.CATEGORY_SERVICE).setOnlyAlertOnce(true)
                 .addAction(new Notification.Action.Builder(null, "End", end).build()).build();
     }

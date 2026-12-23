@@ -15,7 +15,7 @@ minApp: 0.3.77
   `phone.status` (battery, screen, network, storage, versions) and `phone.logcat` (Autark's own redacted log) answer over the
   same link while Phone use is on.
 - Full access is a switch in the settings of the Autark app on the phone; the person sets it up once. With it I also
-  install apps, change settings and get ADB for my own commands, from anywhere (knowledge.open devices/adb). On Android 14
+  install apps, change settings and get ADB for my own commands, from anywhere (knowledge.open devices/adb). In Trust AI on Android 14
   or newer `phone.open` then uses a second screen the person does not see, also while the phone is locked; the answer says
   so (knowledge.open devices/second-screen). The rest of this page is about the screen they hold.
 - A locked or dark phone I work on too. First I take what needs no screen: a notification's own actions

@@ -236,7 +236,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   const open = defineTool<{ url?: string; package?: string; app?: string; screen?: 'main'; serial?: string }>({
     name: 'phone.open',
-    description: "Opens a link or an installed app on the phone. The app goes by the name under its icon or by its package. Where the phone can (Android 14, ADB link), it opens on a second screen of my own, also while the phone is locked: my phone.* steps then go there and the person keeps theirs. The answer says where it opened. A tel: link only fills the dialer with the number or code; the call is the person's to start, so they tap Call.",
+    description: "Opens a link or an installed app on the phone. The app goes by the name under its icon or by its package. In Trust AI, where the phone can (Android 14, ADB link), it opens on a second screen of my own, also while the phone is locked: my phone.* steps then go there and the person keeps theirs. In Secure mode it always opens in front of the person. The answer says where it opened. A tel: link only fills the dialer with the number or code; the call is the person's to start, so they tap Call.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -260,7 +260,8 @@ export function phoneTools(adb: Phone): ToolDef[] {
       const link = args.url === undefined ? undefined : await typedText(ctx, args.url); // a stored private link opens by its handle
       const opened = await adb.open(args.serial, { url: link?.text, package: args.package, app: args.app, ...(args.screen === undefined ? {} : { screen: args.screen }) }, step(ctx));
       const named = link !== undefined && link.text !== args.url;
-      const result = typeof opened === 'string' ? { opened } : opened;
+      const result: Exclude<typeof opened, string> = typeof opened === 'string' ? { opened } : { ...opened };
+      if (ctx.fromCompany !== undefined) Object.assign(result, { screen: 'main', why: 'Only this company\'s own agents have a second screen here.' });
       const note = result.already ? 'Already in front – not reopened.' : result.biometric
         ? `${PROMPT_LINE} Do not reopen the app.` : result.behind ? BEHIND : result.stateUnknown ? 'Screen state unknown – look before the next step.' : VERIFY;
       return json({ ...result, opened: named ? args.url : result.opened, ...(named ? { masked: MASKED } : {}), note });

@@ -4,6 +4,8 @@ When an agent opens an app on an Android phone, the app opens on a display of it
 only in the phone's memory). The person keeps their screen, keyboard and focus. The phone may be locked and dark
 meanwhile, and its lock screen stays closed the whole time.
 
+That holds in **Trust AI**, which Full Autark is too. In Secure mode an agent has no second screen, for no app ("Who gets one" below).
+
 - The rules (which step goes to which screen, when it ends): `apps/desktop/src/runtime/phone/second-screen.ts`.
 - The wire to the helper: `second-screen-helper.ts` beside it, started by `AdbPhone.startDisplay`.
 - The helper on the phone: `apps/desktop/resources/phone-display/PhoneDisplay.java`, and `DeviceDisplay.java` beside it for
@@ -12,9 +14,37 @@ meanwhile, and its lock screen stays closed the whole time.
   `build.ps1` builds the jar; a test compares source and jar with `build.sha256`, so neither changes without the other.
 - What an agent reads about it: the skill page `devices/second-screen`.
 
+## Who gets one
+
+- **The mode decides, once, for the screen itself.** In Trust AI and Full Autark an agent opens any app there, Autark's own among
+  them, with no further question. In Secure mode it works only on the screen the person holds, where they see it and can stop it
+  (Stanislaus, 23 December 2026): `phone.open` opens the app in front of them, the answer says `screen: "main"` and names Secure mode, and
+  neither an ADB link nor the helper is started for it. A mode that cannot be read counts as Secure.
+- **It is asked again at every step.** When the company goes over to Secure mode while a second screen is open, that screen closes with its
+  apps, and the next acting step is refused with the reason. It does not go to the person's screen instead.
+- **It is the mode of the company whose agent works.** For a phone at a linked PC that PC's own mode counts, as for every other step there. An
+  agent of another company on the same PC has no second screen: its app opens in front of the person, and the answer says why.
+
+### Autark's own app on it
+
+One phone can hold several companies, each with its own mode. So the app on an agent's screen is the app of that agent's company:
+
+- The helper names the display `Autark <sign>`. The sign is a short hash of the company's public key (`companySign` in `second-screen.ts`,
+  `Companies.signOf` in the app). It is no secret, and it says nothing about the company.
+- On such a display the app shows that company alone and acts for no other: no switcher, no list of the others, no pairing. Where the
+  company is not on this phone, a plain line stands there instead (`AgentScreen.closed`). The page starts anew at every change of screen, so
+  nothing of the person's last page is there to read.
+- What the person had open stays theirs: their company, their place in it, their half-written page address. They open Autark on their own
+  screen, it comes to them, and it is as they left it.
+- An Autark app from before this rule does not know it. The helper sees that in the app's manifest (`companyScreen`), and the app opens
+  in front of the person until it has its update.
+- **Paid use stays the person's own tap, in every mode.** To the page a tap of the helper looks like a finger. So whatever the app sends while it is on
+  another display than the phone's own reaches the PC marked `aside`, and a yes to paid use with that mark does not count: neither the switch, nor
+  the request, its to-do, or a key that costs money (`security/person-click.ts`). All else the app can do there counts as ever.
+
 ## What works in which state
 
-Run on emulators with Android 13, 14, 16 and the newest image offered (API 37, a development build of December 2026).
+In Trust AI. Run on emulators with Android 13, 14, 16 and the newest image offered (API 37, a development build of December 2026).
 Android 15 was not run; the source it rests on is the same there.
 
 | State of the phone | Android 13 and older | Android 14 to 17 |
@@ -69,8 +99,8 @@ window   display 0:      mCurrentFocus=Window{… NotificationShade}      (the l
   tie a key to an unlocked phone do not get it.
 - The helper sends every touch and key to its own display number and cannot send one to display 0. No code here
   unlocks, holds or replays anything on the lock screen.
-- Autark's own app never runs there. Its touch guard tells the AI's fingers from the person's on their own screen only, so
-  an agent could otherwise answer its own request.
+- Autark's own app runs there in Trust AI, for the agent's own company ("Autark's own app on it" above). On the person's screen its touch
+  guard keeps an agent's fingers off it as before.
 - It gives nobody a new way in: whoever has the phone's adb link is `shell` already.
 
 ## A screen group of its own, two ways
@@ -108,6 +138,9 @@ keeps the display opened last from taking the focus, and with it the keyboard, f
 | Protected apps (`FLAG_SECURE`: many banking apps, private browser tabs) are black on a second screen, and Android drops touches and keys for them | "protected"; the tree is still readable, the main screen is the way | [LayerSnapshotBuilder][secure]; `shell` lacks `CAPTURE_SECURE_VIDEO_OUTPUT` ([manifest][shell]) |
 | Fingerprint and PIN prompts show on the person's screen | The app waits; the person confirms | [AuthController][auth] (read, not tried) |
 | An app with a single window that the person has open right now | "open in front of the person right now"; nothing moves | [ActivityStarter][starter] |
+| Autark's own app while a live voice call runs in it | "open in front of the person right now": the call stays with them | `speaks` in `PhoneDisplay.java` |
+| Autark's own app has one link to one company. While an agent has it open for another company than the person's | The person's company sends no notices or rings to the phone until the agent's screen ends or the person opens the app | `MainActivity.link` |
+| A person who uses Autark on another display (DeX, a monitor) switches paid use on there | "in Autark on the phone's own screen, or on a PC": the app cannot tell that display from an agent's | `AgentScreen.aside` |
 | The same app lying in the background moves to the second screen and ends with it | Works | [ActivityStarter][starter] |
 | The person opens an app that is open on the agent's screen only: it goes to them. If they have it open themselves, both keep their copy | The agent's next look finds its screen empty | tried on the emulator |
 | Sound comes out of the phone, and calls stay on the person's screen | `tel:` opens the dialer in front of them | one speaker, one microphone |
@@ -132,17 +165,20 @@ own launcher and its own battery rules. A few minutes on the phone settle it (An
 3. Wake the phone. *Right:* it asks for the PIN or finger, and behind it is the app you left.
 4. Tap the notification. *Right:* it goes, and the agent says that you ended it.
 
+5. In a company in Trust AI, ask: "Open Autark on my phone on your own screen and tell me which chats you see there." *Right:* your screen does not
+   move, and the answer names chats of that company only. Then open Autark yourself. *Right:* it shows the company and the page you left.
+
 If a step goes differently, that step and the log line `second screen` with its `facts` are enough to find it.
 
 Full access through the app, on a phone with a fingerprint:
 
-5. In the Autark app: Settings › Devices › Full access, Turn on, finger, "Open Wireless debugging". There: switch it on, allow
+6. In the Autark app: Settings › Devices › Full access, Turn on, finger, "Open Wireless debugging". There: switch it on, allow
    the Wi-Fi with "Always", tap "Pair device with pairing code" and wait. *Right:* Autark comes to the front by itself and says
    "It is on", and Wireless debugging is off again. (Do the switches react, or did Auto Blocker grey them out?)
-6. Switch Wi-Fi off, so that only mobile data is left. Repeat 1 and 2. *Right:* the same as before, a little slower.
-7. Leave the phone dark for an hour, put a charger in and out, then repeat 2. *Right:* it still works. Samsung phones are said
+7. Switch Wi-Fi off, so that only mobile data is left. Repeat 1 and 2. *Right:* the same as before, a little slower.
+8. Leave the phone dark for an hour, put a charger in and out, then repeat 2. *Right:* it still works. Samsung phones are said
    to end such helpers at screen off or when the cable changes; an emulator cannot show that.
-8. Restart the phone at home and unlock it. Wait a minute, switch Wi-Fi off, repeat 2. *Right:* it works without a tap.
+9. Restart the phone at home and unlock it. Wait a minute, switch Wi-Fi off, repeat 2. *Right:* it works without a tap.
 
 If one of these fails, the page says why, and the phone's log lines `AutarkFullAccess` and `AutarkHelper` say more.
 
@@ -230,7 +266,7 @@ restart the helper is still there and renews the pairing itself.
 ### Who may use it
 
 - Off until the person switches it on, on the phone, per company, with a strong biometric. An agent cannot do that: the page
-  asks for the finger, gives no picture (`FLAG_SECURE`), and Autark's own app is closed to an agent's touches.
+  asks for the finger and gives no picture (`FLAG_SECURE`), and Android drops touches for such a page on an agent's screen.
 - Every request asks again for this switch and for phone use. "Agents may work on this phone" off, phone use off, or the
   company gone ends at once what is open.
 - What an agent put into the background (`nohup … &`) outlives its connection, as over a cable, but not the person's switch: every

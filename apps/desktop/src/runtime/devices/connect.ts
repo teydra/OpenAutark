@@ -50,7 +50,7 @@ import { lineDeps } from '../phone/bubble-input.ts';
 import { mergedPhones } from '../phone/drivers.ts';
 import { appShell } from '../phone/app-shell.ts';
 import { promptOverAdb } from '../phone/prompt-over-adb.ts';
-import { secondScreens } from '../phone/second-screen.ts';
+import { companySign, secondScreens } from '../phone/second-screen.ts';
 import { DiscoveryResponder, discover } from './discovery.ts';
 import { loopbackOnly } from '../root/test-network.ts';
 import type { DeviceIdentity } from './identity.ts';
@@ -400,7 +400,10 @@ export function createDevices(input: DevicesInput): Devices {
   // 2.1.98: an agent works on a second screen of the phone where that is possible (phone/second-screen.ts).
   // ADB over the link the Autark app has, from anywhere (phone/app-shell.ts).
   const shell = appShell({ bus: s.bus, adb: adbPhone, log: s.log, useOf: (id) => appPhones.useOf(id), agentsOff: (id) => s.devices.list().some((device) => device.id === id && Boolean(device.commOnly)), direct: (id) => links.direct(id), ...(s.host.noScreen ? { here: adbHere({ adb: adbPhone, supervisor: input.adb.supervisor, log: s.log, awake: () => s.host.keepAwake('adb for this phone is fetched') }) } : {}) });
-  const screens = secondScreens({ phones: mergedPhones(adbPhone, appPhones, shell), adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log, bus: s.bus });
+  const screens = secondScreens({
+    phones: mergedPhones(adbPhone, appPhones, shell), adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log, bus: s.bus,
+    trust: () => modeOf(s.security) === 'trust', sign: () => { const pub = company.keys.pub(); return pub === undefined ? undefined : companySign(pub); },
+  });
   // 2.1.74: a recording in Android's own prompt, where Android keeps the Autark app out of it.
   const phone = Object.assign(screens.phone, { overPrompt: promptOverAdb({ phones: screens.phone, app: appPhones, adb: adbPhone, jar: unpackedPath(path.join(s.paths.resources, 'phone-display', 'autark-display.jar')), log: s.log }) });
   s.phones = { useOf: (deviceId) => appPhones.useOf(deviceId), here: () => phone.here(), adbInstalled: () => phone.adbInstalled(), inputs: appPhones.inputs, files: (deviceId, args, limitMs) => appPhones.fileStep(deviceId, args, undefined, limitMs), notices: (deviceId, since, signal) => phone.notices(deviceId, since, { signal }) }; // phone use, the phones on this PC and adb here (contracts/phones.ts)

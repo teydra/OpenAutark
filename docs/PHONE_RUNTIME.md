@@ -132,8 +132,8 @@ The person can move them to the phone meanwhile. Nothing moves by itself.
 phone's screen with the PC off as well: the app's one link then goes to the runtime inside the phone. It is the screen the person sees,
 so not for several agents side by side, until the person switches on Full access ("A screen of their own" below).
 
-**A screen of their own.** With Full access on in the app (Settings › Devices, website version, Android 14 or newer) an agent on the
-phone gets the second screen an agent on a PC gets: its apps open on a display the person does not see, also while the phone is locked.
+**A screen of their own.** With Full access on in the app (Settings › Devices, website version, Android 14 or newer) and the company in
+Trust AI, an agent on the phone gets the second screen an agent on a PC gets: its apps open on a display the person does not see, also while the phone is locked.
 How that screen and Full access work, and where they end, is in [PHONE_SECOND_SCREEN.md](PHONE_SECOND_SCREEN.md). The runtime inside the
 phone goes the same way as one on a PC, over the app's link to it, with three differences (`runtime/phone/adb-here.ts`):
 
@@ -147,7 +147,7 @@ phone goes the same way as one on a PC, over the app's link to it, with three di
 - **One phone.** The server looks for no others, on USB, in the network or as emulators.
 
 adb's server and one `adb shell` for each second screen are programs of the app like any other: they count among Android's 32 ("It
-keeps going"), and they end with the runtime. Without Full access, or on Android 13 and older, it stays the person's screen.
+keeps going"), and they end with the runtime. Without Full access, in Secure mode, or on Android 13 and older, it stays the person's screen.
 
 ## A company that lives only on the phone
 

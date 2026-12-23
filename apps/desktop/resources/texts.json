@@ -467,8 +467,8 @@
    ]
   },
   "skills/devices/SKILL.md": {
-   "v": 4,
-   "sha256": "a1ae3715282b09d9eebb70b671d9d1de369ce445ef9dfee6860db89d5c990dd0",
+   "v": 5,
+   "sha256": "e0dd956942795c68276ebdc7b95870b662d94bab29096cae210b2211ec5a9c5b",
    "minApp": "0.3.77",
    "uses": [
     "cloud.run",
@@ -564,8 +564,8 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 13,
-   "sha256": "a43f02fc46e9f17ae4fef3c70414a4f0de44e85a7ec2c3311fd87fad13861587",
+   "v": 14,
+   "sha256": "6dfa0e3440b6175cd59d41e9c0189a2f4f27e6d7e97b7ebb2696dcabd27393c1",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",
@@ -584,8 +584,8 @@
    ]
   },
   "skills/devices/second-screen.md": {
-   "v": 6,
-   "sha256": "fd27671bb034d0364eaf2321bea01471595cd57f4a2433d8a347f034e4861ff4",
+   "v": 7,
+   "sha256": "7a78181ed30ff79808200062321d46e9b62ce36ed96587a5c5d4abac7aeb7d2c",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",
