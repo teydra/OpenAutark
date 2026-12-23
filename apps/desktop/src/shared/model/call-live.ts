@@ -88,7 +88,7 @@ export interface CallVoiceState {
   planStatus?: string;
 }
 
-export { LAST_WORDS_MS, MAX_MOUTHS, MOUTH, OUTPUT_CUT, SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type MouthControl, type VoiceMouth } from './call-voice-keys.ts';
+export { ARRIVAL, LAST_WORDS_MS, MAX_MOUTHS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type MouthControl, type VoiceMouth } from './call-voice-keys.ts';
 
 /** Where a piece of audio came from. Only person-mic and person may stop agents or count as the person's instruction (personSource). */
 export type AudioSource = 'person-mic' | 'person' | `app:${string}` | `caller:${string}`;
