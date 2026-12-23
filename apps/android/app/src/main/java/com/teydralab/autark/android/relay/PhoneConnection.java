@@ -270,7 +270,7 @@ public final class PhoneConnection {
     public boolean pageTo(String deviceId) {
         String fp = fingerprintOf(deviceId);
         if (fp == null) return false;
-        links.want(fp, System.currentTimeMillis() + PIN_MS);
+        links.wantFor(fp, PIN_MS);
         synchronized (pageGate) { if (shown != null && !shown.isClosed() && fp.equals(shownPc)) return true; }
         nudge();
         return false;
