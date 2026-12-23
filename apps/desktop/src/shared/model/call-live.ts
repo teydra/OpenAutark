@@ -88,7 +88,7 @@ export interface CallVoiceState {
   planStatus?: string;
 }
 
-export { ARRIVAL, LAST_WORDS_MS, MAX_MOUTHS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type MouthControl, type VoiceMouth } from './call-voice-keys.ts';
+export { ARRIVAL, LAST_TURN, LAST_WORDS_MS, MAX_MOUTHS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type LastTurnControl, type MouthControl, type VoiceMouth } from './call-voice-keys.ts';
 
 /** Where a piece of audio came from. Only person-mic and person count as the person's instruction (personSource). */
 export type AudioSource = 'person-mic' | 'person' | `app:${string}` | `caller:${string}`;
@@ -262,8 +262,8 @@ export interface LiveVoiceSession extends VoiceHush {
   /** New standing instructions from now on. */
   redirect(instructions: string): void;
   setQuiet(quiet: boolean): void;
-  /** The person hung up: the voice is silent and answers nothing more, but the transcript of their last words comes about 1 s after the speech – resolves once that line went out (heard) or after `maxMs`. The same promise for every caller; close() still ends the session at once. Engines without it close at once. */
-  drain?(maxMs: number): Promise<void>;
+  /** The person hung up: the voice is silent and answers nothing more, but the transcript of their last words comes about 1 s after the speech – resolves once that line went out (heard) or after `maxMs`. The same promise for every caller; close() still ends the session at once. Engines without it close at once. `ask`, called after that line: the voice is told what it returns and gets a silent last turn, in which it can only hand work over (runtime/calls/voice/last-turn.ts); the promise resolves when that is over too. */
+  drain?(maxMs: number, ask?: () => string | undefined): Promise<void>;
   close(): void;
 }
 
