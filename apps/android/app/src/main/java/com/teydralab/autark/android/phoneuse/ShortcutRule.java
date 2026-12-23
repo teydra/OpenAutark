@@ -25,6 +25,8 @@ final class ShortcutRule {
     static final long LIST_MS = 11_000;
     /** An entry of the app that is already in front brings no new package: after this long its page counts as there. */
     static final long STILL_MS = 1_500;
+    /** So many looks in a row (one each 300 ms) at the entry's app mean its page stays: one that closes itself was still seen twice on Android 17. */
+    static final int SETTLED = 3;
     /** So many looks in a row at another app mean the entry led on to it (a settings page another system app holds). */
     static final int LED_ON = 4;
 
@@ -121,11 +123,11 @@ final class ShortcutRule {
      * Where a started entry of `pkg` is now: `pkg`, the app it led on to, or null while nothing shows it. `before`: the app in
      * front as it was started; `cameUp`: the last app whose window came up since; `front`: the one in front now, seen `looks`
      * times in a row; "" is unknown. The home screen or Android's own word that an app stopped ("android") is no arrival, and
-     * one look is none either: a page that is switched off (Developer options) comes up and closes at once.
+     * fewer than SETTLED looks are none either: a page that is switched off (Developer options) comes up and closes at once.
      */
     static String arrived(String pkg, String before, String cameUp, String front, String home, int looks, long passedMs) {
         boolean came = pkg.equals(cameUp);
-        if (looks < 2) return null;
+        if (looks < SETTLED) return null;
         if (front.isEmpty()) return came ? pkg : null;
         if (front.equals(pkg)) return !pkg.equals(before) || came || passedMs >= STILL_MS ? pkg : null;
         boolean other = !before.isEmpty() && !front.equals(before) && !front.equals(home) && !"android".equals(front);

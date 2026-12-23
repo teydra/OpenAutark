@@ -57,6 +57,7 @@
         <intent><action android:name="android.settings.PRIVACY_CONTROLS" /></intent>
         <intent><action android:name="android.settings.SYSTEM_UPDATE_SETTINGS" /></intent>
         <intent><action android:name="android.settings.action.APP_USAGE_SETTINGS" /></intent>
+        <intent><action android:name="android.health.connect.action.HEALTH_HOME_SETTINGS" /></intent>
         <intent><action android:name="android.telecom.action.CHANGE_PHONE_ACCOUNTS" /></intent>
         <intent><action android:name="android.telecom.action.MANAGE_BLOCKED_NUMBERS" /></intent>
         <intent><action android:name="android.telecom.action.SHOW_CALL_ACCESSIBILITY_SETTINGS" /></intent>

@@ -93,13 +93,14 @@ public final class ShortcutRuleTest {
     private static String at(String pkg, String before, String cameUp, String front, int looks, long ms) { return ShortcutRule.arrived(pkg, before, cameUp, front, HOME, looks, ms); }
 
     private static void arrived() {
-        check(SETTINGS.equals(at(SETTINGS, CHAT, SETTINGS, SETTINGS, 2, 600)), "it came to the front");
-        check(at(SETTINGS, CHAT, SETTINGS, SETTINGS, 1, 300) == null, "seen once: a page that is switched off closes again at once");
-        check(SETTINGS.equals(at(SETTINGS, CHAT, null, SETTINGS, 2, 600)), "in front, though its window event is not here yet");
+        int stays = ShortcutRule.SETTLED;
+        check(SETTINGS.equals(at(SETTINGS, CHAT, SETTINGS, SETTINGS, stays, 900)), "it came to the front and stays");
+        check(at(SETTINGS, CHAT, SETTINGS, SETTINGS, 1, 300) == null && at(SETTINGS, CHAT, SETTINGS, SETTINGS, 2, 600) == null, "seen once or twice: a page that is switched off closes itself again");
+        check(SETTINGS.equals(at(SETTINGS, CHAT, null, SETTINGS, stays, 900)), "in front, though its window event is not here yet");
         check(at(SETTINGS, CHAT, null, CHAT, 20, 6_000) == null, "the app from before stays: nothing opened");
         check(at(SETTINGS, CHAT, SETTINGS, CHAT, 20, 6_000) == null, "it came up and closed at once: not opened");
-        check(at(SETTINGS, SETTINGS, null, SETTINGS, 2, 600) == null, "the same app as before: its new page is not known yet");
-        check(SETTINGS.equals(at(SETTINGS, SETTINGS, SETTINGS, SETTINGS, 2, 600)), "the same app, and a window of it came up");
+        check(at(SETTINGS, SETTINGS, null, SETTINGS, stays, 900) == null, "the same app as before: its new page is not known yet");
+        check(SETTINGS.equals(at(SETTINGS, SETTINGS, SETTINGS, SETTINGS, stays, 900)), "the same app, and a window of it came up");
         check(SETTINGS.equals(at(SETTINGS, SETTINGS, null, SETTINGS, 6, 1_800)), "the same page once more brings no new window");
         String holder = "com.android.permissioncontroller";
         check(at(SETTINGS, CHAT, holder, holder, 1, 300) == null, "another app for a moment");
@@ -107,7 +108,7 @@ public final class ShortcutRuleTest {
         check(at(MAPS, CHAT, HOME, HOME, 20, 6_000) == null, "back on the home screen: it did not open");
         check(at(MAPS, CHAT, "android", "android", 20, 6_000) == null, "Android's word that the app stopped");
         check(at(MAPS, "", CHAT, CHAT, 20, 6_000) == null, "what was in front before is not known, so another app proves nothing");
-        check(at(MAPS, CHAT, MAPS, "", 1, 300) == null && MAPS.equals(at(MAPS, CHAT, MAPS, "", 2, 600)), "an app whose window cannot be read counts once its window came up");
+        check(at(MAPS, CHAT, MAPS, "", 2, 600) == null && MAPS.equals(at(MAPS, CHAT, MAPS, "", stays, 900)), "an app whose window cannot be read counts once its window came up");
         check(at(MAPS, CHAT, null, "", 20, 6_000) == null, "nothing readable and nothing came up");
     }
 
@@ -125,6 +126,7 @@ public final class ShortcutRuleTest {
         String manifest = source("app/src/main/AndroidManifest.xml");
         String queries = manifest.substring(manifest.indexOf("<queries>"), manifest.indexOf("</queries>"));
         for (String page : ShortcutRule.PAGES) check(queries.contains("\"" + page + "\""), page + ": another app holds it, so the manifest names it");
+        check(queries.contains("\"android.health.connect.action.HEALTH_HOME_SETTINGS\""), "Health Connect holds its own settings page: Android hides it from an app that does not name it");
         check(!manifest.contains("QUERY_ALL_PACKAGES") && !queries.contains("\"*\""), "no list of every app, also not through a query for any action");
     }
 
