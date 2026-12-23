@@ -1,5 +1,3 @@
-# the call in 600 more German and 600 more English people
-1 into a1 .5 de:3000 9500 de:2:600:0/4 as:into-a1-de
-1 into a1 .5 en:3000 9500 en:2:600:0/4 as:into-a1-en
+# For the training tonight
+1 into a1 .5 de:1500 6118 de:2:600:0/4 as:into-a1-de
 2 clean into-a1-de as:clean-a1-de
-2 clean into-a1-en as:clean-a1-en
