@@ -28,9 +28,11 @@ export interface Meaning { kind: JoinKind; user?: number }
  * What `link` gets: the new device, what the code meant and the person's answer. `room`: the longest sealed grant the
  * device takes (absent: GRANT_MAX) – `link` refuses a longer one before it stores anything. `wanted`: false once the
  * request ended (cancelled, expired) – asked after every wait, right before something is stored. `about`: what a phone
- * says about itself (the companies it holds, its device mark); absent from an app before 22.12.2026.
+ * says about itself (the companies it holds, its device mark); absent from an app before 22.12.2026. `byHand`: the person
+ * pressed Accept on this device itself, or tapped the device here where another company of theirs has proven it (service.ts
+ * linkPc, linkPhone) – no other device, no agent and no join code did.
  */
-export interface Accepted { room?: number; wanted?: () => boolean; accountLink?: AccountLink; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean; about?: About }
+export interface Accepted { room?: number; byHand?: true; wanted?: () => boolean; accountLink?: AccountLink; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean; about?: About }
 
 /** One request in memory on the accepting side (requests.ts). */
 export interface PairRequest {

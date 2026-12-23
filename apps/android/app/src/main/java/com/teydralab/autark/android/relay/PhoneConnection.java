@@ -32,6 +32,7 @@
 // on all their devices – goes to onLeft; a close code alone never means that. 2.1.118: so does the leave a PC still carries that
 // this phone does not pin (it left the company itself: LeaveHeard), and the phone answers {t:'leftHeard'}; a kept wish is
 // told over a connection without a page (start() alone, LeaveTeller).
+// 8.1.8 (23.12.2026): a pinned PC's {t:'removed'} – this phone has no access there any more, the PC closes next – goes to onRemoved.
 // Never: stores anything itself (the caller keeps Paired), polls the PC, or talks to a PC it does not pin.
 package com.teydralab.autark.android.relay;
 
@@ -195,6 +196,7 @@ public final class PhoneConnection {
     private volatile java.util.function.Consumer<Runnable> left;
     private volatile java.util.function.BiConsumer<Map<String, Object>, Runnable> others;
     private volatile java.util.function.Consumer<String> turnedAway;
+    private volatile Runnable removed;
     /** 2.1.118: the meeting server knows a device key once, a second registration ends the first. So a connection that shares
      *  its key with the one on screen uses that one's link (lender, lent), and that one pins the other's PCs as well (guests). */
     private volatile java.util.function.Supplier<PhoneConnection> lender = () -> null;
@@ -324,8 +326,13 @@ public final class PhoneConnection {
      *  (LeaveHeard.others), with what tells the PC that this phone has it. */
     public void onOthers(java.util.function.BiConsumer<Map<String, Object>, Runnable> listener) { others = listener; }
 
-    /** Hears on the connection's thread the fingerprint of a pinned PC that is online and ended the handshake before its welcome (as for a phone it removed). */
-    void onTurnedAway(java.util.function.Consumer<String> listener) { turnedAway = listener; }
+    /** Runs on the connection's thread when a pinned PC that is online ended the handshake before its welcome, with that
+     *  PC's fingerprint. It does so for a phone it removed, for one it does not know yet, and while it quits: once proves nothing. */
+    public void onTurnedAway(java.util.function.Consumer<String> listener) { turnedAway = listener; }
+
+    /** Runs on the channel's thread when a pinned PC said {t:'removed'}: the company removed this phone, or its person's access
+     *  ended. An older PC only closes, and a phone without a channel at that moment hears nothing. */
+    public void onRemoved(Runnable listener) { removed = listener; }
 
     /** While `lender` names another connection (one with this device key), its meeting-server link is used and never closed here. */
     void through(java.util.function.Supplier<PhoneConnection> lender) { this.lender = lender; }
@@ -373,7 +380,7 @@ public final class PhoneConnection {
     }
 
     /** The fingerprint of the PC the page uses now, or null while there is none. */
-    String usedPc() { return links.usedPc(); }
+    public String usedPc() { return links.usedPc(); }
 
     /** The name of the PC the page uses now, or null while there is none. */
     public String pcName() {
@@ -658,6 +665,11 @@ public final class PhoneConnection {
                 java.util.function.Consumer<Runnable> heardBy = left;
                 if (heardLeft(message, heardBy != null && (pinned(fp) || LeaveHeard.carried(message.get("left"), paired.pcs, Crypto.ed25519Public(seed)))
                         ? () -> heardBy.accept(answer) : null)) return; // 21.12.2026: the PC closes next; MainActivity forgets the company here – an unpinned mate's bare one never counts
+                if ("removed".equals(message.get("t"))) {
+                    Runnable gone = removed;
+                    if (gone != null && pinned(fp)) gone.run();
+                    return;
+                }
                 PhoneFloor heard = PhoneFloor.heard(message, fp, nameOf(fp));
                 if (heard != null) { floor = heard; say(heard.text(), false); return; } // the PC closes next: this app is older than it links with
                 if (current != null) pageLink.fromPc(current, message); // P8: the one frame set

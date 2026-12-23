@@ -12,7 +12,8 @@ import { takeLock } from '../../../src/runtime/remote/follow-lock.ts';
 import { linkKindOf } from '../../../src/runtime/company/index.ts';
 import { localProfile } from '../../../src/runtime/root/profiles.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
-import { FIRST, OWNER, Phone, SHOP, WINERY, accept, handlers, hasMark, listed, loopback, owner, share, tmp, twoPcs, type Pc } from './account-rig.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { FIRST, OWNER, Phone, SHOP, WINERY, accept, handlers, hasMark, listed, loopback, memberPcs, owner, share, tmp, twoPcs, type Pc } from './account-rig.ts';
 import { phoneKeys } from './phone.ts';
 import { settle, type Dev } from './rig.ts';
 
@@ -188,6 +189,65 @@ test('whose a PC is, the list says at every question, whatever its link still co
   assert.ok('error' in await phone.tap(two, a2Dir, b), 'nor does a phone that asks through it');
   assert.deepEqual(await one.offers(a1Dir).forThisPc(), [], 'and it is not asked for its companies');
   assert.deepEqual([listed(b1, 'pc'), listed(b1, 'phone')], [['Desk'], []]);
+});
+
+test('a PC or phone another person\'s device let in under a member\'s name sees none of that member\'s other companies and can add none', async () => {
+  const { desk, laptop, first, shop, lap, firstDir, lapDir, b } = await memberPcs('placed');
+  const key = lap.company.selfKey;
+  const me = first.numbers.self()!.user;
+  assert.deepEqual([first.numbers.user(me)?.role, first.numbers.deviceByKey(key)?.user], ['member', me], 'the CEO\'s PC put it on the member\'s list as theirs');
+  assert.ok(lap.mesh.online(first.identity.deviceId), 'and it is linked with the member\'s PC');
+  const ask = (method: string, params: object = {}) => lap.mesh.call(first.identity.deviceId, method, params);
+  const tap = () => ask('account.grant', { company: b, device: { ...newPc(5), name: 'Laptop' } });
+  const nobody = () => assert.deepEqual([listed(shop, 'pc'), listed(shop, 'phone')], [['Desk'], []]);
+  assert.deepEqual(await ask('account.offers'), { offers: [] });
+  assert.deepEqual(await laptop.offers(lapDir).forThisPc(), []);
+  await assert.rejects(tap(), refused);
+
+  // nor a phone, over that PC or on its own link with the member's PC
+  const phone = new Phone('Fold');
+  await phone.accepted(lap);
+  share(lap, first);
+  const row = first.numbers.deviceByKey(Phone.pub(phone.keys.get(lap.company.keys.pub()!)!))!;
+  assert.equal(row.user, me);
+  assert.ok('error' in await phone.tap(laptop, lapDir, b));
+  if (!first.repo.list().some((record) => record.publicKey === row.key)) {
+    first.repo.upsert({ id: row.ref!, name: row.name, kind: 'phone', role: 'client', fingerprint: '', publicKey: row.key, addresses: [], caps: {}, status: 'online', self: false, pairedAt: 1 });
+  }
+  assert.deepEqual(await phone.list(desk, firstDir), {});
+  assert.ok('error' in await phone.tap(desk, firstDir, b));
+  nobody();
+
+  // what the member says on this PC about it counts, either way
+  const word = (mine: boolean) => new KvRepo(first.db).set('plan-pc', key, mine, 1);
+  word(false);
+  assert.deepEqual(await ask('account.offers'), { offers: [] });
+  await assert.rejects(tap(), refused);
+  nobody();
+  word(true);
+  assert.deepEqual(Object.keys(await laptop.list(lapDir)), [SHOP]);
+  assert.ok('ok' in await laptop.offers(lapDir).addHere(b));
+  await settle(20);
+  assert.deepEqual(listed(shop, 'pc'), ['Desk', 'Laptop']);
+});
+
+test('a member who pressed Accept on their own PC gets their companies on the new one, until they say "Not mine"', async () => {
+  const { desk, laptop, first, shop, lap, firstDir, lapDir, b } = await memberPcs('accepted', { own: true });
+  assert.equal(first.numbers.user(first.numbers.self()!.user)?.role, 'member');
+  assert.deepEqual(Object.keys(await laptop.list(lapDir)), [SHOP]);
+  new KvRepo(first.db).set('plan-pc', lap.company.selfKey, false, 1);
+  assert.deepEqual(await laptop.offers(lapDir).forThisPc(), []);
+  new KvRepo(first.db).delete('plan-pc', lap.company.selfKey);
+  assert.ok('ok' in await laptop.offers(lapDir).addHere(b));
+  await settle(20);
+  assert.deepEqual(listed(shop, 'pc'), ['Desk', 'Laptop']);
+
+  // their phone, let in on that PC: offered there, and once in the other company it is known there too
+  const phone = new Phone('Pixel');
+  await phone.accepted(first);
+  assert.deepEqual(Object.keys(await phone.list(desk, firstDir)), [SHOP]);
+  assert.ok('grant' in await phone.tap(desk, firstDir, b));
+  assert.deepEqual(listed(shop, 'phone'), ['Pixel']);
 });
 
 test('a company of another person that shares the profile by mistake is not offered: both must name one person', async () => {

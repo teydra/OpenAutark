@@ -40,7 +40,7 @@ function setup() {
   const services = {
     db,
     paths: { data: data.dir },
-    host: { app: { companies: { first: data.dir, dir: data.dir } } },
+    host: { app: { dataDir: data.dir, companies: { first: data.dir, dir: data.dir } } },
     clock: { now: () => 1_000 },
     settings: { get: () => ({ profile }) },
     accounts: {
