@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { answerOfRoute } from '../../../src/ui/lib/router.ts';
-import { audioControlLabel, nextRoute, readRoutes, routeLabel, routeToggleHint } from '../../../src/ui/calls/phone-route.ts';
+import { audioControlLabel, nextRoute, readRoutes, routeLabel, routeToggleHint, speakerButton } from '../../../src/ui/calls/phone-route.ts';
 
 test('the Accept route: chat, call and autoAudio; anything else is no answer', () => {
   assert.deepEqual(answerOfRoute('#/chat/ch_1?answer=call_9&autoAudio=1'), { conversationId: 'ch_1', callId: 'call_9', autoAudio: true });
@@ -27,6 +27,18 @@ test('the phone\'s routes: read from the app\'s message, named for the person', 
   assert.equal(routeLabel('wired'), 'Wired');
   assert.equal(audioControlLabel(null), 'Audio');
   assert.equal(audioControlLabel({ routes: ['earpiece', 'speaker'], current: 'speaker' }), 'Speaker');
+});
+
+test('the Speaker button: on or off, and where one tap goes', () => {
+  assert.deepEqual(speakerButton({ routes: ['earpiece', 'speaker'], current: 'speaker' }), { on: true, to: 'earpiece' });
+  assert.deepEqual(speakerButton({ routes: ['earpiece', 'speaker'], current: 'earpiece' }), { on: false, to: 'speaker' });
+  assert.deepEqual(speakerButton({ routes: ['earpiece', 'speaker', 'bluetooth'], current: 'speaker' }), { on: true, to: 'bluetooth' }, 'off goes to the headset that is there');
+  assert.deepEqual(speakerButton({ routes: ['earpiece', 'speaker', 'bluetooth'], current: 'bluetooth' }), { on: false, to: 'speaker' });
+  assert.deepEqual(speakerButton({ routes: ['earpiece', 'speaker'] }), { on: false, to: 'speaker' }, 'current unknown');
+  assert.equal(speakerButton({ routes: ['speaker'], current: 'speaker' }), null, 'a tablet without an earpiece');
+  assert.equal(speakerButton(null), null, 'a PC or an older app');
+  assert.equal(audioControlLabel({ routes: ['earpiece', 'speaker'], current: 'speaker' }, true), 'Audio', 'the button beside it says Speaker');
+  assert.equal(audioControlLabel({ routes: ['earpiece', 'speaker', 'bluetooth'], current: 'bluetooth' }, true), 'Bluetooth');
 });
 
 test('one tap on the sound button: the next route in the app\'s order, round again; nothing with fewer than two', () => {

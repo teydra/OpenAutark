@@ -136,10 +136,12 @@ jobs:
           done
           apk="$(find app/build/outputs/apk -name '*.apk')"
           out="$RUNNER_TEMP/out"; mkdir -p "$out"; cp "$apk" "$out/phonepc.apk"
-          PATH="$JAVA_HOME/bin:$PATH" bash tools/phonepc/probe/build.sh "$out/probe" # two small apps, for screen.mjs
           cp -r "$RUNNER_TEMP/proot" "$RUNNER_TEMP/classes" ../desktop/dist/autark-runtime-linux-x64.tar.gz "$out/"
           ls -l "$out"; unzip -lv "$out/phonepc.apk" | grep -E 'lib/|phonepc/|classes'
           for text in NOTICE GPL-3.0 LGPL-3.0 ANDROID-NDK; do unzip -l "$out/phonepc.apk" "assets/phonepc/licenses/$text.txt" >/dev/null || { echo "$text.txt is not in the APK"; exit 1; }; done
+      - name: Two small apps for screen.mjs, the person's and the agent's
+        working-directory: apps/android
+        run: PATH="$JAVA_HOME_17_X64/bin:$PATH" bash tools/phonepc/probe/build.sh "$RUNNER_TEMP/out/probe"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: phonepc
@@ -252,5 +254,5 @@ jobs:
           inside 'cd /opt/phonepc && node clis.mjs /root/clis'
           inside 'cd /opt/phonepc && node plans.mjs /opt/autark-runtime /root/plans'
           inside 'apk --no-cache --no-progress add openssl >/dev/null && cd /opt/phonepc && node git.mjs /opt/autark-runtime /root/git'
-          # adb as the runtime starts it on a phone (phone/adb-here.ts): its server behind a file, on no port, in the folder the runtime of git.mjs made for it
+          # adb as the runtime starts it on a phone (apps/desktop/src/runtime/phone/adb-here.ts): its server behind a file, on no port, in the folder the runtime of git.mjs made for it
           inside 'test "$(stat -c %a /tmp/.adb)" = 700 && apk --no-cache --no-progress add android-tools-adb >/dev/null && export ADB_SERVER_SOCKET=localfilesystem:/tmp/.adb/server ADB_USB=0 ADB_MDNS=0 ADB_EMU=0 && adb devices && test -S /tmp/.adb/server && test -r /proc/net/tcp && ! grep -i ":13AD " /proc/net/tcp /proc/net/tcp6 && adb kill-server'
