@@ -43,6 +43,19 @@ public final class ShotFailTest {
         for (int code = 1; code <= 6; code++) check(ShotFail.refused(code).log().equals("refused " + code), "the log keeps Android's code");
     }
 
+    /** What the AI reads: the reason, the log's word for it, and a way on; only Android's own limit says to wait a second. */
+    private static void forAi() {
+        HashSet<String> said = new HashSet<>();
+        for (ShotFail.Why why : ShotFail.Why.values()) {
+            String text = ShotFail.of(why, "detail").forAi();
+            check(text.startsWith("No screenshot: " + ShotFail.of(why).what() + " (") && text.contains(" detail)"), "reason and detail: " + why);
+            check(said.add(text), "its own sentence: " + why);
+            check(text.contains("second.") == (why == ShotFail.Why.TOO_SOON), "one a second only where that is the reason: " + why);
+            check(text.contains("phone.ui_tree") == (why != ShotFail.Why.TOO_SOON), "otherwise the way without a picture: " + why);
+        }
+        check(ShotFail.refused(4).forAi().contains("(refused 4)"), "Android's own code reaches the AI");
+    }
+
     private static void covered() {
         check(ShotFail.covered("Edge panels", "com.samsung.edge").say().contains("Edge panels"), "the cover's name is in the sentence");
         check(ShotFail.covered("Edge panels", "com.samsung.edge").log().equals("covered com.samsung.edge"), "the log has the package");
@@ -100,6 +113,7 @@ public final class ShotFailTest {
     public static void main(String[] args) {
         sentences();
         refused();
+        forAi();
         covered();
         small();
         why();

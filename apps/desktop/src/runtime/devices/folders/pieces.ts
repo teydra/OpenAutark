@@ -9,6 +9,7 @@ import type { Piece } from '../files/index.ts';
 import { selfId } from '../sync/home.ts';
 import { Allowance } from './allowance.ts';
 import type { Engine } from './engine.ts';
+import type { Way } from './phone-source.ts';
 import type { FolderStore } from './store.ts';
 
 const ASK_MS = 60_000;
@@ -73,6 +74,9 @@ export class Pieces {
       return over(phone, async () => this.d.engine(folder, member)?.piece(sha, offset));
     });
   }
+
+  /** What the lists of a phone's folder take of the day. */
+  way(device: string): Way { return { room: (bytes) => !this.allowance.why(device, bytes), carried: (bytes) => this.allowance.carried(device, bytes) }; }
 
   /** A piece went to a phone. */
   sent(device: string, data: unknown): void { if (typeof data === 'string') this.allowance.carried(device, bytesOf(data)); }

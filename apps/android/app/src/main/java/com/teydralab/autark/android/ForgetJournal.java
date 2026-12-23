@@ -3,7 +3,7 @@
 // its origin (a Forget that did not end finishes at the next start), the origins whose page storage – localStorage,
 // sessionStorage, Cache Storage, which WebStorage.deleteOrigin leaves – is not proven empty yet (wiped at the next start),
 // and what the person still has to hear (the PC did not confirm; the deletion is not proven; "All my devices" went from
-// this phone only, because no PC carried it).
+// this phone first, because no PC answered: LeaveWishes tells one later).
 // Never: depends on Android, deletes anything itself, or hands out an origin a paired company still uses.
 package com.teydralab.autark.android;
 
@@ -24,9 +24,9 @@ final class ForgetJournal {
     static final String NOTE_PC = "pc";
     /** The person still has to hear: the company's page storage on this phone is not proven empty. */
     static final String NOTE_WIPE = "wipe";
-    /** The company's name while a Forget is "All my devices" that no PC carried (Stanislaus 21.12.2026), until it is said. */
+    /** The company's name while a Forget is "All my devices" that no PC took yet (Stanislaus 21.12.2026), until it is said. */
     static final String ALONE = "forget.alone";
-    /** The person still has to hear: the company went from this phone only, its PCs keep it (the name is ALONE's). */
+    /** The person still has to hear: the company went from this phone, the other devices follow (the name is ALONE's). */
     static final String NOTE_ALONE = "alone";
 
     private final Companies.Store store;
@@ -94,8 +94,8 @@ final class ForgetJournal {
         if (store.get(ALONE) != null) note(NOTE_ALONE);
     }
 
-    /** The Forget that began is "All my devices" that no PC of `name` carried: its end says the company went from this phone
-     *  only (NOTE_ALONE) – also at a later start, when the process ended in between. */
+    /** The Forget that began is "All my devices" that no PC of `name` took yet: its end says that the other devices follow
+     *  (NOTE_ALONE) – also at a later start, when the process ended in between. */
     void alone(String name) { if (name != null && !name.isEmpty()) store.put(ALONE, name); }
 
     /** The name NOTE_ALONE is about, once (taken with the note); null when none. */

@@ -21,9 +21,9 @@ export const noticeBox = (message: string, detail: string): BoxSpec =>
   ({ message, detail, buttons: ['OK'], defaultId: 0, cancelId: 0 });
 
 /** Where the page's buttons navigate; the window stops the navigation and reads the button's index from the path. */
-const PICK_URL = 'https://autark.invalid/pick/';
+export const PICK_URL = 'https://autark.invalid/pick/';
 
-const escapeHtml = (text: string): string =>
+export const escapeHtml = (text: string): string =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** The page for a box. `actions` replaces the buttons (the waiting guide has none). */

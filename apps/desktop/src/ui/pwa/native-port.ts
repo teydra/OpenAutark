@@ -32,6 +32,7 @@
 // mix.failed, mix.alone, mix.lost, each with the take's id (lib/phone-audio.ts).
 // HOTWORD 16.12.2026: page → app {t:'hotword', on?}, app → page {t:'hotword', on, available, title, text} (replayed) –
 // the phone's "Listen for 'Hey Autark'" switch and, as always? and locked? with their title and text, its two more (lib/hotword.ts); an older app never answers and the row stays hidden.
+// AGENTS ON THIS PHONE 22.12.2026: page → app {t:'agentsHere', on?, screen?}, app → page {t:'agentsHere', on, screen} (lib/agents-phone.ts; never from the Lite app)
 // PHONE PC 22.12.2026: page → app {t:'phonePc', on?, code?, remove?, licences?}, app → page {t:'phonePc', on, state, joined, …}
 // (replayed) – this phone as a PC of its company (lib/phone-pc.ts); an older app and the one from Google Play never answer.
 // BETA 19.12.2026: page → app {t:'beta', on}, app → page {t:'beta', on} – the person's "Beta versions" (lib/beta.ts).
@@ -49,8 +50,9 @@
 // screen.stopped, each with the share's id; 'status' says screenShare:true (chat/call/phone-screen.ts).
 // AI DATA 18.12.2026: page → app ai.consent (the iPhone app shows its AI data question again); its 'status' says aiConsent:true.
 // LEAVE 21.12.2026: page → app leave {id, all} – the person asked in the profile sheet's ⋯ (shell/ProfileMenu.tsx): all false
-// is the app's Forget for that company, all true first asks a PC of it to carry the leave (phone.leave) and, when none
-// does, is that same Forget, from this phone only; the app says how it ended. 'status' says leave:true (no ⋯ on an older app).
+// is the app's Forget for that company, all true first asks a PC of it to carry the leave (phone.leave); when none
+// answers, the company goes from this phone at once, and the app keeps the wish and tells the next PC of it that it
+// reaches. The app says how it ended. 'status' says leave:true (no ⋯ on an older app).
 // SIGN-IN 22.12.2026 (2.1.110): page → app signin {id, url, port, path, state, open} – the app listens on the phone's own loopback
 // port for the answer of a plan's sign-in page and opens that page in the browser (open:false: it only listens again, a page that
 // reloaded); app → page signin.back {id, query, pc?} (replayed until the page says signin.done; pc: the PC the page rode when the
@@ -72,7 +74,7 @@ let port: MessagePort | null = null;
 let started = false;
 const handlers = new Map<string, Set<Handler>>();
 const last = new Map<string, NativeMessage>();
-const REPLAYED = new Set(['companies', 'status', 'crash', 'feedback.open', 'usage', 'link.state', 'phoneAudio', 'hotword', 'phonePc', 'call.native', 'bubble.state', 'signin.back']);
+const REPLAYED = new Set(['companies', 'status', 'crash', 'feedback.open', 'usage', 'link.state', 'phoneAudio', 'hotword', 'agentsHere', 'phonePc', 'call.native', 'bubble.state', 'signin.back']);
 
 /** True once the app handed the page its port. */
 export function hasNativePort(): boolean {

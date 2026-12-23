@@ -35,7 +35,7 @@ public final class DotDodgeTest {
         check(main.contains("UseService.appFront(false)"), "MainActivity tells it the app left the front");
         String button = source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java");
         check(button.contains("DotDodge.docks(dodging || look != Look.PANEL, engaged(), popup)"), "TodoButton asks DotDodge");
-        check(button.contains("next == Look.PANEL || (dodging && next == Look.TAB) ? View.GONE : View.VISIBLE"), "the dodge hides the window");
+        check(button.contains("(next == Look.PANEL && over == null) || (dodging && next == Look.TAB) ? View.GONE : View.VISIBLE"), "the dodge hides the window");
         check(button.contains("boolean out() { return root != null && !dodging; }"), "the header icon shows a hidden button as in, so its pull brings it out");
         String dodge = button.substring(button.indexOf("private void settleDodge()"), button.indexOf("static void inScreen("));
         check(dodge.contains("BubblePull.changed(service)"), "the header icon hears every hide and return");

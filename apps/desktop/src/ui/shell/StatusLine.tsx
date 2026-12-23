@@ -31,6 +31,7 @@ import { registerAiNotice } from '../onboarding/ai-notice.ts';
 import { replaceKey } from '../settings/account-actions.ts';
 import { registerSpeechPullNotice } from '../settings/speech-models.ts';
 import { registerComputerNotice } from './computer-notice.ts';
+import { registerMacRightsNotice } from './mac-rights-notice.ts';
 import { NOTICE_PRIORITY, connectionNotice, registerNotice, visibleNotices } from './notices.ts';
 import type { Notice, NoticeAction } from './notices.ts';
 import { resumeAllWork, watchWorkStop, workStop } from './work-stop.ts';
@@ -105,6 +106,7 @@ export function registerShellNotices(): () => void {
     registerNotice(voiceNotices),
     registerNotice(realtimeNotice),
     registerComputerNotice(),
+    registerMacRightsNotice(),
     registerNotice(toastNotices),
     registerAiNotice((account) => void replaceKey(account)),
     registerSpeechPullNotice(),

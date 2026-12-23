@@ -131,6 +131,8 @@ final class WakeTalk implements SpokenTurn.Phone {
         });
     }
 
+    @Override public void fresh() { from = heard; }
+
     /** Only on the locked phone: on a lit one the glow already said it. A phone that does not ring vibrates instead. */
     @Override public void ready() {
         TestLink.log("ready, locked " + locked);

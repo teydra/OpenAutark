@@ -29,6 +29,8 @@
 // available, title, text, always, alwaysTitle, alwaysText, locked, lockedTitle, lockedText} goes to every new page ({always} the second
 // switch, b1 G2; {locked} the third, 22.12.2026: also while the phone is locked), as the answer and when the app comes to the front (Settings › General).
 // 22.12.2026 (this phone as a PC, docs/PHONE_RUNTIME.md; the website's app only): 'phonePc' {on:true, code?} with a join code of this company,
+// 22.12.2026 (AgentsHere, the website's full version only): 'agentsHere' {on} or {screen} is the person's tap on "Agents may work on this
+// phone" or "Use its screen and apps"; {t:'agentsHere', on, screen:'on'|'off'|'step'} goes to every new page and whenever it changes.
 // {on:false}, {remove:true} or {licences:true}, and {t:'phonePc', on, state, joined, …} (phonepc/PhonePc.state) goes to every new page, as the
 // answer and on every change (Settings › Devices). The code is only handed on: never kept, never logged.
 // 19.12.2026 (beta versions): 'beta' {on} hands over the person's switch (Settings › About), which UpdateCheck keeps, and is
@@ -94,6 +96,7 @@ import com.teydralab.autark.android.phoneuse.PlanHearing;
 import com.teydralab.autark.android.phoneuse.ScreenShare;
 import com.teydralab.autark.android.phoneuse.ShareWait;
 import com.teydralab.autark.android.phoneuse.UseLink;
+import com.teydralab.autark.android.phoneuse.UseService;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
 import com.teydralab.autark.android.relay.PhoneConnection;
@@ -181,10 +184,11 @@ final class NativePort {
     private final ShareWait shareWait;
     private final Runnable shareEnds;
     /** The bubble's state to the page ('bubble.state'). */
-    private final Runnable phonePc = this::sendPhonePc;
     private final BubblePull.State bubble = (available, out) -> {
         try { send(new JSONObject().put("t", "bubble.state").put("available", available).put("out", out)); } catch (JSONException ignored) { /* never for booleans */ }
     };
+    /** The phone's own switch for agents and its row for running them, to the page. */
+    private final Runnable phonePc = this::sendPhonePc, agents = this::sendAgents;
 
     NativePort(Activity activity, Supplier<String> origin, Supplier<PhoneConnection> connection, Listener listener) {
         this.activity = activity;
@@ -222,6 +226,8 @@ final class NativePort {
         attachLink(mine);
         sendPhoneAudio();
         sendHotword();
+        sendAgents();
+        AgentsHere.listen(agents);
         sendPhonePc();
         PhonePc.listen(phonePc);
         BubblePull.listen(activity, bubble); // sends the current state to this page at once
@@ -273,7 +279,13 @@ final class NativePort {
         } catch (JSONException ignored) { /* never for these values */ }
     }
 
-    /** 22.12.2026: "This phone as a PC" as it stands, for its row in Settings › Devices; the Play version has none and says nothing. */
+    /** 22.12.2026: "Agents may work on this phone" as it stands, for its rows in Settings › Devices; an app without the switch says nothing. */
+    private void sendAgents() {
+        java.util.Map<String, Object> agentsHere = AgentsHere.state(activity);
+        if (agentsHere != null) send(new JSONObject(agentsHere));
+    }
+
+    /** 22.12.2026: "Run agents on this phone" as it stands, for its row in Settings › Devices; the Play version has none and says nothing. */
     private void sendPhonePc() {
         java.util.Map<String, Object> pc = PhonePc.state(activity, listener.company());
         if (pc != null) send(new JSONObject(pc));
@@ -343,12 +355,13 @@ final class NativePort {
             MixedMic source = new MixedMic(activity, projection, (reason) -> main.post(() -> {
                 if (round == mixRound) send(message("mix.alone", "id", id, "problem", PhoneAudioText.line(reason)));
             }));
+            UseService.takes(source); // "Hey Autark" lets go first (Fable's review: both recorded, and a wrong reaction opened the panel over the app)
             boolean opened = source.start((block, count) -> sendPcm(id, round, block, count), () -> main.post(() -> {
                 if (round != mixRound) return;
                 mixStop(null);
                 send(message("mix.lost", "id", id));
             }));
-            if (!opened) { source.stop(); mixId = null; micFailed(id); return; }
+            if (!opened) { source.stop(); UseService.took(source); mixId = null; micFailed(id); return; }
             mix = source;
             try {
                 JSONObject started = new JSONObject().put("t", "mix.started").put("id", id).put("phone", source.phoneOn());
@@ -367,7 +380,9 @@ final class NativePort {
         mixId = null;
         MixedMic running = mix;
         mix = null;
-        if (running != null) running.stop();
+        if (running == null) return;
+        running.stop();
+        UseService.took(running);
     }
 
     /** One mixed block to the page (the microphone's thread): PCM16 little-endian, base64. */
@@ -519,6 +534,7 @@ final class NativePort {
     void dispose() {
         BubblePull.unlisten(bubble);
         PhonePc.unlisten(phonePc);
+        AgentsHere.unlisten(agents);
         PhoneSignIn.pageGone(signIn);
         leave();
         speech.shutdown();
@@ -595,6 +611,11 @@ final class NativePort {
                 break;
             case "hotword": if (in.has("locked")) Hotword.setLocked(activity, in.optBoolean("locked"));
                 if (in.has("always")) Hotword.setAlways(activity, in.optBoolean("always")); if (in.has("on")) Hotword.set(activity, in.optBoolean("on")); sendHotword(); break; // always: b1 G2
+            case "agentsHere":
+                if (in.has("on")) AgentsHere.set(activity, in.optBoolean("on"));
+                else if (in.has("screen")) AgentsHere.setScreen(activity, in.optBoolean("screen"));
+                sendAgents();
+                break;
             case "phonePc":
                 if (in.optBoolean("remove")) PhonePc.remove(activity);
                 else if (in.optBoolean("licences")) PhonePc.licences(activity);

@@ -104,11 +104,31 @@ public final class BubbleTargetTest {
         list.add(archived);
         list.add(chat("ch_mid", "", 5, true));
         list.add("noise");
-        List<String[]> rows = BubbleTarget.pickable(list, 8);
-        check(rows.size() == 3, "only chats with an agent, not archived, no task thread: " + rows.size());
+        List<String[]> rows = BubbleTarget.pickable(list);
+        check(rows.size() == 3, "only chats with somebody in them, not archived, no task thread: " + rows.size());
         check("ch_new".equals(rows.get(0)[0]) && "ch_mid".equals(rows.get(1)[0]) && "ch_old".equals(rows.get(2)[0]), "newest first");
         check(!"ch_mid".equals(rows.get(1)[1]) && rows.get(1)[1] == null, "a chat without a title is never named by its id");
-        check(BubbleTarget.pickable(list, 2).size() == 2 && BubbleTarget.pickable(null, 8).isEmpty(), "at most max rows; nothing from no answer");
+        check(BubbleTarget.pickable(null).isEmpty(), "nothing from no answer");
+        // Stanislaus, 20.12.2026: "welche Agenten gibt es, welche Chaträume" – every one of them, people's and meeting rooms too
+        for (int i = 0; i < 40; i++) list.add(chat("ch_more" + i, "More " + i, 0, true));
+        check(BubbleTarget.pickable(list).size() == 43, "none is cut off");
+        Map<String, Object> room = chat("ch_room", "Daily", 20, false), people = chat("ch_people", "Anna", 19, false), own = chat("ch_own", "Notes", 18, false), system = chat("ch_sys", "System", 21, true);
+        room.put("settings", map("room", true));
+        people.put("members", Arrays.asList(map("kind", "human", "memberId", "human"), map("kind", "human", "memberId", "per_anna")));
+        system.put("settings", map("system", true));
+        List<String[]> joined = BubbleTarget.pickable(Arrays.asList(own, people, system, room));
+        check(joined.size() == 2 && "ch_room".equals(joined.get(0)[0]) && "ch_people".equals(joined.get(1)[0]), "a meeting room and a chat with a person, not one's own notes or Autark's own");
+        // asked with includeHidden, or the PC leaves the rooms out (isHidden); what else that brings stays out here
+        Map<String, Object> team = chat("ch_team", "Agents among themselves", 30, true), hidden = chat("ch_hidden", "Hidden", 31, true), left = chat("ch_left", "Left", 32, true);
+        team.put("members", Arrays.asList(map("kind", "agent", "memberId", "ag_1", "role", "lead"), map("kind", "agent", "memberId", "ag_2")));
+        hidden.put("settings", map("hiddenFromList", true));
+        left.put("members", Arrays.asList(map("kind", "human", "memberId", "human", "leftAt", 5), map("kind", "agent", "memberId", "ag_1", "role", "lead")));
+        room.put("members", new ArrayList<>());
+        List<String[]> asked = BubbleTarget.pickable(Arrays.asList(team, hidden, left, archived, room, people));
+        check(asked.size() == 2 && "ch_room".equals(asked.get(0)[0]) && "ch_people".equals(asked.get(1)[0]), "a room without anybody, but no chat the agents have among themselves");
+        check(BubbleTarget.callable("ch_room", room) && !BubbleTarget.callable("ch_other", room) && !BubbleTarget.callable("ch_a", archived) && !BubbleTarget.callable("ch_a", null), "a call goes to that chat while it is there");
+        people.put("members", Arrays.asList(map("kind", "human", "memberId", "human"), map("kind", "human", "memberId", "per_anna", "leftAt", 5)));
+        check(!BubbleTarget.callable("ch_people", people), "nobody there any more");
 
         // the name a chat goes by is the PC's (displayTitle), so it is the app's own
         Map<String, Object> shown = chat("ch_d", "", 1, true);
@@ -117,7 +137,7 @@ public final class BubbleTargetTest {
         shown.put("title", "Pricing");
         shown.put("displayTitle", "Lukas · Pricing");
         check("Lukas · Pricing".equals(BubbleTarget.name(shown)), "the PC's name before the stored title");
-        check("Lukas · Pricing".equals(BubbleTarget.pickable(Arrays.asList(shown), 8).get(0)[1]), "the chooser's rows go by it too");
+        check("Lukas · Pricing".equals(BubbleTarget.pickable(Arrays.asList(shown)).get(0)[1]), "the chooser's rows go by it too");
 
         // whom Call rings
         check("Call Lukas".equals(BubbleTarget.calls("ch_a", false, "Lukas")), "the line by Call names whom it rings");
@@ -144,7 +164,7 @@ public final class BubbleTargetTest {
                 && button.contains("if (!\"task\".equals(round.sent.get(i).kind)) continue;")
                 && button.contains("if (!round.refused.get(i).written()) continue;"), "only task entries get the task's toast, only what the person wrote comes back as refused");
         String target = method(button, "private String[] chatTarget(UseLink link, String to)");
-        check(!target.contains("ui.state") && !target.contains("lastChatId") && target.contains("BubbleTarget.sendTo(to, answer(link, \"chats.get\", Json.map(\"id\", to)))"), "a call asks the PC about the pinned chat only, never for its last chat");
+        check(!target.contains("ui.state") && !target.contains("lastChatId") && target.contains("answer(link, \"chats.get\", Json.map(\"id\", to))"), "a call asks the PC about the pinned chat only, never for its last chat");
         check(!button.contains("chatTarget(link)") && !button.contains("chatTarget(link, headId)"), "no call reads the target late");
         String submit = method(button, "    private void submit(boolean omitPage) {");
         check(!submit.contains("headId") && !submit.contains("headProblem()"), "the last chat does not affect a task send");
@@ -182,17 +202,23 @@ public final class BubbleTargetTest {
         // Call listens first (Stanislaus, 20.12.2026): a tap on Call with nothing written takes the words that say whom.
         check(BubbleTarget.listensFirst(true, null, false) && BubbleTarget.listensFirst(true, "  ", false), "Auto with an empty draft listens");
         check(!BubbleTarget.listensFirst(false, "", false) && !BubbleTarget.listensFirst(true, "Paula", false) && !BubbleTarget.listensFirst(true, "", true), "no Auto, words written or the mic busy: no listening");
-        check(!BubbleTarget.callHeard(1_000, 0, 1_000 + BubbleTarget.CALL_SILENT_MS - 1) && BubbleTarget.callHeard(1_000, 0, 1_000 + BubbleTarget.CALL_SILENT_MS), "nothing said: it gives up after the silent time");
-        check(!BubbleTarget.callHeard(1_000, 2_000, 2_000 + BubbleTarget.CALL_QUIET_MS - 1) && BubbleTarget.callHeard(1_000, 2_000, 2_000 + BubbleTarget.CALL_QUIET_MS), "a short quiet after the words ends the take");
-        check(BubbleTarget.callHeard(1_000, 1_000 + BubbleTarget.CALL_LONGEST_MS, 1_000 + BubbleTarget.CALL_LONGEST_MS), "a long talk ends at the longest time");
-        check(call.contains("if (callTake != null && callTake == dictation) { finishDictation(); return; }") && call.indexOf("listensFirst") < call.indexOf("asksAuto"), "a second tap ends the words; listening comes before the Auto ask");
+        check(!BubbleTarget.callHeard(1_000, 0, 0, 1_000 + BubbleTarget.CALL_SILENT_MS - 1) && BubbleTarget.callHeard(1_000, 0, 0, 1_000 + BubbleTarget.CALL_SILENT_MS), "nothing said: it gives up after the silent time");
+        check(!BubbleTarget.callHeard(1_000, 0, 2_000, 2_000 + BubbleTarget.CALL_QUIET_MS - 1) && BubbleTarget.callHeard(1_000, 0, 2_000, 2_000 + BubbleTarget.CALL_QUIET_MS), "a short quiet after the words ends the take");
+        check(BubbleTarget.callHeard(1_000, 0, 1_000 + BubbleTarget.CALL_LONGEST_MS, 1_000 + BubbleTarget.CALL_LONGEST_MS), "a long talk ends at the longest time");
+        // The proof of 22.12.2026 scrolled the chats for a room further down, and after 6 silent seconds the head's chat rang.
+        check(!BubbleTarget.callHeard(1_000, 2_000, 0, 1_000 + 10 * BubbleTarget.CALL_SILENT_MS), "whoever scrolls the chats is not called away by silence");
+        check(BubbleTarget.callHeard(1_000, 2_000, 5_000, 5_000 + BubbleTarget.CALL_QUIET_MS), "words said while scrolling still say whom");
+        check(!BubbleTarget.callLeft(0, 0, 900_000) && !BubbleTarget.callLeft(2_000, 5_000, 900_000) && !BubbleTarget.callLeft(2_000, 0, 2_000 + BubbleTarget.CALL_CHOOSING_MS - 1)
+                && BubbleTarget.callLeft(2_000, 0, 2_000 + BubbleTarget.CALL_CHOOSING_MS), "chats looked through and left alone: it ends, without a call");
+        check(button.contains("callTouched = SystemClock.elapsedRealtime(); // whoever scrolls here picks by hand") && call.contains("{ callTouched = 0; finishDictation(); return; }"), "a touch in the chooser counts; a second tap on Call means it");
+        check(call.contains("if (callTake != null && callTake == dictation) { callTouched = 0; finishDictation(); return; }") && call.indexOf("listensFirst") < call.indexOf("asksAuto"), "a second tap ends the words; listening comes before the Auto ask");
         String listen = method(button, "private void listenForCall(UseLink link)");
         check(listen.contains("startDictation(link, null, null, null);") && listen.contains("callTake = dictation;") && listen.contains("callCompact(true);") && listen.contains("togglePick();"), "it listens with the chooser open and the panel small");
         String compact = method(button, "private void callCompact(boolean on)");
-        check(compact.contains("field.setMaxLines(on ? 1 : 4)") && compact.contains("on && currentText().trim().isEmpty() ? View.GONE : View.VISIBLE"), "one line with words, none without");
-        check(button.contains("BubbleTarget.callHeard(callSince, take.spokeAt(), SystemClock.elapsedRealtime())"), "quiet after the words ends the take on its own");
+        check(compact.contains("words.setMaxLines(on ? 1 : 4)") && compact.contains("on && currentText().trim().isEmpty() ? View.GONE : View.VISIBLE"), "one line with words, none without");
+        check(button.contains("BubbleTarget.callHeard(callSince, callTouched, take.spokeAt(), now)"), "quiet after the words ends the take on its own");
         String heard = method(button, "private void dictated(Dictation take, String text, String problem)");
-        check(heard.contains("if (take == callTake) {") && heard.contains("autoOnce = currentText().trim().isEmpty(); call();"), "the heard words go to Auto; none: the head's chat");
+        check(heard.contains("if (take == callTake) {") && heard.contains("autoOnce = callWords.isEmpty() && touched == 0;"), "the heard words go to Auto; none: the head's chat – unless someone looks through the chats");
         check(method(button, "private void collapse()").contains("leaveCallTake();") && method(button, "private void dropDictation()").contains("endCallTake();"), "closing the panel ends the listening");
         check(!auto.contains("Finding whom") && !method(button, "private void callWhenChat(UseLink link)").contains("Finding the chat"), "no line while the PC picks");
 

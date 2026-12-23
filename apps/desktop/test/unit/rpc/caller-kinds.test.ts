@@ -4,6 +4,7 @@
 // P8 (30.11.2026): a person's phone reads a file in pieces (files.piece, the same files as files.read) – no HTTP over a phone's channel any more.
 // Calls rebuilt P2 (07.12.2026): a person of the organisation sees a live call's state and stops or resumes it there (calls.*,
 // each also checks that the caller reads the call's chat).
+// 2.1.118: a person reads and accepts the terms on their own phone, for themselves only (rpc/handlers/terms.ts).
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -22,7 +23,7 @@ const MEMBER = [
    'notes.meta', 'notes.save', 'people.list', 'pointers.list', 'pointers.point', 'pwa.pushConfig', 'pwa.pushSubscribe',
    'pwa.pushUnsubscribe', 'session.info', 'settings.get', 'side.input', 'side.nav', 'side.pull', 'side.pullPart',
    'spaces.list', 'system.info', 'tabs.get', 'tasks.addLine', 'tasks.create', 'tasks.finish', 'tasks.get',
-   'tasks.give', 'tasks.list', 'tasks.update', 'theme.get', 'todos.decline', 'todos.list', 'ui.state',
+   'tasks.give', 'tasks.list', 'tasks.update', 'terms.accept', 'terms.state', 'theme.get', 'todos.decline', 'todos.list', 'ui.state',
    'voice.transcribe',
 ];
 /** A CEO beyond a member: the hire templates, agents, the organisation's people (F13). */

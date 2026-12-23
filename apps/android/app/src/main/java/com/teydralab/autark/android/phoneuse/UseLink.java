@@ -10,7 +10,8 @@
 // object (stable while the link object lives) go up at each attach answer and down when the link to every device ends, so
 // a redraw never shows a lost link as working; 'done' is taken at once, never queued behind the run's own steps, and the
 // steps of that run still waiting are refused instead of reviving it (StepOrder, cleared when the link ends); a step
-// starts only while no silent update is being handed to Android (UpdatePhoneGate).
+// starts only while no silent update is being handed to Android (UpdatePhoneGate). 'alive', also taken at once, says that a
+// run still works (Relock: the phone it opened stays open for it); 'done' with `over` says that it really ended.
 // When phone use is off it answers 'off' and shows the enable notification; a build without phone use offers its
 // phone-use build instead (PhoneUseUpgrade).
 // The device's 'notify' live frames on the 'system' topic become the app's own notifications (AppNotices, B-084).
@@ -28,6 +29,7 @@ package com.teydralab.autark.android.phoneuse;
 import android.content.Context;
 import android.os.Build;
 import android.util.DisplayMetrics;
+import com.teydralab.autark.android.AgentsHere;
 import com.teydralab.autark.android.AppNotices;
 import com.teydralab.autark.android.CallNotice;
 import com.teydralab.autark.android.PhoneUseUpgrade;
@@ -141,6 +143,7 @@ public final class UseLink {
     public void start() {
         TestLink.join(context);
         UseService.onChange(onService);
+        AgentsHere.link(onService);
         link.serve("phoneUse.request", this::received); // P8: the device's call on the one link
         link.onLive(this::live);
         link.onLinked(() -> steps.post(this::attach)); // every link to a device (another one, or back after none): attach there
@@ -154,6 +157,7 @@ public final class UseLink {
     public void stop() {
         synchronized (lock) { stopped = true; order.clear(); }
         UseService.dropChange(onService);
+        AgentsHere.unlink(onService);
         steps.stop();
         deadline.stop();
         sharedFiles.stop();
@@ -250,7 +254,7 @@ public final class UseLink {
     /** Stops `listener` – only while it is still the one. */
     void unlisten(Events listener) { if (events == listener) events = null; }
 
-    /** Phone use turned on or off, or the person agreed (any thread, often the main one): attach again on the step thread. */
+    /** Phone use turned on or off, the person agreed or changed what agents may do here (any thread, often the main one): attach again on the step thread. */
     private void changed() { if (!stopped) steps.post(this::attach); }
 
     /** phoneUse.attach (on the step thread), with the 'system' topic for the device's notices. */
@@ -258,7 +262,7 @@ public final class UseLink {
         if (stopped || !link.linked()) return;
         link.appCall("events.subscribe", Json.map("topics", Collections.singletonList("system")), null);
         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
-        call("phoneUse.attach", Json.map("model", model(), "ready", UseService.current() != null && UseConsent.agreed(context),
+        call("phoneUse.attach", Json.map("model", model(), "ready", ready(UseService.current()),
                 "screen", Json.map("width", metrics.widthPixels, "height", metrics.heightPixels)), new Answer() {
             @Override public void result(Object result) {
                 synchronized (lock) {
@@ -269,12 +273,29 @@ public final class UseLink {
                     List<PhoneConnection.Pc> list = PhoneConnection.Paired.pcsOf(((Map<?, ?>) result).get("pcs"));
                     if (!list.isEmpty()) pcs.changed(list);
                 }
+                tellAgents();
                 tellLinked(); // the link stands (again): the bubble's outbox goes out now (TodoButton.sync)
                 CallNotice.restore(context, UseLink.this); // rings missed or ended while it was away
             }
             @Override public void error(String message) { /* the next link attaches again */ }
         });
     }
+
+    /** What the person decided here about agents, to this company's PC, which shows it. An older PC does not know the call; the phone
+     *  refuses by itself all the same. */
+    private void tellAgents() {
+        AgentsHere.Word word = AgentsHere.word(context, deviceId);
+        if (word == null) return;
+        call("phoneUse.agents", Json.map("on", word.on, "news", word.news), new Answer() {
+            @Override public void result(Object result) {
+                if (!stopped && result instanceof Map) AgentsHere.heard(context, deviceId, word, !Boolean.FALSE.equals(((Map<?, ?>) result).get("on")));
+            }
+            @Override public void error(String message) { /* an older PC, or the link went: the next attach tells it */ }
+        });
+    }
+
+    /** An agent's step may run: the person lets it (AgentsHere, the disclosure) and Android has the service on. */
+    private boolean ready(UseService service) { return service != null && UseConsent.agreed(context) && AgentsHere.screen(context); }
 
     /** A live frame of the device: a notice becomes the app's own, the unsent line's change goes to the bubble's draft; every
      *  other one goes to the bubble's call, if it listens. */
@@ -294,7 +315,13 @@ public final class UseLink {
         String op = Json.str(request, "op");
         if (op == null) { reply.error("bad_request", "No step."); return; }
         String job = Json.str(request, "job");
-        if ("done".equals(op)) { finish(job, reply); return; }
+        if ("done".equals(op)) { finish(job, over(request), reply); return; }
+        if ("alive".equals(op)) { // the run still works (2.1.98): a phone it opened stays open for it, never behind its own steps
+            UseService service = UseService.current();
+            reply.result(Json.map("relock", service != null && service.alive(job)));
+            return;
+        }
+        if (!AgentsHere.allowed(context)) { reply.error("off", AgentsHere.refusal(context)); return; } // the phone's own switch, before anything an agent does
         if ("files".equals(op)) { sharedFiles.request(request, reply); return; }
         // One recording per phone, answered at once: queued behind the open one it would wait out its whole time (09.12.2026)
         if ("record".equals(op) && RecordSession.busy()) { reply.error("conflict", RecordSession.ALREADY_OPEN); return; }
@@ -308,12 +335,20 @@ public final class UseLink {
         }
     }
 
-    /** The run `job` is over: its waiting steps are refused, the bubble of exactly this run goes (the person's Pause and ✕ stay). */
-    private void finish(String job, PageLink.Reply reply) {
+    /** `done` also comes when a run is only quiet for a while; with `over` it really ended (2.1.98). */
+    private static boolean over(Map<String, Object> request) {
+        Object args = request.get("args");
+        return args instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) args).get("over"));
+    }
+
+    /** The run `job` is over: its waiting steps are refused, the bubble of exactly this run goes (the person's Pause and ✕ stay);
+     *  `really`: and a phone it opened is locked again. */
+    private void finish(String job, boolean really, PageLink.Reply reply) {
         synchronized (lock) {
             order.finished(job);
             UseService service = UseService.current();
             if (!stopped && service != null && UseConsent.agreed(context)) service.finished(owner, job);
+            if (really && service != null) service.over(job);
         }
         reply.result(Json.map());
     }
@@ -327,6 +362,7 @@ public final class UseLink {
             synchronized (lock) {
                 if (stopped || service != UseService.current()) throw new UseService.UseError("cancelled", "Phone use stopped on the phone.");
                 if (!UseConsent.agreed(context)) throw new UseService.UseError("off", "The person has not yet agreed to the phone-use disclosure in the app.");
+                if (!AgentsHere.screen(context)) throw new UseService.UseError("off", AgentsHere.refusal(context));
                 if (!order.take(ticket)) throw new UseService.UseError("cancelled", FINISHED);
                 step = service.beginStep(owner, op, params, ticket.job, by);
             }
@@ -338,13 +374,14 @@ public final class UseLink {
         Object args = request.get("args");
         @SuppressWarnings("unchecked") Map<String, Object> params = args instanceof Map ? (Map<String, Object>) args : Json.map();
         UseService service = UseService.current();
-        boolean ready = service != null && UseConsent.agreed(context);
+        boolean ready = ready(service);
         boolean cancelled;
         synchronized (lock) {
             cancelled = !order.waiting(ticket);
             if (!ready) order.take(ticket);
         }
         if (cancelled) { reply.error("cancelled", FINISHED); return; }
+        if (!AgentsHere.screen(context)) { reply.error("off", AgentsHere.refusal(context)); return; } // a no of the person's: nothing asks again
         if (!ready) {
             EnablePrompt.show(context);
             PhoneUseUpgrade.prompt(context);

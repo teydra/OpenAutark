@@ -1,6 +1,7 @@
 // Run with python3 apps/android/test/phoneuse/reattach/run.py --java <java> --javac <javac> from the repository root.
 package com.teydralab.autark.android.phoneuse;
 
+import com.teydralab.autark.android.AgentsHere;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
 import com.teydralab.autark.android.relay.PeerChannel;
@@ -37,6 +38,20 @@ public final class ConsentReattachTest {
             Map<String, Object> allowed = status(2);
             check("synthetic status".equals(allowed.get("result")) && UseService.steps == 1 && TodoButton.starts == 1,
                     "Phone use must serve status and start the Bubble after Agree", allowed);
+
+            // The phone's own switch goes off: Android's service and the agreement stand, and the PC asks all the same.
+            AgentsHere.said = false;
+            UseService.notifyChanged();
+            expectAttach(false);
+            var told = next("phoneUse.agents");
+            check("phoneUse.agents".equals(told.get("method")) && Json.map("on", false, "news", true).equals(told.get("params")),
+                    "the PC must hear that the switch is off", told);
+            page.fromPc(peer, Json.map("id", told.get("id"), "result", Json.map("on", false)));
+            check(Boolean.FALSE.equals(AgentsHere.heard), "the PC's answer must be kept", AgentsHere.heard);
+            Map<String, Object> off = status(3);
+            check(off.get("error") instanceof Map<?, ?> error && AgentsHere.refusal(null).equals(error.get("message")),
+                    "the phone must refuse by itself, in its own words", off);
+            check(UseService.steps == 1, "a refused step ran", UseService.steps);
         } finally {
             link.stop();
         }

@@ -269,15 +269,15 @@ declare module '../api/methods.ts' {
      * 16.11.2026: takes a company off this PC – id from companies.list, null = the first one. It stops, its start at
      * sign-in goes, and its folder moves to the recycle bin (the first one's: its data, not the app's own profile; its
      * workspace folder stays); linked PCs and phones keep their copy. The company open here goes too: the next one opens
-     * and this one quits. Refused for the only company on this PC. 20.11.2026: a running company leaves first – its live
+     * and this one quits; after the only one a new, empty one does. 20.11.2026: a running company leaves first – its live
      * linked PCs drop this PC (device.bye 'left', runtime/devices/away.ts).
      */
     'companies.remove': { params: { id: string | null }; result: { ok: true } };
     /**
-     * 21.12.2026: the person leaves a company on all their devices – id as in companies.remove; the company must be running.
-     * A member leaves it (their access ends); the owner takes it off every device of theirs and the members keep theirs. A
-     * live PC of the company keeps the leave first and passes it to the person's devices that are off; without one in time
-     * nothing changes (`unavailable`). Then the company goes off this PC as with companies.remove (runtime/company/leaving.ts).
+     * 21.12.2026: the person leaves a company on all their devices – id as in companies.remove; one that does not run is
+     * started for it. A member leaves it (their access ends); the owner takes it off every device of theirs and the members
+     * keep theirs. It goes off this PC as with companies.remove; the person's devices that are off hear it when they come
+     * back, from any PC that keeps the leave or from this one (runtime/company/leaving.ts, parcels.ts).
      */
     'companies.leave': { params: { id: string | null }; result: { ok: true } };
     /**

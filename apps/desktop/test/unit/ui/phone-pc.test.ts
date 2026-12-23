@@ -1,4 +1,4 @@
-// 22.12.2026 "This phone as a PC": the page's side of the Android app's switch (src/ui/lib/phone-pc.ts) – the row's state
+// 22.12.2026 "Run agents on this phone": the page's side of the Android app's switch (src/ui/lib/phone-pc.ts) – the row's state
 // comes only from a well-formed app message, every state the app can be in has words that say what helps, the join code goes
 // to the app's port and only when one is needed, and a PC removed on another device is seen. The app's side is tested in
 // apps/android test/phonepc/PcRunTest.java, the two together on an emulator (tools/phonepc/join.sh).
@@ -111,5 +111,5 @@ test('a page that opens Settings later still gets the last state', async () => {
 });
 
 test('Settings search finds the switch under Devices', () => {
-  assert.ok(SECTIONS.find((section) => section.id === 'devices')?.keywords.includes('this phone as a pc'));
+  assert.ok(SECTIONS.find((section) => section.id === 'devices')?.keywords.includes('run agents on this phone'));
 });

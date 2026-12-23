@@ -8,8 +8,8 @@
 // microphone, and WakeTalk does what is said after the words. It lives in the accessibility service, so the switch shows as on
 // only where that is there and the microphone is allowed (ready), and turning it on asks for what is missing. The locked phone (task
 // 2.1.99, Stanislaus: "wenn dieses Hey Autark auch funktionieren würde, wenn das Ding im Lockscreen oder Bildschirm aus ist") comes
-// with the switch when it is turned on, and has one of its own to leave it out (LOCKED): it costs battery day and night, and anybody
-// near the phone can say the words (what they may do there: BubbleLock). A phone that listened before that keeps what it had.
+// with the switch when it is turned on in the page (not in the gear strip: toggle), and has one of its own to leave it out
+// (LOCKED): it costs battery day and night, and anybody near the phone can say the words (what they may do there: BubbleLock). A phone that listened before that keeps what it had.
 // Weighed and not taken: becoming the phone's default assistant (VoiceInteractionService) – it would take the person's own
 // assistant from the side key, and Android gives its hardware listener only to apps the phone's maker installed.
 // Never: the microphone open while the switch is off, sound that leaves the phone before the net heard the words (then the
@@ -33,7 +33,7 @@ public final class Hotword {
     /** Gap b1 G2: the second switch, "Without the words" – any voice starts a take and its first seconds decide whether it was
      *  meant for me (VoiceStart, WakeCheck with Addressed). Off by default; only while KEY is on. */
     static final String ALWAYS = "hotword_always";
-    /** The third switch, "Also while the phone is locked": comes with KEY being turned on, until the person chose here; only while KEY is on. */
+    /** The third switch, "Also while the phone is locked": comes with KEY being turned on in the page, until the person chose here; only while KEY is on. */
     static final String LOCKED = "hotword_locked";
     /** MainActivity's request code for the microphone the switch needs. */
     public static final int MIC_REQUEST = 49;
@@ -124,7 +124,7 @@ public final class Hotword {
         if (on(activity) && Mic.allowed(activity) && !there(activity)) BubblePull.enable(activity);
     }
 
-    /** Turned on, it listens everywhere: the locked phone comes along unless the person chose there. */
+    /** Turned on in the page, it listens everywhere: the locked phone comes along unless the person chose there. */
     private static void keep(Context context, boolean on) {
         android.content.SharedPreferences.Editor edit = place(context).edit().putBoolean(KEY, on);
         if (on && !on(context) && !place(context).contains(LOCKED)) edit.putBoolean(LOCKED, true);
@@ -132,11 +132,12 @@ public final class Hotword {
     }
 
     /** The bubble's gear strip (R27, a service, not in front): the switch flipped and kept. True when it is now on but the
-     *  microphone is not allowed – the caller opens the app, which asks for it and follows on resume. Android 14+ may refuse
-     *  the microphone type from the background: the listener then waits for the app's next resume. */
+     *  microphone is not allowed – the caller has Android ask for it (BubblePick) and follows then. The locked phone
+     *  comes along only where its row says what anybody near it could do (lockedText, the page): one tap here turns on the
+     *  open one. Android 14+ may refuse the microphone type from the background: the listener then waits for the app's next resume. */
     public static boolean toggle(Context context) {
         boolean on = !ready(context);
-        keep(context, on);
+        place(context).edit().putBoolean(KEY, on).apply();
         try { follow(context); } catch (RuntimeException refused) { /* the front sets it (MainActivity.onResume) */ }
         return on && !Mic.allowed(context);
     }

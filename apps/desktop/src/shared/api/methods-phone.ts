@@ -46,8 +46,13 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * text?}`) fires that action's own PendingIntent – `text` only for an action with a text input (RemoteInput) – and answers `{ok: true}`,
  * or 'not_found' (the key is gone, or the label is unknown: the message lists them) / 'bad_request' (text on an action without input,
  * or an action that needs text without it). An older app answers "Unknown step notifications." / "Unknown step notification_action.".
+ * A phone found locked (2.1.98): a step's answer then carries `relock: true` – the phone locks itself again. From then on the PC sends
+ * 'alive' (args `{}`, with `job`) while that run goes on, answered at once with `{relock}` and shown nowhere; after a minute without one
+ * the phone locks. A run's real end is 'done' with `{over: true}` (its idle one stays `{}`; an older app takes both alike). The keys
+ * 'wake' and 'lock' answer `{key, dark?, already?, noCode?, open?}`, a touch or picture that turned the display on `woke: true`, an
+ * 'open' behind the lock screen `behind: true` (what each means: phone/driver.ts).
  */
-export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'files' | 'record' | 'gesture' | 'status' | 'logcat' | 'notifications' | 'notification_action';
+export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'alive' | 'files' | 'record' | 'gesture' | 'status' | 'logcat' | 'notifications' | 'notification_action';
 
 /** The longest line the bubble shows. */
 export const PHONE_SAY_MAX = 120;
@@ -112,6 +117,12 @@ declare module '../api/methods.ts' {
     /** The Android app's own socket: phone use is reachable on this connection until it closes; the answer lists my PCs. */
     'phoneUse.attach': { params: PhoneUseAttach; result: { pcs: PhonePc[] } };
     /**
+     * 22.12.2026 (2.1.101): the phone's own switch "Agents may work on this phone", said by the phone itself after each attach.
+     * `news`: its person changed it there since this PC last heard, so it replaces the flag held here (devices.commOnly);
+     * without it a flag set here before stays, and `on` in the answer is what holds then – the phone takes an off over.
+     */
+    'phoneUse.agents': { params: { on: boolean; news: boolean }; result: { on: boolean } };
+    /**
      * 3.4.13: the person's line from the use bubble, for the ONE run that holds this phone (`job` = the run id the bubble was
      * showing; `id` = the app's durable client id, so a resend after a lost answer delivers once). It goes to that run's
      * running turn at once (dispatcher.tell, main lane or part), read at its next step – no chat line; its answer is that run's phone.say. Refused
@@ -124,10 +135,11 @@ declare module '../api/methods.ts' {
     'phone.forget': { params: void; result: { ok: true } };
     /**
      * 21.12.2026: the paired phone itself, "All my devices": its person leaves this company on every device of theirs
-     * (companies.leave's way, runtime/company/leaving.ts). The answer comes once a PC keeps the leave and before anything
-     * changes; then the phone forgets the company. Refused (nothing changed) when no PC keeps it in time.
+     * (companies.leave's way, runtime/company/leaving.ts). The answer comes once this PC keeps the leave and before it goes;
+     * then the phone forgets the company. `at` (22.12.2026): when they asked, for a wish the phone kept while no PC
+     * answered it – devices added since then stay.
      */
-    'phone.leave': { params: void; result: { ok: true } };
+    'phone.leave': { params: { at?: number } | void; result: { ok: true } };
   }
 }
 

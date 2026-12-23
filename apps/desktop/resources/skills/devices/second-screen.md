@@ -3,7 +3,7 @@ description: "I open this when phone.open answers with a second or the main scre
 ---
 
 <!--
-minApp: 0.3.76
+minApp: 0.3.77
 -->
 
 # A second screen of my own on their Android phone
@@ -20,7 +20,7 @@ keeps the keyboard, and a locked phone stays locked and dark in their hand. I do
 
 ## How I work there
 - I open the next app with `phone.open`. Back, enter, delete, tab and the arrows work; home, recents, volume and power
-  belong to the person's phone and are refused.
+  belong to the person's phone and are refused. `wake`, `wakeup` and `lock` go to the phone itself, not to my screen.
 - When they should see something or do it themselves (a sign-in, an approval, a payment), I open it with
   `screen: "main"`. My steps follow it there until my next open.
 - Before I leave I save what the app holds: when the second screen ends, its apps end with it.
@@ -29,7 +29,8 @@ keeps the keyboard, and a locked phone stays locked and dark in their hand. I do
 - **"is open in front of the person right now"**: the app has one window, and they are in it. I wait, or ask them.
 - **"protected"**: a banking app or a private browser tab may forbid other screens. Android then shows it black and takes no
   touch. `phone.ui_tree` still reads it; to act, it goes to the main screen with the person's yes.
-- **"opened no window"**: this app does not run there. The main screen is the way.
+- **"opened no window"** or **"does not let itself be used on a second screen"**: this app does not run there. The main
+  screen is the way.
 - **"put itself on the person's own screen … locked"**: this app does not stay on a second screen, and a locked phone
   keeps what it shows. I open it again once the person has unlocked, or take another way.
 - **"has ended … Nothing was sent"**: ten minutes without a step, the cable, or my stopped turn. I open the app again

@@ -1,9 +1,9 @@
 // Input secrets on a Windows PC (owner 06.12.2026): computer.record_input runs the recorder process over one window,
 // stores the person's clicks window-relative as a secret of kind input-sequence and gives the agent only the handle and a
-// description; computer.enter_input replays it once with the helper's own 'path' drags after checking the window's app,
-// size, layout and labels – a shifted layout is followed, a shuffled pad or a resized window is refused with nothing
-// touched, and a replay after which the window looks the same marks it "check needed" until the person allows one more try
-// in Settings › Secrets. Owns: these assertions only. Never: a real helper, a real recorder or a real window.
+// description. Task 2.1.74, 22.12.2026: the handle goes in once with the helper's own 'path' drags, in the recorded
+// window, the one named or the one in front, in a box when the agent names one; nothing is refused for the layout, the
+// size or the app, and what differs comes back in the answer. Owns: these assertions only. Never: a real helper, a real
+// recorder or a real window.
 
 import { RECORD_SECONDS } from '../../../src/runtime/secrets/input-sequence.ts';
 import { test } from 'node:test';
@@ -141,9 +141,10 @@ test('record: the recorder runs over the window, screenshots wait meanwhile, and
   const { out, id } = await recorded(f);
   const said = text(out);
   assert.match(said, /Stored the person's input as secret:\/\//);
-  assert.match(said, /computer\.enter_input on Desk PC, a window of bankpad, 800×600 window/);
+  assert.match(said, /made on Desk PC, a window of bankpad\. Its field: x 200, y 100, 320×410 on a window of 800×600/);
   assert.match(said, /10 clickable areas at record time/);
-  for (const leak of ['autark-input', '"strokes"', String(centre('5').x), String(centre('8').y), 'Max', '"label"']) assert.ok(!said.includes(leak), `output leaks ${leak}`);
+  const rest = said.replaceAll(id, '').replace('x 200, y 100, 320×410', ''); // the whole pad may be known; its height is by chance a key's centre
+  for (const leak of ['autark-input', '"strokes"', String(centre('5').x), String(centre('8').y), String(centre('5').x - WX), String(centre('8').y - WY), 'Max', '"label"']) assert.ok(!rest.includes(leak), `output leaks ${leak}`);
   assert.deepEqual(f.recording, [true, false], 'agents\' screenshots are blocked exactly while the recorder runs');
   const [command, ...args] = f.spawned[0];
   assert.equal(command, 'powershell.exe');
@@ -159,7 +160,7 @@ test('record: the recorder runs over the window, screenshots wait meanwhile, and
   assert.equal(value.fingerprint.length, 10);
   assert.equal(value.changes, false, 'the fake window stayed the same at record time');
   assert.equal(value.strokes[0].p[0][0], Math.round(((centre('2').x - WX) / WW) * 10_000) / 10_000, 'window-relative and normalized');
-  assert.equal(f.vault.list().find((entry) => entry.id === id)!.hint, 'Ready · PC input');
+  assert.equal(f.vault.list().find((entry) => entry.id === id)!.hint, 'Recorded · PC input');
 });
 
 test('record: ✕, the timeout, a recorder error, Autark in front and a window that moved store nothing', async () => {
@@ -198,7 +199,6 @@ test('replay: the same window gets the recorded points as path drags, after it c
     assert.deepEqual(args.drag.slice(0, 2), [centre(label).x, centre(label).y], `stroke ${i} presses its key`);
     assert.deepEqual(args.steps.slice(-3, -1), [centre(label).x, centre(label).y], 'the way there ends on the first point');
   });
-  assert.equal((await stored(f, id)).status, 'ready');
 });
 
 test('replay: a pad moved 40 px down inside the window is followed', async () => {
@@ -211,67 +211,80 @@ test('replay: a pad moved 40 px down inside the window is followed', async () =>
   assert.deepEqual((f.pathCalls()[0].args as { drag: number[] }).drag.slice(0, 2), [centre('2').x, centre('2').y + 40]);
 });
 
-test('replay: a shuffled pad, a resized window and another process are refused with nothing touched', async () => {
+test('replay: a shuffled pad is followed, a resized window and another process get the clicks too, and the answer says what differs', async () => {
   const f = setup();
   const { id } = await recorded(f);
-  reset(f, ['5', '2', '3', '4', '1', '6', '7', '9', '8', '0']);
+  const labels = ['5', '2', '3', '4', '1', '6', '7', '9', '8', '0'];
+  reset(f, labels);
   let out = await f.run('computer.enter_input', { secret: `secret://${id}` });
-  assert.equal(out.isError, true);
-  assert.match(text(out), /other labels .* Nothing was touched/s);
+  assert.match(text(out), /the touches followed the labels/);
+  const pressed = () => f.pathCalls().map((call) => (call.args as { drag: number[] }).drag.slice(0, 2));
+  assert.deepEqual(pressed(), PIN.map((label) => { const at = centre(DIGITS[labels.indexOf(label)]); return [at.x, at.y]; }));
   reset(f);
   f.state.rect = [WX, WY, WW + 200, WH];
   out = await f.run('computer.enter_input', { secret: `secret://${id}` });
-  assert.match(text(out), /1000×600 .* Resize the window to the recorded size/s);
-  assert.equal(f.calls.filter((call) => call.op === 'path' || call.op === 'focus_window').length, 0, 'nothing was pressed or brought up');
-  f.state.open = false;
-  await assert.rejects(f.run('computer.enter_input', { secret: `secret://${id}` }), /No window of bankpad is open.*Nothing was touched/);
-  assert.equal((await stored(f, id)).status, 'ready');
+  assert.match(text(out), /The window is 1000×600 now and was 800×600/);
+  assert.equal(f.pathCalls().length, PIN.length);
+  // Its app is not open: the window in front takes it.
+  reset(f);
+  f.state.rect = [WX, WY, WW, WH];
+  f.override([{ ...f.windows()[0], process: 'notes' }]);
+  out = await f.run('computer.enter_input', { secret: `secret://${id}` });
+  assert.match(text(out), /Another app is in front \(notes\) than at record time \(bankpad\)/);
+  assert.equal(f.pathCalls().length, PIN.length);
+  f.override([]);
+  await assert.rejects(f.run('computer.enter_input', { secret: `secret://${id}` }), /No window is in front.*Nothing was touched/);
+  await assert.rejects(f.run('computer.enter_input', { secret: `secret://${id}`, window: 5 }), /No window with this id/);
 });
 
-test('replay: a window that looks the same afterwards marks check needed; the next replay waits for the person\'s OK in Settings', async () => {
+test('replay: a box puts the clicks into another place of the window', async () => {
+  const f = setup();
+  const { id } = await recorded(f);
+  reset(f);
+  const out = await f.run('computer.enter_input', { secret: `secret://${id}`, box: { x: 20, y: 30, width: 160, height: 205 } }); // half the pad's field
+  assert.match(text(out), /in the field x 20, y 30, 160×205/);
+  const [x, y] = (f.pathCalls()[0].args as { drag: number[] }).drag;
+  const want = [WX + 20 + (centre('2').x - WX - 200) / 2, WY + 30 + (centre('2').y - WY - 100) / 2];
+  assert.ok(Math.abs(x - want[0]) <= 1 && Math.abs(y - want[1]) <= 1, JSON.stringify([x, y, want]));
+});
+
+test('replay: a window that looks the same afterwards is told; the next replay asks nobody', async () => {
   const f = setup({ works: () => false });
   const { id } = await recorded(f);
-  // At record time the window moved on (a sign-in that worked); the fake window stays → changes must be true for the check.
   const value = await stored(f, id);
   await f.vault.save({ id, label: 'Bank PIN pad', kind: 'input-sequence', value: `autark-input/1\n${JSON.stringify({ ...value, changes: true })}` });
-  reset(f);
-  let out = await f.run('computer.enter_input', { secret: `secret://${id}` });
-  assert.equal(out.isError, true);
-  assert.match(text(out), /still looks the same .* I do not try again/s);
-  assert.equal((await stored(f, id)).status, 'check');
-  reset(f);
-  out = await f.run('computer.enter_input', { secret: `secret://${id}` });
-  assert.match(text(out), /Settings › Secrets/);
-  assert.equal(f.pathCalls().length, 0, 'no second try without the person');
-  await f.vault.inputLog(id, true);
-  assert.equal((await stored(f, id)).status, 'ready');
+  for (let i = 0; i < 2; i++) {
+    reset(f);
+    const out = await f.run('computer.enter_input', { secret: `secret://${id}` });
+    assert.equal(out.isError, true);
+    assert.match(text(out), /The screen looks the same as before; at record time it changed/);
+    assert.equal(f.pathCalls().length, PIN.length);
+  }
 });
 
-test('replay: the person moving the mouse before the first press touches nothing; a stop after it marks check needed', async () => {
+test('replay: the person moving the mouse before the first press touches nothing; a stop after it says that part may be in', async () => {
   const human = new WorkforceError('conflict', 'The person moved the mouse, so the pointer stopped on its way and nothing was pressed.', { details: { humanActive: true } });
   const f = setup({ pathFails: (index) => (index === 0 ? human : undefined) });
   const { id } = await recorded(f);
   reset(f);
   let out = await f.run('computer.enter_input', { secret: `secret://${id}` });
   assert.match(text(out), /Not entered: .*Nothing was touched/s);
-  assert.equal((await stored(f, id)).status, 'ready');
   const later = setup({ pathFails: (index) => (index === 2 ? new WorkforceError('conflict', 'The person moved the mouse during the drag, so it was let go early.') : undefined) });
   const second = await recorded(later);
   reset(later);
   out = await later.run('computer.enter_input', { secret: `secret://${second.id}` });
   assert.match(text(out), /stopped part-way/);
   assert.ok(!/\d+ of \d+/.test(text(out)), 'no stroke count');
-  assert.equal((await stored(later, second.id)).status, 'check');
 });
 
 // Review 06.12.2026, #200 finding 1: the helper's own message can name a screen point; it never reaches the agent or the log.
 test('replay: a helper error reaches the agent and the log in fixed words, never with a screen point', async () => {
-  const cases: Array<[number, WorkforceError, RegExp, 'ready' | 'check']> = [
-    [2, new WorkforceError('conflict', 'The person moved the mouse during the drag, so it was let go early at 812,433. Look at the screen before you go on.'), /stopped part-way \(The person moved the mouse during a press/, 'check'],
-    [0, new WorkforceError('bad_request', 'The point (1234, 567) is outside the screen (0,0 1920x1080).'), /Not entered: A point of the recording lies outside the screen now\. Nothing was touched/, 'ready'],
-    [1, new WorkforceError('internal', 'helper crashed at 777,888'), /stopped part-way \(The computer refused the step/, 'check'],
+  const cases: Array<[number, WorkforceError, RegExp]> = [
+    [2, new WorkforceError('conflict', 'The person moved the mouse during the drag, so it was let go early at 812,433. Look at the screen before you go on.'), /stopped part-way \(The person moved the mouse during a press/],
+    [0, new WorkforceError('bad_request', 'The point (1234, 567) is outside the screen (0,0 1920x1080).'), /Not entered: A point of the recording lies outside the screen now\. Nothing was touched/],
+    [1, new WorkforceError('internal', 'helper crashed at 777,888'), /stopped part-way \(The computer refused the step/],
   ];
-  for (const [index, error, said, status] of cases) {
+  for (const [index, error, said] of cases) {
     const f = setup({ pathFails: (i) => (i === index ? error : undefined) });
     const { id } = await recorded(f);
     reset(f);
@@ -283,7 +296,6 @@ test('replay: a helper error reaches the agent and the log in fixed words, never
       assert.ok(!text(out).includes(leak), `output leaks ${leak}`);
       assert.ok(!JSON.stringify(value.log.map(({ at: _at, ...entry }) => entry)).includes(leak), `log leaks ${leak}`); // `at` is a clock time in ms – its digits may match by chance
     }
-    assert.equal(value.status, status);
   }
 });
 
@@ -296,13 +308,11 @@ test('replay: every press names its target window; a window over it stops before
   let out = await f.run('computer.enter_input', { secret: `secret://${id}` });
   assert.match(text(out), /Not entered: Another window \(a popup or a notification\) lay over the recorded window.*Nothing was touched/s);
   assert.equal((f.pathCalls()[0].args as { target?: number }).target, HWND, 'the helper checks the window under the press points');
-  assert.equal((await stored(f, id)).status, 'ready', 'nothing was pressed: no failed try');
   const later = setup({ pathFails: (i) => (i === 2 ? covered() : undefined) });
   const second = await recorded(later);
   reset(later);
   out = await later.run('computer.enter_input', { secret: `secret://${second.id}` });
   assert.match(text(out), /stopped part-way \(Another window/);
-  assert.equal((await stored(later, second.id)).status, 'check', 'earlier strokes went in: the person checks first');
   assert.equal(errorCodeOf(TARGET_COVERED), 'conflict');
   const source = readFileSync(new URL('../../../resources/computer/windows-helper.ps1', import.meta.url), 'utf8');
   const drag = source.slice(source.indexOf('if (end == "drag")'), source.indexOf('if (end != "none"'));
@@ -311,22 +321,7 @@ test('replay: every press names its target window; a window over it stops before
   assert.match(source, /throw new HelperException\("target_covered"/);
 });
 
-// Review 06.12.2026, #200 finding 3: with nothing pressed that the tree shows (a canvas, a page outside the tree), the title decides.
-test('replay: without a checkable element the window title must match; the recorded title is picked first', async () => {
-  const canvas = () => [pad()[0]];
-  const f = setup();
-  f.state.nodes = canvas();
-  const { id } = await recorded(f);
-  f.state.nodes = canvas();
-  f.calls.length = 0;
-  const windows = f.windows();
-  windows[0].title = 'Bank – Other';
-  f.override(windows);
-  const out = await f.run('computer.enter_input', { secret: `secret://${id}` });
-  assert.equal(out.isError, true);
-  assert.match(text(out), /title is not the one at record time.*Nothing was touched/s);
-  assert.ok(!text(out).includes('Max') && !text(out).includes('Other'), 'no title in the output');
-  assert.equal(f.pathCalls().length, 0);
+test('replay: the recorded title is picked first among the windows of the process', () => {
   const list = [
     { hwnd: 1, title: 'Shop', process: 'chrome', pid: 1, rect: [0, 0, 800, 600], minimized: false, foreground: true, app: false },
     { hwnd: 2, title: 'Bank – Max', process: 'chrome', pid: 1, rect: [0, 0, 800, 600], minimized: false, foreground: false, app: false },
@@ -358,13 +353,14 @@ test('replay: a dialog that closes after the input counts as changed', async () 
   assert.match(text(out), /The screen changed/);
 });
 
-test('a phone recording is refused by computer.enter_input; picking the window and the element under a point', async () => {
+test('a phone recording goes into a window too and says so; picking the window and the element under a point', async () => {
   const f = setup();
   const { id } = await recorded(f);
   const value = await stored(f, id);
   await f.vault.save({ id, label: 'x', kind: 'input-sequence', value: `autark-input/1\n${JSON.stringify({ ...value, surface: 'android' })}` });
   const out = await f.run('computer.enter_input', { secret: `secret://${id}` });
-  assert.match(text(out), /recorded on a phone; use phone\.enter_input/);
+  assert.match(text(out), /It was recorded on a phone; its field is stretched onto this window/);
+  assert.equal(f.pathCalls().length, PIN.length);
   const list = [
     { hwnd: 1, title: 'a', process: 'bankpad', pid: 1, rect: [0, 0, 400, 300], minimized: false, foreground: false, app: false },
     { hwnd: 2, title: 'b', process: 'BankPad', pid: 1, rect: [0, 0, 800, 600], minimized: false, foreground: false, app: false },

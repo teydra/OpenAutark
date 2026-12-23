@@ -30,7 +30,7 @@ public final class BubbleCaretTest {
                 && activity.contains("stateHidden|adjustNothing"), "the panel handles rotation and resize in place");
         check(reply.contains("editor = window.editor()") && !reply.contains("showDraft(") && !reply.contains("▏"), "no simulated reply caret");
         String service = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java");
-        check(button.contains("window.show(panel)") && !button.contains("root.addView(panel"), "only the activity hosts the panel");
+        check(button.contains("window.show(panel)") && !button.contains("root.addView(panel"), "the panel stands in its activity, and over the app in BubbleOver's frame");
         check(button.contains("field = window.editor()") && typing.contains("new EditText(this)"), "the activity creates the visible editor");
         check(!button.contains("field.setOnTouchListener") && !button.contains("getOffsetForPosition")
                 && !typing.contains("mirror(") && !typing.replace("content.setAlpha(SMALL);", "").contains("setAlpha("), "native gestures and selection"); // only the whole window fades in (grow), never the editor

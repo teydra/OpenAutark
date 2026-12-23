@@ -31,6 +31,7 @@ public final class DotCall {
     private boolean live;     // it was connected
     private boolean pageCall; // the page holds a call now
     private boolean back;     // the app still owes the step back
+    private boolean home;     // hung up on the dot while that step was owed: it is taken once the page has let the call go
     private boolean quiet;    // handed to the page behind the other app
     private boolean unwanted; // ended on the dot while the page held no call (not started yet, or between two voices)
     private long unwantedUntil; // a call the page brings until then is that one
@@ -50,6 +51,7 @@ public final class DotCall {
         asked = true;
         live = false;
         back = fromOutside && !pageCall;
+        home = false;
         quiet = false;
         unwanted = false;
         askedAt = now;
@@ -87,7 +89,16 @@ public final class DotCall {
     }
 
     /** The app left the screen by itself or by the person: nothing is stepped back later. */
-    public void left() { back = false; }
+    public void left() { back = false; home = false; }
+
+    /** Once: the app came up only for the call that was just hung up on the dot, so it steps back behind the app the person
+     *  was in. Asked when the page has the End (or its late call was stopped), never before: a page put to sleep with the
+     *  call still to come would start it the next time the app opens. */
+    public boolean goesHome() {
+        boolean goes = home && !unwanted;
+        if (goes) home = false;
+        return goes;
+    }
 
     /** The app did not open: no call. */
     void drop() {
@@ -102,6 +113,7 @@ public final class DotCall {
         unwanted = !pageCall;
         unwantedUntil = goneAt >= 0 ? goneAt + GAP_MS : askedAt + START_MS;
         asked = false;
+        home = back;
         back = false;
         changed();
         return pageCall;
