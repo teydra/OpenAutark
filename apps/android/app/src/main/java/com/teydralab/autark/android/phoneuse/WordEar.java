@@ -1,6 +1,6 @@
 // Owns: hearing "Hey Autark" in 16 kHz sound, on the phone itself – every 20 ms 40 numbers of how the sound is spread over
 // the pitches, set against how loud it was just before (so a whisper and a shout look alike), then a small net
-// (res/raw/hey_autark.bin; apps/android/hotword/train.py made it) that looks back about 1.6 s and says how likely the words
+// (res/raw/hey_autark.bin; apps/android/hotword/train.py made it) that looks back about 1.7 s and says how likely the words
 // just ended. Pure Java: nothing to load, nothing leaves the phone, host-tested with sound (WordEarTest).
 // Never: keeps sound, touches Android, or is used by two threads at once. The numbers must stay those of hotword/front.py.
 package com.teydralab.autark.android.phoneuse;
@@ -10,12 +10,12 @@ import java.nio.ByteOrder;
 import java.util.Arrays;
 
 final class WordEar implements WakeEar.Spotter {
-    /** The limit on the locked phone, lower than the file's 0.85. A wrong reaction there opens nothing and says nothing (the text
-     *  check folds it away, WakeCheck), while a miss leaves the person talking to a phone they cannot tap. Measured 22.12.2026,
-     *  1,800 calls in voices the net does not know: 69 instead of 60 of 100 heard, for twice the wrong reactions – 8 instead of
-     *  4 in an hour of steady talk, and none of them passed the text check. 0.5 hears 80, but reacts 15 times an hour, and each
-     *  reaction sends four seconds of the room to the hearing (hotword/README.md). */
-    static final float LOCKED = 0.7f;
+    /** The limit on the locked phone, lower than the file's 0.66. A wrong reaction there opens nothing and says nothing (the text
+     *  check folds it away, WakeCheck), while a miss leaves the person talking to a phone they cannot tap. Measured 23.12.2026,
+     *  360 German calls of computer voices: 94 instead of 93 of 100 heard, for 9.0 instead of 6.1 wrong reactions in an
+     *  hour of talk and music; the text check let 0 of all 77 through. Each one sends four seconds of the room to the hearing
+     *  (hotword/README.md). */
+    static final float LOCKED = 0.56f;
     static final int HOP = 320;
     static final int WINDOW = 512;
     static final int MELS = 40;
@@ -150,7 +150,7 @@ final class WordEar implements WakeEar.Spotter {
 
     /**
      * How likely the words just ended (0 to 1): the mean of the last three rows, so one odd row opens nothing. The first row
-     * counts as if it had been so for a while: a net that remembers nothing at all is deaf for its first 1.5 s.
+     * counts as if it had been so for a while: a net that remembers nothing at all is deaf for its first 1.7 s.
      */
     float next(float[] numbers) {
         if (rows == 0) {
