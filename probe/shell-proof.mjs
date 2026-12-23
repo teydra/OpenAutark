@@ -10,6 +10,8 @@ import { pathToFileURL } from 'node:url';
 
 const [root, pcOut, out] = process.argv.slice(2).map((dir) => path.resolve(dir));
 const ONLY = process.env.ONLY ?? '';
+/** The system of this run as the workflow names it: '31' to '37.0', 'newest' or 'red'. */
+const API = process.env.API ?? '';
 mkdirSync(out, { recursive: true });
 const GATES = '/tmp/shellgates'; mkdirSync(GATES, { recursive: true });
 const { connect } = await import(pathToFileURL(path.join(root, 'apps/desktop/test/e2e/lib/runtime-client.mjs')).href);
@@ -36,7 +38,8 @@ const shot = (name) => { try { writeFileSync(path.join(out, `${String(++shots).p
 const SDK = Number(sh('getprop ro.build.version.sdk'));
 const locked = () => /deviceLocked=1/.test(sh('dumpsys trust'));
 const panel = () => /mScreenState=(\w+)|mGlobalDisplayState=(\w+)/.exec(sh('dumpsys display'))?.slice(1).find(Boolean) ?? '?';
-const front = () => /topResumedActivity=.*? ([\w.]+\/[\w.$]+)/.exec(sh('dumpsys activity activities'))?.[1] ?? '';
+/** Android 12 prints no "topResumedActivity=", only "ResumedActivity: " (dumpTopResumedActivityLocked in its ActivityTaskManagerService; the page stood there and was read as not open, run 51278225587). */
+const front = () => { const said = sh('dumpsys activity activities'); return (/topResumedActivity=.*? ([\w.]+\/[\w.$]+)/.exec(said) ?? /^\s*ResumedActivity: .*? ([\w.]+\/[\w.$]+)/m.exec(said))?.[1] ?? ''; };
 const helper = () => sh('pidof autark_helper').replace(/\D+/g, ' ').trim();
 /** The app's own process, not the WebView's beside it (its name goes on after a colon). */
 const appPid = () => sh(`ps -A -o PID,NAME | awk '$2=="${APP}"{print $1}'`).split(/\s+/)[0];
@@ -237,8 +240,8 @@ async function developerOptions() {
   return !!on && front().includes('ShellSetup');
 }
 
-/** What the person does in Android's settings, from "Open Wireless debugging" until Autark comes back. */
-async function pairing(label) {
+/** From the page's "Open Wireless debugging" until it is on, with what Android asks on the way. */
+async function switchOn(label) {
   await tapText(/^Open Wireless debugging$/); await sleep(2500); shot(`${label}developer-options`);
   await tapText(/^Wireless debugging$/); await sleep(2000);
   if (setting('adb_wifi_enabled') !== '1') {
@@ -251,17 +254,53 @@ async function pairing(label) {
     }
   }
   await sleep(2500); shot(`${label}wireless-on`); say('while wireless debugging is on, listening:', ports());
+}
+/** What the person does in Android's settings for a pairing, until Autark comes back. */
+async function pairing(label) {
+  await switchOn(label);
   await tapText(/^Pair device with pairing code$/); const tapped = Date.now(); await sleep(1200); shot(`${label}code`);
   const back = await until(() => front().includes('ShellSetup'), 90_000, 700); say(`back in Autark after ${((Date.now() - tapped) / 1000).toFixed(1)} s`); await sleep(2500); shot(`${label}on`);
   const page = words(); check(back && /It is on/.test(page), `the page says it is on: ${page.slice(0, 400)}`);
   await sleep(6000);
 }
 
-/** Android 12 asks after every restart: the page's Connect, then Android's Allow. */
-async function byConnect() {
-  await openFullAccess(); shot('waiting'); await tapText(/^Connect$/); await sleep(3000); shot('android-asks'); await tapText(/^Allow$/, 20_000);
-  const back = await until(() => helper() !== '', 40_000, 1000); await sleep(3000); shot('connected-again'); return !!back;
+// ---- where the helper cannot come back by itself
+/** The beta after 37.0 refuses an app the switch for wireless debugging, although it holds the right to settings. Nobody but the person can switch it on there, so the
+ *  proof goes their way and looks whether the phone tells it to them. Read from Android's own log and never from the app: in run 51278225587 this line stood 32 times on the
+ *  beta and not once on 12, 13, 14, 16 and 17. Everywhere else from Android 13 on the helper still has to come back by itself. */
+const refused = () => /SecurityException: Permission denial, must have one of: \[android\.permission\.MANAGE_DEBUGGING\]/.test(adb('logcat', '-d', '-b', 'main,system'));
+let hand = false; // looked at once, right after the set-up
+const bySelf = () => SDK >= 33 && !hand;
+/** What an agent hears then, and the notice it leaves on the phone. A tap on that notice has to open the page. */
+async function needsPerson(label) {
+  const row = await phoneRow(), asked = await doing(`${label}asks`, [tool('phone.connect', { phone: row.n })]), said = await asked.said(0, 700);
+  check((hand ? /only the person switch wireless debugging on\. On Wi-Fi they tap/ : /asks the person once after each restart: on Wi-Fi they tap/).test(said), `the agent hears what the person has to do: ${said}`);
+  check(/Full access is waiting for you/.test(sh('dumpsys notification --noredact')), 'a notice on the phone asks the person');
+  sh('cmd statusbar expand-notifications'); await sleep(2000); shot(`${label}notice`); const tapped = await tapText(/^Full access is waiting for you$/, 5000); await sleep(2500);
+  if (tapped) check(await until(() => front().includes('ShellSetup'), 8000), `a tap on the notice opens the page (${front()})`); else say('LOOK the notice is there, but its words are not on the open shade');
+  sh('cmd statusbar collapse'); await sleep(1000);
 }
+/** The page then: what the person has to do and the button for it, and no word that it comes back by itself. */
+async function pageAsks(label) {
+  check(await openFullAccess(), 'the page opens'); await sleep(1500); shot(`${label}page`); const page = words();
+  const asks = hand ? /Android lets only you switch on Wireless debugging\. On Wi-Fi: open it, switch it on, come back here and tap Connect\./ : /On Wi-Fi, tap Connect, then Allow\./;
+  check(asks.test(page) && page.split(' / ').includes('Connect') && !/by itself/.test(page), `the page says what the person has to do: ${page.slice(page.indexOf('stays.') + 6)}`);
+}
+/** Android 12 asks after every restart: the page's Connect, then Android's Allow. */
+async function byConnect(label, there) {
+  await pageAsks(label); await tapText(/^Connect$/); await sleep(3000); shot(`${label}android-asks`); await tapText(/^Allow$/, 20_000);
+  const back = await until(there, 40_000, 1000); await sleep(3000); shot(`${label}connected`); return !!back;
+}
+/** The beta: Android's switch by hand, back to Autark, Connect. */
+async function bySwitch(label, there) {
+  await pageAsks(label); await switchOn(label);
+  for (let i = 0; i < 5 && !front().includes('ShellSetup'); i += 1) { sh('input keyevent 4'); await sleep(1500); }
+  await sleep(1500); shot(`${label}back`); check(front().includes('ShellSetup') && words().split(' / ').includes('Connect'), 'back in Autark, Connect stands there');
+  await tapText(/^Connect$/); const back = await until(there, 60_000, 1000); await sleep(3000); shot(`${label}connected`); return !!back;
+}
+const byPerson = (label, there = () => helper() !== '') => (hand ? bySwitch : byConnect)(label, there);
+/** What brings it back there, for the check's own words. */
+const ways = () => (hand ? 'after the switch in Android and Connect' : 'after Connect and Allow');
 
 // =====
 if (!(await until(() => nodes().length > 0, 60_000, 3000))) { say('FAIL the proof cannot read the screen, so nothing was tried'); shot('unread'); keepLog('unread'); say('RESULT 1 failed'); writeFileSync(path.join(out, 'proof.txt'), written.join('\n')); process.exit(1); }
@@ -318,6 +357,11 @@ await step('2 the person sets it up', async () => {
   await pairing('');
   check(/WRITE_SECURE_SETTINGS: granted=true/.test(sh(`dumpsys package ${APP}`)), 'the set-up gave the app its right to settings'); say(net()); say('listening after:', ports()); say('helper:', helper(), sh('ps -A -o PID,USER,PPID,NAME | grep autark_helper'));
   check(setting('adb_wifi_enabled') !== '1', 'wireless debugging is off again'); check(helper() !== '', 'the helper runs');
+  hand = SDK >= 33 && refused(); if (hand) say('LOOK this Android lets no app switch wireless debugging on, so from here on the person does it after a restart');
+  check(!hand || API === 'newest', 'Android lets the app switch wireless debugging, or this is the beta, which does not');
+  check(/name="by_hand" value="true"/.test(sh(`run-as ${APP} cat shared_prefs/full_access.xml`)) === hand, `the app knows ${hand ? 'that only the person can' : 'of no such refusal'}`);
+  const later = SDK < 33 ? /After a restart Android asks you once: come back here on Wi-Fi and tap Connect\./ : hand ? /After a restart this version of Android needs you once: on Wi-Fi, switch on Wireless debugging, come back here and tap Connect\./ : /After a restart it comes back by itself, as soon as the phone is on this Wi-Fi\./;
+  const tells = await until(() => later.test(words()), 8000, 1000); shot('after-a-restart'); check(tells, `the page says beforehand what a restart will need: ${words().slice(-260)}`);
   sh('input keyevent 3');
 });
 
@@ -466,9 +510,9 @@ let restarts = 0;
 const reboot = async () => { keepLog(`before-restart-${++restarts}`); adb('reboot'); await sleep(8000); adb('wait-for-device'); await until(() => sh('getprop sys.boot_completed') === '1', 240_000, 2000); await sleep(8000); adb('logcat', '-G', '8M'); };
 await step('9 the phone restarts beside its Wi-Fi', async () => {
   await wifi(true); await sleep(8000); say(net()); await reboot(); say('after the start:', net(), '| helper:', helper() || 'none'); check(await byHand(), 'the person unlocks it');
-  if (SDK >= 33) { const from = Date.now(); check(await until(() => helper() !== '', 120_000, 1500), `the helper is back by itself, ${((Date.now() - from) / 1000).toFixed(0)} s after the unlocking, with no tap and Autark not opened`); }
+  if (bySelf()) { const from = Date.now(); check(await until(() => helper() !== '', 120_000, 1500), `the helper is back by itself, ${((Date.now() - from) / 1000).toFixed(0)} s after the unlocking, with no tap and Autark not opened`); }
   check(await appAgain(), 'the opened app is linked again');
-  if (SDK < 33) { const row = await phoneRow(); const asked = await doing('asks', [tool('phone.connect', { phone: row.n })]); say(await asked.said(0, 400)); sh('cmd statusbar expand-notifications'); await sleep(1500); shot('waiting-notice'); sh('cmd statusbar collapse'); check(await byConnect(), 'after Connect and Allow the helper is back'); }
+  if (!bySelf()) { await needsPerson('restart-'); check(await byPerson('restart-'), `${ways()} the helper is back`); sh('input keyevent 3'); }
   await sleep(6000); check(setting('adb_wifi_enabled') !== '1', 'wireless debugging is off again'); await wifi(false); check(await online(90_000), 'online over mobile data'); const it = await works('after-restart'); check(it.ok, `it works without Wi-Fi after the restart: ${it.said}`);
 });
 
@@ -478,9 +522,12 @@ await step('10 the phone restarts away from any Wi-Fi', async () => {
   // Right after a start this machine's emulator can be so slow that Android ends Autark for not answering (37.0 in run 51253346885: the processor was full, Autark had 3 to 10 % of it). The person opens it again then, and the agent asks again. What it has to hear stays the same.
   for (let i = 0; i < 2 && /not connected through the Autark app/.test(await run.said(0, 500)); i += 1) { say('LOOK Autark was not linked when the agent asked:', await run.said(0, 160), '| Android:', sh(`logcat -d -b events | grep am_anr | grep ${APP} | tail -1`).slice(0, 260) || 'no word of it not answering'); await appAgain(); run = await ask(); }
   say('phone.connect:', await run.said(0, 500)); say('phone.open:', await run.said(1, 500));
-  check(/Wi-Fi/.test(await run.said(0, 500)), 'the agent hears what it waits for'); sh(`am force-stop ${AGENT}`); sh('input keyevent 3');
-  if (SDK >= 33) { await wifi(true); const from = Date.now(); check(await until(() => helper() !== '', 90_000, 1000), `on the known Wi-Fi it comes back by itself after ${((Date.now() - from) / 1000).toFixed(0)} s`); await sleep(6000); await wifi(false); await online(90_000); const it = await works('back-from-wifi'); check(it.ok, `and works without it: ${it.said}`); }
-  else { await wifi(true); check(await byConnect(), 'on Wi-Fi again, Connect and Allow bring it back'); }
+  check((bySelf() ? /Wi-Fi/ : /on Wi-Fi they tap/i).test(await run.said(0, 500)), 'the agent hears what it waits for'); sh(`am force-stop ${AGENT}`); sh('input keyevent 3');
+  if (bySelf()) { await wifi(true); const from = Date.now(); check(await until(() => helper() !== '', 90_000, 1000), `on the known Wi-Fi it comes back by itself after ${((Date.now() - from) / 1000).toFixed(0)} s`); await sleep(6000); await wifi(false); await online(90_000); const it = await works('back-from-wifi'); check(it.ok, `and works without it: ${it.said}`); }
+  else { // away from Wi-Fi the page has to say already what will be needed there
+    await pageAsks('away-'); sh('input keyevent 3'); await wifi(true); await sleep(5000); check(await byPerson('back-'), `on Wi-Fi again, ${ways()} it is back`); await sleep(6000); check(setting('adb_wifi_enabled') !== '1', 'wireless debugging is off again');
+    sh('input keyevent 3'); await wifi(false); await online(90_000); const it = await works('back-from-wifi'); check(it.ok, `and works without it: ${it.said}`);
+  }
   // Seldom, so only looked at: the helper gone while the phone runs on. The restart of 10b ends what is left.
   if (SDK >= 33) { await leaveOther(); sh(`kill -9 ${helper()}`); await sleep(1500); const none = helper(); useOff(); await sleep(8000); say('LOOK the helper ended by hand', none ? `(${none} is there)` : '(none is there)', 'and then phone use off: what another agent left', other() ? `goes on: ${other()}` : 'has ended', '| helper:', helper() || 'none'); await serviceOn(); await sleep(3000); }
 });
@@ -491,9 +538,12 @@ await step('10b more than a week away, then a restart', async () => {
   if (sh('getprop ro.build.type') !== 'user') { say('CANNOT BE SHOWN on this image: its build is', sh('getprop ro.build.type'), 'and takes every key; the user images of Android 13, 14, 16 and 17 show it'); endOther(); await wifi(true); await until(() => helper() !== '', 90_000, 1000); return; }
   await wifi(true); await online(90_000); sh('settings put global adb_allowed_connection_time 60000'); await sleep(80_000); await reboot(); check(await byHand(), 'the person unlocks it'); await sleep(45_000);
   say('left over after the restart:', other() || 'nothing');
-  say('notices:', sh('dumpsys notification --noredact | grep -o "Android has forgotten Autark[^)]*" | sort -u') || 'none', '| helper:', helper() || 'none'); check(/forgotten/.test(sh('dumpsys notification --noredact')), 'the phone says that Android has forgotten Autark');
-  sh('cmd statusbar expand-notifications'); await sleep(1500); shot('forgotten-notice'); sh('cmd statusbar collapse'); check(await appAgain(), 'linked again');
-  const row = await phoneRow(); const run = await doing('forgotten', [tool('phone.connect', { phone: row.n })]); say(await run.said(0, 500)); check(/pair/i.test(await run.said(0, 500)), 'the agent hears that the person has to pair again');
+  const forgotten = () => { say('notices:', sh('dumpsys notification --noredact | grep -o "Android has forgotten Autark[^)]*" | sort -u') || 'none', '| helper:', helper() || 'none'); check(/forgotten/.test(sh('dumpsys notification --noredact')), 'the phone says that Android has forgotten Autark'); sh('cmd statusbar expand-notifications'); };
+  if (bySelf()) { forgotten(); await sleep(1500); shot('forgotten-notice'); sh('cmd statusbar collapse'); }
+  check(await appAgain(), 'linked again');
+  // Where the app cannot reach Android's debugging by itself, the forgotten key shows only once the person has switched it on and tapped Connect.
+  if (hand) { await needsPerson('week-'); check(await bySwitch('week-', () => /Please pair it again/.test(words())), 'after the switch in Android and Connect the page asks for a new pairing'); sh('input keyevent 3'); await sleep(1500); }
+  const row = await phoneRow(); const run = await doing('forgotten', [tool('phone.connect', { phone: row.n })]); say(await run.said(0, 500)); check(/pair/i.test(await run.said(0, 500)), 'the agent hears that the person has to pair again'); if (hand) { forgotten(); await sleep(1500); shot('forgotten-notice'); sh('cmd statusbar collapse'); }
   sh('settings delete global adb_allowed_connection_time'); check(await openFullAccess(), 'the page opens'); await sleep(1500); shot('forgotten-page'); say('the page:', words()); check(/Please pair it again/.test(words()), 'the page asks for a new pairing');
   await pairing('again-'); check(helper() !== '', 'the helper runs again'); const it = await works('paired-again'); check(it.ok, `it works after pairing again: ${it.said}`); sh('input keyevent 3');
 });
@@ -525,7 +575,8 @@ await step('10d the person force-stops Autark', async () => {
   check(await until(() => helper() !== was, 20_000) && helper() === '', `Force stop: the helper has ended after ${((Date.now() - from) / 1000).toFixed(0)} s (${was} → ${helper() || 'none'})`); check(await until(() => left() === '', 5000), `Force stop: what the agent left running has ended ${left()}`); endLeft();
   check(!appPid(), `Autark stays stopped ${appPid() || ''}`); say('phone use in Android now:', sh('settings get secure enabled_accessibility_services'));
   check(await appAgain(), 'opened again and phone use on, Autark is linked'); const again = Date.now();
-  if (SDK >= 33) check(await until(() => helper() !== '', 90_000, 1000), `beside its Wi-Fi the helper comes back by itself, ${((Date.now() - again) / 1000).toFixed(0)} s after that`); else check(await byConnect(), 'after Connect and Allow the helper is back');
+  if (bySelf()) check(await until(() => helper() !== '', 90_000, 1000), `beside its Wi-Fi the helper comes back by itself, ${((Date.now() - again) / 1000).toFixed(0)} s after that`);
+  else { check(await byPerson('stopped-'), `${ways()} the helper is back`); await sleep(6000); check(setting('adb_wifi_enabled') !== '1', 'wireless debugging is off again'); }
   await sleep(6000); await linked('link-6'); sh('input keyevent 3');
 });
 

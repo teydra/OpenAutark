@@ -88,6 +88,7 @@ jobs:
       - name: Proof
         timeout-minutes: 75
         env:
+          API: ${{ matrix.api }}
           # The red one shows only that the steps 7, 8 and 10d find what goes on although it was switched off.
           ONLY: ${{ matrix.api == 'red' && '^(0|1|2|7|8|10d) ' || '' }}
         run: |
