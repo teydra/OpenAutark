@@ -7,7 +7,8 @@
 // The company's PCs tell each other at every link-up and when something changed (company.marks): from a CEO's device
 // everything counts, from another one only what it says about its own person's devices. twins.ts decides; the rows that end go
 // by the company's own removal (removals.ts), so their keys and numbers are never given again. A member's device ends only
-// that member's own phones. The PC inside a phone (caps.onPhone) has no mark, is never merged, and follows its phone's entry.
+// that member's own phones. The PC inside a phone (caps.onPhone) has no mark, is never merged, and follows its phone's entry –
+// to another key only by the same mark: what a person accepted in a phone's place may be another phone.
 // That it leaves with a phone a person took out is for the one who does so to say (remove.ts), never to be read from a removal:
 // the word that the entry was only merged into another may still be on its way, or lost at a PC on an older version.
 // Owns: the kept marks, their exchange, and acting on twins.ts. Never: a name as proof, or a raw mark in the database.
@@ -177,8 +178,8 @@ export class DeviceMarks {
     this.tell(key);
   }
 
-  /** The rows of the device behind this key, removed ones too, that one first. */
-  sameDevice(key: string): DeviceEntry[] {
+  /** The rows of the device behind this key, removed ones too, that one first: of the key itself, else only by the same mark. */
+  private sameDevice(key: string): DeviceEntry[] {
     const { mark } = this.of(key);
     return (this.deps.numbers()?.devices({ withRemoved: true }) ?? [])
       .filter((device) => device.key === key || (mark !== undefined && device.key !== undefined && this.of(device.key).mark === mark))
@@ -370,12 +371,16 @@ export class DeviceMarks {
     return at;
   }
 
-  /** The PC inside a phone names its phone's row; when that one was merged it names the one that stayed. */
+  /**
+   * The PC inside a phone names its phone's row; when that one went it names the live one of the same device, once its mark is
+   * here. Never the one a person replaced it by ("Replace the old …") on that word alone: it may be another phone, and whoever
+   * took that one out would sign this PC out with it (remove.ts).
+   */
   private follow(numbers: Numbers): void {
     const phone = this.deps.repo.self()?.caps.onPhone;
     const before = phone ? numbers.deviceByRef(phone) : undefined;
     if (!before?.key || before.removedAt === undefined) return;
-    const now = liveDevice(numbers, this.stays(numbers, before.key));
-    if (now?.ref && now.kind === 'phone' && now.user === before.user && now.ref !== phone) this.deps.mesh.updateSelf({ caps: { onPhone: now.ref } });
+    const now = this.sameDevice(before.key).find((device) => device.removedAt === undefined && device.kind === 'phone' && device.user === before.user);
+    if (now?.ref && now.ref !== phone) this.deps.mesh.updateSelf({ caps: { onPhone: now.ref } });
   }
 }
