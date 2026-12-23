@@ -16,20 +16,31 @@ export interface SpokenAsk { action: 'call' | 'join' | 'tell'; among: string[]; 
  * person says so; `send`: the end word was said; `note`: something to note, to do or to pass on that needs no end word, sent like
  * `send` once the person stays quiet. `to` and `at` (epoch ms, a reminder's moment) come only to a phone that said `places`;
  * without `to` the team's router finds who it is for. A call at the end of a longer dictation brings what was said before it
- * (`text`), so nothing is lost; so does a stop at the end of one that only the model heard, and the phone keeps it as a draft. */
+ * (`text`), so nothing is lost; so does a stop at the end of one that only the model heard, and the phone keeps it as a draft.
+ * `done` on a `note` or `more`: whether the person has said all of it; absent when nobody could say. A longer request stays `more` until the
+ * end word, and with `done: true` it brings what a `send` would, so the phone can let it go after a short quiet.
+ * `hold` comes on what could go out (`send`, `note`, a `more` that is done), and only to a phone that said `locked`: these words do
+ * not go by themselves, they wait for the person. */
 export type SpokenCommand =
   | { kind: 'call' | 'join'; conversationId: string; name: string; text?: string }
   | { kind: 'ask'; action: SpokenAsk['action']; among: { conversationId: string; name: string }[]; text?: string }
-  | { kind: 'send' | 'note' | 'request'; text: string; to?: SpokenTo; at?: number }
+  | { kind: 'send' | 'note' | 'request'; text: string; to?: SpokenTo; at?: number; done?: boolean; hold?: true }
   | { kind: 'stop'; text?: string }
-  | { kind: 'more' };
+  | { kind: 'more'; done?: false }
+  | { kind: 'more'; done: true; text: string; to?: SpokenTo; at?: number; hold?: true };
+/** Whether words in which the phone could not make out its name were said to it. */
+export type SpokenMeant = 'yes' | 'no' | 'unsure';
+/** The answer to `doubt` has `meant`. Only with a yes is it what the words ask for; else it is `request` with all of them after a `final`, or `more`: nothing in it acts. */
+export type SpokenJudged = SpokenCommand & { meant?: SpokenMeant };
 /** The answer to `unsure`: whether the words begin with a garbled "Hey Autark". */
 export interface SpokenNamed { kind: 'named'; named: boolean }
 
 declare module '../api/methods.ts' {
   interface Methods {
     /** The words after "Hey Autark" so far (`final`: the person is quiet; `asked`: the question they answer; `places`: this phone can send to a chat or a task).
-     * `unsure`: the phone could not find the name in what a recognizer wrote, only something near it. Then nothing else is read: the answer says whether it was the name. */
-    'calls.said': { params: { words: string; final?: boolean; asked?: SpokenAsk; places?: boolean; unsure?: boolean }; result: SpokenCommand | SpokenNamed };
+     * `unsure`: the phone could not find the name in what a recognizer wrote, only something near it. Then nothing else is read: the answer says whether it was the name.
+     * `doubt`: it could not make out its name, but somebody speaks. `words` then start where the take does, with what the recognizer made of the name.
+     * `locked`: the phone was locked, so anybody may have spoken. */
+    'calls.said': { params: { words: string; final?: boolean; asked?: SpokenAsk; places?: boolean; unsure?: boolean; doubt?: boolean; locked?: boolean }; result: SpokenJudged | SpokenNamed };
   }
 }
