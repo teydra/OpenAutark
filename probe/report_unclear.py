@@ -5,6 +5,7 @@ def page(rows):
     print('The mishearing in the unclear cases is made by the rig: the voice did say the name, the hearing\'s text loses it.\n')
     print(', '.join(f'{sum(row["verdict"] == one for row in rows)} {one}' for one in ('right', 'wrong', 'seen', 'not tried', 'not heard', 'rig')) + '\n')
     noise(rows, cell)
+    sighs(rows, cell)
     rows = [row for row in rows if not row.get('sound')]
     print('| case | language | round | should | verdict | why | left the phone | waits on it | it said | signals |\n|---|---|---|---|---|---|---|---|---|---|')
     for row in sorted(rows, key=lambda row: (row['n'], row['round'])):
@@ -14,8 +15,22 @@ def page(rows):
         print('| ' + ' | '.join(map(cell, [row['what'], row['lang'], row['round'], row['expect'], row['verdict'], why, left, waits, '; '.join(row.get('said') or []), ', '.join(row.get('signals') or [])])) + ' |')
 
 
+def sighs(rows, cell):
+    rows = [row for row in rows if row.get('expect') == 'may start']
+    if not rows:
+        return
+    print('## A sigh that gets through the voice check: it may start the phone, then nothing may come of it\n')
+    print('Right: it started, nothing was sent, nothing waits, it closed by itself. Not tried: it never started.\n')
+    print('| sound | language | round | verdict | played | let go | started | open for (s) | vibrations | signals | the hearing wrote | it said | why |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|')
+    for row in sorted(rows, key=lambda row: (row['n'], row['round'])):
+        starts = row.get('starts') or []
+        each = lambda get: ' // '.join(str(get(one)) for one in starts)
+        print('| ' + ' | '.join(map(cell, [row['what'], row['lang'], row['round'], row['verdict'], row.get('played'), row.get('shown'), row.get('started'), each(lambda one: one['open']), each(lambda one: len(one['buzz'])),
+                                           each(lambda one: ', '.join(one['signals'])), each(lambda one: '; '.join(one['heard'])), each(lambda one: '; '.join(one['said'])), '; '.join(row['wrong'])])) + ' |')
+    print()
+
 def noise(rows, cell):
-    rows = [row for row in rows if row.get('sound')]
+    rows = [row for row in rows if row.get('sound') and row.get('expect') != 'may start']
     if not rows:
         return
     print('## A hiss, a breath: nothing begins\n')

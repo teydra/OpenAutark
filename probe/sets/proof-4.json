@@ -1229,5 +1229,28 @@
   ],
   "job": 2,
   "phone": "unlocked"
+ },
+ {
+  "lang": "de",
+  "name": "sigh-locked",
+  "what": "locked: a sigh (a man) that gets through the voice check",
+  "expect": "may start",
+  "sound": "sigh",
+  "loud": [
+   0.12
+  ],
+  "job": 2
+ },
+ {
+  "lang": "de",
+  "name": "sigh-lit",
+  "what": "lit: a sigh (a man) that gets through the voice check",
+  "expect": "may start",
+  "sound": "sigh",
+  "loud": [
+   0.12
+  ],
+  "job": 2,
+  "phone": "unlocked"
  }
 ]

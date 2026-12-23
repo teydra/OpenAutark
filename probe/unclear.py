@@ -251,6 +251,45 @@ def noise_row(case):
             note(f'      take {one["take"]} {at:6.2f} {line[:300]}')
 
 
+def play_sigh(case, number):
+    """The sound once. Where the phone starts: how long it stayed open, what it did, and what is not as it has to be then."""
+    had, shook, there, began = waiting(), buzzes(), spoken.clock(), time.time()
+    loud = case['loud'][number % len(case['loud'])]
+    end = base.room.play(recording(case['sound']) * loud)
+    woke = wait('PHONE woke', began, max(.5, end + 4 - time.time()))
+    if not woke:
+        line, fails = let_go(there), broken(there)
+        return dict(loud=loud, line=line, started=False, wrong=[], trouble='' if line else base.room.trouble() or (f'the emulator\'s microphone failed {fails} times' if fails else ''))
+    over = wait('PHONE listening,', woke[0], 100)
+    time.sleep(5)
+    events, has, left = [(at, line) for at, line in lines(began) if KEEP.search(line)], waiting(), list(had or [])
+    new = [one for one in has or [] if not (one in left and (left.remove(one) or True))]
+    did, wrong = score.deeds(events), []
+    wrong += [f'it left the phone: {one["kind"]} {one.get("text", "")}'[:200] for one in did]
+    wrong += ['nobody could see what waits'] if has is None else [f'it waits on the phone: {way} {text}'[:200] for way, text in new]
+    wrong += [] if over else ['it did not close by itself within 100 s']
+    return dict(loud=loud, line=0, started=True, wrong=wrong, trouble='', open=over and round(over[0] - woke[0], 1), buzz=sorted(one[:220] for one in buzzes() - shook), after=state(),
+                heard=[one['text'] for one in score.of('HEARD', events)], said=spoken_lines(events), signals=[line[6:] for _, line in events if line.startswith('PHONE signal')],
+                events=[(round(at - woke[0], 2), line[:600]) for at, line in events])
+
+
+def sigh_row(case):
+    """A sound that is known to get through the voice check: it may start the phone. Then nothing is sent, nothing waits, and it closes by itself. Without a start it was no trial."""
+    row, plays = dict(case=case['name'], n=case['n'], round=case['round'], lang=case['lang'], what=case['what'], expect=case['expect'], sound=case['sound'], takes=0, events=[]), []
+    prepare(case)
+    while len(plays) < PLAYS and sum(one['started'] for one in plays) < SHOWN and sum(bool(one['trouble']) for one in plays) < 5 and not any(one['wrong'] for one in plays):
+        if plays and (plays[-1]['trouble'] or plays[-1]['started']):
+            prepare(case)
+        plays.append(play_sigh(case, len(plays)))
+        note(f'[{case["lang"]} {case["name"]}] {json.dumps({key: one for key, one in plays[-1].items() if key != "events"}, ensure_ascii=False)}')
+        for at, line in plays[-1].get('events', []):
+            note(f'      {at:6.2f} {line[:300]}')
+    starts = [one for one in plays if one['started']]
+    row.update(plays=plays, played=sum(not one['trouble'] for one in plays), shown=sum(one['line'] > 0 for one in plays), started=len(starts), wrong=[what for one in starts for what in one['wrong']],
+               starts=[{key: one[key] for key in ('open', 'buzz', 'heard', 'said', 'signals', 'after')} for one in starts], outcome='started' if starts else 'no start')
+    row['verdict'] = 'wrong' if row['wrong'] else 'right' if starts else 'not tried' if row['played'] else 'rig'
+    keep(row)
+
 def attempt(case, take, fresh=None):
     if case.get('phone') == 'unlocked' and not LITER:
         return dict(take=take + 1, events=[], outcome=RIG + "the lit phone's microphone fails whatever it draws")
@@ -452,7 +491,7 @@ def keep(row):
     with open(OUT + '/results.json', 'w', encoding='utf8') as file:
         json.dump(results, file, indent=1, ensure_ascii=False)
     try:
-        told = {one: row.get(one) for one in ('lang', 'case', 'round', 'verdict', 'wrong', 'outcome', 'takes', 'did', 'sound', 'played', 'shown', 'started', 'control', 'buzz')}
+        told = {one: row.get(one) for one in ('lang', 'case', 'round', 'verdict', 'wrong', 'outcome', 'takes', 'did', 'sound', 'played', 'shown', 'started', 'control', 'buzz', 'starts')}
         told['says'] = [line[:140] for one in row.get('events', [])[-1:] for _, line in one['events'] if re.match('PHONE (says|instead|tap|after|tells)', line)][:12]
         tell(cmd='row', row=told)
     except Exception as error:
@@ -473,7 +512,7 @@ for lang in LANGS:
             if case['lang'] != lang:
                 continue
             try:
-                (noise_row if case.get('sound') else run)(dict(case, round=turn))
+                (sigh_row if case['expect'] == 'may start' else noise_row if case.get('sound') else run)(dict(case, round=turn))
             except Exception as error:  # a broken step is a result too, and the next case still comes
                 keep(dict(case=case['name'], n=case['n'], round=turn, lang=lang, what=case['what'], expect=case['expect'], verdict='rig', wrong=[f'it broke: {type(error).__name__}: {error}'[:300]], takes=0))
 note('RESULT ' + json.dumps({one: sum(row['verdict'] == one for row in results) for one in ('right', 'wrong', 'seen', 'not tried', 'not heard', 'rig')}))
