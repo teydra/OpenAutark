@@ -86,7 +86,7 @@ test('a program without a shell is a missing program in every form', async () =>
     const error = await new Promise<NodeJS.ErrnoException>((resolve) => { child.on('error', resolve); });
     assert.equal(error.code, 'ENOENT');
   }
-  assert.equal((await new Promise<NodeJS.ErrnoException | null>((resolve) => { execFile('git', ['--version'], (error) => { resolve(error); }); }))?.code, 'ENOENT');
+  assert.equal((await new Promise<{ code?: unknown } | null>((resolve) => { execFile('git', ['--version'], (error) => { resolve(error); }); }))?.code, 'ENOENT');
   assert.equal((spawnSync('git', ['--version']).error as NodeJS.ErrnoException).code, 'ENOENT');
   assert.throws(() => execFileSync('git', ['--version']), { code: 'ENOENT' });
 });
