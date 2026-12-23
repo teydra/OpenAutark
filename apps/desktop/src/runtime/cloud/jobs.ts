@@ -23,6 +23,7 @@ import type { Transcript } from './claude/transcript.ts';
 import type { CloudClock, CloudMachines } from './machines.ts';
 import { bytesOf, type Marker } from './marker.ts';
 import { cancelMessage, getMessage, holdMessage, PIECE_OUT, putMessages, runMessage, sha256, waitMessage } from './messages.ts';
+import { OwedStop } from './owed-stop.ts';
 
 /** The files of jobs on this PC (cloud/files.ts). */
 export interface JobFiles {
@@ -88,16 +89,14 @@ export class CloudJobs {
   /** The last look at a machine whose loop runs. */
   private readonly last = new Map<string, Transcript>();
   private closed = false;
+  private readonly owed = new OwedStop({ open: () => (this.closed ? [] : this.open()), halt: (job, why) => { this.halt(job, why); }, log: () => this.deps.log });
   constructor(deps: JobDeps) { this.deps = deps; }
 
   list(): CloudJob[] { return this.deps.kv.list<CloudJob>(NS).map((row) => row.value).sort((a, b) => a.at - b.at); }
   get(id: string): CloudJob | undefined { return this.deps.kv.get<CloudJob>(NS, id); }
   open(): CloudJob[] { return this.list().filter((job) => OPEN_JOB.has(job.state)); }
 
-  add(job: CloudJob): void {
-    this.save(job);
-    this.go(job.machine);
-  }
+  add(job: CloudJob): void { this.save(job); this.owed.given(job.id); this.go(job.machine); }
 
   /** Ends a job on the word of its agent or the person; nobody is woken for it. `why`: the part that started it reads this
    *  and goes on; none when that part ended it itself or is stopped. */
@@ -115,8 +114,8 @@ export class CloudJobs {
   }
 
   /** The person stopped all agent work: every job ends, also one without a task, and whoever started it reads `why` once. A part
-   *  that still works is stopped with it, and what stood there for it goes then (splits/commands.ts drop). */
-  stopAll(why: string): void { for (const job of this.open()) if (!job.stopping) this.halt(job, why); }
+   *  that still works is stopped with it, and what stood there for it goes then (splits/commands.ts drop). Throws when a stop could not be kept (owed-stop.ts). */
+  stopAll(why: string): void { this.owed.all(why); }
   /** That stop came while this job's files were read; it is told like the others. Its first row is an ended one: after a queued one, a crash would run it. */
   addStopped(job: CloudJob, why: string): void { this.save({ ...job, script: undefined, state: 'stopped', told: true, notice: why }); this.unfile(job); this.say(job.id); }
   private unheld(job: CloudJob): void { try { this.deps.unheld?.(job); } catch (error) { this.deps.log.warn('cloud job wait not taken back', { error: String(error) }); } }
@@ -177,7 +176,7 @@ export class CloudJobs {
   private go(machine: string): void {
     if (this.closed || this.loops.has(machine)) return;
     void this.alone(machine, async () => {
-      for (let job = this.next(machine); job; job = this.next(machine)) await this.one(job);
+      for (let job = this.next(machine); job; job = this.next(machine)) await (job.state === 'queued' && this.owed.has(job) ? this.nap(machine, this.owed.pause(JOB_PACE)) : this.one(job));
     }).catch((error) => { if (!(error instanceof Closed)) this.deps.log.warn('cloud jobs stopped', { error: String(error) }); });
   }
 
@@ -190,13 +189,14 @@ export class CloudJobs {
   }
   private next(machine: string): CloudJob | undefined {
     if (this.closed) return undefined;
+    this.owed.retry();
     const open = this.open().filter((job) => job.machine === machine);
     return open.find((job) => job.state !== 'queued') ?? open[0];
   }
 
   private async one(job: CloudJob): Promise<void> {
     try {
-      const end = await this.toItsEnd(job);
+      const end = await this.toItsEnd(job); this.owed.retry();
       const results = this.get(job.id)?.stopping ? [] : await this.results(job, end);
       const why = end.fields.why;
       this.finish(job, {
@@ -233,7 +233,7 @@ export class CloudJobs {
       if (state.kind === 'end') return state;
       if (state.kind === 'lost') throw new JobOver(state.fields.why === 'asleep' ? 'asleep' : 'lost');
       if (state.kind === 'refused') throw new JobOver(state.fields.why === 'changed' ? 'changed' : 'refused', bytesOf(state.fields.text).toString('utf8'));
-      const now = this.deps.clock.now(); let current = this.get(job.id) ?? job;
+      this.owed.retry(); const now = this.deps.clock.now(); let current = this.get(job.id) ?? job;
       // Its time counts from here: until it was handed over it may have waited hours for the plan.
       if (current.state !== 'running') { current = { ...current, state: 'running', script: undefined, sentAt: now }; this.save(current); }
       if (current.stopping && !stopped) {
@@ -256,7 +256,7 @@ export class CloudJobs {
   /** The files and the script, in as few messages as they fit in; each is answered before the next goes. Halted once the job
    *  is stopped: it may be while its files are read, while a call waits for the plan, or between two tries. */
   private async handOver(machine: CloudMachine, job: CloudJob): Promise<Marker> {
-    const may = () => { const now = this.get(job.id); if (!now || !OPEN_JOB.has(now.state) || now.stopping) throw new Halted(); };
+    const may = () => { const now = this.get(job.id); if (!now || !OPEN_JOB.has(now.state) || now.stopping || this.owed.has(now)) throw new Halted(); };
     const files = await Promise.all(job.files.map(async ({ name }) => ({ name, bytes: await this.deps.files.kept(job.id, name) })));
     may();
     const run = runMessage(job.id, job.script ?? '', { minutes: job.minutes, files: files.map(({ name, bytes }) => ({ name, sha256: sha256(bytes) })), results: job.results.map(({ name }) => name) });

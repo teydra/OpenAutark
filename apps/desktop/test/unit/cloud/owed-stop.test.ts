@@ -1,0 +1,105 @@
+// 6.1.16: the stop of a cloud job is a row, and that row can fail to be kept (a full disk, a locked database). Until it is kept
+// the job is held here all the same: it never goes out to its machine, whatever happens to the latch meanwhile.
+// Owns: these checks with the real latch, jobs and wake queue (part-world.ts). Never: the Stop itself (stop-all.test.ts).
+
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import { bindWorkStop, WorkStop } from '../../../src/runtime/agents/work-stop.ts';
+import { setRemovedHere } from '../../../src/runtime/devices/removed-here.ts';
+import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import type { CloudJob } from '../../../src/shared/model/cloud-machine.ts';
+import { record } from '../devices/sync-net.ts';
+import { app, jobWakes, tick, type App } from './part-world.ts';
+
+function stage(t: TestContext) {
+  const a = app(t);
+  Object.assign(a.w.lanes, { setHalted() {}, haltAll: () => ({ runIds: [] }) });
+  const stop = new WorkStop({ services: () => a.w.services });
+  bindWorkStop(a.w.services, stop);
+  return { a, stop };
+}
+
+/** From here on the stop of these jobs cannot be kept, until mend(); every other row can. `tried`: how often in a row it failed. */
+function unkept(t: TestContext, which: (job: CloudJob) => boolean = () => true) {
+  const state = { fails: true, tried: 0, mend: () => { state.fails = false; } };
+  const set = KvRepo.prototype.set;
+  t.mock.method(KvRepo.prototype, 'set', function (this: KvRepo, ...row: Parameters<typeof set>) {
+    const job = row[2] as CloudJob;
+    if (state.fails && row[0] === 'cloud.jobs' && (job.stopping || job.state === 'stopped') && which(job)) { state.tried += 1; throw new Error('disk full'); }
+    set.apply(this, row);
+  });
+  return state;
+}
+
+const states = (a: App, ...ids: string[]) => ids.map((id) => a.jobs().get(id)!.state);
+const ran = (a: App, ...ids: string[]) => ids.map((id) => a.machine.ran.get(id) ?? 0);
+const toldOf = (a: App, id: string) => jobWakes(a).flatMap((wake) => wake.split('\n\n')).filter((note) => note.includes(id));
+/** The stop was tried `more` times again, and each of them failed. */
+async function tries(state: { tried: number }, more: number): Promise<void> {
+  const from = state.tried;
+  for (let i = 0; i < 5_000 && state.tried < from + more; i++) await tick();
+  assert.ok(state.tried >= from + more, 'it is tried again');
+}
+
+for (const latch of ['Stop all', 'this device left the company'] as const) {
+  test(`${latch}, and Autark ends before the stop of a waiting job could be kept: the next start cannot keep it either, and nothing of that job goes out`, async (t) => {
+    const { a, stop } = stage(t);
+    const runs = await a.start();
+    const waits = await a.start(undefined, { name: 'Build', behind: true });
+    new DevicesRepo(a.w.db).upsert(record('dev_self00000001', { self: true, publicKey: 'own-key' }));
+    const saves = unkept(t);
+    if (latch === 'Stop all') stop.stop();
+    a.restart('jobs first', () => {
+      if (latch !== 'Stop all') { setRemovedHere(a.w.db, { key: 'own-key', at: 1, by: 'other-key' }, 1); return; }
+      const next = new WorkStop({ services: () => a.w.services });
+      bindWorkStop(a.w.services, next);
+      next.restore();
+      assert.equal(next.stopped, true);
+    });
+    a.clock.go(); // the one that ran comes to its own end: now it would be the other's turn
+    await a.until('failed', runs.id);
+    await tries(saves, 4);
+    assert.deepEqual([states(a, waits.id), ran(a, runs.id, waits.id)], [['queued'], [1, 0]]);
+    assert.equal(a.machine.sent.some((message) => message.text.includes(waits.id)), false, 'no word of it left this PC');
+
+    saves.mend();
+    await a.end();
+    assert.deepEqual([states(a, runs.id, waits.id), ran(a, runs.id, waits.id)], [['failed', 'stopped'], [1, 0]]);
+    assert.deepEqual([toldOf(a, runs.id).length, toldOf(a, waits.id).length], [1, 1], 'each is told once');
+    assert.match(toldOf(a, waits.id)[0]!, /"Build" \(cj_\w+\) was stopped: /);
+  });
+}
+
+test('a Resume before the stop could be kept does not give the job back; one started after the Resume runs', async (t) => {
+  const { a, stop } = stage(t);
+  const runs = await a.start();
+  const waits = await a.start(undefined, { name: 'Build', behind: true });
+  const saves = unkept(t);
+  stop.stop();
+  stop.resume();
+  const later = await a.start(undefined, { name: 'Later', behind: true });
+  a.clock.go();
+  await a.until('failed', runs.id);
+  await tries(saves, 2);
+  assert.deepEqual([states(a, waits.id), ran(a, waits.id)], [['queued'], [0]]);
+  saves.mend();
+  await a.end();
+  assert.deepEqual([states(a, waits.id, later.id), ran(a, waits.id, later.id)], [['stopped', 'failed'], [0, 1]]);
+  assert.deepEqual([toldOf(a, waits.id).length, toldOf(a, later.id).length], [1, 1]);
+});
+
+test('a job whose stop cannot be kept does not hold up the others, and a running one is told to stop as soon as it can be kept', async (t) => {
+  const { a } = stage(t);
+  const runs = await a.start();
+  const second = await a.start(undefined, { name: 'Build', behind: true });
+  const third = await a.start(undefined, { name: 'Lint', behind: true });
+  const saves = unkept(t, (job) => job.id !== third.id);
+  assert.throws(() => a.jobs().stopAll('the person had stopped all agent work'), /disk full/);
+  assert.deepEqual(states(a, runs.id, second.id, third.id), ['running', 'queued', 'stopped']);
+  saves.mend();
+  await a.w.services.cloud!.machines.check('cm_one'); // pokes the loop: its next look
+  await a.end();
+  assert.deepEqual([states(a, runs.id, second.id, third.id), ran(a, second.id, third.id)], [['stopped', 'stopped', 'stopped'], [0, 0]]);
+  assert.ok(a.machine.sent.some((message) => message.modes.includes('cancel')), 'the machine heard of it');
+});
