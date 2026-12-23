@@ -1,7 +1,7 @@
 // 22.12.2026 (task 2.1.101, Stanislaus #374 "die Codex-CLI oder Claude Code … auf dem Handy laufen lassen"): Claude Code and Codex
 // for Autark's own Linux on a phone. The makers' install scripts and npm's own command are for a PC: this Linux has no npm, and
-// Claude Code needs its build for musl, the C library here. So the makers' packages come straight from the npm registry: npm's
-// newest release, the package for this processor, checked against the sha512 the registry names, unpacked into Autark's own
+// Claude Code needs its build for musl, the C library here. So the makers' packages come straight from the npm registry: the
+// newest one for this processor, checked against the sha512 the registry names, unpacked into Autark's own
 // copies in npm's layout (accounts/programs.ts), where the finder looks first. A phone changes networks and loses them, so a
 // download goes on where it stopped instead of starting anew, and ends only when nothing more comes. It is about 160 MB on a
 // phone's data plan, so it never starts by itself (accounts/cli-installs.ts): the person's own tap starts it.
@@ -48,11 +48,16 @@ export interface PhoneInstallDeps {
 
 interface Dist { tarball: string; integrity: string; unpackedSize: number }
 
-/** The package that holds the program itself for this processor: its name, and its version for a release. */
-function packageOf(cli: OwnCli, version: string, arch: string): { name: string; version: string; folder: string } {
+/**
+ * The package that holds the program itself for this processor: what the registry is asked for, what follows the release in its
+ * version, its folder. Asked by its own tag, never by the program's "latest": the makers name a release there first and send its
+ * packages after it, Claude Code's for a phone ten minutes later on 22.12.2026, and Codex 0.180.0 failed here in between.
+ */
+function packageOf(cli: OwnCli, arch: string): { newest: string; ending: string; folder: string } {
+  const folder = `${OWN_PACKAGES[cli]}-linux-${arch}`;
   return cli === 'claude'
-    ? { name: `${OWN_PACKAGES.claude}-linux-${arch}-musl`, version, folder: `${OWN_PACKAGES.claude}-linux-${arch}-musl` }
-    : { name: OWN_PACKAGES.codex, version: `${version}-linux-${arch}`, folder: `${OWN_PACKAGES.codex}-linux-${arch}` }; // statically linked: one build for every C library
+    ? { newest: `${folder}-musl/latest`, ending: '', folder: `${folder}-musl` }
+    : { newest: `${OWN_PACKAGES.codex}/linux-${arch}`, ending: `-linux-${arch}`, folder }; // a version of Codex's one package, statically linked: one build for every C library
 }
 
 const freeBytes = (dir: string) => fsp.statfs(dir).then((disk) => Number(disk.bavail) * Number(disk.bsize), () => undefined);
@@ -86,10 +91,10 @@ export async function installOnPhone(cli: OwnCli, deps: PhoneInstallDeps): Promi
 async function install(cli: OwnCli, deps: PhoneInstallDeps, tell: (state: CliInstalling['state'], done?: number, total?: number) => void): Promise<string> {
   const arch = deps.arch ?? process.arch;
   const env = deps.env ?? process.env;
-  const version = (await fromRegistry<{ version?: string }>(`${OWN_PACKAGES[cli]}/latest`, deps)).version ?? '';
-  if (!RELEASE.test(version)) throw new Error(`npm names no plain release of ${cli}: ${version.slice(0, 40)}`);
-  const pkg = packageOf(cli, version, arch);
-  const dist = (await fromRegistry<{ dist?: Partial<Dist> }>(`${pkg.name}/${pkg.version}`, deps)).dist;
+  const pkg = packageOf(cli, arch);
+  const { version: named = '', dist } = await fromRegistry<{ version?: string; dist?: Partial<Dist> }>(pkg.newest, deps);
+  const version = named.endsWith(pkg.ending) ? named.slice(0, named.length - pkg.ending.length) : '';
+  if (!RELEASE.test(version)) throw new Error(`npm names no plain release of ${cli} for ${arch}: ${named.slice(0, 40)}`);
   if (!dist?.tarball?.startsWith(REGISTRY) || !dist.integrity?.startsWith('sha512-')) throw new Error(`npm names no package of ${cli} for ${arch}`);
   const source = dist as Dist;
 
