@@ -243,15 +243,17 @@ test('a colleague who was rung and never came does not hold the call: the goodby
 
 test('a colleague who comes in while their ring still goes out is not shown as ringing, then missed', async () => {
   const w = await world();
-  const services = { ...w.services, chats: { members: () => [{ memberId: 'per_mia', kind: 'human' }] } } as unknown as RuntimeServices;
+  const services = { ...w.services, chats: { members: () => [{ memberId: 'per_mia', kind: 'human' }] }, people: { nameOf: () => 'Mia' } } as unknown as RuntimeServices;
   useCallHub(services, w.hub);
-  const mia = () => w.hub.state('call_1')!.people.filter((one) => one.id === 'per_mia').map((one) => one.state);
-  const ringing = ringColleague(services, w.hub.state('call_1')!, 'ag_ava', 'per_mia', 'Please look', { timers: w.timers });
-  w.hub.setPeople('call_1', [person('human'), person('per_mia')]);
+  const mia = () => w.hub.state('call_1')!.people.filter((one) => one.name === 'Mia').map((one) => `${one.id} ${one.state}`);
+  const rings = () => ringColleague(services, w.hub.state('call_1')!, 'ag_ava', 'per_mia', 'Please look', { timers: w.timers });
+  const ringing = rings();
+  w.hub.setPeople('call_1', [person('human'), { ...person('leg:Mia'), name: 'Mia' }]); // on a leg she goes by her name (live/call-people.ts)
   await ringing;
-  assert.deepEqual(mia(), ['in']);
+  assert.deepEqual(mia(), ['leg:Mia in']);
   await w.pass(RING_MS + 1_000);
-  assert.deepEqual(mia(), ['in']);
+  assert.deepEqual(mia(), ['leg:Mia in']);
+  assert.deepEqual(await rings(), { why: 'already in the call' });
 });
 
 test('a meeting that never had a live voice: a lead that left does not make the others deaf', async () => {
@@ -291,6 +293,15 @@ test('the last agent leaves with a note (tool call.leave): the voice says it, th
   w.socket.message({ type: 'session.turn.done', turn: { role: 'assistant', transcript: 'I am off to fix the build.' } });
   await w.pass(PLAYED_MS + 50);
   assert.deepEqual(w.ended, ['call_1']);
+});
+
+test('the last agent left and another comes in before the voice went: the call goes on', async () => {
+  const w = await world();
+  w.voice.agentsLeft(w.hub.setRole('call_1', 'ag_ava', 'out', 'agent:ag_ava', 'I am off'), 'ag_ava', true);
+  await w.pass(1_000);
+  w.hub.setRole('call_1', 'ag_ben', 'in', 'person');
+  await w.pass(60_000);
+  assert.deepEqual(w.ended, []);
 });
 
 test('without a note, or when the voice says nothing, it does not wait for ever', async () => {

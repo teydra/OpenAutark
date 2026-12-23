@@ -51,7 +51,9 @@ export async function ringColleague(services: RuntimeServices, call: Pick<CallLi
   const key = wanted.trim().toLowerCase();
   const member = quiet(() => services.chats.members(call.conversationId), []).find((one) => one.kind === 'human' && one.memberId !== HUMAN_ID && one.leftAt === undefined && one.memberId.toLowerCase() === key);
   if (!member) return { why: "not a person in this call's chat – add them to the chat first" };
-  if (call.people.some((person) => person.id === member.memberId && person.state === 'in')) return { why: 'already in the call' };
+  const known = quiet(() => services.people?.nameOf(member.memberId), undefined);
+  const isIn = (person: CallPersonState): boolean => person.state === 'in' && (person.id === member.memberId || person.name === known); // on a leg they go by their name (call-people.ts)
+  if (call.people.some(isIn)) return { why: 'already in the call' };
   const own = await ownKey(services).catch(() => undefined);
   const subs = own ? localSubs(services.db, own.pub, services.clock.now()).filter((sub) => sub.person === member.memberId) : [];
   const alert = options.alert ?? 'sound';
@@ -62,11 +64,10 @@ export async function ringColleague(services: RuntimeServices, call: Pick<CallLi
     await pushTo(services, subs, payload, { urgent: true, ttl: RING_MS / 1000, ...(options.fetch ? { fetch: options.fetch } : {}) }).catch(() => 0);
   }
   const devices = subs.map((one) => one.deviceId ?? 'browser');
-  const name = quiet(() => services.people?.nameOf(member.memberId), undefined) ?? 'A colleague';
   const hub = callHub(services);
-  const rung: CallPersonState = { id: member.memberId, name, state: 'ringing', devices };
+  const rung: CallPersonState = { id: member.memberId, name: known ?? 'A colleague', state: 'ringing', devices };
   const people = (hub?.state(call.callId) ?? call).people;
-  if (hub && !people.some((person) => person.id === member.memberId && person.state === 'in')) { // not one who came in while the push went out
+  if (hub && !people.some(isIn)) { // not one who came in while the push went out
     hub.setPeople(call.callId, [...people.filter((person) => person.id !== member.memberId), rung]);
     (options.timers ?? realTimers).set(() => {
       const now = quiet(() => hub.state(call.callId), undefined);

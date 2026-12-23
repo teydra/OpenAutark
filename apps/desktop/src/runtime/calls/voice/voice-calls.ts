@@ -73,7 +73,7 @@ export class VoiceCalls {
     this.timers = deps.timers ?? realTimers;
     this.limits = new CallLimits(this.timers, () => this.s.clock.now());
     this.parting = new Parting({ voices: (callId) => (callId === undefined ? [...this.held.keys()].flatMap((id) => this.voices(id)) : this.voices(callId)), end: (callId) => this.end(callId), endVoice: (held) => this.endVoice(held, undefined, false), control: (held, event) => this.control(held, event), now: () => this.s.clock.now(), timers: this.timers, log: (message, details) => quiet(() => this.s.log.info(message, details), undefined) });
-    this.hangUps = new HangUps({ timers: this.timers, now: () => this.s.clock.now(), go: (held) => this.voice(held.callId, held.key) === held && voiceLeaves({ services: deps.services, hub: deps.hub, endCall: (callId) => { this.parting.leaves(callId); this.endCall(callId); }, endVoice: (one, reason) => this.drop(one, reason) }, held) });
+    this.hangUps = new HangUps({ timers: this.timers, now: () => this.s.clock.now(), go: (held, left) => this.voice(held.callId, held.key) === held && !(left && deps.hub?.()?.state(held.callId)?.agents.some((agent) => agent.role === 'in')) && voiceLeaves({ services: deps.services, hub: deps.hub, endCall: (callId) => { this.parting.leaves(callId); this.endCall(callId); }, endVoice: (one, reason) => this.drop(one, reason) }, held) });
     this.offs = [deps.log.onEnd((_conversationId, callId, here) => { this.parting.over(callId, here); this.limits.forget(callId); })];
   }
 
