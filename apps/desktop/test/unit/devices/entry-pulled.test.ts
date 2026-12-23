@@ -77,9 +77,12 @@ function pc(net: Net, self: DeviceEntry, options: { old?: boolean; pageSize?: nu
     core, numbers, pages, warned,
     serve: async (params, from) => {
       const { feed } = core;
-      const get = feed.get.bind(feed);
-      if (options.old) feed.get = (kind, key) => (kind === 'users' ? undefined : get(kind, key));
-      try { return await core.serve(params, from); } finally { feed.get = get; }
+      const [get, put] = [feed.get.bind(feed), feed.put.bind(feed)];
+      if (options.old) {
+        feed.get = (kind, key) => (kind === 'users' ? undefined : get(kind, key));
+        feed.put = (kind, key, version) => { if (kind !== 'users') put(kind, key, version); };
+      }
+      try { return await core.serve(params, from); } finally { feed.get = get; feed.put = put; }
     },
     say: async (...lines) => {
       for (const line of lines) {
@@ -127,11 +130,28 @@ for (const sender of [SECOND, MAXS]) {
         await there.say({ user: person(NEW, 'per_new', { role: 'ceo' }) }, { device: entry(9, NEW, 'new_pc') });
         const left = await here.pull(sender);
         assert.deepEqual([here.numbers.user(NEW), here.ownerOf('key_new_pc')], [undefined, undefined]);
-        assert.deepEqual(left, old ? [['devices', '9']] : [], 'an earlier version is asked again, ever more rarely (pull.ts later)');
+        assert.deepEqual(left, old ? [['devices', '9']] : [], 'an earlier version is asked again, after a second and then up to every half minute (pull.ts later)');
         assert.ok(here.pages.length <= 5, `one run ends: ${here.lines().join(' | ')}`);
       });
     }
   }
+}
+
+for (const sender of [SECOND, MAXS]) {
+  test(`from ${sender === MAXS ? 'a member\'s PC' : 'a CEO\'s PC'}: a person it knows from the lists alone goes ahead of their device, on the link that is there`, async () => {
+    const net: Net = new Map();
+    const here = pc(net, STANS);
+    const there = pc(net, sender);
+    await here.pull(sender, true);
+    there.numbers.take({ users: [...PEOPLE, person(NEW, 'per_new')], devices: [] });
+    await settle();
+    assert.deepEqual([there.numbers.user(NEW)?.ref, there.core.feed.get('users', String(NEW))], ['per_new', undefined], 'known there, without a line');
+    await there.say({ device: entry(9, NEW, 'new_pc') });
+    assert.deepEqual([await here.pull(sender), here.warned], [[], []], 'nothing is left to ask for');
+    assert.deepEqual([here.numbers.user(NEW)?.ref, here.ownerOf('key_new_pc')], ['per_new', NEW]);
+    assert.match(here.lines().join(' '), /users\/6 .*devices\/9/, 'the person goes ahead of the device');
+    assert.deepEqual(await here.pull(sender), []);
+  });
 }
 
 test('a device whose person the other PC does not know either stays there until it does', async () => {
