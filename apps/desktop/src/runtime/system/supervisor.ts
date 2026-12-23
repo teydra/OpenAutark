@@ -16,9 +16,9 @@
 // its grace is an info line, and its end lists no processes (152 of 267 kill warnings were the two Claude check processes).
 // 08.12.2026: ending a sign-in closed the person's whole browser – none ran, so the sign-in CLI had started it as its own
 // child. A lease that may open a browser (Lease.mayOpenBrowser) is ended process by process, browsers left out.
-// 23.12.2026, on a phone (SupervisorDeps.phone, system/phone-programs.ts): a kill, a turn's end and killAll end all a lease
+// 23.12.2026, on a phone (SupervisorDeps.phone, system/phone-programs.ts): a kill, any lease's own end and killAll end all it
 // started, also what took a group of its own, and wait for it – what stays counts towards Android's limit; an end by signal 9
-// nobody here asked for is told there.
+// nobody here asked for is told there. Only a server a program leaves on purpose stays (SpawnInput.leavesServer).
 // Never: decides *what* or *how many* to run (engines/accounts and the dispatcher do) or polls – timers are per lease and reset by activity.
 
 import { spawn as nodeSpawn } from '../../host/child-process.ts';
@@ -87,6 +87,8 @@ export interface SpawnInput {
   idleMs?: number; onIdle?: () => void; group?: string;
   /** Started for an agent's turn (a Claude turn or call process); a long-lived engine server says so per turn (Lease.carriesTurn). */
   turn?: boolean;
+  /** It starts a server that is to outlive it (adb's): on a phone that one stays too. */
+  leavesServer?: boolean;
 }
 
 export function defaultOs(): OsLike {
@@ -244,7 +246,7 @@ export class Supervisor {
   /** Starts a child process as a lease. `idleMs` kills it after that long without `touch()`. */
   spawn(input: SpawnInput): Lease {
     const id = ++this.sequence;
-    const mark = this.phone?.markOf(id);
+    const mark = input.leavesServer ? undefined : this.phone?.markOf(id);
     const given = this.envFn ? this.envFn(input.env) : input.env;
     const env = mark ? { ...(given ?? process.env), [PROGRAM_MARK]: mark } : given;
     const posix = this.os.platform !== 'win32';
@@ -299,12 +301,13 @@ export class Supervisor {
       if (ended) for (const listener of [...this.ends]) { try { listener(lease); } catch { /* a listener never breaks the end */ } }
       // BEFUND §5: a tree kill reaches a CLI's children only while the CLI lives; one that ended by itself (the normal
       // end after stdin closes) left its background shells, grep and rg running without a parent (12 found 17.11.).
-      // Only a turn starts such shells: a process that only read (a quota reading, a model list) lists nothing.
+      // Only a turn starts such shells: a process that only read (a quota reading, a model list) lists nothing. On a phone it
+      // does: a Codex that only read had fetched its plugin list with git, and three gits stayed each time (23.12.2026).
       const reap = this.phone ? (root: { pid: number }) => this.phone!.end(root.pid, mark) : this.reapFn;
-      if (lease.turn && child.pid && reap) {
+      if ((lease.turn || this.phone) && child.pid && reap) {
         const root = { pid: child.pid, since: lease.startedAt, until: this.now(), spareBrowsers };
         void reap(root).then((count) => {
-          if (count) this.log?.warn('ended processes a CLI left behind', { owner: input.owner, count });
+          if (count) this.log?.[lease.turn ? 'warn' : 'info']?.('ended processes a CLI left behind', { owner: input.owner, count });
         }, () => undefined);
       }
     };

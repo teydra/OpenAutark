@@ -94,8 +94,15 @@ test('an end by signal 9 is Android\'s only when Autark did not do it', () => {
 
 test('commands that end something themselves explain their own end', () => {
   for (const command of ['kill -9 $$', 'pkill node', 'timeout -s KILL 5 x', 'exit 137', 'docker run x', 'cd /work && kill 12', 'npm test; exit 137', 'bash -c "kill -9 1"', '(sleep 1; killall node)', 'sudo -n docker run x', 'A=1 timeout 5 x',
-    '/usr/bin/timeout 5 x', 'npm test\nkill 12', 'if true; then kill 12; fi', 'node -e "process.kill(process.pid, \'SIGKILL\')"']) assert.equal(endsItself(command), true, command);
-  for (const command of ['npm test', 'git status', 'node build.mjs', 'git log --grep timeout', 'curl --connect-timeout 5 https://example.com', 'grep -n 137 a.txt', 'cat docker/readme.md', 'docker-lint a', 'npm run kill-port', './timeout.sh']) assert.equal(endsItself(command), false, command);
+    '/usr/bin/timeout 5 x', 'npm test\nkill 12', 'if true; then kill 12; fi', 'node -e "process.kill(process.pid, \'SIGKILL\')"',
+    'python3 -c "import os; os.kill(os.getpid(), 9)"', 'node -e "process.kill(process.pid, 9)"', 'python3 -c "import sys; sys.exit(137)"', 'node -e "process.exit( 137 )"', 'exit $((128+9))', 'trap -s sigkill x',
+    'if timeout 5 x; then y; fi', 'while ! timeout 5 x; do y; done', 'until docker ps; do sleep 1; done', '! timeout 5 x', 'busybox timeout 5 x', 'setsid kill 12', 'nice -n 5 timeout 5 x', 'command kill 12', 'doas kill 12',
+    'sudo -u root kill 12', 'env -u X A=1 timeout 5 x', 'pgrep x | xargs -r -n 1 kill -9', 'docker-compose up']) assert.equal(endsItself(command), true, command);
+  for (const command of ['npm test', 'git status', 'node build.mjs', 'git log --grep timeout', 'curl --connect-timeout 5 https://example.com', 'grep -n 137 a.txt', 'cat docker/readme.md', 'docker-lint a', 'npm run kill-port', './timeout.sh',
+    'git log --grep=timeout', 'npm run build:docker', 'cat a/kill/readme.md', '[ "$a" != timeout ]', 'exit 1', 'exit 1370', 'python3 -c "print(137)"', 'node skill.mjs --kill', 'xargs -n 1 echo']) assert.equal(endsItself(command), false, command);
+  const since = performance.now();
+  for (const long of ['\n ', 'time -a ', 'xargs -n 1 ', '"a=', ';/a', 'exit ']) assert.equal(endsItself(long.repeat(20_000)), false);
+  assert.ok(performance.now() - since < 2000, 'a long command costs its length, not its square (blank lines alone took 1 s and more)');
 });
 
 test('a lost program is found by its lease\'s owner, not an older end nor another\'s', async () => {
@@ -160,6 +167,18 @@ test('a lease\'s Stop ends what took a group of its own, and is never told as An
   assert.deepEqual(p.left(), [5, PROOT, RUNTIME]);
   started[0].child.emit('exit', null, 'SIGKILL');
   assert.equal(await p.programs.lost(turnOwners('run_a', 'acc_a'), since), false);
+});
+
+test('what a program leaves behind when it ends by itself goes too, also after one that carried no turn; adb\'s server stays', async () => {
+  const p = phone();
+  const { supervisor, started } = supervised(p);
+  supervisor.spawn({ command: 'codex', args: ['app-server'], owner: 'codex:acc_a' }); // it only reads the model list
+  p.add(200, 101, 200, started[0].env?.[PROGRAM_MARK]); p.add(201, 200, 200, started[0].env?.[PROGRAM_MARK]); // the git that fetches its plugins
+  supervisor.spawn({ command: 'adb', args: ['devices'], owner: 'adb', kind: 'light', leavesServer: true });
+  p.add(300, 1, 300, started[1].env?.[PROGRAM_MARK]);
+  for (const { child } of started) { p.gone(child.pid); child.exitCode = 0; child.emit('exit', 0, null); }
+  await new Promise((resolve) => { setImmediate(resolve); });
+  assert.deepEqual(p.left(), [5, PROOT, RUNTIME, 300]);
 });
 
 test('an idle Codex or ACP program goes after two minutes on a phone; a PC keeps its own time', (t) => {

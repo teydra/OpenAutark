@@ -328,7 +328,7 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     this.admit(step);
     // No terminal (-T): its lines come through unchanged. exec: the helper itself hears it when adb hangs up.
     const command = `CLASSPATH=${remote} exec app_process / com.teydra.autark.display.PhoneDisplay`;
-    return { sdk, lease: supervisor.spawn({ command: adb, args: ['-s', device, 'shell', '-T', command], owner: 'adb', kind: 'light', stdio: ['pipe', 'pipe', 'pipe'] }) };
+    return { sdk, lease: supervisor.spawn({ command: adb, args: ['-s', device, 'shell', '-T', command], owner: 'adb', kind: 'light', stdio: ['pipe', 'pipe', 'pipe'], leavesServer: true }) };
   }
 
   // ------------------------------------------------------------------ internals

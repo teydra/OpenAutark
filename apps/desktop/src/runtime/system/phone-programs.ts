@@ -216,8 +216,13 @@ export class PhonePrograms {
 /** The lease owners a turn's program can have: Claude Code's is the run's, Codex and an ACP agent keep one for the account. */
 export const turnOwners = (runId: string, accountId: string): string[] => [`claude:${runId}`, `codex:${accountId}`, `acp:${accountId}`];
 
-/** Where a program is named in a shell command: at its start, after what separates commands, or behind a word that runs another. */
-const STARTS = String.raw`(?:^|[;&|(){}\n\x60"']|\b(?:do|then|else|sudo|env|exec|nohup|time|xargs)\b(?:\s+-\S+)*)\s*(?:\w+=\S*\s+)*(?:/\S*/)?`;
-const ENDS = new RegExp(`${STARTS}(?:p?kill|killall|timeout|docker|podman)(?![\\w./-])|\\b(?:exit|return)\\s+137\\b|\\bSIGKILL\\b`);
+/**
+ * Where a program is named in a shell command: at its start, after what separates commands, or behind a word that runs another (with its
+ * options). Each try stays short, so that a long command costs its length: no line break after a separator (it is one itself), few options.
+ */
+const STARTS = String.raw`(?:^|[;&|(){}\n\x60"'!]|\b(?:do|then|else|elif|if|while|until|sudo|doas|env|exec|command|nohup|setsid|nice|time|xargs|busybox)\b(?:\s+-\S+(?:\s+[^\s-]\S*)?){0,6})[^\S\n]*(?:\w+=[^\s;&|(){}"'\x60]*[^\S\n]+){0,9}(?:/[^\s;&|(){}"'\x60]*/)?`;
+/** A script's own way: process.kill(…), os.killpg(…), exit(137), exit $((128+9)). */
+const IN_SCRIPT = String.raw`\.kill(?:pg)?\(|\b(?:exit|return)(?:\s+|\s*\(\s*)(?:137\b|\$\(\(\s*128\s*\+\s*9\b)|\bSIGKILL\b`;
+const ENDS = new RegExp(`${STARTS}(?:p?kill|killall|timeout|(?:docker|podman)(?:-compose)?)(?![\\w./-])|${IN_SCRIPT}`, 'i');
 /** A command that ends something itself, or passes a 137 on, explains its own end; one that only names such a word (`git log --grep timeout`) does not. */
 export const endsItself = (command: string): boolean => ENDS.test(command);

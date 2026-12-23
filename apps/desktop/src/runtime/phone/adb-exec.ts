@@ -27,7 +27,7 @@ export function adbServerRuns(port = Number(process.env.ANDROID_ADB_SERVER_PORT)
 export function spawnAdb(supervisor: Pick<Supervisor, 'spawn'> | undefined, command: string, args: string[], options: ExecOptions): Promise<ExecResult> {
   if (!supervisor) throw new WorkforceError('unavailable', 'Phone control is not set up in this runtime.');
   return new Promise<ExecResult>((resolve, reject) => {
-    const lease = supervisor.spawn({ command, args, owner: 'adb', kind: 'light', stdio: [options.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], idleMs: options.timeoutMs });
+    const lease = supervisor.spawn({ command, args, owner: 'adb', kind: 'light', stdio: [options.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], idleMs: options.timeoutMs, leavesServer: true });
     lease.child.stdin?.on('error', () => undefined); // adb went before it read everything: its exit code says why
     if (options.stdin !== undefined) lease.child.stdin?.end(options.stdin);
     const chunks: Buffer[] = [];
