@@ -32,9 +32,9 @@ export function letGo(sync: DeviceSync, task: string, ctx: Ctx): void {
 }
 
 /**
- * A member's row came: when the to-do it names is not here (private on their PC), it hangs on it once that comes; else their
- * word on it counts. A row that names none is no word on a to-do of someone else's (`others`): it was let go here, so their PC
- * does not have it either.
+ * A row came, from a member's PC or the company's other one: when the to-do it names is not here (private on a member's PC),
+ * it hangs on it once that comes; else the word of who changed it counts. A member's row that names none is no word on a
+ * to-do of someone else's (`others`): it was let go here, so their PC does not have it either.
  */
 export function waits(s: RuntimeServices, wire: Wire, others: (task: string) => boolean): void {
   const link = LINK[wire.k];
@@ -47,6 +47,17 @@ export function waits(s: RuntimeServices, wire: Wire, others: (task: string) => 
     const noted = kv.get<string>(HUNG, key);
     if (noted !== undefined && (on || !others(noted))) kv.delete(HUNG, key);
   }
+}
+
+/**
+ * To another PC of the company: a row that waits here for a to-do goes out with it. So that PC waits as well, and a row
+ * without one says that it was taken out, not that the to-do is private.
+ */
+export function stillWaits(s: RuntimeServices, wire: Wire): Wire {
+  const link = LINK[wire.k];
+  if (!link || !wire.s || wire.s[link] || (wire.k === 'tasks' && wire.s.kind === 'quest')) return wire; // a quest hangs on none (hangAgain)
+  const on = new KvRepo(s.db).get<string>(HUNG, `${wire.k}/${wire.id}`);
+  return on === undefined ? wire : { ...wire, s: { ...wire.s, [link]: on } };
 }
 
 /** The to-do is here (again): what hung on it does so again, unless it hangs elsewhere by now. */

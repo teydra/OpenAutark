@@ -397,6 +397,93 @@ test('a step someone else moves under another to-do while she has its quest priv
   assert.deepEqual([a, tom].map((pc) => pc.h.tasks.get(step.id)?.parentId ?? null), [null, null]);
 });
 
+/** Two PCs of the company, Lena's and Tom's, and her quest with a step of hers and one of his. */
+async function twoOffices() {
+  const { net, a, lena } = await start();
+  const b = await office(net, a, lena);
+  person(a, TOM, 'Tom');
+  const tom = makePc(net, 'dev_tom');
+  joinToday(a, tom, TOM); // linked with the first PC only: the second hears of his changes there
+  await back(net);
+  const quest = todo(lena, 'The fair');
+  const hers = under(lena, 'Book the stand', quest.id);
+  await settled();
+  const his = under(a, 'Build the stand', quest.id, { assigneeId: TOM });
+  await back(net);
+  const share = async (on: boolean): Promise<void> => { later(lena, () => lena.h.tasks.update(quest.id, { private: !on }, 'human')); await back(net); await back(net); };
+  const waiting = (pc: Pc): string[] => pc.h.db.all<{ key: string }>("SELECT key FROM kv WHERE ns = 'sync.hung' ORDER BY key").map((row) => row.key);
+  return { net, a, b, lena, tom, quest, hers, his, share, waiting };
+}
+const WHOLE = ['Book the stand < The fair', 'Build the stand < The fair', 'The fair'];
+
+test('what she takes out of her private quest stays out of it on both PCs of the company, also on the one that hears it from the other', async () => {
+  const { net, a, b, lena, hers, his, share, waiting } = await twoOffices();
+  assert.deepEqual([a, b].map(tree), [WHOLE, WHOLE]);
+  await share(false);
+  assert.deepEqual([a, b].map(waiting), Array(2).fill([`tasks/${hers.id}`, `tasks/${his.id}`].sort()));
+  net.part(b, lena);
+  later(lena, () => lena.h.tasks.update(hers.id, { parentId: null }, 'human'));
+  await back(net);
+  assert.deepEqual([a, b].map(waiting), Array(2).fill([`tasks/${his.id}`]));
+  net.together(b, lena);
+  await share(true);
+  assert.deepEqual([a, b, lena].map(tree), Array(3).fill(['Book the stand', 'Build the stand < The fair', 'The fair']));
+});
+
+test('a step someone else moves away and out again stays out of her quest on both PCs of the company, also on the one his PC is not linked with', async () => {
+  const { net, a, b, tom, his, share } = await twoOffices();
+  const hall = todo(tom, 'The hall');
+  await settled();
+  await share(false);
+  for (const parentId of [hall.id, null]) {
+    later(tom, () => tom.h.tasks.update(his.id, { parentId }, 'human'));
+    await back(net);
+  }
+  await share(true);
+  assert.deepEqual([a, b, tom].map((pc) => pc.h.tasks.get(his.id)?.parentId ?? null), [null, null, null]);
+});
+
+test('a step only renamed while its quest is private is under it again on both PCs of the company', async () => {
+  const { net, a, b, lena, tom, hers, his, share } = await twoOffices();
+  await share(false);
+  net.part(b, lena);
+  later(tom, () => tom.h.tasks.update(his.id, { title: 'Build a big stand' }, 'human'));
+  later(lena, () => lena.h.tasks.update(hers.id, { title: 'Book a big stand' }, 'human'));
+  await back(net);
+  assert.deepEqual([a, b].map(tree), Array(2).fill(['Book a big stand', 'Build a big stand']));
+  net.together(b, lena);
+  await share(true);
+  assert.deepEqual([a, b, lena].map(tree), Array(3).fill(['Book a big stand < The fair', 'Build a big stand < The fair', 'The fair']));
+});
+
+test('a step she renamed is under her quest again also when the PC of the company that heard it from her is away as she shares it', async () => {
+  const { net, a, b, lena, hers, share } = await twoOffices();
+  await share(false);
+  net.part(b, lena);
+  later(lena, () => lena.h.tasks.update(hers.id, { title: 'Book a big stand' }, 'human'));
+  await back(net);
+  net.together(b, lena);
+  net.part(a, b);
+  net.part(a, lena);
+  await share(true);
+  assert.ok(tree(b).includes('Book a big stand < The fair'), tree(b).join(', '));
+});
+
+test('what she takes out stays out also when the company renames it before its other PC hears of that', async () => {
+  const { net, a, b, lena, hers, share } = await twoOffices();
+  await share(false);
+  net.part(b, lena);
+  net.part(a, b);
+  later(lena, () => lena.h.tasks.update(hers.id, { parentId: null }, 'human'));
+  await back(net);
+  later(a, () => a.h.tasks.update(hers.id, { title: 'Book a small stand' }, 'human'));
+  net.together(a, b);
+  await back(net);
+  net.together(b, lena);
+  await share(true);
+  assert.deepEqual([a, b, lena].map(tree), Array(3).fill(['Book a small stand', 'Build the stand < The fair', 'The fair']));
+});
+
 test('what she takes out of a private quest from before ids named a PC stays out of it when she shares it', async () => {
   const { net, a, lena } = await start();
   const quest = todo(lena, 'The fair', { private: true });

@@ -29,7 +29,7 @@ import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { areaIn, areaKey, areaOut, theirOwn } from './kinds/area.ts';
 import { ASSIGNED, isRights, missesDevice } from './kinds/assigned.ts';
 import { CALLS_CLEARED } from './kinds/calls-cleared.ts';
-import { stillOn } from './hangs.ts';
+import { stillOn, stillWaits } from './hangs.ts';
 import { aboutOwnRoom, fromBefore, otherRoom, withRoom } from './own-room.ts';
 import { TABLE } from './tables.ts';
 import { planShared } from './plan-peers.ts';
@@ -54,6 +54,8 @@ const ceo = (user: UserEntry) => user.role === 'ceo';
 const same = (a: Side, b: Side) => a.user.n === b.user.n;
 /** A phone or a browser. */
 export const windowed = (device: DeviceEntry): boolean => device.kind !== 'pc';
+/** Two PCs of the company, of one CEO or of two. */
+export const companyPcs = (a: Side, b: Side): boolean => ceo(a.user) && ceo(b.user) && !windowed(a.device) && !windowed(b.device);
 /** A unit as employee.ts reads it (a row as it travels). */
 interface RowUnit { t: string; id: string; row?: State; gone?: true }
 const unit = (wire: Pick<Wire, 'k' | 'id' | 's'>): RowUnit => (wire.s ? { t: wire.k, id: wire.id, row: wire.s } : { t: wire.k, id: wire.id, gone: true });
@@ -67,7 +69,7 @@ const unit = (wire: Pick<Wire, 'k' | 'id' | 's'>): RowUnit => (wire.s ? { t: wir
 function beside(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id'>, a: Side, b: Peer): boolean | undefined {
   if (wire.k === 'reads') return same(a, b); // the owner's read marks: their own devices only (B-078)
   if (HOMES.has(wire.k)) return !windowed(a.device) && !windowed(b.device) && homePeers(s, wire.id.split(/[:@]/)[0]).includes(b.id); // an agent's homes, both ways (files/roots.ts)
-  if (CEO_PCS.has(wire.k)) return ceo(a.user) && ceo(b.user) && !windowed(a.device) && !windowed(b.device);
+  if (CEO_PCS.has(wire.k)) return companyPcs(a, b);
   if (OWN_PCS.has(wire.k)) return same(a, b) && !windowed(a.device) && !windowed(b.device);
   if (wire.k === 'terms') return [a, b].every((side) => !windowed(side.device) && (ceo(side.user) || side.user.ref === wire.id));
   if (wire.k === 'readings' || wire.k === 'logins') return !windowed(a.device) && !windowed(b.device) && planShared(s.db, s.accounts.get(wire.id), a, b);
@@ -159,10 +161,14 @@ function companyPeer(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, to:
   return device && s.numbers?.user(device.user)?.role === 'ceo' ? origin : to.id;
 }
 
-/** The unit as it goes to `to`: in the person's terms for a member's device, with its origin for a person's own device. */
+/**
+ * The unit as it goes to `to`: in the person's terms for a member's device, with its origin for a person's own device, and
+ * to another PC of the company with the private to-do it waits for (hangs.ts).
+ */
 export function shapeOut(s: RuntimeServices, line: Wire, self: Self, to: Peer): Wire {
   const wire = same(self, to) && !ceo(self.user) ? withRoom(s.db, line) : line;
   if (!wire.s || !TABLE.has(wire.k)) return wire;
+  if (companyPcs(self, to)) return stillWaits(s, wire);
   if (!ceo(to.user) && !same(self, to)) {
     const shaped = asPerson(unit(wire), to.user.ref, true, to.id, (id) => s.org.instructions(id));
     return { ...wire, s: shaped.row ?? wire.s };
