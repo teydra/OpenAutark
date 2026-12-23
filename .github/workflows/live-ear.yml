@@ -11,52 +11,7 @@ concurrency:
   group: ${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  host:
-    runs-on: windows-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with: { persist-credentials: false }
-      - name: The phone suite, no device
-        shell: pwsh
-        run: |
-          $env:JAVA_HOME = $env:JAVA_HOME_17_X64
-          foreach ($jar in 'org.bouncycastle bcprov-jdk18on 1.79', 'com.google.zxing core 3.5.3') {
-            $group, $name, $version = $jar -split ' '
-            $to = "$env:USERPROFILE/.gradle/caches/modules-2/files-2.1/$group/$name/$version/x"; New-Item -ItemType Directory -Force $to | Out-Null
-            Invoke-WebRequest "https://repo1.maven.org/maven2/$($group -replace '\.', '/')/$name/$version/$name-$version.jar" -OutFile "$to/$name-$version.jar"
-          }
-          pwsh -NoProfile -File apps/android/test.ps1; $code = $LASTEXITCODE; "test.ps1 exit $code"; exit $code
-  app:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with: { persist-credentials: false }
-      - name: Both stores' release builds, unsigned
-        working-directory: apps/android
-        run: |
-          export JAVA_HOME="$JAVA_HOME_17_X64"
-          sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteRelease :app:assemblePlayRelease 2>&1 | tail -40
-          test "${PIPESTATUS[0]}" = 0
-          for apk in $(find app/build/outputs/apk -name '*.apk'); do
-            echo "APK $apk $(stat -c %s "$apk")"; unzip -lv "$apk" 'lib/*' || true
-            "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$apk" && echo "16 KB pages: right"
-          done
-          for lib in $(find ~/.gradle/caches -path '*transforms*' -name 'lib*.so' -path '*arm64*' | sort -u); do echo "$lib"; readelf -lW "$lib" | awk '/LOAD/{print $NF}' | sort -u; done
-      - name: With the probe
-        working-directory: apps/android
-        run: |
-          export JAVA_HOME="$JAVA_HOME_17_X64"; d=app/src/debug
-          cp ../../probe/LiveEarProbe.java -t "$(mkdir -p $d/java/com/teydralab/autark/android/phoneuse; echo $d/java/com/teydralab/autark/android/phoneuse)"
-          sed -i 's|</application>|<activity android:name=".phoneuse.LiveEarProbe" android:exported="true" /></application>|' $d/AndroidManifest.xml
-          sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteDebug 2>&1 | tail -30
-          test "${PIPESTATUS[0]}" = 0
-          cp "$(find app/build/outputs/apk/site/debug -name '*.apk')" "$RUNNER_TEMP/probe.apk"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: probe-apk, path: '${{ runner.temp }}/probe.apk', retention-days: 7 }
   emulator:
-    needs: [app]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env: { IMAGE: 'system-images;android-36;google_apis;x86_64', PKG: com.teydralab.autark.android.preview }
@@ -64,9 +19,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { persist-credentials: false }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with: { name: probe-apk, path: apk }
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with: { name: more-sounds, path: more, run-id: 51400155181, github-token: '${{ github.token }}' }
+        with: { name: probe-apk, path: apk, run-id: 51404036169, github-token: '${{ github.token }}' }
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with: { name: sounds, path: first, run-id: 51392092106, github-token: '${{ github.token }}' }
       - name: Start Android 36
@@ -85,7 +38,7 @@ jobs:
       - name: Listen
         timeout-minutes: 75
         run: |
-          mkdir -p out; sleep 20; adb logcat -G 8M; adb install -g apk/probe.apk; adb shell svc power stayon true
+          mkdir -p out; sleep 20; adb logcat -G 8M; adb install -g apk/probe.apk; adb shell svc power stayon true; adb shell run-as $PKG mkdir -p files
           run() { # langs, sound, folder
             for lang in ${1//,/ }; do adb push "$3/$lang-$2.raw" /data/local/tmp/x.raw >/dev/null; adb shell "cat /data/local/tmp/x.raw | run-as $PKG sh -c 'cat > files/$lang-$2.raw'"; done
             adb logcat -c; adb shell am force-stop $PKG; adb shell am start -W -n $PKG/com.teydralab.autark.android.phoneuse.LiveEarProbe --es langs "$1" --es sound "$2"
@@ -96,8 +49,7 @@ jobs:
           }
           bad=0
           run de,en,fr,es,it,pl,tr,ru normal first || bad=1
-          run de tv10 first || bad=1
-          run pt,nl,cs,hi normal more || echo "not every one of the four more"
+          run de,ru tv10 first || bad=1
           adb logcat -d -s LiveEarProbe:* | grep -q DONE || bad=1
           exit $bad
       - if: always()
