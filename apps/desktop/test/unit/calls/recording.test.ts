@@ -436,6 +436,63 @@ test('a recording that is in its chat is not posted a second time, not even when
   assert.deepEqual(h.left(), []);
 }));
 
+/** Recording `id` as a crash right after the sending leaves it: its message is in the chat, and the log does not know that. */
+async function crashedAfterSending(h: Setup, id: string) {
+  const summary = h.state.summary, asked = h.asked.length;
+  let go = (): void => undefined;
+  h.state.summary = () => new Promise<string>((resolve) => { go = () => resolve('too late'); });
+  await h.recordings.stop(id, 'pc');
+  while (h.asked.length === asked) await new Promise((resolve) => { setImmediate(resolve); });
+  h.recordings.close();
+  go();
+  await h.recordings.settled();
+  h.state.summary = summary;
+  const log = path.join(h.folder, id, 'log.jsonl'), lines = readFileSync(log, 'utf8').split('\n');
+  assert.ok(lines.some((line) => line.startsWith('{"posted"')));
+  writeFileSync(log, lines.filter((line) => !/^{"(posted|kept)"/.test(line)).join('\n'));
+  h.recordings = h.make();
+}
+
+test('a message sent right before a crash is known at the next start, and one that was deleted since does not come back', () => within(async (h) => {
+  const { id } = await recorded(h);
+  await crashedAfterSending(h, id);
+  h.chats.removeMessage(h.posted()[0]!.id, HUMAN_ID); // while the app is away, on another device
+  const asked = h.asked.length;
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  assert.equal(h.posted().length, 0);
+  assert.equal(h.asked.length, asked, 'no summary for a message that is gone');
+  assert.deepEqual(h.left(), []);
+
+  const { id: later } = await recorded(h); // still there: nothing is made for it again, so nothing can fail and wait
+  await crashedAfterSending(h, later);
+  const putPath = h.s.files.putPath.bind(h.s.files), before = h.timers.waited.length;
+  h.s.files.putPath = (async () => { h.s.files.putPath = putPath; throw new Error('EBUSY'); }) as typeof putPath;
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  assert.deepEqual(h.timers.waited.slice(before), []);
+  assert.equal(h.posted().length, 1);
+  assert.match(h.posted()[0]!.body, /Anna sends the offer by Friday\.$/);
+  assert.deepEqual(h.left(), []);
+}));
+
+test('the app that stops while the message is made posts nothing and asks no model any more; the next start does both once', () => within(async (h) => {
+  const { id } = await recorded(h);
+  const putPath = h.s.files.putPath.bind(h.s.files);
+  h.s.files.putPath = (async (...given: Parameters<typeof putPath>) => { h.s.files.putPath = putPath; h.recordings.close(); return putPath(...given); }) as typeof putPath;
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  assert.equal(h.posted().length, 0);
+  assert.equal(h.asked.length, 0);
+  assert.deepEqual(h.left(), [id]);
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  assert.equal(h.posted().length, 1);
+  assert.equal(h.asked.length, 1);
+  assert.deepEqual(h.left(), []);
+}));
+
 /** The message of recording `id` cannot be sent once, and the second try waits until h.timers.fire(): `waits` resolves when it does, `held` says whether it still does. */
 function failsAndWaits(h: Setup, id: string) {
   const send = h.chats.send.bind(h.chats), set = h.timers.set.bind(h.timers);
@@ -488,6 +545,11 @@ test('a recording whose log cannot be read at the start stays on the disk, and a
   assert.deepEqual(h.left(), [id]);
   h.recordings.close();
   rmSync(log, { recursive: true });
+  writeFileSync(log, Buffer.concat([Buffer.from('x'), lines])); // damaged: nobody knows any more which call it was, but its sound is there
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 0);
+  assert.ok(existsSync(path.join(h.folder, id, 'sound.webm')));
+  h.recordings.close();
   writeFileSync(log, lines);
   h.recordings = h.make();
   assert.equal(await h.recordings.finishLeftOver(), 1);

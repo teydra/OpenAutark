@@ -20,7 +20,7 @@ import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, newId } from '../../shared/ids.ts';
 import { isOutsideLeg, type CallDevice } from '../../shared/model/call.ts';
-import type { Attachment, Message } from '../../shared/model/chat.ts';
+import type { Attachment } from '../../shared/model/chat.ts';
 import { pcm16Wav } from '../../shared/voice/wav.ts';
 import { messageIdFor } from '../chat/message-repo.ts';
 import { queueReclaim } from '../chat/reclaim.ts';
@@ -154,7 +154,7 @@ export class Recordings {
       if (this.all.has(name)) continue;
       let rec: Recording | undefined;
       try { rec = await load(path.join(this.root, name)); } catch (error) {
-        this.s.log.warn('call recording left in its folder: it cannot be read now; the next start tries again', { recording: name, error: String(error) });
+        this.s.log.warn('call recording left in its folder: it cannot be read; the next start tries again', { recording: name, error: String(error) });
         continue;
       }
       if (!rec) { await rm(path.join(this.root, name), { recursive: true, force: true }); continue; } // stopped before its first sound
@@ -280,6 +280,8 @@ export class Recordings {
     try { if (this.options.log.record(conversationId, callId)?.recording?.id === id) this.options.log.tellRecording(conversationId, callId, device, { id }); } catch (error) {
       this.s.log.warn('call recording sign not taken back', { callId, error: String(error) });
     }
+    const sent = rec.posted ? undefined : this.sent(rec);
+    if (sent) await this.jot(rec, { posted: sent });
     await rec.writes;
     for (const turn of rec.turns.values()) if (!turn.done) { await this.jot(rec, { done: turn.turn }); this.hearSoon(rec, turn.turn); }
     await rec.hearing;
@@ -288,8 +290,8 @@ export class Recordings {
     const said = saidIn(this.s, rec);
     if (this.s.chats.get(conversationId) && (rec.bytes || rec.turns.size || BROKE_OFF[rec.end!.why])) {
       if (!rec.posted) await this.post(rec, said);
-      if (!rec.kept) await this.keep(rec);
-      await summarise({ s: this.s, open: this.options.open, stopped: () => this.stopped }, rec, said);
+      if (!this.stopped && !rec.kept) await this.keep(rec);
+      if (!this.stopped) await summarise({ s: this.s, open: this.options.open, stopped: () => this.stopped }, rec, said);
       if (this.stopped) return;
     }
     await rm(rec.dir, { recursive: true, force: true, maxRetries: 3 });
@@ -342,6 +344,13 @@ export class Recordings {
     if (text && !this.stopped && this.all.get(rec.start.id) === rec) await this.jot(rec, { heard: turn.turn, text });
   }
 
+  /** Its message, when that was sent and the log does not say so (a crash or an error right after it). Also one that a person deleted since: it does not come back. */
+  private sent(rec: Recording): string | undefined {
+    const { conversationId, id } = rec.start, message = messageIdFor(conversationId, id, 0);
+    const deleted = () => this.s.db.get(`SELECT id FROM messages WHERE conversation_id = ? AND kind = 'status' AND json_extract(meta, '$.status.details.tombstone') = ? LIMIT 1`, [conversationId, message]);
+    return this.s.chats.message(message) || deleted() ? message : undefined;
+  }
+
   private async post(rec: Recording, said: Said[]): Promise<void> {
     const { conversationId, startedAt, title, id } = rec.start;
     const long = Math.max(0, rec.end!.at - startedAt);
@@ -370,14 +379,15 @@ export class Recordings {
       ...(!lost && !words ? ['No words were heard in it.'] : []),
       ...(words ? [PENDING] : []),
     ].join('\n\n');
-    let message: Message | undefined;
-    try { message = this.s.chats.send({ conversationId, body, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], attachments, clientId: id, meta: { recording: { id } } }); } catch (error) {
-      message = this.s.chats.message(messageIdFor(conversationId, id, 0)); // it can fail when the message is already in the chat: then it is posted
-      if (!message) throw error;
+    if (this.stopped) return; // posted at the next start
+    let posted: string | undefined;
+    try { posted = this.s.chats.send({ conversationId, body, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], attachments, clientId: id, meta: { recording: { id } } }).id; } catch (error) {
+      posted = this.sent(rec); // it can fail when the message is already in the chat: then it is posted
+      if (!posted) throw error;
       this.s.log.warn('call recording posted, with an error after it', { recording: id, error: String(error) });
     }
-    await this.jot(rec, { posted: message.id });
-    this.s.log.info('call recording posted', { recording: id, message: message.id, spoke: names.length, lost });
+    await this.jot(rec, { posted });
+    this.s.log.info('call recording posted', { recording: id, message: posted, spoke: names.length, lost });
   }
 
   /**

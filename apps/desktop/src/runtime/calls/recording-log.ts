@@ -1,6 +1,6 @@
 // The log of a call's recording (C38, recording.ts): log.jsonl in the recording's folder, one line for each thing that became
 // known. Together the lines are the recording, so after a crash or a stop it is read back from them. A log or a sound that
-// is there and cannot be read just now is an error and never a missing one: a missing one's folder goes.
+// is there and cannot be read is an error and never a missing one: a missing one's folder goes.
 // Owns: the lines, what each adds, and reading them back. Never: when a line is written, or what follows from it.
 
 import { appendFile, readFile, stat } from 'node:fs/promises';
@@ -58,15 +58,16 @@ export async function append(rec: Recording, line: Line): Promise<void> {
   await appendFile(path.join(rec.dir, LOG), `${JSON.stringify(line)}\n`, { flush: true }); // also after a power loss: the sound means nothing without it
 }
 
-/** The recording in `dir`; undefined when none was begun there. Throws when it is there and cannot be read just now. */
+/** The recording in `dir`; undefined when none was begun there. Throws when it is there and cannot be read: just now, or because its log is damaged. */
 export async function load(dir: string): Promise<Recording | undefined> {
   const text = await readFile(path.join(dir, LOG), 'utf8').catch(absent) ?? '';
   const rec = blank({ startedAt: 0 } as Start, dir);
   for (const line of text.split('\n')) { if (line) try { take(rec, JSON.parse(line) as Line); } catch { /* the line a crash cut off */ } }
+  const sound = await stat(path.join(dir, SOUND)).catch(absent);
+  if (!rec.start.id && sound?.size) throw new Error('its log is damaged: the first line does not say which call it was');
   if (!rec.start.id) return undefined;
   if (!text.endsWith('\n')) await appendFile(path.join(dir, LOG), '\n').catch(() => undefined);
   rec.lastAt = rec.start.startedAt;
-  const sound = await stat(path.join(dir, SOUND)).catch(absent);
   if (sound) { rec.bytes = sound.size; rec.lastAt = Math.max(rec.lastAt, Math.round(sound.mtimeMs)); }
   return rec;
 }
