@@ -1,24 +1,10 @@
-# The night: data, cleaning, three widths and the word real people recorded, then the limits. The final test is not in here.
-side others kokoro en
-side others kokoro xx
-side old
-side real
-side others kokoro en marvin
-side others chatterbox de 90 9000
-side others chatterbox en 90 9000
-side others chatterbox xx 8 12000
-1 turn en 0 400 1500 9500
-1 foreign 300
-1 voices en 40 marvin
-1 turn en 1 200 800 6000 marvin
-1 pocket 0 40
-1 joined 20
-1 others supertonic xx
-1 others supertonic en marvin
-2 clean voices-de-60 voices-en-75 turn-de-1-400-1500-9500 try:turn-en-0-400-1500-9500 try:foreign-300 try:pocket-0-40 try:joined-20 as:clean1
-3 train 32000 128 1,2,4,8,4,2 3 talk-train-3-10 talk-choose-2-10 voices-de-60 voices-en-75 turn-de-1-400-1500-9500 try:turn-en-0-400-1500-9500 try:foreign-300 try:pocket-0-40 try:joined-20 others-supertonic-de others-supertonic-en try:others-supertonic-xx try:clean1 as:mid1
-3 train 20000 192 1,2,4,8,4,2 2 talk-train-3-10 talk-choose-2-10 voices-de-60 voices-en-75 turn-de-1-400-1500-9500 try:turn-en-0-400-1500-9500 try:foreign-300 try:pocket-0-40 try:joined-20 others-supertonic-de others-supertonic-en try:others-supertonic-xx try:clean1 as:wide1
-3 train 16000 128 1,2,4,8,4,2 3 talk-train-3-10 talk-choose-2-10 voices-en-40-marvin try:turn-en-1-200-800-6000-marvin others-supertonic-en-marvin as:marvin1
-3 train 32000 64 1,2,4,8,4,2 3 talk-train-3-10 talk-choose-2-10 voices-de-60 voices-en-75 turn-de-1-400-1500-9500 try:turn-en-0-400-1500-9500 try:foreign-300 try:pocket-0-40 try:joined-20 others-supertonic-de others-supertonic-en try:others-supertonic-xx try:clean1 as:small1
-4 measure choose both 100 8 mid=try:mid1,wide=try:wide1,small=try:small1 - others-supertonic-de others-supertonic-en try:others-supertonic-xx as:choice1
-4 measure choose en 40 8 marvin=marvin1 - others-supertonic-en-marvin as:choice-marvin1
+# Proof of the cut, on the choice material only: one small measurement in one job (whole-proof1) and the same in pieces, then row against row (same-proof1).
+1 ground choose as:ground-choose-proof1
+2 measure choose both 60 2 wide=wide1 - others-supertonic-de others-supertonic-en try:others-supertonic-xx ground:ground-choose-proof1 as:whole-proof1
+2 limits choose both 60 2 wide=wide1 others-supertonic-de others-supertonic-en try:others-supertonic-xx ground:ground-choose-proof1 as:limits-proof1-1
+3 listen choose both 60 2 wide=wide1 limits-proof1-1 1/3 others-supertonic-de others-supertonic-en try:others-supertonic-xx ground:ground-choose-proof1 as:heard-proof1-1
+3 listen choose both 60 2 wide=wide1 limits-proof1-1 2/3 others-supertonic-de others-supertonic-en try:others-supertonic-xx ground:ground-choose-proof1 as:heard-proof1-2
+3 listen choose both 60 2 wide=wide1 limits-proof1-1 3/3 others-supertonic-de others-supertonic-en try:others-supertonic-xx ground:ground-choose-proof1 as:heard-proof1-3
+3 cpu wide=wide1 ground-choose-proof1 as:cpu-proof1
+4 count others-supertonic-de,others-supertonic-en,try:others-supertonic-xx,de-sentence.thorsten,choose-music,choose-fleurs-de-dev,choose-fleurs-en-dev,choose-yodas-de-00000100,choose-yodas-en-00000100 heard-proof1-1+heard-proof1-2+heard-proof1-3+cpu-proof1 as:table-proof1
+4 same whole-proof1 heard-proof1-1+heard-proof1-2+heard-proof1-3+cpu-proof1 as:same-proof1
