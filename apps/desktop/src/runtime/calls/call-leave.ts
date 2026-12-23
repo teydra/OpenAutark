@@ -4,13 +4,14 @@
 // Owns: those leaves. Never: whether a leave ends the call (leave-rule.ts), the end itself or which calls are open (call-log.ts).
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { callHolder, isNobodysKey, isNobodysLeg, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
+import { callHolder, isNobodysKey, isNobodysLeg, type CallDevice, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { heldBy, quietLegs } from './call-attach.ts';
 import { release, type Guest, type OpenCall } from './call-members.ts';
 import { otherPerson } from './call-peer.ts';
 import { joinOf, quiet, thisPc, withoutDevices } from './call-row.ts';
 import { keepOpenRow } from './open-rows.ts';
+import { legStay, sameStay, unstayed } from './stay.ts';
 
 /** What a leave reaches in the call log. */
 export interface LeaveWays {
@@ -20,7 +21,7 @@ export interface LeaveWays {
   /** A device's leave as the call's quiet note; `says`: what the note reads instead. */
   left(conversationId: string, callId: string, device: CallJoin, hungUp?: boolean, says?: string): void;
   /** The device went out of the call by a hang-up: a late line of it is a line only. */
-  out(callId: string, deviceKey: string): void;
+  out(callId: string, device: CallDevice): void;
   /** A device of this PC as a call names it (callHolder form). */
   who(deviceKey: string): string;
 }
@@ -31,8 +32,8 @@ export function leaveBeside(ways: LeaveWays, call: OpenCall, deviceKey: string, 
   if (!out) throw new WorkforceError('forbidden', 'This call belongs to another device.');
   out.off();
   call.joined = call.joined.filter((member) => member !== out);
-  if (!dropped) ways.out(call.id, deviceKey);
-  ways.left(call.conversationId, call.id, joinOf(ways.s, out.device), false, out.device.says);
+  if (!dropped) ways.out(call.id, out.device);
+  ways.left(call.conversationId, call.id, joinOf(ways.s, dropped ? unstayed(out.device) : out.device), false, out.device.says);
 }
 
 /** Devices of this PC leave a call another PC holds (no device: all of them), each with its note for the holder PC. */
@@ -42,17 +43,17 @@ export function leaveGuest(ways: LeaveWays, guests: Map<string, Guest>, guest: G
   guest.members = guest.members.filter((member) => !out.includes(member));
   if (!guest.members.length) { guests.delete(guest.id); keepOpenRow(ways.s, guest.rowId, false); }
   for (const member of out) {
-    if (!dropped) ways.out(guest.id, member.device.key);
-    ways.left(guest.conversationId, guest.id, joinOf(ways.s, member.device), !dropped, member.device.says);
+    if (!dropped) ways.out(guest.id, member.device);
+    ways.left(guest.conversationId, guest.id, joinOf(ways.s, dropped ? unstayed(member.device) : member.device), !dropped, member.device.says);
   }
 }
 
-/** The device with the person's sound hung up – their quiet legs leave with it (a drop hands on instead). */
+/** The device with the person's sound hung up – their quiet legs leave with it (a drop hands on instead), but not that same device once it is in again by another stay. */
 export function hushOut(ways: LeaveWays, call: OpenCall): void {
   const legs = quietLegs(call.holder.device, call.joined);
   call.joined = call.joined.filter((member) => !legs.includes(member));
-  for (const leg of legs) { leg.off(); ways.out(call.id, leg.device.key); ways.left(call.conversationId, call.id, joinOf(ways.s, leg.device)); }
-  ways.write(call.rowId, (record) => withoutDevices(record, quietLegs(call.holder.device, (record.joined ?? []).map((leg) => ({ device: leg }))).map((leg) => callHolder(leg.device)))); // theirs on other PCs of theirs
+  for (const leg of legs) { leg.off(); ways.out(call.id, leg.device); ways.left(call.conversationId, call.id, joinOf(ways.s, leg.device)); }
+  ways.write(call.rowId, (record) => withoutDevices(record, quietLegs(call.holder.device, (record.joined ?? []).filter((leg) => leg.participant !== `device:${call.holder.device.key}` || sameStay(call.holder.device.stay, legStay(record, leg))).map((leg) => ({ device: leg }))).map((leg) => callHolder(leg.device)))); // theirs on other PCs of theirs
 }
 
 /** The holder leaves while other devices are in: one of this PC holds the call next, else one on a reachable PC; false: none. */

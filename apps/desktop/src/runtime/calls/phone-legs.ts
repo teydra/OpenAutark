@@ -8,6 +8,7 @@ import { samePhone } from '../../shared/model/same-phone.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { otherPerson } from './call-peer.ts';
 import { thisPc } from './call-row.ts';
+import { legStay, sameStay } from './stay.ts';
 
 type Leg = Pick<CallJoin, 'participant' | 'pc' | 'personId'>;
 
@@ -22,10 +23,10 @@ export function phoneLegs(s: Pick<RuntimeServices, 'db'>, record: CallRecord, de
 export const phoneKey = (s: Pick<RuntimeServices, 'db'>, device: Leg): string | undefined =>
   samePhone(device, device) && !(device.pc !== undefined && otherPerson(s, device.pc)) ? device.participant.slice('device:'.length) : undefined;
 
-/** The phone `deviceKey` of this PC as this PC tells its hang-up, when the running call names it on another PC (a PC speaks only for its own legs: call-peer.ts servePeer); else undefined. */
-export function phoneElsewhere(s: Pick<RuntimeServices, 'db' | 'clock'>, record: CallRecord | undefined, deviceKey: string): CallJoin | undefined {
+/** The phone `deviceKey` of this PC as this PC tells its hang-up, when the running call names it on another PC (a PC speaks only for its own legs: call-peer.ts servePeer); else undefined. A leg of another stay is not meant. */
+export function phoneElsewhere(s: Pick<RuntimeServices, 'db' | 'clock'>, record: CallRecord | undefined, deviceKey: string, stay?: string): CallJoin | undefined {
   const pc = thisPc(s);
   if (!record || !pc || callState(record, s.clock.now()) !== 'running') return undefined;
-  const away = phoneLegs(s, record, { participant: `device:${deviceKey}`, pc }).find((leg) => leg.pc !== pc);
-  return away && { ...away, pc };
+  const away = phoneLegs(s, record, { participant: `device:${deviceKey}`, pc }).find((leg) => leg.pc !== pc && sameStay(stay, legStay(record, leg)));
+  return away && { ...away, pc, ...(stay ? { stay } : {}) };
 }

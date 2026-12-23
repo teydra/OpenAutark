@@ -35,6 +35,7 @@ import { callPeers, sendSignal } from '../../calls/call-peer.ts';
 import { ownerPersonId } from '../../calls/call-row.ts';
 import { spokenCommand } from '../../calls/spoken-command.ts';
 import { spokenModel } from '../../calls/spoken-model.ts';
+import { STAY_MAX, stayIn } from '../../calls/stay.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague } from '../../calls/live/ring-person.ts';
 import { configureCall, ringRoles, startPlace } from '../../calls/live/start-scope.ts';
@@ -139,11 +140,12 @@ export function register(table: HandlerTable): void {
       there: { type: ['boolean', 'null'], description: 'With a callId that rings: answer it only on the PC that rang – while that PC is reachable another PC refuses (conflict, details.rang = that PC), so the phone\'s page can move there. Absent: answered here.' },
       scope: { type: ['object', 'null'] },
       engine: { type: ['string', 'null'], enum: [...VOICE_ENGINES, null] },
+      stay: { type: ['string', 'null'], maxLength: STAY_MAX, description: 'This device\'s stay in the call: a new id for each Join, said again by its spoken lines and by calls.end.' },
     },
     additionalProperties: false,
   } }, async (params, ctx) => {
-    const device = callDevice(ctx);
     const o = input(params);
+    const device = { ...callDevice(ctx), ...stayIn(o['stay']) };
     const requested = id(o, 'conversationId');
     const take = optText(o, 'callId', { max: 64 });
     const there = optBool(o, 'there') === true;
@@ -226,11 +228,11 @@ export function register(table: HandlerTable): void {
   table.add('calls.end', { agent: 'open', params: {
     type: 'object',
     description: 'This device leaves its call; the call ends with the last device in it (its row gets endedAt).',
-    properties: { callId: { type: ['string', 'null'], maxLength: 64 } },
+    properties: { callId: { type: ['string', 'null'], maxLength: 64 }, stay: { type: ['string', 'null'], maxLength: STAY_MAX, description: 'The stay that is over (calls.start); a newer one of this device stays in.' } },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    callLog(ctx).hangUp(text(o, 'callId', { max: 64 }), callDevice(ctx).key);
+    callLog(ctx).hangUp(text(o, 'callId', { max: 64 }), callDevice(ctx).key, stayIn(o['stay']).stay);
     return { ok: true };
   });
   table.add('calls.showsRecording', { agent: 'person', params: {
