@@ -13,7 +13,7 @@ LEFT = r'CALL (tasks\.addLine|messages\.send) '
 
 
 def taps(case):
-    return any(what != 'lock' for _, what in case.get('act', []))
+    return any(what in ('open', 'send', 'mic') for _, what in case.get('act', []))
 
 
 SCRAPS = ['Hier o.', 'Hey, au.', 'Tio.', 'Here au.', 'He ao.']  # what the hearing wrote of humming and singing after the name (run of 23.12.)
@@ -96,9 +96,28 @@ def prepare(case):
         tell(cmd='deaf', what=case['deaf'])
     if case.get('scraps'):
         tell(cmd='scraps', list=SCRAPS)
-    if case.get('final'):
-        tell(cmd='standin', more=MORE, final=FINAL[case['final']])
+    if case.get('final') or case.get('named') is False:  # named False: the look at the name finds none, so the take stays in doubt
+        tell(cmd='standin', named=case.get('named'), **(dict(more=MORE, final=FINAL[case['final']]) if case.get('final') else {}))
     return now
+
+
+def unlock_fast():
+    """As base.unlock, without its long pauses: a doubt ends 10 s after the last word."""
+    adb('input keyevent 224'); time.sleep(.5)
+    adb('wm dismiss-keyguard'); time.sleep(1)
+    adb('input text 1234'); adb('input keyevent 66')
+    until = time.time() + 4
+    while time.time() < until and state()['keyguard'] == 'true':
+        time.sleep(.2)
+
+
+def look_at(name):
+    """What stands on the screen when the finger comes: a picture, the windows and the activity on top."""
+    shot(name)
+    text = adb("dumpsys window windows | grep -E 'Window #|mHasSurface|isOnScreen|isVisible' | grep -A3 BubbleTyping; dumpsys window | grep -E 'mCurrentFocus|mFocusedApp|KeyguardShowing|mOccluded|isKeyguard|showing='; dumpsys activity activities | grep -E 'ResumedActivity|mVisibleRequested|mShowWhenLocked' | head -12")
+    with open(f'{OUT}/{name}.txt', 'w') as file:
+        file.write(text)
+    note('on the screen: ' + ' / '.join(line.strip() for line in text.split('\n') if 'mCurrentFocus' in line or 'topResumed' in line or 'ccluded' in line)[:500])
 
 
 def acting(case, began, did):
@@ -109,6 +128,12 @@ def acting(case, began, did):
         did.append((time.time(), what))
         if what == 'lock':
             adb('input keyevent 223')
+        elif what == 'unlock':
+            unlock_fast()
+        elif what == 'lit':  # the lock screen, as somebody sees it who picks the phone up
+            adb('input keyevent 224')
+        elif what == 'look':
+            look_at(f'{case["lang"]}-{case["name"]}-{case["round"]}-tap')
         else:
             tell(cmd='tap', what=what)
 
@@ -141,7 +166,9 @@ def attempt(case, take):
             shot(f'{case["lang"]}-{case["name"]}-called')
             wait('page: call over', opened, 40)
     elif taps(case):
-        time.sleep(15)
+        time.sleep(max(0, woke[0] + case['act'][-1][0] + 8 - time.time()))  # the tap, and what the phone says of it 6 s later
+        wait('PHONE listening,', woke[0] + case['act'][-1][0], 45)
+        time.sleep(3)
     else:
         wait('PHONE listening,', woke[0], 100)
         time.sleep(3)
@@ -189,7 +216,9 @@ def judge(case, got):
         return ['RIG the name was heard after all']
     if case.get('first') and not taps(case) and expect != 'gone' and not has('^PHONE looks in doubt'):
         return ['RIG it was in no doubt']
-    if case.get('final') and not has('^STANDIN .*"final": ?true'):
+    if taps(case) and (not has('^PHONE tap (mic|send): shown') or has('^PHONE tap (mic|send): .*unmeant false')):
+        return ['RIG no button was there to tap, or the doubt was over by then']
+    if case.get('final') and not taps(case) and not has('^STANDIN .*"final": ?true'):
         return ['RIG the last answer was never asked for']
     if new is None:
         wrong.append('nobody could see what waits')
