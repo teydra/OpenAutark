@@ -24,6 +24,10 @@ import java.util.function.Consumer;
 final class WakeTalk implements SpokenTurn.Phone {
     /** What the turn leads to. The take is the bubble's: whichever of these comes, the bubble ends it. */
     interface Host {
+        /** Whether whoever speaks may be anybody now (the phone is locked) and the words go by that. */
+        boolean locked();
+        /** The phone locked in the middle of the turn. Whether all of it waits for the owner from now on (BubbleLock.KEEP). */
+        boolean lock();
         /** The line the phone is saying, for the eye. */
         void shows(String line);
         /** `before`: what was dictated ahead of the call and stays as a draft, or null. The turn and its take go on beside the
@@ -52,7 +56,8 @@ final class WakeTalk implements SpokenTurn.Phone {
     private final UseLink link;
     private final Dictation take;
     private final Host host;
-    private final boolean german, locked;
+    private final boolean german, began; // began on the locked phone
+    private boolean locked; // never false again: the owner may have left the phone meanwhile
     private final SpokenTurn turn;
     private final PhoneSpeech voice;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -71,7 +76,7 @@ final class WakeTalk implements SpokenTurn.Phone {
         this.link = link;
         this.take = take;
         this.host = host;
-        this.locked = locked;
+        this.locked = began = locked;
         german = german(language);
         turn = new SpokenTurn(this, german, locked, keep);
         voice = new PhoneSpeech(context, (id) -> { if (id.equals("wake" + lines)) voiceEnded(); });
@@ -86,6 +91,16 @@ final class WakeTalk implements SpokenTurn.Phone {
     /** Runs with nothing on the screen: the lock taking the bubble away does not end it. */
     boolean locked() { return locked; }
 
+    /** The person tapped Send or the mic: what the take holds is meant. */
+    void meant() { if (!over) turn.meant(SystemClock.elapsedRealtime()); }
+
+    /** The phone may have locked since the turn began: it goes on by the locked phone's rules, before anything else is done. */
+    void lockedMeanwhile() {
+        if (over || locked || !host.locked()) return;
+        locked = true;
+        turn.lock(host.lock(), SystemClock.elapsedRealtime(), take.spokeAt());
+    }
+
     /** The person took over (a tap on the mic, Send, the closed panel) or the take went: the turn does and says nothing more. */
     void leave() {
         if (over) return;
@@ -99,6 +114,7 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     private void tick() {
         if (over) return;
+        lockedMeanwhile();
         long now = SystemClock.elapsedRealtime();
         turn.doubt(take.doubted(), now);
         turn.tick(now, take.spokeAt());
@@ -106,7 +122,9 @@ final class WakeTalk implements SpokenTurn.Phone {
     }
 
     private void answer(int look, Object said) {
-        if (!over) turn.answer(look, said, SystemClock.elapsedRealtime(), take.spokeAt());
+        if (over) return;
+        lockedMeanwhile();
+        turn.answer(look, said, SystemClock.elapsedRealtime(), take.spokeAt());
     }
 
     // ------------------------------------------------------------------ SpokenTurn.Phone
@@ -116,6 +134,7 @@ final class WakeTalk implements SpokenTurn.Phone {
         take.soFar((words) -> {
             if (over) return;
             if (words == null) { answer(look, null); return; } // the PC did not hear all of it now
+            lockedMeanwhile();
             heard = words.length();
             String since = words.substring(Math.min(from, heard)).trim();
             if (since.codePoints().noneMatch(Character::isLetterOrDigit)) { answer(look, Json.map("kind", "request", "text", "")); return; }
@@ -133,8 +152,8 @@ final class WakeTalk implements SpokenTurn.Phone {
             try {
                 reader.execute(() -> {
                     Object said = null;
-                    try { said = said(params); }
-                    catch (UseLink.Refused refused) { android.util.Log.w("autark", "Hey Autark: the PC did not read the words" + (refused.late ? " in time" : "")); }
+                    try { said = SpokenRead.said(this::ask, params); }
+                    catch (SpokenRead.Unknown never) { android.util.Log.w("autark", "Hey Autark: the PC does not know the question"); }
                     catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
                     catch (RuntimeException broken) { android.util.Log.w("autark", "Hey Autark: the words were not read", broken); } // no answer is one too
                     Object read = said;
@@ -144,21 +163,16 @@ final class WakeTalk implements SpokenTurn.Phone {
         });
     }
 
-    @Override public void fresh() { from = heard; }
-
-    /** The PC's reading. One from before `doubt` and `locked` refuses the words for them, at once: it is asked without, so a doubt
-     *  stays one and nothing is held. One from before `places` once more without that: it still calls and stops. One from before
-     *  `after` cannot say whether the words are for Autark: then they are not, and the turn ends as it did with it. */
-    private Object said(Map<String, Object> params) throws UseLink.Refused, InterruptedException {
+    private Object ask(Map<String, Object> params) throws SpokenRead.Unknown, InterruptedException {
         try { return link.request("calls.said", params, READ_MS); }
         catch (UseLink.Refused refused) {
-            if (!"bad_request".equals(refused.code)) throw refused;
-            if (params.containsKey("after")) return Json.map("kind", "other");
-            boolean newer = params.remove("doubt") != null | params.remove("locked") != null;
-            if (!newer) params.remove("places");
-            return newer ? said(params) : link.request("calls.said", params, READ_MS);
+            if ("bad_request".equals(refused.code)) throw new SpokenRead.Unknown();
+            android.util.Log.w("autark", "Hey Autark: the PC did not read the words" + (refused.late ? " in time" : ""));
+            return null;
         }
     }
+
+    @Override public void fresh() { from = heard; }
 
     /** The vibration came at the hit (WakeLine.woke). Here the words are read, and he waits: a locked phone that rings says so once
      *  more with a tone, as it may lie where nobody feels it. A lit one shows it. */
@@ -210,7 +224,7 @@ final class WakeTalk implements SpokenTurn.Phone {
         host.send(request, (kept) -> { if (!over) turn.sent(kept); });
     }
 
-    @Override public boolean keeps() { return SpokenTurn.keeps(locked, take.sure()); }
+    @Override public boolean keeps() { return SpokenTurn.keeps(began, take.sure()); }
 
     /** Whether what was said may wait as a draft, also when the take ends otherwise. */
     boolean waits() { return turn.keeps(); }

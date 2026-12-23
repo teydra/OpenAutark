@@ -43,7 +43,7 @@ public final class WakeWordTest {
         String screen = part(button, "    private final BroadcastReceiver lockChanged", "    private final SharedPreferences.OnSharedPreferenceChangeListener lockChoice");
         check(begins.contains("new IntentFilter(Intent.ACTION_SCREEN_OFF)") && begins.contains("filter.addAction(Intent.ACTION_SCREEN_ON);") && begins.contains("filter.addAction(Intent.ACTION_USER_PRESENT);")
                 && screen.contains("main.post(() -> { sync(); opened(); });") && part(button, "    private void sync() {", "    // ---").contains("followWake();"), "event: the screen and the lock");
-        check(button.contains("if (Hotword.KEY.equals(key) || BubbleLock.KEY.equals(key)) main.post(this::followWake);") && button.contains("if (!wakeTake) stopWake(); followWake(); });"), "event: the switches");
+        check(button.contains("if (Hotword.KEY.equals(key) || lock) main.post(this::followWake);") && button.contains("if (!wakeTake) stopWake(); followWake(); });"), "event: the switches");
         check(part(button, "        @Override public void onRecordingConfigChanged(", "\n        }").contains("followWake();") && begins.contains("registerAudioRecordingCallback(recordings, main)"),
                 "event: another app's recording, and the app's own hushed one");
         // the audio mode: a phone call or one of another app
@@ -207,7 +207,7 @@ public final class WakeWordTest {
         check(!port.contains("\"hotword\"") && !port.contains("Hotword"), "the page has no row for it: the bubble has the only switches (23.12.2026)");
         check(source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java").contains("quickRow(Hotword.row(service), this::toggleHotword, true)")
                 && source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java").contains("quickRow(Hotword.alwaysRow(service), this::toggleAlways, true)"), "both switches stand in the bubble");
-        check(hotword.contains("return on(context) && BubbleLock.shows(place(context).getString(BubbleLock.KEY, null), true);"), "on the locked phone unless the bubble's choice for it is Off");
+        check(hotword.contains("return on(context) && BubbleLock.shows(BubbleSettings.choice(place(context)), true);"), "on the locked phone unless the bubble's choice for it is Off");
         String keep = source("app/src/main/java/com/teydralab/autark/android/KeepAlive.java");
         check(keep.contains("mic = on || hotword;"), "the service holds the microphone while it listens");
         check(keep.contains("listen == listening && micHeld == mic) return;"), "a microphone type Android refused is asked for again");
@@ -280,7 +280,7 @@ public final class WakeWordTest {
                 "an unfinished line in the closed panel does not go along, nor an open one with words for somebody else");
         check(alone.contains("put(company, body, new TodoPost(), page, new ArrayList<>(), marks, request.to, request.at);") && !alone.contains("draftSent()") && alone.contains("holdToPanel(request.text, problem[0]);"),
                 "it stays, with its files, and a note that could not go waits behind it");
-        check(alone.contains("boolean people = request.to != null && request.to.people;") && alone.contains("picture = people ? null : captureAtSend();") && alone.contains("body = people ? request.text : spokenBody(request.text, page);"),
+        check(alone.contains("boolean people = request.to != null && request.to.people;") && alone.contains("boolean dark = locked();") && alone.contains("Outbox.marks(lockChoiceNow(), dark)") && alone.contains("picture = people || dark ? null : captureAtSend();") && alone.contains("body = picture == null ? request.text : spokenBody(request.text, page);"),
                 "another person gets the words alone: no picture, no word about one");
         check(alone.contains("if (look != Look.PANEL) holdSent();") && alone.contains("clockLine()") && away.contains("|| ticking ||"), "and he sees that it was noted, also with the PC away and with a bubble the words called out");
         // the same run, Android 12: after the panel's first opening Android gives no picture until a restart, and the note waited for a tap

@@ -19,6 +19,13 @@ public final class BubbleLockTest {
         // what an app before 23.12.2026 stored, and nothing chosen yet, is Send; only an explicit Off stays Off
         for (String stored : new String[] { null, "", "on", "note", "send", "garbage" }) check(BubbleLock.mode(stored).equals(BubbleLock.SEND), stored + " is Send");
         check(BubbleLock.mode("off").equals(BubbleLock.OFF) && BubbleLock.mode("keep").equals(BubbleLock.KEEP), "Off and Keep for me stay");
+        // "Hey Autark" had a switch of its own for the locked phone: turned off there, all of it is off until he chooses in the bubble
+        for (String stored : new String[] { null, "on", "note", "send", "keep", "off" }) {
+            check(BubbleLock.mode(BubbleLock.choice(stored, false)).equals(BubbleLock.OFF), "the old Off stays off: " + stored);
+            check(BubbleLock.mode(BubbleLock.choice(stored, true)).equals(BubbleLock.mode(stored)), "the old On, and nothing stored, say nothing: " + stored);
+        }
+        String chooser = source("BubbleSettings");
+        check(chooser.contains("place.getBoolean(BubbleLock.OLD_EAR, true)") && chooser.contains("putString(BubbleLock.KEY, value).remove(BubbleLock.OLD_EAR).apply()") && !chooser.contains("ORDER[which]).apply()"), "never touched it is on, and choosing ends it");
         check(BubbleLock.next(null).equals(BubbleLock.KEEP) && BubbleLock.next("note").equals(BubbleLock.KEEP), "Send goes to Keep for me");
         check(BubbleLock.next(BubbleLock.KEEP).equals(BubbleLock.OFF) && BubbleLock.next(BubbleLock.OFF).equals(BubbleLock.SEND), "then Off, then Send again");
         check(BubbleLock.row(null).equals("Lock screen: Send") && BubbleLock.row("keep").equals("Lock screen: Keep for me") && BubbleLock.row("off").equals("Lock screen: Off"), "the row names the choice");
@@ -40,8 +47,9 @@ public final class BubbleLockTest {
         check(BubbleLock.reply(null, true, "yes").equals(note + ": yes") && BubbleLock.reply("keep", true, "yes") == null && BubbleLock.reply("off", true, "yes") == null, "the line for a run goes with it, or stays in its field");
 
         String hotword = source("Hotword");
-        check(!hotword.contains("LOCKED =") && hotword.contains("return on(context) && BubbleLock.shows(place(context).getString(BubbleLock.KEY, null), true);"), "the same choice decides whether the locked phone listens; the old switch is not read");
+        check(!hotword.contains("LOCKED =") && hotword.contains("return on(context) && BubbleLock.shows(BubbleSettings.choice(place(context)), true);"), "the same choice decides whether the locked phone listens");
         String button = source("TodoButton");
+        check(button.contains("private String lockChoiceNow() { return BubbleSettings.choice(place); }") && button.contains("BubbleLock.KEY.equals(key) || BubbleLock.OLD_EAR.equals(key)") && !button.contains("getString(BubbleLock.KEY"), "and the bubble reads the same, and follows when either changes");
         int strip = button.indexOf("private void renderSettings()");
         check(strip > 0, "renderSettings exists");
         String settings = button.substring(strip, button.indexOf("\n    }\n", strip));
@@ -61,7 +69,7 @@ public final class BubbleLockTest {
         String opened = button.substring(open, button.indexOf("\n    }\n", open));
         check(opened.indexOf("> openedUntil") < opened.indexOf("if (guarded()) return;") && opened.indexOf("if (guarded()) return;") < opened.indexOf("then.run();"), "it starts once its owner unlocked it, and not hours later");
         check(button.contains("main.post(() -> { sync(); opened(); });") && button.contains("UnlockThen.GIVE_UP_MS"), "the unlock starts it");
-        check(cycle.indexOf("locked()") < cycle.indexOf("putString(BubbleLock.KEY"), "a locked phone changes nothing");
+        check(cycle.indexOf("locked()") < cycle.indexOf("BubbleSettings.choose("), "a locked phone changes nothing");
         System.out.println("BubbleLockTest: " + assertions + " assertions passed");
     }
 }

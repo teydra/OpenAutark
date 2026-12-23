@@ -6,8 +6,9 @@
 //     waits instead (calls.said `locked` → `hold`; Outbox).
 //   KEEP: all of it waits on the phone and goes out by hand once it is unlocked.
 //   OFF: no bubble, and no listening, while locked.
-// Until 23.12.2026 the bubble had "on" and "note", and "Hey Autark" a second switch for the same question ("hotword_locked", not
-// read any more): both of the first are SEND now, and only an explicit "off" stays OFF.
+// Until 23.12.2026 the bubble had "on" and "note", and "Hey Autark" a second switch for the same question (OLD_EAR). Both of the
+// first are SEND now, and an explicit "off" stays OFF. So does the second one's: only a person ever turned it off, and an open
+// microphone against somebody's no is worse than a missing bubble. Choosing in the bubble ends that (BubbleSettings.choose).
 // In every choice: nothing of an agent shows on a locked phone – no message, no name, no count –, no picture of the gallery,
 // and a call, by voice or by tap, starts only once the phone is unlocked (TodoButton.whenOpen): whoever unlocks it is the owner.
 // The choice itself changes only on an unlocked phone.
@@ -20,6 +21,7 @@ final class BubbleLock {
 
     /** The SharedPreferences key ("todo_button") and its values. */
     static final String KEY = "lock_screen";
+    static final String OLD_EAR = "hotword_locked"; // a boolean of earlier apps: "Hey Autark" also while the phone is locked
     static final String SEND = "send", KEEP = "keep", OFF = "off";
 
     /** What the agent reads in front of words from the locked phone. No word of time stands in it: a task's line is searched for one. */
@@ -29,6 +31,9 @@ final class BubbleLock {
     static String mode(String stored) {
         return KEEP.equals(stored) || OFF.equals(stored) ? stored : SEND;
     }
+
+    /** The choice as it holds: what is stored, or OFF while an earlier app's switch (`ear`, OLD_EAR; true: never turned off) says no. */
+    static String choice(String stored, boolean ear) { return ear ? stored : OFF; }
 
     /** Whether the bubble is on the screen now (and "Hey Autark" listens): always unlocked, while locked not in OFF. */
     static boolean shows(String stored, boolean locked) {
