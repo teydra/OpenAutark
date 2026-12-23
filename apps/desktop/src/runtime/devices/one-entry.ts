@@ -8,7 +8,6 @@
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Company } from '../company/index.ts';
-import { isBack } from '../company/rules.ts';
 import { tellSiblings, type SiblingCalls } from '../remote/profile-phone.ts';
 import { DeviceMarks } from './marks.ts';
 import type { DeviceMesh } from './mesh.ts';
@@ -67,11 +66,6 @@ export function oneEntry(input: OneEntryInput): OneEntry {
   const marks = new DeviceMarks({
     db: s.db, clock: s.clock, log: s.log, bus: s.bus, numbers: () => s.numbers, repo, selfKey: input.selfKey, keys: company.keys, mesh,
     end, agentsFollow, own: input.own ?? (() => own(s.host.app, s.host.noScreen)),
-    takenOut: (key) => {
-      const removal = company.state.removals().find((one) => one.key === key);
-      return removal && s.numbers && !isBack(s.numbers, key, removal.at) ? removal.at : undefined;
-    },
-    remove: (key, at) => company.remove(key, at),
   });
   marks.start();
 
