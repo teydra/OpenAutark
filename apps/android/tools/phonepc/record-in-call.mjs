@@ -1,14 +1,17 @@
 // The proof that a recording into a message hears a call running on the same phone (ui/lib/microphone.ts recordingPlain): a throwaway
-// company (company.mjs) and a phone in an emulator whose loudspeaker is led back into its microphone on the machine under it.
-// A call runs in the page, "Record audio" is tapped beside it, and speech comes out of the page as a call's voice does. Twice: as the
-// page asks for the microphone now, and with the switches it asked for before.
+// company (company.mjs) and a phone in an emulator with speech in its microphone (mic-feed.py) while each recording runs.
+// First a recording without a call, which must hold the speech: else the setup is silent and nothing here says anything of the app.
+// Then a call runs in the page and "Record audio" is tapped beside it, twice: as the page asks for the microphone now, and with the
+// switches it asked for before.
 // Judged by what Android says of each recording (its source, whether it is silenced) and by the file that reached the PC.
-// Owns: the order of the steps and what must hold. Never: a real company, account, model or phone; a real room's echo.
-// Run: node record-in-call.mjs --runtime <folder with app/> --relay <services/remote-relay> --out <empty folder> --apk <apk> --speech <wav>
+// Owns: the order of the steps and what must hold. Never: a real company, account, model or phone; a real room's echo (the page plays nothing).
+// Run: node record-in-call.mjs --runtime <folder with app/> --relay <services/remote-relay> --out <empty folder> --apk <apk> --speech <wav> --python <python with grpcio-tools>
 
-import { execFileSync } from 'node:child_process';
-import { closeSync, copyFileSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { closeSync, copyFileSync, openSync, readdirSync, readSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import { arg, meetingServer, Pc, proof, until } from './company.mjs';
 import { APP, look, shell } from './emulator-page.mjs';
 import { EmulatorPhone } from './emulator-phone.mjs';
@@ -17,6 +20,7 @@ import { clip, sleep, standIn, useStandIn } from './stand-in.mjs';
 const [appRoot, relayDir, out, apk, speech] = ['runtime', 'relay', 'out', 'apk', 'speech'].map((name) => arg(name) && path.resolve(arg(name)));
 if (!appRoot || !relayDir || !out || !apk || !speech) { console.error('usage: node record-in-call.mjs --runtime <folder> --relay <folder> --out <folder> --apk <apk> --speech <wav>'); process.exit(2); }
 const { log, fact, step, cleanup, run } = proof(out);
+const python = arg('python') ?? 'python3';
 const need = (ok, what) => { if (!ok) throw new Error(what); };
 
 /** Every WAV file under a folder that was written since then: what the page uploaded lies there without a name of its own. */
@@ -36,6 +40,17 @@ function wavsSince(folder, since) {
   return found.sort((a, b) => b.size - a.size);
 }
 
+/** The voice at the emulator's microphone. */
+async function voice() {
+  const child = spawn(python, [fileURLToPath(new URL('mic-feed.py', import.meta.url)), speech], { stdio: ['pipe', 'pipe', 'inherit'] }), said = [];
+  let ended = false; child.on('exit', () => { ended = true; }); child.on('error', () => { ended = true; });
+  createInterface({ input: child.stdout }).on('line', (line) => { said.push(line); log(`microphone feed: ${line}`); });
+  const answer = (word, from) => until(() => ended || said.slice(from).includes(word), (ok) => ok === true, `the microphone feed to say "${word}"`, 90_000, 100).then(() => need(!ended, 'the microphone feed has ended'));
+  await answer('ready', 0);
+  const tell = async (word) => { const from = said.length; child.stdin.write(`${word}\n`); await answer(`${word} done`, from); };
+  return { start: () => tell('start'), stop: () => tell('stop'), end: () => child.kill() };
+}
+
 /** What a recording holds: its length, how much of it is exact silence, and how loud its louder tenth is (0 to 1). */
 function measure(file) {
   const pcm = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-ac', '1', '-ar', '16000', '-f', 's16le', '-'], { maxBuffer: 64 << 20 });
@@ -53,6 +68,8 @@ async function main() {
   cleanup.push(() => relay.child.kill());
   const phone = new EmulatorPhone({ apk, out, log, fact, until, relayPort: relay.port });
   cleanup.push(() => phone.close());
+  const feed = await voice();
+  cleanup.push(() => feed.end());
   const model = await standIn({ log, plan: () => [] });
   cleanup.push(() => model.close());
   const pc = new Pc({ relayUrl: `ws://127.0.0.1:${relay.port}`, appRoot, out });
@@ -66,24 +83,24 @@ async function main() {
 
   /** The recordings Android knows of this app now: source and whether it gives them silence. The whole of what it says goes to a file. */
   const recordings = async (name) => {
-    const said = await shell('dumpsys audio'), policy = await look('dumpsys media.audio_policy');
-    writeFileSync(path.join(out, `audio-${name}.txt`), `${said}\n\n=== media.audio_policy\n${policy}`);
+    const said = await shell('dumpsys audio'), policy = await look('dumpsys media.audio_policy'), flinger = await look('dumpsys media.audio_flinger');
+    writeFileSync(path.join(out, `audio-${name}.txt`), `${said}\n\n=== media.audio_policy\n${policy}\n\n=== media.audio_flinger\n${flinger}`);
     const active = said.slice(Math.max(0, said.indexOf('RecordActivityMonitor')));
     const seen = new Map(); // the newest word on each session; the log of events under it repeats the older ones
     // whether it is silenced stands in the log of events, the last word on each session holds
     const silenced = (session) => { const last = active.split('\n').filter((line) => /rec (?:start|update)/.test(line) && new RegExp(`session:${session}\\b`).test(line)).at(-1) ?? ''; return / silenced/.test(last) && !/not silenced/.test(last); };
     for (const line of active.split('\n')) {
       const session = /session:(\d+)/.exec(line)?.[1], source = /source client=(\w+)/.exec(line)?.[1];
-      if (session && source && new RegExp(`uid:${uid}\\b`).test(line) && !/rec (?:start|stop|update|release)/.test(line) && !seen.has(session)) seen.set(session, { source, silenced: silenced(session), line: line.trim() });
+      if (session && source && new RegExp(`uid:${uid}\\b`).test(line) && !/rec (?:start|stop|update|release)/.test(line) && !seen.has(session)) seen.set(session, { source, silenced: /silenced:true/.test(line) || silenced(session), line: line.trim() });
     }
-    const mode = /(?:mMode|Actual mode|mode).*?(MODE_\w+)/i.exec(said)?.[1] ?? 'unknown';
+    const mode = /Actual mode\s*=\s*(MODE_\w+)/.exec(said)?.[1] ?? 'unknown';
     log(`Android on the recordings (${name}), mode ${mode}: ${clip(JSON.stringify([...seen.values()]), 1200)}`);
     return { active: [...seen.values()], mode };
   };
   const inCall = () => phone.page.eval(`!!document.querySelector('[aria-label="End voice"], [aria-label="Hang up"]')`);
   const asked = () => phone.page.eval('JSON.stringify(window.microphones ?? [])').then(JSON.parse);
-  /** Speech out of the page's own loudspeaker, as the voice of a call comes; resolves when it has ended. */
-  const speak = () => phone.page.eval(`(async () => { const sound = new Audio(window.spoken); sound.volume = 1; await sound.play(); await new Promise((done) => { sound.onended = done; setTimeout(done, 20000); }); return sound.currentTime; })()`);
+  /** What the page itself has heard so far on each microphone it opened: tenths of a second with sound, and whether the stream still lives. */
+  const heard = () => phone.page.eval('JSON.stringify((window.microphones ?? []).map((one) => ({ sound: one.sound, live: one.live() })))').then(JSON.parse);
 
   await step('the app, paired, in its chat', async () => {
     await phone.install(apk, model.port);
@@ -101,12 +118,61 @@ async function main() {
       devices.getUserMedia = async (wants) => {
         const audio = wants.audio && typeof wants.audio === 'object' ? { ...wants.audio, ...(window.before ? { echoCancellation: true, noiseSuppression: true, autoGainControl: true } : {}) } : wants.audio;
         const stream = await open({ ...wants, audio }), got = stream.getAudioTracks()[0]?.getSettings();
-        window.microphones.push({ asked: audio, got: got && { echo: got.echoCancellation, noise: got.noiseSuppression, gain: got.autoGainControl, rate: got.sampleRate } });
+        const one = { asked: audio, got: got && { echo: got.echoCancellation, noise: got.noiseSuppression, gain: got.autoGainControl, rate: got.sampleRate }, sound: 0, live: () => stream.getAudioTracks().some((track) => track.readyState === 'live') };
+        window.microphones.push(one);
+        try { // only listens: the stream goes to the app as it is
+          const context = new AudioContext(), ear = context.createAnalyser(), block = new Float32Array(ear.fftSize = 4096);
+          context.createMediaStreamSource(stream).connect(ear); void context.resume();
+          const beat = setInterval(() => {
+            if (!one.live()) { clearInterval(beat); void context.close(); return; }
+            ear.getFloatTimeDomainData(block); let sum = 0; for (const value of block) sum += value * value;
+            if (Math.sqrt(sum / block.length) > 0.003) one.sound += 1;
+          }, 100);
+        } catch (error) { one.deaf = String(error); }
         return stream;
       };
-      window.spoken = URL.createObjectURL(new Blob([Uint8Array.from(atob('${readFileSync(speech).toString('base64')}'), (one) => one.charCodeAt(0))], { type: 'audio/wav' })); // blob: is what the page may play
     })()`);
     await phone.picture('chat');
+  }, true);
+
+  /** One recording with the speech at the microphone, beside the call or without one; gives what Android said of it and what the file holds. */
+  const record = async (name, call = true) => {
+    const calls = async (when) => need(!call || await inCall(), `the call has ended ${when}`);
+    await calls('before the recording');
+    // The call fills the phone's screen until it is shrunk; the chat's own buttons lie under it.
+    if (await phone.page.eval(`!!document.querySelector('[aria-label="Shrink the call"]')`)) { await phone.tap('button', 'Shrink the call'); await until(() => phone.page.eval(`!document.querySelector('[aria-label="Shrink the call"]')`), (gone) => gone === true, 'the call to shrink', 10_000); }
+    await calls('with the shrinking');
+    const since = Date.now(), opened = (await asked()).length;
+    await phone.tap('button', 'Add'); await phone.tap('menuitem', 'Record audio');
+    await until(() => phone.page.eval(`document.querySelector('.record-bar .record-clock')?.textContent ?? ''`), (text) => /\d:\d\d/.test(text), 'the recording to run', 40_000);
+    // The feed counts as arrived once any open microphone of the page hears it, the call's or the recording's: a recording that stays
+    // silent beside a call that hears is the app's (or Android's) doing.
+    let arrived = false;
+    for (let go = 1; go <= 8 && !arrived; go += 1) {
+      const before = await heard(); await feed.start();
+      for (let look = 0; look < 10 && !arrived; look += 1) { await sleep(500); arrived = (await heard()).some((one, at) => one.live && one.sound - (before[at]?.sound ?? 0) >= 5); }
+      if (!arrived) log(`${name}: nobody hears the feed, try ${go}`);
+    }
+    const start = await heard(); await sleep(5000);
+    const android = await recordings(name); await phone.picture(name); await sleep(5000);
+    const end = await heard(), opens = await asked();
+    const live = end.map((one, at) => ({ ...one, at })).filter((one) => one.live).map((one) => `${one.at >= opened ? 'the recording' : 'the call'} ${((one.sound - (start[one.at]?.sound ?? 0)) / 10).toFixed(1)} s`);
+    fact(`${name}: the speech ${arrived ? 'reaches' : 'DOES NOT REACH'} an open microphone of the page; sound heard live in the last 10 s and more: ${live.join(', ') || 'no open microphone'}`);
+    await calls('while the recording ran');
+    const microphone = opens[opened];
+    await phone.touch(() => phone.page.spot('.record-bar .record-primary'), 'Stop');
+    await feed.stop();
+    await until(() => phone.page.eval(`!document.querySelector('.record-bar')`), (gone) => gone === true, 'the recording to be attached', 60_000);
+    const [take] = await until(() => wavsSince(path.join(out, 'pc'), since), (found) => found?.length > 0, 'the recording at the PC', 30_000);
+    const kept = path.join(out, `${name}.wav`); copyFileSync(take.file, kept);
+    const holds = measure(kept);
+    fact(`${name}: asked ${JSON.stringify(microphone?.asked)}, got ${JSON.stringify(microphone?.got)}; Android's mode ${android.mode}, recordings: ${android.active.map((one) => `${one.source}${one.silenced ? ', SILENCED' : ', not silenced'}`).join(' + ') || 'none seen'}; the file: ${holds.seconds.toFixed(1)} s, ${(holds.zeros * 100).toFixed(1)} % exact zeros, ${holds.sounding.toFixed(1)} s with sound, loud part ${holds.loud.toFixed(4)}`);
+    return { ...android, microphone, holds, arrived };
+  };
+
+  await step('Record audio without a call: the microphone hears', async () => {
+    const alone = await record('recording-alone', false);
+    need(alone.holds.sounding > 2, `THE SETUP IS SILENT, NOT THE APP: without any call the recording has ${alone.holds.sounding.toFixed(1)} s of sound; this run says nothing about the change`);
   }, true);
 
   await step('a call runs on the phone', async () => {
@@ -119,30 +185,6 @@ async function main() {
     need(active.length, 'the call has no microphone at Android');
   }, true);
 
-  /** One recording beside the call, with the speech in its middle; gives what Android said of it and what the file holds. */
-  const record = async (name) => {
-    need(await inCall(), 'the call has ended before the recording');
-    // The call fills the phone's screen until it is shrunk; the chat's own buttons lie under it.
-    if (await phone.page.eval(`!!document.querySelector('[aria-label="Shrink the call"]')`)) { await phone.tap('button', 'Shrink the call'); await until(() => phone.page.eval(`!document.querySelector('[aria-label="Shrink the call"]')`), (gone) => gone === true, 'the call to shrink', 10_000); }
-    need(await inCall(), 'the call has ended with the shrinking');
-    const since = Date.now(), opened = (await asked()).length;
-    await phone.tap('button', 'Add'); await phone.tap('menuitem', 'Record audio');
-    await until(() => phone.page.eval(`document.querySelector('.record-bar .record-clock')?.textContent ?? ''`), (text) => /\d:\d\d/.test(text), 'the recording to run', 40_000);
-    await sleep(2000);
-    const spoke = speak().catch((error) => `no: ${error.message}`); await sleep(3000);
-    const android = await recordings(name); await phone.picture(name);
-    fact(`${name}: the page played the speech, seconds: ${await spoke}`); await sleep(1500);
-    need(await inCall(), 'the call has ended while the recording ran');
-    const microphone = (await asked())[opened];
-    await phone.touch(() => phone.page.spot('.record-bar .record-primary'), 'Stop');
-    await until(() => phone.page.eval(`!document.querySelector('.record-bar')`), (gone) => gone === true, 'the recording to be attached', 60_000);
-    const [take] = await until(() => wavsSince(path.join(out, 'pc'), since), (found) => found?.length > 0, 'the recording at the PC', 30_000);
-    const kept = path.join(out, `${name}.wav`); copyFileSync(take.file, kept);
-    const holds = measure(kept);
-    fact(`${name}: asked ${JSON.stringify(microphone)}; Android beside the call: ${android.active.map((one) => `${one.source}${one.silenced ? ', silenced' : ''}`).join(' + ')}; the file: ${holds.seconds.toFixed(1)} s, ${(holds.zeros * 100).toFixed(1)} % exact silence, ${holds.sounding.toFixed(1)} s with sound, loud part ${holds.loud.toFixed(4)}`);
-    return { ...android, microphone, holds };
-  };
-
   let now;
   await step('Record audio beside the call, as the page asks now', async () => {
     now = await record('recording-now');
@@ -154,10 +196,12 @@ async function main() {
   await step('Record audio beside the call, as the page asked before', async () => {
     await phone.page.eval('void (window.before = true)');
     const before = await record('recording-before');
+    need(before.arrived || before.holds.sounding > 2, 'the feed reached no microphone: this recording says nothing');
     if (now) fact(`the speech in the file: ${now.holds.sounding.toFixed(1)} s now, ${before.holds.sounding.toFixed(1)} s before`);
   });
   await step('the speech is in the recording', async () => {
     need(now, 'there is no recording to look at');
+    need(now.arrived || now.holds.sounding > 2, 'the feed reached no microphone, the call’s neither: this recording says nothing');
     need(now.holds.sounding > 2, `only ${now.holds.sounding.toFixed(1)} s of the recording have sound`);
   });
 }

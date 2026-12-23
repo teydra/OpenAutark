@@ -163,7 +163,7 @@ jobs:
         with:
           name: phonepc
           path: ${{ runner.temp }}/phonepc
-      - name: A loudspeaker that leads into the microphone, and the speech
+      - name: The speech, and what leads it into the microphone (mic-feed.py)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq pulseaudio pulseaudio-utils espeak-ng ffmpeg >/dev/null
           pulseaudio --daemonize=yes --exit-idle-time=-1 || pulseaudio --start --exit-idle-time=-1
@@ -171,6 +171,7 @@ jobs:
           pactl set-default-sink loop && pactl set-default-source loop.monitor && pactl info | tail -n 5
           espeak-ng -s 140 -w "$RUNNER_TEMP/speech.wav" 'Good morning. This is the voice of the call. The blue boat leaves the harbour at seven, and nine people are on board.'
           ffmpeg -v error -y -i "$RUNNER_TEMP/speech.wav" -ac 1 -ar 16000 "$RUNNER_TEMP/speech16.wav" && ls -l "$RUNNER_TEMP"/speech*.wav
+          python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" -q install grpcio-tools
       - name: Start Android ${{ matrix.api }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
@@ -183,7 +184,7 @@ jobs:
           printf 'hw.audioInput=yes\nhw.audioOutput=yes\nhw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
           # not -gpu swiftshader: that OpenGL renderer ended the emulator itself (SIGSEGV) in 8 of 11 runs of Android 16, when the page drew a chat (22.12.2026)
           export QEMU_AUDIO_DRV=pa
-          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -allow-host-audio -no-boot-anim -no-snapshot -gpu swangle >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -allow-host-audio -no-boot-anim -no-snapshot -grpc 8554 -gpu swangle >"$RUNNER_TEMP/emulator.log" 2>&1 &
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           timeout 420 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
       - name: Agent turns inside the app
@@ -198,14 +199,13 @@ jobs:
         run: |
           npm ci --prefix services/remote-relay --ignore-scripts --no-fund --no-audit
           mkdir "$RUNNER_TEMP/pc" && tar -xzf "$RUNNER_TEMP/phonepc/autark-runtime-linux-x64.tar.gz" -C "$RUNNER_TEMP/pc"
-          mkdir -p "$RUNNER_TEMP/logs"; adb emu avd hostmicon || true
-          nohup parecord --device=loop.monitor --file-format=wav "$RUNNER_TEMP/host.wav" >/dev/null 2>&1 &
-          node apps/android/tools/phonepc/${{ matrix.proof }}.mjs --runtime "$RUNNER_TEMP/pc/autark-runtime" --relay services/remote-relay --out "$RUNNER_TEMP/logs" --apk "$RUNNER_TEMP/phonepc/phonepc.apk" --speech "$RUNNER_TEMP/speech16.wav"
+          mkdir -p "$RUNNER_TEMP/logs"
+          node apps/android/tools/phonepc/${{ matrix.proof }}.mjs --runtime "$RUNNER_TEMP/pc/autark-runtime" --relay services/remote-relay --out "$RUNNER_TEMP/logs" --apk "$RUNNER_TEMP/phonepc/phonepc.apk" --speech "$RUNNER_TEMP/speech16.wav" --python "$RUNNER_TEMP/v/bin/python"
       - name: What the emulator itself says
         if: always() # an emulator that dies takes its Android log with it: its own words, the runner's memory and disk stay
         run: |
           mkdir -p "$RUNNER_TEMP/logs"; rm -rf "$RUNNER_TEMP/logs/pc" # the throwaway company's keys are nobody's, and no log needs them
-          pkill parecord || true; sleep 1; ffmpeg -v error -y -i "$RUNNER_TEMP/host.wav" -ac 1 -ar 16000 -b:a 48k "$RUNNER_TEMP/logs/loudspeaker.mp3" || true
+          cp "$RUNNER_TEMP/speech16.wav" "$RUNNER_TEMP/logs/speech-fed.wav" || true
           cp "$RUNNER_TEMP/emulator.log" "$RUNNER_TEMP/logs/" || true
           { pgrep -af qemu-system | cut -c1-200 || echo 'no emulator runs any more'; free -m; df -h; sudo dmesg | tail -n 60; } >"$RUNNER_TEMP/logs/runner.txt" 2>&1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
