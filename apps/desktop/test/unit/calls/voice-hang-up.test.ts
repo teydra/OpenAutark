@@ -605,6 +605,36 @@ test('the last agent left without a goodbye from the voice: nobody is there to a
   w.pass(1);
   assert.equal(w.gone.length, 1);
 });
+
+test('somebody was loud, and the voice answers them before a word of theirs is written: only a goodbye still ends the call', () => {
+  for (const [text, gone] of [['Ja, ich bin noch da. Was gibt es?', 0], ['Klar, das sage ich ihm.', 0], ['Mach es gut!', 1], [BYE, 1]] as const) {
+    const w = world();
+    w.answers(BYE);
+    w.pass(300);
+    w.ups.loud(w.held);
+    w.pass(PLAYED_MS - 300 + 500);
+    assert.deepEqual(w.gone, [], text);
+    w.answers(text);
+    w.pass(60_000);
+    assert.equal(w.gone.length, gone, text);
+  }
+});
+
+test('the slowest first word of the test calls (3.18 s after they began) still comes in time', () => {
+  const w = world();
+  w.answers(BYE);
+  w.pass(PLAYED_MS - 50);
+  w.ups.loud(w.held);
+  w.pass(3_180);
+  assert.deepEqual(w.gone, []);
+  w.ups.event(w.held, 'heardPartial', 'Ach');
+  w.pass(1_000);
+  w.ups.event(w.held, 'heard', 'Ach, und sag Ben noch, er soll mich anrufen.');
+  w.answers('Klar, das sage ich ihm.');
+  w.pass(60_000);
+  assert.deepEqual(w.gone, []);
+});
+
 test('a voice that closed or whose call ended meanwhile does nothing', () => {
   for (const over of [{ closed: true }, { leaving: true }] as const) {
     const w = world();

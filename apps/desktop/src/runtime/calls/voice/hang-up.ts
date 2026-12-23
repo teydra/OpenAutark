@@ -5,7 +5,7 @@
 // meant for somebody who spoke into it: no list of goodbyes is ever complete. An answer without the sentence is read strictly.
 // Then the goodbye is heard to its end (a WebRTC voice's turn is over about a second after its last sound; a socket voice's sound is
 // counted, for it comes faster than it plays), and whoever speaks into it is let finish: an answer that is not a goodbye keeps the call.
-// Their words are written down 0.7 to 3 s after they begin, so just before the line closes their sound counts too, where the engine passes it on (mic).
+// Their words are written down 0.7 to 3 s after they begin, so just before the line closes their sound counts too: where the engine passes it on (mic), and where their device says it (loud).
 // Owns: that sentence as it is recognised, and the moment. Never: what then ends (voice-calls.ts), the rule text (voice-context.ts).
 
 import type { LiveVoiceEvents } from '../../../shared/model/call-live.ts';
@@ -19,8 +19,8 @@ export const PLAYED_MS = 700;
 export const ANSWER_MS = 3_000;
 /** Somebody began to speak and no word of it is written yet (a socket voice writes it only at the end). */
 export const TALK_MS = 10_000;
-/** Somebody was loud just before the line closes: so long may their first word still take (36 real calls: 1.7 s at most after their first loud piece). */
-export const WORDS_MS = 2_500;
+/** Somebody was loud just before the line closes: so long may their first word still take (156 spoken lines in test calls: 97 % within 2.5 s after they began, the last one after 3.18 s). */
+export const WORDS_MS = 3_200;
 /** PCM16 mono at 24 kHz. */
 const BYTES_PER_MS = 48;
 
@@ -149,7 +149,7 @@ export function hangsUp(text: string, spokenInto = false): boolean {
   return !bare(after) || ends(after, text.replace(/\s+/g, ' '), spokenInto);
 }
 
-/** A goodbye: its timer, whether somebody spoke since, and whether they wanted more with it ("Bis wann ist Ben weg?" – "Bis Freitag.") or only said goodbye back (`bye`; `more`: one of their lines was something else, and the voice has not answered yet). `said`: by the voice itself. `left`: its last agent left, so no answer keeps it; `note`: that one's note may still come after the answer it is in. `listened`: it waited once for the words of somebody who was loud. */
+/** A goodbye: its timer, whether somebody spoke since, and whether they wanted more with it ("Bis wann ist Ben weg?" – "Bis Freitag.") or only said goodbye back (`bye`; `more`: one of their lines was something else, and the voice has not answered yet). `said`: by the voice itself. `left`: its last agent left, so no answer keeps it; `note`: that one's note may still come after the answer it is in. `listened`: it waited once for the words of somebody who was loud; what the voice says from then on may be an answer to them (`answered`). */
 export interface Goodbye { timer?: unknown; answered?: true; asked?: boolean; bye?: boolean; more?: boolean; said?: true; left?: true; note?: true; listened?: true }
 /** When somebody else was last heard, whether they had only begun (no word of it yet), whether they wanted more (wantsMore), and whether all they said was a goodbye back (as in Goodbye). */
 interface Heard { at: number; begins: boolean; asked: boolean; bye: boolean; more: boolean }
@@ -263,7 +263,7 @@ export class HangUps {
     if (!goodbye) return;
     goodbye.timer = this.deps.timers.set(() => {
       if (held.goodbye !== goodbye) return;
-      if (goodbye.said && !goodbye.left && !goodbye.listened && !held.closed && !held.leaving && justLoud(held.levels, held.loudAt, this.deps.now())) { goodbye.listened = true; this.wait(held, WORDS_MS); return; }
+      if (goodbye.said && !goodbye.left && !goodbye.listened && !held.closed && !held.leaving && justLoud(held.levels, held.loudAt, this.deps.now())) { goodbye.listened = goodbye.answered = true; this.wait(held, WORDS_MS); return; }
       held.goodbye = undefined;
       if (!held.closed && !held.leaving) this.deps.go(held, goodbye.said === true);
     }, ms);
