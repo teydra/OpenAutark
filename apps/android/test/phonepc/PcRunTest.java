@@ -58,6 +58,33 @@ public final class PcRunTest {
         startHangs();
         silentOnceOn();
         endedFromOutside();
+        wokenForItsWork();
+    }
+
+    /** The runtime names the time of its next work, the phone's alarm for it comes back as a line of its own. */
+    private static void wokenForItsWork() throws Exception {
+        Phone phone = new Phone();
+        PcRun run = phone.on(null, 20);
+        run.due(); // nothing runs yet: a start looks for due work itself
+        Runtime runtime = phone.runtime();
+        runtime.says("{\"due\":null}");
+        runtime.says("{\"ready\":true,\"port\":40123}");
+        runtime.says("{\"company\":\"123456789\"}");
+        runtime.says("{\"due\":1800000000000}");
+        same(0L, phone.dues.poll(5, TimeUnit.SECONDS), "nothing is due: an older alarm goes");
+        same(1800000000000L, phone.dues.poll(5, TimeUnit.SECONDS), "the time, to the millisecond");
+        run.due();
+        same("{\"due\":true}", runtime.hears(), "the alarm reaches the runtime");
+        check(!phone.awake, "the time alone keeps no phone awake");
+        runtime.ends(1);
+        Runtime next = phone.runtime();
+        next.says("{\"company\":\"123456789\"}");
+        same("STARTING, STARTING, ON, AGAIN ENDED, STARTING, STARTING, ON", phone.said(7), "a time is no state of the switch");
+        same(null, phone.dues.poll(), "an end takes no alarm away: it brings the runtime back when that does not come back itself");
+        run.stop();
+        next.ends(0);
+        same("OFF", phone.said(1), "off");
+        phone.over();
     }
 
     private static void joins() throws Exception {
@@ -497,6 +524,7 @@ public final class PcRunTest {
         final LinkedBlockingQueue<PcRun.Program> programs = new LinkedBlockingQueue<>();
         final LinkedBlockingQueue<String> grants = new LinkedBlockingQueue<>();
         final LinkedBlockingQueue<Integer> peers = new LinkedBlockingQueue<>();
+        final LinkedBlockingQueue<Long> dues = new LinkedBlockingQueue<>();
         final StringBuffer log = new StringBuffer();
         volatile String key = KEY;
         /** Runs as the key is about to be written. */
@@ -558,6 +586,7 @@ public final class PcRunTest {
         @Override public void program(PcRun.Program now) { programs.add(now); }
         @Override public void grant(String line) { grants.add(line); }
         @Override public void peer(int port) { peers.add(port); }
+        @Override public void due(long at) { dues.add(at); }
         @Override public void log(String line, Throwable why) { log.append(line).append(why == null ? "" : " " + why).append('\n'); }
     }
 

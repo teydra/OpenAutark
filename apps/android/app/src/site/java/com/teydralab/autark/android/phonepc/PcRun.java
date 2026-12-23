@@ -51,6 +51,8 @@ final class PcRun {
         void grant(String line);
         /** The runtime takes this phone's own app at 127.0.0.1 and this port; 0: not now. At each change, and when it ended. */
         void peer(int port);
+        /** When the runtime's next work is due, in milliseconds since 1970; 0: none is. At each change. What it said last holds after it ended, too. */
+        void due(long at);
         /** Claude Code or Codex in there: how it stands now. */
         void program(Program now);
         void log(String line, Throwable why);
@@ -122,8 +124,9 @@ final class PcRun {
     private static final Pattern WORD = Pattern.compile("\"(company|join|why)\"\\s*:\\s*(?:\"((?:[^\"\\\\]|\\\\.)*)\"|null)");
     private static final Pattern FLAG = Pattern.compile("\"(ready|left|awake)\"\\s*:\\s*(true|false)");
     /** Known by how they begin: a grant holds names a person wrote and most words of the patterns above. */
-    private static final String GRANT = "{\"grant\":", PEER = "{\"peer\":";
+    private static final String GRANT = "{\"grant\":", PEER = "{\"peer\":", DUE = "{\"due\":";
     private static final Pattern PORT = Pattern.compile("\\{\"peer\":\\s*(\\d{1,5})\\s*\\}");
+    private static final Pattern TIME = Pattern.compile("\\{\"due\":\\s*(\\d{1,15})\\s*\\}");
 
     private final Machine machine;
     private final Watcher watcher;
@@ -300,6 +303,11 @@ final class PcRun {
             peer(port.matches() ? Integer.parseInt(port.group(1)) : 0);
             return null;
         }
+        if (line.startsWith(DUE)) {
+            Matcher time = TIME.matcher(line);
+            watcher.due(time.matches() ? Long.parseLong(time.group(1)) : 0);
+            return null;
+        }
         Program program = Program.of(line);
         if (program != null) { watcher.program(program); return null; }
         Matcher flag = FLAG.matcher(line);
@@ -378,6 +386,9 @@ final class PcRun {
 
     /** The person wants Claude Code or Codex in there; the runtime answers with program lines. */
     void get(String program) { if (Program.known(program)) tell("{\"get\":\"" + program + "\"}"); }
+
+    /** The time the runtime named has come, by Android's clock: its own timer may have stood still. */
+    void due() { tell("{\"due\":true}"); }
 
     /** Waits, or for a network: whichever comes first. */
     private synchronized void pause(long millis, boolean offline) throws InterruptedException {

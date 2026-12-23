@@ -115,7 +115,7 @@ async function main(): Promise<void> {
   const phone = attended ? arg('phone')?.trim() : undefined;
   const host = createNodeHost({
     dataDir: path.resolve(dataDir), resourcesDir, version, power, onNotify: (input) => console.error(`[notify] ${input.title}: ${input.body}`), ...(key ? { key } : {}),
-    ...(join || (attended && !own) ? { start: 'join' as const } : {}), ...(attended ? { keepAwake: awakeHolds((awake) => say({ awake })) } : {}), ...(phone ? { noScreen: true as const } : {}),
+    ...(join || (attended && !own) ? { start: 'join' as const } : {}), ...(attended ? { keepAwake: awakeHolds((awake) => say({ awake })), nextDue: (due) => say({ due }) } : {}), ...(phone ? { noScreen: true as const } : {}),
   });
   const runtime = await createRuntime({
     host, dataDir: path.resolve(dataDir), resourcesDir, staticDir, launchToken: token, personToken, version,
@@ -155,7 +155,7 @@ async function main(): Promise<void> {
   const programs = phone ? phonePrograms({ accounts: runtime.services.accounts, bus: runtime.services.bus, say, log }) : undefined;
   void programs?.tell();
   await attend({
-    lines: keyed ?? appLines(), say, join: joinWith, leave: () => mesh.bye(LEFT), reconnect: () => power.resume(), get: programs?.get, log,
+    lines: keyed ?? appLines(), say, join: joinWith, leave: () => mesh.bye(LEFT), reconnect: () => power.resume(), due: () => runtime.services.scheduler.tick(), get: programs?.get, log,
     ...(own ? { phone: (value: unknown) => linkOwnPhone(remote, value, log) } : {}),
   });
   offPeer?.();

@@ -5,6 +5,7 @@
 // temp file next-due.json.tmp + rename, retried briefly while a reader holds the file on Windows), writes
 // are serialised and the newest value wins – no polling, no timer of its own. At runtime stop the
 // clock settles it: the newest value is on disk and no temp file is left behind.
+// 23.12.2026: `tell` hears each changed time as well, at once (host.nextDue): a phone sets its alarm by it.
 // Owns: that file's writing. Never: decides anything about starting (main does) or blocks the clock.
 
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
@@ -59,16 +60,20 @@ export class NextDueFile implements NextDueSink {
   private written: number | null | undefined; // undefined: nothing written by this process yet
   private pending: number | null | undefined;
   private running: Promise<void> | undefined;
+  private told: number | null | undefined;
+  private readonly tell?: (at: number | null) => void;
 
-  constructor(dataDir: string, options: { io?: NextDueIo; log?: Pick<Logger, 'warn'> } = {}) {
+  constructor(dataDir: string, options: { io?: NextDueIo; log?: Pick<Logger, 'warn'>; tell?: (at: number | null) => void } = {}) {
     this.file = path.join(dataDir, NEXT_DUE_FILE);
     this.io = options.io ?? fileIo;
     this.log = options.log;
+    this.tell = options.tell;
   }
 
   /** The clock's report: the earliest due time, or undefined when nothing is due. */
   report(at: number | undefined): void {
     const value = at === undefined ? null : Math.round(at);
+    if (this.told !== value) { this.told = value; this.tell?.(value); }
     if (this.running ? this.pending === value : this.written === value) return;
     this.pending = value;
     if (!this.running) this.running = this.drain();
