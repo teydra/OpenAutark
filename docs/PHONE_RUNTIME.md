@@ -352,6 +352,16 @@ The switch, from the join proof (run 51071610563, 22 Dec 2026; in other runs tha
 | Turns started in all of this, by 8 messages and 2 tasks of Autark's own | one each | one each |
 | Removed | no file of it left | no file of it left |
 
+A screen of their own, from its proof (one run, 51332270212, 23 Dec 2026, Android 16, no PC and no company before it):
+
+| | |
+| --- | --- |
+| Full access switched on by touch, with the finger, Wireless debugging and the pairing | 36 s; Wireless debugging is off again afterwards |
+| The first app an agent opens, adb fetched on the way | on its own screen after 13 s, 24 MB received; the person's screen still shows their home |
+| Reading, two taps and typing there, while the person writes in another app | 19 s; the person's app got no touch and kept focus, keyboard and text |
+| The same with the phone locked and dark | 14 s; the lock stayed shut and the screen dark |
+| Another app at the folder of adb's sockets | "Permission denied"; the app listens on no port it did not have before |
+
 What proot costs, in milliseconds (`speed.mjs`; the first two columns are one server in one run, without and with it; the app's are two
 runs):
 
