@@ -10,8 +10,15 @@
 // Where every pause is heard anyway (patient: SpokenTurn), that hearing holds the words as well and mostly comes first. The
 // same seconds were still heard twice, one after the other, and "Call Thomas" waited one to three seconds for it (22.12.2026).
 // So the first seconds are handed over LATE_MS later there: only somebody who talks on without a pause is checked by them.
+// A hearing that knows no Autark also writes words for it that no distance of sounds tells from a sentence ("Hey Ottawa, was hat
+// Anna geschrieben?"): about one real call in five was thrown away. Such a text, when it sounds near the words (WakeWord.near), is
+// shown to the small model on the PC (holds, calls.said `unsure`), and only its yes keeps the take. A text that holds the words
+// never waits for it. No PC, one from before the question, and no answer in NAME_MS are a no, as it was without it (23.12.2026).
 // Never: Android, or a take dropped for want of a hearing – nobody could hear it now, so it goes on unchecked and ends on quiet.
 package com.teydralab.autark.android.phoneuse;
+
+import com.teydralab.autark.android.relay.Json;
+import java.util.Map;
 
 final class WakeCheck {
     /** The words and a moment around them: the take begins Hotword.BACK_MS before the hit. */
@@ -20,6 +27,14 @@ final class WakeCheck {
     static final long QUIET_MS = 10_000;
     /** A turn's take: how long after its first CHECK_MS they are handed over. "Hey Autark, call Thomas" and its pause fit in. */
     static final int LATE_MS = 3_000;
+
+    /** So long the PC has for it: its model answers in about a second. */
+    static final long NAME_MS = 5_000;
+    /** So much of the text goes there: the start says it, and the rest may be the room's talk. */
+    static final int NAME_CHARS = 200;
+
+    /** The PC's model: whether this text begins with the words, written down wrong. Worker thread; no answer is false. */
+    interface Near { boolean named(String text) throws Exception; }
 
     /** Gets the check's answer (words), on the worker. */
     interface Said { void answer(Boolean words); }
@@ -32,6 +47,32 @@ final class WakeCheck {
     private volatile boolean asking;
     /** Gap b1 G2: the take began at any voice, not at the words (Hotword.always). */
     private volatile boolean always;
+
+    private Near near = (text) -> false;
+    /** Only the PC's model knew the words. */
+    private volatile boolean bent;
+
+    /** Before the take starts: who is asked about a text near the words. */
+    void near(Near near) { this.near = near; }
+
+    /** A worker thread: whether this text of the take holds the words, asking the PC only when they are not there and near. */
+    boolean holds(String text) throws InterruptedException {
+        if (WakeWord.heard(text)) return true;
+        if (!WakeWord.near(text)) return false;
+        try { bent = near.named(text); }
+        catch (InterruptedException stop) { throw stop; }
+        catch (Exception none) { bent = false; } // no PC, too late, or one from before the question: as good as a no
+        return bent;
+    }
+
+    /** The take's text without the words. `first`: what was heard in its first seconds (WakeWord.after). */
+    String after(String text, String first) {
+        return bent && !WakeWord.heard(text) ? WakeWord.afterNear(text) : WakeWord.after(text, first);
+    }
+
+    /** What the PC is asked (calls.said), and whether its answer is a yes: nothing else is one. */
+    static Map<String, Object> question(String text) { return Json.map("words", text.substring(0, Math.min(NAME_CHARS, text.length())), "unsure", true); }
+    static boolean yes(Object answer) { return answer instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) answer).get("named")); }
 
     /** Before the take starts: its first seconds keep it only when spoken to me, and unheard ones end it. */
     void always() { always = true; }
@@ -67,11 +108,13 @@ final class WakeCheck {
 
     /** A worker thread: whether the first seconds hold the words; null when nobody could hear them now. Without any voice in
      *  them they hold none – the take's own pieces would go to nobody either (SpokenAudio.voicedSpan). */
-    static Boolean words(short[] first, HeldAudio.Hearer hearer) throws InterruptedException {
+    Boolean words(short[] first, HeldAudio.Hearer hearer) throws InterruptedException {
         int[] voiced = SpokenAudio.voicedSpan(first, 0, first.length);
         if (voiced == null) return false;
-        try { return WakeWord.heard(hearer.hear(SpokenAudio.wav(first, voiced[0], voiced[1]), "")); }
+        String text;
+        try { text = hearer.hear(SpokenAudio.wav(first, voiced[0], voiced[1]), ""); }
         catch (HeldAudio.Unheard nobody) { return null; }
+        return holds(text);
     }
 
     /** A worker thread, a take without the words (b1 G2): whether its first seconds were spoken to me (Addressed); false also

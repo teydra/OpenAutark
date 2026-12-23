@@ -23,10 +23,13 @@ export type SpokenCommand =
   | { kind: 'send' | 'note' | 'request'; text: string; to?: SpokenTo; at?: number }
   | { kind: 'stop'; text?: string }
   | { kind: 'more' };
+/** The answer to `unsure`: whether the words begin with a garbled "Hey Autark". */
+export interface SpokenNamed { kind: 'named'; named: boolean }
 
 declare module '../api/methods.ts' {
   interface Methods {
-    /** The words after "Hey Autark" so far (`final`: the person is quiet; `asked`: the question they answer; `places`: this phone can send to a chat or a task). */
-    'calls.said': { params: { words: string; final?: boolean; asked?: SpokenAsk; places?: boolean }; result: SpokenCommand };
+    /** The words after "Hey Autark" so far (`final`: the person is quiet; `asked`: the question they answer; `places`: this phone can send to a chat or a task).
+     * `unsure`: the phone could not find the name in what a recognizer wrote, only something near it. Then nothing else is read: the answer says whether it was the name. */
+    'calls.said': { params: { words: string; final?: boolean; asked?: SpokenAsk; places?: boolean; unsure?: boolean }; result: SpokenCommand | SpokenNamed };
   }
 }

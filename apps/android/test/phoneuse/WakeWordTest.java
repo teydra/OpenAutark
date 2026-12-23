@@ -116,8 +116,20 @@ public final class WakeWordTest {
                 { "Eins zwei drei vier fünf sechs sieben acht ruf an", "Hey Autark, ruf an", "Eins zwei drei vier fünf sechs sieben acht ruf an" } };
         for (String[] one : twice) check(one[2].equals(WakeWord.after(one[0], one[1])), "“" + one[0] + "” after “" + one[1] + "” gives “" + WakeWord.after(one[0], one[1]) + "”");
         String takes = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Dictation.java");
-        check(takes.contains("-> firstSaid = first.hear(wav, before);") && takes.contains("WakeWord.after(all, firstSaid)") && takes.contains("WakeWord.after(held.words(), firstSaid)"),
+        check(takes.contains("-> firstSaid = first.hear(wav, before);") && takes.contains("check.after(all, firstSaid)") && takes.contains("check.after(held.words(), firstSaid)"),
                 "the take keeps what its check heard and cuts its text by it");
+        // 23.12.2026: the name written down as other words – near them, so the PC's model is asked (WakeCheck.holds)
+        for (String near : new String[] { "Hey Ottawa, was hat Anna geschrieben?", "Aotar, tell the team that I am sick.", "Her Otter ruft die anderen Maya an." }) {
+            check(!WakeWord.heard(near) && WakeWord.near(near), "“" + near + "” does not hold the words and is near them");
+        }
+        for (String far : new String[] { "", "…", "Wir ernähren uns hauptsächlich von Gemüse", "Σήμερα βρέχει" }) check(!WakeWord.near(far), "“" + far + "” is not near them");
+        String[][] cut = { { "Hey Ottawa, was hat Anna geschrieben?", "Was hat Anna geschrieben?" }, { "Hey Ottawa.", "" }, { "Hey Ottawa", "" },
+                { "Her Otter ruft die anderen Maya an.", "Her Otter ruft die anderen Maya an." }, // nothing says where the name ends: whole
+                { "Zwischendurch, sagt Anna, sprechen wir", "Zwischendurch, sagt Anna, sprechen wir" } }; // not near them: no name to cut
+        for (String[] one : cut) check(one[1].equals(WakeWord.afterNear(one[0])), "“" + one[0] + "” gives “" + WakeWord.afterNear(one[0]) + "”");
+        check(takes.contains("check.near((text) -> link != null && WakeCheck.yes(link.request(\"calls.said\", WakeCheck.question(text), WakeCheck.NAME_MS)));")
+                && takes.contains("checked(check.holds(all));") && !takes.contains("WakeWord.heard("), "both hearings of a take decide by the check, and it asks the PC");
+        check(takes.contains("if (words == null || cancelled) return;") && takes.contains("main.post(() -> { if (!cancelled) say.run(); });"), "an answer after the take was cancelled does not bring it back");
 
         String hotword = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java");
         check(hotword.contains("getBoolean(KEY, false)"), "the switch is off by default");

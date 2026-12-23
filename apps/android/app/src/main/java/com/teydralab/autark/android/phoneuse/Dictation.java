@@ -108,6 +108,7 @@ final class Dictation {
         this.hearer = hearer(link, language, () -> smallModel = true);
         HeldAudio.Hearer first = hearer(link, language, () -> { }); // the check's words never reach the person
         this.checker = (wav, before) -> firstSaid = first.hear(wav, before);
+        check.near((text) -> link != null && WakeCheck.yes(link.request("calls.said", WakeCheck.question(text), WakeCheck.NAME_MS)));
     }
 
     /** What nobody could hear, as recordings of the draft (read in done). */
@@ -154,10 +155,10 @@ final class Dictation {
             String all = held.words();
             boolean whole = held.isEmpty();
             if (called && !confirmed && whole) {
-                checked(WakeWord.heard(all));
+                checked(check.holds(all)); // the turn does not end while the PC is asked: it waits for this look
                 if (!confirmed) return;
             }
-            main.post(() -> { if (!cancelled && !take.closed()) said.words(whole ? called ? WakeWord.after(all, firstSaid) : all : null); });
+            main.post(() -> { if (!cancelled && !take.closed()) said.words(whole ? called ? check.after(all, firstSaid) : all : null); });
         });
     }
 
@@ -219,7 +220,7 @@ final class Dictation {
             } else if (held.words().isEmpty() && take.silent()) {
                 line = "Android gives the bubble no microphone right now – open the app and dictate there.";
             }
-            String heard = called ? WakeWord.after(held.words(), firstSaid) : held.words();
+            String heard = called ? check.after(held.words(), firstSaid) : held.words();
             if (!called && !heard.isEmpty() && !cancelled) spoken = sound.whole(held); // a called take's sound begins with the call
             String why = line;
             main.post(() -> {
