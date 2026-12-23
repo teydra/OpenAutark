@@ -114,11 +114,16 @@ test('a PC that deleted the company comes back with one tap; one taken out on an
   await assert.rejects(two.dev(null).mesh.call(one.dev(null).identity.deviceId, 'account.grant', raw), 'and a changed app gets no grant');
   assert.deepEqual([listed(b1, 'pc'), two.ids().length], [['Desk'], before]);
 
-  const joining = await two.run(two.later('Joining'), { setUp: false });
+  const asked = two.later('Joining');
+  const joining = await two.run(asked, { setUp: false });
   await world.ask(joining, code);
   await accept(one, one.dir('company-2'));
   assert.equal(joining.remote.state().outgoing?.status, 'accepted');
   assert.deepEqual(listed(b1, 'pc'), ['Desk', 'Laptop'], 'one Accept there, and it is one entry again');
+
+  for (const clock of new Set([b1.clock, joining.clock])) clock.advance(1_000);
+  await two.deleteHere(asked, b1); // it goes by itself this time
+  assert.deepEqual((await two.list(a2Dir))[SHOP], { key: b, name: SHOP, on: 'Desk' }, 'its last goodbye was its own: a tap again');
 });
 
 test('a company that did not run says only at the tap that it took this PC out: then the tap asks, and no empty folder stays', async () => {
