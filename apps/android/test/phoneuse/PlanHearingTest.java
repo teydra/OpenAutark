@@ -714,6 +714,33 @@ public final class PlanHearingTest {
         nowhere.place = null;
         new PlanHearing(nowhere, new Http(), () -> NOW, keep).removed();
 
+        // paired again: the old row goes first, so the phone hears it was removed. The login is back at the next link, before any dictation
+        for (boolean told : new boolean[] { true, false }) {
+            Pc again = kept("told-again-" + told, keep);
+            if (told) new PlanHearing(again, new Http(), () -> NOW, keep).removed();
+            else away(again, keep, "pc-a", NOW, NOW + 2 * 60_000L, NOW + 4 * 60_000L);
+            check(!keep.texts.containsKey(again.place), "its access ended: the login is gone");
+            again.refuse = true;
+            new PlanHearing(again, new Http(), () -> NOW, keep).upToDate();
+            check(!keep.texts.containsKey(again.place), "a PC that gives none leaves it so");
+            again.refuse = false;
+            new PlanHearing(again, new Http(), () -> NOW, keep).upToDate();
+            check(keep.texts.containsKey(again.place) && "de".equals(again.asks.get(again.asks.size() - 1)), "the next link brings it, for the language it was for: " + again.asks);
+            int asked = again.asks.size();
+            Http alone = new Http().answer(200, words);
+            check("x".equals(new PlanHearing(again, alone, () -> NOW, keep).hear(WAV, "audio/wav", "de")) && again.asks.size() == asked, "so the phone hears by itself, with the PC off");
+        }
+        // but not where the person took the phone out, nor where it never had one
+        Pc forgot = kept("told-forgot", keep);
+        new PlanHearing(forgot, new Http(), () -> NOW, keep).removed();
+        PlanHearing.leave(forgot.place, keep);
+        int before = forgot.asks.size();
+        new PlanHearing(forgot, new Http(), () -> NOW, keep).upToDate();
+        Pc never = pc("told-never", NOW + 10 * DAY);
+        new PlanHearing(never, new Http(), () -> NOW, keep).removed();
+        new PlanHearing(never, new Http(), () -> NOW, keep).upToDate();
+        check(forgot.asks.size() == before && never.asks.isEmpty(), "no login is fetched for them");
+
         // removed while the PC still answers a dictation: the words come, the login is held nowhere
         PlanHearing.forgetAll();
         Pc busy = pc("told-e", NOW + 10 * DAY);
