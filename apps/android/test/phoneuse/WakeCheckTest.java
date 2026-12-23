@@ -177,6 +177,26 @@ public final class WakeCheckTest {
         deaf.again((wav, before) -> { asked[0]++; throw new HeldAudio.Unheard("too late"); });
         whole(deaf, spoken);
         check(deaf.cuttable() && !deaf.alone(false) && !deaf.alone(false) && asked[0] == 2, "one try, whoever asks again");
+
+        // the PC loads its model while the first cut waits for it: the cuts are not lost, they come behind the first seconds
+        String lost = "Hey, would you fancy a quick chat with Thomas?";
+        for (boolean loaded : new boolean[] { true, false }) {
+            java.util.List<byte[]> sent = new java.util.ArrayList<>();
+            WakeCheck cold = new WakeCheck();
+            cold.again((wav, before) -> {
+                sent.add(wav);
+                if (sent.size() == 1 || !loaded) throw new HeldAudio.Unheard("too late");
+                return sent.size() == 2 ? "Hey." : "Hey Autark";
+            });
+            int early = SpokenAudio.samples(WakeCheck.HIT_MS + 150);
+            cold.heard(spoken, early);
+            check(cold.cuttable() && !cold.alone(true) && sent.size() == 1, "one try while the first seconds still run");
+            short[] first = null;
+            for (int at = early, step = SpokenAudio.samples(100); first == null; at += step) first = cold.heard(java.util.Arrays.copyOfRange(spoken, at, at + step), step);
+            check(Boolean.valueOf(loaded).equals(cold.words(first, (wav, before) -> lost)), "loaded " + loaded + ": what the first seconds lost, the cuts bring back or not");
+            check(sent.size() == (loaded ? 3 : 2) && java.util.Arrays.equals(sent.get(0), sent.get(1)), "loaded " + loaded + ": the same cut once more, and no third time");
+            check(cold.alone(false) == loaded && sent.size() == (loaded ? 3 : 2), "loaded " + loaded + ": and that is all");
+        }
     }
 
     /** Feeds a check until its first seconds are complete. */

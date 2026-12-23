@@ -20,6 +20,8 @@
 // heard 54 were kept instead of 49, with none of 20 wrong wakes (hotword/README.md, 23.12.2026). So that piece is heard up to
 // CUTS.length times (alone), as soon as its sound is there, each time from and to another moment; what the
 // first seconds have not answered by then comes behind them. It says that the words were there, not where the request begins.
+// A PC that hears by itself puts its model away after five minutes, and the first piece after that comes back too late. By the
+// time the first seconds are heard the model is there, so the same piece is asked once more then.
 // Never: Android, or a take dropped for want of a hearing – nobody could hear it now, so it goes on unchecked and ends on quiet.
 package com.teydralab.autark.android.phoneuse;
 
@@ -101,15 +103,18 @@ final class WakeCheck {
     }
 
     /** A worker thread: whether the name's own second, heard alone, is the words. `early`: only until the first seconds are
-     *  complete – then they are heard first, and what is left of the cuts comes behind them (holds). */
+     *  complete – then they are heard first, and what is left of the cuts comes behind them (holds), the one nobody heard in
+     *  time among them. */
     boolean alone(boolean early) throws InterruptedException {
         while (!alone && cuttable && cut < CUTS.length && !(early && handed)) {
             if (Thread.currentThread().isInterrupted()) return false; // the take was dropped: nothing more of it goes out
-            int[] piece = CUTS[cut++];
-            byte[] name = name(piece[0], piece[1]);
-            if (name == null) continue;
-            try { alone = WakeWord.heard(again.hear(name, "")); }
-            catch (HeldAudio.Unheard nobody) { cut = CUTS.length; } // nor the next one: the take's own hearing waits
+            byte[] name = name(CUTS[cut][0], CUTS[cut][1]);
+            try { alone = name != null && WakeWord.heard(again.hear(name, "")); }
+            catch (HeldAudio.Unheard nobody) { // nor the next one now: the take's own hearing waits
+                if (!early) cut = CUTS.length;
+                return false;
+            }
+            cut++;
         }
         return alone;
     }
