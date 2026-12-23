@@ -18,6 +18,8 @@
 // B-086 (live 05.–09.11.: a done-criterion stood in 31 of 170 splits; the origin never saw its brief beside the result):
 // under each part's head in my "Split results" and agents.split_results, the line "Asked: <brief> → back: <returns>"
 // (askedLine) – the moment I hold the result against my brief (skill briefing).
+// 6.1.6: a background command the part left stands under its head in one line that is never shortened (commands.ts
+// CommandEnd); its last output gets only the room the answers left, its newest lines first, and where it is cut the lead names its log.
 // Owns: these texts and the fair share. Never: writes, or reads a part's older runs for more than that seed note.
 
 import type { RunJournal } from '../contracts.ts';
@@ -28,7 +30,7 @@ import { ANSWER_ITEM } from '../agents/publishing.ts';
 import { runsBySplit, spentOf } from './views.ts';
 import { spentText } from '../../shared/text/run-cost.ts';
 import { WAIT_TEXT } from './holds.ts';
-import { COMMAND_WAIT } from './commands.ts';
+import { COMMAND_WAIT, logHint, newestLines, type CommandEnd } from './commands.ts';
 import { legacyNativeShell } from '../engines/call-rules.ts';
 
 /** B-080: the reason of a ready part that waits for one of its agent's running parts to end (Split.error while queued). */
@@ -173,35 +175,51 @@ function cutTo(text: string, keep: number, pointer: string): string {
 /** What a part did within `room` characters (digest.ts partDigest): its newest steps; '' when none fits. */
 export type Did = (room: number) => string;
 
-/** One part of a bounded text: its fixed head line(s), its body (cut when needed) and what it did, beside the body. */
-interface PartText { head: string; body: string; pointer: string; did?: Did }
+/** One part of a bounded text: its fixed head line(s), how the commands it left stand, its body (cut when needed) and what it did, beside the body. */
+interface PartText { head: string; ends?: readonly CommandEnd[]; body: string; pointer: string; did?: Did }
 export interface Section { head?: string; parts: PartText[] }
 
+/** A command's line, and under it what is shown of its output. */
+const endLines = (ends: readonly CommandEnd[] = [], tails: readonly string[] = ends.map((end) => end.tail)): string[] => ends.flatMap((end, index) => [end.line, ...(tails[index] ? [tails[index]] : [])]);
+
 /**
- * lead + sections, every head whole, the bodies sharing what is left of `limit` fairly. What the parts did shares, in a
- * second pass, only the room the bodies left: it never shortens one.
+ * lead + sections, every head and every command's line whole, the bodies sharing what is left of `limit` fairly. The
+ * commands' output shares only the room the bodies left, and what the parts did only what that left: neither shortens a body.
  */
 function renderBounded(lead: string, sections: readonly Section[], limit: number): string {
   const all = sections.flatMap((section) => section.parts);
-  const join = (bodies: readonly string[], did: readonly string[] = []) => {
+  const ends = all.map((part) => part.ends ?? []);
+  const flat = ends.flat();
+  const join = (hint: string, bodies: readonly string[], tails: readonly string[] = [], did: readonly string[] = []) => {
     let at = 0;
-    return [lead, ...sections.flatMap((section) => [...(section.head ? [section.head] : []), ...section.parts.flatMap((part) => {
+    let end = 0;
+    return [lead, ...(hint ? [hint] : []), ...sections.flatMap((section) => [...(section.head ? [section.head] : []), ...section.parts.flatMap((part) => {
       const n = at++;
-      return [part.head, bodies[n], ...(did[n] ? [DID_LEAD, did[n]] : [])];
+      return [part.head, ...endLines(ends[n], ends[n].map(() => tails[end++] ?? '')), bodies[n], ...(did[n] ? [DID_LEAD, did[n]] : [])];
     })])].join('\n');
   };
-  const fixed = join(all.map(() => '')).length;
-  const shares = fairShare(all.map((part) => part.body.length), limit - fixed);
-  const bodies = all.map((part, index) => cutTo(part.body, shares[index], part.pointer));
-  const text = join(bodies);
-  if (text.length > limit) return `${text.slice(0, limit - 1)}…`;
+  const share = (hint: string) => {
+    const shares = fairShare(all.map((part) => part.body.length), limit - join(hint, all.map(() => '')).length);
+    const bodies = all.map((part, index) => cutTo(part.body, shares[index], part.pointer));
+    const rooms = fairShare(flat.map(({ tail }) => (tail ? tail.length + 1 : 0)), limit - join(hint, bodies).length);
+    return { hint, bodies, tails: flat.map(({ tail }, index) => newestLines(tail, Math.max(0, rooms[index] - 1))) };
+  };
+  let fit = share('');
+  const hint = logHint(flat.filter((end, index) => fit.tails[index] !== end.tail));
+  if (hint) { // it takes room of its own, and no answer that was whole gets cut for it
+    const hinted = share(hint);
+    if (all.every((part, index) => hinted.bodies[index] === part.body || fit.bodies[index] !== part.body)) fit = hinted;
+  }
+  const { bodies, tails } = fit;
+  const text = join(fit.hint, bodies, tails);
+  if (text.length > limit) return `${text.slice(0, limit - 1)}…`; // an end this cuts off is not seen (commands.ts seen): the next turn has it
   const around = DID_LEAD.length + 2; // its lead and the two line breaks
   const wanted = all.map((part) => {
     const whole = part.did?.(limit).length ?? 0;
     return whole ? around + whole : 0;
   });
   const rooms = fairShare(wanted, limit - text.length);
-  return join(bodies, all.map((part, index) => (rooms[index] > around ? part.did?.(rooms[index] - around) ?? '' : '')));
+  return join(fit.hint, bodies, tails, all.map((part, index) => (rooms[index] > around ? part.did?.(rooms[index] - around) ?? '' : '')));
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -315,31 +333,28 @@ function partResults(runs: RunJournal, splits: readonly Split[]): Map<string, Pa
 /**
  * The origin's "Split results" block for these groups (oldest first), within `limit` characters: the parts in `shown`
  * (default all), each with its last words and – `digest`, where those leave room – what it did (digest.ts); the group head
- * counts all of them. `command`: the line on background commands the part left (commands.ts).
+ * counts all of them. `command`: how the background commands the part left stand (commands.ts ends).
  */
 export function resultsBlock(runs: RunJournal, groups: ReadonlyArray<{ group: SplitGroup; splits: readonly Split[]; shown?: readonly Split[] }>,
-  limit: number = SPLIT_LIMITS.resultChars, digest?: (split: Split) => Did | undefined, command?: (split: Split) => string | undefined): string {
+  limit: number = SPLIT_LIMITS.resultChars, digest?: (split: Split) => Did | undefined, command?: (split: Split) => readonly CommandEnd[]): string {
   const results = partResults(runs, groups.flatMap((entry) => entry.shown ?? entry.splits));
   const sections: Section[] = groups.map(({ group, splits, shown }) => ({
     head: groupHead(runs, group, splits),
     parts: (shown ?? splits).map((split) => {
       const found = results.get(split.id);
-      const left = command?.(split);
-      const head = `${partHead(group, split, found)}\n${askedLine(split)}${left ? `\n${left}` : ''}`;
-      return { head, body: found?.answer ?? NO_TEXT, pointer: pointerOf(group, split), did: digest?.(split) };
+      return { head: `${partHead(group, split, found)}\n${askedLine(split)}`, ends: command?.(split), body: found?.answer ?? NO_TEXT, pointer: pointerOf(group, split), did: digest?.(split) };
     }),
   }));
   return renderBounded(`${RESULTS_TITLE}\n${RESULTS_LEAD}`, sections, limit);
 }
 
 /** The full text of a group, or of its part #`idx`, for agents.split_results (no bound: the registry stores long outputs). */
-export function fullResults(runs: RunJournal, group: SplitGroup, splits: readonly Split[], idx?: number, command?: (split: Split) => string | undefined): string {
+export function fullResults(runs: RunJournal, group: SplitGroup, splits: readonly Split[], idx?: number, command?: (split: Split) => readonly CommandEnd[]): string {
   const shown = idx === undefined ? splits : splits.filter((split) => split.idx === idx);
   const results = partResults(runs, shown);
   const parts = shown.map((split) => {
     const found = results.get(split.id);
-    const left = command?.(split);
-    return `${partHead(group, split, found)}\n${askedLine(split)}${left ? `\n${left}` : ''}\n${found?.answer ?? NO_TEXT}`;
+    return [partHead(group, split, found), askedLine(split), ...endLines(command?.(split)), found?.answer ?? NO_TEXT].join('\n');
   });
   return [groupHead(runs, group, splits), ...parts].join('\n');
 }

@@ -106,13 +106,13 @@ export function runInBackground(shell: ShellSpawn, ctx: ToolContext, input: { co
   const run: Running = { agentId, ...(taskId ? { taskId } : {}), controller: new AbortController(), file, started: Date.now(), reading: 0 };
   background.set(id, run);
   const target = taskId ? { taskId } : ctx.conversationId ? { conversationId: ctx.conversationId } : {};
-  const command = input.command.slice(0, 120);
+  const command = input.command.trim().replace(/\s+/g, ' ').slice(0, 120); // one line: the first line of its end says which command and how it ended
   const { splits } = ctx.services;
   const splitId = ctx.split?.splitId;
   if (splitId) {
     try {
       const stop = (why: string) => { run.stopped = why; run.controller.abort(); };
-      if (splits?.commandStarted?.(splitId, { id, command, stop })) run.part = { splitId, comesBack: () => { const part = splits.get(splitId); return part !== undefined && !SPLIT_TERMINAL.includes(part.split.status); } };
+      if (splits?.commandStarted?.(splitId, { id, command, log: file, stop })) run.part = { splitId, comesBack: () => { const part = splits.get(splitId); return part !== undefined && !SPLIT_TERMINAL.includes(part.split.status); } };
     } catch (error) { ctx.services.log?.warn('background command not handed to its part', { splitId, error: String(error) }); }
   }
   let writing = mkdir(dir, { recursive: true }).then(() => writeFile(file, `$ ${command}\n`)).catch(() => {});
@@ -125,7 +125,8 @@ export function runInBackground(shell: ShellSpawn, ctx: ToolContext, input: { co
     background.delete(id);
     const lines = text.split('\n');
     log(`\n[ended: ${run.stopped ?? lines[0]}]\n`);
-    const tail = [lines[0], ...lines.slice(1).slice(-20)].join('\n').slice(-2000);
+    // How it ended always stays, however long its last lines are.
+    const tail = [lines[0].slice(0, 300), ...(lines.length > 1 ? [lines.slice(1).slice(-20).join('\n').slice(-1700)] : [])].join('\n');
     const read = run.reading > 0; // a wait of whoever started it has the end in its result
     try {
       // 'schedule': automatic, as a watch's wake – it counts against the task's brake. A stopped one wakes nobody:

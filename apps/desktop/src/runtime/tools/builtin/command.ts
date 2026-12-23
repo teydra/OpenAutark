@@ -87,6 +87,11 @@ export function stopHeld(id: string, agentId: string): boolean {
   one.stop();
   return true;
 }
+/** Whether a held command still waits for memory, as its wait would say now: it has not started. */
+export function heldWaits(id: string): boolean {
+  const one = held.get(id);
+  return one !== undefined && one.ended === undefined && one.started() === undefined;
+}
 /** Ends the held commands of a task; how many ran. */
 export function stopHeldOf(taskId: string): number {
   const holds = [...held.entries()].filter(([, one]) => one.taskId === taskId && one.ended === undefined);

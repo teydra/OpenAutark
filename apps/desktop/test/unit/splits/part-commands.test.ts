@@ -211,6 +211,18 @@ test('"Finished" or its own end ends the part although its command runs: its ori
   }
 });
 
+test('how a command ended stays, however long its last lines are and however many lines the command itself has', async () => {
+  const w = world();
+  splitAndEnd(w, [part('A'), part('B')]);
+  const [a] = w.lanes.started;
+  const bg = await shell(w).start(a, 'npm test\nnpm run lint');
+  w.lanes.end(a, 'done', { answer: 'Finished: it runs.' });
+  await bg.end(7, Array.from({ length: 30 }, (_, index) => `row ${index + 1} ${'x'.repeat(500)}`).join('\n'));
+  const { text } = w.splits.pendingResults('ag_ava', CHAT)!;
+  assert.match(text, new RegExp(`\\nIts background command: My background command "npm test npm run lint" \\(${bg.id}\\) ended – exit 7\\n`));
+  assert.match(text, /row 30 x{500}/, 'and the newest lines with it');
+});
+
 test('a sibling part that reads the results in between takes the late end from nobody: the origin still gets it', async () => {
   const w = world();
   splitAndEnd(w, [part('A'), part('B')]);

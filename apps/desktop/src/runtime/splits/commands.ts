@@ -8,6 +8,9 @@
 //                    after its origin read that result is one quiet line at the origin's next step or in its next turn.
 // A stopped part's commands end with it. One kv row per command holds all of this from its start until its end was read,
 // so a restart loses none: a command that Autark did not see end is told as "outcome unknown".
+// 6.1.6 (23.12.2026: of 20 parts that came back together, the ends of 8 were cut off and still taken as read): an end counts
+// as shown only when its own line (which command, how it ended) stands whole in the finished text its origin reads (seen).
+// Whatever cut that text, an end it does not hold stays here and comes with the next turn (late).
 // Owns: those rows, who is told and the words. Never: runs a command (tools/builtin/background.ts), or starts a part (runner.ts).
 
 import type { Db } from '../db/database.ts';
@@ -20,15 +23,37 @@ import type { SplitServiceDeps } from './core.ts';
 export const COMMAND_WAIT = 'It waits for its background command to end.';
 const LAST_WORDS = 'My last words now are my whole result, so what I said before belongs in them too.';
 const LATE_LEAD = 'A background command that a part of me had left running ended after I read that part\'s result:';
+const LATE_CHARS = 8_000;
 const NS = 'split.command';
 
-/** `note`: the command ended, and this is what its part reads; none: it runs. */
-type Row = { splitId: string; id: string; command: string; note?: string };
+/** `note`: the command ended, and this is what its part reads; none: it runs. `log`: the file with its whole output. */
+type Row = { splitId: string; id: string; command: string; log?: string; note?: string };
 type Live = { splitId: string; stop: (why: string) => void };
+/** What a part hands over as it starts a command (tools/builtin/background.ts). */
+export type StartedCommand = { id: string; command: string; log?: string; stop: (why: string) => void };
+/** How one command a part left stands: `line` says it in one line, `tail` is the last of its output ('' when there is none). */
+export interface CommandEnd { line: string; tail: string; log?: string }
 type CommandDeps = Pick<SplitServiceDeps, 'clock' | 'dispatcher' | 'log' | 'repo' | 'runs'> & { db: Db };
 
 const keyOf = (row: Pick<Row, 'splitId' | 'id'>) => `${row.splitId} ${row.id}`;
 const over = (split: Split) => SPLIT_TERMINAL.includes(split.status);
+/** A note's first line – which command, by its id, and how it ended – and the output after it. */
+const inTwo = (note: string): [line: string, tail: string] => { const at = note.indexOf('\n'); return at < 0 ? [note, ''] : [note.slice(0, at), note.slice(at + 1)]; };
+
+/** The newest of a command's last lines within `room` characters; '' when that is too little to say anything. */
+export function newestLines(tail: string, room: number): string {
+  if (tail.length <= room) return tail;
+  if (room < 40) return '';
+  const kept = tail.slice(2 - room).replace(/^[\udc00-\udfff]/, '');
+  const at = kept.indexOf('\n');
+  return `…\n${at >= 0 && at < kept.length / 2 ? kept.slice(at + 1) : kept}`;
+}
+
+/** Where the output is that a text left out, for the ends it cut; '' when no log is known. */
+export function logHint(cut: readonly Pick<CommandEnd, 'log'>[]): string {
+  const log = cut.find((end) => end.log)?.log;
+  return log ? `Where the output of a background command is cut or left out here, its log has it whole: ${log.replace(/[^\\/]+$/, '<its id>.log')}` : '';
+}
 
 export class PartCommands {
   private readonly deps: CommandDeps;
@@ -58,9 +83,9 @@ export class PartCommands {
 
   // ---------------------------------------------------------------- the command
   /** A part started this command; false when the part is unknown – its end is then the agent's own. */
-  started(splitId: string, command: { id: string; command: string; stop: (why: string) => void }): boolean {
+  started(splitId: string, command: StartedCommand): boolean {
     if (!this.deps.repo.getSplit(splitId)) return false;
-    this.kv().set(NS, keyOf({ splitId, id: command.id }), { splitId, id: command.id, command: command.command } satisfies Row, this.deps.clock.now());
+    this.kv().set(NS, keyOf({ splitId, id: command.id }), { splitId, id: command.id, command: command.command, ...(command.log ? { log: command.log } : {}) } satisfies Row, this.deps.clock.now());
     this.live.set(command.id, { splitId, stop: command.stop });
     return true;
   }
@@ -135,19 +160,27 @@ export class PartCommands {
   }
 
   // ---------------------------------------------------------------- its origin
-  /** How the commands of a part that ended stand, for the lines under its head; undefined: it left none. `origin`: the reader is
-   *  its origin's own turn – what a sibling part reads is not read by the origin. */
-  line(split: Split, origin = true): string | undefined {
-    if (!over(split)) return undefined;
-    const lines = this.rows(split.id).map((row) => {
-      if (row.note === undefined) return `Its background command "${row.command}" (${row.id}) still runs.`;
-      if (origin) this.shown.add(keyOf(row));
-      return `Its background command: ${row.note}`;
+  /** How the commands of a part that ended stand, for the lines under its head (results.ts); [] when it left none. */
+  ends(split: Split): CommandEnd[] {
+    if (!over(split)) return [];
+    return this.rows(split.id).map((row) => {
+      if (row.note === undefined) return { line: `Its background command "${row.command}" (${row.id}) still runs.`, tail: '' };
+      const [line, tail] = inTwo(row.note);
+      return { line: `Its background command: ${line}`, tail, ...(row.log ? { log: row.log } : {}) };
     });
-    return lines.length ? lines.join('\n') : undefined;
   }
 
-  /** Ends that came after the origin on this thread had read their part's result. */
+  /** The origin's own turn reads `text`, finished and cut as it is: the ends of these parts it holds are shown, and no
+   *  others – also not one that an earlier turn was shown and never read. */
+  seen(text: string, splitIds: readonly string[]): void {
+    for (const id of splitIds) for (const row of this.rows(id)) {
+      if (row.note === undefined) continue;
+      if (text.includes(inTwo(row.note)[0])) this.shown.add(keyOf(row)); else this.shown.delete(keyOf(row));
+    }
+  }
+
+  /** Ends its origin on this thread has not read although it read their part's result: they came later, or that text had no
+   *  room for them. Each has its own line whole; their output shares LATE_CHARS. */
   late(agentId: string, thread: string): { splitIds: string[]; text: string } | undefined {
     const found = this.rows().flatMap((row) => {
       const split = row.note === undefined ? undefined : this.deps.repo.getSplit(row.splitId);
@@ -156,8 +189,14 @@ export class PartCommands {
       return group?.thread === thread ? [{ row, split, group }] : [];
     });
     if (!found.length) return undefined;
-    for (const { row } of found) this.shown.add(keyOf(row));
-    return { splitIds: [...new Set(found.map(({ split }) => split.id))], text: [LATE_LEAD, ...found.map(({ row, split, group }) => lateLine(group, split, row))].join('\n') };
+    const ends = found.map(({ row, split, group }) => { const [line, tail] = inTwo(lateLine(group, split, row)); return { line, tail, log: row.log }; });
+    const room = Math.floor((LATE_CHARS - ends.reduce((sum, end) => sum + end.line.length + 2, 0)) / ends.length);
+    const tails = ends.map((end) => newestLines(end.tail, room));
+    const hint = logHint(ends.filter((end, index) => tails[index] !== end.tail));
+    const text = [LATE_LEAD, ...(hint ? [hint] : []), ...ends.flatMap((end, index) => [end.line, ...(tails[index] ? [tails[index]] : [])])].join('\n');
+    const splitIds = [...new Set(found.map(({ split }) => split.id))];
+    this.seen(text, splitIds);
+    return { splitIds, text };
   }
 
   /** Its origin was shown how a command of this part ended, and that is not marked as read yet. */
