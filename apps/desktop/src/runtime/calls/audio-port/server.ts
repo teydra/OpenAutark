@@ -17,7 +17,7 @@ import { AUDIO_PORT_LEG, type CallDevice, type RealtimeOut } from '../../../shar
 import type { RuntimeServices } from '../../contracts.ts';
 import { validProof } from '../../security/agent-proof.ts';
 import type { CallLog } from '../call-log.ts';
-import { personSource } from '../live/stop-detector.ts';
+import { personSource } from '../../../shared/model/call-live.ts';
 import type { RealtimeCalls } from '../realtime/session.ts';
 import { TRANSPORT, autoEngine, type EngineCandidate } from '../voice/engine-choice.ts';
 import type { VoiceCalls } from '../voice/voice-calls.ts';

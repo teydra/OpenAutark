@@ -23,7 +23,8 @@ export interface SlotPeer {
 /** What this window sends beside its microphone, the same to every peer. */
 export interface Outgoing {
   voice: MediaStreamTrack | null;
-  video: { kind: CallShareKind; track: MediaStreamTrack } | null;
+  /** `size`, `cap`: of a track that does not know its size, or that needs other caps than its kind's (an agent's picture). */
+  video: { kind: CallShareKind; track: MediaStreamTrack; size?: { width: number; height: number }; cap?: VideoCap } | null;
 }
 
 /** What one peer sends beside its microphone. `voiced`: it carries the agents' live voice now. */
@@ -33,17 +34,29 @@ export interface PeerMedia {
   video?: { kind: CallShareKind; stream: MediaStream };
   /** Their microphone is muted (an older app does not say). */
   muted?: true;
+  /** The agents that see this window's video on their side, by name. */
+  seenBy?: string[];
 }
 
 /** The most each person is sent: the picture's size (it is scaled down to fit), its rate and bits per second. */
-export const VIDEO_CAPS: Record<CallShareKind, { width: number; height: number; fps: number; bitrate: number }> = {
+export interface VideoCap { width: number; height: number; fps: number; bitrate: number }
+export const VIDEO_CAPS: Record<CallShareKind, VideoCap> = {
   camera: { width: 640, height: 360, fps: 15, bitrate: 600_000 },
   screen: { width: 1280, height: Infinity, fps: 8, bitrate: 1_500_000 },
 };
+/** A camera's caps while it goes to one other person alone, whose window takes it (people-audio.ts LARGE). */
+export const CAMERA_LARGE: VideoCap = { width: 1280, height: 720, fps: 30, bitrate: 1_700_000 };
+
+/** A phone or tablet, in the app or a browser: it neither sends nor takes the large picture, what that costs it is not measured. */
+export function handheld(userAgent = globalThis.navigator?.userAgent ?? '', touch = globalThis.matchMedia?.('(pointer: coarse)').matches === true): boolean {
+  return touch || /Android|iPhone|iPad|iPod/i.test(userAgent);
+}
+
+/** VP8 alone (with its retransmission): the SDP stays small enough for a signal. */
+export const vp8Codecs = (): unknown[] => RTCRtpReceiver.getCapabilities?.('video')?.codecs.filter((codec) => /\/(vp8|rtx)$/i.test(codec.mimeType)) ?? [];
 
 /** How far a `kind` picture of this size is scaled down before it is sent (1: as it is). A phone's upright camera gets the same cap, turned. */
-export function scaleDown(kind: CallShareKind, size: { width?: number; height?: number }): number {
-  const cap = VIDEO_CAPS[kind];
+export function scaleDown(kind: CallShareKind, size: { width?: number; height?: number }, cap = VIDEO_CAPS[kind]): number {
   const { width = 0, height = 0 } = size;
   const upright = kind === 'camera' && height > width;
   return Math.max(1, (upright ? height : width) / cap.width, (upright ? width : height) / cap.height);
@@ -52,6 +65,7 @@ export function scaleDown(kind: CallShareKind, size: { width?: number; height?: 
 export class PeerSlots {
   private readonly pc: SlotPeer;
   private readonly codecs: () => unknown[];
+  private readonly sendOnly: boolean;
   private voice?: SlotLike;
   private camera?: SlotLike;
   private screen?: SlotLike;
@@ -59,12 +73,14 @@ export class PeerSlots {
   private out: Outgoing = { voice: null, video: null };
   private queue: Promise<void> = Promise.resolve();
   private voiceOn = false;
+  private large = false;
   private selected: 'camera' | 'screen' | 'off' = 'off';
   private heard: { voice?: MediaStream; camera?: MediaStream; screen?: MediaStream } = {};
 
-  constructor(pc: SlotPeer, codecs: () => unknown[] = () => []) {
+  constructor(pc: SlotPeer, codecs: () => unknown[] = () => [], sendOnly = false) {
     this.pc = pc;
     this.codecs = codecs;
+    this.sendOnly = sendOnly;
   }
 
   /** The offerer's side: makes the three slots, after the microphone's, before the offer. */
@@ -81,7 +97,8 @@ export class PeerSlots {
     // before the first description the offerer's slots have no mid yet: they are the last three made
     const negotiated = all.filter((slot) => slot.mid !== null);
     [this.voice, this.camera, this.screen] = negotiated.length ? [negotiated[1], negotiated[2], negotiated[3]] : [all.at(-3), all.at(-2), all.at(-1)];
-    for (const slot of [this.voice, this.camera, this.screen]) if (slot) slot.direction = 'sendrecv';
+    if (this.sendOnly) for (const slot of all) slot.direction = 'sendonly'; // the microphone's too
+    else for (const slot of [this.voice, this.camera, this.screen]) if (slot) slot.direction = 'sendrecv';
     const codecs = this.codecs();
     if (codecs.length) for (const slot of [this.camera, this.screen]) try { slot?.setCodecPreferences?.(codecs); } catch { /* use browser defaults */ }
   }
@@ -119,16 +136,23 @@ export class PeerSlots {
     return this.queue;
   }
 
+  /** Whether the camera goes out in CAMERA_LARGE from now on. */
+  enlarge(on: boolean): void {
+    if (this.large === on) return;
+    this.large = on;
+    void this.tune();
+  }
+
   private async cap(): Promise<void> {
     const video = this.out.video;
     const sender = video ? this[video.kind]?.sender : undefined;
     const parameters = video ? sender?.getParameters?.() : undefined;
     if (!video || !parameters?.encodings?.length || !sender?.setParameters) return;
-    const cap = VIDEO_CAPS[video.kind];
-    const scaleResolutionDownBy = scaleDown(video.kind, video.track.getSettings?.() ?? {});
+    const cap = video.cap ?? (video.kind === 'camera' && this.large ? CAMERA_LARGE : VIDEO_CAPS[video.kind]);
+    const scaleResolutionDownBy = scaleDown(video.kind, video.size ?? video.track.getSettings?.() ?? {}, cap);
     await sender.setParameters({
       ...parameters,
-      degradationPreference: video.kind === 'screen' ? 'maintain-resolution' : 'balanced',
+      degradationPreference: video.kind === 'screen' && !video.cap ? 'maintain-resolution' : 'balanced',
       encodings: parameters.encodings.map((encoding) => ({ ...encoding, maxBitrate: cap.bitrate, maxFramerate: cap.fps, scaleResolutionDownBy })),
     });
   }

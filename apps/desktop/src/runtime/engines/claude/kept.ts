@@ -19,9 +19,17 @@ import { ClaudeStreamParser } from './stream.ts';
 
 /** A stopped line's process gets this long to answer the interrupt before it is let go. */
 export const STOP_MS = 3000;
-/** A Stop inside a Claude Code process (kept here and turns.ts): the CLI is asked to interrupt; `letGo` runs if it has not answered within STOP_MS. */
-export function interrupt(lease: Lease, letGo: () => void): ReturnType<typeof setTimeout> {
-  try { lease.child.stdin?.write(`${JSON.stringify({ type: 'control_request', request_id: 'interrupt', request: { subtype: 'interrupt' } })}\n`); } catch { /* gone */ }
+/**
+ * A Stop inside a Claude Code process (kept here and turns.ts): the CLI is asked to interrupt; `letGo` runs if it has not answered within STOP_MS.
+ * `queued`: the uuids of lines it may not have read yet. They are withdrawn first, because the CLI starts a new turn of its own
+ * for a line still queued at the interrupt (real run 22.12.2026, 2.1.355: a stopped turn worked on for 11 s).
+ */
+export function interrupt(lease: Lease, letGo: () => void, queued: Iterable<string> = []): ReturnType<typeof setTimeout> {
+  const ask = (id: string, request: Record<string, unknown>) => lease.child.stdin?.write(`${JSON.stringify({ type: 'control_request', request_id: id, request })}\n`);
+  try {
+    for (const uuid of queued) ask(`cancel_${uuid}`, { subtype: 'cancel_async_message', message_uuid: uuid });
+    ask('interrupt', { subtype: 'interrupt' });
+  } catch { /* gone */ }
   const timer = setTimeout(letGo, STOP_MS);
   timer.unref?.();
   return timer;

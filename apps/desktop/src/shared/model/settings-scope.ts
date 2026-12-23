@@ -43,7 +43,7 @@ export const SETTINGS_SCOPE: { readonly [S in keyof Required<Settings>]: Scope |
   calendar: 'company',
   lifecycle: 'company',
   ai: { taskSpendUsd: 'company' },
-  calls: { stopWords: 'company', resumeWords: 'company', floor: 'company', audioPort: 'here', audioPortNumber: 'here', phone: 'here' },
+  calls: { floor: 'company', audioPort: 'here', audioPortNumber: 'here', phone: 'here' },
 };
 
 /**

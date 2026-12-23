@@ -8,10 +8,10 @@
 // Owns: those two mixes, the leg's connections and which guests it met. Never: a real microphone, a speaker (the window is
 // muted), the guest link itself, or the service's page – that one gets mixed sound and names, nothing else.
 
-import { callSignal, type CallSignal } from '../../shared/model/call.ts';
 import type { BridgePage, BridgeTold } from '../../shared/model/outside-meeting.ts';
 import { PeopleAudio, type PeerLike, type PeopleAudioDeps } from '../chat/call/people-audio.ts';
-import { guestPeople } from './guest-link.ts';
+import { vp8Codecs } from '../chat/call/people-media.ts';
+import { MemberGuests } from './member-guests.ts';
 import { limitedMix } from './mix-limit.ts';
 
 const GATHER_MS = 2_000;
@@ -39,16 +39,16 @@ function play(key: string, stream: MediaStream | null, into: AudioNode): void {
 let servers: RTCIceServer[] = [];
 let sends: BridgeTold['sends'] = [];
 const voices = new Map<string, MediaStream>();
-const lines = new Map<string, (text: string) => boolean>();
-/** The guests of a member's link. */
-const circles = new Map<string, { audio: PeopleAudio; names: string[] }>();
 
 const circle = (part: Pick<PeopleAudioDeps, 'play' | 'send' | 'media' | 'side'>): PeopleAudio => new PeopleAudio({
   peer: () => new RTCPeerConnection({ iceServers: servers, bundlePolicy: 'max-bundle' }) as unknown as PeerLike,
   mic: async () => outside.stream.clone(), // a circle stops its own when it closes
-  videoCodecs: () => RTCRtpReceiver.getCapabilities('video')?.codecs.filter((codec) => /\/(vp8|rtx)$/i.test(codec.mimeType)) ?? [],
+  videoCodecs: vp8Codecs,
   ...part,
 });
+
+/** The guests of the members' links: a guest's microphone; nothing else of theirs counts. */
+const guests = new MemberGuests((host, send) => circle({ play: (id, stream) => play(`${host} ${id}`, stream, inside.input), send: async (to, data) => send(to, data) }));
 
 const members = circle({
   play: (id, stream) => play(id, stream, inside.input),
@@ -57,33 +57,8 @@ const members = circle({
     if (media?.voice) voices.set(id, media.voice); else voices.delete(id);
     play('agents', [...voices.values()][0] ?? null, inside.input); // every window that plays the agents sends the same voice
   },
-  side: {
-    open: (id, send) => { if (send) lines.set(id, send); else { lines.delete(id); without(id); } },
-    message: (id, text) => fromHost(id, text),
-  },
+  side: guests,
 });
-
-function without(host: string): void { circles.get(host)?.audio.close(); circles.delete(host); }
-
-/** A frame of a member's window that has a guest link: who its guests are, and their signals for this leg. */
-function fromHost(host: string, text: string): void {
-  let frame: Record<string, unknown> | null;
-  try { frame = JSON.parse(text) as Record<string, unknown> | null; } catch { return; }
-  if (!frame || typeof frame !== 'object') return;
-  if (frame.end === true) return without(host);
-  const signal: CallSignal | undefined = frame.signal === undefined ? undefined : callSignal(frame.signal);
-  if (signal && typeof frame.from === 'string') return circles.get(host)?.audio.receive(frame.from, signal);
-  if (frame.people === undefined) return;
-  const you = typeof frame.you === 'string' && /^[\w-]{6,40}$/.test(frame.you) ? frame.you : '';
-  const guests = guestPeople(frame.people).filter((person) => person.guest);
-  let theirs = circles.get(host);
-  if (!theirs) circles.set(host, theirs = { names: [], audio: circle({
-    play: (id, stream) => play(`${host} ${id}`, stream, inside.input), // a guest's microphone; nothing else of theirs counts
-    send: async (to, data) => lines.get(host)?.(JSON.stringify({ signal: data, to })) ?? false,
-  }) });
-  theirs.names = guests.map(({ name }) => name);
-  theirs.audio.update(you, you ? guests.filter((guest) => guest.media) : []);
-}
 
 let leg: RTCPeerConnection | undefined;
 const page: BridgePage = {
@@ -91,7 +66,7 @@ const page: BridgePage = {
     servers = ice.length ? [{ urls: [...ice] }] : [];
     members.update(me, peers);
     for (const { from, data } of signals) members.receive(from, data);
-    const told = { sends, guests: [...circles.values()].flatMap(({ names }) => names) };
+    const told = { sends, guests: guests.names() };
     sends = [];
     return told;
   },

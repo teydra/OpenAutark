@@ -66,7 +66,7 @@ test('the engine: its id, a socket transport, the key only in the header, instru
   assert.equal(update.instructions, 'I am Ava. I speak for Ava and Ben.\n\nAva: building the site.');
   assert.equal(update.audio.output.voice, 'marin', 'a voice the provider knows');
   assert.deepEqual(update.tools.map((tool: { name: string }) => tool.name), ['hand_over', ...VOICE_TOOLS.map((tool) => tool.name)]);
-  assert.deepEqual(VOICE_TOOLS.map((tool) => tool.name), ['pass_on', 'resume', 'agent_status', 'bring_in']);
+  assert.deepEqual(VOICE_TOOLS.map((tool) => tool.name), ['pass_on', 'agent_status', 'bring_in']);
   assert.equal(socket.of('conversation.item.create')[0].item.content[0].text, 'Earlier', 'the history seeds the session');
   assert.equal((await openGemini()).engine.id, 'gemini-live');
 });
@@ -86,7 +86,7 @@ test('the voice tools are offered only when the config asks for them; hand_over 
   const gemini = await openGemini({ tools: false });
   assert.deepEqual(gemini.socket.sent[0].setup.tools[0].functionDeclarations.map((entry: { name: string }) => entry.name), ['hand_over']);
   const withTools = await openGemini();
-  assert.deepEqual(withTools.socket.sent[0].setup.tools[0].functionDeclarations.map((entry: { name: string }) => entry.name), ['hand_over', 'pass_on', 'resume', 'agent_status', 'bring_in']);
+  assert.deepEqual(withTools.socket.sent[0].setup.tools[0].functionDeclarations.map((entry: { name: string }) => entry.name), ['hand_over', 'pass_on', 'agent_status', 'bring_in']);
 });
 
 test('events: heard and partial are the person\'s mic; said carries its words; audio goes to onAudio; turn events pass', async () => {

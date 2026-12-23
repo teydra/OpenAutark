@@ -6,7 +6,8 @@
 // themselves (chat/call/people-audio.ts) – the host's window only passes the signals on: to guests over the sealed guest
 // link, to members over a text channel on the connection the two windows have anyway. Nothing is forwarded or encoded a
 // second time, and the host's PC carries no more than the others. The price is upload, per person
-// with a camera on (640×360, 0.6 Mbit/s, sound 0.04): 0.64 Mbit/s with 2 people in the call, 1.9 with 4, 4.5 with 8; for a
+// with a camera on (640×360, 0.6 Mbit/s, sound 0.04): 1.9 Mbit/s with 4 people in the call, 4.5 with 8, and with 2 up to
+// 1.74, because one other PC gets 1280×720 at 1.7 (people-media.ts CAMERA_LARGE; a phone 0.64 as before); for a
 // shared screen (1280 wide, 1.5 Mbit/s) 1.5, 4.5 and 10.5. Hence MAX_GUESTS 8. Two people whose networks let nothing
 // through meet at the meeting server's media relay, still encrypted between the two of them: this window has a login for it
 // from the guest link (guest-link.ts), which hands the same one to everybody let in. A member whose app is older than this
@@ -18,7 +19,7 @@
 // cross the link (guest-link.ts), negotiation (people-audio.ts), markup.
 
 import { computed, effect, signal, untracked, type ReadonlySignal } from '@preact/signals';
-import { callSignal, type CallSignal, type LiveCall } from '../../shared/model/call.ts';
+import { callSignal, type CallMember, type CallSignal, type LiveCall } from '../../shared/model/call.ts';
 import type { ConversationSummary, GuestAccess } from '../../shared/model/chat.ts';
 import { liveInChat } from '../calls/call-live-store.ts';
 import { keepMediaRelay, mediaRelayServers } from '../chat/call/media-relay.ts';
@@ -108,7 +109,7 @@ interface Own {
 interface Wire {
   line: MemberLine;
   send(text: string): boolean;
-  /** The id its person has for our guests. */
+  /** The id its person (or the agent whose picture it is) has for our guests. */
   seat: string;
   told?: string;
   /** The guests of that window's link. */
@@ -238,20 +239,25 @@ export function chooseGuests(chat: ConversationSummary, value: GuestAccess): voi
   if (own) { own.mode = ''; bump(); }
 }
 
-/** Who is in the call, as guests see it: opaque ids, names, and who can be heard. */
-function roster(own: Own, call: LiveCall, seats: Map<string, Wire>): GuestPerson[] {
-  const idOf = (key: string) => own.ids.get(key) ?? own.ids.set(key, guestId()).get(key)!;
+/** The opaque id guests know one of the call's people or agents by. */
+const idOf = (own: Own, key: string): string => own.ids.get(key) ?? own.ids.set(key, guestId()).get(key)!;
+const agentKey = (member: Pick<CallMember, 'id' | 'name'>): string => `agent:${member.id ?? member.name}`;
+
+/** Who is in the call, as guests see it: opaque ids, names, and who can be heard or seen (`showing`: the agents' ids there). */
+function roster(own: Own, call: LiveCall, seats: Map<string, Wire>, showing: ReadonlySet<string>): GuestPerson[] {
   const mine = selfIdentity(settings.value?.profile).name;
   const people: GuestPerson[] = [{ id: own.me, name: ownName(), media: true }];
   const named = new Set([mine]);
   const speaking = new Set(liveInChat(own.conversationId)?.agents.filter((agent) => agent.speaking).map((agent) => agent.agentId));
   for (const member of call.members ?? []) {
     const name = cleanGuestName(member.name) || 'Member';
-    if (member.kind === 'agent') people.push({ id: idOf(`agent:${member.id ?? member.name}`), name, agent: true, ...(speaking.has(member.id ?? '') ? { speaking: true as const } : {}) });
-    else if (!named.has(member.name)) {
+    if (member.kind === 'agent') {
+      const id = idOf(own, agentKey(member));
+      people.push({ id, name, agent: true, ...(showing.has(id) ? { media: true as const } : {}), ...(speaking.has(member.id ?? '') ? { speaking: true as const } : {}) });
+    } else if (!named.has(member.name)) {
       named.add(member.name);
       const seat = seats.get(member.name);
-      people.push(seat ? { id: seat.seat, name, media: true } : { id: idOf(`person:${member.name}`), name });
+      people.push(seat ? { id: seat.seat, name, media: true } : { id: idOf(own, `person:${member.name}`), name });
     }
   }
   return people;
@@ -275,14 +281,18 @@ function follow(own: Own, call: LiveCall | undefined): void {
   const open = wiresOf(own.conversationId, call.callId);
   const seats = new Map<string, Wire>(); // a person's devices are one person: the first one talks with the guests
   const mine = selfIdentity(settings.value?.profile).name;
-  for (const wire of open) if (wire.line.name && wire.line.name !== mine && !seats.has(wire.line.name)) seats.set(wire.line.name, wire);
-  host.people(roster(own, call, seats));
+  const showing = new Set<string>(); // an agent keeps its id for guests, with a picture or without
+  for (const wire of open) {
+    if (wire.line.agent) showing.add(wire.seat = idOf(own, `agent:${wire.line.agent}`));
+    else if (wire.line.name && wire.line.name !== mine && !seats.has(wire.line.name)) seats.set(wire.line.name, wire);
+  }
+  host.people(roster(own, call, seats, showing));
   host.recording(cleanGuestName(call.recording?.name ?? '') || (call.recording ? 'Somebody' : ''));
   const inside = own.guests.filter((guest) => guest.state === 'in').map(({ id, name }) => ({ id, name, guest: true as const, media: true as const }));
   untracked(() => {
     own.circle?.update(own.me, inside);
     for (const wire of open) {
-      const told = JSON.stringify({ people: inside, ...(seats.get(wire.line.name) === wire ? { you: wire.seat } : {}) });
+      const told = JSON.stringify({ people: inside, ...(wire.line.agent || seats.get(wire.line.name) === wire ? { you: wire.seat } : {}) });
       if ((inside.length || wire.told) && wire.told !== told && wire.send(told)) wire.told = told;
     }
     for (const id of [...own.wanted]) { own.wanted.delete(id); host.admit(id); }

@@ -4,25 +4,20 @@
 // A whole call's seat (19.12.2026) is the same window with a camera that shows who is in the call, and a second one beside
 // it for the sound (bridge-window.ts); main carries the one offer and answer between them.
 // Owns: those windows, where they may go, what they may reach – this PC's screen and microphone only in the moment an agent
-// shares them –, and the choice of screen, window or area. Never: signs in, answers a test for humans, hosts a meeting,
-// or imports electron values (desktop.ts injects them).
+// shares them. Never: chooses the screen or window (capture-source.ts), signs in, answers a test for humans, hosts a meeting, or
+// imports electron values (desktop.ts injects them).
 
-import type { BrowserWindow, DesktopCapturerSource, SourcesOptions } from 'electron';
+import type { BrowserWindow, DesktopCapturerSource } from 'electron';
 import { WorkforceError } from '../shared/errors.ts';
-import type { ScreenRect } from '../shared/api/host-bridge.ts';
 import { MEETING_NAMES, meetingLink, onMeetingSite, type MeetingAsk, type MeetingCrop, type MeetingPage, type MeetingPhase, type MeetingPicture, type MeetingService, type MeetingSound, type MeetingTell } from '../shared/model/outside-meeting.ts';
 import { BridgeWindow, type BridgeWindowDeps } from './bridge-window.ts';
-import type { Placed } from './capture.ts';
+import { pickSource, type CaptureSourceDeps } from './capture-source.ts';
 import { MEETING_WORDS, ROBOT, lookAtMeeting, pressInMeeting, sharingRefused } from './meeting-steps.ts';
 import { chromeUserAgent } from './workspace-session.ts';
 
-export interface MeetingWindowDeps extends BridgeWindowDeps {
+export interface MeetingWindowDeps extends BridgeWindowDeps, CaptureSourceDeps {
   preload: string;
   platform: NodeJS.Platform;
-  /** Capture.screens(): the displays by number, in computer.act's pixels. */
-  screens(): Placed[];
-  /** desktopCapturer.getSources */
-  getSources(options: SourcesOptions): Promise<DesktopCapturerSource[]>;
 }
 
 interface OpenSeat {
@@ -37,26 +32,9 @@ interface OpenSeat {
 
 const PAGE_MS = 8_000;
 const FORGOTTEN_MS = 60_000;
-const SMALLEST = 16;
 const CAMERA_TRIES = 3;
 const wait = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms); });
 const refuse = (text: string) => new WorkforceError('bad_request', text);
-const rect = ({ x, y, width, height }: ScreenRect) => `${width}×${height} at ${x},${y}`;
-
-/** The screen an area lies on and the part of its picture to show. An area over an edge is cut there. */
-export function cropOf(area: ScreenRect, screens: readonly ScreenRect[]): { screen: number; crop: MeetingCrop } {
-  const cut = screens.map((screen) => {
-    const x = Math.max(area.x, screen.x);
-    const y = Math.max(area.y, screen.y);
-    return { x, y, width: Math.min(area.x + area.width, screen.x + screen.width) - x, height: Math.min(area.y + area.height, screen.y + screen.height) - y };
-  });
-  const size = (one: ScreenRect) => (one.width >= SMALLEST && one.height >= SMALLEST ? one.width * one.height : 0);
-  const screen = cut.reduce((best, one, index) => (size(one) > size(cut[best]) ? index : best), 0);
-  if (!cut[screen] || !size(cut[screen])) throw refuse(`That area is on no screen or smaller than ${SMALLEST} pixels. Screens: ${screens.map((one, index) => `${index}: ${rect(one)}`).join('; ')}.`);
-  const whole = screens[screen];
-  const part = cut[screen];
-  return { screen, crop: { x: (part.x - whole.x) / whole.width, y: (part.y - whole.y) / whole.height, width: part.width / whole.width, height: part.height / whole.height } };
-}
 
 export class MeetingWindows {
   private readonly deps: MeetingWindowDeps;
@@ -159,7 +137,7 @@ export class MeetingWindows {
   private async share(seat: OpenSeat, picture: MeetingPicture, sound: MeetingSound): Promise<MeetingTell> {
     if (!seat.entered) throw refuse('Not in the meeting yet.');
     if (sound.pc && this.deps.platform !== 'win32') throw refuse("This PC's sound can be shared on Windows only; share without it.");
-    const { source, crop, shown } = await this.pick(picture);
+    const { source, crop, shown } = await pickSource(this.deps, picture);
     seat.sharing = false;
     try { return await this.show(seat, source, crop, shown, sound); } catch (error) {
       await this.page(seat, 'unshare').catch(() => undefined); // nothing stays captured that nobody was told of
@@ -178,26 +156,6 @@ export class MeetingWindows {
     }
     const why = await this.run<string | null>(seat, `(${sharingRefused})(${JSON.stringify(words.noShare)})`).catch(() => null);
     throw new WorkforceError('unavailable', `${MEETING_NAMES[seat.service]} did not take the picture${why ? `: "${why}"` : step ? '; the host may not let guests share' : '; this seat has no share button'}.`);
-  }
-
-  private async pick(picture: MeetingPicture): Promise<{ source: DesktopCapturerSource; crop: MeetingCrop | null; shown: string }> {
-    const thumbnailSize = { width: 0, height: 0 };
-    if (picture.window !== undefined) {
-      const open = (await this.deps.getSources({ types: ['window'], thumbnailSize })).filter((one) => one.name.trim());
-      const wanted = picture.window.trim().toLowerCase();
-      const source = open.find((one) => one.name.toLowerCase() === wanted) ?? open.find((one) => one.name.toLowerCase().includes(wanted));
-      if (!wanted || !source) throw refuse(`No open window has "${picture.window}" in its title (a minimized one cannot be shown). Open: ${open.slice(0, 15).map((one) => one.name.slice(0, 60)).join(' | ') || 'none'}.`);
-      return { source, crop: null, shown: `the window "${source.name.slice(0, 80)}"` };
-    }
-    const screens = this.deps.screens();
-    const part = picture.area ? cropOf(picture.area, screens.map(({ area }) => area)) : null;
-    const index = part?.screen ?? picture.screen ?? 0;
-    const screen = screens[index];
-    if (!screen) throw refuse(`There is no screen ${index} (this PC has ${screens.length}, counted from 0).`);
-    const sources = await this.deps.getSources({ types: ['screen'], thumbnailSize });
-    const source = sources.find((one) => one.display_id === String(screen.display.id)) ?? (screens.length === 1 ? sources[0] : undefined);
-    if (!source) throw new WorkforceError('unavailable', 'This screen could not be captured.');
-    return { source, crop: part?.crop ?? null, shown: `${part ? 'an area of ' : ''}screen ${index}` };
   }
 
   /** Through the service's own button, so the others see the agent leave at once. */

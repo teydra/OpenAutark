@@ -17,6 +17,9 @@ export class HeardMark {
   /** The running answer was cut after `chars` characters of it. */
   cut(chars: number): void { this.cutAt ??= chars; }
 
+  /** What was cut is not kept, and the words after it play: the mark starts anew. */
+  plays(): void { this.cutAt = undefined; }
+
   /** An answer ended: `heardChars` if the person did not hear all of it, as far as anyone knows. */
   take(text: string): { heardChars?: number } {
     const heardChars = this.still ? 0 : this.cutAt;
