@@ -13,7 +13,7 @@ import { rpc } from '../lib/rpc.ts';
 
 /** Another PC of the person's own: no phone, not this one, not an employee's PC, the employer's or another CEO's, still linked. */
 export function isOwnPc(device: Device, self?: Device): boolean {
-  if (self?.user !== undefined && device.userName && device.user !== self.user) return false;
+  if (self?.user !== undefined && device.user !== self.user) return false;
   return device.kind === 'pc' && !device.self && !device.personId && device.joinedAs !== 'employee' && device.status !== 'revoked' && device.status !== 'pairing';
 }
 

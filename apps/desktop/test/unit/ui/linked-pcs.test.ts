@@ -30,6 +30,7 @@ test('isOwnPc keeps the person\'s own other PCs only', () => {
   const me = pc('me', { self: true, user: 1, userName: 'Ada' });
   assert.equal(isOwnPc(pc('second', { user: 1, userName: 'Ada' }), me), true);
   assert.equal(isOwnPc(pc('study', { user: 2, userName: 'Ben' }), me), false, 'another CEO\'s PC');
+  assert.equal(isOwnPc(pc('unknown'), me), false, 'a PC that names no owner');
 });
 
 test('one device list while a view holds it: read once, followed, read again after a reconnect; let go, nothing more', async () => {
