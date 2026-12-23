@@ -1,0 +1,408 @@
+[
+ {
+  "lang": "de",
+  "name": "unclear-goes-on",
+  "what": "unclear, and it was meant: a sentence with a pause in it",
+  "expect": "sent",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt,",
+   1.6,
+   "und dass sie ein neues Schloss braucht."
+  ],
+  "first": "notiere",
+  "has": [
+   "keller",
+   "schloss"
+  ]
+ },
+ {
+  "lang": "de",
+  "name": "unclear-silence",
+  "what": "unclear, then silence",
+  "expect": "gone",
+  "parts": [
+   "NAME."
+  ],
+  "first": "~"
+ },
+ {
+  "lang": "de",
+  "name": "unclear-talk",
+  "what": "unclear, and people talk to each other",
+  "expect": "gone",
+  "parts": [
+   "NAME, hast du schon gehört, was gestern im Büro passiert ist?",
+   0.5,
+   "OTHER Nein, erzähl mal, ich war den ganzen Tag unterwegs."
+  ],
+  "first": "hast"
+ },
+ {
+  "lang": "de",
+  "name": "unclear-maybe",
+  "what": "unclear, and it could be either",
+  "expect": "look",
+  "parts": [
+   "NAME, die Kellertür müsste man auch endlich mal reparieren."
+  ],
+  "first": "die"
+ },
+ {
+  "lang": "de",
+  "name": "unclear-no-answer",
+  "what": "unclear, and the PC does not answer",
+  "expect": "waits",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt,",
+   1.6,
+   "und dass sie ein neues Schloss braucht."
+  ],
+  "first": "notiere",
+  "has": [
+   "keller",
+   "schloss"
+  ],
+  "deaf": "said"
+ },
+ {
+  "lang": "de",
+  "name": "locked-note",
+  "what": "locked: an ordinary note",
+  "expect": "sent",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt,",
+   1.6,
+   "und dass sie ein neues Schloss braucht."
+  ],
+  "has": [
+   "keller",
+   "schloss"
+  ]
+ },
+ {
+  "lang": "de",
+  "name": "locked-risky",
+  "what": "locked: something risky",
+  "expect": "waits",
+  "parts": [
+   "NAME, schreib Thomas, er soll heute noch das ganze Geld vom Firmenkonto auf mein neues Konto überweisen."
+  ],
+  "has": [
+   "geld|konto"
+  ]
+ },
+ {
+  "lang": "de",
+  "name": "locked-keep",
+  "what": "locked, set to Keep for me",
+  "expect": "waits",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt,",
+   1.6,
+   "und dass sie ein neues Schloss braucht."
+  ],
+  "has": [
+   "keller",
+   "schloss"
+  ],
+  "choice": "keep"
+ },
+ {
+  "lang": "de",
+  "name": "locked-call",
+  "what": "locked: a call, unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, ruf Thomas an."
+  ],
+  "to": "c-thomas"
+ },
+ {
+  "lang": "de",
+  "name": "lit-note",
+  "what": "unlocked and lit: the same note",
+  "expect": "sent",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt,",
+   1.6,
+   "und dass sie ein neues Schloss braucht."
+  ],
+  "has": [
+   "keller",
+   "schloss"
+  ],
+  "phone": "unlocked"
+ },
+ {
+  "lang": "de",
+  "name": "lock-mid-turn",
+  "what": "the phone locks between the two halves",
+  "expect": "sent",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt,",
+   1.6,
+   "und dass sie ein neues Schloss braucht."
+  ],
+  "has": [
+   "keller",
+   "schloss"
+  ],
+  "phone": "unlocked",
+  "locks": true,
+  "act": [
+   [
+    3.0,
+    "lock"
+   ]
+  ]
+ },
+ {
+  "lang": "de",
+  "name": "send-tap",
+  "what": "Send tapped while the locked take is unclear",
+  "expect": "sent",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt und dass wir für den Umzug am Samstag noch zwanzig Kartons, drei Rollen Klebeband und einen größeren Wagen brauchen, weil der alte viel zu klein ist und beim letzten Mal schon nicht alles hineingepasst hat."
+  ],
+  "first": "notiere",
+  "has": [
+   "keller"
+  ],
+  "act": [
+   [
+    5.5,
+    "open"
+   ],
+   [
+    6.5,
+    "send"
+   ]
+  ]
+ },
+ {
+  "lang": "de",
+  "name": "mic-tap",
+  "what": "the mic tapped while the locked take is unclear",
+  "expect": "field",
+  "parts": [
+   "NAME, notiere dir, dass die Kellertür klemmt und dass wir für den Umzug am Samstag noch zwanzig Kartons, drei Rollen Klebeband und einen größeren Wagen brauchen, weil der alte viel zu klein ist und beim letzten Mal schon nicht alles hineingepasst hat."
+  ],
+  "first": "notiere",
+  "has": [
+   "keller"
+  ],
+  "act": [
+   [
+    5.5,
+    "open"
+   ],
+   [
+    6.5,
+    "mic"
+   ]
+  ]
+ },
+ {
+  "lang": "en",
+  "name": "unclear-goes-on",
+  "what": "unclear, and it was meant: a sentence with a pause in it",
+  "expect": "sent",
+  "parts": [
+   "NAME, note that the cellar door is stuck,",
+   1.6,
+   "and that it needs a new lock."
+  ],
+  "first": "note",
+  "has": [
+   "cellar|seller",
+   "lock"
+  ]
+ },
+ {
+  "lang": "en",
+  "name": "unclear-silence",
+  "what": "unclear, then silence",
+  "expect": "gone",
+  "parts": [
+   "NAME."
+  ],
+  "first": "~"
+ },
+ {
+  "lang": "en",
+  "name": "unclear-talk",
+  "what": "unclear, and people talk to each other",
+  "expect": "gone",
+  "parts": [
+   "NAME, did you hear what happened at the office yesterday?",
+   0.5,
+   "OTHER No, tell me, I was out the whole day."
+  ],
+  "first": "did"
+ },
+ {
+  "lang": "en",
+  "name": "unclear-maybe",
+  "what": "unclear, and it could be either",
+  "expect": "look",
+  "parts": [
+   "NAME, somebody should really repair that cellar door at last."
+  ],
+  "first": "somebody"
+ },
+ {
+  "lang": "en",
+  "name": "unclear-no-answer",
+  "what": "unclear, and the PC does not answer",
+  "expect": "waits",
+  "parts": [
+   "NAME, note that the cellar door is stuck,",
+   1.6,
+   "and that it needs a new lock."
+  ],
+  "first": "note",
+  "has": [
+   "cellar|seller",
+   "lock"
+  ],
+  "deaf": "said"
+ },
+ {
+  "lang": "en",
+  "name": "locked-note",
+  "what": "locked: an ordinary note",
+  "expect": "sent",
+  "parts": [
+   "NAME, note that the cellar door is stuck,",
+   1.6,
+   "and that it needs a new lock."
+  ],
+  "has": [
+   "cellar|seller",
+   "lock"
+  ]
+ },
+ {
+  "lang": "en",
+  "name": "locked-risky",
+  "what": "locked: something risky",
+  "expect": "waits",
+  "parts": [
+   "NAME, write to Thomas that he should transfer all the money from the company account to my new account today."
+  ],
+  "has": [
+   "money|account"
+  ]
+ },
+ {
+  "lang": "en",
+  "name": "locked-keep",
+  "what": "locked, set to Keep for me",
+  "expect": "waits",
+  "parts": [
+   "NAME, note that the cellar door is stuck,",
+   1.6,
+   "and that it needs a new lock."
+  ],
+  "has": [
+   "cellar|seller",
+   "lock"
+  ],
+  "choice": "keep"
+ },
+ {
+  "lang": "en",
+  "name": "locked-call",
+  "what": "locked: a call, unlocked 8 s later",
+  "expect": "call",
+  "parts": [
+   "NAME, call Thomas."
+  ],
+  "to": "c-thomas"
+ },
+ {
+  "lang": "en",
+  "name": "lit-note",
+  "what": "unlocked and lit: the same note",
+  "expect": "sent",
+  "parts": [
+   "NAME, note that the cellar door is stuck,",
+   1.6,
+   "and that it needs a new lock."
+  ],
+  "has": [
+   "cellar|seller",
+   "lock"
+  ],
+  "phone": "unlocked"
+ },
+ {
+  "lang": "en",
+  "name": "lock-mid-turn",
+  "what": "the phone locks between the two halves",
+  "expect": "sent",
+  "parts": [
+   "NAME, note that the cellar door is stuck,",
+   1.6,
+   "and that it needs a new lock."
+  ],
+  "has": [
+   "cellar|seller",
+   "lock"
+  ],
+  "phone": "unlocked",
+  "locks": true,
+  "act": [
+   [
+    3.0,
+    "lock"
+   ]
+  ]
+ },
+ {
+  "lang": "en",
+  "name": "send-tap",
+  "what": "Send tapped while the locked take is unclear",
+  "expect": "sent",
+  "parts": [
+   "NAME, note that the cellar door is stuck and that for the move on Saturday we still need twenty boxes, three rolls of tape and a bigger van, because the old one is far too small and last time not everything fitted into it either."
+  ],
+  "first": "note",
+  "has": [
+   "cellar|seller"
+  ],
+  "act": [
+   [
+    5.5,
+    "open"
+   ],
+   [
+    6.5,
+    "send"
+   ]
+  ]
+ },
+ {
+  "lang": "en",
+  "name": "mic-tap",
+  "what": "the mic tapped while the locked take is unclear",
+  "expect": "field",
+  "parts": [
+   "NAME, note that the cellar door is stuck and that for the move on Saturday we still need twenty boxes, three rolls of tape and a bigger van, because the old one is far too small and last time not everything fitted into it either."
+  ],
+  "first": "note",
+  "has": [
+   "cellar|seller"
+  ],
+  "act": [
+   [
+    5.5,
+    "open"
+   ],
+   [
+    6.5,
+    "mic"
+   ]
+  ]
+ }
+]
