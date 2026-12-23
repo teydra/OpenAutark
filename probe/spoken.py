@@ -148,11 +148,16 @@ def broken(since):
     return int(said) if said.isdigit() else 0
 
 
+def reason():
+    """Why it does not listen, in the phone's own words (WakeWhen)."""
+    return adb("logcat -d -s autark | grep 'Hey Autark: ' | tail -1").strip()[-160:]
+
+
 def ready():
     """Locked, dark, quiet for five seconds, and listening all that time through a microphone that works."""
     for pause in (3, 8, 16, 0):
         if not listening(time.time() - 1, 40):
-            note('nothing listens')
+            note('nothing listens: ' + reason())
         now = state()
         if now['keyguard'] != 'true' or now['screen'] == 'Awake':
             now = lock()
@@ -212,8 +217,7 @@ def speaks(lang):
         note(f'the phone did not ask for the language, turn {turn + 1}')
     else:
         sys.exit('the phone never asked for the language')
-    time.sleep(2)
-    tell(cmd='bubble', on=False); time.sleep(3)
+    time.sleep(3)  # the bubble stays out: put away, the phone does not listen (Hotword, 23.12.2026)
     note(f'the profile speaks {lang}: ' + json.dumps(lock()))
     # the plan login is asked for once in every language, with the first whole piece; the name alone is heard only with one at hand
     if not control():
@@ -311,8 +315,10 @@ def sentence(case):
 
 base.start()
 adb('locksettings set-pin 1234'); adb('settings put secure lock_screen_lock_after_timeout 0')
-tell(cmd='bubble', on=False); time.sleep(3)
 note('locked: ' + json.dumps(lock()))
+if not listening(time.time() - 1, 60):
+    note('the locked phone does not listen at all: ' + reason())
+    sys.exit(1)
 if ears() is None:
     note('the microphone brings no sound to the app: nothing after this would count')
     sys.exit(1)

@@ -7,7 +7,7 @@ atexit.register(shutil.rmtree, folder, True)
 clock = [1000.0]
 events, played, asked = [], [], []
 plan = []  # what comes of each clip but the control's: 'hears', 'deaf', 'stuck', 'fails', 'back', 'lost'
-health = dict(control=True, fails=0, broken=0)
+health = dict(control=True, fails=0, broken=0, out=True)  # out: the bubble is; put away, the phone does not listen (Hotword, 23.12.2026)
 
 
 def now():
@@ -32,6 +32,8 @@ class Room:
         if not control:
             played.append((what, sound))
         later(3)
+        if not health['out']:
+            what = 'deaf'
         if what == 'stuck':
             self.fault = 'the sound stuck in the emulator'
         elif what == 'fails':
@@ -79,7 +81,7 @@ def listening(since, seconds=30):
 def adb(*args, timeout=60):
     if args[0].startswith('date'):
         return f'{now():.6f}\n'
-    if args[0].startswith('logcat'):
+    if args[0].startswith('logcat') and '-T' in args[0]:
         since = float(re.search(r'-T (\S+)', args[0])[1])
         assert since > 999, 'the phone\'s time was not read'
         n = health['fails'] or health['broken']
@@ -91,11 +93,13 @@ def adb(*args, timeout=60):
 def tell(**what):
     asked.append(what)
     if what['cmd'] == 'locked':
-        add(0.1, 'PHONE listening, dark true' if what['on'] else 'PHONE listener stopped')
+        if health['out'] or not what['on']:
+            add(0.1, 'PHONE listening, dark true' if what['on'] else 'PHONE listener stopped')
         if what['on'] and health['broken']:
             health['broken'] -= 45
-    if what['cmd'] == 'bubble' and what['on']:
-        add(0.1, 'CALL todos.speechLanguage {}')
+    if what['cmd'] == 'bubble':
+        health['out'] = what['on']
+        add(0.1, *(['CALL todos.speechLanguage {}', 'PHONE listening, dark true'] if what['on'] else ['PHONE listener stopped']))
 
 
 base = types.ModuleType('base')
@@ -126,7 +130,7 @@ def run(name, steps, want, says=None, **how):
     global bad
     events.clear(); played.clear(); asked.clear(); base.results.clear(); said.truncate(0); said.seek(0)
     plan[:] = steps
-    health.update(dict(control=True, fails=0, broken=0), **how)
+    health.update(dict(control=True, fails=0, broken=0, out=True), **how)
     base.room.host = False
     sys.argv = ['spoken.py', 'de', '', folder, sets, 'es']
     world = {'__name__': 'spoken'}
