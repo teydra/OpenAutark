@@ -174,7 +174,7 @@ public final class BubbleNowTest {
         check(method(button, "private void finish(").contains("aiTap()"), "Done stays the person's");
         check(method(button, "private void open()").contains("place.getBoolean(QUICK_OPEN, true)"), "it stands open until the person closes it");
         // the destination: what the head says at the tap, also when the words are still being heard; nothing else decides it
-        String tap = method(button, "    private void submit(boolean omitPage, SpokenTurn.Request said) {");
+        String tap = method(button, "    private void submit(boolean omitPage, SpokenTurn.Request said, boolean wasDark, List<String> before) {");
         check(tap.contains("BubbleNow.Row to = placed ? said.to : openRow;") && tap.contains("String toPlace = placed ? company() : openPlace;") && tap.contains("sendRow = to;") && tap.contains("sendPlace = toPlace;")
                 && tap.contains("submit(text, picture, to, toPlace, marks, placed ? said.at : 0);"), "Send takes the open row along, and what was said goes where that says");
         String heard = method(button, "private void dictated(");
