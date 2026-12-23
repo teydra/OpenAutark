@@ -70,6 +70,8 @@ interface Session {
   off: Array<() => void>;
   told: Set<string>; // chat lines already handed to the voice
   idle?: unknown;
+  /** The device fetched events: its page took the session up (a start that was hung up never does). */
+  pulled?: boolean;
 }
 
 export class RealtimeCalls {
@@ -94,7 +96,7 @@ export class RealtimeCalls {
     const agentId = realtimeAgent(this.s, conversationId, record?.ring?.by);
     const choice = realtimeChoice(this.s);
     if (!choice) throw realtimeRefusal(this.s);
-    const running = [...this.sessions.values()].find((session) => session.conversationId === conversationId);
+    let running = [...this.sessions.values()].find((session) => session.conversationId === conversationId);
     // the one rule (call-log.ts attachKind): only an answer or the person's own take may end the session running in this chat
     const kind = take && record ? attachOrRefuse(record, callState(record, this.s.clock.now()), device, take) : undefined;
     const takes = kind === 'answer' || kind === 'take';
@@ -102,6 +104,9 @@ export class RealtimeCalls {
     const replaces = Boolean(running && take && running.callId === take && (running.device.key === device.key || takes || holds));
     // A join is in the call whatever becomes of its voice: a refused one leaves it there, beside the voice that runs.
     if (kind === 'join') this.deps.log.attach(conversationId, take!, device, signal ? { signal } : {});
+    // Call, Hang up, Call again: the first start's session, which no page took up, makes room – its late close no longer finds it
+    // and ends nothing.
+    if (running && !running.pulled && running.device.key === device.key) { this.end(running, TAKEN_OVER); running = undefined; }
     if (running && !replaces) {
       throw new WorkforceError('conflict', take && running.callId === take ? VOICE_ELSEWHERE : 'Realtime voice already runs in this chat.');
     }
@@ -169,6 +174,7 @@ export class RealtimeCalls {
     const session = this.sessions.get(sessionId);
     if (!session) return Promise.resolve({ events: [], next: after, closed: this.gone.get(sessionId) ?? 'The realtime session ended.' });
     if (session.device.key !== deviceKey) throw new WorkforceError('forbidden', 'This realtime session belongs to another device.');
+    session.pulled = true;
     session.queue = session.queue.filter((event) => event.seq > after); // what the device has is dropped
     if (session.idle !== undefined) { this.deps.timers.clear(session.idle); session.idle = undefined; }
     const ready = this.result(session, after);
