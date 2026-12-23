@@ -122,18 +122,19 @@ function world() {
 const BYE = 'Tschüss, bis später! Ich lege jetzt auf.';
 
 test('more ordinary goodbyes: the same wish back, "viel Spaß morgen", "pass auf dich auf", and a kind word before it', () => {
-  for (const line of ['Danke, das wünsche ich dir auch!', 'Das wünschen wir Ihnen auch!', 'Thanks, I wish you the same!', 'Viel Spaß morgen!', 'Viel Erfolg morgen bei der Prüfung!', 'Oh, danke, du auch!', 'Lieb von dir, du auch!', 'Sehr gern geschehen!', 'Jederzeit!', 'Anytime!', 'Pass auf dich auf!', 'Passen Sie auf sich auf!', 'Danke, schlaf du auch gut!', 'Sweet dreams!']) assert.equal(onlyGoodbye(line), true, line);
+  for (const line of ['Danke, das wünsche ich dir auch!', 'Das wünschen wir Ihnen auch!', 'Thanks, I wish you the same!', 'Viel Spaß morgen!', 'Viel Erfolg morgen bei der Prüfung!', 'Oh, danke, du auch!', 'Lieb von dir, du auch!', 'Sehr gern geschehen!', 'Jederzeit!', 'Anytime!', 'Pass auf dich auf!', 'Passen Sie auf sich auf!', 'Danke, schlaf du auch gut!', 'Schlafen Sie gut!', 'Sweet dreams!', 'Have fun!']) assert.equal(onlyGoodbye(line), true, line);
   for (const line of ['Das ist lieb von dir.', 'Oh, das wusste ich nicht.', 'Das wünsche ich mir auch.', 'Pass auf, der Termin ist morgen.', 'Pass auf die Datei auf.', 'Jederzeit. Der Termin ist am Montag.', 'Sehr gern, ich schaue nach.']) assert.equal(onlyGoodbye(line), false, line);
 });
 
-test('"sie auch" about somebody else and "meld dich bei Ben" are no goodbye', () => {
-  for (const line of ['Ja, sie auch.', 'Meld dich bei Ben.', 'Melde dich im Büro.']) assert.equal(onlyGoodbye(line), false, line);
-  for (const line of ['Danke, Sie auch!', 'Meld dich!', 'Meld dich einfach!', 'Melde dich gern bei mir!', 'Melde dich einfach, wenn du was brauchst.']) assert.equal(onlyGoodbye(line), true, line);
+test('"sie" about others, "meld dich bei Ben" and a message read out are no goodbye', () => {
+  for (const line of ['Ja, sie auch.', 'Dann melden sie sich morgen.', 'Ja, dann melden sie sich bei mir.', 'Dann schlafen sie gut.', 'Meld dich bei Ben.', 'Melde dich im Büro.', 'Okay, ich schreibe Ben: Viel Erfolg morgen!', "I'll text her: Sweet dreams!"]) assert.equal(onlyGoodbye(line), false, line);
+  assert.equal(hangsUp('Ich lege jetzt auf. Dann melden sie sich morgen.', true), false, 'may be meant for whoever spoke into it');
+  for (const line of ['Danke, Sie auch!', 'Ja, sie auch. Bis morgen!', 'Dann melden Sie sich morgen!', 'Ich schreibe dir morgen, tschüss!', 'Meld dich!', 'Meld dich heute Abend!', 'Meld dich einfach!', 'Melde dich gern bei mir!', 'Melde dich einfach, wenn du was brauchst.']) assert.equal(onlyGoodbye(line), true, line);
 });
 
 test('"im Moment" after the sentence takes nothing back, "Moment" does; a condition before it counts like one after it', () => {
   for (const line of ['Ich lege jetzt auf. Im Moment ist sonst nichts offen.', "I'm hanging up now. At the moment nothing else is open.", 'Alles außer dem Termin ist erledigt, ich lege jetzt auf.']) assert.equal(hangsUp(line), true, line);
-  for (const line of ['Ich lege jetzt auf. Moment, da ist noch was.', 'Ich lege jetzt auf. Einen Moment bitte.', 'Außer du brauchst mich noch, lege ich jetzt auf.', 'Es sei denn, du brauchst mich noch, lege ich jetzt auf.']) assert.equal(hangsUp(line), false, line);
+  for (const line of ['Ich lege jetzt auf. Moment, da ist noch was.', 'Ich lege jetzt auf. Einen Moment bitte.', 'Außer du brauchst mich noch, lege ich jetzt auf.', 'Außer dir fällt noch was ein, lege ich jetzt auf.', 'Es sei denn, du brauchst mich noch, lege ich jetzt auf.']) assert.equal(hangsUp(line), false, line);
 });
 
 test('its goodbye is heard to the end, then it goes, once', () => {
@@ -275,6 +276,28 @@ test('"one moment" into the goodbye: "see you in a moment" back keeps the call; 
     [['Schönes Wochenende!'], 'Danke, dir auch ein schönes Wochenende!', true],
     [['Danke!'], 'Gern geschehen!', true],
     [['Thanks!'], 'You’re welcome!', true],
+  ] as const) {
+    const w = world();
+    w.answers(BYE);
+    w.pass(200);
+    for (const words of heard) { w.ups.event(w.held, 'heardPartial', words); w.pass(200); }
+    w.ups.event(w.held, 'heard', heard.join(''));
+    w.answers(says);
+    w.pass(60_000);
+    assert.equal(w.gone.length, goes ? 1 : 0, `${heard.join('')} | ${says}`);
+  }
+});
+
+test('a goodbye back and only "Danke!" from the voice is the end; "Danke!" to news or to a question is none', () => {
+  for (const [heard, says, goes] of [
+    [['Danke', ', dir auch viel Spaß morgen und pass auf dich auf', '.'], 'Danke!', true], // real: a test call of 23.12.2026
+    [['Danke!'], 'Danke dir!', true],
+    [['Thanks, you too!'], 'Thank you!', true],
+    [['Wie geht es dir heute'], 'Gut, danke!', false],
+    [['Danke', ', wie geht es dir heute'], 'Gut, danke!', false],
+    [['Der Schlüssel liegt bei Ben.'], 'Danke!', false],
+    [['Tschüss, aber der Schlüssel fehlt.'], 'Danke!', false],
+    [['Danke, tschüss!'], 'Danke, ich höre.', false],
   ] as const) {
     const w = world();
     w.answers(BYE);
