@@ -3,7 +3,8 @@
 //     while it holds (setHalted) and aborts every running turn at once as the person's Stop (haltAll: a task pauses –
 //     "Stopped by you"); a computer drag or typing in progress is cut by ending the helper process
 //     (computer/activity.ts cutInput); every background command the engines' sessions left running ends
-//     (Engine.stopBackground); calls running here for a linked PC get the abort of `signal` (hold()).
+//     (Engine.stopBackground), and so does each of shell.exec's (tools/builtin/background.ts follows `signal`); calls running
+//     here for a linked PC get the abort of `signal` (hold()).
 //   resume(): the latch goes off and what waited runs; the paused tasks wait for the person (task Resume, or a message).
 //   `working` (not stored): agent turns run here or calls held for linked PCs run – announced with 'work.state' when it
 //   flips, so main offers the global shortcut only then.
@@ -184,6 +185,11 @@ const latches = new WeakMap<object, WorkStop>();
 
 export function bindWorkStop(services: object, stop: WorkStop): void {
   latches.set(services, stop);
+}
+
+/** The abort of that stop, for work that outlives its turn; undefined in a runtime without a latch. */
+export function workStopSignal(services: object): AbortSignal | undefined {
+  return latches.get(services)?.signal;
 }
 
 export function workStopOf(services: object): WorkStop {

@@ -21,7 +21,7 @@ import { MEMORY_FOLDER, PcMemory } from '../system/pc-memory.ts';
 import { listProcesses, usageOf, type UsageRow } from '../system/pc-usage.ts';
 import { shellCommands } from '../system/shell-job.ts';
 
-/** A listing the memory check took this recently serves the look for quiet commands too. */
+/** A listing the memory check took this recently serves the look for quiet commands too, unless that asks for a newer one. */
 const SHARED_MS = 30_000;
 
 /** `companies`: missing in a test profile and without the app above the runtime – this company is then alone. */
@@ -69,10 +69,7 @@ export function createPcMemory(s: RuntimeServices, deps: { readings: MemoryReadi
   });
   s.quietCommands = new QuietCommands({
     now: () => Date.now(),
-    list: async () => {
-      const shared = last && Date.now() - last.at < SHARED_MS;
-      return shared || await memory.alone(list, false) ? last : undefined;
-    },
+    list: async (after = Date.now() - SHARED_MS) => ((last && last.at >= after) || await memory.alone(list, false) ? last : undefined),
     warn: (message, data) => s.log.warn(message, data),
   });
   memory.start();

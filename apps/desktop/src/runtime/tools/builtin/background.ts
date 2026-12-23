@@ -10,13 +10,17 @@
 // `wait` with `background: true`): same id, a new time limit, its output in a log – what came before the move too, of a very
 // long one its start and its end –, and its end comes back like any other's. Only whoever started it moves it (heldElsewhere).
 // 23.12.2026 (2.1.204): one that shows no sign of work, or that goes on past its usual time limit, tells whoever started it the
-// way its end does, while it runs on; a call that waits on it answers with that at once (command-news.ts).
+// way its end does, while it runs on; a call that waits on it answers with that at once (command-news.ts). Each command has a
+// wake of its own, so that many words never push the end of another one out of a full note; its end takes the place of a word
+// not read yet. The person's "Stop all" (agents/work-stop.ts) ends every one, also between turns and without a task; its agent
+// reads that after the Resume, or it would wait for an end that never comes.
 // Owns: which of them run, their stop, their log and the words of their end. Never: spawns a command (command.ts runCommand).
 
 import { randomUUID } from 'node:crypto';
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, open, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { workStopSignal } from '../../agents/work-stop.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { KvRepo } from '../../store/kv.ts';
 import type { ToolContext, ToolOutput } from '../types.ts';
@@ -73,8 +77,19 @@ export function waitLine(id: string, agentId: string, move = false): string {
   if (move) return `Moved to the background: ${waitPieces(one?.words.runs ?? '')[2]}`;
   return one ? one.words[one.queued ? 'queued' : 'runs'] : `Wait for command ${id.slice(0, 40)}`;
 }
-/** The last of a log's output, '' when there is none: its first line is the command. */
-const lastOf = async (file: string, chars: number): Promise<string> => (await readFile(file, 'utf8').catch(() => '')).split('\n').slice(1).join('\n').trim().slice(-chars);
+/** The last of a log's output, '' when there is none: its first line is the command. Only its end is read, for a log grows all day. */
+async function lastOf(file: string, chars: number): Promise<string> {
+  const log = await open(file, 'r').catch(() => undefined);
+  if (!log) return '';
+  try {
+    const { size } = await log.stat();
+    const from = Math.max(0, size - 4 * chars - 1024); // a character has at most 4 bytes
+    const { buffer, bytesRead } = await log.read(Buffer.alloc(size - from), 0, size - from, from);
+    const text = buffer.toString('utf8', 0, bytesRead);
+    const output = from ? text.replace(/^\ufffd+/, '') : text.slice(`${text}\n`.indexOf('\n') + 1);
+    return output.trim().slice(-chars);
+  } catch { return ''; } finally { await log.close().catch(() => {}); }
+}
 /** shell.exec `wait` with a background command's id: its end, which is read then (no wake, no note), or how it stands after
  *  `seconds` – at once when it shows no sign of work any more. Undefined when this agent has none of that id running. */
 export async function waitBackground(id: string, ctx: ToolContext, seconds = WAIT_SECONDS): Promise<ToolOutput | undefined> {
@@ -93,6 +108,8 @@ export async function waitBackground(id: string, ctx: ToolContext, seconds = WAI
   return textResult(`${id} ${queued(run) ? `has not started yet: it has waited ${ran} s for memory and starts by itself` : `still runs after ${ran} s; it has not ended`}. ${heard}${heard ? `shell.exec {stop: "${id}"} ends it. ` : ''}${mine ? 'I need not wait for it: its end comes to me by itself' : 'Its end goes to the one of me who started it'}. Output so far:\n${sofar || '(none yet)'}`);
 }
 
+/** Why a command ended with the person's stop of all agent work. */
+const ALL_STOPPED = 'the person had stopped all agent work';
 const BACKGROUND_NS = 'shell.background';
 type BackgroundRow = { agentId: string; command: string; taskId?: string; conversationId?: string };
 
@@ -178,14 +195,19 @@ function follow(ctx: ToolContext, id: string, input: { command: string; words: C
   const kv = ctx.services.db ? new KvRepo(ctx.services.db) : undefined;
   if (!run.part) try { kv?.set(BACKGROUND_NS, row, { agentId, command, ...target }, Date.now()); } catch (error) { ctx.services.log?.warn('background command not recorded', { error: String(error) }); }
   const name = `My background command "${command}" (${id})`;
+  const { wakes } = ctx.services;
+  const coalesceKey = `command:${id}`;
   news.taker = (word) => void lastOf(file, 700).then((last) => {
     if (background.get(id) !== run || run.stopped) return; // its end says more
     const note = `${name} ${wordText(word)} shell.exec {stop: "${id}"} ends it. Its output is in ${file}${last ? `, the last of it:\n${last}` : ': no whole line yet.'}`;
     if (run.part) splits?.commandNews?.(run.part.splitId, id, note);
-    else ctx.services.wakes.wake({ agentId, reason: 'schedule', ...target, note });
+    else wakes.wake({ agentId, reason: 'schedule', ...target, coalesceKey, note });
   }).catch((error: unknown) => ctx.services.log?.warn('word of a background command not told', { id, error: String(error) }));
+  const allWork = workStopSignal(ctx.services);
+  const stopAll = () => { run.stopped ??= ALL_STOPPED; run.controller.abort(); };
   const ended = (text: string) => {
     background.delete(id);
+    allWork?.removeEventListener('abort', stopAll);
     const lines = text.split('\n');
     log(`\n[ended: ${run.stopped ?? lines[0]}]\n`);
     // How it ended always stays, however long its last lines are.
@@ -193,14 +215,17 @@ function follow(ctx: ToolContext, id: string, input: { command: string; words: C
     const read = run.reading.now > 0; // a wait of whoever started it has the end in its result
     try {
       // 'schedule': automatic, as a watch's wake – it counts against the task's brake. A stopped one wakes nobody:
-      // its agent or the person ended it on purpose, and a wake would restart work the person stopped.
+      // its agent or the person ended it on purpose, and a wake would restart work the person stopped. After "Stop all" the wake
+      // waits for the Resume; the command of a task stopped with it has that reason instead (stopBackgroundOf).
       const note = `${name} ${run.stopped ? `was stopped: ${run.stopped}.` : `ended – ${tail}`}`;
       if (run.part && splits?.commandEnded?.(run.part.splitId, id, run.part.byItself || read ? undefined : note)) return;
-      if (!run.stopped && !read) ctx.services.wakes.wake({ agentId, reason: 'schedule', ...target, note });
+      wakes.cancelKey?.(agentId, coalesceKey);
+      if ((!run.stopped || run.stopped === ALL_STOPPED) && !read) wakes.wake({ agentId, reason: 'schedule', ...target, coalesceKey, note });
       kv?.delete(BACKGROUND_NS, row); // only after the wake is stored: a wake lost in shutdown leaves the row for the next start
     } catch (error) { ctx.services.log?.warn('background command wake failed', { error: String(error) }); }
   };
   const done = begin(run, log);
+  if (allWork?.aborted) stopAll(); else allWork?.addEventListener('abort', stopAll, { once: true });
   if (run.part && queued(run)) { // what its part waits for: first the memory, then the command
     const says = (line: string) => { try { splits?.commandSays?.(run.part!.splitId, id, line); } catch (error) { ctx.services.log?.warn('the words of a background command not kept', { id, error: String(error) }); } };
     says(input.words.queued);

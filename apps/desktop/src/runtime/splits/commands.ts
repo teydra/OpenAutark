@@ -121,7 +121,7 @@ export class PartCommands {
     const split = this.deps.repo.getSplit(splitId);
     if (!row || row.note !== undefined || !split) return;
     this.setNews(row, text);
-    if (split.status === 'running') this.tellPart(split, id);
+    if (split.status === 'running') this.tellPart(split, id, text);
   }
 
   /** Its row keeps its time: since when the part waits for it (waitOf). */
@@ -138,7 +138,7 @@ export class PartCommands {
     if (!row || !split) { if (row) this.remove(row); return false; }
     if (note === undefined) { this.remove(row); return true; }
     this.kv().set(NS, keyOf(row), { ...row, news: undefined, note } satisfies Row, this.deps.clock.now());
-    if (split.status === 'running') this.tellPart(split, id);
+    if (split.status === 'running') this.tellPart(split, id, note);
     else if (over(split) && split.gatheredAt !== undefined) this.tellOrigin(split, id);
     return true;
   }
@@ -188,18 +188,22 @@ export class PartCommands {
     }
   }
 
-  private tellPart(split: Split, id: string): void {
+  /** Offers the running part `text`, the end of a command or word of it. The offer is for this text alone: one that still waits
+   *  when a newer text stands in the row says nothing, for that text has an offer of its own. */
+  private tellPart(split: Split, id: string, text: string): void {
     const lost = (reason: unknown) => this.deps.log.debug('word of a command did not reach the running part; its next turn has it', { splitId: split.id, id, error: String(reason) });
     try {
       const dispatcher = this.deps.dispatcher();
       const runId = dispatcher.splitLanes?.(split.agentId).find((lane) => lane.splitId === split.id)?.runId;
       if (!runId) return;
-      const unread = () => { const row = this.row(split.id, id); return row && !this.given.has(keyOf(row)) && !this.compacted(split.agentId, splitThread(split.id), runId) ? row : undefined; };
-      let said = '';
-      dispatcher.tell?.(split.agentId, runId, () => { const row = unread(); return said = row?.note ?? row?.news ?? ''; }, undefined, () => {
+      const unread = () => {
+        const row = this.row(split.id, id);
+        if (!row || (row.note ?? row.news) !== text || this.given.has(keyOf(row)) || this.givenNews.get(keyOf(row)) === text) return undefined;
+        return this.compacted(split.agentId, splitThread(split.id), runId) ? undefined : row;
+      };
+      dispatcher.tell?.(split.agentId, runId, () => (unread() ? text : ''), undefined, () => {
         const row = unread();
-        if (row?.note !== undefined && row.note === said) this.remove(row);
-        else if (row?.news !== undefined && row.news === said) this.setNews(row, undefined);
+        if (row?.note !== undefined) this.remove(row); else if (row) this.setNews(row, undefined);
       }).catch(lost);
     } catch (reason) { lost(reason); }
   }

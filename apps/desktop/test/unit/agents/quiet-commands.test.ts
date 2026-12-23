@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { QuietCommands, type Silence } from '../../../src/runtime/agents/quiet-commands.ts';
+import { QuietCommands, type Silence, type Watched } from '../../../src/runtime/agents/quiet-commands.ts';
 import type { UsageRow } from '../../../src/runtime/system/pc-usage.ts';
 
 const MIN = 60_000;
@@ -15,13 +15,29 @@ function fixture(t: TestContext) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   const row = (pid: number, parent: number, more: Partial<UsageRow> = {}): UsageRow => ({ pid, parent, name: `p${pid}`, bytes: 1, created: pid, cpuMs: 0, ioBytes: 0, ...more });
   const pc = { rows: [row(1, 0), row(10, 1), row(11, 10), row(12, 11), row(99, 1)] as UsageRow[] | undefined, lists: 0 };
-  const quiet = new QuietCommands({ now: () => Date.now(), list: async () => { pc.lists++; return pc.rows && { at: Date.now(), rows: pc.rows.map((one) => ({ ...one })) }; } });
+  // As compose/pc-memory.ts: a list of the last half minute serves again, unless a newer one is asked for.
+  let last: { at: number; rows: UsageRow[] } | undefined;
+  const list = async (after = Date.now() - 30_000) => {
+    if (last && last.at >= after) return last;
+    pc.lists++;
+    return pc.rows && (last = { at: Date.now(), rows: pc.rows.map((one) => ({ ...one })) });
+  };
+  const quiet = new QuietCommands({ now: () => Date.now(), list });
   const heard: Array<Silence | 'again'> = [];
   const watch = (pid = 10) => quiet.watch(pid, { quiet: (silence) => heard.push(silence), again: () => heard.push('again') });
   /** Minute by minute; `each` is what the PC does within one. */
   const minutes = async (n: number, each: () => void = () => {}) => { for (let i = 0; i < n; i++) { each(); t.mock.timers.tick(MIN); await flush(); } };
   const program = (pid = 12) => pc.rows!.find((one) => one.pid === pid)!;
-  return { pc, row, heard, watch, minutes, program };
+  /** What the command's time limit is told; it may ask for a list again after a few seconds. */
+  const atLimit = async (watched: Watched) => {
+    let said: { works: boolean | undefined } | undefined;
+    void watched.works().then((works) => { said = { works }; });
+    await flush();
+    for (let i = 0; i < 5 && !said; i++) { t.mock.timers.tick(3_000); await flush(); }
+    assert.ok(said, 'it answers within 15 s');
+    return said.works;
+  };
+  return { pc, row, heard, watch, minutes, program, list, atLimit };
 }
 
 test('a silent command is reported once, 6 to 7 min after its last output, with what was looked at; a server left alone stays unmentioned', async (t) => {
@@ -134,14 +150,67 @@ test('whether it works, asked when its time limit runs out: yes, no, or not to b
   const f = fixture(t);
   const watched = f.watch();
   await f.minutes(3);
-  assert.equal(await watched.works(), true, 'its last five minutes are not over');
+  assert.equal(await f.atLimit(watched), true, 'its last five minutes are not over');
   await f.minutes(8);
-  assert.equal(await watched.works(), false);
+  assert.equal(await f.atLimit(watched), false);
   f.program().cpuMs! += 9_000;
   t.mock.timers.tick(2 * MIN); // the next look at a reported one is not due yet
-  assert.equal(await watched.works(), true, 'it takes a fresh look');
+  assert.equal(await f.atLimit(watched), true, 'it takes a fresh look');
   await f.minutes(7);
   f.pc.rows = undefined;
   await f.minutes(6);
-  assert.equal(await watched.works(), undefined, 'no list: this PC cannot tell');
+  const { lists } = f.pc;
+  assert.equal(await f.atLimit(watched), undefined, 'no list: this PC cannot tell');
+  assert.ok(f.pc.lists - lists <= 4, 'and does not ask for ever');
+});
+
+test('at its time limit one that has just gone on is seen: a list of a few seconds ago does not judge it', async (t) => {
+  const f = fixture(t);
+  const watched = f.watch();
+  await f.minutes(8);
+  t.mock.timers.tick(20_000);
+  await f.list(); // another command, or the memory check, lists now
+  f.program().cpuMs! += 9_000;
+  t.mock.timers.tick(10_000);
+  assert.equal(await f.atLimit(watched), true);
+});
+
+test('time asleep and a first list that came late are no sign of work: the time limit is told that nobody knows', async (t) => {
+  const f = fixture(t);
+  const watched = f.watch();
+  await f.minutes(6);
+  t.mock.timers.setTime(Date.now() + 8 * 3600_000); await flush();
+  assert.equal(await f.atLimit(watched), undefined);
+  f.program().cpuMs! += 9_000;
+  await f.minutes(1);
+  assert.equal(await f.atLimit(watched), true, 'work after the sleep is one');
+
+  const { rows } = f.pc;
+  f.pc.rows = undefined;
+  const late = f.watch();
+  await f.minutes(8);
+  f.pc.rows = rows;
+  assert.equal(await f.atLimit(late), undefined);
+});
+
+test('a limit that comes while the PC wakes up: the time asleep does not count as silence', async (t) => {
+  const f = fixture(t);
+  const watched = f.watch();
+  await f.minutes(2, () => { f.program().cpuMs! += 9_000; });
+  t.mock.timers.setTime(Date.now() + 8 * 3600_000); // no look between the sleep and the question
+  assert.equal(await f.atLimit(watched), true, 'it worked three minutes before the PC slept');
+});
+
+test('while its time limit is judged nothing is reported: the answer to the limit says it', async (t) => {
+  const f = fixture(t);
+  const watched = f.watch();
+  await f.minutes(5);
+  const { rows } = f.pc;
+  f.pc.rows = undefined; // the look that would report it fails
+  await f.minutes(2);
+  f.pc.rows = rows;
+  assert.equal(await f.atLimit(watched), false);
+  assert.deepEqual(f.heard, []);
+  await f.minutes(2);
+  assert.equal(f.heard.length, 1, 'one that runs on is reported as always');
 });

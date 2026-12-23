@@ -10,12 +10,15 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { QuietCommands } from '../../../src/runtime/agents/quiet-commands.ts';
+import type { UsageRow } from '../../../src/runtime/system/pc-usage.ts';
 import { fileTools, type ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 
 const LIMIT = { timeout: 30_000 };
 const textOf = (out: ToolOutput) => out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
 const flush = async () => { for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => setImmediate(resolve)); };
+/** Until that many are there. A word reads its log from the disk first, which takes real time, however fast the clock here goes. */
+const come = async (list: unknown[], count = 1) => { const end = performance.now() + 10_000; while (list.length < count && performance.now() < end) await flush(); };
 const QUIET = /shows no sign of work: for 5 min no output, next to no processor time, next to no data read, written or sent and no new process \(all its 2 processes were looked at\)\. Nothing was stopped\. .*server, a watcher or a place in a line.*WSL, SSH, a container/;
 
 function fixture(t: TestContext) {
@@ -33,12 +36,12 @@ function fixture(t: TestContext) {
     return child as unknown as ReturnType<ShellSpawn>;
   };
   const pc = { lists: true };
-  const quietCommands = new QuietCommands({
-    now: () => Date.now(),
-    list: async () => pc.lists ? { at: Date.now(), rows: children.flatMap(({ pid, ms }) => [
-      { pid, parent: 1, name: 'broker', bytes: 1, created: 1, cpuMs: 0, ioBytes: 0 }, { pid: pid + 1, parent: pid, name: 'program', bytes: 1, created: 2, cpuMs: ms, ioBytes: 0 },
-    ]) } : undefined,
-  });
+  // As compose/pc-memory.ts: a list of the last half minute serves again, unless a newer one is asked for.
+  let last: { at: number; rows: UsageRow[] } | undefined;
+  const list = async (after = Date.now() - 30_000) => last && last.at >= after ? last : pc.lists ? last = { at: Date.now(), rows: children.flatMap(({ pid, ms }) => [
+    { pid, parent: 1, name: 'broker', bytes: 1, created: 1, cpuMs: 0, ioBytes: 0 }, { pid: pid + 1, parent: pid, name: 'program', bytes: 1, created: 2, cpuMs: ms, ioBytes: 0 },
+  ]) } : undefined;
+  const quietCommands = new QuietCommands({ now: () => Date.now(), list });
   const tool = fileTools({ shell }).find((item) => item.name === 'shell.exec')!;
   const turn = new AbortController();
   const wakes: string[] = [];
@@ -63,7 +66,9 @@ function fixture(t: TestContext) {
   };
   /** Background: its id. */
   const background = async (args = {}, extra = {}) => { const id = /as (bg_\w+)/.exec(textOf(await run({ command: 'node job.js', background: true, ...args }, extra)))![1]; await flush(); return id; };
-  return { run, children, pc, minutes, now, hold, background, wakes, news, services, tick: async (ms: number) => { t.mock.timers.tick(ms); await flush(); }, aborted: () => children.at(-1)!.signal!.aborted };
+  /** What its limit asks for again when a list failed: a few seconds. */
+  const looks = async () => { for (let i = 0; i < 4; i++) { t.mock.timers.tick(3_000); await flush(); } };
+  return { run, children, pc, minutes, looks, list, now, hold, background, wakes, news, services, tick: async (ms: number) => { t.mock.timers.tick(ms); await flush(); }, aborted: () => children.at(-1)!.signal!.aborted };
 }
 
 test('a wait on a held command that shows no sign of work ends early, with the question and the reason; the next wait stays', LIMIT, async (t) => {
@@ -123,7 +128,7 @@ test('a background command that falls silent wakes its agent once, with its last
   const id = await f.background();
   f.children[0].say('Continue? (y/n)');
   await f.minutes(8);
-  for (let i = 0; i < 200 && !f.wakes.length; i++) await flush();
+  await come(f.wakes);
   assert.equal(f.wakes.length, 1);
   assert.ok(f.wakes[0].startsWith(`My background command "node job.js" (${id}) shows no sign of work`), f.wakes[0]);
   assert.match(f.wakes[0], QUIET);
@@ -131,7 +136,7 @@ test('a background command that falls silent wakes its agent once, with its last
   await f.minutes(40);
   assert.deepEqual([f.wakes.length, f.aborted()], [1, false]);
   f.children[0].say('\nall done\n'); f.children[0].close(0);
-  for (let i = 0; i < 200 && f.wakes.length < 2; i++) await flush();
+  await come(f.wakes, 2);
   assert.match(f.wakes[1], /ended – exit 0[\s\S]*all done/);
 });
 
@@ -139,7 +144,7 @@ test('a part hears of its background command; a call that waits on one answers a
   const f = fixture(t);
   const id = await f.background({}, { split: { splitId: 'sp_1', part: 1 } });
   await f.minutes(8);
-  for (let i = 0; i < 200 && !f.news.length; i++) await flush();
+  await come(f.news);
   assert.equal(f.news.length, 1);
   assert.ok(f.news[0].startsWith(`sp_1 ${id} My background command "node job.js" (${id}) shows no sign of work`), f.news[0]);
   const mine = await f.background();
@@ -155,20 +160,22 @@ test('the usual limit of a background command: one that works goes on up to 24 h
   const f = fixture(t);
   await f.background();
   await f.minutes(61, 400);
-  for (let i = 0; i < 200 && !f.wakes.length; i++) await flush();
+  await come(f.wakes);
   assert.equal(f.aborted(), false);
   assert.match(f.wakes[0], /still worked when its usual time limit of 3600 s came\. Nobody had chosen that limit, so it goes on, up to 86400 s at most\./);
   await f.minutes(23 * 60 - 2, 400);
   assert.deepEqual([f.aborted(), f.wakes.length], [false, 1]);
   await f.minutes(2, 400);
   assert.equal(f.aborted(), true, 'the most there is ends it');
-  for (let i = 0; i < 200 && f.wakes.length < 2; i++) await flush();
+  await come(f.wakes, 2);
   assert.match(f.wakes[1], /after its time limit of 86400 s and ended/);
 
   await f.background();
-  await f.minutes(61);
+  await f.minutes(10);
+  await come(f.wakes, 3);
+  await f.minutes(51);
   assert.equal(f.aborted(), true);
-  for (let i = 0; i < 200 && f.wakes.length < 4; i++) await flush();
+  await come(f.wakes, 4);
   assert.match(f.wakes[3], /after its time limit of 3600 s, because it had shown no sign of work for 5 min, and ended its process tree/);
 });
 
@@ -179,13 +186,14 @@ test('a limit that was given holds to the second, also for one that works; so do
   assert.equal(f.aborted(), false);
   await f.minutes(1, 400);
   assert.equal(f.aborted(), true);
-  for (let i = 0; i < 200 && !f.wakes.length; i++) await flush();
+  await come(f.wakes);
   assert.match(f.wakes[0], /after its time limit of 1200 s and ended/);
 
   f.pc.lists = false;
   const id = await f.hold();
   const wait = f.run({ wait: id, seconds: 3600 });
   await f.minutes(5);
+  await f.looks();
   assert.equal(f.aborted(), true);
   assert.match(textOf(await wait), /after its time limit of 600 s and ended/, 'and it does not claim a silence nobody looked for');
 });
@@ -202,7 +210,7 @@ test('a command that waits for memory has not started: nothing is said of it, an
   await f.minutes(5);
   assert.equal(f.wakes.length, 0);
   await f.minutes(2);
-  for (let i = 0; i < 200 && !f.wakes.length; i++) await flush();
+  await come(f.wakes);
   assert.match(f.wakes[0], QUIET);
   assert.equal(f.aborted(), false);
 });
@@ -213,10 +221,72 @@ test('moved to the background: what was not read yet is in the answer, and the m
   await f.minutes(3);
   assert.match(textOf(await f.run({ wait: id, background: true })), QUIET);
   await f.minutes(70, 400);
-  for (let i = 0; i < 200 && !f.wakes.length; i++) await flush();
+  await come(f.wakes);
   assert.match(f.wakes[0], /usual time limit of 3600 s came.*up to 86400 s/);
   const given = await f.hold({}, 400);
   await f.run({ wait: given, background: true, timeoutSeconds: 900 });
   await f.minutes(15, 400);
   assert.equal(f.aborted(), true);
+});
+
+test('a silent command does not go on past its usual limit only because the PC slept or its first look came late', LIMIT, async (t) => {
+  const f = fixture(t);
+  const slept = await f.hold();
+  await f.minutes(4);
+  t.mock.timers.setTime(Date.now() + 3600_000); await flush();
+  await f.looks();
+  assert.equal(f.children[0].signal!.aborted, true);
+  assert.match(textOf(await f.run({ wait: slept })), /after its time limit of 600 s and ended/, 'and no silence is claimed');
+
+  f.pc.lists = false;
+  await f.hold();
+  await f.minutes(4);
+  f.pc.lists = true;
+  await f.minutes(1);
+  await f.looks();
+  assert.equal(f.children[1].signal!.aborted, true);
+});
+
+test('a build that goes on again half a minute before its limit is not ended by an older look', LIMIT, async (t) => {
+  const f = fixture(t);
+  await f.hold();
+  await f.minutes(4);
+  await f.tick(35_000);
+  await f.list(); // somebody else lists now
+  f.children[0].ms += 15_000;
+  await f.tick(25_000);
+  await f.looks();
+  assert.equal(f.aborted(), false);
+});
+
+test('silence that is five minutes old just when the limit comes is told once, with the end', LIMIT, async (t) => {
+  const f = fixture(t);
+  const id = await f.hold({}, 400);
+  const wait = f.run({ wait: id, seconds: 3600 });
+  await f.minutes(5);
+  await f.looks();
+  assert.match(textOf(await wait), /after its time limit of 600 s, because it had shown no sign of work for 5 min[\s\S]*\nexit timeout\n/);
+
+  await f.background();
+  await f.minutes(55, 400);
+  await f.minutes(5);
+  await f.looks();
+  assert.equal(f.aborted(), true);
+  await come(f.wakes);
+  await flush();
+  assert.equal(f.wakes.length, 1);
+  assert.match(f.wakes[0], /ended – [\s\S]*after its time limit of 3600 s, because it had shown no sign of work/);
+});
+
+test('of a long log only its end is read, in whole characters', LIMIT, async (t) => {
+  const f = fixture(t);
+  const id = await f.background();
+  f.children[0].say(`${'€ä😀 passed\n'.repeat(40_000)}Overwrite the file? `);
+  await f.minutes(1);
+  let said = '';
+  for (let i = 0; i < 100 && !said.includes('Overwrite'); i++) { const wait = f.run({ wait: id, seconds: 1 }); await f.tick(1_000); said = textOf(await wait); }
+  assert.match(said, /Overwrite the file\?$/);
+  const shown = said.slice(said.indexOf('Output so far:\n') + 15);
+  assert.equal(shown.length <= 2_000 && shown.length > 1_900, true, String(shown.length));
+  assert.doesNotMatch(shown, /\ufffd|node job\.js/);
 });
