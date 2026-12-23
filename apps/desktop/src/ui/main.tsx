@@ -12,6 +12,7 @@ import { effect } from '@preact/signals';
 import { applyTheme } from './lib/theme.ts';
 import { startRouter } from './lib/router.ts';
 import { bridge, platform, watchLayout } from './lib/platform.ts';
+import { atDevice } from './lib/at-device.ts';
 import { rpc } from './lib/rpc.ts';
 import { claimConnector } from './lib/runtime-port.ts';
 import { wireEvents } from './lib/store-events.ts';
@@ -65,6 +66,7 @@ async function boot(): Promise<void> {
   rpc.onOpening(() => { void rpc.call('calls.showsRecording').catch(() => undefined); }); // this page draws the sign of a recorded meeting (meeting/MeetingRecording.tsx); a PC from before that does not know the call
   startNativePort(); startPhoneShell(); // the Android app's port (B-084, before any await: its hello comes at page load)
   watchLayout();
+  atDevice(); // from now on it sees a hand on this window: the click that opens the first chat already counts
   startLineSync(); // the unsent task line: kept here, the same on the PC and the phone (before held recordings look for their place)
   if (platform === 'pwa') {
     startPhoneTerms(); // before the copy and before anything else asks the PC: the question never comes after the company

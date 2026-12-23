@@ -7,6 +7,7 @@ here before it ships (the release check looks for it). A beta version (X.Y.Z-bet
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
 ## 0.3.76-beta.4
+- Read and unread (5.1.2): on a PC, in Autark's window or a browser, a line counts as read only while the person is at that window: it has the focus, and the mouse or a key was used in it within the last minute. Until now an open window that nobody sat at marked each new line read within a second, and the person's phone could lose its notice of it. The line is read as soon as they move the mouse there. A phone with the chat open marks it read as before. Nothing to repair.
 - Parts of an agent (2.1.159): each part comes back on its own when it is done; its result is there at my next step or turn, whatever the other parts still do. A part ends itself with `agents.split_tell {"to":"origin","end":"wake","text":"<its result>"}` or `"quiet"` and so chooses whether it wakes me; `notify` is the wish it sees. With `to: <its number>` and `end` I call a working part back with what it has so far. A failed part and the last one to end wake me as before. Check: a note or a skill of ours that says results come only once all parts have ended, or that keeps groups to three or four parts. Fix: correct it: one part for each piece that can move alone, and what a result opens up is handed on at once.
 
 ## 0.3.76-beta.3
