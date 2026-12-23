@@ -11,7 +11,7 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { useOutsideFolder } from '../../../src/runtime/computer/outside.ts';
 import { watched } from '../../../src/runtime/devices/tools.ts';
-import type { Press } from '../../../src/runtime/person/own-screen.ts';
+import { pressOf, type AgentRule, type Press } from '../../../src/runtime/person/own-screen.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { scopeDenial } from '../../../src/runtime/rpc/table.ts';
 import type { ToolDef } from '../../../src/runtime/tools/types.ts';
@@ -49,6 +49,23 @@ async function shut(t: TestContext, scope: ClientScope, check: (error: unknown) 
   assert.deepEqual(await keys(), was);
   assert.equal((await office.get()).is, 'in');
 }
+
+test('the check itself, without the calls before it: every part of it is needed', () => {
+  assert.ok(pressOf(WINDOW));
+  const window = { kind: 'owner', desktop: true, person: true };
+  for (const [why, scope] of Object.entries({
+    'no window': { kind: 'owner', person: true }, 'a window nobody signed in to': { kind: 'owner', desktop: true }, 'the main process': { ...window, main: true },
+    'an agent\'s command line': { ...window, agentId: 'ag_1' }, 'a guest': { ...window, guest: 'guest_1' },
+    'a phone that says it is a window': { ...window, kind: 'device', deviceId: 'dev_1' }, 'a linked PC that says so': { ...window, kind: 'peer', deviceId: 'dev_2' }, 'a person that says so': { ...window, kind: 'person', personId: 'per_1', deviceId: 'dev_3' },
+  })) assert.equal(pressOf(scope as unknown as ClientScope), undefined, why);
+  const agent = { kind: 'agent', agentId: 'ag_1', runId: 'run_1' } as ClientScope;
+  const rule = (over: Partial<AgentRule> = {}): AgentRule => ({ trusted: () => true, ceo: () => true, name: () => 'Ida', ...over });
+  assert.equal(pressOf(agent, rule())?.agent, 'Ida');
+  assert.equal(pressOf(agent), undefined, 'a step for the person alone');
+  assert.equal(pressOf(agent, rule({ trusted: () => false })), undefined, 'Secure mode');
+  assert.equal(pressOf(agent, rule({ ceo: () => false })), undefined, 'a member\'s PC');
+  assert.equal(pressOf(agent, rule({ name: () => undefined })), undefined, 'no such agent');
+});
 
 test('the window of this PC: a press there removes the laptop', async (t) => {
   const { app, laptop, office, keys } = await desk(t);
