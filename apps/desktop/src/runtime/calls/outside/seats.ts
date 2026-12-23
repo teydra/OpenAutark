@@ -25,7 +25,7 @@ const LIMIT_ENDS: Record<Limit, string> = { idle: `nobody spoke there for ${MEET
 
 export interface SeatDeps extends DoorDeps {
   log: Pick<CallLog, 'start' | 'end' | 'onEnd'>;
-  voice: () => Pick<VoiceCalls, 'candidates' | 'connect' | 'watch' | 'onCut' | 'onRenew'> | undefined;
+  voice: () => Pick<VoiceCalls, 'candidates' | 'connect' | 'watch' | 'onCut' | 'onRenew' | 'parting'> | undefined;
 }
 
 export interface JoinAsk {
@@ -95,7 +95,10 @@ export class OutsideSeats {
   /** Answers when the agent is in, cannot get in, or still waits after ANSWER_MS (the seat then stays at the door). */
   async join(ask: JoinAsk): Promise<SeatState> {
     const service = MEETING_NAMES[ask.meeting.service];
-    for (let old = this.seats.get(ask.agentId); old?.over; old = this.seats.get(ask.agentId)) await this.close(old); // it still says goodbye: its voice and its name there go first
+    for (let old = this.seats.get(ask.agentId); old?.over; old = this.seats.get(ask.agentId)) { // it still says goodbye: its voice and its name there go first
+      if (old.callId) this.deps.voice()?.parting.leaves(old.callId);
+      await this.close(old);
+    }
     const here = this.seats.get(ask.agentId);
     if (here && here.meeting.url !== ask.meeting.url) throw new WorkforceError('bad_request', `I am already in another meeting (${MEETING_NAMES[here.meeting.service]}): leave it first.`);
     if (here) return this.told(here);
@@ -238,10 +241,12 @@ export class OutsideSeats {
 
   private async shut(seat: Seat): Promise<void> {
     seat.over = true;
+    // only a meeting that is itself over gives its voice a silent last turn: else the window would sit in it, listening, for that long
+    if (seat.callId && (seat.phase !== 'ended' || seat.why)) this.deps.voice()?.parting.leaves(seat.callId);
     const ask = (what: { do: 'voice'; on: false } | { do: 'unshare' } | { do: 'close' }) => this.deps.meeting({ seat: seat.id, ...what }).catch(() => undefined);
     if (seat.callId) await Promise.all([ask({ do: 'voice', on: false }), ask({ do: 'unshare' })]);
     this.release(seat);
-    if (seat.callId) await this.wait(LAST_WORDS_MS);
+    if (seat.callId) { await this.wait(LAST_WORDS_MS); await this.deps.voice()?.parting.settled(seat.callId); }
     await ask({ do: 'close' });
     if (this.seats.get(seat.agentId) === seat) this.seats.delete(seat.agentId);
   }
