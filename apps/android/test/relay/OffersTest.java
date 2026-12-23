@@ -64,6 +64,15 @@ public final class OffersTest {
         plain.offers.due(Arrays.asList(d.channel));
         plain.offers.turn(1);
         equal("[{\"t\":\"companies\",\"offers\":{}}]", d.sent().toString());
+        // The same PC over the same channel, asked again: what it offered before goes when its answer no longer names it.
+        for (Map<String, Object> without : Arrays.asList(answer(), Json.map("t", "companies", "companies", Collections.emptyList()))) {
+            plain.asks(d, offer(SECOND, "Second Lab"));
+            equal(1, plain.offers.list().size());
+            plain.offers.due(Arrays.asList(d.channel));
+            plain.offers.turn(1);
+            plain.hears(d, without);
+            check(plain.offers.list().isEmpty(), "a PC that has none now, or does not know them, leaves none of its old ones: " + without);
+        }
     }
 
     private static void rows() throws Exception {
