@@ -1,6 +1,6 @@
 // Owns: the attach menu's audio recording (owner 24.11.2026, task_r0y9wcex: "Ton aufnehmen und das direkt mitschicken,
 // also nicht transkribieren, sondern wirklich Audio mitschicken") – Android's MediaRecorder from the plain microphone
-// (the room as it sounds, not the speech-tuned source of Mic) into AAC files (.m4a, mono, 44.1 kHz, 96 kbit/s, about
+// (the room as it sounds; the speech-tuned source of Mic only beside a running call) into AAC files (.m4a, mono, 44.1 kHz, 96 kbit/s, about
 // 0.7 MB a minute) of the bubble's draft (BubbleSound). 19.12.2026 (owner: no limit for a long recording, and none is lost):
 // one file holds BubbleSound.PART_MS – the PC hears no longer one, and only a finished file survives a crash – then the next
 // one starts by itself, with a moment's gap; the whole take goes on up to TAKE_MAX_MS (then `full` runs and the owner stops it).
@@ -13,6 +13,7 @@ package com.teydralab.autark.android.phoneuse;
 import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.media.AudioManager;
 import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.SystemClock;
@@ -63,7 +64,7 @@ final class AudioNote {
             file = sound.fresh();
             MediaRecorder next = recorder(context);
             recorder = next;
-            next.setAudioSource(MediaRecorder.AudioSource.MIC);
+            next.setAudioSource(source());
             next.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
             next.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
             next.setAudioChannels(1);
@@ -82,6 +83,14 @@ final class AudioNote {
             file = null;
             return false;
         }
+    }
+
+    /** The plain microphone; while the phone is in a call's mode Mic's source, chosen anew for every part. 1.1.49, 23.12.2026:
+     *  beside a running call a Samsung gave MIC exact zeros for all but the nearest voice, while Mic heard the call. */
+    private int source() {
+        AudioManager audio = context.getSystemService(AudioManager.class);
+        boolean call = audio != null && audio.getMode() != AudioManager.MODE_NORMAL;
+        return call ? MediaRecorder.AudioSource.VOICE_RECOGNITION : MediaRecorder.AudioSource.MIC;
     }
 
     @SuppressWarnings("deprecation")
