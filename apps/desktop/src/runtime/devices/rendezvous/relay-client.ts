@@ -16,7 +16,7 @@
 import WebSocket from 'ws';
 import type { Logger } from '../../contracts.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { RelayCompany, RelayEntry, RelayEvents, RelayPeer, RelayStatus } from './relay-shapes.ts';
+import type { RelayClientDeps, RelayCompany, RelayEntry, RelayPeer, RelayStatus } from './relay-shapes.ts';
 import { b64url, fingerprintOf, fromB64url, verifyEd25519 } from '../keys.ts';
 import type { Timers } from '../mesh.ts';
 import { realTimers } from '../../flow/timers.ts';
@@ -27,17 +27,7 @@ import { localGone } from '../net-change.ts';
 import { proxied } from '../../http/env-proxy.ts';
 import { FINGERPRINT, MAX_CONTROL_BYTES, MAX_INCOMING, MAX_INCOMING_PER_PEER, MAX_SEND_BUFFER, OPEN_TIMEOUT_MS, PROBE_MS, SOURCE_TAG, TOO_LONG, addressesOf, socketError, today } from './relay-wire.ts';
 
-export type { RelayCompany, RelayEntry, RelayEvents, RelayPeer, RelayStatus } from './relay-shapes.ts';
-
-export interface RelayClientDeps {
-  identity: { publicKey: Buffer; sign(data: Uint8Array): Buffer };
-  log: Logger;
-  events: RelayEvents;
-  timers?: Timers;
-  random?: () => number;
-  socket?: (url: string) => WebSocket;
-  now?: () => number;
-}
+export type { RelayClientDeps, RelayCompany, RelayEntry, RelayEvents, RelayPeer, RelayStatus } from './relay-shapes.ts';
 
 /** 2.1.87: through the environment's HTTP CONNECT proxy (HTTPS_PROXY, NO_PROXY – a cloud VM's only way out); none: direct as before. */
 const openSocket = (url: string, log?: Logger) => new WebSocket(url, { maxPayload: 70 * 1024, handshakeTimeout: 10_000, perMessageDeflate: false, followRedirects: false, ...proxied(url, (line, fields) => log?.warn(line, fields)) });

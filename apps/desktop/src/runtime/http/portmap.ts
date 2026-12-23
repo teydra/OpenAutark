@@ -19,8 +19,11 @@ import { PACE, againIn } from '../../shared/flow/again.ts';
 import type { Logger } from '../contracts.ts';
 import { defaultGateways, localAddressFor, subnetAddress } from './gateway.ts';
 
-/** A mapping in place: the outside address and port, and how to remove it. */
-export interface Mapped { url: string; via: 'nat-pmp' | 'upnp' | 'pcp' | 'upnp-pinhole'; lease: number; remove(): Promise<void> }
+/**
+ * A mapping in place: the outside address and port, and how to remove it. Where several openings stand in one, `lease`
+ * is the shortest (it says when to renew) and `until` the moment the last of them ends (it says how long to remove).
+ */
+export interface Mapped { url: string; via: 'nat-pmp' | 'upnp' | 'pcp' | 'upnp-pinhole'; lease: number; until?: number; remove(): Promise<void> }
 
 export interface PortMapDeps {
   log: () => Logger;
@@ -281,7 +284,7 @@ export class PortKeeper {
     return this.inTurn(async () => {
       if (run !== this.run) return;
       const mapped = await this.map.map(this.port).catch(() => undefined);
-      if (mapped) this.held.set(mapped.via, { mapped, until: Date.now() + mapped.lease * 1000 });
+      if (mapped) this.held.set(mapped.via, { mapped, until: mapped.until ?? Date.now() + mapped.lease * 1000 });
       if (run !== this.run) return; // the stop that came meanwhile has the next turn and removes it
       const before = this.current?.url;
       this.current = mapped;

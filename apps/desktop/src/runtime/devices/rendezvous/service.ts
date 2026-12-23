@@ -264,11 +264,16 @@ export class Meeting {
    * tells a phone whose whole server link cycles from one whose tunnels alone end.
    */
   private presence(fp: string, online: boolean): void {
-    const record = this.repo.byFingerprint(fp);
+    const record = this.known(fp);
     const phone: DeviceRecord | undefined = record; // its own name, so the phone check does not narrow `record` below
     if (relayPhone(phone)) { this.deps.log.info('phone at the meeting server', { deviceId: phone.id, online }); return; }
     if (!online) return;
     if (linkedPc(record)) this.deps.mesh.cameOnline(record.id, Boolean(record.lastSeenAt));
+  }
+
+  /** The row of `fp`; undefined also while it cannot be read: a line that ends goes on to its next connection (5.1.9). */
+  private known(fp: string): DeviceRecord | undefined {
+    try { return this.repo.byFingerprint(fp); } catch { return undefined; }
   }
 
   private incoming(tunnel: Tunnel): void {
@@ -394,7 +399,8 @@ export class Meeting {
 
   private changed(): void {
     for (const wake of [...this.waiters]) wake();
-    const state = this.state();
+    let state: RelayState;
+    try { state = this.state(); } catch { return; } // rows that cannot be read stop neither a reconnect nor readAgain; the next change says it
     const text = JSON.stringify(state);
     if (text === this.lastState) return;
     this.lastState = text;

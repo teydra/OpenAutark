@@ -97,6 +97,7 @@ export class Pinhole {
     if (!holes.length) return undefined;
     return {
       url: `http://[${addresses[0]}]:${port}`, via: holes[0].via, lease: Math.min(...holes.map((hole) => hole.lease)),
+      until: Math.max(...this.open.filter((hole) => hole.port === port).map((hole) => hole.until)),
       remove: () => this.close(port),
     };
   }

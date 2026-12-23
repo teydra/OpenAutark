@@ -17,8 +17,9 @@ import { silentLog } from '../devices/fakes.ts';
 const ADDRESS = '2a02:8071:1:2::5';
 const interfaces = () => ({ eth: [{ address: ADDRESS, netmask: 'ffff:ffff:ffff:ffff::', family: 'IPv6', internal: false, scopeid: 0 } as never] });
 
-/** UDP sockets: a PCP router that grants (or, with `refuse`, refuses) each MAP, and an SSDP router at 192.168.1.1. */
-function sockets(sent: Array<{ family: string; bound?: string; host: string; message: Buffer }>, refuse?: number) {
+/** UDP sockets: a PCP router that grants each MAP (`pcp`: or refuses it, or for another time, by address), and an SSDP router at 192.168.1.1. */
+type Pcp = (address?: string) => { refused?: number; lifetime?: number };
+function sockets(sent: Array<{ family: string; bound?: string; host: string; message: Buffer }>, pcp: Pcp = () => ({})) {
   return (family: 'udp4' | 'udp6') => {
     const socket = new EventEmitter() as EventEmitter & Record<string, unknown>;
     let bound: string | undefined;
@@ -28,7 +29,9 @@ function sockets(sent: Array<{ family: string; bound?: string; host: string; mes
       done();
       if (family === 'udp6') {
         const answer = Buffer.from(message);
-        answer[1] = 0x81; answer[3] = refuse ?? 0;
+        const { refused, lifetime } = pcp(bound);
+        answer[1] = 0x81; answer[3] = refused ?? 0;
+        if (lifetime) answer.writeUInt32BE(lifetime, 4);
         setImmediate(() => socket.emit('message', answer));
       } else if (host === '192.168.1.1') {
         setImmediate(() => socket.emit('message', Buffer.from('HTTP/1.1 200 OK\r\nLOCATION: http://192.168.1.1:49000/igd2desc.xml\r\n\r\n')));
@@ -107,12 +110,12 @@ test('without a global IPv6 address nothing is asked; a PCP refusal and no UPnP 
   const sent: Array<{ family: string; bound?: string; host: string; message: Buffer }> = [];
   assert.equal(await new Pinhole({ log: () => silentLog, routes6: async () => ['fe80::1%16'], interfaces: () => ({}), udp: sockets(sent) }).map(47812), undefined);
   assert.equal(sent.length, 0);
-  const refused = new Pinhole({ log: () => silentLog, routes6: async () => ['fe80::1%16'], routes: async () => [], interfaces, udp: sockets(sent, 2) });
+  const refused = new Pinhole({ log: () => silentLog, routes6: async () => ['fe80::1%16'], routes: async () => [], interfaces, udp: sockets(sent, () => ({ refused: 2 })) });
   assert.equal(await refused.map(47812), undefined);
 });
 
-/** An IGDv2 router without PCP that remembers what is open; `found` false: it does not answer the search. */
-function igd2(interfacesNow: () => Record<string, never[]> = interfaces) {
+/** An IGDv2 router that remembers what is open; `found` false: it does not answer the search. It speaks PCP only with `pcp`. */
+function igd2(interfacesNow: () => Record<string, never[]> = interfaces, pcp?: Pcp) {
   const router = { open: new Map<string, string>(), actions: [] as string[], found: true, refuses: '' };
   const description = '<root><service><serviceType>urn:schemas-upnp-org:service:WANIPv6FirewallControl:1</serviceType><controlURL>/ctl</controlURL></service></root>';
   let next = 7;
@@ -132,7 +135,7 @@ function igd2(interfacesNow: () => Record<string, never[]> = interfaces) {
     if (action === 'DeletePinhole') router.open.delete(id);
     return new Response('<ok/>');
   }) as typeof globalThis.fetch;
-  const hole = new Pinhole({ log: () => silentLog, routes6: async () => [], routes: async () => (router.found ? ['192.168.1.1'] : []), interfaces: interfacesNow, udp: sockets([]), fetch });
+  const hole = new Pinhole({ log: () => silentLog, routes6: async () => (pcp ? ['fe80::1%16'] : []), routes: async () => (router.found ? ['192.168.1.1'] : []), interfaces: interfacesNow, udp: sockets([], pcp), fetch });
   return { router, hole };
 }
 
@@ -169,6 +172,24 @@ test('an id counts for its own port only, and a renewal that reaches one of two 
   assert.ok(partial && a);
   router.refuses = '';
   await partial.remove();
+  assert.equal(router.open.size, 0);
+});
+
+test('two openings that end at different times: the longer one is still removed after the shorter one has ended', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve)); };
+  const second = '2a02:8071:1:2::6';
+  const two = () => ({ eth: [ADDRESS, second].map((address) => ({ address, netmask: 'ffff:ffff:ffff:ffff::', family: 'IPv6', internal: false, scopeid: 0 }) as never) });
+  let answers = true;
+  const { router, hole } = igd2(two, (address) => (answers && address === ADDRESS ? { lifetime: 120 } : { refused: 2 }));
+  const keeper = new PortKeeper(hole, () => undefined);
+  await keeper.start(47812);
+  assert.deepEqual([...router.open.values()], [`${second} 47812`], 'PCP for two minutes for one address, UPnP for an hour for the other');
+  answers = router.found = false;
+  t.mock.timers.tick(60_000); await settle();
+  assert.equal(keeper.url(), undefined, 'the renewal is due by the shorter one, and missed');
+  t.mock.timers.tick(70_000); await settle();
+  await keeper.stop();
   assert.equal(router.open.size, 0);
 });
 

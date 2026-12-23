@@ -2,7 +2,8 @@
 // the meeting server "not findable", without its certificate: the removal was said again for each changed row that was
 // shown again, until the stack was full, and the two reads for the server failed with it. Here: what the server is told
 // during a removal, put together as compose/services.ts does, and when one of those reads fails for another reason – then
-// the old answer is a short bridge: read again without an event, never repeated on a new connection, over after a minute.
+// the old answer is a short bridge: read again without an event, never repeated on a new connection, over after a minute,
+// also when no row can be read while other devices are online.
 // Owns: these assertions. Never: the server itself (relay-flow.test.ts), or how often a removal is said (removed-everywhere.test.ts).
 
 import { test, type TestContext } from 'node:test';
@@ -51,9 +52,8 @@ function meetingOf(pc: Pc, url?: string): Server {
     findable: () => read(() => settings.findable),
     company: { relay: () => read(() => dev.company.relay()), onChange: (listener) => dev.company.onChange(listener) },
   });
-  const { relay, repo } = meeting as unknown as { relay: RelayClient; repo: { list(query: object): unknown[] } };
-  const list = repo.list.bind(repo);
-  repo.list = (query) => read(() => list(query));
+  const { relay, repo } = meeting as unknown as { relay: RelayClient; repo: Record<'list' | 'byFingerprint' | 'get', (query: never) => unknown> };
+  for (const name of ['list', 'byFingerprint', 'get'] as const) { const real = repo[name].bind(repo); repo[name] = (query) => read(() => real(query)); }
   const tell = relay.setPeers.bind(relay);
   relay.setPeers = (peers, findable, port, company) => { told.push({ findable, cert: Boolean(company?.cert) }); last = company; tell(peers, findable, port, company); };
   meeting.start();
@@ -114,6 +114,20 @@ test('a read that fails tells the server nothing new, and the log says why', asy
   server.stop();
 });
 
+test('when only the number of this device cannot be read, the server does not hear "no certificate"', async () => {
+  const { a } = await companyOf(new World({ realNumbers: true }));
+  const server = meetingOf(a);
+  const { numbers } = a.dev;
+  const self = numbers.self.bind(numbers);
+  numbers.self = () => { throw new Error('not now'); };
+  server.sync();
+  assert.deepEqual(server.told.at(-1), { findable: true, cert: true });
+  assert.equal(server.warned.length, 1);
+  numbers.self = self;
+  assert.deepEqual([server.again(), server.again()], [1, 0], 'read once more, then nothing is left to try');
+  server.stop();
+});
+
 test('a read that failed is made again without any event, until it works or the PC stops', async () => {
   const { a } = await companyOf(new World({ realNumbers: true }));
   const server = meetingOf(a);
@@ -141,6 +155,7 @@ test('a device taken out while the PC cannot read its own state does not see the
   const server = meetingOf(a, relay.url);
   t.after(() => server.stop());
   const seen = await watching(t, relay.url, b, a);
+  await until(() => server.relay.online(b.dev.identity.fingerprint), Boolean, 'this PC sees the other device');
 
   server.fails.now = true;
   a.dev.company.remove(a.dev.numbers.deviceByRef(b.dev.identity.deviceId)!.key!);
@@ -166,6 +181,7 @@ test('what a PC cannot read for a minute the server is not told any longer', asy
   const server = meetingOf(a, relay.url);
   t.after(() => server.stop());
   const seen = await watching(t, relay.url, b, a);
+  await until(() => server.relay.online(b.dev.identity.fingerprint), Boolean, 'this PC sees the other device'); // its row is read when the line ends
 
   server.fails.now = true;
   a.dev.company.remove(a.dev.numbers.deviceByRef(b.dev.identity.deviceId)!.key!);
