@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # A build server becomes a room with an Android emulator in it whose microphone hears: `sound` first, then `start <where the phone's own sound goes>`.
 # sink "mic": whatever plays there is what the microphone hears; sink "out": nobody hears it. The emulator runs WITH its window, hidden on a
-# virtual screen: the one without a window (-no-window) has no way to this machine's sound. And its sound card, opened anew, is dead most
-# of the time: a small app of ours holds it open once it lives (Hold.java), and a trial shows that speech is heard and that silence is silent.
+# virtual screen: the one without a window (-no-window) has no way to this machine's sound. What the room says reaches the microphone through
+# the emulator's own control (bridge.py), for its direct way delivers clicks only. Its sound card, opened anew, is dead most of the time and
+# dies under load: Android's driver gets a larger buffer, a small app of ours holds the card open once it lives (Hold.java), and a trial
+# shows, in words a speech-to-text model writes out, that speech is heard and that silence is silent.
 set -euo pipefail
 case "$1" in
 sound)
@@ -13,7 +15,7 @@ sound)
   pactl load-module module-null-sink sink_name=mic rate=48000
   pactl set-default-sink out; pactl set-default-source mic.monitor; pactl info | tail -n 5
   espeak-ng -s 140 -w "$RUNNER_TEMP/speech.wav" 'Good morning. This is the voice of the call. The blue boat leaves the harbour at seven, and nine people are on board.'
-  python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" -q install faster-whisper
+  python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" -q install faster-whisper grpcio-tools
   ;;
 start)
   echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
@@ -24,27 +26,43 @@ start)
   export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME"
   echo no | "$sdk/avdmanager" create avd -n phone -k "$image" -d pixel_6 >/dev/null
   printf 'hw.audioInput=yes\nhw.audioOutput=yes\nhw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
+  # a quarter of the pixels: this machine draws in software, and much drawing is what kills the sound card
+  sed -i -E '/^hw\.lcd\.(width|height|density) *=/d' "$ANDROID_AVD_HOME/phone.avd/config.ini"
+  printf 'hw.lcd.width=540\nhw.lcd.height=1200\nhw.lcd.density=220\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
   (Xvfb :7 -screen 0 1280x1024x24 >/dev/null 2>&1 &); sleep 2
-  DISPLAY=:7 QEMU_AUDIO_DRV=pa PULSE_SINK="$2" nohup "$ANDROID_HOME/emulator/emulator" -avd phone -qt-hide-window -allow-host-audio -no-boot-anim -no-snapshot -gpu swangle >"$RUNNER_TEMP/emulator.log" 2>&1 &
+  DISPLAY=:7 QEMU_AUDIO_DRV=pa PULSE_SINK="$2" nohup "$ANDROID_HOME/emulator/emulator" -avd phone -qt-hide-window -allow-host-audio -no-boot-anim -no-snapshot -grpc 8554 -gpu swangle >"$RUNNER_TEMP/emulator.log" 2>&1 &
   echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
   timeout 420 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
   # the screen on and unlocked, as a person hands a phone over
   "$ANDROID_HOME/platform-tools/adb" shell 'svc power stayon true; wm dismiss-keyguard; input keyevent 82'
+  "$ANDROID_HOME/platform-tools/adb" shell 'logcat -G 16M; wm size; wm density; for one in window_animation_scale transition_animation_scale animator_duration_scale; do settings put global $one 0; done; cmd package bg-dexopt-job --disable' || true
   grep -iE 'audio|microphone' "$RUNNER_TEMP/emulator.log" | sort | uniq -c | head -8 || true
-  adb="$ANDROID_HOME/platform-tools/adb"; probe=com.autark.probe.mic/.Mic
-  PATH="$JAVA_HOME_17_X64/bin:$PATH" bash "$(dirname "$0")/build.sh" "$RUNNER_TEMP/mic.apk"
+  adb="$ANDROID_HOME/platform-tools/adb"; probe=com.autark.probe.mic/.Mic; here="$(dirname "$0")"; files=/sdcard/Android/data/com.autark.probe.mic/files
+  sleep 15
+  "$adb" shell 'su 0 setprop ro.hardware.audio.tinyalsa.period_size_multiplier 4; su 0 setprop ro.hardware.audio.tinyalsa.period_count 16; su 0 getprop | grep tinyalsa || echo NOT SET'
+  "$adb" shell "su 0 pkill -f 'hardware.[a]udio'; su 0 pkill audioserver" || true
+  sleep 8
+  PATH="$JAVA_HOME_17_X64/bin:$PATH" bash "$here/build.sh" "$RUNNER_TEMP/mic.apk"
   "$adb" install -r -g "$RUNNER_TEMP/mic.apk" >/dev/null
+  setsid nohup "$RUNNER_TEMP/v/bin/python" "$here/bridge.py" emulator-5554 >"$RUNNER_TEMP/bridge.log" 2>&1 &
+  timeout 120 bash -c 'until grep -q ready "$0"; do sleep 1; done' "$RUNNER_TEMP/bridge.log" || { cat "$RUNNER_TEMP/bridge.log"; exit 1; }
   "$adb" logcat -c; "$adb" shell "am start -n $probe --ez hold true" >/dev/null
   timeout 240 bash -c 'until "$0" logcat -d -s MICPROBE:I | grep HOLDS; do sleep 2; done' "$adb" || { echo 'THE CARD NEVER CAME ALIVE'; "$adb" logcat -d | grep -E 'MICPROBE|AndroidRuntime|pcm_' | tail -60; exit 1; }
-  trial() { # name: what a plain recorder and a page hear in 6 s
-    "$adb" shell "am start -n $probe --es name $1 --es how 6,web --ei seconds 6" >/dev/null; sleep 12
+  sleep 4
+  trial() { # name: what a plain recorder and a page hear in 10 s
+    "$adb" shell "am start -n $probe --es name $1 --es how 6,web --ei seconds 10" >/dev/null; sleep 16
     "$adb" logcat -d -s MICPROBE:I | grep "RESULT $1 "
   }
   trial warm || true # the page's first start
   setsid bash -c 'while :; do paplay --device=mic "$0"; done' "$RUNNER_TEMP/speech.wav" & feed=$!
   sleep 1; spoken="$(trial spoken || true)"; kill -- "-$feed" 2>/dev/null || true; sleep 2; quiet="$(trial quiet || true)"
   printf '%s\n' "$spoken" "$quiet"
-  [ "$(grep -cE 'sounding [2-6]\.' <<<"$spoken")" = 2 ] && [ "$(grep -cE 'sounding 0\.[0-3]' <<<"$quiet")" = 2 ] || { echo 'THE MICROPHONE DOES NOT HEAR'; "$adb" logcat -d -s MICPROBE:I; exit 1; }
+  mkdir -p "$RUNNER_TEMP/trial"; for one in spoken quiet; do "$adb" pull "$files/$one-6.pcm" "$RUNNER_TEMP/trial/" >/dev/null; done
+  "$RUNNER_TEMP/v/bin/python" -I "$here/words.py" "$RUNNER_TEMP/trial"
+  [ "$(grep '^spoken' "$RUNNER_TEMP/trial/words.txt" | grep -oiE 'morning|voice|boat|harbou?r|seven|nine|board' | sort -fu | wc -l)" -ge 3 ] && ! grep '^quiet' "$RUNNER_TEMP/trial/words.txt" | grep -qiE 'morning|voice|boat|harbou?r|board' \
+    && [ "$(grep -cE 'sounding [3-9]\.' <<<"$spoken")" = 2 ] && [ "$(grep -cE 'sounding 0\.[0-3]' <<<"$quiet")" = 2 ] \
+    || { echo 'THE MICROPHONE DOES NOT HEAR'; "$adb" logcat -d -s MICPROBE:I; cat "$RUNNER_TEMP/bridge.log"; exit 1; }
   "$adb" shell 'input keyevent HOME'
+  "$adb" logcat -d | grep -oE 'period_count=.*' | sort | uniq -c | head -4 || true
   ;;
 esac

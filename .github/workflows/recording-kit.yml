@@ -18,7 +18,7 @@ defaults:
 jobs:
   proof:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
@@ -49,7 +49,8 @@ jobs:
         if: always()
         run: |
           mkdir -p "$RUNNER_TEMP/logs"; rm -rf "$RUNNER_TEMP/logs/pc" # the throwaway company's keys
-          cp "$RUNNER_TEMP/emulator.log" "$RUNNER_TEMP/logs/" || true
+          cp -r "$RUNNER_TEMP/emulator.log" "$RUNNER_TEMP/bridge.log" "$RUNNER_TEMP/trial" "$RUNNER_TEMP/logs/" || true
+          adb logcat -d >"$RUNNER_TEMP/logs/logcat.txt" || true
           "$RUNNER_TEMP/v/bin/python" -I apps/android/tools/phonepc/mic/words.py "$RUNNER_TEMP/logs"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
@@ -60,7 +61,7 @@ jobs:
 
   rehearsal:
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -95,7 +96,7 @@ jobs:
         if: always()
         run: |
           mkdir -p "$RUNNER_TEMP/logs"; rm -rf "$RUNNER_TEMP/logs/pc" "$RUNNER_TEMP/logs/home"
-          cp "$RUNNER_TEMP/emulator.log" "$RUNNER_TEMP/logs/" || true
+          cp -r "$RUNNER_TEMP/emulator.log" "$RUNNER_TEMP/bridge.log" "$RUNNER_TEMP/trial" "$RUNNER_TEMP/logs/" || true
           adb logcat -d -t 4000 >"$RUNNER_TEMP/logs/logcat.txt" || true # an emulator's; the kit never reads a phone's whole log
           "$RUNNER_TEMP/v/bin/python" -I apps/android/tools/phonepc/mic/words.py "$RUNNER_TEMP/logs"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

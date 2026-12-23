@@ -13,6 +13,7 @@ import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { soundCard, withoutCard } from './card.mjs';
 import { arg, meetingServer, Pc, proof, until } from './company.mjs';
 import { APP, look, shell } from './emulator-page.mjs';
 import { EmulatorPhone } from './emulator-phone.mjs';
@@ -46,6 +47,8 @@ async function main() {
   cleanup.push(() => relay.child.kill());
   const phone = new EmulatorPhone({ apk, out, log, fact, until, relayPort: relay.port });
   cleanup.push(() => phone.close());
+  const card = sink ? soundCard({ log, fact }) : withoutCard();
+  cleanup.push(() => card.stop());
   const feed = await voice();
   cleanup.push(() => feed.end());
   const model = await standIn({ log, plan: () => [] });
@@ -114,7 +117,7 @@ async function main() {
   }, true);
 
   /** One recording with the speech at the microphone, beside the call or without one; gives what Android said of it and what the file holds. */
-  const record = async (name, { call = true, mute = false } = {}) => {
+  const recordOnce = async (name, { call = true, mute = false } = {}) => {
     const calls = async (when) => need(!call || await inCall(), `the call has ended ${when}`);
     await calls('before the recording');
     // The call fills the phone's screen until it is shrunk; the chat's own buttons lie under it.
@@ -126,7 +129,7 @@ async function main() {
     // The feed counts as arrived once any open microphone of the page hears it, the call's or the recording's: a recording that stays
     // silent beside a call that hears is the app's (or Android's) doing.
     let arrived = false;
-    for (let go = 1; go <= 8 && !arrived && !mute; go += 1) {
+    for (let go = 1; go <= 8 && !arrived && !mute && !card.dead(); go += 1) {
       const before = await heard(); await feed.start();
       for (let look = 0; look < 10 && !arrived; look += 1) { await sleep(500); arrived = (await heard()).some((one, at) => one.live && one.sound - (before[at]?.sound ?? 0) >= 5); }
       if (!arrived) log(`${name}: nobody hears the feed, try ${go}`);
@@ -147,6 +150,24 @@ async function main() {
     fact(`${name}: asked ${JSON.stringify(microphone?.asked)}, got ${JSON.stringify(microphone?.got)}; Android's mode ${android.mode}, recordings: ${android.active.map((one) => `${one.source}${one.silenced ? ', SILENCED' : ', not silenced'}`).join(' + ') || 'none seen'}; the file: ${inNumbers(holds)}, ${holds.sounding.toFixed(1)} s with sound`);
     return { ...android, microphone, holds, arrived };
   };
+  const startCall = async () => {
+    await phone.touch(() => phone.page.spot('button.call-start'), 'the chat’s Call');
+    await phone.touch(() => phone.page.spot('button.call-main'), 'the main button of the call sheet');
+    await until(inCall, (on) => on === true, 'the call on the page', 60_000);
+    await sleep(4000);
+  };
+  const endTake = async () => {
+    await feed.stop();
+    await phone.page.eval(`void document.querySelector('.record-bar .record-primary')?.click()`);
+    await until(() => phone.page.eval(`!document.querySelector('.record-bar')`), (gone) => gone === true, 'the spoiled recording to end', 30_000);
+  };
+  const endCall = async () => {
+    await phone.page.eval(`void document.querySelector('[aria-label="End voice"], [aria-label="Hang up"]')?.click()`);
+    await until(inCall, (on) => on === false, 'the spoiled call to end', 30_000); await sleep(1500);
+  };
+  /** A take on a sound card that lived throughout; a dead one is set up anew, the call with it, for a call keeps a dead card open. */
+  const record = (name, { call = true, mute = false } = {}) => card.onLiving(name, () => recordOnce(name, { call, mute }),
+    call ? { end: async () => { await endTake().catch((error) => log(error.message)); await endCall(); }, begin: startCall } : { end: endTake });
 
   await step('Record audio without a call: the microphone hears', async () => {
     const alone = await record('recording-alone', { call: false });
@@ -156,10 +177,7 @@ async function main() {
   }, true);
 
   await step('a call runs on the phone', async () => {
-    await phone.touch(() => phone.page.spot('button.call-start'), 'the chat’s Call');
-    await phone.touch(() => phone.page.spot('button.call-main'), 'the main button of the call sheet');
-    await until(inCall, (on) => on === true, 'the call on the page', 60_000);
-    await sleep(4000); await phone.picture('call');
+    await card.onLiving('the call', startCall, { end: endCall }); await phone.picture('call');
     const { active, mode } = await recordings('call'), live = (await pc.call('calls.live')).calls;
     fact(`a call runs (${live.map((call) => call.state).join(', ') || 'the PC names none'}), Android's mode ${mode}; its microphone: ${active.map((one) => `${one.source}${one.silenced ? ', silenced' : ''}`).join(' + ') || 'none seen'}; the page got ${JSON.stringify((await asked()).at(-1))}`);
     need(active.length, 'the call has no microphone at Android');
@@ -196,4 +214,4 @@ async function main() {
   });
 }
 
-await run(main, 25);
+await run(main, 45);

@@ -14,6 +14,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { soundCard, withoutCard } from './card.mjs';
 import { arg, meetingServer, Pc, proof, until } from './company.mjs';
 import { adb, APP, look, shell } from './emulator-page.mjs';
 import { EmulatorPhone } from './emulator-phone.mjs';
@@ -189,6 +190,7 @@ async function main() {
     for (const stream of [0, 3]) { const one = await volume(stream); if (one) await shell(`cmd media_session volume --stream ${stream} --set ${Math.round(one.most * 0.7)}`); }
   }, true);
 
+  const card = sink ? soundCard({ log, fact }) : withoutCard(); cleanup.push(() => card.stop()); // only an emulator's card dies
   const inCall = () => phone.page.eval(`!!document.querySelector('[aria-label="End voice"], [aria-label="Hang up"]')`);
   /** What sounds on the phone now, by Android's own list. */
   const players = async () => (await look("dumpsys audio | grep 'AudioPlaybackConfiguration' | grep 'state:started'")).split('\n').map((line) => /piid:(\d+)/.exec(line)?.[1]).filter(Boolean);
@@ -238,20 +240,33 @@ async function main() {
     for (const [who, one] of Object.entries(parts)) need(one.loud > floor && one.zeros < 0.6, `the ${who}'s voice is not in it`);
   };
 
-  await step('a call runs, the agent hears and answers', async () => {
+  const startCall = async () => {
     await phone.touch(() => phone.page.spot('button.call-start'), 'the chat’s Call'); await phone.touch(() => phone.page.spot('button.call-main'), 'the main button of the call sheet');
-    await until(inCall, (on) => on === true, 'the call', 60_000); await sleep(3000); await phone.picture('call');
-    await talk('before any take');
+    await until(inCall, (on) => on === true, 'the call', 60_000); await sleep(3000);
+  };
+  /** Only an emulator comes here: what its dead sound card spoiled is ended, whatever it was. */
+  const tidy = async () => {
+    await shell('input keyevent WAKEUP; wm dismiss-keyguard'); await phone.tell('awake', { to: 'on' }).catch(() => undefined);
+    for (const to of ['stop', 'close']) await phone.tell('bubble', { to }, undefined, 5000).catch(() => undefined);
+    await phone.launch(); await sleep(1500);
+    await phone.page.eval(`void (document.querySelector('.record-bar .record-primary')?.click(), document.querySelector('[aria-label="Stop dictation"]')?.click())`); await sleep(2500);
+    await phone.page.eval(`void document.querySelector('[aria-label="End voice"], [aria-label="Hang up"]')?.click()`);
+    await until(inCall, (on) => on === false, 'the spoiled call to end', 30_000); await sleep(1500);
+  };
+  const onCard = (what, work) => card.onLiving(what, work, { end: tidy, begin: startCall });
+
+  await step('a call runs, the agent hears and answers', async () => {
+    await card.onLiving('the call', async () => { await startCall(); await phone.picture('call'); await talk('before any take'); }, { end: tidy });
   }, true);
 
-  await step('(a, b) a take in the chat: the agent hears and answers beside it, and both voices are in it', async () => {
+  await step('(a, b) a take in the chat: the agent hears and answers beside it, and both voices are in it', () => onCard('chat', async () => {
     const one = await take('chat', () => talk('(a) while the take runs'));
     need(one.open.includes('VOICE_RECOGNITION'), 'the take is not on the app’s own microphone');
     holdsBoth('(b) chat.wav', one);
-  });
-  await step('(a) after the take the agent still hears and answers', async () => { await talk('(a) after the take'); });
+  }));
+  await step('(a) after the take the agent still hears and answers', () => onCard('after the take', () => talk('(a) after the take')));
 
-  await step('(b) a take in the floating bubble', async () => {
+  await step('(b) a take in the floating bubble', () => onCard('bubble', async () => {
     await phone.tell('agree');
     const others = book.settings.enabled_accessibility_services.split(':').filter((one) => one && one !== 'null');
     await shell(`settings put secure enabled_accessibility_services '${[...others, USE].join(':')}'; settings put secure accessibility_enabled 1`);
@@ -270,9 +285,9 @@ async function main() {
     const samples = new Int16Array(new Uint8Array(pcm).buffer);
     fact(`bubble.m4a: ${said(measure(samples))}; it ran ${((ended - started) / 1000).toFixed(1)} s; the app's microphones meanwhile: ${open.join(' + ') || 'none seen'}`);
     holdsBoth('(b) bubble.m4a', { samples, at: (time) => samples.length / RATE - (ended - time) / 1000, seen, started });
-  });
+  }));
 
-  await step('(d) a dictation ends the take with its notice, and its file plays', async () => {
+  await step('(d) a dictation ends the take with its notice, and its file plays', () => onCard('dictation', async () => {
     let told = false;
     const one = await take('dictation', async () => {
       const person = await say(); await sleep(500);
@@ -286,9 +301,9 @@ async function main() {
     const played = await phone.page.eval(`(async () => { const one = new Audio('data:audio/wav;base64,${readFileSync(one.kept).toString('base64')}'); one.volume = 0; one.playbackRate = 4; const over = new Promise((done, fail) => { one.onended = done; one.onerror = () => fail(new Error('it does not play')); setTimeout(() => fail(new Error('it did not come to its end')), 30000); }); await one.play(); await over; return one.duration; })()`);
     fact(`(d) the notice came and the take's file plays to its end in the app's page: ${played.toFixed(1)} s; the person's part: ${said(words)}`);
     await phone.tap('button', 'Stop dictation').catch((error) => log(`the dictation: ${error.message}`)); await sleep(3000);
-  });
+  }));
 
-  await step('(c) the screen is locked for 30 s of a take', async () => {
+  await step('(c) the screen is locked for 30 s of a take', () => onCard('locked', async () => {
     const one = await take('locked', async () => {
       await phone.tell('awake', { to: 'off' }); await shell('input keyevent 223');
       const from = Date.now(); await sleep(1500);
@@ -302,7 +317,7 @@ async function main() {
     for (let at = one.at(from); at + 5 <= one.at(to); at += 5) fives.push(measure(one.samples, at, at + 5).loud);
     fact(`(c) the phone ${dark}, locked ${locked ?? 'unknown'}, for ${((to - from) / 1000).toFixed(0)} s: ${said(inside)}; loud part of each 5 s: ${fives.map((loud) => loud.toFixed(3)).join(' ')}; the file is ${long.toFixed(1)} s of ${ran.toFixed(1)} s`);
     need(Math.abs(long - ran) < 3, 'the file is shorter than the take ran'); need(inside.hole < 3, `a hole of ${inside.hole.toFixed(1)} s`); need(fives.every((loud) => loud > 0.003), 'a stretch without the voice');
-  });
+  }));
 
   await phone.page.eval(`void document.querySelector('[aria-label="End voice"], [aria-label="Hang up"]')?.click()`).catch(() => undefined);
   fact(`the words to look for: person "${PERSON}" agent "${AGENT}"`);
@@ -310,4 +325,4 @@ async function main() {
 
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK']) process.on(signal, () => { fact('FAILED: broken off'); void end(1); });
 if (restoring) { const good = await restore(JSON.parse(readFileSync(BOOK, 'utf8'))).catch((error) => { console.error(error.message); return false; }); process.exit(good ? 0 : 1); }
-await run(main, 14);
+await run(main, sink ? 45 : 14);
