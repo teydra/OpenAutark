@@ -6,7 +6,6 @@
 // Owns: startup order and the few global effects (theme-color, the theme.css style). Never: view logic, data
 // shaping or anything a component could own.
 
-import './lib/older-webview.ts'; // before every other module: what an older phone's WebView lacks
 import './styles/index.css';
 import { render } from 'preact';
 import { effect } from '@preact/signals';

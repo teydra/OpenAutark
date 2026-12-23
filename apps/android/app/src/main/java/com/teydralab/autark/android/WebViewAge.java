@@ -47,6 +47,7 @@ final class WebViewAge {
     static String step(int version, boolean play) {
         String back = " Then come back, and Autark opens by itself.";
         if (play) return (version == 0 ? "Install it in Google Play or turn it on there." : "Update it in Google Play.") + back;
+        if (version == 0) return "If it is turned off, turn it on under Settings › Apps. If it isn't there, install the newest system update." + back + " If neither helps, Autark can't run on this phone.";
         return "On this phone it comes with Android's own updates. Install the newest system update." + back + " If there is no newer one, Autark can't run on this phone.";
     }
 

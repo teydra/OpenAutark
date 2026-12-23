@@ -1,7 +1,7 @@
 // Owns: the app's own screen in the page's place when the phone's WebView is too old for it, missing or turned off (3.1.59):
 // what is the matter, what to do, and one button to the update – its page in Google Play, else Android's system update.
 // Android ends every app that loaded a WebView when that is replaced, so after the update the app starts fresh and finds the
-// new one; a missing one MainActivity looks for again when the person comes back.
+// new one; a missing one MainActivity looks for again every few seconds while the app is in front.
 // Never: decides what is too old or the words (WebViewAge).
 package com.teydralab.autark.android;
 
@@ -25,14 +25,20 @@ final class WebViewScreen {
 
     private WebViewScreen() {}
 
-    /** No WebView on this phone: shows that on the whole screen. Creating one would end the app. */
-    static boolean missing(Activity activity) {
+    /** Whether Android has a WebView for the app now. */
+    static boolean there(Activity activity) {
         try {
             WebSettings.getDefaultUserAgent(activity);
-            return false;
+            return true;
         } catch (RuntimeException error) { // Android's MissingWebViewPackageException inside an AndroidRuntimeException
-            Log.w("Autark", "no WebView on this phone", error);
+            Log.w("Autark", "no WebView on this phone: " + error);
+            return false;
         }
+    }
+
+    /** No WebView on this phone: shows that on the whole screen. Creating one would end the app. */
+    static boolean missing(Activity activity) {
+        if (there(activity)) return false;
         FrameLayout frame = new FrameLayout(activity);
         frame.setFitsSystemWindows(true); // clear of the status and navigation bars (edge-to-edge on Android 15+)
         frame.setBackgroundColor(new PairLook(activity).dark ? 0xFF2B2B2B : 0xFFFFFFFF); // the page's --surface, as SystemBars paints it
