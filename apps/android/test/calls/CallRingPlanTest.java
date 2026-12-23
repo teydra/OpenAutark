@@ -35,6 +35,13 @@ public final class CallRingPlanTest {
         check(CallRingPlan.live(call("{}")) == null && CallRingPlan.live(null) == null, "no list: nothing is ended on its word");
     }
 
+    /** The number a source has right behind `before`. */
+    private static long number(String text, String before) {
+        java.util.regex.Matcher at = java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(before) + "([0-9_]+)").matcher(text);
+        check(at.find(), "a number stands behind: " + before);
+        return Long.parseLong(at.group(1).replace("_", ""));
+    }
+
     private static int count(String text, String part) {
         int n = 0;
         for (int at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + part.length())) n++;
@@ -214,11 +221,18 @@ public final class CallRingPlanTest {
         check(source(base + "MainActivity.java").contains("CallSession.accepted(this, accepted)"), "the Accept tap reaches CallSession");
         check(source(base + "CallAudioRoute.java").contains("setCommunicationDevice"), "audio route: Android 12's communication device");
         String route = source(base + "CallAudioRoute.java");
-        check(route.contains("MODE_IN_COMMUNICATION") && route.contains("STREAM_VOICE_CALL") && route.contains("volume.arrive("), "a call runs in call mode with a call volume that has a floor");
-        check(route.contains("was.before()") && route.indexOf("was.before()") < route.indexOf("MODE_NORMAL"), "the call's end gives the phone its own call volume back, next to its normal mode");
+        String loudness = source(base + "CallLoudness.java");
+        check(route.contains("MODE_IN_COMMUNICATION") && route.contains("CallLoudness.start(context)") && loudness.contains("volume.arrive("), "a call runs in call mode with a call volume that has a floor");
+        check(route.contains("CallLoudness.stop()") && route.indexOf("CallLoudness.stop()") < route.indexOf("MODE_NORMAL);") && loudness.contains("levels.back("), "the call's end gives the phone its own volumes back, before its normal mode");
+        String again = route.substring(route.indexOf("synchronized void leaveAgain("));
+        check(route.contains("leaveIn(LEAVE_MS, context.getApplicationContext(), audio);") && again.contains("if (started || changed) return;") && again.contains("if (!over || ms == LEAVE_MS) leaveIn(Math.min(2 * ms, LEAVE_MAX_MS), app, audio);")
+                && again.contains("if (over) leave(audio);") && again.indexOf("leave(audio);") < again.indexOf("CallLoudness.owed(app);"), "the route the web view asks for as it closes the call's sound goes too, however late it asks or the phone is back in its normal mode, and then the volumes of the phone's own output go back (2.1.195)");
+        check(number(loudness, "PAY_MS = { ") > number(route, "LEAVE_MS = "), "the volumes go back after the route was let go, not before: older Androids would read the loudspeaker's level as the earpiece's (2.1.195)");
         String keep = source(base + "KeepAlive.java");
         check(keep.contains("CallAudioRoute.begin(this)") && keep.contains("CallAudioRoute.reset(this)"), "a call's voice begins and ends the call audio (KeepAlive's call hold)");
         check(keep.contains("CallSound.start(this)") && keep.contains("CallSound.stop()") && port.contains("case \"call.sound\"") && source(base + "MainActivity.java").contains("CallSound.mend(\"back\", false)"), "a call's sound is watched while it runs and taken back on return and when the page asks (2.1.152)");
+        check(source(base + "MainActivity.java").contains("KeepAlive.voice(this, on, kind, connected)") && keep.contains("if (pageConnected) CallSound.connected(); // a call that already runs")
+                && keep.indexOf("if (pageConnected) CallSound.connected();\n        }") > keep.indexOf("CallAudioRoute.begin(this)") && !source(base + "CallSound.java").contains("\"connected\".equals"), "every kind of call voice says that it is up, by one way: KeepAlive (2.1.193)");
         check(!new java.io.File(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/DebugRing.java").exists()
                 && new java.io.File(System.getProperty("autark.android"), "app/src/debug/java/com/teydralab/autark/android/DebugRing.java").exists(), "the test hook lives in the debug source set only");
     }
