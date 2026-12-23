@@ -62,7 +62,8 @@ export function lineText(line: CallDeltaLine, view: DeltaView): string {
       const whose = line.name === view.selfName ? 'My voice' : `${line.name}'s voice`;
       const words = line.words ?? line.text.split(/\s+/).filter(Boolean).length;
       const listener = view.outside ? 'the other side' : view.person;
-      const heard = line.heard === undefined || line.heard === 'all' ? `${listener} heard all` : `${listener} heard up to '…${clip(line.heard, 60)}'`;
+      // 'all' is no proof of hearing: nothing is known to have cut it short (voice-events.ts heardOf)
+      const heard = line.heard === undefined || line.heard === 'all' ? 'spoken in full' : line.heard ? `${listener} heard up to '…${clip(line.heard, 60)}'` : `${listener} heard nothing of it`;
       return `${whose} (${words} words – ${heard}): ${quote(line.text)}`;
     }
     case 'agent':

@@ -21,7 +21,7 @@ import { openMicrophone, type Microphone } from '../../lib/microphone.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
 import { conversationMap, settings } from '../../lib/store.ts';
-import { soundArrived } from './call-sound.ts';
+import { microphoneIn, soundArrived } from './call-sound.ts';
 import { callShare } from './call-view.ts';
 import { askMediaRelay, iceServers, mediaRelayServers, withMediaRelay } from './media-relay.ts';
 import { callMuted } from './mute.ts';
@@ -200,7 +200,7 @@ export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): 
     },
     mic: async () => {
       const opened = await openMicrophone();
-      if (stopped) opened.close(); else mic = opened;
+      if (stopped) opened.close(); else { mic = opened; microphoneIn(opened.stream, true); }
       return opened.stream;
     },
     play: (peerId, stream) => {
@@ -230,6 +230,7 @@ export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): 
       stopped = true;
       for (const off of offs) off();
       audio.close();
+      microphoneIn(mic?.stream, false);
       mic?.close();
       players.stop();
     },
