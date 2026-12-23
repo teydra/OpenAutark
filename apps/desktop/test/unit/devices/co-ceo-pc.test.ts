@@ -28,6 +28,10 @@ import { serveHandover } from '../../../src/runtime/agents/move.ts';
 import { saveRepairNotes } from '../../../src/runtime/agents/turn-finish.ts';
 import type { AgentActivity } from '../../../src/shared/model/runs.ts';
 import { relayAnswer, serveAnswer } from '../../../src/runtime/security/answer-relay.ts';
+import { openApprovalTodo } from '../../../src/runtime/tasks/approval-todo.ts';
+import { register as registerTasks } from '../../../src/runtime/rpc/handlers/tasks.ts';
+import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 import { addShare, callerPerson } from '../../../src/runtime/pane/shares.ts';
 import { minePc } from '../../../src/runtime/pane/put.ts';
 import { pcsOf } from '../../../src/runtime/pane/targets.ts';
@@ -239,13 +243,96 @@ test('a security request is answered only from the person\'s own PCs, and one of
   assert.deepEqual(given, []);
   await serveAnswer(d.services as never, { id: 'apr_1', answer: 'once' }, 'stan_two');
   assert.deepEqual(given, ['apr_1']);
-  d.services.log = silentLog as never;
-  d.net.reply = () => { throw Object.assign(new Error('not held'), { code: 'not_found' }); };
-  assert.equal(relayAnswer(d.services as never, 'apr_2', 'once', () => assert.fail('another CEO\'s PC may still hold it')), 'sent');
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  const asked = heldElsewhere(d);
+  d.net.reply = notHeld;
+  await assert.rejects(asked.tap(), THEIRS);
+  assert.equal(asked.todo().status, 'open');
   assert.deepEqual(d.calls.map((call) => call.to), ['stan_two'], 'only my own PC is asked');
   d.db.run('DELETE FROM devices WHERE id IN (?, ?)', ['stan_two', 'nobodys_pc']);
   assert.equal(relayAnswer(d.services as never, 'apr_3', 'once', () => assert.fail('not gone')), 'theirs');
+});
+
+const notHeld = () => { throw new WorkforceError('not_found', 'Not held here.'); };
+const NOT_REACHED = (error: unknown) => code('unavailable')(error) && /this request waits until it is back/.test((error as Error).message);
+const THEIRS = (error: unknown) => code('forbidden')(error) && /Only its owner can answer it/.test((error as Error).message);
+
+/** The to-do of a request that another PC holds, and the person's taps on it as the app sends them. */
+function heldElsewhere(d: ReturnType<typeof desk>) {
+  d.services.log = silentLog as never;
+  d.services.security = { answer: notHeld } as never;
+  const id = openApprovalTodo(d.services as never, { id: 'apr_2', agentId: 'ag_tom', agentName: 'Tom', at: 1, capability: 'commands', summary: 'Run: npm install', sentence: 'Tom wants to run a command.', detail: 'npm install' })!;
+  const table = new HandlerTable();
+  registerTasks(table);
+  const ctx = { scope: { kind: 'owner', person: true }, services: d.services } as never;
+  const send = async (method: string, params: object) => await table.get(method)!.handler({ id, ...params } as never, ctx) as { status: string };
+  return { todo: () => d.tasks.get(id)!, tap: (choice = 'once') => send('tasks.finish', { answer: { choice } }), no: () => send('todos.decline', {}) };
+}
+
+/** Stan with three PCs of his own; `coCeo`: Lena's is linked too. */
+function threeOwn(coCeo: boolean) {
+  const d = desk();
+  d.repo.upsert(record('stan_home'));
+  d.numbers.put({ list: 'devices', entry: entry(5, STAN, 'stan_home') });
+  whose(d.db, { stan_home: STAN });
+  d.db.run('DELETE FROM devices WHERE id = ?', ['nobodys_pc']);
+  if (!coCeo) d.db.run('DELETE FROM devices WHERE id = ?', ['lena_pc']);
+  const off = new Set<string>();
+  d.services.devices.online = (id: string) => !off.has(id);
+  return { ...d, off };
+}
+
+test('a security answer waits for the PC that asked: with one of the person\'s PCs out of reach the to-do stays open and says so', async () => {
+  for (const coCeo of [false, true]) {
+    const d = threeOwn(coCeo);
+    const asked = heldElsewhere(d);
+    d.off.add('stan_home'); // it holds the request
+    d.net.reply = notHeld;
+    await assert.rejects(asked.tap(), NOT_REACHED, `another CEO: ${coCeo}`);
+    await assert.rejects(asked.no(), NOT_REACHED);
+    assert.equal(asked.todo().status, 'open');
+    d.off.clear();
+    d.net.reply = (to) => (to === 'stan_home' ? { ok: true } : notHeld());
+    d.calls.length = 0;
+    assert.equal((await asked.tap()).status, 'open', 'the PC that asked closes it');
+    assert.deepEqual(d.calls.map((call) => [call.to, call.params.answer]).sort(), [['stan_home', 'once'], ['stan_two', 'once']]);
+  }
+});
+
+test('a security answer no PC of the person holds: dropped when all were reached, theirs while another CEO\'s PC is linked', async () => {
+  const alone = threeOwn(false);
+  const gone = heldElsewhere(alone);
+  alone.net.reply = notHeld;
+  assert.equal((await gone.tap()).status, 'dropped');
+  assert.equal(gone.todo().result?.summary, 'No longer waiting');
+  const both = threeOwn(true);
+  const theirs = heldElsewhere(both);
+  both.net.reply = notHeld;
+  await assert.rejects(theirs.tap(), THEIRS);
+  assert.equal(theirs.todo().status, 'open');
+});
+
+test('a security answer a PC did not confirm in time leaves the to-do open, and can be given again', async () => {
+  const d = threeOwn(false);
+  const asked = heldElsewhere(d);
+  d.net.reply = (to) => { if (to === 'stan_home') throw new WorkforceError('timeout', 'The linked device did not answer in time.'); return notHeld(); };
+  await assert.rejects(asked.tap(), NOT_REACHED);
+  assert.equal(asked.todo().status, 'open');
+  d.net.reply = (to) => (to === 'stan_home' ? { ok: true } : notHeld());
+  assert.equal((await asked.tap()).status, 'open');
+  assert.equal(d.calls.length, 4);
+});
+
+test('a security answer is given once: a second one is not sent while the first is on its way or once it was applied', async () => {
+  const d = threeOwn(false);
+  const asked = heldElsewhere(d);
+  let apply: (reply: unknown) => void = () => undefined;
+  d.net.reply = (to) => (to === 'stan_home' ? new Promise((resolve) => { apply = resolve; }) : notHeld());
+  const taps = [asked.tap(), asked.tap('decline')];
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  apply({ ok: true });
+  await Promise.all(taps);
+  await asked.no();
+  assert.deepEqual(d.calls.map((call) => call.params.answer), ['once', 'once'], 'one answer, to both PCs');
 });
 
 test('the browser pane: another CEO\'s PC speaks for its own person, reaches what is shared with them, and is no PC of mine', async () => {

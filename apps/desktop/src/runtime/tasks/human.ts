@@ -38,7 +38,7 @@ import { parseWhen } from '../tools/builtin/util.ts';
 import { askTarget } from '../people/ask-target.ts';
 import { approvalAnswer, approvalIdOf } from './approval-todo.ts'; // Sicher-Runde: security requests as to-dos
 import { answerAs } from '../security/rpc-guard.ts'; // FX1 H1: who may answer how
-import { relayAnswer } from '../security/answer-relay.ts'; // Umzug H2: an answer for a request another PC holds
+import { refuseWaiting, relayAnswer } from '../security/answer-relay.ts'; // Umzug H2: an answer for a request another PC holds
 import { currentCaller } from '../rpc/caller.ts';
 import type { ApprovalAnswer } from '../../shared/model/security-settings.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -288,8 +288,7 @@ export class HumanTodos {
       const drop = () => { const now = this.t.repo.get(task.id); if (now && !isFinished(now.status)) this.t.finish(task.id, { status: 'dropped', summary: 'No longer waiting', quiet: true, answer: { choice: given } }, HUMAN_ID); };
       // Umzug 21.11.2026 (H2): the request is held on the PC that asked – the answer goes there (security/answer-relay.ts)
       const relayed = isFinished(task.status) ? 'none' : relayAnswer(this.t.s as RuntimeServices, requestId, given, drop);
-      if (relayed === 'offline') throw new WorkforceError('unavailable', 'The PC that asked is not reachable right now; this request waits until it is back.');
-      if (relayed === 'theirs') throw new WorkforceError('forbidden', 'Another CEO\'s PC asked this. Only its owner can answer it.');
+      refuseWaiting(relayed);
       if (relayed === 'none') drop(); // answered elsewhere or gone
     }
     return this.t.views([this.t.require(task.id)])[0];
