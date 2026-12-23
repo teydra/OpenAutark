@@ -2,7 +2,7 @@
 // the smaller id offers, the larger says hello (and a hello makes the smaller offer anew); a signal from a window that is no
 // peer is left alone; an offer is answered; the SDP goes out with Opus mono, FEC, DTX and the bitrate cap; a peer that
 // leaves the list is closed with bye; a failed connection is offered again; how each link stands is said until it is
-// connected; with a relay the SDP waits for its candidate; mute and leaving reach the microphone; an answer to an offer before
+// connected; with a relay the SDP waits for its candidate; mute and leaving reach the microphone, and another microphone reaches every connection; an answer to an offer before
 // the last one is left alone; on a channel the far side made nothing is said before it can be sent.
 // Owns: these assertions only. Never: a real browser or network.
 
@@ -391,3 +391,54 @@ for (const heard of [true, false]) {
     audio.close();
   });
 }
+
+test('mute while another microphone is swapped in: the old one, which is still sent, falls silent too', async () => {
+  const { audio, peers, track, settle } = rig();
+  audio.update(A, [{ id: B, name: 'Momo' }]);
+  await settle();
+  const slot = peers[0].slots[0];
+  let done = () => {};
+  slot.sender.replaceTrack = (next) => new Promise<void>((resolve) => { done = () => { slot.track = next; resolve(); }; });
+  const next = { enabled: true, stop() {} };
+  const swapped = audio.setMic({ getAudioTracks: () => [next], getTracks: () => [next] } as unknown as MediaStream);
+  audio.setMuted(true);
+  await settle();
+  assert.deepEqual([slot.track as unknown === track, track.enabled, next.enabled], [true, false, false], 'nobody hears either of them');
+  audio.setMuted(false);
+  await settle();
+  assert.deepEqual([track.enabled, next.enabled], [true, true]);
+  done();
+  await swapped;
+  assert.equal(slot.track as unknown, next);
+  audio.close();
+});
+
+test('another microphone: every connection sends it, muted or not as before; one that still opens takes it; one that went out without a microphone is made anew', async () => {
+  const mic = () => { const track = { enabled: true, stop() {} }; return { track, stream: { getAudioTracks: () => [track], getTracks: () => [track] } as unknown as MediaStream }; };
+  const { audio, peers, track, settle } = rig();
+  audio.setMuted(true);
+  audio.update(A, [{ id: B, name: 'Momo' }]);
+  await settle();
+  const next = mic();
+  await audio.setMic(next.stream);
+  await settle();
+  assert.deepEqual([peers.length, peers[0].slots[0].track, next.track.enabled], [1, next.track, false], 'swapped on the same connection, still muted');
+  assert.equal(track.enabled, false);
+  audio.receive(B, { op: 'hello' });
+  const last = mic();
+  await audio.setMic(last.stream); // while that connection still waits for its microphone
+  await settle();
+  assert.deepEqual([peers.length, peers[1].slots[0].track], [2, last.track], 'a later connection carries the newest');
+
+  const deaf = rig({ mic: false });
+  deaf.audio.update(A, [{ id: B, name: 'Momo' }]);
+  await deaf.settle();
+  assert.deepEqual([deaf.peers[0].tracks, deaf.peers[0].recvOnly], [0, 1]);
+  const found = mic();
+  await deaf.audio.setMic(found.stream);
+  await deaf.settle();
+  assert.deepEqual([deaf.peers.length, deaf.peers[0].closed, deaf.peers[1].slots[0].track], [2, true, found.track]);
+  deaf.audio.close();
+  await deaf.audio.setMic(mic().stream);
+  assert.equal(deaf.peers.length, 2, 'after leaving nothing is made');
+});

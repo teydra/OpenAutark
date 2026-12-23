@@ -44,6 +44,9 @@ const SIDE_CHANNEL = 'autark-guests-v1';
 type VideoState = NonNullable<Outgoing['video']>['kind'] | 'off';
 type MediaState = `${'0' | '1'}:${VideoState}`;
 
+/** What carries the microphone on a connection (the browser's RTCRtpSender). */
+interface MicSender { setParameters?(parameters: unknown): Promise<void>; getParameters?(): { encodings?: Array<Record<string, unknown>> }; replaceTrack?(track: MediaStreamTrack): Promise<void> }
+
 /** The part of RTCPeerConnection this file uses (the browser's, or a test's fake). */
 export interface PeerLike extends SlotPeer {
   readonly localDescription: { sdp: string } | null;
@@ -55,7 +58,7 @@ export interface PeerLike extends SlotPeer {
   createDataChannel?(label: string, init?: { ordered: boolean }): MediaChannel;
   ondatachannel?: ((event: { channel: MediaChannel }) => void) | null;
   ontrack: ((event: { streams: readonly MediaStream[]; track?: MediaStreamTrack; transceiver?: SlotLike }) => void) | null;
-  addTrack(track: MediaStreamTrack, stream: MediaStream): { setParameters?(parameters: unknown): Promise<void>; getParameters?(): { encodings?: Array<Record<string, unknown>> } };
+  addTrack(track: MediaStreamTrack, stream: MediaStream): MicSender;
   createOffer(): Promise<{ type: string; sdp?: string }>;
   createAnswer(): Promise<{ type: string; sdp?: string }>;
   setLocalDescription(description: { type: string; sdp?: string }): Promise<void>;
@@ -72,7 +75,7 @@ export interface PeopleAudioDeps {
   relayed?(): boolean;
   /** How the link to a peer stands, on every change (null: it left). */
   state?(peerId: string, state: LinkState | null): void;
-  /** The microphone (opened once, with echo cancellation, noise suppression, auto gain); a rejection: receive only. */
+  /** The microphone (opened once, with echo cancellation, noise suppression, auto gain; another one comes by setMic); a rejection: receive only. */
   mic(): Promise<MediaStream>;
   /** This side only sends: nobody's sound or picture comes here, so nobody encodes one for it (an agent's picture). */
   sendOnly?: boolean;
@@ -90,7 +93,7 @@ export interface PeopleAudioDeps {
   wait?(ms: number): Promise<void>;
 }
 
-interface Link { pc: PeerLike; offerer: boolean; tries: number; slots: PeerSlots; channel?: MediaChannel; published?: MediaState; saidMuted: boolean; farMuted: boolean; saidSeen: string; farSeen: string[]; side?: MediaChannel }
+interface Link { pc: PeerLike; offerer: boolean; tries: number; slots: PeerSlots; /** Carries the microphone (null: this side had none; undefined: not there yet). */ mic?: MicSender | null; channel?: MediaChannel; published?: MediaState; saidMuted: boolean; farMuted: boolean; saidSeen: string; farSeen: string[]; side?: MediaChannel }
 
 const SEEN = 'seen:';
 /** The agents' names in a "seen:" message, fit to show; undefined: it is none. */
@@ -135,6 +138,7 @@ export class PeopleAudio {
   private readonly links = new Map<string, Link>();
   private readonly stands = new Map<string, { state: LinkState }>();
   private stream?: Promise<MediaStream | undefined>;
+  private before?: Promise<MediaStream | undefined>; // the microphone before it: a connection may still send it while setMic swaps
   private muted = false;
   private sending: Outgoing = { voice: null, video: null };
   private seen: (peerId: string) => readonly string[] = () => [];
@@ -165,8 +169,21 @@ export class PeopleAudio {
 
   setMuted(on: boolean): void {
     this.muted = on;
-    void this.stream?.then((stream) => { for (const track of stream?.getAudioTracks() ?? []) track.enabled = !on; });
+    for (const mic of [this.stream, this.before]) void mic?.then((stream) => { for (const track of stream?.getAudioTracks() ?? []) track.enabled = !on; });
     for (const link of this.links.values()) this.publish(link);
+  }
+
+  /** Another microphone from now on, on every connection as it stands; the old one stays its maker's to close. */
+  async setMic(stream: MediaStream): Promise<void> {
+    const track = stream.getAudioTracks()[0];
+    if (this.closed || !track) return;
+    for (const one of stream.getAudioTracks()) one.enabled = !this.muted;
+    [this.before, this.stream] = [this.stream, Promise.resolve(stream)];
+    await Promise.all([...this.links].map(async ([id, link]) => {
+      if (link.mic === undefined) return; // still opening: it takes the new one (open())
+      const swapped = await link.mic?.replaceTrack?.(track).then(() => true, () => false) ?? false;
+      if (!swapped && this.links.get(id) === link) this.greet(id); // it had no microphone: only a new connection carries one
+    }));
   }
 
   /** The agents' voice this window plays, for every peer (null: none). The track stays its maker's. */
@@ -300,14 +317,18 @@ export class PeopleAudio {
       if (pc.connectionState === 'disconnected') this.stand(id, 'connecting');
       if (pc.connectionState === 'failed') void this.again(id, link).catch(() => undefined);
     };
-    const stream = await this.microphone();
+    let asked = this.microphone();
+    let stream = await asked;
+    while (asked !== this.stream) { asked = this.microphone(); stream = await asked; } // another one was chosen meanwhile
     if (this.links.get(id) !== link) return undefined;
     const track = stream?.getAudioTracks()[0];
     if (!track || !stream) {
+      link.mic = null;
       // The incoming offer already creates the answerer's receive-only mic slot. Adding another leaves an unnegotiated one.
       if (offerer) pc.addTransceiver('audio', { direction: 'recvonly' });
     } else {
       const sender = pc.addTrack(track, stream);
+      link.mic = sender;
       const parameters = sender.getParameters?.();
       if (parameters && sender.setParameters) {
         const encodings = parameters.encodings?.length ? parameters.encodings : [{}];
