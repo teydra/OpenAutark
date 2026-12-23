@@ -79,3 +79,21 @@ test('a run whose journal has no terminal record is resumed once and its unknown
   assert.match(recap, /shell\.exec: Run: npm publish → effect unknown – I verify before repeating/, 'the in-flight call is unknown, not rerun');
   assert.deepEqual(recoverTurns(h.services).runs.runIds, [], 'a later start finds nothing left to resume');
 });
+
+test('what goes on after a start is counted: a task and a chat alike, a chat once per agent, one whose agent is gone not (6.1.10)', () => {
+  const h = harness();
+  const runs = new Journal({ db: h.db, bus: h.bus, clock: h.clock });
+  (h.services as { runs: RuntimeServices['runs'] }).runs = runs as unknown as RuntimeServices['runs'];
+  for (const [id, name] of [['ag_ida', 'Ida'], ['ag_tom', 'Tom'], ['ag_old', 'Olga']]) h.org.add(agent(id, name));
+  const task = h.tasks.create({ title: 'Publish the package', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'ag_ida' });
+  const chat = h.chats.create({ agentIds: ['ag_ida', 'ag_tom', 'ag_old'], createdBy: 'human' });
+  const cut = (id: string, agentId: string, where: { taskId?: string; conversationId?: string }) => { runs.start({ id, agentId, trigger: 'message', ...where }); return id; };
+  const go = (...runIds: string[]) => h.ownership.recover({ interruptedRuns: runIds });
+  assert.equal(go(), 0, 'nothing was cut off');
+  assert.equal(go(cut('run_1', 'ag_ida', { conversationId: chat.id })), 1, "a chat's turn");
+  assert.equal(go('run_1'), 1, 'its wake is there already: it goes on all the same');
+  const both = [cut('run_2', 'ag_ida', { conversationId: chat.id }), cut('run_3', 'ag_tom', { conversationId: chat.id })];
+  assert.equal(go('run_1', ...both, cut('run_4', 'ag_ida', { taskId: task.id })), 3, 'two agents in one chat and a task');
+  h.org.add(agent('ag_old', 'Olga', { archivedAt: 1 }));
+  assert.equal(go(cut('run_5', 'ag_old', { conversationId: chat.id })), 0, 'nobody is there to go on');
+});

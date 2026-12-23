@@ -12,39 +12,33 @@
 // Owns: this loop. Never: decides a conflict, or compares times.
 
 import { randomBytes } from 'node:crypto';
+import { setImmediate } from 'node:timers/promises';
+import { WorkforceError } from '../../../shared/errors.ts';
 import { errorText, unref } from '../basics.ts';
 import type { Piece } from '../files/index.ts';
 import { decided, found, lost, secondName, step, token, type Count, type Head, type Row } from './core.ts';
-import { limited } from './allowance.ts';
+import { Bringer, RETRY_MS, type BringOptions } from './bring.ts';
 import { SAID } from './said.ts';
-import { WHY, hidden, type Listing, type Source } from './source.ts';
-import type { MemberStore, Note } from './store.ts';
+import { hidden, type Listing } from './source.ts';
+import type { Note } from './store.ts';
 
 const SETTLE_MS = 2000;
 /** One pass hashes or brings for this long, then looks and the other files have their turn. */
 const SLICE_MS = 30_000;
-const RETRY_MS = 30_000;
+/** So long a pass may hold the whole process: files that only wait cost no real wait, and there may be thousands. */
+const BLOCK_MS = 20;
 /** How often what is left over goes although nothing moved. */
 const TIDY_MS = 60 * 60_000;
 /** From here on reading what is new takes a while, and is said. */
 const MUCH = { files: 200, bytes: 200_000_000 };
 
-export interface EngineOptions {
+export interface EngineOptions extends BringOptions {
   /** Stands in the mark, so one folder's copy is never taken for another's. */
   id: string;
-  store: MemberStore;
-  source: Source;
-  /** A piece of a content from a member that holds it; 'later': a device near it is bringing it just now; undefined: not from there, not now. */
-  fetch(member: string, sha: string, offset: number, size: number): Promise<Piece | 'later' | undefined>;
-  /** Why a content of this size cannot be brought here now, whoever holds it. */
-  room?(size: number): string | undefined;
-  /** Those who hold a content, in the order to ask them. */
-  nearest?(members: string[]): string[];
   nameOf(member: string): string;
   /** How long between the regular looks. */
   everyMs: number;
   settleMs?: number;
-  log(message: string, data: Record<string, unknown>): void;
 }
 
 const random = () => randomBytes(8).toString('hex');
@@ -54,8 +48,11 @@ export class Engine {
   /** Why the folder rests; undefined: it works. `away`: only because its phone is not connected. */
   hold: string | undefined;
   private away = false;
+  /** The root is not there: its phone is not connected, its drive is out. */
+  private missing = false;
   private readonly o: EngineOptions;
   private readonly settleMs: number;
+  private readonly bringer: Bringer;
   private queue: Promise<unknown> = Promise.resolve();
   private timer: NodeJS.Timeout | undefined;
   private unwatch: (() => void) | undefined;
@@ -65,6 +62,8 @@ export class Engine {
   /** The earliest next look: a big folder is not read without a pause. */
   private rested = 0;
   private began = 0;
+  /** When the pass last gave way. */
+  private gave = 0;
   private listing: Listing | undefined;
   /** The source changed, and its list had no room on the way here. */
   private behind = false;
@@ -83,13 +82,12 @@ export class Engine {
   private spare = new Map<string, string>();
   /** Contents on their way here: not tried yet in this pass, or its time ran out before they were whole. */
   private coming = new Set<string>();
-  /** How much of a content is here already, of those begun in this run. */
-  private begun = new Map<string, number>();
   /** What the last change made here counted as (core.ts Count). Never written down: what comes back from a backup would count on from there. */
   private counted: Count;
 
   constructor(options: EngineOptions) {
     this.o = options;
+    this.bringer = new Bringer(options, (atOnce) => this.stopped || (!atOnce && now() - this.began > SLICE_MS), (ms) => this.poke(ms));
     this.counted = this.newCount();
     this.settleMs = options.settleMs ?? SETTLE_MS;
     this.arm();
@@ -119,8 +117,9 @@ export class Engine {
 
   brings(sha: string): boolean { return !this.hold && this.coming.has(sha); }
 
-  /** A piece of a content this member holds. */
+  /** A piece of a content this member holds. Throws when none of its files can be read now, so that nobody asks for each of them. */
   async piece(sha: string, offset: number): Promise<Piece | undefined> {
+    if (this.missing) throw new WorkforceError('unavailable', this.hold ?? SAID.away);
     for (const rel of this.o.store.holding(sha)) {
       const piece = await this.o.source.read(rel, offset).catch(() => undefined);
       if (piece) return piece;
@@ -134,6 +133,7 @@ export class Engine {
    */
   settle(rel: string, shown: string, keep: string): Promise<string | undefined> {
     return this.run(async () => {
+      this.bringer.anew();
       const { store, source } = this.o;
       if (!await this.enter()) return this.hold;
       const rows = store.rows(rel);
@@ -151,7 +151,7 @@ export class Engine {
       const mine = rows.get(store.me)?.sha ?? '';
       const row = { sha: head.sha, size: head.size, at: head.at, vv: decided(rows, this.count(), head.sha) };
       if (mine !== head.sha) {
-        const why = (head.sha ? await this.bring(rel, head, true) : undefined) ?? await this.put(rel, mine, row, 'lost');
+        const why = (head.sha ? await this.bringer.bring(rel, head, true) : undefined) ?? await this.put(rel, mine, row, 'lost');
         if (why !== undefined) return why || SAID.away;
       } else {
         const here = mine ? await source.hash(rel) : undefined;
@@ -215,6 +215,7 @@ export class Engine {
     const link = this.o.store.link();
     const why = 'missing' in root ? root.missing : !link ? undefined : root.text === undefined ? SAID.noMark : this.foreign(root.text);
     this.hold = why;
+    this.missing = 'missing' in root;
     this.away = 'missing' in root && root.away === true;
     if (why || 'missing' in root) {
       this.unwatch?.();
@@ -309,6 +310,7 @@ export class Engine {
   private record(rel: string, content: Omit<Row, 'vv'>, stamp: string): void {
     const { store } = this.o;
     store.tx(() => store.put(rel, { ...content, vv: found(store.rows(rel), store.me, this.count(), content.sha) }, stamp));
+    this.bringer.have(content.sha);
     this.wrote = true;
   }
 
@@ -331,6 +333,7 @@ export class Engine {
 
   private placed(rel: string, { sha, size, at, vv }: Row, stamp: string): void {
     this.o.store.tx(() => { this.o.store.put(rel, { sha, size, at, vv }, stamp); this.o.store.note(rel, undefined); });
+    this.bringer.placed(sha);
     this.wrote = true;
   }
 
@@ -338,22 +341,27 @@ export class Engine {
   private async act(): Promise<void> {
     if (!this.listing) return;
     const { store, source } = this.o;
-    this.troubles.clear();
-    this.began = now();
+    this.began = this.gave = now();
     const notes = store.notes();
     const todo: Array<{ rel: string; size: number }> = [];
     const wanted = new Map<string, string>();
     for (const rel of store.open()) {
+      await this.giveWay();
+      if (this.stopped) return;
       const next = step(store.rows(rel), store.me);
       if (next.do !== 'take' && next.do !== 'remove') continue;
       wanted.set(rel, next.head.sha);
       if (!this.pending.has(rel) && !notes.has(rel) && !hidden(this.listing!, rel)) todo.push({ rel, size: next.do === 'take' ? next.head.size : -1 });
     }
+    const due = new Set(todo.map(({ rel }) => rel));
+    for (const rel of this.troubles.keys()) if (!due.has(rel)) this.troubles.delete(rel); // the others stay said until their turn
     this.wants = new Set(wanted.values());
     this.coming = new Set(todo.flatMap(({ rel }) => wanted.get(rel) || []));
     for (const sha of this.spare.keys()) if (!this.wants.has(sha)) this.spare.delete(sha);
+    this.bringer.begin(this.wants);
     let moved = false;
     for (const { rel } of todo.sort((a, b) => a.size - b.size)) {
+      await this.giveWay();
       if (this.stopped) return;
       if (now() - this.began > SLICE_MS) { this.poke(0); return; }
       const why = await this.place(rel).catch((error: unknown) => {
@@ -363,8 +371,11 @@ export class Engine {
       });
       const sha = wanted.get(rel)!;
       if (why) this.troubles.set(rel, why);
-      else if (store.rows(rel).get(store.me)?.sha === sha) moved = wanted.delete(rel);
-      else continue;
+      else {
+        this.troubles.delete(rel);
+        if (store.rows(rel).get(store.me)?.sha !== sha) continue;
+        moved = wanted.delete(rel);
+      }
       this.coming.delete(sha);
     }
     if (!moved && now() < this.tidyAt) return; // a look at a phone's folder stays one short answer, also while something waits
@@ -372,12 +383,18 @@ export class Engine {
     this.tidyAt = now() + TIDY_MS;
   }
 
+  private async giveWay(): Promise<void> {
+    if (now() - this.gave < BLOCK_MS) return;
+    await setImmediate();
+    this.gave = now();
+  }
+
   private async place(rel: string): Promise<string | undefined> {
     const { store } = this.o;
     const want = step(store.rows(rel), store.me);
     if (want.do !== 'take' && want.do !== 'remove') return undefined;
     const from = want.do === 'take' ? this.spare.get(want.head.sha) : undefined;
-    const why = want.do === 'take' && !from ? await this.bring(rel, want.head) : undefined;
+    const why = want.do === 'take' && !from ? await this.bringer.bring(rel, want.head) : undefined;
     if (why !== undefined) return why || undefined;
     const rows = store.rows(rel); // more may have arrived meanwhile
     const still = step(rows, store.me);
@@ -385,36 +402,6 @@ export class Engine {
     const mine = rows.get(store.me)?.sha ?? '';
     const { sha, size, at, vv } = still.head;
     return this.put(rel, mine, { sha, size, at, vv }, mine && lost(still.head, mine) ? 'lost' : sha ? 'replaced' : 'deleted', from);
-  }
-
-  /** Has the content of `head` here, whole: from a file that is here already, else the missing rest from whoever holds it. Returns why not; '' = its turn is over. */
-  private async bring(rel: string, { sha, size }: Head, atOnce = false): Promise<string | undefined> {
-    const { store, source } = this.o;
-    const full = store.holding(sha).length ? undefined : this.o.room?.(size - (this.begun.get(sha) ?? 0)); // before the first step: thousands may wait for the same
-    if (full) return full;
-    let why: string = SAID.away;
-    let held = await source.held(sha, size);
-    if (held === 'full') return WHY.full;
-    if (!held) for (const here of store.holding(sha)) if (await source.copy(here, sha)) return undefined;
-    if (!size) await source.append(sha, 0, Buffer.alloc(0));
-    const holders = [...store.rows(rel)].filter(([member, row]) => row.sha === sha && member !== store.me).map(([member]) => member);
-    for (const member of this.o.nearest?.(holders) ?? holders) {
-      while (held < size) {
-        if (this.stopped || (!atOnce && now() - this.began > SLICE_MS)) { this.poke(0); return ''; }
-        const piece = await this.o.fetch(member, sha, held, size).catch((error: unknown) => {
-          if (limited(error)) why = errorText(error); else this.o.log('folder sync: a piece did not come', { rel, error: errorText(error) });
-          return undefined;
-        });
-        if (piece === 'later') { this.poke(RETRY_MS); return ''; } // its line wakes this one as soon as it is there
-        const bytes = piece?.size === size ? Buffer.from(piece.data, 'base64') : undefined;
-        if (!bytes?.length || held + bytes.length > size) break;
-        await source.append(sha, held, bytes);
-        this.begun.set(sha, held += bytes.length);
-      }
-    }
-    if (held < size) return why;
-    this.begun.delete(sha);
-    return await source.whole(sha) ? undefined : SAID.broken;
   }
 
   /** Moves `row`'s content (`from`: set aside a moment ago) to where exactly `expect` is now, and writes the row. Returns why not; '' = at once once more. */
@@ -442,7 +429,7 @@ export class Engine {
     const mine = rows.get(store.me)?.sha;
     if (mine) return mine === head.sha ? undefined : SAID.taken;
     const { sha, size, at } = head;
-    const why = await this.bring(from, head, true);
+    const why = await this.bringer.bring(from, head, true);
     return why ?? this.put(rel, '', { sha, size, at, vv: found(rows, store.me, this.count(), sha) }, 'replaced');
   }
 }

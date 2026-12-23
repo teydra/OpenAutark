@@ -7,7 +7,7 @@
 // by lib/day-store.ts (wireDay, called here). Who works arrives only via agent.activity – each running run with its
 // chats and step – into `activity`, the one source for the live bar, the chat list, Team, tasks and the work stop
 // (F10: with the runs of the person's other PCs, each with its deviceId); never with a chat's summary. F25: a start notice
-// saying an update did not install stays until Dismiss.
+// saying an update did not install stays until Dismiss or until its PC says something else (showStart).
 // phone-local 02.12.2026: inside a phone app (lib/local-store.ts) a chat, a line, a task and an agent are its local store's – their
 // stored-data events change nothing there (the same change arrives as a unit, pwa/local-page.ts), and only the open chat's topic is
 // held (its notes, files and mentions); what is live only (who works, notices, calls, settings, accounts) still comes as events.
@@ -27,7 +27,7 @@ import { openWork } from './working.ts';
 import { nextListChange } from '../tasks/todo-time.ts';
 import type { Topic } from '../../shared/api/protocol.ts';
 import { navigate, roomOpensTask, type Route } from './router.ts';
-import { dismissToastsWhere, toastNotification, toastStartNotice } from './toasts.ts';
+import { dismissToastsWhere, settleStartNotice, toastNotification, toastStartNotice, type StartedPc } from './toasts.ts';
 import { wirePeople } from './people.ts';
 import { dayClock, wireDay } from './day-store.ts';
 import { wireSplits } from '../splits/split-model.ts';
@@ -47,6 +47,15 @@ function shownNotice(): string | null {
 
 function rememberNotice(id: string): void {
   try { localStorage.setItem(NOTICE_KEY, id); } catch { /* storage blocked: shown again after a reload */ }
+}
+
+/** What system.info says of the PC's start: an old failed line it settles goes, and its notice shows once while it is news. */
+export function showStart(info: StartedPc & { notice?: { id: string; text: string; at: number; failed?: true } }, now = Date.now()): void {
+  settleStartNotice(info);
+  const notice = info.notice;
+  if (!notice || now - notice.at > NOTICE_FRESH_MS || shownNotice() === notice.id) return;
+  rememberNotice(notice.id);
+  toastStartNotice(notice, info);
 }
 
 /** The person is where a toast's Open leads (shell/StatusLine.tsx) or sees what it is about: its chat, or the Tasks page
@@ -140,13 +149,8 @@ export function wireEvents(): void {
   });
 
   // RC1: the start notice ("Updated to X · N tasks continued") once per start, also after a reload. F25: one saying an
-  // update did not install stays until Dismiss (toastStartNotice).
-  effect(() => {
-    const notice = systemInfo.value?.notice;
-    if (!notice || Date.now() - notice.at > NOTICE_FRESH_MS || shownNotice() === notice.id) return;
-    rememberNotice(notice.id);
-    toastStartNotice(notice);
-  });
+  // update did not install stays until Dismiss or until that PC says something else.
+  effect(() => { const info = systemInfo.value; if (info) showStart(info); });
 
   // Einfach-Runde 29.11.2026: the lines of every chat this device lists arrive, not only the open chat's – so a chat's
   // list row and its lines come from the same events and a chat opens with its newest line already here. The open chat

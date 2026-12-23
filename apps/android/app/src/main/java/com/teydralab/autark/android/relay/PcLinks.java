@@ -59,7 +59,7 @@ final class PcLinks<C> {
     }
     private final Set<String> refused = new HashSet<>();
     private String used;
-    /** The PC the page is pinned to (want) and until when (ms, the caller's clock); null: none. */
+    /** The PC the page is pinned to (want) and until when (ms, pinNow's clock); null: none. */
     private String wanted;
     private long wantedUntil;
     /** The page's live voice (its chat) and the PC it began on; null: none runs. */
@@ -155,6 +155,12 @@ final class PcLinks<C> {
         retryAt.keySet().removeIf(fp -> !flaps.containsKey(fp));
     }
 
+    /** The clock a pin runs on (ms): it only goes forward, also when the phone's time is set. Never compared with another clock. */
+    private static long pinNow() { return System.nanoTime() / 1_000_000; }
+
+    /** Pins the page to `fp` for `ms` from now (want). */
+    void wantFor(String fp, long ms) { want(fp, pinNow() + ms); }
+
     /** The page is pinned to `fp` until `until` – a ring is answered on the PC that rang. At each pick the page rides it when its
      *  channel is open (a channel that comes back after a flap takes the page again); after `until` the pin is gone and the
      *  page never jumps, in the middle of something else. */
@@ -169,7 +175,7 @@ final class PcLinks<C> {
     }
 
     /** Settles the page's PC (see the header) and returns its channel, or null when none is up. */
-    synchronized C pick(List<String> order) { return pick(order, System.currentTimeMillis()); }
+    synchronized C pick(List<String> order) { return pick(order, pinNow()); }
 
     /** The same at `now` (the clock the pin runs on). */
     synchronized C pick(List<String> order, long now) {

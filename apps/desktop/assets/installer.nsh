@@ -84,6 +84,57 @@
 !macroend
 !endif
 
+; 23.12.2026: a silent update that stopped left nothing but its exit code. The update helper's environment names its log
+; (install-helper.ts AUTARK_UPDATE_LOG); the setup, and the uninstaller it starts, inherit it. Each step that decides goes
+; there in the helper's own form (cmd writes date and time as the helper does). Without that variable: nothing.
+!ifdef BUILD_UNINSTALLER
+  !define SETUP_NOTE "uninstaller:"
+!else
+  !define SETUP_NOTE "setup:"
+!endif
+!macro setupNote _TEXT
+  Push $0
+  ReadEnvStr $0 AUTARK_UPDATE_LOG
+  ${If} $0 != ""
+    nsExec::Exec `"$SYSDIR\cmd.exe" /D /C >>"%AUTARK_UPDATE_LOG%" echo %date% %time% ${SETUP_NOTE} ${_TEXT}`
+    Pop $0
+  ${EndIf}
+  ClearErrors
+  Pop $0
+!macroend
+; The pids of this user's running app, a line each: the same pid twice could not be ended, another one was started since.
+!macro setupNoteRunning
+  Push $0
+  ReadEnvStr $0 AUTARK_UPDATE_LOG
+  ${If} $0 != ""
+    nsExec::Exec `"$SYSDIR\cmd.exe" /D /C for /F "tokens=2 delims=," %p in ('tasklist /FI "USERNAME eq %USERNAME%" /FI "IMAGENAME eq ${APP_EXECUTABLE_FILENAME}" /FO CSV /NH') do @>>"%AUTARK_UPDATE_LOG%" echo %date% %time% ${SETUP_NOTE} ${APP_EXECUTABLE_FILENAME} still runs (pid %~p)`
+    Pop $0
+  ${EndIf}
+  ClearErrors
+  Pop $0
+!macroend
+
+; How the old version's uninstaller ended ($R0; the error flag: it could not be started). In place of electron-builder's
+; own handling, and the same, but its box has an answer for a silent run (/SD): without one a silent update waits for a
+; click on a box nobody expects.
+!macro customUnInstallCheck
+  ${If} ${Errors}
+    !insertmacro setupNote "the uninstaller of the old version could not be started; going on"
+    DetailPrint `Uninstall was not successful. Not able to launch uninstaller!`
+  ${ElseIf} $R0 != 0
+    !insertmacro setupNote "the uninstaller of the old version ended with exit code $R0; stopping with 2"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(uninstallFailed): $R0" /SD IDOK
+    DetailPrint `Uninstall was not successful. Uninstaller error code: $R0.`
+    SetErrorLevel 2
+    Quit
+  ${Else}
+    !insertmacro setupNote "the uninstaller of the old version is done; the new files follow"
+  ${EndIf}
+!macroend
+!macro customUnInstallCheckCurrentUser
+  !insertmacro customUnInstallCheck
+!macroend
+
 !macro customCheckAppRunning
   Push $R0
   Push $R1
@@ -124,7 +175,9 @@
       MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${PRODUCT_NAME}'s desktop helper still runs from the app folder, so its files cannot be replaced. Click Retry and allow the Windows prompt to move it." /SD IDCANCEL IDCANCEL +2
       StrCpy $R1 retry
       ${If} $R1 == cancel
-        SetErrorLevel 2
+        !insertmacro setupNote "the desktop helper still runs from the app folder; stopping with 3"
+        ; Not 2: after a 2 the update helper runs the setup once more, which would show the declined prompt again.
+        SetErrorLevel 3
         Quit
       ${EndIf}
     ${EndIf}
@@ -158,9 +211,19 @@
     ${If} $R1 >= $R0
       ; Still running (another user's elevated start, say): a silent update stops here and leaves the old version in
       ; place, which the relaunch helper then starts again; with a window the person can close it and retry.
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION `${PRODUCT_NAME} is still running. Close it, then click Retry.` /SD IDCANCEL IDRETRY +2
-      Quit
+      !insertmacro setupNoteRunning
+      StrCpy $R0 cancel
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION `${PRODUCT_NAME} is still running. Close it, then click Retry.` /SD IDCANCEL IDCANCEL +2
+      StrCpy $R0 retry
+      ${If} $R0 == cancel
+        !insertmacro setupNote "${APP_EXECUTABLE_FILENAME} could not be closed; stopping with 2"
+        SetErrorLevel 2
+        Quit
+      ${EndIf}
       StrCpy $R1 $R2
+    ${EndIf}
+    ${If} $R1 == $R2
+      !insertmacro setupNoteRunning
     ${EndIf}
     IntOp $R0 $R2 + 2
     ${If} $R1 < $R2
