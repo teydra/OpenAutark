@@ -200,16 +200,25 @@ export class RunningTurns {
     let queued = false;
     const got = await wait((note) => {
       const hold = note.short === 'busy' || note.short === 'budget' || note.short === 'programs' ? note.short : 'memory';
+      const before = entry.queued;
       entry.queued = hold;
+      if (hold === 'programs' && before !== hold) this.reclaim(services, entry);
       if (note.waitedMs !== undefined) { this.onStatus(entry, longWaitLine(note)); return; } // a long wait, in plain words
       queued = true;
       const said = hold === 'busy' ? 'turn waiting – autark is busy' : hold === 'programs' ? 'turn waiting for a place for its program' : 'turn waiting for memory headroom';
       services.log.info(said, { agentId: entry.agentId, runId: entry.runId, splitId: entry.split?.splitId, ...note });
       this.onStatus(entry, QUEUE_WORDS[hold].line);
     });
+    const placed = entry.queued === 'programs';
     entry.queued = undefined;
+    if (placed) this.reclaim(services, entry);
     if (queued && !entry.controller.signal.aborted) this.onStatus(entry, 'Starting turn');
     return got;
+  }
+
+  /** Its claim says whether it waits for its program's place (turn-cuts.ts). A part has no claim, a released turn none any more. */
+  private reclaim(services: RuntimeServices, entry: RunEntry): void {
+    if (!entry.split && !entry.released) saveClaim(services, entry);
   }
 
   private async execute(request: TurnRequest, entry: RunEntry): Promise<void> {
