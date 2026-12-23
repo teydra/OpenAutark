@@ -1,0 +1,38 @@
+name: Wrong wakes, their sound (throwaway)
+on:
+  push:
+    branches: ['ci/hey-understands-wrong-*']
+permissions:
+  contents: read
+jobs:
+  cut:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          W=$HOME/wrong; mkdir -p "$W/sets" "$W/down"; cp rig/*.py rig/positions.tsv "$W/"; cd "$W"
+          python3 -m venv venv; venv/bin/pip -q install numpy scipy pyarrow soundfile
+          P="venv/bin/python -I prep.py"; HF=https://huggingface.co/datasets
+          get() { curl -sSfL --retry 5 --retry-delay 10 "$@"; }
+          get "$HF/google/fleurs/resolve/main/data/de_de/audio/test.tar.gz" | $P fleurs sets de-reading 0
+          get "$HF/google/fleurs/resolve/main/data/en_us/audio/test.tar.gz" | $P fleurs sets en-reading 0
+          for l in de en; do
+            get "$HF/facebook/voxpopuli/resolve/main/$l/validation-00000-of-00001.parquet" -o down/v.parquet
+            $P vox sets $l-parliament 3 down/v.parquet; rm down/v.parquet
+          done
+          set +o pipefail # 60 music files are enough: the reader stops, the download may not finish
+          get https://openslr.elda.org/resources/17/musan.tar.gz | $P musan sets 60
+          set -o pipefail
+          venv/bin/python -I cut.py sets positions.tsv out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: wrong-wakes
+          path: ~/wrong/out
+          retention-days: 5
