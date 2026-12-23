@@ -18,7 +18,7 @@ import { removedHere } from '../../../src/runtime/devices/removed-here.ts';
 import { sharePcSecurity } from '../../../src/runtime/security/pc-security.ts';
 import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
 import { KEEP_MS, READS_REFUSAL, type Removed } from '../../../src/runtime/company/removed.ts';
-import { apart, company as companyOf, level, pair, phonesOf, type Pc } from '../company/pcs.ts';
+import { apart, company as companyOf, level, pair, phonesOf, row, type Pc } from '../company/pcs.ts';
 import { World } from '../company/rig.ts';
 import { silentLog } from '../devices/fakes.ts';
 import { startRelay, until } from './rig.ts';
@@ -26,8 +26,10 @@ import { startRelay, until } from './rig.ts';
 interface Told { findable: boolean; cert: boolean }
 interface Server {
   told: Told[]; warned: string[]; fails: { now: boolean }; settings: { findable: boolean }; relay: RelayClient;
-  /** The removed devices it named last, and the ones it named as its own. */
-  removed(): string[]; pinned(): string[];
+  /** The removed devices it named last. */
+  removed(): string[];
+  /** The devices it let in last, by fingerprint; a removed phone stays among them for a moment, to hear why its link ends. */
+  peers(): string[];
   /** Runs the tries that wait after a failed read; how many there were. */
   again(): number;
   /** Runs the look at the removed PCs' pins that waits; after how long it was due. */
@@ -38,7 +40,8 @@ interface Server {
 /** The PC's connection to the meeting server (at `url`, else none), with what it tells the server; `fails` makes its reads throw. */
 function meetingOf(pc: Pc, url?: string): Server {
   const told: Told[] = [];
-  let last: RelayCompany | undefined, pinned: string[] = [];
+  let last: RelayCompany | undefined;
+  let named: string[] = [];
   const warned: string[] = [];
   const fails = { now: false };
   const settings = { findable: true };
@@ -51,7 +54,7 @@ function meetingOf(pc: Pc, url?: string): Server {
     log: { ...silentLog, warn: (text: string) => { warned.push(text); } } as Logger,
     mesh: { setMeeting: () => undefined, accept: async () => undefined, online: () => false, cameOnline: () => undefined } as never,
     remote: { handle: async () => ({}), wellKnown: () => ({ deviceId: dev.identity.deviceId, name: dev.name, fingerprint: dev.identity.fingerprint }), kinds: new Set() },
-    relayUrl: () => (removedHere(dev.db) ? undefined : url), port: () => undefined,
+    relayUrl: () => (removedHere(dev.db) ? undefined : url), port: () => undefined, phones: { accept: async () => undefined, closeAll: () => undefined } as never,
     timers: {
       set: (fn, ms) => { if (ms >= 3_600_000) { const look = { fn, ms }; looks.set(look, look); return look; } if (ms !== UNREAD_RETRY_MS) return realTimers.set(fn, ms); const handle = {}; tries.set(handle, fn); return handle; },
       clear: (handle) => { if (!looks.delete(handle as object) && !tries.delete(handle as object)) realTimers.clear(handle); },
@@ -62,10 +65,10 @@ function meetingOf(pc: Pc, url?: string): Server {
   const { relay, repo } = meeting as unknown as { relay: RelayClient; repo: Record<'list' | 'byFingerprint' | 'get', (query: never) => unknown> };
   for (const name of ['list', 'byFingerprint', 'get'] as const) { const real = repo[name].bind(repo); repo[name] = (query) => read(() => real(query)); }
   const tell = relay.setPeers.bind(relay);
-  relay.setPeers = (peers, findable, port, company) => { told.push({ findable, cert: Boolean(company?.cert) }); last = company; pinned = peers.map((peer) => peer.fp); tell(peers, findable, port, company); };
+  relay.setPeers = (peers, findable, port, company) => { told.push({ findable, cert: Boolean(company?.cert) }); last = company; named = peers.map(({ fp }) => fp); tell(peers, findable, port, company); };
   meeting.start();
   return {
-    told, warned, fails, settings, relay, removed: () => last?.removed ?? [], pinned: () => pinned,
+    told, warned, fails, settings, relay, removed: () => last?.removed ?? [], peers: () => named,
     again: () => { const due = [...tries.values()]; tries.clear(); for (const fn of due) fn(); return due.length; },
     look: () => { const due = [...looks.values()]; looks.clear(); for (const { fn } of due) fn(); return due.map(({ ms }) => ms); },
     sync: () => meeting.portChanged(), stop: () => meeting.stop(),
@@ -225,7 +228,7 @@ test('5.1.19: a PC taken out while it was off sees the PC that did it at the ser
   const server = meetingOf(a, relay.url);
   t.after(() => server.stop());
   await connected(server);
-  assert.deepEqual([server.removed(), server.pinned().includes(fpB)], [[fpB], true], 'named as removed, and still as one it waits for');
+  assert.deepEqual([server.removed(), server.peers().includes(fpB)], [[fpB], true], 'named as removed, and still as one it waits for');
 
   const back = meetingOf(b, relay.url); // turned on again
   t.after(() => back.stop());
@@ -249,7 +252,7 @@ test('5.1.19: after 30 days a removed PC is not waited for any more, although no
   const server = meetingOf(a);
   t.after(() => server.stop());
   const waited: number[] = [];
-  const waits = () => server.pinned().includes(b.dev.identity.fingerprint);
+  const waits = () => server.peers().includes(b.dev.identity.fingerprint);
   for (let day = 0; day < 29; day++) {
     a.dev.clock.advance(PINS_LOOK_MS);
     waited.push(...server.look());
@@ -260,4 +263,29 @@ test('5.1.19: after 30 days a removed PC is not waited for any more, although no
   assert.equal(a.dev.clock.now(), at + KEEP_MS);
   assert.deepEqual([waits(), waited, server.look()], [false, [...Array<number>(29).fill(PINS_LOOK_MS), 43_200_000], []]);
   assert.ok(PINS_LOOK_MS < 2 ** 31);
+});
+
+test('a list that cannot be read takes no phone out; one taken out meanwhile still hears why once it can be read', async (t) => {
+  const relay = await startRelay();
+  t.after(() => relay.close());
+  const { a, b } = await companyOf(new World({ realNumbers: true }));
+  const [stays, goes] = [await pair(a), await pair(a)];
+  await level(a, b);
+  const [kept, gone] = [row(a, stays)!.fingerprint, row(a, goes)!.fingerprint];
+  const server = meetingOf(a, relay.url);
+  t.after(() => server.stop());
+  await connected(server);
+  const phones = () => server.peers().filter((fp) => fp === kept || fp === gone).sort();
+  assert.deepEqual(phones(), [kept, gone].sort(), 'before');
+
+  server.fails.now = true;
+  a.dev.company.remove(a.dev.numbers.device(goes)!.key!);
+  await level(a, b);
+  for (let i = 0; i < 6; i++) server.again();
+  await until(() => server.peers().length, (count) => count === 0, 'the bridge to end: no phone is named, neither as linked nor as taken out');
+  server.fails.now = false;
+  server.again();
+  assert.deepEqual(phones(), [kept, gone].sort(), 'both again: the one that was taken out hears why');
+  await until(phones, (all) => all.length === 1, 'the one that was taken out to go');
+  assert.deepEqual(phones(), [kept]);
 });
