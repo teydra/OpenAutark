@@ -70,7 +70,12 @@ function plansPc(t: { after(fn: () => void): void }, net: Net, id: string, { use
     now: () => 1,
   });
   accounts.service.setOtherPcs(offers);
-  t.after(() => { pc.detach(); pc.h.db.close(); rmSync(root, { recursive: true, force: true }); });
+  t.after(async () => { // a login that just came is still being checked: first that ends
+    await settle();
+    pc.detach();
+    pc.h.db.close();
+    rmSync(root, { recursive: true, force: true });
+  });
   const file = (plan: string) => path.join(accounts.repo.get(plan)?.home ?? path.join(logins, 'claude', plan), '.credentials.json');
   return Object.assign(pc, {
     accounts, service: accounts.service, offers, homeDir, file,
