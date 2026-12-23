@@ -225,21 +225,24 @@ export class TaskOwnership implements OwnershipService {
     this.t.line(task, { type: 'note', text: `Autark paused this task: it has ${spentText(spent)}, past the company's limit of $${limit} per task (settings ai.taskSpendUsd). Go on? A line here resumes it.`, details: { taskId, brake: true } }, SYSTEM_ID);
   }
 
-  /** At start: the cut-off turns woken, one pass; returns how many tasks go on now. */
+  /** At start: the cut-off turns woken, one pass; returns how many go on now, a task's and a chat's alike (6.1.10). */
   recover(input: NonNullable<Parameters<OwnershipService['recover']>[0]> = {}): number {
     const now = this.s.clock.now();
     const stuck = new Map((input.stuck ?? []).map(({ taskId, times }) => [taskId, times]));
     const cut = new Set(stuck.keys()); // the tasks whose turn was cut off
+    const chats = new Set<string>(); // the chats, each once per agent
     for (const runId of input.interruptedRuns ?? []) {
       const run = this.s.runs?.get(runId);
       if (!run) continue;
       if (run.taskId) { cut.add(run.taskId); continue; }
       // Older versions and turns without claims need a fallback. Never duplicate a returned wake.
-      if (run.conversationId && this.active(run.agentId) && !this.s.wakes.list(run.agentId).some(w => w.conversationId === run.conversationId && !w.taskId && w.attempts > 0)) {
+      if (!run.conversationId || !this.active(run.agentId)) continue;
+      chats.add(`${run.agentId} ${run.conversationId}`);
+      if (!this.s.wakes.list(run.agentId).some(w => w.conversationId === run.conversationId && !w.taskId && w.attempts > 0)) {
         this.s.wakes.wake({ agentId: run.agentId, reason: 'retry', conversationId: run.conversationId, dueAt: now, note: restartNote({ cause: cutCause(run.error) }), coalesceKey: `recover:${run.conversationId}` });
       }
     }
-    let continued = 0;
+    let continued = chats.size;
     for (const id of cut) {
       const task = this.t.repo.get(id);
       if (task && !isFinished(task.status) && !isPaused(task) && task.assigneeKind === 'agent' && task.assigneeId && this.here(task)) {
