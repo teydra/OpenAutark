@@ -36,12 +36,17 @@ function device(mic: Promise<void> = Promise.resolve()) {
   const audio = { srcObject: null, volume: 1, muted: false, autoplay: false, play: async () => undefined, pause: () => undefined };
   const asked: string[] = [];
   const arrived: string[] = [];
+  /** What the PC of the page tells: its list of running calls, and how the call's row stands. */
+  const pc = { list: [] as unknown[], row: 'running', now: 1, changed: () => undefined as void, ticks: [] as Array<() => void> };
+  const lists = (on: boolean) => { pc.list = on ? [{ callId: CALL, state: 'running', holder: 'device:dev_phone' }] : []; pc.changed(); };
+  const later = (ms: number) => { pc.now += ms; for (const fn of pc.ticks) fn(); };
   const deps = {
     call: async (method: string, params: { callId?: string }) => {
       asked.push(method);
       if (rpc.status.peek() !== 'open') throw new Error(NOT_SENT_PHONE);
       arrived.push(method === 'calls.end' ? `${method} ${params.callId}` : method);
       if (method === 'calls.start') return { callId: CALL, holder: 'device:dev_phone', voice: { engine: 'codex-live', transport: 'webrtc' } };
+      if (method === 'calls.recent') return { calls: [{ callId: 'call_other', state: 'running' }, { callId: CALL, state: pc.row }] };
       return { sdp: 'v=0' };
     },
     on: () => () => undefined,
@@ -49,15 +54,15 @@ function device(mic: Promise<void> = Promise.resolve()) {
     mic: async () => { await mic; return stream; },
     audio: () => audio as unknown as LegAudio,
     meter: () => () => 0,
-    calls: () => [],
-    watchCalls: () => () => undefined,
-    now: () => 0,
-    every: () => () => undefined,
+    calls: () => pc.list,
+    watchCalls: (fn: () => void) => { pc.changed = fn; return () => undefined; },
+    now: () => pc.now,
+    every: (_ms: number, fn: () => void) => { pc.ticks.push(fn); return () => undefined; },
     wait: async () => undefined,
   } as unknown as MediaLegDeps;
   const ended: Array<string | undefined> = [];
   const hangUps = () => arrived.filter((one) => one.startsWith('calls.end'));
-  return { track, peer, audio, asked, hangUps, deps, ended, start: () => startLive(CHAT, (reason) => { ended.push(reason); }, null, undefined, deps) };
+  return { track, peer, audio, asked, hangUps, pc, lists, later, deps, ended, start: () => startLive(CHAT, (reason) => { ended.push(reason); }, null, undefined, deps) };
 }
 
 test('a live voice whose PC is gone: it ends by itself after the grace, the microphone is closed, the person hears why; a PC that comes back is told once', async (t) => {
@@ -133,6 +138,22 @@ test('the PC goes while the microphone is still being allowed: the call ends, an
   await started; // a LiveFailed here would start the voice conversation, with the microphone
   assert.equal(d.track.stopped, true);
   assert.equal(d.asked.includes('calls.voiceOffer'), false);
+});
+
+test('the page is on another PC, which finds the first one gone and takes the call out of its list: the live voice ends, says why and leaves the call; a call that was ended goes quietly', async () => {
+  rpc.status.value = 'open';
+  for (const [row, reason, left] of [['running', CALL_LOST, [`calls.end ${CALL}`]], ['ended', undefined, []]] as const) {
+    const d = device();
+    await d.start();
+    d.lists(true);
+    d.pc.row = row;
+    d.lists(false);
+    assert.equal(d.track.enabled, true, 'a list may lose a call for a moment');
+    d.later(3_000);
+    await flush();
+    assert.deepEqual([d.track.stopped, d.peer.closed, realtimeChat.peek()], [true, true, null]);
+    assert.deepEqual([d.ended, d.hangUps()], [[reason], left]);
+  }
 });
 
 test('the watch counts only a link that was up, and its end stops it', (t) => {

@@ -20,7 +20,8 @@
 // (one reading voice for every agent). A chat whose call row shows another holder (another device took it over) ends
 // quietly, without calls.end; one the PC ended itself (the row, or resync after a reconnect) ends the chat with CALL_LOST.
 // 7.1.6: so does one whose PC died while this page is on another PC of the company: that PC takes the call out of calls.live
-// once it finds the first one gone (runtime/calls/ring.ts goesOn), often only after the reconnect and its one question.
+// once it finds the first one gone (runtime/calls/ring.ts goesOn), often only after the reconnect and its one question. This
+// device leaves such a call there (calls.end): a line said on that PC made it a guest of the call, and its next call would be that one.
 // add() puts a pin from the browser in as a line of the call. Shapes, helpers: conversation-parts.ts.
 // Owner 19.11.2026: several devices of the person can be in one call (calls.start `joined`: this one is in beside the
 // holder; it ends quietly when the call ends). Every device's microphone feeds the call, and a reply is read only on the
@@ -128,8 +129,8 @@ export class VoiceSessions {
 
   /** The connection to the PC is back: a chat whose call ended while it was away ends here and says why. */
   async resync(): Promise<void> {
-    const quiet = (chat: Chat) => noLineOut(chat) && !(this.transcribing && chat === this.chats[0]);
-    for (const chat of await lostCalls(this.deps.rpc, () => this.chats, quiet)) { chat.callId = undefined; this.end(chat, CALL_LOST); }
+    const quiet = (chat: Chat) => noLineOut(chat) && !(this.transcribing && chat === this.chats[0]) && !this.held.some((take) => take.chat === chat);
+    for (const chat of await lostCalls(this.deps.rpc, () => this.chats, quiet, (calls) => this.listed(calls))) this.end(chat, CALL_LOST);
   }
 
   /** The PC's list of running calls: a call that was in it and stays out for DROP_GRACE_MS is asked for and ends (two PCs may lose each other for a moment). */
@@ -428,6 +429,7 @@ export class VoiceSessions {
       this.transcribing = false;
       this.hint = undefined;
     } else if (!this.reading) this.readNext();
+    this.watchMissing(); // nothing waits for a chat that is gone
     if (publish) this.publish(error);
   }
 

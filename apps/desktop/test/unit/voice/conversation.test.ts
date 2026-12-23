@@ -555,7 +555,7 @@ test('a call the PC ended without this device ends the chat and says to call aga
   const gone = setup();
   await gone.voice.start('ch_a');
   await gone.voice.resync();
-  assert.deepEqual([gone.voice.active, gone.states.at(-1)?.error, gone.ended], [false, CALL_LOST, []]);
+  assert.deepEqual([gone.voice.active, gone.states.at(-1)?.error, gone.ended], [false, CALL_LOST, ['call_ch_a']], 'the device leaves it, should the PC still count it in');
 
   const running = setup([], { live: ['call_ch_a'] });
   await running.voice.start('ch_a');
@@ -582,7 +582,7 @@ test('7.1.6: the PC of the call died and this page is on another PC: the call le
   t.list('call_other');
   assert.equal(t.timers.length, 1, 'one wait, counted from when it went');
   await t.elapse();
-  assert.deepEqual([t.voice.active, t.states.at(-1)?.error, t.ended, t.timers.length], [false, CALL_LOST, [], 0]);
+  assert.deepEqual([t.voice.active, t.states.at(-1)?.error, t.ended, t.timers.length], [false, CALL_LOST, ['call_ch_a'], 0]);
 });
 
 test('7.1.6: a missing call is asked for again when no answer came, and a call that never was in the list is left alone', async () => {
@@ -603,6 +603,16 @@ test('7.1.6: a missing call is asked for again when no answer came, and a call t
   never.list('call_other');
   never.list();
   assert.deepEqual([never.voice.active, never.timers.length], [true, 0]);
+});
+
+test('7.1.6: a call only the answer after a reconnect named is watched too; the person who hangs up meanwhile ends the wait', async () => {
+  const t = setup([], { live: ['call_ch_a'] });
+  await t.voice.start('ch_a');
+  await t.voice.resync();
+  t.list();
+  assert.equal(t.timers.length, 1);
+  t.voice.stop();
+  assert.deepEqual([t.timers.length, t.ended], [0, ['call_ch_a']]);
 });
 
 test('a line on its way keeps the chat: the PC answers it with the device\'s new call', async () => {

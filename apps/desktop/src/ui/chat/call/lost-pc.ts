@@ -2,12 +2,14 @@
 // A live voice runs from this device straight to the provider, so it goes on without the PC, and the microphone with it:
 // nobody is left who could say that the call is over. The device waits as long as a PC keeps a device whose link is down
 // (DROP_GRACE_MS), then its call ends here. The PC may still live and hold this device in the call, so a hang-up that did not
-// reach it is said once more when the link is back.
-// Owns: that wait and that second word. Never: ends a voice itself (realtime-call.ts, composer/pwa-conversation.ts) or writes
+// reach it is said once more when the link is back. When the page moved to another PC of the company, that one takes the call
+// out of its list once it finds the first PC gone; the call's row, which nobody ended, tells it from a call that is over.
+// Owns: that wait, that second word and that question. Never: ends a voice itself (realtime-call.ts, composer/pwa-conversation.ts) or writes
 // a call record.
 
 import { effect, untracked } from '@preact/signals';
 import { DROP_GRACE_MS } from '../../../shared/model/call-share.ts';
+import { CALL_LOST } from '../../../shared/voice/conversation-parts.ts';
 import type { rpc } from '../../lib/rpc.ts';
 import { connectionFailure } from '../../lib/rpc-error.ts';
 import { callLinkLost } from './call-link.ts';
@@ -29,6 +31,17 @@ export async function leaveCall(call: typeof rpc.call, callId: string): Promise<
     if (connectionFailure(error)) onceLinked(() => { void call('calls.end', { callId }).catch(() => undefined); });
     throw error;
   }
+}
+
+/**
+ * Why the call that left the PC's list is over here: CALL_LOST when its row still has no end – the PC that held it is gone
+ * (runtime/calls/ring.ts goesOn) –, and this device leaves it, so that its next call is a new one; undefined when it was ended, or nobody knows.
+ */
+export async function whyGone(call: typeof rpc.call, callId: string): Promise<string | undefined> {
+  const recent = await call('calls.recent', { limit: 100 }).catch(() => undefined);
+  if (recent?.calls.find((one) => one.callId === callId)?.state !== 'running') return undefined;
+  void leaveCall(call, callId).catch(() => undefined);
+  return CALL_LOST;
 }
 
 /** Runs `then` as soon as the link is up – ahead of what the person asked for meanwhile (rpc.ts onOpen sends that after it). */

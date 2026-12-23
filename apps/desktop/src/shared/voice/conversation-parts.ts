@@ -126,13 +126,14 @@ export const noLineOut = (chat: TalkingChat): boolean => !chat.out && !chat.pend
 /**
  * The chats whose call no longer runs at the PC, asked after a reconnect: a call that ended while the connection was
  * away never told this page (the row's update went by), which kept showing it with its timer (S9 finding 1.12.2026).
- * Only chats that are quiet before and after the question; none when the answer is not known.
+ * Only chats that are quiet before and after the question; none when the answer is not known. `heard` gets the answer's list.
  */
-export async function lostCalls(rpc: ConversationRpc, chats: () => readonly TalkingChat[], quiet: (chat: TalkingChat) => boolean): Promise<TalkingChat[]> {
+export async function lostCalls(rpc: ConversationRpc, chats: () => readonly TalkingChat[], quiet: (chat: TalkingChat) => boolean, heard: (calls: readonly { callId: string }[]) => void): Promise<TalkingChat[]> {
+  if (!chats().some((chat) => chat.callId !== undefined)) return [];
   const asked = chats().filter((chat) => chat.callId !== undefined && quiet(chat)).map((chat) => ({ chat, callId: chat.callId }));
-  if (!asked.length) return [];
   const live = await rpc.call('calls.live').catch(() => undefined);
   if (!live) return []; // not known: nothing ends on a guess
+  heard(live.calls);
   return asked.filter(({ chat, callId }) => chats().includes(chat) && chat.callId === callId && quiet(chat)
     && !live.calls.some((call) => call.callId === callId)).map(({ chat }) => chat);
 }

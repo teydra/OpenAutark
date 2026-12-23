@@ -27,7 +27,7 @@ import { voiceSessions } from '../../lib/shell-state.ts';
 import { liveCalls } from './call-notices.ts';
 import { microphoneIn } from './call-sound.ts';
 import { micMeter, playMeter } from './levels.ts';
-import { leaveCall, watchLostPc } from './lost-pc.ts';
+import { leaveCall, watchLostPc, whyGone } from './lost-pc.ts';
 import { analyserMeter, canStartMedia, startMedia, stopMedia, type MediaLegDeps } from './media-leg.ts';
 import type { LegAudio, LegPeer } from './leg-peer.ts';
 import { VoiceSight } from './voice-sight.ts';
@@ -333,7 +333,12 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
   try {
     await startMedia(started.callId, started.holder, mix ? { ...deps, relay: (stream) => mix.tap(stream) } : deps, {
       phase: (phase) => { if (current === session) realtimePhase.value = phase; },
-      ended: (reason) => { ended = true; release(); discardRealtimeOutput(output); onEnd(reason); },
+      ended: (reason) => {
+        ended = true;
+        release();
+        discardRealtimeOutput(output);
+        if (reason) onEnd(reason); else void whyGone(deps.call, started.callId).then(onEnd);
+      },
     });
   } catch (error) {
     release();
