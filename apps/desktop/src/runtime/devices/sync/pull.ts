@@ -159,7 +159,7 @@ export class DeviceSync {
   attach(): () => void {
     this.stopped = false;
     const offs = [this.feed.watch(), this.notices.attach()];
-    dropDeletedChats(this.s);
+    dropDeletedChats(this.s, this.feed);
     const kv = new KvRepo(this.s.db);
     offs.push(this.s.bus.on('agent.upserted', (agent) => {
       // A device that became one of an agent's homes gets its home project and sign-ins, although they are older than its position.

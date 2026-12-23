@@ -4,12 +4,14 @@
 // It is theirs when something was done in it before they joined and this PC held agents or tasks of their own then. A PC
 // that is only their seat takes the company's room, whatever its old local one held. Two that an app before this one mixed
 // stay as they are, and from then on nothing more goes either way. The person's own PCs say to each other which of the two a
-// line is about (kind.ts Wire.own), because one of them can hold the company's and another theirs.
+// line is about (kind.ts Wire.own), because one of them can hold the company's and another theirs – also a PC that was away
+// while another one joined, and is the member's only through the lists since.
 // Owns: which of the two it is. Never: writes or removes a row of either.
 
 import { json, type Db } from '../../db/database.ts';
 import type { ConversationSettings } from '../../../shared/model/chat.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
+import { OWNER_ALIAS } from '../../../shared/model/people.ts';
 import { COMPANY_ROOM_ID } from '../../chat/company-room.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo, type DeviceRecord } from '../repo.ts';
@@ -40,14 +42,14 @@ export const aboutOwnRoom = (db: Db, wire: Pick<Wire, 'k' | 'id' | 's'>): boolea
 /** A line as it goes to another PC of the person: about a first meeting it says whether that is their own or the company's. */
 export function withRoom(db: Db, wire: Wire): Wire {
   if (!aboutRoom(db, wire)) return wire;
-  const own = ownRoom(db, COMPANY_ROOM_ID);
+  const own = theirRoom(db);
   return own || fromCompany(db, COMPANY_ROOM_ID) ? { ...wire, own } : wire;
 }
 
 /** Whether a line from another PC of the person is about the other first meeting than the one this PC holds. */
 export function otherRoom(db: Db, wire: Wire, self: string): boolean {
   if (!aboutRoom(db, wire)) return false;
-  const own = ownRoom(db, COMPANY_ROOM_ID);
+  const own = theirRoom(db);
   if (wire.own === true) {
     if (!own && fromCompany(db, COMPANY_ROOM_ID)) return true;
     if (!own && wire.s) new KvRepo(db).set(OWN, COMPANY_ROOM_ID, true, Date.now()); // theirs comes here: a company this PC joins does not get it
@@ -57,29 +59,59 @@ export function otherRoom(db: Db, wire: Wire, self: string): boolean {
   return own && (wire.own === false || Boolean(wire.o && wire.o !== self) || !mine(wire.by, new DevicesRepo(db).list({ includeRevoked: true })));
 }
 
-/** Whether chat `id` is the first meeting of the person's own company, on a PC that is a member's PC too. */
+/** Whether chat `id` is the first meeting of the person's own company, on a PC that joined another one as the member's. */
 export function ownRoom(db: Db, id: string): boolean {
   if (id !== COMPANY_ROOM_ID) return false;
   const kv = new KvRepo(db);
   if (kv.has(OWN, id)) return true;
+  const joined = joinedAt(db);
+  if (joined === undefined) return false;
   const devices = new DevicesRepo(db).list({ includeRevoked: true });
-  // The first link counts: another PC of the company is linked later.
-  const joined = Math.min(...devices.flatMap((device) => (device.joinedAs === 'employee' && device.pairedAt ? [device.pairedAt] : [])));
-  if (!Number.isFinite(joined)) return false;
-  if (!(fromCompany(db, id) ? mixed(db, id, joined, devices) : kept(db, id, devices)) || !heldOwn(db, joined)) return false;
+  if (!(mixed(db, id, joined, devices) || (!fromCompany(db, id) && kept(db, id, devices))) || !heldOwn(db, joined)) return false;
   kv.set(OWN, id, true, Date.now());
   return true;
 }
 
-/** Not marked as the company's: theirs once it was used, and also when they deleted it (it stays deleted). */
+/** Whether the first meeting here is the person's own; on a PC that joined nothing itself a used one that is not the company's is. */
+function theirRoom(db: Db): boolean {
+  return ownRoom(db, COMPANY_ROOM_ID)
+    || (joinedAt(db) === undefined && !fromCompany(db, COMPANY_ROOM_ID) && kept(db, COMPANY_ROOM_ID, new DevicesRepo(db).list({ includeRevoked: true })));
+}
+
+/** On a member's PC: whether chat `id` is their own first meeting and its removal, made on device `by`, was meant for the company's. */
+export function staysOwn(db: Db, id: string, by: string): boolean {
+  if (id !== COMPANY_ROOM_ID) return false;
+  const devices = new DevicesRepo(db).list({ includeRevoked: true });
+  return devices.some((device) => device.joinedAs === 'employee') && !mine(by, devices) && theirRoom(db);
+}
+
+/**
+ * When this PC joined the company as the person's. Its own row says it: the company's list names when this PC was accepted
+ * and by whom (numbers/lists.ts join). The rows of the company's PCs do not – they come with that list, each dated when the
+ * company added it, often long before. Only a link from before there were lists has a time of its own. Undefined: it joined
+ * nothing itself (another PC of the person did, and it knows the company through the lists).
+ */
+function joinedAt(db: Db): number | undefined {
+  const accepted = db.get<{ at: number | null }>(
+    `SELECT me.added_at AS at FROM devices me JOIN devices there ON there.n = me.added_by
+      WHERE me.self = 1 AND json_extract(there.allow, '$.joinedAs') IN ('employee', 'colleague')`)?.at;
+  const at = accepted ?? db.get<{ at: number | null }>(
+    "SELECT MIN(paired_at) AS at FROM devices WHERE self = 0 AND json_extract(allow, '$.joinedAs') = 'employee' AND paired_at IS NOT added_at")?.at;
+  return at ? Number(at) : undefined;
+}
+
+/**
+ * Not marked as the company's: theirs once it was used, and also when they deleted it (it stays deleted). With the company's
+ * owner in it, it is the company's: an app before this one took the mark off when the company deleted it, and kept the row.
+ */
 function kept(db: Db, id: string, devices: readonly DeviceRecord[]): boolean {
   const row = db.get<Row>('SELECT created_by, settings, created_at, updated_at FROM conversations WHERE id = ?', [id]);
-  if (row) return !untouched(row);
+  if (row) return !untouched(row) && !db.get('SELECT 1 FROM members WHERE conversation_id = ? AND member_id = ?', [id, OWNER_ALIAS]);
   const line = db.get<{ by: string }>("SELECT by FROM feed WHERE kind = 'conversations' AND id = ? AND gone = 1", [id]);
   return line !== undefined && mine(line.by, devices);
 }
 
-/** Marked as the company's by an app before this one, but holding what the person wrote here before they joined. */
+/** Made one with the company's by an app before this one: it holds what the person wrote here before they joined. */
 function mixed(db: Db, id: string, joined: number, devices: readonly DeviceRecord[]): boolean {
   return db.all<{ by: string | null }>(
     `SELECT DISTINCT f.by FROM messages m LEFT JOIN feed f ON f.kind = 'messages' AND f.id = m.id
