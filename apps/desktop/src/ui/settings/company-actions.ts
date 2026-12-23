@@ -50,10 +50,13 @@ const leaveChoice = (person: string | undefined, company: string): DeleteQuestio
   hint: 'You leave it on all your PCs and phones; one that is off now deletes it when it next connects.',
 });
 
-/** Whether "Companies" in Settings › Devices can offer it again: a PC that keeps it shares another company with this one. */
+/** The person's own other PCs of a company; another person's PC neither keeps it for them nor offers it to them. */
+const ownPcs = (entry: CompanyEntry): string[] => (entry.linkedPcs ?? []).filter((pc) => !pc.others).map((pc) => pc.name);
+
+/** Whether "Companies" in Settings › Devices can offer it again: a PC of the person that keeps it shares another company with this one. */
 function comesBack(entry: CompanyEntry, others: readonly CompanyEntry[]): boolean {
-  const keep = new Set(entry.linkedPcs?.map((pc) => pc.name));
-  return others.some((other) => other.linkedPcs?.some((pc) => keep.has(pc.name)));
+  const keep = new Set(ownPcs(entry));
+  return others.some((other) => ownPcs(other).some((name) => keep.has(name)));
 }
 
 /** What "Delete…" asks on the PC for this company; `others`: the other companies here. */
@@ -63,6 +66,7 @@ export function deleteQuestion(entry: CompanyEntry, others: readonly CompanyEntr
     + (!others.length ? ' This window closes and an empty Autark opens.' : entry.current ? ' This window closes and another company opens.' : '');
   const here = !entry.linkedPcs ? 'Other devices that have it keep it.'
     : !entry.linkedPcs.length ? 'No other PC has its files, so use Export… first to keep a copy.'
+    : !ownPcs(entry).length ? 'No other PC of yours has it, so use Export… first to keep a copy.'
     : comesBack(entry, others) ? 'Your other devices keep it, and you can add it again in Settings › Devices.' : 'Your other devices keep it.';
   return { title: `Delete ${entry.label}?`, body, choices: [{ value: 'here', label: 'Delete from this device', hint: here }, leaveChoice(entry.profile?.name, entry.label)] };
 }

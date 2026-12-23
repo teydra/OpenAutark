@@ -145,6 +145,7 @@ test('one line per state, in plain words', async () => {
   assert.equal(offerLine(taken, undefined), 'This phone was removed from Teydra Lab. Adding it again needs Accept on a device that is in it.');
   assert.equal(offerLine(taken, undefined, 'device'), 'This device was removed from Teydra Lab. Adding it again needs Accept on a device that is in it.');
   assert.equal(offerLine(LAB, { at: 'busy' }), 'Adding it to this phone…');
+  assert.equal(offerLine(taken, { at: 'window' }, 'device'), 'Go on in the window that just opened. If you closed it, you can start again here.', 'an open window is no request yet: no Accept is named');
   takeOffers([taken]);
   takeAdded({ key: 'a', asking: true });
   assert.equal(offerLine(taken, offerSteps.value.get('a')), 'Press Accept on one of your devices that is in Teydra Lab.');

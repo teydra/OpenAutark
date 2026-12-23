@@ -20,7 +20,7 @@ import type { DeviceRecord } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import { callCompany, companyRuns, withPictures } from '../root/companies.ts';
 import { KvRepo } from '../store/kv.ts';
-import { storedKey } from './company-keys.ts';
+import { sameName, storedKey, storedPerson } from './company-keys.ts';
 import { startCompany } from './follow-lock.ts';
 import { GRANT_MS, NOT_ADDED, addingSince, dirOf, followCompany, followedBy, grantForPc, heldHere, ownPc, siblings, tidyFollows, type FollowDeps, type Here, type PcGrant } from './profile-pc.ts';
 import { grantPhone, ownerOf } from './profile-phone.ts';
@@ -171,10 +171,10 @@ export class AccountOffers {
 
   // ---------------------------------------------------------------- what this PC has
 
-  /** The other companies of this local profile here, each as it stands with that device; one that does not run is offered as it is and looks at the tap. */
+  /** The other companies of this local profile here, each as it stands with that device; one that does not run is offered when it is the same person's, and looks at the tap. */
   private async local(device: Asking): Promise<Offer[]> {
     const { app, numbers } = this.deps.here();
-    const { read = storedKey, runs = companyRuns } = this.deps;
+    const { read = storedKey, person: whose = storedPerson, runs = companyRuns } = this.deps;
     const person = numbers?.user(numbers.self()?.user ?? 0)?.name.trim();
     const mine = person ? siblings(app) : undefined;
     if (!mine || !person) return [];
@@ -184,7 +184,7 @@ export class AccountOffers {
       const key = read(dir);
       if (!isKey(key)) return undefined;
       const offer: Offer = { key, name: entry.label.slice(0, 80), on: this.deps.name(), ...(entry.logo && entry.logo.length <= ICON_MAX && ICON.test(entry.logo) ? { icon: entry.logo } : {}) };
-      if (!runs(dir)) return offer;
+      if (!runs(dir)) return sameName(whose(dir) ?? '') === sameName(person) ? offer : undefined;
       const stands = await this.standing(entry, mine.own.folder, person, device);
       return stands && (stands.as === 'tap' ? offer : { ...offer, ask: true, ...(stands.code ? { code: stands.code } : {}) });
     }));

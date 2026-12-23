@@ -57,7 +57,7 @@ export class TargetRequests {
   /** Shown requests waiting for a person. */
   incoming(): RemoteIncoming[] {
     this.sweep();
-    return [...this.bySession.values()].filter((request) => request.stage === 'shown').map((request) => this.view(request));
+    return [...this.bySession.values()].filter((request) => request.stage === 'shown' && !request.back).map((request) => this.view(request)); // back: its goodbye comes next (letBack)
   }
 
   /** POST /peer/pair with a pairing kind. Never throws. */
@@ -252,7 +252,6 @@ export class TargetRequests {
     request.timer = this.deps.timers.set(() => this.expire(request), REQUEST_TTL_MS);
     if (!request.back) this.tell(request);
     this.deps.log.info('pairing request shown', { id: request.id, kind: request.meaning.kind, device: request.info.kind });
-    this.deps.changed();
     return { ok: true, na: b64url(request.na), sig, ...(named ? { named: true } : {}) };
   }
 
@@ -291,6 +290,7 @@ export class TargetRequests {
 
   private tell(request: Request): void {
     try { this.deps.shown(this.view(request)); } catch { /* the request still shows on the Devices page */ }
+    this.deps.changed();
   }
 
   /** A phone that deleted this company itself is in again as the person it was; everything else asks for an Accept as ever. */

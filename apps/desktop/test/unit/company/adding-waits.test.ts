@@ -8,8 +8,8 @@ import path from 'node:path';
 import { REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { heldSince, lockOf, takeLock, type Time } from '../../../src/runtime/remote/follow-lock.ts';
-import { FOLLOW_FILE } from '../../../src/runtime/remote/profile-pc.ts';
-import { FIRST, Phone, SHOP, WINERY, hasMark, loopback, twoPcs, type Pc } from './account-rig.ts';
+import { FOLLOW_FILE, addingHere, claimByHand } from '../../../src/runtime/remote/profile-pc.ts';
+import { FIRST, Phone, SHOP, WINERY, hasMark, listed, loopback, twoPcs, type Pc } from './account-rig.ts';
 
 const NOT_NOW = /could not be added now/;
 interface Deps { startMs?: number; time?: Time; open(input: { id: string | null; create?: boolean }): Promise<unknown>; remove?: unknown }
@@ -61,6 +61,62 @@ test('a phone\'s tap waits too while the PC starts the company it asked for', as
   const clock = slowly(one, a1Dir, 120_000);
   assert.ok('grant' in await phone.tap(one, a1Dir, c));
   assert.ok(clock.at() >= 120_000);
+});
+
+test('a phone taken out while the PC starts the company it asked for gets into neither', async () => {
+  const { one, a1, a1Dir, c } = await twoPcs('slow-phone-out');
+  const phone = new Phone('Pixel');
+  await phone.accepted(a1);
+  slowly(one, a1Dir, 120_000, async () => { a1.company.remove(Phone.pub(phone.keys.get(a1.company.keys.pub()!)!)); });
+  const added = await phone.tap(one, a1Dir, c);
+  assert.ok('error' in added, JSON.stringify(added));
+  assert.deepEqual(listed(a1, 'phone'), []);
+  assert.deepEqual(listed(one.dev('company-3'), 'phone'), []);
+});
+
+test('the folder of an add is nobody else\'s while it runs: nothing is set up or joined in it by hand', async () => {
+  const { two, a2Dir, b } = await twoPcs('by-hand');
+  let looked = false;
+  slowly(two, a2Dir, 120_000, async () => {
+    const app = two.app(two.dir(two.ids()[1]!));
+    assert.equal(addingHere(app), true, 'its first run shows the waiting card');
+    assert.throws(() => claimByHand(app), /being added here right now/);
+    looked = true;
+  });
+  const { id } = await two.offers(a2Dir).addHere(b) as { id: string };
+  assert.ok(looked);
+  const app = two.app(two.dir(id));
+  assert.equal(addingHere(app), false);
+  claimByHand(app);
+  assert.equal(two.key(id), b, 'the company that was tapped is in it');
+});
+
+test('a folder left by an add that broke off is the person\'s once they use it by hand: no later add takes or removes it', async () => {
+  const { two, a2Dir, b, b1Dir } = await twoPcs('by-hand-left');
+  const deps = depsOf(two, a2Dir);
+  const { remove } = deps;
+  delete deps.remove;
+  loopback.linkFails = b1Dir;
+  try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { loopback.linkFails = undefined; deps.remove = remove; }
+  const left = two.ids()[1]!;
+  const app = two.app(two.dir(left));
+  assert.equal(addingHere(app), false, 'its own first run shows again');
+  claimByHand(app);
+  assert.equal(existsSync(path.join(app.dataDir, FOLLOW_FILE)), false);
+  await two.offers(a2Dir).tidyNow();
+  const { id } = await two.offers(a2Dir).addHere(b) as { id: string };
+  assert.notEqual(id, left);
+  assert.equal(hasMark(two, left), false);
+});
+
+test('a folder that holds a company is never used for another one, also with a mark that was left in it', async () => {
+  const { two, a2Dir, b, c } = await twoPcs('held');
+  const { id: winery } = await two.offers(a2Dir).addHere(c) as { id: string };
+  writeFileSync(path.join(two.dir(winery), FOLLOW_FILE), JSON.stringify({ key: b, from: FIRST }));
+  const { id: shop } = await two.offers(a2Dir).addHere(b) as { id: string };
+  assert.notEqual(shop, winery);
+  assert.deepEqual([two.key(winery), two.key(shop)], [c, b]);
+  assert.equal(hasMark(two, winery), false);
 });
 
 test('a start that really failed ends the tap at once and leaves no folder', async () => {

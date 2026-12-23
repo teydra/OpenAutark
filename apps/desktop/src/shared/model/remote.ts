@@ -125,6 +125,8 @@ export interface RemoteState {
   outgoing?: RemoteOutgoing;
   /** A first run only: the code typed under "+" › Connect before this company existed here – its Connect card asks with it. */
   enter?: string;
+  /** This company was made for one of the person's other device that is being added here right now: its first run waits for that. */
+  adding?: true;
 }
 
 /** A code with its QR, as the Devices page shows it. */

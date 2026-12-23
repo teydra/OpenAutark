@@ -15,7 +15,7 @@ import type { Added, Offer } from '../../../src/shared/model/remote.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
 import { AccountOffers } from '../../../src/runtime/remote/company-offers.ts';
-import { approvedPc, dropFollowMark, followHere, takeFollow, takePc } from '../../../src/runtime/remote/profile-pc.ts';
+import { addingHere, approvedPc, dropFollowMark, followHere, takeFollow, takePc, useByHand } from '../../../src/runtime/remote/profile-pc.ts';
 import { approvedPhone, takePhone } from '../../../src/runtime/remote/profile-phone.ts';
 import { companyFolder, listCompanies } from '../../../src/runtime/root/companies.ts';
 import { createForProfile, localProfile, profileEntries, profileLogins } from '../../../src/runtime/root/profiles.ts';
@@ -79,6 +79,7 @@ export class Pc {
   private readonly offered = new Map<string, AccountOffers>();
   private readonly dbs = new Map<string, Db>();
   private readonly keys = new Map<string, string | undefined>();
+  private readonly persons = new Map<string, string | undefined>();
   readonly opened: unknown[] = [];
   private port = 47812;
   readonly world: World;
@@ -112,15 +113,17 @@ export class Pc {
     writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ profile: { name: OWNER, company } })); // its first start writes the name there
     return dir;
   }
-  /** Which company a folder holds: from the one running there, or as it was when it ran last (company-keys.ts reads its database). */
+  /** Which company a folder holds and whose it is: from the one running there, or as it was when it ran last (company-keys.ts reads its database). */
   readonly checks = {
     read: (dir: string) => (dir === this.busy ? null : running(dir)?.dev.company.keys.pub() ?? this.keys.get(dir)),
+    person: (dir: string) => this.persons.get(dir),
     call: call as never,
   };
   async run(dir: string, options: { setUp?: boolean; owner?: string } = {}): Promise<Dev> {
     const db = this.dbs.get(dir);
     const dev = await this.world.add(this.name, `${this.host}:${this.port++}`, {
       owner: OWNER, ...options, ...(db ? { db } : {}), isDevice: (key, mark) => marks.get(key) === mark, mark: (key, mark) => { if (mark) marks.set(key, mark); },
+      adding: () => addingHere(this.app(dir)), byHand: () => useByHand(this.app(dir)),
     });
     this.devs.set(dir, dev);
     this.dbs.set(dir, dev.db);
@@ -147,7 +150,7 @@ export class Pc {
   /** Its app is quit: the folder stays, nothing runs there. */
   quit(dir: string): void {
     const dev = this.devs.get(dir);
-    if (dev) { this.keys.set(dir, dev.company.keys.pub()); dev.off = true; for (const row of dev.repo.list()) if (!row.self) dev.mesh.revoke(row.id); }
+    if (dev) { this.keys.set(dir, dev.company.keys.pub()); this.persons.set(dir, dev.numbers.user(dev.numbers.self()!.user)?.name); dev.off = true; for (const row of dev.repo.list()) if (!row.self) dev.mesh.revoke(row.id); }
     this.offered.get(dir)?.stop();
     this.offered.delete(dir);
     this.devs.delete(dir);

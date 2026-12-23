@@ -104,8 +104,8 @@ export interface CompanyEntry {
    * that company names them – "Designer · Kim", "CEO · Kim" for a CEO member (runtime/devices/company-facts.ts). roleLine reads it.
    */
   title?: string;
-  /** B-075: its linked PCs (not removed or half-paired) and whether each is online – where `role` is named. */
-  linkedPcs?: Array<{ name: string; online: boolean }>;
+  /** B-075: its linked PCs (not removed or half-paired) and whether each is online – where `role` is named. `others`: another person's PC. */
+  linkedPcs?: Array<{ name: string; online: boolean; others?: true }>;
   /** 16.11.2026: only where the others' facts were asked – whether this other company runs now. */
   running?: boolean;
   /** B-078: only on the current entry – how it was asked for (devices/connect.ts askedStart; its first run opens that way). */

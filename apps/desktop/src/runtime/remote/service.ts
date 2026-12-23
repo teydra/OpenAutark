@@ -25,6 +25,7 @@ import { acceptDevice, grantFor } from './accept.ts';
 import type { Later } from './profile-phone.ts';
 import type { PcApproval, PcGrant } from './profile-pc.ts';
 import type { Asking, Standing } from './company-offers.ts';
+import { sameName } from './company-keys.ts';
 import { applyGrant, joinRefusal } from './grant.ts';
 import { findCode, refuseHeld } from './find.ts';
 import { RemoteJoiner, type ConnectInput } from './join.ts';
@@ -44,7 +45,6 @@ const realTimers: Timers = {
 /** Request kinds of POST /peer/pair. */
 export const REMOTE_KINDS: ReadonlySet<string> = new Set(['remote1', 'remote2', 'remote3', 'remoteCancel', 'remoteName', 'remoteInvite']);
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
-const sameName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, ' ');
 
 export class RemoteService {
   private readonly deps: RemoteDeps;
@@ -100,7 +100,7 @@ export class RemoteService {
     this.joiner = new RemoteJoiner({
       now, timers, log: deps.log, signer: deps.identity,
       self: () => this.self(),
-      refusal: () => joinRefusal(deps.db, deps.company),
+      refusal: () => joinRefusal(deps.db, deps.company) ?? deps.byHand?.(),
       alreadyHere: (company) => deps.alreadyHere?.(company),
       holdListener: () => deps.holdListener?.() ?? Promise.resolve(undefined),
       post: deps.post,
@@ -135,7 +135,7 @@ export class RemoteService {
         ...(mine ? { user: mine.user, device: mine.device } : {}), ...(ceo ? { ceo: true as const } : {}),
       },
       incoming: [...this.incomingHere(), ...(this.shown?.rows() ?? [])],
-      ...(outgoing ? { outgoing } : {}), ...(enter ? { enter } : {}),
+      ...(outgoing ? { outgoing } : {}), ...(enter ? { enter } : {}), ...(this.deps.adding?.() ? { adding: true as const } : {}),
     };
   }
 
@@ -324,11 +324,16 @@ export class RemoteService {
     return { grant, holder: this.self() };
   }
 
-  /** This new folder's company followed from the person's other PC (profile-pc.ts followHere): its grant, applied as an accepted answer. */
+  /** This new folder's company followed from the person's other PC (profile-pc.ts followHere): its grant, applied as an accepted answer – never over a company this folder holds by then. */
   async followed(take: (self: JoinerInfo) => Promise<PcGrant>): Promise<{ ok: true }> {
-    const refusal = joinRefusal(this.deps.db, this.deps.company);
-    if (refusal) throw new WorkforceError('conflict', refusal);
+    const { keys } = this.deps.company;
+    const free = (): void => {
+      const refusal = joinRefusal(this.deps.db, this.deps.company) ?? (keys.hasStoredRow() ? 'This device has a company of its own already.' : undefined);
+      if (refusal) throw new WorkforceError('conflict', refusal);
+    };
+    free();
     const { grant, holder } = await take(this.self());
+    free(); // the other PC may have taken minutes
     await this.joined(grant, holder);
     return { ok: true };
   }

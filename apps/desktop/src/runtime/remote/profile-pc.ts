@@ -5,7 +5,9 @@
 // of the account (profile-phone.ts), a loopback token alone never authorizes anything: each step is a random one-time ticket
 // redeemed at its issuer. A follow that fails before its grant went out takes its new folder off again, so no empty company
 // stays (one a restart broke off goes afterwards, tidyFollows); while a database here cannot be read nothing is added, so a
-// busy folder never gets a second copy. A tap on a company that is being added already waits with the first one.
+// busy folder never gets a second copy. A tap on a company that is being added already waits with the first one. The new folder
+// belongs to that add until it ends: nobody sets it up or joins another company in it by hand meanwhile (useByHand), and one
+// that holds a company after all is neither used again, joined over nor removed.
 // Owns: which linked PC is the person's own (ownPc), the follow of one company (its folder, start and join) and the tickets.
 // Never: brings a company nobody asked for, one a folder here holds already (one follow per key at a time), or hands out
 // more than a grant for one PC key.
@@ -37,7 +39,7 @@ export interface PcApproval { pc: JoinerInfo; person: string; mark?: string }
 /** A company's grant for one PC key and the device that signed it (applyGrant's holder). */
 export interface PcGrant { grant: object; holder: JoinerInfo }
 type Linked = Pick<DeviceRecord, 'kind' | 'publicKey' | 'revokedAt' | 'status'> | undefined;
-export interface Checks { read?: (dir: string) => KeyRead; runs?: (dir: string) => boolean; call?: typeof callCompany }
+export interface Checks { read?: (dir: string) => KeyRead; person?: (dir: string) => string | undefined; runs?: (dir: string) => boolean; call?: typeof callCompany }
 
 /** In a folder made for a company of the other PC, until it joined: which company and which sibling brings it. */
 export const FOLLOW_FILE = '.follow.json';
@@ -165,10 +167,44 @@ export function addingSince(app: App, key: string): number | undefined {
 }
 
 /** A folder here made for `key` before and not removed (its follow broke off): it is used again, never a second one. */
-function markedFor(root: string, key: string): string | undefined {
+function markedFor(root: string, key: string, read?: (dir: string) => KeyRead): string | undefined {
   let ids: string[];
   try { ids = readdirSync(root).filter(isCompanyId); } catch { return undefined; }
-  return ids.find((id) => !existsSync(path.join(root, id, REMOVED_FILE)) && followMarkAt(path.join(root, id))?.key === key);
+  return ids.find((id) => !existsSync(path.join(root, id, REMOVED_FILE)) && followMarkAt(path.join(root, id))?.key === key && stillEmpty(path.join(root, id), read));
+}
+
+/** A marked folder that holds no company yet, by its own database: only such a one is used again or removed. One that has a company is its own and loses the mark. */
+function stillEmpty(dir: string, read: (dir: string) => KeyRead = storedKey): boolean {
+  const key = read(dir);
+  if (key) dropMark(dir);
+  return key === undefined;
+}
+
+const BEING_ADDED = 'A company from your other device is being added here right now. This can take a few minutes.';
+
+/** This folder is made for a company that is being added to it right now (remote.state `adding`). */
+export function addingHere(app: App): boolean {
+  const mark = followMarkAt(app.dataDir);
+  return mark !== undefined && addingSince(app, mark.key) !== undefined;
+}
+
+/**
+ * The person is about to set this company up, or to join one in it, by hand: why that cannot be now – the add this folder
+ * was made for still runs –, else undefined, and what is left of an add that broke off is off it: the folder is theirs.
+ */
+export function useByHand(app: App): string | undefined {
+  const mark = followMarkAt(app.dataDir);
+  if (!mark || !app.companies) return undefined;
+  const lock = lockOf(app.companies.dir, mark.key);
+  if (!takeLock(lock)) return BEING_ADDED;
+  try { unlinkSync(path.join(app.dataDir, FOLLOW_FILE)); } finally { freeLock(lock); }
+  return undefined;
+}
+
+/** The same before the person's own first run goes on here (settings.update, onboarding.start): refused while the add runs. */
+export function claimByHand(app: App): void {
+  const refusal = useByHand(app);
+  if (refusal) throw new WorkforceError('conflict', refusal);
 }
 
 function followMarkAt(dir: string): { key: string; from: string } | undefined {
@@ -210,7 +246,7 @@ export async function followCompany(deps: FollowDeps, peer: string, key: string)
     const held = heldHere(deps.app, deps.ownKey(), deps.read, key); // never a second copy
     if (!held) throw unavailable('A company on this PC is busy. Try again in a moment.');
     if (held.includes(key)) throw new WorkforceError('conflict', 'This company is on this PC already.');
-    const id = markedFor(root, key) ?? createForProfile(deps.app, profileEntries(deps.app, listCompanies(deps.app)), { start: 'join', profileId: mine.own.profile.id });
+    const id = markedFor(root, key, deps.read) ?? createForProfile(deps.app, profileEntries(deps.app, listCompanies(deps.app)), { start: 'join', profileId: mine.own.profile.id });
     const dir = path.join(root, id);
     made = { id, dir };
     writeAtomic(path.join(dir, FOLLOW_FILE), JSON.stringify({ key, from: mine.own.folder }));
@@ -225,7 +261,7 @@ export async function followCompany(deps: FollowDeps, peer: string, key: string)
     deps.log.warn('a company of the person did not come here', { error: errorText(error) });
     follows.delete(ticket); // from here on the ticket gets no grant: the folder cannot join with it any more
     // a folder that never joined and got no grant goes again: no empty company stays in the menu or runs in the background
-    if (made && !follow?.granted && existsSync(path.join(made.dir, FOLLOW_FILE)) && deps.remove) {
+    if (made && !follow?.granted && existsSync(path.join(made.dir, FOLLOW_FILE)) && deps.remove && stillEmpty(made.dir, deps.read)) {
       await deps.remove({ id: made.id }).catch((failed: unknown) => deps.log.warn('the folder of a company that did not come stays', { folder: folderOf({ id: made!.id }), error: errorText(failed) }));
     }
     throw unavailable(NOT_ADDED);
@@ -240,7 +276,7 @@ export async function followCompany(deps: FollowDeps, peer: string, key: string)
  * so no empty company stays; one that did join only loses its mark. One that is being added now, or cannot be read, stays.
  */
 export async function tidyFollows(deps: Pick<FollowDeps, 'app' | 'read' | 'remove' | 'log'>): Promise<void> {
-  const { app, read = storedKey } = deps;
+  const { app, read } = deps;
   const root = app.companies?.dir;
   const own = siblings(app)?.own.folder;
   if (!root || !own || !existsSync(root)) return;
@@ -251,9 +287,7 @@ export async function tidyFollows(deps: Pick<FollowDeps, 'app' | 'read' | 'remov
     const lock = lockOf(root, mark.key);
     if (!takeLock(lock)) continue;
     try {
-      const key = read(dir);
-      if (key) unlinkSync(path.join(dir, FOLLOW_FILE));
-      else if (key === undefined) await deps.remove?.({ id });
+      if (stillEmpty(dir, read)) await deps.remove?.({ id });
     } catch (error) {
       deps.log.warn('a folder whose add broke off stays', { folder: folderOf({ id }), error: errorText(error) });
     } finally { freeLock(lock); }
@@ -285,6 +319,8 @@ export async function followHere(app: App, ticket: string, issuer: string, devic
 }
 
 /** The new folder joined: its mark goes. */
-export function dropFollowMark(app: App): void {
-  try { unlinkSync(path.join(app.dataDir, FOLLOW_FILE)); } catch { /* none */ }
+export const dropFollowMark = (app: App): void => dropMark(app.dataDir);
+
+function dropMark(dir: string): void {
+  try { unlinkSync(path.join(dir, FOLLOW_FILE)); } catch { /* none */ }
 }

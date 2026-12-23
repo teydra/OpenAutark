@@ -221,6 +221,31 @@ test('a phone this PC knows from the list only, as one that is paired with anoth
 interface Inside { removeHere(key: string, at: number): void; mesh: { call(id: string, method: string, params: unknown, timeoutMs?: number): Promise<unknown> } }
 const inside = (dev: Dev): Inside => (dev.company as unknown as { deps: Inside }).deps;
 
+test('the ended row came with the list before the goodbye itself: the goodbye still goes on to the links, once', async (t) => {
+  const stage = await Stage.open(t, true);
+  const [a, b, c] = await three(stage);
+  const row = rowOf(b, c);
+  off(c, a, b);
+  const at = b.clock.now();
+  b.numbers.put({ list: 'devices', entry: { ...row, removedAt: at } });
+  assert.equal(live(b, c), false, 'Beta has the ended row, and no goodbye yet');
+  let told = 0;
+  const { mesh } = inside(b);
+  const call = mesh.call.bind(mesh);
+  mesh.call = (id, method, params, timeoutMs) => {
+    if (method === STATE_METHOD && (params as { gone?: unknown }).gone) told += 1;
+    return call(id, method, params, timeoutMs);
+  };
+  const gone = signed(c, { ref: row.ref, key: row.key!, at });
+  await b.company.takeGone([gone], a.company.selfKey);
+  await settle(20);
+  assert.equal(told, 1, 'whoever is linked with Beta only hears it now, not at the next link-up');
+  assert.ok(b.company.wentItself(rowOf(b, c)));
+  await b.company.takeGone([gone], a.company.selfKey);
+  await settle(10);
+  assert.equal(told, 1, 'the same one again goes nowhere');
+});
+
 for (const [how, removeHere] of [
   ['does nothing', () => {}],
   ['fails', () => { throw new Error('the database is locked'); }],

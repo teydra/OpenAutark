@@ -75,7 +75,7 @@ export class World {
   constructor(options: { realNumbers?: boolean } = {}) { this.realNumbers = options.realNumbers === true; }
 
   /** A device; `ceo`: its user (1, the owner) is a CEO and its company exists (it makes the company key). */
-  async add(name: string, address: string, options: { setUp?: boolean; db?: Db; /** the services this device runs with */ on?: On; companyHost?: Pick<Host, 'encrypt' | 'decrypt'> } & Pick<RemoteDeps, 'lanOpen' | 'linkingWindow' | 'handed' | 'alreadyHere' | 'trustAi' | 'terms' | 'timezone' | 'joinedCompany' | 'mergedAway' | 'isDevice' | 'mark'> & { /** the person's name, when it is not the device's */ owner?: string } = {}): Promise<Dev> {
+  async add(name: string, address: string, options: { setUp?: boolean; db?: Db; /** the services this device runs with */ on?: On; companyHost?: Pick<Host, 'encrypt' | 'decrypt'> } & Pick<RemoteDeps, 'lanOpen' | 'linkingWindow' | 'handed' | 'alreadyHere' | 'trustAi' | 'terms' | 'timezone' | 'joinedCompany' | 'mergedAway' | 'isDevice' | 'mark' | 'adding' | 'byHand'> & { /** the person's name, when it is not the device's */ owner?: string } = {}): Promise<Dev> {
     const db = options.on?.s.db ?? options.db ?? memoryDb(); // `db`: the same device started again (5.1.7)
     const bus = options.on?.s.bus ?? recordingBus().bus;
     const clock = (options.on?.s.clock as ManualClock | undefined) ?? new ManualClock();
@@ -120,6 +120,7 @@ export class World {
       ...(options.lanOpen ? { lanOpen: options.lanOpen } : {}), ...(options.linkingWindow ? { linkingWindow: options.linkingWindow } : {}), ...(options.handed ? { handed: options.handed } : {}),
       ...(options.alreadyHere ? { alreadyHere: options.alreadyHere } : {}), ...(options.trustAi ? { trustAi: options.trustAi } : {}), ...(options.terms ? { terms: options.terms } : {}), ...(options.timezone ? { timezone: options.timezone } : {}),
       ...(options.mergedAway ? { mergedAway: options.mergedAway } : {}), ...(options.isDevice ? { isDevice: options.isDevice } : {}), ...(options.mark ? { mark: options.mark } : {}),
+      ...(options.adding ? { adding: options.adding } : {}), ...(options.byHand ? { byHand: options.byHand } : {}),
       lan: async () => [...this.devs.values()].filter((other) => other !== dev && !other.off && other.hello).map((other) => other.hello!()).filter((found): found is Candidate => Boolean(found)).map((found) => json(found)),
       notify: (view) => dev.shown.push(view),
       linked: (note) => dev.notes.push(note),

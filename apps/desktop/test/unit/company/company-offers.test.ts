@@ -189,9 +189,11 @@ test('a company of another person that shares the profile by mistake is not offe
   const { b1 } = await twoPcs('name');
   const stands = (person: string) => b1.remote.standing(person, { kind: 'pc', name: 'Laptop' });
   assert.deepEqual([stands('Isa'), stands(''), stands(' alex  LANE')], [undefined, undefined, { as: 'tap' }]);
-  const { two, a2Dir, b } = await twoPcs('name-isa', { shopOf: 'Isa' });
+  const { one, two, a2Dir, b, b1Dir } = await twoPcs('name-isa', { shopOf: 'Isa' });
   assert.deepEqual(Object.keys(await two.list(a2Dir)), [WINERY]);
   await assert.rejects(two.offers(a2Dir).addHere(b), /None of your devices offers/);
+  one.quit(b1Dir);
+  assert.deepEqual(Object.keys(await two.list(a2Dir)), [WINERY], 'nor while it does not run: its name stays with its person');
 });
 
 // ---------------------------------------------------------------- the phone

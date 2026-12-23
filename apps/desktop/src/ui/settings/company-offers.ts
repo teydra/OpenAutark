@@ -14,8 +14,8 @@ import { phoneStatus, picture, switchCompany } from '../pwa/phone-companies.ts';
 
 /** One company of the field; `on`: the device that has it, `off`: that one is offline, `ask`: needs an Accept, `again`: deleted from this phone earlier, `adding`: this PC has been adding it for so many ms. */
 export interface OfferRow { key: string; name: string; icon?: string; on?: string; off?: boolean; ask?: boolean; again?: boolean; adding?: number }
-/** What the tap on a row came to: on its way (`slow`: for a while now), waiting for the Accept, in (`id` opens it), or why not. */
-export type OfferStep = { at: 'busy'; slow?: true } | { at: 'asking' } | { at: 'in'; id: string } | { at: 'failed'; text: string };
+/** What the tap on a row came to: on its way (`slow`: for a while now), waiting for the Accept (the phone app asked), going on in the window that opened (a PC: it asks there), in (`id` opens it), or why not. */
+export type OfferStep = { at: 'busy'; slow?: true } | { at: 'asking' } | { at: 'window' } | { at: 'in'; id: string } | { at: 'failed'; text: string };
 type Steps = ReadonlyMap<string, OfferStep>;
 
 /** The rows (undefined until the first answer), why the last look failed, and the taps. */
@@ -40,7 +40,7 @@ export function keepRows(shown: OfferRow[], offers: OfferRow[], steps: Steps): O
 /** A new list: a company offered again is not in any more, and one that waited for an Accept and is gone has it. */
 export function takeOffers(offers: OfferRow[]): void {
   const offered = new Set(offers.map((offer) => offer.key));
-  const steps = new Map([...offerSteps.peek()].filter(([key, { at }]) => (at === 'in' ? !offered.has(key) : at === 'asking' ? offered.has(key) : true)));
+  const steps = new Map([...offerSteps.peek()].filter(([key, { at }]) => (at === 'in' ? !offered.has(key) : at === 'asking' || at === 'window' ? offered.has(key) : true)));
   offerRows.value = keepRows(offerRows.peek() ?? [], offers, steps);
   offerSteps.value = steps;
   offersFailed.value = null;
@@ -138,7 +138,7 @@ export async function addOffer(row: OfferRow, askToJoin: (code: string) => Promi
   try {
     const answer = await rpc.call('companies.addHere', { key });
     if ('ask' in answer) await askToJoin(answer.code);
-    step(key, 'ask' in answer ? { at: 'asking' } : { at: 'in', id: answer.id });
+    step(key, 'ask' in answer ? { at: 'window' } : { at: 'in', id: answer.id });
   } catch (error) { step(key, { at: 'failed', text: errorText(error) }); }
   void lookForOffers();
 }
@@ -156,6 +156,7 @@ export function offerLine(row: OfferRow, now: OfferStep | undefined, where = her
     return where === 'phone' ? 'Still adding it. It can take a few minutes.' : 'Still adding it. This device is busy, so it can take a few minutes.';
   }
   if (now?.at === 'asking') return `Press Accept on one of your devices that is in ${row.name}.`;
+  if (now?.at === 'window') return 'Go on in the window that just opened. If you closed it, you can start again here.';
   if (now?.at === 'in') return `Added to this ${where}`;
   if (row.off) return `${row.on} is offline. Turn it on to add ${row.name}.`;
   if (now?.at === 'failed') return now.text;

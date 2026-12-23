@@ -62,6 +62,9 @@ export interface RemoteDeps {
   linkingWindow?(): void;
   /** The code this device's first run was made for (root/profiles.ts handedCode); `drop`: its request went out. */
   handed?: { code(): string | undefined; drop(): void };
+  /** This folder is made for a company that is being added to it now; `byHand`: the person joins another one in it – why not now, else it is theirs (profile-pc.ts). */
+  adding?(): boolean;
+  byHand?(): string | undefined;
   /** Why this device may not join the company with this key: another company folder on this PC holds it (already-here.ts). */
   alreadyHere?(company: string): string | undefined;
   /** lso: addresses the hello probe goes to besides this network's broadcasts (a code typed with "@ <IPv4>"). */

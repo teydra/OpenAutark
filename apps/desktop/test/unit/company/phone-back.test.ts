@@ -38,6 +38,7 @@ async function comes(dev: Dev, about: (pub: string) => About, name = OWNER) {
   const request = await ask(dev, { name, new: false }, false, phoneKeys(), { back: true });
   assert.equal(request.second.ok, true);
   assert.equal(dev.shown.length, before, 'nobody is asked before the goodbye was looked at');
+  assert.deepEqual(dev.remote.state().incoming, [], 'nor is there a row to accept');
   const answer = request.wait(about(request.pub));
   await settle(30);
   return { answer, pub: request.pub, asked: dev.shown.length > before };
