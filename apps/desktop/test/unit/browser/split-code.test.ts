@@ -68,13 +68,16 @@ test('six one-digit fields nothing names, a code typed from a secret: hidden wit
     const fresh = await rig.clean(await rig.type(CODE), name);
     assert.equal(masked(fresh), 6, name);
     assert.deepEqual(await rig.covered(), rig.fields(), name);
+    rig.page.doc = filled(PAGES[name](), CODE); // drawn anew by the page, and no snapshot since
+    assert.deepEqual(await rig.covered(), rig.fields(), `${name}, drawn anew`);
   }
 });
 
 test('a code nobody typed here (the page or a password manager filled it in) is found by the fields alone', async () => {
   // digits in boxes nothing names; letters where one field, or the group's heading, names the code
   for (const [name, code] of [['bare', CODE], ['six', 'KTQXWB'], ['legend', 'KTQXWB']] as const) {
-    const rig = await open(() => filled(PAGES[name](), code));
+    const rig = await open(PAGES[name]);
+    filled(rig.page.doc, code); // no key, no event: only a look at the page tells
     const fresh = (await rig.browser.snapshot(AG)).snapshot;
     assert.equal(masked(fresh), 6, name);
     assert.doesNotMatch(fresh, /textbox[^\n]*: "?\w"?$/m, name);
@@ -84,6 +87,12 @@ test('a code nobody typed here (the page or a password manager filled it in) is 
     const later = (await rig.browser.snapshot(AG)).snapshot;
     assert.ok(!later.includes(code) && later.includes('was accepted') && later.includes(TEXT), name);
   }
+  // two codes on one page are two: each is known by itself
+  const two = await open(PAGES.two);
+  filled(two.page.doc, CODE + SECOND);
+  await two.browser.snapshot(AG);
+  two.page.doc = new Doc(h('body', {}, h('p', {}, `Backup code ${SECOND}, code ${CODE}.`)));
+  assert.equal(leak((await two.browser.snapshot(AG)).snapshot), undefined);
 });
 
 test('a code half typed, taken back with backspace, and a second code', async () => {
