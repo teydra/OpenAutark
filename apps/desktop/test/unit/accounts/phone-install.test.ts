@@ -51,8 +51,7 @@ async function rig(t: TestContext, o: Rig = {}) {
     wait: async (ms) => { waits.push(ms); }, free: async () => o.free ?? 5e9,
     fetch: async (url, init) => {
       asked.push(url.slice(REGISTRY.length));
-      if (url.endsWith('/latest')) return Response.json({ version: o.version ?? '2.1.354' });
-      if (!url.endsWith('.tgz')) return Response.json({ dist: { tarball: `${REGISTRY}pack.tgz`, integrity: o.integrity ?? sha(pack), unpackedSize: 1000 } });
+      if (!url.endsWith('.tgz')) return Response.json({ version: o.version ?? (url.includes('codex') ? '0.179.0-linux-arm64' : '2.1.354'), dist: { tarball: `${REGISTRY}pack.tgz`, integrity: o.integrity ?? sha(pack), unpackedSize: 1000 } });
       const range = new Headers(init?.headers).get('range') ?? undefined;
       ranges.push(range);
       const answer = o.answer?.(range, ranges.length) ?? new Response(new Uint8Array(pack), { headers: { 'content-length': String(pack.length) } });
@@ -70,10 +69,10 @@ function cut(data: Buffer, status: number, length: number): Response {
 }
 const left = (dir: string): Promise<string[]> => fsp.readdir(dir).then((names) => names.sort(), () => []);
 
-test('Claude Code: npm\'s newest release as the musl build for this processor, in the place the finder looks first', async (t) => {
+test('Claude Code: the newest musl build for this processor, in the place the finder looks first', async (t) => {
   const r = await rig(t);
   const exe = await installOnPhone('claude', r.deps);
-  assert.deepEqual(r.asked, ['@anthropic-ai/claude-code/latest', '@anthropic-ai/claude-code-linux-arm64-musl/2.1.354', 'pack.tgz']);
+  assert.deepEqual(r.asked, ['@anthropic-ai/claude-code-linux-arm64-musl/latest', 'pack.tgz']);
   assert.equal(path.normalize(exe), path.join(r.programs, 'claude', '2.1.354', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe'));
   assert.equal(await fsp.readFile(exe, 'utf8'), 'program');
   assert.deepEqual(await left(path.join(r.programs, 'claude')), ['2.1.354'], 'no download, staging folder or lock is left');
@@ -91,10 +90,15 @@ test('the phone stays awake until it ended, also when it failed', async (t) => {
 });
 
 test('Codex: its static build is a version of its own package', async (t) => {
-  const r = await rig(t, { version: '0.179.0', says: 'codex-cli 0.179.0\n' });
+  const r = await rig(t, { says: 'codex-cli 0.179.0\n' });
   const exe = await installOnPhone('codex', r.deps);
-  assert.deepEqual(r.asked.slice(0, 2), ['@openai/codex/latest', '@openai/codex/0.179.0-linux-arm64']);
+  assert.deepEqual(r.asked, ['@openai/codex/linux-arm64', 'pack.tgz'], 'asked for this processor, not for "latest", whose packages come minutes later');
   assert.equal(path.normalize(exe), path.join(r.programs, 'codex', '0.179.0', 'node_modules', '@openai', 'codex-linux-arm64', 'vendor', 'aarch64-unknown-linux-musl', 'bin', 'codex'));
+  for (const version of ['0.181.0-alpha.2-linux-arm64', '0.181.0-linux-x64', '0.181.0']) {
+    const other = await rig(t, { version });
+    await assert.rejects(installOnPhone('codex', other.deps), /Codex/, `${version} is no release for this processor`);
+    assert.deepEqual(other.asked, ['@openai/codex/linux-arm64'], 'nothing is downloaded');
+  }
 });
 
 test('a download that is cut goes on where it stopped; one the server starts anew is not joined to the old half', async (t) => {
