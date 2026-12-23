@@ -73,7 +73,8 @@ const nodes = () => { const said = sh('CLASSPATH=/data/local/tmp/read.jar app_pr
 const of = (node, key) => new RegExp(` ${key}="([^"]*)"`).exec(node)?.[1] ?? '';
 const middle = (node) => { const box = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node); return box ? { x: Math.round((+box[1] + +box[3]) / 2), y: Math.round((+box[2] + +box[4]) / 2) } : undefined; };
 const words = (all = nodes()) => all.map((node) => of(node, 'text')).filter(Boolean).map((one) => one.replace(/\b\d{6}\b/g, '……')).join(' / '); // whole: a check that read a cut text took 'Turn off' at its end for missing (run 51220121327)
-const tapText = async (exact, ms = 15_000) => { const text = new RegExp(exact.source, 'i'); const at = await until(() => { const hit = nodes().find((node) => text.test(of(node, 'text')) || text.test(of(node, 'content-desc'))); return hit && middle(hit); }, ms, 700); if (!at) { say('not there to tap:', String(text), '· seen:', words()); return false; } sh(`input tap ${at.x} ${at.y}`); return true; };
+// Android 17 calls the dark ground behind its finger question "Cancel" too, and it stands first (run 51389695900): what is written on the button counts before a description.
+const tapText = async (exact, ms = 15_000) => { const text = new RegExp(exact.source, 'i'); const at = await until(() => { const all = nodes(), hit = all.find((node) => text.test(of(node, 'text'))) ?? all.find((node) => text.test(of(node, 'content-desc'))); return hit && middle(hit); }, ms, 700); if (!at) { say('not there to tap:', String(text), '· seen:', words()); return false; } sh(`input tap ${at.x} ${at.y}`); return true; };
 /** The page below its introduction: the part that says how it stands. */
 const below = (page = words()) => (page.includes('changed stays.') ? page.slice(page.indexOf('changed stays.') + 14).replace(/^ \/ /, '') : page);
 const right = () => /WRITE_SECURE_SETTINGS: granted=true/.test(sh(`dumpsys package ${APP}`));
@@ -97,7 +98,6 @@ const SAYS = {
   idle: /A restart ends it\. It comes back by itself on a Wi-Fi where you used it before\. On another one, tap Connect\./,
   onlyYou: /Android lets only you switch on Wireless debugging\. On Wi-Fi: open it, switch it on, come back here and tap Connect\./,
   debuggingOff: /Debugging is off on this phone/,
-  noLink: /Autark is not connected with this company right now\. Open Autark, wait until it is, then come back and tap Turn on\./,
   late: /still giving back what it was allowed on this phone/,
   waits: /gives it back by itself on a Wi-Fi/,
   stuck: /cannot give it back by itself/,
@@ -355,8 +355,8 @@ async function byConnect(label, there) {
 async function bySwitch(label, there) {
   await pageAsks(label); await switchOn(label);
   for (let i = 0; i < 5 && !front().includes('ShellSetup'); i += 1) { sh('input keyevent 4'); await sleep(1500); }
-  await sleep(1500); shot(`${label}back`); check(front().includes('ShellSetup') && words().split(' / ').includes('Connect'), 'back in Autark, Connect stands there');
-  await tapText(/^Connect$/); const back = await until(there, 60_000, 1000); await sleep(3000); shot(`${label}connected`); return !!back;
+  await sleep(1500); shot(`${label}back`); const seen = words().split(' / '), self = seen.includes('It is on.'); check(front().includes('ShellSetup') && (self || seen.includes('Connect')), self ? 'back in Autark, it has come back by itself already' : 'back in Autark, Connect stands there');
+  if (!self) await tapText(/^Connect$/); const back = await until(there, 60_000, 1000); await sleep(3000); shot(`${label}connected`); return !!back;
 }
 const byPerson = (label, there = () => helper() !== '') => (hand ? bySwitch : byConnect)(label, there);
 /** What brings it back there, for the check's own words. */
@@ -707,7 +707,7 @@ await step('11c switched off after a restart away from Wi-Fi: the right goes bac
 });
 
 // ---- 12: the small points of 3.1.62. Each step sets up what it needs and gives it back, so one that fails leaves the next its own chance.
-await step('12a the line under "Turn on", and the page without a link', async () => {
+await step('12a the line under "Turn on", and the page without a connection', async () => {
   await wifi(true); await online(90_000); check(await openFullAccess(), 'the page opens'); await sleep(1500); await switchedOff(); const start = below();
   await tapText(/^Turn on$/); await sleep(2500); shot('finger-back'); sh('input keyevent 4'); await sleep(2000); const line = below();
   say(line === start ? 'LOOK Back at the finger left no line, so Cancel had none to take away' : `after Back at the finger the page says: ${line}`);
@@ -715,17 +715,18 @@ await step('12a the line under "Turn on", and the page without a link', async ()
   check(onPage() && after === start, `after Cancel no line is left under the button: ${after}`);
   const night = /Night mode: (\w+)/.exec(sh('cmd uimode night'))?.[1] ?? 'no';
   try {
-    sh('svc wifi disable; svc data disable'); const from = Date.now();
-    check(await until(() => SAYS.noLink.test(below()), 120_000, 1500) && onPage(), `without a link the open page stays and says so, after ${((Date.now() - from) / 1000).toFixed(0)} s: ${below()}`); shot('no-link');
-    await tapText(/^Turn on$/, 5000); await sleep(2500); check(onPage() && SAYS.noLink.test(below()), `"Turn on" asks for no finger then, and the line stays: ${below()}`);
-    // Android makes the page anew when dark mode changes: the same way as when it is opened, and that on every version without a link.
+    // Setting it up runs on the phone alone, so without a connection to the PC nothing is refused: the page stays as it is and "Turn on" asks for the finger.
+    sh('svc wifi disable; svc data disable'); check(await until(async () => (await phoneRow())?.status !== 'online', 150_000, 1500), 'the PC does not reach the phone'); await sleep(5000);
+    check(onPage() && below() === start, `without a connection the open page stays as it was: ${below()}`); shot('offline');
+    await tapText(/^Turn on$/, 5000); await sleep(2500); check(await tapText(/^Cancel$/, 5000), '"Turn on" asks for the finger there too'); await sleep(2000); check(onPage() && below() === start, `and after Cancel no line is left: ${below()}`);
+    // Android makes the page anew when dark mode changes: the same way as when it is opened, and that on every version without a connection.
     const relaunched = () => sh('logcat -d -b events | grep -c "wm_relaunch.*ShellSetup"'), was = relaunched(); sh(`cmd uimode night ${night === 'yes' ? 'no' : 'yes'}`); await sleep(4000);
     if (relaunched() === was) say('LOOK Android’s log does not say that the page was made anew');
-    check(onPage() && SAYS.noLink.test(below()), `opened anew without a link and without full access, the page stays and says why: ${below()}`); shot('no-link-anew');
+    check(onPage() && below() === start, `made anew without a connection the page stays: ${below()}`); shot('offline-anew');
     const made = () => Number(sh('logcat -d -b events | grep -c "wm_create_activity.*ShellSetup"')), before = made(); sh('input keyevent 3'); await sleep(1000);
-    if (await openFullAccess()) { await sleep(4000); check(onPage() && SAYS.noLink.test(below()), `opened from Autark without a link it stays and says why: ${below()}`); }
-    else if (made() > before) check(false, `opened from Autark without a link the page stays; it was opened and is gone again: ${front()}`);
-    else say('LOOK without a link Autark’s own settings do not lead to the page here, so only the page made anew shows it');
+    if (await openFullAccess()) { await sleep(4000); check(onPage() && below() === start, `opened from Autark without a connection it stays: ${below()}`); }
+    else if (made() > before) check(false, `opened from Autark without a connection the page stays; it was opened and is gone again: ${front()}`);
+    else say('LOOK without a connection Autark’s own settings do not lead to the page here, so only the page made anew shows it');
   } finally { sh(`cmd uimode night ${night}; svc data enable`); await wifi(true); sh('input keyevent 3'); }
   check(await online(120_000), 'online again');
 }, 7);
