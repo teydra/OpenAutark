@@ -1,10 +1,13 @@
 // Calls v3 / 3.1.182 (src/ui/chat/call/call-start.ts), with scripted voices: Join is the one way in – a join that holds the
 // call (the person's own call came here) starts like any call – the live voice stays live –, a microphone that fails on this
-// device never ends the call, and a join leaves again only when it joined beside a holder.
+// device never ends the call, and a join leaves again only when it joined beside a holder. 7.1.6: a live voice whose PC is
+// gone says so and starts no other voice.
 // Owns: these assertions only. Never: audio, a microphone or a runtime.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { TAKEN_OVER } from '../../../src/shared/model/call.ts';
+import { CALL_LOST } from '../../../src/shared/voice/conversation-parts.ts';
 import { joinCall, type TalkDeps } from '../../../src/ui/chat/call/call-start.ts';
 import { LiveFailed } from '../../../src/ui/chat/call/realtime-call.ts';
 
@@ -55,6 +58,21 @@ test('a join that holds the call with a microphone that fails here: the miss is 
   const realtime = deps({ engine: async () => null, realtime: async () => { throw new Error('no microphone'); }, voice }, { voice: REALTIME });
   await joinCall('ch_a', 'call_x', realtime.all);
   assert.deepEqual(realtime.done, ['output', 'calls.start']);
+});
+
+test('7.1.6: a live voice that ends by itself goes on in the voice conversation – one whose PC is gone says so and opens no microphone again', async () => {
+  const after = async (reason: string | undefined) => {
+    const said: string[] = [];
+    let end: (reason?: string) => void = () => undefined;
+    const { done, all } = deps({ live: async (_conversationId, onEnd) => { end = onEnd; }, error: (error, title) => { said.push(`${title}: ${(error as Error).message}`); } }, { voice: CODEX_LIVE });
+    await joinCall('ch_a', 'call_x', all);
+    end(reason);
+    return [...said, ...done.slice(2)];
+  };
+  assert.deepEqual(await after('The voice is gone.'), ['Live voice ended: The voice is gone.', 'voice']);
+  assert.deepEqual(await after(CALL_LOST), [`Call ended: ${CALL_LOST}`]);
+  assert.deepEqual(await after(TAKEN_OVER), []);
+  assert.deepEqual(await after(undefined), []);
 });
 
 test('a join the runtime refuses starts nothing', async () => {

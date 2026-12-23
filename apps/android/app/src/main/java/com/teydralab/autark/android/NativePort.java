@@ -15,8 +15,9 @@
 // CrashReport's Report) once, to the first page that has its port – then the report's file goes,
 // and 'feedback' {down} (16.11.2026: volume up and down pressed together, then let go – VolumePair); 'feedback.open' {image?} (18.12.2026:
 // the same press on a pairing screen or while the page loads) waits for the page's port like the crash report. Owner
-// 19.11.2026 (a call or recording goes on outside the app): the page's 'voice.live' {on, kind, connected} – any voice capture of
-// the page started or ended, kind 'call' or 'dictation' – goes to the activity (Listener.voiceLive; KeepAlive), a page
+// 19.11.2026 (a call or recording goes on outside the app): the page's 'voice.live' {on, kind, connected, held} – any voice capture of
+// the page started or ended, kind 'call' or 'dictation' – goes to the activity (Listener.voiceLive; KeepAlive), `held` – the
+// chat of a live voice one PC holds – to the connection (PhoneConnection.held: the page returns to that PC), a page
 // that goes away ends it, and 'voice.stop' asks the page to end its voice (the voice notice's End). Owner 19.11.2026
 // (the way back to the to-do bubble): the page's 'bubble.pull' {x, y}, 'bubble.move' {x, y}, 'bubble.drop' {x, y} and 'bubble.park' {x, y} (dropped on the icon's own place: the bubble goes, as with the ✕), 'bubble.back' (the icon tapped while the bubble is out: it goes back in)
 // (CSS px of the page; a pull without x is a press without a finger) go to phoneuse/BubblePull in screen px, and
@@ -563,7 +564,7 @@ final class NativePort {
         attached = null;
         sink = null;
         ridden = null;
-        if (voice) voice(false, null, false);
+        if (voice) voice(false, null, false, null);
         CallSound.unlisten(callSound);
         CallAudioRoute.unwatch(activity, routeWatch);
         routeWatch = null;
@@ -612,7 +613,7 @@ final class NativePort {
                 sendUsage();
                 break;
             case "hear": hear(text(in, "id"), text(in, "data"), text(in, "mime"), text(in, "language"), text(in, "prompt")); break;
-            case "voice.live": voice(in.optBoolean("on"), text(in, "kind"), in.optBoolean("connected")); break;
+            case "voice.live": voice(in.optBoolean("on"), text(in, "kind"), in.optBoolean("connected"), text(in, "held")); break;
             case "call.audioRoute": send(CallAudioRoute.set(activity, text(in, "route"))); break;
             case "call.audioRoutes": send(CallAudioRoute.message(activity, null)); break;
             case "call.sound": CallSound.mend(text(in, "why"), true); break;
@@ -700,8 +701,11 @@ final class NativePort {
     private void sendText(WebMessagePort target, String text) {
         main.post(() -> { if (port == target) target.postMessage(new WebMessage(text)); });
     }
-    private void voice(boolean on, String kind, boolean connected) {
+    /** `held`: the chat of a live voice, which the PC the page is on holds (PhoneConnection.held). */
+    private void voice(boolean on, String kind, boolean connected, String held) {
         voice = on;
+        PhoneConnection current = connection.get();
+        if (current != null) current.held(on ? held : null);
         shareWait.voice(on);
         listener.voiceLive(on, kind, connected);
     }
