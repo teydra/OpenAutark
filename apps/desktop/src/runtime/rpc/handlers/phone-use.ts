@@ -28,17 +28,19 @@ import type { RuntimeServices } from '../../contracts.ts';
  * http, never becomes a phone here – phone.act sends resolved secrets to the attached phone.
  */
 function deviceOf(ctx: HandlerContext): string {
-  return appOf(ctx, ctx.scope.kind === 'device').id;
+  return appOf(ctx, false).id;
 }
 
 /** The phone app itself, whoever of the company it belongs to: what it does here ends its own row or its own person's stay, nothing else. */
 function ownPhoneOf(ctx: HandlerContext): DeviceRecord & { publicKey: string } {
-  return appOf(ctx, ctx.scope.kind === 'device' || ctx.scope.kind === 'person');
+  return appOf(ctx, true);
 }
 
-function appOf(ctx: HandlerContext, asks: boolean): DeviceRecord & { publicKey: string } {
+/** `others`: another user's phone counts too. */
+function appOf(ctx: HandlerContext, others: boolean): DeviceRecord & { publicKey: string } {
   const { scope } = ctx;
-  const record = asks && scope.kind !== 'owner' && scope.secure === true ? new DevicesRepo(ctx.services.db).get(scope.deviceId) : undefined;
+  const phone = scope.kind === 'device' || (others && scope.kind === 'person') ? scope : undefined;
+  const record = phone?.secure === true ? new DevicesRepo(ctx.services.db).get(phone.deviceId) : undefined;
   if (!record?.publicKey || record.revokedAt || record.kind !== 'phone') throw new WorkforceError('forbidden', 'Only the phone app itself attaches for phone use.');
   return { ...record, publicKey: record.publicKey };
 }
