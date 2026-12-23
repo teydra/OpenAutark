@@ -15,7 +15,8 @@ import path from 'node:path';
 import type { ModelInfo } from '../../src/shared/model/providers.ts';
 import { NAME_SCHEMA, NAME_SURE, NAME_SYSTEM, nameInput, nameSure } from '../../src/runtime/calls/spoken-name.ts';
 import { readLoginToken } from '../../src/runtime/calls/voice/login-token.ts';
-import { leanBody, leanRead, LEAN_URL } from '../../src/runtime/engines/lean-codex.ts';
+import { leanBody, leanRead } from '../../src/runtime/engines/lean-codex.ts';
+import { planAsk } from './plan-ask.ts';
 
 const arg = (name: string, fallback: string): string => {
   const at = process.argv.indexOf(`--${name}`);
@@ -85,30 +86,13 @@ const asked = [...rows.values()].filter((row) => half === 'all' || halfOf(row.te
 const slower: number[] = [];
 /** Rounds in which only one of the two said yes. */
 let alone = 0, failed = 0;
-/** Too many requests on this login (429): nobody asks before `freeAt`. */
-const REFUSED_MOST = 200;
-let refused = 0, freeAt = 0;
-const free = async () => { while (Date.now() < freeAt) await new Promise((resolve) => setTimeout(resolve, freeAt - Date.now() + Math.random() * 1_000)); };
 async function ask(text: string): Promise<{ sure: number; ms: number } | undefined> {
   const body = JSON.stringify(leanBody({ system: NAME_SYSTEM, input: nameInput(text), schema: NAME_SCHEMA, effort: 'low' as never }, { model: 'gpt-6-luna', efforts: ['low', 'medium', 'high'] } as unknown as ModelInfo));
   for (let attempt = 0; attempt < 3; attempt++) {
-    await free();
-    const started = performance.now();
     try {
-      const response = await fetch(LEAN_URL, {
-        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15_000), body,
-        headers: { Authorization: `Bearer ${login.token}`, 'chatgpt-account-id': login.accountId, 'Content-Type': 'application/json', Accept: 'text/event-stream', originator: 'autark' },
-      });
-      const said = await response.text();
-      if (response.status === 429 && refused < REFUSED_MOST) { // says nothing about the text: everyone waits, and it is asked again
-        refused++;
-        freeAt = Math.max(freeAt, Date.now() + Math.max(15, Math.min(120, Number(response.headers.get('retry-after')) || 0)) * 1000);
-        attempt--;
-        continue;
-      }
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const sure = nameSure(leanRead(said).text);
-      if (sure !== undefined) return { sure, ms: performance.now() - started };
+      const said = await planAsk(login, body);
+      const sure = nameSure(leanRead(said.text).text);
+      if (sure !== undefined) return { sure, ms: said.ms };
     } catch (error) { console.log(`again: ${error instanceof Error ? error.message.slice(0, 60) : 'error'}`); }
     await new Promise((resolve) => setTimeout(resolve, 2_000));
   }
@@ -143,5 +127,5 @@ console.log(`wrong wakes at 12 and 13, sure >= ${NAME_SURE}: ${cell('wrong wakes
 if (failed) { console.log(`THIS RUN DOES NOT COUNT: ${failed} asks without an answer`); process.exitCode = 1; }
 slower.sort((a, b) => a - b);
 const at = (share: number) => ((slower[Math.floor(slower.length * share)] ?? 0) / 1000).toFixed(2);
-console.log(`${slower.length} rounds of two answers, ${refused} refused and asked again; the slower of two: p50 ${at(0.5)} s, p95 ${at(0.95)} s`);
+console.log(`${slower.length} rounds of two answers; the slower of two: p50 ${at(0.5)} s, p95 ${at(0.95)} s`);
 if (out) writeFileSync(out, asked.sort((a, b) => a.set.localeCompare(b.set) || Math.max(0, ...b.sure) - Math.max(0, ...a.sure)).map((row) => [row.set, row.near, row.times, row.sure.join(' '), row.text].join('\t')).join('\n'));

@@ -52,6 +52,28 @@ None kept in 15 hours means fewer than one in four hours, with 95 % certainty. T
 wrong reaction there shows and says nothing; it still sends four seconds of the room to the hearing, so not the lowest one. A miss is still common:
 the net knows few voices, and only a larger one, trained on more of them, changes that.
 
+### The second look: a name written down wrong
+
+The hearing does not know the name and often writes something like it ("Hey Ottawa, …", "Aotar, …"). Measured on 23 December
+2026 with the same sound at limit 0.5: the text check threw away 267 of the 1,445 calls the net had heard. A text it rejects
+that still sounds near the words (`WakeWord.near`, distance 11 at most) is therefore shown to the small model on the PC
+(`calls.said` with `unsure`, `spoken-name.ts`): two answers side by side, and only two sure ones (0.6 each) keep the take. A
+text with the words never waits for it; without a yes the take goes, as before.
+
+The texts were split into two halves by a fixed rule. Wording and limit were chosen on one, the other was looked at once, at
+the end. Five rounds each; "saved" is the average round, "wrong" counts a text with a yes in any round.
+
+| Texts the check rejects | first half | second half | together |
+|---|---|---|---|
+| real calls, distance up to 11: saved | 59 of 104 | 59 of 102 | 118 of 206 |
+| wrong reactions, distance up to 11: wrong | 0 of 30 | 0 of 23 | 0 of 53 |
+| wrong reactions, distance 12 and 13, which the app never asks about: wrong | 0 of 20 | 2 of 33 | 2 of 53 |
+| made up: talk to other people or from a television that begins alike: wrong | 0 of 32 | 1 of 36 | 1 of 68 |
+
+So about 1,296 of the 1,445 heard calls are kept instead of 1,178 (90 % instead of 82 %). None of 53 still allows about one in
+eighteen, with 95 % certainty. The answer takes 1.0 s (the slower of the two; one in twenty over 1.5 s), and only a text near
+the words waits for it. These are computer voices again. Text in other than Latin letters has no distance and is never asked about.
+
 ## Made from
 
 | What | Used for | Licence |

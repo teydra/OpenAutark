@@ -100,26 +100,26 @@ public interface WakeWord {
     /** `text` without a name that only the PC's model knew. Where it ends is a guess, so it goes only when a comma or a full
      *  stop stands there: a wrong word before the request harms it less than a missing one. */
     static String afterNear(String text) {
-        int[] name = nearest(plain(text));
-        int end = name[1];
-        if (name[0] > SOUND_NEAR || end < text.length() && ",.!?:;".indexOf(text.charAt(end)) < 0) return text;
+        int end = nearest(plain(text))[1];
+        if (end < 0) return text;
         while (end < text.length() && !Character.isLetterOrDigit(text.charAt(end))) end++;
         String rest = text.substring(end);
         return rest.isEmpty() ? rest : rest.substring(0, 1).toUpperCase(Locale.ROOT) + rest.substring(1);
     }
 
     /** The beginning of the text (its first words, or a part of the last of them) that sounds most like the words: how far off
-     *  it is, and where the word it ends in ends (-1: none). */
+     *  it is, and where the comma or full stop behind it stands, or one inside it when that much is near already: the first
+     *  sound of the request can pass for the name's k ("Hi El Tar. When …"). -1: none does. */
     private static int[] nearest(String plain) {
         Matcher word = WORD.matcher(plain);
         StringBuilder said = new StringBuilder();
-        int best = 99, end = -1;
+        int best = 99, end = -1, close = SOUND_NEAR + 1, stop = -1;
         for (int n = 0; n <= NAME_WORDS && word.find(); n++) {
-            for (int at = word.start() + 2; at <= word.end(); at++) {
-                int off = soundOff(sound(said + plain.substring(word.start(), at)));
-                if (off < best) { best = off; end = word.end(); }
-            }
+            int low = 99;
+            for (int at = word.start() + 2; at <= word.end(); at++) low = Math.min(low, soundOff(sound(said + plain.substring(word.start(), at))));
             said.append(word.group());
+            if (low < close && (word.end() == plain.length() || ",.!?:;".indexOf(plain.charAt(word.end())) >= 0)) { close = low; stop = word.end(); }
+            if (low < best) { best = low; end = stop; }
         }
         return new int[] { best, end };
     }

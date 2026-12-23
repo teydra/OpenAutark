@@ -124,6 +124,8 @@ public final class WakeWordTest {
         }
         for (String far : new String[] { "", "…", "Wir ernähren uns hauptsächlich von Gemüse", "Σήμερα βρέχει" }) check(!WakeWord.near(far), "“" + far + "” is not near them");
         String[][] cut = { { "Hey Ottawa, was hat Anna geschrieben?", "Was hat Anna geschrieben?" }, { "Hey Ottawa.", "" }, { "Hey Ottawa", "" },
+                { "Hi El Tar. When does the next train leave?", "When does the next train leave?" }, // its W is no k
+                { "Hey Out, tritt der Besprechung bei.", "Tritt der Besprechung bei." }, { "Hey Ot tell Anna, Thomas and Maya", "Hey Ot tell Anna, Thomas and Maya" },
                 { "Her Otter ruft die anderen Maya an.", "Her Otter ruft die anderen Maya an." }, // nothing says where the name ends: whole
                 { "Zwischendurch, sagt Anna, sprechen wir", "Zwischendurch, sagt Anna, sprechen wir" } }; // not near them: no name to cut
         for (String[] one : cut) check(one[1].equals(WakeWord.afterNear(one[0])), "“" + one[0] + "” gives “" + WakeWord.afterNear(one[0]) + "”");
