@@ -29,6 +29,8 @@ final class ShortcutRule {
     static final int SETTLED = 3;
     /** So many looks in a row at another app mean the entry led on to it (a settings page another system app holds). */
     static final int LED_ON = 4;
+    /** An app that took nearly the whole wait to start gets this much more to show that it stays. */
+    static final long GRACE_MS = 2_000;
 
     /** The page exists only about one app; it opens with or without one. No word: it is about no app. */
     static final String NEEDS = "needs", TAKES = "takes";
@@ -130,7 +132,15 @@ final class ShortcutRule {
         if (looks < SETTLED) return null;
         if (front.isEmpty()) return came ? pkg : null;
         if (front.equals(pkg)) return !pkg.equals(before) || came || passedMs >= STILL_MS ? pkg : null;
-        boolean other = !before.isEmpty() && !front.equals(before) && !front.equals(home) && !"android".equals(front);
-        return other && looks >= LED_ON ? front : null;
+        return !before.isEmpty() && isNew(before, front, home) && looks >= LED_ON ? front : null;
+    }
+
+    /** Is it worth another look after `passedMs`? For `waitMs` always, then only while something new is in front that has not stayed long enough. */
+    static boolean lookAgain(String before, String front, String home, long passedMs, long waitMs) {
+        return passedMs < waitMs || passedMs < waitMs + GRACE_MS && isNew(before, front, home);
+    }
+
+    private static boolean isNew(String before, String front, String home) {
+        return !front.isEmpty() && !front.equals(before) && !front.equals(home) && !"android".equals(front);
     }
 }

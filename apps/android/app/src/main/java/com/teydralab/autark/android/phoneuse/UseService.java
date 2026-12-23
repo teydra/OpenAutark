@@ -1414,7 +1414,7 @@ public final class UseService extends AccessibilityService {
     private Map<String, Object> awaitEntry(Shortcuts.Entry entry, String before) throws UseError {
         String home = homePackage(), now = "";
         long from = SystemClock.elapsedRealtime();
-        for (int looks = 0; SystemClock.elapsedRealtime() - from < OPEN_WAIT_MS; ) {
+        for (int looks = 0; ShortcutRule.lookAgain(before, now, home, SystemClock.elapsedRealtime() - from, OPEN_WAIT_MS); ) {
             try { Thread.sleep(300); }
             catch (InterruptedException stop) { Thread.currentThread().interrupt(); throw new UseError("timeout", "The step ran out of time on the phone."); }
             if (authenticationPrompt()) return Json.map("opened", entry.pkg, "biometric", true);

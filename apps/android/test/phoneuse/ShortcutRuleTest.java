@@ -110,6 +110,11 @@ public final class ShortcutRuleTest {
         check(at(MAPS, "", CHAT, CHAT, 20, 6_000) == null, "what was in front before is not known, so another app proves nothing");
         check(at(MAPS, CHAT, MAPS, "", 2, 600) == null && MAPS.equals(at(MAPS, CHAT, MAPS, "", stays, 900)), "an app whose window cannot be read counts once its window came up");
         check(at(MAPS, CHAT, null, "", 20, 6_000) == null, "nothing readable and nothing came up");
+        check(ShortcutRule.lookAgain(CHAT, CHAT, HOME, 5_900, 6_000) && !ShortcutRule.lookAgain(CHAT, CHAT, HOME, 6_000, 6_000), "nothing new in front: the wait ends on time");
+        check(ShortcutRule.lookAgain(CHAT, SETTINGS, HOME, 6_100, 6_000), "it came up late: a little longer, to see whether it stays");
+        check(!ShortcutRule.lookAgain(CHAT, SETTINGS, HOME, 6_000 + ShortcutRule.GRACE_MS, 6_000), "and that ends too");
+        check(6_000 + ShortcutRule.GRACE_MS < StepDeadline.STEP_MS, "before the step itself runs out");
+        for (String none : new String[] { HOME, "android", "" }) check(!ShortcutRule.lookAgain(CHAT, none, HOME, 6_100, 6_000), "no longer for the home screen, Android's word or nothing: " + none);
     }
 
     private static String source(String path) throws Exception {
