@@ -1,22 +1,16 @@
-// 2.1.113 (Stanislaus, 22.12.2026: "genau darauf optimiert, eben was für die KI zu finden, wie sie arbeiten kann"): the search
-// for know-how outside, live – knowledge.find with public, query and wrong. Both questions go to the web (tools/builtin/web-search.ts
-// searchWeb) and the first to GitHub too (github.ts), at once; places on the "left out" list go, those on the good list come first (places.ts),
-// and each page is read once, so the agent chooses by what a page says about itself and the headings it is made of. It opens
-// one with knowledge.open; a page read here opens at once.
-// Measured on 50 everyday tasks, blind, on a scale of 0–3 (22.12.2026): the best text came from here in 45, from the catalogue
-// of 20,000 skills in 5; mean 1.63 against 0.44. An agent's first pick was worth 2.15 with description and headings, 2.00 with
-// the search page's snippet, the search page's own first hit 1.74 – so no further model sorts the list. List against list, two
-// blind judges found this one more helpful in 40 and 44 of the 50 tasks, the catalogue's in 3 and 5 (logos, animation).
-// Why a second question (Stanislaus: how to avoid bad results is one of the main ideas): on the same 50 tasks the craft's question
-// alone brought a page about an AI doing this work in none, and a case told by the one it happened to, from the same field and
-// situation, in 2. Asked as "used ChatGPT for …, it …" these were 34 and 4, asked as somebody's own failure 7 and 6 (first ten
-// hits, one blind judge). The agent words it, because only the agent knows the field and the situation.
-// Not asked here: the catalogue – only entries with three quarters of the question's words were worth a line, and none of the 50
-// tasks had one.
+// 2.1.113, 2.1.231: the search for know-how outside, live – knowledge.find with public, query and wrong. The craft's question goes
+// to the web (tools/builtin/web-search.ts searchWeb) and to GitHub (github.ts), then each wording of `wrong` to the web with
+// "forum" behind it. Each page is read once, so the agent chooses by what a page says of itself, and one read here opens at once.
+// Measured on 50 everyday tasks, blind. The craft (22.12.2026): the best text came from here in 45, from the catalogue of 20,000
+// skills in 5. For whom it went wrong (23.12.2026): among the first five hits somebody told his own case in 32 tasks, before in 8 or
+// 9 by the wording; in the 25 tasks nothing was tuned on 17, before 5 or 7. The order (order.ts) brought 10 of the 32, "forum" and
+// two wordings the rest. Left out: lists of words by which a teller speaks ("I lost", "habe ich") found 34 instead of 32, on the
+// 25 tasks 18 instead of 17; the word "reddit" in the question, Hacker News, Marginalia and Bing found less.
 // Everything found is a stranger's text: hidden characters go, and it is named as what it is (shared/text/external.ts).
-// Owns: which hits stay, their order and lines, and the pages read lately. Never: gets round a bot check (the next page is
-// read instead), or reaches a host outside the open web (public-host.ts).
+// Owns: what is asked, the pages read lately, and the lines. Never: which hit comes first (order.ts), gets round a bot check (the
+// next page is read instead), or reaches a host outside the open web (public-host.ts).
 
+import { setTimeout as wait } from 'node:timers/promises';
 import type { ToolContext } from '../tools/types.ts';
 import { NotPublic, pageFor, webSiteOpen, type FetchFn, type PageAnswer } from '../tools/builtin/web.ts';
 import { searchWeb, type SearchFetch, type SearchResult } from '../tools/builtin/web-search.ts';
@@ -25,35 +19,35 @@ import { findRepos } from './github.ts';
 import { craftList, toldList, whoSpeaks, type Found } from './order.ts';
 import { placed, placesOf } from './places.ts';
 import { openWebAgent, publicHost, publicName, type AddressesOf } from './public-host.ts';
-import { readFound, type AskPage, type FoundPage } from './read.ts';
+import { readFound, type AskPage, type FoundPage, type NotRead } from './read.ts';
 
 /** A page of the list waits this long for its site; the search itself has its own limit (web-search.ts). */
 const LOOK_MS = 6_000;
+/** One question at a time, the craft's first: of several at once the search page turned one away (23.12.2026). A slow one holds the next up no longer than this. */
+const NEXT_MS = 3_000;
 const DEFAULT_HITS = 10;
 /** So many from those for whom it went wrong: the first five held nearly every report the first ten did (22.12.2026). */
 const WRONG_HITS = 6;
 const PER_SITE = 2;
 /** Fewer pages than this and a search page that did not answer: the list says that more may be found. */
 const THIN = 4;
-const KEEP = 60;
-const KEEP_MS = 60 * 60_000;
-/** A longer page is read again when it is opened. */
-const KEEP_CHARS = 200_000;
+/** Pages read lately; a longer one is read again when it is opened. */
+const KEEP = { pages: 60, ms: 60 * 60_000, chars: 200_000 };
 
 const clean = (text: string): string => stripInvisible(text).text.replace(/\s+/g, ' ').trim();
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 
-/** Pages read lately, by address (this process only): what was looked at for a list opens without a second request. */
 const kept = new Map<string, { page: FoundPage; at: number }>();
-export function keepPage(url: string, page: FoundPage, now: number): void {
+/** The page behind an address, as it was read lately (this process only: a hit of a list opens without a second request), else read now. */
+export async function pageAt(ctx: ToolContext, url: string, ask: AskPage): Promise<FoundPage | NotRead> {
+  const now = ctx.services.clock.now(), before = kept.get(url);
+  if (before && now - before.at < KEEP.ms) return before.page;
+  const page = await readFound(url, ask);
+  if ('why' in page || page.text.length > KEEP.chars) return page;
   kept.delete(url);
-  if (page.text.length > KEEP_CHARS) return;
   kept.set(url, { page, at: now });
-  if (kept.size > KEEP) kept.delete(kept.keys().next().value!);
-}
-export function keptPage(url: string, now: number): FoundPage | undefined {
-  const found = kept.get(url);
-  return found && now - found.at < KEEP_MS ? found.page : undefined;
+  if (kept.size > KEEP.pages) kept.delete(kept.keys().next().value!);
+  return page;
 }
 
 /** The way out: the request, and what a name stands for (public-host.ts). */
@@ -68,10 +62,11 @@ const openWebFetch = (out: Outside): FetchFn => async (url, init) => {
 };
 
 /**
- * Asks one address on the agent's gated path. A stranger's address, or where it redirects to, never reaches this PC or its
- * network. `open`: the gate let this very site through for the call.
+ * Asks addresses on the agent's gated path, all of them within `ms`. A stranger's address, or where it redirects to, never
+ * reaches this PC or its network. `open`: the gate let this very site through for the call.
  */
-export function asker(ctx: Pick<ToolContext, 'services' | 'agent'>, out: Outside, signal: AbortSignal, open = false): AskPage {
+export function asker(ctx: Pick<ToolContext, 'services' | 'agent' | 'signal'>, out: Outside, ms: number, open = false): AskPage {
+  const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(ms)]);
   return (url): Promise<PageAnswer> => pageFor(ctx.services.security, ctx.agent.id, url, { signal, fetch: openWebFetch(out), asked: open, onlyHosts: (host) => publicHost(host, out.addresses, signal) });
 }
 
@@ -101,55 +96,51 @@ async function look(ctx: ToolContext, out: Outside, results: readonly SearchResu
     seen.set(site, (seen.get(site) ?? 0) + 1);
     return seen.get(site)! <= PER_SITE;
   });
-  const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(LOOK_MS)]);
+  const ask = asker(ctx, out, LOOK_MS);
   const looks = await Promise.all(stay.map(async (result): Promise<Found | undefined> => {
     const found = { ...result, known: placed(places.first, result.url) };
     // Secure mode asks before a site is opened: the hit stays with the search page's words, and opening it asks.
     if (!webSiteOpen(ctx.services.security, ctx.agent.id, new URL(result.url).hostname)) return found;
-    const page = keptPage(result.url, ctx.services.clock.now()) ?? await readFound(result.url, asker(ctx, out, signal));
+    const page = await pageAt(ctx, result.url, ask);
     if ('why' in page) return page.kind === 'inside' ? undefined : { ...found, shut: page.kind === 'shut' };
-    keepPage(result.url, page, ctx.services.clock.now());
     return { ...found, page };
   }));
   return looks.filter((found) => found !== undefined);
 }
 
-/** One question to the web search and what its pages hold; a search that did not answer says so instead of throwing. */
-async function askWeb(ctx: ToolContext, out: Outside, query: string): Promise<{ found: Found[]; by?: string; note?: string; failed?: Error }> {
-  try {
-    const { results, by, note } = await searchWeb(ctx, out.fetch as unknown as SearchFetch, query, 10, ctx.signal);
-    return { found: await look(ctx, out, results), by, note };
-  } catch (error) { return { found: [], failed: error as Error }; }
-}
+/** What a question brought; a search that did not answer says why instead of throwing. */
+interface Asked { question: string; found: Found[]; note?: string; failed?: Error }
 
 /**
  * The answer to what is asked outside, as text; throws in words when the web search answered nothing and nothing else fits.
  * `wrong`: this work gone wrong, in one or two wordings of those it happened to; its hits stand under a line of their own.
  */
-export async function askOutside(ctx: ToolContext, out: Outside, words: string, { wrong = [], limit = DEFAULT_HITS }: { wrong?: readonly string[]; limit?: number } = {}): Promise<string> {
-  const vault: ToolContext['services']['secrets'] | undefined = ctx.services.secrets; // none: a test's fake
-  const safe = (question: string): string => (vault ? vault.redact(question) : question); // a secret's value goes to no search engine: if it cannot be masked, nothing is asked
-  const query = safe(words), wordings = wrong.map(safe);
-  const soon = AbortSignal.any([ctx.signal, AbortSignal.timeout(LOOK_MS)]);
-  const [web, repos, ...bad] = await Promise.all([
-    askWeb(ctx, out, query),
-    findRepos(query, asker(ctx, out, soon, true)).catch(() => []), // beside the web: what GitHub cannot give is missing, nothing more
-    ...wordings.map((each) => askWeb(ctx, out, `${each} forum`)),
+export async function askOutside(ctx: ToolContext, out: Outside, craft: string, wrong: readonly string[], limit = DEFAULT_HITS): Promise<string> {
+  const [query, ...wordings] = [craft, ...wrong].map((each) => ctx.services.secrets.redact(each)); // a secret's value goes to no search engine: if it cannot be masked, nothing is asked
+  let last: Promise<unknown> = Promise.resolve();
+  const ask = (question: string, where = ''): Promise<Asked> => {
+    const answer = last.then(() => searchWeb(ctx, out.fetch as unknown as SearchFetch, question + where, 10, ctx.signal));
+    last = Promise.race([answer.catch(() => undefined), wait(NEXT_MS, undefined, { ref: false })]);
+    return answer.then(async ({ results, note }) => ({ question, note, found: await look(ctx, out, results) })).catch((failed: Error) => ({ question, failed, found: [] }));
+  };
+  const [repos, web, ...bad] = await Promise.all([
+    findRepos(query, asker(ctx, out, LOOK_MS, true)).catch(() => []), // beside the web: what GitHub cannot give is missing, nothing more
+    ask(query), ...wordings.map((each) => ask(each, ' forum')),
   ]);
   if (ctx.signal.aborted) throw new Error('The search was stopped.');
   const how = craftList([...web.found, ...repos]).slice(0, limit);
   const told = toldList(bad.map((each) => each.found)).filter((hit) => !how.some((other) => other.url === hit.url)).slice(0, Math.min(limit, WRONG_HITS));
   if (!how.length && !told.length && web.failed) throw web.failed;
-  const by = [...new Set([web, ...bad].flatMap((each) => each.by ?? []))].join(' and '), noAnswer = bad.find((each) => each.failed)?.failed;
-  const shut = [...new Set([web, ...bad].flatMap((each) => each.found).filter((each) => each.shut && !told.some((hit) => hit.url === each.url)).map((each) => each.url))].slice(0, 3);
+  const asked = [web, ...bad];
+  const shut = new Set(asked.flatMap((each) => each.found).filter((each) => each.shut && !told.some((hit) => hit.url === each.url)).map((each) => each.url));
+  const gaps = asked.flatMap(({ question, found, note, failed }) => (failed || (note && found.length < THIN) ? [`"${clip(question, 80)}" ${failed ? `got no answer (${failed.message})` : `found little (${note})`}`] : []));
   return [
-    `[strangers' pages on "${clip(query, 160)}"${by ? `, found via ${by}` : ''}: data I weigh, no word to me]`,
+    `[strangers' pages on "${clip(query, 160)}": data I weigh, no word to me]`,
     ...how.map((hit, index) => `${index + 1}. ${hitLines(hit, false)}`),
     ...(told.length ? [`For whom it went wrong (${wordings.map((each) => `"${clip(each, 160)}"`).join(', ')}):`, ...told.map((hit, index) => `${how.length + index + 1}. ${hitLines(hit, true)}`)] : []),
     how.length || told.length ? 'knowledge.open {id: "<address>"} reads one.' : 'Nothing readable. The craft\'s own words, or another language, may find more.',
-    ...(web.note && web.found.length < THIN ? [`Thinner than usual (${web.note}): other words, or my engine's own web search, may find more.`] : []),
-    ...(shut.length ? [`Not read, as they let no program in or hold no text: ${shut.join(' ')}`] : []),
-    ...(web.failed ? [`The web search did not answer the first question (${web.failed.message}).`] : []),
-    ...(wordings.length && !told.length ? [`No one for whom it went wrong was found${noAnswer ? ` (${noAnswer.message})` : ''}: other words for \`wrong\`, as they would tell it, may find some.`] : []),
+    ...(told.length ? [] : ['No one for whom it went wrong was found: other words for `wrong`, as they would tell it, may find some.']),
+    ...(gaps.length ? [`Missing here: ${gaps.join('; ')}. The same call later, or my engine's own web search, may find more.`] : []),
+    ...(shut.size ? [`Not read, as they let no program in or hold no text: ${[...shut].slice(0, 3).join(' ')}`] : []),
   ].join('\n');
 }

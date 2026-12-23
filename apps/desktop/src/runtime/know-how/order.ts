@@ -13,8 +13,6 @@ export interface Found extends SearchResult { page?: FoundPage; known?: boolean;
 /** Where people talk to each other: the address says so, in most languages with the same few words. */
 const FORUM = /(?:^|[./-])(?:forum|foren|forums|community|communities|boards?|discuss|discussions?|talk|threads?|topics?|showthread|viewtopic|questions?|frage|gutefrage|reddit|stackexchange|stackoverflow|superuser|serverfault|mumsnet|metafilter|ycombinator|lemmy|indiehackers)(?:[./-]|$)/i;
 const isForum = (url: string): boolean => FORUM.test(url.replace(/^https?:\/\//, ''));
-/** Its threads let no program in, yet the search page's words on them often tell the case. */
-const isReddit = (url: string): boolean => /(?:^|\.)reddit\.com$/.test(new URL(url).hostname);
 
 /** So often for each 1,000 characters, and at least so often at all: a page that speaks mostly of itself. */
 const OWN_NAME = 1.2;
@@ -53,7 +51,8 @@ export function craftList(found: readonly Found[]): Found[] {
  */
 export function toldList(asked: ReadonlyArray<readonly Found[]>): Found[] {
   const place = (each: Found): number => (!isForum(each.url) ? 2 : each.page ? 0 : 1);
-  const lists = asked.map((found) => found.filter((each) => !each.shut || isReddit(each.url)).sort((a, b) => place(a) - place(b)));
+  // Reddit's threads let no program in, yet the search page's words on them often tell the case.
+  const lists = asked.map((found) => found.filter((each) => !each.shut || /(?:^|\.)reddit\.com$/.test(new URL(each.url).hostname)).sort((a, b) => place(a) - place(b)));
   const longest = Math.max(0, ...lists.map((list) => list.length));
   const inTurn = Array.from({ length: longest }, (_, at) => lists.flatMap((list) => list[at] ?? [])).flat();
   return [...new Map(inTurn.map((each) => [each.url, each])).values()];

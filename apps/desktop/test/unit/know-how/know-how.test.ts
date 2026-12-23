@@ -109,6 +109,19 @@ test('every search also asks for those it went wrong for, in each wording: a lis
   assert.ok(two.asked.some((url) => /q=followed.*forum/.test(url)), 'asked where people tell such things');
   const none = textOf(await findToolsWith(both(() => new Response('anomaly-modal', { status: 202 })))[0].run({ query: QUERY, wrong: WRONG, public: true }, context()));
   assert.match(none, /1\. Page a[\s\S]*No one for whom it went wrong was found/, 'the first list stands, and the answer says what is not in it');
+  const refused = both(ddg([['Told', 'https://told.example/c']]));
+  let open = 0, most = 0;
+  const order: string[] = [];
+  const half = textOf(await findToolsWith({ ...refused, fetch: async (url, init) => {
+    if (!url.startsWith('https://html.duckduckgo.com/')) return refused.fetch(url, init);
+    order.push(new URL(url).searchParams.get('q')!.split(' ')[0]);
+    most = Math.max(most, ++open);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    open--;
+    return order.at(-1) === 'filled' ? new Response('anomaly-modal', { status: 202 }) : refused.fetch(url, init);
+  } })[0].run({ query: QUERY, wrong: ['filled a wall crack twice, back again', WRONG], public: true }, context()));
+  assert.deepEqual([order, most], [['recurring', 'filled', 'followed'], 1], 'one question at a time, the craft first');
+  assert.match(half, /1\. Page a[\s\S]*\n3\. Page c[\s\S]*Missing here: "filled a wall crack twice, back again" got no answer \(/, 'a refused question empties nothing: what the others brought is shown');
   const before = w.asked.length, missing = await find.run({ query: QUERY, public: true }, context());
   assert.equal(missing.isError, true);
   assert.match(textOf(missing), /^`wrong` is missing/);
@@ -146,7 +159,7 @@ test('a hit and its redirects never reach this PC or its network; a search that 
     'https://www.bing.com/*': '<li class="b_algo"><h2><a href="https://one.example/a">Recurring wall crack repair: causes</a></h2><p>painting mistakes</p></li>',
     'https://one.example/a': article('Only one'),
   });
-  assert.match(textOf(await findToolsWith(thin)[0].run({ query: QUERY, wrong: WRONG, public: true }, context())), /1\. Only one[\s\S]*Thinner than usual \(DuckDuckGo: a bot check[^)]*\)[^\n]*may find more/);
+  assert.match(textOf(await findToolsWith(thin)[0].run({ query: QUERY, wrong: WRONG, public: true }, context())), /1\. Only one[\s\S]*Missing here: "recurring wall crack[^\n]*" found little \(DuckDuckGo: a bot check[^\n]*may find more/);
   const down = await findToolsWith({ ...web({}), fetch: async () => { throw new Error('offline'); } })[0].run({ query: QUERY, wrong: WRONG, public: true }, context());
   assert.equal(down.isError, true);
   assert.match(textOf(down), /^Nobody outside answered: /);
