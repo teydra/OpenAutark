@@ -23,12 +23,13 @@
 // Mute watchdog (voice-renew.ts): a WebRTC session that started no answer MUTE_MS after a tell is mute. The shared voice is
 // renewed – its leg offers again (VOICE_RENEW → calls.voiceOffer {renew}); hub, listeners and lines keep the same session
 // object. No new offer in RENEW_MS, or renewals used up: the voice ends with one line. A mute mouth is closed, never renewed (08.12.2026).
+// The voice may end its call by itself: hang-up.ts finds the moment, voice-leaves.ts says what ends.
 // Owns: the voice sessions per call, their per-login count and their fallback order. Never: tokens or keys beyond the
 // engine's open(), audio (it runs on the leg).
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { StopSignal } from '../../../shared/flow/pending.ts';
-import { ARRIVAL, MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type MouthControl, type VoiceMouth, type AudioSource, type LiveVoiceConfig, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceEngineId, type VoiceEngineOffer, personSource } from '../../../shared/model/call-live.ts';
+import { ARRIVAL, MOUTH, OUTPUT_CUT, PHONE_SOUND, PHONE_SOUND_KEYS, PLAYBACK, SHARED_VOICE, VOICE_ENDED, VOICE_LEFT, VOICE_RENEW, type MouthControl, type VoiceMouth, type AudioSource, type LiveVoiceConfig, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceEngineId, type VoiceEngineOffer, personSource } from '../../../shared/model/call-live.ts';
 import { AUDIO_PORT_LEG } from '../../../shared/model/call.ts';
 import { PERSON_CAN_ACT, fallbackLine } from '../../../shared/model/voice-line.ts';
 import type { Message } from '../../../shared/model/chat.ts';
@@ -36,18 +37,19 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { VOICE_ELSEWHERE } from '../call-attach.ts';
 import { withinPlan } from '../../accounts/paid-lock.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
-import { labelHeard, speakersNote, speakersOf } from '../live/speakers.ts';
 import { CallLimits, type MeetingSeat } from './call-limits.ts';
+import { HangUps } from './hang-up.ts';
 import { guardOutside, outsideRequest, ownerName } from './outside-leg.ts';
 import { Parting } from './parting.ts';
 import { answerBegins, answerEnds, neverArrived } from './arrival.ts';
 import { autoEngine, expectedLive, firstThatOpens, mouthOrder, tryOrder, type EngineCandidate } from './engine-choice.ts';
 import { liveVoice } from './live-voices.ts';
 import { cutsLeg, engineFor, type EngineLegs } from './voice-engines.ts';
-import { candidatesNow, chatLine, logSend, standingConfig, voiceAgentOf, voiceConfig, voiceState } from './voice-setup.ts';
+import { candidatesNow, chatLine, logSend, nameSpeaker, standingConfig, voiceAgentOf, voiceConfig, voiceState } from './voice-setup.ts';
 import { REPEAT_SCAN, repeatsRecent, voiceFailed } from './voice-failures.ts';
 import { quiet } from '../call-row.ts';
 import { FRESH, NO_SINK, addTo, type Held, type OpenedSocket, type Session, type SocketCall, type VoiceCallsDeps } from './voice-held.ts';
+import { voiceLeaves } from './voice-leaves.ts';
 import { MUTE_RENEWS, RENEW_MS, answered, renewable, swapIn, unwatch, watchMute } from './voice-renew.ts';
 
 export type { OpenedSocket, SocketCall, VoiceCallsDeps } from './voice-held.ts';
@@ -64,12 +66,15 @@ export class VoiceCalls {
   private readonly timers: Timers;
   /** How a voice goes once its call ended: its last words, its silent last turn, its close. */
   readonly parting: Parting;
+  /** When a voice hangs up by itself. */
+  private readonly hangUps: HangUps;
 
   constructor(deps: VoiceCallsDeps) {
     this.deps = deps;
     this.timers = deps.timers ?? realTimers;
     this.limits = new CallLimits(this.timers, () => this.s.clock.now());
     this.parting = new Parting({ voices: (callId) => (callId === undefined ? [...this.held.keys()].flatMap((id) => this.voices(id)) : this.voices(callId)), end: (callId) => this.end(callId), endVoice: (held) => this.endVoice(held, undefined, false), control: (held, event) => this.control(held, event), now: () => this.s.clock.now(), timers: this.timers, log: (message, details) => quiet(() => this.s.log.info(message, details), undefined) });
+    this.hangUps = new HangUps({ timers: this.timers, now: () => this.s.clock.now(), go: (held) => voiceLeaves({ services: deps.services, hub: deps.hub, endCall: (callId) => { this.parting.leaves(callId); this.endCall(callId); }, endVoice: (one, reason) => this.drop(one, reason) }, held) });
     this.offs = [deps.log.onEnd((_conversationId, callId, here) => { this.parting.over(callId, here); this.limits.forget(callId); })];
   }
 
@@ -159,13 +164,19 @@ export class VoiceCalls {
     if (previous && !previous.own) this.end(callId);
     const held: Held = { callId, conversationId, key: SHARED_VOICE, leg: call.leg, source: call.leg === AUDIO_PORT_LEG ? 'person' : 'person-mic', agentId: call.agentId, engine: call.candidate.offer.id, model: call.candidate.model, accountId: call.candidate.account?.id, ...FRESH(), own: true, listener };
     try {
-      await this.begin(held, call.candidate, call.config, {}, { callId, conversationId, onAudio: call.onAudio }, call.signal, call.onInterrupt);
+      await this.begin(held, call.candidate, call.config, {}, { callId, conversationId, onAudio: (pcm) => { this.hangUps.sound(held, pcm.byteLength); call.onAudio(pcm); } }, call.signal, call.onInterrupt);
     } catch (error) {
       if (previous?.own && !this.voice(callId)) this.put(previous); // a failed take-over leaves the running session as it was
       throw error;
     }
     const raw = held.raw!;
     return { session: raw, hub: held.viaHub === true, close: () => { if (this.voice(callId) === held) this.end(callId); else { held.closed = true; try { raw.close(); } catch { /* closed */ } } }, lose: (reason) => this.drop(held, reason, true) };
+  }
+
+  /** The last agent left a call between one person and it (tool call.leave): the voice may say its note (`note`), then the call ends. */
+  agentsLeft(callId: string, note: boolean): void {
+    const held = this.voice(callId);
+    if (held?.session && !held.leaving) this.hangUps.leaves(held, note); else this.endCall(callId);
   }
 
   /** Another listener of a call's voice events (the Audio Port's transcripts); returns its removal. */
@@ -350,6 +361,7 @@ export class VoiceCalls {
       if (name === 'said') answerEnds(held, String(args[0]), (args[1] as { heardChars?: number } | undefined)?.heardChars === undefined, this.timers, () => this.control(held, { type: ARRIVAL }));
       if (name === 'heard' || name === 'heardPartial') { args = [args[0], held.source]; held.heardAt = this.s.clock.now(); } // the leg knows where its audio came from
       if (name === 'delegated' && held.lastTurn) held.lastTurn.handed++;
+      this.hangUps.event(held, name, args[0]);
       if (name === 'heard' || (name === 'said' && held.seat)) held.heard?.(); // in a meeting what it says itself counts too
       // what someone else on the line asks is no hand-over of the person's: said as theirs, and never "now"
       if (name === 'delegated' && !personSource(held.source)) args = [outsideRequest(held.source, ownerName(this.s), String(args[0])), 'next'];
@@ -363,14 +375,7 @@ export class VoiceCalls {
       delegated: to('delegated'), toolCall: async (name, args) => (live() && held.session && personSource(held.source) ? this.attach(held, candidate).toolCall(name, args) : 'Not available in this call.'), usage: to('usage'), error: to('error'),
       // config.speakers: the voice named who said a turn – the call's stored line gets it (live/speakers.ts); a new label is told
       // to the person's voice, whose rename_speaker then names a placeholder it gave
-      speaker: (label, heard, was) => {
-        if (!live()) return;
-        try {
-          const labelled = labelHeard(this.s, held.conversationId, held.callId, heard, label, was);
-          const note = labelled.added && personSource(held.source) ? speakersNote(speakersOf(held.callId)) : '';
-          if (note) held.session?.inform(note, 'speakers');
-        } catch (error) { try { this.s.log.warn('call speaker not stored', { callId: held.callId, error: String(error) }); } catch { /* no log */ } }
-      },
+      speaker: (label, heard, was) => { if (live()) nameSpeaker(this.s, held, label, heard, was); },
       closed: (reason) => { if (held.gen === gen) this.drop(held, reason); },
     };
   }
@@ -390,23 +395,26 @@ export class VoiceCalls {
       try { this.s.log.info('call mouth ended', { callId: held.callId, agentId: held.key, reason }); } catch { /* no log */ }
       return;
     }
-    if (reason) voiceFailed(this.s, 'call voice ended', held, held.engine, act ? new WorkforceError('unavailable', reason, { details: PERSON_CAN_ACT }) : reason);
-    const line = fallbackLine('ended', undefined, act ? reason : undefined);
+    const left = reason === VOICE_LEFT;
+    if (reason && !left) voiceFailed(this.s, 'call voice ended', held, held.engine, act ? new WorkforceError('unavailable', reason, { details: PERSON_CAN_ACT }) : reason);
+    const line = left ? VOICE_LEFT : fallbackLine('ended', undefined, act ? reason : undefined);
     this.endVoice(held, held.own && reason ? line : reason, true);
     if (held.own) return;
     // the shared voice is gone: its mouths end with it and the device closes its leg with the line (F3)
     for (const one of this.voices(held.callId)) if (one.mouth) this.endVoice(one, 'the call voice ended', false);
-    if (reason) this.note(held, line);
+    if (reason && !left) this.note(held, line);
     this.control(held, { type: VOICE_ENDED, reason: line });
   }
 
   private running(callId: string): boolean { return this.deps.log.running().some((call) => call.callId === callId); }
 
+  private endCall(callId: string): void { try { this.deps.log.end(callId); } catch (error) { this.s.log.warn('call did not end', { callId, error: String(error) }); } }
+
   /** The call itself ends (call-limits.ts): a line in the chat says why. */
   private hangUp(held: Held, why: string): void {
     if (this.voice(held.callId, held.key) !== held || held.leaving) return;
     this.note(held, why);
-    try { this.deps.log.end(held.callId); } catch (error) { this.s.log.warn('call did not end', { callId: held.callId, error: String(error) }); }
+    this.endCall(held.callId);
     if (!held.lastTurn) this.end(held.callId);
   }
 

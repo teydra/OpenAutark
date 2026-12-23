@@ -39,11 +39,12 @@ export class Parting {
     const held = d.voices(callId).find((one) => one.key === SHARED_VOICE);
     if (held) { held.leaving = true; unwatch(held, d.timers); }
     const raw = held?.closed ? undefined : held?.raw;
-    const may = held && raw?.drain && here && !held.byAgent ? held : undefined;
-    if (may) {
-      may.lastTurn = { handed: 0 };
-      for (const one of d.voices(callId)) if (one !== may) d.endVoice(one); // an agent's own mouth is deaf: nothing to wait for
-      d.control(may, { type: LAST_TURN, ms: LAST_WORDS_MS + LAST_TURN_MAX_MS });
+    const kept = held && raw?.drain && here ? held : undefined;
+    const may = kept?.byAgent ? undefined : kept;
+    if (may) may.lastTurn = { handed: 0 };
+    if (kept) {
+      for (const one of d.voices(callId)) if (one !== kept) d.endVoice(one); // an agent's own mouth is deaf: nothing to wait for
+      d.control(kept, { type: LAST_TURN, ms: may ? LAST_WORDS_MS + LAST_TURN_MAX_MS : LAST_WORDS_MS }); // the device lets go now, whoever ended the call
     }
     afterLastWords(raw, d.timers, () => { if (d.voices(callId).find((one) => one.key === SHARED_VOICE) === held) d.end(callId); }, may && (() => {
       const heardAgoMs = may.heardAt === undefined ? undefined : d.now() - may.heardAt;
@@ -86,8 +87,8 @@ export class Parting {
   /** A voice closed (voice-calls.ts endVoice): its leg may go, and the log says what the last turn did. */
   gone(held: Held): void {
     const turn = held.lastTurn;
+    if (turn || (held.leaving && held.byAgent)) this.deps.control(held, { type: LAST_TURN, ms: 0 });
     if (turn) {
-      this.deps.control(held, { type: LAST_TURN, ms: 0 });
       this.deps.log('call voice last turn', { callId: held.callId, due: turn.at !== undefined, handed: turn.handed, ms: turn.at === undefined ? 0 : this.deps.now() - turn.at });
     }
     for (const done of [...(this.waiting.get(held) ?? [])]) done();
