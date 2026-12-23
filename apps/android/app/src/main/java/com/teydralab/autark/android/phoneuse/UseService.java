@@ -131,6 +131,13 @@ public final class UseService extends AccessibilityService {
         if (button != null) button.microphone();
     }
 
+    /** A voice of the app began or ended (KeepAlive.voiceLive, the page's take): "Hey Autark" looks whether it may listen. Main thread. */
+    public static void voiceChanged() {
+        UseService service = current;
+        TodoButton button = service == null ? null : service.todo;
+        if (button != null) button.voiceChanged();
+    }
+
     /** The page's take through the app's own microphone (NativePort's mixed sound), whichever port runs it: MicWatch cannot see
      *  it, because it is one of the app's own recordings (Mic.own). */
     private static Object pageTake;
@@ -142,7 +149,11 @@ public final class UseService extends AccessibilityService {
     }
 
     /** It is over; a newer one stays. */
-    public static void took(Object take) { if (pageTake == take) pageTake = null; }
+    public static void took(Object take) {
+        if (pageTake != take) return;
+        pageTake = null;
+        voiceChanged();
+    }
 
     /** Whether the page records that way now: "Hey Autark" waits until it is over. */
     static boolean pageTakes() { return pageTake != null; }
@@ -169,6 +180,10 @@ public final class UseService extends AccessibilityService {
         HeldAudio.wipe(new File(files, HeldAudio.FOLDER));
         new BubbleSound(new File(files, BubbleSound.FOLDER)).wipe();
     }
+
+    /** 8.1.8 – the phone leaves the company at `origin`: the plan login its PC gave for the phone's own hearing goes, from memory and
+     *  from the disk. True once none of it is on the disk (the Forget may end). */
+    public static boolean forgetLogin(Context context, String origin) { return PlanHearing.leave(origin, KeptLogins.of(context)); }
 
     /** The AI's bubble or its question is on the screen (main thread). */
     boolean agentShows() { return (bubble != null && bubble.showing()) || asking != null; }

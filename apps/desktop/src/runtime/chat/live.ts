@@ -4,7 +4,9 @@
 // a restart starts with none); other PCs' from their live state (devices/sync/live.ts → setRemote, gone after LIVE_TTL_MS
 // or when the link goes). Nothing about running work is stored, so no lost write leaves an agent "working".
 // - `step`: the run journal's current step (itemStep, thoughtStep; a thought headline also sets `thinking`), or the
-//   agent's own first sentence of its newest working note, held against tool steps for SAID_HOLD_MS.
+//   agent's own first sentence of its newest working note, held against tool steps for SAID_HOLD_MS. A step that waits
+//   (kind 'wait', 2.1.189) shows at once, also under such a sentence, with `waiting` until its call's result is there; the
+//   same wait taken up again keeps its time.
 // - `chats`: its own chat (a split part's: its group's), a chat whose person's line was steered into it, the chat its
 //   task was started from (handedChat), and for a run without a chat the chat it posted into last. Nothing else.
 // Announced as agent.activity (rpc/server.ts allActivity) – a change at once, further ones together after GAP_MS;
@@ -32,7 +34,7 @@ const TARGET_MAX = 100;
 /** The agent's own sentence as a step. */
 const SENTENCE_MAX = 120;
 const KINDS: ReadonlySet<string> = new Set<StepKind>([
-  'command', 'read', 'edit', 'search', 'list', 'web', 'browser', 'computer', 'chat', 'task', 'agent', 'memory', 'image', 'mcp', 'plan', 'tool',
+  'command', 'read', 'edit', 'search', 'list', 'web', 'browser', 'computer', 'chat', 'task', 'agent', 'memory', 'image', 'mcp', 'plan', 'tool', 'wait',
 ]);
 
 const str = (value: unknown): string => (typeof value === 'string' ? value : '');
@@ -70,8 +72,9 @@ export function stepOf(item: RunItem): string | undefined {
 /** What this PC knows of one of its running runs beyond the dispatcher's entry. `said`: when the step became the agent's
  *  own sentence; `steered`: chats whose lines were folded into it; `handed`: the chat its work was started from
  *  (read once per task – `handedFor`); `lastPosted`: the chat it posted into last; `stepAt`: when `step` became its step
- *  (b1 G3: "19 Minuten den gleichen Kommand" – the same step again keeps its time). */
-interface Work { step?: string; stepAt?: number; thought?: true; said?: number; steered?: Set<string>; handed?: string; handedFor?: string; lastPosted?: string }
+ *  (b1 G3: "19 Minuten den gleichen Kommand" – the same step again keeps its time); `waiting`: the call whose wait is the step; `waited`: the
+ *  last wait that ended, and since when it had waited. */
+interface Work { step?: string; stepAt?: number; waiting?: string; waited?: { step: string; at: number }; thought?: true; said?: number; steered?: Set<string>; handed?: string; handedFor?: string; lastPosted?: string }
 
 /** The chat a running run's work was started from: its task's origin chat (a part's: its group's task's). */
 export type HandedChat = (activity: AgentActivity) => string | undefined;
@@ -83,7 +86,7 @@ export function handedChat(db: Db, activity: AgentActivity): string | undefined 
 }
 
 /** The chats a running run works for (the rule in the header). */
-export function chatsOf(run: Pick<AgentActivity, 'conversationId'>, work: Omit<Work, 'step' | 'said' | 'handedFor'> | undefined): string[] {
+export function chatsOf(run: Pick<AgentActivity, 'conversationId'>, work: Pick<Work, 'steered' | 'handed' | 'lastPosted'> | undefined): string[] {
   const out: string[] = [];
   const add = (chat: string | undefined) => { if (chat && !out.includes(chat)) out.push(chat); };
   add(run.conversationId ?? work?.lastPosted);
@@ -227,9 +230,20 @@ export class ChatLive {
     const step = stepOf(item);
     const said = isSaid(item);
     const at = Date.now();
-    if (!step || step === work.step || (work.said !== undefined && !said && at - work.said < SAID_HOLD_MS)) return;
+    const callId = str(item.data.callId);
+    if (item.kind === 'tool_result' && work.waiting !== undefined && work.waiting === callId) { // the wait is over: what it does next is not known yet
+      work.waited = { step: work.step ?? '', at: work.stepAt ?? at };
+      work.step = work.stepAt = work.waiting = undefined;
+      this.changed();
+      return;
+    }
+    const waits = item.kind === 'tool_call' && itemStep(item).kind === 'wait';
+    if (step && step === work.step && waits) work.waiting = callId;
+    if (!step || step === work.step || (work.said !== undefined && !said && !waits && at - work.said < SAID_HOLD_MS)) return;
     work.step = step;
-    work.stepAt = at;
+    work.stepAt = waits && work.waited?.step === step ? work.waited.at : at;
+    work.waiting = waits ? callId : undefined;
+    if (item.kind === 'tool_call') work.waited = undefined;
     work.thought = item.kind === 'reasoning' ? true : undefined;
     work.said = said ? at : undefined;
     this.changed();
@@ -247,7 +261,7 @@ export class ChatLive {
   /** The run with its step and chats. */
   private withWork(run: AgentActivity): AgentActivity {
     const work = this.work.get(run.runId);
-    return { ...run, ...(work?.step ? { step: work.step, ...(work.stepAt ? { stepSince: work.stepAt } : {}) } : {}), ...(work?.step && work.thought ? { thinking: true as const } : {}), chats: chatsOf(run, work) };
+    return { ...run, ...(work?.step ? { step: work.step, ...(work.stepAt ? { stepSince: work.stepAt } : {}) } : {}), ...(work?.step && work.thought ? { thinking: true as const } : {}), ...(work?.step && work.waiting !== undefined ? { waiting: true as const } : {}), chats: chatsOf(run, work) };
   }
 
   /** The chat `run`'s work was given away from, when it is another than its own. */

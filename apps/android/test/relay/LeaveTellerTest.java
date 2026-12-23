@@ -1,7 +1,7 @@
 // Owns: executable checks of the kept wish on its way to a PC and of a leave on its way to the phone (2.1.118), over real
 // links to FakeMeeting: a PC takes phone.leave with the time of the wish, once; one that knows no `at` yet keeps the wish and
 // the next PC is asked; nobody there, a PC that turns the phone away, a PC that knows the leave already; the connection on
-// screen with the same device key keeps its one registration. And {t:'left'} a courier carries: the desktop's own signature
+// screen with the same device key keeps its one registration. {t:'removed'} counts from a pinned PC only (8.1.8). And {t:'left'} a courier carries: the desktop's own signature
 // sample, the wrong signer, an unpinned one, another phone's, a bare frame, and the answer {t:'leftHeard'}. The look at a
 // company behind the one on screen, and the leaves a PC names on the link on screen for companies with the same device key.
 // And one phone's own goodbye (23.12.2026): phone.forget {gone}, and once more without it for a PC from before.
@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
 public final class LeaveTellerTest {
@@ -31,6 +32,7 @@ public final class LeaveTellerTest {
         thisPhoneAlone();
         nobodyThere();
         turnedAway();
+        removed();
         alreadyLeft();
         oneRegistration();
         signature();
@@ -117,6 +119,32 @@ public final class LeaveTellerTest {
             meeting.online(old);
             Told beside = tell(paired(meeting, Crypto.newSeed(), null, no, old), () -> true);
             check(beside.end.poll(20, TimeUnit.SECONDS) == LeaveTeller.End.LATER && old.calls.size() == 1, "a PC of the company still lets it in: the wish stays");
+        }
+    }
+
+    /** 8.1.8: {t:'removed'} from a PC this phone pins runs the listener; from another device of the company, or with nobody listening, nothing happens. */
+    private static void removed() throws Exception {
+        byte[] companySeed = Crypto.newSeed(), phoneSeed = seed(0x11);
+        String company = Crypto.b64url(Crypto.ed25519Public(companySeed)), phone = Crypto.b64url(Crypto.ed25519Public(phoneSeed));
+        Membership member = Membership.of(Json.object(Json.write(Json.map("company", Json.map("key", Json.map("pub", company, "pkcs8", "k"), "name", "Teydra Lab"), "cert", cert(companySeed, 3, phone),
+                "row", Json.map("user", Json.map("name", "Ana", "ref", "per_other"), "device", Json.map("n", 3, "user", 2, "kind", "phone", "name", "Pixel", "key", phone, "ref", "dev_p", "addedAt", 1), "by", "x", "sig", "y"),
+                "me", Json.map("user", 2, "device", 3)))), phone);
+        for (String who : new String[] { "pinned", "mate", "unheard" }) {
+            FakeMeeting.Pc pinned = new FakeMeeting.Pc(Crypto.newSeed()), mate = new FakeMeeting.Pc(Crypto.newSeed()), says = who.equals("mate") ? mate : pinned;
+            mate.cert = cert(companySeed, 2, mate.pub);
+            says.says = Json.map("t", "removed");
+            try (FakeMeeting meeting = new FakeMeeting()) {
+                meeting.online(says);
+                AtomicInteger heard = new AtomicInteger();
+                PhoneConnection link = new PhoneConnection(paired(meeting, phoneSeed, member, pinned), (text, connected) -> {});
+                if (!who.equals("unheard")) link.onRemoved(heard::incrementAndGet);
+                link.start();
+                check(waitFor(() -> says.channels.get() >= 1), who + ": the channel stands");
+                if (who.equals("pinned")) check(waitFor(() -> heard.get() == 1), "the pinned PC's word reaches the listener");
+                else { Thread.sleep(1_000); check(heard.get() == 0, who + ": nothing happens"); }
+                check(waitFor(() -> link.pcName() != null), who + ": the link itself stays until the PC closes it");
+                link.stop();
+            }
         }
     }
 

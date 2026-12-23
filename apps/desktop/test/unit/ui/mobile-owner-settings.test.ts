@@ -30,7 +30,7 @@ test('both settings views use the gate; host-window controls keep their desktop 
     const source = readFileSync(new URL(`../../../src/ui/settings/${name}`, import.meta.url), 'utf8');
     assert.ok(source.includes('const locked = !canEditOwnerSettings()'), name);
     assert.ok(source.includes('settingsLockNote()'), name);
-    assert.ok(source.includes('disabled={locked}'), name);
+    assert.ok(source.includes(name === 'ProfilePage.tsx' ? 'disabled={!canEditOwnerSettings()}' : 'disabled={locked}'), name);
   }
   // Owner 12.11.: my secure phone changes the PC's login/tray behaviour too – since 19.12. on a page of its own, "Your PC"; a locked phone does not see them.
   const pc = readFileSync(new URL('../../../src/ui/settings/PcBehavior.tsx', import.meta.url), 'utf8');
@@ -59,9 +59,9 @@ test('photo change needs profile authority plus small and chunked upload methods
     session.value = sessionInfo(table, { kind: 'owner' });
     assert.equal(canUploadOwnerPhoto(), true);
     const source = readFileSync(new URL('../../../src/ui/settings/ProfilePage.tsx', import.meta.url), 'utf8');
-    assert.ok(source.includes('{photoUpload && <button'));
+    assert.ok(source.includes('...(canUploadOwnerPhoto() ? { change: pick } : {})'));
     assert.ok(source.includes('if (!canUploadOwnerPhoto()) return;'));
-    assert.ok(source.includes('{!locked && <button type="button" class="button ghost small"'), 'remove only needs profile authority');
+    assert.ok(source.includes('...(canEditOwnerSettings() ? { clear: '), 'remove only needs profile authority');
     assert.ok(source.includes('Uploading a picture needs file access'));
   } finally { session.value = null; }
 });

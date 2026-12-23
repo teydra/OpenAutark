@@ -13,7 +13,7 @@ import tls from 'node:tls';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { generateEd25519, rawPublic, signEd25519 } from '../../../src/runtime/devices/keys.ts';
-import { RELAY_ADDRESS_FILE, RelayAddresses } from '../../../src/runtime/devices/relay-address.ts';
+import { LOOKUP_PATIENT_MS, LOOKUP_WAIT_MS, RELAY_ADDRESS_FILE, RelayAddresses } from '../../../src/runtime/devices/relay-address.ts';
 import { RelayClient } from '../../../src/runtime/devices/rendezvous/relay-client.ts';
 import { relayAddressFile, type RelayAddressFile } from '../../../src/runtime/devices/rendezvous/relay-dial.ts';
 import type { Logger } from '../../../src/runtime/contracts.ts';
@@ -239,4 +239,35 @@ test('an entry older than a day is written again; an older lookup\'s late answer
   waiting.get('old.test')!(null, [{ address: '192.0.2.9', family: 4 }]);
   addresses.worked('wss://new.test', '192.0.2.3');
   assert.deepEqual((JSON.parse(text) as { addresses: string[] }).addresses, ['192.0.2.3']);
+});
+
+test('a lookup that hangs: the last address after 2 s; did that not work, the next lookup gets 8 s, so a server that moved is found', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let text = kept(HOST, ['192.0.2.1']);
+  let answer: Answer = () => undefined;
+  const addresses = new RelayAddresses({ read: () => text, write: (next) => { text = next; }, lookup: (_hostname, _options, done) => { answer = done; } });
+  const dial = () => {
+    const got: string[] = [];
+    addresses.lookup(HOST, { all: true }, (_error, found) => { got.push((found as Array<{ address: string }>).map((one) => one.address).join()); });
+    return got;
+  };
+  const first = dial();
+  t.mock.timers.tick(LOOKUP_WAIT_MS - 1);
+  assert.deepEqual(first, []);
+  t.mock.timers.tick(1);
+  answer(null, [{ address: '192.0.2.7', family: 4 }]);
+  assert.deepEqual(first, ['192.0.2.1'], 'one answer; a later one changes nothing');
+
+  const second = dial(); // nothing answered at the last address
+  t.mock.timers.tick(LOOKUP_PATIENT_MS - 1);
+  assert.deepEqual(second, []);
+  answer(null, [{ address: '192.0.2.7', family: 4 }]);
+  t.mock.timers.tick(LOOKUP_PATIENT_MS);
+  assert.deepEqual(second, ['192.0.2.7']);
+  addresses.worked(`wss://${HOST}`, '192.0.2.7');
+  assert.deepEqual((JSON.parse(text) as { addresses: string[] }).addresses, ['192.0.2.7'], 'the old address is gone');
+
+  const third = dial();
+  t.mock.timers.tick(LOOKUP_WAIT_MS);
+  assert.deepEqual(third, ['192.0.2.7'], 'after a good connection it is 2 s again');
 });

@@ -3,7 +3,8 @@
 // PC's own adb gets that stream as a device, so all that is written for ADB – the second screen, maintenance, an agent's own
 // `adb -s <serial>` – runs unchanged.
 // The door is open for a moment only: a port on 127.0.0.1 listens during the one `adb connect` it was made for, takes one connection and
-// closes. When the stream ends, for whatever reason, adb is told to forget exactly that serial.
+// closes. When the stream ends, for whatever reason, adb is told to forget exactly that serial. In the runtime on a phone the door is a
+// file that no other app reaches, and adb is fetched first (adb-here.ts).
 // A serial made here belongs to the phone's device id from before adb hears of it (deviceOf): drivers.ts leaves it out of every list, so
 // the phone never shows twice, and no model is compared.
 // It opens when a step needs it and closes after ten idle minutes, when the app detaches, when the person switches phone use or agents off
@@ -23,6 +24,8 @@ import type { Logger } from '../contracts.ts';
 import { takeSerial } from '../files/shell-phone.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import type { AdbPhone } from './adb.ts';
+import { SOCKET_FILE } from './adb-exec.ts';
+import type { AdbHere } from './adb-here.ts';
 import { pipeShell, SHELL_CHUNK } from './app-shell-stream.ts';
 
 const IDLE_MS = 10 * 60_000;
@@ -52,6 +55,8 @@ export interface AppShellDeps {
   agentsOff(deviceId: string): boolean;
   /** The phone's calls go over a direct channel now, not through the meeting server. */
   direct(deviceId: string): boolean;
+  /** In the runtime on a phone (adb-here.ts): brings adb, asked only once Full access is on, and names the file adb comes to. */
+  here?: AdbHere;
   log: Logger;
   timers?: Timers;
   now?: () => number;
@@ -129,13 +134,13 @@ export function appShell(deps: AppShellDeps): AppShell {
       takeSerial(door.serial);
       log.info('adb through the app closed', { phone: door.deviceId, why });
       // Else adb tries that port again for minutes.
-      await adb.disconnect(door.serial).catch((error) => log.warn('adb kept a closed phone', { error: String((error as Error)?.message ?? error) }));
+      await adb.disconnect(door.serial, true).catch((error) => log.warn('adb kept a closed phone', { error: String((error as Error)?.message ?? error) }));
     })().finally(done);
     return door.over;
   }
 
-  /** The port adb is told to come to; the first who comes is taken, and with that it is closed. */
-  function listen(door: Door, taken: (socket: Socket) => void): Promise<string> {
+  /** The port adb is told to come to, or the file; the first who comes is taken, and with that it is closed. */
+  function listen(door: Door, file: string | undefined, taken: (socket: Socket) => void): Promise<string> {
     return new Promise((resolve, reject) => {
       const server = door.server = createServer({ noDelay: true }, (socket) => {
         if (door.socket || door.over) { socket.destroy(); return; }
@@ -144,7 +149,8 @@ export function appShell(deps: AppShellDeps): AppShell {
         taken(socket);
       });
       server.once('error', reject);
-      server.listen({ host: '127.0.0.1', port: 0, exclusive: true }, () => resolve(`127.0.0.1:${(server.address() as { port: number }).port}`));
+      if (file) server.listen({ path: file, exclusive: true }, () => resolve(`${SOCKET_FILE}${file}`));
+      else server.listen({ host: '127.0.0.1', port: 0, exclusive: true }, () => resolve(`127.0.0.1:${(server.address() as { port: number }).port}`));
     });
   }
 
@@ -156,12 +162,15 @@ export function appShell(deps: AppShellDeps): AppShell {
     if (told?.state !== 'on') return told?.state === 'waiting' && told.why ? { why: String(told.why).slice(0, 300) } : {};
     const full = spent(deviceId);
     if (full) return { why: full };
+    const missing = await deps.here?.fetch();
+    if (missing) return { why: missing };
+    if (door.over) return {}; // switched off while it came
     const stream = randomBytes(12).toString('hex');
     const { maxData } = (await ask({ do: 'open', stream }) ?? {}) as { maxData?: number };
     door.hangUp = () => { call(deviceId, { do: 'close', stream }, ASK_MS).catch(() => undefined); };
     if (door.over) { door.hangUp(); return {}; }
     const most = typeof maxData === 'number' && maxData >= 1024 ? Math.min(Math.floor(maxData), SHELL_CHUNK) : SHELL_CHUNK;
-    const address = await listen(door, (socket) => {
+    const address = await listen(door, await deps.here?.door(), (socket) => {
       door.hangUp = pipeShell({
         call: ask, stream, socket, maxData: most,
         moved: (bytes) => {
@@ -179,8 +188,7 @@ export function appShell(deps: AppShellDeps): AppShell {
     door.serial = address;
     made.set(address, deviceId);
     for (const old of made.keys()) { if (made.size <= KEPT) break; made.delete(old); }
-    await adb.connect(address);
-    door.server?.close();
+    await adb.connect(address, true);
     for (let look = 0; look < LOOKS && !door.over; look++) {
       if ((await adb.devices()).some((device) => device.serial === address && device.state === 'device')) {
         door.ready = true;
@@ -189,13 +197,13 @@ export function appShell(deps: AppShellDeps): AppShell {
       }
       await new Promise<void>((resolve) => { timers.set(resolve, LOOK_MS); });
     }
-    throw new WorkforceError('unavailable', 'adb on this PC did not take it.');
+    throw new WorkforceError('unavailable', `adb on this ${deps.here ? 'phone' : 'PC'} did not take it.`);
   }
 
   async function open(deviceId: string): Promise<ShellOpened> {
     if (!may(deviceId)) return {};
     // Its list says what to install where there is no adb.
-    if (!await adb.available().catch(() => false)) return { why: await adb.devices().then(() => undefined, (error: Error) => error.message) };
+    if (!deps.here && !await adb.available().catch(() => false)) return { why: await adb.devices().then(() => undefined, (error: Error) => error.message) };
     if (!may(deviceId)) return {};
     const known = doors.get(deviceId);
     if (known) { known.idle.touch(); return known.opening; }

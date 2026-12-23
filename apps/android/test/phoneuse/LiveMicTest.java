@@ -38,6 +38,8 @@ public final class LiveMicTest {
         int stopAtOpen;
         boolean heardAfterStop;
         private boolean stopped;
+        /** "Hey Autark"'s listener, read seldom. */
+        boolean listener;
         LiveMic mic;
 
         Take(long end, Kind... kinds) { this.end = end; this.kinds = List.of(kinds); }
@@ -87,7 +89,7 @@ public final class LiveMicTest {
                     now += ms;
                     if (now >= end) mic.stop();
                 }
-            });
+            }, listener);
             mic.run(open());
             return this;
         }
@@ -147,9 +149,13 @@ public final class LiveMicTest {
     /** Run 51199462408 (23.12.2026): "Hey Autark"'s listener was closed for its silence and deaf for minutes after the sound
      *  was back. The last recorder stays open, and hears what comes after a minute of zeros. */
     private static void silenceEnds() {
-        Take ear = new Take(120_000, Kind.ZEROS, Kind.ZEROS, Kind.ZEROS, Kind.ZEROS, Kind.WAKES).run();
-        check(ear.opens == 1 + LiveMic.TRIES && ear.lost == 0 && ear.mic.why() == null, "silence is never a reason to close: " + ear.opens + " recorders, lost " + ear.lost);
-        check(ear.firstSound >= 60_000 && ear.firstSound < 69_000 && ear.ordered, "the sound that comes back is heard at once: " + ear.firstSound);
+        for (boolean seldom : new boolean[] { false, true }) {
+            Take ear = new Take(120_000, Kind.ZEROS, Kind.ZEROS, Kind.ZEROS, Kind.ZEROS, Kind.WAKES);
+            ear.listener = seldom;
+            ear.run();
+            check(ear.opens == 1 + LiveMic.TRIES && ear.lost == 0 && ear.mic.why() == null, "silence is never a reason to close: " + ear.opens + " recorders, lost " + ear.lost);
+            check(ear.firstSound >= 60_000 && ear.firstSound < 69_000 + (seldom ? 5 * LiveMic.REST_MS : 0) && ear.ordered, "the sound that comes back is heard at once: " + ear.firstSound);
+        }
         Take quietRoom = new Take(60_000, Kind.FALLS_SILENT).run();
         check(quietRoom.opens == 1 && quietRoom.lost == 0, "nor after sound");
     }

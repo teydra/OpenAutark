@@ -34,13 +34,15 @@ const STUBS: Record<string, string> = {
   'lib/usage-refresh.ts': 'export const USAGE_REFRESH_MS = 60000; export const refreshUsage = () => {};',
   'feedback/popover-state.ts': 'export const openFeedback = () => {};',
   'settings/controls.tsx': 'export const act = async () => undefined;',
-  'settings/ProfilePage.tsx': `import { h } from 'preact'; export const OwnProfilePanel = ({ open }) => open ? h('div', { class: 'own-profile-panel' }) : null;`,
+  'shell/AccountView.tsx': `import { h } from 'preact'; export const OwnPicture = ({ face }) => h('span', null, face); export const OwnName = ({ name }) => h('span', null, name);
+    export const AccountView = ({ onBack }) => h('button', { class: 'menu-item account-back', onClick: onBack }, 'Back');`,
+  'lib/devices.ts': 'export const deviceList = { use() {} };',
   'settings/company-actions.ts': `export const companyLine = () => ''; export const companyMenu = () => []; export const plural = () => '';
     export const deleteQuestion = () => ({ title: '', message: '', options: [] }); export const phoneDeleteQuestion = () => ({ title: '', message: '', options: [] });`,
   'pwa/native.ts': 'export const isAndroidApp = () => true; export const inNativeApp = () => true; export const isPhoneApp = () => true;',
   'pwa/phone-companies.ts': `import { signal } from '@preact/signals';
     export const phoneCompanies = signal([{ id: 'one', name: 'Teydra Lab', current: true }]); export const phoneStatus = signal(null);
-    export const statusLine = () => ''; export const addCompany = () => {}; export const switchCompany = () => {};`,
+    export const asked = []; export const addCompany = () => asked.push('add'); export const switchCompany = (id) => asked.push(id);`,
 };
 
 const bundle = await build({
@@ -50,7 +52,7 @@ const bundle = await build({
       export { JoinProfileForm, otherProfiles, ProfileForm } from './shell/LocalProfile.tsx'; export { rpc, RpcError } from './lib/rpc.ts';
       export { ProfileButton } from './shell/ProfileMenu.tsx'; export { QuotaRail } from './shell/QuotaRail.tsx';
       export { closeBackLayer, backLayerOpen } from './lib/back-layers.ts';
-      export { went } from './lib/router.ts'; export { isMobile, usage } from './lib/store.ts';`,
+      export { went } from './lib/router.ts'; export { isMobile, usage } from './lib/store.ts'; export { asked, phoneCompanies } from './pwa/phone-companies.ts';`,
   },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
   plugins: [{
@@ -187,16 +189,57 @@ test('phone: one tap on the profile button opens one sheet – a pointer or the 
   assert.deepEqual(sheets(), ['Profile'], 'the focus without a tap');
 });
 
-test('phone: the pencil beside the own picture closes the sheet and opens the own name and picture (CEO 19.12.2026)', async () => {
-  const { sheets, sheet, tap, body } = profileOpen();
-  await settle(5);
-  assert.equal(body.byClass('own-profile-panel').length, 0);
-  tap(sheet('Profile').byClass('icon-button').find((one) => one.attributes['aria-label'] === 'Edit your name and picture')!);
-  await settle(5);
-  assert.deepEqual(sheets(), []);
-  assert.equal(body.byClass('own-profile-panel').length, 1);
-});
+// Stanislaus 23.12.2026: the gear shows the account settings in the place of the companies, in the same sheet.
+for (const [device, mobile] of [['phone', true], ['PC', false]] as const) {
+  test(`${device}: the gear shows the account view in the place of the companies; Back, Escape and the gear lead back, a press outside closes`, async () => {
+    const { page, sheets, sheet, tap, fire, root, body, document, mount } = open(mobile);
+    const behind = body.appendChild(new Node('div'));
+    mount(page.ProfileButton);
+    const press = async (node: Node) => { tap(node); await settle(5); };
+    const gear = () => body.byClass('icon-button').find((one) => one.attributes['aria-label'] === 'Your account')!;
+    const rows = () => sheet(sheets()[0]!).byClass('menu-item').map((item) => item.textContent);
+    await press(root.byClass('profile-button')[0]!);
+    const companies = rows();
+    assert.match(companies[0]!, /Teydra Lab/);
+    const account = async () => { await press(gear()); assert.deepEqual([sheets(), rows()], [['Your account'], ['Back']]); };
+    const list = () => assert.deepEqual([sheets(), rows()], [['Profile'], companies]);
 
+    await account();
+    await press(body.byClass('account-back')[0]!);
+    list();
+    await account();
+    fire(document, 'keydown', { key: 'Escape' });
+    list();
+    await account();
+    page.act(() => page.closeBackLayer());
+    list();
+    await account();
+    await press(gear());
+    list();
+
+    await account();
+    fire(behind, 'pointerdown');
+    assert.deepEqual(sheets(), [], 'a press outside closes the whole');
+    await settle(5);
+    await press(root.byClass('profile-button')[0]!);
+    list(); // the next opening starts with the companies
+    page.act(() => page.closeBackLayer());
+    assert.deepEqual(sheets(), [], 'from the companies Back closes it');
+  });
+}
+
+test('phone: the "+" in the bar\'s line closes the sheet and opens the app\'s scanner, also with no company in the list', async () => {
+  const { page, sheets, body, root, tap } = profileOpen();
+  const plus = () => body.byClass('icon-button').find((one) => one.attributes['aria-label'] === 'Add a company')!;
+  await settle(5);
+  tap(plus());
+  assert.deepEqual([[...page.asked], sheets()], [['add'], []]);
+  page.act(() => { page.phoneCompanies.value = []; });
+  tap(root.byClass('profile-button')[0]!);
+  await settle(5);
+  tap(plus());
+  assert.deepEqual([...page.asked], ['add', 'add']);
+});
 test('phone: a badge\'s details open by a tap on it; every way of closing them leaves the profile sheet', async () => {
   const { page, sheets, sheet, badge, tap, fire, root, document, body } = profileOpen();
   const behind = body.appendChild(new Node('div'));

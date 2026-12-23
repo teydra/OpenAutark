@@ -1,5 +1,5 @@
-// The pencil beside the own picture in the profile menu (CEO 19.12.2026): it opens the own name and picture, and a new
-// name is saved and shown in the menu, at desktop and phone width.
+// The gear in the profile menu's bar (Stanislaus 23.12.2026): it shows the account in the menu itself, and a new name is
+// saved and shown in the bar, at desktop and phone width. The full app with its runtime; the menu alone: profile-menu.test.mjs.
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -13,8 +13,8 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 const root = path.resolve(import.meta.dirname, '../..');
 const executablePath = process.env.ELECTRON_BIN ?? path.join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
-test('Profile menu: the pencil edits the own name, at desktop and phone width', { timeout: 120_000 }, async (t) => {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'autark-profile-pencil-'));
+test('Profile menu: the gear shows the account in place and the own name is changed there, at desktop and phone width', { timeout: 120_000 }, async (t) => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'autark-profile-account-'));
   const app = await electron.launch({
     executablePath, args: [root], cwd: root, timeout: 60_000,
     env: testNetworkEnv(home, { WORKFORCE_FAKE_ENGINE: '1' }),
@@ -44,18 +44,16 @@ test('Profile menu: the pencil edits the own name, at desktop and phone width', 
     const head = page.locator('.profile-head-row');
     await head.getByText(before, { exact: true }).waitFor();
     await shot(`menu-${width}`);
-    await button('Edit your name and picture').click();
-    await head.waitFor({ state: 'detached' });
-    const field = page.getByRole('textbox', { name: 'Your name', exact: true });
+    await button('Your account').click();
+    const field = head.getByRole('textbox', { name: 'Your name', exact: true }); // in the same bar, no pop-up
     await field.waitFor();
     assert.equal(await field.inputValue(), before);
-    assert.equal(await page.getByText('Your picture', { exact: true }).count(), 1);
-    await shot(`panel-${width}`);
+    assert.equal(await page.locator('.popover').count(), 1);
+    await shot(`account-${width}`);
     await field.fill(name);
     await field.press('Enter');
-    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape'); // one step back: the companies, with the new name above them
     await field.waitFor({ state: 'detached' });
-    await button('Profile menu').click();
     await head.getByText(name, { exact: true }).waitFor();
     await page.keyboard.press('Escape');
     await head.waitFor({ state: 'detached' });
