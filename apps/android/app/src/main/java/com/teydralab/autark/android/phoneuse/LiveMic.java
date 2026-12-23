@@ -3,6 +3,7 @@
 // hears: a recorder that gives no samples, only digital silence since it opened, or an error is closed and opened again,
 // each time after a longer wait, at most TRIES times in a row. A live microphone is never exactly zero for that long, however
 // quiet the room. Silence after it was heard is left alone: another app has the microphone then, and Android gives it back.
+// ("Hey Autark"'s listener is asked for that silence too, WakeEar.mute: half a minute of it with nobody else recording is deaf.)
 // Never: touches Android (Mic does), opens a second recorder beside the first, or hands on a block after stop().
 package com.teydralab.autark.android.phoneuse;
 

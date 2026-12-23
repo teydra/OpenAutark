@@ -143,7 +143,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     });
     keys.match();
     deps.bus.on('secrets.changed', () => keys.match());
-    deps.secrets.observe?.((id, swapped) => { if (swapped) for (const account of keySwapped(this.repo.list(), id)) this.save(account); }); // 3.1.44
+    deps.secrets.observe?.((id, swapped) => { if (swapped) { this.repo.countSwap(id); for (const account of keySwapped(this.repo.list(), id)) this.save(account); } }); // 3.1.44, 3.1.42
   }
 
   /** One login, one plan (twins.ts): a twin row goes on this PC only, the kept one runs on the home with the newest login. */

@@ -306,9 +306,9 @@ export class AppPhones implements PhoneDriver {
     return this.ask(this.pick(serial), 'files', args, { by: step?.by, signal: step?.signal }, limitMs ?? (cleanup ? 3_000 : begin ? 90_000 : undefined));
   }
 
-  /** phone.status / phone.logcat over the link (app-maintenance.ts): read-only, nothing shown on the phone; with a `job` the person's ✕ stops it and 'done' reaches the phone like for every step. */
-  maintainStep(serial: string | undefined, op: 'status' | 'logcat', args: Record<string, unknown>, step?: PhoneStepOptions): Promise<unknown> {
-    return this.ask(this.pick(serial), op, args, { signal: step?.signal, job: step?.job });
+  /** phone.status / phone.logcat over the link (app-maintenance.ts): read-only, nothing shown on the phone; let_through (prompt-over-adb.ts) names its agent, like the touches it is for; with a `job` the person's ✕ stops it and 'done' reaches the phone like for every step. */
+  maintainStep(serial: string | undefined, op: 'status' | 'logcat' | 'let_through', args: Record<string, unknown>, step?: PhoneStepOptions): Promise<unknown> {
+    return this.ask(this.pick(serial), op, args, { ...(op === 'let_through' ? { by: step?.by } : {}), signal: step?.signal, job: step?.job });
   }
 
   async notifyStep(serial: string | undefined, op: 'notifications' | 'notification_action', args: Record<string, unknown>, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }> {
@@ -318,12 +318,12 @@ export class AppPhones implements PhoneDriver {
   // ---------------------------------------------------------------- internals
 
   private pick(serial: string | undefined): string {
-    if (serial && !this.attached.has(serial)) throw new WorkforceError('not_found', `Phone ${serial} is not connected through the Autark app right now. ${NOT_SENT}`);
+    if (serial && !this.attached.has(serial)) throw new WorkforceError('not_found', `Phone ${serial} is not connected through the Autark app right now; phone.status says since when and what brings it back. ${NOT_SENT}`);
     if (serial) return serial;
     const all = this.serials();
     if (all.length === 1) return all[0];
     if (all.length > 1) throw new WorkforceError('conflict', `Several phones are connected (${all.join(', ')}); pass one as device.`);
-    throw new WorkforceError('unavailable', `No phone is connected through the Autark app right now. ${NOT_SENT}`);
+    throw new WorkforceError('unavailable', `No phone is connected through the Autark app right now; phone.status says since when and what brings it back. ${NOT_SENT}`);
   }
 
   /** One step on the phone: the request on the bus, its answer (or the timeout – `limitMs`, else the step limit – / the run's cancel). */

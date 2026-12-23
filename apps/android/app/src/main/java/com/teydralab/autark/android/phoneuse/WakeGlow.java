@@ -43,11 +43,16 @@ final class WakeGlow {
 
     /** From the middle of `from`, which is on the screen now (main thread). */
     void show(View from) {
-        end();
-        if (!ValueAnimator.areAnimatorsEnabled()) return;
         int[] at = new int[2];
         from.getLocationOnScreen(at);
-        Light light = new Light(at[0] + from.getWidth() / 2f, at[1] + from.getHeight() / 2f);
+        show(at[0] + from.getWidth() / 2f, at[1] + from.getHeight() / 2f);
+    }
+
+    /** From this place on the screen: the bubble's own, while it is not there (yet). */
+    void show(float x, float y) {
+        end();
+        if (!ValueAnimator.areAnimatorsEnabled()) return;
+        Light light = new Light(x, y);
         light.setId(R.id.autark_flash);
         WindowManager.LayoutParams where = new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,

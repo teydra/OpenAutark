@@ -162,7 +162,7 @@ public final class PhoneDisplay {
     }
 
     /** The shell's name on every call: the system checks that the package belongs to the calling user. */
-    private static final class ShellContext extends ContextWrapper {
+    static final class ShellContext extends ContextWrapper {
         ShellContext(Context base) { super(base); }
         @Override public String getPackageName() { return SHELL; }
         @Override public String getOpPackageName() { return SHELL; }
@@ -752,14 +752,14 @@ public final class PhoneDisplay {
                 count[0] = 0;
                 xml.setLength(0);
                 xml.append("<hierarchy>");
-                for (AccessibilityWindowInfo window : windows) write(xml, window.getRoot(), count, 0);
+                for (AccessibilityWindowInfo window : windows) write(xml, window.getRoot(), count, 0, width, height);
             }
             return new JSONObject().put("ok", true).put("windows", windows.size()).put("xml", xml.append("</hierarchy>").toString());
         });
     }
 
     /** The attributes of uiautomator's dump, so that uiautomator.ts reads both. */
-    private void write(StringBuilder xml, AccessibilityNodeInfo node, int[] count, int depth) {
+    static void write(StringBuilder xml, AccessibilityNodeInfo node, int[] count, int depth, int width, int height) {
         if (node == null || !node.isVisibleToUser() || count[0]++ > 4_000 || depth > 100) return;
         Rect bounds = new Rect();
         node.getBoundsInScreen(bounds);
@@ -782,7 +782,7 @@ public final class PhoneDisplay {
         flag(xml, "selected", node.isSelected());
         attribute(xml, "bounds", "[" + bounds.left + "," + bounds.top + "][" + bounds.right + "," + bounds.bottom + "]");
         xml.append('>');
-        for (int i = 0; i < node.getChildCount(); i++) write(xml, node.getChild(i), count, depth + 1);
+        for (int i = 0; i < node.getChildCount(); i++) write(xml, node.getChild(i), count, depth + 1, width, height);
         xml.append("</node>");
     }
 

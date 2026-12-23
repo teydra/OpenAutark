@@ -1,0 +1,186 @@
+// The command words after "Hey Autark" as recognizers write them (Stanislaus, 22.12.2026: "Hey Autark, call Thomas … Join
+// Meeting so und so", and one end word, the same for everyone, that finishes a dictation). From a metre away the words come back
+// bent: "Kruft Thomas an" for "Ruf Thomas an", "Dritte Montagsrunde bei", "Abwischen" for "Abbrechen" (the emulator's runs of
+// 22.12.2026). So a word counts by its sound, but a bent one only where hardly anything else can stand: in the verb's whole frame
+// ("… an", "… bei") or right before an exact name. The end word is two long words for that: hardly anything sounds like both.
+// Owns: the lists, the sounds, and whether the end word was said. Never: the chats, the model, or what the words lead to
+// (spoken-command.ts).
+
+import { END_WORD } from '../../shared/model/call-spoken.ts';
+
+/** A command is short; what is longer is a request, whatever verb stands in it. */
+export const COMMAND_WORDS = 14;
+/** The verb stands near the start ("could you please call …") or at the very end ("ich will Thomas anrufen"). */
+const LEAD = 5;
+/** The end word as endings() gives the last words: small letters, in one piece. */
+const END = plain(END_WORD).join('');
+/**
+ * How far the last words may sound off it (soundsOff; measured 22.12.2026, apps/android/hotword/README.md). Up to END_SURE they
+ * are it, "Mischen komplett" (6): in 20 hours of other speech nothing came nearer than 15. Up to END_NEAR the helper model says.
+ */
+const END_SURE = 12;
+const END_NEAR = 18;
+/**
+ * Said in two words, each is still its own half, at most so far off: "Mischen" 3, "compete" 1, "completed" 4 are, "Mieten" 6,
+ * "Meeting" and "Meinung" 10, "kaputt" 12 are not. Off as a whole alone, "Mark the meeting complete" ended a dictation.
+ */
+const HALVES = plain(END_WORD).map((word, at) => ({ word, sure: at ? 5 : 4 }));
+/** A recognizer writes it in up to so many pieces; three only as a reason to ask ("the mission is complete"). */
+const END_PARTS = 3;
+/** "Oh no cancel": a sentence that may be the stop word's. A longer one that ends with it is a request ("… and if it fails, stop"). */
+const STOP_WORDS = 3;
+
+const STOP = new Set(['stop', 'stopp', 'abbrechen', 'abbruch', 'cancel']);
+const CALL = new Set(['call', 'ring', 'phone', 'dial', 'ruf', 'rufe', 'ruft', 'anrufen', 'anruf', 'telefonieren', 'telefonier', 'telefoniere']);
+/** "I want to talk to Thomas": a call when nothing else is said; "talk to Thomas about it" is a request. */
+const TALK = new Set(['talk', 'speak', 'reden', 'sprechen']);
+const JOIN = new Set(['join', 'beitreten', 'tritt', 'trete', 'enter']);
+const MEETING = new Set(['meeting', 'meetings', 'besprechung', 'konferenz', 'raum', 'room', 'standup', 'daily']);
+/** Words around a name that say nothing of their own. */
+export const FILLER = new Set([...CALL, ...JOIN, ...MEETING, 'please', 'bitte', 'mal', 'jetzt', 'now', 'an', 'the', 'a', 'den', 'die', 'das', 'dem', 'der', 'ein', 'eine', 'einen', 'einer', 'ich', 'i', 'will',
+  'want', 'to', 'mochte', 'mit', 'with', 'can', 'could', 'you', 'kannst', 'du', 'me', 'mich', 'in', 'ins', 'bei', 'dann', 'then', 'so', 'okay', 'ok', 'und', 'and', 'would', 'like', 'zu', 'zum', 'zur', 'im', 'hey', 'autark']);
+
+/** "ruf", "tritt", "call", "join" and the stop words as they were heard, or a sound beside it. */
+const RUF = /^[bcdfgkpt]{0,2}r(u|ue|o|oo|ou)(f+|ph|gh|v|w)(e|en|t|st)?$/;
+const TRITT = /^(3|[bdt]?r[ei]t+(e|en|er|es|s|st)?)$/;
+const COL = /^[ck](a|o|oa|oo|au)(l|ll|le|hl|ld|lled|lls|lling)$/;
+const JOI = /^(joi?n(s|ed|ing)?|joh?n|joan|coin|gin)$/;
+const STOP_LIKE = /^(s(ch)?to[bp]+(t|ed)?|a[bp]+\p{L}{0,4}chen|[ck][aou]u?n(t?s|c)[aei]*[lr]?s?)$/u;
+
+export function plain(text: string): string[] {
+  return text.toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/\p{M}+/gu, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+}
+
+/** The words without what the cut behind "Hey Autark" left of the name ("-k, ich brauche …"). */
+export const opened = (words: string): string => words.trim().replace(/^(?:[-–]\s*(?:ck|k|g)(?=[\s.,;:!?-]))?[\s.,;:!?…–-]+/u, '');
+
+/** How a word sounds, German or English, roughly: the same for the spellings a recognizer mixes up. */
+export function soundOf(word: string): string {
+  return plain(word).join('')
+    .replace(/sch|sh/g, 's').replace(/ph/g, 'f').replace(/th|dt/g, 't').replace(/ck|c|q/g, 'k').replace(/tz|z/g, 's')
+    .replace(/ai|ei|ey|ay/g, 'ai').replace(/ie|ee|y/g, 'i').replace(/v|w/g, 'f').replace(/([aeiou])h/g, '$1').replace(/(.)\1+/g, '$1');
+}
+
+/** One letter per sound; a, e and o for all vowels, no h: the phone's WakeWord.sound, so both sides forgive the same. */
+function coarse(word: string): string {
+  return word.replace(/gh(?=t)/g, '').replace(/que?$/, 'k').replace(/sch/g, 's').replace(/ch|ck|qu|[cqgx]/g, 'k').replace(/th|dt|d/g, 't').replace(/ph/g, 'f').replace(/h/g, '')
+    .replace(/au|aw|ou|ow|oa|oo|u/g, 'o').replace(/ei|ey|ay|ai|ee|ie|ea(?!r)|[iy]/g, 'e').replace(/(.)\1+/g, '$1');
+}
+
+const vowel = (sound: string): boolean => 'aeo'.includes(sound);
+/** What one sound too many or too few counts. */
+const weight = (sound: string): number => (sound === 'r' || sound === 'l' ? 1 : vowel(sound) ? 3 : 4);
+
+/** How far two words sound apart: what hearings mix up or drop (r, l for r, a for o) counts little, the rest much (WakeWord.soundOff). */
+function soundsOff(word: string, like: string): number {
+  const name = coarse(like);
+  let row = [0];
+  for (const sound of name) row.push(row[row.length - 1] + weight(sound));
+  for (const sound of coarse(word)) {
+    const next = [row[0] + weight(sound)];
+    for (let j = 1; j <= name.length; j++) {
+      const other = name[j - 1];
+      const swap = sound === other ? 0 : (sound === 'l' && other === 'r') || ('ao'.includes(sound) && 'ao'.includes(other)) ? 1 : vowel(sound) === vowel(other) ? 3 : 7;
+      next.push(Math.min(row[j] + weight(sound), next[j - 1] + weight(other), row[j - 1] + swap));
+    }
+    row = next;
+  }
+  return row[name.length];
+}
+
+/** Those of the last words, one to END_PARTS of them, that sound most like the end word, and what stands before them. */
+function ending(words: string): { heard: string; pieces: string[]; off: number; before: string } | undefined {
+  const said = [...words.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
+  return said.slice(-END_PARTS).reverse().map((part) => {
+    const pieces = plain(words.slice(part.index));
+    const heard = pieces.join('');
+    return { heard, pieces, off: soundsOff(heard, END), before: unmarked(words.slice(0, part.index)) };
+  }).sort((a, b) => a.off - b.off)[0];
+}
+
+const unmarked = (words: string): string => words.replace(/[\s.,;:!?…–-]+$/u, '').trim();
+
+/** The request without tries at the end word that were misheard before it: a sentence of its own that sounds near it ("… paid. Vision komplette. Mission complete."). */
+function request(before: string): string {
+  const sentence = lastSentence(before);
+  const tried = ending(sentence.last);
+  return tried && !tried.before && tried.pieces.length <= HALVES.length && tried.off <= END_NEAR ? request(unmarked(sentence.before)) : before;
+}
+
+/**
+ * The last thing said is the end word: what was said before it ('': nothing yet), else undefined. Bent, it still begins with its
+ * m and is both its words, or one ("session complete", "the meeting complete" may be part of the request), and it is no chat's
+ * name in `names`.
+ */
+export function ended(words: string, names: readonly string[] = []): string | undefined {
+  const end = ending(words);
+  if (!end || end.off > END_SURE) return undefined;
+  const both = end.pieces.length === HALVES.length && HALVES.every((half, at) => soundsOff(end.pieces[at], half.word) <= half.sure);
+  const bent = /^[mn]/.test(end.heard) && (both || end.pieces.length === 1) && !names.some((name) => soundOf(name) === soundOf(end.heard));
+  return end.heard === END || bent ? request(end.before) : undefined;
+}
+
+/** What stands before last words that only sound like the end word: a reason to ask the model, no more. */
+export function nearlyEnded(words: string): string | undefined {
+  const end = ending(words);
+  return end && end.off <= END_NEAR && end.before ? request(end.before) || undefined : undefined;
+}
+
+/** A thought to keep, asked for right after "Hey Autark" ("notiere dir …", "schreib dir auf, dass …", "remind me …"; "notiert ihr" is how a recognizer bends it). */
+const NOTE = /^(n[aou]t+i*e*r(e|en|t|st)?|notiz|merk[et]? (dir|ihr|mir)|schreib[et]? ((dir|ihr|mir|das|es|bitte|mal|doch) )*auf|schreib[et]? (dir|ihr|mir)(?= .+ auf$)|(mach[et]?|nimm|neue) ((dir|ihr|mir|bitte|mal|eine) )*notiz|erinner(e|st|t)? mich|note|(make|take) a note|write ((this|that|it) )?down|remember (that|to)|remind me)\b/;
+const POLITE = /^((bitte|kannst|du|dir|mir|das|please|can|could|you) )+/;
+/** Words that are not the thought yet: "notiere dir das …" goes on. */
+const NO_THOUGHT = new Set([...FILLER, 'dir', 'ihr', 'mir', 'mal', 'dass', 'es', 'folgendes', 'that', 'this', 'it', 'down', 'of', 'dran', 'daran', 'following']);
+
+/** The words ask to note something and say what: they need no end word, a quiet moment ends them (SpokenTurn.NOTE_MS). */
+export function notes(words: string): boolean {
+  const said = plain(words).join(' ').replace(POLITE, '');
+  const asks = NOTE.exec(said);
+  return !!asks && said.slice(asks[0].length).split(' ').some((word) => word && !NO_THOUGHT.has(word));
+}
+/** The words up to the last sentence, and that sentence. */
+export function lastSentence(words: string): { before: string; last: string } {
+  const at = Math.max(0, words.search(/[^.!?…\n]+[.!?…\s]*$/u));
+  return { before: words.slice(0, at).trim(), last: words.slice(at).trim() };
+}
+
+/**
+ * The last thing said is a stop word and nothing else. One that only sounds like it ("Abwischen.") counts when it is all that was
+ * said. Behind a comma it stops a command ("Call Thomas, stop"); in a longer dictation it belongs to its sentence ("… and if it
+ * fails, stop"), and nothing dictated is dropped for it.
+ */
+export function stops(words: string): boolean {
+  const said = words.replace(/[\s.!?…,;]+(bitte|please)[\s.!?…]*$/iu, '');
+  const last = plain(said.split(/[.!?…,;]+/u).filter((part) => part.trim()).at(-1) ?? '');
+  if (last.length !== 1) return false;
+  const all = plain(said).length;
+  if (all === 1 && STOP_LIKE.test(last[0])) return true;
+  return STOP.has(last[0]) && (all <= COMMAND_WORDS || plain(lastSentence(said).last).length <= STOP_WORDS);
+}
+
+/** The verb of a short command, and as it was heard where it is one only with nothing else around it: a bent one, or "talk to". `names`: where an exact name starts; a bent English verb counts only right before one. */
+export function verb(said: readonly string[], names: readonly number[] = []): { kind: 'call' | 'join'; heard?: string } | undefined {
+  const lead = said.slice(0, LEAD);
+  const near = [...lead, ...said.slice(-1)];
+  if (near.some((word) => JOIN.has(word))) return { kind: 'join' };
+  if (near.some((word) => CALL.has(word))) return { kind: 'call' };
+  const talk = near.find((word) => TALK.has(word));
+  if (talk && names.length) return { kind: 'call', heard: talk };
+  const german = said.at(-1) === 'bei' ? { kind: 'join' as const, like: TRITT } : said.at(-1) === 'an' ? { kind: 'call' as const, like: RUF } : undefined;
+  const heard = german && lead.find((word, at) => german.like.test(word) && !names.includes(at));
+  if (german && heard) return { kind: german.kind, heard };
+  for (const [kind, like] of [['call', COL], ['join', JOI]] as const) {
+    const at = lead.findIndex((word, n) => like.test(word) && !names.includes(n) && names.includes(said[n + 1] === 'the' ? n + 2 : n + 1));
+    if (at >= 0) return { kind, heard: lead[at] };
+  }
+  return undefined;
+}
+
+/** What the last words may be meant as: a command word stands in them, though it may as well belong to a request ("… and call Thomas"). */
+export function mayMean(last: readonly string[]): { call: boolean; stop: boolean } {
+  const end = last.at(-1) ?? '';
+  return {
+    call: last.some((word) => CALL.has(word) || JOIN.has(word) || TALK.has(word)),
+    stop: (last.length <= STOP_WORDS && STOP.has(end)) || (last.length === 1 && STOP_LIKE.test(end)),
+  };
+}

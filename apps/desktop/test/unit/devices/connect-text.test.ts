@@ -185,12 +185,12 @@ test("a device's copy of a synced folder in a word or two: up to date only when 
 
 test('what stands under a copy\'s path: why it rests, what waits for it, what cannot travel; nothing when all is well', () => {
   assert.deepEqual([memberNote(copy('Tower')), memberNote(copy('Tower', { waiting: 4 }))], ['', '']);
-  assert.equal(memberNote(copy('Tower', { online: false, waiting: 2 })), '2 files wait for it.');
-  assert.equal(memberNote(copy('Tower', { online: false, hold: 'It is not connected.', waiting: 2 })), '2 files wait for it.', '"Offline" says the reason already');
+  assert.equal(memberNote(copy('Tower', { online: false, waiting: 2 })), '2 files still to come.');
+  assert.equal(memberNote(copy('Tower', { online: false, hold: 'It is not connected.', waiting: 2 })), '2 files still to come.', '"Offline" says the reason already');
   assert.equal(memberNote(copy('Tower', { waiting: 1, stuck: { files: 1, why: 'The disk is full.' } })), 'The disk is full.');
   assert.equal(memberNote(copy('Tower', { waiting: 1, stuck: { files: 1, why: 'The disk is full.' } }), [{ path: 'film.mp4', why: 'The disk is full.' }]), '', 'the file is named below with it');
-  assert.equal(memberNote(copy('Tower', { hold: 'It is gone.', waiting: 1, stuck: { files: 1, why: 'The disk is full.' } })), 'It is gone. 1 file waits for it.');
-  assert.equal(memberNote(copy('Tower', { hold: 'It is gone.', waiting: 1, problems: 1 })), 'It is gone. 1 file waits for it. 1 file cannot be synced from here.');
+  assert.equal(memberNote(copy('Tower', { hold: 'It is gone.', waiting: 1, stuck: { files: 1, why: 'The disk is full.' } })), 'It is gone. 1 file still to come.');
+  assert.equal(memberNote(copy('Tower', { hold: 'It is gone.', waiting: 1, problems: 1 })), 'It is gone. 1 file still to come. 1 file cannot be synced from here.');
 });
 
 test('a synced folder in one line: what needs the person first, and up to date only when every device is', () => {

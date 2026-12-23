@@ -1,6 +1,7 @@
 // Owns: host checks of when the "Hey Autark" listener may open again after it lost its microphone (WakePace): each loss in a
 // row waits longer, a hit makes the next loss a first one, and the person's remedies – the switch off and on, a new screen-on,
-// Autark in front – let it try at once (second review of PR 837, finding B: up to 5 minutes of words that did nothing).
+// Autark coming to the front – let it try at once (second review of PR 837, finding B: up to 5 minutes of words that did
+// nothing), and so does the end of what had the microphone.
 // Never: the microphone or TodoButton's other reasons to stop it (TodoTest checks it goes through here).
 package com.teydralab.autark.android.phoneuse;
 
@@ -34,12 +35,24 @@ public final class WakePaceTest {
         long last = lostThrice(waits, 0);
         check(!waits.may(last + 1_000, true, true, false), "outside Autark the 5 minutes hold");
 
-        // Autark in front (where Android 14+ gives the service its microphone back): the pause is over when the bubble shows again
+        // Autark comes to the front (where Android 14+ gives the service its microphone back): the pause is over there and after it
         WakePace front = new WakePace();
         long lost = lostThrice(front, 0);
-        front.may(lost + 1_000, true, true, true); // one look while Autark is in front (TodoButton stops the listener there)
-        check(front.may(lost + 2_000, true, true, false), "back from Autark: it tries at once");
+        check(front.may(lost + 1_000, true, true, true), "Autark comes to the front: it tries at once, there too (task 2.1.99)");
+        check(front.may(lost + 2_000, true, true, false), "and back from it");
         check(front.lost(lost + 2_000) == WakePace.AGAIN_MS, "and a new loss is a first one again");
+
+        // lost while Autark stays in front: the pause holds there as anywhere, or the green dot would go on and off every look
+        WakePace stays = new WakePace();
+        stays.may(0, true, true, true);
+        stays.lost(1_000);
+        check(!stays.may(3_000, true, true, true), "staying in front is no remedy");
+
+        // the call that took the microphone is over
+        WakePace freed = new WakePace();
+        lost = lostThrice(freed, 0);
+        freed.free();
+        check(freed.may(lost + 1_000, true, true, false) && freed.lost(lost + 1_000) == WakePace.AGAIN_MS, "what had it is over: it tries at once");
 
         // the switch off and on
         WakePace flipped = new WakePace();
@@ -59,6 +72,13 @@ public final class WakePaceTest {
         hit.lost(WakePace.AGAIN_MS);
         hit.heard();
         check(hit.lost(200_000) == WakePace.AGAIN_MS, "after a hit the next loss waits AGAIN_MS again");
+
+        // the dark phone and a PC that is away: awake for a short drop, asleep after it, awake again once it is back
+        WakePace away = new WakePace();
+        check(!away.awake(1_000, false), "a PC that was never there keeps nobody awake");
+        check(away.awake(2_000, true) && away.awake(2_000 + WakePace.AWAY_MS - 1, false), "a short drop: awake, the link tries again");
+        check(!away.awake(2_000 + WakePace.AWAY_MS, false) && !away.awake(9_000_000, false), "away for longer: the phone sleeps");
+        check(away.awake(9_100_000, true), "back: awake");
         System.out.println("WakePaceTest: " + assertions + " assertions passed");
     }
 }

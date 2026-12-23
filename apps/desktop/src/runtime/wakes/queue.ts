@@ -9,6 +9,8 @@
 // Origin (B-054, shared/model/origin.ts): stored in source/source_label (migration 082). On a merge the older
 // origin wins, like the chat and the task. A wake with neither chat nor task keys by its source too, so a
 // mail, task news and a review never merge into one row.
+// Held (3.1.37, agents/held-turns.ts): a row with the due time HELD_AT waits for a person, not for a time – no clock counts it;
+// takeUp() or a wake that a person, a colleague or a given task brings for the same work makes it due again.
 // Owns: SQL for `wakes`, the claim/done cycle and change notifications.
 // Never: runs agents or timers (the dispatcher claims; the scheduler arms the single timer).
 
@@ -19,7 +21,7 @@ import type { WakeReason } from '../../shared/model/runs.ts';
 import { cleanOrigin, mailOriginKey, type Origin } from '../../shared/model/origin.ts';
 import { isRestartNote } from '../agents/restart-note.ts';
 import { matchesClaimedWake, wakeRevision } from '../store/run-initiator.ts';
-import { strongerReason } from './rank.ts';
+import { rankOf, strongerReason } from './rank.ts';
 
 type Row = Record<string, unknown>;
 
@@ -28,6 +30,8 @@ function mailJson(origin: Origin | undefined): string | null {
     ? JSON.stringify({ mailProvenance: origin.mailProvenance, mailScope: origin.mailScope }) : null;
 }
 
+/** The due time of a held row: the last moment a date can name. */
+export const HELD_AT = 8_640_000_000_000_000;
 const MAX_NOTE = 4000;
 const CLAIMED = '.'; // claimed id = `<coalesce id>.<unique>`
 const evidenceUnavailable = new WeakSet<Db>();
@@ -143,6 +147,24 @@ export class WakeQueueImpl implements WakeQueue {
       note: request.note, dueAt, createdAt: now, attempts: 0, origin,
     }, false, source));
     this.changed(request.agentId, dueAt);
+    if (dueAt <= now && (rankOf(request.reason) === 0 || request.reason === 'task')) this.takeUp(request.agentId, { conversationId: request.conversationId, taskId: request.taskId, source: origin?.source });
+  }
+
+  /** The rows that wait for a person (HELD_AT). */
+  held(): Wake[] {
+    return this.db.all<Row>('SELECT * FROM wakes WHERE claimed_at IS NULL AND due_at >= ? ORDER BY created_at', [HELD_AT]).map(toWake);
+  }
+
+  /** Held rows of the same chat or task – with neither, of the same source – are due now, with all their tries; how many. */
+  takeUp(agentId: string | undefined, of: { conversationId?: string; taskId?: string; source?: string }): number {
+    const same = (wake: Wake): boolean => of.conversationId || of.taskId
+      ? (!!of.conversationId && wake.conversationId === of.conversationId) || (!!of.taskId && wake.taskId === of.taskId)
+      : !wake.conversationId && !wake.taskId && !!of.source && wake.origin?.source === of.source;
+    const rows = this.held().filter((wake) => (!agentId || wake.agentId === agentId) && same(wake));
+    const now = this.clock.now();
+    for (const wake of rows) this.db.run('UPDATE wakes SET due_at = ?, attempts = 0 WHERE id = ? AND claimed_at IS NULL', [now, wake.id]);
+    for (const agent of new Set(rows.map((wake) => wake.agentId))) this.changed(agent, now);
+    return rows.length;
   }
 
   cancel(agentId: string, filter: { taskId?: string; conversationId?: string } = {}): void {
@@ -288,7 +310,7 @@ export class WakeQueueImpl implements WakeQueue {
   }
 
   nextDueAfter(after: number): number | undefined {
-    const row = this.db.get<{ t: number | null }>('SELECT MIN(due_at) AS t FROM wakes WHERE claimed_at IS NULL AND due_at > ?', [after]);
+    const row = this.db.get<{ t: number | null }>('SELECT MIN(due_at) AS t FROM wakes WHERE claimed_at IS NULL AND due_at > ? AND due_at < ?', [after, HELD_AT]);
     return row?.t === null || row?.t === undefined ? undefined : Number(row.t);
   }
 

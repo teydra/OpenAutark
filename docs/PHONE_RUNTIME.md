@@ -165,10 +165,10 @@ Start without a PC ──▶ OwnStart ──▶ PcRun ──stdin──▶ runti
 ## It keeps going
 
 For both ways, the switch and the company of its own. The proof on the emulator is written and has not run yet; what it will show and what
-it cannot stands at the end of this section. The app has no receiver of its own for this: `LinkReturn`, which brings the link back after a
-restart, has to call `PhonePc.back`. Until it does, only the test build comes back after a restart or an update.
+it cannot stands at the end of this section. `LinkReturn`, the app's receiver for a restart and an
+update, brings the link back and then calls `PhonePc.back`.
 
-**Back without opening the app.** `PhonePc.back` is the one entry for a receiver, after a restart of the phone (once it was unlocked the
+**Back without opening the app.** `PhonePc.back` is what `LinkReturn` calls, after a restart of the phone (once it was unlocked the
 first time) and after an update of the app. When Android ended the app's process, Android itself starts the service again
 (`START_STICKY`), with an empty intent. Both ask the same rule, `BackRule`. It stays off:
 

@@ -4,11 +4,11 @@
 import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { shellPhoneRefusal } from '../../../src/runtime/files/shell-phone.ts';
+import { giveSerial, shellPhoneRefusal, takeSerial } from '../../../src/runtime/files/shell-phone.ts';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 
-const refusal = 'Phones go through phone.* – ask for phone use on that phone; adb from the shell is off for agents.';
+const refusal = 'Phones go through phone.* – ask for phone use on that phone. From my shell only `adb -s <serial> <step>` runs, with the serial phone.connect {phone} gave me (Full access on that phone).';
 
 test('phone commands: match command positions in sh, PowerShell and nested shells, not arguments', () => {
   for (const [platform, blocked, allowed] of [
@@ -19,16 +19,34 @@ test('phone commands: match command positions in sh, PowerShell and nested shell
       ['ADB.EXE devices', 'Get-Item log.txt; fastboot.exe devices', "& 'C:\\Android SDK\\platform-tools\\adb.exe' devices", 'cmd /c "echo hi && scrcpy.exe"', 'cmd /c "C:\\sdk\\platform-tools\\probe.exe --help"', "pwsh -Command '& adb.exe devices'"],
       ['Get-Content adb-notes.txt', "Select-String adb log.txt", "'adb'", "Write-Output 'C:\\sdk\\platform-tools\\adb.exe'", 'cmd /c "echo adb devices"', "Write-Output @'\nadb devices\n'@\nWrite-Output ok"]],
   ] as const) {
-    for (const command of blocked) assert.equal(shellPhoneRefusal(command, platform), refusal, command);
-    for (const command of allowed) assert.equal(shellPhoneRefusal(command, platform), undefined, command);
+    for (const command of blocked) assert.equal(shellPhoneRefusal(command, undefined, platform), refusal, command);
+    for (const command of allowed) assert.equal(shellPhoneRefusal(command, undefined, platform), undefined, command);
   }
-  assert.equal(shellPhoneRefusal("cat <<'EOF'\nadb devices\nEOF\nadb devices", 'linux'), refusal);
+  assert.equal(shellPhoneRefusal("cat <<'EOF'\nadb devices\nEOF\nadb devices", undefined, 'linux'), refusal);
 });
 
 test('native approval argv: never reinterpret literal arguments as new commands', () => {
-  assert.equal(shellPhoneRefusal(['/opt/sdk/platform-tools/adb', 'devices'], 'linux'), refusal);
-  assert.equal(shellPhoneRefusal(['/bin/bash', '-lc', 'adb devices'], 'linux'), refusal);
-  assert.equal(shellPhoneRefusal(['grep', 'x; adb devices', 'log.txt'], 'linux'), undefined);
+  assert.equal(shellPhoneRefusal(['/opt/sdk/platform-tools/adb', 'devices'], undefined, 'linux'), refusal);
+  assert.equal(shellPhoneRefusal(['/bin/bash', '-lc', 'adb devices'], undefined, 'linux'), refusal);
+  assert.equal(shellPhoneRefusal(['grep', 'x; adb devices', 'log.txt'], undefined, 'linux'), undefined);
+});
+
+test('a phone with Full access: the agent that phone.connect gave the serial runs adb on it, and nobody else, nothing else', (t) => {
+  const PHONE = '127.0.0.1:50123';
+  giveSerial(PHONE, 'agent_a'); t.after(() => takeSerial(PHONE));
+  const runs = (command: string | string[], agent: string | undefined = 'agent_a', platform: NodeJS.Platform = 'linux') => shellPhoneRefusal(command, agent, platform) === undefined;
+  for (const command of [`adb -s ${PHONE} shell getprop`, `/opt/sdk/platform-tools/adb -s ${PHONE} push a.bin /sdcard/ && adb -s ${PHONE} pull /sdcard/a.bin b.bin`, `sh -c "adb -s ${PHONE} exec-out screencap -p > a.png"`, `adb -s ${PHONE} logcat -d | tail -5`]) assert.ok(runs(command), command);
+  assert.ok(runs(`& 'C:\\Android SDK\\platform-tools\\adb.exe' -s ${PHONE} shell id`, 'agent_a', 'win32'));
+  assert.ok(runs(['/bin/bash', '-lc', `adb -s ${PHONE} shell id`]));
+  for (const command of [
+    'adb shell id', 'adb devices', 'adb -s R58N12345 shell id', 'adb -s $PHONE shell id', `ANDROID_SERIAL=${PHONE} adb shell id`, // the serial has to stand there
+    `adb -s ${PHONE} shell id; adb devices`, `adb -s ${PHONE} shell id && scrcpy`,
+    ...['kill-server', 'connect 10.0.0.9:5555', 'disconnect', 'tcpip 5555', 'root', 'reverse tcp:80 tcp:80', 'reconnect', ''].map((step) => `adb -s ${PHONE} ${step}`), `adb -H 10.0.0.9 -s ${PHONE} shell id`, `scrcpy -s ${PHONE} shell`,
+  ]) assert.equal(shellPhoneRefusal(command, 'agent_a', 'linux'), refusal, command);
+  assert.ok(!runs(`adb -s ${PHONE} shell id`, 'agent_b'), 'another agent asks for itself');
+  assert.equal(shellPhoneRefusal(`adb -s ${PHONE} shell id`, undefined, 'linux'), refusal, 'nobody in particular');
+  takeSerial(PHONE);
+  assert.ok(!runs(`adb -s ${PHONE} shell id`), 'the link has ended');
 });
 
 test('shell.exec, the managed shell for HTTP/local, Claude Code and Codex: refuse before spawn; pass ordinary commands', async () => {

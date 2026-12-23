@@ -19,6 +19,7 @@ import { notesOf, wakeIds, type WakeGroup } from './dispatch-groups.ts';
 import { personWaits } from './awaited-line.ts';
 import { ToolBoundary } from './dispatch-boundary.ts';
 import type { LiveStatus } from './dispatch-live.ts';
+import { settleHeld } from './held-turns.ts'; // 3.1.37
 import { turnEndedEarly } from './split-turn.ts'; // B-057
 import { abandonRun, armRelease, closeOpenRun, CRASH_NOTE, RELEASE_MS, settleCrash } from './dispatch-settle.ts'; // B-059 #17/#18
 import type { TurnMemoryGate, WaitNote } from './dispatch-memory.ts';
@@ -157,6 +158,7 @@ export class RunningTurns {
       attempts: Math.max(0, ...group.wakes.map((wake) => wake.attempts ?? 0)), startedAt: now,
     });
     saveClaim(services, entry);
+    settleHeld(services); // what was held and begins again now needs no line
     if (personWaits(services, agent.id, group, conversationId)) entry.person = true;
     let snapshot: ClaimedWakeInitiator | undefined;
     try {
@@ -259,6 +261,7 @@ export class RunningTurns {
     if (!entry.split) { // B-057: a split lane has no wakes
       try {
         settleWakes(services, entry, this.accountsUsable);
+        settleHeld(services); // a chat this turn read has its answer
       } catch (error) {
         services.log.warn('wake bookkeeping failed', { agentId: entry.agentId, error: String(error) });
       }

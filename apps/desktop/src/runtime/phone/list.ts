@@ -1,11 +1,13 @@
-// What phone.status shows without a phone: every phone this PC can use, with its state, and the phones nearby that offer
-// pairing (until 0.3.70 the tool phone.devices).
+// What phone.status shows without a phone: every phone this PC can use, with its state, the linked ones that are offline (since
+// when, and what brings them back), and the phones nearby that offer pairing (until 0.3.70 the tool phone.devices).
 // Owns: that list and its lines. Never: reads a screen, or connects a phone.
 
 import { text, type ToolContext, type ToolOutput } from '../tools/types.ts';
+import { seenText } from '../devices/reach.ts';
 import { notConnected } from './connect.ts';
 import type { PhoneDriver, PhoneWireless } from './driver.ts';
 import { darkOf, type ScreenDark } from './dark.ts';
+import { holdingPc } from './linked.ts';
 
 /** 8-1.2: the screenDark flags of this PC (dark.ts); none in a context without a data folder. */
 function darkStore(ctx: ToolContext): ScreenDark | undefined {
@@ -15,6 +17,9 @@ function darkStore(ctx: ToolContext): ScreenDark | undefined {
 /** 4A13 (owner: "Phone use muss ich selbst einschalten"): the way to ask for it from here, beside the phone's state. */
 export const USE_OFF_HINT = ' (phone.ask_use shows the person the notification "Let the AI use this phone"; the switch is theirs to tap)';
 
+/** What an offline phone waits for: its app opens the link by itself (Android LinkReturn, UseService). */
+export const COMES_BACK = 'It comes back by itself once it is switched on, was unlocked once after a restart and has internet; if it stays away, the person opens the Autark app on it once (knowledge.open devices/phone-app).';
+
 type Lister = Pick<PhoneDriver, 'available' | 'devices'> & Pick<PhoneWireless, 'discover'>;
 
 /** A phone's number in the agent's device list. A linked PC that asks has a list of its own: it gets the serials only. */
@@ -23,8 +28,21 @@ function numberOf(serial: string, ctx: ToolContext): number | undefined {
   try { return ctx.services.devices.list().find((device) => device.kind === 'phone' && device.id === serial)?.n; } catch { return undefined; }
 }
 
+/** The linked phones no PC reaches now, by name. */
+function offlineLines(ctx: ToolContext, listed: readonly string[]): string[] {
+  try {
+    return ctx.services.devices.list()
+      .filter((device) => device.kind === 'phone' && device.status === 'offline' && !listed.includes(device.id) && !holdingPc(ctx.services, device.id))
+      .map((device) => `- ${device.name} · ${device.id} · offline, ${seenText(device.lastSeenAt, Date.now())}${device.n && !ctx.fromPc ? ` · number ${device.n}` : ''}`);
+  } catch { return []; }
+}
+
 export async function phoneList(adb: Lister, ctx: ToolContext): Promise<ToolOutput> {
-  if (!(await adb.available())) return text("No phone is connected: the Autark app on the person's phone is not connected to this PC right now, and adb is not installed here (knowledge.open devices/phone-app for the app; knowledge.open devices/adb: winget install Google.PlatformTools).");
+  if (!(await adb.available())) {
+    const offline = offlineLines(ctx, []);
+    return text(offline.length ? `No phone is connected right now. Linked, but offline:\n${offline.join('\n')}\n${COMES_BACK}`
+      : "No phone is connected. The person's phone joins with the Autark app (knowledge.open devices/phone-app); another one needs adb, which is not installed here (knowledge.open devices/adb).");
+  }
   const list = await adb.devices();
   const nearby = notConnected(await adb.discover().catch(() => []), list);
   const dark = darkStore(ctx);
@@ -33,7 +51,8 @@ export async function phoneList(adb: Lister, ctx: ToolContext): Promise<ToolOutp
     return `- ${d.serial} · ${d.state} · ${d.transport === 'autark-app' ? 'Autark app' : 'ADB'}${d.model ? ` · ${d.model}` : ''}${n ? ` · number ${n}` : ''}${dark?.has(d.serial) ? ' · screenDark (nothing may light it: phone.ui_tree reads it)' : ''}${d.state === 'phone use off' ? USE_OFF_HINT : ''}`;
   });
   const near = nearby.map((n) => `- ${n.address} · ${n.service === 'pairing' ? 'pairing dialog open (phone.pair with the code shown there)' : 'paired phone ready to connect (phone.connect)'}`);
-  if (!lines.length && !near.length) return text("No phone is connected. The person's phone joins with the Autark app (knowledge.open devices/phone-app); another one with wireless debugging (knowledge.open devices/adb, then phone.pair).");
-  const body = [lines.length ? lines.join('\n') : 'No phone is connected.', near.length ? `Nearby:\n${near.join('\n')}` : ''].filter(Boolean).join('\n');
+  const offline = offlineLines(ctx, list.map((d) => d.serial));
+  if (!lines.length && !near.length && !offline.length) return text("No phone is connected. The person's phone joins with the Autark app (knowledge.open devices/phone-app); another one with wireless debugging (knowledge.open devices/adb, then phone.pair).");
+  const body = [lines.length ? lines.join('\n') : 'No phone is connected.', offline.length ? `Linked, but offline:\n${offline.join('\n')}\n${COMES_BACK}` : '', near.length ? `Nearby:\n${near.join('\n')}` : ''].filter(Boolean).join('\n');
   return { ...text(body), structured: { devices: list.map((d) => (dark?.has(d.serial) ? { ...d, screenDark: true } : d)), nearby } };
 }

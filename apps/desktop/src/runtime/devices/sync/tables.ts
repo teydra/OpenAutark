@@ -30,6 +30,7 @@ import { CalendarRepo } from '../../calendar/repo.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
 import { arrivingHome, onePerPc } from '../../accounts/cli-homes.ts';
+import { keyWord } from '../../accounts/new-key.ts';
 import type { Account, ProviderId } from '../../../shared/model/providers.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { holdsDevice } from '../../company/rules.ts';
@@ -286,7 +287,11 @@ const accounts: Table = {
   view: ({ detected, ...row }) => (detected && row.auth !== 'cli' ? undefined : row), // whether a PC found it is that PC's
   write: (row, { s }, existed) => {
     const { home, ...rest } = row;
-    if (existed) { upsert(s.db, 'accounts', rest); return; }
+    if (existed) { // the mark and the yes to a key go by the key they were given for (3.1.42); what stays of them here goes back
+      const own = keyWord(s.db.get<Row>('SELECT * FROM accounts WHERE id = ?', [sqlValue(row.id)])!, row as Row);
+      upsert(s.db, 'accounts', { ...rest, ...own });
+      return own ? 'kept' : undefined;
+    }
     if (row.auth === 'cli' && sameLogin(s.db, row)) return;
     const provider = row.provider as ProviderId;
     const own = row.auth === 'cli' ? !onePerPc(provider, Boolean(home)) : Boolean(home);

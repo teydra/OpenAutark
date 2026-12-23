@@ -1,0 +1,94 @@
+package com.teydralab.autark.android.shell;
+
+// What the app remembers about full access, in its private storage (no backup: allowBackup is false).
+// Owns: which companies may use it, the Wi-Fi networks where wireless debugging was allowed, the last use,
+// whether it was Autark that switched USB debugging on, and how the person had wireless debugging before the pairing.
+// Never: a key, a code or the name of a network the person did not allow there; what a PC did is kept as time and company only.
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import java.util.HashSet;
+import java.util.Set;
+
+final class ShellState {
+    private static final String FILE = "full_access", GRANT = "grant:", PRINTS = "networks", NAMES = "names", POINTS = "points",
+        USB = "usb_debugging_by_us", WIRELESS = "wireless_before", PAIRED = "paired", USED = "used", USER = "used_by";
+
+    private ShellState() { }
+
+    private static SharedPreferences prefs(Context context) { return context.getApplicationContext().getSharedPreferences(FILE, Context.MODE_PRIVATE); }
+
+    static boolean granted(Context context, String device) { return device != null && prefs(context).contains(GRANT + device); }
+
+    static boolean any(Context context) {
+        for (String key : prefs(context).getAll().keySet()) if (key.startsWith(GRANT)) return true;
+        return false;
+    }
+
+    /** One of the companies it is on for: the page opens for that one. */
+    static String some(Context context) {
+        for (String key : prefs(context).getAll().keySet()) if (key.startsWith(GRANT)) return key.substring(GRANT.length());
+        return null;
+    }
+
+    static void grant(Context context, String device) { prefs(context).edit().putLong(GRANT + device, System.currentTimeMillis()).commit(); }
+
+    static void revoke(Context context, String device) { prefs(context).edit().remove(GRANT + device).commit(); }
+
+    /** The last company is gone: nothing of it stays. */
+    static void clear(Context context) { prefs(context).edit().clear().commit(); }
+
+    // ---- where wireless debugging was allowed
+
+    /** The print comes from the network's addresses, because an app reads a Wi-Fi's name only with the location permission. */
+    static boolean known(Context context, String print) {
+        for (String one : prefs(context).getStringSet(PRINTS, new HashSet<>())) if (same(one, print)) return true;
+        return false;
+    }
+
+    /** "network#router": many homes share the first half (every FRITZ!Box), so where both know their router it must be the same one. */
+    static boolean same(String one, String other) {
+        if (one == null || other == null) return false;
+        String[] a = one.split("#", 2), b = other.split("#", 2);
+        return a[0].equals(b[0]) && (a[1].isEmpty() || b[1].isEmpty() || a[1].equals(b[1]));
+    }
+
+    static void learn(Context context, String print) { add(context, PRINTS, print); }
+
+    static boolean allowedName(Context context, String ssid) { return prefs(context).getStringSet(NAMES, new HashSet<>()).contains(ssid); }
+
+    static boolean told(Context context, String bssid) { return prefs(context).getStringSet(POINTS, new HashSet<>()).contains(bssid); }
+
+    static void learnPoint(Context context, String ssid, String bssid) { add(context, NAMES, ssid); add(context, POINTS, bssid); }
+
+    private static synchronized void add(Context context, String key, String value) {
+        if (value == null || value.isEmpty()) return;
+        Set<String> all = new HashSet<>(prefs(context).getStringSet(key, new HashSet<>()));
+        if (all.add(value)) prefs(context).edit().putStringSet(key, all).apply();
+    }
+
+    // ---- what was switched and used
+
+    static boolean switchedUsb(Context context) { return prefs(context).getBoolean(USB, false); }
+
+    static void switchedUsb(Context context, boolean byUs) { prefs(context).edit().putBoolean(USB, byUs).commit(); }
+
+    /** How the person had wireless debugging before they came to pair, until that is done; null: no pairing goes on. */
+    static Boolean wirelessBefore(Context context) { return prefs(context).contains(WIRELESS) ? prefs(context).getBoolean(WIRELESS, false) : null; }
+
+    static void wirelessBefore(Context context, Boolean on) {
+        SharedPreferences.Editor edit = prefs(context).edit();
+        (on == null ? edit.remove(WIRELESS) : edit.putBoolean(WIRELESS, on)).commit();
+    }
+
+    /** Android forgets a paired key a week after the pairing, however often it was used since. */
+    static long paired(Context context) { return prefs(context).getLong(PAIRED, 0); }
+
+    static void pairedNow(Context context) { prefs(context).edit().putLong(PAIRED, System.currentTimeMillis()).apply(); }
+
+    static long used(Context context) { return prefs(context).getLong(USED, 0); }
+
+    static String usedBy(Context context) { return prefs(context).getString(USER, ""); }
+
+    static void usedNow(Context context, String device) { prefs(context).edit().putLong(USED, System.currentTimeMillis()).putString(USER, device).apply(); }
+}
