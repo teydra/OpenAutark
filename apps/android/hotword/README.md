@@ -49,13 +49,15 @@ the table above.
 | 0.5 | 80 % | 65 % | 74 % | 15.3 | 13.4 | 0 |
 
 None kept in 15 hours means fewer than one in four hours, with 95 % certainty. The locked phone takes the lower limit because a
-wrong reaction there shows and says nothing; it still sends four seconds of the room to the hearing, so not the lowest one. A miss is still common:
+wrong reaction there shows and says nothing. It still sends sound of the room to the hearing, so not the lowest one: four seconds,
+and up to three times the two seconds around the supposed name, which lie within them (the second look, below; a text that sounds
+near the words also goes to the small model on the PC, 200 letters at most). A miss is still common:
 the net knows few voices, and only a larger one, trained on more of them, changes that.
 
 ### The second look: a name written down wrong
 
 The hearing does not know the name and often writes something like it ("Hey Ottawa, …", "Aotar, …"). Measured on 23 December
-2026 with the same sound at limit 0.5: the text check threw away 267 of the 1,445 calls the net had heard. A text it rejects
+2026 with the same sound at limit 0.5: the text check threw away 267 of the 1,445 calls the net had heard (252 with a text, 15 that came back without any). A text it rejects
 that still sounds near the words (`WakeWord.near`, distance 11 at most) is therefore shown to the small model on the PC
 (`calls.said` with `unsure`, `spoken-name.ts`): two answers side by side, and only two sure ones (0.6 each) keep the take. A
 text with the words never waits for it; without a yes the take goes, as before.
@@ -78,12 +80,19 @@ How much this helps hangs on who writes the text down: the table is Parakeet's. 
 back on a locked emulator phone (seven languages, run once, nothing chosen on them), 22 were near and only 2 were kept. That
 hearing makes ordinary words of the name ("Hey, would you fancy …"), or leaves it out: 18 were not near at all.
 
-So the name's own second and a half is heard once more alone (`WakeCheck.alone`): from 1.5 s before the moment the net heard it to
-that moment, then to 0.3 s and to 0.15 s behind it, until one of the three holds the words. The first two or three of them run while
-the person still speaks; one takes about a third of a second (measured from a PC). It brought back 28 of those 40. What was left as
-the request was then read three times each: 67 of 84 readings were right, 10 asked back, 7 waited for more words, none did a wrong
-thing. Of 219 wrong wakes from the 15 hours of speech and music, each heard in all three cuts, none was written down as the words;
-that still allows about one in seventy, with 95 % certainty. German and English only, and computer voices for the calls.
+So the name's own second and a half is heard once more alone (`WakeCheck.alone`): from 1.5 s before the moment the net heard it
+(`MicSource.words`) to that moment, then to 0.3 s and to 0.15 s behind it, until one of the three holds the words. This begins
+0.3 s after the name, while the person still speaks. When the first four seconds are complete they go first, and a cut that is
+left comes behind them, only if their text does not hold the words. A cut without a voice in it goes nowhere (all 120 cuts of the
+40 calls have one), nor does any after the take was dropped. Only the person's own plan hears them, with a login the phone already
+holds and within two seconds (`PlanHearing.soon`); where that is not to be had, everything is as it was without them.
+
+One cut takes about a third of a second (measured from a PC). They brought back 28 of those 40. A cut only says that the words were
+there, not where the request begins, so the text then stays whole, a wrong name included: cutting at a guess took words off 6 of 378
+requests that began without a name ("Call Clara, no wait, Thomas"). The PC's model read each of the 28 three times: 67 of 84 readings
+were right, 10 asked back, 7 waited for more words, none did a wrong thing. Of 219 wrong wakes from the 15 hours of speech and music,
+each heard in all three cuts, none was written down as the words; that still allows about one in seventy, with 95 % certainty.
+German and English only there, and computer voices for the calls.
 
 ## Made from
 

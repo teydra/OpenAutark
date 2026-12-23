@@ -46,8 +46,10 @@ public interface WakeWord {
     /** … inside a word, where the name runs into the next one ("Heotagbuch einen Tisch"). */
     int SOUND_GLUED = 3;
     /** Up to here the first words may still be the name written down wrong, and the PC's model is asked (WakeCheck.holds): 206 of
-     *  the 252 real calls whose text did not hold the words lie within it, and 53 of 186 wrong wakes (23.12.2026). */
+     *  the 252 real calls that came back as a text without the words lie within it, and 53 of 186 wrong wakes (23.12.2026). */
     int SOUND_NEAR = 11;
+    /** A greeting and one word, nothing else (nameOnly). */
+    Pattern NAME_ONLY = Pattern.compile("[^a-z0-9]*(hey|hei|hej|hi|hay|he|hallo)[^a-z0-9]+[a-z0-9]+[^a-z0-9]*");
     /** "call", "ruf", "join", "tritt" as recognizers write them; the PC reads what they ask for (spoken-words.ts). */
     Pattern COMMAND = Pattern.compile("[^a-z0-9]*(call|cole?|cold|coal|kohl|[ck]?ruf+[et]?|gruf+t|join(ed|t)?|tritt|trete?|dritte?)(?![a-z0-9])");
     String VOWELS = "aeo";
@@ -106,6 +108,9 @@ public interface WakeWord {
         String rest = text.substring(end);
         return rest.isEmpty() ? rest : rest.substring(0, 1).toUpperCase(Locale.ROOT) + rest.substring(1);
     }
+
+    /** Whether a text in which the name is known to be is nothing else: a greeting and one word near it ("Hey Ottawa."). */
+    static boolean nameOnly(String text) { return NAME_ONLY.matcher(plain(text)).matches() && near(text); }
 
     /** The beginning of the text (its first words, or a part of the last of them) that sounds most like the words: how far off
      *  it is, and where the comma or full stop behind it stands, or one inside it when that much is near already: the first

@@ -17,8 +17,8 @@
 // And often the hearing makes ordinary words of the name or leaves it out, because the sentence behind it wins: "Hey Autark,
 // would you fancy …" comes back as "Hey, would you fancy …" (18 of 40 lost calls in the emulator were not even near). Heard
 // alone, the name's own second and a half often comes out right: 28 of those 40 came back, and none of 219 wrong wakes turned
-// into the name (23.12.2026). So while the rest of the first seconds is still being spoken, that piece is heard up to
-// CUTS.length times (alone), a third of a second each.
+// into the name (23.12.2026). So that piece is heard up to CUTS.length times (alone), as soon as its sound is there; what the
+// first seconds have not answered by then comes behind them. It says that the words were there, not where the request begins.
 // Never: Android, or a take dropped for want of a hearing – nobody could hear it now, so it goes on unchecked and ends on quiet.
 package com.teydralab.autark.android.phoneuse;
 
@@ -39,6 +39,8 @@ final class WakeCheck {
     static final int ALONE_MS = 1_500;
     /** … to so long after it, one cut after the other until one holds the words. The order in which they found most. */
     static final int[] CUTS = { 0, 300, 150 };
+    /** So long the plan has for one of them: the take's own hearing waits behind it. */
+    static final int ALONE_WAIT_MS = 2_000;
     /** Silence behind such a cut: a sound that breaks off is written down worse. */
     static final int HUSH_MS = 250;
 
@@ -55,7 +57,7 @@ final class WakeCheck {
 
     private final short[] first = new short[SpokenAudio.samples(CHECK_MS)];
     private int count, seen;
-    private boolean handed;
+    private volatile boolean handed;
     private volatile int late;
     /** The first seconds were handed over and their answer is not said yet. */
     private volatile boolean asking;
@@ -66,11 +68,13 @@ final class WakeCheck {
     /** Only the PC's model knew the words. */
     private volatile boolean bent;
 
+    /** Where in the take the net heard the words. */
+    private int hit = SpokenAudio.samples(HIT_MS);
     /** The sound of every cut is there (the microphone's thread says so). */
     private volatile boolean cuttable;
-    /** The worker: the next cut nobody heard yet, and the text of the one that held the words. */
+    /** The worker: the next cut nobody heard yet, and whether one held the words. */
     private int cut;
-    private volatile String alone;
+    private volatile boolean alone;
 
     private HeldAudio.Hearer again = (wav, before) -> { throw new HeldAudio.Unheard("nobody"); };
 
@@ -80,9 +84,13 @@ final class WakeCheck {
     /** Before the take starts: who hears the name alone. */
     void again(HeldAudio.Hearer again) { this.again = again; }
 
+    /** Before the take starts: how many of its samples lie before the moment the net heard the words (MicSource.words; -1: not
+     *  known). Fewer than HIT_MS when the ear had only just begun to listen. */
+    void words(int samples) { if (samples >= 0) hit = Math.min(samples, hit); }
+
     /** The microphone's thread, after heard: true once, when the name alone can be heard (alone). */
     boolean cuttable() {
-        if (cuttable || always || count < SpokenAudio.samples(HIT_MS + longest())) return false;
+        if (cuttable || always || count < hit + SpokenAudio.samples(longest())) return false;
         return cuttable = true;
     }
 
@@ -95,18 +103,20 @@ final class WakeCheck {
     /** A worker thread: whether the name's own second, heard alone, is the words. `early`: only until the first seconds are
      *  complete – then they are heard first, and what is left of the cuts comes behind them (holds). */
     boolean alone(boolean early) throws InterruptedException {
-        while (alone == null && cuttable && cut < CUTS.length && !(early && handed)) {
-            String text;
-            try { text = again.hear(name(CUTS[cut++]), ""); }
-            catch (HeldAudio.Unheard nobody) { return false; }
-            if (WakeWord.heard(text)) alone = text;
+        while (!alone && cuttable && cut < CUTS.length && !(early && handed)) {
+            if (Thread.currentThread().isInterrupted()) return false; // the take was dropped: nothing more of it goes out
+            byte[] name = name(CUTS[cut++]);
+            if (name == null) continue;
+            try { alone = WakeWord.heard(again.hear(name, "")); }
+            catch (HeldAudio.Unheard nobody) { cut = CUTS.length; } // nor the next one: the take's own hearing waits
         }
-        return alone != null;
+        return alone;
     }
 
-    /** The recording of the name alone, to `after` ms behind the moment the net heard it. */
+    /** The recording of the name alone, to `after` ms behind the moment the net heard it; null when nobody speaks in it. */
     private byte[] name(int after) {
-        int from = SpokenAudio.samples(HIT_MS - ALONE_MS), length = SpokenAudio.samples(ALONE_MS + after);
+        int from = Math.max(0, hit - SpokenAudio.samples(ALONE_MS)), length = hit + SpokenAudio.samples(after) - from;
+        if (SpokenAudio.voicedSpan(first, from, from + length) == null) return null;
         short[] pcm = new short[length + SpokenAudio.samples(HUSH_MS)];
         System.arraycopy(first, from, pcm, 0, length);
         return SpokenAudio.wav(pcm, 0, pcm.length);
@@ -124,11 +134,11 @@ final class WakeCheck {
     }
 
     /** The take's text without the words. `first`: what was heard in its first seconds (WakeWord.after). When neither holds
-     *  them, the name heard alone shows where the request begins if a word of that came along. If none did, the text stays
-     *  whole: it may have lost the name altogether, and then its start is the request's ("Order Thomas, please, call him"). */
+     *  them and only the name heard alone did, the text stays whole: it may have lost the name altogether, and then its start is
+     *  the request's ("Call Clara, no wait, Thomas"). What is left of the name there does not mislead the PC's model. */
     String after(String text, String first) {
         if (WakeWord.heard(text) || first != null && WakeWord.heard(first)) return WakeWord.after(text, first);
-        if (alone != null) return WakeWord.after(text, alone);
+        if (alone) return WakeWord.nameOnly(text) ? "" : text;
         return bent ? WakeWord.afterNear(text) : text;
     }
 

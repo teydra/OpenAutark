@@ -116,7 +116,16 @@ public final class PlanHearing {
     public String hear(byte[] audio, String mime, String language) throws Missed, InterruptedException {
         String name = "audio/ogg".equals(mime) ? "dictation.ogg" : "audio/wav".equals(mime) ? "dictation.wav" : null;
         if (name == null || audio == null || audio.length == 0 || audio.length > MAX_AUDIO) throw new Missed("not a dictation piece");
-        return ask(SpeechLang.valid(language), false, (login) -> text(send(login, audio, mime, name), login.token));
+        return ask(SpeechLang.valid(language), false, (login) -> text(send(login, audio, mime, name, REQUEST_MS), login.token));
+    }
+
+    /** The same for a sound that is worth hearing only at once: with the login this phone already has, and the plan's answer within
+     *  `timeoutMs`. Missed otherwise; the PC is not asked for anything. Not the main thread. */
+    public String soon(byte[] audio, String language, int timeoutMs) throws Missed {
+        String place = pc.place();
+        Login login = place == null ? null : held(place, SpeechLang.valid(language), false, clock.getAsLong());
+        if (login == null) throw new Missed("no login at hand"); // nor is there one while the direct way rests (ask)
+        return text(send(login, audio, "audio/wav", "dictation.wav", timeoutMs), login.token);
     }
 
     /**
@@ -184,18 +193,25 @@ public final class PlanHearing {
     /** The cached login of this PC (memory, then the keep) for this language – `listens`: one that names the hearing model, in
      *  whatever language –, or a new one from the PC. */
     private Login login(String place, String asked, boolean listens, long now) throws Missed, InterruptedException {
+        Login held = held(place, asked, listens, now);
+        if (held != null) return held;
+        Login known;
+        synchronized (PlanHearing.class) { known = logins.get(place); }
+        Login before = known != null ? known : kept(place); // the hearing model takes any language: the one asked for so far stays
+        Login login = fetch(place, listens && before != null ? before.asked : asked, false, now);
+        if (listens && login.hearing == null) throw new Missed("no model of the plan hears");
+        return login;
+    }
+
+    /** The usable one of those this phone already has, or null. */
+    private Login held(String place, String asked, boolean listens, long now) {
         Login known;
         synchronized (PlanHearing.class) { known = logins.get(place); }
         if (usable(known, asked, listens, now)) return known;
         Login kept = kept(place);
-        if (usable(kept, asked, listens, now)) {
-            synchronized (PlanHearing.class) { logins.put(place, kept); }
-            return kept;
-        }
-        Login before = known != null ? known : kept; // the hearing model takes any language: the one asked for so far stays
-        Login login = fetch(place, listens && before != null ? before.asked : asked, false, now);
-        if (listens && login.hearing == null) throw new Missed("no model of the plan hears");
-        return login;
+        if (!usable(kept, asked, listens, now)) return null;
+        synchronized (PlanHearing.class) { logins.put(place, kept); }
+        return kept;
     }
 
     /** A login from the PC, kept in memory and in the keep (`fresh`: Codex refreshes it there first). */
@@ -239,9 +255,9 @@ public final class PlanHearing {
         }
     }
 
-    private Reply send(Login login, byte[] audio, String mime, String name) throws Missed {
+    private Reply send(Login login, byte[] audio, String mime, String name, int timeoutMs) throws Missed {
         String boundary = "autark" + Long.toHexString(new SecureRandom().nextLong() & Long.MAX_VALUE);
-        return post(ENDPOINT, authorized(login), "multipart/form-data; boundary=" + boundary, multipart(boundary, audio, mime, name, login.language), REQUEST_MS);
+        return post(ENDPOINT, authorized(login), "multipart/form-data; boundary=" + boundary, multipart(boundary, audio, mime, name, login.language), timeoutMs);
     }
 
     private static Map<String, String> authorized(Login login) {

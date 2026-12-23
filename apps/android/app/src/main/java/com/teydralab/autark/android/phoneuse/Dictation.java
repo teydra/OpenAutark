@@ -108,7 +108,7 @@ final class Dictation {
         this.hearer = hearer(link, language, () -> smallModel = true);
         HeldAudio.Hearer first = hearer(link, language, () -> { }); // the check's words never reach the person
         this.checker = (wav, before) -> firstSaid = first.hear(wav, before);
-        check.again(first);
+        check.again(alone(link, language));
         check.near((text) -> link != null && WakeCheck.yes(link.request("calls.said", WakeCheck.question(text), WakeCheck.NAME_MS)));
     }
 
@@ -138,6 +138,7 @@ final class Dictation {
         if (always) check.always();
         ear = new VoiceEar(Hotword.net(context, R.raw.silero_vad));
         called = true;
+        check.words(mic.words());
         this.sure = sure;
         this.wrong = wrong;
     }
@@ -191,6 +192,16 @@ final class Dictation {
             } catch (UseLink.Refused refused) {
                 throw new HeldAudio.Unheard(refused.late ? "Autark did not answer in time" : "Autark did not hear it");
             }
+        };
+    }
+
+    /** Who hears the name of "Hey Autark" alone (WakeCheck.alone): the person's plan from this phone, or nobody. The words after it
+     *  wait on the same worker, so there is no way over the PC and only a moment for it. */
+    private static HeldAudio.Hearer alone(UseLink link, String language) {
+        return (wav, before) -> {
+            if (link == null) throw new HeldAudio.Unheard("no link");
+            try { return link.hearing().soon(wav, language, WakeCheck.ALONE_WAIT_MS); }
+            catch (PlanHearing.Missed missed) { throw new HeldAudio.Unheard("the plan did not hear it now"); }
         };
     }
 
