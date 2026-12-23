@@ -40,6 +40,13 @@ for (const row of document.querySelectorAll('.code')) {
 </script>`;
 const boxes = (names, extra = '') => `<div class="code">${names.map((name) => `<div><input type="text" inputmode="numeric" maxlength="1"${name ? ` aria-label="${name}"` : ''} ${extra}></div>`).join('')}</div>`;
 const page = (body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sign in</title><style>.code{display:flex;gap:8px}.code input{width:32px;height:40px;font-size:24px}</style></head><body><h1>Sign in</h1><p>${TEXT}</p>${body}${JUMP}</body></html>`;
+const SHADOW = `<script>
+const field = '<input type="text" inputmode="numeric" maxlength="1" style="width:32px">';
+const all = (root = document) => [...root.querySelectorAll('*')].flatMap((item) => [...(item.matches('input') ? [item] : []), ...(item.shadowRoot ? all(item.shadowRoot) : [])]);
+const jump = (root) => root.addEventListener('input', (e) => { const list = all(); if (e.target.value) list[list.indexOf(e.target) + 1]?.focus(); });
+customElements.define('otp-code', class extends HTMLElement { connectedCallback() { const root = this.attachShadow({ mode: 'open' }); root.innerHTML = '<div>' + ('<div>' + field + '</div>').repeat(6) + '</div>'; jump(root); } });
+customElements.define('otp-digit', class extends HTMLElement { connectedCallback() { const root = this.attachShadow({ mode: 'open' }); root.innerHTML = field; jump(root); } });
+</script>`;
 const SIX = ['Enter the verification code. Digit 1', 'Digit 2', 'Digit 3', 'Digit 4', 'Digit 5', 'Digit 6'];
 const PAGES = {
   '/six': page(boxes(SIX)),
@@ -53,6 +60,9 @@ const PAGES = {
 <input autocomplete="one-time-code" inputmode="numeric" maxlength="6" aria-label="One-time code" style="position:absolute;inset:0;opacity:0;width:300px;height:50px">
 <div style="display:flex;gap:8px">${'<div class="box" style="width:32px;height:40px;border:1px solid;font-size:24px"></div>'.repeat(6)}</div></div>
 <script>document.querySelector('.otp input').addEventListener('input', (e) => { document.querySelectorAll('.box').forEach((box, i) => { box.textContent = e.target.value[i] || ''; }); });</script>`),
+  // web components: all six fields in one shadow root, and two codes with a shadow root around every single digit
+  '/shadow': page(`<otp-code></otp-code>${SHADOW}`),
+  '/digits': page(`<div><p>First</p>${'<otp-digit></otp-digit>'.repeat(6)}</div><div><p>Second</p>${'<otp-digit></otp-digit>'.repeat(6)}</div>${SHADOW}`),
 };
 
 /** No digit of a code as the value of a field or alone on a line, and the code in no spelling. */
@@ -171,6 +181,21 @@ test('a code split over one-digit fields in a real browser: no digit shows, the 
     assert.deepEqual((await covered('ag_frame')).sort(), [0, 6]);
   });
 
+  for (const [at, fields] of [['/shadow', 6], ['/digits', 12]]) {
+    await t.test(`own browser: the fields stand in shadow roots (${at}), typed by hand and from a secret`, async () => {
+      const key = `ag_${at.slice(1)}`;
+      await browser.open(key, { url: base + at });
+      const refs = refsOf((await browser.snapshot(key)).snapshot);
+      assert.equal(refs.length, fields);
+      await clean(key, await browser.batch(key, { steps: [{ action: 'type', target: { ref: refs[0] }, value: '48' }] }), `${at}, half typed`);
+      assert.deepEqual(await covered(key), [fields], 'the screenshot covers them');
+      await browser.batch(key, { steps: [{ action: 'press', key: 'Backspace' }] });
+      await clean(key, await typeInto(at, CODE, 0), at);
+      if (fields === 12) await clean(key, await typeInto(at, SECOND, 6), `${at}, the second code`);
+      assert.deepEqual(await covered(key), [fields]);
+    });
+  }
+
   await t.test('own browser: one see-through field, its code drawn in six boxes', async () => {
     const half = await typeInto('/drawn', '48');
     await clean('ag_drawn', half, 'drawn, half');
@@ -210,6 +235,20 @@ test('a code split over one-digit fields in a real browser: no digit shows, the 
       const read = await pageText(tab);
       hidden(read, 'side text');
       assert.ok(read.includes(TEXT));
+      await open.close();
+    });
+  }
+  for (const at of ['/shadow', '/digits']) {
+    await t.test(`side tab: the fields stand in shadow roots (${at}), typed by hand`, async () => {
+      const { open, tab, lines } = await side(at);
+      await open.locator('input').first().focus();
+      for (const part of ['48', '1516']) {
+        await open.keyboard.type(part);
+        const shown = await lines();
+        hidden(shown, `side snapshot after ${part.length}`);
+        assert.ok(shown.includes(TEXT));
+        hidden(await pageText(tab), 'side text');
+      }
       await open.close();
     });
   }

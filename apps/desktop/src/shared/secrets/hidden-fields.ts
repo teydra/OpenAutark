@@ -132,7 +132,7 @@ export const SECRET_FIELD = [
   '  if (/(^|\\s)(cc-|one-time-code|current-password|new-password)/i.test(said("autocomplete"))) return true;',
   '  const name = [field.name, field.id, said("data-elements-stable-field-name")].map((part) => String(part || "")).join(" ");',
   '  if (/(card.?number|cardnumber|cc.?num|cvc|cvv|csc|security.?code|exp.?date|expiry|expiration)/i.test(name)) return true;',
-  '  const labelledBy = said("aria-labelledby").split(/\\s+/).filter(Boolean).map((id) => document.getElementById?.(id)?.textContent || "");',
+  '  const labelledBy = said("aria-labelledby").split(/\\s+/).filter(Boolean).map((id) => (field.getRootNode?.()?.host ? field.getRootNode() : document).getElementById?.(id)?.textContent || "");',
   '  return labels.test([name, said("aria-label"), said("placeholder"), ...labelledBy, ...Array.from(field.labels || [], (label) => label.textContent || "")].join(" "));',
   '};',
   CODE_BOXES,
@@ -156,10 +156,9 @@ const SOURCE = [
   'const controls = "input, textarea, select";',
   SECRET_FIELD,
   'const all = window !== window.top && new RegExp(' + JSON.stringify(PAYMENT_FRAME.source) + ', "i").test(location.hostname);',
-  'const fieldsNow = () => Array.from(document.querySelectorAll(controls) || []);',
   'const read = () => {',
   '  const values = new Set();',
-  '  const { groups, single } = hiddenFields(fieldsNow(), all);',
+  '  const { groups, single } = hiddenFields(pageFields(), all);',
   '  for (const field of single) {',
   '    const value = String(field.value || "");',
   '    if (!value) continue;',
@@ -181,7 +180,7 @@ export function observeHiddenFieldsScript(send: string): string {
     '  if (!field?.matches?.(controls)) return;\n' +
     '  const value = String(field.value || "");\n' +
     // a page may submit and leave on a code's last digit: the whole code is told while its boxes still stand
-    '  const group = value.length <= 1 && hiddenFields(fieldsNow(), all).groups.find((list) => list.includes(field));\n' +
+    '  const group = value.length <= 1 && hiddenFields(pageFields(), all).groups.find((list) => list.includes(field));\n' +
     '  if (group) { emit([boxValues(group)]); return; }\n' +
     '  if (value && secretField(field, all) && (name === "change" || value.length >= 3)) emit(value.length > ' + MAX_VALUE_LENGTH + ' ? null : [value]);\n' +
     '}, true);\n' +

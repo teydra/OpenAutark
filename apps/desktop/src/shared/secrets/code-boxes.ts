@@ -17,8 +17,21 @@ const MAX_NAMED = 12;
  * (document order) that hold a code: neighbouring one-character boxes of which one is `secret(field)` or their group is
  * named so (`named(text)`), or 4 to 10 boxes for digits. A grid (a sudoku) or letters without a name (a crossword) is none.
  * `boxRuns` gives every such run, code or not: what a `secret://` step typed is looked for in them (spelledAt).
+ * `pageFields()`: every field of the document in its order, those in open shadow roots too – a snapshot shows them, and
+ * querySelectorAll does not find them (23.12.2026: a code typed into a web component's fields stood in plain text).
  */
 export const CODE_BOXES = `
+const pageFields = () => {
+  const every = (root) => Array.from(root.querySelectorAll('*') || []);
+  if (!every(document).some((item) => item.shadowRoot)) return Array.from(document.querySelectorAll('input, textarea, select') || []);
+  const walk = (root) => every(root).flatMap((item) => [...(/^(?:input|textarea|select)$/i.test(item.tagName) ? [item] : []), ...(item.shadowRoot ? walk(item.shadowRoot) : [])]);
+  return walk(document);
+};
+// The way up and "contains" go on through the shadow roots a field stands in.
+const hostOf = (item) => item.getRootNode?.()?.host;
+const above = (item) => item.parentElement || hostOf(item) || null;
+const holds = (outer, item) => { for (let at = item; at; at = hostOf(at)) if (outer.contains?.(at)) return true; return false; };
+const around = (item, selector) => { for (let at = item; at; at = hostOf(at)) { const found = at.closest?.(selector); if (found) return found; } return null; };
 const boxRuns = (fields, secret) => {
   const said = (field, name) => String(field.getAttribute?.(name) ?? '');
   const typed = (field) => /^(?:text|tel|number|password|search|)$/i.test(String(field.type || '')) && !/^(?:select|textarea)$/i.test(String(field.tagName || ''));
@@ -43,15 +56,15 @@ const codeBoxes = (fields, secret, named) => {
   const rowsOf = (list) => {
     const rows = new Map();
     for (const field of list) {
-      let row = field.parentElement;
-      while (row?.contains && list.filter((other) => row.contains(other)).length < 2) row = row.parentElement;
+      let row = above(field);
+      while (row?.contains && list.filter((other) => holds(row, other)).length < 2) row = above(row);
       rows.set(row, [...(rows.get(row) || []), field]);
     }
     return [...rows.values()];
   };
   const labelled = (list) => list.some((field) => {
-    const group = field.closest?.('fieldset, [role="group"]');
-    return group && list.every((other) => group.contains?.(other)) && named([group.getAttribute('aria-label'), group.querySelector?.('legend')?.textContent].join(' '));
+    const group = around(field, 'fieldset, [role="group"]');
+    return group && list.every((other) => holds(group, other)) && named([group.getAttribute('aria-label'), group.querySelector?.('legend')?.textContent].join(' '));
   });
   const digits = (list) => list.length >= ${MIN_BOXES} && list.length <= ${MAX_BOXES} && list.every((field) => box(field) && (digit(field) || !field.value)) && list.some(digit);
   return runs.flatMap((list) => {
@@ -69,9 +82,9 @@ const codeBoxes = (fields, secret, named) => {
 const shownBoxes = (field) => {
   const value = String(field.value || '');
   if (!value || value.length > ${MAX_BOXES}) return [];
-  let around = field.parentElement;
-  for (let up = 0; around?.querySelectorAll && up < 3; up++, around = around.parentElement) {
-    const boxes = Array.from(around.querySelectorAll('*')).slice(0, 200).filter((item) => !item.children.length && !/^(?:input|textarea|select|option|script|style)$/i.test(item.tagName) && String(item.textContent || '').trim().length === 1);
+  let near = field.parentElement || field.getRootNode?.(); // a field may stand directly in its shadow root
+  for (let up = 0; near?.querySelectorAll && up < 3; up++, near = near.parentElement || (near.host ? null : near.getRootNode?.())) {
+    const boxes = Array.from(near.querySelectorAll('*')).slice(0, 200).filter((item) => !item.children.length && !/^(?:input|textarea|select|option|script|style)$/i.test(item.tagName) && String(item.textContent || '').trim().length === 1);
     if (boxes.length && boxes.map((item) => item.textContent.trim()).join('') === value) return boxes;
   }
   return [];

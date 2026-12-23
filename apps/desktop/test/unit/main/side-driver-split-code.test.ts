@@ -102,6 +102,16 @@ test('half typed, taken back, a second code; two codes on one page', async () =>
   assert.equal(masked(await two.clean(await two.type(SECOND, 6), 'two')), 12);
 });
 
+test('fields in the shadow roots of web components, typed by hand: hidden from the first digit on', async () => {
+  for (const name of ['shadow', 'digits', 'shadowDrawn'] as const) {
+    const rig = await open(PAGES[name]);
+    await rig.clean(await rig.type('48', 0, false), `${name}, half typed`);
+    const ids = await rig.hidden();
+    assert.ok(rig.doc.fields().every((field) => ids.has(field.node)), `${name}: every box is named for the screenshot`);
+    await rig.clean(await rig.type('1516', name === 'shadowDrawn' ? 0 : 2, false), name, 'You have 6 new letters since 2026');
+  }
+});
+
 test('title, address, the list of tabs, console, network and eval show no digit of a typed code', async () => {
   const rig = await open(PAGES.six);
   await rig.type(CODE);

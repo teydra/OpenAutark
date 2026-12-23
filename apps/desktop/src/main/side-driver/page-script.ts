@@ -120,7 +120,7 @@ ${cursorScript()}
   // ---- secret fields
   const secrets = (() => {
 ${SECRET_FIELD}
-    return () => pageCodes(Array.from(document.querySelectorAll('input, textarea, select')), false);
+    return () => pageCodes(pageFields(), false);
   })();
   // What each box holds, for main's in-memory redactor and its answer which loose runs hold a known code.
   const codes = () => {

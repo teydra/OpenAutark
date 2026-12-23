@@ -38,6 +38,10 @@ export class El {
   value = '';
   offsetWidth = 32;
   frame?: Doc;
+  /** An open shadow root: selectors, "contains" and the way up end at it, as in a browser. */
+  shadowRoot?: El;
+  host?: El;
+  private root?: El;
   onInput?: () => void;
 
   constructor(tag: string, attrs: Record<string, string>, children: Array<El | string>) {
@@ -47,6 +51,17 @@ export class El {
     for (const child of children) this.append(typeof child === 'string' ? new Text(child) : child);
   }
   append(child: El | Text): void { child.parentElement = this; this.childNodes.push(child); }
+  attach(...children: El[]): this {
+    const root = new El('shadow-root', {}, children);
+    root.host = this;
+    this.shadowRoot = root;
+    for (const child of children) { child.parentElement = null; child.root = root; }
+    return this;
+  }
+  getRootNode(): El { return this.parentElement ? this.parentElement.getRootNode() : this.root ?? this; }
+  getElementById(id: string): El | null { return this.querySelector(`[id="${id}"]`); }
+  /** Through shadow roots too, as Playwright's selectors go. */
+  deep(selector: string): El[] { return this.querySelectorAll('*').flatMap((item) => [...(item.matches(selector) ? [item] : []), ...(item.shadowRoot?.deep(selector) ?? [])]); }
   get children(): El[] { return this.childNodes.filter((child): child is El => child instanceof El); }
   get type(): string { return this.tagName === 'INPUT' ? this.attrs.type ?? 'text' : this.tagName.toLowerCase(); }
   get name(): string { return this.attrs.name ?? ''; }
@@ -114,7 +129,7 @@ export class Doc {
     const value: unknown = new vm.Script(code).runInContext(this.win);
     return value && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value;
   }
-  fields(): El[] { return this.body.querySelectorAll('input, textarea'); }
+  fields(): El[] { return this.body.deep('input, textarea'); }
   fire(type: string, target?: El): void { for (const fn of this.listeners.get(type) ?? []) fn({ type, target, isTrusted: true, composedPath: () => [target] }); }
 
   /** Types at the focused field; a field for one character jumps on to the next one, as such pages do. */
@@ -150,7 +165,7 @@ export function ariaLines(item: El, indent = ''): string[] {
   const head = `${indent}- ${role}${name ? ` "${name}"` : ''} [ref=e${item.node}]`;
   if (role === 'textbox') return [item.value ? `${head}: ${yaml(item.value)}` : head];
   if (item.frame) return [`${head}:`, ...ariaLines(item.frame.body, `${indent}  `)];
-  const kids = item.childNodes.filter((child) => child instanceof El || child.textContent.trim());
+  const kids = (item.shadowRoot ?? item).childNodes.filter((child) => child instanceof El || child.textContent.trim());
   if (!kids.length) return [head];
   if (kids.length === 1 && kids[0] instanceof Text) return [`${head}: ${yaml(kids[0].textContent.trim())}`];
   return [`${head}:`, ...kids.flatMap((child) => (child instanceof El ? ariaLines(child, `${indent}  `) : [`${indent}  - text: ${yaml(child.textContent.trim())}`]))];
@@ -165,7 +180,7 @@ export function axTree(body: El): AXNode[] {
     const node: AXNode = { nodeId: String(id), backendDOMNodeId: id, role: { value: role }, name: { value: item instanceof Text ? item.textContent : nameOf(item) }, ...(parentId ? { parentId } : {}) };
     out.push(node);
     if (item instanceof El && role === 'textbox' && item.value) node.value = { value: item.value };
-    node.childIds = item.childNodes.map((child) => walk(child, String(id)));
+    node.childIds = ((item instanceof El && item.shadowRoot) || item).childNodes.map((child) => walk(child, String(id)));
     return String(id);
   };
   walk(body);
@@ -200,6 +215,21 @@ export const PAGES = {
     doc.fields().forEach((cell, i) => { cell.value = i % 3 ? String(1 + (i * 7) % 9) : ''; });
     return doc;
   },
+  /** A web component with the six fields in its shadow root. */
+  shadow: () => new Doc(h('body', {}, ...heading(), h('otp-code').attach(row(NAMED, ONE)))),
+  /** Two codes nothing names, each digit a component of its own. */
+  digits: () => new Doc(h('body', {}, ...heading(), ...[1, 2].map(() => h('div', {}, ...Array.from({ length: 6 }, () => h('otp-digit').attach(h('input', { 'data-jump': '', ...ONE }))))))),
+  /** Letters may be in it, only the heading outside the component says what it is. */
+  shadowLegend: () => new Doc(h('body', {}, ...heading(), h('fieldset', {}, h('legend', {}, 'Verification code'), h('otp-code').attach(row(Array(6).fill(''), { maxlength: '1' }))))),
+  /** One field in a shadow root, named by an element beside it there. */
+  shadowLabel: () => new Doc(h('body', {}, ...heading(), h('otp-code').attach(h('span', { id: 'says' }, 'Verification code'), h('input', { 'aria-labelledby': 'says' })))),
+  /** One see-through field and its six drawn boxes, all directly in a shadow root. */
+  shadowDrawn: () => {
+    const boxes = Array.from({ length: 6 }, () => h('div', { class: 'box' }));
+    const field = h('input', { autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: '6', 'aria-label': 'One-time code' });
+    field.onInput = () => boxes.forEach((box, i) => { box.textContent = field.value[i] ?? ''; });
+    return new Doc(h('body', {}, ...heading(), h('otp-code').attach(field, ...boxes)));
+  },
   /** One see-through field over six drawn boxes. */
   drawn: (label = false) => {
     const boxes = Array.from({ length: 6 }, () => h('div', { class: 'box' }));
@@ -225,7 +255,7 @@ export class SplitPage {
   async goBack() {} async goForward() {} async reload() {} async bringToFront() {} async close() {} async waitForLoadState() {}
   isClosed() { return false; }
   async ariaSnapshot() { return this.doc.body.childNodes.flatMap((child) => (child instanceof El ? ariaLines(child) : [])).join('\n'); }
-  frames() { return this.docs().map((doc) => ({ url: () => doc.url, evaluate: async (code: string) => doc.run(code), locator: (selector: string) => ({ found: () => doc.body.querySelectorAll(selector) }) })); }
+  frames() { return this.docs().map((doc) => ({ url: () => doc.url, evaluate: async (code: string) => doc.run(code), locator: (selector: string) => ({ found: () => doc.body.deep(selector) }) })); }
   async evaluate(code: string) { return this.doc.run(code); }
   locator(selector: string): LocatorLike {
     const find = () => {

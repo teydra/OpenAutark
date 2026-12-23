@@ -84,8 +84,7 @@ export const HIDDEN_MARK = 'data-autark-hidden';
 const hiddenExpression = (all: boolean, marked: readonly number[] = []) => `(() => {
 ${SECRET_FIELD}
   const all = ${all ? 'true' : 'false'};
-  const fields = Array.from(document.querySelectorAll('input, textarea, select'));
-  const { groups, single, loose, drawn, sure } = pageCodes(fields, all);
+  const { groups, single, loose, drawn, sure } = pageCodes(pageFields(), all);
   for (const item of [...single, ...groups.flat(), ...drawn.flatMap(([, boxes]) => boxes), ...${JSON.stringify(marked)}.flatMap((at) => loose[at] || [])]) {
     if (typeof item.setAttribute === 'function') item.setAttribute('${HIDDEN_MARK}', '');
   }

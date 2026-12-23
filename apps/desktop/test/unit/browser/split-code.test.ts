@@ -95,6 +95,25 @@ test('a code nobody typed here (the page or a password manager filled it in) is 
   assert.equal(leak((await two.browser.snapshot(AG)).snapshot), undefined);
 });
 
+test('fields in the shadow roots of web components: typed by hand, by the page or from a secret, all hidden and covered', async () => {
+  for (const name of ['shadow', 'digits', 'shadowDrawn'] as const) {
+    const rig = await open(PAGES[name]);
+    await rig.clean(await rig.byHand('48'), `${name}, half typed`);
+    const drawn = rig.page.doc.body.deep('.box');
+    assert.deepEqual(new Set(await rig.covered()), new Set([...rig.fields(), ...drawn.slice(0, 2)]), `${name}, the screenshot`);
+    await rig.clean(await rig.byHand('1516', name === 'shadowDrawn' ? 0 : 2), name, 'You have 6 new letters since 2026'); // "481" was a whole value of the one field for a moment
+  }
+  // no key and no known code: only the fields' rule tells, across the edge of the shadow root
+  for (const [name, code, fields] of [['digits', CODE + SECOND, 12], ['shadowLegend', 'KTQXWB', 6], ['shadowLabel', 'KTQXWB', 1]] as const) {
+    const rig = await open(PAGES[name]);
+    if (fields === 1) rig.fields()[0]!.value = code; else filled(rig.page.doc, code);
+    const fresh = (await rig.browser.snapshot(AG)).snapshot;
+    assert.equal(masked(fresh), fields, name);
+    assert.doesNotMatch(fresh, /textbox[^\n]*: "?\w+"?$/m, name);
+    assert.deepEqual(await rig.covered(), rig.fields(), name);
+  }
+});
+
 test('a code half typed, taken back with backspace, and a second code', async () => {
   const rig = await open(PAGES.six);
   await rig.clean(await rig.byHand('4'), 'one digit');
