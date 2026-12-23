@@ -73,11 +73,10 @@ if table and not table[-1][1]:
     base.room.host = True
     table.clear()
 run('lit, home')
-tell(cmd='bubble', on=False); time.sleep(3)
 adb('am start -a android.settings.SETTINGS'); time.sleep(4)
-run('another app in front, bubble closed')
+run('another app in front')
 adb('am start -n ' + APP); time.sleep(6)
-run('Autark in front, bubble closed')
+run('Autark in front')
 adb('input keyevent 3'); time.sleep(3)
 
 adb('settings put system haptic_feedback_enabled 0'); adb('settings put system haptic_feedback_intensity 0')
@@ -99,6 +98,7 @@ run('do not disturb, total silence', tries=1)
 adb('cmd notification set_dnd off')
 
 adb('locksettings set-pin 1234'); adb('settings put secure lock_screen_lock_after_timeout 0')
+tell(cmd='locked', on=True); time.sleep(2)
 note('locked: ' + json.dumps(lock()))
 run('locked and dark')
 adb('input keyevent 224'); time.sleep(2)
