@@ -17,6 +17,7 @@ on:
       - apps/android/app/src/phonepc/**
       - apps/android/app/src/*/java/com/teydralab/autark/android/phonepc/**
       - apps/android/app/src/main/java/com/teydralab/autark/android/Agents*.java
+      - apps/android/app/src/main/java/com/teydralab/autark/android/BatteryExempt.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/ForgetJournal.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/MainActivity.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/NativePort.java
@@ -41,6 +42,7 @@ on:
       - apps/desktop/src/runtime/remote/own-company.ts
       - apps/desktop/src/runtime/remote/phone-programs.ts
       - apps/desktop/src/runtime/rpc/handlers/phone-use.ts
+      - apps/desktop/src/runtime/system/phone-programs.ts
       - apps/desktop/src/ui/lib/agents-phone.ts
       - apps/desktop/src/ui/lib/phone-pc.ts
       - apps/desktop/src/ui/settings/phone-clis.ts
@@ -139,7 +141,7 @@ jobs:
   emulator:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75 # join restarts the phone and waits for it twice
     strategy:
       fail-fast: false
       matrix:

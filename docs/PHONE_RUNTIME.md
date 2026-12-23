@@ -190,6 +190,23 @@ with a changed Android may not be able to run it." A runtime that is on may be s
 "Disable child process restrictions" in Developer options (Android 14 and newer; before that only adb changes it). Programs that outlived
 their proot are ended before a new one starts (`Leftovers`), so they neither count against the limit nor hold files.
 
+**Staying below that limit.** `system/phone-programs.ts` keeps Autark to 24 of the 32; the rest is for other apps. At most three turns with a
+program of their own (Claude Code, Codex, another CLI) run side by side, and a part that another turn waits for may be a fourth. The others
+wait in the same queue as for memory (`agents/dispatch-memory.ts`), the chat says "Waiting for its turn on this phone", and they start by
+themselves. Agents on an API key need no program and never wait for this. Idle Codex and other CLI programs end after two minutes instead of ten.
+The three come from this count: proot and the runtime are 2, and a turn gets 6. Claude Code and Codex side by side with small commands were 4 to 7
+processes with the runtime, so about three each; the other three are an estimate, room for a command that starts more, such as npm.
+
+**What the agent reads.** A program that ends by signal 9 without Autark having done it is told as probably ended by Android: look at what the
+command already did, run fewer at once, try again. A turn that lost its CLI this way is tried again once, if no step with an unknown effect ran.
+Stop, a time limit and the end of the runtime end everything below a program, also what went into a process group of its own. When Android ended
+three within an hour, the person reads about "Disable child process restrictions", at most once a day. Two limits: Claude Code's own Bash tool still
+shows a bare 137, and Autark cannot see how many programs other apps have.
+
+**That switch.** Settings → System → Developer options → "Disable child process restrictions"; a tap on "Build number" seven times brings Developer
+options, and turning those off resets it. Android 12L and 13 have no switch, there it takes a PC with adb:
+`adb shell settings put global settings_enable_monitor_phantom_procs false`.
+
 **The battery question.** Android's own dialog, once per installation, shared with phone use: right after the person turned agents on here or
 started without a PC, with the work already going on behind it. "Deny" changes nothing else and is not asked about again. Until Settings
 has a row for it, the later way is Android's: Settings → Apps → Autark → Battery → Unrestricted. With the exemption the app
@@ -313,6 +330,7 @@ into. The arm64 Linux machine finishes the same turn through proot in 0.5 to 1.9
 - **Number of processes.** Since Android 12 the system ends child processes of apps beyond 32 in total, and ones that use much processor
   time in the background ([how it works][phantom]). One agent turn needs the runtime plus its shell commands; several CLIs side by side,
   each with helpers, can reach it. API-key agents all live in the one runtime process, so they are the cheap way to work in parallel.
+  How Autark stays below it stands under "It keeps going".
 - **16 KB pages.** Google Play stops updates without support for them on 1 Feb 2027 ([page sizes][pages]). Our two programs are aligned
   for it, and the build fails if they are not.
 - **Codex' sandbox** needs Linux features (namespaces of its own) that an app does not get: Codex starts in the app, but `codex sandbox`
