@@ -15,6 +15,7 @@ import { Menu, Popover, type MenuSection } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { go } from '../lib/router.ts';
 import { toastError } from '../lib/toasts.ts';
+import type { IconName } from '../lib/icons.tsx';
 import { Icon } from '../lib/ui.tsx';
 import { audioChoice, canPickOutput, devices as listDevices, type AudioChoice } from '../chat/call/audio-devices.ts';
 import { callShare, canShare, toggleShare } from '../chat/call/call-view.ts';
@@ -26,8 +27,8 @@ type Devices = Awaited<ReturnType<typeof listDevices>>;
 
 const nameOf = (list: readonly MediaDeviceInfo[], id: string | undefined) => (id && list.find((device) => device.deviceId === id)?.label) || 'Default';
 
-/** "Speaker: Default · Mic: Default ▾" and its menu; `share`: the chat of the running call this device may show something in. */
-export function AudioPicker(props: { compact?: boolean; share?: string }) {
+/** "Speaker: Default · Mic: Default ▾" and its menu; `share`: the chat of the running call this device may show something in; `icon`: another one beside a speaker button. */
+export function AudioPicker(props: { compact?: boolean; share?: string; icon?: IconName }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [port, setPort] = useState(false);
@@ -71,7 +72,7 @@ export function AudioPicker(props: { compact?: boolean; share?: string }) {
   return (
     <>
       <button ref={anchor} type="button" class={`call-audio-line${props.compact ? ' compact' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-label="Audio devices" onClick={toggle}>
-        <Icon name="speaker-high" size={16} />
+        <Icon name={props.icon ?? 'speaker-high'} size={16} />
         {!props.compact && <span>{label}</span>}
         <Icon name="caret-down" size={12} />
       </button>
