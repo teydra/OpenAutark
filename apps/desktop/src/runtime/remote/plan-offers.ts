@@ -20,6 +20,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import type { DeviceOffer, HomeOffer, OtherPcs, OwnOffer } from '../accounts/adoption.ts';
 import { homeKey, homesOf, otherCompanies } from '../accounts/company-homes.ts';
+import type { Db } from '../db/database.ts';
 import type { DeviceRecord } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import { companyFolder, listCompanies } from '../root/companies.ts';
@@ -50,6 +51,17 @@ const MAX = 50;
 interface Company { folder: string; label: string; runs(home: string): boolean }
 interface Heard { plans: OwnOffer[]; ask?: true }
 
+/** One address or id without a space, control or invisible character: it stands in a line the person reads, or is compared. */
+const plain = (value: unknown, form: RegExp): string | undefined => { const text = short(value, 200); return text && form.test(text) ? text : undefined; };
+const ADDRESS = /^[^\s\p{C}@]+@[^\s\p{C}@]+$/u;
+const WHOSE = /^[^\p{C}\p{Zl}\p{Zp}]+$/u;
+
+/** A PC accepted anew starts without the answer an earlier one got here. */
+export function forgetWord(db: Db, pub: string): void {
+  const kv = new KvRepo(db);
+  for (const ns of [WORD, ASKED]) kv.delete(ns, pub);
+}
+
 const deny = (): never => { throw new WorkforceError('forbidden', 'This PC does not share its plans with that one.'); };
 const short = (value: unknown, max: number): string | undefined => (typeof value === 'string' && value.length > 0 && value.length <= max ? value : undefined);
 
@@ -62,8 +74,8 @@ export function heardFrom(reply: unknown): Heard {
     const provider = short(plan.provider, 40) as ProviderId | undefined;
     const key = short(plan.key, 200);
     if (!provider || !Object.hasOwn(PROVIDER_NAMES, provider) || !key?.startsWith(`${provider}:`)) continue;
-    const email = short(plan.email, 200);
-    const who = short(plan.who, 200);
+    const email = plain(plan.email, ADDRESS);
+    const who = plain(plan.who, WHOSE);
     const company = plainLabel(short(plan.company, 80) ?? '');
     out.push({
       key, provider, where: plan.where === 'this-pc' ? 'this-pc' : 'other-company',
@@ -75,6 +87,8 @@ export function heardFrom(reply: unknown): Heard {
 
 export class PlanOffers implements OtherPcs {
   private readonly deps: PlanOffersDeps;
+  /** What a PC used here since the start: the same click may come twice, when its login is no longer on offer. */
+  private readonly made = new Map<string, Promise<Account>>();
   constructor(deps: PlanOffersDeps) {
     this.deps = deps;
     deps.mesh.register('plans.offers', (_params, from) => this.answerAsk(from), ['ceo']);
@@ -140,13 +154,19 @@ export class PlanOffers implements OtherPcs {
     return { plans: [], ask: true };
   }
 
-  /** plans.use: this person's click at their other PC, for a login this PC offers it. Only the account's id goes back. */
+  /** plans.use: this person's click at their other PC, for a login of this PC that it offers that one, or did a moment ago. Only the account's id goes back. */
   private async useHere(from: string, key: unknown): Promise<{ id: string }> {
     if (typeof key !== 'string' || key.length > 200 || !this.leftOut(from)) return deny();
     const all = await this.deps.own();
     const except = this.leftOut(from); // read again: the word may have gone meanwhile
-    if (!except || (all.some((plan) => plan.key === key) && !this.offersFor(all, except).some((plan) => plan.key === key))) return deny();
-    return { id: (await this.deps.use(key)).id };
+    if (!except) return deny();
+    const click = `${from} ${key}`;
+    if (this.offersFor(all, except).some((plan) => plan.key === key)) {
+      const use = this.deps.use(key);
+      this.made.set(click, use);
+      use.catch(() => { if (this.made.get(click) === use) this.made.delete(click); });
+    }
+    return { id: (await (this.made.get(click) ?? deny())).id };
   }
 
   /** The other PCs the list has as this person's. */
@@ -162,7 +182,9 @@ export class PlanOffers implements OtherPcs {
   async refresh(): Promise<void> {
     const pcs = this.pcs();
     const kv = this.kv();
-    for (const { key } of kv.list(HEARD)) if (!pcs.some((pc) => pc.pub === key)) kv.delete(HEARD, key); // no longer this person's
+    if (this.deps.here().numbers?.self()) { // no longer this person's: nothing said about it holds on
+      for (const ns of [HEARD, WORD, ASKED]) for (const { key } of kv.list(ns)) if (!pcs.some((pc) => pc.pub === key)) kv.delete(ns, key);
+    }
     await Promise.all(pcs.filter((pc) => pc.on).map(async (pc) => {
       try {
         kv.set(HEARD, pc.pub, heardFrom(await this.deps.mesh.call(pc.id, 'plans.offers', {}, undefined, ASK_MS)), this.deps.now());
@@ -191,13 +213,17 @@ export class PlanOffers implements OtherPcs {
     return id;
   }
 
-  /** Which PCs wait for this person's word here (`asks`), and which wait for it at that PC (`waits`, their names). */
+  /** Which PCs wait for this person's word here (`asks`), which have it (`said`), and which wait for it at that PC (`waits`, their names). */
   words(): PlanPcs | undefined {
     const kv = this.kv();
     const pcs = this.pcs();
-    const asks = pcs.filter((pc) => kv.has(ASKED, pc.pub) && !this.leftOut(pc.id) && kv.get<boolean>(WORD, pc.pub) !== false).map(({ id, name }) => ({ device: id, name }));
+    const asks = pcs.filter((pc) => kv.has(ASKED, pc.pub) && !this.leftOut(pc.id) && kv.get<boolean>(WORD, pc.pub) !== false).map(({ id, name }) => {
+      const added = this.deps.device(id)?.pairedAt;
+      return { device: id, name, ...(added ? { added } : {}) };
+    });
+    const said = pcs.flatMap(({ id, name, pub }) => { const mine = kv.get<boolean>(WORD, pub); return mine === undefined ? [] : [{ device: id, name, mine }]; });
     const waits = pcs.filter((pc) => kv.get<Heard>(HEARD, pc.pub)?.ask).map(({ name }) => name);
-    return asks.length || waits.length ? { asks, waits } : undefined;
+    return asks.length || waits.length || said.length ? { asks, waits, ...(said.length ? { said } : {}) } : undefined;
   }
 
   /** The person's word, said at this PC, about a PC the list has as theirs. */

@@ -32,7 +32,7 @@ import type { RuntimeServices } from '../../../contracts.ts';
 import type { Account } from '../../../../shared/model/providers.ts';
 import { loginDir, loginFiles, onePerPc, sharedLogins, signedOut } from '../../../accounts/cli-homes.ts';
 import { homeKey } from '../../../accounts/company-homes.ts';
-import { markAgain, markArrived, signerOf } from '../../../accounts/signer.ts';
+import { markAgain, markArrived, signerOf, type Arrived } from '../../../accounts/signer.ts';
 import { loginStores } from '../../../system/paths.ts';
 import { loginTime, parseLogin, refreshToken, sameOwner, signedIn, type Json } from '../../../accounts/login-file.ts';
 import { ROOTS, newerToken, writeWhole } from '../../files/index.ts';
@@ -140,11 +140,18 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
   };
 
   /** What a write of `login` left in `account`'s home; 'kept': the CLI there renewed it already, and that goes back. */
-  const leftBy = async (account: Account, state: State, files: ReadonlyArray<{ name: string; bytes: Buffer }>): Promise<Written> => {
+  const leftBy = async (account: Account, state: State, at: number, files: ReadonlyArray<{ name: string; bytes: Buffer }>): Promise<Written> => {
     const now = await read(account).catch(() => undefined);
     if (!now) return { left: state };
     const same = files.every((file) => now.files.some((there) => there.name === file.name && there.data === file.bytes.toString('base64')));
-    return same ? { left: now as unknown as State } : 'kept';
+    // not newer by this PC's clock: the others would not take it, so it is what stands here, and the next renewal travels
+    return same || now.at <= at ? { left: now as unknown as State } : 'kept';
+  };
+
+  /** Notes whose login now goes into `target`'s home; a CLI's default one has no note, so this PC's record keeps it. */
+  const whose = (target: Account, arrived: Arrived, same: boolean): void => {
+    const now = markArrived(s.db, s.numbers, target, arrived, same, s.clock.now());
+    if (now && !target.home) s.accounts.defaultHolds?.(target.provider, now === 'own');
   };
 
   const write = async (id: string, state: State, ctx: Ctx): Promise<Written> => {
@@ -175,12 +182,12 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
       home = homeOf(target)!;
     }
     await mkdir(home, { recursive: true });
-    markArrived(s.db, s.numbers, target, arrived, same === true, s.clock.now()); // before the login is there, so it is never offered under the mark of the one before
+    whose(target, arrived, same === true); // before the login is there, so it is never offered under the mark of the one before
     // AF-024: a new .gemini folder is watched from the next account change, which the check below brings
     try { for (const file of files) await writeWhole(path.join(home, file.name), file.bytes, { mode: 0o600 }); }
-    catch (error) { markArrived(s.db, s.numbers, target, { signer: '', from: 0 }, false, s.clock.now()); throw error; } // which login is there now is unclear until it comes again
+    catch (error) { whose(target, { signer: '', from: 0 }, false); throw error; } // which login is there now is unclear until it comes again
     s.log.info('login taken from a linked device', { account: target.id });
-    const left = target.id === id ? await leftBy(target, state, files) : undefined;
+    const left = target.id === id ? await leftBy(target, state, login.at, files) : undefined;
     if (home !== before || !SETTLED.has(target.state)) void s.accounts.checkNow?.(target.id); // moved: what it shows was the login it left
     return left;
   };

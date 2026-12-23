@@ -261,8 +261,10 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     personOnly(ctx, 'Using a found sign-in');
     offersOnly(ctx);
-    const o = input(params);
-    return ctx.services.accounts.useFound?.(text(o, 'key', { max: 300 })) ?? notFound('Found sign-ins');
+    const key = text(input(params), 'key', { max: 300 });
+    // Another PC makes that plan by the person's word, which its answer to this one rests on: no agent gives it in any mode
+    if (key.startsWith('device:') && !isPersonScope(ctx.scope)) throw new WorkforceError('forbidden', 'Only the person uses a plan of their other PC, in Autark\'s window or on their phone.');
+    return ctx.services.accounts.useFound?.(key) ?? notFound('Found sign-ins');
   });
   table.add('accounts.declineFound', { agent: 'accounts', secure: true, params: {
     type: 'object',

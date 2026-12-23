@@ -41,10 +41,10 @@ declare module '../contracts/models.ts' {
      * 2.1.110 `returns`: their phone app takes the page's answer itself, so no code is needed; `device`: that phone.
      */
     login(id: string, options?: SignInOptions): Promise<SignInStart>;
-    /** B-091 (optional so simple fakes stay valid): the code the sign-in page showed, handed to the running away sign-in. */
-    loginCode?(id: string, code: string): Promise<{ ok: boolean }>;
+    /** B-091 (optional so simple fakes stay valid): the code the sign-in page showed, handed to the running away sign-in; `device`: who hands it over (none: this PC). */
+    loginCode?(id: string, code: string, device?: string): Promise<{ ok: boolean }>;
     /** 2.1.110 (optional like loginCode): the page's answer the phone app took, on to the CLI that waits for it. */
-    loginReturn?(id: string, query: string): Promise<{ ok: boolean }>;
+    loginReturn?(id: string, query: string, device?: string): Promise<{ ok: boolean }>;
     /** 2.1.110 (optional like loginCode): the away sign-in this device started that still waits for the person. */
     pendingLogin?(device: string): ({ id: string; url: string } & AwaySignIn) | undefined;
     /** B-044 (optional so simple fakes stay valid): redeems one banked Codex reset after the person confirmed (resets.ts). */

@@ -20,7 +20,7 @@ import { homeLoginKey, loginKey, serverKey, whoseKey, type DismissedLogins } fro
 import { envKey } from './env-keys.ts';
 import { endpointFor } from '../engines/http/common.ts';
 import { loginUnknown } from './detect.ts';
-import { oneLogin, sameEmail, type SharedLogin } from './cli-homes.ts';
+import { loginFiles, oneLogin, sameEmail, type SharedLogin } from './cli-homes.ts';
 import { defaultKey, homeKey } from './company-homes.ts';
 
 /** Providers whose logins live in a CLI home (default or <accounts>/<provider>/<id>; Antigravity and Copilot CLI only one per PC). */
@@ -115,9 +115,9 @@ export class Adoption {
     return this.view(report);
   }
 
-  /** This PC's own offers, for the person's other PCs in this company: never one it only heard of. */
+  /** This PC's own offers, for the person's other PCs in this company: never one it only heard of, or whose login is no file here and so cannot travel. */
   async own(): Promise<HomeOffer[]> {
-    return this.here(await this.scan(false)).map(({ offer, who, homes }) => ({
+    return this.here(await this.scan(false)).filter(({ offer }) => loginFiles(offer.provider).length > 0).map(({ offer, who, homes }) => ({
       homes, key: offer.key, provider: offer.provider, where: offer.where === 'this-pc' ? 'this-pc' : 'other-company',
       ...(offer.email ? { email: offer.email } : {}), ...(who ? { who } : {}), ...(offer.company ? { company: offer.company } : {}), ...(offer.declined ? { declined: true as const } : {}),
     }));
@@ -170,7 +170,10 @@ export class Adoption {
       && oneLogin(a.home ? this.deps.whose(provider, a.home) : this.deps.defaultLogin(provider).who, who));
   }
 
-  /** This PC's offers, then those of the person's other PCs for logins neither used nor found here. */
+  /**
+   * This PC's offers, then those of the person's other PCs for logins neither used nor found here. None whose login is no file on
+   * this PC (it could not arrive), and none with the address of a plan that is here: two workspaces of one address look the same.
+   */
   private offers(report: DetectionReport): Candidate[] {
     const out = this.here(report);
     if (this.deps.demo) return out;
@@ -178,6 +181,7 @@ export class Adoption {
     const gone = new Set(this.deps.dismissed.list());
     for (const from of this.deps.otherPcs?.()?.list() ?? []) {
       const { provider, email, who } = from;
+      if (!loginFiles(provider).length || (email && rows.some((a) => a.provider === provider && a.auth === 'cli' && a.email && sameEmail(a.email, email)))) continue;
       const id = tail(from.key);
       if (this.used(rows, provider, email, who) || rows.some((a) => a.id === id || (a.home !== undefined && path.basename(a.home) === id))) continue;
       if (out.some((item) => item.offer.provider === provider && sameEmail(item.offer.email, email) && oneLogin(item.who, who))) continue;

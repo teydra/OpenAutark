@@ -354,7 +354,11 @@ export interface FoundLogin {
  * 22.12.2026 (2.1.164): a PC tells another one of its person's plans only after the person's word there (remote/plan-offers.ts).
  * `asks`: PCs that wait for this word here; `waits`: the names of the PCs where this PC waits for it.
  */
-export interface PlanPcs { asks: Array<{ device: string; name: string }>; waits: string[] }
+export interface PlanPcs {
+  asks: Array<{ device: string; name: string; added?: number }>; // `added`: when that PC joined this company
+  waits: string[];
+  said?: Array<{ device: string; name: string; mine: boolean }>; // answered: the person can change it
+}
 
 export interface DetectionReport {
   // `dismissed` (PR5): the person removed this login or server – detection no longer adds it ("Add again").

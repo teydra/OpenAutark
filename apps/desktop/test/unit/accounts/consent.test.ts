@@ -229,6 +229,21 @@ test('the same for another CEO\'s phone that arrives as that person (scope perso
   assert.deepEqual(offersFor(ctx, report), { clis: [], envKeys: [], found: [] });
   assert.throws(() => offersOnly(ctx), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden');
 });
+
+test('a plan of the person\'s other PC is used by the person alone, and only they see the offers: no agent or script in any mode', async () => {
+  const key = 'device:dev_laptop000001:claude:plan-1';
+  for (const mode of ['trust', 'secure'] as const) {
+    const { call, log } = handlers(mode);
+    for (const scope of [WINDOW, PHONE]) assert.deepEqual(await call('accounts.useFound', { key }, scope), { id: 'acc_x' });
+    assert.deepEqual(log, [`use ${key}`, `use ${key}`]);
+    for (const scope of [OWNER, MAIN, AGENT_WF, MCP, PHONE_PLAIN]) await forbidden(call('accounts.useFound', { key }, scope));
+    assert.equal(log.length, 2, mode);
+  }
+  const report = { clis: [], envKeys: [], found: [CODEX], planPcs: { asks: [], waits: ['dev_laptop000001'] } } as unknown as DetectionReport;
+  for (const scope of [WINDOW, PHONE]) assert.equal(offersFor({ scope, services: {} as RuntimeServices }, report), report);
+  for (const scope of [OWNER, MAIN, AGENT_WF, MCP]) assert.deepEqual(offersFor({ scope, services: {} as RuntimeServices }, report), { clis: [], envKeys: [], found: [] });
+});
+
 // ------------------------------------------------------------------ who else gets a used login (U14)
 
 test('a used plan is not shared with the team until the person switches that on; only a plan login has the switch', async () => {

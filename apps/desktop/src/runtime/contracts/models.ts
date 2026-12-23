@@ -152,6 +152,8 @@ export interface AccountService {
   reading?(id: string): boolean;
   /** The account, moved to a home of its own first when another person may run the one it has: before a linked PC's other login is written (optional so simple fakes stay valid). */
   forSignIn?(id: string): Promise<Account>;
+  /** A linked PC's login went into a CLI's default home: whether it is this PC's person's (home-access.ts markDefault; optional so simple fakes stay valid). */
+  defaultHolds?(provider: ProviderId, own: boolean): void;
 }
 
 export interface EngineRegistry {

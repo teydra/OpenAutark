@@ -71,9 +71,10 @@ const ENDED = 'The sign-in ended – start it again.';
  * `code`/`paste` (B-091): an away sign-in's one-time code, its page's code goes to stdin; `point` (2.1.110): where its page
  * returns to, `handed`: the page's answer went to the CLI – once –, `taken`: the CLI said whether it is signed in, `refusal`: why not;
  * `ended`: the process ended and its account check is done; `wait`: starts a headless sign-in's stop timer over;
+ * `device`: who asked for it last; `by`: who handed its code or answer over, which is who signed in.
  * `stopped`: why this app ended it ('cancelled', or the stop timer's words).
  */
-interface Running { lease: Lease; action: Action; url?: string; printed?: Promise<void>; way: Way; asked?: Way; device?: string; code?: string; paste?: true; point?: ReturnPoint; handed?: Promise<void>; taken?: boolean; refusal?(): string | undefined; ended?: Promise<Account['state'] | undefined>; wait?: () => void; stopped?: string }
+interface Running { lease: Lease; action: Action; url?: string; printed?: Promise<void>; way: Way; asked?: Way; device?: string; by?: { device?: string }; code?: string; paste?: true; point?: ReturnPoint; handed?: Promise<void>; taken?: boolean; refusal?(): string | undefined; ended?: Promise<Account['state'] | undefined>; wait?: () => void; stopped?: string }
 type Shown = Omit<SignInStart, 'started' | 'url'> & { url: string };
 /** Whether all the person needs is there: the page, and its code unless the page holds that or hands one out. */
 const complete = ({ url, code, paste, way }: Running): boolean => url !== undefined && (way !== 'code' || paste === true || code !== undefined || holdsCode(url));
@@ -95,7 +96,7 @@ export interface SignInDeps {
   check(id: string): Promise<void>;
   /** A headless sign-in ended without the account working: account.sign_in_failed with its reason (service.ts). */
   failed?(id: string, message: string): void;
-  /** Who signs in to this account's home (signer.ts): a sign-in starts; it ended, done once the person is through (`device`: who asked for it last) – not while a newer one runs. */
+  /** Who signs in to this account's home (signer.ts): a sign-in starts; it ended, done once the person is through (`device`: who finished it, else who asked for it last) – not while a newer one runs. */
   signing?(account: Account): void;
   signed?(account: Account, done: boolean, device?: string): void;
   /** One line per sign-in start and end: account id, provider and the outcome – never the page, a code or who signs in. */
@@ -221,10 +222,11 @@ export class SignIns {
    * B-091: the code the sign-in page showed the person, written to the running away sign-in's CLI; resolves once
    * it ended and its account was checked (at most CODE_WAIT_MS) – ok: the account works now. The code is never kept.
    */
-  async code(id: string, code: string): Promise<{ ok: boolean }> {
+  async code(id: string, code: string, device?: string): Promise<{ ok: boolean }> {
     const entry = this.running.get(id);
     const stdin = entry?.paste ? entry.lease.child.stdin : null;
     if (!entry?.ended || !stdin) throw new WorkforceError('not_found', ENDED);
+    entry.by = device === undefined ? {} : { device };
     stdin.write(`${code.trim()}\n`);
     await atMost(entry.ended, CODE_WAIT_MS);
     return { ok: this.works(id) };
@@ -235,12 +237,13 @@ export class SignIns {
    * resolves like code(). Only the running sign-in's own answer goes on, and only once: asked again (the phone lost
    * the connection meanwhile), it waits for the same end, or says how that sign-in ended. The query is never kept.
    */
-  async returned(id: string, query: string): Promise<{ ok: boolean }> {
+  async returned(id: string, query: string, device?: string): Promise<{ ok: boolean }> {
     const entry = this.running.get(id);
     const last = this.answered.get(id);
     if (!entry?.point && last?.point && returnsTo(last.point, query)) return { ok: last.taken === true || this.works(id) };
     if (!entry?.ended || !entry.point) throw new WorkforceError('not_found', ENDED);
     if (!returnsTo(entry.point, query)) throw new WorkforceError('bad_request', 'This answer belongs to another sign-in.');
+    if (!entry.handed) entry.by = device === undefined ? {} : { device };
     entry.handed ??= this.hand(entry, entry.point, query);
     await Promise.all([entry.handed, atMost(entry.ended, CODE_WAIT_MS)]);
     return { ok: this.works(id) || entry.taken === true }; // taken: signed in, its account check may still run
@@ -368,7 +371,7 @@ export class SignIns {
         if (entry.handed) this.answered.set(account.id, entry);
       }
       const state = !this.disposed && (action === 'login' || windowed) ? await this.settle(account.id) : undefined;
-      if (action === 'login' && !this.running.has(account.id)) this.deps.signed?.(account, (exit === 0 || entry.taken === true) && !entry.stopped && (state === 'ok' || state === 'cooling'), entry.device);
+      if (action === 'login' && !this.running.has(account.id)) this.deps.signed?.(account, (exit === 0 || entry.taken === true) && !entry.stopped && (state === 'ok' || state === 'cooling'), entry.by ? entry.by.device : entry.device);
       if (action === 'login' && !this.disposed) {
         if (state === 'ok' || state === 'cooling') this.note(account, 'ok');
         else if (entry.stopped === 'cancelled') this.note(account, 'cancelled');

@@ -16,8 +16,9 @@ import { writeFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Account } from '../../../src/shared/model/providers.ts';
-import { signedOut } from '../../../src/runtime/accounts/cli-homes.ts';
+import { signedOut, writeNote } from '../../../src/runtime/accounts/cli-homes.ts';
 import { markOrigin } from '../../../src/runtime/devices/sync/employee.ts';
+import { firstPulled } from '../../../src/runtime/devices/sync/service.ts';
 import { link, makePc, Net, quietWatch, settle, unitCalls, type Pc } from './sync-net.ts';
 import { plan as basePlan, until, withAccounts, withFolders } from './sync-kinds-rig.ts';
 
@@ -114,6 +115,69 @@ for (const moment of ['before the sync looks at it again', 'after the sync noted
     assert.equal(await read(there), renewed, 'and the one here stays');
   });
 }
+
+test('a login renewed the moment it arrives on a PC whose clock is behind stays there, and its next renewal reaches the other PC', async (t) => {
+  const net = new Net();
+  const a = withLogins(net, 'dev_a', [plan('acc_cx', 'codex', { home: 'own', email: 'lena@example.com' })]);
+  const b = withLogins(net, 'dev_b', [plan('acc_cx', 'codex', { home: 'own', email: 'lena@example.com', state: 'needs_login' })]);
+  t.after(() => { a.done(); b.done(); });
+  const [at, there] = [a, b].map((pc) => path.join(pc.own('acc_cx'), 'auth.json'));
+  const behind = codexLogin('r2', '2026-11-04T09:59:00Z'); // renewed after 10:00, by a clock that says 9:59
+  const info = b.h.services.log.info.bind(b.h.services.log);
+  let renewals = 0;
+  b.h.services.log.info = (message, ...rest) => { info(message, ...rest); if (message === 'login taken from a linked device' && !renewals++) { writeFileSync(there, behind); refreshed(b, b.accounts[0]); } };
+  await put(at, codexLogin('r1', '2026-11-04T10:00:00Z'));
+  a.restart();
+  link(a, b);
+  await until(() => renewals > 0);
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  await settled();
+  assert.equal(await read(there), behind, 'the spent login does not come back over it');
+  assert.equal(renewals, 1);
+  const next = codexLogin('r3', '2026-11-04T11:00:00Z');
+  await put(there, next);
+  refreshed(b, b.accounts[0]);
+  await until(async () => await read(at) === next);
+  assert.deepEqual([await read(at), await read(there)], [next, next]);
+});
+
+test('a PC that was off has the login another one renewed meanwhile when its first pull ends; one that stays off holds nothing up for long', async (t) => {
+  const net = new Net();
+  const a = withLogins(net, 'dev_a', [plan('acc_cx', 'codex', { home: 'own', email: 'lena@example.com' })]);
+  const b = withLogins(net, 'dev_b', [plan('acc_cx', 'codex', { home: 'own', email: 'lena@example.com' })]);
+  t.after(() => { a.done(); b.done(); });
+  const [at, there] = [a, b].map((pc) => path.join(pc.own('acc_cx'), 'auth.json'));
+  await put(at, codexLogin('r1', '2026-11-04T10:00:00Z'));
+  await put(there, codexLogin('r2', '2026-11-04T11:00:00Z'));
+  a.restart(); b.restart();
+  await firstPulled(a.h.services, a.sync.core);
+  assert.equal(await read(at), codexLogin('r1', '2026-11-04T10:00:00Z'), 'no other PC: no wait');
+  link(a, b);
+  await firstPulled(a.h.services, a.sync.core, 5000);
+  assert.equal(await read(at), codexLogin('r2', '2026-11-04T11:00:00Z'), 'here before the first check would try the spent one');
+  net.part(a, b);
+  a.restart();
+  const start = Date.now();
+  await firstPulled(a.h.services, a.sync.core, 50);
+  assert.ok(Date.now() - start < 3000);
+});
+
+test('a login that goes into a CLI\'s default home says there whose it is: that home has no note', async (t) => {
+  for (const signer of ['own', 'other'] as const) {
+    const net = new Net();
+    const a = withLogins(net, 'dev_a', [plan('acc_found', 'codex', { detected: true, email: 'lena@example.com' })]); // in ~/.codex
+    const b = withLogins(net, 'dev_b', [plan('acc_found', 'codex', { home: 'own', email: 'lena@example.com' })]);
+    t.after(() => { a.done(); b.done(); });
+    const holds: unknown[] = [];
+    a.h.services.accounts.defaultHolds = (provider, own) => { holds.push([provider, own]); };
+    await put(path.join(b.own('acc_found'), 'auth.json'), codexLogin('r1', '2026-11-04T10:00:00Z'));
+    writeNote(b.own('acc_found'), { signer });
+    b.restart();
+    link(a, b);
+    await until(async () => await read(path.join(a.home, '.codex', 'auth.json')) !== undefined);
+    assert.deepEqual(holds, [['codex', signer === 'own']]);
+  }
+});
 
 test('a login found in a CLI\'s default home travels and comes back there – never over a file of another account', async (t) => {
   const net = new Net();

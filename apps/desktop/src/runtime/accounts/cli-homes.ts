@@ -43,8 +43,8 @@ import { writeWholeSync } from '../devices/files/writer.ts';
 export const SIGNED_OUT = 'accounts.signed-out';
 const NOTE = '.autark-login.json';
 
-/** The app's own note in a home of its own: whose login it is, when the person signed out of it, and whether this person or somebody else signed in ('open': a sign-in runs – signer.ts). */
-export interface HomeNote { email?: string; signedOut?: number; signer?: 'own' | 'other' | 'open' }
+/** The app's own note in a home of its own: whose login it is, when the person signed out of it, and whether this person or somebody else signed in (signer.ts; 'open': a sign-in runs, `was` and `stamp` say what was here before it). */
+export interface HomeNote { email?: string; signedOut?: number; signer?: 'own' | 'other' | 'unclear' | 'open'; was?: 'own' | 'other' | 'unclear' | 'none'; stamp?: string }
 
 export function readNote(home: string): HomeNote {
   try {
@@ -52,7 +52,9 @@ export function readNote(home: string): HomeNote {
     return {
       ...(typeof value?.email === 'string' && value.email ? { email: value.email } : {}),
       ...(typeof value?.signedOut === 'number' ? { signedOut: value.signedOut } : {}),
-      ...(value?.signer === 'own' || value?.signer === 'other' || value?.signer === 'open' ? { signer: value.signer } : {}),
+      ...(['own', 'other', 'unclear', 'open'].includes(value?.signer as string) ? { signer: value!.signer as 'own' } : {}),
+      ...(['own', 'other', 'unclear', 'none'].includes(value?.was as string) ? { was: value!.was as 'own' } : {}),
+      ...(typeof value?.stamp === 'string' ? { stamp: value.stamp } : {}),
     };
   } catch { return {}; }
 }

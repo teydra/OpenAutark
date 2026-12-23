@@ -13,6 +13,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { keyFitsPlan, PLAN_KEY_SERVICE } from '../../shared/model/providers-connect.ts';
 import { envKeyProvider, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type ProviderId } from '../../shared/model/providers.ts';
+import { fullDate } from '../lib/format.ts';
 import { EngineIcon, Icon } from '../lib/icons.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, loadModels, settings } from '../lib/store.ts';
@@ -74,17 +75,22 @@ function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; onChanged: (
 
 /**
  * 2.1.164: another PC asks for the plans the person signed in to here. The devices list alone does not prove whose PC it is,
- * so the person says it once (remote/plan-offers.ts).
+ * so the person says it once (remote/plan-offers.ts). `mine`: what they said; the row then changes it.
  */
-function PlanPcRow(props: { device: string; name: string; onChanged: () => void }) {
-  const { device, name } = props;
+function PlanPcRow(props: { device: string; name: string; added?: number; mine?: boolean; onChanged: () => void }) {
+  const { device, name, added, mine: said } = props;
   const [busy, run] = useBusy();
   const say = (mine: boolean) => void run(async () => {
     await rpc.call('accounts.planPc', { device, mine });
     props.onChanged();
   });
+  if (said !== undefined) return (
+    <Row class="found-row" label={said ? `${name} is your PC` : `${name} is not your PC`} hint={said ? 'You can use the plans you signed in to here on it' : 'It does not see the plans you signed in to here'}>
+      <ActionButton label={said ? 'Not mine' : "It's mine"} busy={busy} onClick={() => say(!said)} />
+    </Row>
+  );
   return (
-    <Row class="found-row" label={`Is ${name} your PC?`} hint="Then you can use the plans you signed in to here on it too">
+    <Row class="found-row" label={`Is ${name} your PC?`} hint={`${added ? `Added ${fullDate(added)}. ` : ''}If yes, you can use the plans you signed in to here on it too`}>
       <span class="found-actions">
         <ActionButton variant="primary" label="Yes, it's mine" busy={busy} onClick={() => say(true)} />
         <ActionButton label="No" disabled={busy} onClick={() => say(false)} />
@@ -202,6 +208,7 @@ export function ModelSetup(props: { connections?: boolean }) {
     return [...rows, detected].filter(Boolean);
   });
   myPlans.push(...found.filter((entry) => entry.declined).map(foundRow));
+  myPlans.push(...(report?.planPcs?.said ?? []).map((pc) => <PlanPcRow key={`said ${pc.device}`} {...pc} onChanged={() => void scan()} />));
 
   return (
     <>

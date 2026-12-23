@@ -38,9 +38,9 @@ function ownOffers({ scope, services }: Caller): boolean {
   return me === undefined || theirs === undefined || me === theirs; // no number yet: this PC's own phone (devices/phones/scope.ts)
 }
 
-/** The report as this caller sees it: without the offers for another user's phone. */
+/** The report as this caller sees it: the offers name the person's plans and other companies, so only the person gets them, no agent or script. */
 export function offersFor(ctx: Caller, report: DetectionReport): DetectionReport {
-  if (ownOffers(ctx)) return report;
+  if (ownOffers(ctx) && isPersonScope(ctx.scope)) return report;
   const { planPcs: _, ...rest } = report;
   return { ...rest, found: [] };
 }

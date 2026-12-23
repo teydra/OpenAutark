@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import { companyFolder, listCompanies, loginsFolder } from '../root/companies.ts';
-import { addUser, homesIn, lostIn, withdrawUse, type HomeRecord } from '../root/home-owners.ts';
+import { addRun, addUser, homesIn, lostIn, withdrawUse, type HomeRecord } from '../root/home-owners.ts';
 import { bound, owners, recorded, used, type App } from '../root/person.ts';
 import { defaultKey, homeKey, homesOf, otherCompanies, usedByAnotherCompany } from './company-homes.ts';
 
@@ -47,6 +47,25 @@ export function ownsDefault(app: App | undefined, provider: ProviderId): boolean
   } catch { return false; }
 }
 
+/** Whether that sign-in may be offered to this person's companies and other PCs: theirs, and no login of somebody else came into it since (markDefault). */
+export function offersDefault(app: App | undefined, provider: ProviderId): boolean {
+  if (!ownsDefault(app, provider)) return false;
+  if (!app?.companies) return true;
+  try { return recorded(app, homesIn).get(defaultKey(provider))?.users.get(bound(app)!.id) !== false; } catch { return false; }
+}
+
+/** A login was put into a CLI's default home, by a sign-in or from a linked PC. `own`: the person's; any other takes the offer back until they sign in there. */
+export function markDefault(app: App | undefined, provider: ProviderId, own: boolean): void {
+  const me = app?.companies && bound(app)?.id;
+  if (!app || !me) return;
+  const key = defaultKey(provider);
+  owners(app, (db) => {
+    if (own) { if (onlyHers(homesIn(db).get(key), me)) addUser(db, key, me, { again: true }); return; }
+    addRun(db, key, me);
+    withdrawUse(db, key, me);
+  });
+}
+
 /** Whether no other person's company here runs a CLI's default home by its own rows, which the record may lack when a
  * company could not be read at first and has not started since. Throws when one cannot be read. */
 function unusedByOthers(app: App, provider: ProviderId, me: string): boolean {
@@ -68,7 +87,7 @@ export function claimDefault(app: App | undefined, provider: ProviderId, signedO
     return owners(app, (db) => {
       const kept = homesIn(db).get(defaultKey(provider));
       const mine = kept ? onlyHers(kept, me) : free;
-      if (mine) addUser(db, defaultKey(provider), me, { again: true });
+      if (mine) addUser(db, defaultKey(provider), me, { again: signedOut }); // free again; else what markDefault said stays
       return mine;
     });
   } catch { return false; }
@@ -82,6 +101,9 @@ export function exclusiveHome(app: App, home: string): HomeRecord | undefined {
     return me && kept?.sure && onlyHers(kept, me) ? kept : undefined;
   } catch { return undefined; }
 }
+
+/** Whether a linked PC's plan made this home here, as far as the record knows. */
+export const syncedHere = (app: App, home: string): boolean => recorded(app, homesIn).get(homeKey(home))?.synced !== false;
 
 /** Whether another person ever ran `home`, may run it now, or that cannot be told. */
 export function usedByAnotherPerson(app: App, home: string): boolean {
