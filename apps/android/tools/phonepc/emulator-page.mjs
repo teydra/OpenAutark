@@ -78,6 +78,7 @@ export class Page {
       const seen = el.getBoundingClientRect();
       if (seen.top < 80 || seen.bottom > innerHeight - 80) el.scrollIntoView({ block: 'center' });
       const box = el.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
+      window.aimedAt = el;
       return { x, y, hit: el.contains(document.elementFromPoint(x, y)), checked: el.getAttribute('aria-checked') };
     })()`);
   }
@@ -85,6 +86,24 @@ export class Page {
     await this.ask('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     await sleep(60);
     await this.ask('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+  /** Taps what `spot` found last. Gives how many pixels it had moved away when the tap missed it (the keyboard slides in, the page
+   *  gets shorter), else 0: also for a tap that came and did nothing, which is a fault of the app and not of the finger. */
+  async tapAimed({ x, y }) {
+    await this.eval(`void (() => { const came = window.tapCame = { on: null }; addEventListener('click', (event) => { came.on = event.composedPath().includes(window.aimedAt); }, { capture: true, once: true }); })()`);
+    await this.tap(x, y);
+    for (let look = 0; look < 15; look += 1) {
+      const on = await this.eval('window.tapCame ? window.tapCame.on : true'); // no tapCame: the tap led to another page
+      if (on === true) return 0;
+      if (on === false) break;
+      await sleep(200);
+    }
+    return this.eval(`(() => {
+      const el = window.aimedAt;
+      if (!el?.isConnected || !el.getClientRects().length) return 0;
+      const box = el.getBoundingClientRect(), far = Math.hypot(box.left + box.width / 2 - ${x}, box.top + box.height / 2 - ${y});
+      return far > 2 ? Math.round(far) : 0;
+    })()`);
   }
   /** Into the field that has the focus, in place of what stands there, as a keyboard's word comes; gives what the field holds then. */
   async type(text) {
