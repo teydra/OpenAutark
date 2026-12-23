@@ -1,0 +1,87 @@
+# THROWAWAY (task 8.1.11): the name check of "Hey Autark" over the encrypted link to a real headless PC that hears with Parakeet, and
+# the phone's app built from the same commit. Again: push to ci/hey-autark-real-pc-<number>. Never merged.
+name: Hey Autark over a real PC (throwaway)
+
+on:
+  push:
+    branches: ['ci/hey-autark-real-pc-*']
+
+permissions:
+  contents: read
+  actions: read # the takes are an artifact of an earlier run
+
+concurrency:
+  group: real-pc-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  AUTARK_NO_COUNT: '1' # tests must not be counted as users
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  hear:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: The headless PC and the meeting server
+        run: |
+          (cd apps/desktop && npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli)
+          npm ci --prefix services/remote-relay --ignore-scripts --no-fund --no-audit
+      - name: The phone's own code
+        run: |
+          mkdir -p realpc/lib realpc/classes
+          curl -sSf --retry 5 --retry-all-errors -o realpc/lib/bcprov.jar https://repo1.maven.org/maven2/org/bouncycastle/bcprov-jdk18on/1.79/bcprov-jdk18on-1.79.jar
+          echo '0d81ecc3124536b539bce9aa3fe9621b7f84c9cee371b635a5b31c78b79ab1da  realpc/lib/bcprov.jar' | sha256sum -c -
+          export JAVA_HOME="$JAVA_HOME_17_X64"; sep=':'; [ "$RUNNER_OS" = Windows ] && sep=';'
+          "$JAVA_HOME/bin/javac" -encoding UTF-8 -nowarn -cp realpc/lib/bcprov.jar -d realpc/classes -sourcepath "apps/android/app/src/main/java${sep}.github/realpc/java" .github/realpc/java/com/teydralab/autark/android/phoneuse/RealPcProbe.java
+      - name: The takes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p realpc/takes && gh run download 51344947987 -R "$GITHUB_REPOSITORY" -n textcheck-wavs2 -D realpc/takes
+          index="$(find realpc/takes -name index.jsonl | head -1)"; wc -l "$index"; echo "TAKES=$(dirname "$index")" >> "$GITHUB_ENV"
+      - name: Heard over the PC
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"; sep=':'; [ "$RUNNER_OS" = Windows ] && sep=';'
+          node .github/realpc/run.mjs --takes "$TAKES" --classes "realpc/classes${sep}realpc/lib/bcprov.jar" --out realpc/out
+      - if: always()
+        run: rm -rf realpc/out/pc # the throwaway company's keys and the model
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: real-pc-${{ matrix.os }}
+          path: realpc/out
+          retention-days: 14
+
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: The phone's app
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" >/dev/null
+          cd apps/android
+          for wait in 30 90 0; do
+            bash ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteDebug 2>&1 | tee "$RUNNER_TEMP/gradle.log" && break
+            [ "$wait" != 0 ] && grep -qE "Could not (GET|HEAD|download)|status code (429|5[0-9][0-9])|response code: (429|5[0-9][0-9])|(Connection|Read|connect) (reset|timed out)|Premature end" "$RUNNER_TEMP/gradle.log" || exit 1
+            sleep "$wait"
+          done
+          find app/build/outputs/apk -name '*.apk' -exec ls -l {} +
