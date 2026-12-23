@@ -123,6 +123,33 @@ test('a check that brings nothing newer leaves the ready update as it is', async
   }
 });
 
+test('Update refused while an automatic look still waits for its facts: no countdown inside the wait', async () => {
+  let hold: Promise<void> | undefined;
+  let refuses = true;
+  const facts = { rendererReady: false, idleSeconds: 600, runtimeReady: true, personBusy: false };
+  const h = harness({
+    autoDownload: () => true, facts: async () => { const read = { ...facts }; await hold; return read; },
+    prepareInstall: async () => { h.order.push('drain'); if (refuses) throw new InstallRefused('The update waits: “Beta” cannot restart now.', 'retry'); },
+  });
+  await h.service.check();
+  await settle();
+  facts.rendererReady = true;
+  let go = () => {};
+  hold = new Promise<void>((resolve) => { go = resolve; });
+  const look = h.service.evaluateRestart();
+  await settle();
+  await assert.rejects(h.service.apply(), /cannot restart now/);
+  hold = undefined;
+  go();
+  await look;
+  await settle();
+  assert.equal(h.service.state.restartAt, undefined, 'the late facts announce nothing');
+  refuses = false;
+  await pass(h, WORK_WAIT_MS + COUNTDOWN_MS + BUSY_RECHECK_MS);
+  assert.deepEqual([h.order.filter((step) => step === 'drain').length, h.calls.install], [2, 1], 'it comes again after the wait');
+  h.service.dispose();
+});
+
 test('Update pressed while a check runs is not lost', async () => {
   const h = await ready();
   let go = () => {};

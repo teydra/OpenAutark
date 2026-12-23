@@ -76,11 +76,10 @@ export class AutoRestart {
     const { host } = this;
     host.timers.clear('restart');
     if (!host.ready()) return; // a running check looks again at its end
-    const early = this.notBefore - host.timers.now();
-    if (early > 0) { this.arm(early); return; }
+    if (this.early()) return;
     const input = await this.input();
     const decision = evaluateGate(input);
-    if (!host.ready()) return;
+    if (!host.ready() || this.early()) return; // a click on Update may have been refused meanwhile (later)
     if (decision.action !== 'restart') {
       if (host.restartAt()) host.announce(undefined);
       if (decision.action === 'wait') this.waits(input.readyMs, decision.reasons);
@@ -97,6 +96,13 @@ export class AutoRestart {
     const left = at - host.timers.now();
     if (left > 0) { this.arm(left); return; }
     await host.install().catch(() => {});
+  }
+
+  /** Within the wait after a try that did not go through: it looks again at its end. */
+  private early(): boolean {
+    const left = this.notBefore - this.host.timers.now();
+    if (left > 0) this.arm(left);
+    return left > 0;
   }
 
   private waits(readyMs: number, reasons: readonly string[]): void {
