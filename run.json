@@ -1,5 +1,5 @@
 {
-  "engines": ["vosk", "tiny", "base"],
+  "engines": [],
   "emulators": [
     { "image": "system-images;android-36;google_apis;x86_64", "langs": "de en", "more": "--extra" },
     { "image": "system-images;android-35;google_apis_playstore;x86_64", "langs": "en de", "more": "" }
