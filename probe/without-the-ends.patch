@@ -1,0 +1,332 @@
+diff --git a/apps/android/app/src/main/java/com/teydralab/autark/android/AgentsHere.java b/apps/android/app/src/main/java/com/teydralab/autark/android/AgentsHere.java
+index efac641656..4f7a245c52 100644
+--- a/apps/android/app/src/main/java/com/teydralab/autark/android/AgentsHere.java
++++ b/apps/android/app/src/main/java/com/teydralab/autark/android/AgentsHere.java
+@@ -1,7 +1,7 @@
+ // Owns: "May agents work on this phone?" (Stanislaus, 22.12.2026: one switch, on the phone itself, in one place with phone use): the
+ // stored choice, the one beneath it for the phone's screen and apps, and what follows from them. The phone refuses by itself (UseLink
+ // asks here before every step), so off holds with the PC gone or older; each company's PC is told and shows it (UseLink, phoneUse.agents).
+-// Off ends what runs: a step, a question, a recording, the phone's own agents (phonepc/PhonePc). What was on beneath it stays
++// Off ends what runs: a step, a question, a recording, the phone's own agents (phonepc/PhonePc), what full access runs. What was on beneath it stays
+ // remembered and comes back with it. Only in the full version from the website: the Lite app and the Play builds have no such
+ // switch and go on as they were. Rules and words: AgentsRule.
+ // Never: turns anything on by itself (an update leaves the choice open and every part as it was), or stands in for Android's own rights.
+@@ -20,6 +20,7 @@ import com.teydralab.autark.android.phoneuse.UseConsent;
+ import com.teydralab.autark.android.phoneuse.UseDisclosure;
+ import com.teydralab.autark.android.phoneuse.UseService;
+ import com.teydralab.autark.android.relay.Json;
++import com.teydralab.autark.android.shell.FullAccess;
+ import java.util.Locale;
+ import java.util.Map;
+ import java.util.Set;
+@@ -74,7 +75,7 @@ public final class AgentsHere {
+     static void setScreen(Activity activity, boolean on) {
+         if (!built(activity) || !allowed(activity)) return;
+         prefs(activity).edit().putBoolean(SCREEN, on).commit();
+-        if (!on) { UseService.halt(); PhoneUseAsk.cancel(activity); }
++        if (!on) { UseService.halt(); PhoneUseAsk.cancel(activity); FullAccess.stopped(); }
+         else if (!usable(activity)) activity.startActivity(new Intent(activity, UseDisclosure.class));
+         changed();
+     }
+@@ -110,6 +111,7 @@ public final class AgentsHere {
+         SharedFiles.cancel(context);
+         PhoneUseAsk.cancel(context);
+         PhonePc.halt(context);
++        FullAccess.stopped();
+     }
+ 
+     public static void link(Runnable listener) { LINKS.add(listener); }
+diff --git a/apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java b/apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java
+index 9fdf9f7f75..561b2712df 100644
+--- a/apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java
++++ b/apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java
+@@ -250,7 +250,6 @@ public final class UseLink {
+     /** Phone use turned on or off, the person agreed or changed what agents may do here (any thread, often the main one): attach again on the step thread. */
+     private void changed() {
+         if (stopped) return;
+-        if (!ready(UseService.current())) FullAccess.stopped(deviceId);
+         steps.post(this::attach);
+     }
+ 
+diff --git a/apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java b/apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java
+index ae00e7d30d..6af7f3cb45 100644
+--- a/apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java
++++ b/apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java
+@@ -338,6 +338,7 @@ public final class UseService extends AccessibilityService {
+         }
+         if (todo != null) { todo.close(); todo = null; }
+         Hotword.follow(this); // nothing listens without the bubble: the microphone and its notice go
++        com.teydralab.autark.android.shell.FullAccess.stopped(); // here, not in a company's link: it holds for every company, linked now or not
+         Runnable listener = changed;
+         if (listener != null) listener.run();
+         AgentsHere.tell();
+diff --git a/apps/android/app/src/play/java/com/teydralab/autark/android/shell/FullAccess.java b/apps/android/app/src/play/java/com/teydralab/autark/android/shell/FullAccess.java
+index 1c90ff492c..b3ff689476 100644
+--- a/apps/android/app/src/play/java/com/teydralab/autark/android/shell/FullAccess.java
++++ b/apps/android/app/src/play/java/com/teydralab/autark/android/shell/FullAccess.java
+@@ -18,6 +18,6 @@ public final class FullAccess {
+     /** The PC hears that this app has no such way. */
+     public static void request(Context context, String device, Map<String, Object> request, PageLink.Reply reply) { reply.result(Json.map("state", "none")); }
+     public static void end(String device) { }
+-    public static void stopped(String device) { }
++    public static void stopped() { }
+     public static void off(Context context, String device) { }
+ }
+diff --git a/apps/android/app/src/site/java/com/teydralab/autark/android/shell/AgentProcesses.java b/apps/android/app/src/site/java/com/teydralab/autark/android/shell/AgentProcesses.java
+index c5e3967d9a..7fa95668b1 100644
+--- a/apps/android/app/src/site/java/com/teydralab/autark/android/shell/AgentProcesses.java
++++ b/apps/android/app/src/site/java/com/teydralab/autark/android/shell/AgentProcesses.java
+@@ -11,8 +11,10 @@ import java.io.File;
+ import java.io.IOException;
+ import java.nio.charset.StandardCharsets;
+ import java.nio.file.Files;
++import java.util.Collection;
+ import java.util.HashSet;
+ import java.util.Set;
++import java.util.function.Predicate;
+ 
+ final class AgentProcesses {
+     /** Its value is the device id this phone has at the company. */
+@@ -24,14 +26,19 @@ final class AgentProcesses {
+     private AgentProcesses() { }
+ 
+     /** Ends what the agents of this company left running, null: of every company. `proc` is /proc, `self` never ends. Returns how many it were. */
+-    static int end(File proc, int self, String device, Kill kill) {
++    static int end(File proc, int self, String device, Kill kill) { return sweep(proc, self, one -> device == null || one.equals(device), kill); }
++
++    /** Ends what the agents of every company but these left running. */
++    static int keep(File proc, int self, Collection<String> devices, Kill kill) { return sweep(proc, self, one -> !devices.contains(one), kill); }
++
++    private static int sweep(File proc, int self, Predicate<String> which, Kill kill) {
+         Set<Integer> ended = new HashSet<>();
+         for (int round = 0; round < ROUNDS; round++) { // one of them may start another while this looks
+             boolean found = false;
+             String[] all = proc.list();
+             for (String name : all == null ? new String[0] : all) {
+                 int pid = number(name);
+-                if (pid <= 1 || pid == self || !marked(new File(new File(proc, name), "environ"), device)) continue;
++                if (pid <= 1 || pid == self || !marked(new File(new File(proc, name), "environ"), which)) continue;
+                 found = true;
+                 ended.add(pid);
+                 kill.now(pid);
+@@ -45,11 +52,11 @@ final class AgentProcesses {
+         try { return Integer.parseInt(name); } catch (NumberFormatException word) { return -1; }
+     }
+ 
+-    private static boolean marked(File environ, String device) {
++    private static boolean marked(File environ, Predicate<String> which) {
+         String all;
+         try { all = new String(Files.readAllBytes(environ.toPath()), StandardCharsets.UTF_8); }
+         catch (IOException | RuntimeException notOurs) { return false; } // another user's, or gone meanwhile
+-        for (String one : all.split("\0")) if (device == null ? one.startsWith(MARK + "=") : one.equals(MARK + "=" + device)) return true;
++        for (String one : all.split("\0")) if (one.startsWith(MARK + "=") && which.test(one.substring(MARK.length() + 1))) return true;
+         return false;
+     }
+ }
+diff --git a/apps/android/app/src/site/java/com/teydralab/autark/android/shell/FullAccess.java b/apps/android/app/src/site/java/com/teydralab/autark/android/shell/FullAccess.java
+index 096efdd6ec..cda8b773f1 100644
+--- a/apps/android/app/src/site/java/com/teydralab/autark/android/shell/FullAccess.java
++++ b/apps/android/app/src/site/java/com/teydralab/autark/android/shell/FullAccess.java
+@@ -10,11 +10,13 @@ package com.teydralab.autark.android.shell;
+ import android.app.Activity;
+ import android.app.NotificationManager;
+ import android.app.PendingIntent;
++import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.os.Build;
+ import android.os.ParcelFileDescriptor;
+ import android.os.Process;
++import android.provider.Settings;
+ import android.system.ErrnoException;
+ import android.system.Os;
+ import android.system.OsConstants;
+@@ -30,6 +32,8 @@ import java.io.FileDescriptor;
+ import java.io.FileInputStream;
+ import java.io.FileOutputStream;
+ import java.io.IOException;
++import java.util.Collections;
++import java.util.List;
+ import java.util.Map;
+ import java.util.concurrent.ConcurrentHashMap;
+ import java.util.concurrent.ExecutorService;
+@@ -164,10 +168,34 @@ public final class FullAccess {
+         for (Map.Entry<String, ShellStream> one : OPEN.entrySet()) if (one.getKey().startsWith(device + "/")) one.getValue().close();
+     }
+ 
+-    /** The person switched off agents or phone use here: what an agent left running ends, too (any thread). */
+-    public static void stopped(String device) {
+-        end(device);
+-        WORK.execute(() -> { try { ShellDoor.end(device); } catch (IOException none) { /* no helper, so nothing of it runs */ } });
++    /** The person switched off agents or phone use here (any thread). Both switches are the whole phone's, so what an agent of
++     *  any company left running ends, also of one that has no link right now. */
++    public static void stopped() {
++        for (ShellStream one : OPEN.values()) one.close();
++        leftovers(null);
++    }
++
++    /** Ends what agents left running: this company's, null: every company's. */
++    private static void leftovers(String device) {
++        WORK.execute(() -> { try { ShellDoor.end(device); } catch (IOException none) { /* returned() makes up for it */ } });
++    }
++
++    /** The helper came: to an app that just started, or started anew itself. What the person switched off in the seconds without it still
++     *  runs, so now only the agents' work of companies that may work here goes on. */
++    static void returned(Context context) {
++        WORK.execute(() -> { try { ShellDoor.keep(allowed(context)); } catch (IOException gone) { /* the next that comes is asked again */ } });
++    }
++
++    private static List<String> allowed(Context context) {
++        return phoneUse(context) && UseConsent.agreed(context) && AgentsHere.screen(context) ? ShellState.all(context) : Collections.emptyList();
++    }
++
++    /** Android's own setting: at a start of the app, and after an update, its service is not there yet although phone use is on. */
++    private static boolean phoneUse(Context context) {
++        String on = Settings.Secure.getString(context.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
++        ComponentName service = new ComponentName(context, UseService.class);
++        if (on != null) for (String one : on.split(":")) if (service.equals(ComponentName.unflattenFromString(one))) return true;
++        return false;
+     }
+ 
+     /** Switched off by the person, or the company left the phone (any thread). With the last company the phone is as it was before. */
+@@ -175,7 +203,8 @@ public final class FullAccess {
+         if (device == null) return;
+         boolean on = ShellState.granted(context, device);
+         if (on) ShellState.revoke(context, device); // first: a stream that opens this moment looks once more
+-        stopped(device);
++        end(device);
++        leftovers(device);
+         if (!on || ShellState.any(context)) return;
+         settled(context);
+         ShellPairing.stop();
+diff --git a/apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellDoor.java b/apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellDoor.java
+index 075fadaa85..fc99ff7f81 100644
+--- a/apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellDoor.java
++++ b/apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellDoor.java
+@@ -19,6 +19,7 @@ import android.os.Process;
+ import android.os.RemoteException;
+ import android.os.SystemClock;
+ import java.io.IOException;
++import java.util.List;
+ 
+ public final class ShellDoor extends ContentProvider {
+     private static final Binder APP = new Binder();
+@@ -38,6 +39,7 @@ public final class ShellDoor extends ContentProvider {
+         } catch (RemoteException dead) { return Bundle.EMPTY; }
+         if (before != null && before != came) tell(before);
+         ShellReturn.here(context);
++        FullAccess.returned(context);
+         Bundle answer = new Bundle();
+         answer.putBinder(ShellHelper.APP, APP);
+         return answer;
+@@ -71,6 +73,9 @@ public final class ShellDoor extends ContentProvider {
+     /** Ends what this company's agents left running, null: every company's. */
+     static void end(String device) throws IOException { ask(ShellHelper.END, in -> in.writeString(device), out -> ""); }
+ 
++    /** Ends what the agents of every company but these left running. */
++    static void keep(List<String> devices) throws IOException { ask(ShellHelper.KEEP, in -> in.writeStringList(devices), out -> ""); }
++
+     static String run(String command) throws IOException { return ask(ShellHelper.RUN, in -> in.writeString(command), Parcel::readString); }
+ 
+     static void trust(String bssid, String ssid) throws IOException {
+diff --git a/apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellHelper.java b/apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellHelper.java
+index d532194e36..91f5e596f2 100644
+--- a/apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellHelper.java
++++ b/apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellHelper.java
+@@ -7,7 +7,7 @@ package com.teydralab.autark.android.shell;
+ // agent left running (AgentProcesses), ending itself.
+ // Never: a port or a socket others can reach, an answer to any other app (the caller's uid is checked on every call), or
+ // starting Autark: a stopped app stays stopped. It ends itself, and before that what
+-// agents left running, when Autark is removed or full access is switched off.
++// agents left running, when Autark is removed or force-stopped, or full access is switched off.
+ 
+ import android.annotation.SuppressLint;
+ import android.app.ActivityManager;
+@@ -45,7 +45,7 @@ import java.util.concurrent.CountDownLatch;
+ 
+ @SuppressLint({"PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "NewApi"}) // runs only from Android 12 on, as shell
+ public final class ShellHelper extends Binder {
+-    static final int OPEN = 1, RUN = 2, TRUST = 3, UNPAIR = 4, EXIT = 5, PAIR = 6, PAIRED = 7, END = 8;
++    static final int OPEN = 1, RUN = 2, TRUST = 3, UNPAIR = 4, EXIT = 5, PAIR = 6, PAIRED = 7, END = 8, KEEP = 9;
+     static final String HELPER = "helper", APP = "app";
+     private static final String TAG = "AutarkHelper";
+     private static final long GONE_MS = 60_000;
+@@ -83,6 +83,7 @@ public final class ShellHelper extends Binder {
+                 if (SystemClock.elapsedRealtime() - missing > GONE_MS) { end(null); return; }
+             } else {
+                 missing = 0;
++                if ((now.flags & ApplicationInfo.FLAG_STOPPED) != 0) { end(null); return; } // the person's "Force stop"; Android switches phone use off with it
+                 if (own != null && !own.equals(now.sourceDir)) { // Autark was updated: go on with its new code
+                     try { command(start(now.sourceDir, app, name)); return; } catch (IOException failed) { Log.w(TAG, "not started anew", failed); }
+                 }
+@@ -166,6 +167,7 @@ public final class ShellHelper extends Binder {
+                 case PAIR: adb("enablePairingByQrCode", in.readString(), in.readString()); out.writeNoException(); return true;
+                 case PAIRED: adb("disablePairing"); out.writeNoException(); return true;
+                 case END: end(in.readString()); out.writeNoException(); return true;
++                case KEEP: keep(in.createStringArrayList()); out.writeNoException(); return true;
+                 case EXIT: System.exit(0); return true; // alone: a helper that a newer one replaces ends no work
+                 default: return false;
+             }
+@@ -189,13 +191,17 @@ public final class ShellHelper extends Binder {
+     }
+ 
+     /** What this company's agents left running, null: every company's. */
+-    private static void end(String device) {
+-        int ended = AgentProcesses.end(new File("/proc"), Process.myPid(), device, pid -> {
+-            try { Os.kill(pid, OsConstants.SIGKILL); } catch (ErrnoException gone) { /* by itself */ }
+-        });
+-        if (ended > 0) Log.i(TAG, ended + " processes of agents ended");
++    private static void end(String device) { told(AgentProcesses.end(new File("/proc"), Process.myPid(), device, ShellHelper::kill)); }
++
++    /** Only what the agents of these companies left running goes on. */
++    private static void keep(List<String> devices) { told(AgentProcesses.keep(new File("/proc"), Process.myPid(), devices, ShellHelper::kill)); }
++
++    private static void kill(int pid) {
++        try { Os.kill(pid, OsConstants.SIGKILL); } catch (ErrnoException gone) { /* by itself */ }
+     }
+ 
++    private static void told(int ended) { if (ended > 0) Log.i(TAG, ended + " processes of agents ended"); }
++
+     /** A short command of the app's own (never an agent's: those run in their adb stream), at most ten seconds. */
+     private static String command(String line) throws IOException {
+         java.lang.Process running = new ProcessBuilder("/system/bin/timeout", "10", "/system/bin/sh", "-c", line).redirectErrorStream(true).start();
+diff --git a/apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellState.java b/apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellState.java
+index e4f0093069..f8d9561bd5 100644
+--- a/apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellState.java
++++ b/apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellState.java
+@@ -7,7 +7,9 @@ package com.teydralab.autark.android.shell;
+ 
+ import android.content.Context;
+ import android.content.SharedPreferences;
++import java.util.ArrayList;
+ import java.util.HashSet;
++import java.util.List;
+ import java.util.Set;
+ 
+ final class ShellState {
+@@ -20,15 +22,19 @@ final class ShellState {
+ 
+     static boolean granted(Context context, String device) { return device != null && prefs(context).contains(GRANT + device); }
+ 
+-    static boolean any(Context context) {
+-        for (String key : prefs(context).getAll().keySet()) if (key.startsWith(GRANT)) return true;
+-        return false;
++    static boolean any(Context context) { return !all(context).isEmpty(); }
++
++    /** The companies it is on for. */
++    static List<String> all(Context context) {
++        List<String> all = new ArrayList<>();
++        for (String key : prefs(context).getAll().keySet()) if (key.startsWith(GRANT)) all.add(key.substring(GRANT.length()));
++        return all;
+     }
+ 
+-    /** One of the companies it is on for: the page opens for that one. */
++    /** One of them: the page opens for that one. */
+     static String some(Context context) {
+-        for (String key : prefs(context).getAll().keySet()) if (key.startsWith(GRANT)) return key.substring(GRANT.length());
+-        return null;
++        List<String> all = all(context);
++        return all.isEmpty() ? null : all.get(0);
+     }
+ 
+     static void grant(Context context, String device) { prefs(context).edit().putLong(GRANT + device, System.currentTimeMillis()).commit(); }

@@ -60,12 +60,15 @@ jobs:
           test "$(grep -c 'input.signal.aborted) return;\|await tools(fresh); if' $F)" = 2
           S=apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellSetup.java
           sed -i '/FLAG_SECURE);/d' $S; test "$(grep -c 'FLAG_SECURE);' $S)" = 0
+          # In which process Android lets go of phone use's service at an update.
+          U=$A/phoneuse/UseService.java
+          sed -i 's#public boolean onUnbind(Intent intent) {#&\n        Log.i("AutarkProof", "onUnbind");#; s#void onServiceConnected() {#&\n        Log.i("AutarkProof", "onServiceConnected");#' $U; test "$(grep -c '"AutarkProof"' $U)" = 2
           # What the agent saw: a run keeps only the words of a picture.
           T=apps/desktop/src/runtime/phone/tools.ts; mkdir -p /tmp/shellgates
           sed -i 's#^      return imageOutput(shot, `Phone#      process.getBuiltinModule("node:fs").writeFileSync(`/tmp/shellgates/picture-${Date.now()}.${shot.mime.split("/")[1]}`, shot.data);\n&#' $T; test "$(grep -c 'shellgates/picture-' $T)" = 1
-      - name: Red, the app without 889b5a9f48
+      - name: Red, the app without 889b5a9f48 and 9d9dbff4a7
         if: matrix.api == 'red'
-        run: git apply -R -v probe/without-889b5a9f48.patch
+        run: git apply -R -v probe/without-the-ends.patch
       - name: The PC
         env:
           # The PC's adb is a server of its own that looks for no emulator: what it knows of the phone comes through the app.
@@ -83,8 +86,8 @@ jobs:
       - name: Proof
         timeout-minutes: 75
         env:
-          # The red one shows only that step 8 finds what another company's agent left running.
-          ONLY: ${{ matrix.api == 'red' && '^(0|1|2|8) ' || '' }}
+          # The red one shows only that the steps 7, 8 and 10d find what goes on although it was switched off.
+          ONLY: ${{ matrix.api == 'red' && '^(0|1|2|7|8|10d) ' || '' }}
         run: |
           timeout 400 adb wait-for-device
           for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
