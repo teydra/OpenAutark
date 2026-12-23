@@ -390,7 +390,45 @@ test('a stop of the app between message and summary posts no second message; the
   assert.match(h.posted()[0]!.body, /Written later\.$/);
 }));
 
-test('a recording that does not come into its chat is tried five times, then its folder stays with the sound', () => within(async (h) => {
+test('a step that fails once is tried again a minute later, in the same run: one message, its summary, and nothing left', () => within(async (h) => {
+  const send = h.chats.send.bind(h.chats), putPath = h.s.files.putPath.bind(h.s.files), edit = h.chats.edit.bind(h.chats);
+  const breaks: Record<string, (id: string) => void> = { // before the message, at the message, and after it
+    sound: () => { h.s.files.putPath = (async () => { h.s.files.putPath = putPath; throw new Error('EBUSY'); }) as typeof putPath; },
+    message: (id) => { h.chats.send = ((input: Parameters<typeof send>[0]) => { if (input.clientId !== id) return send(input); h.chats.send = send; throw new Error('busy'); }) as typeof h.chats.send; },
+    summary: () => { h.chats.edit = (() => { h.chats.edit = edit; throw new Error('busy'); }) as typeof h.chats.edit; },
+  };
+  for (const [step, fail] of Object.entries(breaks)) {
+    const { id } = await recorded(h);
+    const before = h.timers.waited.length;
+    fail(id);
+    await h.recordings.stop(id, 'pc');
+    await h.recordings.settled();
+    const mine = h.posted().filter((message) => (message.meta.recording as { id: string }).id === id);
+    assert.equal(mine.length, 1, step);
+    assert.match(mine[0]!.body, /Anna sends the offer by Friday\.$/, step);
+    assert.equal(mine[0]!.attachments.length, 2, step);
+    assert.deepEqual(h.timers.waited.slice(before), [60_000], step);
+    assert.deepEqual(h.left(), [], step);
+  }
+}));
+
+test('the app that stops before the second try leaves the recording to the next start, and the try is not counted', () => within(async (h) => {
+  const { id } = await recorded(h);
+  const send = h.chats.send.bind(h.chats);
+  h.chats.send = ((input: Parameters<typeof send>[0]) => { if (input.clientId !== id) return send(input); h.chats.send = send; h.recordings.close(); throw new Error('busy'); }) as typeof h.chats.send;
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  assert.equal(h.posted().length, 0);
+  assert.ok(h.logger.entries.some((entry) => entry.message.includes('tried once more')), 'it failed once before the stop');
+  assert.doesNotMatch(readFileSync(path.join(h.folder, id, 'log.jsonl'), 'utf8'), /"failed"/);
+  h.recordings = h.make();
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  assert.equal(h.posted().length, 1);
+  assert.deepEqual(h.left(), []);
+}));
+
+test('a recording that does not come into its chat is tried twice in each of five runs, then its folder stays with the sound', () => within(async (h) => {
   const { id } = await recorded(h);
   const send = h.chats.send.bind(h.chats);
   let tries = 0;
@@ -400,7 +438,7 @@ test('a recording that does not come into its chat is tried five times, then its
   await h.recordings.stop(id, 'pc');
   await h.recordings.settled();
   for (let start = 0; start < 7; start++) await nextStart();
-  assert.equal(tries, 5);
+  assert.equal(tries, 10);
   assert.equal(await nextStart(), 0);
   assert.deepEqual(h.left(), [id]);
   assert.ok(existsSync(path.join(h.folder, id, 'sound.webm')), 'the sound is never thrown away');

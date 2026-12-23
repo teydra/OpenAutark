@@ -12,6 +12,7 @@ import { MIC_TURN_MAX } from '../../../src/shared/model/mic-turn.ts';
 import type { VoicesAnswer, VoicesAsk } from '../../../src/shared/voice/voices.ts';
 import { takeMicTurn, useVoicesAsk } from '../../../src/runtime/calls/live/mic-turns.ts';
 import { setLive } from '../../../src/runtime/calls/live/live-wiring.ts';
+import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { stopVoice, voiceCallsOf, wireVoice } from '../../../src/runtime/calls/voice/wiring.ts';
 import { register as callsVoice } from '../../../src/runtime/rpc/handlers/calls-voice.ts';
 import { replyProbe } from '../../../src/runtime/waits/probes.ts';
@@ -106,6 +107,20 @@ test('early lines: at the end no word stands twice, in the chat or in the captio
   assert.deepEqual(c.rows().map((row) => [c.speaker(row), row.body]), TALK.map(([voice, said]) => [`Speaker ${voice}`, said]));
   assert.equal(new Set(c.rows().map((row) => row.id)).size, TALK.length);
   c.s.live.stop();
+});
+
+test('each line, early or at the end, names the PC whose microphone heard it, as in a call with one voice', async () => {
+  for (const [hears, lines] of [[true, TALK.length], [false, 1]] as const) {
+    const c = await call(hears);
+    new DevicesRepo(c.s.services.db).upsert({ id: 'pc', name: 'Laptop', kind: 'pc', role: 'home', fingerprint: 'fp', publicKey: 'key_pc', addresses: [], caps: {}, status: 'online', self: true } as DeviceRecord);
+    for (const turn of TALK) await c.say(turn);
+    c.sink.heard(c.text(), 'person-mic');
+    await tick();
+    c.s.timers.advance(10_000);
+    await tick();
+    assert.deepEqual(c.rows().map((row) => row.meta.device), Array.from({ length: lines }, () => 'key_pc'));
+    c.s.live.stop();
+  }
 });
 
 test('a first turn that is here before its first word is not lost', async () => {

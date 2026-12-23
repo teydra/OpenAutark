@@ -11,7 +11,8 @@
 // and the summary added when it is written (recording-summary.ts). Everything that reads it – people, agents, a later delete – follows that chat's
 // rights; the transcript is also what an agent gets when it opens the sound. Both also get the media tags and a copy in the
 // workspace's media folder (recording-media.ts, owner 20.12.2026), a step of its own in the log: a crash right after the
-// message still gets them. Then the folder goes. What a stop or a crash left here is finished at the next start (finishLeftOver).
+// message still gets them. Then the folder goes. A step that fails is tried once more a minute later; what that, a stop or a
+// crash left here is finished at the next start (finishLeftOver).
 // Owns: that folder, the order of these steps and the message. Never: the microphone, the sign's rules, who may read a chat.
 
 import { appendFile, copyFile, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
@@ -50,7 +51,9 @@ const SIGN_LOOK_MS = 100;
 const DEAF_AFTER = 3;
 /** A turn of fewer words is not heard once more (better). */
 const BETTER_WORDS = 4;
-/** A recording that could not be brought into its chat so many times is left where it is, sound and all. */
+/** What kept a recording out of its chat, such as a file in use, may be gone after this long: then it is tried once more. */
+const AGAIN_MS = 60_000;
+/** A recording that could not be brought into its chat in so many runs of the app is left where it is, sound and all. */
 const FINISH_TRIES = 5;
 const LOG = 'log.jsonl';
 const SOUND = 'sound.webm';
@@ -64,7 +67,7 @@ interface Recording {
   start: Start; dir: string; turns: Map<number, Turn>; end?: { why: Why; at: number; who?: string }; posted?: string;
   /** Its media tags and the media folder's copy were tried (keep); one that failed is in the log, and the message has it all. */
   kept?: true;
-  /** How often it could not be finished. */
+  /** In how many runs of the app it could not be finished. */
   failed: number;
   /** Bytes of sound, and when the last of it came. */
   bytes: number; lastAt: number;
@@ -300,31 +303,41 @@ export class Recordings {
     this.ending.add(way);
   }
 
-  /** From the end to the message and its summary; whatever stops it leaves the folder for the next start. */
+  /** From the end to the message and its summary. What fails is tried once more; if it fails again, the folder stays for the next start. */
   private async complete(rec: Recording): Promise<void> {
-    const { conversationId, callId, device, id } = rec.start;
+    const recording = rec.start.id;
     try {
-      await this.jot(rec, { end: rec.end!.why, at: rec.end!.at, ...(rec.end!.who ? { who: rec.end!.who } : {}) });
-      try { if (this.options.log.record(conversationId, callId)?.recording?.id === id) this.options.log.tellRecording(conversationId, callId, device, { id }); } catch (error) {
-        this.s.log.warn('call recording sign not taken back', { callId, error: String(error) });
+      try { await this.bring(rec); } catch (error) {
+        this.s.log.warn('call recording not finished; tried once more soon', { recording, error: String(error) });
+        await this.wait(AGAIN_MS);
+        if (!this.stopped) await this.bring(rec);
       }
-      await rec.writes;
-      for (const turn of rec.turns.values()) if (!turn.done) { await this.jot(rec, { done: turn.turn }); this.hearSoon(rec, turn.turn); }
-      await rec.hearing;
-      await awaitRetakes([...rec.again]);
-      if (this.stopped) return;
-      const said = saidIn(this.s, rec);
-      if (this.s.chats.get(conversationId) && (rec.bytes || rec.turns.size || BROKE_OFF[rec.end!.why])) {
-        if (!rec.posted) await this.post(rec, said);
-        if (!rec.kept) await this.keep(rec);
-        await summarise({ s: this.s, open: this.options.open, stopped: () => this.stopped }, rec, said);
-        if (this.stopped) return;
-      }
-      await rm(rec.dir, { recursive: true, force: true, maxRetries: 3 });
     } catch (error) {
-      this.s.log.warn('call recording not finished; the next start tries again', { recording: id, error: String(error) });
+      this.s.log.warn('call recording not finished; the next start tries again', { recording, error: String(error) });
       if (!this.stopped) await this.jot(rec, { failed: true });
-    } finally { this.all.delete(id); }
+    } finally { this.all.delete(recording); }
+  }
+
+  /** The steps from the end to the chat, each only as far as it is not done yet: after a failure or a restart it goes on from there. */
+  private async bring(rec: Recording): Promise<void> {
+    const { conversationId, callId, device, id } = rec.start;
+    await this.jot(rec, { end: rec.end!.why, at: rec.end!.at, ...(rec.end!.who ? { who: rec.end!.who } : {}) });
+    try { if (this.options.log.record(conversationId, callId)?.recording?.id === id) this.options.log.tellRecording(conversationId, callId, device, { id }); } catch (error) {
+      this.s.log.warn('call recording sign not taken back', { callId, error: String(error) });
+    }
+    await rec.writes;
+    for (const turn of rec.turns.values()) if (!turn.done) { await this.jot(rec, { done: turn.turn }); this.hearSoon(rec, turn.turn); }
+    await rec.hearing;
+    await awaitRetakes([...rec.again]);
+    if (this.stopped) return;
+    const said = saidIn(this.s, rec);
+    if (this.s.chats.get(conversationId) && (rec.bytes || rec.turns.size || BROKE_OFF[rec.end!.why])) {
+      if (!rec.posted) await this.post(rec, said);
+      if (!rec.kept) await this.keep(rec);
+      await summarise({ s: this.s, open: this.options.open, stopped: () => this.stopped }, rec, said);
+      if (this.stopped) return;
+    }
+    await rm(rec.dir, { recursive: true, force: true, maxRetries: 3 });
   }
 
   private hearSoon(rec: Recording, turn: number): void { rec.hearing = rec.hearing.then(() => this.hear(rec, rec.turns.get(turn)!)); }
