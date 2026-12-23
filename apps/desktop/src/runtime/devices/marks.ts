@@ -308,7 +308,7 @@ export class DeviceMarks {
     const self = device.key === this.deps.selfKey;
     const online = !self && device.ref !== undefined && this.deps.mesh.online(device.ref);
     return {
-      key: device.key!, user: device.user, kind: device.kind as TwinRow['kind'], name: device.name, addedAt: device.addedAt, self, online,
+      key: device.key!, user: device.user, kind: device.kind as TwinRow['kind'], addedAt: device.addedAt, self, online,
       ...(mark ? { mark, saidAt: at } : {}), ...(seenAt !== undefined ? { seenAt } : {}), ...(knownAt !== undefined ? { knownAt } : {}),
       ...(online && (device.kind === 'pc' || linkedAt === undefined) ? { linkedAt: this.deps.clock.now() } : linkedAt !== undefined ? { linkedAt } : {}),
     };

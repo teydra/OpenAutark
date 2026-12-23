@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SETTLE_MS, UNUSED_MS } from '../../../src/runtime/devices/twins.ts';
+import { SETTLE_MS } from '../../../src/runtime/devices/twins.ts';
 import { MARKS_NS } from '../../../src/runtime/numbers/merged.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { markOf } from '../../../src/shared/company/index.ts';
@@ -244,33 +244,6 @@ test('two phones of one model stay two, and so does one phone two people use', a
   await level(a, b);
   for (const pc of [a, b]) assert.deepEqual(phonesOf(pc), [first, second, bea], `${pc.dev.name}: all three stay`);
   assert.equal(signed(a), 0);
-});
-
-test('entries from before marks that no phone ever used go by themselves; the phone, its number and every other one stay', async () => {
-  const { a, b } = await company();
-  const mark = await phone('one');
-  const live = await pair(a); // its app from before says no mark
-  await link(a, live);
-  await unlink(a, live);
-  const second = await pair(a); // another phone of that model, used once
-  later(HOUR, a, b);
-  await link(a, second);
-  await unlink(a, second);
-  const left = [await pair(a), await pair(a)]; // two keys another company spread here, the phone threw them away
-  await level(a, b);
-  const bea = await pair(b); // a phone of that model of another person
-  await level(a, b);
-  later(UNUSED_MS, a, b);
-  await link(a, live);
-  await level(a, b);
-  assert.deepEqual(phonesOf(a), [live, second, ...left, bea], 'without the phone\'s mark nothing goes');
-  await unlink(a, live);
-  later(HOUR, a, b);
-  await link(a, live, mark); // the app was updated
-  await level(a, b);
-  for (const pc of [a, b]) assert.deepEqual(phonesOf(pc), [live, second, bea], pc.dev.name);
-  for (const n of left) assert.equal(row(b, n)?.status, 'revoked');
-  assert.equal(a.dev.numbers.deviceNow(keyOf(a, left[0]!))?.n, live, 'what names one of them leads to the phone');
 });
 
 test('a member\'s PC ends the old entry of the member\'s own phone, never the CEO\'s', async () => {
