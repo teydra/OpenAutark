@@ -80,7 +80,7 @@ test('the question: from this device, or the person by name leaves the company; 
   const own = deleteQuestion(entry({ role: 'owner', running: true, linkedPcs: tower, profile }), [entry({ id: 'other', linkedPcs: tower })]);
   assert.equal(own.title, 'Delete Side Shop?');
   assert.deepEqual(own.choices.map((choice) => [choice.value, choice.label]), [['here', 'Delete from this device'], ['all', 'Remove Kim Berger from Side Shop']]);
-  assert.equal(own.choices[0].hint, 'Your other devices keep it, and you can add it again in Settings › Devices.');
+  assert.equal(own.choices[0].hint, 'Your other devices keep it, and you can add it again in the profile menu.');
   assert.equal(own.choices[1].hint, 'You leave it on all your PCs and phones; one that is off now deletes it when it next connects');
   assert.equal(own.body, 'Its agents, chats, tasks and files on this PC go to the recycle bin.');
   const here = (over: Partial<CompanyEntry>, others: CompanyEntry[] = []) => deleteQuestion(entry(over), others).choices[0].hint;
