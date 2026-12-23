@@ -1019,7 +1019,9 @@ rewords every scheduled message – an agent's too, still posted under its name 
   the person's reactions and real outcomes – own-impression notes made results worse in the B-086 tests. The manager mode
   lists the skill and names the brief as the manager's leverage and the promotion path.
 * **What was really sent** (B-066; CEO 15.12.2026): `context/model-request.ts` keeps each agent's last request (KV
-  `model_request`, masked, up to 2 MB, synced; `agents.context` and the Context view show it in the order the model gets it):
+  `model_request`, masked, up to 2 MB; the company's other PCs get only which request it was and ask the PC that sent it for
+  the text when a person opens the view, `context/context-ask.ts`). `agents.context` and the Context view show it whole, as one
+  text (`shared/text/context-text.ts`), with an overlay read from that text that tints and folds and leaves nothing out:
   the provider request as sent for the HTTP engines and Claude Code (its own request bodies, `engines/claude/bodies.ts`; they
   go with the turn, what a crash left of them at the next start), the app's own record for Codex and ACP agents, which don't
   hand theirs out – the row says so and what is missing, and its parts have plain names, no provider's.
@@ -1635,7 +1637,10 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   versions – update themselves shortly after start and every 6 h when no process of that CLI runs (`engines/cli-update.ts`,
   one timer per CLI; "updated" = `--version` changed: `claude update`; Codex standalone and pnpm/bun/brew `codex update`,
   Windows npm `npm install -g @openai/codex@latest`; the Codex desktop app's own copy is left to that app).
-  The global model rating (14.11., `models/priors-feed.ts`): with the daily keyless price list a started catalog also GETs
+  Every model has a description from the day it appears (23.12.2026, `catalog-merge.ts` `noteFor`): the keyless OpenRouter list
+  (`models/price-feed.ts`, at most every 6 h) names its release day and says in a sentence what it is for; a version newer than
+  every curated one shows that sentence, then our note on its predecessor, until we write one of our own.
+  The global model rating (14.11., `models/priors-feed.ts`): with that list a started catalog also GETs
   `https://openautark.com/model-priors.json`, built by `scripts/model-priors/generate.mts` from our judgement in
   `resources/model-priors.json` plus the model table's row per model (`scores`: the averages of all its sources –
   Artificial Analysis' index, via OpenRouter, only inside them, no AA column of its own since 21.12. – and cost per
