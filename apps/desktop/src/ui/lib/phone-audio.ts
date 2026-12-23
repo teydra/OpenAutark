@@ -150,7 +150,10 @@ export function openPhoneMix(onSamples: DictationSamples, own: (() => Promise<Pi
       onLost?.();
       port.notice(line);
     };
-    const taken = () => gone('Another recording took the microphone.');
+    const taken = () => {
+      port.send({ t: 'mix.stop', id }); // the app may refuse the newer take before it stops this one's recorder
+      gone('Another recording took the microphone.');
+    };
     mine('mix.lost', () => gone('Microphone stopped.'));
     signal?.addEventListener('abort', abort);
     serving.get(port)?.();

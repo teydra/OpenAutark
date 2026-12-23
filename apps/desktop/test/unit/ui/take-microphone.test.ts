@@ -142,6 +142,17 @@ test('a dictation started meanwhile takes the app\'s microphone: the take ends w
   after.recorder.stop();
 });
 
+test('a take pushed out by a newer one gives the app\'s microphone back, also where the app then refuses the newer one', async () => {
+  callVoiceHere.value = true;
+  const one = await take();
+  opens = false; // the app's page is no longer in front: it refuses before it would stop the older recorder itself
+  const two = await take();
+  assert.equal(one.recorder.state, 'inactive');
+  assert.deepEqual(sent.map((msg) => [msg.t, msg.id]), [['mic.start', starts()[0].id], ['mix.stop', starts()[0].id], ['mic.start', starts()[1].id]]);
+  assert.equal(two.began(), true, 'the newer take listens to its stream');
+  two.recorder.stop();
+});
+
 test('the live words hear what the take gets, and the stream itself once no such take runs on it', async () => {
   callVoiceHere.value = true;
   const one = await take();
