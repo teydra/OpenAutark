@@ -24,7 +24,8 @@ import { SPLIT_LIMITS, type Split, type SplitGroup } from '../../shared/model/sp
 import { foldPending, readFold } from '../agents/compact.ts';
 import { isTerminal, type SplitCore } from './core.ts';
 import { comesAtOnce, SELF_STOPPED } from './ended.ts';
-import { fullResults, resultsBlock, type Did } from './results.ts';
+import { fullResults, resultsBlock } from './results.ts';
+import type { Did } from './bounded.ts';
 import { partDigest } from './digest.ts';
 import type { WaitNote } from './wait.ts';
 
@@ -105,7 +106,7 @@ function arrive(core: SplitCore, group: SplitGroup, { id, error }: Split): void 
     const text = () => {
       const split = core.repo.getSplit(id);
       if (!split || !waiting(split) || core.shown.has(id) || core.read.get(runId)?.includes(id) || compacted(core, group, runId)) return '';
-      return `${ARRIVE_LEAD}\n${resultsBlock(core.deps.runs, [{ group, splits: core.repo.listSplits({ groupId: group.id }), shown: [split] }], arriveChars(group.parts), (part) => digestOf(core, part), (part) => core.commands.line(part))}`;
+      return `${ARRIVE_LEAD}\n${blockOf(core, [{ group, splits: core.repo.listSplits({ groupId: group.id }), shown: [split] }], arriveChars(group.parts))}`;
     };
     dispatcher.tell?.(group.agentId, runId, text, undefined, () => { if (!compacted(core, group, runId)) core.noteRead(runId, [id]); }).catch(lost);
   } catch (reason) { lost(reason); }
@@ -184,7 +185,7 @@ export function pendingResults(core: SplitCore, agentId: string, thread: string)
   if (!entries.length) return late;
   const splitIds = entries.flatMap((entry) => entry.shown.map((split) => split.id));
   for (const id of splitIds) core.shown.add(id);
-  const block = resultsBlock(core.deps.runs, entries, undefined, (split) => digestOf(core, split), (split) => core.commands.line(split));
+  const block = blockOf(core, entries);
   return late ? { splitIds: [...splitIds, ...late.splitIds], text: `${block}\n${late.text}` } : { splitIds, text: block };
 }
 
@@ -213,9 +214,16 @@ function notesText(notes: readonly WaitNote[]): string[] {
  * while a part of that group still works, that it comes back on its own.
  */
 export function waitedResults(core: SplitCore, group: SplitGroup, splits: readonly Split[], shown: readonly Split[], notes: readonly WaitNote[]): string {
-  const block = resultsBlock(core.deps.runs, [{ group, splits, shown }], undefined, (split) => digestOf(core, split), (split) => core.commands.line(split));
+  const block = blockOf(core, [{ group, splits, shown }]);
   const working = splits.some((split) => !isTerminal(split.status)); // also a part one of them added (join)
   return [block, ...notesText(notes), ...(working ? [STILL_WORKING] : [])].join('\n');
+}
+
+/** The "Split results" block of these parts for their origin, who has read of their commands what stands in it (commands.ts seen). */
+function blockOf(core: SplitCore, entries: ReadonlyArray<{ group: SplitGroup; splits: readonly Split[]; shown: readonly Split[] }>, limit?: number): string {
+  const block = resultsBlock(core.deps.runs, entries, limit, (split) => digestOf(core, split), (split) => core.commands.ends(split));
+  core.commands.seen(block, entries.flatMap((entry) => entry.shown.map((split) => split.id)));
+  return block;
 }
 
 /** What a part did, as its run journal has it (digest.ts); none when it cannot be read, or without the secrets that mask it. */
@@ -280,9 +288,11 @@ export function results(core: SplitCore, agentId: string, q: { groupId?: string;
   if (!group) return { text: 'I have no split results yet.', ended: [] };
   const splits = core.repo.listSplits({ groupId: group.id }).sort((a, b) => a.idx - b.idx);
   if (q.idx !== undefined && !splits.some((split) => split.idx === q.idx)) throw new WorkforceError('not_found', `Split group ${group.id} has no part #${q.idx}.`);
-  const text = fullResults(core.deps.runs, group, splits, q.idx, (split) => core.commands.line(split, q.runId !== undefined));
+  const text = fullResults(core.deps.runs, group, splits, q.idx, (split) => core.commands.ends(split));
+  const shown = splits.filter((split) => q.idx === undefined || split.idx === q.idx);
+  if (q.runId !== undefined) core.commands.seen(text, shown.map((split) => split.id)); // what a sibling part reads is not read by the origin
   const open = group.status === 'running' || group.status === 'settled';
   // A part gathered before counts again when this showed how its command ended (commands.ts late).
-  const read = splits.filter((split) => (q.idx === undefined || split.idx === q.idx) && ((open && waiting(split)) || core.commands.wasShown(split.id)));
+  const read = shown.filter((split) => ((open && waiting(split)) || core.commands.wasShown(split.id)));
   return { text, ended: read.map((split) => split.id) };
 }

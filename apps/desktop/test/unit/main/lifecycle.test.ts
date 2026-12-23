@@ -74,7 +74,7 @@ function updatesHarness(overrides: Partial<DesktopUpdatesDeps> = {}) {
     renderer: { rendererReady: true, prepareRestart: async () => { order.push('drafts'); return true; } },
     idleSeconds: () => 600,
     runtime: {
-      readiness: async () => ({ ready: runtimeReady }),
+      readiness: async () => ({ ready: runtimeReady, personBusy: false }),
       prepareRestart: async cancel => { order.push(cancel ? 'resume' : 'pause'); },
       stop: async () => { order.push('stop'); runtimeReady = false; },
       start: () => { order.push('start'); runtimeReady = true; },

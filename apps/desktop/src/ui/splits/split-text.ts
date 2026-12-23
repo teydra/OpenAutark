@@ -20,6 +20,9 @@ export const SPLIT_STATUS_LABEL: Record<SplitStatus, string> = {
   pending: 'Waiting', queued: 'Queued', running: 'Running', done: 'Done', failed: 'Failed', stopped: 'Stopped', skipped: 'Skipped',
 };
 
+/** The state a person reads: a part that ran and left a command running is "Waiting", not "Queued" as if it had not begun (2.1.189). */
+export const shownStatus = (split: Pick<SplitView, 'status' | 'waits'>): SplitStatus => (split.waits ? 'pending' : split.status);
+
 /** The 16 px icon slot of a split row: a spinner while it runs, one icon per other state. */
 export type SplitIconKind = 'waiting' | 'running' | 'done' | 'failed' | 'stopped' | 'skipped';
 
@@ -159,7 +162,18 @@ export function changedAgents(before: ReadonlyMap<string, string>, after: Readon
 
 /** b1 G3: a part at work, by the clock – "This part started 14:02 · this step since 14:20" (its step only once it is a
  *  later one than the part's start). `clock`: the page's hh:mm. */
-export function partStartedText(started: number, stepSince: number | undefined, clock: (at: number) => string): string {
+export function partStartedText(started: number, stepSince: number | undefined, clock: (at: number) => string, waiting = false): string {
+  if (waiting && stepSince !== undefined) return `This part started ${clock(started)} · waiting since ${clock(stepSince)}`;
   const step = stepSince !== undefined && stepSince - started >= 60_000 ? ` · this step since ${clock(stepSince)}` : '';
   return `This part started ${clock(started)}${step}`;
+}
+
+/** Why a part is where it is: what it waits for and since when (2.1.189: a command it left in the background), else its error. */
+export function partReason(split: Pick<SplitView, 'error' | 'waits'>, clock: (at: number) => string): string {
+  return split.waits ? `${split.waits.line}, since ${clock(split.waits.since)}` : split.error ?? '';
+}
+
+/** A part in the line of those without a column (SplitLanes.tsx): what it waits for when it knows, else its state. */
+export function partInLine(split: SplitView, clock: (at: number) => string): string {
+  return `${partLabel(split)} · ${split.waits ? partReason(split, clock) : SPLIT_STATUS_LABEL[split.status]}`;
 }

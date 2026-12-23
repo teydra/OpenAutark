@@ -21,7 +21,7 @@ export function desktopDeps(overrides: Partial<DesktopUpdatesDeps> = {}) {
     renderer: { rendererReady: true, prepareRestart: async () => { order.push('drafts'); return true; } },
     idleSeconds: () => 600,
     runtime: {
-      readiness: async () => ({ ready: true }),
+      readiness: async () => ({ ready: true, personBusy: false }),
       prepareRestart: async (cancel, to) => { order.push(cancel ? 'resume' : `pause${to ? `:${to}` : ''}`); },
       stop: async () => { order.push('stop'); },
       start: () => { order.push('start'); },
@@ -106,7 +106,7 @@ export function harness(options: Partial<UpdateServiceOptions> & { script?: Para
   const opened: string[] = [];
   const states: UpdateState[] = [];
   const order: string[] = [];
-  const facts = { rendererReady: true, idleSeconds: options.idle ?? 600, runtimeReady: true };
+  const facts = { rendererReady: true, idleSeconds: options.idle ?? 600, runtimeReady: true, personBusy: false };
   const service = new UpdateService(updater, {
     packaged: true, enabled: true, platform: 'win32', arch: 'x64', version: '0.2.0',
     autoDownload: () => false, beta: () => false,
