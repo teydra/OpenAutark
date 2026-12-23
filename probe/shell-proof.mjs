@@ -61,6 +61,8 @@ async function byHand() {
   }
   say('unlock by hand did not work'); return false;
 }
+/** On Android 12 the screen was dark again after the restart, and nothing could be read or tapped (run 51297929685). A person picks the phone up first. */
+async function awake(label) { if (!locked() && panel() === 'ON') return; say(`LOOK ${label} the screen was ${panel()}${locked() ? ' and locked' : ''}, so the person picks the phone up`); await byHand(); }
 /** The screen's elements. Not `uiautomator dump`: it suspends every accessibility service while it looks, so Autark's phone use would read as off (Read.java). */
 adb('push', path.join(root, 'probe/out/read.jar'), '/data/local/tmp/read.jar'); sh('chmod 444 /data/local/tmp/read.jar');
 const nodes = () => { const said = sh('CLASSPATH=/data/local/tmp/read.jar app_process /data/local/tmp Read'), found = said.match(/<node [^>]*>/g); if (!found) say('the screen was not read:', said.replace(/\s+/g, ' ').slice(0, 900)); return found ?? []; };
@@ -240,10 +242,16 @@ async function developerOptions() {
   return !!on && front().includes('ShellSetup');
 }
 
+/** The row a person looks for in a long list. Android 16 can open Developer options scrolled past the row it was asked for (run 51297929685), so they scroll up, then down. */
+async function toRow(exact) {
+  const there = () => nodes().some((node) => exact.test(of(node, 'text'))); if (await until(there, 6000, 700)) return true;
+  for (const [from, to, times] of [[0.35, 0.75, 10], [0.75, 0.35, 20]]) for (let i = 0; i < times; i += 1) { sh(`input swipe ${W >> 1} ${Math.round(H * from)} ${W >> 1} ${Math.round(H * to)} 400`); await sleep(1200); if (there()) { say('LOOK the row was off the screen, found after', i + 1, from < to ? 'swipes up' : 'swipes down'); return true; } }
+  return false;
+}
 /** From the page's "Open Wireless debugging" until it is on, with what Android asks on the way. */
 async function switchOn(label) {
   await tapText(/^Open Wireless debugging$/); await sleep(2500); shot(`${label}developer-options`);
-  await tapText(/^Wireless debugging$/); await sleep(2000);
+  await toRow(/^Wireless debugging$/); await tapText(/^Wireless debugging$/); await sleep(2000);
   if (setting('adb_wifi_enabled') !== '1') {
     await tapText(/^(Use wireless debugging|Off)$/); await sleep(2000);
     for (let i = 0; i < 3; i += 1) { // the Android 17 beta after 37.0 asks twice: Cancel / OK for debugging itself, then Deny / Allow for this network
@@ -273,7 +281,7 @@ let hand = false; // looked at once, right after the set-up
 const bySelf = () => SDK >= 33 && !hand;
 /** What an agent hears then, and the notice it leaves on the phone. A tap on that notice has to open the page. */
 async function needsPerson(label) {
-  const row = await phoneRow(), asked = await doing(`${label}asks`, [tool('phone.connect', { phone: row.n })]), said = await asked.said(0, 700);
+  await awake(label); const row = await phoneRow(), asked = await doing(`${label}asks`, [tool('phone.connect', { phone: row.n })]), said = await asked.said(0, 700);
   check((hand ? /only the person switch wireless debugging on\. On Wi-Fi they tap/ : /asks the person once after each restart: on Wi-Fi they tap/).test(said), `the agent hears what the person has to do: ${said}`);
   check(/Full access is waiting for you/.test(sh('dumpsys notification --noredact')), 'a notice on the phone asks the person');
   sh('cmd statusbar expand-notifications'); await sleep(2000); shot(`${label}notice`); const tapped = await tapText(/^Full access is waiting for you$/, 5000); await sleep(2500);
@@ -282,7 +290,7 @@ async function needsPerson(label) {
 }
 /** The page then: what the person has to do and the button for it, and no word that it comes back by itself. */
 async function pageAsks(label) {
-  check(await openFullAccess(), 'the page opens'); await sleep(1500); shot(`${label}page`); const page = words();
+  await awake(label); check(await openFullAccess(), 'the page opens'); await sleep(1500); shot(`${label}page`); const page = words();
   const asks = hand ? /Android lets only you switch on Wireless debugging\. On Wi-Fi: open it, switch it on, come back here and tap Connect\./ : /On Wi-Fi, tap Connect, then Allow\./;
   check(asks.test(page) && page.split(' / ').includes('Connect') && !/by itself/.test(page), `the page says what the person has to do: ${page.slice(page.indexOf('stays.') + 6)}`);
 }
