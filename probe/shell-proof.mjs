@@ -178,6 +178,8 @@ async function serviceOn() {
 const useOff = () => sh('settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0');
 /** After Autark's process ended: only the opened app joins its PC. */
 async function appAgain() { await openApp(); const back = await online(90_000); await serviceOn(); await sleep(3000); sh('input keyevent 3'); await sleep(1500); return !!back; }
+/** What stands there once the page has drawn itself after a cold start: the reader may come before it (run 51248585066, red). */
+const drawn = async () => { await until(() => words(), 20_000, 1000); await sleep(2000); return words(); };
 const wifi = async (on) => { sh(`svc wifi ${on ? 'enable' : 'disable'}`); await until(() => /inet /.test(sh('ip -4 -o addr show wlan0 2>/dev/null')) === on, 40_000, 700); await sleep(2000); };
 /** The agent's app on its second screen (Android 14 and later), else in front. */
 const opens = [tool('phone.open', { package: AGENT }), pause(2), tree];
@@ -186,8 +188,10 @@ const ON_SECOND = /"screen":"second"/;
 /** One whole round of work, and what it said; the harness's adb is not asked for it. */
 async function works(label) {
   const run = await doing(label, [...opens, picture], 90_000); const said = await run.said(0), seen = await run.raw(1);
-  const second = SDK < 34 || ON_SECOND.test(said);
-  return { ok: second && /Count \d/.test(seen), said, seen };
+  const second = SDK < 34 || ON_SECOND.test(said), ok = second && /Count \d/.test(seen);
+  // The first try counts. What the agent read then, and whether a second one gets on, as an agent does after such a word (run 51248585066, step 9), is only told.
+  if (!ok) { say(`${label}, what it read:`, seen.replace(/\s+/g, ' ').slice(0, 500)); const again = await doing(`${label}-again`, opens, 90_000).catch(() => undefined); say('LOOK a second try:', again ? `${(await again.said(0)).slice(0, 200)} | ${(await again.raw(1)).replace(/\s+/g, ' ').slice(0, 200)}` : 'no answer'); }
+  return { ok, said, seen };
 }
 
 /** Developer options as a person switches them on. The setting alone does not do: Android's page of them stays shut until its own Settings did it (run 51228410795). */
@@ -358,6 +362,18 @@ const otherEnded = async (which, pid) => { const gone = await until(() => other(
 
 const endLeft = () => { for (const line of left().split('\n')) if (/^\s*\d+ /.test(line)) sh(`kill -9 ${line.trim().split(/\s+/)[0]}`); };
 const linked = async (label) => { const row = await phoneRow(); await doing(label, [tool('phone.connect', { phone: row.n })]); check(pcPhones().length === 1, `open: ${pcPhones().join(', ') || 'nothing'}`); return row; };
+/** Between the start of Autark's process and the helper's coming lie 2 to 5 s. The helper is held still, so that they last as long as the person's way to the switch. */
+async function helperAway(label) {
+  await linked(label); await leave(); const held = helper(), was = appPid(); sh(`kill -STOP ${held}`); sh(`run-as ${APP} kill -9 ${was}`); await sleep(3000);
+  check(await appAgain() && appPid() !== was, `Autark's process is new (${was} → ${appPid() || 'none'}), its helper not back yet`); return held;
+}
+/** Switched off in that time: nobody can end the agent's work yet; the helper does as soon as it goes on. */
+async function goesOn(held, what) {
+  await sleep(3000); check(left() !== '', `without the helper nobody could end it yet: ${left() || 'IT IS GONE'}`); sh(`kill -CONT ${held}`); const from = Date.now();
+  check(await until(() => left() === '', 25_000), `${what} while the helper was away: what the agent left running has ended ${((Date.now() - from) / 1000).toFixed(0)} s after it could go on ${left()}`); endLeft();
+}
+/** Without the helper the page holds its steps, and the switch may lie below them. */
+const turnOff = async () => { if (await tapText(/^Turn off$/, 4000)) return true; sh(`input swipe ${W >> 1} ${Math.round(H * 0.75)} ${W >> 1} ${Math.round(H * 0.25)} 400`); await sleep(1200); shot('scrolled'); return tapText(/^Turn off$/, 4000); };
 /** The lines of a proof build (workflow) and of Android's own event log that say in which process phone use's service was let go. */
 const serviceLines = (since) => adb('logcat', '-d', '-b', 'main,system,events', '-v', 'threadtime', '-T', since).split('\n').filter((line) => /AutarkProof/.test(line) || (/am_proc_start|am_proc_died|am_kill/.test(line) && line.includes(APP)));
 
@@ -365,10 +381,10 @@ await step('7 Autark’s process ends, and Autark is updated', async () => {
   // `am crash <package>` ends only the WebView's own process of that name (run 51220121327), so the app's is ended by its number.
   await wifi(false); check(await online(90_000), 'on mobile data'); await linked('link-0'); await leave(); await leaveOther(); const mine = left();
   const pid = helper(), app = appPid(); sh(`run-as ${APP} kill -9 ${app}`); await sleep(1500); if (appPid() === app) { say('kill did not reach it, so it is crashed'); sh(`am crash ${app}`); }
-  await sleep(4000); check(app && appPid() !== app, `Autark's process ended (${app} → ${appPid() || 'none'})`); check(await appAgain(), 'the app is back'); await openApp(); shot('after-crash'); say('the app shows:', words()); sh('input keyevent 3'); let it = await works('after-crash'); check(it.ok, `it works again without Wi-Fi: ${it.said}`); check(helper() === pid && pid !== '', `the same helper (${pid} → ${helper()})`);
+  await sleep(4000); check(app && appPid() !== app, `Autark's process ended (${app} → ${appPid() || 'none'})`); check(await appAgain(), 'the app is back'); await openApp(); shot('after-crash'); say('the app shows:', await drawn()); sh('input keyevent 3'); let it = await works('after-crash'); check(it.ok, `it works again without Wi-Fi: ${it.said}`); check(helper() === pid && pid !== '', `the same helper (${pid} → ${helper()})`);
   check(mine !== '' && left() === mine, `what this company's agent left running goes on after the restart of Autark's process: ${left() || 'IT IS GONE'}`); await otherEnded('Autark’s process anew, a company without full access', pid);
   const since = sh("date '+%m-%d %H:%M:%S.000'"), old = appPid();
-  say('update:', adb('install', '-r', path.join(root, 'apps/android/app/build/outputs/apk/site/debug', readApk())).split('\n').at(-1)); await sleep(8000); check(await appAgain(), 'the updated app is back'); await openApp(); shot('after-update'); const shows = words(); say('the app shows:', shows); check(shows !== '' && !/Enter ID/.test(shows), 'after the update the company opens, not "Enter ID"'); sh('input keyevent 3');
+  say('update:', adb('install', '-r', path.join(root, 'apps/android/app/build/outputs/apk/site/debug', readApk())).split('\n').at(-1)); await sleep(8000); check(await appAgain(), 'the updated app is back'); await openApp(); const shows = await drawn(); shot('after-update'); say('the app shows:', shows); check(shows !== '' && !/Enter ID/.test(shows), 'after the update the company opens, not "Enter ID"'); sh('input keyevent 3');
   it = await works('after-update'); check(it.ok, `after the update it works without Wi-Fi: ${it.said}`); const next = helper(); check(next !== '' && next !== pid, `the helper runs from the new version (${pid} → ${next})`);
   check(mine !== '' && left() === mine, `what this company's agent left running goes on after the update: ${left() || 'IT IS GONE'}`);
   const seen = serviceLines(since), unbound = seen.filter((line) => /AutarkProof: onUnbind/.test(line)).map((line) => line.trim().split(/\s+/)[2]); for (const line of seen.slice(0, 24)) say('  ', line.trim().slice(0, 200));
@@ -392,11 +408,9 @@ await step('8 the person’s switches close it at once', async () => {
   const none = await doing('use-off', [tool('phone.connect', { phone: row.n })]); say(await none.said(0)); check(/REFUSED/.test(await none.said(0)), 'and stays closed'); await serviceOn(); await sleep(3000);
   await leaveOther(); const last = helper(), links = pcPhones().length; check(await agentsSwitch('Agents may work on this phone', false), 'once more off'); await otherEnded(`with ${links} links open`, last);
   check(await agentsSwitch('Agents may work on this phone', true), 'and on again'); sh('input keyevent 3'); await sleep(2000);
-  // Between the start of Autark's process and the helper's coming lie 2 to 5 s. The helper is held still, so that they last as long as the person's way to the switch.
-  await linked('link-4'); await leave(); const held = helper(); sh(`kill -STOP ${held}`); const was = appPid(); sh(`run-as ${APP} kill -9 ${was}`); await sleep(3000); check(await appAgain() && appPid() !== was, `Autark's process is new (${was} → ${appPid() || 'none'}), its helper not back yet`);
-  check(await agentsSwitch('Agents may work on this phone', false), 'the person switches off: Agents may work on this phone'); await sleep(3000); check(left() !== '', `without the helper nobody could end it yet: ${left() || 'IT IS GONE'}`);
-  sh(`kill -CONT ${held}`); const from = Date.now(); check(await until(() => left() === '', 25_000), `off while the helper was away: what the agent left running has ended ${((Date.now() - from) / 1000).toFixed(0)} s after it could go on ${left()}`); check(helper() === held, `the same helper (${held} → ${helper() || 'NOT THERE'})`); endLeft();
-  check(await agentsSwitch('Agents may work on this phone', true), 'and on again'); sh('input keyevent 3'); await sleep(2000);
+  let held = await helperAway('link-4'); check(await agentsSwitch('Agents may work on this phone', false), 'the person switches off: Agents may work on this phone');
+  await goesOn(held, 'agents off'); check(helper() === held, `the same helper (${held} → ${helper() || 'NOT THERE'})`); check(await agentsSwitch('Agents may work on this phone', true), 'and on again'); sh('input keyevent 3'); await sleep(3000);
+  held = await helperAway('link-4b'); useOff(); await goesOn(held, 'phone use off in Android’s settings'); check(helper() === held, `the same helper (${held} → ${helper() || 'NOT THERE'})`); check(await serviceOn(), 'phone use is on again'); await sleep(3000);
 });
 
 let restarts = 0;
@@ -446,6 +460,11 @@ await step('10c this company switches it off, another one keeps it', async () =>
   const run = await doing('one-off', [tool('phone.connect', { phone: row.n })]); say(await run.said(0, 400)); check(/REFUSED/.test(await run.said(0)) && pcPhones().length === 0, 'this company’s agents get no ADB any more');
   if (!front().includes('ShellSetup')) await openFullAccess();
   await tapText(/^Turn on$/); await sleep(2500); await finger(); check(await until(() => /Turn off/i.test(words()), 12_000, 1000), `the fingerprint alone switches it on again: ${words().slice(0, 300)}`); shot('on-again');
+  // The same while the helper is away. On mobile data: beside its Wi-Fi the app would start another helper in that time.
+  sh('input keyevent 3'); await wifi(false); check(await online(90_000), 'on mobile data'); const held = await helperAway('link-two-away'); check(await openFullAccess(), 'the page opens'); await sleep(1500); shot('page-without-helper'); say('the page without its helper:', words());
+  check(await turnOff(), 'the person taps "Turn off"'); await goesOn(held, '"Turn off" of one of two companies'); check(other() !== '', `what the other company's agent left running goes on: ${other() || 'IT IS GONE'}`); check(helper() === held && kept().includes(`grant:${OTHER}`), `the other company keeps it, with the same helper (${held} → ${helper() || 'NOT THERE'})`);
+  if (!front().includes('ShellSetup')) await openFullAccess();
+  await tapText(/^Turn on$/); await sleep(2500); await finger(); check(await until(() => /Turn off/i.test(words()), 12_000, 1000), 'the fingerprint switches it on again'); sh('input keyevent 3'); await wifi(true); await online(90_000);
   endOther(); check(await change(`s#<long name="grant:${OTHER}"[^>]*>##`) && !kept().includes(OTHER), 'the second company is gone again'); await until(() => helper() !== '', 20_000);
 });
 
@@ -463,6 +482,14 @@ await step('11 the person switches it off', async () => {
   check(await until(() => helper() === '', 10_000), 'the helper has ended'); check(await until(() => left() === '', 5000), `what the agent left running has ended ${left()}`); check(!/WRITE_SECURE_SETTINGS: granted=true/.test(sh(`dumpsys package ${APP}`)), 'the app gave back its right to settings');
   say('kept in the app:', sh(`run-as ${APP} ls shared_prefs | grep -i full`) || 'nothing', sh(`run-as ${APP} cat shared_prefs/full_access.xml`).replace(/\s+/g, ' ').slice(0, 200)); say(net()); say('keys Android still knows:', sh('dumpsys adb').split('\n').filter((line) => /autark/i.test(line)).length);
   const run = await doing('after-off', [tool('phone.connect', { phone: row.n })]); say(await run.said(0, 400)); check(/REFUSED/.test(await run.said(0)) && pcPhones().length === 0, 'no agent gets ADB any more');
+});
+
+await step('11b set up once more, and the last company switched off while the helper is away', async () => {
+  const row = await phoneRow(); check(await openFullAccess(), 'the page opens'); await tapText(/^Turn on$/); await sleep(2500); await finger(); check(await until(() => /Turn off/i.test(words()), 12_000, 1000), 'the fingerprint switches it on');
+  await pairing('once-more-'); check(helper() !== '', 'the helper runs again'); sh('input keyevent 3'); await wifi(false); check(await online(90_000), 'on mobile data');
+  const held = await helperAway('link-last'); check(await openFullAccess(), 'the page opens'); await sleep(1500); check(await turnOff(), 'the person taps "Turn off"'); await goesOn(held, '"Turn off" of the last company');
+  check(await until(() => helper() === '', 25_000), `the helper has ended itself (${held} → ${helper() || 'none'})`); await sleep(2000); shot('last-off-without-helper'); say('LOOK the right to settings:', sh(`dumpsys package ${APP} | grep "WRITE_SECURE_SETTINGS: granted"`), '| kept in the app:', sh(`run-as ${APP} cat shared_prefs/full_access.xml`).replace(/\s+/g, ' ').slice(0, 200));
+  const run = await doing('after-last-off', [tool('phone.connect', { phone: row.n })]); say(await run.said(0, 400)); check(/REFUSED/.test(await run.said(0)) && pcPhones().length === 0, 'no agent gets ADB any more');
 });
 
 for (const name of existsSync(path.join(dataDir, 'logs')) ? execFileSync('ls', [path.join(dataDir, 'logs')], { encoding: 'utf8' }).split('\n').filter(Boolean) : []) for (const line of readFileSync(path.join(dataDir, 'logs', name), 'utf8').split('\n')) if (/adb through the app|second screen/i.test(line)) say('PC log:', line.slice(0, 260));
