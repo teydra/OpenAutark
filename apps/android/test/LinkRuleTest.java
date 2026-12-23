@@ -60,7 +60,7 @@ public final class LinkRuleTest {
         String forget = part(main, "private static void forgetNative(", "\n    }\n");
         check(forget.contains("if (linked) linkBehind(app);") && forget.indexOf("endedWhen(") < forget.indexOf("linkBehind("), "after a Forget without a screen the next company takes the link, once the Forget ended");
         String events = part(main, "CompanyLink.Events EVENTS", "\n    };\n");
-        for (String kept : new String[]{"rows.setPcs(company, pcs)", "rows.setCompany(company, paired)", "rows.addLater(one)"}) check(events.contains(kept), "kept without a screen too: " + kept);
+        for (String kept : new String[]{"rows.setPcs(company, pcs)", "rows.setCompany(company, paired)"}) check(events.contains(kept), "kept without a screen too: " + kept);
         check(!events.contains("shown.companies"), "no company change hangs on a screen");
 
         check(source("java/com/teydralab/autark/android/LinkReturn.java").contains("MainActivity.linkBehind(context);"), "after a restart and an update");

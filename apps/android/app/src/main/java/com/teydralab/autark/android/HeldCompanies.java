@@ -1,7 +1,6 @@
 // Owns: which companies a pairing says this phone holds (task 2.1.163, shared/company/about.ts `have`): those whose extra
-// grant Companies.add would drop – the ones on the list and the ones the person is leaving (LeaveWishes). A company only
-// forgotten here is not among them: pairing again is how it comes back. (Companies.known answers another question: which
-// companies must not come in later by themselves.)
+// grant Companies.add would drop – the ones on the list and the ones the person is leaving on all devices (LeaveWishes). One
+// deleted from this phone alone is not among them: pairing again is how it comes back. OfferRows offers none of them.
 // Never: depends on Android, writes, or names a company whose key this phone does not know (a pairing from before P5).
 package com.teydralab.autark.android;
 
@@ -17,7 +16,7 @@ final class HeldCompanies {
         List<String> out = new ArrayList<>();
         name(out, companies.current());
         for (PhoneConnection.Paired kept : companies.behind().values()) name(out, kept);
-        for (LeaveWishes.Wish wish : wishes.all()) name(out, wish.paired);
+        for (LeaveWishes.Wish wish : wishes.all()) if (!wish.alone) name(out, wish.paired);
         return out;
     }
 

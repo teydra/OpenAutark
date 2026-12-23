@@ -7,8 +7,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { DeviceEntry } from '../../../src/runtime/numbers/types.ts';
+import type { SettingsService } from '../../../src/runtime/contracts.ts';
 import { startSync } from '../../../src/runtime/devices/sync/service.ts';
+import { sharePcSecurity } from '../../../src/runtime/security/pc-security.ts';
 import { PHONE_IN_USE_MS } from '../../../src/shared/model/device-stale.ts';
+import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
 import { phoneKeys } from './phone.ts';
 import { company as companyOf, level, pair, phonesOf, row } from './pcs.ts';
 import { World } from './rig.ts';
@@ -32,6 +35,28 @@ test('a phone replaced on the CEO\'s PC is removed on the member\'s PC too, and 
   gone(b, old, fresh, 'the member\'s PC');
   assert.equal(row(b, old)?.revokedAt, row(a, old)?.revokedAt, 'removed at one time everywhere');
   assert.equal(a.dev.company.state.removals().length, 1, 'signed by the CEO\'s device: its key stays out for good');
+});
+
+test('a device that goes is said a few times, not without end, where each changed row is shown again', async () => {
+  const { a, b } = await company();
+  const phone = await pair(a);
+  await level(a, b);
+  const settings = { get: () => ({ security: securityDefaults('trust') }), update: () => { throw new Error('nothing changes here'); } } as unknown as SettingsService;
+  const off = sharePcSecurity({ db: a.s.db, numbers: a.dev.numbers, bus: a.s.bus, settings, told: (ref) => a.dev.mesh.emit(ref) }); // as compose/services.ts
+  let said = 0;
+  const offCount = a.s.bus.on('numbers.changed', ({ list, n }) => { if (list === 'devices' && n === phone) said++; });
+  a.dev.company.remove(a.dev.numbers.device(phone)!.key!);
+  await level(a, b);
+  assert.ok(said > 0 && said < 10, `said ${said} times`);
+  for (const pc of [a, b]) assert.deepEqual(phonesOf(pc), [], `${pc.dev.name}: gone`);
+
+  said = 0; // the other direction: a linked PC that is taken out
+  const pc = a.dev.numbers.deviceByRef(b.dev.identity.deviceId)!;
+  const offPc = a.s.bus.on('numbers.changed', ({ list, n }) => { if (list === 'devices' && n === pc.n) said++; });
+  a.dev.company.remove(pc.key!);
+  await level(a);
+  assert.ok(said > 0 && said < 10, `said ${said} times`);
+  for (const stop of [off, offCount, offPc]) stop();
 });
 
 test('a phone removed before the update and never told is removed on the member\'s PC after it, once and by itself', async () => {

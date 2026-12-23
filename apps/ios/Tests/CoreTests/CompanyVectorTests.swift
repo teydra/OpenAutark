@@ -56,6 +56,18 @@ final class CompanyVectorTests: XCTestCase {
         #endif
     }
 
+    func testTheTextsThisPhoneSignsAreTheDesktops() throws {
+        let inputs = part("inputs"), goneV = part("gone"), addV = part("add"), backV = part("back")
+        let gone = try XCTUnwrap(goneV["value"] as? JSONObject), at = Int64(try XCTUnwrap(gone["at"] as? Double)), ref = Json.str(gone, "ref")!, old = Json.str(gone, "key")!
+        let goneText = Proofs.goneText(ref: ref, key: old, at: at), addText = Proofs.addText(company: Json.str(part("keys"), "company")!, pub: Json.str(addV, "pub")!)
+        let backText = Proofs.backText(ref: ref, key: old, at: at, pub: Json.str(backV, "pub")!)
+        XCTAssertEqual([goneText, addText, backText], [goneV, addV, backV].map { Json.str($0, "text") })
+        XCTAssertEqual(Json.str(addV, "pub"), Crypto.b64url(Crypto.ed25519Public(seed: hexBytes(Json.str(inputs, "againSeed")!))))
+        for (text, sig) in [(goneText, gone["sig"]), (addText, addV["sig"]), (backText, (backV["value"] as? JSONObject)?["sig"])] {
+            XCTAssertTrue(Crypto.verify(publicKey: Crypto.fromB64url(old), message: Crypto.utf8(text), signature: Crypto.fromB64url(sig as? String ?? "")), text)
+        }
+    }
+
     func testTheSealedGrantOpensOnlyWithItsSession() {
         let inputs = part("inputs"), grant = part("grant")
         let key = hexBytes(Json.str(inputs, "sessionKey")!), t = hexBytes(Json.str(inputs, "transcript")!)

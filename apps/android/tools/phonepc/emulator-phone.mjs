@@ -74,8 +74,8 @@ export class EmulatorPhone {
       await sleep(400); // a sheet that slides in is somewhere else a moment later
       const missed = await this.page.tapAimed(await find());
       if (!missed) return;
-      this.log(`the tap missed ${what}: it had moved by ${missed} px`); // a person sees that and taps again
-      if (go === 3) throw new Error(`${what} moved away from three taps`);
+      this.log(`the tap missed ${what}: ${missed > 1 ? `it had moved by ${missed} px` : 'the page got no click'}`); // a person sees that and taps again
+      if (go === 3) throw new Error(`three taps did not come to ${what}`);
     }
   }
   /** A field of the page: tapped, then written into. */
