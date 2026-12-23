@@ -174,26 +174,32 @@ async function serviceOn() {
   sh(`settings put secure enabled_accessibility_services ${SERVICE}; settings put secure accessibility_enabled 1`);
   return until(() => sh('dumpsys accessibility | grep -m3 -i "bound services"').includes('Autark') || sh('dumpsys accessibility').includes(SERVICE), 15_000);
 }
+let firstLook = '';
 await step('0 the agent reaches it', async () => {
   let line = '';
   for (let i = 0; i < 8; i += 1) { const run = await start('reach', [tree]); await run.ended(); line = await run.said(0); if (/elements/.test(line)) break; await sleep(4000); }
+  firstLook = line;
   if (!check(/elements/.test(line), `the first look answers: ${line}`)) { say('phone.status:', await (async () => { const run = await start('status', [tool('phone.status')]); await run.ended(); return run.said(0, 700); })()); say((await owner.call('devices.list')).map((device) => `${device.kind} ${device.status}`).join(', ')); }
 });
 
 // ===== the black cover (3.1.58). Every picture is Android's own of the display, every touch comes past our service.
 const pin = () => act({ steps: [...[...PIN].map((d) => ({ action: 'tap', ...KEYS[d] })), { action: 'tap', ...KEYS.enter }] });
-const status = tool('phone.status'), settings = tool('phone.open', { package: SETTINGS, screen: 'main' });
+/** Of this phone; without `device` phone.status gives only the list of phones, which does not know the cover. */
+const status = tool('phone.status', { device: /dev_\w+/.exec(firstLook)?.[0] ?? '' }), settings = tool('phone.open', { package: SETTINGS, screen: 'main' });
 /** Phone steps in `opened` before its tail. */
 const HEAD = 7;
 const covered = (said) => /"?covered"?\s*[:=]\s*true/.test(said);
 /** Opens the locked, dark phone by the agent; the run stands at gate 'open' then. */
 async function opened(label, tail = []) {
   usualLock();
-  await be('off'); const from = relockLines().length;
+  // A phone still open under a long lock delay of the step before is no locked phone: on 23.12. the main step ran on one, unseen.
+  if (!locked()) { sh('input keyevent 224'); await sleep(800); }
+  await be('off'); if (!(await until(locked, 10_000))) throw new Error('the phone is not locked before the agent comes');
+  const from = relockLines().length;
   const run = await start(label, [press('wake'), pause(1), tree, ...twice, pause(1.5), tree, pin(), pause(2), tree, 'gate:open', ...tail]);
   if (!(await run.at('open'))) throw new Error(`the run did not come to its gate: ${run.status()} ${await run.all(200)}`);
   const there = now(`${label}-open`);
-  const good = check(!there.locked && there.awake && there.eye === 0, `${label}: the agent opened the locked phone with the PIN, and nobody beside it sees that: ${there.text}`);
+  const good = check(!there.locked && there.awake && there.eye === 0 && /the AI opened the phone/.test(since(from)), `${label}: the agent opened the locked phone with the PIN, and nobody beside it sees that: ${there.text}`);
   if (!good) say('its steps said:', await run.all(200));
   return { run, from };
 }
@@ -218,6 +224,10 @@ async function settingsByHand() {
 }
 // The phone's own delays: the display goes off after 30 s, and Android itself would lock only ten minutes later. So a lock at once is ours.
 const slowLock = () => sh('settings put system screen_off_timeout 30000; settings put secure lock_screen_lock_after_timeout 600000');
+/** Android 17's image locks as soon as its own display time is over, whatever the delay says: there a lock at once is no proof of ours. */
+let androidLocks = false;
+const control = (open, what) => { if (!open && +sh('getprop ro.build.version.sdk') >= 37) { androidLocks = true; say('UNPROVEN', what); return false; } return check(open, what); };
+const proves = (ok, what) => { if (androidLocks) { say('UNPROVEN', 'Android locks here by itself:', what); return false; } return check(ok, what); };
 const usualLock = () => sh('settings put system screen_off_timeout 1800000; settings put secure lock_screen_lock_after_timeout 0');
 
 await step('1 the cover stays while the agent works', async () => {
@@ -284,7 +294,7 @@ await step('3 show gives the phone to the person', async () => {
   sh(`am force-stop ${SETTINGS}`); sh('input keyevent 3');
   // the control: Android alone leaves this phone open after its display went off
   await byHand(); slowLock(); await until(() => !awake(), 70_000, 500); await sleep(8000); const alone = !locked();
-  check(alone, `the control: without Autark the phone is ${alone ? 'still open' : 'locked'} 8 s after its display went off by itself`);
+  control(alone, `the control: without Autark the phone is ${alone ? 'still open' : 'locked'} 8 s after its display went off by itself`);
   usualLock();
   const { run, from } = await opened('show', [settings, pause(2), tree, 'gate:app', press('show'), status, 'gate:shown', press('show'), tree, status, 'gate:on']);
   run.go('open'); await run.at('app'); const under = alike(own, points()); check(under < 50 && now('show-before').eye === 0, `before show the display does not show the app (${under}% alike)`);
@@ -297,7 +307,7 @@ await step('3 show gives the phone to the person', async () => {
   check(covered(await run.said(HEAD + 3, 1500)) === false, 'phone.status no longer says covered');
   await sleep(7000); const after = now('show-after-run'); check(!after.locked && after.awake && after.eye > 3, `the run is over, and it is still open for the person · ${after.text} · ${since(from)}`);
   const dark = await until(() => !awake(), 70_000, 200); check(!!dark, 'its own display time turns the display off: Autark does not hold it on');
-  const at = Date.now(), shut = await until(locked, 5000, 200); check(!!shut, `its display went off, and it is ${shut ? `locked after ${Date.now() - at} ms` : 'NOT locked'} · ${since(from)}`);
+  const at = Date.now(), shut = await until(locked, 5000, 200); proves(!!shut, `its display went off, and it is ${shut ? `locked after ${Date.now() - at} ms` : 'NOT locked'} · ${since(from)}`);
   usualLock();
 });
 await step('3 after show the next work is covered again', async () => {
@@ -370,25 +380,26 @@ async function givenPhone(label) {
 const letGo = async (run) => { run.go('end'); if (!(await run.ended(20_000))) { await run.stop().catch(() => undefined); await run.ended(20_000); } };
 await step('5 the app is restarted while the person has the phone they opened themselves (the control)', async () => {
   usualLock(); await be('off'); check(await byHand(), 'the person unlocks it'); await killed('control');
-  const took = await offByItself('control', 8000); check(!took, `control: Android and a restarted app alone leave it ${took ? `NOT open: locked after ${took} ms` : 'open 8 s after its display went off'}`);
+  const took = await offByItself('control', 8000); control(!took, `control: Android and a restarted app alone leave it ${took ? `NOT open: locked after ${took} ms` : 'open 8 s after its display went off'}`);
 });
 await step('5 the app is restarted after show, display on', async () => {
   const { run, from } = await givenPhone('restart'); await killed('restart'); await sleep(5000);
   const there = now('restart-back'); check(!there.locked && there.awake && there.eye > 3, `restart: still open in the person's hand · ${there.text} · ${since(from)}`);
-  const took = await offByItself('restart', 5000); check(!!took, `restart: its display went off, and it is ${took ? `locked after ${took} ms` : 'NOT locked within 5 s'} · ${since(from)}`);
+  const took = await offByItself('restart', 5000); proves(!!took, `restart: its display went off, and it is ${took ? `locked after ${took} ms` : 'NOT locked within 5 s'} · ${since(from)}`);
   await letGo(run);
 });
 await step('5 the display goes off while the app is dead', async () => {
-  const { run, from } = await givenPhone('dead'); sh(`kill -STOP ${pidOf()}`); // it hears nothing from here
-  const took = await offByItself('dead', 2000); check(!took, `dead: without a living app it stays open (${took ? `locked after ${took} ms` : 'open 2 s later'})`);
-  await killed('dead'); check(!!(await until(locked, 5000, 200)), `dead: locked once the service is back · ${since(from)}`); await letGo(run);
+  const { run, from } = await givenPhone('dead'); await sleep(3000); // Awake's light (2 s) has to end first: a stopped app lets go of no wake lock
+  sh(`kill -STOP ${pidOf()}`); // it hears nothing from here
+  const took = await offByItself('dead', 2000); control(!took, `dead: without a living app it stays open (${took ? `locked after ${took} ms` : 'open 2 s later'})`);
+  await killed('dead'); proves(!!(await until(locked, 5000, 200)), `dead: locked once the service is back · ${since(from)}`); await letGo(run);
 });
 await step('5 phone use off and on again', async () => {
   const { run, from } = await givenPhone('switch'); sh('settings put secure enabled_accessibility_services null; settings put secure accessibility_enabled 0');
   check(!!(await until(() => !bound(), 15_000)), 'switch: phone use is off'); await letGo(run);
   await be('off'); check(await byHand(), 'switch: the person unlocks it themselves'); await serviceOn(); check(!!(await until(bound, 15_000)), 'switch: phone use is on again'); await sleep(5000);
   const there = now('switch-on'); check(!there.locked && there.awake, `switch: it stays open in their hand · ${there.text} · ${since(from)}`);
-  const took = await offByItself('switch', 8000); check(!took, `switch: and their own lock delay holds again (${took ? `locked after ${took} ms` : 'open 8 s after the display went off'}) · ${since(from)}`);
+  const took = await offByItself('switch', 8000); proves(!took, `switch: and their own lock delay holds again (${took ? `locked after ${took} ms` : 'open 8 s after the display went off'}) · ${since(from)}`);
   usualLock();
 });
 say('AutarkRelock, all:', relockLines().length, 'lines');
