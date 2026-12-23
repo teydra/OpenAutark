@@ -197,7 +197,7 @@ export async function waitHeld(id: string, ctx: ToolContext, seconds?: number): 
  *  running at its kind's soft wait (command-kinds.ts) is held under an id and the call answers with the question; background
  *  commands pass none. `waits`: told within this call when a heavy one waits for memory first, with the promise of its turn. */
 export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string>; log?: (masked: string) => void; soft?: boolean; why?: string; waits?: (started: () => number | undefined, turn?: Promise<unknown>) => void }): Promise<ToolOutput> {
-  const [given, { work, over: ended }] = [Date.now(), startsWork(call)]; // as its task stands now: a drop while it runs ends it
+  const [given, { work, cut, over: ended }] = [Date.now(), startsWork(call)]; // as its task stands now: a drop while it runs ends it
   const env = checkEnv(input.env);
   const [usual, most] = input.log ? [DEFAULT_BACKGROUND_SECONDS, MAX_BACKGROUND_SECONDS] : [DEFAULT_COMMAND_SECONDS, MAX_COMMAND_SECONDS]; // only a background command has a log
   const seconds = Math.max(1, Math.min(input.timeoutSeconds ?? usual, most));
@@ -206,13 +206,14 @@ export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { 
   const ctx = turn ? { ...call, signal: turn.signal } : call;
   const start = async (): Promise<Run | undefined> => {
     const { values: extra, mask } = await resolveMasked(ctx, env); // at spawn, never earlier
-    return ctx.signal.aborted ? undefined : startCommand(shell, ctx, input, limit, extra, mask);
+    return ctx.signal.aborted || cut() ? undefined : startCommand(shell, ctx, input, limit, extra, mask);
   };
+  const notStarted = () => { const why = cut(); return textResult(why ? `Stopped before the command started: its task was ${why}.${goesOn(why)}` : NOT_STARTED, true); };
   let answered = false; // the call's step is its own only until it answers
   const working = () => { if (input.soft && !answered) call.waiting?.(undefined); };
   const queue = ctx.services.heavyCommands;
-  const run = queue && isHeavyCommand(input.command) ? startInTurn(queue, ctx, !input.log, start, working) : await start();
-  if (!run) return textResult(NOT_STARTED, true);
+  const run = queue && isHeavyCommand(input.command) ? startInTurn(queue, ctx, !input.log, start, notStarted, working) : await start();
+  if (!run) return notStarted();
   if (run.started() === undefined) {
     input.waits?.(run.started, run.turn);
     if (input.soft) call.waiting?.(commandWords(call, input.command).queued);
@@ -226,7 +227,7 @@ export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { 
   if (over) {
     const sofar = run.sofar();
     run.stop(); turn?.free();
-    return textResult(`Stopped: its task was ${over} while it ran. ${over === 'dropped' ? 'What I start from now on goes on. ' : ''}Output so far:\n${sofar}`, true);
+    return textResult(`Stopped: its task was ${over} while it ran.${goesOn(over)} Output so far:\n${sofar}`, true);
   }
   const id = `run_${randomUUID().slice(0, 8)}`;
   const one: Held = { agentId: ctx.agent?.id ?? '', ...(ctx.split ? { splitId: ctx.split.splitId } : {}), ...work, command: input.command, words: commandWords(ctx, input.command, input.why), given, reading: { now: 0 }, kind: commandKind(input.command), soft: soft!, limit, fromPc: Boolean(ctx.fromPc), free: turn!.free, ...run };
@@ -249,12 +250,14 @@ function tied(turn: AbortSignal): { signal: AbortSignal; free: () => void } {
 }
 
 const NOT_STARTED = 'Stopped before the command started.';
+const goesOn = (over: 'dropped' | 'stopped') => (over === 'dropped' ? ' What I start from now on goes on.' : '');
 /** A wait shorter than this is not worth a word in the result. */
 const WAIT_SAID_MS = 5000;
 
 /** A heavy command: it starts when the queue lets it, and gives its place back when it ends. `waited`: its agent waits on it
- *  (no background command) – then a turn a person waits on goes ahead. `working`: told when it starts after a wait. */
-function startInTurn(queue: HeavyQueue, ctx: ToolContext, waited: boolean, start: () => Promise<Run | undefined>, working: () => void): Run {
+ *  (no background command) – then a turn a person waits on goes ahead. `none`: its result when it never starts. `working`:
+ *  told when it starts after a wait. */
+function startInTurn(queue: HeavyQueue, ctx: ToolContext, waited: boolean, start: () => Promise<Run | undefined>, none: () => ToolOutput, working: () => void): Run {
   const back = new AbortController();
   const signal = AbortSignal.any([ctx.signal, back.signal]);
   const person = waited && ctx.runId !== undefined && ctx.services.dispatcher?.awaited?.(ctx.runId) === true;
@@ -263,10 +266,10 @@ function startInTurn(queue: HeavyQueue, ctx: ToolContext, waited: boolean, start
   let run: Run | undefined;
   const done = (async (): Promise<ToolOutput> => {
     const release = place.release ?? await place.wait;
-    if (!release) return textResult(NOT_STARTED, true);
+    if (!release) return none();
     try {
       run = signal.aborted ? undefined : await start();
-      if (!run) return textResult(NOT_STARTED, true);
+      if (!run) return none();
       if (signal.aborted) run.stop();
       if (!place.release) working();
       const waitedMs = (run.started() ?? asked) - asked;
