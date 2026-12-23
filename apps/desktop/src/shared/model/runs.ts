@@ -91,6 +91,8 @@ export interface AgentActivity {
   step?: string;
   /** b1 G3 (20.12.2026): when `step` became its step – the live bar says how long this one step runs beside the whole run. */
   stepSince?: number;
+  /** 2.1.189: its `step` is a wait – for tests, for checks on GitHub, for memory; the step's own words say for what. */
+  waiting?: true;
   /** The chats it works for – where it shows as working (runtime/chat/live.ts decides); absent or empty: none. */
   chats?: string[];
   // B-048 E4.5 (ACTIVITY-UI): what the run runs on right now – set at route time and again after a
@@ -107,8 +109,8 @@ export interface AgentActivity {
   origin?: Origin; // B-054: what started the run (the agent page shows its label when there is no task)
   /** B-057: set when the run is a split's (its lane `<agentId>#<splitId>`); the agent's main turn has none. */
   split?: { id: string; groupId: string; idx: number; of: number; parentRunId: string; title: string };
-  /** 11.12.2026: the turn is claimed but waits at the memory gate and has not started – 'memory': this PC is short of free memory; 'busy': Autark runs many turns; 'budget': Autark uses all the memory it may. Absent: it runs. The one reading of the gate's state (dispatch-runs.ts); the call card and the call voice (calls/live/digest.ts) read it here. */
-  queued?: 'memory' | 'busy' | 'budget';
+  /** 11.12.2026: the turn is claimed but waits at the memory gate and has not started – 'memory': this PC is short of free memory; 'busy': Autark runs many turns; 'budget': Autark uses all the memory it may; 'programs': on a phone, all places for programs are taken. Absent: it runs. The one reading of the gate's state (dispatch-runs.ts); the call card and the call voice (calls/live/digest.ts) read it here. */
+  queued?: 'memory' | 'busy' | 'budget' | 'programs';
   /** Tool calls waiting for their output right now (absent: none). */
   toolCalls?: number;
   /** F10 (16.11.2026): the run is on another of the person's PCs (devices/sync/live.ts) – only in what windows and phones hear; absent: on this PC. */

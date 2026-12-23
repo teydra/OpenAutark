@@ -97,10 +97,13 @@ const AROUND = new Set(['one', 'number', 'nummer', 'nr', 'it', 's', 'is', 'es', 
 const OWN: ReadonlySet<SpokenReading['want']> = new Set(['tell', 'add', 'task', 'note', 'end']);
 const clipped = (words: string): string => (words.length <= START_CHARS + END_CHARS ? words : `${words.slice(0, START_CHARS)} … ${words.slice(-END_CHARS)}`);
 
-/** A task with everybody who reads its room: not only who it is for. What cannot be looked up counts as read by others, so a locked phone does not write there. */
-function readBy({ chats, tasks, db }: S, place: SpokenPlace): SpokenPlace {
-  if (place.kind !== 'task' || place.people || !tasks || !db) return place;
-  try { return othersRead({ chats, tasks, db }, place.id) ? { ...place, people: true } : place; } catch { return { ...place, people: true }; }
+/** A task with everybody who reads its room: not only who it is for. What cannot be looked up counts as read by others, so a locked phone does not write there. Undefined: the task went while the model read, so its words go without a place, to the team's router. */
+function readBy({ chats, tasks, db }: S, place: SpokenPlace): SpokenPlace | undefined {
+  if (place.kind !== 'task' || !tasks || !db) return place;
+  try {
+    if (!tasks.get(place.id)) return undefined;
+    return place.people || othersRead({ chats, tasks, db }, place.id) ? { ...place, people: true } : place;
+  } catch { return { ...place, people: true }; }
 }
 
 /** Those that `said` may mean as well as `picked`: a name that sounds the same, or the same first name when no more of it was said. */
@@ -146,7 +149,8 @@ export async function spokenCommand(s: S, input: SpokenInput, chats: readonly Co
   /** Words on their way, with the place and the time the model is sure of. */
   const placed = (kind: 'send' | 'note', text: string, reading?: SpokenReading): SpokenCommand => {
     const sure = input.places && reading && reading.sure >= SURE ? reading : undefined;
-    const to = sure?.place && (sure.want === 'tell' || sure.want === 'add') && !alike(sure.place, all, plain(text)).length ? toOf(readBy(s, sure.place)) : undefined;
+    const place = sure?.place && (sure.want === 'tell' || sure.want === 'add') && !alike(sure.place, all, plain(text)).length ? readBy(s, sure.place) : undefined;
+    const to = place && toOf(place);
     const at = sure?.want === 'task' || sure?.want === 'note' ? sure.at : undefined;
     return { kind, text, ...(to ? { to } : {}), ...(at !== undefined ? { at } : {}) };
   };

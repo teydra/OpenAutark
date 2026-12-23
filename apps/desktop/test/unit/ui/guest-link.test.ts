@@ -8,7 +8,7 @@ import test, { type TestContext } from 'node:test';
 import { Tunnel } from '../../../src/shared/link/tunnel.ts';
 import type { CallSignal } from '../../../src/shared/model/call.ts';
 import type { MediaRelay } from '../../../src/shared/model/media-relay.ts';
-import { GUEST_PROTOCOL, hostGuests, joinAsGuest, MAX_GUESTS, type GuestGone, type GuestLine, type GuestPerson, type HostedGuest } from '../../../src/ui/meeting/guest-link.ts';
+import { GUEST_PROTOCOL, hostGuests, joinAsGuest, MAX_GUESTS, type GuestGone, type GuestLine, type GuestPerson, type HostedGuest, type HostEvents } from '../../../src/ui/meeting/guest-link.ts';
 import { guestLink as oldGuestLink, type GuestLine as OldLine } from '../../helpers/guest-link-v1.ts';
 import { startRelay } from '../rendezvous/rig.ts';
 
@@ -30,12 +30,12 @@ async function rig(t: TestContext, options: object = {}) {
   return {
     url: relay.url,
     closers,
-    async host() {
+    async host(relays?: HostEvents['relays']) {
       const link = Promise.withResolvers<string>();
       const seen = { guests: [] as readonly HostedGuest[], lines: [] as GuestLine[], signals: [] as Array<{ from: string; to: string; signal: CallSignal }>, relays: [] as MediaRelay[][], ended: 0 };
       const host = await hostGuests({
         ready: link.resolve, guests: (guests) => { seen.guests = guests; }, line: (line) => { seen.lines.push(line); },
-        signal: (from, to, signal) => { seen.signals.push({ from, to, signal }); }, ended: () => { seen.ended++; }, relay: ({ servers }) => { seen.relays.push(servers); },
+        signal: (from, to, signal) => { seen.signals.push({ from, to, signal }); }, ended: () => { seen.ended++; }, relay: ({ servers }) => { seen.relays.push(servers); }, ...(relays ? { relays } : {}),
       }, relay.url);
       closers.push(() => host.close());
       const url = new URL(await link.promise);
@@ -325,6 +325,50 @@ test('the media relay\'s login goes to the host and to guests who are let in, to
   host.direct(true);
   await until('Kim is in and has it', () => kim.seen.relays.length === 1);
   assert.equal(made, 1, 'one login for the meeting, not one for each guest');
+});
+
+test('a PC of the company relays: every guest let in has a login of their own, and it ends with them', { timeout: 20_000 }, async (t) => {
+  const asked: Array<readonly string[]> = [];
+  let port = 1;
+  const at = (user: string): MediaRelay[] => [{ urls: [`turn:203.0.113.7:${port}?transport=udp`], username: user, credential: 'word' }];
+  const net = await rig(t);
+  const { host, seen, fragment, named } = await net.host(async (guests) => {
+    asked.push(guests);
+    return { own: { servers: at('host'), ttl: 3600 }, guests: new Map(guests.map((id) => [id, at(id)])) };
+  });
+  const ada = await net.guest(fragment, 'Ada');
+  await until('at the door', () => named('Ada') !== undefined && asked.length > 0);
+  assert.deepEqual(asked, [[]], 'who only waits gets no login');
+  assert.deepEqual(ada.seen.relays, []);
+  assert.deepEqual(seen.relays, [at('host')]);
+  host.admit(named('Ada')!.id);
+  await until('Ada in', () => ada.seen.relays.length === 1 && !!ada.seen.inside);
+  assert.deepEqual(ada.seen.relays, [at(named('Ada')!.id)]);
+  host.direct(true);
+  const ben = await net.guest(fragment, 'Ben');
+  await until('Ben in', () => ben.seen.relays.length === 1);
+  assert.deepEqual(ben.seen.relays, [at(named('Ben')!.id)], 'Ben knows his own only');
+  assert.equal(ada.seen.relays.length, 1, 'and Ada is not told again');
+
+  port = 2; // another PC took over
+  host.remove(named('Ada')!.id);
+  const id = named('Ben')!.id;
+  await until('Ben told', () => ben.seen.relays.length === 2);
+  assert.deepEqual(asked.at(-1), [id], 'Ada is named no more, so her login ends');
+  assert.deepEqual([ben.seen.relays.at(-1), seen.relays.at(-1)], [at(id), at('host')]);
+  assert.equal(ada.seen.relays.length, 1);
+  host.close();
+  await until('all out', () => asked.at(-1)?.length === 0);
+});
+
+test('no PC of the company relays: the meeting server\'s login serves, as before', { timeout: 20_000 }, async (t) => {
+  const net = await rig(t, { turn: async () => [{ urls: ['turn:relay.test:3478?transport=udp'], username: 'login', credential: 'word' }] });
+  const { host, seen, fragment } = await net.host(async () => undefined);
+  host.direct(true);
+  const ada = await net.guest(fragment, 'Ada');
+  await until('Ada in with it', () => ada.seen.relays.length === 1 && !!ada.seen.inside);
+  assert.equal(ada.seen.relays[0][0].username, 'login');
+  assert.equal(seen.relays.length, 1);
 });
 
 test('a login that takes its time: nobody waits long to come in, and gets it when it is there', { timeout: 20_000 }, async (t) => {

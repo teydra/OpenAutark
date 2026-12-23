@@ -232,3 +232,75 @@ test('the vm_stat reading is shared for three seconds, then taken again; a broke
   assert.equal(new MemoryReadings({ platform: 'darwin', now: () => 0, vmStat: () => undefined, freemem: () => 7 }).available(), 7);
   assert.equal(new MemoryReadings({ platform: 'linux', now: () => 0, vmStat: () => VM_STAT, freemem: () => 9 }).available(), 9, 'vm_stat is read on macOS only');
 });
+
+// 23.12.2026: a phone's places for programs (MemoryDeps.programs, system/phone-programs.ts) in the same queue.
+function phoneGate(waitingForSplit = (_id: string) => false) {
+  let now = 0;
+  let count = 2;
+  let check: (() => void) | undefined;
+  const placed: string[] = [];
+  const shorts: string[] = [];
+  let reliefs = 0;
+  const gate = new TurnMemoryGate({
+    free: () => 8 * GIB, now: () => now, waitingForSplit, programs: () => count, relieve: async () => { reliefs += 1; },
+    schedule: (next) => { check = next; return () => { check = undefined; }; },
+  });
+  const admit = async (runId: string, options: { person?: boolean; split?: { splitId: string; parentRunId: string }; signal?: AbortSignal } = {}) =>
+    (await gate.acquire({ runId, person: options.person, split: options.split, signal: options.signal ?? new AbortController().signal }, () => assert.fail('memory is free')))!;
+  const program = (runId: string) => { void gate.program(runId, (note) => shorts.push(`${runId} ${note.short}`)).then(() => placed.push(runId)); };
+  const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  return { gate, admit, program, settle, placed, shorts, reliefs: () => reliefs, count: (n: number) => { count = n; }, tick: (ms = 3000) => { now += ms; check?.(); } };
+}
+
+test('on a phone the fourth turn with a program waits for a place, a person\'s before an earlier one; API turns never ask', async () => {
+  const f = phoneGate();
+  const releases = [];
+  for (const id of ['a', 'b', 'c', 'd']) { releases.push(await f.admit(id)); f.program(id); }
+  await f.admit('p', { person: true }); f.program('p');
+  await f.admit('api');
+  await f.settle();
+  assert.deepEqual(f.placed, ['a', 'b', 'c'], 'admitted for memory, but only three programs side by side');
+  assert.deepEqual([...new Set(f.shorts)], ['d programs', 'p programs']);
+  f.tick(60 * 60_000); await f.settle();
+  assert.equal(f.placed.length, 3, 'no time starts it anyway: going over ends every turn');
+  assert.ok(f.reliefs() > 0, 'idle programs are asked to go');
+  releases[0](); await f.settle();
+  assert.deepEqual(f.placed, ['a', 'b', 'c', 'p']);
+  releases[1](); await f.settle();
+  assert.deepEqual(f.placed, ['a', 'b', 'c', 'p', 'd']);
+});
+
+test('on a phone what really runs counts: one busy turn holds the next until its programs are gone', async () => {
+  const f = phoneGate();
+  f.count(23);
+  await f.admit('a'); f.program('a'); await f.settle();
+  assert.deepEqual(f.placed, ['a'], 'one turn always runs');
+  await f.admit('b'); f.program('b'); f.tick(); await f.settle();
+  assert.deepEqual(f.placed, ['a']);
+  f.count(8); f.tick(); await f.settle();
+  assert.deepEqual(f.placed, ['a', 'b']);
+});
+
+test('on a phone parts their parent waits for go one at a time when all places are taken, so none holds the other for ever', async () => {
+  const f = phoneGate((id) => id === 's1' || id === 's2');
+  for (const id of ['a', 'b', 'c']) { await f.admit(id); f.program(id); }
+  await f.settle();
+  const first = await f.admit('s-one', { split: { splitId: 's1', parentRunId: 'a' } }); f.program('s-one');
+  await f.admit('s-two', { split: { splitId: 's2', parentRunId: 'b' } }); f.program('s-two');
+  await f.admit('s-free', { split: { splitId: 's3', parentRunId: 'c' } }); f.program('s-free');
+  await f.settle();
+  assert.deepEqual(f.placed.slice(3), ['s-one']);
+  first(); await f.settle();
+  assert.deepEqual(f.placed.slice(3), ['s-one', 's-two']);
+});
+
+test('a stopped turn leaves the phone\'s line at once', async () => {
+  const f = phoneGate();
+  for (const id of ['a', 'b', 'c']) { await f.admit(id); f.program(id); }
+  const stop = new AbortController();
+  await f.admit('d', { signal: stop.signal }); f.program('d'); await f.settle();
+  assert.equal(f.placed.includes('d'), false);
+  stop.abort(); await f.settle();
+  assert.equal(f.placed.includes('d'), true, 'it goes on, to end');
+  assert.equal(f.gate.state(), undefined);
+});

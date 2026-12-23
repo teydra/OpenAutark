@@ -39,7 +39,8 @@ const keyOf = (type: string, options: Options) => ((typeof options === 'boolean'
   addEventListener: (type: string, fn: (event: unknown) => void, options?: Options) => { const key = keyOf(type, options); if (!listeners.has(key)) listeners.set(key, new Set()); listeners.get(key)!.add(fn); },
   removeEventListener: (type: string, fn: (event: unknown) => void, options?: Options) => { listeners.get(keyOf(type, options))?.delete(fn); },
 };
-const fire = (type: string, at: { x: number; y: number }) => { for (const fn of [...(listeners.get(type) ?? [])]) fn({ type, pointerId: 1, clientX: at.x, clientY: at.y }); };
+/** `late`: the page hears the finger that much after it moved. */
+const fire = (type: string, at: { x: number; y: number }, late = 0) => { for (const fn of [...(listeners.get(type) ?? [])]) fn({ type, pointerId: 1, clientX: at.x, clientY: at.y, timeStamp: now - late }); };
 let now = 1_000_000;
 const realNow = Date.now;
 
@@ -58,7 +59,7 @@ function setup(options: { hold?: boolean; starts?: 'opens' | 'fails' | 'slow' } 
     return Promise.resolve();
   };
   const cell = () => MicCell({ draftKey: 'ch1', onToggle, inSendPlace: true, ...(options.hold === false ? {} : { onHoldEnd: () => { calls.sent += 1; } }) }).props;
-  const press = () => cell().onPointerDown({ button: 0, isPrimary: true, pointerId: 1, clientX: 10, clientY: 10 });
+  const press = () => cell().onPointerDown({ button: 0, isPrimary: true, pointerId: 1, clientX: 10, clientY: 10, timeStamp: now });
   return { calls, cell, press, HOLD_MS: HOLD_MS as number, justStarted: justStarted as (key: string) => boolean, open: () => open() };
 }
 
@@ -97,7 +98,7 @@ test('while the mic is held no long-press menu opens, whatever lies under the fi
     };
     assert.deepEqual(menu(), { prevented: false, stopped: false }, 'before the press: nothing caught');
     mic.press();
-    now += 600; // past the long press (context-menu.tsx LONG_PRESS_MS 500)
+    now += 600; // past the long press (long-press.ts LONG_PRESS_MS 500)
     assert.deepEqual(menu(), { prevented: true, stopped: true }, 'held: the menu is nobody\'s, Send\'s handler never sees it');
     now += mic.HOLD_MS;
     fire('pointerup', { x: 10, y: 10 });
@@ -126,6 +127,21 @@ test('a short tap starts the take and leaves it recording; the next tap stops it
     assert.equal(mic.cell().onPointerDown, undefined, 'while it records the cell is Stop: no second hold');
     mic.cell().onClick();
     assert.equal(voice.dictating.value, null, 'Stop ends it');
+  } finally { Date.now = realNow; }
+});
+
+// 23.12.2026: the start of a take keeps the page busy; the "up" of a short tap was heard after HOLD_MS and sent the take.
+test('a short tap whose end the page hears late stays a tap: nothing is sent', async () => {
+  Date.now = () => now;
+  try {
+    const mic = setup();
+    mic.press();
+    now += 900;
+    fire('pointerup', { x: 10, y: 10 }, 820); // let go after 80 ms
+    await turn();
+    mic.cell().onClick();
+    assert.deepEqual(mic.calls, { toggles: 1, sent: 0 });
+    assert.equal(voice.dictating.value, 'ch1', 'still recording');
   } finally { Date.now = realNow; }
 });
 

@@ -133,7 +133,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** The task whose pair link was followed last (ConnectionAddress.follows), kept in the prefs 'pairing'. */
     private static final String LINK_TASK = "linkTask";
     private Intent sent; // the last one that came in while the app was open: a person just opened it
-    /** What opened the app and is not handled yet. Without a WebView, or with one too old, it waits in the saved state for the next start; a recreated activity without one has handled its intent. */
+    /** What opened the app and is not handled yet. Without a WebView, or with one too old, it waits in the saved state for the next start (a pair link on the disk too: WaitingLink); a recreated activity without one has handled its intent. */
     private Intent unhandled;
     private static final String UNHANDLED = "unhandled", SENT = "sent";
     private final Runnable look = this::lookAgain;
@@ -204,6 +204,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             if (paired != null) open(paired); // onResume shows the update line (UpdateCheck)
             else showPair(null, false);
             if (!WebViewScreen.on(content)) { Intent intent = unhandled; unhandled = null; arrive(intent); }
+            if (!WebViewScreen.on(content)) followWaiting();
             forgetNote();
         };
         if (wipes.isEmpty()) proceed.run(); else wipeLeft(wipes, proceed);
@@ -228,14 +229,32 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         else if (!intent.hasCategory(Intent.CATEGORY_LAUNCHER)) unhandled = intent; // the app's icon brings nothing and takes nothing away
     }
 
+    /** A pair link that cannot be followed yet waits on the disk too: the WebView's update ends this process, and the saved state with it. */
+    private void keepLink() {
+        String code = unhandled == null ? null : ConnectionAddress.fromLink(unhandled.getDataString());
+        if (code == null) return;
+        SharedPreferences pairing = getSharedPreferences("pairing", MODE_PRIVATE); // without a WebView start() stopped before its own
+        if (ConnectionAddress.follows(unhandled == sent, getTaskId(), pairing.getInt(LINK_TASK, -1), CompanyLink.companies(this, pairing).size() > 0))
+            CompanyLink.waitingLink(this).keep(code, System.currentTimeMillis());
+    }
+
+    /** The link that waited through the update, unless one that just came in was followed instead. */
+    private void followWaiting() {
+        String code = CompanyLink.waitingLink(this).take(System.currentTimeMillis());
+        if (code != null) follow(code);
+    }
+
+    private void follow(String code) {
+        CompanyLink.waitingLink(this).clear();
+        preferences.edit().putInt(LINK_TASK, getTaskId()).apply();
+        showPair(code, companies.size() > 0);
+    }
+
     /** A pair link, a place (notification, shortcut), a share or the phone-use upgrade's tap. */
     private void arrive(Intent intent) {
         if (intent == null) return;
         String linked = ConnectionAddress.fromLink(intent.getDataString());
-        if (linked != null && ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0)) {
-            preferences.edit().putInt(LINK_TASK, getTaskId()).apply();
-            showPair(linked, companies.size() > 0);
-        }
+        if (linked != null && ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0)) follow(linked);
         String route = AppNotices.route(intent);
         String accepted = intent.getStringExtra(CallSession.EXTRA_ACCEPT);
         if (accepted != null) { // calls rebuild P3: the Accept tap of a ring (notice, call screen or Telecom): audio runs inside this one tap
@@ -500,6 +519,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
                 devices.removeAll(companies.deviceIdsExcept(null)); // paired anew the phone is another device there: full access asks for the person again (2.1.145)
                 for (String old : devices) com.teydralab.autark.android.shell.FullAccess.off(this, old);
                 PhonePc.added(this, added, paired);
+                if (inFront()) optional(() -> BatteryExempt.ask(this, preferences)); // it lives on this phone now; from behind Android would not show it
                 optional(() -> LeaveJob.tell(this)); // a wish this pairing withdrew leaves no job behind
                 if (parked && companies.setCurrent(shown)) { // feedback is being written on the shown company's page: it stays
                     joined = added;
@@ -706,7 +726,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         origin = null;
         pendingShare = null;
         boolean kept = forgetKept(this, gone, journal(this), companies, company, true);
-        if (!journal(this).endedWhen(saved, kept, company, gone, revoked, wiped)) Log.w("Autark", "forget: the company list or the bubble's recipient was not written; the next start finishes the Forget");
+        if (!journal(this).endedWhen(saved, kept, company, gone, revoked, wiped)) Log.w("Autark", "forget: the company list, the bubble's recipient or the plan login was not written; the next start finishes the Forget");
         forgetting = null;
         forgettingOrigin = null;
         LeaveJob.tell(this);
@@ -724,7 +744,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** What the phone kept for the forgotten company besides its web storage; `rows` are the companies (the forgotten one may be off
      *  the list already), `journal` still holds this Forget's device id. `front`: it is the one on screen, so shares, captures and
-     *  notices are its; else they are another company's and stay (2.1.118: also a running call's notice). True once the bubble's recipient removal is on the disk. */
+     *  notices are its; else they are another company's and stay (2.1.118: also a running call's notice). True once the bubble's recipient and the plan login are off the disk. */
     private static boolean forgetKept(android.content.Context context, String gone, ForgetJournal journal, Companies rows, String company, boolean front) {
         if (front) ShareIn.clear();
         com.teydralab.autark.android.phoneuse.UseService.forgetDraft(context, gone); // written for this company (its outbox entries too): never to go out to the next one
@@ -733,6 +753,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             AppNotices.clear(context);
             CallNotice.clear(context);
         }
+        boolean login = com.teydralab.autark.android.phoneuse.UseService.forgetLogin(context, gone); // the ChatGPT login a PC of it gave for the phone's own hearing
         com.teydralab.autark.android.phonepc.PhonePc.forget(context, company); // a phone that left the company keeps no PC in it, whichever is in front
         com.teydralab.autark.android.shell.FullAccess.off(context, ForgetTargets.deviceOf(journal, rows, company)); // and gives its PCs no debugging rights
         // task_244tjyzf: the bubble's recipient (chat id and title) is the company's own and goes with it. N5: only this
@@ -748,7 +769,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
                 if (sync == null) drop.remove(DiskCommit.KEY); else drop.putString(DiskCommit.KEY, sync);
                 return drop.commit();
             }
-        }, journal, rows, company);
+        }, journal, rows, company) && login;
     }
 
     /**
@@ -765,7 +786,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         boolean kept = forgetKept(app, gone, journal(app), rows, company, linked || rows.currentId() == null || company.equals(rows.currentId()));
         boolean saved = rows.removeNow(company); // B2: the pairing is off the disk before the journal ends
         PhoneWeb.forgetOriginStorage(gone, rows.size() == 0); // B1: another company's living page keeps the shared gate cookie
-        if (!journal(app).endedWhen(saved, kept, company, gone, revoked, wiped)) Log.w("Autark", "forget: the company list or the bubble's recipient was not written; the next start finishes the Forget"); // the journal still names it
+        if (!journal(app).endedWhen(saved, kept, company, gone, revoked, wiped)) Log.w("Autark", "forget: the company list, the bubble's recipient or the plan login was not written; the next start finishes the Forget"); // the journal still names it
         if (company.equals(forgetting)) { forgetting = null; forgettingOrigin = null; }
         if (link == null) optional(() -> KeepAlive.stop(app));
         if (rows.size() == 0) pairing.edit().remove("gate").apply();
@@ -1097,7 +1118,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** The page's voice went live or ended: KeepAlive holds the microphone meanwhile; ended in the background, the page pauses now. */
     @Override public void voiceLive(boolean on, String kind, boolean connected) {
         voiceLive = on;
-        optional(() -> KeepAlive.voice(this, on, kind));
+        optional(() -> KeepAlive.voice(this, on, kind, connected));
         optional(() -> CallSession.pageVoice(this, on)); // a call accepted from a ring: the page's voice live starts it, its end ends it
         boolean call = on && "call".equals(kind);
         optional(() -> bubbleCall(call, call && connected));
@@ -1224,6 +1245,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (WebView.getCurrentWebViewPackage() != null && WebViewScreen.there(this)) recreate(); else keys.postDelayed(look, 3000);
     }
     private void resumed() {
+        optional(this::keepLink);
         if (viewless) { paused = false; lookAgain(); return; }
         current = this;
         paused = false;
@@ -1244,7 +1266,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> SelfUpdate.maybeShowConfirm(this));
         optional(() -> PhoneUseUpgrade.resumed(this, updates::step)); // back from Android's "install unknown apps" switch
         optional(() -> PhoneUseAsk.settle(this)); // phone use there and agreed (or the full build after the upgrade): the request goes
-        optional(() -> BatteryExempt.ask(this, preferences)); // phone use on: once, so the AI reaches the phone behind a dark screen
+        optional(() -> BatteryExempt.ask(this, preferences)); // phone use on, or agents on this phone: once, so the AI goes on behind a dark screen
         optional(() -> UpdateCheck.start(this, updates));
         // Owner 27.11.2026: a newer interface fetched file by file loads now, unless the page's voice is live (PhoneUi).
         optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) web.reload(); PhoneUi.resumed(this); });

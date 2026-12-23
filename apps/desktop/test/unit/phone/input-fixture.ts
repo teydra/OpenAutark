@@ -56,7 +56,7 @@ export function recording(): RawRecording {
 
 export interface Screen { app: string; locked: boolean; w: number; h: number; nodes: PhoneNode[]; interactive: boolean; biometric?: boolean }
 
-export function setup(options: { overPrompt?: PhonePromptLink['overPrompt']; works?: (strokes: PhoneStroke[]) => boolean; answer?: 'yes' | 'no' | 'none'; record?: () => RawRecording; adbOnly?: boolean; noCover?: boolean; data?: string; onWake?: (screen: Screen) => void; onSwipe?: (screen: Screen) => void; onTap?: (screen: Screen) => void; onTree?: (screen: Screen) => void } = {}) {
+export function setup(options: { overPrompt?: PhonePromptLink['overPrompt']; works?: (strokes: PhoneStroke[]) => boolean; answer?: 'yes' | 'no' | 'none'; record?: () => RawRecording; adbOnly?: boolean; noCover?: boolean; covers?: boolean; data?: string; onWake?: (screen: Screen) => void; onSwipe?: (screen: Screen) => void; onTap?: (screen: Screen) => void; onTree?: (screen: Screen) => void } = {}) {
   const db = new Db(':memory:');
   migrate(db);
   const vault = new SecretVault({ db, host, clock: new ManualClock() });
@@ -89,6 +89,7 @@ export function setup(options: { overPrompt?: PhonePromptLink['overPrompt']; wor
         calls.push('gesture');
         // A working entry moves on; on the lock screen it unlocks the phone too.
         if ((options.works ?? (() => true))(strokes)) { screen.app = 'com.example.home'; screen.nodes = [{ index: 0, depth: 0, parent: -1, cls: 'FrameLayout', bounds: [0, 0, W, H] }]; screen.locked = false; screen.biometric = false; }
+        return options.covers ? { dark: true } : {};
       },
     }),
   };

@@ -89,10 +89,12 @@ export interface StatusFacts {
 const MEMORY_SHORT: Record<NonNullable<MemoryWaitState['short']>, string> = {
   ram: 'RAM is full', commit: "Windows' commit limit is nearly used up", pressure: 'the system reports memory pressure',
   busy: 'Autark is busy with many turns', budget: 'Autark uses all the memory it may',
+  programs: 'Android allows only a few programs at once',
 };
 
 function memoryLine(wait: MemoryWaitState): StatusLine {
   const minutes = Math.max(1, Math.round(wait.waitedMs / 60_000));
+  if (wait.short === 'programs') return line('waits', 'Programs', `${plural(wait.waiting, 'turn')} wait${wait.waiting === 1 ? 's' : ''} for a place, the oldest ${minutes} min (${MEMORY_SHORT.programs} on this phone) – each starts by itself when another turn ends`);
   const numbers = [
     ...(wait.short ? [MEMORY_SHORT[wait.short]] : []),
     `${(wait.freeMiB / 1024).toFixed(1)} GB RAM free`,

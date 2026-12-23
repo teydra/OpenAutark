@@ -183,6 +183,7 @@ test('a task whose room somebody else reads is marked, also when it is an agent\
   assert.deepEqual(await placed(at(() => own, [{ memberId: 'human', kind: 'human' }, { memberId: 'otto', kind: 'agent' }])), to);
   assert.deepEqual(await placed(at(() => own, [{ memberId: 'per_12345678', kind: 'human' }])), { ...to, people: true });
   assert.deepEqual(await placed(at(() => { throw new Error('closed'); })), { ...to, people: true }, 'not known counts as read by others');
+  assert.deepEqual(await placed(at(() => undefined)), undefined, 'a task that is gone: the words go without a place');
 });
 
 /** The end word as recognizers bent it when it was said (the runs in apps/android/hotword/README.md), and something that only sounds like it. */

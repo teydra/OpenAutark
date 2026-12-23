@@ -1,4 +1,4 @@
-// Owns: the person's own face, and the two forms behind "+" beside the company name (ProfileMenu.tsx), each with the local
+// Owns: the person's own face, and the two forms behind the profile menu's "+" (ProfileMenu.tsx), each with the local
 // profile to use: a new company, or the code of an existing one (name and picture are edited in Settings › Profile).
 // CEO 18.12.2026: Connect asks for the other side's code first and looks for it (remote.find) before a company is made
 // here, so a wrong code, nobody online or Cancel leave nothing behind; the new window then asks with that code.

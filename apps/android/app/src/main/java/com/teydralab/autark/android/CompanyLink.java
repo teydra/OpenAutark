@@ -67,6 +67,9 @@ final class CompanyLink {
     /** The kept wishes to leave a company, next to the company list (LeaveWishes). */
     static LeaveWishes wishes(Context context) { return new LeaveWishes(store(context.getSharedPreferences("companies", Context.MODE_PRIVATE))); }
 
+    /** The pair link that waits for a newer WebView. */
+    static WaitingLink waitingLink(Context context) { return new WaitingLink(store(context.getSharedPreferences("pairing", Context.MODE_PRIVATE))); }
+
     /** The connection on screen while it registers at the same meeting server with the same device key as `paired` (one PC let
      *  this phone into both, before 23.12.2026), else null. */
     static PhoneConnection sharing(PhoneConnection.Paired paired) {
@@ -122,7 +125,9 @@ final class CompanyLink {
         UseLink use = new UseLink(app, origin, paired.deviceId, Crypto.fromB64url(paired.seed), (pcs) -> {
             connection.updatePcs(pcs);
             events.pcs(company, connection.paired().pcs);
-        }, connection.pageLink(), connection::probe); // P8: the app's calls share the page's link
+        }, connection.pageLink(), connection::probe, connection::usedPc); // P8: the app's calls share the page's link
+        connection.onRemoved(() -> use.hearing().removed()); // the company removed this phone: its login goes
+        connection.onTurnedAway((pc) -> use.hearing().turnedAway(pc)); // it was off then: the PC that gave the login ends each handshake
         use.start();
         NetworkWake.register(app, connection);
         return new CompanyLink(company, origin, connection, use);
