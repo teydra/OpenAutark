@@ -166,7 +166,7 @@ test('after the voice left a meeting, what people say to each other wakes no age
 function gated(t: TestContext, w: Awaited<ReturnType<typeof world>>): string[] {
   const asked: string[] = [];
   const opener = (() => ({ open: () => {}, close: () => {}, say: async (line: { input: string }) => { asked.push(line.input); return { text: '{"live":true,"bids":[{"agentId":"ag_ben","about":"the date"}]}' }; } })) as unknown as ChatOpener;
-  const lean = { fetch: (async () => new Response('no', { status: 400 })) as unknown as typeof globalThis.fetch, readToken: () => undefined, refresh: async () => false };
+  const lean = { fetch: (async () => new Response('no', { status: 400 })) as unknown as typeof globalThis.fetch, readToken: () => ({ token: 't', accountId: 'x' }), refresh: async () => false };
   wireGate(w.services, { log: w.log } as unknown as CallParts, { opener, lean });
   t.after(() => stopGate(w.services));
   return asked;
