@@ -23,6 +23,7 @@ test('app paths follow the build layout; AppInfo points the runtime at the app r
   const paths = appPaths({ appPath: path.join(tmp, 'resources', 'app.asar'), userData: path.join(tmp, 'Autark') });
   assert.equal(paths.runtime, path.join(tmp, 'resources', 'app.asar', 'app', 'runtime.mjs'));
   assert.equal(paths.preload, path.join(tmp, 'resources', 'app.asar', 'app', 'preload.cjs'));
+  assert.equal(paths.sitePreload, path.join(tmp, 'resources', 'app.asar', 'app', 'site.cjs'));
   assert.equal(paths.ui, path.join(tmp, 'resources', 'app.asar', 'app', 'ui'));
   assert.equal(paths.blobs, path.join(tmp, 'Autark', 'blobs'));
   const info = appInfo({ version: '0.2.0', packaged: true, paths, executable: 'C:\\Program Files\\Workforce\\Workforce.exe' });
