@@ -160,11 +160,12 @@ export class VoiceSessions {
     this.publish(error);
   }
 
-  /** One utterance the page cut and uploaded: transcribed, then sent in the listening chat; one said while the last is heard or a reply is read is the next line. */
-  async utterance(micId: string, fileId: string): Promise<void> {
-    if (micId !== this.micId || !this.chats[0]) return;
-    if (this.transcribing || this.reading) { this.held.push({ chat: this.chats[0], fileId }); return; } // KI-Runde 17.11.: words said while the last line is heard or a reply is read are kept
-    await this.hear(micId, this.chats[0], fileId);
+  /** One utterance the page cut and uploaded: transcribed, then sent in the chat that listened when it was cut (`session`, else the one that listens now); one said while the last is heard or a reply is read is the next line. */
+  async utterance(micId: string, fileId: string, session = this.chats[0]?.id): Promise<void> {
+    const chat = this.chats.find((one) => one.id === session);
+    if (micId !== this.micId || !chat) return;
+    if (this.transcribing || this.reading) { this.held.push({ chat, fileId }); return; } // KI-Runde 17.11.: words said while the last line is heard or a reply is read are kept
+    await this.hear(micId, chat, fileId);
     await this.drainHeld(micId);
   }
 
@@ -214,7 +215,7 @@ export class VoiceSessions {
       chat.sentSeq = Math.max(chat.sentSeq ?? 0, message.seq);
       this.awaitReply(chat);
     } catch {
-      this.hint = REPEAT_HINT; // not even sent: say it again
+      if (this.chats.includes(chat)) this.hint = REPEAT_HINT; // not even sent: say it again
     } finally {
       chat.out = (chat.out ?? 1) - 1;
     }

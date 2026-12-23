@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../../src/shared/voice/conversation.ts';
-import { CALL_LOST, spokenMeta } from '../../../src/shared/voice/conversation.ts';
+import { CALL_LOST, REPEAT_HINT, spokenMeta } from '../../../src/shared/voice/conversation.ts';
 import { LOST_TEXT } from '../../../src/ui/lib/rpc-error.ts';
 import { DROP_GRACE_MS } from '../../../src/shared/model/call-share.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
@@ -29,7 +29,7 @@ const loud = Float32Array.from({ length: 512 }, (_, i) => { let v = 0; for (let 
 const silent = new Float32Array(512);
 const uploads = (log: string[]) => log.filter((entry) => entry.startsWith('upload Utterance.wav ')).length;
 
-function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; noChat?: boolean; language?: string; sendError?: string; timers?: boolean; lost?: string[] } = {}) {
+function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; noChat?: boolean; language?: string; sendError?: string; timers?: boolean; lost?: string[]; named?: boolean } = {}) {
   const log: string[] = [];
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const observers: Array<(message: Message) => void> = [];
@@ -62,7 +62,7 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
         breaks(method);
         if (method === 'chats.get' && options.holdChat) await new Promise<void>((resolve) => { heldChats.push(resolve); });
         if (method === 'chats.get') { if (options.noChat) throw new Error('Chat not found.'); return { id: params?.id, title: `Chat ${String(params?.id)}` }; }
-        if (method === 'voice.transcribe') return { text: 'Call Teydra tomorrow' };
+        if (method === 'voice.transcribe') return { text: options.named ? `take ${String(params?.fileId)}` : 'Call Teydra tomorrow' };
         if (method === 'calls.start') return { callId: `call_${String(params?.conversationId)}` };
         if (method === 'messages.send' && options.sendError) throw new Error(options.sendError);
         if (method === 'messages.send') return { id: `msg_${++seq}`, seq, conversationId: params?.conversationId, meta: {} };
@@ -84,7 +84,7 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
         log.push(`upload ${name} ${blob.size}`);
         breaks('upload');
         if (options.uploadFails) throw new Error('Upload failed: the connection dropped.');
-        return { id: 'f'.repeat(64) };
+        return { id: options.named ? String(blob.size) : 'f'.repeat(64) }; // named: every take can be told from the others
       },
       now: () => clock,
     },
@@ -318,6 +318,89 @@ test('7.1.6: a call that ended during the break says nothing late, also beside a
     assert.equal(f.log.filter((entry) => entry.startsWith(lost)).length, before, lost);
     f.conversation.stopAll();
   }
+});
+
+test('7.1.6: words said into a break stay with the chat they were said to, whatever is tapped meanwhile: another chat never gets them', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  for (const { tapped, heardBy } of [
+    { tapped: 'ch_1 is hung up', heardBy: [] },
+    { tapped: 'ch_1 is hung up and called again', heardBy: [] },
+    { tapped: 'ch_2 listens now', heardBy: ['ch_1'] },
+  ]) {
+    rpc.status.value = 'open';
+    const f = setup({ lost: ['upload'] });
+    await f.conversation.start('ch_2');
+    await f.conversation.start('ch_1');
+    f.samples(loud, 1100);
+    f.samples(silent, 2400);
+    await tick();
+    if (tapped.startsWith('ch_1')) f.conversation.stop('ch_1'); else await f.conversation.start('ch_2');
+    if (tapped.endsWith('again')) await f.conversation.start('ch_1');
+    rpc.status.value = 'open';
+    await tick();
+    assert.deepEqual(f.sends().map((line) => line.conversationId), heardBy, tapped);
+    if (tapped.endsWith('again')) await f.conversation.start('ch_2');
+    const next = f.now();
+    f.samples(loud, next + 100);
+    f.samples(silent, next + 1500);
+    await tick();
+    assert.deepEqual(f.sends().map((line) => line.conversationId), [...heardBy, 'ch_2'], `${tapped}: the other chat talks on`);
+    f.conversation.stopAll();
+  }
+});
+
+test('7.1.6: a line that never went out asks to say it again – not once its call was hung up: the other chat asks for nothing', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  for (const hungUp of [false, true]) {
+    rpc.status.value = 'open';
+    const f = setup({ lost: ['voice.transcribe', 'voice.transcribe', 'voice.transcribe', 'messages.send', 'messages.send', 'messages.send'] });
+    await f.conversation.start('ch_2');
+    await f.conversation.start('ch_1');
+    f.samples(loud, 1100);
+    f.samples(silent, 2400);
+    await tick();
+    for (let back = 0; back < 2; back++) { rpc.status.value = 'open'; await tick(); }
+    assert.equal(f.sends().length, 1, 'not heard here: it goes as its recording, and the link breaks under that too');
+    if (hungUp) f.conversation.stop('ch_1');
+    for (let back = 0; back < 3; back++) { rpc.status.value = 'open'; await tick(); }
+    assert.deepEqual([f.views.at(-1)?.conversationId, f.views.at(-1)?.hint], hungUp ? ['ch_2', undefined] : ['ch_1', REPEAT_HINT]);
+    if (hungUp) { // a pin brings the next view, and with it a hint that was only noted
+      const before = f.views.length;
+      assert.equal(f.conversation.add('ch_2', 'A pin'), true);
+      await tick();
+      assert.ok(f.views.length > before);
+      assert.deepEqual(f.views.slice(before).map((view) => view?.hint).filter(Boolean), []);
+    }
+    f.conversation.stopAll();
+  }
+});
+
+test('7.1.6: two takes said into one break keep their order and arrive once; a line whose link breaks every time goes out three times at most', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  rpc.status.value = 'open';
+  const two = setup({ lost: ['upload', 'upload'], named: true });
+  await two.conversation.start('ch_1');
+  two.samples(loud, 1500);
+  two.samples(silent, 2900);
+  two.samples(loud, 3700);
+  two.samples(silent, 5200);
+  await tick();
+  const takes = two.log.filter((entry) => entry.startsWith('upload ')).map((entry) => entry.split(' ').at(-1));
+  assert.equal(new Set(takes).size, 2, 'two takes, each tried once');
+  rpc.status.value = 'open';
+  await tick(20);
+  assert.deepEqual(two.sends().map((line) => line.body), takes.map((take) => `take ${take}`));
+  two.conversation.stopAll();
+
+  const broken = setup({ lost: ['messages.send', 'messages.send', 'messages.send'] });
+  await broken.conversation.start('ch_1');
+  broken.samples(loud, 1100);
+  broken.samples(silent, 2400);
+  await tick();
+  for (let back = 0; back < 4; back++) { rpc.status.value = 'open'; await tick(); }
+  assert.equal(broken.sends().length, 3);
+  assert.equal(new Set(broken.sends().map((line) => line.clientId)).size, 1, 'one line for the PC');
+  broken.conversation.stopAll();
 });
 
 test('7.1.6: a line said into a link that stays away does not hold the call: after the grace it ends, and the line goes nowhere when the PC is back', async (t) => {

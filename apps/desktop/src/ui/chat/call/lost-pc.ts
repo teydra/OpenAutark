@@ -64,7 +64,7 @@ export async function throughBreak<T>(send: () => Promise<T>, over: () => boolea
   }
 }
 
-/** Runs `then` as soon as the link is up – ahead of what the person asked for meanwhile (rpc.ts onOpen sends that after it). */
+/** Runs `then` as soon as the link is up: what it sends at once goes ahead of what the person asked for meanwhile (rpc.ts onOpen sends that after it). */
 function onceLinked(then: () => void): void {
   if (!callLinkLost.peek()) { then(); return; }
   const off: () => void = effect(() => {

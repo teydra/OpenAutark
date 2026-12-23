@@ -150,7 +150,7 @@ export class PageConversation {
     const problem = this.deps.microphoneProblem();
     if (problem) throw new Error(problem);
     const capture = new ConversationCapture(
-      { utterance: (micId, fileId) => this.sessions.utterance(micId, fileId), bargeIn: (micId) => this.sessions.bargeIn(micId), spoke: (_micId, at) => this.meter.spoke(at) },
+      { utterance: (micId, fileId, session) => this.sessions.utterance(micId, fileId, session), listening: () => this.sessions.sessions()[0]?.id, bargeIn: (micId) => this.sessions.bargeIn(micId), spoke: (_micId, at) => this.meter.spoke(at) },
       (error) => { if (this.capture === capture) this.stopAll(error instanceof Error ? error.message : 'The utterance could not be sent.'); },
       { ...this.deps.capture, upload: (blob, name) => throughBreak(() => this.deps.capture.upload(blob, name), this.overSince()) },
     );
