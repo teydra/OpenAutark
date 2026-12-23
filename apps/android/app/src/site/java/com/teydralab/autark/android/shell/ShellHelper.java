@@ -3,7 +3,7 @@ package com.teydralab.autark.android.shell;
 // The process that has Android's debugging rights: started once through the phone's own adbd (ShellReturn), it runs as the
 // user `shell` from Autark's APK and stays when Wi-Fi and wireless debugging are off again.
 // Owns: handing its Binder to the app (ShellDoor) each time the app's process comes up, and what the app may ask of it: one
-// adb stream (AdbServer), a short command, trusting a further access point, renewing or removing the pairing, ending what an
+// adb stream (AdbServer), a short command, trusting a further access point, renewing (ShellPorts) or removing the pairing, ending what an
 // agent left running (AgentProcesses), ending itself.
 // Never: a port or a socket others can reach, an answer to any other app (the caller's uid is checked on every call), or
 // starting Autark: a stopped app stays stopped. It ends itself, and before that what
@@ -40,7 +40,10 @@ import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 
 @SuppressLint({"PrivateApi", "DiscouragedPrivateApi", "BlockedPrivateApi", "NewApi"}) // runs only from Android 12 on, as shell
@@ -48,7 +51,7 @@ public final class ShellHelper extends Binder {
     static final int OPEN = 1, RUN = 2, TRUST = 3, UNPAIR = 4, EXIT = 5, PAIR = 6, PAIRED = 7, END = 8, KEEP = 9;
     static final String HELPER = "helper", APP = "app";
     private static final String TAG = "AutarkHelper";
-    private static final long GONE_MS = 60_000;
+    private static final long GONE_MS = 60_000, OPENS_MS = 10_000;
 
     private final int app;
     private final String name;
@@ -164,7 +167,12 @@ public final class ShellHelper extends Binder {
                 }
                 case TRUST: trust(in.readString(), in.readString()); out.writeNoException(); return true;
                 case UNPAIR: adb("unpairDevice", in.readString()); out.writeNoException(); return true;
-                case PAIR: adb("enablePairingByQrCode", in.readString(), in.readString()); out.writeNoException(); return true;
+                case PAIR: {
+                    int port = pairing(in.readString(), in.readString());
+                    out.writeNoException();
+                    out.writeInt(port);
+                    return true;
+                }
                 case PAIRED: adb("disablePairing"); out.writeNoException(); return true;
                 case END: end(in.readString()); out.writeNoException(); return true;
                 case KEEP: keep(in.createStringArrayList()); out.writeNoException(); return true;
@@ -211,6 +219,21 @@ public final class ShellHelper extends Binder {
         try (InputStream from = running.getInputStream()) { for (int n; (n = from.read(some)) > 0; ) said.write(some, 0, n); }
         return new String(said.toByteArray(), StandardCharsets.UTF_8).trim();
     }
+
+    /** Opens Android's pairing without its window and returns the port, 0 when none came. It needs neither Wi-Fi nor wireless debugging. */
+    private static int pairing(String name, String code) throws Exception {
+        Set<Integer> before = listening();
+        adb("enablePairingByQrCode", name, code);
+        for (long end = SystemClock.elapsedRealtime() + OPENS_MS; SystemClock.elapsedRealtime() < end; SystemClock.sleep(50)) {
+            int port = ShellPorts.opened(before, listening());
+            if (port != 0) return port;
+        }
+        return 0;
+    }
+
+    private static Set<Integer> listening() throws IOException { return ShellPorts.ofSystem(read("/proc/net/tcp"), read("/proc/net/tcp6")); }
+
+    private static String read(String file) throws IOException { return new String(Files.readAllBytes(Paths.get(file)), StandardCharsets.UTF_8); }
 
     /** Android 17 also takes the network's name. Up to 16 this switches wireless debugging on, so the app switches it off again. */
     private static void trust(String bssid, String ssid) throws Exception {

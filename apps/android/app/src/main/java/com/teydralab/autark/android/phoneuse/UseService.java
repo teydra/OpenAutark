@@ -168,6 +168,9 @@ public final class UseService extends AccessibilityService {
 
     static boolean appFront() { return appFront; }
 
+    /** An agent touched the screen less than `ms` ago: a tap that arrives now may be its own, not the person's (ShellSetup). */
+    public static boolean touched(long ms) { return BubbleTyping.aiTouched(ms); }
+
     /** task_7h78g0xj – "Forget this phone" (MainActivity, main thread): the to-do bubble's draft and its outbox entries for the
      *  company at `origin` were written for the company the phone forgets; they go with it (the Forget dialog says so) instead
      *  of going out to a company paired later on that origin. */

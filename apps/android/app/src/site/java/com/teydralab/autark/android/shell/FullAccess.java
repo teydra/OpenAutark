@@ -108,7 +108,8 @@ public final class FullAccess {
         if (ShellReturn.need(context, COMES_MS)) { reply.result(Json.map("state", "on")); return; }
         ShellWhy why = ShellReturn.why();
         if (why == ShellWhy.PAIR) ask(context, device, FORGOTTEN);
-        else if (why == ShellWhy.TAP || why == ShellWhy.SETUP || why == ShellWhy.SILENT || why == ShellWhy.HAND) ask(context, device, "An AI agent needs it. Tap to connect again.");
+        else if (why == ShellWhy.SETUP) ask(context, device, "An AI agent needs it, and debugging is off. Tap to switch it on again.");
+        else if (why == ShellWhy.TAP || why == ShellWhy.ELSEWHERE || why == ShellWhy.SILENT || why == ShellWhy.HAND) ask(context, device, "An AI agent needs it. Tap to connect again.");
         reply.result(Json.map("state", "waiting", "why", why(why)));
     }
 
@@ -116,24 +117,25 @@ public final class FullAccess {
     private static String why(ShellWhy why) {
         String ended = "Full access has ended on the phone, as at every restart. ";
         switch (why) {
-            case WIFI: return ended + "Android starts it again only on Wi-Fi: by itself on one where the person allowed it, on another after Connect in Autark on the phone (Settings, Devices, Full access).";
-            case TAP: return ended + "Android 12 asks the person once after each restart: on Wi-Fi they tap Autark's notification on the phone, then Connect, then Allow.";
+            case WIFI: return ended + "Android starts it again only on Wi-Fi, and the phone is on none: by itself on one where the person allowed it, on another after Connect in Autark on the phone (Settings, Devices, Full access).";
+            case ELSEWHERE: return ended + "The phone is on a Wi-Fi where the person has not allowed it yet. They tap Autark's notification on the phone and, if Android asks, Allow. On a Wi-Fi where they allowed it, it starts again by itself.";
+            case TAP: return ended + "Android 12 asks the person once after each restart: on Wi-Fi they tap Autark's notification on the phone, then Allow.";
             case PAIR: return "Android no longer knows Autark's key. The person taps Autark's notification on the phone and pairs again.";
-            case SETUP: return ended + "Debugging is off on the phone. The person taps Autark's notification there, then Connect.";
-            case SILENT: return "Full access is not running on the phone, and its debugging does not answer. On Wi-Fi the person taps Autark's notification there, then Connect.";
-            case HAND: return "Full access is not running on the phone, and only the person can switch wireless debugging on there now. On Wi-Fi they tap Autark's notification on the phone, then Open Wireless debugging, switch it on, go back to Autark and tap Connect.";
+            case SETUP: return ended + "Debugging is off on the phone. On Wi-Fi the person taps Autark's notification there, and it connects again.";
+            case SILENT: return "Full access is not running on the phone, and its debugging does not answer. On Wi-Fi the person taps Autark's notification there, and it tries again.";
+            case HAND: return "Full access is not running on the phone, and only the person can switch wireless debugging on there now. On Wi-Fi they tap Autark's notification on the phone, then Open Wireless debugging, and switch it on; Autark connects by itself and switches it off again.";
             default: return ended + "It is starting again; I ask once more in a minute.";
         }
     }
 
-    /** Android dropped the key: the phone was away from an allowed Wi-Fi for more than a week and then restarted, or the person removed it. */
+    /** Android dropped the key: the phone was away from an allowed Wi-Fi for about a week after a restart, or the person removed it. */
     static void forgotten(Context context) {
         String device = ShellState.some(context);
         if (device != null) ask(context, device, FORGOTTEN);
     }
 
     private static void ask(Context context, String device, String words) {
-        PendingIntent open = PendingIntent.getActivity(context, NOTICE, ShellSetup.intent(context, device).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent open = PendingIntent.getActivity(context, NOTICE, ShellSetup.asked(context, device).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PhoneUseAsk.post(context, NOTICE, PhoneUseAsk.builder(context).setContentTitle("Full access is waiting for you")
             .setContentText(words).setContentIntent(open).build());

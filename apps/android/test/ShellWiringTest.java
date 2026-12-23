@@ -189,14 +189,16 @@ public final class ShellWiringTest {
         // Where only the person may switch wireless debugging on (the beta after Android 17): the page says so before and after a restart, and Connect waits for them
         int hand = setup.indexOf("} else if (why == ShellWhy.HAND || ShellState.byHand(this)) {"), other = setup.indexOf("} else {", hand);
         check(hand > 0 && setup.substring(hand, other).contains("this::open") && setup.substring(hand, other).contains("this::connect"), "both ways stand there: Android's page, and Connect for when they are back");
+        check(setup.substring(hand, other).contains("if (ShellPairing.switching()) text("), "and while Autark waits for the switch the page says so");
         String open = setup.substring(setup.indexOf("private void open() {"), setup.indexOf("private void go("));
-        check(open.contains("ShellReturn.pairing(app)") && !open.contains("ShellPairing.begin"), "Android's page is opened without a new pairing, which would take Connect away; how wireless debugging was is noted");
-        check(setup.contains(": ShellState.byHand(this) ? \"After a restart this version of Android needs you once"), "nothing promises a return by itself there");
+        check(open.contains("ShellPairing.connects(this, device);") && !open.contains("ShellPairing.begin") && pairing.contains("static boolean switching() { return looking != null && doing == null; }"), "Android's page is opened without a new pairing, which would take Connect away; Autark waits for the switch and connects");
+        check(pairing.contains("if (looking != Thread.currentThread()) return;") && setup.substring(setup.indexOf("private void connect() {"), setup.indexOf("private void approve() {")).contains("ShellPairing.stop();"), "the person's own Connect ends that wait, so it is not done twice");
+        check(setup.contains("text(ShellWords.on(Build.VERSION.SDK_INT, ShellState.byHand(this)));"), "nothing promises a return by itself there (the words: ShellWordsTest)");
         check(back.contains("if (mayWrite(context)) ShellState.byHand(context, true);"), "only a refusal in spite of the right to settings counts; without it every Android refuses");
         check(shell("FullAccess.java").contains("case HAND: return"), "the agent hears what the person has to do");
         // Android 12 needs the person after every restart, on any Wi-Fi: away from it the page and the agent said "by itself" there too
         int twelve = back.indexOf("if (Build.VERSION.SDK_INT < 33) { why = why.then(ShellWhy.TAP); return; }");
-        check(twelve > 0 && twelve < back.indexOf("if (!ShellState.known(context, wifi))"), "Android 12 is asked about before the Wi-Fi is");
+        check(twelve > 0 && twelve < back.indexOf("if (!ShellState.known(context, here))"), "Android 12 is asked about before the Wi-Fi is");
         check(setup.contains("text(ShellWords.idle(Build.VERSION.SDK_INT, why));"), "the page says so from its first second, before the app has looked (the words: ShellWordsTest)");
         check(setup.contains("text(ShellWords.hand(ShellState.byHand(this)));"), "\"Android lets only you\" only where this version of Android does");
         check(shell("FullAccess.java").contains("Android 12 asks the person once after each restart: on Wi-Fi they tap"), "and the agent hears that it needs Wi-Fi");
@@ -219,7 +221,7 @@ public final class ShellWiringTest {
         check(give.contains("adb.run(\"pm revoke \"") && give.contains("ShellState.known(app, wifi), ") && give.indexOf("if (next != ShellGiveBack.TRY) return next == ShellGiveBack.DONE;") > 0 && give.indexOf("if (next != ShellGiveBack.TRY)") < give.indexOf("wireless(true);"), "without the helper the right goes back through adbd, only where Android does not ask");
         // Android 17 lets no app read the switch: a search of one second that missed the port switched the person's own wireless debugging off
         check(back.contains("QUIET_MS = Build.VERSION.SDK_INT > 36 ? 5_000 : 1_000;") && give.contains("wireless(app, QUIET_MS)") && back.substring(through, reach).contains("person ? 1_000 : QUIET_MS"), "where nobody waits, the search takes its time before it says the person had it off");
-        check(back.contains("boolean was = wirelessOn();") && back.contains("stays != null ? stays : wirelessOn();") && back.contains("ShellDoor.run(\"settings get global \" + WIRELESS)"), "and where the helper is there it is asked: it reads the real value");
+        check(back.contains("stays != null ? stays : wirelessOn();") && back.contains("ShellDoor.run(\"settings get global \" + WIRELESS)"), "and where the helper is there it is asked: it reads the real value");
         // Switched off, and on again within these seconds: the person had to pair twice (3.1.62)
         int revoke = clear.indexOf("ShellDoor.run(\"pm revoke \""), on = clear.indexOf("if (ShellState.any(app)) return;", revoke), held = clear.indexOf("if (mayWrite(app)) { later(Cause.JOINED, AGAIN_MS); return; }", revoke), unpair = clear.indexOf("ShellDoor.unpair(");
         check(revoke > 0 && revoke < on && on < held && held < unpair && unpair < clear.indexOf("ShellDoor.run(\"settings put global \" + USB + \" 0\")"), "the right goes first; the pairing only when nobody switched it on again and the right is really gone; else it tries again in a minute");
@@ -227,7 +229,21 @@ public final class ShellWiringTest {
         check(owed.contains("if (ShellState.any(of) || !mayWrite(of)) return null;") && owed.contains("return ShellDoor.here() ? ShellGiveBack.LATE : giveBack(of);"), "and as long as the app holds the right the page says so, also while the helper is there");
         check(give.indexOf("if (ShellState.any(app)) return false;") > 0 && give.indexOf("if (ShellState.any(app)) return false;") < give.indexOf("adb.run(\"pm revoke \""), "and so over adbd, right before the right goes");
         String care = back.substring(back.indexOf("private static void care("), back.indexOf("private static void renew("));
-        check(care.indexOf("if (!mayWrite(context)) ShellDoor.run(\"pm grant \"") > 0 && care.indexOf("if (!mayWrite(context))") < care.indexOf("if (wifi == null) return;"), "what was given back in between the helper gives again, on any network");
+        check(care.indexOf("if (!mayWrite(context)) ShellDoor.run(\"pm grant \"") > 0 && care.indexOf("if (!mayWrite(context))") < care.indexOf("renew();") && care.indexOf("renew();") < care.indexOf("if (wifi != null)"), "what was given back in between the helper gives again, on any network");
+        // 14.1.6: Android forgets the key a week after the pairing; away from the Wi-Fi it was not renewed, and wireless debugging went on for it
+        String renew = back.substring(back.indexOf("private static void renew("), back.indexOf("private static void trustHere("));
+        check(!renew.contains("wireless(") && !renew.contains("AdbPort.") && renew.contains("ShellDoor.pairing(") && renew.contains("finally { ShellDoor.pairingEnds(); }"), "renewed inside the phone: without Wi-Fi, without wireless debugging, and the pairing is closed after it");
+        check(back.contains("WORK.scheduleWithFixedDelay(ShellReturn::keep, KEEP_MS, KEEP_MS, TimeUnit.MILLISECONDS);"), "looked at in every hour the phone is awake, not only at a new Wi-Fi");
+        // 14.1.6: wireless debugging Autark switched on goes off again also when the app ended in between
+        String set = back.substring(back.indexOf("private static void wireless(boolean on)"), back.indexOf("private static void care("));
+        check(set.indexOf("if (on) ShellState.wirelessOurs(context, true);") > 0 && set.indexOf("if (on) ShellState.wirelessOurs(context, true);") < set.indexOf("Settings.Global.putInt("), "noted before the switch");
+        check(state.contains("putBoolean(OURS, now).commit()"), "and on disk by then");
+        check(look.contains("if (ShellState.wirelessOurs(context)) wireless(false);") && look.indexOf("ShellState.wirelessOurs(context)") < look.indexOf("ShellState.any(context)") && back.contains("if (ShellState.wirelessOurs(context)) later(Cause.JOINED, 0);"), "the next start switches it off first, also when full access is off by then");
+        check(back.substring(through, reach).contains("boolean stays = was && !ours && ") && give.contains("!ShellState.wirelessOurs(app) && wireless("), "and nobody takes it for the person's own");
+        // 14.1.6: the tap on the notification connects, but only the person's
+        String tapped = setup.substring(setup.indexOf("private void tapped(Intent intent) {"), setup.indexOf("private boolean current() {"));
+        check(tapped.contains("UseService.touched(AGENT_MS)") && tapped.contains("FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY") && tapped.contains("ShellState.granted(this, device)") && setup.contains("if (saved == null) tapped(getIntent());"), "not an agent's touch, not the list of recent apps, not a turned page");
+        check(shell("FullAccess.java").contains("ShellSetup.asked(context, device)") && setup.split("ASKED, true", -1).length == 2, "and only the notification carries it");
         check(setup.contains("ShellReturn.wanted(this);") && back.contains("if (ShellState.paired(of) != 0) later(Cause.JOINED, 0);"), "and at once, not at the next Wi-Fi");
         // Android 12 and the beta after 17: only the helper can take the right, and one that came after twelve seconds found the door closed (3.1.62)
         int late = clear.indexOf("if (giveBack(app) == ShellGiveBack.LATE) { later(Cause.JOINED, 30_000); return; }");
