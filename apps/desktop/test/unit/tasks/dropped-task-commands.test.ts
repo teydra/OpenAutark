@@ -1,0 +1,135 @@
+// 1.1.43 (23.12.2026): an agent dropped its to-do and went on in the same turn; it split itself, and every start and end of a
+// turn on the dropped to-do ended the background commands of its parts, though they had started hours after the drop. A drop
+// ends what ran when it came (tools/work-task.ts): what starts later goes on, until a later drop. A pause ends all of it.
+// Owns: these assertions, for background commands, held ones and cloud jobs. Never: a real shell, a real cloud machine.
+
+import { EventEmitter } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { PassThrough } from 'node:stream';
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import { CloudJobs } from '../../../src/runtime/cloud/jobs.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { SOFT_SECONDS } from '../../../src/runtime/tools/builtin/command-kinds.ts';
+import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
+import type { ToolContext } from '../../../src/runtime/tools/types.ts';
+import { workTask } from '../../../src/runtime/tools/work-task.ts';
+import { agent, harness } from '../chat/harness.ts';
+import { jobRow } from '../cloud/fake.ts';
+
+const ticks = async () => { for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => setImmediate(resolve)); };
+
+function world(t: TestContext) {
+  const data = mkdtempSync(path.join(os.tmpdir(), 'dropped-'));
+  const h = harness();
+  h.org.add(agent('ag_one', 'Mira'));
+  const off = h.ownership.start();
+  const children: Array<{ ended: () => boolean; end: () => void }> = [];
+  const exec = fileTools({
+    shell: (_command, options) => {
+      const child = new EventEmitter();
+      const out = new PassThrough();
+      let over = false;
+      const end = () => { if (over) return; over = true; out.end(); setImmediate(() => child.emit('close', null)); };
+      options.signal?.addEventListener('abort', end, { once: true }); // the real spawn ends the tree and closes
+      children.push({ ended: () => over, end });
+      return Object.assign(child, { stdout: out, stderr: null, kill: () => { end(); return true; } }) as never;
+    },
+  }).find((item) => item.name === 'shell.exec')!;
+  t.after(async () => { children.forEach((child) => child.end()); await ticks(); off(); rmSync(data, { recursive: true, force: true, maxRetries: 5 }); });
+  const task = h.tasks.create({ title: 'Build', assigneeKind: 'agent', assigneeId: 'ag_one', createdBy: 'ag_one' });
+  const services = { ...h.services, paths: { workspace: process.cwd(), data }, secrets: { redact: (text: string) => text } };
+  /** The agent's own turn on the task, or a part of a group that belongs to it. */
+  const ctx = (byPart = false) => ({
+    agent: { id: 'ag_one', name: 'Mira' }, runId: 'run_1', mode: 'manager', services, signal: new AbortController().signal, status: () => {},
+    ...(byPart ? { split: { splitId: 'spl_one', parentTaskId: task.id } } : { taskId: task.id }),
+  }) as unknown as ToolContext;
+  const run = async (args: Record<string, unknown>, byPart?: boolean) => {
+    const pending = exec.run(args as never, ctx(byPart));
+    await ticks();
+    return { child: children.at(-1)!, pending };
+  };
+  const background = async (byPart?: boolean) => { const one = await run({ command: 'npm test', background: true }, byPart); await one.pending; return one.child; };
+  let turns = 0;
+  /** A turn on the task starts, and ends: each tells everyone the task again, as it does in the app ("Working"). */
+  const turnOnIt = async () => {
+    const told = h.of('task.upserted').length;
+    h.bus.emit('agent.activity', { active: [{ agentId: 'ag_one', runId: `run_t${++turns}`, taskId: task.id, note: '', startedAt: 0 }] } as never);
+    h.bus.emit('agent.activity', { active: [] });
+    await ticks();
+    assert.equal(h.of('task.upserted').length, told + 2, 'both ends of the turn told the task again');
+  };
+  const drop = async () => { h.clock.advance(60_000); h.tasks.finish(task.id, { status: 'dropped', summary: 'Not needed' }, 'ag_one'); await ticks(); };
+  const reopen = () => { h.clock.advance(60_000); h.tasks.update(task.id, { status: 'open' }, 'human'); };
+  return { h, task, ctx, run, background, turnOnIt, drop, reopen };
+}
+
+for (const byPart of [false, true]) {
+  test(`a background command ${byPart ? 'of a part' : 'of the agent'} started after the drop runs on through every later turn; a later drop ends it`, async (t) => {
+    const w = world(t);
+    const before = await w.background(byPart);
+    await w.drop();
+    assert.equal(before.ended(), true, 'what ran when the drop came ended with it');
+    const after = await w.background(byPart);
+    await w.turnOnIt();
+    await w.turnOnIt();
+    assert.equal(after.ended(), false, 'the same drop does not end what started after it');
+    w.reopen();
+    await ticks();
+    assert.equal(after.ended(), false);
+    await w.drop();
+    assert.equal(after.ended(), true, 'a new drop does');
+    assert.equal(w.h.wakeRows().filter((row) => /background command/.test(row.note ?? '')).length, 0, 'and wakes nobody');
+  });
+}
+
+test('a pause still ends all that runs on its task, also what started under it', async (t) => {
+  const w = world(t);
+  const before = await w.background();
+  w.h.tasks.pause(w.task.id, 'human');
+  await ticks();
+  assert.equal(before.ended(), true);
+  const late = await w.background(); // a call of the stopped turn that was on its way
+  await w.turnOnIt();
+  assert.equal(late.ended(), true, 'the person\'s Stop holds');
+});
+
+test('a held command: one started after the drop runs on, one from before it ends', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const w = world(t);
+  const hold = async () => {
+    const one = await w.run({ command: 'rg -n needle src' });
+    t.mock.timers.tick(SOFT_SECONDS.search * 1000);
+    assert.match(((await one.pending).content[0] as { text: string }).text, /^Timeout reached/);
+    return one.child;
+  };
+  const before = await hold();
+  await w.drop();
+  assert.equal(before.ended(), true);
+  const after = await hold();
+  await w.turnOnIt();
+  assert.equal(after.ended(), false);
+  w.reopen();
+  await w.drop();
+  assert.equal(after.ended(), true);
+});
+
+test('a cloud job: one given after the drop goes on, one from before it is stopped', async (t) => {
+  const w = world(t);
+  const { h, task } = w;
+  const kv = new KvRepo(h.db);
+  const jobs = new CloudJobs({ kv, clock: h.clock, wake: () => {}, changed: () => {}, clean: (value: string) => value, log: { warn: () => {} }, files: { drop: async () => {} }, machines: { list: () => [], get: () => undefined }, channel: {} } as never);
+  Object.assign(h.services, { cloud: { jobs } });
+  const give = (id: string) => { kv.set('cloud.jobs', id, jobRow(id, { agentId: 'ag_one', ...workTask(w.ctx()), taskId: task.id }), h.clock.now()); };
+  give('cj_before');
+  await w.drop();
+  assert.equal(jobs.get('cj_before')!.state, 'stopped');
+  give('cj_after');
+  await w.turnOnIt();
+  assert.equal(jobs.get('cj_after')!.state, 'queued');
+  w.reopen();
+  await w.drop();
+  assert.equal(jobs.get('cj_after')!.state, 'stopped');
+});

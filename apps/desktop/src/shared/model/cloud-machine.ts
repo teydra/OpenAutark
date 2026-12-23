@@ -42,6 +42,8 @@ export interface CloudJob {
   name: string;
   agentId: string;
   taskId?: string;
+  /** The drop its task already had when the job was given (Task.completedAt); only a later one ends the job. */
+  drop?: number;
   conversationId?: string;
   at: number;
   minutes: number;

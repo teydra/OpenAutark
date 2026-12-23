@@ -14,7 +14,7 @@
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
-import { isFinished, isPaused, type Task } from '../../shared/model/tasks.ts';
+import { dropOf, isFinished, isPaused, type Task } from '../../shared/model/tasks.ts';
 import { aiOf } from '../../shared/model/system.ts';
 import { spentText } from '../../shared/text/run-cost.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
@@ -255,10 +255,11 @@ export class TaskOwnership implements OwnershipService {
    *  QUIET_PASS_MS on the runtime's clock; returns the stop. */
   start(): () => void {
     this.off ??= this.s.bus.on('task.upserted', (task) => {
-      // Round 18: the person's Stop (a pause) or a drop ends the task's background commands; they wake nobody then
+      // Round 18: the person's Stop (a pause) or a drop ends the task's background commands; they wake nobody then. 1.1.43: this
+      // runs at every later change of the task too, so what started after that drop goes on (tools/work-task.ts)
       if (task.status === 'dropped' || isPaused(task)) {
-        stopBackgroundOf(task.id, task.status === 'dropped' ? 'its task was dropped' : 'its task was stopped');
-        this.s.cloud?.jobs.stopOf(task.id); // 2.1.107: and its cloud jobs
+        stopBackgroundOf(task.id, task.status === 'dropped' ? 'its task was dropped' : 'its task was stopped', dropOf(task));
+        this.s.cloud?.jobs.stopOf(task.id, dropOf(task)); // 2.1.107: and its cloud jobs
       }
       if (isFinished(task.status)) return;
       if (task.assigneeKind === 'agent' && task.assigneeId && this.archived(task.assigneeId)) handOver(this.t, task.assigneeId);

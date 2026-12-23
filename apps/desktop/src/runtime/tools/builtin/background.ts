@@ -18,6 +18,7 @@ import path from 'node:path';
 import type { RuntimeServices } from '../../contracts.ts';
 import { KvRepo } from '../../store/kv.ts';
 import type { ToolContext, ToolOutput } from '../types.ts';
+import { workTask } from '../work-task.ts';
 import { SPLIT_TERMINAL } from '../../../shared/model/splits.ts';
 import type { ShellSpawn } from './files.ts';
 import { commandWords, DEFAULT_BACKGROUND_SECONDS, heldCommand, heldElsewhere, MAX_BACKGROUND_SECONDS, runCommand, sayTurn, stopHeld, stopHeldOf, takeHeld, textResult, waitHeld, within, type CommandWords } from './command.ts';
@@ -26,8 +27,8 @@ import { waitPieces } from '../../../shared/text/wait-words.ts';
 /** `part`: the part that started it and reads its end; `comesBack`: whether that part still works; `byItself`: it stopped the command.
  *  `reading`: how many calls of whoever started it wait for its end now; `done`: its result once it ends; `begun`: set when it
  *  waits for memory first – when it started, undefined while it waits; `started`: when it was given; `turn`: when its turn
- *  comes; `words`: the lines of a wait on it. */
-type Running = { id: string; agentId: string; words: CommandWords; turn?: Promise<unknown>; taskId?: string; controller: AbortController; stopped?: string; file: string; started: number; reading: { now: number }; done?: Promise<ToolOutput>; begun?: () => number | undefined; part?: { splitId: string; comesBack: () => boolean; byItself?: boolean } };
+ *  comes; `words`: the lines of a wait on it; `drop`: the drop its task had before it started (tools/work-task.ts). */
+type Running = { id: string; agentId: string; words: CommandWords; turn?: Promise<unknown>; taskId?: string; drop?: number; controller: AbortController; stopped?: string; file: string; started: number; reading: { now: number }; done?: Promise<ToolOutput>; begun?: () => number | undefined; part?: { splitId: string; comesBack: () => boolean; byItself?: boolean } };
 /** Background commands running now, by their id (round 18: each can be stopped – by its agent, the person's Stop, a drop). */
 const background = new Map<string, Running>();
 /** Its end brings the agent back: it wakes it, or the part that goes on with it does as it ends. What a finished part left running wakes nobody. */
@@ -52,11 +53,12 @@ export function stopBackground(id: string, agentId: string, splitId?: string): b
   run.controller.abort();
   return true;
 }
-/** The person stopped the task or it was dropped (tasks/ownership.ts): its background and held commands end, waking nobody. */
-export function stopBackgroundOf(taskId: string, why: string): number {
-  const runs = [...background.values()].filter((run) => run.taskId === taskId);
+/** The person stopped the task or it was dropped (tasks/ownership.ts): its background and held commands end, waking nobody.
+ *  `drop`: the drop it stands under; what started after that one goes on. */
+export function stopBackgroundOf(taskId: string, why: string, drop?: number): number {
+  const runs = [...background.values()].filter((run) => run.taskId === taskId && (drop === undefined || run.drop !== drop));
   for (const run of runs) { run.stopped = why; run.controller.abort(); }
-  return runs.length + stopHeldOf(taskId);
+  return runs.length + stopHeldOf(taskId, drop);
 }
 
 const WAIT_SECONDS = 120;
@@ -146,11 +148,12 @@ export async function toBackground(id: string, ctx: ToolContext, timeoutSeconds?
  *  takes it over and returns its result to come; `how` opens the answer. `reading`: the calls that wait for its end already. */
 function follow(ctx: ToolContext, id: string, input: { command: string; words: CommandWords; reading?: { now: number } }, how: string, begin: (run: Running, log: (text: string) => void) => Promise<ToolOutput>): ToolOutput {
   const agentId = ctx.agent.id;
-  const taskId = ctx.taskId ?? ctx.split?.parentTaskId;
+  const work = workTask(ctx);
+  const { taskId } = work;
   // Round 18: its output, masked line by line before the write, goes to a log file files.read can follow while it runs.
   const dir = path.join(ctx.services.paths?.data ?? os.tmpdir(), 'logs', 'background');
   const file = path.join(dir, `${id}.log`);
-  const run: Running = { id, agentId, words: input.words, ...(taskId ? { taskId } : {}), controller: new AbortController(), file, started: Date.now(), reading: input.reading ?? { now: 0 } };
+  const run: Running = { id, agentId, words: input.words, ...work, controller: new AbortController(), file, started: Date.now(), reading: input.reading ?? { now: 0 } };
   background.set(id, run);
   const target = taskId ? { taskId } : ctx.conversationId ? { conversationId: ctx.conversationId } : {};
   const command = input.command.trim().replace(/\s+/g, ' ').slice(0, 120); // one line: the first line of its end says which command and how it ended
