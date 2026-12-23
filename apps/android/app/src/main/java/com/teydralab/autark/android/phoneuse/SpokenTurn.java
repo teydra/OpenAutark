@@ -29,6 +29,8 @@ final class SpokenTurn {
         /** Hears what was said so far and has the PC read it (calls.said); its answer comes to answer(), or null when there was none.
          *  `action`, `among` and `about`: the question back it answers and the words that is about ("": none). */
         void look(boolean last, String action, List<String> among, String about);
+        /** What was read so far was no "stopp": the next look() hears only what is said from here on. */
+        void fresh();
         /** The words were understood and nothing came after them yet: it listens. */
         void ready();
         /** Says the line aloud (or shows it); spoken() follows once it was said. */
@@ -168,7 +170,10 @@ final class SpokenTurn {
             leave(line("Stopped.", "Abgebrochen."));
             return;
         }
-        if (phase == Phase.STOPPABLE) return; // not "stopp": the call goes on, and tick() ends the turn or looks once more
+        if (phase == Phase.STOPPABLE) { // not "stopp": the call goes on, and tick() ends the turn or looks once more
+            if (!read.isEmpty()) phone.fresh(); // a "Stopp!" after a misheard "Stoff" is read alone: "Stoff Stopp!" was no stop, and the call went on
+            return;
+        }
         // the person went on speaking while the PC read: that sentence was not finished. With the end word it was.
         if (spokeAt > looked && !kind.equals("send")) return;
         String text = read.get("text") instanceof String ? (String) read.get("text") : "";

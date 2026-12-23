@@ -15,6 +15,8 @@ enum WakeWhen {
     AWAY("the phone is locked and no PC is reached", "“Hey Autark” waits for your PC"),
     /** A call, a dictation, a recording: it comes back by itself, and that voice shows on its own. */
     BUSY("the microphone is in use", "Listening for “Hey Autark”"),
+    /** The listener is open, but Android gives another app the sound (MicWatch.others) and this one silence until that ends. */
+    TAKEN("another app has the microphone", "“Hey Autark” waits · another app uses the microphone"),
     LOST("the microphone gave no sound and is tried again soon", "“Hey Autark” gets no sound · tap to open Autark");
 
     private final String log;
@@ -37,7 +39,7 @@ enum WakeWhen {
     WakeWhen heard(boolean runs) { return this == LISTENS && !runs ? LOST : this; }
 
     /** The phone's state lets it listen, whoever has the microphone at the moment. */
-    boolean may() { return this == LISTENS || this == BUSY || this == LOST; }
+    boolean may() { return this == LISTENS || this == BUSY || this == TAKEN || this == LOST; }
 
     /** The log's line, one per change. */
     String line(boolean dark, boolean front, boolean bubble) {

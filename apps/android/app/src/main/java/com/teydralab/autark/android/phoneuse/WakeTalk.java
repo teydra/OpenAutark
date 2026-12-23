@@ -135,6 +135,8 @@ final class WakeTalk implements SpokenTurn.Phone {
         });
     }
 
+    @Override public void fresh() { from = heard; }
+
     /** The PC's reading. One from before `places` refuses the words for it, at once: it is asked without, and still calls and stops. */
     private Object said(Map<String, Object> params) throws UseLink.Refused, InterruptedException {
         try { return link.request("calls.said", params, READ_MS); }

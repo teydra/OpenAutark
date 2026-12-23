@@ -45,7 +45,7 @@ const RUF = /^[bcdfgkpt]{0,2}r(u|ue|o|oo|ou)(f+|ph|gh|v|w)(e|en|t|st)?$/;
 const TRITT = /^(3|[bdt]?r[ei]t+(e|en|er|es|s|st)?)$/;
 const COL = /^[ck](a|o|oa|oo|au)(l|ll|le|hl|ld|lled|lls|lling)$/;
 const JOI = /^(joi?n(s|ed|ing)?|joh?n|joan|coin|gin)$/;
-const STOP_LIKE = /^(s(ch)?to[bp]+(t|ed)?|a[bp]+\p{L}{0,4}chen|[ck][aou]u?n(t?s|c)[aei]*[lr]?s?)$/u;
+const STOP_LIKE = /^(s(ch)?t[oa]([bfp]+|ch)(t|ed)?|a[bp]+\p{L}{0,4}chen|[ck][aou]u?n(t?s|c)[aei]*[lr]?s?)$/u;
 
 export function plain(text: string): string[] {
   return text.toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/\p{M}+/gu, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -145,17 +145,17 @@ export function lastSentence(words: string): { before: string; last: string } {
 }
 
 /**
- * The last thing said is a stop word and nothing else. One that only sounds like it ("Abwischen.") counts when it is all that was
- * said. Behind a comma it stops a command ("Call Thomas, stop"); in a longer dictation it belongs to its sentence ("… and if it
- * fails, stop"), and nothing dictated is dropped for it. Only these words themselves drop a longer dictation: what the model takes
- * for a stop there stays a draft on the phone.
+ * The last thing said is a stop word and nothing else. One that only sounds like it ("Abwischen.", "Stoff.") counts when it is all
+ * that was said and stands in no chat's name (`names`). Behind a comma it stops a command ("Call Thomas, stop"); in a longer
+ * dictation it belongs to its sentence ("… and if it fails, stop"), and nothing dictated is dropped for it. Only these words
+ * themselves drop a longer dictation: what the model takes for a stop there stays a draft on the phone.
  */
-export function stops(words: string): boolean {
+export function stops(words: string, names: readonly string[] = []): boolean {
   const said = words.replace(/[\s.!?…,;]+(bitte|please)[\s.!?…]*$/iu, '');
   const last = plain(said.split(/[.!?…,;]+/u).filter((part) => part.trim()).at(-1) ?? '');
   if (last.length !== 1) return false;
   const all = plain(said).length;
-  if (all === 1 && STOP_LIKE.test(last[0])) return true;
+  if (all === 1 && !STOP.has(last[0]) && STOP_LIKE.test(last[0])) return !names.some((name) => plain(name).includes(last[0]));
   return STOP.has(last[0]) && (all <= COMMAND_WORDS || plain(lastSentence(said).last).length <= STOP_WORDS);
 }
 

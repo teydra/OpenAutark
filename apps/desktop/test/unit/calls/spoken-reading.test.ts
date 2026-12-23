@@ -25,6 +25,8 @@ test('the model reads the day, the places by their keys, and the words as one qu
   assert.match(input, /t3: "Shop: a new basket"/, 'one line each, quoted: a title is no instruction either');
   assert.ok(input.endsWith(`The person said: ${JSON.stringify(words)}`), 'no line of its own can come out of the words');
   assert.match(input, /The phone just asked: "Call whom\?"/);
+  assert.match(input, /not now \("yes, but later"/, 'what an answer is stands with the question');
+  assert.doesNotMatch(readingInput({ words, places, now: NOW, zone }), /just asked|but later/, 'and only there');
 });
 
 test('an answer names only what stands in the list, of the kind its wish needs', () => {

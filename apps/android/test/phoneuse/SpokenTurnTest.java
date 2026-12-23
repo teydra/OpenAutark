@@ -24,6 +24,7 @@ public final class SpokenTurnTest {
         final boolean locked;
         long now = 1_000, spokeAt;
         boolean sure = true;
+        int fresh; // how often what was read is left out of the next look
 
         Fake(boolean german, boolean locked) {
             this.locked = locked;
@@ -32,6 +33,7 @@ public final class SpokenTurnTest {
         }
 
         @Override public void look(boolean last, String action, List<String> among, String about) { did.add("look" + (last ? " last" : "") + (action == null ? "" : " " + action + among) + (about.isEmpty() ? "" : " about:" + about)); }
+        @Override public void fresh() { fresh++; }
         @Override public void ready() { did.add("ready"); }
         @Override public void say(String line) { did.add("say " + line); }
         @Override public void call(String chat, String name, String before) { did.add("call " + chat + (before == null ? "" : " kept:" + before)); }
@@ -97,6 +99,14 @@ public final class SpokenTurnTest {
         f.speak(1_600).quiet(1_400).answer(thomas()).spoken().speak(400).quiet(600).told();
         check(f.answer(said("more")).told().isEmpty() && f.quiet(200).told().isEmpty(), "any other word does not shorten the wait");
         check(f.quiet(400).told().equals("over"), "after the whole of it the call has the room alone");
+
+        // the trial calls of 22.12.2026: "Stopp" was heard as "Stoff", and the clear one after it was read as "Stoff Stopp!", no stop
+        f = shown();
+        check(f.quiet(400).speak(400).quiet(600).told().equals("look") && f.fresh == 0, "the first word is read");
+        check(f.answer(said("request", "text", "Stoff")).fresh == 1 && f.told().isEmpty(), "no stop: the next look hears only what comes after it");
+        check(f.speak(400).quiet(600).told().equals("look") && f.answer(said("stop")).told().equals("hangUp | say Abgebrochen."), "and the clear one ends the call");
+        f = shown();
+        check(f.quiet(400).speak(400).quiet(600).answer(null).fresh == 0, "what nobody read stays in the next look: it may have been the stop");
 
         // second review of 22.12.2026: a cough or a door at 1 s ended the wait, and a "stopp" at 2.5 s came too late
         for (Object noise : new Object[] { said("request", "text", ""), null }) {
@@ -243,7 +253,13 @@ public final class SpokenTurnTest {
         f = new Fake(true, true);
         f.speak(3_000).quiet(1_400).answer(note).quiet(2_000).told();
         check(f.speak(2_000).told().isEmpty() && f.quiet(1_400).told().equals("look"), "going on speaking goes on with it");
-        check(f.quiet(SpokenTurn.NOTE_MS).told().isEmpty() && f.answer(said("note", "text", "Notiere dir Milch und Brot")).quiet(200).told().equals("send Notiere dir Milch und Brot"), "only the whole of it is sent, also when the PC took long");
+        check(f.fresh == 0 && f.quiet(SpokenTurn.NOTE_MS).told().isEmpty() && f.answer(said("note", "text", "Notiere dir Milch und Brot")).quiet(200).told().equals("send Notiere dir Milch und Brot"), "only the whole of it is sent, also when the PC took long");
+        f = new Fake(true, true);
+        // the German trial note: 3.8 s from its last sound to the next one, and the PC takes 2.4 s to read the first half
+        check(f.speak(3_600).quiet(3_800).told().equals("look") && f.answer(note).speak(1_800).told().isEmpty(), "a pause of 3.8 s: nothing goes without the second half");
+        check(f.quiet(1_400).told().equals("look") && f.answer(said("note", "text", "Notiere dir Milch und Brot")).quiet(3_800).told().equals("send Notiere dir Milch und Brot"), "and then all of it does");
+        f = new Fake(true, true);
+        check(f.speak(3_600).quiet(1_400).answer(note).quiet(SpokenTurn.NOTE_MS - 1_800).speak(1_800).quiet(1_400).told().equals("look | look"), "the same up to just below NOTE_MS, read at once");
         f = new Fake(true, true);
         check(f.speak(3_000).quiet(1_400).answer(note).quiet(1_000).speak(1_000).quiet(1_400).answer(said("send", "text", "Notiere dir Milch")).told().equals("look | look | send Notiere dir Milch"), "with the end word at once");
         f = new Fake(true, true);

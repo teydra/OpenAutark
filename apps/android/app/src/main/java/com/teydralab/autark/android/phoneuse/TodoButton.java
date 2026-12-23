@@ -392,11 +392,16 @@ final class TodoButton {
     private final AudioManager.AudioRecordingCallback recordings = new AudioManager.AudioRecordingCallback() {
         @Override public void onRecordingConfigChanged(List<AudioRecordingConfiguration> all) {
             Set<Integer> others = new HashSet<>();
-            for (AudioRecordingConfiguration one : all) if (!Mic.own(one.getClientAudioSessionId())) others.add(one.getClientAudioSessionId());
+            wakeHushed = false;
+            for (AudioRecordingConfiguration one : all) {
+                if (!Mic.own(one.getClientAudioSessionId())) others.add(one.getClientAudioSessionId());
+                else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && one.isClientSilenced()) wakeHushed = true;
+            }
             if (micWatch.records(SystemClock.elapsedRealtime(), others)) wakePace.free();
             followWake();
         }
     };
+    private boolean wakeHushed; // Android gives the app's own recording silence now
     private final Runnable wakeLate = this::stopWake;
     private final Runnable wakeCheck = this::followWake;
 
@@ -1818,11 +1823,14 @@ final class TodoButton {
         Toast.makeText(service, note, Toast.LENGTH_LONG).show();
     }
 
+    private boolean ticking; // the dot shows its tick: a called-out bubble stays for it
+
     private void holdSent() {
         if (dotMark == null || DotCall.PHONE.active()) return; // a call's letter stays
         dotMark.setVisibility(View.GONE);
         dotCheck.setVisibility(View.VISIBLE);
-        main.postDelayed(() -> { if (dotMark != null) { dotCheck.setVisibility(View.GONE); dotMark.setVisibility(View.VISIBLE); } }, DONE_MS);
+        ticking = true;
+        main.postDelayed(() -> { ticking = false; if (dotMark != null) { dotCheck.setVisibility(View.GONE); dotMark.setVisibility(View.VISIBLE); } }, DONE_MS);
     }
 
     /** Keep the words and the line in the panel (a hold that did not go out, an entry Autark refused); Send captures the page again. */
@@ -3749,7 +3757,8 @@ final class TodoButton {
             else if (wake == null && may) listen();
         }
         if (wake != null && wake.sounds()) wakeDeaf = false;
-        wakeNow(mute && wake != null ? WakeWhen.BUSY : state.heard(wake != null && !wakeDeaf), dark);
+        boolean taken = wake != null && !wakeTake && (mute || wakeHushed) && micWatch.others();
+        wakeNow(taken ? WakeWhen.TAKEN : state.heard(wake != null && !wakeDeaf), dark);
         if (wakePace.awake(SystemClock.elapsedRealtime(), reached) && on && darkToo && pc != null) stayAwake();
         if (on || summoned && root != null) main.postDelayed(wakeCheck, Hotword.CHECK_MS);
     }
@@ -3766,7 +3775,7 @@ final class TodoButton {
 
     /** A bubble the words called out goes again once nothing of that is left: no take, no call, nothing on its way, no draft. */
     private boolean putAway() {
-        if (!summoned || closed || wakeTake || root == null || look == Look.PANEL || engaged() || transcribing || asking
+        if (!summoned || closed || wakeTake || ticking || root == null || look == Look.PANEL || engaged() || transcribing || asking
                 || awaiting != null || !draftEmpty() && !currentText().equals(leftDraft)) return false;
         summoned = false;
         sync();
@@ -3815,7 +3824,7 @@ final class TodoButton {
     /** Something of the bubble or the page uses the microphone, or is about to. */
     private boolean micBusy() {
         return dictation != null || stopWord != null || transcribing || asking || holdTake != null || hold.active() || recording != null || busy
-                || DotCall.PHONE.active() || KeepAlive.voiceLive() || micWatch.page(SystemClock.elapsedRealtime());
+                || DotCall.PHONE.active() || KeepAlive.voiceLive() || micWatch.page(SystemClock.elapsedRealtime()) || UseService.pageTakes();
     }
 
     /** Autark's page is given the microphone now (main thread): it goes first, and the listener comes back after it. */
@@ -4011,6 +4020,9 @@ final class TodoButton {
                 }
                 leftDraft = currentText();
                 if (look == Look.PANEL && wakeFrom != Look.PANEL && !typing) show(wakeFrom);
+                if (look != Look.PANEL) holdSent(); // noted: the tick at once, the task's name once the PC took it (roundEnded)
+                UseLink pc = UseLink.linked();
+                if (pc == null || !pc.reachable()) Toast.makeText(service, clockLine(), Toast.LENGTH_LONG).show();
                 showClock();
                 sendOutbox();
             });

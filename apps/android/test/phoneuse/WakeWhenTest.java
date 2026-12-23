@@ -36,8 +36,9 @@ public final class WakeWhenTest {
             check(lines.add(one.line(true, false, false)), one + ": a reason of its own");
             check(one.line(false, true, true).startsWith("not listening: ") != listens, one + ": the log says whether it listens");
             check(one.notice.startsWith("Listening") == (listens || soon), one + ": the notice says so only while it does, or for a dictation's moment");
-            check(one.may() == (listens || soon || one == WakeWhen.LOST), one + ": whether the phone's state allows it");
+            check(one.may() == (listens || soon || one == WakeWhen.TAKEN || one == WakeWhen.LOST), one + ": whether the phone's state allows it");
         }
+        check(WakeWhen.TAKEN.notice.contains("another app"), "another app has the sound: the notice says so, not \"Listening\" (Fable's review of 22.12.2026)");
         check("listening (Autark in front, no bubble)".equals(WakeWhen.LISTENS.line(false, true, false)), "the state beside it");
         System.out.println("WakeWhenTest: " + assertions + " assertions passed");
     }
