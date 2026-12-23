@@ -11,16 +11,29 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    env:
+      BEFORE: 7757d7cf09d082931afed0ef16a9aa4564d69071
+      AFTER: 049843a8657c9c5dc9e28f9990f6d124195ec51a
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" >/dev/null
-          cd apps/android && { for i in 1 2 3 4 5; do bash gradlew --no-daemon -q :app:assembleSiteDebug && break; sleep 60; done; }
-          cp $(find app/build/outputs/apk/site/debug -name '*.apk' | head -1) "$GITHUB_WORKSPACE/app.apk"; ls -l "$GITHUB_WORKSPACE/app.apk"
+          app() { (cd apps/android && for i in 1 2 3 4 5; do bash gradlew --no-daemon -q :app:assembleSiteDebug && exit 0; sleep 60; done; exit 1) && cp "$(find apps/android/app/build/outputs/apk/site/debug -name '*.apk' | head -1)" "$1"; }
+          mkdir -p rig/relay
+          app rig/before.apk
+          # the stand-in for the meeting server speaks with the app's own classes
+          cp "$(find ~/.gradle/caches -name 'bcprov-jdk18on-*.jar' ! -name '*sources*' | head -1)" rig/bcprov.jar
+          src=apps/android/app/src/main/java/com/teydralab/autark/android
+          "$JAVA_HOME/bin/javac" -nowarn -d rig/relay -cp rig/bcprov.jar $(ls $src/relay/*.java | grep -v NetworkWake) $src/phoneuse/Again.java apps/android/test/relay/FakeWs.java probe/relay/*.java
+          # the other build: the same rig, and of the product only what lies between the two commits
+          git fetch -q --depth 1 origin "$BEFORE" "$AFTER"
+          git diff "$BEFORE" "$AFTER" -- apps/android/app > /tmp/after.diff; git apply --stat --apply /tmp/after.diff
+          app rig/after.apk
+          ls -lR rig | head -20; sha256sum rig/*.apk; ! cmp -s rig/before.apk rig/after.apk
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: apk, path: app.apk, retention-days: 7 }
+        with: { name: apk, path: rig, retention-days: 7 }
   speak:
     needs: build
     runs-on: ubuntu-latest
@@ -30,8 +43,8 @@ jobs:
       matrix:
         # 36 brings no sound to the app on the emulator (runs 51156563294, 51163493262); 37.0 does
         include:
-          - { api: '37.0', half: 'a', order: 'A B C B D' }
-          - { api: '37.0', half: 'b', order: 'D B C B A' }
+          - { api: '37.0', half: 'a', order: 'A1 B1 B2 C1 C2 B2 B1 D1 D2' }
+          - { api: '37.0', half: 'b', order: 'D2 D1 B2 B1 C2 C1 B1 B2 A2' }
     env:
       API: ${{ matrix.api }}
       ORDER: ${{ matrix.order }}
@@ -84,6 +97,7 @@ jobs:
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH" pkg=com.teydralab.autark.android.preview
           nohup node probe/server.mjs "$LANG2" out > out/server.txt 2>&1 &
+          nohup "$JAVA_HOME_17_X64/bin/java" -Xmx128m -cp relay:bcprov.jar com.teydralab.autark.android.relay.RigRelay 8126 > out/relay.txt 2>&1 &
           adb logcat -G 8M
           # a whole restart: 'stop; start' killed the audio service in the middle of a stream, and Android 16's microphone stayed dead (run 51156563294)
           if [ "$LANG2" = de ]; then
@@ -92,7 +106,7 @@ jobs:
             adb shell getprop persist.sys.locale
           fi
           for i in $(seq 1 60); do adb shell pm path android >/dev/null 2>&1 && break; sleep 2; done
-          adb install -g app.apk
+          adb install -g before.apk
           adb shell dumpsys deviceidle whitelist +$pkg
           adb shell svc power stayon false; adb shell settings put system screen_off_timeout 1800000
           adb shell am start -W -n $pkg/com.teydralab.autark.android.MainActivity
@@ -105,7 +119,7 @@ jobs:
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           timeout 40 adb logcat -d > out/logcat.txt || true
-          python3 -I probe/dark_report.py out | tee out/report.md | tee -a "$GITHUB_STEP_SUMMARY" || true; tail -5 out/server.txt out/hear.txt emulator.log || true
+          python3 -I probe/dark_report.py out | tee out/report.md | tee -a "$GITHUB_STEP_SUMMARY" || true; tail -5 out/server.txt out/relay.txt out/hear.txt emulator.log || true
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: 'dark-${{ matrix.api }}-${{ matrix.half }}', path: out, retention-days: 7 }

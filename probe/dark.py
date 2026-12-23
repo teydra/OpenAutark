@@ -1,11 +1,14 @@
 # THROWAWAY (task 2.1.171): what "Hey Autark" costs while the screen is off. dark.py <de|en> <voice folder> <out>
 # ORDER: the states, one window each – A switch off, B on in a silent room, C on beside steady talk without the words, D on with the
-# app's page and its bubble closed. MINUTES a window lasts, SETTLE seconds before it. The numbers: dark_report.py.
+# app's page and its bubble closed; behind the letter the build, 1 before.apk, 2 after.apk: both on this one phone, by turns. MINUTES a
+# window lasts, SETTLE seconds before it, no window begins later than LAST minutes. The numbers: dark_report.py.
 import base, random
 from base import *
 import dark_report as report
 
-ORDER = os.environ.get('ORDER', 'A B C B D').split()
+ORDER = os.environ.get('ORDER', 'A1 B1 B2 C1 C2 B2 B1 D1 D2').split()
+LAST = float(os.environ.get('LAST', '225'))
+BUILDS = {'1': 'before', '2': 'after'}
 MINUTES, SETTLE, READINGS = float(os.environ.get('MINUTES', '12')), int(os.environ.get('SETTLE', '200')), 5
 APP = PKG + '/com.teydralab.autark.android.MainActivity'
 NOTE = 'notiere dir, dass wir am Freitag Milch brauchen.' if DE else 'note that we need milk on Friday.'
@@ -37,6 +40,7 @@ class Live:
     def __init__(self):
         self.noise, self.queue, self.talk, self.on, self.run = np.random.default_rng(3), [], [], False, 0
         self.said, self.skipped, self.breaks, self.lock = [], 0.0, 0, threading.Lock()
+        self.first = 0.0  # when the first sample of the last played sound was due in the room
         self.bed = self.noise.normal(0, 12, RATE * 60)  # Builder's room: too quiet to be a voice, never digital silence
         threading.Thread(target=self.keep, daemon=True).start()
 
@@ -50,6 +54,8 @@ class Live:
             some = np.zeros(STEP)
             if self.queue:
                 clip = self.queue[0]
+                if clip[2] and not clip[1]:
+                    self.first = self.due
                 part = clip[0][clip[1]:clip[1] + STEP]
                 some[:len(part)] += part
                 clip[1] += STEP
@@ -67,6 +73,7 @@ class Live:
             behind = time.time() - due
             if behind > 1:  # nobody recorded: what they missed is gone, as in a room, not queued
                 self.skipped += behind; due = time.time()
+            self.due = due
             yield pb.AudioPacket(format=fmt, audio=self.take(count))
             count += 1; due += STEP / RATE
             ahead = due - time.time() - 0.1
@@ -130,6 +137,33 @@ def recording():
     return bool(re.search(r'active\? true\s*\n[^\n]*pack:' + re.escape(PKG) + r'[^\n]*silenced:false', part))
 
 
+built = '1'  # what the workflow installed
+
+
+def use(build):
+    """Puts the other build on the phone, over the one there: same key, same data. Compiled whole, as a phone does it by itself overnight."""
+    global built
+    if build == built:
+        return
+    unlock()
+    since = time.time()
+    base.room.on = True
+    done = subprocess.run(['adb', 'install', '-r', '-g', BUILDS[build] + '.apk'], capture_output=True, text=True, timeout=300)
+    note(f'{BUILDS[build]}: {(done.stdout + done.stderr).strip()[-160:]}, compiled: {compiled()}')
+    built = build
+    service = PKG + '/com.teydralab.autark.android.phoneuse.UseService'
+    adb('settings delete secure enabled_accessibility_services'); time.sleep(2)
+    unlock()
+    adb('am start -W -n ' + APP); time.sleep(8)
+    adb(f'settings put secure enabled_accessibility_services {service}'); adb('settings put secure accessibility_enabled 1')
+    if not wait('PHONE linked', since, 40) or not wait('PHONE listening', since, 60):
+        note(f'{BUILDS[build]}: does not listen after its install')
+
+
+def compiled():
+    return adb('cmd package compile -m speed -f ' + PKG, timeout=300).strip()[-60:]
+
+
 def prepare(state_name):
     """Unlocked and in front everything is set, then the phone is locked and dark."""
     unlock()
@@ -170,33 +204,44 @@ def settle(state_name):
     return False
 
 
-def proof():
-    """The words after the window: how many times they had to be said until the listener that was measured heard them."""
+def proof(enough=9):
+    """The words after the window, four times (or until heard `enough` times). For each: what the phone said, and how long after the end of
+    "Hey Autark" – the end of its last loud sample as it was due in the room – its line reached the runner. The words go on after 0.25 s."""
+    got = []
     for take in range(4):
-        began, _ = say(HEY[take % len(HEY)] + ' ' + NOTE, take=take)
-        woke = wait('PHONE woke', began, 6)
-        if woke:
-            wait('PHONE listens again', woke[0], 60)
-            return f'{woke[1][6:]}, said {take + 1} time(s)'
-        time.sleep(3)
-    return None
+        hey = words(HEY[take % len(HEY)], take=take)
+        ends = np.nonzero(np.abs(hey) > 0.05 * np.abs(hey).max())[0][-1] / RATE
+        began = time.time()
+        base.room.play(np.concatenate([hey, np.zeros(RATE // 4), words(NOTE, take=take)]))  # this very rendition: each synthesis has its own length
+        woke = wait('PHONE woke', began, 8)
+        got.append(dict(woke=woke and woke[1][6:], after=woke and round(woke[0] - (base.room.first + 0.3 + ends), 2)))
+        if sum(bool(one['woke']) for one in got) >= enough:
+            break
+        if woke and not wait('PHONE listening', woke[0] + 0.5, 60):
+            note('did not listen again after the words')
+        time.sleep(12)
+    return got
 
 
 def flame(folder):
-    """Best effort: where the listener's CPU goes, one minute, after a window."""
+    """Best effort, after a window: where the listener's CPU goes (two minutes), and who wakes which of the app's threads (one minute)."""
     pid = adb('pidof ' + PKG).split()[0]
-    root(f'simpleperf record -p {pid} -e cpu-clock -f 400 --duration 60 -o /data/local/tmp/perf.data', timeout=120)
-    save(folder, 'simpleperf.txt', root('simpleperf report -i /data/local/tmp/perf.data --sort comm,dso,symbol 2>&1 | head -90'))
+    root(f'simpleperf record -p {pid} -e cpu-clock -f 1000 --duration 120 -o /data/local/tmp/perf.data', timeout=200)
+    save(folder, 'simpleperf.txt', root('simpleperf report -i /data/local/tmp/perf.data --sort comm,dso,symbol 2>&1 | head -140'))
+    # the kernel's own record: "<who wakes>-<tid> … sched_waking: comm=<thread> pid=<tid>"; <idle> is a timer or an interrupt
+    save(folder, 'wakers.txt', root(f'sh /data/local/tmp/wakers.sh {pid} 60', timeout=150))
 
 
 number = 0
 
 
-def measure(state_name, minutes, uid, perf=False):
+def measure(token, minutes, uid, perf=False):
     global number
     number += 1
-    folder = f'{OUT}/w-{number:02d}-{state_name}'
+    state_name, build = token
+    folder = f'{OUT}/w-{number:02d}-{state_name}-{BUILDS[build]}'
     os.makedirs(folder)
+    use(build)
     prepare(state_name)
     settled = settle(state_name)
     before = dict(state(), recording=recording())
@@ -235,15 +280,15 @@ def measure(state_name, minutes, uid, perf=False):
     if on:
         time.sleep(3)
     heard = proof() if on else None
-    if on and not (heard and 'dark true' in heard):
+    if on and not any('dark true' in (one['woke'] or '') for one in heard):
         why.append(f'did not hear the words after it: {heard}')
-    facts = dict(state=state_name, uid=uid, minutes=minutes, began=began, ended=ended, valid=not why, why='; '.join(why), proof=heard, before=before, after=after,
+    facts = dict(state=state_name, build=BUILDS[build], uid=uid, minutes=minutes, began=began, ended=ended, valid=not why, why='; '.join(why), proof=heard, before=before, after=after,
                  room=dict(skipped=round(base.room.skipped - skipped, 1), breaks=base.room.breaks - breaks, left_out=[TALK[index] for index in sorted(BAD)]))
     save(folder, 'window.json', json.dumps(facts, ensure_ascii=False, indent=1))
-    note(f'WINDOW {folder[-6:]}: ' + json.dumps(facts, ensure_ascii=False))
+    note(f'WINDOW {os.path.basename(folder)}: ' + json.dumps(facts, ensure_ascii=False))
     try:
         got = report.window(folder)
-        note(f'WINDOW {folder[-6:]}: app {got["groups"]["app"]["cpu"]:.1f} CPU s/h, {got["groups"]["app"]["wakes"]:.1f} wake-ups/s, parts {[round(one, 1) for one in got["parts"]]}')
+        note(f'WINDOW {os.path.basename(folder)}: app {got["groups"]["app"]["cpu"]:.1f} CPU s/h, {got["groups"]["app"]["wakes"]:.1f} wake-ups/s, parts {[round(one, 1) for one in got["parts"]]}')
     except Exception as broken:
         note(f'the report cannot read {folder}: {type(broken).__name__}: {broken}')
     if perf:
@@ -252,33 +297,45 @@ def measure(state_name, minutes, uid, perf=False):
 
 
 base.start()
-subprocess.run(['adb', 'push', 'probe/snap.sh', '/data/local/tmp/snap.sh'], check=True)
+for script in ('snap.sh', 'wakers.sh'):
+    subprocess.run(['adb', 'push', 'probe/' + script, '/data/local/tmp/' + script], check=True)
 if 'uid=0' not in root('id'):
     note('no root on this image: nothing can be read'); sys.exit(1)
 base.room = Live()
 for index in range(len(TALK)):
     speech_of(index)
 for take in range(4):
-    words(HEY[take % len(HEY)] + ' ' + NOTE, take=take)
+    words(HEY[take % len(HEY)], take=take); words(NOTE, take=take)
 base.room.on = True
 time.sleep(6)
-note('before the first window, the phone open: ' + str(proof()))  # the stream reaches the app at all?
+note('before the first window, the phone open: ' + str(proof(1)))  # the stream reaches the app at all?
 if not wait('PHONE woke', 0, 1):
     note('the microphone brings no sound to the app: nothing after this would count')
     sys.exit(1)
 adb('locksettings set-pin 1234'); adb('settings put secure lock_screen_lock_after_timeout 0')
 uid = app_uid()
 note(f'uid {uid}, order {ORDER}, {MINUTES} min each, {SETTLE} s before')
-seen_b = 0
-for state_name in ORDER:
-    seen_b += state_name == 'B'
-    if not measure(state_name, MINUTES, uid, perf=state_name == 'B' and seen_b == 2):
-        note(f'{state_name}: does not count, once more')
-        measure(state_name, MINUTES, uid)
-got, far = report.spread(report.load(OUT))
-note(f'B {got} apart {far}')
-if far is None or far > 0.15:
-    note('B apart by more than 15 %: twice more, twice as long')
-    for _ in range(2):
-        measure('B', MINUTES * 2, uid)
+
+
+def late():
+    return time.time() - T0 > LAST * 60
+
+
+built = ''  # the first one is installed anew too: both builds come onto the phone the same way
+looked = set()
+for token in ORDER:
+    if late():
+        note(f'{token}: no time left, not measured'); continue
+    perf = token[0] == 'B' and token not in looked
+    looked.add(token) if perf else None
+    if not measure(token, MINUTES, uid, perf=perf) and not late():
+        note(f'{token}: does not count, once more')
+        measure(token, MINUTES, uid)
+far = {build: report.spread(report.load(OUT), 'B', build) for build in BUILDS.values()}
+note(f'B {far}')
+if any(one[1] is None or one[1] > 0.15 for one in far.values()):
+    note('B apart by more than 15 %: one more of each while there is time')
+    for token in ('B1', 'B2'):
+        if not late():
+            measure(token, MINUTES, uid)
 adb('dumpsys battery reset')

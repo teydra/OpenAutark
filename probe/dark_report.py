@@ -1,6 +1,6 @@
 # THROWAWAY: turns the readings of dark.py into tables. Needs nothing but Python: dark_report.py <out> [<out> …] (works again later on the artifact).
-# One folder per window, <out>/w-<number>-<state>: snap-00.txt … (snap.sh), window.json (dark.py), and the phone's own dumps.
-import glob, json, os, re, sys
+# One folder per window, <out>/w-<number>-<state>-<build>: snap-00.txt … (snap.sh), window.json (dark.py), and the phone's own dumps.
+import glob, json, os, re, statistics, sys
 
 HZ = 100  # /proc's tick, USER_HZ, the same on every Android
 APP = 'com.teydralab.autark'
@@ -174,7 +174,7 @@ def window(folder):
     before, after = traffic(file(folder, 'traffic-0.txt'), uid), traffic(file(folder, 'traffic-1.txt'), uid)
     memory = {path[path.rindex('meminfo-') + 8:-4]: pss(file(folder, os.path.basename(path))) for path in glob.glob(folder + '/meminfo-*.txt')}
     sockets = [sorted({f'{one["to"]} {one["state"]}' for one in snap['tcp'] if one['uid'] == uid}) for snap in snaps]
-    return dict(folder=os.path.basename(folder), state=facts['state'], valid=facts['valid'], why=facts.get('why'), proof=facts.get('proof'), wall=whole['wall'], groups={k: dict(v, names=sorted(v['names'])) for k, v in groups.items()},
+    return dict(folder=os.path.basename(folder), state=facts['state'], build=facts.get('build', 'before'), left_out=len(facts['room']['left_out']), skipped=facts['room']['skipped'], valid=facts['valid'], why=facts.get('why'), proof=facts.get('proof'), wall=whole['wall'], groups={k: dict(v, names=sorted(v['names'])) for k, v in groups.items()},
                 parts=parts, suspends=whole['suspends'], busy=whole['busy'], steal=whole['steal'], reading=max(snap['took'] for snap in snaps),
                 threads=sorted((dict(t, process=whole['procs'][t['pid']]['name'], app=t['pid'] in apps) for t in whole['threads'] if t['pid'] in whole['procs']), key=lambda t: -t['cpu']),
                 ended=sum(max(0, one['cpu'] - one['of_threads']) for one in whole['procs'].values() if one['uid'] == uid and 'of_threads' in one),
@@ -207,7 +207,7 @@ def busiest(w, count=12):
             f'Whole phone busy {w["busy"]:.0f} CPU s/h, taken by the host {w["steal"]:.0f}; kernel suspends {w["suspends"]}; one reading took {w["reading"]:.1f} s.',
             f'Wake locks held at the end: {w["locks"]}', f'batterystats: {w["battery"]["time"]}'] + ['- ' + line for line in w['battery']['lines']]
     seen = sorted({one for sockets in w['sockets'] for one in sockets})
-    out += [f'Connections of the app seen in {len(w["sockets"])} readings: {seen}', f'Heard the words after the window: {w["proof"]}']
+    out += [f'Connections of the app seen in {len(w["sockets"])} readings: {seen}', f'Heard the words after the window: {w["proof"]}', f'Talk left out: {w["left_out"]} sentences; sound nobody took: {w["skipped"]} s']
     return '\n'.join(out)
 
 
@@ -215,10 +215,49 @@ def apart(a, b):
     return abs(a - b) / ((a + b) / 2) if a + b else 0
 
 
-def spread(windows, state='B'):
+def spread(windows, state='B', build=None):
     """How far the counted windows of one state lie apart, (largest − smallest) / mean of the app's CPU."""
-    got = [w['groups']['app']['cpu'] for w in windows if w['state'] == state and w['valid'] and 'app' in w['groups']]
+    got = [w['groups']['app']['cpu'] for w in windows if w['state'] == state and build in (None, w['build']) and w['valid'] and 'app' in w['groups']]
     return got, (apart(max(got), min(got)) if len(got) > 1 else None)
+
+
+def middle(got):
+    """The mean and, for several windows, the smallest and the largest."""
+    return '–' if not got else f'{statistics.mean(got):.2f}' + (f' ({min(got):.2f}–{max(got):.2f})' if len(got) > 1 else '')
+
+
+def thread_name(t):
+    if t['main']:
+        return 'main'
+    return re.sub(r'[-_ ]?\d+$', '', re.sub(r'binder:.*', 'binder', t['name']))
+
+
+def summary(windows):
+    """Per state and build, over the counted windows only: CPU s/h and wake-ups/s, then every thread of the app and the sound's processes."""
+    out = ['| state | build | windows | app CPU s/h | app wake-ups/s | page renderer CPU s/h | audioserver CPU s/h | audio HAL CPU s/h | sound wake-ups/s | system_server CPU s/h | whole phone busy CPU s/h | words heard | s after the words |', '|' + '---|' * 13]
+    keys = sorted({(w['state'], w['build']) for w in windows}, key=lambda k: (k[0], k[1] != 'before'))
+    of = {key: [w for w in windows if (w['state'], w['build']) == key and w['valid']] for key in keys}
+    for (state, build), some in of.items():
+        cpu = lambda name, key='cpu': middle([w['groups'].get(name, {}).get(key, 0) for w in some])
+        sound = middle([sum(w['groups'].get(name, {}).get('wakes', 0) for name in ('audioserver', 'audio HAL')) for w in some])
+        said = [one for w in some for one in (w['proof'] or [])]
+        after = [one['after'] for one in said if one['woke']]
+        out.append(f'| {state} | {build} | {len(some)} | {cpu("app")} | {cpu("app", "wakes")} | {cpu("web page renderer")} | {cpu("audioserver")} | {cpu("audio HAL")} | {sound} | {cpu("system_server")} | {middle([w["busy"] for w in some])} | {len(after)} of {len(said)} | {middle(after)} |')
+    for (state, build), some in of.items():
+        if not some:
+            continue
+        names = {}
+        for index, w in enumerate(some):
+            for t in w['threads']:
+                if t['app'] or 'audio' in t['process']:
+                    got = names.setdefault((t['process'][-34:], thread_name(t)), [[0, 0] for _ in some])
+                    got[index][0] += t['cpu']; got[index][1] += t['wakes']
+        whole = statistics.mean(w['groups']['app']['cpu'] for w in some)
+        out += [f'\n### {state} {build}: threads over {len(some)} window(s)', '| process | thread | CPU s/h | of the app | wake-ups/s |', '|---|---|---|---|---|']
+        for (process, name), got in sorted(names.items(), key=lambda item: -sum(one[0] for one in item[1]))[:22]:
+            mean = statistics.mean(one[0] for one in got)
+            out.append(f'| {process} | {name} | {middle([one[0] for one in got])} | {"–" if "audio" in process else f"{mean / whole:.0%}"} | {middle([one[1] for one in got])} |')
+    return '\n'.join(out)
 
 
 def load(out):
@@ -236,6 +275,8 @@ if __name__ == '__main__':
     for out in sys.argv[1:]:
         windows = load(out)
         print(f'\n## {out}\n' + table(windows))
-        got, far = spread(windows)
-        print(f'\nState B, app CPU s/h: {[round(one, 1) for one in got]}, apart {"–" if far is None else f"{far:.1%}"}')
+        for build in ('before', 'after'):
+            got, far = spread(windows, 'B', build)
+            print(f'\nState B, {build}, app CPU s/h: {[round(one, 2) for one in got]}, apart {"–" if far is None else f"{far:.1%}"}')
+        print('\n' + summary(windows))
         print('\n'.join(busiest(w) for w in windows))

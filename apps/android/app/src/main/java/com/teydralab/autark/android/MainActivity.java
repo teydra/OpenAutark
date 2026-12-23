@@ -179,8 +179,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         List<String> wipes = owed.due(live, forgettingOrigin);
         Runnable proceed = () -> {
             if (companies.current() == null) {
-                byte[] seed = com.teydralab.autark.android.relay.Crypto.newSeed(), pub = com.teydralab.autark.android.relay.Crypto.ed25519Public(com.teydralab.autark.android.relay.Crypto.newSeed());
-                companies.add(new PhoneConnection.Paired("wss://127.0.0.1:9/autark", com.teydralab.autark.android.relay.Crypto.b64url(seed), "dev_test",
+                byte[] seed = com.teydralab.autark.android.relay.Crypto.newSeed(), pub = com.teydralab.autark.android.relay.Crypto.ed25519Public(com.teydralab.autark.android.relay.Crypto.sha256(com.teydralab.autark.android.relay.Crypto.utf8("hey-dark rig pc")));
+                companies.add(new PhoneConnection.Paired("ws://10.0.2.2:8126/relay", com.teydralab.autark.android.relay.Crypto.b64url(seed), "dev_test",
                         List.of(new PhoneConnection.Pc(com.teydralab.autark.android.relay.Crypto.fingerprint(pub), com.teydralab.autark.android.relay.Crypto.b64url(pub), "PC", "dev_pc"))));
             }
             PhoneConnection.Paired paired = companies.current();
