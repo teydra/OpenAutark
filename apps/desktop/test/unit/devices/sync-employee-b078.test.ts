@@ -205,7 +205,7 @@ for (const [name, founder, bySeat] of [['', false, false], [' (it does not say w
   if (bySeat) {
     const door = (pc: Pc) => createNumbers({ db: pc.h.db, clock: pc.h.clock, stampIds: true });
     door(seat).take({ users: door(laptop).users(), devices: door(laptop).devices() });
-    assert.deepEqual({ ...seat.h.db.get('SELECT added_by AS by, user_n AS user FROM devices WHERE id = ?', [home.id]) }, { by: null, user: seat.device.user }, 'her seat has the PC at home as hers');
+    assert.deepEqual({ ...seat.h.db.get<Record<string, unknown>>('SELECT added_by AS by, user_n AS user FROM devices WHERE id = ?', [home.id]) }, { by: null, user: seat.device.user }, 'her seat has the PC at home as hers');
   }
   relink(net);
   await settled();
