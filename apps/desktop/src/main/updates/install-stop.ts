@@ -10,7 +10,8 @@
 // file (AUTARK_UPDATE_KILLS) that gets the process ids instead; no test lists or ends a real process.
 // WINDOWS_LEFT, after a setup that failed: it stops nothing and writes into the same log what still runs from the install
 // folder or has a file of it loaded, and which program files are still open (23.12.2026 17:01: the log said only "exit
-// code 2"). A command line can hold tokens, so of it only the path of the first script is written.
+// code 2"). A command line can hold tokens and a path the user's name, so files stand there from the install folder on
+// and of a command line only the first script's file name.
 // Owns: the PowerShell text of the stop pass and of that list. Never: runs it (the cmd helper does), stops anything outside the install
 // folder, reads a value other than through the environment (paths, no `%`).
 
@@ -35,6 +36,8 @@ export const WINDOWS_STOP = [
 
 /** At most this many processes, and this many open files, are named: the app reads only the log's last 4 KB. */
 const LEFT_MAX = 8;
+/** Asking every process of a PC for its loaded files took 47.5 s here (487 processes, one alone 18 s), and Autark stays closed meanwhile. */
+const LOADED_MS = 15_000;
 /**
  * The app's image name without a readable path is a process with more rights (an elevated start), which the setup cannot
  * end. An open file is found by opening it alone, read only, for a moment; Windows does not say here who has it open.
@@ -46,18 +49,20 @@ export const WINDOWS_LEFT = [
   "function say($text) { Add-Content -LiteralPath $env:AUTARK_UPDATE_LOG -Encoding ASCII -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $text) }",
   'function inside($file) { $file -and [IO.Path]::GetFullPath($file).StartsWith($dir, [StringComparison]::OrdinalIgnoreCase) }',
   LIST,
+  '$clock = [Diagnostics.Stopwatch]::StartNew()',
   '$left = @(foreach ($p in $list) {'
     + " $image = [string]$p.ExecutablePath; $how = '';"
-    + " if (inside $image) { $how = 'still runs from the install folder: ' + $image }"
+    + " if (inside $image) { $how = 'still runs from the install folder: ' + [IO.Path]::GetFullPath($image).Substring($dir.Length) }"
     + " elseif (!$image -and $app -eq $p.Name) { $how = 'still runs, its path is not readable (started with more rights?)' }"
-    + ' elseif (!$env:AUTARK_UPDATE_PROCESS_LIST) { foreach ($m in (Get-Process -Id $p.ProcessId).Modules) {'
-    + " if (inside $m.FileName) { $how = 'has a file of the install folder loaded: ' + $m.FileName; break } } };"
+    + ` elseif (!$env:AUTARK_UPDATE_PROCESS_LIST -and $clock.ElapsedMilliseconds -lt ${LOADED_MS}) { foreach ($m in (Get-Process -Id $p.ProcessId).Modules) {`
+    + " if (inside $m.FileName) { $how = 'has a file of the install folder loaded: ' + [IO.Path]::GetFullPath($m.FileName).Substring($dir.Length); break } } };"
     + ' if (!$how) { continue };'
     + " $ran = [regex]::Match([string]$p.CommandLine, '[A-Za-z]:[\\\\/](?:(?! -|\\.exe )[^\\x22:*?<>|])*?\\.(?:mjs|cjs|js|ps1)\\b').Value;"
     + " $p.Name + ' (pid ' + $p.ProcessId + ', started by pid ' + $p.ParentProcessId + $(if ($p.CreationDate -is [DateTime]) { ' at ' + $p.CreationDate.ToString('HH:mm:ss') }) + ') '"
-    + " + $how + $(if ($ran) { ', script ' + $ran })"
+    + " + $how + $(if ($ran) { ', script ' + [IO.Path]::GetFileName($ran) })"
     + ' })',
   `$left | Select-Object -First ${LEFT_MAX} | ForEach-Object { say $_ }`,
+  `if (!$env:AUTARK_UPDATE_PROCESS_LIST -and $clock.ElapsedMilliseconds -ge ${LOADED_MS}) { say 'not every program was asked for its loaded files: it took too long' }`,
   `if ($left.Count -gt ${LEFT_MAX}) { say ('and ' + ($left.Count - ${LEFT_MAX}) + ' more') }`,
   "if (!$left) { say 'nothing runs from the install folder any more' }",
   "$open = @(Get-ChildItem -LiteralPath $dir -Recurse -File | Where-Object { '.exe', '.dll', '.node', '.asar', '.pak' -contains $_.Extension } | ForEach-Object {"
