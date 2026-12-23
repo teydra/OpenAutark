@@ -80,6 +80,7 @@ async function autark(folder) {
     await host.routeWebSocket(DEFAULT_RELAY, bridge(relay));
     await host.goto(ownPageUrl(runtime));
     await host.locator('.app-frame').waitFor();
+    await host.waitForFunction(() => !location.hash.includes('token=')); // else the next line can take the token away before the page read it
     await host.evaluate(() => { location.hash = '#/calls'; });
     await host.locator('.meeting-invite').first().click();
     const field = host.getByLabel('Guest link', { exact: true });
