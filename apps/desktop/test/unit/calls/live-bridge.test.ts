@@ -253,5 +253,7 @@ test('P4-6: the agent sees which door the person\'s words came through, and when
   sink.said('Hello, Ava here.', { words: 3 });
   const outside = s.bridge.section('ag_ben');
   assert.match(outside, /is on the line and hears my voice: what I post here or give call\.say, they hear\./);
-  assert.match(outside, /the other side heard all/);
+  assert.match(outside, /3 words – spoken in full/, 'nobody measured what they heard');
+  sink.said('Friday at nine.', { words: 3, heardChars: 0 });
+  assert.match(s.bridge.section('ag_ben'), /3 words – the other side heard nothing of it\): "Friday at nine\."/);
 });

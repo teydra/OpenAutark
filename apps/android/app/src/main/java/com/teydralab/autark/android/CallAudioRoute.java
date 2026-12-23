@@ -11,6 +11,8 @@
 // 20.12.2026 (6S3, owner #25 "the speaker button is still there"): a call's first begin with no route chosen yet goes to the
 // loudspeaker unless a Bluetooth device or a wired/USB headset is there (CallAudioRouteRule.startRoute); the in-call screen has no
 // separate speaker button any more – the route stays in its Audio menu.
+// 22.12.2026 (task 2.1.152): another app, or the web view when it closes a microphone, can take the call's mode and route away in the
+// middle of a call; mend (CallSound says when) sets both again, the route being the one last chosen here.
 // Never: records or opens a microphone, or lowers the volume during a call.
 package com.teydralab.autark.android;
 
@@ -33,6 +35,8 @@ final class CallAudioRoute {
     private static volatile boolean changed;
     /** Set while a call's voice is live (begin): the phone is in call mode until reset. */
     private static volatile boolean started;
+    /** The route this call was last sent to; null: Android's own choice (a headset was there), which mend leaves. */
+    private static String wanted;
     /** The call's volume from its first begin or route switch until reset: the level to give back, and the routes already lifted. */
     private static CallAudioRouteRule.CallVolume volume;
 
@@ -101,6 +105,7 @@ final class CallAudioRoute {
         }
         if (done) {
             changed = true;
+            wanted = route;
             try { arrive(audio, route); } catch (RuntimeException ignored) { /* volume not allowed now: the route still switched */ }
         }
         return message(context, done ? null : "Android did not switch to " + route + ".");
@@ -124,6 +129,24 @@ final class CallAudioRoute {
         } catch (RuntimeException ignored) { /* the audio service went */ }
     }
 
+    /** The call's mode and its chosen route again, where something else took them; nothing while a phone call has the sound. */
+    static synchronized void mend(Context context) {
+        AudioManager audio = context.getSystemService(AudioManager.class);
+        if (audio == null || !started) return;
+        try {
+            if (!CallAudioRouteRule.free(audio.getMode())) return;
+            audio.setMode(AudioManager.MODE_IN_COMMUNICATION);
+            List<String> routes = available(audio);
+            if (CallAudioRouteRule.lost(wanted, current(audio, routes), routes)) set(context, wanted);
+        } catch (RuntimeException ignored) { /* the audio service went */ }
+    }
+
+    /** The route the call is on now. */
+    static String route(Context context) {
+        AudioManager audio = context.getSystemService(AudioManager.class);
+        return audio == null ? "" : current(audio, available(audio));
+    }
+
     /**
      * The call arrived on `route`: the first time on it, the call stream is raised to its floor (never lowered). The level before the
      * call is kept the first time any route is reached, for reset.
@@ -142,6 +165,7 @@ final class CallAudioRoute {
         CallAudioRouteRule.CallVolume was = volume;
         changed = false;
         started = false;
+        wanted = null;
         volume = null;
         AudioManager audio = context.getSystemService(AudioManager.class);
         if (audio == null) return;

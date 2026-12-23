@@ -126,6 +126,9 @@ export class SettingsStore implements SettingsService {
     return structuredClone(this.cache);
   }
 
+  /** get() with what the files say this moment: an edit, or another company's change, that the watcher has not handed over yet. */
+  latest(): Settings { this.get(); this.fromDisk(); this.fromShared(); return this.get(); }
+
   /** The quiet notice of settings.json (a part not applied), when there is one. */
   notice(): string | undefined {
     return this.noticeText;

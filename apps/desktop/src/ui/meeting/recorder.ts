@@ -21,6 +21,7 @@ import { selfIdentity } from '../lib/self-identity.ts';
 import { settings } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { guestRoom } from './guest-host.ts';
+import { openOwnMicrophone } from './own-microphone.ts';
 import { RecordingFeed } from './recording-feed.ts';
 
 const SOUND_TYPE = 'audio/webm;codecs=opus';
@@ -28,6 +29,8 @@ const SOUND_TYPE = 'audio/webm;codecs=opus';
 const SOUND_BITS = 24_000;
 const SLICE_MS = 1_000;
 const BLOCK_MS = 100;
+/** Nothing of a recording is played, so nothing of it waits for the loudspeaker: on a phone that one restarts with the call's route. */
+const SINKLESS = { sinkId: { type: 'none' } } as AudioContextOptions;
 const OWN = 'own microphone';
 const AGENTS = 'own agents';
 
@@ -50,12 +53,12 @@ function nameOf(conversationId: string, person: string): string {
   return guest ? `${guest.name} (guest)` : 'Guest';
 }
 
-interface Source { stream: MediaStream; close(): void }
+interface Source { stream?: MediaStream; close(): void }
 
 /** The sound of one call, ready before the recording starts; `begin` lets it out. */
 class CallMix {
   private readonly conversationId: string;
-  private readonly context = new AudioContext();
+  private readonly context = new AudioContext(SINKLESS);
   private readonly limit = this.context.createDynamicsCompressor(); // several voices at once do not clip
   private readonly out = this.context.createMediaStreamDestination();
   private readonly sources = new Map<string, Source>();
@@ -80,21 +83,17 @@ class CallMix {
       effect(() => {
         const track = voiceOut.value?.conversationId === conversationId ? voiceOut.value.track : null;
         if (!track) this.drop(AGENTS);
-        else if (this.sources.get(AGENTS)?.stream.getAudioTracks()[0] !== track) this.hear(AGENTS, new MediaStream([track]));
+        else if (this.sources.get(AGENTS)?.stream?.getAudioTracks()[0] !== track) this.hear(AGENTS, new MediaStream([track]));
       }),
     );
   }
 
-  /** This person's microphone, one of its own: the call's may not be open when nobody else is there. */
+  /** This person's microphone: the call's own, or one of the recording's while the call has none (own-microphone.ts). */
   async openOwn(): Promise<void> {
-    const gain = this.context.createGain();
-    const listen = this.listener(OWN, HUMAN_ID);
-    const mic = await openMicrophone((samples, rate) => { if (!callMuted.peek()) listen(samples, rate); }, { sampleRate: PCM_RATE, blockMs: BLOCK_MS });
+    const mic = await openOwnMicrophone(this.context, this.limit, this.listener(OWN, HUMAN_ID), { sampleRate: PCM_RATE, blockMs: BLOCK_MS });
     if (this.closed) return mic.close();
-    const node = this.context.createMediaStreamSource(mic.stream);
-    node.connect(gain).connect(this.limit);
-    const off = effect(() => { gain.gain.value = callMuted.value ? 0 : 1; if (callMuted.value) this.feed?.pause(OWN); });
-    this.sources.set(OWN, { stream: mic.stream, close: () => { off(); node.disconnect(); gain.disconnect(); mic.close(); } });
+    const off = effect(() => { if (callMuted.value) this.feed?.pause(OWN); });
+    this.sources.set(OWN, { close: () => { off(); mic.close(); } });
   }
 
   begin(feed: RecordingFeed): void {
@@ -131,7 +130,7 @@ class CallMix {
     let gone = false;
     let tap: Microphone | undefined;
     if (person) {
-      void openMicrophone(this.listener(key, person), { stream, sampleRate: PCM_RATE, blockMs: BLOCK_MS })
+      void openMicrophone(this.listener(key, person), { stream, sampleRate: PCM_RATE, blockMs: BLOCK_MS, sinkless: true })
         .then((opened) => { if (gone) opened.close(); else tap = opened; }, () => undefined); // then they are in the sound alone
     }
     this.sources.set(key, { stream, close: () => { gone = true; tap?.close(); node.disconnect(); } });
