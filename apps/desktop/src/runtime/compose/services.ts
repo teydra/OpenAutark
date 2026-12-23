@@ -43,6 +43,7 @@ import { TaskTimes } from '../tasks/due.ts';
 import { WakeQueueImpl } from '../wakes/queue.ts';
 import { RuntimeClock } from '../wakes/clock.ts';
 import { NextDueFile } from '../wakes/next-due.ts'; // B-044: the launcher's next-due.json
+import { WorkStateFile } from '../wakes/work-state.ts'; // 12.1.3: is work open, for the helper beside the closed app
 import { Journal } from '../runs/journal.ts';
 import { KnowledgeStore } from '../knowledge/service.ts';
 import { profileZone } from '../context/time.ts'; // B-044: a hit's saved day in the person's zone
@@ -147,6 +148,7 @@ export interface Core {
   catalog: Catalog;
   dispatcher: DispatcherImpl;
   scheduler: RuntimeClock;
+  workState: WorkStateFile;
   mcp: Mcp;
   mesh: DeviceMesh;
   identity: DeviceIdentity;
@@ -264,7 +266,9 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // B-050 K4: the quiet pickup of a person's silent lines (chat/quiet-pickup.ts) runs from the dispatcher's idle moment (agents/dispatcher.ts).
   s.tasks = new TaskServiceImpl(s);
   s.ownership = new TaskOwnership(s);
-  const scheduler = new RuntimeClock(s, { nextDue: new NextDueFile(paths.data, { log }) }); // settled at the clock's stop
+  const nextDue = new NextDueFile(paths.data, { log }); // settled at the clock's stop
+  const workState = new WorkStateFile(s, paths.data); // stopped first of all (compose/lifecycle.ts)
+  const scheduler = new RuntimeClock(s, { nextDue: { report: (at) => { nextDue.report(at); workState.report(at); }, settle: () => nextDue.settle() } });
   s.scheduler = scheduler;
 
   const knowledge = new KnowledgeStore({ db, clock, log, bus, redact: (text) => secrets.redact(text), root: path.join(paths.data, 'memory'), services: () => s, writes: s.rootWatcher,
@@ -415,5 +419,5 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.relogin = relogin;
   relogin.watch();
 
-  return { services: s, supervisor, finder, engines, catalog, dispatcher, scheduler, mcp, mesh, identity, secrets, knowledge, org, chats, media, refreshDetection, accountMonitor: accounts.monitor };
+  return { services: s, supervisor, finder, engines, catalog, dispatcher, scheduler, workState, mcp, mesh, identity, secrets, knowledge, org, chats, media, refreshDetection, accountMonitor: accounts.monitor };
 }

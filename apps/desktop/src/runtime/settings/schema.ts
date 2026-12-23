@@ -191,7 +191,7 @@ export const SECTIONS: readonly SectionDef[] = [
     text('relay', 'Meeting server where devices in other networks find each other by their codes (it only passes addresses)', '"wss://host", or "" (off); null = Autark\'s own', { default: DEFAULT_RELAY }),
     flag('rtc', 'Linked PCs reach each other directly over WebRTC, set up through the meeting server, when no address answers; false = then only through the meeting server\'s tunnel (phones link by address or the tunnel either way)', true),
     { key: 'stun', about: 'STUN servers this PC asks for its public address for WebRTC between PCs', type: 'array', allowed: 'up to 4 "stun:host:port" addresses; [] = none (then direct only on the same network or tailnet)', default: DEFAULT_STUN, schema: { maxItems: 4, items: { type: 'string', pattern: PATTERNS.stun } } },
-    flag('wakeHelper', 'Wake while closed: while the app is closed a small helper waits, so Wake from your phone or another PC and scheduled work start it again', true),
+    flag('wakeHelper', 'Wake while closed: while the app is closed a small helper waits, so Start on your phone or another PC and scheduled work start it again', true),
   ] },
   { key: 'pwa', title: 'Browsers on this network or the tailnet (the phone app comes through the meeting server; knowledge.open devices/phone-app)', keys: [
     choice('bind', 'Who reaches it: localhost = this PC only, lan = the same network, tailscale = your tailnet', ['localhost', 'lan', 'tailscale'], 'localhost'),

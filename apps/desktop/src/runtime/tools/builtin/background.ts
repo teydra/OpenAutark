@@ -76,6 +76,9 @@ export async function waitBackground(id: string, ctx: ToolContext, seconds = WAI
 const BACKGROUND_NS = 'shell.background';
 type BackgroundRow = { agentId: string; command: string; taskId?: string; conversationId?: string };
 
+/** The agents a background command runs for; the next start wakes them when Autark ends before it (wakes/work-state.ts). */
+export const backgroundAgents = (db: RuntimeServices['db']): string[] => new KvRepo(db).list<BackgroundRow>(BACKGROUND_NS).flatMap(({ value }) => value?.agentId ?? []);
+
 /** At start (tasks/ownership.ts recover): each background command the last run of Autark did not see end wakes its agent
  *  once – its outcome is unknown, never rerun blindly – and its row goes. Returns how many woke. */
 export function recoverBackground(s: Pick<RuntimeServices, 'db' | 'wakes'> & Partial<Pick<RuntimeServices, 'log'>>): number {
