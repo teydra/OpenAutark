@@ -53,8 +53,8 @@ public final class ShellHelper extends Binder {
     static final String HELPER = "helper", APP = "app";
     private static final String TAG = "AutarkHelper";
     private static final long GONE_MS = 60_000, OPENS_MS = 10_000, TAKES_MS = 10_000;
-    /** Over the time of the app's own three tries, which a switch-off in between would break. */
-    private static final long LENT_MS = 90_000;
+    /** Over the 20 s the app waits for its helper before it switches off itself. */
+    private static final long LENT_MS = 30_000;
 
     private final int app;
     private final String name;

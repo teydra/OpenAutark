@@ -59,6 +59,9 @@ final class ShellReturn {
     private static Context context;
     private static long began, tried;
     private static volatile long came;
+    /** When a helper was started that has not come yet, else 0. It lives and comes by itself (ShellHelper.stay): another one would
+     *  only switch wireless debugging on again (14.1.6, run 51454364367: six times 21 s behind Android's crash window). */
+    private static volatile long started;
     private static volatile String wifi;
     private static volatile ShellWhy why = ShellWhy.NOTHING;
     /** The tries of one look have seen wireless debugging on before Autark switched anything: a later search that misses it does not make it off. */
@@ -88,6 +91,7 @@ final class ShellReturn {
     /** The person has switched it on (again): what was just being given back may be needed again, so the app looks at once and not at the next Wi-Fi. */
     static void wanted(Context of) {
         start(of);
+        started = 0; // the one from before ended with the switching off
         if (ShellState.paired(of) != 0) later(Cause.JOINED, 0);
     }
 
@@ -108,6 +112,7 @@ final class ShellReturn {
 
     static void here(Context of) {
         came = SystemClock.elapsedRealtime();
+        started = 0;
         ShellState.cameNow(of);
         why = ShellWhy.NOTHING;
         FullAccess.settled(of);
@@ -222,13 +227,15 @@ final class ShellReturn {
             if (!ShellState.known(context, here)) { why = why.then(ShellState.byHand(context) ? ShellWhy.HAND : here == null ? ShellWhy.WIFI : ShellWhy.ELSEWHERE); return; }
             if (Build.VERSION.SDK_INT <= 36 && Settings.Global.getInt(context.getContentResolver(), USB, 0) == 0) { why = why.then(ShellWhy.SETUP); return; } // from 17 on an app always reads 0
             if (cause == Cause.ASKED && tried != 0 && now - tried < AGAIN_MS) return; // after the reasons above, which cost nothing: an agent hears them at once, not a minute later
+            if (cause != Cause.ASKED && started != 0 && now - started < LATER_MS) return;
+            started = 0;
             seen = false;
             for (int left = 3; ; ) {
                 try { through(false); return; } catch (AdbFailure failed) {
                     Log.w(TAG, "not back yet: " + failed.getMessage());
                     if (failed.kind == AdbFailure.Kind.NOT_PAIRED && why != ShellWhy.PAIR) FullAccess.forgotten(context); // here, on Wi-Fi, the person can pair again
                     why = why.then(ShellWhy.of(failed, --left));
-                    if (why != ShellWhy.NOTHING || left == 0) return;
+                    if (why != ShellWhy.NOTHING || left == 0 || started != 0) return;
                 } finally { tried = SystemClock.elapsedRealtime(); }
             }
         } catch (IOException | RuntimeException failed) { Log.w(TAG, "the look failed", failed); }
@@ -275,8 +282,10 @@ final class ShellReturn {
                 if (!mayWrite(context))
                     adb.run("pm grant " + name + " " + Manifest.permission.WRITE_SECURE_SETTINGS, 10_000);
                 adb.run(ShellHelper.start(context.getApplicationInfo().sourceDir, Process.myUid(), name, !stays), 10_000);
+                started = SystemClock.elapsedRealtime();
             } finally { adb.close(); }
             if (!ShellDoor.await(20_000)) throw new AdbFailure(AdbFailure.Kind.TIMEOUT, "the helper did not come");
+            started = 0; // it may have come before the line above that notes the start
         } finally { if (!stays) wireless(false); }
         trustHere(person, stays);
         if (before != null) ShellState.wirelessBefore(context, null);
