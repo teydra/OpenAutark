@@ -1,6 +1,6 @@
 // adb for a runtime that lives inside the phone (2.1.101, stage 8). With Full access on, an agent there works on a second screen like one
-// on a PC (app-shell.ts), and the only piece its Linux lacks is `adb`. It is Alpine's own package, fetched at the first need: about 15 MB
-// to load and 44 MB kept, most of it the Python it asks for. It is no part of the image (LinuxImage.PACKAGES in the Android app), because
+// on a PC (app-shell.ts), and the only piece its Linux lacks is `adb`. It is Alpine's own package, fetched at the first need: about 20 MB
+// to load and 53 MB kept, most of it the Python it asks for. It is no part of the image (LinuxImage.PACKAGES in the Android app), because
 // a changed image makes every phone build its Linux anew, also those that never switch Full access on. A rebuilt Linux has lost it, and the
 // next need fetches it again.
 // A step waits a minute for it at most. Then the agent hears that it is on its way and works on as before, and the fetch goes on.
@@ -8,7 +8,8 @@
 // phone, whose address Autark names, so the server starts without them.
 // Every app on a phone reaches 127.0.0.1. adb's server asks nobody who they are, and neither does the helper behind app-shell.ts's door, so
 // on their usual ports any app could work with the phone's shell. Here both are files in a folder only this app may enter; adb takes a file
-// for either (client/commandline.cpp: ADB_SERVER_SOCKET, client/transport_emulator.cpp: connect localfilesystem:<path>).
+// for either (client/commandline.cpp: ADB_SERVER_SOCKET, client/transport_emulator.cpp: connect localfilesystem:<path>). A file left over
+// from a server that was killed is no obstacle: the next one replaces it.
 // Owns: that fetch, the room it needs, the words when it fails, that folder. Never: runs on a PC, or asks the phone anything.
 
 import { randomBytes } from 'node:crypto';
@@ -39,7 +40,7 @@ export async function adbAlone(folder = FOLDER): Promise<Record<string, string>>
 
 /** Instead of "install it on this PC". */
 export const NO_ADB_HERE = 'adb is not on this phone yet. Autark fetches it by itself for the first app an agent opens while Full access is on.';
-const COMING = 'Autark is fetching adb for this phone, about 15 MB, once. A second screen works as soon as it is there, usually within a few minutes.';
+const COMING = 'Autark is fetching adb for this phone, about 20 MB, once. A second screen works as soon as it is there, usually within a few minutes.';
 
 /** What it takes on the phone while it installs, and what stays free beside it. */
 const NEED_BYTES = 60e6;
