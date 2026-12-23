@@ -70,7 +70,7 @@ test("X-1: a live voice's call leaves its lines in the chat, the caller's never 
   assert.deepEqual(callRecord(s.chats.message(row.id)!)?.summary?.verdicts, { Ava: 'book the venue for Friday' });
 });
 
-test("a voice's unasked filler (\"one moment…\") is heard but never a row of the chat nor a line of the call; its real answers stay (09.12.2026)", async () => {
+test("all a voice says stands in the call's transcript, its unasked fillers (\"one moment…\") too (2.1.211); the agents get no line of those (09.12.2026)", async () => {
   const s = liveSetup();
   const entry = s.startCall();
   const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
@@ -80,8 +80,8 @@ test("a voice's unasked filler (\"one moment…\") is heard but never a row of t
   sink.said('Kleinen Moment noch, ich hab’s gleich beisammen.', { words: 8, unasked: true });
   sink.said('Das Buch hat 267 Seiten.', { words: 5 });
   await s.flush();
-  assert.deepEqual(bodies(s), ['Erzähl mir ausführlich vom Buch', 'Alles klar, ich schau mir das in Ruhe an.', 'Das Buch hat 267 Seiten.']);
-  assert.equal(entry.lines.length, 3);
+  assert.deepEqual(bodies(s), ['Erzähl mir ausführlich vom Buch', 'Alles klar, ich schau mir das in Ruhe an.', 'Dauert noch einen Moment, ich bin noch dran.', 'Kleinen Moment noch, ich hab’s gleich beisammen.', 'Das Buch hat 267 Seiten.']);
+  assert.deepEqual(entry.lines.map((line) => line.text), ['Erzähl mir ausführlich vom Buch', 'Alles klar, ich schau mir das in Ruhe an.', 'Das Buch hat 267 Seiten.']);
 });
 
 test('X-1: a socket voice and the talker store their own lines – the hub writes none', async () => {

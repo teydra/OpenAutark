@@ -201,16 +201,17 @@ export class PcMemory implements PcTurns {
 
   /**
    * One listing of the PC's processes at a time, all companies together: undefined while another one lists, or when `list`
-   * fails. Two that begin at the same moment both let go; each tries again at its next beat.
+   * fails. Two that begin at the same moment both let go; each tries again at its next beat. `measured` false: the listing is
+   * for something else (agents/quiet-commands.ts), so the next measurement comes when it is due.
    */
-  async alone<T>(list: () => Promise<T | undefined>): Promise<T | undefined> {
+  async alone<T>(list: () => Promise<T | undefined>, measured = true): Promise<T | undefined> {
     if (this.listing || this.othersList()) return undefined;
     this.listing = true;
     this.own.measuringAt = this.deps.now();
     this.write();
     try {
       if (this.othersList()) return undefined;
-      this.listedAt = this.own.measuringAt;
+      if (measured) this.listedAt = this.own.measuringAt;
       return await list();
     } catch { return undefined; } finally {
       this.listing = false;

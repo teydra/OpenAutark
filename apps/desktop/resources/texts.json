@@ -29,9 +29,9 @@
    "minApp": "0.3.69"
   },
   "prompts/models.md": {
-   "v": 2,
-   "sha256": "cc98a415ffe5302a305d0df1ae4b2c876938e3a24f92fcf42ce5e1fae4302ab5",
-   "minApp": "0.3.70"
+   "v": 4,
+   "sha256": "badfe6350f77360a12ba9dc263e25c162f65977cc8fa36493206d14b816f5751",
+   "minApp": "0.3.76-beta.7"
   },
   "prompts/onboarding.md": {
    "v": 15,
@@ -504,8 +504,8 @@
    ]
   },
   "skills/devices/cloud-machine.md": {
-   "v": 3,
-   "sha256": "cf8ad4df413b35f64bd4fc0e416b12f04222946db52497cd21de6fa84e78f00b",
+   "v": 6,
+   "sha256": "5024be9198d136248e781dbfe9d81a0f65ebc86b6a5ddc7c7f15ae7bf80835a5",
    "minApp": "0.3.77",
    "uses": [
     "cloud.job",
@@ -564,8 +564,8 @@
    ]
   },
   "skills/devices/phone-use.md": {
-   "v": 13,
-   "sha256": "a43f02fc46e9f17ae4fef3c70414a4f0de44e85a7ec2c3311fd87fad13861587",
+   "v": 14,
+   "sha256": "600936c4416afa07461cb0cfd26f211eca0867db3aa3b75488d16c9dfde278b6",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",

@@ -40,6 +40,8 @@ export interface PriorEntry {
   priceCacheWritePerM?: number;
   /** B-078: overall capability 0..100 (curated; a person's request weighs it against the price, routing/person-turn.ts). */
   smarts?: number;
+  /** Only from forNewer: the entry is the predecessor's, its note one about that model. */
+  newer?: true;
 }
 
 /** relCost 1.0 = this blended list price per 1M tokens (Fable 5.1 and GPT-6 Astra). */
@@ -81,8 +83,9 @@ function familyKey(model: string): { key: string; version: number[] } {
   return { key: family.split('-').filter((word) => !/^\d+[km]$/.test(word)).join('-'), version };
 }
 
+/** A "-" between two digits also stands for a ".": Anthropic writes claude-opus-5-6, OpenRouter claude-opus-5.6. Not the other way round: qwen3-8b is no qwen3.8. */
 function globToRegExp(glob: string): RegExp {
-  return new RegExp(`^${glob.toLowerCase().split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
+  return new RegExp(`^${glob.toLowerCase().split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/(?<=\d)-(?=\d)/g, '[-.]')).join('.*')}$`);
 }
 
 export class Priors {
@@ -144,8 +147,10 @@ export class Priors {
     delete inherited.priceCachedInputPerM;
     delete inherited.priceCacheWritePerM;
     // Our practice line is about the predecessor: a new model shows it as that, so every model in the list has a description
-    // from the day it appears (20.12.2026, "Beschreibungen für die Modelle aus den ganzen Quellen").
-    if (before.entry.note) inherited.note = `New – no experience of ours yet; its predecessor ${before.entry.name ?? before.entry.match.replace(/\*$/, '')}: ${before.entry.note}`;
+    // from the day it appears (20.12.2026, "Beschreibungen für die Modelle aus den ganzen Quellen"); what the public list says
+    // of the new one comes first (catalog-merge.ts noteFor).
+    inherited.newer = true;
+    if (before.entry.note) inherited.note = `${before.entry.name ?? before.entry.match.replace(/\*$/, '')} before it: ${before.entry.note}`;
     if (priced) delete inherited.relCost;
     return inherited;
   }
