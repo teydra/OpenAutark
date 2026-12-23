@@ -294,7 +294,7 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
   await inReach(page, 'the panel');
   await show(chat, { area: boards.blue });
   await until('the area is there', () => seen(page, callEyes[0][2], MIDDLE), (value) => value !== null && near(value.colours[0], COLOURS.blue));
-  for (const [name, width, height, theme] of [['phone-light', 420, 860, 'light'], ['phone-dark', 420, 860, 'dark'], ['small', 640, 480, 'light'], ['wide-dark', 1180, 760, 'dark']]) {
+  for (const [name, width, height, theme] of [['phone-light', 420, 860, 'light'], ['phone-dark', 420, 860, 'dark'], ['small', 640, 480, 'light'], ['low', 1180, 640, 'light'], ['wide-dark', 1180, 760, 'dark']]) {
     await rpc.call('settings.update', { preferences: { theme } });
     await size(width, height);
     await page.waitForTimeout(1_000);

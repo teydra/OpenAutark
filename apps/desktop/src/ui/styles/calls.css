@@ -171,6 +171,7 @@
 /* what an agent shows (AgentPicture.tsx): in a low panel the roster gives way to it down to one face, and it gives way to the controls; `large` it fills the window */
 .in-call-picture { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 120px; margin: 0; overflow: hidden; border-radius: 10px; background: var(--media-backdrop); color: var(--media-mark-fg); }
 .in-call.panel:has(> .in-call-picture) > .in-call-body { flex-shrink: 20; }
+.in-call.panel:has(> .in-call-picture) .in-call-line:not(:last-child) { display: none; } /* the newest line: the room is the picture's */
 .picture-size { display: block; flex: 0 1 auto; width: 100%; min-height: 0; padding: 0; border: 0; background: none; cursor: zoom-in; }
 .picture-size > video { display: block; width: 100%; height: 100%; max-height: min(40vh, 360px); aspect-ratio: 16 / 9; object-fit: contain; }
 .in-call-picture.large { position: fixed; z-index: 1; inset: 0; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); border-radius: 0; -webkit-app-region: no-drag; app-region: no-drag; }
@@ -187,6 +188,7 @@
 .in-call-volume input[type="range"] { flex: 1; min-width: 0; accent-color: currentColor; }
 .in-call-volume .tabular { flex: none; min-width: 4ch; text-align: right; }
 .in-call-controls { display: flex; justify-content: space-between; gap: 6px; }
+.in-call.panel > .in-call-controls { position: sticky; z-index: 1; bottom: -12px; margin-bottom: -12px; padding-bottom: 12px; background: var(--call-bg); } /* End in reach, however low the window is; 12px: the panel's own padding */
 .in-call .call-control {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; flex: 1 1 0;
   width: auto; height: 58px; min-width: 0; border-radius: 14px; font: inherit; font-size: calc(11px * var(--ui-text, 1));
