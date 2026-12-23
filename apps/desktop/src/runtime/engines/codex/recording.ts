@@ -35,10 +35,12 @@ export const OWN_RECORDS: TurnRequests = { begin: (_thread, show, own) => show?.
 const AGAIN_MS = 25;
 /** … for the next request this long, before the app's own record stands in for a turn's first; */
 const NEXT_MS = 1_000;
-/** … and once the turn is over until its end stands in the recording, as then no request of it is still to come: at most this long. */
+/** … and once the turn is over until its end stands in the recording, as then no request of it is still to come. A turn never waits longer than this, however slow the disk is. */
 const END_MS = 2_000;
 /** From this many body files on (Codex starts a new one every 8 MB) a thread opens anew: at 256 MB Codex stops recording it. */
 const FULL_SHARDS = 8;
+/** Unpacked in pieces of this size: with Node's 16 KB, each a round trip of its own, a full body file took 2.9 s; so 0.03 s (23.12.2026). */
+const UNPACK_BYTES = 1 << 20;
 /** Items a turn starts with; every other one is the model's, so its request is out. */
 const INPUT_ITEMS: ReadonlySet<string> = new Set(['userMessage', 'hookPrompt']);
 /** What only the connection and the account need, not the model. */
@@ -124,6 +126,7 @@ class TurnWatch {
   private turnId?: string;
   private shown = false;
   private over = false;
+  private closed = false;
   private queued = false;
   private looking: Promise<void> = Promise.resolve();
 
@@ -152,15 +155,20 @@ class TurnWatch {
   /** The turn is over: its last request is shown, or the app's own record when it had none. */
   async end(): Promise<void> {
     this.over = true;
-    await this.looking;
-    await this.find(END_MS, () => this.recording.ended === this.turnId);
+    let late: NodeJS.Timeout | undefined;
+    await Promise.race([
+      this.looking.then(() => this.find(END_MS, () => this.recording.ended === this.turnId)),
+      new Promise((resolve) => { late = setTimeout(resolve, END_MS); }),
+    ]);
+    clearTimeout(late);
     if (!this.shown) this.tell('engine', this.own);
+    this.closed = true;
   }
 
   /** Shows each request it finds, until `done` or for `ms` at most. */
   private async find(ms: number, done: (found: boolean) => boolean): Promise<void> {
     const until = performance.now() + ms;
-    while (this.turnId) { // none: Codex never began the turn
+    while (this.turnId && !this.closed) { // none: Codex never began the turn
       let body: Record<string, unknown> | undefined;
       try { body = await this.recording.newest(this.turnId); } catch { return; } // unreadable: waiting changes nothing
       if (body) this.tell('http', body);
@@ -170,6 +178,7 @@ class TurnWatch {
   }
 
   private tell(...record: Parameters<Show>): void {
+    if (this.closed) return; // read too late: the turn has gone on without it
     this.shown = true;
     this.show(...record);
   }
@@ -186,7 +195,7 @@ function refOf(value: unknown): Ref | undefined {
 /** A body file's records – [u16 id length][u64 body length][id][body], little endian. Codex still writes it: a record without its end stays out. */
 async function shardBodies(file: string, wanted: (id: string) => boolean, found: Map<string, string>): Promise<void> {
   const unpack = promisify(zlib.zstdDecompress) as (data: Buffer, options: zlib.ZstdOptions) => Promise<Buffer>;
-  const raw = await unpack(await fsp.readFile(file), { finishFlush: zlib.constants.ZSTD_e_flush });
+  const raw = await unpack(await fsp.readFile(file), { finishFlush: zlib.constants.ZSTD_e_flush, chunkSize: UNPACK_BYTES });
   for (let at = 0; at + 10 <= raw.length;) {
     const body = at + 10 + raw.readUInt16LE(at), end = body + Number(raw.readBigUInt64LE(at + 2));
     if (end > raw.length) return;
@@ -209,6 +218,8 @@ export class ThreadRecording {
   ended?: string;
   /** The bodies of the last request read: the next one repeats nearly all of them, so only its new ones are unpacked. */
   private bodies = new Map<string, string>();
+  /** A request the event log names whose bodies could not be read yet: the next look tries it again. */
+  private unread?: Sent;
 
   constructor(dir: string) {
     this.dir = dir;
@@ -217,13 +228,15 @@ export class ThreadRecording {
 
   /** The turn's newest request since the last read, as the model has it. */
   async newest(turnId: string): Promise<Record<string, unknown> | undefined> {
-    const sent = (await this.events()).findLast((event) => event.turn === undefined || event.turn === turnId);
+    const sent = (await this.events()).findLast((event) => event.turn === undefined || event.turn === turnId) ?? this.unread;
+    this.unread = sent;
     if (!sent) return undefined;
     const request = JSON.parse(await this.text(sent.request)) as unknown;
+    const prompt = isRecord(request) && request.previous_response_id !== undefined && sent.prompt ? JSON.parse(await this.text(sent.prompt)) as unknown : undefined;
+    this.unread = undefined;
     if (!isRecord(request)) return undefined;
     const body = Object.fromEntries(Object.entries(request).filter(([key]) => !WIRE_KEYS.has(key)));
     if (request.previous_response_id === undefined) return body;
-    const prompt = sent.prompt ? JSON.parse(await this.text(sent.prompt)) as unknown : undefined;
     if (!isRecord(prompt) || !Array.isArray(prompt.input)) return undefined; // only the new part of it: not the context
     return { ...body, input: prompt.input.map((item: unknown) => { if (isRecord(item)) delete item[NOT_POSTED]; return item; }) };
   }

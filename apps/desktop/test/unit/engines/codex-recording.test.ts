@@ -6,7 +6,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { constants, zstdCompressSync } from 'node:zlib';
@@ -103,6 +103,12 @@ test('codex recording: what is not whole is not handed on, and a line still bein
   assert.equal(await recording.newest('turn_1'), undefined);
   appendFileSync(codex.log, line.slice(40));
   assert.deepEqual(await recording.newest('turn_1'), seen('one'));
+  const next = codex.body(JSON.stringify(posted('one', 'two')));
+  appendFileSync(codex.log, codex.line('turn_1', { ...next, shard: 2 }));
+  await assert.rejects(recording.newest('turn_1'), /ENOENT/, 'named before its body is there');
+  copyFileSync(path.join(codex.dir, 'payloads', '000001.zst'), path.join(codex.dir, 'payloads', '000002.zst'));
+  assert.deepEqual(await recording.newest('turn_1'), seen('one', 'two'), 'the next look has it');
+  assert.equal(await recording.newest('turn_1'), undefined, 'and only once');
   appendFileSync(codex.log, codex.line('turn_1', { raw_payload_id: 'raw_payload:99', shard: 1 }));
   await assert.rejects(recording.newest('turn_1'), /missing/);
 });
@@ -187,6 +193,20 @@ test("codex requests: the app's own record stands in, once, when Codex records n
   }
   const silent = setup(t, { opened });
   assert.equal((await silent.run({ onRequest: undefined })).stop, 'done', 'a turn nobody records');
+});
+
+test("codex requests: a recording that takes long to read holds the turn 2 s at most; the app's own record stands in, and what comes later is left out", async (t) => {
+  const reads: Array<(body: Record<string, unknown>) => void> = [];
+  t.mock.method(ThreadRecording.prototype, 'newest', () => new Promise((resolve) => { reads.push(resolve); }));
+  const h = setup(t, { opened: (root, threadId) => new Recorder(root, threadId) });
+  const from = performance.now();
+  assert.equal((await h.run()).stop, 'done');
+  const took = performance.now() - from;
+  assert.ok(took >= 1_900 && took < 10_000, `${Math.round(took)} ms`);
+  for (const resolve of reads) resolve(posted('late'));
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.deepEqual(h.records.map(([kind]) => kind), ['engine']);
+  assert.equal(reads.length, 1, 'and nobody goes on looking');
 });
 
 test('codex requests: a thread that left the process takes its folder along; one opened again keeps the new one', async (t) => {
