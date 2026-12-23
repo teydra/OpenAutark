@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test, { after, before } from 'node:test';
+import { execFile, execFileSync, spawn, spawnDesktopApp, spawnSync } from '../../../src/host/child-process.ts';
+import { runInside } from '../../../src/host/inside-process.ts';
+import { defaultShell } from '../../../src/runtime/tools/builtin/files.ts';
+
+// The real shell comes with the iPhone app; here a thread that knows a few lines stands in for it.
+const SHELL = `
+import { parentPort, workerData } from 'node:worker_threads';
+parentPort.once('message', ({ line, cwd, env }) => {
+  if (line === 'loop') for (;;);
+  if (line === 'eat') { const all = []; for (;;) all.push(new Array(1e5).fill(Math.random())); }
+  if (line === 'break') throw new Error('broken');
+  if (line === 'leave') process.exit(0);
+  parentPort.postMessage({ stdout: 'Grüße ' + line, stderr: JSON.stringify({ cwd, env, own: Object.keys(process.env), mounts: workerData.mounts }), code: 3 });
+});`;
+let dir = '';
+before(() => {
+  dir = mkdtempSync(path.join(tmpdir(), 'inside-'));
+  writeFileSync(path.join(dir, 'shell.mjs'), SHELL);
+  runInside({ worker: path.join(dir, 'shell.mjs'), mounts: [{ at: '/work', dir }], memoryMb: 32 });
+});
+after(() => { runInside(undefined); rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); });
+
+const line = (text: string) => {
+  const child = spawn(text, { shell: true, cwd: dir, env: { A: 'b', NONE: undefined } });
+  const got = { out: '', err: '', events: [] as string[] };
+  child.stdout.on('data', (chunk) => { got.out += String(chunk); });
+  child.stderr.on('data', (chunk) => { got.err += String(chunk); });
+  child.on('exit', () => got.events.push('exit'));
+  const closed = new Promise<[number | null, string | null]>((resolve) => { child.on('close', (code, signal) => { got.events.push('close'); resolve([code, signal]); }); });
+  return { child, got, closed };
+};
+
+test('a shell line runs in a thread and looks like a child process', async () => {
+  const { child, got, closed } = line('hello');
+  assert.equal(child.pid, undefined);
+  assert.deepEqual(await closed, [3, null]);
+  assert.equal(got.out, 'Grüße hello');
+  assert.deepEqual(JSON.parse(got.err), { cwd: dir, env: { A: 'b' }, own: [], mounts: [{ at: '/work', dir }] }, 'its own env only, nothing of the runtime');
+  assert.deepEqual(got.events, ['exit', 'close']);
+  assert.equal(child.exitCode, 3);
+  assert.equal(child.kill(), false, 'it has ended');
+});
+
+test('output nobody reads does not keep the end away', async () => {
+  const child = spawn('hello', { shell: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  assert.equal(child.stderr, null);
+  assert.equal(await new Promise((resolve) => { child.on('close', resolve); }), 3);
+});
+
+test('an endless line leaves the runtime free and ends when it is stopped', async () => {
+  const { child, closed } = line('loop');
+  const from = Date.now();
+  await new Promise((resolve) => { setTimeout(resolve, 300); });
+  assert.ok(Date.now() - from < 3000, 'the timer came while the line was busy');
+  assert.equal(child.kill('SIGKILL'), true);
+  assert.deepEqual(await closed, [null, 'SIGKILL']);
+});
+
+test('the shell tool stops its line the same way', { skip: process.platform === 'win32' && 'on Windows the tool starts PowerShell itself' }, async () => {
+  const stop = new AbortController();
+  const child = defaultShell('loop', { cwd: dir, env: {}, signal: stop.signal });
+  const closed = new Promise((resolve) => { child.on('close', resolve); });
+  setTimeout(() => { stop.abort(); }, 100);
+  assert.equal(await closed, null);
+});
+
+test('a line that fails in the shell itself ends with a reason, and the next one runs', async () => {
+  const hungry = line('eat');
+  assert.deepEqual(await hungry.closed, [137, null]);
+  assert.match(hungry.got.err, /more memory/);
+  const broken = line('break');
+  assert.deepEqual(await broken.closed, [1, null]);
+  assert.match(broken.got.err, /broken/);
+  assert.deepEqual(await line('leave').closed, [1, null]);
+  assert.deepEqual(await line('hello').closed, [3, null]);
+});
+
+test('a program without a shell is a missing program in every form', async () => {
+  for (const start of [() => spawn('claude', ['--version']), () => spawnDesktopApp('chrome', [], {})]) {
+    const child = start();
+    const error = await new Promise<NodeJS.ErrnoException>((resolve) => { child.on('error', resolve); });
+    assert.equal(error.code, 'ENOENT');
+  }
+  assert.equal((await new Promise<NodeJS.ErrnoException | null>((resolve) => { execFile('git', ['--version'], (error) => { resolve(error); }); }))?.code, 'ENOENT');
+  assert.equal((spawnSync('git', ['--version']).error as NodeJS.ErrnoException).code, 'ENOENT');
+  assert.throws(() => execFileSync('git', ['--version']), { code: 'ENOENT' });
+});

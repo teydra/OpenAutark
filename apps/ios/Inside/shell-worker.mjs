@@ -1,0 +1,26 @@
+// The shell of a runtime that lives inside the iPhone app: one line, in one worker thread, in plain JavaScript (just-bash), with git (git.mjs).
+// The runtime starts the thread and ends it (apps/desktop/src/host/inside-process.ts); the message in is {line, cwd, env}, the one
+// back {stdout, stderr, code}.
+// Owns: what a line sees (the mounted folders at their real paths, the commands the app ships) and its limits.
+// Never: starts a program, runs a script in another language, or sees a file outside the mounted folders.
+
+import { parentPort, workerData } from 'node:worker_threads';
+import { Bash, InMemoryFs, MountableFs, ReadWriteFs, getCommandNames } from 'just-bash';
+import { gitCommand } from './git.mjs';
+
+/** Commands that would run code the app does not ship, or need a file it does not carry. */
+const LEFT_OUT = new Set(['python', 'python3', 'js-exec', 'node', 'sqlite3']);
+/** The shell tool ends a line at its own time and memory limit; the shell's own guards only have to stay out of the way of real work. */
+const LIMITS = { maxExecutionTimeMs: 2 ** 31 - 1, maxLoopIterations: 1e9, maxCommandCount: 1e9, maxOutputSize: 64 * 1024 * 1024 };
+
+parentPort.once('message', async ({ line, cwd, env }) => {
+  const answer = (stdout, stderr, code) => { parentPort.postMessage({ stdout, stderr, code }); };
+  try {
+    const { mounts } = workerData;
+    const files = new MountableFs({ base: new InMemoryFs(), mounts: mounts.map(({ at, dir }) => ({ mountPoint: at, filesystem: new ReadWriteFs({ root: dir }) })) });
+    if (!(await files.exists(cwd))) { answer('', `cd: ${cwd}: this folder is not open to the shell\n`, 1); return; }
+    const shell = new Bash({ fs: files, cwd, env, commands: getCommandNames().filter((name) => !LEFT_OUT.has(name)), customCommands: [gitCommand(mounts)], executionLimits: LIMITS });
+    const out = await shell.exec(line);
+    answer(out.stdout, out.stderr, out.exitCode);
+  } catch (error) { answer('', `${error?.message ?? error}\n`, 1); }
+});
