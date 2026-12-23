@@ -55,7 +55,7 @@ const KEY_CODES: Record<string, number> = {
 const WHERE = 'the agent\'s second screen, not the one the person holds';
 const AGAIN = 'phone.open opens the app again.';
 /** Keys for the phone itself: its light and its lock. */
-const PHONE_KEYS: ReadonlySet<string> = new Set(['wake', 'wakeup', 'lock']);
+const PHONE_KEYS: ReadonlySet<string> = new Set(['wake', 'wakeup', 'show', 'lock']);
 const DISMISSED = 'The person ended the second screen from its notification. I leave the phone alone for the rest of this turn and tell them what is still open.';
 const NO_ADB = 'A second screen needs ADB to this phone. The person switches on Full access in the settings of the Autark app on the phone, once; then it works from anywhere. This PC has no certain ADB link of its own to it either (USB or wireless debugging).';
 const PROTECTED = 'This app is protected: on a second screen Android shows it black and lets no touch or key into it. phone.ui_tree still reads it; phone.open with screen "main" opens it in front of the person.';
