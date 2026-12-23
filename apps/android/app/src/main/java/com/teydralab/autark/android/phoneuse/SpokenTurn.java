@@ -66,6 +66,12 @@ final class SpokenTurn {
 
     /** A pause after which the words so far are looked at. Shorter ones are a breath within a sentence. */
     static final long PAUSE_MS = 1_200;
+    /** At the turn's start (EARLY_FOR_MS) they are looked at sooner: hearing and reading take two to four seconds, and a call waited
+     *  for them on top of the whole pause (spoken trial, 23.12.2026). Nothing is done sooner for it: an answer from before PAUSE_MS
+     *  of quiet waits (early), and one whose person went on speaking is dropped as ever. */
+    static final long EARLY_MS = 600;
+    /** A call and a short request are said by then; a longer dictation is not heard at every breath. */
+    static final long EARLY_FOR_MS = 10_000;
     /** Only "Hey Autark" was said, and then quiet: looked at sooner, so the phone can show that it listens (ready). */
     static final long FIRST_MS = 700;
     /** The words' own sound still comes out of the listener's memory (WakeEar.take): that is not the person going on. */
@@ -94,6 +100,10 @@ final class SpokenTurn {
     private Phase phase = Phase.OVER;
     private long since, looked;
     private boolean looking, last, talked, first;
+    private boolean early; // the answer (soon) came before the pause was long enough to act
+    private Object soon;
+    private int looks; // which look is the newest one
+    private boolean nothing; // there was a sound, and no word in it: as if nobody had spoken yet
     private int asks;
     private String action;
     private List<String> among = Collections.emptyList();
@@ -139,16 +149,26 @@ final class SpokenTurn {
             else if (more && quiet >= PAUSE_MS / 2) look(now, false); // was that "stopp"?
             return;
         }
-        if (phase != Phase.LISTENING || looking) return;
+        if (early && phase == Phase.LISTENING && (spokeAt > looked || quiet >= PAUSE_MS)) {
+            Object read = soon;
+            early = false;
+            soon = null;
+            answer(looks, read, now, spokeAt);
+        }
+        if (phase != Phase.LISTENING) return;
         talked |= spoke;
-        long end = action != null ? REPLY_MS : talked ? END_MS : NOTHING_MS;
-        if (spokeAt > looked && quiet >= PAUSE_MS) look(now, action != null); // an answer to a question is short: read whole at once
+        if (looking && spokeAt <= looked) return; // the person went on and pauses again: a new look, and the one still out is an old one
+        long end = action != null ? REPLY_MS : talked && !nothing ? END_MS : NOTHING_MS;
+        if (spokeAt > looked && quiet >= (action == null && now - since < EARLY_FOR_MS ? EARLY_MS : PAUSE_MS)) look(now, action != null); // an answer to a question is short: read whole at once
         else if (first && !spoke && quiet >= FIRST_MS) look(now, false);
         else if (noted != null && spokeAt <= looked && quiet >= NOTE_MS) send(noted);
         else if (quiet >= end) look(now, true);
     }
 
     private void look(long now, boolean end) {
+        looks++;
+        early = false;
+        soon = null;
         looking = true;
         looked = now;
         noted = null;
@@ -156,9 +176,21 @@ final class SpokenTurn {
         phone.look(end, action, among, about);
     }
 
-    /** The PC's reading of the words so far (calls.said's answer; null: none came). */
-    void answer(Object said, long now, long spokeAt) {
+    /** The number of the look that was just asked for: its answer brings it back. */
+    int looks() { return looks; }
+
+    /** The PC's reading of the words so far (calls.said's answer; null: none came). Of a look that a newer one replaced only the
+     *  end word and a stop still count: both were said, whatever came after them. */
+    void answer(int look, Object said, long now, long spokeAt) {
         if (!looking || phase == Phase.OVER) return;
+        if (look != looks) {
+            Object old = said instanceof Map ? ((Map<?, ?>) said).get("kind") : null;
+            if (phase != Phase.LISTENING || !"send".equals(old) && !"stop".equals(old)) return;
+        } else if (phase == Phase.LISTENING && talked && !last && spokeAt <= looked && now - Math.max(spokeAt, since) < PAUSE_MS) {
+            early = true; // tick() gives it again
+            soon = said;
+            return;
+        }
         looking = false;
         boolean only = first;
         first = false;
@@ -177,6 +209,7 @@ final class SpokenTurn {
         // the person went on speaking while the PC read: that sentence was not finished. With the end word it was.
         if (spokeAt > looked && !kind.equals("send")) return;
         String text = read.get("text") instanceof String ? (String) read.get("text") : "";
+        nothing = kind.equals("request") && text.isEmpty();
         if (kind.equals("call") || kind.equals("join")) {
             String chat = string(read.get("conversationId")), name = string(read.get("name"));
             if (chat == null) { finish(sorry(), null); return; }

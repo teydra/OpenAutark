@@ -56,7 +56,7 @@ final class WakeTalk implements SpokenTurn.Phone {
     private final SpokenTurn turn;
     private final PhoneSpeech voice;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService reader = Executors.newSingleThreadExecutor();
+    private final ExecutorService reader = Executors.newCachedThreadPool(); // a new look does not wait for the old one's answer
     private final Runnable ticking = this::tick;
     private final Runnable voiceLate = this::voiceEnded;
     private boolean over;
@@ -102,19 +102,20 @@ final class WakeTalk implements SpokenTurn.Phone {
         if (!over) main.postDelayed(ticking, TICK_MS);
     }
 
-    private void answer(Object said) {
-        if (!over) turn.answer(said, SystemClock.elapsedRealtime(), take.spokeAt());
+    private void answer(int look, Object said) {
+        if (!over) turn.answer(look, said, SystemClock.elapsedRealtime(), take.spokeAt());
     }
 
     // ------------------------------------------------------------------ SpokenTurn.Phone
 
     @Override public void look(boolean last, String action, List<String> among, String about) {
+        int look = turn.looks();
         take.soFar((words) -> {
             if (over) return;
-            if (words == null) { answer(null); return; } // the PC did not hear all of it now
+            if (words == null) { answer(look, null); return; } // the PC did not hear all of it now
             heard = words.length();
             String since = words.substring(Math.min(from, heard)).trim();
-            if (since.codePoints().noneMatch(Character::isLetterOrDigit)) { answer(Json.map("kind", "request", "text", "")); return; }
+            if (since.codePoints().noneMatch(Character::isLetterOrDigit)) { answer(look, Json.map("kind", "request", "text", "")); return; }
             Map<String, Object> params = Json.map("words", since, "final", last, "places", true);
             if (action != null) {
                 Map<String, Object> asked = Json.map("action", action, "among", among);
@@ -129,7 +130,7 @@ final class WakeTalk implements SpokenTurn.Phone {
                     catch (InterruptedException stop) { Thread.currentThread().interrupt(); }
                     catch (RuntimeException broken) { android.util.Log.w("autark", "Hey Autark: the words were not read", broken); } // no answer is one too
                     Object read = said;
-                    main.post(() -> answer(read));
+                    main.post(() -> answer(look, read));
                 });
             } catch (RuntimeException shutDown) { /* left meanwhile */ }
         });

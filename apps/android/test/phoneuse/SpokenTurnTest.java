@@ -46,7 +46,8 @@ public final class SpokenTurnTest {
 
         Fake quiet(long ms) { for (long end = now + ms; now < end; ) { now += 200; turn.tick(now, spokeAt); } return this; }
         Fake speak(long ms) { for (long end = now + ms; now < end; ) { now += 200; spokeAt = now; turn.tick(now, spokeAt); } return this; }
-        Fake answer(Object said) { turn.answer(said, now, spokeAt); return this; }
+        Fake answer(Object said) { return answer(turn.looks(), said); }
+        Fake answer(int look, Object said) { turn.answer(look, said, now, spokeAt); return this; }
         Fake spoken() { now += 1_500; turn.spoken(now); return this; }
         String told() { String all = String.join(" | ", did); did.clear(); return all; }
     }
@@ -78,7 +79,7 @@ public final class SpokenTurnTest {
         // a sure call: looked at once at the first pause, and it starts at once (Stanislaus, 22.12.2026) while the phone says whom
         Fake f = new Fake(true, true);
         check(f.speak(1_600).told().isEmpty(), "nothing is looked at while the person speaks");
-        check(f.quiet(1_000).told().isEmpty() && f.quiet(400).told().equals("look"), "one look at the first pause");
+        check(f.quiet(400).told().isEmpty() && f.quiet(1_000).told().equals("look"), "one look at the first pause");
         check(f.quiet(3_000).told().isEmpty(), "never a second one while the first is out");
         check(f.answer(thomas()).told().equals("say Ich rufe Thomas an. | call c1"), "the phone says whom, and the call starts meanwhile");
         check(f.quiet(4_000).told().isEmpty() && !f.turn.over(), "it listens on once that was said");
@@ -86,6 +87,39 @@ public final class SpokenTurnTest {
         check(f.turn.over() && f.quiet(60_000).told().isEmpty(), "and it is over");
         f = new Fake(false, false);
         check(f.speak(1_600).quiet(1_400).answer(said("join", "conversationId", "m1", "name", "Monday")).told().endsWith("say Joining Monday. | call m1"), "a meeting is joined at once too");
+
+        // looked at sooner at the start (spoken trial, 23.12.2026: a call took 5.5 s), and nothing is done sooner for it
+        for (boolean goesOn : new boolean[] { false, true }) {
+            f = new Fake(true, true);
+            check(f.speak(1_600).quiet(600).told().equals("look") && f.answer(thomas()).quiet(400).told().isEmpty(), "read at 0.6 s, and the call waits for the whole pause");
+            if (!goesOn) check(f.quiet(200).told().equals("say Ich rufe Thomas an. | call c1"), "at 1.2 s of quiet it starts");
+            else check(f.speak(600).told().isEmpty() && f.quiet(600).told().equals("look") && f.quiet(1_000).told().isEmpty() && f.answer(said("more")).told().isEmpty(), "\"Call Thomas … back tomorrow\": the answer that waited starts nothing");
+        }
+        f = new Fake(true, true);
+        check(f.speak(1_600).quiet(600).answer(null).quiet(600).told().equals("look") && f.speak(600).quiet(600).told().equals("look"), "an early look nobody read: on");
+        f = new Fake(true, true);
+        check(f.speak(1_600).quiet(600).answer(said("send", "text", "Build it")).told().equals("look") && f.speak(200).told().equals("send Build it"), "the end word counts, also when somebody speaks on");
+        f = new Fake(true, true);
+        f.speak(SpokenTurn.EARLY_FOR_MS + 1_000).told();
+        check(f.quiet(1_000).told().isEmpty() && f.quiet(400).told().equals("look"), "a longer dictation is not heard at every breath");
+
+        // the person goes on while the PC reads, and pauses again: the new look does not wait for the old one's answer
+        f = new Fake(true, true);
+        int old = f.speak(1_600).quiet(600).turn.looks();
+        check(f.speak(800).quiet(600).told().equals("look | look") && f.turn.looks() == old + 1, "a second look while the first is out");
+        check(f.quiet(1_000).answer(old, thomas()).answer(old, null).told().isEmpty(), "the old answer starts nothing");
+        check(f.answer(said("call", "conversationId", "c2", "name", "Clara")).told().equals("say Ich rufe Clara an. | call c2"), "the new one does");
+        check(f.answer(old, said("stop")).spoken().speak(400).quiet(800).told().equals("look") && f.answer(old, said("stop")).told().isEmpty(), "a stop from before the call does not end it");
+        for (String kind : new String[] { "send", "stop" }) {
+            f = new Fake(false, true);
+            old = f.speak(1_600).quiet(600).turn.looks();
+            f.speak(800).quiet(1_400).told();
+            check(f.answer(old, said(kind, "text", "Build it")).told().startsWith(kind.equals("send") ? "send Build it" : "say Stopped."), "said is said, whatever came after it: " + kind);
+            f = new Fake(false, true);
+            old = f.speak(1_600).quiet(600).turn.looks();
+            f.speak(800).quiet(600).told();
+            check(f.answer(old, said(kind, "text", "Build it")).answer(thomas()).told().startsWith(kind.equals("send") ? "send Build it" : "say Stopped."), "also before the pause is over, and the newer answer does not take its place: " + kind);
+        }
 
         // "stopp" hangs up; any other word, and one nobody could hear or read, is no stop
         f = new Fake(true, true);
@@ -184,6 +218,11 @@ public final class SpokenTurnTest {
         check(f.speak(1_600).quiet(1_400).told().equals("look") && f.answer(said("request", "text", "")).told().isEmpty(), "said once");
         f = new Fake(false, true);
         check(f.quiet(1_200).answer(null).told().equals("look"), "no answer: it does not say that it listens");
+
+        // the trial of 23.12.2026 heard only "Hej, auta." of a Spanish sentence, and the phone was silent for 17 s before it said so
+        f = new Fake(false, true);
+        f.speak(3_000).quiet(1_400).answer(said("request", "text", "")).told();
+        check(f.quiet(SpokenTurn.NOTHING_MS - 1_400).told().equals("look last") && f.answer(said("request", "text", "")).told().equals("say I did not understand that."), "a sound without a word: it says so after 8 s, not 20");
 
         // nobody says anything
         f = new Fake(false, true);
