@@ -36,6 +36,9 @@ export const left = (record: CallRecord, stay: string | undefined, who?: string)
 export const sameStay = (stay: string | undefined, theirs: string | undefined): boolean => stay === undefined || theirs === undefined || stay === theirs;
 export const legStay = (record: Stays, leg: Pick<CallJoin, 'participant' | 'pc'>): string | undefined => record.stays?.[callHolder(leg)];
 
+/** The row gives `stay` to another device than `participant`: only that one's own word ends it. */
+export const othersStay = (record: CallRecord | undefined, participant: string, stay: string): boolean => record !== undefined && callDevices(record).some((leg) => leg.participant !== participant && legStay(record, leg) === stay);
+
 /** What a hang-up of `stay` by the legs `mine` leaves over: those of another stay stay in, and nobody ends a stay the row gives to someone else. */
 export function hungUp(record: CallRecord, mine: readonly CallJoin[], stay: string): { record: CallRecord; out: CallJoin[] } {
   const own = new Set(mine.map(callHolder));

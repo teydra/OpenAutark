@@ -4,14 +4,15 @@
 // Owns: those leaves. Never: whether a leave ends the call (leave-rule.ts), the end itself or which calls are open (call-log.ts).
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { callHolder, isNobodysKey, isNobodysLeg, type CallDevice, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
+import { callHolder, callRecord, callState, isNobodysKey, isNobodysLeg, type CallDevice, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
+import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { heldBy, quietLegs } from './call-attach.ts';
-import { release, type Guest, type OpenCall } from './call-members.ts';
+import { release, type Gone, type Guest, type OpenCall } from './call-members.ts';
 import { otherPerson } from './call-peer.ts';
 import { joinOf, quiet, thisPc, withoutDevices } from './call-row.ts';
 import { keepOpenRow } from './open-rows.ts';
-import { left, legStay, sameStay, unstayed } from './stay.ts';
+import { left, leftovers, legStay, sameStay, stayed, unstayed } from './stay.ts';
 
 /** What a leave reaches in the call log. */
 export interface LeaveWays {
@@ -56,7 +57,7 @@ export function hushOut(ways: LeaveWays, call: OpenCall): void {
   ways.write(call.rowId, (record) => withoutDevices(record, quietLegs(call.holder.device, (record.joined ?? []).filter((leg) => leg.participant !== `device:${call.holder.device.key}` || sameStay(call.holder.device.stay, legStay(record, leg))).map((leg) => ({ device: leg }))).map((leg) => callHolder(leg.device)))); // theirs on other PCs of theirs
 }
 
-/** The holder leaves while other devices are in: one of this PC holds the call next, else one on a reachable PC; false: none. `stay`: the holder's, when it hung up – said in the same write, so this row is no newer than an older app's would be. */
+/** The holder leaves while other devices are in: one of this PC holds the call next, else one on a reachable PC; false: none. `stay`: the holder's, when it hung up – said in the same write, so this row is no newer than an older app's would be. The next holder's own stay goes along: its PC reads there whether it is still in (handedLate). */
 export function handOn(ways: LeaveWays, call: OpenCall, stay?: string): boolean {
   const { s } = ways, was = ways.who(call.holder.device.key);
   const at = call.joined.findIndex((member) => !isNobodysKey(member.device.key));
@@ -64,7 +65,7 @@ export function handOn(ways: LeaveWays, call: OpenCall, stay?: string): boolean 
   if (next) {
     call.holder.off();
     call.holder = next;
-    ways.write(call.rowId, (record) => heldBy({ ...withoutDevices(left(record, stay, was), [ways.who(next.device.key)]), participant: `device:${next.device.key}`, name: next.device.name, signs: next.device.signs && ways.who(next.device.key) }, next.device));
+    ways.write(call.rowId, (record) => stayed(heldBy({ ...withoutDevices(left(record, stay, was), [ways.who(next.device.key)]), participant: `device:${next.device.key}`, name: next.device.name, signs: next.device.signs && ways.who(next.device.key) }, next.device), ways.who(next.device.key), next.device.stay));
     return true;
   }
   const pc = thisPc(s);
@@ -78,5 +79,25 @@ export function handOn(ways: LeaveWays, call: OpenCall, stay?: string): boolean 
     return ways.write(call.rowId, (record) => ({ ...left(record, stay), holderOut: true }));
   }
   // that PC writes the call from now on (guest() there); here left() lets it go
-  return ways.write(call.rowId, (record) => ({ ...withoutDevices(left(record, stay, was), [callHolder(away)]), participant: away.participant, name: away.name, pc: away.pc, person: away.person, personId: away.personId, signs: away.signs && callHolder(away) }));
+  return ways.write(call.rowId, (record) => stayed({ ...withoutDevices(left(record, stay, was), [callHolder(away)]), participant: away.participant, name: away.name, pc: away.pc, person: away.person, personId: away.personId, signs: away.signs && callHolder(away) }, callHolder(away), legStay(record, away)));
+}
+
+/**
+ * A row that comes here late still names a stay this PC `heard` hang up: the PC holding the call is told, once. When that is
+ * this PC now (handedLate), `takeUp` has the call taken up here and left at once. It waits until the row has gone round: who
+ * hears of rows after the call log (rings, open pages) would else hear of the end first and of this running row last.
+ */
+export function lateRow(ways: LeaveWays, message: Message, heard: Gone, held: (callId: string) => boolean, takeUp: (callId: string, device: CallDevice) => void): void {
+  const pc = thisPc(ways.s), given = (record: CallRecord | undefined) => (record && !held(record.id) && callState(record, ways.s.clock.now()) === 'running' ? handedLate(ways, record, heard) : undefined);
+  const record = callRecord(message);
+  if (!pc || !record || callState(record, ways.s.clock.now()) !== 'running') return;
+  if (!given(record)) { for (const leg of leftovers(record, heard)) ways.left(message.conversationId, record.id, { ...leg, pc }, true); return; }
+  queueMicrotask(() => { const device = given(ways.record(message.conversationId, record.id)); if (device) takeUp(record.id, device); });
+}
+
+/** Another PC handed the call to a device of this PC while that device's hang-up was on its way there. That PC let the call go, so nobody would end or pass on the row: the device it names; undefined: not so. */
+function handedLate(ways: LeaveWays, record: CallRecord, heard: Gone): CallDevice | undefined {
+  const who = callHolder(record), key = record.participant.slice('device:'.length), stay = legStay(record, record);
+  if (!stay || ways.who(key) !== who || !heard.has(record.id, stay)) return undefined;
+  return { key, name: record.name, stay, ...(record.personId ? { personId: record.personId } : {}), ...(record.signs === who ? { signs: true as const } : {}) };
 }
