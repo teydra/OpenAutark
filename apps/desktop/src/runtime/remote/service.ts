@@ -255,7 +255,8 @@ export class RemoteService {
     const last = known.sort((a, b) => b.removedAt! - a.removedAt!)[0];
     const maybe = (row: DeviceEntry) => row === last || ((last || device.mark !== undefined ? sameName(row.name) === sameName(device.name) : true) && row.removedAt! >= (last?.removedAt ?? 0));
     if (rows.every((row) => row.removedAt === undefined || !maybe(row) || deps.company.wentItself(row))) return { as: 'tap' };
-    const code = deps.company.ids().companyId;
+    const { companyId, myId } = deps.company.ids();
+    const code = device.kind === 'pc' ? myId ?? companyId : companyId; // a PC's window then need not ask who joins; a phone names its person
     return { as: 'accept', ...(code ? { code } : {}) };
   }
 

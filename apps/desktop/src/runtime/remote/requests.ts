@@ -244,7 +244,8 @@ export class TargetRequests {
       return { ok: true, na: b64url(request.na), sig };
     }
     const proposedName = named ? plainLabel(body.name as string, 80) || undefined : undefined;
-    const clash = this.clash(request.info.pub, proposedName, newAccount);
+    request.back = body.back === true && request.info.kind === 'phone' && request.meaning.kind === 'company';
+    const clash = request.back ? undefined : this.clash(request.info.pub, proposedName, newAccount); // letBack asks later: a goodbye says whose it is
     if (clash) {
       this.drop(request);
       return fail('conflict', clash);
@@ -252,7 +253,6 @@ export class TargetRequests {
     Object.assign(request, { t, key, code, proposedName, newAccount: named && newAccount, stage: 'shown' as Stage, expiresAt: this.deps.now() + REQUEST_TTL_MS });
     this.deps.timers.clear(request.timer);
     request.timer = this.deps.timers.set(() => this.expire(request), REQUEST_TTL_MS);
-    request.back = body.back === true && request.info.kind === 'phone' && request.meaning.kind === 'company';
     if (!request.back) this.tell(request);
     this.deps.log.info('pairing request shown', { id: request.id, kind: request.meaning.kind, device: request.info.kind });
     this.deps.changed();
@@ -302,7 +302,10 @@ export class TargetRequests {
     const { back, mark } = request.about ?? {};
     const user = back && await this.deps.back(back, request.info, mark).catch(() => undefined);
     if (request.stage !== 'shown' || !this.live(request)) return;
-    if (user === undefined) return this.tell(request);
+    if (user === undefined) {
+      const clash = this.clash(request.info.pub, request.proposedName, request.newAccount);
+      return clash ? this.end(request, 'declined', clash) : this.tell(request);
+    }
     request.accepted = { user };
     request.acceptedAt = this.deps.now();
     this.hold(request);

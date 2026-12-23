@@ -104,7 +104,7 @@ test('a PC that deleted the company comes back with one tap; one taken out on an
   two.stop(two.dir(idOf(two, b)));
   await settle();
   assert.deepEqual(listed(b1, 'pc'), ['Desk']);
-  const code = b1.company.ids().companyId!;
+  const code = b1.company.ids().myId!; // with it the window that joins need not ask who joins
   assert.deepEqual((await two.list(a2Dir))[SHOP], { key: b, name: SHOP, on: 'Desk', ask: true, code });
   const before = two.ids().length;
   assert.deepEqual(await two.offers(a2Dir).addHere(b), { ask: true, code }, 'the tap asks');
@@ -113,7 +113,7 @@ test('a PC that deleted the company comes back with one tap; one taken out on an
   assert.deepEqual([listed(b1, 'pc'), two.ids().length], [['Desk'], before]);
 
   const joining = await two.run(two.later('Joining'), { setUp: false });
-  await world.ask(joining, code, OWNER);
+  await world.ask(joining, code);
   await accept(one, one.dir('company-2'));
   assert.equal(joining.remote.state().outgoing?.status, 'accepted');
   assert.deepEqual(listed(b1, 'pc'), ['Desk', 'Laptop'], 'one Accept there, and it is one entry again');
@@ -124,7 +124,7 @@ test('a company that did not run says only at the tap that it took this PC out: 
   await two.offers(a2Dir).addHere(b);
   await settle(20);
   b1.company.remove(two.dev('company-2').company.selfKey);
-  const code = b1.company.ids().companyId!;
+  const code = b1.company.ids().myId!;
   two.stop(two.dir('company-2'));
   one.quit(b1Dir);
   assert.deepEqual((await two.list(a2Dir))[SHOP], { key: b, name: SHOP, on: 'Desk' });
