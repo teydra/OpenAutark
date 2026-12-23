@@ -110,7 +110,10 @@ export class DigitRequest {
   get closed(): boolean { return !this.#open; }
   close(): void { this.#open = undefined; }
 
-  /** A session of its own with the device that has the person key `peer`. */
+  /**
+   * A session of its own with the device that has the person key `peer`. The digits do not prove that key: whoever can answer
+   * in its name has the one guess. So `ask` goes out sealed to a box key that `peer` signed (seal.ts), or the server has it too.
+   */
   async to(peer: string): Promise<Asked> {
     needKeys(peer);
     const own = this.#open;
