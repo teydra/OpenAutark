@@ -158,9 +158,10 @@ public final class Hotword {
     /** Whether any voice starts it now: never on the locked phone, where nobody sees what it does with a television's. */
     static boolean anyVoice(Context context, boolean locked) { return !locked && always(context); }
 
-    /** A new listener, its microphone not open yet (WakeEar over the bubble's Mic, WordEar hears the words). */
+    /** A new listener, its microphone not open yet (WakeEar over the bubble's Mic, WordEar hears the words behind SoundGate). */
     static WakeWord listener(Context context, boolean locked) {
         WakeEar.Spotter ear = anyVoice(context, locked) ? new VoiceStart() : new WordEar(net(context, R.raw.hey_autark), locked ? WordEar.LOCKED : 0); // b1 G2: any voice, else the words
+        if (ear instanceof WordEar) ear = new SoundGate((WordEar) ear); // the net rests while nothing stands out from the room
         return new WakeEar(new Mic(context, true), ear, SpokenAudio.samples(BACK_MS));
     }
 

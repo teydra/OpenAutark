@@ -46,6 +46,11 @@ final class MicRun implements MicSource {
         return true;
     }
 
+    @Override public void quick() {
+        LiveMic mine = last;
+        if (mine != null) mine.quick();
+    }
+
     /** Returns once the last block was handed on and the recorder is released. */
     @Override public void stop() {
         Thread thread;
