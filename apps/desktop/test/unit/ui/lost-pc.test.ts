@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { DROP_GRACE_MS } from '../../../src/shared/model/call-share.ts';
 import { CALL_LOST } from '../../../src/shared/voice/conversation-parts.ts';
 import { leaveCall, throughBreak, watchLostPc, whyGone } from '../../../src/ui/chat/call/lost-pc.ts';
+import { staying } from '../../../src/ui/chat/call/stay.ts';
 import type { LegAudio, LegPeer } from '../../../src/ui/chat/call/leg-peer.ts';
 import type { MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { realtimeChat, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
@@ -200,6 +201,30 @@ test('a hang-up is said again only when the connection lost it', async () => {
   rpc.status.value = 'open';
   await flush();
   assert.equal(said, 3, 'and never a third time');
+});
+
+test('7.1.9: a hang-up said again after the person joined again means the stay that is over, not the new one', async () => {
+  const said: Array<string | undefined> = [];
+  let lost = true;
+  const page = staying((async (method: string, params: { stay?: string }) => {
+    if (method === 'calls.start') return { callId: 'call_back' };
+    said.push(params.stay);
+    if (lost) throw new Error(LOST_TEXT);
+    return { ok: true };
+  }) as unknown as typeof rpc.call);
+  rpc.status.value = 'open';
+  await page('calls.start', { conversationId: 'ch_1' });
+  rpc.status.value = 'closed';
+  await assert.rejects(leaveCall(page, 'call_back'));
+  lost = false;
+  await page('calls.start', { conversationId: 'ch_1', callId: 'call_back' });
+  rpc.status.value = 'open';
+  await flush();
+  await leaveCall(page, 'call_back');
+  assert.equal(said.length, 3);
+  assert.ok(said[0]);
+  assert.equal(said[1], said[0], 'the repeat');
+  assert.notEqual(said[2], said[0], 'the second stay');
 });
 
 /** The phone app's answer to a page's call while it has no channel to a PC (relay/PageLink.java UNLINKED). */

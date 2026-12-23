@@ -14,6 +14,7 @@ import { CALL_LOST } from '../../../shared/voice/conversation-parts.ts';
 import type { rpc } from '../../lib/rpc.ts';
 import { UNLINKED_PHONE, connectionFailure, errorText } from '../../lib/rpc-error.ts';
 import { callLinkLost } from './call-link.ts';
+import { leaving } from './stay.ts';
 
 /** Runs `gone` once the link to the PC, up before, was down for DROP_GRACE_MS without a break; returns the end of the watch. */
 export function watchLostPc(gone: () => void): () => void {
@@ -28,8 +29,9 @@ export function watchLostPc(gone: () => void): () => void {
 
 /** Tells the PC that this device left the call; one that the connection lost is said again, once, when the link is back. */
 export async function leaveCall(call: typeof rpc.call, callId: string): Promise<unknown> {
-  try { return await call('calls.end', { callId }); } catch (error) {
-    if (connectionFailure(error)) onceLinked(error, () => { void call('calls.end', { callId }).catch(() => undefined); });
+  const over = leaving(callId); // said again it means this stay, also when the person is back by then
+  try { return await call('calls.end', over); } catch (error) {
+    if (connectionFailure(error)) onceLinked(error, () => { void call('calls.end', over).catch(() => undefined); });
     throw error;
   }
 }

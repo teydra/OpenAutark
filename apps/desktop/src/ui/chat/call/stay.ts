@@ -1,0 +1,81 @@
+// 7.1.9: this page's stay in a call – from its Join to its hang-up, on whichever PC the page is meanwhile. Each Join gets an id
+// of its own; the call's start, its spoken lines and its hang-up say it, so every PC can tell a leftover of the stay that is
+// over from a person who came back (runtime/calls/stay.ts). A PC of an older Autark refuses the word: it is asked again without
+// it and works as before. An app that starts again knows no stay, and its next Join makes a new one.
+// Owns: the ids and what of them goes along. Never: starts, ends or repeats a call (realtime-call.ts, lost-pc.ts).
+
+import type { SpeechMeta } from '../../../shared/model/call.ts';
+import type { rpc } from '../../lib/rpc.ts';
+import { connectionFailure } from '../../lib/rpc-error.ts';
+
+type Call = typeof rpc.call;
+type Ask = (method: string, params: object, timeoutMs?: number) => Promise<unknown>;
+
+/** `asked`: whether the PC took the start is not known yet, `left`: the person hung up – a late word of it still says this one. */
+interface Stay { id: string; state: 'asked' | 'in' | 'left' }
+const stays = new Map<string, Stay>();
+/** Calls remembered at most, the oldest go first. */
+const KEPT = 50;
+
+const newStay = (): string => [...crypto.getRandomValues(new Uint32Array(3))].map((part) => part.toString(36)).join('');
+
+function keep(callId: string, stay: Stay): void {
+  stays.delete(callId);
+  stays.set(callId, stay);
+  if (stays.size > KEPT) stays.delete(stays.keys().next().value!);
+}
+
+/** The person hangs up: what calls.end says, also when it is said again later. A Join after this is a new stay. */
+export function leaving(callId: string): { callId: string; stay?: string } {
+  const stay = stays.get(callId);
+  if (!stay) return { callId };
+  stay.state = 'left';
+  return { callId, stay: stay.id };
+}
+
+/** Asks with the stay; a PC that does not know the word (it names it) is asked without. */
+async function ask(call: Ask, method: string, params: { stay?: string }, timeoutMs?: number): Promise<unknown> {
+  try { return await call(method, params, timeoutMs); } catch (error) {
+    if (params.stay === undefined || (error as { data?: { details?: { param?: unknown } } }).data?.details?.param !== 'params.stay') throw error;
+    const { stay: _stay, ...known } = params;
+    return call(method, known, timeoutMs);
+  }
+}
+
+/** A start whose answer the connection lost is the same Join when it is asked again; any other is a new one. */
+async function start(call: Ask, params: { callId?: string }, timeoutMs?: number): Promise<unknown> {
+  const before = params.callId === undefined ? undefined : stays.get(params.callId);
+  const stay: Stay = before?.state === 'asked' ? before : { id: newStay(), state: 'asked' };
+  if (params.callId !== undefined) keep(params.callId, stay);
+  try {
+    const answer = await ask(call, 'calls.start', { ...params, stay: stay.id }, timeoutMs) as { callId: string };
+    if (stay.state === 'asked') stay.state = 'in';
+    keep(answer.callId, stay);
+    return answer;
+  } catch (error) {
+    if (!connectionFailure(error) && stay.state === 'asked') stay.state = 'in'; // the PC answered: no more the same Join
+    throw error;
+  }
+}
+
+/** A spoken line says its call's stay; one that no call was started for opens its own, and the end then says that. */
+async function line(call: Ask, params: { speech: SpeechMeta }, timeoutMs?: number): Promise<unknown> {
+  const { speech } = params;
+  const stay: Stay | undefined = speech.call === undefined ? { id: newStay(), state: 'in' } : stays.get(speech.call);
+  if (!stay) return call('messages.send', params, timeoutMs);
+  const message = await call('messages.send', { ...params, speech: { ...speech, stay: stay.id } }, timeoutMs) as { meta?: { call?: { id?: string } } } | undefined;
+  const callId = message?.meta?.call?.id;
+  if (callId && callId !== speech.call && stay.state !== 'left') keep(callId, stay); // the PC opened a call for it
+  return message;
+}
+
+/** `call`, with the page's stay in what it says of a call. Every voice of the page asks through it. */
+export function staying(call: Call): Call {
+  const plain = call as unknown as Ask;
+  return ((method: string, params: any, timeoutMs?: number) => {
+    if (method === 'calls.start') return start(plain, params, timeoutMs);
+    if (method === 'calls.end') return ask(plain, method, params.stay === undefined ? leaving(params.callId) : params, timeoutMs);
+    if (method === 'messages.send' && params?.speech?.live === true) return line(plain, params, timeoutMs);
+    return plain(method, params, timeoutMs);
+  }) as unknown as Call;
+}

@@ -3,7 +3,7 @@
 // connection that closes takes only its own leg (call-log.ts end, dropped) – the phone may be in by the other one.
 // Owns: which legs of a call are that phone, and how a PC tells the hang-up of one on another PC. Never: a call's state.
 
-import { callDevices, callState, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
+import { callDevices, callState, type CallDevice, type CallJoin, type CallRecord } from '../../shared/model/call.ts';
 import { samePhone } from '../../shared/model/same-phone.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { otherPerson } from './call-peer.ts';
@@ -22,6 +22,13 @@ export function phoneLegs(s: Pick<RuntimeServices, 'db'>, record: CallRecord, de
 /** The key by which this PC knows the phone a note names; undefined: no phone, or told by another person's PC. */
 export const phoneKey = (s: Pick<RuntimeServices, 'db'>, device: Leg): string | undefined =>
   samePhone(device, device) && !(device.pc !== undefined && otherPerson(s, device.pc)) ? device.participant.slice('device:'.length) : undefined;
+
+/** The stay of this phone's leg on another PC that its new Join here ends: an app that started again hung up nowhere. */
+export function earlierStay(s: Pick<RuntimeServices, 'db'>, record: CallRecord | undefined, device: Pick<CallDevice, 'key' | 'stay'>): string | undefined {
+  const pc = thisPc(s);
+  if (!record || !pc || !device.stay) return undefined;
+  return phoneLegs(s, record, { participant: `device:${device.key}`, pc }).filter((leg) => leg.pc !== pc).map((leg) => legStay(record, leg)).find((stay) => stay !== undefined && stay !== device.stay);
+}
 
 /** The phone `deviceKey` of this PC as this PC tells its hang-up, when the running call names it on another PC (a PC speaks only for its own legs: call-peer.ts servePeer); else undefined. A leg of another stay is not meant. */
 export function phoneElsewhere(s: Pick<RuntimeServices, 'db' | 'clock'>, record: CallRecord | undefined, deviceKey: string, stay?: string): CallJoin | undefined {

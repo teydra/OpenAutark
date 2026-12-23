@@ -22,6 +22,7 @@ import { toastError } from '../../lib/toasts.ts';
 import { startVoice } from '../composer/voice.ts';
 import { discardRealtimeOutput, leaveUnheld, LiveFailed, liveEngine, liveMiss, prepareRealtimeOutput, reportMiss, startLive, startRealtime } from './realtime-call.ts';
 import { inTurn } from './start-turn.ts';
+import { staying } from './stay.ts';
 
 /** What the paths reach for (the tests script it). */
 export interface TalkDeps {
@@ -42,7 +43,7 @@ export interface TalkDeps {
 }
 
 const DEPS: TalkDeps = {
-  call: (...args) => rpc.call(...args),
+  call: staying((...args) => rpc.call(...args)),
   prepare: prepareRealtimeOutput,
   discard: discardRealtimeOutput,
   engine: (conversationId) => liveEngine(conversationId),

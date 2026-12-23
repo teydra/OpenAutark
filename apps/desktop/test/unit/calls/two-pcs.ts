@@ -22,6 +22,8 @@ import { reportToApp, voiceSignals } from '../../../src/ui/boot/voice-live.ts';
 import type { LegPeer } from '../../../src/ui/chat/call/leg-peer.ts';
 import type { MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
+import { staying } from '../../../src/ui/chat/call/stay.ts';
+import { LOST_TEXT, RpcError } from '../../../src/ui/lib/rpc-error.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 export const PHONE = 'dev_phone';
@@ -146,7 +148,7 @@ class PhoneApp {
     const next = [this.holder, this.page, ...this.channels.keys()].find((one) => one && this.channels.has(one));
     if (next === this.page) return;
     this.page = next;
-    for (const wait of this.waits.values()) wait.reject(Object.assign(new Error('lost'), { code: 'unavailable' }));
+    for (const wait of this.waits.values()) wait.reject(new RpcError({ code: 'unavailable', message: LOST_TEXT }));
     this.waits.clear();
     if (!next) return;
     await this.call('events.subscribe', { topics: this.topics });
@@ -158,9 +160,11 @@ class PhoneApp {
     if (typeof frame?.id === 'number') {
       const wait = this.waits.get(frame.id);
       this.waits.delete(frame.id);
-      if (frame.error) wait?.reject(Object.assign(new Error(frame.error.message), { code: frame.error.code })); else wait?.resolve(frame.result);
+      if (frame.error) wait?.reject(new RpcError(frame.error)); else wait?.resolve(frame.result);
     } else if (frame?.event && from === this.page) for (const fn of this.listeners.get(frame.event) ?? []) fn(frame.data);
   }
+  /** As the page asks: with its stay in the call (ui/chat/call/stay.ts); an old app has none. */
+  readonly asPage = staying(((method: string, params?: unknown) => this.call(method, params)) as never) as unknown as (method: string, params?: unknown) => Promise<any>;
   call = (method: string, params?: unknown): Promise<any> => new Promise((resolve, reject) => {
     const id = ++this.ids;
     this.waits.set(id, { resolve, reject });
@@ -208,7 +212,7 @@ export async function talking() {
   const words: string[] = [];
   let ids = 0;
   const rpc = {
-    call: async (method: string, params: any) => (method === 'voice.transcribe' ? { text: words.shift() ?? '' } : method === 'agents.activity' ? [] : w.phone.call(method, params)),
+    call: async (method: string, params: any) => (method === 'voice.transcribe' ? { text: words.shift() ?? '' } : method === 'agents.activity' ? [] : w.phone.asPage(method, params)),
     on: w.phone.on, subscribe: async () => () => undefined,
   } as unknown as ConversationRpc;
   const read: string[] = [];
@@ -250,7 +254,7 @@ export async function live() {
   const track = { kind: 'audio', enabled: true, stop: () => undefined, clone: () => track };
   const stream = { getAudioTracks: () => [track], getTracks: () => [track] };
   const deps = {
-    call: async (method: string, params: unknown) => (method === 'calls.voiceOffer' ? { sdp: 'v=0\r\n' } : w.phone.call(method, params)),
+    call: async (method: string, params: unknown) => (method === 'calls.voiceOffer' ? { sdp: 'v=0\r\n' } : w.phone.asPage(method, params)),
     on: w.phone.on, peer: () => peer as unknown as LegPeer, mic: async () => stream, audio: () => ({ srcObject: null, volume: 1, muted: false, play: async () => undefined, pause: () => undefined }),
     meter: () => () => 0, calls: () => calls, watchCalls: (fn: () => void) => { looking = fn; return () => { looking = undefined; }; },
     now: () => w.time.now, wait: async () => undefined,

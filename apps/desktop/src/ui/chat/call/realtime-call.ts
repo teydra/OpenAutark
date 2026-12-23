@@ -28,6 +28,7 @@ import { liveCalls } from './call-notices.ts';
 import { microphoneIn } from './call-sound.ts';
 import { micMeter, playMeter } from './levels.ts';
 import { leaveCall, watchLostPc, whyGone } from './lost-pc.ts';
+import { staying } from './stay.ts';
 import { analyserMeter, canStartMedia, startMedia, stopMedia, type MediaLegDeps } from './media-leg.ts';
 import type { LegAudio, LegPeer } from './leg-peer.ts';
 import { VoiceSight } from './voice-sight.ts';
@@ -304,7 +305,7 @@ let opening = 0;
 /** The browser's parts of a media leg; `output`: the audio context made in the tap (its analysers drive the meters). */
 export function browserMediaDeps(output: AudioContext | null): MediaLegDeps {
   return {
-    call: rpc.call,
+    call: staying(rpc.call),
     on: rpc.on,
     peer: () => new RTCPeerConnection({ bundlePolicy: 'max-bundle' }) as unknown as LegPeer,
     // the app's one door to the microphone (lib/microphone.ts arms the desktop gate first); the leg stops the stream's tracks

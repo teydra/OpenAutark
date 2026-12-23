@@ -32,7 +32,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { applyNote, callRowId, withLine, deviceNote, followLines, handoffOf, joinOf, lineOf, notedDevice, personHere, quiet, signsAs, soundToHolder, takenRow, thisPc, unsigned, writeCallRow, type AudioHandoff, type RecordingNote } from './call-row.ts';
 import { noteByPeer, recordingToHolder } from './call-peer.ts';
-import { phoneElsewhere, phoneKey, phoneLegs } from './phone-legs.ts';
+import { earlierStay, phoneElsewhere, phoneKey, phoneLegs } from './phone-legs.ts';
 import { isOver, leftovers, legStay, over, sameStay, stayed } from './stay.ts';
 
 /** A call running on this PC right now – its chat, so the fold and the voice can read the live state. */
@@ -119,9 +119,11 @@ export class CallLog {
     admit(this.s, conversationId);
     const { record, state } = this.row(conversationId, callId);
     if (options.there) refuseElsewhere(this.s, record, state, callId, device);
-    const kind = askedKind(attachOrRefuse(record, state, device, callId), options.handoff);
-    if (kind === 'join') return { kind, callId, holder: this.joinDevice(conversationId, callId, device, options.signal, options.handoff === true) };
-    const taken = this.take(conversationId, callId, device, options.signal);
+    const kind = askedKind(attachOrRefuse(record, state, device, callId), options.handoff), past = earlierStay(this.s, record, device);
+    const joined = kind === 'join' ? this.joinDevice(conversationId, callId, device, options.signal, options.handoff === true) : undefined;
+    const taken = joined === undefined ? this.take(conversationId, callId, device, options.signal) : undefined;
+    if (past) this.hangUp(callId, device.key, past);
+    if (kind === 'join' || !taken) return { kind: 'join', callId, holder: joined! };
     return { kind, callId, holder: taken.holder, taken };
   }
 

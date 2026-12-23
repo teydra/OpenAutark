@@ -126,7 +126,9 @@ test('one utterance: microphone first, then record → upload → voice.transcri
   await tick();
   assert.equal(uploads(f.log), 1, 'the take as a WAV');
   assert.deepEqual(f.calls.find((call) => call.method === 'voice.transcribe')?.params, { fileId: 'f'.repeat(64), live: true, language: 'de-DE' }, 'heard live, with the hint the composer\'s dictation gives too');
-  assert.deepEqual(f.sends(), [{ conversationId: 'ch_1', body: 'Call Teydra tomorrow', clientId: 'id_3', speech: { ...spokenMeta(true), call: 'call_ch_1' } }], 'a line of the call of the chat');
+  const { stay } = (f.sends()[0] as { speech: { stay?: string } }).speech;
+  assert.ok(stay, 'it says the stay in the call (ui/chat/call/stay.ts)');
+  assert.deepEqual(f.sends(), [{ conversationId: 'ch_1', body: 'Call Teydra tomorrow', clientId: 'id_3', speech: { ...spokenMeta(true), call: 'call_ch_1', stay } }], 'a line of the call of the chat');
   assert.equal(f.chats.at(-1)?.[0]?.status, 'responding');
 
   f.samples(loud, 3000);
@@ -135,7 +137,7 @@ test('one utterance: microphone first, then record → upload → voice.transcri
   assert.equal(f.calls.filter((call) => call.method === 'messages.send').length, 2, 'speech while the reply is awaited goes out at once');
   f.conversation.stop();
   assert.equal(f.calls.filter((call) => call.method === 'messages.stop').length, 0, 'ending never stops agent work (21.10. 17:09)');
-  assert.deepEqual(f.calls.filter((call) => call.method === 'calls.end').map((call) => call.params), [{ callId: 'call_ch_1' }], 'ending ends the call');
+  assert.deepEqual(f.calls.filter((call) => call.method === 'calls.end').map((call) => call.params), [{ callId: 'call_ch_1', stay }], 'ending ends the call');
 });
 
 test('the reply is read aloud; its sound and tail are not taken for the person (echo guard), then listening again', async () => {

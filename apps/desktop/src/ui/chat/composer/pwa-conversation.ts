@@ -25,6 +25,7 @@ import { rpc } from '../../lib/rpc.ts';
 import { connectionFailure } from '../../lib/rpc-error.ts';
 import { agentMap } from '../../lib/store.ts';
 import { leaveCall, throughBreak, watchLostPc } from '../call/lost-pc.ts';
+import { staying } from '../call/stay.ts';
 import { TurnMeter } from '../call/turn-meter.ts';
 import { browserCapture, ConversationCapture } from './conversation-audio.ts';
 import type { CaptureDeps } from './conversation-audio.ts';
@@ -85,7 +86,7 @@ export class PageConversation {
     this.meter = meter;
     deps.rpc.on('message.created', (message) => meter.seen(message));
     deps.rpc.on('message.updated', (message) => meter.seen(message));
-    const call = deps.rpc.call.bind(deps.rpc) as (method: string, params?: unknown, timeoutMs?: number) => Promise<unknown>;
+    const call = staying(deps.rpc.call.bind(deps.rpc) as typeof rpc.call) as (method: string, params?: unknown, timeoutMs?: number) => Promise<unknown>;
     this.sessions = new VoiceSessions({
       rpc: {
         call: (async (method: string, params?: unknown, timeoutMs?: number) => {
