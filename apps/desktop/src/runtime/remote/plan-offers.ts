@@ -8,6 +8,7 @@
 // answer tells of the person's other companies. So this PC answers only a PC it has its person's word for: accepted for
 // the account (profile-pc.ts covered, without the companies left out there), or "It is mine" said here once (`answer`).
 // Until then the asking PC gets no plan, only that the word is missing, and this PC shows the question.
+// In a company with another CEO than this PC's person nothing of this is offered yet: neither PC asks, answers or uses (only).
 // Owns: the two methods between PCs, that word per PC key, and the last offers heard from each PC (one that is off is still
 // named). Never: sends a login, a path or a token, uses a plan without a person's click, or answers a PC without the word.
 
@@ -20,6 +21,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import type { DeviceOffer, HomeOffer, OtherPcs, OwnOffer } from '../accounts/adoption.ts';
 import { homeKey, homesOf, otherCompanies } from '../accounts/company-homes.ts';
+import { isCeo } from '../company/rules.ts';
 import type { Db } from '../db/database.ts';
 import type { DeviceRecord } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
@@ -97,6 +99,18 @@ export class PlanOffers implements OtherPcs {
 
   private kv(): KvRepo { return new KvRepo(this.deps.here().db); }
 
+  /** Whether no other user of this company is a CEO. */
+  private only(): boolean {
+    const { numbers } = this.deps.here();
+    const me = numbers?.self()?.user;
+    return !(numbers?.users() ?? []).some((user) => user.n !== me && isCeo(user));
+  }
+
+  /** Refuses while the company has another CEO. */
+  open(): void {
+    if (!this.only()) throw new WorkforceError('forbidden', 'This company has another CEO, so plans from your other PCs cannot be used here yet.');
+  }
+
   /** The company folders whose plans the PC with this row may not hear of; undefined without this person's word for it. */
   private leftOut(id: string): string[] | undefined {
     const here = this.deps.here();
@@ -147,8 +161,12 @@ export class PlanOffers implements OtherPcs {
   private async answerAsk(from: string): Promise<Heard> {
     const pc = listedAsOwn(this.deps.here(), this.deps.device(from));
     if (!pc) return deny();
+    if (!this.only()) return { plans: [] };
     const except = this.leftOut(from);
-    if (except) return { plans: this.offersFor(await this.deps.own(), except).slice(0, MAX) };
+    if (except) {
+      const all = await this.deps.own();
+      return { plans: this.only() ? this.offersFor(all, except).slice(0, MAX) : [] };
+    }
     if (this.kv().get<boolean>(WORD, pc.pub) === false) return { plans: [] };
     this.kv().insert(ASKED, pc.pub, true, this.deps.now());
     return { plans: [], ask: true };
@@ -158,6 +176,7 @@ export class PlanOffers implements OtherPcs {
   private async useHere(from: string, key: unknown): Promise<{ id: string }> {
     if (typeof key !== 'string' || key.length > 200 || !this.leftOut(from)) return deny();
     const all = await this.deps.own();
+    this.open();
     const except = this.leftOut(from); // read again: the word may have gone meanwhile
     if (!except) return deny();
     const click = `${from} ${key}`;
@@ -187,6 +206,7 @@ export class PlanOffers implements OtherPcs {
 
   /** Asks the PCs that are on; one that does not answer in time keeps what it said last. */
   async refresh(): Promise<void> {
+    if (!this.only()) return;
     const pcs = this.pcs();
     const kv = this.kv();
     if (this.deps.here().numbers?.self()) { // no longer this person's: nothing said about it holds on
@@ -204,6 +224,7 @@ export class PlanOffers implements OtherPcs {
 
   /** The offers of this person's other PCs as last heard, those of PCs that are on first. */
   list(): DeviceOffer[] {
+    if (!this.only()) return [];
     const kv = this.kv();
     return this.pcs().sort((a, b) => Number(b.on) - Number(a.on))
       .flatMap((pc) => (kv.get<Heard>(HEARD, pc.pub)?.plans ?? []).map((plan) => ({ ...plan, device: pc.id, name: pc.name, on: pc.on })));
@@ -211,6 +232,7 @@ export class PlanOffers implements OtherPcs {
 
   /** "Use" of another PC's offer: made there; the id its row has here once it arrived. */
   async use(offer: Pick<DeviceOffer, 'device' | 'key'>): Promise<string> {
+    this.open();
     const pc = this.pcs().find((entry) => entry.id === offer.device);
     if (!pc) throw new WorkforceError('not_found', 'That sign-in is not offered any more.');
     if (!pc.on) throw new WorkforceError('unavailable', `${pc.name} is off. Turn it on, then choose Use again.`);
@@ -224,12 +246,13 @@ export class PlanOffers implements OtherPcs {
   words(): PlanPcs | undefined {
     const kv = this.kv();
     const pcs = this.pcs();
-    const asks = pcs.filter((pc) => kv.has(ASKED, pc.pub) && !this.leftOut(pc.id) && kv.get<boolean>(WORD, pc.pub) !== false).map(({ id, name }) => {
+    const only = this.only(); // else no question: the answer would offer nothing
+    const asks = pcs.filter((pc) => only && kv.has(ASKED, pc.pub) && !this.leftOut(pc.id) && kv.get<boolean>(WORD, pc.pub) !== false).map(({ id, name }) => {
       const added = this.deps.device(id)?.pairedAt;
       return { device: id, name, ...(added ? { added } : {}) };
     });
     const said = pcs.flatMap(({ id, name, pub }) => { const mine = kv.get<boolean>(WORD, pub); return mine === undefined ? [] : [{ device: id, name, mine }]; });
-    const waits = pcs.filter((pc) => kv.get<Heard>(HEARD, pc.pub)?.ask).map(({ name }) => name);
+    const waits = pcs.filter((pc) => only && kv.get<Heard>(HEARD, pc.pub)?.ask).map(({ name }) => name);
     return asks.length || waits.length || said.length ? { asks, waits, ...(said.length ? { said } : {}) } : undefined;
   }
 

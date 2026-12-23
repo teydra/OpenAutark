@@ -66,6 +66,8 @@ export interface HomeOffer extends OwnOffer { homes: string[] }
 /** One that another PC of this person offers; `key` is that PC's own. */
 export interface DeviceOffer extends OwnOffer { device: string; name: string; on: boolean }
 export interface OtherPcs {
+  /** Throws where this company gets no offers of other PCs yet. */
+  open(): void;
   refresh(): Promise<void>;
   list(): DeviceOffer[];
   /** "Use" at the PC that holds it; the id its row will have here. */
@@ -249,6 +251,7 @@ export class Adoption {
       if (brought) return brought;
       const existing = this.deps.repo.list().find((a) => a.provider === key.split(':')[0] && (key.endsWith(':default') ? foundHere(a) : a.home !== undefined && path.basename(a.home) === key.slice(key.indexOf(':') + 1)));
       if (existing) return existing; // the same click came twice
+      if (key.startsWith('device:')) this.deps.otherPcs?.()?.open();
       throw new WorkforceError('not_found', 'That sign-in is not offered any more.');
     }
     const { offer, login, who } = item;

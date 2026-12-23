@@ -156,6 +156,54 @@ test('no other user\'s PC gets a plan: not by asking, not with an entry in the d
   assert.equal(laptop.accounts.repo.get('plan-1'), undefined, 'and nothing was made here');
 });
 
+test('with another CEO in the company nothing of another PC is offered or used, at either end; once they are a member it is again', async (t) => {
+  const { net, laptop, desk } = world(t, { max: true });
+  laptop.studioPlan('plan-1', 'r1');
+  laptop.service.planPc('desk', true);
+  const max = net.member(MAX);
+  const role = (is: 'ceo' | 'member', status: 'active' | 'removed' = 'active') => { for (const pc of [laptop, desk]) pc.numbers.put({ list: 'users', entry: { ...max, role: is, status } }); };
+  const ask = () => laptop.handlers.get('plans.offers')!({}, 'desk');
+  const use = () => laptop.handlers.get('plans.use')!({ key: 'claude:plan-1' }, 'desk');
+  const asked = () => net.calls.filter(({ method }) => method.startsWith('plans.')).length;
+  assert.deepEqual((await desk.others()).map((found) => found.key), [KEY], 'a member changes nothing');
+
+  role('ceo');
+  const before = asked();
+  assert.deepEqual(await desk.others(), [], 'what was heard before is not shown either');
+  await assert.rejects(desk.service.useFound(KEY), (error: Error) => code('forbidden')(error) && /another CEO/.test(error.message));
+  await assert.rejects(desk.offers.use({ device: 'laptop', key: 'claude:plan-1' }), code('forbidden'));
+  assert.equal(asked(), before, 'this PC does not even ask');
+  assert.deepEqual(await ask(), { plans: [] }, 'a PC that asks all the same hears of none');
+  await assert.rejects(use(), code('forbidden'));
+
+  role('member');
+  const [hears, uses] = [ask(), use()];
+  role('ceo'); // while both are on their way
+  assert.deepEqual(await hears, { plans: [] });
+  await assert.rejects(uses, code('forbidden'));
+  assert.deepEqual([laptop, desk].map((pc) => pc.accounts.repo.list().length), [0, 0], 'nothing was made anywhere');
+
+  role('ceo', 'removed');
+  assert.deepEqual((await desk.others()).map((found) => found.key), [KEY], 'a CEO who left does not count');
+  role('member');
+  assert.deepEqual((await desk.others()).map((found) => found.key), [KEY], 'offered again');
+  assert.equal((await desk.service.useFound(KEY)).id, 'plan-1');
+  await until(() => desk.login('plan-1') !== undefined);
+  assert.equal(desk.login('plan-1'), claudeLogin('r1', T1));
+});
+
+test('with another CEO no question about a PC waits; it comes with the offers', async (t) => {
+  const { net, laptop, desk } = world(t, { max: true });
+  laptop.studioPlan('plan-1', 'r1');
+  const max = net.member(MAX);
+  const role = (is: 'ceo' | 'member') => { for (const pc of [laptop, desk]) pc.numbers.put({ list: 'users', entry: { ...max, role: is } }); };
+  await desk.others();
+  assert.deepEqual([(await desk.words())?.waits, (await laptop.words())?.asks.length], [['laptop'], 1]);
+  role('ceo');
+  assert.deepEqual([await desk.words(), await laptop.words()], [undefined, undefined]);
+  role('member');
+  assert.deepEqual([(await desk.words())?.waits, (await laptop.words())?.asks.length], [['laptop'], 1]);
+});
 test('a PC accepted for the account needs no further word; a company left out there stays out, "Not mine" wins', async (t) => {
   const { laptop, desk } = world(t);
   laptop.studioPlan('plan-1', 'r1');
