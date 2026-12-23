@@ -10,6 +10,8 @@ import type { Run } from '../../shared/model/runs.ts';
 import type { Split, SplitGroup, SplitGroupView, SplitRunView, SplitView } from '../../shared/model/splits.ts';
 import type { Spent } from '../../shared/model/tasks.ts';
 import type { SplitRepo } from '../store/splits.ts';
+import type { Db } from '../db/database.ts';
+import { waitOf } from './commands.ts';
 
 const RUN_FIELDS = ['id', 'model', 'effort', 'engine', 'status', 'costUsd', 'notionalUsd', 'costBasis', 'summary', 'error', 'startedAt', 'endedAt',
   'inputTokens', 'outputTokens'] as const satisfies ReadonlyArray<keyof SplitRunView>;
@@ -48,13 +50,14 @@ export function spentOf(runs: readonly Run[]): Spent | undefined {
   return usd > 0 ? { usd, charged, ...(runs.some((run) => run.costBasis === 'unpriced') ? { unpriced: true } : {}) } : undefined;
 }
 
-function splitView(split: Split, runs: Run[] | undefined): SplitView {
+function splitView(split: Split, runs: Run[] | undefined, db: Db | undefined): SplitView {
   const latest = runs?.[runs.length - 1];
-  return { ...split, ...(latest ? { run: runView(latest) } : {}), runs: runs?.length ?? 0 };
+  const waits = waitOf(db, split);
+  return { ...split, ...(latest ? { run: runView(latest) } : {}), runs: runs?.length ?? 0, ...(waits ? { waits } : {}) };
 }
 
 /** Full views of these groups, in the order given. */
-export function groupViews(deps: { repo: SplitRepo; runs: RunJournal }, groups: readonly SplitGroup[]): SplitGroupView[] {
+export function groupViews(deps: { repo: SplitRepo; runs: RunJournal; db?: Db }, groups: readonly SplitGroup[]): SplitGroupView[] {
   if (!groups.length) return [];
   const splits = deps.repo.listSplits({ groupIds: groups.map((group) => group.id) });
   const runs = runsBySplit(deps.runs, splits.map((split) => split.id));
@@ -64,12 +67,12 @@ export function groupViews(deps: { repo: SplitRepo; runs: RunJournal }, groups: 
     const costUsd = sum(all.map((run) => run.costUsd));
     const notionalUsd = sum(all.map((run) => run.notionalUsd));
     return {
-      ...group, splits: own.map((split) => splitView(split, runs.get(split.id))),
+      ...group, splits: own.map((split) => splitView(split, runs.get(split.id), deps.db)),
       ...(costUsd !== undefined ? { costUsd } : {}), ...(notionalUsd !== undefined ? { notionalUsd } : {}),
     };
   });
 }
 
-export function groupView(deps: { repo: SplitRepo; runs: RunJournal }, group: SplitGroup): SplitGroupView {
+export function groupView(deps: { repo: SplitRepo; runs: RunJournal; db?: Db }, group: SplitGroup): SplitGroupView {
   return groupViews(deps, [group])[0];
 }

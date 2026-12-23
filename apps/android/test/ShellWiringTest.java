@@ -93,6 +93,7 @@ public final class ShellWiringTest {
         String reload = "optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) web.reload(); PhoneUi.resumed(this); });";
         check(!main.contains("version()") && main.indexOf("web.reload()") == main.indexOf(reload) + reload.indexOf("web.reload()") && main.indexOf("web.reload()") == main.lastIndexOf("web.reload()")
                 && main.contains("@Override public void linked() { on(shown -> shown.port.resume()); }"), "another PC or its version never reloads the page (it hears resume); only a newer interface does, on return, voice not live");
+        check(port.contains("voice(in.optBoolean(\"on\"), text(in, \"kind\"), in.optBoolean(\"connected\"), text(in, \"held\"));") && port.contains("if (current != null) current.held(on ? held : null);") && port.contains("if (voice) voice(false, null, false, null);"), "7.1.7: the chat of a live voice reaches the connection, and the voice's end or the page's clears it");
         check(source("PhoneUi.java").contains("assets.open(\"ui/\" + path)") && link.contains("connection.start(port, gate, new UiFiles(PhoneUi.store(app)))"), "the entrance answers the interface from the app's store over the APK's assets/ui");
         check(main.contains("link.connection.front(true)") && main.contains("link.connection.front(false)"), "the link hears whether the app is in front");
         String web = source("PhoneWeb.java");
@@ -193,9 +194,10 @@ public final class ShellWiringTest {
         check(setup.contains("text(ShellWords.hand(ShellState.byHand(this)));"), "\"Android lets only you\" only where this version of Android does");
         check(shell("FullAccess.java").contains("Android 12 asks the person once after each restart: on Wi-Fi they tap"), "and the agent hears that it needs Wi-Fi");
         // Read in the review of 23.12.2026: one search that missed the port was told as a switch that is off
-        int through = back.indexOf("private static void through("), reach = back.indexOf("private static AdbClient reach("), port = back.indexOf("if (port != 0) return AdbClient.connect(port, key);", reach);
+        int through = back.indexOf("private static void through("), reach = back.indexOf("private static AdbClient reach("), port = back.indexOf("if (port == 0) throw AdbFailure.missed(Build.VERSION.SDK_INT, Settings.Global.getInt(context.getContentResolver(), WIRELESS, 0) == 1, refused);", reach);
         check(back.substring(through, reach).contains("catch (AdbFailure only) { refused = only; was = true; }"), "refused by Android, the app still looks whether the person has switched it on");
-        check(port > 0 && port < back.indexOf("throw AdbFailure.missed(Build.VERSION.SDK_INT, Settings.Global.getInt(context.getContentResolver(), WIRELESS, 0) == 1, refused);", reach), "refused or off is said only when no port shows (which of them: ShellWhyTest)");
+        check(port > 0 && port < back.indexOf("try { return AdbClient.connect(port, key); }", reach), "refused or off is said only when no port shows (which of them: ShellWhyTest)");
+        check(back.indexOf("if (!failed.tooSoon(System.currentTimeMillis() - ShellState.paired(context))) throw failed;", port) > port && pairing.indexOf("ShellReturn.paired(context);") > 0 && pairing.indexOf("ShellReturn.paired(context);") < pairing.indexOf("ShellReturn.connect(context);"), "right after a pairing a refused key is tried again, so the pairing is noted before the first try");
         String look = back.substring(back.indexOf("private static void look("), through);
         check(look.contains("why = why.then(ShellWhy.of(failed, --left));") && look.contains("if (why != ShellWhy.NOTHING || left == 0) return;"), "only the last of the three tries says that debugging does not answer");
         check(look.contains("seen = false;\n            for (int left = 3; ; ) {") && back.substring(through, reach).contains("boolean was = seen || wireless(") && back.substring(through, reach).contains("seen = was;"),

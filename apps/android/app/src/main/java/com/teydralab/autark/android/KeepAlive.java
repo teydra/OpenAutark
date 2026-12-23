@@ -79,6 +79,8 @@ public final class KeepAlive extends Service {
      *  no service exists yet; the service follows it in apply(). */
     private static boolean pageVoice;
     private static String pageKind;
+    /** The page's voice is up, not only starting: its call's sound can be told from another app's (CallSound.connected). */
+    private static boolean pageConnected;
     /** A take with the phone's sound or a shared screen runs (its End), or null. */
     private static Runnable phoneEnd;
     /** The End of the latest shared screen (shares): while it is phoneEnd, the notice says that the screen is shared. */
@@ -140,6 +142,15 @@ public final class KeepAlive extends Service {
     /** A voice of the app is live or about to be, whether or not Android gave the microphone type: "Hey Autark" waits for its end. */
     public static boolean voiceLive() { return pageVoice || nativeCall || phoneEnd != null; }
 
+    /** What voiceLive() said when "Hey Autark" was last told of it (main thread). */
+    private static boolean told;
+
+    private static void tellVoice() {
+        if (told == voiceLive()) return;
+        told = !told;
+        com.teydralab.autark.android.phoneuse.UseService.voiceChanged();
+    }
+
     /** What "Hey Autark" does now, as its notice says it (main thread; TodoButton). One the person swiped away stays away. */
     public static void hears(String title) {
         if (title.equals(hears)) return;
@@ -161,11 +172,13 @@ public final class KeepAlive extends Service {
         follow(context);
     }
 
-    /** The page's voice went live or ended (main thread); kind 'call' takes the audio focus, any other is a recording. */
-    static void voice(Context context, boolean on, String kind) {
+    /** The page's voice went live, got `connected` or ended (main thread); kind 'call' takes the audio focus, any other is a recording. */
+    static void voice(Context context, boolean on, String kind, boolean connected) {
         pageVoice = on;
         pageKind = on ? kind : null;
+        pageConnected = on && connected;
         follow(context);
+        if (pageConnected) CallSound.connected(); // a call that already runs; one that begins with it says so in hold()
     }
 
     /** A take with the phone's sound starts (`end`: what the notice's End does; PhoneAudioAsk, in front, right after the
@@ -174,7 +187,7 @@ public final class KeepAlive extends Service {
     public static boolean phoneAudio(Context context, Runnable end) {
         phoneEnd = end;
         KeepAlive created = service;
-        if (created == null) { phoneEnd = null; return end == null; } // a projection needs the running service now
+        if (created == null) { phoneEnd = null; tellVoice(); return end == null; } // a projection needs the running service now
         created.apply();
         if (end == null || created.projecting) return true;
         phoneEnd = null;
@@ -203,6 +216,7 @@ public final class KeepAlive extends Service {
     }
 
     private static void follow(Context context) {
+        tellVoice();
         KeepAlive created = service;
         if (created != null) { created.apply(); return; }
         if (!pageVoice && !nativeCall && !hotword) return;
@@ -218,7 +232,7 @@ public final class KeepAlive extends Service {
             Runnable phone = phoneEnd;
             if (phone != null) phone.run(); // a take with the phone's sound ends (its PhoneAudio.stop says so through phoneAudio)
             MainActivity shown = MainActivity.shown();
-            if (pageVoice && (shown == null || !shown.voiceStop())) { pageVoice = false; pageKind = null; } // no page to ask: the notice goes by itself
+            if (pageVoice && (shown == null || !shown.voiceStop())) { pageVoice = false; pageKind = null; pageConnected = false; } // no page to ask: the notice goes by itself
             if (nativeCall) { if (shown != null && !pageVoice) shown.voiceStop(); CallSession.end(this); } // an accepted ring's call ends with the page's voice and Telecom's connection
             apply();
             if (!running) stopSelf();
@@ -256,6 +270,7 @@ public final class KeepAlive extends Service {
 
     /** Follows the page's voice, an accepted call or a take with phone sound. */
     private void apply() {
+        tellVoice();
         boolean on = pageVoice || phoneEnd != null || nativeCall;
         boolean share = phoneEnd != null && phoneEnd == screenEnd;
         String what = pageVoice ? pageKind : nativeCall || share ? "call" : on ? "dictation" : null;
@@ -333,6 +348,7 @@ public final class KeepAlive extends Service {
         if ("call".equals(kind)) {
             CallSound.start(this); // the audio focus, and a look at the sound for as long as the call lasts
             CallAudioRoute.begin(this); // call mode and a call volume that can be heard; the speaker toggle then applies
+            if (pageConnected) CallSound.connected();
         }
     }
 

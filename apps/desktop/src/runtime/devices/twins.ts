@@ -17,9 +17,9 @@ export interface TwinRow {
   mark?: string;
   /** When that mark was said, by this PC's clock (the others tell its age): the order the rows came in where the clocks of the PCs that made them differ. */
   saidAt?: number;
-  /** When it was last known to be linked with a PC of the company; missing: never that is known. */
+  /** When it was last known to be linked with a PC of the company, a phone: when that link began; missing: never that is known. */
   linkedAt?: number;
-  /** When it was last seen, for a row from before links were kept: that speaks for the row (it was in use), never against another. */
+  /** When it was last seen, for a row from before links were kept and for a phone's link that looks open: that speaks for the row (it was in use), never against another. */
   seenAt?: number;
   /** When this PC first heard of it, by its own clock: `addedAt` is from the clock of the PC that let the device in. */
   knownAt?: number;

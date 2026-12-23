@@ -27,6 +27,24 @@ test('F21: the bar holds each Stop in a fixed slot beside the line (never nested
   assert.doesNotMatch(read('chat/ChatHeader.tsx'), /StopRun/, 'one run has one Stop in view');
 });
 
+test('2.1.189: a narrow chat gives the line\'s room to its words: the time without its total, Stop as a square with its icon and its name for a screen reader', () => {
+  const read = (path: string) => readFileSync(new URL(`../../../src/ui/${path}`, import.meta.url), 'utf8');
+  assert.match(read('chat/LiveBar.tsx'), /<span class="live-bar-time tabular">\{time\.said && <span class="live-bar-more-time">\{time\.said\}<\/span>\}\{time\.now\}\{time\.total && <span class="live-bar-more-time">\{time\.total\}<\/span>\}<\/span>/);
+  const css = read('styles/live-bar.css');
+  const at = css.indexOf('@container chat-column (max-width: 599px)');
+  assert.ok(at > 0, 'the chat column\'s width decides, not the window\'s');
+  const wide = css.slice(0, at), narrow = css.slice(at, css.indexOf('\n}', at));
+  assert.match(narrow, /\.live-bar-more-time \{ display: none; \}/);
+  assert.match(narrow, /\.live-bar-stop \{ width: 28px; \}/);
+  assert.match(narrow, /@media \(pointer: coarse\) \{ \.live-bar-stop \{ width: 34px; \} \}/, 'a thumb hits it');
+  assert.match(narrow, /\.stop-run > span:not\(\.icon\) \{ display: none; \}/, 'the word alone: the icon is a span too, and without it the square stood empty on a phone');
+  assert.match(read('lib/icons.tsx'), /<span\s+class=\{`icon/);
+  assert.match(wide, /\.live-bar-stop \{[^}]*width: 92px;/, 'a wide bar keeps icon and word');
+  assert.doesNotMatch(wide, /live-bar-more-time/);
+  assert.match(read('chat/StopRun.tsx'), /aria-label=\{stopping \? `Stopping \$\{props\.name\}` : `Stop \$\{props\.name\}`\}/);
+  assert.match(read('styles/chat.css'), /container: chat-column \/ inline-size;/);
+});
+
 test('20.11.2026: a Stop that went through offers Stop again when its line still shows after AGAIN_MS; it sends the line\'s agent and chat', () => {
   const source = readFileSync(new URL('../../../src/ui/chat/StopRun.tsx', import.meta.url), 'utf8');
   assert.match(source, /export const AGAIN_MS = 5_000;/);

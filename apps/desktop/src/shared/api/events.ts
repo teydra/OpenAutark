@@ -116,6 +116,8 @@ export interface EventMap {
     buttons?: string[];
     /** Only for PC windows ('pc') or only for phones ('phone'; a phone's copy held while the person is at the PC, notify/service.ts); absent: all. */
     to?: 'pc' | 'phone';
+    /** The settings, the chat's level and quiet hours let it interrupt (notify/service.ts): on false the phone apps show no notice; absent (a ring, a clear, an older PC): they decide without it. */
+    push?: boolean;
     /** The chat (`conversationId`) or to-do (`taskId`) was read or handled elsewhere: the phone's app closes its notice (runtime/pwa/read-clear.ts). */
     clear?: boolean;
   };

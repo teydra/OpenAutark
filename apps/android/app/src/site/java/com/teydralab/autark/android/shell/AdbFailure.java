@@ -35,6 +35,10 @@ final class AdbFailure extends IOException {
         this.kind = kind;
     }
 
+    /** Android writes a new key to its list a moment after the pairing has ended, and adbd refuses it until then (Android 14 and 17, run 51389695900: "pair it
+     *  again" right after a good pairing). `sincePaired`: milliseconds since the last pairing; an older one that is refused was forgotten. */
+    boolean tooSoon(long sincePaired) { return kind == Kind.NOT_PAIRED && sincePaired >= 0 && sincePaired < 10_000; }
+
     /** No port showed in time. `on`: the phone's setting reads 1; `refused`: Android did not let the app switch it on, so only what the person did counts. */
     static AdbFailure missed(int sdk, boolean on, AdbFailure refused) {
         // where Android does not let it come on it writes the 0 back itself, so a 1 means only the search missed the port; from 17 on an app always reads 0

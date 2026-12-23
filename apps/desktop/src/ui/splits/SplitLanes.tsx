@@ -3,7 +3,8 @@
 // does – its steps, thoughts, updates and its answer, the same step lines as anywhere (team/run-steps.tsx). Rows follow
 // time (split-lanes.ts laneRows): when a part ends its column closes with its end line ("Done · 12 s · back to <agent>")
 // and the rows below have one column less, until the log goes on in the main line. Parts not started yet wait in one
-// muted line below. Each part's items load like a split row's (team/run-items.tsx useRunItems: live over the parent's
+// muted line below. A part that waits for a command it left running says for what and since when, at the end of its newest
+// column or, without one, in that line (2.1.189). Each part's items load like a split row's (team/run-items.tsx useRunItems: live over the parent's
 // run stream while it runs). Narrow windows scroll the block sideways, never the page.
 // Owns: this markup and the part loaders. Never: polls, or reorders what the runtime journaled.
 
@@ -12,12 +13,13 @@ import type { RunItem } from '../../shared/model/runs.ts';
 import type { SplitGroupView, SplitView } from '../../shared/model/splits.ts';
 import { agentName } from '../lib/store.ts';
 import { modelShortName } from '../lib/model-name.ts';
+import { time as clockTime } from '../lib/format.ts';
 import { useRunItems } from '../team/run-items.tsx';
 import { StepEntry, entryKey } from '../team/run-steps.tsx';
 import { runEntries } from '../team/model.ts';
 import { shownEntry } from '../team/step-view.ts';
-import { laneRows } from './split-lanes.ts';
-import { SPLIT_STATUS_LABEL, isSettled, partLabel, splitDuration, splitModelParts } from './split-text.ts';
+import { laneRows, newestRows } from './split-lanes.ts';
+import { SPLIT_STATUS_LABEL, isSettled, partInLine, partLabel, partReason, shownStatus, splitDuration, splitModelParts } from './split-text.ts';
 import { SplitIcon } from './SplitRows.tsx';
 
 const EMPTY: readonly RunItem[] = [];
@@ -35,7 +37,7 @@ function LaneHead(props: { split: SplitView; first: boolean }) {
   const model = props.first ? splitModelParts(split, modelShortName).name : undefined;
   return (
     <div class={`split-lane-head${props.first ? ' first' : ''}`} title={split.title}>
-      <SplitIcon status={split.status} />
+      <SplitIcon status={shownStatus(split)} />
       <span class="split-lane-title">{partLabel(split)}</span>
       {model && <span class="split-lane-model">{model}</span>}
     </div>
@@ -53,6 +55,7 @@ export function SplitLanes(props: { group: SplitGroupView }) {
     endedAt: isSettled(split.status) ? split.endedAt ?? split.run?.endedAt ?? split.startedAt ?? split.run?.startedAt : undefined,
   }));
   const { rows, waiting } = laneRows(parts, (id) => items.get(id) ?? EMPTY);
+  const newest = newestRows(rows);
   const main = agentName(group.agentId);
   return (
     <div class="split-lanes" aria-label={`Parts of ${main}`}>
@@ -67,6 +70,7 @@ export function SplitLanes(props: { group: SplitGroupView }) {
               <div key={lane.partId} class={`split-lane status-${split.status}`}>
                 <LaneHead split={split} first={lane.first} />
                 {entries.length > 0 && <ul class="run-items split-lane-steps">{entries.map((entry) => <StepEntry key={entryKey(entry)} entry={entry} live={live} />)}</ul>}
+                {split.waits && newest.get(lane.partId) === row.from && <p class="split-row-note split-lane-waits">{partReason(split, clockTime)}</p>}
                 {lane.ends && (
                   <p class={`split-lane-end status-${split.status}`}>
                     {[SPLIT_STATUS_LABEL[split.status], splitDuration(split), `back to ${main}`].filter(Boolean).join(' · ')}
@@ -80,7 +84,7 @@ export function SplitLanes(props: { group: SplitGroupView }) {
       ))}
       {waiting.length > 0 && (
         <p class="split-lane-waiting">
-          {waiting.map((part) => { const split = byId.get(part.id)!; return `${partLabel(split)} · ${SPLIT_STATUS_LABEL[split.status]}`; }).join('   ')}
+          {waiting.map((part) => partInLine(byId.get(part.id)!, clockTime)).join('   ')}
         </p>
       )}
     </div>

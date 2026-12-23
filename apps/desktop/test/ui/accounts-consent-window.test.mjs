@@ -108,6 +108,9 @@ const FAKE = `(() => {
   };
 })();`;
 
+/** Playwright's own scroll waits for the row to stand still and fails when the list draws it anew meanwhile. */
+const intoView = (row) => row.scrollIntoView({ block: 'nearest' });
+
 test('Settings › Models: a found plan login is offered (Use / Not here); On/Off and the "…" menu are in the row; the extra-usage and share switches', { timeout: 240_000 }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-consent-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
@@ -287,12 +290,12 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   assert.match((await asked.locator('.set-row-hint').textContent()) ?? '', /^Added .*2026.*If yes, you can use the plans/, 'when that PC came, so that an unknown one stands out');
   assert.deepEqual(await asked.locator('.button').allTextContents(), ["Yes, it's mine", 'No']);
   assert.equal(await found.filter({ hasText: 'Plans on Mini' }).locator('.button').count(), 0, 'said at that PC, not here');
-  await laptop.scrollIntoViewIfNeeded();
+  await laptop.evaluate(intoView);
   await fits('1280 other PCs');
   await shot('07-other-pcs-1280-light');
   await size(390, 844);
   await fits('390 other PCs');
-  await laptop.scrollIntoViewIfNeeded();
+  await laptop.evaluate(intoView);
   await shot('08-other-pcs-390-light');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('09-other-pcs-390-dark');
@@ -308,7 +311,7 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   assert.deepEqual((await calls()).at(-1), { method: 'accounts.planPc', params: { device: 'mini', mine: false } });
   await size(390, 844);
   await fits('390 answered');
-  await found.filter({ hasText: 'Mini is not your PC' }).scrollIntoViewIfNeeded();
+  await found.filter({ hasText: 'Mini is not your PC' }).evaluate(intoView);
   await shot('10-answered-390-light');
   await size(1280, 820);
 

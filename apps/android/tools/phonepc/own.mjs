@@ -1,26 +1,25 @@
 // The proof of "Start without a PC" (docs/PHONE_RUNTIME.md, stage 2): a phone alone, with no PC anywhere, holds a company, and an
 // agent in it does a real job there.
-//   --apk <apk>   the app in a running emulator (emulator-phone.mjs), used by touch: its own start screen, then the first questions on
+//   --apk <apk>   the app in a running emulator (own-phone.mjs), used by touch: its own start screen, then the first questions on
 //                 the page. The stand-in for the model is entered there as a person enters a server of their own: Local server, vLLM,
 //                 its address, Add
 //   --process     the runtime alone, started the way the app starts it (--attended --own --key-in --peer self, the key and the phone
 //                 over stdin): the company without Android, for a quick look on any Linux; there the first questions go over its door,
 //                 all but the terms, which only a person accepts
 // What it goes through: the size is asked before anything is fetched, the phone's Linux, the first questions, the Manager works
-// (shell: a file, a git commit, read back), the app ended and opened again, the same with no network at all, and what must not be
-// there: a key file, or a key or the company's keys in a log.
+// (shell: a file, a git commit, read back), the app ended and opened again, the app's process ended by Android and nobody opening it,
+// a to-do that comes due while the phone sleeps and no agent works, the same as the first with no network at all, what must not be there (a key file, or a key or the company's keys in a log), and with
+// --apk the end of it: Delete and Cancel change nothing, Delete and yes leave nothing of the company on the phone.
 // A turn counts only when each of its steps gave what it should and its own file and commit lie on the phone.
-// The app knows the public meeting server alone. Before it is opened for the first time, the emulator is kept from finding that one.
 // Owns: the order of the steps and what must hold after each. Never: a real company, account, model or meeting server; never prints a
 // key, a token or the company's keys – it compares them here and says where one stands.
-// Run: node own.mjs --out <empty folder> (--apk <apk> | --process --runtime <folder with app/>)
+// Run: node own.mjs --out <empty folder> (--apk <apk> [--minutes <until that to-do is due, 3>] | --process --runtime <folder with app/>)
 
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { arg, proof, until } from './company.mjs';
-import { APP, look, quoted, run as adbRun, shell } from './emulator-page.mjs';
-import { EmulatorPhone, PRIVATE } from './emulator-phone.mjs';
+import { need, OnAndroid, seconds, WORDS, wrote } from './own-phone.mjs';
 import { clip, rpcTo, sleep, standIn, startRuntime, useStandIn } from './stand-in.mjs';
 
 const appRoot = arg('runtime') && path.resolve(arg('runtime'));
@@ -30,152 +29,8 @@ if (!out || Boolean(apk) === process.argv.includes('--process') || (!apk && !app
   console.error('usage: node own.mjs --out <folder> (--apk <apk> | --process --runtime <folder>)');
   process.exit(2);
 }
+const MINUTES = Number(arg('minutes') ?? 3); // how long the phone sleeps before its work is due
 const { log, fact, step, cleanup, run } = proof(out);
-const need = (ok, what) => { if (!ok) throw new Error(what); };
-const seconds = (since) => Math.round((Date.now() - since) / 1000);
-
-/** What the app itself says before there is a page (OwnWords.java, OwnStart.java). */
-const WORDS = { start: 'Start without a PC', size: /text="([^"]*\d+ MB to download now[^"]*)"/, yes: 'Start' };
-const MEETING = 'telecoding-relay.onrender.com'; // ConnectionAddress.DEFAULT_RELAY
-
-// ---- the app on the emulator ----------------------------------------------------------------------------------------------
-
-class OnAndroid {
-  constructor() { this.phone = new EmulatorPhone({ apk, out, log, fact, until }); this.dir = this.phone.dir; }
-  failed(title) { return this.phone.failed(title); }
-  readFile(name) { return this.phone.readFile(name); }
-  close() { return this.phone.close(); }
-  get page() { return this.phone.page; }
-
-  async begin(part, model) {
-    const { phone } = this;
-    await part('a phone with no company, and no PC anywhere', async () => {
-      await phone.install(apk, model.port);
-      await phone.browser('everything is tapped on Autark’s page', 'too old for Autark’s page');
-      need(phone.withPage, 'this proof needs an Android whose browser can draw the page');
-      await this.withoutMeetingServer();
-      await phone.launch();
-      const state = await phone.state();
-      need(state.available && state.own === undefined && !state.joined && !state.installed, `the app does not begin empty: ${JSON.stringify(state)}`);
-    }, true);
-    await part('Start without a PC', () => this.setUp(), true);
-    await part('the first questions, on the company’s page', () => this.firstQuestions(model), true);
-  }
-
-  /** Every question for the meeting server's address is refused in the emulator, whoever asks: the app, or the Linux inside it. */
-  async withoutMeetingServer() {
-    await shell('settings put global private_dns_mode off');
-    for (const tool of ['iptables', 'ip6tables']) for (const way of ['udp', 'tcp']) await shell(`${tool} -w -I OUTPUT -p ${way} --dport 53 -m string --string ${MEETING.split('.')[0]} --algo bm -j REJECT`);
-    await until(() => this.finds('dl-cdn.alpinelinux.org'), (found) => found === true, 'the emulator’s network', 60_000, 2000);
-    need(!(await this.finds(MEETING)), 'the emulator still finds the public meeting server');
-    fact('the emulator has a network, and cannot find the public meeting server');
-  }
-  async finds(host) { return /^ping \S+?\s?\(/im.test(await look(`ping -c 1 -W 2 ${host} 2>&1`)); }
-
-  async setUp() {
-    const { phone } = this;
-    await phone.pressText(WORDS.start);
-    const asked = await until(async () => WORDS.size.exec(await phone.onScreen())?.[1], (text) => typeof text === 'string', 'the question with the size', 20_000, 1000);
-    await phone.picture('asks-first');
-    need(!(await look(`ls ${PRIVATE} 2>/dev/null`)), 'something was put on the phone before the person said yes');
-    fact(`it asks first: ${clip(asked, 300)}`);
-    const before = await phone.received(), began = Date.now(), seen = [];
-    await phone.pressText(WORDS.yes);
-    let shot = false;
-    await this.running(15 * 60_000, async (state) => {
-      const now = `${state.state}${state.step ? ` ${state.step}` : ''}`;
-      if (seen.at(-1) !== now) { seen.push(now); log(`   the phone: ${now}`); }
-      if (!shot && state.state === 'setup') { shot = true; await phone.picture('sets-up'); }
-    });
-    const got = await phone.received();
-    fact(`from "Start" to running ${seconds(began)} s, ${((got.app - before.app) / 1e6).toFixed(1)} MB received, ${await shell(`du -sm ${PRIVATE} | cut -f1`)} MB on the disk; on the way: ${seen.join(' | ')}`);
-    await phone.open();
-    fact(`Android's notice: ${await phone.notice()}`);
-    fact(`listens on the phone: ${await phone.listens()}`);
-    await phone.commandLines(); // throws when a code stands there
-  }
-  /** The runtime inside the phone runs and the app holds its company (own is that company's id, there once the phone has its place in it); what stops it for good is said at once. */
-  async running(ms, each = () => undefined) {
-    const state = await until(async () => { const now = await this.phone.state(); await each(now); return now; }, (now) => (now?.state === 'on' && now.own) || now?.state === 'failed', 'the phone’s own company to be open', ms, 1500);
-    need(state.state === 'on', `it stopped: ${JSON.stringify(state)}`);
-  }
-
-  async firstQuestions(model) {
-    const { phone, page } = this;
-    const card = () => page.eval(`['terms', 'first-run-ai', 'first-run-about'].find((id) => document.querySelector('[data-card="' + id + '"]')) ?? null`);
-    const comes = (id, ms = 90_000) => until(card, (now) => now === id, `the card "${id}"`, ms);
-    if (await until(card, (now) => typeof now === 'string', 'the first card', 120_000) === 'terms') { await phone.picture('terms'); await phone.tap('button', 'Accept and continue'); }
-    await comes('first-run-ai');
-    await sleep(1500); await phone.picture('which-ai');
-    await phone.touch(() => page.spot('button.tile-local'), 'Local server');
-    await phone.tap('combobox', 'Provider');
-    await phone.touch(() => page.spot('[role="option"] .select-option-label', 'vLLM'), 'the provider vLLM');
-    await phone.write('#add-local-url', `http://127.0.0.1:${model.port}/v1`);
-    await phone.picture('own-server');
-    await phone.tap('button', 'Add');
-    await until(() => page.eval(`document.getElementById('add-local-url') === null`), (gone) => gone === true, 'the server to be added', 60_000);
-    await phone.tap('button', 'Continue', 120_000);
-    await comes('first-run-about');
-    await phone.touch(() => page.spot('label:has(input[name="first-run-mode"][value="trust"])'), 'Trust AI');
-    if (await page.eval(`document.querySelector('.first-run-share input').checked`)) await phone.touch(() => page.spot('.first-run-share .first-run-access-title'), 'the tick of the public library');
-    await phone.write('input[autocomplete="name"]', 'Test Person');
-    await phone.write('#first-run-company', 'Phone Company');
-    need(await page.eval(`document.querySelector('input[name="first-run-mode"][value="trust"]').checked && !document.querySelector('.first-run-share input').checked`), 'the choices on the card are not the tapped ones');
-    await phone.picture('about-you');
-    await phone.tap('button', 'Start');
-    const hash = await until(() => page.eval('location.hash'), (now) => /^#\/chat\/[^/?]+/.test(now), 'the Manager’s chat', 90_000);
-    this.chat = decodeURIComponent(/^#\/chat\/([^/?]+)/.exec(hash)[1]);
-    fact('the first questions answered by touch, a model server of one’s own among them; the Manager’s chat is open');
-  }
-
-  async call(...asked) { this.rpc ??= await this.phone.rpc(); return this.rpc(...asked); }
-  /** Written and sent on the page. */
-  async say(text) {
-    await this.page.go(`#/chat/${encodeURIComponent(this.chat)}`);
-    await this.phone.write('textarea.composer-input', text);
-    await this.phone.tap('button', 'Send');
-    await until(() => this.page.eval(`document.querySelector('textarea.composer-input')?.value`), (left) => left === '', 'the message to be sent', 20_000);
-  }
-  /** The person sees the answer in that chat. */
-  async shows(tag) {
-    await until(() => this.page.text(), (text) => typeof text === 'string' && text.slice(text.lastIndexOf('DONE after')).includes(wrote(tag)), `the answer about ${tag} on the page`, 60_000);
-    await sleep(1000); await this.phone.picture(`answer-${tag}`);
-  }
-  /** Swiped away for good: nothing of it runs any more. */
-  async end() {
-    this.page?.close(); this.phone.page = undefined; this.rpc = undefined;
-    await shell(`am force-stop ${APP}`);
-    await this.phone.quiet();
-  }
-  async open() {
-    await this.phone.launch();
-    await this.running(240_000);
-    await this.phone.open();
-  }
-  async network(on) {
-    await shell(`svc wifi ${on ? 'enable' : 'disable'}; svc data ${on ? 'enable' : 'disable'}`);
-    await until(() => this.finds('dl-cdn.alpinelinux.org'), (found) => found === on, `the network to be ${on ? 'back' : 'gone'}`, 90_000, 2000);
-  }
-
-  /** Every log a key could have come into, as [name, text, whether the app wrote it]. */
-  async logs() {
-    const read = async (...args) => String(await adbRun(args));
-    const files = (await look(`find /data/data/${APP} -type f \\( -name '*.log' -o -name '*.log.*' -o -path '*/logs/*' \\) -not -path '*/autark-proof/*' 2>/dev/null`)).split('\n').filter(Boolean);
-    need(files.includes(`${PRIVATE}/logs/runtime.log`), 'the runtime’s log was not found');
-    const texts = [['logcat', await read('logcat', '-d'), false], ['the app’s lines in logcat', await read('logcat', '-d', `--uid=${await shell(`stat -c %u /data/data/${APP}`)}`), true], ['the command lines', await look('ps -A -o ARGS'), false]];
-    for (const file of files) texts.push([file.replace(`/data/data/${APP}/`, ''), await read('exec-out', `cat ${quoted(file)}`), true]);
-    return texts;
-  }
-  /** The phone's own key and its company's, as the app keeps them, and the code of the runtime's door. The runtime's key lies closed
-   *  in the box; nobody but the app can read it, so for that one the logs are searched for its shape. */
-  async secrets() {
-    need(await look(`ls /data/data/${APP}/no_backup/phonepc-key/box 2>/dev/null`), 'the app’s box with the runtime’s key is not where it should be');
-    const kept = [...(await shell(`cat /data/data/${APP}/shared_prefs/companies.xml`)).matchAll(/(seed|companyKey)(?:&quot;|\\?")\s*:\s*(?:&quot;|\\?")([\w+/=-]{20,})/g)];
-    for (const name of ['seed', 'companyKey']) need(kept.some((match) => match[1] === name), `the app keeps no ${name} for its company`);
-    return [...kept.map((match) => match[2]), JSON.parse(await shell(`cat ${PRIVATE}/home/.autark/runtime.json`)).token];
-  }
-  async keyFiles() { return look(`find /data/data/${APP} -name runtime.key 2>/dev/null`); }
-}
 
 // ---- the runtime without Android --------------------------------------------------------------------------------------------
 
@@ -235,7 +90,6 @@ class OnProcess {
 
 // ---- the agent's work -------------------------------------------------------------------------------------------------------
 
-const wrote = (tag) => `written-by-an-agent-${tag}`;
 /** Three commands in the phone's Linux, and what each must give: a file, a git commit (the newest stands first), the file read back. */
 const plan = ({ dir, tag }) => [
   { args: { command: `mkdir -p ${dir} ; cd ${dir} ; echo ${wrote(tag)} > note-${tag}.txt` }, gives: /^exit 0\b/ },
@@ -258,7 +112,7 @@ function leaks(texts, secrets) {
 async function main() {
   const model = await standIn({ plan, log });
   cleanup.push(() => model.close());
-  const phone = apk ? new OnAndroid() : new OnProcess();
+  const phone = apk ? new OnAndroid({ apk, out, log, fact }) : new OnProcess();
   cleanup.push(() => phone.close());
   const part = (title, work, must) => step(title, async () => { try { await work(); } catch (error) { await phone.failed?.(title); throw error; } }, must);
   const messages = () => phone.call('messages.list', { conversationId: phone.chat, limit: 50 });
@@ -309,6 +163,40 @@ async function main() {
     fact(`ended, then opened again: the same company and chat after ${took} s without a question; one more turn (${await turn('again')} s)`);
   });
 
+  if (apk) await part('ended by Android, and nobody opens the app', async () => {
+    const { gone, back } = await phone.endedByAndroid();
+    await theSame('first');
+    fact(`the app's process killed: its Linux gone after ${gone} s, the company open again after ${back} s with nobody opening the app; the Manager's whole turn meanwhile (${await turn('alone')} s)`);
+    await phone.open();
+  });
+
+  if (apk) await part('work with a time, while the phone sleeps', async () => {
+    const { phone: android } = phone, ahead = await android.clockAhead(), now = () => Date.now() + ahead; // the phone's clock, to a second
+    const alarmFor = async (at) => { const text = await android.clockText(at); return until(() => android.alarm(), (alarm) => alarm.when === text, `Android's alarm at ${text}`, 20_000, 1000); };
+    // The runtime gives the Manager timed work of its own (a photo and the logo, five minutes after the first answer), and the alarm holds the earliest: only this part's to-do may be due.
+    const others = (await phone.call('tasks.list', { status: ['open', 'waiting'] })).filter((one) => one.at);
+    for (const { id } of others) await phone.call('tasks.finish', { id, status: 'dropped' });
+    if (others.length) fact(`dropped first, because it had a time too: ${others.map((one) => one.title).join('; ')}`);
+    const minute = Math.ceil(now() / 1000) * 1000, later = minute + 3_600_000, at = minute + MINUTES * 60_000;
+    const task = await phone.call('tasks.create', { title: 'Look through the morning list', at: later, to: manager.id });
+    await alarmFor(later);
+    await phone.call('tasks.update', { id: task.id, patch: { at } });
+    const { why } = await alarmFor(at);
+    const begun = () => model.seen.turns.filter((one) => one.about === `task ${task.id}`);
+    need(!begun().length, 'the work began before its time');
+    const { still, stood, said } = await android.asleep(async () => {
+      await until(() => begun()[0]?.ended, Boolean, 'the work to begin on the sleeping phone, and its turn to end', at - now() + 120_000);
+    });
+    const late = (begun()[0].at + ahead - at) / 1000;
+    need(begun().length === 1 && late > -2 && late < 60, `${begun().length} turns, the first ${late} s after its time`);
+    const rang = [...said.matchAll(/^\s*(\d+\.\d+) .*work is due: (.*)$/gm)].map(([, when, what]) => ({ after: Number(when) - at / 1000, what })).filter(({ after }) => after > -2 && after < 60);
+    need(rang.length === 1 && rang[0].what === 'the runtime hears it', `Android's alarm: ${JSON.stringify(rang)}; the app's lines: ${clip(said, 800)}`);
+    const own = /the processor stood still for (\d+) of the \d+ s since it was set/.exec(said)?.[1];
+    need(own, `the app does not say how long the processor stood still: ${clip(said, 800)}`);
+    fact(`a to-do due in ${MINUTES} min, the phone off its charger, dark and in deep sleep (${still} to the end), no agent working: Android's alarm (exact by ${why}) moved with the to-do's time and went off ${rang[0].after.toFixed(1)} s after it, the agent's turn began ${late.toFixed(1)} s after it; the processor stood still for ${stood} s of that sleep, by the app's own word for ${own} s until the alarm`);
+    await phone.open();
+  });
+
   // Without any network there is no meeting server either; the emulator could not find the public one from the beginning.
   await part(apk ? 'opened with no network at all' : 'opened once more, the meeting server unreachable as before', async () => {
     await phone.end();
@@ -332,7 +220,26 @@ async function main() {
     fact(`no runtime.key; neither the runtime's key nor the company's keys in ${texts.length} places searched (${clip(texts.map(([name]) => name).join(', '), 500)})`);
   });
 
-  if (!apk) await part('it ends when the app closes its pipe', () => phone.end());
+  if (!apk) { await part('it ends when the app closes its pipe', () => phone.end()); return; }
+
+  await part('Delete, then Cancel: nothing changes', async () => {
+    const before = await phone.owns();
+    need(before, 'no company lives on this phone before it is asked');
+    const asked = await phone.askedToDelete('Cancel');
+    await sleep(3000);
+    need(await phone.owns() === before, 'the company is not there any more after Cancel');
+    await theSame('first');
+    fact(`before it deletes it asks: ${clip(asked, 300)} After Cancel the company is there and the Manager works (${await turn('kept')} s)`);
+  });
+
+  await part('Delete, then yes: nothing of it stays', async () => {
+    const { phone: android } = phone;
+    await phone.call('tasks.create', { title: 'Look through the list of tomorrow', at: Date.now() + 86_400_000, to: manager.id });
+    await until(() => android.alarm(), (alarm) => alarm.when, 'an alarm of Android\'s before the deletion', 20_000, 1000);
+    const took = await phone.deleted(), { when } = await android.alarm();
+    need(!when, `Android still holds an alarm for ${when}`);
+    fact(`gone ${took} s after the yes: no file of its Linux, no key box, none of its keys in the app's files and no alarm; "${WORDS.start}" is offered again, also after the app was opened anew`);
+  });
 }
 
 await run(main, 45);

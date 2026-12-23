@@ -108,6 +108,8 @@ final class Dictation {
         this.hearer = hearer(link, language, () -> smallModel = true);
         HeldAudio.Hearer first = hearer(link, language, () -> { }); // the check's words never reach the person
         this.checker = (wav, before) -> firstSaid = first.hear(wav, before);
+        check.again(alone(link, language));
+        check.near((text) -> link != null && WakeCheck.yes(link.request("calls.said", WakeCheck.question(text), WakeCheck.NAME_MS)));
     }
 
     /** What nobody could hear, as recordings of the draft (read in done). */
@@ -133,9 +135,14 @@ final class Dictation {
     /** `always` (b1 G2, no words): the first seconds keep the take only when they were spoken to me (Addressed), and nobody to
      *  hear them is a wrong too – else every voice in the room would record unchecked. */
     void called(Runnable sure, Runnable wrong, boolean always) {
-        if (always) check.always();
         ear = new VoiceEar(Hotword.net(context, R.raw.silero_vad));
+        if (always) check.always();
+        else { // the hit lies BACK_MS into the take, or sooner when the listener had only just opened
+            int hit = mic.words() < 0 ? SpokenAudio.samples(Hotword.BACK_MS) : mic.words();
+            ear.humming(hit, hit + SpokenAudio.samples(VoiceEar.HUM_MS));
+        }
         called = true;
+        check.words(mic.words());
         this.sure = sure;
         this.wrong = wrong;
     }
@@ -154,10 +161,10 @@ final class Dictation {
             String all = held.words();
             boolean whole = held.isEmpty();
             if (called && !confirmed && whole) {
-                checked(WakeWord.heard(all));
+                checked(check.holds(all)); // the turn does not end while the PC is asked: it waits for this look
                 if (!confirmed) return;
             }
-            main.post(() -> { if (!cancelled && !take.closed()) said.words(whole ? called ? WakeWord.after(all, firstSaid) : all : null); });
+            main.post(() -> { if (!cancelled && !take.closed()) said.words(whole ? called ? check.after(all, firstSaid) : all : null); });
         });
     }
 
@@ -192,6 +199,13 @@ final class Dictation {
         };
     }
 
+    /** Who hears the name of "Hey Autark" alone (WakeCheck.alone): the person's plan from this phone, else the PC, and only for a
+     *  moment (NameHearer): the words after it wait on the same worker. */
+    private static HeldAudio.Hearer alone(UseLink link, String language) {
+        if (link == null) return (wav, before) -> { throw new HeldAudio.Unheard("no link"); };
+        return new NameHearer((wav, asked, ms) -> link.hearing().soon(wav, asked, ms), link::request, language, SystemClock::elapsedRealtime);
+    }
+
     /** Starts recording (main thread); false when the microphone could not be opened. */
     boolean start() {
         began = SystemClock.elapsedRealtime();
@@ -219,7 +233,7 @@ final class Dictation {
             } else if (held.words().isEmpty() && take.silent()) {
                 line = "Android gives the bubble no microphone right now – open the app and dictate there.";
             }
-            String heard = called ? WakeWord.after(held.words(), firstSaid) : held.words();
+            String heard = called ? check.after(held.words(), firstSaid) : held.words();
             if (!called && !heard.isEmpty() && !cancelled) spoken = sound.whole(held); // a called take's sound begins with the call
             String why = line;
             main.post(() -> {
@@ -275,8 +289,11 @@ final class Dictation {
         if (take.heard(block, count)) end();
         if (!called) return;
         short[] first = check.heard(block, count);
+        if (check.cuttable()) run(() -> { if (!confirmed && check.alone(true)) checked(true); });
         if (first != null && !run(() -> {
-            if (confirmed) check.unasked(); // a pause was heard meanwhile and held the words: not the same seconds once more
+            // a pause was heard meanwhile and held the words: not the same seconds once more. The name heard alone is not enough
+            // for that where no pause is heard: these seconds may show where the request begins (WakeCheck.after)
+            if (confirmed && (patient || !check.alone(true))) check.unasked();
             else check.answer(first, checker, this::checked);
         })) check.unasked();
         if (patient) return; // SpokenTurn knows when the person is finished, not ten quiet seconds

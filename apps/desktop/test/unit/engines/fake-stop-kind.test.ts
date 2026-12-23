@@ -7,6 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { flush, setup } from '../dispatcher/fakes.ts';
+import { noteLabel } from '../../../src/runtime/agents/note-label.ts';
+import { restartNote } from '../../../src/runtime/agents/restart-note.ts';
 import { FakeEngine } from '../../../src/runtime/engines/fake.ts';
 import type { EngineEvent, EngineTurnInput } from '../../../src/runtime/engines/types.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
@@ -36,6 +38,29 @@ test('every abort reason names its kind: Stop is the human, an important message
   const urgent = h.executor.last();
   await h.dispatcher.stop();
   assert.equal(kindOf(urgent.request.signal), 'shutdown');
+});
+
+test('fake engine: after a restart of the app the session it goes on in still holds the call that was cut off', async () => {
+  const again = async (note: string, session?: { ref: string; generation: number }) => {
+    const engine = new FakeEngine(); // a new process: it remembers nothing itself
+    const started: string[] = [];
+    const stop = new AbortController();
+    const turn = engine.run({
+      runId: 'run_2', agentId: 'ag_tom', input: [{ type: 'text', text: `${note}\n\n[09:00] Alex: Export it [[hang:bash {"command":"export"}]] [[tool:tasks.complete {"taskId":"tk_1"}]]` }],
+      system: { stable: '', volatile: '' }, ...(session ? { session } : {}), signal: stop.signal,
+      onEvent: (event: EngineEvent) => { if (event.type === 'tool_start') started.push(event.name); }, callTool: async () => ({ content: [{ type: 'text', text: 'ok' }] }),
+    } as unknown as EngineTurnInput);
+    await new Promise((resolve) => setImmediate(resolve));
+    stop.abort();
+    return { result: await turn, started };
+  };
+  const chat = { ref: 'chat_a', generation: 1 };
+  const label = noteLabel(Date.UTC(2026, 11, 23, 11, 39), 'Europe/Vienna');
+  const known = await again(`${label} ${restartNote({ cause: 'restart', at: '11:39' })}`, chat);
+  assert.deepEqual([known.result.stop, known.started.includes('bash')], ['done', false]);
+  assert.match(known.result.text, /bash not started again/);
+  assert.deepEqual((await again(`${label} ${restartNote({ cause: 'restart' })}`)).started, ['bash'], 'a new session knows nothing of it');
+  assert.deepEqual((await again(`${label} ${restartNote({ cause: 'cut' })}`, chat)).started, ['bash'], 'another cut is no restart');
 });
 
 /** A fake turn in [[hang:…]] cut off with `reason`; then the same input once more. */

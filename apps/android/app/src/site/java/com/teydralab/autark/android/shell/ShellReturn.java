@@ -276,9 +276,13 @@ final class ShellReturn {
     }
 
     private static AdbClient reach(AdbKey key, boolean person, AdbFailure refused) throws AdbFailure {
-        int port = AdbPort.find(context, AdbPort.CONNECT, person && refused == null ? 40_000 : 10_000); // with the person there Android may ask first
-        if (port != 0) return AdbClient.connect(port, key);
-        throw AdbFailure.missed(Build.VERSION.SDK_INT, Settings.Global.getInt(context.getContentResolver(), WIRELESS, 0) == 1, refused);
+        for (;;) {
+            int port = AdbPort.find(context, AdbPort.CONNECT, person && refused == null ? 40_000 : 10_000); // with the person there Android may ask first
+            if (port == 0) throw AdbFailure.missed(Build.VERSION.SDK_INT, Settings.Global.getInt(context.getContentResolver(), WIRELESS, 0) == 1, refused);
+            try { return AdbClient.connect(port, key); }
+            catch (AdbFailure failed) { if (!failed.tooSoon(System.currentTimeMillis() - ShellState.paired(context))) throw failed; }
+            SystemClock.sleep(1_000);
+        }
     }
 
     /** A phone whose Android refuses the app this switch (a 17 beta, December 2026) still lets the helper have it. Refused with the
