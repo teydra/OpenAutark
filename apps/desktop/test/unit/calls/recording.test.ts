@@ -399,7 +399,7 @@ test('a step that fails once is tried again a minute later, in the same run: one
   };
   for (const [step, fail] of Object.entries(breaks)) {
     const { id } = await recorded(h);
-    const before = h.timers.waited.length;
+    const before = h.timers.waited.length, asked = h.asked.length;
     fail(id);
     await h.recordings.stop(id, 'pc');
     await h.recordings.settled();
@@ -408,8 +408,32 @@ test('a step that fails once is tried again a minute later, in the same run: one
     assert.match(mine[0]!.body, /Anna sends the offer by Friday\.$/, step);
     assert.equal(mine[0]!.attachments.length, 2, step);
     assert.deepEqual(h.timers.waited.slice(before), [60_000], step);
+    assert.equal(h.asked.length - asked, 1, step);
     assert.deepEqual(h.left(), [], step);
   }
+}));
+
+test('a recording that is in its chat is not posted a second time, not even when the person deletes the message before the second try', () => within(async (h) => {
+  const send = h.chats.send.bind(h.chats), edit = h.chats.edit.bind(h.chats), set = h.timers.set.bind(h.timers);
+  const waits: string[] = [];
+  h.timers.set = (fn, ms) => set(ms === 60_000 ? () => { for (const message of h.posted()) h.chats.removeMessage(message.id, HUMAN_ID); waits.push('deleted'); fn(); } : fn, ms);
+
+  const { id } = await recorded(h); // the sending fails when the message is already there: it goes on at once, without a second try
+  h.chats.send = ((input: Parameters<typeof send>[0]) => { if (input.clientId !== id) return send(input); h.chats.send = send; send(input); throw new Error('busy'); }) as typeof h.chats.send;
+  await h.recordings.stop(id, 'pc');
+  await h.recordings.settled();
+  assert.deepEqual(waits, []);
+  assert.equal(h.posted().length, 1);
+  assert.match(h.posted()[0]!.body, /Anna sends the offer by Friday\.$/);
+
+  const { id: later } = await recorded(h); // the summary cannot be put in, and the message is deleted while it waits
+  h.chats.edit = (() => { h.chats.edit = edit; throw new Error('busy'); }) as typeof h.chats.edit;
+  await h.recordings.stop(later, 'pc');
+  await h.recordings.settled();
+  assert.deepEqual(waits, ['deleted']);
+  assert.equal(h.posted().length, 0);
+  assert.equal(h.asked.length, 2, 'one summary for each');
+  assert.deepEqual(h.left(), []);
 }));
 
 test('the app that stops before the second try leaves the recording to the next start, and the try is not counted', () => within(async (h) => {

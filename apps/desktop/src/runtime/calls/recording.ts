@@ -20,8 +20,9 @@ import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, newId } from '../../shared/ids.ts';
 import { isOutsideLeg, type CallDevice } from '../../shared/model/call.ts';
-import type { Attachment } from '../../shared/model/chat.ts';
+import type { Attachment, Message } from '../../shared/model/chat.ts';
 import { pcm16Wav } from '../../shared/voice/wav.ts';
+import { messageIdFor } from '../chat/message-repo.ts';
 import { queueReclaim } from '../chat/reclaim.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { ChatOpener } from '../decision/engine-runner.ts';
@@ -67,6 +68,8 @@ interface Recording {
   start: Start; dir: string; turns: Map<number, Turn>; end?: { why: Why; at: number; who?: string }; posted?: string;
   /** Its media tags and the media folder's copy were tried (keep); one that failed is in the log, and the message has it all. */
   kept?: true;
+  /** Its summary once a model wrote it (summarise): a second try puts it in its place and asks no model again. */
+  summary?: string;
   /** In how many runs of the app it could not be finished. */
   failed: number;
   /** Bytes of sound, and when the last of it came. */
@@ -415,7 +418,12 @@ export class Recordings {
       ...(!lost && !words ? ['No words were heard in it.'] : []),
       ...(words ? [PENDING] : []),
     ].join('\n\n');
-    const message = this.s.chats.send({ conversationId, body, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], attachments, clientId: id, meta: { recording: { id } } });
+    let message: Message | undefined;
+    try { message = this.s.chats.send({ conversationId, body, kind: 'text', silent: true, authorId: HUMAN_ID, authorKind: 'human', mentions: [], attachments, clientId: id, meta: { recording: { id } } }); } catch (error) {
+      message = this.s.chats.message(messageIdFor(conversationId, id, 0)); // it can fail when the message is already in the chat: then it is posted
+      if (!message) throw error;
+      this.s.log.warn('call recording posted, with an error after it', { recording: id, error: String(error) });
+    }
     await this.jot(rec, { posted: message.id });
     this.s.log.info('call recording posted', { recording: id, message: message.id, spoke: names.length, lost });
   }
