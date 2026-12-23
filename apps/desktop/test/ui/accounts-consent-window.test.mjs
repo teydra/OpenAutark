@@ -274,7 +274,7 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   await menu.getByRole('menuitem', { name: 'Remove' }).click();
   const dialog = page.locator('.panel-view'); // the question shows in the window's one fixed area
   await dialog.waitFor({ timeout: 5_000 });
-  assert.match((await dialog.textContent()) ?? '', /from all your companies and signs it out, here and on your other PCs\. The sign-in Gemini CLI itself has on this PC stays\./, 'the CLI\'s own sign-in on the PC is never ended (#232)');
+  assert.match((await dialog.textContent()) ?? '', /This removes the plan from all your companies, here and on your other PCs\. The sign-in Gemini CLI itself has on this PC stays\./, 'the CLI\'s own sign-in on the PC is never ended (#232)');
   assert.match((await dialog.textContent()) ?? '', /To stop using it in this company only, turn it off instead\./);
   await shot('06b-remove-1280-light');
   await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
