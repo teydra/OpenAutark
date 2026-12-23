@@ -194,3 +194,29 @@ test('5.1.19: after stop(last) a call from here is refused as never sent, and an
   await tick();
   assert.deepEqual(fake.closes, [true]);
 });
+
+test('16.1.4: whenIdle comes once no call runs either way – after the answer left – or with the end of the channel', async () => {
+  const fake = fakeChannel();
+  let finish!: () => void;
+  const work = new Promise<void>((resolve) => { finish = resolve; });
+  const peer = new RpcPeer(fake.channel, () => async () => { await work; return { ok: true }; });
+  await peer.whenIdle(); // nothing runs
+  let idle = false;
+  const call = peer.call('agents.deliver', {});
+  void peer.whenIdle().then(() => { idle = true; });
+  fake.deliver({ id: 7, method: 'shell.exec', params: {} });
+  fake.deliver({ id: (fake.sent[0] as { id: number }).id, result: { ok: true } });
+  await call;
+  await tick();
+  assert.equal(idle, false, 'a call of the other PC still runs here');
+  void peer.whenIdle().then(() => { assert.deepEqual(fake.sent.at(-1), { id: 7, result: { ok: true } }); });
+  finish();
+  await tick();
+  assert.equal(idle, true);
+
+  const open = peer.call('agents.deliver', {}).catch(() => undefined);
+  const end = peer.whenIdle();
+  fake.drop();
+  await Promise.all([open, end]);
+  await peer.whenIdle();
+});

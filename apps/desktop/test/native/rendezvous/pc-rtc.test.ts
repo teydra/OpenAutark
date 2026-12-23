@@ -89,6 +89,14 @@ test('no direct path: the dialer rejects, then goes straight to the tunnel for a
   assert.ok(again, 'tried again after the pause');
   await assert.rejects(again!);
   assert.equal(opens, 2);
+  // 16.1.4: the network here changed (no PC named), or that PC told other addresses: its pause is over
+  aEnd.fresh('another PC');
+  assert.equal(aEnd.dial(b.fingerprint), undefined, 'another PC with other addresses changes nothing for this one');
+  for (const [who, tries] of [[undefined, 3], [b.fingerprint, 4]] as const) {
+    aEnd.fresh(who);
+    await assert.rejects(aEnd.dial(b.fingerprint)!, /no direct path/);
+    assert.equal(opens, tries);
+  }
 });
 
 test('an older PC closes the tunnel on the offer: the dialer falls back at once', async () => {
