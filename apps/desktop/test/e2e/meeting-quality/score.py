@@ -341,8 +341,9 @@ COLUMNS = {
     'Video kbit/s': ('got', 'video', 0, 'kbit'), 'Codec': ('got', 'video', 0, 'codec'), 'Streams in': ('got', 'video_streams'), 'Size': ('picture', 'size'), 'Shown': ('picture', 'tile', 0), 'Held back by the CPU %': ('sent', 'video', 0, 'limited', 'cpu'),
 }
 NOTE = """Voice arrived: its loud moments that came out at the other end; pieces found: stretches of 1.5 s that could be recognised there at all.
-Read: pictures whose bar code could be read; the others count as pictures, but nobody knows which. Loss and round trip end at the next
-machine that receives the stream: for a meeting over a server that is the server, otherwise the other person."""
+Read: pictures whose bar code could be read; the others count as pictures, but nobody knows which. Loss and round trip are those of the
+listener's own connection: for a meeting over a server only the part between the server and the listener (loss on the speaker's way up
+may not show), otherwise the whole way to the other person."""
 
 
 def reach(value, way):
