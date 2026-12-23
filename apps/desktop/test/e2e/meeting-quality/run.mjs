@@ -13,6 +13,7 @@ import { DEFAULT_RELAY } from '../../../src/shared/model/relay.ts';
 import { startRelay } from '../../unit/rendezvous/rig.ts';
 import { bridge, openGuest, received, until, watchPeers } from '../lib/guest-rig.mjs';
 import { ownPageUrl, startRuntime } from '../lib/runtime-client.mjs';
+import { joinMeet } from './meet-join.mjs';
 import { offers, watch } from './watch.mjs';
 
 const [work, out, ...lines] = process.argv.slice(2).map((arg, at) => (at < 2 ? path.resolve(arg) : arg));
@@ -122,17 +123,14 @@ async function google(folder) {
   const errors = [];
   const stop = async () => { for (const browser of Object.values(browsers)) await browser.close().catch(() => undefined); };
   try {
-    for (const [person, name] of [['a', 'Ada'], ['b', 'Bea']]) {
+    for (const person of PEOPLE) {
       browsers[person] = await open(person);
       const page = pages[person] = await (await browsers[person].newContext({ viewport: null, colorScheme: 'dark', locale: 'en-US' })).newPage();
       page.on('pageerror', (error) => errors.push(String(error)));
       await page.addInitScript(watchPeers);
       await prepare(page, person, folder);
-      await page.goto(MEET_LINK);
-      await page.getByRole('textbox', { name: 'Your name' }).fill(name);
-      await page.getByRole('button', { name: /^(Ask to join|Join now)$/ }).click();
-      say(name, 'waits to be let in');
     }
+    await Promise.all([joinMeet(pages.a, MEET_LINK, 'Ada', { say }), joinMeet(pages.b, MEET_LINK, 'Bea', { say })]);
     // sound only flows there while somebody speaks, and nobody does yet
     for (const person of PEOPLE) await until(person + ' sees the other', () => received(pages[person]), (all) => all.some((one) => one.frames > 20), 240_000);
     return { pages, errors, stop };
