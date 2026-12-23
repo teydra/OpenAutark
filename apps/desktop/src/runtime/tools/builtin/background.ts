@@ -133,7 +133,7 @@ export async function toBackground(id: string, ctx: ToolContext, timeoutSeconds?
   }
   return follow(ctx, id, one, 'It runs on', (run, log) => {
     run.controller.signal.addEventListener('abort', one.stop, { once: true });
-    run.started = one.started() ?? run.started;
+    run.started = one.given;
     run.begun = one.started;
     run.turn = one.turn;
     one.move(Math.max(1, Math.min(timeoutSeconds ?? DEFAULT_BACKGROUND_SECONDS, MAX_BACKGROUND_SECONDS)), log);

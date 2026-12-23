@@ -78,8 +78,8 @@ export function commandAction(ctx: ToolContext, action: ActionDescription, env: 
 
 /** A waited command past its soft wait (20.12.2026): it runs on under its id until its agent waits it out or stops it, its
  *  hard limit ends it, or the abort of the call it came from does (the end of the turn, the person's Stop). Its end waits
- *  HELD_KEEP_MS to be read. `splitId`: the part that started it; `reading`: how many calls wait for its end now. */
-type Held = Run & { agentId: string; splitId?: string; taskId?: string; command: string; words: CommandWords; reading: { now: number }; kind: CommandKind; soft: number; limit: Limit; fromPc: boolean; ended?: number; free: () => void };
+ *  HELD_KEEP_MS to be read. `splitId`: the part that started it; `given`: when it was given; `reading`: how many calls wait for its end now. */
+type Held = Run & { agentId: string; splitId?: string; taskId?: string; command: string; words: CommandWords; given: number; reading: { now: number }; kind: CommandKind; soft: number; limit: Limit; fromPc: boolean; ended?: number; free: () => void };
 /** The two lines of a wait on a command, its secrets masked: `runs` while it runs, `queued` while it waits for memory. */
 export type CommandWords = { runs: string; queued: string };
 /** Masked before they are made: the words cut a command, and half a key is no longer known as one. */
@@ -126,11 +126,11 @@ export function sayTurn(ctx: ToolContext, one: { words: CommandWords; turn?: Pro
 }
 /** Gives a held command that still runs to the background: no turn's end reaches it any more, its limit is `seconds` from
  *  now, and `log` gets its output from the start. Undefined when none such runs here. */
-export function takeHeld(id: string, agentId: string): (Pick<Held, 'command' | 'words' | 'reading' | 'done' | 'stop' | 'started' | 'turn'> & { move: (seconds: number, log: (masked: string) => void) => void }) | undefined {
+export function takeHeld(id: string, agentId: string): (Pick<Held, 'command' | 'words' | 'given' | 'reading' | 'done' | 'stop' | 'started' | 'turn'> & { move: (seconds: number, log: (masked: string) => void) => void }) | undefined {
   const one = held.get(id);
   if (!one || one.agentId !== agentId || one.ended !== undefined) return undefined;
   held.delete(id);
-  return { command: one.command, words: one.words, reading: one.reading, done: one.done, stop: one.stop, started: one.started, turn: one.turn, move: (seconds, log) => { one.free(); one.limit.seconds = seconds; one.limit.log = log; one.limit.moved?.(); } };
+  return { command: one.command, words: one.words, given: one.given, reading: one.reading, done: one.done, stop: one.stop, started: one.started, turn: one.turn, move: (seconds, log) => { one.free(); one.limit.seconds = seconds; one.limit.log = log; one.limit.moved?.(); } };
 }
 /** Ends the held commands of a task; how many ran. */
 export function stopHeldOf(taskId: string): number {
@@ -196,6 +196,7 @@ export async function waitHeld(id: string, ctx: ToolContext, seconds?: number): 
  *  running at its kind's soft wait (command-kinds.ts) is held under an id and the call answers with the question; background
  *  commands pass none. `waits`: told within this call when a heavy one waits for memory first, with the promise of its turn. */
 export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string>; log?: (masked: string) => void; soft?: boolean; why?: string; waits?: (started: () => number | undefined, turn?: Promise<unknown>) => void }): Promise<ToolOutput> {
+  const given = Date.now();
   const env = checkEnv(input.env);
   const [usual, most] = input.log ? [DEFAULT_BACKGROUND_SECONDS, MAX_BACKGROUND_SECONDS] : [DEFAULT_COMMAND_SECONDS, MAX_COMMAND_SECONDS]; // only a background command has a log
   const seconds = Math.max(1, Math.min(input.timeoutSeconds ?? usual, most));
@@ -222,7 +223,7 @@ export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { 
   if (early) { turn?.free(); return early as ToolOutput; }
   const id = `run_${randomUUID().slice(0, 8)}`;
   const taskId = ctx.taskId ?? ctx.split?.parentTaskId;
-  const one: Held = { agentId: ctx.agent?.id ?? '', ...(ctx.split ? { splitId: ctx.split.splitId } : {}), ...(taskId ? { taskId } : {}), command: input.command, words: commandWords(ctx, input.command, input.why), reading: { now: 0 }, kind: commandKind(input.command), soft: soft!, limit, fromPc: Boolean(ctx.fromPc), free: turn!.free, ...run };
+  const one: Held = { agentId: ctx.agent?.id ?? '', ...(ctx.split ? { splitId: ctx.split.splitId } : {}), ...(taskId ? { taskId } : {}), command: input.command, words: commandWords(ctx, input.command, input.why), given, reading: { now: 0 }, kind: commandKind(input.command), soft: soft!, limit, fromPc: Boolean(ctx.fromPc), free: turn!.free, ...run };
   held.set(id, one);
   void run.done.then(() => {
     one.free();

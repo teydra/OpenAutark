@@ -305,6 +305,24 @@ test('2.1.189: while it waits for memory the step says so; handed to the backgro
   assert.match(f.wakes[0], new RegExp(`"npm test" \\(${id}\\) ended – exit 0`));
 });
 
+test('2.1.189: one moved to the background while it waits for memory counts its wait from when it was given, its time from its start', async (t) => {
+  const f = shell(t);
+  await f.run({ command: BUILD, background: true });
+  const second = f.run({ command: 'npm test' }); await flush();
+  await f.pass(SOFT_SECONDS.build * 1000);
+  const id = /wait: "(run_\w+)"/.exec(textOf(await second))![1];
+  await f.run({ wait: id, background: true });
+  const looked = f.run({ wait: id, seconds: 30 }); await flush();
+  await f.pass(30_000);
+  assert.match(textOf(await looked), new RegExp(`^${id} has not started yet: it has waited ${SOFT_SECONDS.build + 30} s for memory`));
+  f.children[0].close(0); await flush();
+  assert.equal(f.children.length, 2, 'it starts now');
+  const runs = f.run({ wait: id, seconds: 20 }); await flush();
+  await f.pass(20_000);
+  assert.match(textOf(await runs), new RegExp(`^${id} still runs after 20 s; it has not ended\\.`));
+  f.children[1].close(0); await flush();
+});
+
 test('2.1.189: the line of a command that waits for memory shows no secret of it', async (t) => {
   const f = shell(t);
   void f.run({ command: BUILD, timeoutSeconds: 3600 }); await flush();
