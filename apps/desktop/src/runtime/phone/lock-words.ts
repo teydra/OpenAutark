@@ -12,7 +12,9 @@ export const BLACK = "The phone's display is off, so this picture is black: phon
 /** Over ADB no cover lies over a display that a key turned on. */
 const LIT = ' The display is on now, and whoever is beside the phone sees it.';
 /** The phone is open, and Autark's cover lies over it. */
-export const COVERED = 'The phone is open under a black cover, so to the person it looks black: show gives it to them.';
+export const COVERED = 'The phone is open under a black cover, so to the person it looks black. When they are at the phone and want it, show gives it to them; with nobody there I press lock when done.';
+/** After show, on an open phone and on a locked one: the phone's answer does not say which it was. */
+const SHOWN = 'The black cover is off. An unlocked phone is open for the person now, until its display goes off; a locked one shows its lock screen. Whoever is beside the phone sees my further steps.';
 export const BEHIND = 'It started behind the lock screen and shows there once the phone is unlocked.';
 
 /** How the phone itself is, for the head of its tree: on a locked phone that is the lock screen, as a person holding it has it. */
@@ -28,5 +30,5 @@ export function pressedLine(pressed: PhonePressed): string {
   if (pressed.noCode) return 'Locked. This phone has no PIN or pattern, so whoever wakes it is in.';
   if (pressed.key === 'lock') return 'The phone is locked and its display is off.';
   if (pressed.key === 'wakeup' && pressed.dark) return `Pressed wakeup. ${COVERED} ${VERIFY}`;
-  return `Pressed ${pressed.key}.${pressed.dark ? ' The display is on under a black cover, so nobody there sees anything.' : ''}${pressed.here ? ' My steps go to its lock screen now, not to the second screen; phone.open goes back there.' : ''} ${VERIFY}`;
+  return `Pressed ${pressed.key}.${pressed.key === 'show' && !pressed.dark ? ` ${SHOWN}` : ''}${pressed.dark ? ' The display is on under a black cover, so nobody there sees anything.' : ''}${pressed.here ? ' My steps go to its lock screen now, not to the second screen; phone.open goes back there.' : ''} ${VERIFY}`;
 }

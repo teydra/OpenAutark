@@ -93,8 +93,29 @@ public final class RelockRuleTest {
 
         // the app was ended by Android and came back
         rule = new RelockRule();
-        rule.left();
+        rule.left(false);
+        check(rule.noted(), "still to be locked: another restart must know it too");
         locksUntilSeen(rule, 100, "service restarted");
+        check(!rule.noted(), "locked: nothing to know any more");
+
+        // the same with a phone the AI had given to the person
+        rule = unlockedByAi();
+        check(rule.noted(), "opened by the AI: a restart must know it");
+        rule.give(3_000);
+        check(rule.noted(), "given to the person: a restart must still know it");
+        rule = new RelockRule();
+        rule.left(true);
+        check(rule.given() && rule.noted() && rule.watching(100) && !rule.holding() && !rule.owed(100), "display on: still theirs, still watched");
+        check(rule.seen(false, 200) == RelockRule.Who.NOBODY && rule.unlocked(300) == RelockRule.Who.NOBODY, "the open phone is no new unlock");
+        check(!rule.over("a") && !rule.end() && !rule.due(500_000), "and nothing but its display locks it");
+        rule.dark();
+        check(rule.noted(), "display off: to be locked, and still known");
+        locksUntilSeen(rule, 600_000, "given, restarted, then the display went off");
+        rule = new RelockRule();
+        rule.left(true);
+        rule.seen(true, 200);
+        check(!rule.noted() && !rule.watching(300), "given, restarted, locked by hand: over");
+        check(rule.unlocked(9_000) == RelockRule.Who.PERSON && !rule.noted() && !rule.due(200_000), "the person's own unlock after it is theirs");
 
         // the person's own unlock
         rule = new RelockRule();

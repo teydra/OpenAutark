@@ -2,7 +2,7 @@
 // this does it: it hears the steps (UseService), the PC's sign of life and the run's real end (UseLink: alive, done with over),
 // ✕ and Pause, the screen and Android's word of an unlock, and looks itself every LOOK_MS while something is held, so it needs
 // neither the PC nor the net for the lock. An unlock of the AI always gets the cover, and is noted on the disk until the lock
-// screen was seen again: a service Android ended and started again locks at once. A call or an alarm that rings, and the power
+// screen was seen again: a service Android ended and started again locks at once, or watches on over a phone given to the person. A call or an alarm that rings, and the power
 // key on the phone that looks dark, are the person's: the cover goes, a phone the AI opened is locked first, and the lock
 // screen is lit for them. The key show gives them the phone the AI opened: the cover goes, the phone stays open for its own
 // display time, and is locked when its display goes off. The log (AutarkRelock) names each end.
@@ -35,6 +35,8 @@ final class Relock {
     private static final long LOOK_MS = 500, WAIT_MS = 1_000;
     /** The phone's start (Settings BOOT_COUNT) in which the AI unlocked it; after a restart it is locked anyway. */
     private static final String OPENED = "opened";
+    /** Beside it: the AI gave that phone to the person. */
+    private static final String GIVEN = "given";
 
     private final UseService service;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -68,18 +70,24 @@ final class Relock {
         if (Build.VERSION.SDK_INT >= 33) service.registerReceiver(screen, filter, Context.RECEIVER_NOT_EXPORTED);
         else service.registerReceiver(screen, filter);
         if (kept.contains(OPENED) && kept.getInt(OPENED, 0) == boot() && !service.locked()) {
-            why = "service came back";
-            rule.left();
+            boolean theirs = kept.getBoolean(GIVEN, false) && service.interactive();
+            if (theirs) Log.i(TAG, "service came back: the phone is still the person's");
+            else why = "service came back";
+            rule.left(theirs);
         }
         look();
     }
 
-    /** The main thread, as the service ends: what is held is locked now, nobody else would. A phone given to the person stays. */
+    /** The main thread, as the service ends (phone use goes off): what is held is locked now, nobody else would. A phone given to
+     *  the person stays, unwatched. The note goes, so that a later start locks no phone the person opened meanwhile; it stays only
+     *  where Android refused the lock. */
     void close() {
+        boolean settled = true;
         if (rule.owed(now())) {
             why = "service ends";
-            lock();
+            settled = lock();
         }
+        if (settled) forget();
         main.removeCallbacks(look);
         try { service.unregisterReceiver(screen); } catch (IllegalArgumentException gone) { /* never registered */ }
         uncover();
@@ -152,6 +160,7 @@ final class Relock {
 
     private void handedOver() {
         Log.i(TAG, "given to the person");
+        note(true);
         why = "";
         service.letSee();
     }
@@ -203,7 +212,7 @@ final class Relock {
         if (lit && !service.interactive()) wentOff();
         long now = now();
         met(rule.seen(service.locked(), now));
-        if (!rule.opened() && kept.contains(OPENED)) kept.edit().remove(OPENED).apply();
+        if (!rule.noted()) forget();
         if (cover.up() && !wanted && rings()) {
             if (rule.opened()) {
                 wanted = true;
@@ -226,7 +235,7 @@ final class Relock {
     private void met(RelockRule.Who who) {
         if (who == RelockRule.Who.AI) {
             Log.i(TAG, "the AI opened the phone");
-            kept.edit().putInt(OPENED, boot()).commit(); // now: Android may end the app at any moment
+            note(false);
             coverUp();
         } else if (who == RelockRule.Who.GIVEN) {
             handedOver();
@@ -241,11 +250,18 @@ final class Relock {
         }
     }
 
-    /** Android 9+ locks at once, whatever the person's own delay is; before that the display goes off by itself. */
-    private void lock() {
+    private void note(boolean theirs) {
+        kept.edit().putInt(OPENED, boot()).putBoolean(GIVEN, theirs).commit(); // now: Android may end the app at any moment
+    }
+
+    private void forget() { if (kept.contains(OPENED)) kept.edit().clear().apply(); }
+
+    /** Android 9+ locks at once, whatever the person's own delay is; before that the display goes off by itself. False: Android
+     *  did not take it. */
+    private boolean lock() {
         Log.i(TAG, "locks: " + (why.isEmpty() ? "no sign of life" : why));
         service.letDark();
-        if (Build.VERSION.SDK_INT >= 28) service.performGlobalAction(UseService.GLOBAL_ACTION_LOCK_SCREEN);
+        return Build.VERSION.SDK_INT >= 28 && service.performGlobalAction(UseService.GLOBAL_ACTION_LOCK_SCREEN);
     }
 
     private void publish() {

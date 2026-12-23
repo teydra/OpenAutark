@@ -121,7 +121,7 @@ test('a pattern that opened the phone under the cover says that the person sees 
   Object.assign(f.screen, { interactive: false, locked: true, app: '', nodes: [] });
   const out = await f.run('phone.act', { action: 'type', value: secret });
   assert.equal(out.isError ?? false, false, text(out));
-  assert.match(text(out), /The phone is unlocked now\..*The phone is open under a black cover, so to the person it looks black: show gives it to them\./);
+  assert.match(text(out), /The phone is unlocked now\..*The phone is open under a black cover, so to the person it looks black\. When they are at the phone and want it, show gives it to them; with nobody there I press lock when done\./);
 });
 
 test('a phone busy waking up drops the swipe: Autark swipes once more, and the pattern waits for its field', async () => {
