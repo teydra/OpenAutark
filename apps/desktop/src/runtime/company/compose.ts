@@ -52,7 +52,8 @@ export function createCompany(input: CompanyInput): Company & { removed: Removed
     people: () => s.people,
     removeHere: (key, at) => {
       // one whose removal the sync brought first is not ended yet (devices/removals.ts); the time is the signed one everywhere
-      const record = repo.list({ includeRevoked: true }).find((entry) => entry.publicKey === key && !entry.self && entry.status !== 'revoked');
+      const records = repo.list({ includeRevoked: true }).filter((entry) => entry.publicKey === key && !entry.self && entry.status !== 'revoked');
+      const record = records.find((entry) => entry.revokedAt === undefined) ?? records[0]; // of a phone paired again the row in use
       if (!record) return;
       if (record.kind === 'pc') mesh.revoke(record.id, at, removed.lastWord(key)); else input.removePhone(record.id, at);
     },

@@ -6,7 +6,8 @@
 //   rows removed before this version heal once, by themselves;
 // - hearing: a row whose removal came in with the lists is ended here as well – its token, push address and link go.
 // A signed removal (company/index.ts remove) stays the stronger word: a person or an agent gives it on any device of the
-// company, and it keeps a key out for good. For a row that only made room for a newer one of its device, a CEO's device alone signs. Owns: both halves. Never: who may remove, or which device goes.
+// company, and it keeps a key out until that phone is paired again (company/rules.ts bringsBack). For a row that only made
+// room for a newer one of its device, a CEO's device alone signs. Owns: both halves. Never: who may remove, or which device goes.
 
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { isCeoDevice, saysRemoved } from '../company/rules.ts';

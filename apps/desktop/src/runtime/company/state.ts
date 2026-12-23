@@ -21,7 +21,7 @@ import type { Numbers } from '../numbers/types.ts';
 import { KvRepo } from '../store/kv.ts';
 import { removalOk, rowOk, type Removal, type SignedRow } from '../../shared/company/index.ts';
 import type { CompanyKeys } from './keys.ts';
-import { isCeoDevice, liveDevice, mayRemove } from './rules.ts';
+import { isBack, isCeoDevice, liveDevice, mayRemove } from './rules.ts';
 
 export const STATE_METHOD = 'company.state';
 const NS = 'company';
@@ -78,11 +78,11 @@ export class CompanyState {
     return true;
   }
 
-  /** Keeps a removal (made here or taken in); false when it was known. */
+  /** Keeps a removal (made here or taken in), of a key the latest; false when it was known. */
   keepRemoval(removal: Removal): boolean {
     const before = this.removals();
-    if (before.some((entry) => entry.key === removal.key)) return false;
-    new KvRepo(this.deps.db).set(NS, 'removals', [removal, ...before].slice(0, MAX_REMOVALS), Date.now());
+    if (before.some((entry) => entry.key === removal.key && entry.at >= removal.at)) return false;
+    new KvRepo(this.deps.db).set(NS, 'removals', [removal, ...before.filter((entry) => entry.key !== removal.key)].slice(0, MAX_REMOVALS), Date.now());
     return true;
   }
 
@@ -116,6 +116,7 @@ export class CompanyState {
     const removal = await removalOk(value);
     if (!removal || removal.key === this.deps.selfKey || mayRemove(numbers, removal.by)) return false;
     if (!this.keepRemoval(removal)) return false;
+    if (isBack(numbers, removal.key, removal.at)) return true; // that phone was paired again after it
     try { this.deps.removeHere(removal.key, removal.at); } catch (error) { this.deps.log.warn('a removal was not applied here', { error: errorText(error) }); }
     return true;
   }

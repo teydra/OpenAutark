@@ -19,8 +19,10 @@
 
 import { sameSecurity } from '../../../shared/model/security-settings.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import type { DeviceEntry, UserEntry } from '../../numbers/types.ts';
-import { heldAs, mayPlace, saysRemoved } from '../../company/rules.ts';
+import type { Removal } from '../../../shared/company/index.ts';
+import { heldPairing, pairedLater } from '../../numbers/pairing.ts';
+import type { DeviceEntry, Numbers, UserEntry } from '../../numbers/types.ts';
+import { bringsBack, heldAs, isBack, liveDevice, mayPlace, saysRemoved } from '../../company/rules.ts';
 import { asPerson, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirMaker, type StatusMove } from './employee.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
@@ -171,6 +173,9 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
   if (!numbers) return ceo(from.user);
   const text = (value: unknown): string => (typeof value === 'string' ? value : '');
   const key = text(wire.s?.key);
+  const out = wire.k === 'devices' && wire.s ? takenOut(s.db, numbers, wire.s as unknown as DeviceEntry, from.user) : undefined;
+  if (out === 'early') throw new Error('a CEO took that phone out: its new pairing comes from a CEO\'s device');
+  if (out) return false;
   const known = wire.k === 'users' ? numbers.userOf(text(wire.s?.ref)) : key ? heldAs(numbers, wire.s as unknown as DeviceEntry) : undefined;
   if (wire.k === 'devices' && wire.s && !known) {
     if (!Number.isSafeInteger(wire.s.user)) return false;
@@ -178,11 +183,13 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
     if (!owner) throw new Error('the person of that device is not here yet'); // no refusal: their line can come after it (apply.ts)
     const row = numbers.deviceByRef(text(wire.s.ref));
     if (!mayPlace(numbers, from.user.n, owner) || (row && !(ceo(from.user) && mayPlace(numbers, from.user.n, numbers.user(row.user))))) return false;
+    // a phone in use here changes its person by a CEO's word, or once its earlier pairing ended: asked for again until then
+    if (!ceo(from.user) && liveDevice(numbers, key)) throw new Error('that phone is another person\'s here');
   }
   if (ceo(from.user)) return true;
   const n = Number(wire.id);
   const before = wire.k === 'users' ? numbers.user(n) : numbers.device(n);
-  if (!before) return Boolean(wire.s) && (wire.k !== 'users' || wire.s!.role === 'member') && (!known || onlyMoved(wire.s!, known) || (wire.k === 'devices' && phoneAgain(known as DeviceEntry, wire.s!, n, from)));
+  if (!before) return Boolean(wire.s) && (wire.k !== 'users' || wire.s!.role === 'member') && (!known || onlyMoved(wire.s!, known) || (wire.k === 'devices' && phoneAgain(known as DeviceEntry, wire.s as unknown as DeviceEntry, from)));
   if (wire.k === 'devices' && wire.s && phoneLeft(before as DeviceEntry, wire.s, from)) return true;
   if (wire.k !== 'devices' || n !== from.device.n || !wire.s) return false;
   // Whose it is travels on its own (kinds/assigned.ts) and stays as it is here. Agents off (commOnly) is the switch of the
@@ -216,9 +223,21 @@ function onlyMoved(state: State, held: UserEntry | DeviceEntry): boolean {
   return rest(state) === rest(JSON.parse(JSON.stringify(held)) as State);
 }
 
-/** 2.1.163: a member's phone paired again at one of that member's devices: its key under a new, higher number, still theirs. */
-const phoneAgain = (held: DeviceEntry, came: State, n: number, from: Peer): boolean =>
-  held.kind === 'phone' && came.kind === 'phone' && held.user === from.user.n && came.user === from.user.n && n > held.n;
+/** 2.1.163: a member's phone paired again at one of that member's devices, still theirs – or an earlier pairing of it, whoever has it now. */
+const phoneAgain = (held: DeviceEntry, came: DeviceEntry, from: Peer): boolean =>
+  held.kind === 'phone' && came.kind === 'phone' && came.user === from.user.n && (held.user === from.user.n || pairedLater(held, came));
+
+/**
+ * 5.1.8: whether an entry in use is of a key that a CEO's device took out (signed) and that it may not bring back: it does so
+ * as a later pairing at a CEO's device, by the word of a CEO's device. From a member's device that pairing is 'early': the
+ * CEO's own word of it is on its way. A pairing held here already speaks for itself: one that ended stays ended.
+ */
+export function takenOut(db: RuntimeServices['db'], numbers: Numbers, entry: DeviceEntry, by: UserEntry): 'out' | 'early' | undefined {
+  if (!entry.key || entry.removedAt !== undefined) return undefined;
+  const removal = (new KvRepo(db).get<Removal[]>('company', 'removals') ?? []).find((one) => one.key === entry.key);
+  if (!removal || heldPairing(numbers, entry) || isBack(numbers, entry.key, removal.at)) return undefined;
+  return !bringsBack(numbers, entry, removal.at) ? 'out' : ceo(by) ? undefined : 'early';
+}
 
 /**
  * 22.12.2026 (1.6.1): a member's device says that a phone of the same member left – paired again there, or forgotten on the
