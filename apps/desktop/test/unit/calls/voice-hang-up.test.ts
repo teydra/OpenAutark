@@ -122,12 +122,12 @@ function world() {
 const BYE = 'Tschüss, bis später! Ich lege jetzt auf.';
 
 test('more ordinary goodbyes: the same wish back, "viel Spaß morgen", "pass auf dich auf", and a kind word before it', () => {
-  for (const line of ['Danke, das wünsche ich dir auch!', 'Das wünschen wir Ihnen auch!', 'Thanks, I wish you the same!', 'Viel Spaß morgen!', 'Viel Erfolg morgen bei der Prüfung!', 'Oh, danke, du auch!', 'Lieb von dir, du auch!', 'Sehr gern geschehen!', 'Jederzeit!', 'Anytime!', 'Pass auf dich auf!', 'Passen Sie auf sich auf!', 'Danke, schlaf du auch gut!', 'Schlafen Sie gut!', 'Sweet dreams!', 'Have fun!']) assert.equal(onlyGoodbye(line), true, line);
-  for (const line of ['Das ist lieb von dir.', 'Oh, das wusste ich nicht.', 'Das wünsche ich mir auch.', 'Pass auf, der Termin ist morgen.', 'Pass auf die Datei auf.', 'Jederzeit. Der Termin ist am Montag.', 'Sehr gern, ich schaue nach.']) assert.equal(onlyGoodbye(line), false, line);
+  for (const line of ['Danke, das wünsche ich dir auch!', 'Das wünschen wir Ihnen auch!', 'Thanks, I wish you the same!', 'Viel Spaß morgen!', 'Viel Erfolg morgen bei der Prüfung!', 'Oh, danke, du auch!', 'Lieb von dir, du auch!', 'Sehr gern geschehen!', 'Sehr lieb von dir, du auch!', 'Very kind of you, you too!', 'Pass auf dich auf!', 'Passen Sie auf sich auf!', 'Danke, schlaf du auch gut!', 'Schlafen Sie gut!', 'Sweet dreams!', 'Have fun!']) assert.equal(onlyGoodbye(line), true, line);
+  for (const line of ['Das ist lieb von dir.', 'Oh, das wusste ich nicht.', 'Das wünsche ich mir auch.', 'Pass auf, der Termin ist morgen.', 'Pass auf die Datei auf.', 'Jederzeit!', 'Klar, jederzeit!', 'Sure, anytime!', 'Jederzeit. Der Termin ist am Montag.', 'Sehr gern, ich schaue nach.']) assert.equal(onlyGoodbye(line), false, line);
 });
 
 test('"sie" about others, "meld dich bei Ben" and a message read out are no goodbye', () => {
-  for (const line of ['Ja, sie auch.', 'Dann melden sie sich morgen.', 'Ja, dann melden sie sich bei mir.', 'Dann schlafen sie gut.', 'Meld dich bei Ben.', 'Melde dich im Büro.', 'Okay, ich schreibe Ben: Viel Erfolg morgen!', "I'll text her: Sweet dreams!"]) assert.equal(onlyGoodbye(line), false, line);
+  for (const line of ['Ja, sie auch.', 'Dann melden sie sich morgen.', 'Ja, dann melden sie sich bei mir.', 'Dann schlafen sie gut.', 'Meld dich bei Ben.', 'Melde dich im Büro.', 'Okay, ich schreibe Ben: Viel Erfolg morgen!', "I'll text her: Sweet dreams!", 'Ich habe geantwortet: Bis morgen!', 'Ich hab gesagt: Schönes Wochenende!', 'I told Ben: See you tomorrow!']) assert.equal(onlyGoodbye(line), false, line);
   assert.equal(hangsUp('Ich lege jetzt auf. Dann melden sie sich morgen.', true), false, 'may be meant for whoever spoke into it');
   for (const line of ['Danke, Sie auch!', 'Ja, sie auch. Bis morgen!', 'Dann melden Sie sich morgen!', 'Ich schreibe dir morgen, tschüss!', 'Meld dich!', 'Meld dich heute Abend!', 'Meld dich einfach!', 'Melde dich gern bei mir!', 'Melde dich einfach, wenn du was brauchst.']) assert.equal(onlyGoodbye(line), true, line);
 });
@@ -308,6 +308,14 @@ test('a goodbye back and only "Danke!" from the voice is the end; "Danke!" to ne
     [['Servus alles klar'], 'Ja, danke!', false],
     [['Hattest du einen schönen Tag'], 'Ja, danke!', false],
     [['Danke dir auch soll ich dir die Liste schicken'], 'Ja, gerne, danke!', false],
+    [['Tschüss, bis dann!'], 'Danke!', true],
+    [['Danke und dann'], 'Danke!', false],
+    [['Thanks and'], 'Thanks!', false],
+    [['Danke dir!'], 'Klar, jederzeit!', true],
+    [['Thanks!'], 'Anytime!', true],
+    [['Ich wollte dich noch was fragen.'], 'Klar, jederzeit!', false],
+    [['Kannst du mir noch helfen'], 'Klar, jederzeit!', false],
+    [['I would like to ask you something.'], 'Sure, any time!', false],
   ] as const) {
     const w = world();
     w.answers(BYE);
@@ -336,6 +344,14 @@ test('an answer that ends in many dots is read at once', () => {
   const w = world(), from = performance.now();
   w.answers(`Ja ${'.'.repeat(38)}x`);
   assert.ok(performance.now() - from < 500);
+});
+
+test('a kind word heard again and again is read at once', () => {
+  for (const words of ['sehr lieb von dir', 'so nice of you', 'das ist so nett von euch', "that's very kind of you"]) {
+    const w = world(), from = performance.now();
+    w.ups.event(w.held, 'heard', `${`${words} `.repeat(24)}x`);
+    assert.ok(performance.now() - from < 500, words);
+  }
 });
 
 test('an answer without the sentence ends nothing', () => {

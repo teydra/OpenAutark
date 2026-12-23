@@ -32,7 +32,8 @@ const QUOTE_AFTER = /^\s*[.!]?["“”»«]/u;
 
 /** Where a clause ends. */
 const CLAUSE = /[^\p{L}\p{N}'\s]+|\s(?=(?:und|and)\s)/u;
-const LEAD = String.raw`^(?:(?:und|dann|also|ja|nein|na|oh|ach|gut|okay|ok|klar|danke|sehr|gerne?|super|perfekt|(?:das ist )?(?:(?:sehr|so) )?(?:lieb|nett) von (?:dir|euch|ihnen)|alles (?:klar|gut)|kein problem|no problem|and|so|then|well|yes|no|sure|great|alright|thanks|(?:that's )?(?:(?:very|so) )?(?:kind|sweet|nice) of you) )*`;
+/** What may stand before it. No word may be read in two ways here ("sehr" alone, and as a free start of "sehr lieb von dir"): each repeat would double the time. */
+const LEAD = String.raw`^(?:(?:und|dann|also|ja|nein|na|oh|ach|gut|okay|ok|klar|danke|sehr|gerne?|super|perfekt|(?:das ist (?:(?:sehr|so) )?)?(?:lieb|nett) von (?:dir|euch|ihnen)|alles (?:klar|gut)|kein problem|no problem|and|so|then|well|yes|no|sure|great|alright|thanks|(?:that's (?:(?:very|so) )?|very )?(?:kind|sweet|nice) of you) )*`;
 const DAY = 'montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonnabend|sonntag|monday|tuesday|wednesday|thursday|friday|saturday|sunday';
 const WHEN = `(?:dann|dahin|später|bald|gleich|nachher|morgen|übermorgen|demnächst|heute abend|nächste woche|nächstes (?:mal|jahr)|zum nächsten mal|die tage|nach (?:den feiertagen|weihnachten)|then|tomorrow|next (?:time|week|year)|(?:(?:nächsten|kommenden|next) )?(?:${DAY}))`;
 const WHERE = String.raw`(?: (?:dann|wieder|früh|mittag|abend|vormittag|nachmittag|um (?:halb |viertel (?:vor|nach) )?[\p{L}\p{N}]+(?: uhr)?|im \p{L}+|in der \p{L}+|euch|allen|zusammen|allerseits|then|morning|evening|at [\p{L}\p{N}]+))*$`;
@@ -48,10 +49,10 @@ const WISHED = String.raw`(?: (?:dir|euch|ihnen|auch|noch|dann|heute|morgen|alle
 /** A clause that is a goodbye as a whole: "bis Montag schicke ich sie dir" and "das war eine schöne Woche" are none. */
 const GOODBYE = new RegExp(`${LEAD}(?:${FAREWELL}|(?:bis|until|till) ${WHEN}${WHERE}|(?:wir (?:sehen|hören|sprechen)|(?:sehen|hören|sprechen) wir) uns(?: ${WHEN})?(?: wieder)?$|man (?:hört|sieht) sich$|${SAME}$|${KEEP_IN_TOUCH}${ANY_TIME}|${WISHING}${WISH}${WISHED})`, 'u');
 /** The answer to a wish or a thank-you. It is a goodbye only with nothing else beside it: "Gern geschehen. Ben kommt am Freitag." is none. */
-const RETURNED = new RegExp(String.raw`${LEAD}(?:(?:du|ihr|sie) auch|(?:dir |euch |ihnen )?ebenso|you as well|and you|jederzeit|any ?time|gerne? geschehen|you're (?:very |most )?welcome|my pleasure)$`, 'u');
+const RETURNED = new RegExp(String.raw`${LEAD}(?:(?:du|ihr|sie) auch|(?:dir |euch |ihnen )?ebenso|you as well|and you|gerne? geschehen|you're (?:very |most )?welcome|my pleasure)$`, 'u');
 const NOTHING_ELSE = new RegExp(String.raw`${LEAD}(?:(?:vielen dank|thank you|danke (?:dir|euch|ihnen)) )?$`, 'u');
 /** A message read out before it is sent is no goodbye of its own: "Ich schreibe Ben: Viel Erfolg morgen!" */
-const READS_OUT = /(?<!\p{L})(?:schreib|geschrieb|schick|sag|text|write|send|tell)\p{L}*(?!\p{L})[^.!?:]*:/u;
+const READS_OUT = /(?<!\p{L})(?:schreib|geschrieb|schick|geschick|sag|gesag|antwort|geantwort|text|write|wrote|send|sent|tell|told)\p{L}*(?!\p{L})[^.!?:]*:/u;
 /** The same words anywhere in what follows the sentence itself: with it they are the end, however the wish is built. */
 const CLOSING = new RegExp(String.raw`(?<!\p{L})(?:${FAREWELL}|(?:(?:bis|until|till) ${WHEN}|${SAME}|${KEEP_IN_TOUCH}|${WISH})(?!\p{L}))`, 'u');
 /** With the sentence before it, or as the answer to a goodbye, also a thank-you is the end; alone it is an answer like any other. */
@@ -109,10 +110,16 @@ const AROUND = /^(?:(?:und|dann|also|ja|na|oh|ach|gut|okay|ok|klar|alles(?! gut)
 
 /** "Ja, danke!" and "Gut, danke!" answer a question, also one written without its mark. */
 const REPLIES = /(?<!\p{L})(?:ja|nein|gut|gerne?|yes|no|good|great|well|sure)(?!\p{L})/u;
+/** "Jederzeit!": the end after a goodbye or a thank-you; after "Ich wollte dich noch was fragen." it says: ask. */
+const ANYTIME = new RegExp(String.raw`${LEAD}(?:jederzeit|any ?time)$`, 'u');
+/** The voice only thanks, or is glad to have helped: the end when all the person said was a goodbye back or a thank-you (goodbyeBack). */
+const thanksBack = (said: string): boolean => (onlyThanks(said) && !REPLIES.test(said)) || ANYTIME.test(bare(said));
+/** "Danke und dann": there is more to come. */
+const GOES_ON = /(?<!\p{L})(?:und|and)(?: (?:dann|then))?$/u;
 /** All the person says is a goodbye back or a thank-you: then the voice's "Danke!" is the end too. After "Wie geht es dir heute" or "Ich schicke es dir bis morgen" it is none. */
 function goodbyeBack(words: string): boolean {
   const said = plain(words);
-  if (said.includes('?') || HOLDS.test(said)) return false;
+  if (said.includes('?') || HOLDS.test(said) || GOES_ON.test(bare(said))) return false;
   const rest = said.replace(CLOSINGS, ' ');
   return (rest !== said && AROUND.test(`${bare(rest)} `.trimStart())) || onlyThanks(said);
 }
@@ -211,7 +218,7 @@ export class HangUps {
       speaking.over = true;
       speaking.open = left === undefined ? undefined : { text: left, at: now };
     }
-    const says = alone || joined || (!!before?.said && (!before.answered || (!before.asked && (onlyGoodbye(text) || (before.bye === true && onlyThanks(plain(text)) && !REPLIES.test(plain(text)))))));
+    const says = alone || joined || (!!before?.said && (!before.answered || (!before.asked && (onlyGoodbye(text) || (before.bye === true && thanksBack(plain(text)))))));
     if (!says && !before?.left) { this.forget(held); return; }
     this.stop(held);
     held.goodbye = { ...(says ? { said: true as const } : {}), ...(before?.left ? { left: true as const } : {}) };
