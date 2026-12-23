@@ -13,7 +13,7 @@ import { DEFAULT_RELAY } from '../../../src/shared/model/relay.ts';
 import { startRelay } from '../../unit/rendezvous/rig.ts';
 import { bridge, openGuest, received, until, watchPeers } from '../lib/guest-rig.mjs';
 import { ownPageUrl, startRuntime } from '../lib/runtime-client.mjs';
-import { joinMeet } from './meet-join.mjs';
+import { joinMeet, leaveMeet } from './meet-join.mjs';
 import { offers, watch } from './watch.mjs';
 
 const [work, out, ...lines] = process.argv.slice(2).map((arg, at) => (at < 2 ? path.resolve(arg) : arg));
@@ -121,7 +121,10 @@ async function google(folder) {
   const browsers = {};
   const pages = {};
   const errors = [];
-  const stop = async () => { for (const browser of Object.values(browsers)) await browser.close().catch(() => undefined); };
+  const stop = async () => {
+    for (const page of Object.values(pages)) await leaveMeet(page).catch(() => undefined);
+    for (const browser of Object.values(browsers)) await browser.close().catch(() => undefined);
+  };
   try {
     for (const person of PEOPLE) {
       browsers[person] = await open(person);

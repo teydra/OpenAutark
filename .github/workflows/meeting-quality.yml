@@ -14,7 +14,7 @@ on:
         description: Meetings per line
         default: '5'
       meet:
-        description: Link of an open Google Meet to measure instead of Autark (whoever has it open lets Ada and Bea in)
+        description: Link of a Google Meet to measure instead of Autark, open to anyone with the link. The log shows it to everyone, so close that meeting afterwards.
         default: ''
   push:
     branches: ['ci/meeting-quality-*']
@@ -61,6 +61,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: ${{ inputs.meet && 1 || 5 }} # one Google Meet holds one pair at a time
       matrix:
         line: ${{ fromJSON(inputs.lines || '["good", "slow-1000", "slow-300", "loss-5", "burst-10"]') }}
     defaults:
