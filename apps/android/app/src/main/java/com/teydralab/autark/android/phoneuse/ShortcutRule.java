@@ -38,12 +38,17 @@ final class ShortcutRule {
             "android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS", "android.provider.extra.APP_PACKAGE",
             "android.settings.action.APP_USAGE_SETTINGS", "android.intent.extra.PACKAGE_NAME");
 
-    /** Settings pages of other system apps whose action does not say so: calls, voicemail and storage. */
-    private static final Set<String> PAGES = Set.of(
+    /** This page closes with an error when it is given an app, though its filter takes one. */
+    private static final Set<String> ALONE = Set.of("android.settings.MANAGE_CROSS_PROFILE_ACCESS");
+
+    /** Settings pages of other system apps whose action does not say so: calls, voicemail, storage, brightness, security. */
+    static final Set<String> PAGES = Set.of(
             "android.telecom.action.CHANGE_PHONE_ACCOUNTS",
             "android.telecom.action.MANAGE_BLOCKED_NUMBERS",
             "android.telephony.action.CONFIGURE_VOICEMAIL",
-            "android.os.storage.action.MANAGE_STORAGE");
+            "android.os.storage.action.MANAGE_STORAGE",
+            "com.android.intent.action.SHOW_BRIGHTNESS_DIALOG",
+            "android.intent.action.SAFETY_CENTER");
 
     private static final Pattern NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+");
     private static final Pattern CALLS = Pattern.compile("(^|.*[._])CALL(_PRIVILEGED|_EMERGENCY)?");
@@ -84,7 +89,7 @@ final class ShortcutRule {
     /** Is a page about one app? `alone` / `about`: Android finds it without / with the address of an app. */
     static String app(String action, boolean alone, boolean about) {
         if (EXTRA.containsKey(action)) return NEEDS;
-        return about ? alone ? TAKES : NEEDS : null;
+        return about && !ALONE.contains(action) ? alone ? TAKES : NEEDS : null;
     }
 
     /** The extra that carries the app's package, or null: its package: address does. */
@@ -95,6 +100,13 @@ final class ShortcutRule {
         if (NEEDS.equals(app) && !named) return "This settings page is about one app: give that app's package with it.";
         if (app == null && named) return "This settings page is not about one app: open it without a package.";
         return null;
+    }
+
+    /** Why Autark opens no page for `action`; `kept`: a system app has one, but Android lets no ordinary app start it. */
+    static String none(String action, boolean kept) {
+        String page = name(action) ? action : "that action";
+        return kept ? "Android opens the page for " + page + " to no ordinary app: that takes Full access to the phone."
+                : "This phone has no settings page for " + page + " that Autark may open; phone.shortcuts lists the ones it has.";
     }
 
     /** May an app's own shortcut be listed and started? Its app starts it with its own rights, Autark only what is open to every app. */
@@ -108,11 +120,13 @@ final class ShortcutRule {
     /**
      * Where a started entry of `pkg` is now: `pkg`, the app it led on to, or null while nothing shows it. `before`: the app in
      * front as it was started; `cameUp`: the last app whose window came up since; `front`: the one in front now, seen `looks`
-     * times in a row; "" is unknown. The home screen or Android's own word that an app stopped ("android") is no arrival.
+     * times in a row; "" is unknown. The home screen or Android's own word that an app stopped ("android") is no arrival, and
+     * one look is none either: a page that is switched off (Developer options) comes up and closes at once.
      */
     static String arrived(String pkg, String before, String cameUp, String front, String home, int looks, long passedMs) {
         boolean came = pkg.equals(cameUp);
-        if (front.isEmpty()) return came && looks > 1 ? pkg : null;
+        if (looks < 2) return null;
+        if (front.isEmpty()) return came ? pkg : null;
         if (front.equals(pkg)) return !pkg.equals(before) || came || passedMs >= STILL_MS ? pkg : null;
         boolean other = !before.isEmpty() && !front.equals(before) && !front.equals(home) && !"android".equals(front);
         return other && looks >= LED_ON ? front : null;

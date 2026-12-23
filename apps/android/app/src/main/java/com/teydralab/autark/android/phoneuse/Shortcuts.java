@@ -123,7 +123,10 @@ final class Shortcuts {
         String settingsApp = settingsApp(pm), extra = ShortcutRule.extra(action);
         ActivityInfo alone = page(context, action, null, settingsApp);
         ActivityInfo with = page(context, action, Uri.fromParts("package", about.isEmpty() ? context.getPackageName() : about, null), settingsApp);
-        if (alone == null && with == null) throw new UseError("not_found", "This phone has no settings page for " + (ShortcutRule.name(action) ? action : "that action") + " that Autark may open; phone.shortcuts lists the ones it has.");
+        if (alone == null && with == null) {
+            boolean kept = kept(pm, action);
+            throw new UseError(kept ? "unavailable" : "not_found", ShortcutRule.none(action, kept));
+        }
         String misses = ShortcutRule.misses(ShortcutRule.app(action, alone != null, with != null), !about.isEmpty());
         if (misses != null) throw new UseError("bad_request", misses);
         // A page the person left deep inside Settings must not come back in its place: it starts afresh.
@@ -174,6 +177,15 @@ final class Shortcuts {
             if (info.activityInfo != null && ShortcutRule.page(action, settingsApp, target(context, info.activityInfo))) return info.activityInfo;
         }
         return null;
+    }
+
+    /** A system app has a page for `action` that Android starts for no ordinary app: not exported, or behind a permission. */
+    private static boolean kept(PackageManager pm, String action) {
+        if (!ShortcutRule.name(action)) return false;
+        for (ResolveInfo info : pm.queryIntentActivities(new Intent(action), PackageManager.MATCH_DEFAULT_ONLY)) {
+            if (info.activityInfo != null && system(info.activityInfo) && (!info.activityInfo.exported || info.activityInfo.permission != null)) return true;
+        }
+        return false;
     }
 
     private static boolean system(ActivityInfo info) { return (info.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0; }

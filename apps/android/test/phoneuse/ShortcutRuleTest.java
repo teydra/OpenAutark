@@ -63,11 +63,14 @@ public final class ShortcutRuleTest {
         check("needs".equals(ShortcutRule.app(DETAILS, false, true)), "an app's details exist only with an app");
         check("takes".equals(ShortcutRule.app("android.settings.action.MANAGE_WRITE_SETTINGS", true, true)), "a list, and one app of it");
         check("needs".equals(ShortcutRule.app(NOTICES, true, false)), "an app's notifications: Android finds the page either way, it closes without the app");
+        check(ShortcutRule.app("android.settings.MANAGE_CROSS_PROFILE_ACCESS", true, true) == null, "a page that closes with an error when it is given an app gets none");
         check("android.provider.extra.APP_PACKAGE".equals(ShortcutRule.extra(NOTICES)) && ShortcutRule.extra(DETAILS) == null, "how the page is told its app");
         check(ShortcutRule.misses(null, false) == null && ShortcutRule.misses("needs", true) == null
                 && ShortcutRule.misses("takes", true) == null && ShortcutRule.misses("takes", false) == null, "what opens");
         check(ShortcutRule.misses("needs", false).contains("give that app's package"), "the app is missing");
         check(ShortcutRule.misses(null, true).contains("without a package"), "an app where none belongs is refused, not dropped");
+        check(ShortcutRule.none("android.intent.action.MANAGE_APP_PERMISSIONS", true).contains("takes Full access"), "a page Android keeps from apps: the way to it is named");
+        check(ShortcutRule.none("no action; at all", false).contains("for that action "), "words that are no action are not repeated");
     }
 
     private static void shortcuts() {
@@ -90,12 +93,13 @@ public final class ShortcutRuleTest {
     private static String at(String pkg, String before, String cameUp, String front, int looks, long ms) { return ShortcutRule.arrived(pkg, before, cameUp, front, HOME, looks, ms); }
 
     private static void arrived() {
-        check(SETTINGS.equals(at(SETTINGS, CHAT, SETTINGS, SETTINGS, 1, 300)), "it came to the front");
-        check(SETTINGS.equals(at(SETTINGS, CHAT, null, SETTINGS, 1, 300)), "in front, though its window event is not here yet");
+        check(SETTINGS.equals(at(SETTINGS, CHAT, SETTINGS, SETTINGS, 2, 600)), "it came to the front");
+        check(at(SETTINGS, CHAT, SETTINGS, SETTINGS, 1, 300) == null, "seen once: a page that is switched off closes again at once");
+        check(SETTINGS.equals(at(SETTINGS, CHAT, null, SETTINGS, 2, 600)), "in front, though its window event is not here yet");
         check(at(SETTINGS, CHAT, null, CHAT, 20, 6_000) == null, "the app from before stays: nothing opened");
         check(at(SETTINGS, CHAT, SETTINGS, CHAT, 20, 6_000) == null, "it came up and closed at once: not opened");
-        check(at(SETTINGS, SETTINGS, null, SETTINGS, 1, 300) == null, "the same app as before: its new page is not known yet");
-        check(SETTINGS.equals(at(SETTINGS, SETTINGS, SETTINGS, SETTINGS, 1, 300)), "the same app, and a window of it came up");
+        check(at(SETTINGS, SETTINGS, null, SETTINGS, 2, 600) == null, "the same app as before: its new page is not known yet");
+        check(SETTINGS.equals(at(SETTINGS, SETTINGS, SETTINGS, SETTINGS, 2, 600)), "the same app, and a window of it came up");
         check(SETTINGS.equals(at(SETTINGS, SETTINGS, null, SETTINGS, 6, 1_800)), "the same page once more brings no new window");
         String holder = "com.android.permissioncontroller";
         check(at(SETTINGS, CHAT, holder, holder, 1, 300) == null, "another app for a moment");
@@ -120,6 +124,7 @@ public final class ShortcutRuleTest {
         check(!list.contains("startActivity") && !list.contains("parseUri") && !list.contains("getIntent"), "the entry is built here, from no words of the PC");
         String manifest = source("app/src/main/AndroidManifest.xml");
         String queries = manifest.substring(manifest.indexOf("<queries>"), manifest.indexOf("</queries>"));
+        for (String page : ShortcutRule.PAGES) check(queries.contains("\"" + page + "\""), page + ": another app holds it, so the manifest names it");
         check(!manifest.contains("QUERY_ALL_PACKAGES") && !queries.contains("\"*\""), "no list of every app, also not through a query for any action");
     }
 
