@@ -220,7 +220,7 @@ has a row for it, the later way is Android's: Settings → Apps → Autark → B
 **Work with a time, while the phone sleeps.** While no agent works the processor may sleep, and the runtime's timer stands still with it.
 On a Galaxy S23 with the screen off a timer of five minutes missed three beats that way (23 December 2026). So the runtime tells
 the app when its next work is due (`{"due":…}`, the time that also stands in `next-due.json`), and the app sets one alarm of Android's for it,
-`DueAlarm`. The alarm goes off, the phone stays awake for a minute, three when the runtime has to start first, and the app says
+`DueAlarm`. The alarm goes off, the phone stays awake for a minute, three when the runtime has to start first (more while it pauses after failed starts), and the app says
 `{"due":true}`: the runtime does what is due, and from then on the working agent keeps the phone awake. If the runtime is gone, it comes back by the same
 rule as after a restart. The alarm goes away with the switch and with "Stop" in the notice. After a restart of the phone Android has
 forgotten it; the runtime comes back by itself then and names the time again.
@@ -233,7 +233,7 @@ forgotten it; the runtime comes back by itself then and names the time again.
 | Which types | From `BOOT_COMPLETED` not dataSync, camera, mediaPlayback, phoneCall, mediaProjection and microphone ([Android 14 and 15][fgs-changes]). Ours, specialUse, is not among them, and the pages on [Android 16][a16] and [17][a17] add none. |
 | The process ended | [`START_STICKY`][sticky]: Android starts the service again later with a null intent. In [Android's source][active-services] (12 and 16 read, `setFgsRestrictionLocked`) it is the same service record, and a permission it got at its first start is not asked for again, so the ban on background starts does not reach it. That does not hold for a process ended before its first `startForeground`. After repeated crashes Android gives up by itself. |
 | Force stop | [Nothing comes back][a15] until the person opens the app. "Stop" in Android's list of active apps ends the app too. Neither can or should be got round. |
-| An alarm in Doze | [`setExactAndAllowWhileIdle`][alarms] goes off there too. Android 13 and newer give the right to it at the installation (`USE_EXACT_ALARM`); on Android 12 the person can take it away (`SCHEDULE_EXACT_ALARM`), and then the alarm may come later. [Android's source][alarm-source] (16) allows 72 of them an hour in Doze. From an exact alarm the app [may start a foreground service][bg-start]. |
+| An alarm in Doze | [`setExactAndAllowWhileIdle`][alarms] goes off there too. Android 13 and newer give the right to it at the installation (`USE_EXACT_ALARM`); on Android 12 the person can take it away (`SCHEDULE_EXACT_ALARM`), and then the alarm may come later. [Android's source][alarm-source] (16) allows 72 of them an hour in Doze. From an exact alarm the app [may start a foreground service][bg-start]. Without the exact right Android gives 7 an hour and no such start: a runtime that is there hears the alarm, one that is gone stays away, and the notice says that Android did not let it start. |
 | Before the first unlock | The app [does not run][direct-boot], and its files and its key cannot be read; `BOOT_COMPLETED` arrives after the unlock. A phone that restarts at night for an update therefore waits for its person. |
 
 The runtime's key stays readable without the app on screen: `KeyBox` asks Android's Keystore for no fingerprint and no unlocked screen, so
@@ -506,7 +506,9 @@ anywhere else in the Linux.
 - on Android 16, the phone alone (`own.mjs`): "Start without a PC" in a fresh app, the first questions on the page with the stand-in as
   a server of one's own, and the Manager writes, commits and reads back a file – then again after the app's process was ended and
   nobody opened the app, and with no network at all. Once the phone lies dark, off its charger and in deep sleep, with no agent working:
-  a to-do due in three minutes (`--minutes` for longer) begins within a minute of its time, by Android's alarm. (Its restart is left to `join.mjs`: it would lift the rules that hide the public
+  a to-do due in three minutes (`--minutes` for longer) begins within a minute of its time, and Android's alarm goes off in that sleep and reaches the runtime. How long the
+  emulator's processor stood still is only reported; that the alarm begins the work while the runtime's own timer stands behind shows
+  `own-company-cli.test.ts`. (Its restart is left to `join.mjs`: it would lift the rules that hide the public
   meeting server from this phone.) No key file lies on the phone, and neither the runtime's key nor the company's keys stand in a log.
   At the end "Delete this company…" and Cancel change nothing; with the yes its Linux, its keys and its files are gone, also after the
   app was opened again, and "Start without a PC" is offered anew;

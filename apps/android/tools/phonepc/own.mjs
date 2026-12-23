@@ -432,7 +432,12 @@ async function main() {
   });
 
   await part('Delete, then yes: nothing of it stays', async () => {
-    fact(`gone ${await phone.deleted()} s after the yes: no file of its Linux, no key box and none of its keys in the app's files; "${WORDS.start}" is offered again, also after the app was opened anew`);
+    const { phone: android } = phone;
+    await phone.call('tasks.create', { title: 'Look through the list of tomorrow', at: Date.now() + 86_400_000, to: manager.id });
+    await until(() => android.alarm(), (alarm) => alarm.when, 'an alarm of Android\'s before the deletion', 20_000, 1000);
+    const took = await phone.deleted(), { when } = await android.alarm();
+    need(!when, `Android still holds an alarm for ${when}`);
+    fact(`gone ${took} s after the yes: no file of its Linux, no key box, none of its keys in the app's files and no alarm; "${WORDS.start}" is offered again, also after the app was opened anew`);
   });
 }
 

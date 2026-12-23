@@ -21,7 +21,7 @@ import java.util.List;
  * Owns: that alarm and that moment. Never: knows what is due, shows anything, or brings back what the person ended.
  */
 public final class DueAlarm extends BroadcastReceiver {
-    /** A runtime that is on begins due work within seconds. One that has to start needs its Linux first (PcRun holds the phone awake for that) and then the same seconds. */
+    /** A runtime that is on begins due work within seconds. One that has to start needs its Linux first (PcRun holds the phone awake for that) and then the same seconds; one in a pause after failed starts the pause too, which stands still with the processor. */
     private static final long BEGINS = 60_000, STARTS = 180_000;
     /** When the alarm was set, in its Intent. */
     private static final String SET = "set";
@@ -45,7 +45,7 @@ public final class DueAlarm extends BroadcastReceiver {
             moment = app.getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "autark:due");
             moment.setReferenceCounted(false);
         }
-        moment.acquire(on ? BEGINS : STARTS);
+        moment.acquire(on ? BEGINS : STARTS + PhonePc.last().pause);
         Log.i("PhonePc", "work is due: " + (on ? "the runtime hears it" : PhonePc.running() ? "the runtime is starting" : "the runtime is not there"));
         if (PhonePc.running()) PhonePc.tell(PcRun::due); // one that is only starting looks for due work itself
         else if (!endedSince(app, intent.getLongExtra(SET, 0))) PhonePc.back(app);
@@ -54,7 +54,8 @@ public final class DueAlarm extends BroadcastReceiver {
     /** The person ended the app itself ("Stop" in Android's list of active apps): that holds until they open it, as after a force stop. */
     private static boolean endedSince(Context app, long set) {
         if (Build.VERSION.SDK_INT < 30) return false;
-        List<ApplicationExitInfo> last = app.getSystemService(ActivityManager.class).getHistoricalProcessExitReasons(null, 0, 1);
-        return !last.isEmpty() && last.get(0).getReason() == ApplicationExitInfo.REASON_USER_REQUESTED && last.get(0).getTimestamp() > set;
+        List<ApplicationExitInfo> ends = app.getSystemService(ActivityManager.class).getHistoricalProcessExitReasons(null, 0, 0); // all Android kept: another process of the app may have ended after that
+        for (ApplicationExitInfo end : ends) if (end.getReason() == ApplicationExitInfo.REASON_USER_REQUESTED && end.getTimestamp() > set) return true;
+        return false;
     }
 }

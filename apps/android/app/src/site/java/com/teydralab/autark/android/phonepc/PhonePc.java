@@ -125,6 +125,7 @@ public final class PhonePc {
 
     private static void stop(Context context) {
         PhonePcService.forget(context);
+        DueAlarm.set(context, 0); // the service does it at its end too, but Android may have ended that one long ago
         PcRun now;
         synchronized (PhonePc.class) { now = run; code = null; }
         if (now != null) now.stop(); else say(PcRun.Status.of(PcRun.State.OFF));
@@ -176,6 +177,7 @@ public final class PhonePc {
         if (OwnStart.own(kept) && !OwnStart.unfinished(kept) && !kept.getBoolean(OwnStart.AGREED, false)) { tell(); return; } // whoever asks: not without the person's yes
         kept.edit().putBoolean(ON, false).putBoolean(REMOVING, true).commit(); // an app that ends in the middle goes on with it at its next start
         PhonePcService.forget(app);
+        DueAlarm.set(app, 0);
         PcRun now;
         synchronized (PhonePc.class) { now = run; code = null; }
         if (now != null) now.leave();
