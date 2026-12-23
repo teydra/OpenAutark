@@ -7,8 +7,13 @@ import { clip, sleep } from './stand-in.mjs';
 
 export const APP = 'com.teydralab.autark.android.phonepc';
 
-export const run = (args, ms = 120_000) => new Promise((resolve, reject) => {
-  execFile('adb', args, { timeout: ms, maxBuffer: 64 << 20, encoding: 'buffer' }, (error, stdout, stderr) => {
+/** The proofs look and act as root, and adbd is root itself until one gives that up (EmulatorPhone.unroot): from then on a line goes
+ *  through `su`, which the google_apis images have. `asShell` leaves the line to whoever adbd is then: the user shell. */
+export const root = { su: false };
+export const asRoot = (args) => (root.su && ['shell', 'exec-out'].includes(args[0]) ? [args[0], `su 0 sh -c ${quoted(args.slice(1).join(' '))}`] : args);
+
+export const run = (args, ms = 120_000, { asShell = false } = {}) => new Promise((resolve, reject) => {
+  execFile('adb', asShell ? args : asRoot(args), { timeout: ms, maxBuffer: 64 << 20, encoding: 'buffer' }, (error, stdout, stderr) => {
     // never the whole line: a code can stand in it
     if (error) reject(new Error(`adb ${args.slice(0, 2).join(' ').slice(0, 60)}: ${clip(String(stderr) || String(stdout) || (error.killed ? `no end within ${ms / 1000} s` : `exit ${error.code}`), 400)}`)); else resolve(stdout);
   });
