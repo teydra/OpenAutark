@@ -41,8 +41,8 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/site/java/com/teydralab/autark/android/UpdateFetch.java') +
     @('TarGz', 'LinuxImage', 'LinuxCommand', 'LinuxFiles', 'LinuxFailure', 'LinuxHome', 'PcRun', 'KeyBox', 'OwnCompany', 'OwnWords' | ForEach-Object { Join-Path $root "app/src/site/java/com/teydralab/autark/android/phonepc/$_.java" }) + # its other tests need Linux: phone-pc.yml
     (Join-Path $root 'test/phonepc/PcRunTest.java') +
-    @('AdbFailure', 'Spake2', 'AdbPairingTalk', 'AdbWire', 'AdbPacket', 'AdbServer', 'AdbServerServices', 'AdbServerShell', 'AdbServerStream', 'AdbServerSync', 'AdbServerSystem', 'AdbServerTerminal', 'AgentProcesses', 'ShellStream', 'ShellWhy' | ForEach-Object { Join-Path $root "app/src/site/java/com/teydralab/autark/android/shell/$_.java" }) + # the rest of the adb client needs Android
-    @('AdbPairingTest', 'AdbWireTest', 'AdbServerPc', 'AdbServerPlain', 'AdbServerTest', 'AgentProcessesTest', 'ShellStreamTest', 'ShellWhyTest' | ForEach-Object { Join-Path $root "test/shell/$_.java" }) +
+    @('AdbFailure', 'Spake2', 'AdbPairingTalk', 'AdbWire', 'AdbPacket', 'AdbServer', 'AdbServerServices', 'AdbServerShell', 'AdbServerStream', 'AdbServerSync', 'AdbServerSystem', 'AdbServerTerminal', 'AgentProcesses', 'ShellStream', 'ShellWhy', 'ShellGiveBack' | ForEach-Object { Join-Path $root "app/src/site/java/com/teydralab/autark/android/shell/$_.java" }) + # the rest of the adb client needs Android
+    @('AdbPairingTest', 'AdbWireTest', 'AdbServerPc', 'AdbServerPlain', 'AdbServerTest', 'AgentProcessesTest', 'ShellStreamTest', 'ShellWhyTest', 'ShellGiveBackTest' | ForEach-Object { Join-Path $root "test/shell/$_.java" }) +
     (Join-Path $root 'test/phonepc/own/KeyBoxTest.java') + # in a folder of their own: phone-pc.yml compiles the one above without the relay
     (Join-Path $root 'test/phonepc/own/OwnCompanyTest.java') +
     (Join-Path $root 'test/phonepc/own/OwnWordsTest.java') +
@@ -158,7 +158,7 @@ foreach ($test in 'ConnectionAddressTest', 'RelayCryptoTest', 'relay.RemotePairT
     if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
 }
 # Build A1: the bubble's gear strip (R27) and the other A1 checks.
-foreach ($test in 'phoneuse.BubbleLockTest', 'phoneuse.RelockRuleTest', 'InstallHintTest', 'phonepc.PcRunTest', 'AgentsRuleTest', 'LinkRuleTest', 'shell.AdbPairingTest', 'shell.AdbWireTest', 'shell.AdbServerTest', 'shell.AgentProcessesTest', 'shell.ShellStreamTest', 'shell.ShellWhyTest', 'phonepc.KeyBoxTest', 'phonepc.OwnCompanyTest', 'phonepc.OwnWordsTest') {
+foreach ($test in 'phoneuse.BubbleLockTest', 'phoneuse.RelockRuleTest', 'InstallHintTest', 'phonepc.PcRunTest', 'AgentsRuleTest', 'LinkRuleTest', 'shell.AdbPairingTest', 'shell.AdbWireTest', 'shell.AdbServerTest', 'shell.AgentProcessesTest', 'shell.ShellStreamTest', 'shell.ShellWhyTest', 'shell.ShellGiveBackTest', 'phonepc.KeyBoxTest', 'phonepc.OwnCompanyTest', 'phonepc.OwnWordsTest') {
     & $runtime "-Dautark.android=$root" -cp $classpath "com.teydralab.autark.android.$test"
     if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
 }
