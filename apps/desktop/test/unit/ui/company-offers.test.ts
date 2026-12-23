@@ -135,7 +135,7 @@ test('a tap that takes long says so after 20 seconds and still waits; one tapped
   await addOffer(running, noJoin);
   assert.equal(offerSteps.value.get('b'), undefined, 'no second tap');
   assert.equal(offerLine(running, { at: 'in', id: 'c-shop' }, 'device'), 'Added to this device', 'how it ended counts before a list from before');
-  assert.equal(offerLine(running, { at: 'failed', text: 'It could not be added.' }, 'device'), 'It could not be added.');
+  assert.equal(offerLine({ ...running, off: false }, { at: 'failed', text: 'It could not be added.' }, 'device'), 'It could not be added.');
 });
 
 test('one line per state, in plain words', async () => {
