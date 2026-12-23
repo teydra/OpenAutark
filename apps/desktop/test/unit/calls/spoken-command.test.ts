@@ -74,6 +74,14 @@ test('names that sound alike are asked back, never guessed; one that only looks 
   for (const words of ['Call Anna Meier', 'Ruf Anna an']) {
     assert.deepEqual(await read(words), { kind: 'ask', action: 'call', among: [MEYER, MAIER] }, words);
   }
+  for (const words of ['Ruf die Anna Maier an.', 'Die Anna Maier, ruf sie jetzt an.']) { // the model is sure of the one it reads; which was said, nobody can hear
+    const got = await read(words, says('call', 'Anna Maier', { sure: 0.99 }));
+    assert.ok(got.kind === 'ask' && got.action === 'call', words);
+    assert.deepEqual(got.among.map((one) => one.conversationId).sort(), ['c-maier', 'c-meyer'], words);
+  }
+  for (const sure of [0.55, 0.99]) { // only the first name was said, and the model picks one of the two
+    assert.deepEqual(await read('Can you ruf mal Anna an, I need to talk to her.', says('call', 'Anna Meyer', { sure })), { kind: 'ask', action: 'call', among: [MEYER, MAIER] }, String(sure));
+  }
   assert.deepEqual(await read('Call Hanna'), { kind: 'call', conversationId: 'c-hanna', name: 'Hanna' });
   const more = [...chats, chat('c-project', 'Projekt Thomas', ['otto', 'mia']), chat('c-berger', 'Paul Berger', ['paul'])];
   assert.deepEqual(await read('Ruf Thomas an', nobody, [], more), { kind: 'call', conversationId: 'c-thomas', name: 'Thomas' }, 'the end of another name does not get in the way');

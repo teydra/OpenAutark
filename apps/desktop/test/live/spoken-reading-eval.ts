@@ -4,19 +4,22 @@
 // All names, chats and tasks are made up. Nothing is called, posted or created: only the reading is measured.
 //
 //   node apps/desktop/test/live/spoken-reading-eval.ts [--model gpt-6-luna] [--effort low] [--home ~/.codex] [--gap 300]
-//        [--set <file.json>] [--only de,en]
+//        [--set <file.json>] [--only de,en] [--times 1]
 //
 // --set: other sentences of the same shape (a set the instructions were not tuned on), as a JSON array of Case.
+// --times: each sentence so often. Once is not enough for a rule: "Remind me tomorrow at nine" lost its time in 4 of 28 readings, the
+// same in Italian in 26 of 28, and no single run had shown it (23.12.2026).
 // Never prints a token or an account id.
 
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { leanBody, leanRead, LEAN_URL } from '../../src/runtime/engines/lean-codex.ts';
+import { leanBody, leanRead } from '../../src/runtime/engines/lean-codex.ts';
 import { readLoginToken } from '../../src/runtime/calls/voice/login-token.ts';
 import { READING_SCHEMA, READING_SYSTEM, readingInput, readingOf, type SpokenPlace, type Want } from '../../src/runtime/calls/spoken-reading.ts';
 import { wallOf, wallTime } from '../../src/shared/text/when.ts';
 import type { ModelInfo } from '../../src/shared/model/providers.ts';
+import { planAsk } from './plan-ask.ts';
 
 /** `want`: every reading that is right. `to`: the place's id, looked at only for a wish that has one. `at`: local time, "" when
  *  none may be named (a deadline is no reminder). `ask`: right only when it is asked back. */
@@ -31,6 +34,7 @@ const effort = arg('effort', 'low');
 const home = arg('home', path.join(homedir(), '.codex'));
 const gap = Number(arg('gap', '300'));
 const only = arg('only', '').split(',').filter(Boolean);
+const times = Math.max(1, Number(arg('times', '1')) || 1);
 const SURE = 0.55; // decision/service.ts SURE_CONFIDENCE: below it the phone asks back
 const TIMEOUT_MS = 15_000;
 const ZONE = 'Europe/Vienna';
@@ -56,7 +60,7 @@ const CASES: Case[] = [
   { lang: 'de', words: 'Erinner mich morgen um neun an die Zahnärztin.', want: ['task', 'note'], at: '2026-12-23T09:00' },
   { lang: 'de', words: 'Ich hab gemerkt, dass ich morgens am besten denke, halt das mal fest.', want: 'note' },
   { lang: 'de', words: 'Ruf Thomas morgen zurück und schick ihm das Angebot.', want: ['task', 'tell'] },
-  { lang: 'de', words: 'Ruf die Anna Maier an.', want: 'call', ask: true },
+  { lang: 'de', words: 'Ruf die Anna Maier an.', want: 'call', to: 'maier' }, // read as written; that Meyer sounds the same is asked by spoken-command.ts (its unit test)
   { lang: 'de', words: 'Vergiss es, lass gut sein.', want: 'stop' },
   { lang: 'en', words: 'Get me Thomas on the line, would you?', want: 'call', to: 'thomas' },
   { lang: 'en', words: 'Put me into the Monday round.', want: 'join', to: 'monday' },
@@ -84,10 +88,19 @@ const CASES: Case[] = [
   { lang: 'it', words: 'Aggiungi alle carte delle tasse che manca la ricevuta di marzo.', want: 'add', to: 'tax' },
   { lang: 'pl', words: 'Zadzwoń do Clary.', want: 'call', to: 'clara' },
   { lang: 'pl', words: 'Powiedz Builderowi, że ekran jest czarny.', want: 'tell', to: 'builder' },
+  // a time of the person's own, and one that is not
+  { lang: 'time', words: 'Ricordami domani alle nove di chiamare la banca.', want: ['task', 'note'], at: '2026-12-23T09:00' },
+  { lang: 'time', words: 'Morgen um neun muss ich die Bank anrufen.', want: ['task', 'note'], at: '2026-12-23T09:00' },
+  { lang: 'time', words: 'Remind me tomorrow at nine to call the bank.', want: ['task', 'note'], at: '2026-12-23T09:00' },
+  { lang: 'time', words: 'Recuérdame mañana a las nueve llamar al banco.', want: ['task', 'note'], at: '2026-12-23T09:00' },
+  { lang: 'time', words: 'Lembra-me amanhã às dez de ligar ao médico.', want: ['task', 'note'], at: '2026-12-23T10:00' },
+  { lang: 'time', words: 'Trova entro domani alle nove un volo per Roma.', want: 'task', at: '' },
+  { lang: 'time', words: 'Baut den Knopf bis morgen um neun größer.', want: ['task', 'tell', 'add'], at: '' },
+  { lang: 'time', words: 'Erinnere mich morgen an die Bank.', want: ['task', 'note'], at: '' },
 ];
 
 const set = arg('set', '');
-const cases = (set ? JSON.parse(readFileSync(set, 'utf8')) as Case[] : CASES).filter((one) => !only.length || only.includes(one.lang));
+const cases = (set ? JSON.parse(readFileSync(set, 'utf8')) as Case[] : CASES).filter((one) => !only.length || only.includes(one.lang)).flatMap((one) => Array.from({ length: times }, () => one));
 const model = { model: modelName, efforts: ['low', 'medium', 'high'] } as unknown as ModelInfo;
 const login = readLoginToken({ provider: 'codex', home } as never);
 const local = (at: number): string => {
@@ -103,15 +116,12 @@ for (const one of cases) {
   const ask = { words: one.words, final: one.final ?? false, places: PLACES, now: NOW, zone: ZONE };
   const body = JSON.stringify(leanBody({ system: READING_SYSTEM, input: readingInput(ask), schema: READING_SCHEMA, effort: effort as never }, model));
   const started = performance.now();
+  let took: number | undefined;
   let verdict: Verdict = 'failed';
   let got = '';
   try {
-    const response = await fetch(LEAN_URL, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS), body,
-      headers: { Authorization: `Bearer ${login.token}`, 'chatgpt-account-id': login.accountId, 'Content-Type': 'application/json', Accept: 'text/event-stream', originator: 'autark' },
-    });
-    const text = await response.text();
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const { text, ms } = await planAsk(login, body, TIMEOUT_MS);
+    took = ms;
     const reading = readingOf(leanRead(text).text, ask);
     if (!reading) throw new Error('not the form');
     got = `${reading.want}${reading.place ? ` ${reading.place.id}` : ''}${reading.at ? ` ${local(reading.at)}` : ''} (${reading.sure})`;
@@ -122,7 +132,7 @@ for (const one of cases) {
   } catch (error) {
     got = error instanceof Error ? error.message.slice(0, 80) : 'error';
   }
-  rows.push({ lang: one.lang, verdict, ms: performance.now() - started });
+  rows.push({ lang: one.lang, verdict, ms: took ?? performance.now() - started });
   if (verdict !== 'right') misses.push(`${verdict} [${one.lang}] ${JSON.stringify(one.words)} -> ${got}; expected ${one.ask ? 'a question back' : [[one.want].flat().join('|'), one.to, one.at].filter(Boolean).join(' ')}`);
   if (gap > 0) await new Promise((resolve) => setTimeout(resolve, gap));
 }
