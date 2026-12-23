@@ -52,5 +52,7 @@ takes taps, a signature drawn with a finger. The person makes it once on their o
   has one beside the app (USB or wireless debugging, page adb); the call stays the same. Without it nothing is touched and the
   answer says so: the person sets the link up once, or enters it themselves.
 - A prompt that opens with the fingerprint is taken to its pattern or PIN first, by its own button.
+- A PIN recorded on a keypad does not get into the prompt inside apps on Android 14 to 16: it shows the phone's keyboard and no
+  keypad, so the taps find no keys. The person enters it there. A pattern gets in.
 - It needs the Autark app with phone use on; a phone on ADB alone takes no recording. Settings › Secrets shows each recording's log: who recorded or entered it,
   when, where, and how it went.

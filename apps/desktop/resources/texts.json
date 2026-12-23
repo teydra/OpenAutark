@@ -521,8 +521,8 @@
    ]
   },
   "skills/devices/input-recordings.md": {
-   "v": 5,
-   "sha256": "d6e6e4808e6fbda7f278d928e5f54251e94f4f4dd5c1efa98294bba226d5de1d",
+   "v": 6,
+   "sha256": "82e1c0a91ec2677f1740e61bd9ed3c7a04f1bcd3a0695889d86191eff9bb278d",
    "minApp": "0.3.77",
    "uses": [
     "phone.act",
