@@ -179,13 +179,17 @@ final class SpokenTurn {
     /** The number of the look that was just asked for: its answer brings it back. */
     int looks() { return looks; }
 
-    /** The PC's reading of the words so far (calls.said's answer; null: none came). Of a look that a newer one replaced only the
-     *  end word and a stop still count: both were said, whatever came after them. */
+    /** The PC's reading of the words so far (calls.said's answer; null: none came). When the person went on speaking meanwhile, or
+     *  a newer look replaced this one, only the end word still counts: it was said, whatever came after it. A stop does not:
+     *  "Stoff … für die Vorhänge bestellen" began like one, and the whole sentence was gone (review of 23.12.2026). */
     void answer(int look, Object said, long now, long spokeAt) {
         if (!looking || phase == Phase.OVER) return;
+        Map<?, ?> read = said instanceof Map ? (Map<?, ?>) said : Collections.emptyMap();
+        String kind = String.valueOf(read.get("kind"));
+        // after "Anna Meyer or Anna Maier?" a send is the one picked, and the person may just have taken that back
+        boolean end = kind.equals("send") && !"tell".equals(action);
         if (look != looks) {
-            Object old = said instanceof Map ? ((Map<?, ?>) said).get("kind") : null;
-            if (phase != Phase.LISTENING || !"send".equals(old) && !"stop".equals(old)) return;
+            if (phase != Phase.LISTENING || !end) return;
         } else if (phase == Phase.LISTENING && talked && !last && spokeAt <= looked && now - Math.max(spokeAt, since) < PAUSE_MS) {
             early = true; // tick() gives it again
             soon = said;
@@ -194,8 +198,7 @@ final class SpokenTurn {
         looking = false;
         boolean only = first;
         first = false;
-        Map<?, ?> read = said instanceof Map ? (Map<?, ?>) said : Collections.emptyMap();
-        String kind = String.valueOf(read.get("kind"));
+        if (phase == Phase.LISTENING && spokeAt > looked && !end) return; // the sentence was not finished: the next pause looks again
         if (kind.equals("stop")) {
             if (called) phone.hangUp();
             else if (string(read.get("text")) != null) about = (String) read.get("text"); // only the model heard a stop there: a longer dictation is kept
@@ -206,8 +209,6 @@ final class SpokenTurn {
             if (!read.isEmpty()) phone.fresh(); // a "Stopp!" after a misheard "Stoff" is read alone: "Stoff Stopp!" was no stop, and the call went on
             return;
         }
-        // the person went on speaking while the PC read: that sentence was not finished. With the end word it was.
-        if (spokeAt > looked && !kind.equals("send")) return;
         String text = read.get("text") instanceof String ? (String) read.get("text") : "";
         nothing = kind.equals("request") && text.isEmpty();
         if (kind.equals("call") || kind.equals("join")) {

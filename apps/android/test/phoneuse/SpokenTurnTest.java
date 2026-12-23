@@ -110,16 +110,23 @@ public final class SpokenTurnTest {
         check(f.quiet(1_000).answer(old, thomas()).answer(old, null).told().isEmpty(), "the old answer starts nothing");
         check(f.answer(said("call", "conversationId", "c2", "name", "Clara")).told().equals("say Ich rufe Clara an. | call c2"), "the new one does");
         check(f.answer(old, said("stop")).spoken().speak(400).quiet(800).told().equals("look") && f.answer(old, said("stop")).told().isEmpty(), "a stop from before the call does not end it");
-        for (String kind : new String[] { "send", "stop" }) {
+        for (int quiet : new int[] { 1_400, 600 }) {
             f = new Fake(false, true);
             old = f.speak(1_600).quiet(600).turn.looks();
-            f.speak(800).quiet(1_400).told();
-            check(f.answer(old, said(kind, "text", "Build it")).told().startsWith(kind.equals("send") ? "send Build it" : "say Stopped."), "said is said, whatever came after it: " + kind);
-            f = new Fake(false, true);
-            old = f.speak(1_600).quiet(600).turn.looks();
-            f.speak(800).quiet(600).told();
-            check(f.answer(old, said(kind, "text", "Build it")).answer(thomas()).told().startsWith(kind.equals("send") ? "send Build it" : "say Stopped."), "also before the pause is over, and the newer answer does not take its place: " + kind);
+            f.speak(800).quiet(quiet).told();
+            check(f.answer(old, said("send", "text", "Build it")).answer(thomas()).told().equals("send Build it"), "the end word was said, whatever came after it, and the newer answer does not take its place");
         }
+
+        // review of 23.12.2026: "Stoff … für die Vorhänge bestellen" – the first word alone sounds like a stop, and the whole sentence was gone
+        f = new Fake(false, true);
+        old = f.speak(800).quiet(700).turn.looks();
+        check(f.speak(1_600).answer(old, said("stop")).told().equals("look"), "a stop the person spoke on after is dropped as any other answer");
+        check(f.quiet(600).told().equals("look") && f.answer(old, said("stop")).told().isEmpty(), "also once a newer look is out");
+        check(f.quiet(800).answer(said("note", "text", "Order fabric")).told().isEmpty() && f.quiet(SpokenTurn.NOTE_MS).told().startsWith("send Order fabric"), "the whole sentence is read");
+        f = new Fake(false, true);
+        check(f.speak(800).quiet(700).answer(said("stop")).told().equals("look") && f.speak(800).told().isEmpty(), "one that waited for the pause goes too");
+        f = new Fake(false, true);
+        check(f.speak(800).quiet(700).answer(said("stop")).quiet(600).told().equals("look | say Stopped."), "and with nothing after it, it is one");
 
         // "stopp" hangs up; any other word, and one nobody could hear or read, is no stop
         f = new Fake(true, true);
@@ -336,6 +343,21 @@ public final class SpokenTurnTest {
         f = new Fake(false, true);
         check(f.speak(1_600).quiet(1_400).answer(which).told().equals("look | say There is more than one. Say the full name."), "locked: no name aloud");
         check(f.spoken().speak(600).quiet(1_400).answer(maier).told().equals("look last tell[a, b] about:Tell Anna I am late | send Tell Anna I am late (Anna Maier)"), "and the agent who gets it knows which Anna was meant");
+        // review of 23.12.2026: "Anna Maier … no, Anna Meyer" while the PC read: it went to the one just taken back
+        Object meyer = said("send", "text", "Tell Anna I am late", "to", to("chat", "a", "Anna Meyer", true));
+        for (boolean newer : new boolean[] { false, true }) {
+            f = new Fake(false, false);
+            f.speak(1_600).quiet(1_400).answer(which).spoken().told();
+            old = f.speak(600).quiet(1_400).turn.looks();
+            f.speak(800).quiet(newer ? 1_400 : 200).told();
+            check(f.answer(old, maier).told().isEmpty(), "a pick the person spoke on after goes to nobody");
+            if (!newer) f.quiet(1_200).told();
+            check(f.answer(meyer).told().equals("send Tell Anna I am late to:chat a Anna Meyer people | over"), "the corrected one does");
+        }
+        // after "Call whom?" a send is still the end word
+        f = new Fake(false, false);
+        f.speak(1_600).quiet(1_400).answer(said("ask", "action", "call", "among", Arrays.asList())).spoken().speak(1_600).quiet(1_400).told();
+        check(f.speak(400).answer(said("send", "text", "Build it")).told().equals("send Build it | over"), "the end word counts there, also when somebody speaks on");
         for (boolean locked : new boolean[] { true, false }) for (Object end : new Object[] { said("request", "text", "Tell Anna I am late the green one"), said("stop"), which }) {
             f = new Fake(false, locked);
             f.speak(1_600).quiet(1_400).answer(which).spoken().speak(600).quiet(1_400);
