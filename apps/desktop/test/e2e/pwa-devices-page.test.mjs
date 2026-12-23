@@ -83,6 +83,7 @@ test('Settings › Devices lists each person with their devices, the phone in th
       server.onMessage((raw) => {
         let frame;
         try { frame = JSON.parse(String(raw)); } catch { ws.send(raw); return; }
+        if (frame.event === 'device.upserted') return; // the test runtime's own PC, not of this list
         const method = frame.result === undefined ? undefined : asked.get(frame.id);
         if (method === 'devices.list') frame.result = list();
         else if (method === 'session.info') frame.result = { ...frame.result, device: IN_HAND };
