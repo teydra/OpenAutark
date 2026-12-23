@@ -259,6 +259,8 @@ still) # still <train|choose> [coughvid]: still sounds without the words (still.
 quiet) # quiet <artifact of still choose> [<name>=<artifact of train>...]: wrong hits an hour on still sounds, of the net in the app on main and of others, by the app's own Java on main
   space; venv plain numpy scipy; shift; fetch "$1" given; shift; mkdir -p nets scores main
   git -C "$REPO" fetch -q --depth 1 origin main; git -C "$REPO" archive FETCH_HEAD apps/android/app/src/main apps/android/hotword/Ear.java | tar -x -C main
+  # main's Ear.java still calls words() as it was before WakeCheck became an object; the scores do not use it
+  sed -i 's/WakeCheck\.words(first,/new WakeCheck().words(first,/' main/apps/android/hotword/Ear.java
   javac -encoding UTF-8 -d classes -sourcepath main/apps/android/app/src/main/java main/apps/android/hotword/Ear.java
   cp main/apps/android/app/src/main/res/raw/hey_autark.bin nets/today.bin; sha256sum nets/today.bin
   for pair in "$@"; do fetch "${pair#*=}" "trained/${pair%%=*}"; cp "trained/${pair%%=*}/hey_autark.bin" "nets/${pair%%=*}.bin"; done
