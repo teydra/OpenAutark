@@ -100,7 +100,8 @@ const subset = (value: unknown, path: string): void => {
   if (!Array.isArray(value) || value.some((item) => !options.includes(item)) || new Set(value).size !== value.length) bad(path, `a list of ${options.join(', ')}`);
 };
 
-function validTimezone(zone: unknown): boolean {
+/** An IANA time zone this runtime knows. */
+export function validTimezone(zone: unknown): boolean {
   if (typeof zone !== 'string' || !zone || zone.length > 64) return false;
   try { new Intl.DateTimeFormat('en', { timeZone: zone }); return true; } catch { return false; }
 }
