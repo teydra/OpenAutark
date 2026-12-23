@@ -2,6 +2,7 @@
 # A Linux machine for test/e2e/meeting-quality: every person (a, b, …) gets a line of their own (a network namespace on a
 # shared switch), a camera (v4l2loopback) and a sound server with one microphone and one speaker. Nothing of it is real.
 #   setup.sh <work folder> a b
+# With MEET_LINK set the lines also lead to the internet, for a product whose server stands there.
 # Needs sudo, and the packages the workflow meeting-quality.yml installs. Changes the machine: for CI or a throwaway one.
 set -euo pipefail
 work=$1; shift
@@ -18,6 +19,12 @@ for number in "${numbers[@]}"; do sudo chmod 666 "/dev/video$number"; done
 sudo mkdir -p /run/meet; mountpoint -q /run/meet || { sudo mount --bind /run/meet /run/meet; sudo mount --make-private /run/meet; }
 sudo ip link add meet0 type bridge; sudo ip addr add 10.77.0.254/24 dev meet0; sudo ip link set meet0 up
 sudo sysctl -qw net.bridge.bridge-nf-call-iptables=0 2>/dev/null || true # Docker's firewall would drop what passes the switch
+
+if [ -n "${MEET_LINK:-}" ]; then
+  sudo sysctl -qw net.ipv4.ip_forward=1
+  sudo iptables -t nat -A POSTROUTING -s 10.77.0.0/24 ! -o meet0 -j MASQUERADE
+  sudo iptables -I FORWARD -i meet0 -j ACCEPT; sudo iptables -I FORWARD -o meet0 -j ACCEPT
+fi
 
 # nsenter that needs no root: a browser started through it keeps its user and the pipes Playwright talks over.
 cp "$(command -v nsenter)" "$work/enter"; sudo setcap cap_sys_admin,cap_sys_chroot+ep "$work/enter"
@@ -53,6 +60,12 @@ for person in "$@"; do
   export PULSE_SERVER="unix:$sound/native"
   for _ in $(seq 50); do pactl info >/dev/null 2>&1 && break; sleep 0.1; done
   { pactl set-default-sink speaker && pactl set-default-source microphone; } || { cat "$sound/log.txt"; exit 1; }
+
+  if [ -n "${MEET_LINK:-}" ]; then
+    sudo ip netns exec "$person" ip route add default via 10.77.0.254
+    printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > "$work/names"
+    sudo nsenter --mount="/run/meet/$person" mount --bind "$work/names" "$(readlink -f /etc/resolv.conf)" # the machine's own answers on its loopback only
+  fi
 
   cat > "$work/chrome-$person" <<EOF
 #!/usr/bin/env bash

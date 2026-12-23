@@ -13,6 +13,9 @@ on:
       runs:
         description: Meetings per line
         default: '5'
+      meet:
+        description: Link of an open Google Meet to measure instead of Autark (whoever has it open lets Ada and Bea in)
+        default: ''
   push:
     branches: ['ci/meeting-quality-*']
 
@@ -67,6 +70,7 @@ jobs:
     env:
       LINE: ${{ matrix.line }}
       RUNS: ${{ inputs.runs || '1' }}
+      MEET_LINK: ${{ inputs.meet }}
       RIG: test/e2e/meeting-quality
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
