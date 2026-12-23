@@ -139,6 +139,8 @@ others) # others <supertonic|kokoro|chatterbox> <lang> [<people> <seconds>] [mar
   chatterbox)
     sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg libsndfile1 > /dev/null
     venv box --extra-index-url https://download.pytorch.org/whl/cpu chatterbox-tts soundfile scipy 'setuptools<81'
+    # its Chinese word splitter would fetch this by itself while it loads, with 5 s of patience and no second try
+    SPLIT=~/.pkuseg; mkdir -p "$SPLIT"; get https://github.com/explosion/spacy-pkuseg/releases/download/v0.0.26/spacy_ontonotes.zip -o "$SPLIT/spacy_ontonotes.zip"; unzip -qo "$SPLIT/spacy_ontonotes.zip" -d "$SPLIT/spacy_ontonotes"
     C=$HF/datasets/fsicoli/common_voice_17_0/resolve/main; mkdir -p down/cv
     these=$L; [ "$L" != xx ] || these='zh-CN hi ar tr fr ru es vi ja it pt fa'; mkdir -p people # xx: so many people of each language
     for l in $these; do
