@@ -33,6 +33,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { agentEnv, asAgent } from '../../engines/wf-shim.ts';
 import { ENV_NAME, MAX_ENV, handlesIn, judgeHandles, resolveMasked, withHandles } from '../../secrets/handles.ts';
 import type { ShellSpawn } from './files.ts';
+import { COMMAND_ENDED, PROGRAM_MARK, endsItself } from '../../system/phone-programs.ts';
 import { maskKeyShapes } from '../../secrets/redact.ts';
 import { commandKind, KIND_WORDS, SOFT_SECONDS, softSeconds, type CommandKind } from './command-kinds.ts';
 import { isHeavyCommand } from './heavy-command.ts';
@@ -43,6 +44,7 @@ import { safeRedact } from '../outputs.ts';
 import { startsWork } from '../work-task.ts';
 import { commandCapNote, limitText, News, within, wordText, type Word } from './command-news.ts';
 import { tied } from './command-turn.ts';
+import { ShellOutput, WITHHELD } from './shell-output.ts';
 
 /** How long a command runs without its own `timeoutSeconds`, and the most one may ask for. */
 export const DEFAULT_COMMAND_SECONDS = 600;
@@ -189,7 +191,7 @@ export async function waitHeld(id: string, ctx: ToolContext, seconds?: number): 
  *  running at its kind's soft wait (command-kinds.ts) is held under an id and the call answers with the question; background
  *  commands pass none. `waits`: told within this call when a heavy one waits for memory first, with the promise of its turn. */
 export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string>; log?: (masked: string) => void; news?: News; soft?: boolean; why?: string; waits?: (started: () => number | undefined, turn?: Promise<unknown>) => void }): Promise<ToolOutput> {
-  const [given, { work, over: ended }] = [Date.now(), startsWork(call)]; // as its task stands now: a drop while it runs ends it
+  const [given, { work, cut, over: ended }] = [Date.now(), startsWork(call)]; // as its task stands now: a drop while it runs ends it
   const env = checkEnv(input.env);
   const [usual, most] = input.log ? [DEFAULT_BACKGROUND_SECONDS, MAX_BACKGROUND_SECONDS] : [DEFAULT_COMMAND_SECONDS, MAX_COMMAND_SECONDS]; // only a background command has a log
   const seconds = Math.max(1, Math.min(input.timeoutSeconds ?? usual, most));
@@ -198,13 +200,14 @@ export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { 
   const ctx = turn ? { ...call, signal: turn.signal } : call;
   const start = async (): Promise<Run | undefined> => {
     const { values: extra, mask } = await resolveMasked(ctx, env); // at spawn, never earlier
-    return ctx.signal.aborted ? undefined : startCommand(shell, ctx, input, limit, extra, mask);
+    return ctx.signal.aborted || cut() ? undefined : startCommand(shell, ctx, input, limit, extra, mask);
   };
+  const notStarted = (why = cut()) => textResult(why ? `Stopped before the command started: its task was ${why}.${goesOn(why)}` : NOT_STARTED, true);
   let answered = false; // the call's step is its own only until it answers
   const working = () => { if (input.soft && !answered) call.waiting?.(undefined); };
   const queue = ctx.services.heavyCommands;
-  const run = queue && isHeavyCommand(input.command) ? startInTurn(queue, ctx, !input.log, start, working) : await start();
-  if (!run) return textResult(NOT_STARTED, true);
+  const run = queue && isHeavyCommand(input.command) ? startInTurn(queue, ctx, !input.log, start, () => notStarted(), working) : await start().catch((error: unknown) => { turn?.free(); throw error; });
+  if (!run) { turn?.free(); return notStarted(); }
   if (run.started() === undefined) {
     input.waits?.(run.started, run.turn);
     if (input.soft) call.waiting?.(commandWords(call, input.command).queued);
@@ -216,9 +219,9 @@ export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { 
   if (early) { turn?.free(); return early as ToolOutput; }
   const over = ended(); // no list held it until here, so the drop itself did not reach it
   if (over) {
-    const sofar = run.sofar();
+    const [started, sofar] = [run.started(), run.sofar()];
     run.stop(); turn?.free();
-    return textResult(`Stopped: its task was ${over} while it ran. ${over === 'dropped' ? 'What I start from now on goes on. ' : ''}Output so far:\n${sofar}`, true);
+    return started === undefined ? notStarted(over) : textResult(`Stopped: its task was ${over} while it ran.${goesOn(over)} Output so far:\n${sofar}`, true);
   }
   const id = `run_${randomUUID().slice(0, 8)}`;
   const one: Held = { agentId: ctx.agent?.id ?? '', ...(ctx.split ? { splitId: ctx.split.splitId } : {}), ...work, command: input.command, words: commandWords(ctx, input.command, input.why), given, reading: { now: 0 }, kind: commandKind(input.command), soft: soft!, limit, fromPc: Boolean(ctx.fromPc), free: turn!.free, ...run };
@@ -233,12 +236,14 @@ export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { 
 }
 
 const NOT_STARTED = 'Stopped before the command started.';
+const goesOn = (over: 'dropped' | 'stopped') => (over === 'dropped' ? ' What I start from now on goes on.' : '');
 /** A wait shorter than this is not worth a word in the result. */
 const WAIT_SAID_MS = 5000;
 
 /** A heavy command: it starts when the queue lets it, and gives its place back when it ends. `waited`: its agent waits on it
- *  (no background command) – then a turn a person waits on goes ahead. `working`: told when it starts after a wait. */
-function startInTurn(queue: HeavyQueue, ctx: ToolContext, waited: boolean, start: () => Promise<Run | undefined>, working: () => void): Run {
+ *  (no background command) – then a turn a person waits on goes ahead. `none`: its result when it never starts. `working`:
+ *  told when it starts after a wait. */
+function startInTurn(queue: HeavyQueue, ctx: ToolContext, waited: boolean, start: () => Promise<Run | undefined>, none: () => ToolOutput, working: () => void): Run {
   const back = new AbortController();
   const signal = AbortSignal.any([ctx.signal, back.signal]);
   const person = waited && ctx.runId !== undefined && ctx.services.dispatcher?.awaited?.(ctx.runId) === true;
@@ -247,10 +252,10 @@ function startInTurn(queue: HeavyQueue, ctx: ToolContext, waited: boolean, start
   let run: Run | undefined;
   const done = (async (): Promise<ToolOutput> => {
     const release = place.release ?? await place.wait;
-    if (!release) return textResult(NOT_STARTED, true);
+    if (!release) return none();
     try {
       run = signal.aborted ? undefined : await start();
-      if (!run) return textResult(NOT_STARTED, true);
+      if (!run) return none();
       if (signal.aborted) run.stop();
       if (!place.release) working();
       const waitedMs = (run.started() ?? asked) - asked;
@@ -268,14 +273,14 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
   const controller = new AbortController();
   const startedAt = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let done = false;
-  let timedOut = false;
-  let finish: (code: number | null) => void = () => {};
+  let [done, timedOut, byAndroid] = [false, false, false]; // byAndroid: a phone's system ended it (system/phone-programs.ts)
+  let finish: (code: number | null, signal?: NodeJS.Signals | null) => void = () => {};
+  const phone = ctx.services.phonePrograms, mark = phone?.commandMark();
   const abort = () => { if (!done) { controller.abort(); finish(null); } };
   const streams = [new ShellOutput(), new ShellOutput()];
   const secretEnv = handlesIn(Object.values(input.env ?? {})).length > 0; // a value of its env cut at the end could show
   const redact = (value: string) => maskKeyShapes(ctx.services.secrets.redact(mask(value)));
-  // Bounded per pipe: whole up to its half of MAX_CAPTURE, beyond it start and end (ShellOutput below).
+  // Bounded per pipe: whole up to its half of MAX_CAPTURE, beyond it start and end (shell-output.ts).
   // Round 18: a background command's log gets whole lines, each masked as the result is, before it is written.
   const open = ['', ''];
   const toLog = (text: string) => { try { limit.log?.(redact(text)); } catch { limit.log?.('[output withheld]\n'); } };
@@ -320,14 +325,15 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
   };
   const result = (async (): Promise<ToolOutput> => { try {
     const code = await new Promise<number | null>((resolve, reject) => {
-      finish = (exitCode) => {
+      finish = (exitCode, signal) => {
         if (done) return;
         done = true;
+        byAndroid = phone !== undefined && (signal === 'SIGKILL' || exitCode === 137) && !endsItself(input.command) && phone.ended(exitCode, signal);
         resolve(exitCode);
       };
       const data = ctx.services.paths?.data;
       const agent = ctx.fromPc ? undefined : ctx.agent?.id; // B-085: a linked PC's agent is no agent of this runtime
-      const child = shell(input.command, { cwd: input.cwd, signal: controller.signal, env: { ...(data ? agentEnv(data, { agent }) : asAgent(process.env, agent)), ...extra } });
+      const child = shell(input.command, { cwd: input.cwd, signal: controller.signal, env: { ...(data ? agentEnv(data, { agent }) : asAgent(process.env, agent)), ...extra, ...(mark ? { [PROGRAM_MARK]: mark } : {}) }, ...(phone ? { killTree: (pid: number, gone?: boolean) => phone.kill(pid, mark, gone) } : {}) });
       if (child.pid !== undefined) watch = ctx.services.quietCommands?.watch(child.pid, { quiet: (quiet) => limit.news.say({ quiet }), again: () => limit.news.again() });
       child.stdout?.on('data', collect(0));
       child.stderr?.on('data', collect(1));
@@ -336,8 +342,7 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
       child.on('error', () => { if (controller.signal.aborted) finish(null); else { done = true; reject(new Error('Could not run the command.')); } });
       child.on('close', finish);
       ctx.signal.addEventListener('abort', abort, { once: true });
-      if (ctx.signal.aborted) abort();
-      else arm();
+      if (ctx.signal.aborted) abort(); else arm();
     });
     decoders.forEach((decoder, index) => take(index, decoder.end()));
     open.forEach((rest) => { if (rest) toLog(rest); });
@@ -345,7 +350,7 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
     const stopped = timedOut && !secretEnv;
     const parts = streams.map((stream) => (stopped ? stream.stopped(redact) : stream.safe(completed, redact)));
     const body = parts.some((part) => part === null) ? WITHHELD : ShellOutput.cap(parts.filter(Boolean).join('\n'));
-    const note = timedOut ? `${commandCapNote(limit.seconds, limit.log ? LONGER.background : LONGER.waited, limit.most !== undefined)}\n` : '';
+    const note = timedOut ? `${commandCapNote(limit.seconds, limit.log ? LONGER.background : LONGER.waited, limit.most !== undefined)}\n` : byAndroid ? `${COMMAND_ENDED}\n` : '';
     return { content: [{ type: 'text', text: `${note}exit ${timedOut ? 'timeout' : code ?? 'killed'}\n${body}` }], isError: timedOut || code !== 0 };
   } catch {
     return { content: [{ type: 'text', text: 'Could not run the command.' }], isError: true };
@@ -355,95 +360,4 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
     ctx.signal.removeEventListener('abort', abort);
   } })();
   return { done: result, sofar, stop: abort, started: () => startedAt };
-}
-
-// Owns: bounded per-pipe capture and fail-closed release after redaction. Never: exposes partial raw output.
-// A pipe's output is kept whole up to WHOLE characters and masked as a whole. Beyond that (0.3.19, Noah's review 24.11.2026:
-// a long build log lost its error at the end) only its first and its last EDGE characters are kept; each is masked as a
-// whole, and then MARGIN characters are cut off at its inner edge – where the middle was left out, a stored value or a key
-// shape may be cut in two and its part not recognised. MARGIN is longer than any stored value in any spelling the masker
-// knows: a value has at most 4096 characters (secrets/groups.ts) of at most 3 UTF-8 bytes each, so its URL-encoded form –
-// the longest – at most 36 864 characters, its hex form at most 24 576, its grouped form at most four times its length; a
-// PEM key is a few KB. MARGIN must stay above 36 864. The outer ends are the output's own start and end; what remains of
-// each side is SIDE characters, so one overflowing pipe fits MAX_RESULT with its note on the middle. Every visible cut
-// keeps whole characters: a half of a surrogate pair is no valid UTF-8, and a strict provider could refuse the text.
-/** Store only bounded output. Never give a redactor a raw prefix/tail as if it were the full value. */
-const MAX_CAPTURE = 1024 * 1024; // both pipes together, kept whole (half each)
-const WHOLE = MAX_CAPTURE / 2;
-export const MAX_RESULT = 64 * 1024;
-const SIDE = 30 * 1024;
-export const MARGIN = 48 * 1024;
-export const EDGE = SIDE + MARGIN;
-export const WITHHELD = '[command output withheld]';
-export const STOP_CUT = 512; // longer than an API key or token; a longer stored value cut at the very end could still show its start
-type Redactor = (text: string) => string;
-const high = (text: string, at: number) => { const c = text.charCodeAt(at); return c >= 0xd800 && c <= 0xdbff; };
-const low = (text: string, at: number) => { const c = text.charCodeAt(at); return c >= 0xdc00 && c <= 0xdfff; };
-/** The first n characters of text, one less where the cut would leave the high half of a surrogate pair. */
-const first = (text: string, n: number) => text.slice(0, n > 0 && n < text.length && high(text, n - 1) ? n - 1 : n);
-/** text from index k on, one later where the cut would leave the low half of a surrogate pair. */
-const from = (text: string, k: number) => text.slice(k > 0 && k < text.length && low(text, k) ? k + 1 : k);
-
-export class ShellOutput {
-  private parts: string[] = [];
-  private length = 0;
-  private total = 0;
-  private head: string | undefined; // set once the pipe outgrew WHOLE: its first EDGE characters
-  private tail: string[] = []; // then: its newest chunks, at least the last EDGE and at most about twice that
-  private tailLength = 0;
-  append(text: string) {
-    if (!text) return;
-    this.total += text.length;
-    if (this.head === undefined) {
-      if (this.length + text.length <= WHOLE) { this.parts.push(text); this.length += text.length; return; }
-      const whole = this.parts.join('') + text;
-      this.head = whole.slice(0, EDGE);
-      this.parts = [];
-      this.length = 0;
-      this.tail = [whole.slice(-EDGE)];
-      this.tailLength = this.tail[0].length;
-      return;
-    }
-    this.tail.push(text);
-    this.tailLength += text.length;
-    if (this.tailLength > 2 * EDGE) { this.tail = [this.tail.join('').slice(-EDGE)]; this.tailLength = EDGE; }
-  }
-  safe(completed: boolean, redact: Redactor): string | null {
-    if (!completed) return null;
-    try {
-      if (this.head === undefined) return redact(this.parts.join(''));
-      const head = redact(this.head);
-      const tail = redact(this.tail.join('').slice(-EDGE));
-      const start = first(head, Math.min(SIDE, Math.max(0, head.length - MARGIN)));
-      const end = from(tail, Math.max(MARGIN, tail.length - SIDE));
-      return `${start}\n… [output too long: ${this.total} characters, the middle left out] …\n${end}`;
-    } catch { return null; }
-  }
-  /** 16.12.2026: a command its time limit stopped – masked as a whole, then its last STOP_CUT characters dropped, where a value
-   *  it was printing may stand cut in two and unrecognised (a call with an env secret keeps WITHHELD: command.ts).
-   *  20.12.2026: 'running' – the same cut for a held command's output so far. */
-  stopped(redact: Redactor, state: 'stopped' | 'running' = 'stopped'): string | null {
-    const safe = this.safe(true, redact);
-    const cut = Math.min(STOP_CUT, safe?.length ?? 0);
-    const note = state === 'running' ? `… [still running: its last ${cut} characters not shown yet]` : `… [stopped here: its last ${cut} characters left out]`;
-    return safe === null || !safe ? safe : `${first(safe, Math.max(0, safe.length - STOP_CUT))}\n${note}`;
-  }
-  /** What a log that begins late opens with (2.1.189): all but its last `open` characters, a line not whole yet, masked as a
-   *  whole; of a pipe that outgrew WHOLE what `stopped` shows. */
-  before(open: number, redact: Redactor): string {
-    if (this.head !== undefined) return `${this.stopped(redact, 'running') ?? WITHHELD}\n`;
-    const whole = this.parts.join('');
-    try { return redact(whole.slice(0, whole.length - open)); } catch { return '[output withheld]\n'; }
-  }
-  /** A masked text within max (MAX_RESULT; a batch's command its share: command-batch.ts): its start and its end (where a
-   *  failure shows) around the cut. Only ever a masked text. */
-  static cap(safe: string, max = MAX_RESULT): string {
-    if (safe.length <= max) return safe;
-    const half = Math.floor(max / 2);
-    return `${first(safe, half)}\n… [output capped] …\n${from(safe, safe.length - half)}`;
-  }
-  view(completed: boolean, redact: Redactor): string {
-    const safe = this.safe(completed, redact);
-    return safe === null ? WITHHELD : ShellOutput.cap(safe);
-  }
 }

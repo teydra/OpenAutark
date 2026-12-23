@@ -11,6 +11,9 @@
 //   runtime → app              {"grant":{…}} | {"grant":null,"why":"…"}  answers each phone line, in their order;
 //                              {"peer":n|null}  with --peer self: the listener's port on 127.0.0.1, once after `company` and at
 //                              each change; it opens for the linked phone, so it comes before or after that phone's grant
+// 23.12.2026, because a sleeping phone's processor stands still and a timer in here with it:
+//   runtime → app              {"due":<ms since 1970>|null}  when the next work is due, at each change, the first before `ready`
+//   app → runtime              {"due":true}  its alarm for that time went off: do what is due now
 // - The key opens everything stored here and a grant holds the company's private key: neither is ever in a log line or an
 //   error text, and the key gets no answer. Nothing is opened before the key is here; without it the runtime ends (cli.ts).
 // - One reader takes stdin from the first line to the last. A second one would lose what came together with the key.
@@ -34,6 +37,7 @@ export type AttendedSay =
   | { join: HeadlessJoinResult; why?: string }
   | { left: true }
   | { awake: boolean }
+  | { due: number | null }
   | OwnGrant
   | { peer: number | null }
   | ProgramSay;
@@ -47,6 +51,8 @@ export interface AttendedDeps {
   /** The goodbye 'left' to every PC that is linked now. */
   leave(): Promise<void>;
   reconnect(): void;
+  /** The app's alarm woke the phone for the time `due` named. */
+  due(): void;
   /** The person wants this program here (only on a phone). */
   get?(program: string): void;
   /** Links the phone the app names (only in a company of this phone's own; it never throws). */
@@ -86,10 +92,11 @@ export async function attend(deps: AttendedDeps): Promise<void> {
   };
   for await (const line of deps.lines) {
     if (!line.trim()) continue;
-    let asked: { join?: unknown; leave?: unknown; reconnect?: unknown; get?: unknown; phone?: unknown } | null;
+    let asked: { join?: unknown; leave?: unknown; reconnect?: unknown; due?: unknown; get?: unknown; phone?: unknown } | null;
     // The line itself is never repeated: it may hold a code.
     try { asked = JSON.parse(line) as typeof asked; } catch { deps.log('[attended] a line that is no JSON was skipped'); continue; }
     if (asked?.reconnect === true) deps.reconnect();
+    if (asked?.due === true) deps.due();
     if (typeof asked?.get === 'string') deps.get?.(asked.get);
     if (asked?.phone !== undefined && deps.phone) deps.say(await deps.phone(asked.phone));
     if (asked?.leave === true) {

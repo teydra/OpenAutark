@@ -39,7 +39,7 @@ import { defaultSettings, type SystemEnvironment } from './defaults.ts';
 import { SETTINGS_SCHEMA_FILE, parseText, type PcDefaults } from './schema.ts';
 import { schemaText, settingsText } from './schema-text.ts';
 import { noticeText, pcOf, sameSettings, sectionProblem, settingsFrom, settled, type FileProblem } from './read.ts';
-import { CARRIED, PC_USE, SharedValues, putValue, valueAt, type SharedDeps } from './shared-values.ts';
+import { PC_USE, SharedValues, carries, putValue, valueAt, type SharedDeps } from './shared-values.ts';
 import { checkPatchShape, deepMerge, validateSettings } from './validate.ts';
 
 /** Where the security section last applied is kept (keepSecurity). */
@@ -274,7 +274,7 @@ export class SettingsStore implements SettingsService {
     for (const [section, keys] of sections) {
       const next = structuredClone(settings);
       const taken: string[] = [];
-      const own = new Set<string>(); // the person changed it in the other company here, not another PC
+      const sentOn = new Set<string>(); // the person changed it in the other company here, not another PC
       for (const key of keys) {
         const mine = valueAt(settings, key, this.pc);
         if (before && key !== PC_USE && !isDeepStrictEqual(mine, valueAt(before, key, this.pc))) {
@@ -296,11 +296,11 @@ export class SettingsStore implements SettingsService {
         if (problem) { this.deps.log?.warn('shared setting not usable, the last value stays', { key, detail: problem }); continue; }
         putValue(next, key, held.value, this.pc);
         taken.push(key);
-        if (!held.synced) own.add(key);
+        if (carries(key, held, this.pc)) sentOn.add(key);
       }
       if (!taken.length || sectionProblem(section, (next as unknown as Plain)[section] ?? {}, settings, this.defaults)) continue;
       (settings as unknown as Plain)[section] = (next as unknown as Plain)[section];
-      if (!before) for (const key of taken) (CARRIED.has(key) && own.has(key) ? this.carried : this.adopted).add(key);
+      if (!before) for (const key of taken) (sentOn.has(key) ? this.carried : this.adopted).add(key);
       changed = true;
     }
     return changed;

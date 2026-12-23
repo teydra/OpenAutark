@@ -3,7 +3,7 @@
 // ends what ran when it came (tools/work-task.ts): what starts later goes on, until a later drop. A pause ends all of it.
 // Owns: these assertions, for background commands, held ones and cloud jobs. Never: a real shell, a real cloud machine.
 
-import { EventEmitter } from 'node:events';
+import { EventEmitter, getEventListeners } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,6 +11,7 @@ import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
+import { HeavyQueue } from '../../../src/runtime/agents/heavy-queue.ts';
 import { CloudJobs } from '../../../src/runtime/cloud/jobs.ts';
 import { cloudTools } from '../../../src/runtime/cloud/tools.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -50,9 +51,10 @@ function world(t: TestContext) {
     ...(byPart ? { split: { splitId: 'spl_one', parentTaskId: task.id } } : { taskId: task.id }),
   }) as unknown as ToolContext;
   const run = async (args: Record<string, unknown>, byPart?: boolean) => {
-    const pending = exec.run(args as never, ctx(byPart));
+    const call = ctx(byPart);
+    const pending = exec.run(args as never, call);
     await ticks();
-    return { child: children.at(-1)!, pending };
+    return { child: children.at(-1)!, pending, tied: () => getEventListeners(call.signal, 'abort').length };
   };
   const background = async (byPart?: boolean) => { const one = await run({ command: 'npm test', background: true }, byPart); await one.pending; return one.child; };
   let turns = 0;
@@ -66,10 +68,19 @@ function world(t: TestContext) {
   };
   const drop = async () => { h.clock.advance(60_000); h.tasks.finish(task.id, { status: 'dropped', summary: 'Not needed' }, 'ag_one'); await ticks(); };
   const reopen = () => { h.clock.advance(60_000); h.tasks.update(task.id, { status: 'open' }, 'human'); };
-  return { h, task, ctx, run, background, turnOnIt, drop, reopen };
+  return { h, task, ctx, children, run, background, turnOnIt, drop, reopen };
 }
 
 type World = ReturnType<typeof world>;
+
+/** This PC is out of memory, so a heavy command waits; the returned call frees it. */
+function memory(w: World): () => Promise<void> {
+  let bytes = 0;
+  let check = () => {};
+  const heavyCommands = new HeavyQueue({ now: () => Date.now(), free: () => bytes, commit: () => undefined, others: () => [], tell: () => {}, schedule: (next) => { check = next; return () => {}; } });
+  Object.assign(w.ctx().services, { heavyCommands });
+  return async () => { bytes = 16 * 1024 ** 3; check(); await ticks(); };
+}
 
 /** The cloud jobs of this world, on a machine that takes none on: they stay queued. `reading`: what happens while a job's file is kept. */
 function cloud(w: World, reading: () => Promise<void> = async () => {}) {
@@ -84,7 +95,8 @@ function cloud(w: World, reading: () => Promise<void> = async () => {}) {
   const call = async () => {
     const ctx = w.ctx();
     Object.assign(ctx.services, { cloud: { jobs, files, machines } });
-    return cloudTools.find((tool) => tool.name === 'cloud.run')!.run({ script: 'true', files: [fileURLToPath(import.meta.url)] } as never, ctx);
+    const file = fileURLToPath(new URL('../../../package.json', import.meta.url)); // not this file: a job takes none that holds a secret:// handle
+    return cloudTools.find((tool) => tool.name === 'cloud.run')!.run({ script: 'true', files: [file] } as never, ctx);
   };
   return { kv, jobs, kept, call };
 }
@@ -161,6 +173,47 @@ for (const [how, word, end] of MEANWHILE) {
     assert.equal(one.child.ended(), true);
   });
 
+  test(`a command that waits for memory when its task is ${how} never starts`, async (t) => {
+    const w = world(t);
+    const free = memory(w);
+    const one = await w.run({ command: 'npm test' });
+    await end(w);
+    await free();
+    assert.equal(w.children.length, 0);
+    const out = await one.pending;
+    assert.equal(out.isError, true);
+    assert.match(said(out), new RegExp(`^Stopped before the command started: its task was ${word}\\.`));
+  });
+
+  test(`a command that still waits for memory at the end of its first wait when its task is ${how} says that it never started`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const w = world(t);
+    const free = memory(w);
+    const one = await w.run({ command: 'npm test' });
+    await end(w);
+    t.mock.timers.tick(SOFT_SECONDS.build * 1000);
+    const out = await one.pending;
+    assert.equal(out.isError, true);
+    assert.match(said(out), new RegExp(`^Stopped before the command started: its task was ${word}\\.`));
+    await free();
+    assert.equal(w.children.length, 0);
+    assert.equal(one.tied(), 0);
+  });
+
+  test(`a command whose secret is still read when its task is ${how} never starts, and nothing of it stays tied to the turn`, async (t) => {
+    const w = world(t);
+    let read = () => {};
+    const secrets = { list: () => [{ id: 'sec_one', name: 'Key' }], use: () => new Promise<string>((resolve) => { read = () => resolve('a-long-value'); }), redact: (text: string) => text };
+    Object.assign(w.ctx().services, { secrets });
+    const one = await w.run({ command: 'rg -n needle src', env: { KEY: 'secret://sec_one' } });
+    assert.equal(one.tied(), 1);
+    await end(w);
+    read();
+    assert.match(said(await one.pending), new RegExp(`^Stopped before the command started: its task was ${word}\\.`));
+    assert.equal(w.children.length, 0);
+    assert.equal(one.tied(), 0);
+  });
+
   test(`a cloud job whose task is ${how} while its files are read is not given to the machine`, async (t) => {
     const w = world(t);
     const { jobs, kept, call } = cloud(w, () => end(w));
@@ -184,6 +237,47 @@ test('the person\'s Stop of a turn on a dropped task ends what started after the
   assert.deepEqual([after.ended(), jobs.list()[0].state], [true, 'stopped']);
   assert.equal(w.h.tasks.get(w.task.id)!.status, 'dropped');
   assert.equal(w.h.wakeRows().filter((row) => /background command/.test(row.note ?? '')).length, 0, 'and wakes nobody');
+});
+
+test('the person\'s Stop of a turn on a task that is done by now ends what its agent started since the drop', async (t) => {
+  const w = world(t);
+  const { jobs, call } = cloud(w);
+  await w.drop();
+  const after = await w.background();
+  assert.notEqual((await call()).isError, true);
+  w.reopen();
+  w.h.tasks.finish(w.task.id, { status: 'done', summary: 'Built' }, 'ag_one');
+  await ticks();
+  assert.deepEqual([after.ended(), jobs.list()[0].state], [false, 'queued'], 'done alone ends nothing');
+  w.h.ownership.afterTurn({ agentId: 'ag_one', taskId: w.task.id, runId: 'run_1', outcome: 'stopped', progressed: true });
+  await ticks();
+  assert.deepEqual([after.ended(), jobs.list()[0].state], [true, 'stopped']);
+  assert.equal(w.h.tasks.get(w.task.id)!.status, 'done');
+});
+
+for (const by of ['human', 'ag_two']) {
+  test(`a turn that is cut because ${by === 'human' ? 'the person' : 'a colleague'} marked its task done leaves its server and its cloud job running`, async (t) => {
+    const w = world(t);
+    const { jobs, call } = cloud(w);
+    const server = await w.background();
+    assert.notEqual((await call()).isError, true);
+    w.h.tasks.finish(w.task.id, { status: 'done', summary: 'Built' }, by);
+    await ticks();
+    w.h.ownership.afterTurn({ agentId: 'ag_one', taskId: w.task.id, runId: 'run_1', outcome: 'stopped', progressed: true });
+    await ticks();
+    assert.deepEqual([server.ended(), jobs.list()[0].state], [false, 'queued']);
+  });
+}
+
+test('a command given while its task is stopped already still starts after its wait for memory and gives its result', async (t) => {
+  const w = world(t);
+  const free = memory(w);
+  await pause(w);
+  const one = await w.run({ command: 'npm test' });
+  await free();
+  assert.equal(w.children.length, 1);
+  w.children[0].end();
+  assert.match(said(await one.pending), /^exit /);
 });
 
 test('the person\'s Stop of a turn on a dropped task ends what is only starting too: a part\'s command in its first wait, a job whose files are read', async (t) => {

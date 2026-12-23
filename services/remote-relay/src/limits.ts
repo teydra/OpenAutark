@@ -45,7 +45,7 @@ export interface Limits {
 
 export const DEFAULT_LIMITS: Limits = {
   maxConnections: 1000,
-  maxPerIp: 10,
+  maxPerIp: 40, // 5.1.9: each company on each device holds one, and a home has one address (3 PCs with 3 companies and 3 phones: 18)
   registrationsPerMinute: 30,
   helloTimeoutMs: 10_000,
   maxTunnelsPerConnection: 32,

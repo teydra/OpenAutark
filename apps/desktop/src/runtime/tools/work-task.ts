@@ -5,7 +5,8 @@
 // someone else is no way around: tools/task-taken.ts refuses new commands then.
 // What starts takes a while – files are read, a command has its first wait – and stands in no list until then, so an end of its
 // task cannot reach it there, and a look at the task afterwards is not enough: by then it may be resumed or open again. So each
-// end leaves its trace here (workEnded), and what starts compares it right before it goes into its list (startsWork).
+// end leaves its trace here (workEnded), and what starts compares it right before it is spawned and before it goes into its
+// list (startsWork).
 // Owns: this one reading and the trace, for commands (builtin/command.ts, builtin/background.ts) and cloud jobs (cloud/tools.ts).
 // Never: ends anything (tasks/ownership.ts does), or changes a pause: it ends all that runs on its task, whenever that started.
 
@@ -29,18 +30,25 @@ export function workEnded(taskId: string, drop?: number): void {
   ends.set(taskId, drop === undefined ? { ...was, stops: was.stops + 1 } : { ...was, drop });
 }
 
-/** Called before the first wait of what starts. `over`, asked right before it goes into its list: the reason why it ends
- *  instead, because its task was dropped or stopped meanwhile, also when that is undone by now; undefined: it goes on. */
-export function startsWork(ctx: ToolContext): { work: ReturnType<typeof workTask>; over: () => 'dropped' | 'stopped' | undefined } {
+type End = 'dropped' | 'stopped' | undefined;
+
+/** Called before the first wait of what starts. `cut`, asked right before a command is spawned: whether its task was dropped or
+ *  stopped since, also when that is undone by now. `over`, asked right before it goes into its list: the same, or a pause its
+ *  task stands under, which lets nothing run on. Undefined: it goes on. */
+export function startsWork(ctx: ToolContext): { work: ReturnType<typeof workTask>; cut: () => End; over: () => End } {
   const work = workTask(ctx);
   const was = work.taskId ? ends.get(work.taskId) : undefined;
+  const cut = (): End => {
+    const now = work.taskId ? ends.get(work.taskId) : undefined;
+    if ((now?.stops ?? 0) !== (was?.stops ?? 0)) return 'stopped';
+    return now?.drop !== was?.drop && now?.drop !== work.drop ? 'dropped' : undefined;
+  };
   return {
     work,
+    cut,
     over: () => {
-      if (!work.taskId) return undefined;
-      const now = ends.get(work.taskId);
-      if ((now?.stops ?? 0) !== (was?.stops ?? 0)) return 'stopped';
-      if (now?.drop !== was?.drop && now?.drop !== work.drop) return 'dropped';
+      const meanwhile = cut();
+      if (meanwhile || !work.taskId) return meanwhile;
       try {
         const task = ctx.services.tasks?.get(work.taskId);
         if (task && isPaused(task)) return 'stopped';

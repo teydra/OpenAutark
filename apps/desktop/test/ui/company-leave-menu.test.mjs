@@ -137,7 +137,7 @@ test('Delete… asks: from this device, or the person from the company – on th
       await menuButton.click();
       await page.getByRole('button', { name: 'More for Northlight Studio' }).click({ timeout: 5000 });
       const row = page.getByRole('menuitem', { name: /Delete…/ });
-      assert.match((await row.textContent()) ?? '', /From this phone or all your devices/);
+      assert.match((await row.textContent()) ?? '', /From this device or all your devices/);
       await row.click();
       await dialog.waitFor({ timeout: 5000 });
     };

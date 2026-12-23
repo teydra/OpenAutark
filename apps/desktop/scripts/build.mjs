@@ -1,10 +1,10 @@
 // Builds the app into ./app with esbuild (one bundle per process).
 //   node scripts/build.mjs            all targets
-//   node scripts/build.mjs --only ui  one target (main, preload, runtime, cli, wf, meet, sleeper, ui)
+//   node scripts/build.mjs --only ui  one target (main, preload, runtime, cli, wf, meet, sleeper, relay, ui)
 //   node scripts/build.mjs --dev      inline sourcemaps, no minify
 //   node scripts/build.mjs --release  require the Google Desktop OAuth build inputs, read the published text feed's serial
 // Output layout (loaded by Electron and electron-builder):
-//   app/main.cjs  app/preload.cjs  app/meeting.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/ui/**
+//   app/main.cjs  app/preload.cjs  app/meeting.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/relay.mjs  app/ui/**
 
 import { build } from './esbuild-api.mjs'; // native esbuild, or esbuild-wasm where Windows blocks esbuild.exe
 import { cp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
@@ -90,6 +90,8 @@ const targets = {
   }),
   // 19.11.2026: the wake helper – Autark.exe run as Node (ELECTRON_RUN_AS_NODE) while the app is closed (main/sleeper.ts).
   sleeper: () => build({ ...common, entryPoints: ['src/runtime/devices/sleeper-main.ts'], outfile: 'app/sleeper.mjs', platform: 'node', format: 'esm', target: 'node24', banner: esmBanner }),
+  // 22.12.2026: the meeting relay – a process of its own while a meeting runs through this PC (runtime/calls/relay).
+  relay: () => build({ ...common, entryPoints: ['src/runtime/calls/relay/relay-main.ts'], outfile: 'app/relay.mjs', platform: 'node', format: 'esm', target: 'node24', banner: esmBanner }),
   ui: async () => {
     const uiOutput = iosStore ? 'app/ios-store-ui' : 'app/ui';
     // Store assets must not pick up a regular build's stale receiver-bearing chunks.

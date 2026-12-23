@@ -88,10 +88,16 @@ final class KeptLogins implements PlanHearing.Keep {
         }
     }
 
-    @Override public synchronized void forget(String place) {
+    /** The file goes, and one a process that ended mid-save left beside it. */
+    @Override public synchronized boolean forget(String place) {
+        if (place == null) return true;
         File file = file(place);
-        if (file != null && file.exists() && !file.delete()) android.util.Log.w("autark", "plan login not forgotten");
+        boolean gone = file != null && gone(file) & gone(new File(folder, file.getName() + ".new"));
+        if (!gone) android.util.Log.w("autark", "plan login not forgotten");
+        return gone;
     }
+
+    private static boolean gone(File file) { return file.delete() || !file.exists(); }
 
     /** The file of a PC origin: a hash of the origin, so no address stands on disk. */
     private File file(String place) {

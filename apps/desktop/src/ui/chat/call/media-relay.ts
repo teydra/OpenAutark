@@ -1,12 +1,12 @@
 // The servers this window's peer connections use: the settings' STUN servers (how two devices find a direct way; none
-// while settings.devices.rtc is off – then only the same network or VPN works) and the meeting server's relay, which
-// carries the sound and pictures where no direct way exists. Its login is asked for when somebody is there to connect to
-// and shared by every call of this window; the PC asks the meeting server (calls.relay), and a window that hosts guests
-// brings the one it hands them (meeting/guest-host.ts). Without one – an older meeting server, a used-up day – calls go on
-// as they did, directly.
+// while settings.devices.rtc is off – then only the same network or VPN works) and the relay, which carries the sound and
+// pictures where no direct way exists: a PC of the company, else the meeting server's (calls.relay). Its login belongs to
+// the call this window is in, so it is asked for whenever a connection begins or breaks – then the relay may be another PC
+// by now. A window that hosts guests asks for theirs with its own (meeting/guest-host.ts). Without a relay calls go on as
+// they did, directly.
 // Owns: this window's login while it is good. Never: stores it, or holds a call back longer than RELAY_WAIT_MS.
 
-import { mediaRelayLogin, type MediaRelay, type MediaRelayLogin } from '../../../shared/model/media-relay.ts';
+import { mediaRelayLogin, mediaRelays, type GuestRelays, type MediaRelay, type MediaRelayLogin } from '../../../shared/model/media-relay.ts';
 import { DEFAULT_STUN } from '../../../shared/model/relay.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
@@ -15,9 +15,9 @@ import { settings } from '../../lib/store.ts';
 /** How long the first connections of a call wait for the login. */
 export const RELAY_WAIT_MS = 1_500;
 /** After a refusal the PC is not asked again for this long. */
-const REFUSED_MS = 5 * 60_000;
+const REFUSED_MS = 15_000;
 
-let login: { servers: MediaRelay[]; until: number; renew: number } | undefined;
+let login: { servers: MediaRelay[]; until: number } | undefined;
 let asking: Promise<boolean> | undefined;
 let quietUntil = 0;
 
@@ -30,7 +30,7 @@ export function mediaRelayServers(now = Date.now()): MediaRelay[] {
 
 /** Keeps a login for this window's calls (null: forget it). */
 export function keepMediaRelay(next: MediaRelayLogin | null, now = Date.now()): void {
-  login = next ? { servers: next.servers, until: now + next.ttl * 1000, renew: now + next.ttl * 750 } : undefined;
+  login = next ? { servers: next.servers, until: now + next.ttl * 1000 } : undefined;
 }
 
 export function iceServers(): RTCIceServer[] {
@@ -38,17 +38,24 @@ export function iceServers(): RTCIceServer[] {
   return [...(stun.length ? [{ urls: [...stun] }] : []), ...mediaRelayServers()];
 }
 
-/** Has a login fetched when none is good for a while longer; true: there is one now, and there was none before. */
+/** Asks for the login of the call this window is in; true: there is another one now than before. */
 export function askMediaRelay(): Promise<boolean> {
-  const now = Date.now();
-  if (!allowed() || !can('calls.relay') || now < quietUntil || (login && now < login.renew)) return Promise.resolve(false);
-  asking ??= rpc.call('calls.relay').then((answer) => {
+  if (!allowed() || !can('calls.relay') || Date.now() < quietUntil) return Promise.resolve(false);
+  asking ??= rpc.call('calls.relay', {}).then((answer) => {
     const next = mediaRelayLogin(answer);
-    const fresh = !!next && !mediaRelayServers().length;
-    if (next) keepMediaRelay(next);
+    const fresh = !!next && JSON.stringify(next.servers) !== JSON.stringify(mediaRelayServers());
+    keepMediaRelay(next ?? null);
     return fresh;
-  }, () => { quietUntil = Date.now() + REFUSED_MS; return false; }).finally(() => { asking = undefined; });
+  }, () => { quietUntil = Date.now() + REFUSED_MS; keepMediaRelay(null); return false; }).finally(() => { asking = undefined; });
   return asking;
+}
+
+/** The logins of the guests this window let in, each their own, with this window's; undefined: no PC of the company relays now. */
+export async function guestRelays(guests: readonly string[]): Promise<GuestRelays | undefined> {
+  if (!allowed() || !can('calls.relay')) return undefined;
+  const answer = await rpc.call('calls.relay', { guests: [...guests] }).catch(() => undefined);
+  const own = answer && mediaRelayLogin(answer);
+  return own && answer.guests ? { own, guests: new Map(Object.entries(answer.guests).map(([id, servers]) => [id, mediaRelays(servers)])) } : undefined;
 }
 
 /** Runs `go` once the login is there or RELAY_WAIT_MS passed, and once more (`late`) when it came after that. */

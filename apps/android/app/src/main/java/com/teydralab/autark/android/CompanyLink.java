@@ -122,7 +122,9 @@ final class CompanyLink {
         UseLink use = new UseLink(app, origin, paired.deviceId, Crypto.fromB64url(paired.seed), (pcs) -> {
             connection.updatePcs(pcs);
             events.pcs(company, connection.paired().pcs);
-        }, connection.pageLink(), connection::probe); // P8: the app's calls share the page's link
+        }, connection.pageLink(), connection::probe, connection::usedPc); // P8: the app's calls share the page's link
+        connection.onRemoved(() -> use.hearing().removed()); // the company removed this phone: its login goes
+        connection.onTurnedAway((pc) -> use.hearing().turnedAway(pc)); // it was off then: the PC that gave the login ends each handshake
         use.start();
         NetworkWake.register(app, connection);
         return new CompanyLink(company, origin, connection, use);

@@ -1,0 +1,178 @@
+// The person at the phone of screen.mjs, by their own hands: a PIN and a finger, Full access as the app's page leads to it, writing in an
+// app of theirs, the phone put away locked and dark, and taken up again. And what they would notice of an agent meanwhile.
+// All of it goes through adb's user shell, as on a phone one buys. The screen is read with probe/Read.java: `uiautomator dump` suspends the
+// phone's accessibility services while it looks, and Autark's phone use is one of them.
+// Owns: those ways, and how each is seen. Never: what must hold while an agent works (screen.mjs says that); never prints a pairing code.
+
+import path from 'node:path';
+import { until } from './company.mjs';
+import { adb, run } from './emulator-page.mjs';
+import { need } from './own-phone.mjs';
+import { clip, sleep } from './stand-in.mjs';
+
+const PIN = '2580'; // of this emulator alone
+/** The two small apps of probe/: one the person writes in, one the agent opens. */
+export const THEIRS = 'com.autark.probe.person', AGENTS = 'com.autark.probe.agent';
+const READER = '/data/local/tmp/read.jar';
+const SETUP = 'ShellSetup'; // the app's page "Full access"
+
+/** A line in adb's user shell; finding nothing is an answer. */
+const mine = async (line, ms = 60_000) => String(await run(['shell', `${line}; true`], ms, { asShell: true })).replaceAll('\r', '').trim();
+const key = (name) => mine(`input keyevent ${name}`);
+const finger = async () => { await adb('emu', 'finger', 'touch', '1'); await sleep(400); await adb('emu', 'finger', 'remove', '1'); };
+const of = (node, name) => new RegExp(` ${name}="([^"]*)"`).exec(node)?.[1] ?? '';
+const says = (node, what) => what.test(of(node, 'text')) || what.test(of(node, 'content-desc'));
+const middle = (node) => { const [left, top, right, bottom] = of(node, 'bounds').match(/\d+/g).map(Number); return `${(left + right) >> 1} ${(top + bottom) >> 1}`; };
+
+export class Person {
+  /** `phone`: the EmulatorPhone; `apps`: the folder probe/build.sh filled. */
+  constructor({ phone, fact, apps }) { Object.assign(this, { phone, fact, apps, marks: 0 }); }
+
+  // ---- the screen -------------------------------------------------------------------------------------------------------
+
+  async nodes() { return (await mine(`CLASSPATH=${READER} app_process /data/local/tmp Read 2>/dev/null`)).match(/<node [^>]*>/g) ?? []; }
+  async words() { return (await this.nodes()).map((node) => of(node, 'text') || of(node, 'content-desc')).filter(Boolean).join(' / '); }
+  async sees(what, ms = 15_000) {
+    try { return await until(async () => (await this.nodes()).find((node) => says(node, what)), (node) => typeof node === 'string', `${what} on the screen`, ms, 700); } catch (error) {
+      throw new Error(`${error.message}; there stands: ${clip((await this.words()).replace(/\b\d{3} ?\d{3}\b/g, '……'), 400)}`);
+    }
+  }
+  async taps(what, ms) { await mine(`input tap ${middle(await this.sees(what, ms))}`); }
+  /** The app in front of the person, by Android's own word. */
+  async front() { return /topResumedActivity=.*? ([\w.]+\/[\w.$]+)/.exec(await mine('dumpsys activity activities'))?.[1] ?? 'none'; }
+  comes(name, ms) { return until(() => this.front(), (front) => front.includes?.(name), `${name} in front`, ms, 700); }
+  async keyboard() { const text = await mine('dumpsys input_method'); return (/mInputShown=(\w+)/.exec(text) ?? /mIsInputViewShown=(\w+)/.exec(text))?.[1] === 'true'; }
+
+  // ---- once -------------------------------------------------------------------------------------------------------------
+
+  /** Their two apps, a PIN and a finger; a phone that stays lit as long as nobody puts it away, and locks at once then. */
+  async getsReady() {
+    await adb('push', path.join(this.apps, 'read.jar'), READER); await mine(`chmod 444 ${READER}`);
+    for (const app of ['person', 'agent']) await adb('install', '-r', path.join(this.apps, `${app}.apk`));
+    await mine(['system screen_off_timeout 1800000', 'global stay_on_while_plugged_in 0', 'secure lock_screen_lock_after_timeout 0',
+      'global window_animation_scale 0', 'global transition_animation_scale 0', 'secure show_ime_with_hard_keyboard 1', // the emulator has a hardware keyboard
+      'global development_settings_enabled 1'].map((one) => `settings put ${one}`).join('; '));
+    await until(() => this.nodes(), (nodes) => nodes.length > 0, 'the screen to be read', 60_000, 3000);
+    await mine(`locksettings set-pin ${PIN}`);
+    await mine('am start -a android.settings.FINGERPRINT_ENROLL'); await sleep(3000);
+    for (let look = 0; !/"count":[1-9]/.test(await mine('dumpsys fingerprint')); look += 1) {
+      need(look < 45, `no fingerprint was taken; there stands: ${clip(await this.words(), 400)}`);
+      const nodes = await this.nodes();
+      const button = nodes.find((node) => of(node, 'clickable') === 'true' && of(node, 'enabled') === 'true' && says(node, /^(I agree|Agree|More|Next|Start|Continue|OK|Yes, continue|Got it)$/i));
+      if (nodes.some((node) => of(node, 'password') === 'true')) { await this.typesPin(); await sleep(2000); } else if (button) { await mine(`input tap ${middle(button)}`); await sleep(1500); } else { await finger(); await sleep(500); }
+    }
+    await key('HOME');
+  }
+  async typesPin() { await mine(`input text ${PIN}`); await sleep(400); await key('ENTER'); }
+
+  /** Agents may work on this phone and use its screen; the phone's service for that is the one Android runs. */
+  async letsAgentsUseIt() {
+    const { phone } = this;
+    await phone.openSettings();
+    if ((await phone.agents()).on !== true) {
+      await phone.letAgents(true); await sleep(3000);
+      if ((await this.front()).includes('UseDisclosure')) await key('BACK');
+    }
+    const bound = async () => /Bound services:\{([\s\S]*?)\n\s*Enabled services:\{/.exec(await mine('dumpsys accessibility'))?.[1].includes('label=Use this phone');
+    for (let go = 1; ; go += 1) {
+      await phone.screenUse(true);
+      try { await until(bound, (on) => on === true, 'Android to run Autark’s phone use', 20_000, 1000); break; } catch (error) { if (go === 2) throw error; await phone.screenUse(false); await sleep(1500); }
+    }
+    await until(() => phone.agents(), (state) => state?.on === true && state.screen === 'on', 'the app to say that agents may use its screen', 20_000);
+  }
+
+  /** Settings › Devices › Full access › Manage, and there what the page asks for, once: Turn on with the finger, Wireless debugging, the pairing. */
+  async givesFullAccess() {
+    const { phone } = this, began = Date.now();
+    await phone.openSettings('Full access');
+    // "Shared files" has a button of the same name: the one meant is marked by the words of its row
+    await until(() => phone.page.eval(`(() => {
+      const row = (el) => el.parentElement?.parentElement?.innerText ?? '';
+      const el = [...document.querySelectorAll('button')].find((one) => one.textContent.includes('Manage') && row(one).includes('Full access') && !row(one).includes('Shared files'));
+      el?.setAttribute('data-proof', 'full-access');
+      return Boolean(el);
+    })()`), (there) => there === true, 'Manage beside "Full access"', 20_000);
+    await phone.touch(() => phone.page.spot('[data-proof="full-access"]'), 'Manage beside "Full access"');
+    await this.comes(SETUP, 15_000);
+    await this.taps(/^Turn on$/); await sleep(2500); await finger();
+    await this.sees(/^Turn off$/, 15_000);
+    await this.taps(/^Open Wireless debugging$/); await sleep(2500);
+    await this.taps(/^Wireless debugging$/); await sleep(2000);
+    const wireless = async () => await mine('settings get global adb_wifi_enabled') === '1';
+    if (!await wireless()) { await this.taps(/^(Use wireless debugging|Off)$/); await sleep(2000); }
+    for (let asks = 0; asks < 3 && !await wireless(); asks += 1) { // Android asks about this Wi-Fi
+      const always = (await this.nodes()).find((node) => says(node, /^(Always allow|Remember choice)/));
+      if (always) { await mine(`input tap ${middle(always)}`); await sleep(500); }
+      await this.taps(/^(Allow|OK)$/i); await sleep(2500);
+    }
+    need(await wireless(), 'Wireless debugging did not go on');
+    await this.taps(/^Pair device with pairing code$/); // Autark reads the code there itself, and leads back to its page
+    await this.comes(SETUP, 90_000);
+    await this.sees(/^It is on\.$/, 30_000);
+    await sleep(6000); // time to switch Wireless debugging off again, which it needs no longer
+    need(!await wireless(), 'Wireless debugging stayed on after the set-up');
+    const helper = (await mine('ps -A -o USER,NAME')).split('\n').map((line) => line.trim().split(/\s+/)).find(([, name]) => name === 'autark_helper');
+    need(helper?.[0] === 'shell', `the helper of Full access runs as ${helper?.[0] ?? 'nobody: it does not run'}`);
+    await key('HOME');
+    return Math.round((Date.now() - began) / 1000);
+  }
+
+  // ---- while an agent works ---------------------------------------------------------------------------------------------
+
+  /** From here on `heard` tells what reached one of the two apps. */
+  async listens() { this.mark = `mark-${++this.marks}-`; await mine(`log -p i -t PROBE ${this.mark}`); }
+  /** The lines the app wrote since then, each beginning with the display it was on. */
+  async heard(app) {
+    const lines = (await mine('logcat -d -v brief -s PROBE:I')).split('\n').map((line) => line.replace(/^.*?\): /, '').trim());
+    const from = lines.lastIndexOf(this.mark);
+    need(from >= 0, 'the beginning is not in the log any more');
+    return lines.slice(from + 1).filter((line) => line.startsWith(`${app} `)).map((line) => line.slice(app.length + 1));
+  }
+  /** At home, and the agent's app not running. */
+  async goesHome() { await key('HOME'); await mine(`am force-stop ${AGENTS}`); await sleep(1500); }
+  /** Their own app in front, a word begun in its field, the keyboard open. */
+  async beginsToWrite(word) {
+    await mine(`am force-stop ${THEIRS}`); await this.listens();
+    await mine(`am start -W -n ${THEIRS}/com.autark.probe.Main`); await sleep(1500);
+    await this.taps(/^field hint$/);
+    await until(() => this.keyboard(), (open) => open === true, 'the person’s keyboard', 15_000, 700);
+    await this.writes(word); await this.wrote(word);
+  }
+  /** Keys as they come from a keyboard: Android gives them to whichever app has the focus. */
+  writes(word) { return mine(`input text ${word}`); }
+  wrote(text) { return until(() => this.heard('person'), (lines) => lines.findLast?.((line) => line.includes(' text=')) === `display=0 text=${text}`, `"${text}" in the person’s field`, 15_000, 700); }
+
+  async locked() { return /deviceLocked=1/.test(await mine('dumpsys trust')); }
+  async lit() { const [, one, two] = /mScreenState=(\w+)|mGlobalDisplayState=(\w+)/.exec(await mine('dumpsys display')) ?? []; return (one ?? two) === 'ON'; }
+  async putsAway() {
+    await key('HOME'); await key('SLEEP');
+    await until(async () => await this.locked() && !await this.lit(), (away) => away === true, 'the phone to be locked and dark', 15_000, 700);
+    await sleep(1500);
+  }
+  /** `work` while the phone lies there; what it did to the lock or the screen, looked at all the time. */
+  async away(work) {
+    const seen = new Set();
+    let over = false;
+    const watching = (async () => { while (!over) { if (!await this.locked()) seen.add('the lock opened'); if (await this.lit()) seen.add('the screen lit up'); await sleep(500); } })();
+    try { await work(); } finally { over = true; await watching; }
+    return [...seen];
+  }
+  async takesUp() {
+    for (let go = 0; await this.locked(); go += 1) {
+      need(go < 6, 'the PIN does not open the phone');
+      if (!await this.lit()) { await key('WAKEUP'); await sleep(1200); }
+      const [width, height] = /(\d+)x(\d+)/.exec(await mine('wm size')).slice(1).map(Number);
+      await mine(go % 2 ? `input swipe ${width >> 1} ${Math.round(height * 0.8)} ${width >> 1} ${Math.round(height * 0.25)} 300` : 'wm dismiss-keyguard'); await sleep(1500);
+      await this.typesPin();
+      await until(() => this.locked(), (locked) => locked === false, 'the lock to open', 4000, 500).catch(() => undefined);
+    }
+    await sleep(800);
+  }
+}
+
+/** What another app on the phone gets when it asks for `line`: run as that app's own user. */
+export const asAnotherApp = async (line) => {
+  const uid = / uid:(\d+)/.exec(await mine(`cmd package list packages -U ${THEIRS}`))?.[1];
+  need(Number(uid) >= 10_000, 'the other app has no user of its own');
+  return String(await run(['shell', `su ${uid} sh -c '${line}' 2>&1; true`], 30_000, { asShell: true })).replaceAll('\r', '').trim();
+};

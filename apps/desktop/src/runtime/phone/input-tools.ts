@@ -24,6 +24,7 @@ import { credentialButton, promptField, promptInput } from './prompt-input.ts';
 import { PHONE_LINKED } from './linked.ts';
 import { personStep, phone } from './step.ts';
 import { darkTarget } from './dark.ts';
+import { COVERED } from './lock-words.ts';
 
 const SECRET = { type: 'string', minLength: 10, maxLength: 200, description: 'The secret://… handle of the recording.' };
 /** The wake and the look after it: the lock screen needs a moment before it takes a swipe, then it is looked at every LOOK_MS up to LOCK_WAIT_MS. */
@@ -142,6 +143,7 @@ export async function enterOnPhone(adb: PhoneDriver & PhonePromptLink, ctx: Tool
   const over = adb.overPrompt?.(serial, step(ctx));
   let way: PromptLook | undefined; // who gets into Android's prompt, while it shows
   let recording: InputValue | undefined, entered = false;
+  let opened = false; // it unlocked the phone, which is open under the black cover now
   const target: InputTarget = {
     surface: 'android', device: serial, name: model ?? serial,
     async prepare(value) {
@@ -198,7 +200,11 @@ export async function enterOnPhone(adb: PhoneDriver & PhonePromptLink, ctx: Tool
     },
     // Only the size it was planned for: the phone stops when it turned in between; the app and the lock are the agent's matter.
     async enter(strokes, now) {
-      if (!now.prompt || !way || way.by === 'app') return adb.gesture!(serial, strokes, { width: Math.round(now.w), height: Math.round(now.h) }, step(ctx));
+      if (!now.prompt || !way || way.by === 'app') {
+        const went = await adb.gesture!(serial, strokes, { width: Math.round(now.w), height: Math.round(now.h) }, step(ctx));
+        opened = (went || undefined)?.dark === true;
+        return undefined;
+      }
       if (way.by === 'nobody') throw new WorkforceError('conflict', `${way.why} Nothing was touched.`);
       const input = promptInput(recording!, now, strokes);
       if (!input) throw new WorkforceError('conflict', 'Android\'s prompt shows no field this recording goes into. Nothing was touched.');
@@ -225,5 +231,6 @@ export async function enterOnPhone(adb: PhoneDriver & PhonePromptLink, ctx: Tool
   }
   ctx.status('entering a stored input on the phone');
   const outcome = await replayInput(ctx, `secret://${info.id}`, target, args.box).finally(() => over?.close());
-  return outcome.ok ? text(outcome.text) : failure(outcome.text);
+  const said = opened ? `${outcome.text} ${COVERED}` : outcome.text;
+  return outcome.ok ? text(said) : failure(said);
 }

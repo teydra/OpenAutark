@@ -27,6 +27,10 @@
     <!-- The phone as a PC. specialUse, not dataSync: Android 15 ends a dataSync service after six hours a day, and an agent's work
          has no such end. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- An agent's task at 7:00 begins at 7:00, also while the phone sleeps (DueAlarm). Android gives the first one at the installation;
+         Android 12 knows only the second, which is on until the person takes it away. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" tools:ignore="ExactAlarm" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.USE_FINGERPRINT" android:maxSdkVersion="29" />
     <!-- Full access: after a restart the app switches wireless debugging on for a few seconds. Android gives this right only through
@@ -50,6 +54,7 @@
                 <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
             </intent-filter>
         </provider>
+        <receiver android:name=".phonepc.DueAlarm" android:exported="false" />
         <receiver android:name=".UpdateReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
