@@ -2,7 +2,7 @@
 Owns: what stands around a call (room, television, music), the limits, the recognizer's reading of each take, the tables.
 Never: training, or a sound of the final part before the net and its limits stand (split.py says which is which).
 
-measure.py calls <voices of others.py> <sound folder> <part> <work> <most of each set>   work/clips/*.raw and work/clips.tsv
+measure.py calls <voices of others.py> <sound folder> <part> <work> <most of each set> [<surroundings>]   work/clips/*.raw and work/clips.tsv
 measure.py hours <archive> <out.raw> <hours>                                             talk as one long sound
 measure.py limit <net.bin> <out.bin> <limit>                                             the same net at another limit
 measure.py limits <work> <old net's lit> <its locked>     from work/scores/<net>/set-*.tsv: the new net's limits at as many wrong ones
@@ -26,7 +26,7 @@ def lines(path):
     return [l.split("\t") for l in open(path, encoding="utf-8").read().split("\n") if l] if os.path.exists(path) else []
 
 
-def calls(voices, sounds, part, work, most):
+def calls(voices, sounds, part, work, most, hows=",".join(NAMES)):
     from scipy.signal import fftconvolve
     from sounds import Place, loud
     from speak import clips
@@ -35,8 +35,10 @@ def calls(voices, sounds, part, work, most):
     with open(f"{work}/clips.tsv", "w", encoding="utf-8") as to:
         for path in sorted(glob.glob(f"{voices}/*-yes.npy")):
             name = os.path.basename(path)[:-8]
-            tells, told = clips(f"{voices}/{name}-tell")
+            tells, told = clips(f"{voices}/{name}-tell") if os.path.exists(f"{voices}/{name}-tell.npy") else (None, np.zeros((0, 4), int))
             for kind in ("yes", "near"):
+                if not os.path.exists(f"{voices}/{name}-{kind}.npy"):  # ways.py speaks calls only
+                    continue
                 sound, about = clips(f"{voices}/{name}-{kind}")
                 read = dict((int(l[0]), l[1] if len(l) > 1 else "") for l in lines(f"{voices}/{name}-{kind}.txt"))
                 for k in np.sort(rng.permutation(len(about))[:int(most)]):
@@ -51,7 +53,7 @@ def calls(voices, sounds, part, work, most):
                         at = begin + n + int(rng.uniform(.1, .5) * RATE)
                         y = tells[b:b + m].astype(np.float32)[:len(clean) - at] / 32768
                         clean[at:at + len(y)] = y / loud(y)
-                    for how in NAMES if kind == "yes" else ("quiet", "room"):
+                    for how in hows.split(",") if kind == "yes" else ("quiet", "room"):
                         y = clean if how == "quiet" else fftconvolve(clean, place.room(rng))[:len(clean)]
                         y = y / loud(y[begin:begin + said])
                         if how in BEHIND:

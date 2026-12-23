@@ -1,5 +1,5 @@
-# Calls said in a hurry (the glide of "hey" gone, a weak middle, no last K) and calls dragged out, as rows of their own: rows-lost.
-# One line a round, so that it holds one machine at a time.
-1 voices de,en 12 hurried,slow as:voices-lost
-2 turn de 3 400 0 1500 from voices-lost as:turn-de-lost
-3 mix 3 talk-train-3-10 talk-choose-2-10 voices-lost turn-de-lost as:rows-lost
+# A small try of the stages ways, heard and alike. One line a round, so that it holds one machine at a time. The full lines: plan-ways.
+# no-such-set is there on purpose: it has to be left out with a line in the log.
+1 alike voices-de-1 pocket-0-40 no-such-set as:alike-try
+2 ways 20 as:ways-try
+3 heard ways-try choice1 mid=mid1,small=small1 as:heard-try
