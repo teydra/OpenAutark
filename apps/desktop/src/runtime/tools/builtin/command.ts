@@ -38,7 +38,7 @@ import { isHeavyCommand } from './heavy-command.ts';
 import { HEAVY_MAX_MS, type HeavyQueue } from '../../agents/heavy-queue.ts';
 import { waitWords } from '../../../shared/text/wait-words.ts';
 import { safeRedact } from '../outputs.ts';
-import { endedMeanwhile, workTask } from '../work-task.ts';
+import { startsWork } from '../work-task.ts';
 
 /** How long a command runs without its own `timeoutSeconds`, and the most one may ask for. */
 export const DEFAULT_COMMAND_SECONDS = 600;
@@ -197,7 +197,7 @@ export async function waitHeld(id: string, ctx: ToolContext, seconds?: number): 
  *  running at its kind's soft wait (command-kinds.ts) is held under an id and the call answers with the question; background
  *  commands pass none. `waits`: told within this call when a heavy one waits for memory first, with the promise of its turn. */
 export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { command: string; cwd: string; timeoutSeconds?: number; env?: Record<string, string>; log?: (masked: string) => void; soft?: boolean; why?: string; waits?: (started: () => number | undefined, turn?: Promise<unknown>) => void }): Promise<ToolOutput> {
-  const [given, work] = [Date.now(), workTask(call)]; // as its task stands now: a drop while it runs ends it
+  const [given, { work, over: ended }] = [Date.now(), startsWork(call)]; // as its task stands now: a drop while it runs ends it
   const env = checkEnv(input.env);
   const [usual, most] = input.log ? [DEFAULT_BACKGROUND_SECONDS, MAX_BACKGROUND_SECONDS] : [DEFAULT_COMMAND_SECONDS, MAX_COMMAND_SECONDS]; // only a background command has a log
   const seconds = Math.max(1, Math.min(input.timeoutSeconds ?? usual, most));
@@ -222,7 +222,7 @@ export async function runCommand(shell: ShellSpawn, call: ToolContext, input: { 
   const early = await (soft === undefined ? run.done : within(run.done, soft * 1000));
   answered = true;
   if (early) { turn?.free(); return early as ToolOutput; }
-  const over = endedMeanwhile(ctx, work); // no list held it until here, so the drop itself did not reach it
+  const over = ended(); // no list held it until here, so the drop itself did not reach it
   if (over) {
     const sofar = run.sofar();
     run.stop(); turn?.free();

@@ -139,8 +139,16 @@ test('a held command: one started after the drop runs on, one from before it end
   assert.equal(after.ended(), true);
 });
 
-for (const [word, end] of [['dropped', (w: World) => w.drop()], ['stopped', async (w: World) => { w.h.tasks.pause(w.task.id, 'human'); await ticks(); }]] as const) {
-  test(`a command in its first wait when its task is ${word} ends when that wait is over and is not kept`, async (t) => {
+const pause = async (w: World) => { w.h.tasks.pause(w.task.id, 'human'); await ticks(); };
+const MEANWHILE: ReadonlyArray<readonly [string, 'dropped' | 'stopped', (w: World) => Promise<void>]> = [
+  ['dropped', 'dropped', (w) => w.drop()],
+  ['stopped', 'stopped', pause],
+  // undone before the start is over: the task looks as it did when the command or the job began
+  ['dropped and opened again', 'dropped', async (w) => { await w.drop(); w.reopen(); await ticks(); }],
+  ['stopped and resumed', 'stopped', async (w) => { await pause(w); w.h.tasks.resume(w.task.id, 'human'); await ticks(); }],
+];
+for (const [how, word, end] of MEANWHILE) {
+  test(`a command in its first wait when its task is ${how} ends when that wait is over and is not kept`, async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const w = world(t);
     const one = await w.run({ command: 'rg -n needle src' });
@@ -153,7 +161,7 @@ for (const [word, end] of [['dropped', (w: World) => w.drop()], ['stopped', asyn
     assert.equal(one.child.ended(), true);
   });
 
-  test(`a cloud job whose task is ${word} while its files are read is not given to the machine`, async (t) => {
+  test(`a cloud job whose task is ${how} while its files are read is not given to the machine`, async (t) => {
     const w = world(t);
     const { jobs, kept, call } = cloud(w, () => end(w));
     const out = await call();
@@ -176,6 +184,32 @@ test('the person\'s Stop of a turn on a dropped task ends what started after the
   assert.deepEqual([after.ended(), jobs.list()[0].state], [true, 'stopped']);
   assert.equal(w.h.tasks.get(w.task.id)!.status, 'dropped');
   assert.equal(w.h.wakeRows().filter((row) => /background command/.test(row.note ?? '')).length, 0, 'and wakes nobody');
+});
+
+test('the person\'s Stop of a turn on a dropped task ends what is only starting too: a part\'s command in its first wait, a job whose files are read', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const w = world(t);
+  await w.drop();
+  const stop = async () => { w.h.ownership.afterTurn({ agentId: 'ag_one', taskId: w.task.id, runId: 'run_1', outcome: 'stopped', progressed: true }); await ticks(); };
+  const { jobs, kept, call } = cloud(w, stop);
+  const one = await w.run({ command: 'rg -n needle src' }, true);
+  assert.match(said(await call()), /^The task of this job was stopped while its files were read\. Nothing was sent\.$/);
+  assert.deepEqual([jobs.list().length, kept.size], [0, 0]);
+  t.mock.timers.tick(SOFT_SECONDS.search * 1000);
+  assert.match(said(await one.pending), /^Stopped: its task was stopped while it ran/);
+  assert.equal(one.child.ended(), true);
+});
+
+test('what starts after its task was dropped and opened again, or stopped and resumed, goes on', async (t) => {
+  const w = world(t);
+  const { jobs, call } = cloud(w, () => w.turnOnIt());
+  for (const [, , end] of MEANWHILE.slice(2)) {
+    await end(w);
+    assert.notEqual((await call()).isError, true);
+  }
+  await w.drop();
+  assert.notEqual((await call()).isError, true, 'also under the drop, though a turn tells it again while the files are read');
+  assert.deepEqual(jobs.list().map((job) => job.state).sort(), ['queued', 'stopped', 'stopped']);
 });
 
 test('a cloud job: one given after the drop goes on, one from before it is stopped', async (t) => {
