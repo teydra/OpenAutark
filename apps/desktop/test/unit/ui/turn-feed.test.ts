@@ -35,9 +35,10 @@ async function feed(answer: (sent: Sent, n: number) => { more: boolean; holdMs?:
   let wait: { at: number; fn: () => void } | undefined;
   const sent: Sent[] = [];
   const open: Array<{ stream: Stream; samples: (block: Float32Array, rate: number) => void; closed: boolean }> = [];
+  const state = { fails: false };
   const deps = {
     call: async (method: string, params: Sent) => { assert.equal(method, 'calls.micTurn'); sent.push(params); return answer(params, sent.length); },
-    listen: async (stream: Stream, samples: (block: Float32Array, rate: number) => void) => { const one = { stream, samples, closed: false }; open.push(one); return { close: () => { one.closed = true; } }; },
+    listen: async (stream: Stream, samples: (block: Float32Array, rate: number) => void) => { if (state.fails) throw new Error('no such microphone'); const one = { stream, samples, closed: false }; open.push(one); return { close: () => { one.closed = true; } }; },
     now: () => now,
     later: (ms: number, fn: () => void) => { wait = { at: now + ms, fn }; return () => { wait = undefined; }; },
   } as unknown as TurnFeedDeps;
@@ -55,7 +56,7 @@ async function feed(answer: (sent: Sent, n: number) => { more: boolean; holdMs?:
       await settle();
     }
   };
-  return { end, sent, open, mic, play, waits: () => wait !== undefined };
+  return { end, sent, open, mic, state, play, waits: () => wait !== undefined };
 }
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const ms = (one: Sent) => Buffer.from(one.dataBase64, 'base64').byteLength / 32;
@@ -110,6 +111,19 @@ test('a muted microphone gives no turn; what was said before is one', async () =
   f.end();
 });
 
+test('the first block after mute is left out: it began while the microphone was still muted', async () => {
+  const f = await feed();
+  await f.play(true, 1_500);
+  await f.play(false, 1_000);
+  setCallMuted(true);
+  setCallMuted(false); // nothing was heard in between
+  await f.play(true, 1_500);
+  await f.play(false, 1_000);
+  assert.equal(f.sent.length, 2);
+  assert.equal(ms(f.sent[1]!), ms(f.sent[0]!) - BLOCK_MS);
+  f.end();
+});
+
 test('the PC needs none for a while: nothing is sent, then only the newest; it needs no more: the copy closes', async () => {
   const f = await feed((_sent, n) => (n === 1 ? { more: true, holdMs: 60_000 } : n < 4 ? { more: true } : { more: false }));
   for (let i = 0; i < 10; i++) { await f.play(true, 1_000); await f.play(false, 1_000); }
@@ -149,6 +163,22 @@ test('only a copy is read: the call\'s own track is never stopped, switched or o
   assert.ok(next.tracks[0]!.copies.every((copy) => copy.stopped));
   await f.play(true, 1_000);
   assert.equal(f.sent.length, 1);
+});
+
+test('a new microphone that cannot be read: the old one is let go all the same, and what it heard is a turn', async () => {
+  const f = await feed();
+  await f.play(true, 1_000);
+  f.state.fails = true;
+  const next = new Stream();
+  callMicrophone.value = next as unknown as MediaStream;
+  await settle();
+  assert.deepEqual([f.open.length, f.open[0]!.closed, f.sent.length], [1, true, 1]);
+  assert.ok([...f.mic.tracks[0]!.copies, ...next.tracks[0]!.copies].every((copy) => copy.stopped));
+  f.state.fails = false;
+  callMicrophone.value = f.mic as unknown as MediaStream;
+  await settle();
+  assert.equal(f.open.length, 2, 'the next change is followed again');
+  f.end();
 });
 
 test('the call ends while somebody speaks: that turn still goes', async () => {

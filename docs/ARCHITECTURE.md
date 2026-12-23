@@ -2796,7 +2796,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   sound) renames it on every line of the call. The voice brief has its own section `## Who is in this call`
   (`voice-context.ts` 'people'); a change of people comes as the inform 'participants'. Agents read such a line as
   `⟦@Name⟧ words` (`context/render.ts`, marks.ts `SPEAKER_OPEN`); a one-connection recording names its turns by the labels
-  (`calls/recording.ts` `said`). GPT-Live has no function tools or out-of-band responses,
+  (`calls/recording-said.ts`). GPT-Live has no function tools or out-of-band responses,
   and its sound goes from the window straight to the provider: there the window that holds the call's microphone cuts a copy
   of it into turns (`ui/chat/call/turn-feed.ts`, `calls.micTurn`; a turn over 5 s only with its first 3 and last 2 seconds,
   muted none), a hearing model on the ChatGPT plan says whose each is and which words it holds (`shared/voice/voices.ts`,
@@ -2806,7 +2806,10 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   GPT-Live may keep a talk among people open as one turn for as long as it lasts (measured 22.12.2026: 44 s, ten turns, no
   end), so once two voices are known a line is stored as soon as its voice's turn is over (`meta.call.early`). Such a row makes
   no agent act: the hub hears the text once, at its end, as before; a wait for the person's answer passes over it
-  (`waits/probes.ts` `replyProbe`) and the caption shows only what stands in no row yet.
+  (`waits/probes.ts` `replyProbe`) and the caption shows only what stands in no row yet. A call of one voice becomes one of
+  several only when a second question about the same turn finds the other voice too (`turn-speakers.ts` `settle`). Each such row
+  keeps when it was said (`meta.call.said`), because it may be written long after: a recording finds a turn's row by that time
+  and its words (`voiceAt`), and a turn no row fits keeps its connection's name.
 * **A call is one row in its chat** (B-075; `runtime/calls/call-log.ts`, `shared/model/call.ts`; owner 04.11.: a call
   log as a bubble): the PC of the device the person calls from writes one quiet status row per call whose `meta.call`
   is a `CallRecord` {id, participant `device:<key>`, name, pc, startedAt, endedAt?, lines: [{at, from, name, text,

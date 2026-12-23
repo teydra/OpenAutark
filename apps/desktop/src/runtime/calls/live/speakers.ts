@@ -75,12 +75,12 @@ export function labelHeard(s: Chats, conversationId: string, callId: string, hea
   return { line: line.id, added: remember(b, name) || added };
 }
 
-/** The label of a line known by its id (turn-speakers.ts), and its place among the call's labels. */
-export function labelLine(s: Chats, callId: string, messageId: string | undefined, label: string): void {
+/** The label of a line known by its id (turn-speakers.ts) and when it was said, and its place among the call's labels. */
+export function labelLine(s: Chats, callId: string, messageId: string | undefined, label: string, said?: { from: number; to: number }): void {
   const clean = cleanSpeakerName(label);
   if (!clean) return;
   remember(book(callId), clean);
-  if (messageId) { try { s.chats.setCallSpeaker?.(messageId, clean); } catch { /* the line went */ } }
+  if (messageId) { try { s.chats.setCallSpeaker?.(messageId, clean, said); } catch { /* the line went */ } }
 }
 
 /**

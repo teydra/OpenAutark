@@ -5,17 +5,20 @@
 // One voice alone costs next to nothing and changes nothing: its turns are asked about in a few small batches, its lines stay
 // as they are, without a label. What cannot be asked (no plan login that hears, three failures in a row) stays silent for good.
 // The agent's own voice out of a loudspeaker is nobody: a new voice counts only when the live voice wrote its words down as the
-// person's, and they are not what the agent just said.
+// person's, and they are not what the agent just said. The second voice changes the whole call, so it is asked about twice.
 // Owns: one call's turns, voices and the order of asking – in memory only, gone with the call. Never: a stored line itself or
 // the request (mic-turns.ts gives both), a word or a sound in the log.
 
 import type { Timers } from '../../flow/timers.ts';
 import { isPlaceholder, nextPlaceholder } from '../../../shared/voice/speaker.ts';
-import { HeardTape, linesOf, readyLines, speakerOf, spansOf, wordKey, type MicTurn } from '../../../shared/voice/turn-lines.ts';
+import { HeardTape, linesOf, readyLines, saidOf, speakerOf, spansOf, wordKey, type LineCut, type MicTurn, type SaidTime } from '../../../shared/voice/turn-lines.ts';
 import { parseVoices, voicesAsk, type VoicesAnswer, type VoicesAsk, type VoiceSaid } from '../../../shared/voice/voices.ts';
 
-/** `early`: the live text it stands in still goes on. `apart`: never onto the line before (another voice, or an unknown one). */
-export interface HeardLine { speaker?: string; early?: boolean; apart?: boolean }
+/**
+ * `said`: when `speaker` said it. `early`: the live text it stands in still goes on. `apart`: never onto the line before
+ * (another voice, or an unknown one).
+ */
+export interface HeardLine { speaker?: string; said?: SaidTime; early?: boolean; apart?: boolean }
 
 export interface TurnSpeakersDeps {
   now(): number;
@@ -23,10 +26,12 @@ export interface TurnSpeakersDeps {
   ask(ask: VoicesAsk, signal: AbortSignal): Promise<VoicesAnswer>;
   /** Stores a line; the id of the row that holds it, undefined when it was not stored. */
   write(text: string, line: HeardLine): string | undefined;
-  label(rowId: string, speaker: string): void;
+  label(rowId: string, speaker: string, said?: SaidTime): void;
   rename(placeholder: string, name: string): void;
   /** Who is in the call, as text. */
   participants(): string;
+  /** Something broke in here: from now on this call's lines stay without voices. */
+  failed(error: unknown): void;
 }
 
 /** One turn as the window heard it; `whole`: `pcm` (16 kHz PCM16) holds all of it. */
@@ -54,8 +59,9 @@ const SAID_LAST = 6;
 const ECHO_MS = 30_000;
 const ECHO_SHARE = 0.6;
 
-type Turn = MicTurn & { pcm?: Uint8Array };
-interface Row { id: string; from: number; to: number; speaker?: string }
+/** `doubt`: an answer heard the call's second voice in it; another one has to say so too. */
+type Turn = MicTurn & { pcm?: Uint8Array; doubt?: boolean };
+type Row = LineCut & { id: string };
 interface Voice { label: string; samples: Uint8Array[] }
 
 const low = (label: string) => label.toLowerCase();
@@ -92,34 +98,48 @@ export class TurnSpeakers {
   /** Whether more turns are of use. */
   get wants(): boolean { return this.state === 'on'; }
   /** For so long none is needed: one voice alone, asked about just now. */
-  get holdMs(): number { return this.many || this.asked < SETTLED_ASKS ? 0 : Math.max(0, this.askedAt + REST_MS - this.deps.now()); }
+  get holdMs(): number { return this.many || this.doubted || this.asked < SETTLED_ASKS ? 0 : Math.max(0, this.askedAt + REST_MS - this.deps.now()); }
 
   /** The open text as far as it is known; `by`: the session that hears. Returns what of it stands in no line yet. */
   partial(text: string, by?: unknown): string {
-    this.listen(text, by);
-    if (this.many) this.plan();
-    return this.rest(text);
+    try {
+      this.listen(text, by);
+      if (this.many) this.plan();
+      return this.rest(text);
+    } catch (error) { this.broke(error); return text; }
   }
 
   private rest(text: string): string { return this.written === this.start ? text : this.tape.text(this.written, this.tape.length); }
 
   /** The text is over: what is not written yet becomes its line, or one line per voice. Returns that rest. */
   final(text: string, by?: unknown): string {
-    this.listen(text, by);
-    const rest = this.rest(text);
-    const to = this.tape.length;
-    const apart = this.many && this.state !== 'off';
-    const spans = this.many ? spansOf(this.tape, this.turns, this.written) : [];
-    const cuts = apart ? linesOf(spans) : [{ from: this.written, to, speaker: speakerOf(spans, this.written, to) }];
-    if (this.written === this.start && cuts.length <= 1) this.write(text, this.start, to, cuts[0]?.speaker);
-    else for (const cut of cuts) this.write(this.tape.text(cut.from, cut.to), cut.from, cut.to, cut.speaker);
+    let rest = text;
+    try {
+      this.listen(text, by);
+      rest = this.rest(text);
+      this.finish(text);
+    } catch (error) { // who spoke is an extra: the words are kept in any case
+      this.broke(error);
+      this.deps.write(rest, {});
+    }
     this.close();
     return rest;
   }
 
+  private finish(text: string): void {
+    const to = this.tape.length;
+    const apart = this.many && this.state !== 'off';
+    const spans = this.many ? spansOf(this.tape, this.turns, this.written) : [];
+    const speaker = speakerOf(spans, this.written, to);
+    const said = saidOf(spans, this.written, to);
+    const cuts = apart ? linesOf(spans) : [{ from: this.written, to, ...(speaker ? { speaker } : {}), ...(said ? { said } : {}) }];
+    if (this.written === this.start && cuts.length <= 1) this.write(text, { ...cuts[0], from: this.start, to });
+    else for (const cut of cuts) this.write(this.tape.text(cut.from, cut.to), cut);
+  }
+
   /** The text is over and no line (an account's name read out loud). */
   drop(text: string, by?: unknown): void {
-    this.listen(text, by);
+    try { this.listen(text, by); } catch (error) { this.broke(error); }
     this.close();
   }
 
@@ -133,7 +153,7 @@ export class TurnSpeakers {
   turn(heard: HeardTurn): void {
     if (this.state !== 'on') return;
     this.turns = [...this.turns, { turn: ++this.last, ...heard }].slice(-TURNS_KEPT);
-    if (!this.many) for (const old of this.waiting().slice(0, -BATCH)) this.pass(old); // one voice so far: the newest are enough
+    if (!this.many) for (const old of this.waiting().filter((one) => !one.doubt).slice(0, -BATCH)) this.pass(old); // one voice so far: the newest are enough
     this.plan();
   }
 
@@ -164,14 +184,19 @@ export class TurnSpeakers {
     this.start = this.written = this.tape.length;
   }
 
-  private write(text: string, from: number, to: number, speaker?: string, early = false): boolean {
+  private write(text: string, cut: LineCut, early = false): boolean {
     if (!text.trim()) return true;
+    const { speaker, said, to } = cut;
     const last = this.rows.at(-1);
     const apart = this.many && !(speaker && last?.speaker === speaker);
-    const id = this.deps.write(text, { ...(speaker ? { speaker } : {}), ...(early ? { early } : {}), ...(apart ? { apart } : {}) });
+    const id = this.deps.write(text, { ...(speaker ? { speaker } : {}), ...(said ? { said } : {}), ...(early ? { early } : {}), ...(apart ? { apart } : {}) });
     if (!id) return false;
-    if (last?.id === id) last.to = to;
-    else this.rows = [...this.rows, { id, from, to, ...(speaker ? { speaker } : {}) }].slice(-ROWS_KEPT);
+    if (last?.id !== id) { this.rows = [...this.rows, { ...cut, id }].slice(-ROWS_KEPT); return true; }
+    last.to = to;
+    if (speaker && said) { // the row goes on, and its time with it
+      last.said = { from: last.said?.from ?? said.from, to: said.to };
+      this.deps.label(id, speaker, last.said);
+    }
     return true;
   }
 
@@ -181,10 +206,13 @@ export class TurnSpeakers {
     const spans = spansOf(this.tape, this.turns);
     for (const row of this.rows) {
       const speaker = speakerOf(spans, row.from, row.to);
-      if (speaker && speaker !== row.speaker) { row.speaker = speaker; this.deps.label(row.id, speaker); }
+      if (!speaker || speaker === row.speaker) continue;
+      const said = saidOf(spans, row.from, row.to);
+      Object.assign(row, { speaker, said });
+      this.deps.label(row.id, speaker, said);
     }
     for (const cut of readyLines(spansOf(this.tape, this.turns, this.written))) {
-      if (!this.write(this.tape.text(cut.from, cut.to), cut.from, cut.to, cut.speaker, true)) break; // it stays with the open text
+      if (!this.write(this.tape.text(cut.from, cut.to), cut, true)) break; // it stays with the open text
       this.written = cut.to;
     }
   }
@@ -192,6 +220,7 @@ export class TurnSpeakers {
   // ------------------------------------------------------------------ the asking
 
   private waiting(): Turn[] { return this.turns.filter((turn) => !turn.settled); }
+  private get doubted(): boolean { return this.turns.some((turn) => turn.doubt && !turn.settled); }
 
   /** Nobody will be asked about this turn (again). */
   private pass(turn: Turn): void { turn.settled = true; delete turn.pcm; }
@@ -200,8 +229,16 @@ export class TurnSpeakers {
     this.timer = this.deps.timers.set(() => { this.timer = undefined; this.plan(); }, Math.max(0, at - this.deps.now()));
   }
 
+  /** Runs from timers and answers too: what breaks in it ends the asking, never the runtime. */
+  private plan(): void { try { this.look(); } catch (error) { this.broke(error); } }
+
+  private broke(error: unknown): void {
+    if (this.state !== 'off') this.deps.failed(error);
+    this.stop();
+  }
+
   /** Asks when it is time, else sets the clock for it. One request at a time. */
-  private plan(): void {
+  private look(): void {
     if (this.busy || this.state === 'off') return;
     this.deps.timers.clear(this.timer);
     const now = this.deps.now();
@@ -216,9 +253,10 @@ export class TurnSpeakers {
     }
     if (passed) this.lines(); // a line may have waited for that turn
     const step = ALONE[Math.min(this.asked, ALONE.length - 1)]!;
-    if (ready.length && (ending || (now >= this.notBefore && !this.holdMs && (this.many || ready.length >= step.turns || now - ready[0]!.end >= step.ms)))) { this.ask(ready); return; }
+    const enough = this.many || this.doubted || ready.length >= step.turns;
+    if (ready.length && (ending || (now >= this.notBefore && !this.holdMs && (enough || now - ready[0]!.end >= step.ms)))) { this.ask(ready); return; }
     if (ending) { this.free(); return; }
-    if (ready.length) next = Math.min(next, Math.max(this.notBefore, now + this.holdMs, this.many || ready.length >= step.turns ? now : ready[0]!.end + step.ms));
+    if (ready.length) next = Math.min(next, Math.max(this.notBefore, now + this.holdMs, enough ? now : ready[0]!.end + step.ms));
     if (next < Infinity) this.wake(next);
   }
 
@@ -241,7 +279,7 @@ export class TurnSpeakers {
     void this.deps.ask(ask, busy.signal).catch((): VoicesAnswer => 'failed').then((answer) => {
       if (this.busy !== busy) return; // freed meanwhile
       this.busy = undefined;
-      this.answered(fresh, answer);
+      try { this.answered(fresh, answer); } catch (error) { this.broke(error); }
     });
   }
 
@@ -276,6 +314,11 @@ export class TurnSpeakers {
       const sure = spansOf(this.tape, this.turns).some((span) => span.turn === turn && span.speaker);
       if (known) { if (sure && pcm && known.samples.length < SAMPLES) known.samples.push(pcm); continue; }
       if (!sure || !pcm || this.fromAgent(one.words)) { delete turn.speaker; continue; }
+      if (!this.many && this.voices.length === 1 && !turn.doubt) { // one odd turn of the same voice would split the whole call
+        delete turn.speaker;
+        Object.assign(turn, { doubt: true, settled: false, pcm });
+        continue;
+      }
       const voice: Voice = { label, samples: [pcm] };
       this.voices.push(voice);
       this.given.add(label);

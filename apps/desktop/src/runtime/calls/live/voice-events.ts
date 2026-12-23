@@ -51,7 +51,7 @@ function storeHeard(hub: CallLive, entry: LiveEntry, text: string, source: Audio
       return { body: text, authorId: SYSTEM_ID, authorKind: 'system', silent: true, deliver: false, mentions: [], meta: { call: { id, participant: source, name: source.slice(source.indexOf(':') + 1), voice: 'realtime' } } };
     }
     const holder = entry.state.media.holder;
-    const call: CallLineMeta = { id, participant: holder.slice(holder.indexOf('/') + 1) || 'device:call', name: source === 'person' ? 'Audio Port' : 'Call', voice: 'realtime', ...(heard.speaker ? { speaker: heard.speaker } : {}), ...(heard.early ? { early: true } : {}) };
+    const call: CallLineMeta = { id, participant: holder.slice(holder.indexOf('/') + 1) || 'device:call', name: source === 'person' ? 'Audio Port' : 'Call', voice: 'realtime', ...(heard.speaker ? { speaker: heard.speaker } : {}), ...(heard.said ? { said: heard.said } : {}), ...(heard.early ? { early: true } : {}) };
     return { body: text, authorId: HUMAN_ID, authorKind: 'human', silent: true, mentions: [], speech: spokenMeta(true), meta: { call } };
   }, heard);
 }

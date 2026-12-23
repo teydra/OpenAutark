@@ -176,6 +176,7 @@ test('calls.micTurn: only the device that holds the call\'s sound; without a liv
   s.hub.attachVoice('call_1', fakeSession(), VOICE);
   assert.equal(entry.state.voice?.transport, 'webrtc');
   assert.deepEqual(await client.call('calls.micTurn', params), { more: true });
+  await assert.rejects(client.call('calls.micTurn', { ...params, beganMs: 700 }), /beganMs/, 'a turn begins before it ends');
   holds = false;
   await assert.rejects(client.call('calls.micTurn', params));
   holds = true;

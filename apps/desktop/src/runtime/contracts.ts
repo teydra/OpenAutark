@@ -142,8 +142,8 @@ export interface ChatService {
   edit(messageId: string, body: string, by: string): Message;
   /** 7-1.4: a call's transcript line grows in place as the same utterance (no edit mark, no notice). */
   amendCallLine?(messageId: string, body: string): Message;
-  /** Owner 20.12.2026: who spoke a call's transcript line (meta.call.speaker; calls/live/speakers.ts) – no edit mark, no notice. */
-  setCallSpeaker?(messageId: string, speaker: string): Message;
+  /** Owner 20.12.2026: who spoke a call's transcript line, and when if known (meta.call.speaker, said; calls/live/speakers.ts) – no edit mark, no notice. */
+  setCallSpeaker?(messageId: string, speaker: string, said?: { from: number; to: number }): Message;
   removeMessage(messageId: string, by: string): void;
   /** B-050 K4: an important message past the important brake becomes normal (stored; no seq move) – chat/delivery.ts. */
   demote?(messageId: string): void;

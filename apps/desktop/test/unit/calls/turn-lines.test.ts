@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HeardTape, linesOf, readyLines, sameWord, spansOf, speakerOf, type MicTurn } from '../../../src/shared/voice/turn-lines.ts';
+import { HeardTape, linesOf, readyLines, sameWord, spansOf, speakerOf, voiceAt, type MicTurn } from '../../../src/shared/voice/turn-lines.ts';
 
 /** Says `text` word by word into the tape: the first word at `at`, then one every 200 ms. */
 function say(tape: HeardTape, before: string, text: string, at: number): string {
@@ -30,6 +30,25 @@ test('one text of two voices becomes one line per change of voice, no word lost'
   assert.deepEqual(lines(tape, linesOf(spansOf(tape, turns))), [
     ['Speaker 1', 'Wir fangen mit dem Angebot an.'], ['Speaker 2', 'Die Zahlen sind schon geprüft.'], ['Speaker 1', 'Gut, dann fehlt nur die Bank.'],
   ]);
+});
+
+test('each line says when its voice spoke: from its first turn\'s beginning to its last one\'s end', () => {
+  const tape = talk();
+  const turns = [turn(1, 0, 3_200, 'Wir fangen mit dem Angebot an', 'Speaker 1'), turn(2, 4_000, 7_200, 'Die Zahlen sind schon geprüft', 'Speaker 1'), turn(3, 8_000, 11_200, 'Gut dann fehlt nur die Bank', 'Speaker 2')];
+  assert.deepEqual(linesOf(spansOf(tape, turns)).map((cut) => cut.said), [{ from: 0, to: 7_200 }, { from: 8_000, to: 11_200 }]);
+  assert.deepEqual(readyLines(spansOf(tape, turns)).map((cut) => cut.said), [{ from: 0, to: 7_200 }]);
+});
+
+test('a recording\'s turn finds its line by its words near its time; without words by time alone; else nobody\'s', () => {
+  const said = [
+    { from: 1_400, to: 11_400, speaker: 'Anna', text: 'Wir fangen mit dem Angebot an, und die Bank fehlt noch.' },
+    { from: 11_600, to: 14_000, speaker: 'Katja', text: 'Die Zahlen sind schon alle geprüft.' },
+  ];
+  assert.equal(voiceAt(said, 1_000, 'wir fangen mit dem Angebot an'), 'Anna');
+  assert.equal(voiceAt(said, 10_700, 'Die Zahlen sind schon alle geprüft'), 'Katja', 'Anna\'s line reaches over its beginning, but holds other words');
+  assert.equal(voiceAt(said, 10_700, 'Etwas ganz anderes war das hier'), undefined);
+  assert.equal(voiceAt(said, 60_000, 'Die Zahlen sind schon alle geprüft'), undefined, 'the same words at another time');
+  assert.deepEqual([voiceAt(said, 12_000, ''), voiceAt(said, 20_000, '')], ['Katja', undefined]);
 });
 
 test('a running turn gives only the lines before the last known voice, and none past a turn still asked about', () => {
@@ -86,6 +105,20 @@ test('a text written anew takes the open turn\'s place with its times; once line
   assert.equal(tape.word(4)!.at, 1_400);
   tape.grow('Wir fingen mit dem Angebot an heute', 6_000, 4);
   assert.equal(tape.text(0, tape.length), 'Alte Zeile Wir fangen mit dem Angebot an heute');
+});
+
+test('written anew after lines were cut: a word more or less before the cut doubles none, and no old wording stays', () => {
+  const more = new HeardTape();
+  say(more, '', 'Wir fangen beim Angebot an', 1_000);
+  more.grow('Also wir fangen mit dem Angebot an', 5_000, 2);
+  assert.equal(more.text(0, more.length), 'Wir fangen mit dem Angebot an');
+  assert.equal(more.word(2)!.at, 1_400, 'a word in an old one\'s place keeps its time');
+  const less = new HeardTape();
+  say(less, '', 'Wir wir fangen beim Angebot an', 1_000);
+  less.grow('Wir fangen mit dem Angebot an .', 5_000, 3);
+  assert.equal(less.text(0, less.length), 'Wir wir fangen mit dem Angebot an .');
+  less.grow('Wir fangen mit dem Angebot an . Gut', 6_000, 3);
+  assert.equal(less.text(0, less.length), 'Wir wir fangen mit dem Angebot an . Gut', 'and it goes on from there');
 });
 
 test('the same word from two ears', () => {

@@ -70,19 +70,15 @@ export class HeardTape {
 
   /**
    * The open turn's text as far as it is known now. It grows; a text that does not go on is the open turn written anew: its
-   * words take the old one's place and their times – unless lines were cut from it already (`written`: the tape's words before
-   * it stand in the chat). Then only what it has more is added, so no word is said twice.
+   * words take the old one's place and their times. Lines cut from it already stay (`written`: the tape's words before it stand
+   * in the chat); only what follows them is anew, so no word is said twice and none keeps its first wording.
    */
   grow(text: string, at: number, written = 0): void {
     if (!this.open) this.openAt = this.length;
     const goesOn = text.startsWith(this.open);
     const added = goesOn ? text.slice(this.open.length) : text;
+    if (!goesOn && written > this.openAt) { this.open = text; this.anew(text, at, Math.max(written, this.first)); return; }
     const before = goesOn || this.openAt < this.first ? [] : this.words.slice(this.openAt - this.first);
-    if (!goesOn && written > this.openAt) {
-      this.open = text;
-      for (const piece of (text.match(/\S+/g) ?? []).filter(wordKey).slice(this.length - this.openAt)) this.words.push({ text: piece, key: wordKey(piece), at });
-      return;
-    }
     if (!goesOn) this.words.splice(Math.max(0, this.openAt - this.first));
     let fresh = !goesOn || !this.open;
     this.open = text;
@@ -96,6 +92,21 @@ export class HeardTape {
     }
     if (this.words.length > this.keep) { const gone = this.words.length - this.keep; this.words.splice(0, gone); this.first += gone; }
   }
+  /** The open turn's words from `written` on are those `text` has after the same place. */
+  private anew(text: string, at: number, written: number): void {
+    const fresh: string[] = [];
+    for (const piece of text.match(/\S+/g) ?? []) {
+      if (wordKey(piece) || !fresh.length) fresh.push(piece);
+      else fresh[fresh.length - 1] += ` ${piece}`;
+    }
+    // The new text may have a word more or less before that place: the last written words show where it is.
+    const count = written - this.openAt;
+    const ends = [written - 1, written - 2].filter((i) => i >= Math.max(this.openAt, this.first)).map((i) => this.word(i)!.key);
+    const cut = [0, 1, -1, 2, -2, 3, -3].map((off) => count + off).find((end) => ends.length > 0 && ends.every((key, i) => sameWord(wordKey(fresh[end - 1 - i] ?? ''), key)));
+    const before = this.words.splice(written - this.first);
+    this.words.push(...fresh.slice(cut ?? count).map((piece, i) => ({ text: piece, key: wordKey(piece), at: before[i]?.at ?? at })));
+  }
+
   /** The open turn ended: the next text begins a new one. */
   end(): void { this.open = ''; }
 
@@ -171,7 +182,45 @@ export function speakerOf(spans: readonly HeardSpan[], from: number, to: number)
   return voices.size === 1 ? [...voices][0] : undefined;
 }
 
-export interface LineCut { from: number; to: number; speaker?: string }
+/** From when to when somebody spoke, by the microphone's turns. */
+export interface SaidTime { from: number; to: number }
+
+/** When the one voice of the words `from` … `to` said them. */
+export function saidOf(spans: readonly HeardSpan[], from: number, to: number): SaidTime | undefined {
+  const turns = spans.flatMap((span) => (span.from < to && span.to > from && span.turn ? [span.turn] : []));
+  if (!turns.length || !speakerOf(spans, from, to)) return undefined;
+  return { from: Math.min(...turns.map((turn) => turn.at)), to: Math.max(...turns.map((turn) => turn.end)) };
+}
+
+/** A line as the call's chat holds it: whose, when that voice spoke, its words. */
+export interface TimedLine extends SaidTime { speaker: string; text: string }
+/** A cutter begins a turn this long before its first sound (turns.ts). */
+const LEAD_MS = 300;
+/** Two clocks and the way of a turn's sound to the PC lie between a recording's turn and the same words' line. */
+const APART_MS = 3_000;
+
+/**
+ * Who said a recording's turn that begins at `at`: the line nearest in time that holds its first words. A turn nobody
+ * understood goes by time alone. No line fits: undefined.
+ */
+export function voiceAt(lines: readonly TimedLine[], at: number, words: string): string | undefined {
+  const probe = at + LEAD_MS;
+  const away = (line: TimedLine) => Math.max(0, line.from - probe, probe - line.to);
+  const first = keysOf(words).slice(0, COMPARED);
+  const holds = (line: TimedLine) => {
+    const held = keysOf(line.text);
+    return held.some((_, i) => {
+      const near = held.slice(i, i + first.length + 1);
+      return first.filter((word) => near.some((one) => sameWord(one, word))).length >= first.length * 0.6;
+    });
+  };
+  const near = lines.filter((line) => away(line) <= (first.length ? APART_MS : LEAD_MS)).sort((a, b) => away(a) - away(b) || b.from - a.from);
+  return (first.length ? near.find(holds) : near[0])?.speaker;
+}
+
+export interface LineCut { from: number; to: number; speaker?: string; said?: SaidTime }
+
+const plainCut = ({ from, to, speaker, said }: LineCut): LineCut => ({ from, to, ...(speaker ? { speaker } : {}), ...(said ? { said } : {}) });
 
 const merged = (spans: readonly HeardSpan[]): Array<LineCut & { waits: boolean }> => {
   const cuts: Array<LineCut & { waits: boolean }> = [];
@@ -181,14 +230,16 @@ const merged = (spans: readonly HeardSpan[]): Array<LineCut & { waits: boolean }
     const last = cuts.at(-1);
     // One voice's turns after each other are one line; so are places nobody will be found for. What still waits stands alone.
     if (last && !waits && !last.waits && last.speaker === span.speaker) last.to = span.to;
-    else cuts.push({ from: span.from, to: span.to, waits, ...(span.speaker ? { speaker: span.speaker } : {}) });
+    else cuts.push({ from: span.from, to: span.to, waits });
+    const cut = cuts.at(-1)!;
+    if (span.speaker && span.turn) Object.assign(cut, { speaker: span.speaker, said: { from: cut.said?.from ?? span.turn.at, to: span.turn.end } });
   }
   return cuts;
 };
 
 /** The lines of an ended turn: one per voice, and one for each place whose voice is not known (yet). */
 export function linesOf(spans: readonly HeardSpan[]): LineCut[] {
-  return merged(spans).map(({ from, to, speaker }) => ({ from, to, ...(speaker ? { speaker } : {}) }));
+  return merged(spans).map(plainCut);
 }
 
 /** The lines of a turn still running that are over: all before the last known voice began to speak. */
@@ -196,5 +247,5 @@ export function readyLines(spans: readonly HeardSpan[]): LineCut[] {
   const cuts = merged(spans);
   const last = cuts.findLastIndex((cut) => cut.speaker);
   const waits = cuts.findIndex((cut) => cut.waits && cut.from < (cuts[last]?.from ?? 0));
-  return cuts.slice(0, Math.max(0, waits >= 0 ? waits : last)).map(({ from, to, speaker }) => ({ from, to, ...(speaker ? { speaker } : {}) }));
+  return cuts.slice(0, Math.max(0, waits >= 0 ? waits : last)).map(plainCut);
 }

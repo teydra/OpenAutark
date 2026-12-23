@@ -96,6 +96,8 @@ export function feedTurns(callId: string, deps: TurnFeedDeps): () => void {
 
   let mic: { from: MediaStream; close(): void } | undefined;
   let round = 0;
+  /** The block that comes first after mute was partly heard while it was still on. */
+  let stale = callMuted.peek();
   const take = async (from: MediaStream): Promise<void> => {
     const mine = ++round;
     const copies = from.getAudioTracks().map((track) => track.clone());
@@ -104,7 +106,9 @@ export function feedTurns(callId: string, deps: TurnFeedDeps): () => void {
     let encoder: Pcm16Encoder | undefined;
     try {
       const listening = await deps.listen(new MediaStream(copies), (samples, rate) => {
-        if (mic?.from !== from || callMuted.peek()) return;
+        if (callMuted.peek()) { stale = true; return; }
+        if (mic?.from !== from) return;
+        if (stale) { stale = false; return; }
         encoder ??= new Pcm16Encoder(rate, PCM_RATE, { lowPass: true });
         const pcm = encoder.push(samples);
         part(cutter.push(pcm, deps.now() - pcm.byteLength / BYTES_PER_MS, true)); // at one microphone anybody may be next: cut at the short gap
@@ -113,11 +117,17 @@ export function feedTurns(callId: string, deps: TurnFeedDeps): () => void {
       mic?.close();
       cut();
       mic = { from, close: () => { listening.close(); letGo(); } };
-    } catch { letGo(); } // the call goes on without it
+    } catch { // the call goes on without it, and the microphone it left is let go too
+      letGo();
+      if (closed || mine !== round) return;
+      mic?.close();
+      mic = undefined;
+      cut();
+    }
   };
 
   const offs = [
-    effect(() => { if (callMuted.value) cut(); }),
+    effect(() => { if (callMuted.value) { stale = true; cut(); } }),
     effect(() => {
       const from = callMicrophone.value;
       if (from && from === mic?.from) round += 1; // back to the one that runs: another still opening is dropped

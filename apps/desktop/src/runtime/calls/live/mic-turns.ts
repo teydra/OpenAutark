@@ -34,9 +34,10 @@ export function micTurns(hub: CallLive, entry: LiveEntry, write: (text: string, 
       if (line.speaker) labelLine(s, callId, undefined, line.speaker);
       return write(text, line);
     },
-    label: (rowId, speaker) => labelLine(s, callId, rowId, speaker),
+    label: (rowId, speaker, said) => labelLine(s, callId, rowId, speaker, said),
     rename: (placeholder, name) => { renameSpeaker(s, conversationId, callId, placeholder, name); },
     participants: () => callParticipants(entry.state, hub.person()),
+    failed: (error) => { s.log.warn('call turns: failed', { callId, error: String(error) }); },
   });
   calls.set(callId, { entry, turns });
   return turns;

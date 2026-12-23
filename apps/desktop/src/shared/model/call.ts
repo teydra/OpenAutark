@@ -52,6 +52,11 @@ export interface CallLineMeta {
    */
   speaker?: string;
   /**
+   * When `speaker` said it, by the microphone's own turns (calls/live/turn-speakers.ts; epoch ms). The row itself may be
+   * written much later, so a recording's transcript finds its turns by this (calls/recording.ts).
+   */
+  said?: { from: number; to: number };
+  /**
    * Written while the text it stands in still went on (calls/live/turn-speakers.ts): people talk to each other at one
    * microphone. Nobody acts on such a line yet; what waits for the person's word waits for the text's end (waits/probes.ts).
    */

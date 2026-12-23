@@ -12,13 +12,15 @@ import { ClockTimers } from './live-fixture.ts';
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 /** A microphone, the live voice's growing text and a model that knows each voice by the first byte of its sound. */
-function talk(options: { answer?: (ask: VoicesAsk) => VoicesAnswer; names?: Record<number, string> } = {}) {
+function talk(options: { answer?: (ask: VoicesAsk) => VoicesAnswer; names?: Record<number, string>; odd?: Set<number>; participants?: () => string } = {}) {
   let now = 1_000_000;
   const timers = new ClockTimers({ now: () => now, set: (ms) => { now = ms; } });
   const rows: Array<{ id: string; text: string } & HeardLine> = [];
   const renames: string[] = [];
   const asks: Array<{ known: string[]; fresh: number[] }> = [];
   const signals: AbortSignal[] = [];
+  const failed: unknown[] = [];
+  const times: Array<{ from: number; to: number }> = [];
   const words = new Map<number, string>();
   let text = '';
   let taken = 0;
@@ -32,6 +34,7 @@ function talk(options: { answer?: (ask: VoicesAsk) => VoicesAnswer; names?: Reco
       const label = /^Known piece, (.*):$/.exec(piece.text)?.[1];
       if (label) { known.set(voice, label); next = Math.max(next, Number(/\d+$/.exec(label)?.[0] ?? 0) + 1); continue; }
       const turn = Number(/\d+/.exec(piece.text)![0]);
+      if (options.odd?.delete(turn)) { turns.push({ turn, words: words.get(piece.pcm[1]!) ?? '', speaker: 'Speaker 9', was: null }); continue; }
       const name = options.names?.[voice];
       const was = known.get(voice);
       if (voice !== 0 && !was) known.set(voice, `Speaker ${next++}`);
@@ -40,7 +43,7 @@ function talk(options: { answer?: (ask: VoicesAsk) => VoicesAnswer; names?: Reco
     return { text: JSON.stringify({ turns }) };
   };
   const speakers = new TurnSpeakers({
-    now: () => now, timers, participants: () => '',
+    now: () => now, timers, participants: options.participants ?? (() => ''), failed: (error) => { failed.push(error); },
     ask: async (ask, signal) => {
       signals.push(signal);
       const label = (one: { text: string }) => /^Known piece, (.*):$/.exec(one.text)?.[1];
@@ -48,7 +51,7 @@ function talk(options: { answer?: (ask: VoicesAsk) => VoicesAnswer; names?: Reco
       return (options.answer ?? model)(ask);
     },
     write: (line, about) => { const id = `m${rows.length + 1}`; rows.push({ id, text: line, ...about }); return id; },
-    label: (id, speaker) => { rows.find((row) => row.id === id)!.speaker = speaker; },
+    label: (id, speaker, said) => { Object.assign(rows.find((row) => row.id === id)!, { speaker, said }); },
     rename: (from, to) => { renames.push(`${from} → ${to}`); for (const row of rows) if (row.speaker === from) row.speaker = to; },
   });
   /** `voice` says `said`: a turn at the microphone, its words 1.2 s behind; `shown`: what the caption shows at the end. */
@@ -58,6 +61,7 @@ function talk(options: { answer?: (ask: VoicesAsk) => VoicesAnswer; names?: Reco
     timers.advance(1_200);
     for (const word of said.split(' ')) { text = text ? `${text} ${word}` : word; shown = speakers.partial(text, 'live'); timers.advance(200); }
     words.set(++taken, said);
+    times.push({ from: at, to: now - 500 });
     speakers.turn({ at, end: now - 500, whole: true, pcm: Uint8Array.of(voice, taken) });
     await tick();
     timers.advance(500);
@@ -67,7 +71,7 @@ function talk(options: { answer?: (ask: VoicesAsk) => VoicesAnswer; names?: Reco
   };
   const close = (): string => { const rest = speakers.final(text, 'live'); text = ''; return rest; };
   const lines = () => rows.map((row) => [row.speaker, row.text]);
-  return { speakers, say, close, lines, rows, renames, asks, signals, timers, text: () => text, advance: async (ms: number) => { timers.advance(ms); await tick(); } };
+  return { speakers, say, close, lines, rows, renames, asks, signals, failed, times, timers, text: () => text, advance: async (ms: number) => { timers.advance(ms); await tick(); } };
 }
 
 test('a text nobody ends is written line by line as the voice changes, each line with its voice and no word twice', async () => {
@@ -88,6 +92,7 @@ test('a text nobody ends is written line by line as the voice changes, each line
   ]);
   assert.equal(t.rows.map((row) => row.text).join(' '), whole, 'every word once');
   assert.equal(t.rows.at(-1)!.early, undefined, 'the text\'s last line is the person\'s word as ever');
+  assert.deepEqual(t.rows.map((row) => row.said), t.times, 'each line says when it was said, however late it was written');
 });
 
 test('texts that end before the answer: the stored lines get their voice when it is known', async () => {
@@ -97,6 +102,7 @@ test('texts that end before the answer: the stored lines get their voice when it
   assert.deepEqual(t.lines().map(([speaker]) => speaker), [undefined, undefined]);
   await t.advance(15_000);
   assert.deepEqual(t.lines(), [['Speaker 1', 'Wir fangen mit dem Angebot an.'], ['Speaker 2', 'Die Zahlen sind schon alle geprüft.']]);
+  assert.deepEqual(t.rows.map((row) => row.said), t.times);
   await t.say(2, 'Den Termin mache ich morgen früh.', true);
   await t.advance(3_000);
   assert.deepEqual(t.lines().at(-1), ['Speaker 2', 'Den Termin mache ich morgen früh.']);
@@ -120,6 +126,26 @@ test('one voice alone: whole lines without a label, few asks, and the window hol
   assert.ok(t.asks.length <= 5, `${t.asks.length} asks`);
   assert.ok(t.asks.every((ask) => ask.fresh.length <= 8 && ask.known.length <= 2));
   assert.ok(t.speakers.wants && t.speakers.holdMs > 0);
+});
+
+test('one odd turn does not split a call of one person: the second voice is asked about again at once', async () => {
+  const t = talk({ odd: new Set([2]) });
+  for (const said of ['Wir fangen mit dem Angebot an.', 'Die Zahlen sind schon alle geprüft.', 'Dann fehlt nur noch die Bank.']) await t.say(1, said, true);
+  await t.advance(0);
+  assert.deepEqual(t.asks, [{ known: [], fresh: [1, 1, 1] }, { known: ['Speaker 1', 'Speaker 1'], fresh: [1] }]);
+  await t.say(1, 'Den Termin mache ich morgen früh.', true);
+  await t.advance(130_000);
+  assert.ok(t.rows.every((row) => !row.speaker && !row.apart), 'still one voice alone');
+});
+
+test('something breaks in here: said once, the call\'s lines go on without voices', async () => {
+  const t = talk({ participants: () => { throw new Error('broken'); } });
+  for (let i = 0; i < 6; i++) await t.say(1 + (i % 2), `Das ist mein Satz Nummer ${i}.`, true);
+  await t.advance(60_000);
+  assert.equal(t.failed.length, 1);
+  assert.equal(t.speakers.wants, false);
+  assert.deepEqual(t.lines(), Array.from({ length: 6 }, (_, i) => [undefined, `Das ist mein Satz Nummer ${i}.`]));
+  assert.equal(t.timers.count(), 0);
 });
 
 test('a placeholder whose name comes up is renamed, and its number is given to nobody else', async () => {
@@ -174,7 +200,7 @@ test('asking stops in the middle of an open text: what stands in the chat is not
   assert.equal(t.rows.map((row) => row.text).join(' '), whole);
 });
 
-test('the call\'s end asks about the last turns once, then no timer, request or sound is left', async () => {
+test('the call\'s end asks about the last turns, and once more about a second voice, then no timer, request or sound is left', async () => {
   const t = talk();
   await t.say(1, 'Wir fangen mit dem Angebot an.', true);
   await t.say(2, 'Die Zahlen sind schon alle geprüft.', true);
@@ -183,6 +209,7 @@ test('the call\'s end asks about the last turns once, then no timer, request or 
   assert.equal(t.speakers.wants, false);
   await t.advance(0);
   assert.deepEqual(t.lines().map(([speaker]) => speaker), ['Speaker 1', 'Speaker 2']);
+  assert.equal(t.asks.length, 2);
   assert.equal(t.timers.count(), 0);
 
   const hangs = talk({ answer: () => new Promise(() => undefined) as never });

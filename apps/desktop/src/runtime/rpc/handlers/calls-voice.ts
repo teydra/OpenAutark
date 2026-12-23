@@ -109,7 +109,7 @@ export function register(table: HandlerTable): void {
     ctx.services.log.info('call voice to the others', { callId, conversationId, state, device: callDevice(ctx).name });
     return { ok: true as const };
   });
-  table.add('calls.micTurn', { agent: 'person', params: {
+  table.add('calls.micTurn', { agent: 'person', secure: true, params: {
     type: 'object',
     description: 'One turn at the microphone of this device\'s running call (16 kHz PCM16 mono as base64; whole: false – a long one\'s first and last seconds), begun and ended so many ms ago, so that the PC finds which of the people there spoke. more: false – no further turns are needed; holdMs: none for so long.',
     properties: { callId: { type: ['string', 'null'], maxLength: 64 }, beganMs: { type: ['number', 'null'] }, endedMs: { type: ['number', 'null'] }, whole: { type: ['boolean', 'null'] }, dataBase64: { type: ['string', 'null'], maxLength: MIC_TURN_MAX } },
@@ -117,12 +117,14 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     const o = input(params);
     const callId = text(o, 'callId', { max: 64 });
-    const pcm = new Uint8Array(Buffer.from(text(o, 'dataBase64', { max: MIC_TURN_MAX }), 'base64'));
     voice(ctx).relayed(callId, callDevice(ctx).key, []); // only the device that holds this call's audio
+    const ms = (key: string) => num(o, key, { min: 0, max: 3_600_000 });
+    const [began, ended] = [ms('beganMs'), ms('endedMs')];
+    if (began <= ended) throw new WorkforceError('bad_request', 'Invalid parameter beganMs: a turn begins before it ends.', { details: { param: 'beganMs' } });
+    const pcm = new Uint8Array(Buffer.from(text(o, 'dataBase64', { max: MIC_TURN_MAX }), 'base64'));
     const hub = liveOf(ctx.services)?.hub;
     if (!hub) return { more: false };
-    const ms = (key: string) => num(o, key, { min: 0, max: 3_600_000 });
-    return takeMicTurn(hub, callId, { began: ms('beganMs'), ended: ms('endedMs'), whole: optBool(o, 'whole') === true, pcm: pcm.subarray(0, pcm.byteLength - (pcm.byteLength % 2)) });
+    return takeMicTurn(hub, callId, { began, ended, whole: optBool(o, 'whole') === true, pcm: pcm.subarray(0, pcm.byteLength - (pcm.byteLength % 2)) });
   });
   table.add('calls.audioPort', { agent: 'person', params: {
     type: 'object',
