@@ -49,6 +49,16 @@ test('the lists are the model\'s, in any order', () => {
   }
 });
 
+// Written here by hand, from the design: the file itself comes out of the code it checks.
+test('who joins, who does not, and what a device says to another one', () => {
+  assert.deepEqual(file.joins.map(({ list }: { list: unknown }) => (Array.isArray(list) ? 'in' : list)),
+    ['in', 'refused', 'refused', 'refused', 'refused', 'refused', 'in', 'removed', 'removed', 'in', 'in']);
+  const names = (n: number) => standingNames(file.joins[n].list.map(entry)).in;
+  assert.deepEqual([names(0), names(6), names(9)], [['A', 'B', 'C', 'N'], ['A', 'N'], ['A', 'B', 'C', 'N']]);
+  const signs = ({ says }: { says: { list?: number[]; removal?: number } | null }) => (!says ? undefined : says.list ? says.list.length : key('A').pub === (entry(says.removal!) as { by: string }).by ? 'A' : 'D');
+  assert.deepEqual(file.gives.map(signs), [3, undefined, 'A', 'D', 'A', undefined, 1, undefined, undefined]);
+});
+
 test('the meeting server takes the proofs and gives the same person', () => {
   for (const { key: name, proof } of file.proofs) {
     const { pub } = key(name);

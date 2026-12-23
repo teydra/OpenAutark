@@ -8,7 +8,10 @@
 // - refused   entries that no device takes, each with the reason
 // - spelling  what is a key, a signature, a join value, and what is not
 // - takes     what a device makes of a list from another one (`list`: the numbers it holds then; null: it takes nothing)
-// - hears     what a device that is told it is out makes of it (the same)
+// - joins     what a device makes of the first list it gets (`held`: its own from before, `told`: what others answered): the numbers
+//             it holds then, or "refused" (no list for it), or "removed" (it or the one that let it in is out)
+// - gives     what `me` says to `to` when they meet: a list, a notice, or null for nothing
+// - hears     what a device that is told it is out makes of it (the numbers it holds then; null: nothing changes)
 // - asks      the question before a removal, and the removal for the ticks
 // - proofs    the proof for the meeting server, the long form and the nine digits
 // Owns: the inputs and how they are run. Never: changes the code it runs.
@@ -18,7 +21,8 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { fingerprintOf, fromB64url } from '../../src/runtime/devices/keys.ts';
 import {
-  entryOk, fallsWith, firstText, hear, idOf, isJoin, isKey, isSig, joinText, longOf, noticeFor, personNumberOf, proofOf, removalOf, standingOf, take,
+  entryOk, fallsWith, firstList, firstText, give, hear, idOf, isJoin, isKey, isSig, joinList, joinText, longOf, noticeFor, personNumberOf, proofOf, removalOf,
+  standingOf, take,
   type Entries, type Entry,
 } from '../../src/shared/person/index.ts';
 import { add, joinOf, key, leave, listOf, open, remove, said, verify } from '../unit/person/people.ts';
@@ -121,6 +125,41 @@ export async function personVectors(): Promise<Record<string, unknown>> {
     return { why, me, from, holds: holds.map(numberOf), given: given.map(numberOf), list: got ? got.map(numberOf) : null, in: got ? sorted(standingOf(got).in) : null };
   });
 
+  const joins = [
+    { why: 'a new device', me: 'N', by: 'B', given: [...start, ...said('B+N')] },
+    { why: 'let in by another device than the one it proved itself to', me: 'N', by: 'A', given: [...start, ...said('B+N')] },
+    { why: 'it is not in the list', me: 'N', by: 'B', given: start },
+    { why: 'the one that let it in is out by that list', me: 'N', by: 'B', given: [...start, ...said('B+N A-B/N')] },
+    { why: 'the list of another person than it asked for', me: 'N', by: 'B', given: said('R:A A+B B+N', key('R2')) },
+    { why: 'a list with two beginnings', me: 'N', by: 'B', given: [...start, open(R, key('T')), ...said('B+N')] },
+    { why: 'B comes back as N: what it held is in its list again', me: 'N', by: 'A', given: [...start, ...said('A+N')], held: [...start, ...said('B-C B!')] },
+    { why: 'B comes back as N through the one it had removed', me: 'N', by: 'C', given: [...start, ...said('C+N')], held: [...start, ...said('B-C B!')] },
+    { why: 'another device tells that the one that let it in is out', me: 'N', by: 'B', given: [...start, ...said('B+N')], told: [said('B+D'), said('A-B')] },
+    { why: 'what others tell is not kept', me: 'N', by: 'A', given: [...start, ...said('A+N')], told: [said('B-C B+D')] },
+    { why: 'a stranger tells of a removal', me: 'N', by: 'B', given: [...start, ...said('B+N')], told: [said('X-B')] },
+  ].map(({ why, me, by, given, held = [], told = [] }: { why: string; me: string; by: string; given: Entry[]; held?: Entry[]; told?: Entry[][] }) => {
+    const who = { me: key(me).pub, by: key(by).pub };
+    const first = firstList(given, { root: R.pub, ...who }, verify);
+    const got = first ? joinList(first, who, { held: held.length ? listOf(held) : undefined, told }, verify) : 'refused';
+    return { why, root: 'R', me, by, given: given.map(numberOf), held: held.map(numberOf), told: told.map((one) => one.map(numberOf)), list: typeof got === 'string' ? got : got.map(numberOf) };
+  });
+
+  const gives = [
+    { why: 'both are in', me: 'B', to: 'C', holds: start },
+    { why: 'to a device this one never heard of', me: 'B', to: 'X', holds: start },
+    { why: 'to one that is out', me: 'B', to: 'C', holds: [...start, ...said('A-C')] },
+    { why: 'to one that is out by two: the removal of the one that is still there', me: 'A', to: 'C', holds: [...start, ...said('A+D B-C D-C A-B')] },
+    { why: 'to one that fell with the one that let it in', me: 'A', to: 'D', holds: [...start, ...said('B+D A-B')] },
+    { why: 'to one that left', me: 'A', to: 'C', holds: [...start, ...said('C!')] },
+    { why: 'by one that left: this word and nothing else', me: 'C', to: 'A', holds: [...start, ...said('C!')] },
+    { why: 'by one that left, to one that is out', me: 'C', to: 'B', holds: [...start, ...said('C! A-B')] },
+    { why: 'by one that was put out', me: 'C', to: 'A', holds: [...start, ...said('A-C')] },
+  ].map(({ why, me, to, holds }) => {
+    const got = give(listOf(holds), { me: key(me).pub, to: key(to).pub });
+    const says = !got ? null : 'list' in got ? { list: got.list.map(numberOf) } : { chain: got.notice.chain.map(numberOf), removal: numberOf(got.notice.removal) };
+    return { why, me, to, holds: holds.map(numberOf), says };
+  });
+
   const known = listOf([...start, ...said('B+D D-C')]);
   const told = noticeFor(known, key('C').pub)!;
   const hears = [
@@ -153,7 +192,7 @@ export async function personVectors(): Promise<Record<string, unknown>> {
     keys: Object.fromEntries(NAMES.map((name) => [name, { seed: key(name).seed.toString('hex'), pub: key(name).pub }])),
     limits,
     entries: entries.map((entry) => ({ entry, texts: textsOf(entry), holds: Boolean(entryOk(entry, verify)) })),
-    lists, refused, spelling, takes, hears, asks, proofs, people,
+    lists, refused, spelling, takes, joins, gives, hears, asks, proofs, people,
   };
 }
 
