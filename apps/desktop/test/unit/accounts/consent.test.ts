@@ -272,7 +272,7 @@ test('Use says for whom, and Remove takes a plan from all the person\'s companie
     const { call, log } = handlers(mode, { numbers });
     for (const everyone of [true, false, null, undefined]) await call('accounts.useFound', { key: 'codex:default', everyone }, WINDOW);
     assert.deepEqual(log.splice(0), ['use codex:default for everyone', 'use codex:default', 'use codex:default', 'use codex:default'], 'for the person alone unless they say everyone');
-    const remove = async (scope: ClientScope, params: object = { everywhere: true }) => { await call('accounts.remove', { id: 'acc_x', ...params }, scope); return log.splice(0); };
+    const remove = async (scope: ClientScope, params: object = { everywhere: true }): Promise<string[]> => { await call('accounts.remove', { id: 'acc_x', ...params }, scope); return log.splice(0); };
     for (const scope of [WINDOW, PHONE]) assert.deepEqual([await remove(scope), await remove(scope, {})], [['remove acc_x everywhere'], ['remove acc_x']]);
     for (const scope of [OWNER, MAIN, AGENT_WF, CEO_PHONE]) assert.deepEqual(await remove(scope), ['remove acc_x'], `${mode} ${JSON.stringify(scope)}`);
   }
