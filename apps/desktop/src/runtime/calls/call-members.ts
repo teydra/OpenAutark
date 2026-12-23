@@ -8,6 +8,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { DROP_GRACE_MS, type CallShare, type CallShareKind } from '../../shared/model/call-share.ts';
 import type { CallDevice } from '../../shared/model/call.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
+import type { HeardNotes } from './heard-notes.ts';
 
 /** A device of this PC in a call; its connection closing makes it leave (`off` stops that; `back` is its new connection). */
 export interface Member { device: CallDevice; off: () => void; shows?: CallShareKind; back?: (signal?: AbortSignal) => void; relink?: (signal: AbortSignal) => void }
@@ -43,8 +44,8 @@ export function legOf(device: CallDevice, signal: AbortSignal | undefined, leave
     relink: (next) => { if (next.aborted || next === bound) return; if (timer !== undefined) back(next); else spare = next; },
   };
 }
-/** A call this PC writes: its holder (a device of this PC) and the devices of this PC joined beside it. */
-export interface OpenCall { id: string; rowId: string; conversationId: string; seq: number; holder: Member; joined: Member[] }
+/** A call this PC writes: its holder (a device of this PC) and the devices of this PC joined beside it; `notes`: which notes of it counted. */
+export interface OpenCall { id: string; rowId: string; conversationId: string; seq: number; holder: Member; joined: Member[]; notes?: HeardNotes }
 /** A call another PC holds that devices of this PC joined. */
 export interface Guest { id: string; rowId: string; conversationId: string; seq: number; members: Member[] }
 

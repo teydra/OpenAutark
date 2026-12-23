@@ -14,7 +14,7 @@ import type { DeviceEntry } from '../../numbers/types.ts';
 import { taken, type Self, type Taken } from './access.ts';
 import { bringsBack, keepOne } from './keep-one.ts';
 import { areaKey } from './kinds/area.ts';
-import { ASSIGNED, personKey } from './kinds/assigned.ts';
+import { ASSIGNED, deviceOf, noteLeftOut, personKey } from './kinds/assigned.ts';
 import { moveStatus, takeSetup } from './employee.ts';
 import { hashOf, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
@@ -50,7 +50,8 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
   const news: Array<() => void> = []; // told once all is written, in this order
   const partial: Array<{ took: Taken; ctx: Ctx; wire: Wire }> = [];
   let again = false; // what stands here goes out again
-  const own = addTheirOwn(sync.numbers); // as before this answer – without who is no CEO here any more once their line is written: what a gift with the role brought goes back with the role
+  const before = addTheirOwn(sync.numbers);
+  const own = new Set(before); // as before this answer, each while they are a CEO here by the lines written so far: what a gift with the role brought goes back with the role
   const strangers = new Set<string>(); // people of this answer not taken here (users before devices, by the kind order): their devices are not asked for again
   const people = new Map(wires.filter((wire) => wire.k === 'users' && wire.s).map((wire) => [Number(wire.id), wire.s!.ref])); // whom this answer means by a number
   for (const wire of wires) {
@@ -63,6 +64,10 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
       const back = bringsBack(sync, wire, from.user);
       const took = wire.k === 'devices' && strangers.has(String(wire.s?.user)) ? undefined : taken(s, wire, self, from, () => sync.feed.get(wire.k, wire.id)?.by, back ? new Set() : own);
       if (!took && wire.k === 'users' && !sync.numbers.user(Number(wire.id))) strangers.add(wire.id);
+      if (!took && wire.k === ASSIGNED && from.user.role === 'ceo' && deviceOf(sync.numbers, wire.id)) {
+        const line = sync.feed.get(wire.k, wire.id);
+        if (!line || newer(wire, line, from, self)) noteLeftOut(s.db, wire.id, wire.l, s.clock.now());
+      }
       if (!took || sync.refused.has(`${key}@${wire.l}.${wire.at}`)) continue;
       if (wire.k === 'area' && isStamp(took.wire.id)) sync.numbers.atLeast(took.wire.id);
       const line = sync.feed.get(took.wire.k, took.wire.id);
@@ -84,11 +89,11 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
       const existed = sync.kinds.get(took.wire.k)!.has(took.wire.id);
       const outcome = await write(sync, took, ctx, existed, line);
       sync.stuck.clear('refused', wire.k, wire.id);
+      if (wire.k === ASSIGNED) for (const ref of before) if (personKey(ref) === took.wire.id) own[sync.numbers.userOf(ref)?.role === 'ceo' ? 'add' : 'delete'](ref);
       if (outcome === 'same') {
         if (line && !line.gone) news.push(() => cameAgain(sync, took, from));
         continue;
       }
-      if (wire.k === ASSIGNED) for (const ref of own) if (personKey(ref) === took.wire.id && sync.numbers.userOf(ref)?.role !== 'ceo') own.delete(ref);
       applied.push({ took, existed, ctx });
       news.push(() => announce(sync, took, existed, ctx, self.id));
       if (back) keepOne(sync); // before anything else is read or sent

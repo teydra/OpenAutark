@@ -427,13 +427,17 @@ function call(d: ReturnType<typeof desk>, chat: string) {
   };
   Object.assign(d.services, { settings: { get: () => ({ profile: { name: 'Ava' } }) } });
   const s = d.services as unknown as Parameters<typeof servePeer>[0];
-  const log = new CallLog(() => s);
+  let log = new CallLog(() => s);
   const id = log.start(chat, { key: 'pc', name: 'office', signs: true }), open = id;
   const row = d.chats.messages(chat, { limit: 50 }).find((message) => callRecord(message)?.id === id)!.id;
   const signals: unknown[] = [];
   d.bus.on('calls.signal', (event) => signals.push(event));
   const leg = (pc: string, key = 'pc'): CallJoin => ({ participant: `device:${key}`, name: pc, pc });
+  const me = { key: 'pc', name: 'office', signs: true, personId: 'user:1' } as const;
   return {
+    /** The call runs on the person's second PC now; `back`: this PC takes it again. */
+    away: () => { log.stop(); writeCallRow(s, row, (record) => ({ ...record, pc: 'stan_two', participant: 'device:pc', personId: me.personId })); },
+    back: () => { log = new CallLog(() => s); assert.equal(log.attach(chat, id, me, { handoff: true }).kind, 'take'); },
     log, id, signals, leg, core,
     now: () => log.record(chat, id)!,
     legs: () => (log.record(chat, id)!.joined ?? []).map((one) => `${one.pc}/${one.participant}`),
@@ -551,6 +555,81 @@ test('a call note that came through another PC first counts as its own PC says i
     await open.core.apply([{ ...join, l }], open.core.peer('lena_pc')!, false);
     assert.deepEqual(open.legs(), IN, `version ${l}`);
   }
+});
+
+/** Ordinary messages of the chat, as the person's second PC sends them. */
+const messages = (open: ReturnType<typeof room>, count: number) => Array.from({ length: count }, (_, i) => {
+  const line = open.line(open.leg('stan_two'), {}, `1.2.${i + 1}`);
+  return { ...line, s: { ...line.s, kind: 'text', body: `Message ${i + 1}`, meta: null as unknown as string } };
+});
+
+test('a call note counts as its own PC says it while another PC\'s answer with it is still being taken: join and leave', async () => {
+  for (const first of ['stan_two', 'lena_pc']) {
+    const open = room();
+    const leg = open.leg('lena_pc');
+    const second = first === 'lena_pc' ? 'stan_two' : 'lena_pc';
+    for (const [left, expected] of [[false, IN], [true, []]] as const) {
+      const note = open.line(leg, { left });
+      const long = open.take(first, note, ...messages(open, 30)); // its first line is written, its news come after the last one
+      await open.take(second, note);
+      if (second === 'lena_pc') assert.deepEqual(open.legs(), expected, `at once, left: ${left}`);
+      await long;
+      assert.deepEqual(open.legs(), expected, `${first} first, left: ${left}`);
+    }
+  }
+});
+
+test('a call note waits for the word of its own PC however much is written in between', async () => {
+  const open = room();
+  const leg = open.leg('lena_pc');
+  const many = messages(open, 1100);
+  for (const [i, [left, expected]] of ([[false, IN], [true, []]] as const).entries()) {
+    const note = open.line(leg, { left });
+    await open.take('stan_two', note, ...many.slice(i * 550, (i + 1) * 550));
+    await open.take('lena_pc', note);
+    assert.deepEqual(open.legs(), expected, `left: ${left}`);
+  }
+});
+
+test('a join that comes for the first time after the leave made later joins nobody; the next join does', async () => {
+  const open = room();
+  const leg = open.leg('lena_pc');
+  const [join, leave, back] = [open.line(leg), open.line(leg, { left: true }), open.line(leg)];
+  await open.take('lena_pc', leave);
+  for (const from of ['lena_pc', 'stan_two', 'lena_pc']) await open.take(from, join);
+  assert.deepEqual(open.legs(), []);
+  await open.take('lena_pc', back);
+  assert.deepEqual(open.legs(), IN);
+});
+
+test('a call that comes back to this PC follows the newest note of a leg once its own PC says it, no older one', async () => {
+  const hers = (open: ReturnType<typeof room>) => open.legs().filter((leg) => leg === IN[0]);
+  const gone = room();
+  const leg = gone.leg('lena_pc');
+  const [join, leave] = [gone.line(leg), gone.line(leg, { left: true })];
+  gone.away();
+  await gone.take('stan_two', join, leave);
+  gone.back();
+  for (const from of ['lena_pc', 'stan_two', 'lena_pc']) await gone.take(from, join);
+  assert.deepEqual(hers(gone), [], 'she left while the call was away');
+  await gone.take('lena_pc', gone.line(leg));
+  assert.deepEqual(hers(gone), IN);
+  const came = room();
+  const [into, out] = [came.line(leg), came.line(leg, { left: true })];
+  came.away();
+  await came.take('stan_two', into);
+  came.back();
+  assert.deepEqual(hers(came), []);
+  await came.take('lena_pc', into);
+  assert.deepEqual(hers(came), IN, 'no PC holding the call had it from hers');
+  came.away();
+  await came.take('stan_two', out);
+  came.back();
+  assert.deepEqual(hers(came), IN);
+  await came.take('lena_pc', out);
+  assert.deepEqual(hers(came), []);
+  await came.take('lena_pc', into);
+  assert.deepEqual(hers(came), []);
 });
 
 test('a call in a chat of two CEOs takes the other one\'s PC, and its signal once it is in', () => {

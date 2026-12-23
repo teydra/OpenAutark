@@ -23,7 +23,7 @@ import type { Bus } from '../bus.ts';
 import type { Clock } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
 import { Feed } from '../devices/sync/feed.ts';
-import { ASSIGNED, deviceKey, leftWith, noteGift, personKey } from '../devices/sync/kinds/assigned.ts';
+import { ASSIGNED, deviceKey, leftOut, leftWith, noteGift, personKey } from '../devices/sync/kinds/assigned.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../numbers/types.ts';
 import { cleanName } from '../org/validate.ts';
 import type { PeopleService } from '../people/service.ts';
@@ -78,6 +78,12 @@ function versionOf(deps: GiveDeps, key: string): string {
 }
 const deviceVersion = (deps: GiveDeps, n: number) => versionOf(deps, deviceKey(deps.numbers.device(n)!));
 const personVersion = (deps: GiveDeps, user: UserEntry) => versionOf(deps, personKey(user.ref));
+
+/** Whether a newer word about the device than the one that stands here was left out (devices/sync/apply.ts): it was decided anew elsewhere. */
+function overtaken(deps: GiveDeps, device: DeviceEntry): boolean {
+  const key = deviceKey(device);
+  return leftOut(deps.db, key) >= Math.max(1, new Feed(deps.db, () => deps.clock.now()).get(ASSIGNED, key)?.l ?? 0);
+}
 
 /** The devices go to `user`. With each goes what their person has left: two PCs may do this apart (devices/sync/keep-one.ts). */
 function moveTo(deps: GiveDeps, devices: readonly DeviceEntry[], user: number): void {
@@ -175,15 +181,15 @@ function lastGift(deps: GiveDeps, ref: string): { gift: Gift; at: number; from: 
   if (!devices.every((device) => device && device.removedAt === undefined && device.user === to.n)) refuse('conflict', 'The devices given together are no longer all with that person.');
   const back = devices as DeviceEntry[];
   const member = gift.ceo === true && to.role === 'ceo';
-  if (back.some((device, i) => deviceVersion(deps, device.n) !== gift.left?.devices[i]) || (member && personVersion(deps, to) !== gift.left?.person)) {
-    refuse('conflict', `${to.name} or the devices were changed since: use Belongs to… for a device, People for the role.`);
-  }
+  const changed = `${to.name} or the devices were changed since: use Belongs to… for a device, People for the role.`;
+  if (back.some((device, i) => deviceVersion(deps, device.n) !== gift.left?.devices[i]) || (member && personVersion(deps, to) !== gift.left?.person)) refuse('conflict', changed);
   if (!gift.alone && !hasDevice(numbers, to.n, new Set(back.map((device) => device.n)))) refuse('conflict', `${to.name} would have no device left.`);
   const from = presentUser(deps, gift.from);
   const own = addTheirOwn(numbers);
   if (member) own.delete(to.ref); // they are no CEO any more in the same step
   const no = mayMove(numbers, me.user.ref, back[0]!, from.ref, own);
   if (no) refuse('conflict', no);
+  if (back.some((device) => overtaken(deps, device))) refuse('conflict', changed); // after whose the device is: that says more
   const invited = gift.joined === true && people.get(to.ref)?.status === 'active'
     && !numbers.devices().some((device) => device.user === to.n && !gift.devices.includes(device.ref!))
     && !people.repo.auditWith(['joined']).some((entry) => entry.personId === to.ref && entry.at >= line.at);

@@ -262,8 +262,16 @@ export function writeCallRow(s: RuntimeServices, rowId: string, change: (record:
   }
 }
 
-/** The call rows of a chat whose lines name a message (its id in quotes). */
+/** The status rows of a chat that name an id (in quotes): a message in a call row's lines, the call of a note. */
 const LISTING = `SELECT id FROM messages WHERE conversation_id = ? AND kind = 'status' AND instr(meta, ?) > 0`;
+
+/** The join, leave and recording notes of a call that the chat holds. */
+export function callNotes(s: RuntimeServices, conversationId: string, callId: string): Message[] {
+  return quiet(() => s.db.all<{ id: string }>(LISTING, [conversationId, JSON.stringify(callId)]), []).flatMap(({ id }) => {
+    const message = quiet(() => s.chats.message(id), undefined);
+    return message && notedDevice(message)?.callId === callId ? [message] : [];
+  });
+}
 
 /** A row was edited (`message`) or deleted: its line follows in every call row of this PC that names it – open or ended – with the new text, or out. */
 export function followLines(s: RuntimeServices, conversationId: string, messageId: string, message?: Message): void {

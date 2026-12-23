@@ -1,51 +1,53 @@
-// Which call notes were heard. A note that came by the sync counts by the word of its leg's own PC (call-peer.ts notedHere),
-// and the same line can come through another PC first: it is stored then and moves nothing. When the PC that may say it sends
-// it too, it counts – once, and only while nothing newer of that leg was heard: a join from before a leave joins nobody.
-// Owns: that memory, for the calls open on this PC (a restart ends it). Never: whose word counts, or the call's row.
+// Which call notes counted. A note that came by the sync counts by the word of its leg's own PC (call-peer.ts notedHere), and
+// the same line can come through another PC first, or at the same moment: it is stored then and moves nothing. So a call
+// remembers what counted, never what is still to come: the newest note of each leg. A line that comes again from the PC
+// that may say it counts unless it, or a newer one of that leg, counted already – a join from before a leave joins nobody.
+// A call that comes here from another PC starts with the notes the chat holds: the older ones of a leg are the past.
+// Owns: that memory of one open call; it goes with the call (OpenCall.notes). Never: whose word counts, or the call's row.
 
+import { callHolder, callMember, type CallRecord } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { parseStamp } from '../../shared/stamp.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { syncedFrom } from '../devices/sync/home.ts';
-import { notedHere } from './call-peer.ts';
+import { noteCounts, type notedHere } from './call-peer.ts';
+import { callNotes, notedDevice } from './call-row.ts';
 
 export { onAgain } from '../devices/sync/came-again.ts';
 
 type Noted = NonNullable<ReturnType<typeof notedHere>>;
 type Made = Pick<Message, 'id' | 'createdAt'>;
-const KEPT = 500;
 
-/** Whether `a` was made after `b`: by the counter of the PC that made both, else by the time. */
-function after(a: Made, b: Made): boolean {
+/** One PC made both, so its counter says which came first, whatever its clock said. */
+function oneMaker(a: Made, b: Made): boolean {
   const [x, y] = [parseStamp(a.id), parseStamp(b.id)];
-  return x && y && x.user === y.user && x.device === y.device ? x.counter > y.counter : a.createdAt > b.createdAt;
+  return Boolean(x && y && x.user === y.user && x.device === y.device);
 }
+/** Whether `a` was made after `b`: by the counter of the PC that made both, else by the time. */
+const after = (a: Made, b: Made): boolean => (oneMaker(a, b) ? parseStamp(a.id)!.counter > parseStamp(b.id)!.counter : a.createdAt > b.createdAt);
+/** A leg of the call; its recording is told apart. */
+const placeOf = ({ device, recording }: Noted): string => JSON.stringify([device.pc, device.participant, Boolean(recording)]);
 
 export class HeardNotes {
-  /** Lines stored here by the word of a PC that does not speak for them. */
-  private readonly waiting = new Set<string>();
-  /** The newest note heard of each leg of a call; its recording is told apart. */
-  private readonly newest = new Map<string, Made>();
+  /** The newest note of each leg; `open`: it stood in the chat before the call was here, and the row does not show it. */
+  private readonly newest = new Map<string, Made & { open?: boolean }>();
 
-  /** What the note `message` says when it counts now; `again`: the line is known here and came from one more PC. */
-  hear(s: Pick<RuntimeServices, 'db'>, message: Message, again: boolean): Noted | undefined {
-    const noted = notedHere(s, message);
-    if (!noted) {
-      if (!again && syncedFrom.has(message)) { this.waiting.add(message.id); trim(this.waiting); }
-      return undefined;
+  /** The memory of the call `call` as it opens on this PC, with `record` in its row. */
+  constructor(s: RuntimeServices, call: { id: string; conversationId: string }, record: CallRecord | undefined) {
+    for (const message of callNotes(s, call.conversationId, call.id)) {
+      const noted = notedDevice(message)!, leg = placeOf(noted), newest = this.newest.get(leg);
+      if (newest && !after(message, newest)) continue;
+      const shown = noted.recording ? (record?.recording?.id === noted.recording.id) === (noted.recording.startedAt !== undefined) : record !== undefined && callMember(record, callHolder(noted.device)) !== noted.left;
+      this.newest.set(leg, { id: message.id, createdAt: message.createdAt, open: !shown });
     }
-    if (again && !this.waiting.delete(message.id)) return undefined;
-    const leg = JSON.stringify([noted.callId, noted.device.pc, noted.device.participant, Boolean(noted.recording)]);
-    const newest = this.newest.get(leg);
-    if (newest && after(newest, message)) return again ? undefined : noted;
-    this.newest.delete(leg);
-    this.newest.set(leg, { id: message.id, createdAt: message.createdAt });
-    trim(this.newest);
-    return noted;
   }
-}
 
-/** The oldest goes. */
-function trim(kept: Set<string> | Map<string, unknown>): void {
-  if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
+  /** Whether `message`, which says `noted` of the call `record`, counts now; `again`: the line is known here and came from one more PC. */
+  hear(s: RuntimeServices, record: CallRecord | undefined, noted: Noted, message: Message, again: boolean): boolean {
+    const leg = placeOf(noted), newest = this.newest.get(leg);
+    const late = newest !== undefined && !after(message, newest);
+    if (newest && (newest.id === message.id ? !newest.open : late && (again || oneMaker(newest, message)))) return false;
+    const counts = noteCounts(s, message.conversationId, record, noted);
+    if ((counts || noted.left) && (!late || newest?.id === message.id)) this.newest.set(leg, { id: message.id, createdAt: message.createdAt });
+    return counts;
+  }
 }

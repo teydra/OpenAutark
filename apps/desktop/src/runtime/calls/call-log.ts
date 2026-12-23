@@ -29,7 +29,7 @@ import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts'
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { applyNote, callRowId, withLine, deviceNote, followLines, handoffOf, joinOf, lineOf, personHere, quiet, signsAs, soundToHolder, takenRow, thisPc, unsigned, withoutDevices, writeCallRow, type AudioHandoff, type RecordingNote } from './call-row.ts';
-import { noteByPeer, noteCounts, otherPerson, recordingToHolder, takesPart } from './call-peer.ts';
+import { noteByPeer, notedHere, otherPerson, recordingToHolder, takesPart } from './call-peer.ts';
 import { HeardNotes, onAgain } from './heard-notes.ts';
 
 /** A call running on this PC right now – its chat, so the fold and the voice can read the live state. */
@@ -41,7 +41,7 @@ export { attachKind, type Attached, type AttachKind, type Taken } from './call-a
 export class CallLog {
   private readonly services: () => RuntimeServices; private readonly calls = new Map<string, OpenCall>();
   /** Calls another PC holds that devices of this PC joined. */
-  private readonly guests = new Map<string, Guest>(); private readonly listening: Array<() => void>; private readonly timers: Timers; private readonly notes = new HeardNotes();
+  private readonly guests = new Map<string, Guest>(); private readonly listening: Array<() => void>; private readonly timers: Timers;
   /** Devices that went out of a call – taken over, or left with calls.end ('<callId> <key>', newest last, bounded): a late line of theirs is a line of it, never the device again. */
   private gone: string[] = [];
   /** Who is told that a call of this PC ended (the call voice's hand-over; `handOver` false: it left this PC another way). */
@@ -136,7 +136,7 @@ export class CallLog {
     this.back(callId, device.key);
     const next = takenRow(s, record, device, this.who(device.key), quiet, answered ? now : undefined);
     writeCallRow(s, row.id, () => next);
-    this.open({ id: callId, rowId: row.id, conversationId, seq: row.seq, holder: mine, joined: stay }, signal);
+    this.open({ id: callId, rowId: row.id, conversationId, seq: row.seq, holder: mine, joined: stay, notes: held?.notes }, signal);
     return { callId, holder: callHolder(next), answered, record: next };
   }
 
@@ -351,9 +351,9 @@ export class CallLog {
 
   /** A join, leave or recording note of a call this PC holds (written here or synced): the row follows it. */
   private noted(message: Message, again = false): void {
-    const noted = this.calls.size ? this.notes.hear(this.s, message, again) : undefined;
+    const noted = this.calls.size ? notedHere(this.s, message) : undefined;
     const call = noted ? this.calls.get(noted.callId) : undefined;
-    if (!noted || !call || message.conversationId !== call.conversationId || !noteCounts(this.s, call.conversationId, this.record(call.conversationId, call.id), noted)) return;
+    if (!noted || !call || message.conversationId !== call.conversationId || !call.notes?.hear(this.s, this.record(call.conversationId, call.id), noted, message, again)) return;
     this.write(call.rowId, (record) => applyNote(record, noted));
     const now = noted.left ? this.record(call.conversationId, call.id) : undefined;
     if (now && leaveEnds(notedLeave(now, noted), leaveChat(this.s, call.conversationId))) this.end(call.id);
@@ -421,7 +421,7 @@ export class CallLog {
 
   /** A call this PC writes from now: lines join it, the next start knows it, its voice hears it opened (a closed connection: it is out at once). */
   private open(call: OpenCall, signal?: AbortSignal): void {
-    this.calls.set(call.id, call);
+    call.notes ??= new HeardNotes(this.s, call, this.record(call.conversationId, call.id)); this.calls.set(call.id, call);
     keepOpenRow(this.s, call.rowId, true);
     if (signal?.aborted) { this.end(call.id, call.holder.device.key); return; }
     for (const listener of this.starting) { try { listener(call.conversationId, call.id); } catch (error) { this.s.log.warn('call start listener failed', { callId: call.id, error: String(error) }); } }

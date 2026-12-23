@@ -6,6 +6,8 @@
 // people kinds carry everything else and keep these fields as they are here (numbers.ts, tables.ts).
 // A CEO's row holds a CEO's rights: what they have as a member is noted beside it and is theirs again with that role.
 // A device's state also says who gave it away and what they had left then (`from`, `keep`: ../keep-one.ts reads it).
+// Of a newer word about a device that is not taken here (access.ts notTheirs) only its count is noted: the device was decided
+// anew since, so an older gift is not undone (company/give.ts) and the next decision made here counts above it (pull.ts).
 // Owns: the kind, its keys and these notes. Never: who may decide (company/rules.ts) or whose decision is taken (access.ts).
 
 import type { RuntimeServices } from '../../../contracts.ts';
@@ -23,6 +25,7 @@ export const ASSIGNED = 'assigned';
 const DEVICE = 'device:';
 const PERSON = 'person:';
 const RIGHTS = 'rights:';
+const LEFT_OUT = 'left:';
 
 export const deviceKey = (device: Pick<DeviceEntry, 'key' | 'ref' | 'n'>): string => DEVICE + (device.key || device.ref || device.n);
 export const personKey = (ref: string): string => PERSON + ref;
@@ -37,6 +40,12 @@ export const giftOf = (db: Db, key: string): Gift => new KvRepo(db).get<Gift>(AS
 export function noteGift(db: Db, key: string, gift: Gift, at: number): void {
   const kv = new KvRepo(db);
   if (gift.from || gift.keep) kv.set(ASSIGNED, key, gift, at); else kv.delete(ASSIGNED, key);
+}
+
+/** The logical time of the newest word about a device that was left out here, 0 without one; a time no count of decisions reaches is none. */
+export const leftOut = (db: Db, key: string): number => new KvRepo(db).get<number>(ASSIGNED, LEFT_OUT + key) ?? 0;
+export function noteLeftOut(db: Db, key: string, l: number, at: number): void {
+  if (l > leftOut(db, key) && l < 2 ** 40) new KvRepo(db).set(ASSIGNED, LEFT_OUT + key, l, at);
 }
 
 /** The keys of the devices a user is left with `without` these; a browser is none. */

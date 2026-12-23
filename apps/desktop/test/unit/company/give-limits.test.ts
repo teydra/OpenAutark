@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { give, giveBack, givenWith } from '../../../src/runtime/company/give.ts';
 import { quiet, World } from '../devices/switch-rig.ts';
 import { first, second, T } from '../numbers/rig.ts';
-import { ANNA, idOf, start, whose, type Pc } from './give-rig.ts';
+import { ANNA, idOf, off, on, OWN, start, whose, type Pc } from './give-rig.ts';
 
 function one(t: { after(fn: () => void): void }): Pc {
   const pc = start(new World(), first);
@@ -124,6 +124,52 @@ test('what another device decided since the gift is not undone either: the role,
   assert.deepEqual(whose(tower), whose(notebook));
   stays(tower, galaxy, /changed since/);
   stays(tower, pixel, /belongs to Anna, who is a CEO/); // how it came to her now is hers to say (devices/sync/access.ts)
+});
+
+test('a gift that another device replaced since is not undone once that person is a member again: after a restart, and in whatever order it was heard', async (t) => {
+  for (const [apart, restarted] of [[false, false], [false, true], [true, false], [true, true]] as const) {
+    const said = `apart: ${apart}, restarted: ${restarted}`;
+    const world = new World();
+    let tower = start(world, first);
+    const notebook = start(world, second);
+    t.after(() => { tower.stop(); notebook.stop(); });
+    tower.core.online(second);
+    notebook.core.online(first);
+    await quiet(world);
+    const [galaxy, pixel] = [idOf(tower, 'Galaxy'), idOf(tower, 'Pixel')];
+    give(tower.deps, { devices: [pixel], to: ANNA });
+    give(tower.deps, { devices: [galaxy], to: ANNA, ceo: true });
+    await quiet(world);
+    if (apart) off(world, notebook);
+    notebook.deps.people.save({ id: ANNA, role: 'member' });
+    give(notebook.deps, { devices: [pixel], to: 'human' });
+    give(notebook.deps, { devices: [pixel], to: ANNA });
+    notebook.deps.people.save({ id: ANNA, role: 'ceo' });
+    if (apart) { tower.deps.people.save({ id: ANNA, role: 'member' }); on(world, notebook); }
+    await quiet(world);
+    assert.equal(tower.numbers.userOf(ANNA)?.role, 'ceo', said);
+    if (restarted) {
+      tower.stop();
+      tower = start(world, first, OWN, tower.h.db);
+      tower.core.online(second);
+      notebook.core.online(first);
+      await quiet(world);
+    }
+    tower.deps.people.save({ id: ANNA, role: 'member' });
+    stays(tower, pixel, /changed since/);
+    await quiet(world);
+    stays(tower, pixel, /changed since/);
+    // What is decided here from now on holds on the other PC too, and its own reverse goes.
+    give(tower.deps, { devices: [pixel], to: 'human' });
+    await quiet(world);
+    assert.deepEqual([whose(tower).Pixel, whose(notebook).Pixel], ['human', 'human'], said);
+    give(tower.deps, { devices: [pixel], to: ANNA });
+    await quiet(world);
+    assert.deepEqual([whose(tower).Pixel, whose(notebook).Pixel], [ANNA, ANNA], said);
+    giveBack(tower.deps, pixel);
+    await quiet(world);
+    assert.deepEqual([whose(tower).Pixel, whose(notebook).Pixel], ['human', 'human'], said);
+  }
 });
 
 test('the reverse leaves nobody without the device they had before the gift', (t) => {
