@@ -53,19 +53,21 @@ const boxRuns = (fields, secret) => {
 };
 const codeBoxes = (fields, secret, named) => {
   const { runs, box, digit } = boxRuns(fields, secret);
+  // One walk up from each field, never every field against every other: a page may hold thousands of narrow fields (a sheet, a
+  // puzzle), and a reader that is not done within its time hides nothing at all (23.12.2026).
   const rowsOf = (list) => {
+    const held = new Map(); // how many fields of the run an element holds
+    for (const field of list) for (let at = above(field); at; at = above(at)) held.set(at, (held.get(at) || 0) + 1);
     const rows = new Map();
     for (const field of list) {
       let row = above(field);
-      while (row?.contains && list.filter((other) => holds(row, other)).length < 2) row = above(row);
-      rows.set(row, [...(rows.get(row) || []), field]);
+      while (row?.contains && held.get(row) < 2) row = above(row);
+      if (rows.has(row)) rows.get(row).push(field); else rows.set(row, [field]);
     }
     return [...rows.values()];
   };
-  const labelled = (list) => list.some((field) => {
-    const group = around(field, 'fieldset, [role="group"]');
-    return group && list.every((other) => holds(group, other)) && named([group.getAttribute('aria-label'), group.querySelector?.('legend')?.textContent].join(' '));
-  });
+  const labelled = (list) => [...new Set(list.map((field) => around(field, 'fieldset, [role="group"]')))].some((group) => group
+    && named([group.getAttribute('aria-label'), group.querySelector?.('legend')?.textContent].join(' ')) && list.every((other) => holds(group, other)));
   const digits = (list) => list.length >= ${MIN_BOXES} && list.length <= ${MAX_BOXES} && list.every((field) => box(field) && (digit(field) || !field.value)) && list.some(digit);
   return runs.flatMap((list) => {
     const rows = rowsOf(list);

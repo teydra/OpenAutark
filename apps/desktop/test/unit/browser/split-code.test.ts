@@ -95,6 +95,20 @@ test('a code nobody typed here (the page or a password manager filled it in) is 
   assert.equal(leak((await two.browser.snapshot(AG)).snapshot), undefined);
 });
 
+test('a page full of narrow fields is searched once per field, not each against all: its password and its code stay hidden', async () => {
+  for (const legend of ['', 'Verification code']) {
+    const rig = await open(() => PAGES.sheet(legend));
+    const [password, ...boxes] = rig.fields();
+    password!.value = 'made-up-Pass-77';
+    boxes.slice(0, 6).forEach((box, i) => { box.value = CODE[i]!; });
+    const fresh = (await rig.browser.snapshot(AG)).snapshot;
+    assert.ok(!fresh.includes('made-up-Pass-77'), `${legend || 'no legend'}: the password`);
+    assert.equal(masked(fresh), 7, `${legend || 'no legend'}: the password and the six boxes`);
+    boxes[300]!.value = '7';
+    rig.page.doc.fire('input', boxes[300]); // a key in the sheet, as the page's listener hears it
+  }
+});
+
 test('fields in the shadow roots of web components: typed by hand, by the page or from a secret, all hidden and covered', async () => {
   for (const name of ['shadow', 'digits', 'shadowDrawn'] as const) {
     const rig = await open(PAGES[name]);

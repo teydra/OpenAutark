@@ -93,7 +93,12 @@ export class El {
   querySelectorAll(selector: string): El[] { return this.children.flatMap((child) => [...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)]); }
   querySelector(selector: string): El | null { return this.querySelectorAll(selector)[0] ?? null; }
   closest(selector: string): El | null { return this.matches(selector) ? this : this.parentElement?.closest(selector) ?? null; }
-  contains(other: El | Text | null): boolean { return other === this || (other?.parentElement ? this.contains(other.parentElement) : false); }
+  /** Questions since the last script or event began. A real page's reader has 1.5 s and hides nothing after that; this page counts instead of waiting. */
+  static asked = 0;
+  contains(other: El | Text | null): boolean {
+    if (++El.asked > 20_000) throw new Error('a browser would still be searching this page when its reader gives up');
+    return other === this || (other?.parentElement ? this.contains(other.parentElement) : false);
+  }
 }
 
 export const h = (tag: string, attrs: Record<string, string> = {}, ...children: Array<El | string>): El => new El(tag, attrs, children);
@@ -126,11 +131,12 @@ export class Doc {
 
   /** What a script gives back, copied out of the page as a browser does it. */
   run(code: string): unknown {
+    El.asked = 0;
     const value: unknown = new vm.Script(code).runInContext(this.win);
     return value && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value;
   }
   fields(): El[] { return this.body.deep('input, textarea'); }
-  fire(type: string, target?: El): void { for (const fn of this.listeners.get(type) ?? []) fn({ type, target, isTrusted: true, composedPath: () => [target] }); }
+  fire(type: string, target?: El): void { El.asked = 0; for (const fn of this.listeners.get(type) ?? []) fn({ type, target, isTrusted: true, composedPath: () => [target] }); }
 
   /** Types at the focused field; a field for one character jumps on to the next one, as such pages do. */
   type(text: string): void {
@@ -214,6 +220,11 @@ export const PAGES = {
     const doc = new Doc(h('body', {}, ...heading(), h('table', {}, ...Array.from({ length: 9 }, () => h('tr', {}, ...Array.from({ length: 9 }, () => h('td', {}, h('input', { class: 'cell', ...ONE }))))))));
     doc.fields().forEach((cell, i) => { cell.value = i % 3 ? String(1 + (i * 7) % 9) : ''; });
     return doc;
+  },
+  /** A sheet of 600 narrow fields under a password and the six boxes; `legend`: a group around the sheet that is named like a code. */
+  sheet: (legend = '') => {
+    const cells = h('table', {}, ...Array.from({ length: 60 }, () => h('tr', {}, ...Array.from({ length: 10 }, () => h('td', {}, h('input', { class: 'cell' }))))));
+    return new Doc(h('body', {}, ...heading(), h('input', { type: 'password', 'aria-label': 'Password' }), row(NAMED, ONE), legend ? h('fieldset', {}, h('legend', {}, legend), cells) : cells));
   },
   /** A web component with the six fields in its shadow root. */
   shadow: () => new Doc(h('body', {}, ...heading(), h('otp-code').attach(row(NAMED, ONE)))),
