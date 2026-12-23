@@ -30,6 +30,8 @@ test('Delete… asks: from this device, or the person from the company – on th
       rpc.call = async (method, params) => {
         window.rpcCalls.push({ method, params });
         if (method === 'companies.list') return { companies: window.fixtureCompanies ?? [] };
+        if (method === 'devices.list') return [];
+        if (method === 'companies.offers') return { offers: [] };
         return { ok: true };
       };
       import { companyList } from './src/ui/settings/settings-lists.ts';

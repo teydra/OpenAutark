@@ -69,8 +69,9 @@ function OwnDevice(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {
     return true;
   });
   useEffect(() => {
-    if (stepped.current && !inline.asking) remove.current?.focus({ preventScroll: true });
+    if (inline.asking || !stepped.current) return; // still asking: an Escape before the first paint runs this effect once more, late
     stepped.current = false;
+    remove.current?.focus({ preventScroll: true });
   }, [inline.asking]);
   return (
     <>

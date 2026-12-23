@@ -28,7 +28,7 @@ function Field() {
         </button>
       </h3>
       {open && <>
-        <p class="set-group-hint">On your other devices and not on this device yet.</p>
+        <p class="set-group-hint">On your other devices and not on this device yet</p>
         <div class="set-rows">
           {rows?.map((row) => <CompanyOffer key={row.key} row={row} />)}
           {!rows?.length && <p class="companies-none" role="status">{offersFailed.value ?? (rows ? 'No other companies found.' : 'Looking on your other devices…')}</p>}
