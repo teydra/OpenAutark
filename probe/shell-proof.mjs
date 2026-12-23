@@ -748,7 +748,8 @@ await step('12c switched off and at once on again', async () => {
   // The gap for certain: the helper is held still, so "Turn off" cannot be through before "Turn on" is approved.
   sh(`kill -STOP ${pid}`);
   try {
-    check(await turnOff(), 'the person taps "Turn off"'); await sleep(800); const button = nodes().find((node) => of(node, 'text') === 'Turn on'); spot = button && middle(button); await turnOn();
+    check(await turnOff(), 'the person taps "Turn off"'); await sleep(800); const all = nodes(), button = all.find((node) => of(node, 'text') === 'Turn on'); spot = button && middle(button);
+    check(SAYS.late.test(below(words(all))) && right(), `the helper is there and has not taken the right yet, and the page says that it is still being given back: ${below(words(all))}`); await turnOn();
   } finally { sh(`kill -CONT ${pid}`); }
   await sleep(10_000); const on = () => helper() !== '' && right() && /It is on\./.test(words());
   check(await until(on, 50_000, 1000) && !asks.test(words()), `on again before "Turn off" was through: it is on without a new pairing (${pid} → ${helper() || 'NOT THERE'}): ${below()}`); shot('gap-held');
