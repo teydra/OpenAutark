@@ -38,7 +38,8 @@ const ASK_MS = 6_000;
 /** A company that has to start first, and its grant. */
 const ADD_MS = 45_000;
 const KEY = /^[A-Za-z0-9_-]{43}$/;
-const ICON = /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
+/** The kinds the app makes itself and the phones show (ui/pwa/phone-companies.ts). */
+const ICON = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 const isKey = (value: unknown): value is string => typeof value === 'string' && KEY.test(value);
 

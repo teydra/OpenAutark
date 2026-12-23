@@ -1,6 +1,6 @@
 // What a leave does on this device (21.12.2026, owner: "nur auf diesem Gerät oder auf allen Geräten"); leave.ts says whether
 // a leave is trusted and which devices it names, this file acts on it.
-// - All my devices (the profile menu's ⋯, or my phone's phone.leave): it holds from the moment it is asked for, whoever is
+// - The person leaves, on all their devices (the profile menu's ⋯, or my phone's phone.leave): it holds from the moment it is asked for, whoever is
 //   online (22.12.2026; before, nothing changed while no other PC answered). The leave is signed and kept here first, so an
 //   app that ends in between goes on with it at its next start. Then this device goes: the live phones it names hear
 //   {t:'left'}, every live PC is offered the leave ('company.leave': it keeps it, acts on it and passes it on; it hears who
@@ -119,7 +119,7 @@ export class Leaving {
     return () => { if (gone) parcels.withdraw(gone); };
   }
 
-  /** All my devices, this one now (see the header). Resolves once the company goes here. */
+  /** The person leaves on all their devices, this one now (see the header). Resolves once the company goes here. */
   async leaveAll(): Promise<LeftHere> {
     const numbers = this.deps.numbers();
     const self = this.deps.company.self();
@@ -130,7 +130,7 @@ export class Leaving {
   }
 
   /**
-   * A phone's "All my devices" (phone.leave) for its person: on a PC of that same person as above; on a CEO's PC for a
+   * A phone's "Remove <person> from <company>" (phone.leave) for its person: on a PC of that same person as above; on a CEO's PC for a
    * member, signed and kept here and passed on like a heard one. `at`: when the person asked, for a wish the phone kept
    * while no PC answered – the devices added since are not in it. `answer` replies to the phone once the leave is kept,
    * before its channel closes. Throws, with nothing changed, otherwise.

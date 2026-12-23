@@ -144,7 +144,7 @@ export function register(table: HandlerTable): void {
     return { ok: true as const };
   });
 
-  // "Forget this phone" in the phone app: its own row ends like Remove on a device of the company (push subscriptions, the pin; the devices
+  // "Delete from this phone" in the phone app: its own row ends like Remove on a device of the company (push subscriptions, the pin; the devices
   // list carries the removed row to my other devices). The answer goes out before the removal closes the phone's connection
   // (main e9807285, replyNow: rpc/server.ts sends it at once, the link's frames carry it before the channel ends).
   table.add('phone.forget', { agent: 'setup', params: {
@@ -163,11 +163,11 @@ export function register(table: HandlerTable): void {
     return result;
   });
 
-  // 21.12.2026: "All my devices" in the phone app's company menu – the answer goes out once this PC keeps the leave, before
+  // 21.12.2026: "Remove <person> from <company>" in the phone app's company menu – the answer goes out once this PC keeps the leave, before
   // it acts on it and the phone's channel ends (as phone.forget; runtime/company/leaving.ts forPhone).
   table.add('phone.leave', { agent: 'setup', params: {
     type: 'object',
-    description: 'The paired phone itself ("All my devices"): its person leaves this company on every device of theirs. at: when they asked (epoch ms), for a wish the phone kept while no PC answered.',
+    description: 'The paired phone itself: its person leaves this company on every device of theirs. at: when they asked (epoch ms), for a wish the phone kept while no PC answered.',
     properties: { at: { type: 'integer', minimum: 0 } },
     additionalProperties: false,
   } }, async (params, ctx) => {
