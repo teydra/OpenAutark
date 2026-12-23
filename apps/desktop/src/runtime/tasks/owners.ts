@@ -112,16 +112,18 @@ export function pauseTask(t: TaskServiceImpl, id: string, by: string, why?: stri
   const before = t.require(id);
   if (isFinished(before.status) || isPaused(before)) return undefined;
   const since = t.s.clock.now();
-  const task = t.mutate(id, (draft) => {
-    draft.status = 'waiting';
-    draft.waitingOn = { ...pausedWait(by === SYSTEM_ID ? HUMAN_ID : by, since), ...heldBy(before) };
+  return t.s.db.tx(() => { // whole or not at all: a pause that kept its wake would start the task again
+    const task = t.mutate(id, (draft) => {
+      draft.status = 'waiting';
+      draft.waitingOn = { ...pausedWait(by === SYSTEM_ID ? HUMAN_ID : by, since), ...heldBy(before) };
+    });
+    keepNotices(t.s, id);
+    if (before.assigneeId) t.s.wakes.cancel(before.assigneeId, { taskId: id });
+    withdrawWait(t.s, before);
+    t.line(task, { type: 'note', text: `Paused: ${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
+    stoodStill(t, task, by, `was paused: ${why ?? `${nameOf(t.s, by)} stopped it`}. It goes on when ${nameOf(t.s, HUMAN_ID)} says so.`);
+    return task;
   });
-  keepNotices(t.s, id);
-  if (before.assigneeId) t.s.wakes.cancel(before.assigneeId, { taskId: id });
-  withdrawWait(t.s, before);
-  t.line(task, { type: 'note', text: `Paused: ${excerpt(task.title, 60)}`, details: { taskId: id, status: task.status } }, by);
-  stoodStill(t, task, by, `was paused: ${why ?? `${nameOf(t.s, by)} stopped it`}. It goes on when ${nameOf(t.s, HUMAN_ID)} says so.`);
-  return task;
 }
 
 /** Ends a pause: open again, its owner hears it and goes on – or waits on its tasks again. Undefined when not paused. */

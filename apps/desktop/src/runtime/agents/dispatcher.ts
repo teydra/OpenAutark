@@ -3,7 +3,7 @@
 // Owns: admission, ordering, interrupts and quiet pickup. Never: settles claims
 // (turn-wakes.ts) or schedules individual engine attempts.
 
-import { saveClaim } from './turn-wakes.ts';
+import { endStoppedWork, saveClaim } from './turn-wakes.ts';
 import type { Dispatcher, RuntimeServices, SplitLane } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
@@ -129,7 +129,7 @@ export class DispatcherImpl implements Dispatcher {
     for (const entry of entries) this.cut(entry, reason);
     return {
       runIds: entries.map((entry) => entry.runId), settled: settleWithin(entries.map((entry) => entry.finished), SETTLE_MS),
-      endWork: () => { for (const entry of entries) this.endWork(entry); },
+      endWork: () => { for (const entry of entries) endStoppedWork(this.deps.services(), entry); },
     };
   }
 
@@ -164,16 +164,7 @@ export class DispatcherImpl implements Dispatcher {
    *  memory, throws, or the app dies. `taken`: its task was ended or given away, which is no Stop. */
   private personStop(entry: RunEntry, reason: string, taken = false): void {
     this.cut(entry, reason, taken);
-    if (!taken) this.endWork(entry);
-  }
-
-  /** What the Stop does to the task of a main-lane turn (tasks/ownership.ts stopped). */
-  private endWork(entry: RunEntry): void {
-    if (entry.split || !entry.taskId || entry.control.stopKind !== 'human') return;
-    const services = this.deps.services();
-    try { services.ownership.stopped({ agentId: entry.agentId, taskId: entry.taskId }); } catch (error) {
-      services.log.warn('the work of a stopped turn not ended', { taskId: entry.taskId, runId: entry.runId, error: String(error) });
-    }
+    if (!taken) endStoppedWork(this.deps.services(), entry);
   }
 
   /** Cuts a turn as the person's Stop; its end is no idle moment for the quiet pickup. `taken` never covers a Stop, whichever
@@ -182,8 +173,10 @@ export class DispatcherImpl implements Dispatcher {
     if (this.runs.get(entry.agentId) === entry) this.stopped.add(entry.agentId);
     if (!taken) delete entry.control.taken; else if (entry.control.stopKind !== 'human') entry.control.taken = true;
     abortTurn(entry, reason, 'human');
-    if (!entry.split && entry.control.stopKind === 'human') saveClaim(this.deps.services(), entry);
-    stopPendingSplits(this.deps.services(), entry); // B-057 S13: the groups this turn split never start (split-stop.ts)
+    stopPendingSplits(this.deps.services(), entry); // B-057 S13: the groups this turn split never start (split-stop.ts); before the claim: a start of Autark begins those of an ended turn
+    if (entry.split || entry.control.stopKind !== 'human') return;
+    if (!taken && entry.taskId) entry.owed = true;
+    saveClaim(this.deps.services(), entry);
   }
 
   // ------------------------------------------------------------------ lines for a running turn (dispatch-incoming.ts)

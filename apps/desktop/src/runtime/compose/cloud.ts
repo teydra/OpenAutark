@@ -13,6 +13,7 @@ import { jobHeldNote, jobNote, jobStoppedNote } from '../../shared/text/cloud-te
 import { stripInvisible } from '../../shared/text/external.ts';
 import type { ExecutableFinder } from '../accounts/executables.ts';
 import { holdOf } from '../accounts/plan-hold.ts';
+import { ALL_STOPPED, workStopSignal } from '../agents/work-stop.ts';
 import type { MachineChannel } from '../cloud/channel.ts';
 import { ClaudeChannel } from '../cloud/claude/channel.ts';
 import { CloudFiles } from '../cloud/files.ts';
@@ -83,6 +84,7 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, .
   const off = s.bus.on('account.upserted', (account) => machines.accountChanged(account));
   offs.set(s, () => { off(); jobs.close(); machines.close(); });
   machines.recover();
+  if (workStopSignal(s)?.aborted) jobs.stopAll(ALL_STOPPED); // the person's "Stop all" from before the start: a job it had not reached yet begins no more
   jobs.recover();
   s.splits?.settleCommands?.();
 }

@@ -183,7 +183,7 @@ for (const state of ['done', 'open'] as const) {
     const errors = t.mock.method(one.w.services.log, 'error', () => {});
     t.mock.method(one.w.services.runs, 'finish', () => { throw new Error('the disk is full'); }, { times: 1 });
     one.stop();
-    await one.pass(RELEASE_MS);
+    await one.w.settle(16); // the turn itself ends, before its release would close the run and take the error
     assert.deepEqual(errors.mock.calls.map((call) => (call.arguments as unknown[])[0]), ['turn crashed']);
     assert.deepEqual([one.running().length, one.left(), one.now()], [0, ALL_OVER, after]);
   });

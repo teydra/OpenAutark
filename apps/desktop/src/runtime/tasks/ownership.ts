@@ -82,6 +82,7 @@ export class TaskOwnership implements OwnershipService {
     const task = this.own(input);
     if (!task) return;
     if (isFinished(task.status)) this.endWork(task.id, 'I was stopped'); // it takes no pause
+    else if (isPaused(task)) this.t.emit(task); // paused before; Autark may have ended before that ended its work (start)
     else this.t.pause(task.id, HUMAN_ID); // that ends its work (start)
   }
 

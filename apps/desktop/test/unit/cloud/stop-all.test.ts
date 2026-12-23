@@ -5,6 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
+import { recoverTurns } from '../../../src/runtime/agents/turn-wakes.ts';
 import { bindWorkStop, WorkStop } from '../../../src/runtime/agents/work-stop.ts';
 import { CloudError } from '../../../src/runtime/cloud/channel.ts';
 import { HELD_MS } from '../../../src/runtime/cloud/jobs.ts';
@@ -180,5 +181,32 @@ test('its end takes the place of that word, also for a turn that took it and is 
     const left = jobWakes(a).join('\n\n');
     assert.equal(times(left), 1, left);
     assert.doesNotMatch(left, /stands still/);
+  }
+});
+
+test('Autark ends in "Stop all" before it reached the parts: the next start stops them and their job, and the Resume starts none', async (t) => {
+  for (const order of ['parts first', 'jobs first'] as const) {
+    const { a, stop } = stage(t);
+    splitAndEnd(a.w, [part('A'), part('B')]);
+    const both = [...a.w.lanes.started];
+    const job = await a.start(both[0]);
+    Object.assign(a.w.lanes, { haltAll: () => { throw new Error('Autark ended here'); } });
+    assert.throws(() => stop.stop(), /Autark ended here/);
+    assert.deepEqual([both.map((id) => statusOf(a, id)), a.jobs().get(job.id)!.stopping], [['running', 'running'], undefined], 'nothing had been reached');
+
+    const start = t.mock.method(Object.getPrototypeOf(a.w.lanes), 'startSplit', () => 'busy'); // a halted dispatcher starts nothing
+    const next = new WorkStop({ services: () => a.w.services });
+    a.restart(order, () => bindWorkStop(a.w.services, next));
+    a.w.splits.watch();
+    recoverTurns(a.w.services);
+    await a.until('stopped', job.id);
+    assert.deepEqual(both.map((id) => statusOf(a, id)), ['stopped', 'stopped'], order);
+    assert.equal(next.current().stoppedRuns, 2, 'both parts');
+
+    start.mock.restore();
+    next.resume();
+    a.w.splits.pump();
+    await a.end();
+    assert.deepEqual([a.w.lanes.started, modes(a).filter((mode) => mode === 'run').length], [[], 1], order);
   }
 });
