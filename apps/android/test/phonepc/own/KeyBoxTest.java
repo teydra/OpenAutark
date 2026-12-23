@@ -19,6 +19,7 @@ public final class KeyBoxTest {
         newKey();
         takenOver();
         unreadable();
+        cutOff();
         badLock();
         forgotten();
         System.out.println("KeyBoxTest: " + checks + " checks passed");
@@ -76,6 +77,37 @@ public final class KeyBoxTest {
         check(place.box().key() == null && place.box.isFile(), "an empty file is no key and is not replaced");
     }
 
+    /** What a power cut can leave beside the key's place, right after it was made. */
+    private static void cutOff() throws Exception {
+        Place place = new Place();
+        String key = place.box().key();
+        place.write(KeyBox.DATABASE, "x");
+        check(place.box.renameTo(place.next), "the renaming is taken back");
+        place.lock.gone = true;
+        check(place.box().key() == null && place.names().equals("box.new"), "it does not open: no key, and it stays: " + place.names());
+        place.lock.gone = false;
+        check(key.equals(place.box().key()), "the key that was in use is found");
+        check(place.names().equals("box"), "and has its place again: " + place.names());
+
+        Place half = new Place();
+        check(half.next.getParentFile().mkdir(), "a folder for the key");
+        Files.write(half.next.toPath(), new byte[5]);
+        half.write(KeyBox.DATABASE, "x");
+        check(half.box().key() == null && !half.box.exists(), "half a key is none, and with data there no new one is made");
+        Files.delete(new File(half.data, KeyBox.DATABASE).toPath());
+        check(half.box().key() != null && half.names().equals("box"), "without data a new one is made: " + half.names());
+
+        Place older = new Place();
+        older.box().key();
+        check(older.box.renameTo(older.next), "one lies there");
+        String text = Base64.getEncoder().encodeToString(new byte[32]);
+        older.write(KeyBox.OLD, text);
+        check(text.equals(older.box().key()), "the runtime's own file comes first");
+        check(older.box.renameTo(older.next), "one lies there again");
+        older.box().forget();
+        check(older.names().isEmpty(), "a removal takes that one too: " + older.names());
+    }
+
     private static void badLock() throws Exception {
         Place place = new Place();
         place.lock.lies = true;
@@ -116,14 +148,15 @@ public final class KeyBoxTest {
 
     /** A phone's two folders, and its lock. */
     private static final class Place {
-        final File root, data, box;
+        final File root, data, box, next;
         final Mirror lock = new Mirror();
         Place() throws IOException {
             root = Files.createTempDirectory("keybox").toFile();
             data = new File(root, "data");
             check(data.mkdir(), "a folder for the test");
             box = new File(root, "key/box");
-            for (File file : new File[] { root, data, new File(data, KeyBox.OLD), new File(data, KeyBox.DATABASE), box.getParentFile(), box }) file.deleteOnExit();
+            next = new File(root, "key/box.new");
+            for (File file : new File[] { root, data, new File(data, KeyBox.OLD), new File(data, KeyBox.DATABASE), box.getParentFile(), box, next }) file.deleteOnExit();
         }
         KeyBox box() { return new KeyBox(box, data, lock); }
         void write(String name, String text) throws IOException { Files.write(new File(data, name).toPath(), text.getBytes(StandardCharsets.US_ASCII)); }

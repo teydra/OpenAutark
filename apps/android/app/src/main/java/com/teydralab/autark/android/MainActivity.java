@@ -455,8 +455,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             new AlertDialog.Builder(this).setMessage(PhonePc.question(companies.nameOf(id), companies.current().pcs.size()))
                     .setNegativeButton("Cancel", null).setPositiveButton("Delete", (dialog, which) -> {
                         if (!id.equals(companies.currentId())) return;
-                        PhonePc.agreed(this, id);
-                        forgetConfirmed(companies.current().pcs.size() > 1, null); // alone there is no PC to tell, and none to name afterwards
+                        forgetConfirmed(companies.current().pcs.size() > 1, null, true); // alone there is no PC to tell, and none to name afterwards
                     }).show();
             return;
         }
@@ -524,12 +523,14 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
      * without one (forgetNative). The journal holds the Forget from the confirm on: a process that ends before its end
      * finishes it at the next start.
      */
-    private void forgetConfirmed() { forgetConfirmed(true, null); }
+    private void forgetConfirmed() { forgetConfirmed(true, null, false); }
 
     /** `askPc` false (Stanislaus 21.12.2026): the person left the company on all their devices and a PC kept that leave – the
      *  company's PCs refuse this phone already, so no phone.forget, and nothing is left to remove there (no "remove it there too").
-     *  `alone` (the company's name): "All my devices" that no PC took yet – the journal keeps that, and the end says so. */
-    private void forgetConfirmed(boolean askPc, String alone) {
+     *  `alone` (the company's name): "All my devices" that no PC took yet – the journal keeps that, and the end says so.
+     *  `deletes`: the person said Delete to this phone's own company. Kept only once the Forget has begun: one that did not
+     *  begin leaves no yes behind that a later leave would delete the company with. */
+    private void forgetConfirmed(boolean askPc, String alone, boolean deletes) {
         String company = companies.currentId();
         if (company == null || forgetting != null || companies.portOf(company) < 0) return;
         String gone = Entrance.originOf(companies.portOf(company)); // from the record: known with the entrance closed too
@@ -545,6 +546,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             return;
         }
         owed.alone(alone);
+        if (deletes) PhonePc.agreed(this, company);
         android.content.Context app = getApplicationContext();
         if (!askPc) { pcAnswered(app, company, gone, true); return; }
         CompanyLink leaving = link != null && company.equals(link.company) ? link : null;
@@ -903,7 +905,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             return;
         }
         Toast.makeText(this, "Deleting " + name + " from this phone…", Toast.LENGTH_SHORT).show();
-        forgetConfirmed(false, name);
+        forgetConfirmed(false, name, false);
     }
 
     /** Another company came in front meanwhile: nothing changed, and the wish goes with it. */
@@ -972,7 +974,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void forgetLeft(String company, String said) {
         if (forgetting != null || !company.equals(companies.currentId()) || companies.portOf(company) < 0) return;
         Toast.makeText(this, said, Toast.LENGTH_LONG).show();
-        forgetConfirmed(false, null);
+        forgetConfirmed(false, null, false);
     }
 
     private void told(String text) {

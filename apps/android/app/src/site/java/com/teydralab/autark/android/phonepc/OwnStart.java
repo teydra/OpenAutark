@@ -34,6 +34,7 @@ final class OwnStart {
         volatile OwnCompany asked;
         volatile boolean started;
         boolean waited, sent;
+        int asks;
         Opening(Context app, Consumer<PhoneConnection.Paired> done) { this.app = app; this.done = done; }
     }
 
@@ -47,19 +48,21 @@ final class OwnStart {
     static boolean own(SharedPreferences kept) { return kept.getBoolean(OWN, false); }
     /** Begun, and nobody was ever in it. */
     static boolean unfinished(SharedPreferences kept) { return own(kept) && !kept.getBoolean(KEPT, false); }
+    /** One to open again: somebody was in it, and no Delete is still clearing it. */
+    static boolean here(SharedPreferences kept) { return own(kept) && !unfinished(kept) && !kept.getBoolean(PhonePc.REMOVING, false); }
     static boolean opening() { return opening != null; }
 
     /** What the start screen calls this way in, or null for none. `adding`: the phone is in a company already; then only one that is here and in no list is offered. */
     static String offer(SharedPreferences kept, boolean adding) {
         boolean removing = kept.getBoolean(PhonePc.REMOVING, false), listed = kept.contains(PhonePc.COMPANY);
-        if (own(kept) && !unfinished(kept) && !removing) return adding && listed ? null : OwnWords.OPEN;
+        if (here(kept)) return adding && listed ? null : OwnWords.OPEN;
         return adding || (listed && !removing) ? null : OwnWords.START;
     }
 
     /** The question before the first download; a company that is here already opens without one. */
     static void ask(Activity activity, int fetchMb, int keepMb, Runnable yes) {
         SharedPreferences kept = PhonePc.prefs(activity);
-        if (own(kept) && !unfinished(kept)) { yes.run(); return; }
+        if (here(kept)) { yes.run(); return; }
         new AlertDialog.Builder(activity).setTitle(OwnWords.START).setMessage(OwnWords.question(fetchMb, keepMb))
             .setNegativeButton("Cancel", null).setPositiveButton("Start", (dialog, which) -> yes.run()).show();
     }
@@ -132,8 +135,9 @@ final class OwnStart {
         else if (!mine.sent) {
             if (mine.screen.cancelled()) { fail(mine, null); return; } // its screen went without a Cancel: ready for the next tap
             mine.sent = true;
+            int ask = ++mine.asks; // a runtime that started again has its own time to answer
             PhonePc.tell((run) -> run.phone(mine.asked.asks()));
-            PhonePc.MAIN.postDelayed(() -> { if (opening == mine) fail(mine, OwnWords.SILENT); }, ANSWER_MS);
+            PhonePc.MAIN.postDelayed(() -> { if (opening == mine && mine.sent && mine.asks == ask) fail(mine, OwnWords.SILENT); }, ANSWER_MS);
         }
         if (!mine.screen.cancelled()) PairScreens.status(OwnWords.progress(status));
     }

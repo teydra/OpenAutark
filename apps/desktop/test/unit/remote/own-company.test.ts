@@ -136,6 +136,12 @@ test('a phone alone: the company at the first start, its phone linked, the same 
   assert.deepEqual([again.phone.deviceId, again.me], [first.phone.deviceId, first.me]);
   assert.equal(again.company.key.pub, first.company.key.pub);
   assert.equal(phones().length, 1);
+
+  // "Other devices may not ask" is no lock on the person's own way in: the phone the company lives on still gets its place.
+  running.s.settings.update({ devices: { findable: false } });
+  await assert.rejects(running.remote.linkPhone({ ...newPhone('Other'), kind: 'phone', addresses: [] }), /cannot link/);
+  assert.equal((await link(phone)).phone.deviceId, first.phone.deviceId);
+  assert.equal(phones().length, 1);
   await running.stop();
   running = undefined;
 

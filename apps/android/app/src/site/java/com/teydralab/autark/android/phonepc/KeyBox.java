@@ -3,8 +3,10 @@ package com.teydralab.autark.android.phonepc;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Arrays;
@@ -35,15 +37,17 @@ final class KeyBox {
     private static final int TRIES = 3;
     private static final long REST = 300;
 
-    private final File box, data;
+    private final File box, next, data;
     private final Lock lock;
 
     /** `box`: the file the closed key lies in. `data`: the runtime's data folder as this side sees it. */
-    KeyBox(File box, File data, Lock lock) { this.box = box; this.data = data; this.lock = lock; }
+    KeyBox(File box, File data, Lock lock) { this.box = box; this.next = new File(box.getPath() + ".new"); this.data = data; this.lock = lock; }
 
     /** The key as the runtime reads it (base64), made at the first call; null when there is one and this phone cannot read it any more. */
     synchronized String key() throws IOException {
         byte[] key;
+        // A power cut can take back the renaming of a key that is in use already: then it still lies beside its place.
+        if (!box.isFile() && !new File(data, OLD).isFile() && next.isFile() && opened(Files.readAllBytes(next.toPath())) != null) name();
         if (box.isFile()) key = opened(Files.readAllBytes(box.toPath()));
         else {
             File old = new File(data, OLD);
@@ -57,6 +61,7 @@ final class KeyBox {
 
     /** After everything it opens is gone. */
     synchronized void forget() throws IOException {
+        Files.deleteIfExists(next.toPath());
         Files.deleteIfExists(box.toPath());
         try { lock.forget(); }
         catch (GeneralSecurityException | RuntimeException e) { throw new IOException("the phone's lock was not removed", e); }
@@ -76,17 +81,23 @@ final class KeyBox {
 
     /** Closed, on the disk, and proven to open again before anything is written with it. */
     private void keep(byte[] key) throws IOException {
-        File next = new File(box.getPath() + ".new"), folder = box.getParentFile();
+        File folder = box.getParentFile();
         try {
             if (folder != null && !folder.isDirectory() && !folder.mkdirs() && !folder.isDirectory()) throw new IOException("no folder for the key");
             try (FileOutputStream out = new FileOutputStream(next)) { out.write(lock.close(key)); out.getFD().sync(); }
             if (!Arrays.equals(key, lock.open(Files.readAllBytes(next.toPath())))) throw new IOException("the key did not come back as it was kept");
-            if (!next.renameTo(box)) throw new IOException("the key was not kept");
+            name();
         } catch (GeneralSecurityException | RuntimeException e) {
             throw new IOException("this phone's lock did not take the key", e);
         } finally {
             Files.deleteIfExists(next.toPath());
         }
+    }
+
+    private void name() throws IOException {
+        if (!next.renameTo(box)) throw new IOException("the key was not kept");
+        try (FileChannel folder = FileChannel.open(box.getParentFile().toPath(), StandardOpenOption.READ)) { folder.force(true); }
+        catch (IOException none) { /* a system that opens no folder (Windows, in the tests): key() finds it either way */ }
     }
 
     private static byte[] read(File old) throws IOException {
