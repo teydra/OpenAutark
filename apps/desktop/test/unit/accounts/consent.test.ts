@@ -234,7 +234,8 @@ test('a plan of the person\'s other PC is used by the person alone, and only the
   const key = 'device:dev_laptop000001:claude:plan-1';
   for (const mode of ['trust', 'secure'] as const) {
     const { call, log } = handlers(mode);
-    for (const scope of [WINDOW, PHONE]) assert.deepEqual(await call('accounts.useFound', { key }, scope), { id: 'acc_x' });
+    const uses = async (scope: ClientScope): Promise<void> => assert.deepEqual(await call('accounts.useFound', { key }, scope), { id: 'acc_x' });
+    for (const scope of [WINDOW, PHONE]) await uses(scope);
     assert.deepEqual(log, [`use ${key}`, `use ${key}`]);
     for (const scope of [OWNER, MAIN, AGENT_WF, MCP, PHONE_PLAIN]) await forbidden(call('accounts.useFound', { key }, scope));
     assert.equal(log.length, 2, mode);
