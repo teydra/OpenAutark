@@ -1,6 +1,7 @@
 // Phone check 09.12.2026 (owner: "I could not just tap speaker – I had to open a menu") gave the in-call screen a sound button;
 // 20.12.2026 (6S3, owner #25 "the speaker button is still there") it went again: an Android call starts on the loudspeaker
-// (CallAudioRoute.begin, host-tested in Java) and the routes are in the Audio menu, whose word is the route now.
+// (CallAudioRoute.begin, host-tested in Java) and the routes are in the Audio menu. 23.12.2026 (2.1.195, owner: a direct button, no
+// menu) it is back as Speaker, on or off with one tap.
 // The real InCall.tsx and phone-route.ts run here (bundled with esbuild, in node:vm over a small DOM stand-in); the screen's
 // children, stores and the native port are stubbed – the port records what the page sends the app.
 // Owns: these assertions. Never: lays anything out or routes real audio (the app's CallAudioRoute does, host-tested in Java).
@@ -112,14 +113,21 @@ function screen(routes: { routes: string[]; current?: string } | null, call: { v
   };
 }
 
-test('6S3 (owner #25 "the speaker button is still there"): no separate sound button, also with the app\'s routes', () => {
-  for (const routes of [{ routes: ['earpiece', 'speaker'], current: 'speaker' }, { routes: ['earpiece', 'speaker', 'bluetooth'], current: 'earpiece' }, null]) {
-    assert.equal(screen(routes).button, undefined);
-  }
+test('2.1.195: one tap on Speaker switches between the loudspeaker and the earpiece, no menu', () => {
+  const loud = screen({ routes: ['earpiece', 'speaker'], current: 'speaker' });
+  assert.equal(loud.label, 'icon-speaker-high Speaker');
+  assert.equal(loud.button!.attributes['aria-pressed'], 'true');
+  assert.deepEqual(loud.tap(), [{ t: 'call.audioRoute', route: 'earpiece' }]);
+  const ear = screen({ routes: ['earpiece', 'speaker'], current: 'earpiece' });
+  assert.equal(ear.button!.attributes['aria-pressed'], 'false');
+  assert.deepEqual(ear.tap(), [{ t: 'call.audioRoute', route: 'speaker' }]);
+  assert.deepEqual(screen({ routes: ['earpiece', 'speaker', 'bluetooth'], current: 'speaker' }).tap(), [{ t: 'call.audioRoute', route: 'bluetooth' }], 'a headset is there: off goes to it');
+  for (const routes of [{ routes: ['speaker'], current: 'speaker' }, null]) assert.equal(screen(routes).button, undefined, 'nothing to switch, or no app');
 });
 
-test('the Audio control says where the call sounds now (the route itself is in its menu)', () => {
-  assert.match(screen({ routes: ['earpiece', 'speaker'], current: 'speaker' }).text, /Speaker/);
+test('the Audio control beside it says Audio, or Bluetooth while the call sounds there', () => {
+  assert.match(screen({ routes: ['earpiece', 'speaker'], current: 'speaker' }).text, /Audio/);
+  assert.match(screen({ routes: ['earpiece', 'speaker', 'bluetooth'], current: 'bluetooth' }).text, /Bluetooth/);
   assert.match(screen(null).text, /Audio/, 'a PC or an older app: Audio');
 });
 

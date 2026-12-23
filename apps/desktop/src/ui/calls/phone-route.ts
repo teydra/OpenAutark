@@ -3,8 +3,8 @@
 // {t:'call.audioRoutes', routes: ['earpiece'|'speaker'|'bluetooth'…], current, error?}, switches on
 // {t:'call.audioRoute', route} and answers with the same message, and sends it again when a headset comes or goes;
 // its 'status' says audioRoute:true where it can. 09.12.2026 (owner: "a quick tap for the speaker, not a menu"): the in-call
-// screen's sound button (InCall.tsx) shows the current route and one tap goes to the next (nextRoute); the pre-call sheet's
-// picker (AudioPicker.tsx) still lists them as "Sound from". A web view without the app, or an older app, offers
+// screen's sound button showed the current route and one tap went to the next (nextRoute, today the meeting's button); the pre-call sheet's
+// picker (AudioPicker.tsx) still lists them as "Sound from". 23.12.2026 (2.1.195): the in-call screen has a Speaker button, on or off (speakerButton). A web view without the app, or an older app, offers
 // none of this (the page cannot route audio itself).
 // Owns: the routes signal, the asks over the port and their words. Never: routes audio itself or keeps a choice.
 
@@ -34,8 +34,9 @@ export function readRoutes(msg: Record<string, unknown>): PhoneRoutes | null {
   };
 }
 
-/** The Audio control's word: the current route on the phone, else "Audio". */
-export function audioControlLabel(routes: PhoneRoutes | null): string {
+/** The Audio control's word: the current route on the phone, else "Audio"; `beside` the Speaker button, which says speaker or not itself, only Bluetooth. */
+export function audioControlLabel(routes: PhoneRoutes | null, beside = false): string {
+  if (beside && routes?.current !== 'bluetooth') return 'Audio';
   return routes?.current ? routeLabel(routes.current) : 'Audio';
 }
 
@@ -47,6 +48,17 @@ export function nextRoute(routes: PhoneRoutes | null): string | null {
   if (!routes || routes.routes.length < 2) return null;
   const at = routes.current ? routes.routes.indexOf(routes.current) : -1;
   return routes.routes[(at + 1) % routes.routes.length] ?? null;
+}
+
+/**
+ * The call's Speaker button: is the loudspeaker on, and where one tap goes – to it, or from it to the headset that is there, else to the
+ * phone's earpiece. Null where there is nothing to switch (no loudspeaker, or nothing else).
+ */
+export function speakerButton(routes: PhoneRoutes | null): { on: boolean; to: string } | null {
+  if (!routes?.routes.includes('speaker')) return null;
+  const quiet = routes.routes.includes('bluetooth') ? 'bluetooth' : routes.routes.find((route) => route !== 'speaker');
+  if (!quiet) return null;
+  return routes.current === 'speaker' ? { on: true, to: quiet } : { on: false, to: 'speaker' };
 }
 
 /** The sound button's word: where one more tap sends the sound ("Speaker" while on the phone), for the screen reader and the tooltip. */
