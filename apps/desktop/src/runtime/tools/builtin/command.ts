@@ -32,6 +32,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { agentEnv, asAgent } from '../../engines/wf-shim.ts';
 import { ENV_NAME, MAX_ENV, handlesIn, judgeHandles, resolveMasked, withHandles } from '../../secrets/handles.ts';
 import type { ShellSpawn } from './files.ts';
+import { COMMAND_ENDED, PROGRAM_MARK, endsItself } from '../../system/phone-programs.ts';
 import { maskKeyShapes } from '../../secrets/redact.ts';
 import { commandKind, KIND_WORDS, SOFT_SECONDS, softSeconds, type CommandKind } from './command-kinds.ts';
 import { isHeavyCommand } from './heavy-command.ts';
@@ -287,9 +288,9 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
   const controller = new AbortController();
   const startedAt = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let done = false;
-  let timedOut = false;
-  let finish: (code: number | null) => void = () => {};
+  let [done, timedOut, byAndroid] = [false, false, false]; // byAndroid: a phone's system ended it (system/phone-programs.ts)
+  let finish: (code: number | null, signal?: NodeJS.Signals | null) => void = () => {};
+  const phone = ctx.services.phonePrograms, mark = phone?.commandMark();
   const abort = () => { if (!done) { controller.abort(); finish(null); } };
   const streams = [new ShellOutput(), new ShellOutput()];
   const secretEnv = handlesIn(Object.values(input.env ?? {})).length > 0; // a value of its env cut at the end could show
@@ -321,14 +322,15 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
   };
   const result = (async (): Promise<ToolOutput> => { try {
     const code = await new Promise<number | null>((resolve, reject) => {
-      finish = (exitCode) => {
+      finish = (exitCode, signal) => {
         if (done) return;
         done = true;
+        byAndroid = phone !== undefined && (signal === 'SIGKILL' || exitCode === 137) && !endsItself(input.command) && phone.ended(exitCode, signal);
         resolve(exitCode);
       };
       const data = ctx.services.paths?.data;
       const agent = ctx.fromPc ? undefined : ctx.agent?.id; // B-085: a linked PC's agent is no agent of this runtime
-      const child = shell(input.command, { cwd: input.cwd, signal: controller.signal, env: { ...(data ? agentEnv(data, { agent }) : asAgent(process.env, agent)), ...extra } });
+      const child = shell(input.command, { cwd: input.cwd, signal: controller.signal, env: { ...(data ? agentEnv(data, { agent }) : asAgent(process.env, agent)), ...extra, ...(mark ? { [PROGRAM_MARK]: mark } : {}) }, ...(phone ? { killTree: (pid: number, gone?: boolean) => phone.kill(pid, mark, gone) } : {}) });
       child.stdout?.on('data', collect(0));
       child.stderr?.on('data', collect(1));
       child.stdout?.on('error', abort);
@@ -336,8 +338,7 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
       child.on('error', () => { if (controller.signal.aborted) finish(null); else { done = true; reject(new Error('Could not run the command.')); } });
       child.on('close', finish);
       ctx.signal.addEventListener('abort', abort, { once: true });
-      if (ctx.signal.aborted) abort();
-      else arm();
+      if (ctx.signal.aborted) abort(); else arm();
     });
     decoders.forEach((decoder, index) => take(index, decoder.end()));
     open.forEach((rest) => { if (rest) toLog(rest); });
@@ -345,7 +346,7 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
     const stopped = timedOut && !secretEnv;
     const parts = streams.map((stream) => (stopped ? stream.stopped(redact) : stream.safe(completed, redact)));
     const body = parts.some((part) => part === null) ? WITHHELD : ShellOutput.cap(parts.filter(Boolean).join('\n'));
-    const note = timedOut ? `${commandCapNote(limit.seconds, limit.log !== undefined)}\n` : '';
+    const note = timedOut ? `${commandCapNote(limit.seconds, limit.log !== undefined)}\n` : byAndroid ? `${COMMAND_ENDED}\n` : '';
     return { content: [{ type: 'text', text: `${note}exit ${timedOut ? 'timeout' : code ?? 'killed'}\n${body}` }], isError: timedOut || code !== 0 };
   } catch {
     return { content: [{ type: 'text', text: 'Could not run the command.' }], isError: true };

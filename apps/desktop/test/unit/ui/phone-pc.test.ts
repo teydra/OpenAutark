@@ -72,10 +72,14 @@ test('every state has its words, a failure says what helps', () => {
   assert.match(hint({ on: true, state: 'again', why: 'offline', pause: 5000 }), /connection/);
   assert.equal(hint({ on: true, state: 'again', why: 'ended', pause: 120_000 }), 'It stopped and it tries again in 2 min');
   assert.match(hint({ on: true, state: 'again', why: 'ended', pause: 5000 }), /in a moment$/);
+  assert.equal(hint({ on: true, state: 'again', why: 'killed', pause: 120_000 }), 'It stopped and it tries again in 2 min');
+  assert.equal(hint({ on: true, state: 'again', why: 'hangs', pause: 120_000 }), 'It did not answer and it tries again in 2 min');
   assert.equal(hint({ on: true, state: 'failed', why: 'space', needed: 350 * 1024 * 1024, free: 120 * 1024 * 1024 }), 'Not enough free space: it needs 350 MB, 120 MB are free. Free some, then try again.');
   assert.equal(hint({ on: true, state: 'failed', why: 'join', detail: 'This code was used already.' }), 'It could not join this company: This code was used already. Try again.');
-  for (const why of ['offline', 'download', 'packages', 'code', 'join', 'ended', 'other']) assert.match(hint({ on: true, state: 'failed', why }), /[Tt]ry again( in a few minutes)?\.$/, why);
+  for (const why of ['offline', 'download', 'packages', 'code', 'join', 'hangs', 'killed', 'ended', 'other']) assert.match(hint({ on: true, state: 'failed', why }), /[Tt]ry again( in a few minutes)?\.$/, why);
   assert.match(hint({ on: true, state: 'failed', why: 'ended' }), /again and again/);
+  assert.match(hint({ on: true, state: 'failed', why: 'hangs' }), /Restart the phone/);
+  assert.match(hint({ on: true, state: 'failed', why: 'killed' }), /“Disable child process restrictions” in Developer options/, 'the name Android gives it');
   assert.match(hint({ joined: true }), /files stay/);
   assert.match(hint({ here: false }), /another of your companies/);
   assert.match(hint({ available: false }), /64-bit/);
@@ -89,7 +93,7 @@ test('a company that lives on this phone itself: its own words, and no word of a
   assert.equal(livesHere(state({ ...own, here: false })), false, 'another company is on the screen');
   assert.equal(livesHere(state({ on: true, state: 'on', joined: true })), false, 'a PC\'s company, or an app that does not say it');
   assert.equal(state({ own: 7 }).own, undefined);
-  assert.match(hint(own), /^This company lives on this phone.*After a restart of the phone, open Autark once\.$/);
+  assert.match(hint(own), /^This company lives on this phone.*After a restart of the phone it is back once you unlock it\.$/);
   assert.match(hint({ on: true, state: 'on' }), /^On as/);
   assert.match(hint({ here: false, own: 'cmp_a' }), /lives on this phone, and a phone has room for one/);
   assert.match(hint({ here: false, own: '' }), /is closed\. Open it with/);

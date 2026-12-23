@@ -18,6 +18,7 @@ import { nextRepeat, repeatWord } from '../../../src/shared/model/repeat.ts';
 import { agent, harness } from '../chat/harness.ts';
 import type { Task } from '../../../src/shared/model/tasks.ts';
 import { link, makePc, Net, settle, type Pc } from '../devices/sync-net.ts';
+import { RuntimeClock } from '../../../src/runtime/wakes/clock.ts';
 
 const M = 60_000;
 const H = 60 * M;
@@ -173,6 +174,42 @@ test('a repeating task edited on the other PC while the link was down: its round
     assert.deepEqual([pc.h.tasks.get(task.id)!.title, pc.h.tasks.get(task.id)!.at], ['Check the reply from Paul', next], `${pc.id}: the edit and the next time`);
     assert.equal(pc.h.tasks.get(moved.id)!.at, chosen, `${pc.id}: the new time set there`);
   }
+});
+
+test('the next time is one of this PC\'s own work: an agent\'s task counts where the agent runs, and moves along with the agent', async () => {
+  const { a, b } = twoPcs();
+  for (const pc of [a, b]) pc.h.org.add(agent('ag_ida', 'Ida', pc === a ? {} : { deviceId: 'dev_a' }));
+  const told = new Map<string, number | undefined>();
+  const clocks = [a, b].map((pc) => {
+    const clock = new RuntimeClock(pc.h.services as unknown as ConstructorParameters<typeof RuntimeClock>[0], {
+      timers: { set: () => 0, clear: () => {} }, nextDue: { report: (at) => { told.set(pc.id, at); } } });
+    new TaskTimes(pc.h.services as unknown as ConstructorParameters<typeof TaskTimes>[0]).join(clock);
+    clock.start();
+    return clock;
+  });
+  try {
+    const t0 = a.h.clock.now();
+    a.h.tasks.create({ title: 'Check the shop', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'ag_ida', at: t0 + H });
+    await settle();
+    assert.equal(b.h.tasks.list({}).length, 1, 'dev_b has the task too');
+    assert.deepEqual([told.get('dev_a'), told.get('dev_b')], [t0 + H, undefined], 'only the PC she runs on waits for it');
+    a.h.tasks.create({ title: 'Call Paul', assigneeKind: 'human', createdBy: HUMAN_ID, at: t0 + 2 * H });
+    await settle();
+    assert.deepEqual([told.get('dev_a'), told.get('dev_b')], [t0 + H, t0 + 2 * H], 'a person\'s to-do counts on both');
+    const here = agent('ag_ida', 'Ida', {});
+    b.h.org.add(here); // she moved to dev_b
+    b.h.bus.emit('agent.upserted', here);
+    assert.equal(told.get('dev_b'), t0 + H, 'with her come her times');
+    const there = agent('ag_ida', 'Ida', { deviceId: 'dev_a' });
+    b.h.org.add(there);
+    b.h.bus.emit('agent.upserted', there);
+    assert.equal(told.get('dev_b'), t0 + 2 * H, 'back on dev_a she takes them with her');
+    // dev_a goes to another person through the lists: its row changes in a listener of the same event, here one that comes last
+    b.h.bus.on('numbers.changed', () => b.h.db.run("UPDATE devices SET allow = json_set(allow, '$.joinedAs', 'colleague') WHERE id = 'dev_a'"));
+    b.h.bus.emit('numbers.changed', { list: 'devices', n: 1 });
+    await settle();
+    assert.equal(told.get('dev_b'), t0 + H, 'no PC of this person any more: her home is here');
+  } finally { for (const clock of clocks) await clock.stop(); }
 });
 
 test('a task the sync replaced has a higher rev than the copy it replaced, so an open window takes it', async () => {
