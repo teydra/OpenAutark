@@ -10,7 +10,7 @@
 // Both are borrowed: Android keeps one level per output, and each gets its own back (Levels) – at the call's end the output the call is
 // on, a moment later the one the phone returns to, and one that is not in use when it is the current one again in a next call or after
 // the app's process was killed (PREFS). What the person moved since stays. A level Android did not take is read back, never assumed.
-// Never: routes (CallAudioRoute), changes the media volume while the voice plays as a call's, or touches a volume while a phone call
+// Never: routes (CallAudioRoute), raises the media volume for a voice that was seen as a call's, or touches a volume while a phone call
 // or its ring has the sound: that is the person's own call, on their own level.
 package com.teydralab.autark.android;
 
@@ -221,11 +221,11 @@ final class CallLoudness {
         AudioManager audio = app != null ? null : audio(owing);
         if (audio == null || levels.toString().isEmpty()) return;
         try {
-            boolean over = audio.getMode() == AudioManager.MODE_NORMAL, again = !over || busy;
+            boolean over = audio.getMode() == AudioManager.MODE_NORMAL, more = !over || busy;
             if (over) pay(audio);
             else MAIN.removeCallbacks(PAY);
             busy = !over;
-            if (again) MAIN.postDelayed(PAY, BUSY_MS);
+            if (more) MAIN.postDelayed(PAY, BUSY_MS);
         } catch (RuntimeException ignored) { /* the audio service went: it stays owed */ }
         save(owing);
     }

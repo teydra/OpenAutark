@@ -79,7 +79,7 @@ export function askPhoneRoutes(): boolean {
       const next = readRoutes(msg);
       if (!next) return;
       phoneRoutes.value = next;
-      if (next.error) toastError(next.error, 'Sound not switched'); // a tap Android refused: the button alone would just stay as it was
+      if (next.error) toastError(next.error, 'Sound not switched'); // a tap Android refused, for a meeting; the call screen lies over the status lines on a phone and says it itself (InCall)
     });
   }
   return sendNative({ t: 'call.audioRoutes' });

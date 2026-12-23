@@ -89,7 +89,7 @@ class Node {
 const state = { conversationId: 'c1', callId: 'k1', startedAt: 0, agents: [], lead: '', caption: [], voice: undefined };
 
 /** The in-call screen drawn while the app says `routes`; `tap` presses the sound button and returns what the page sent the app. `call`: how far the voice is. */
-function screen(routes: { routes: string[]; current?: string } | null, call: { voice?: object; legIsConnecting?: boolean; voiceChats?: object[]; realtime?: 'connecting' | 'listening' | 'speaking'; linkIsLost?: boolean } = {}) {
+function screen(routes: { routes: string[]; current?: string; error?: string } | null, call: { voice?: object; legIsConnecting?: boolean; voiceChats?: object[]; realtime?: 'connecting' | 'listening' | 'speaking'; linkIsLost?: boolean } = {}) {
   const body = new Node('body');
   const document = Object.assign(new Node('#document'), { body, createElement: (name: string) => new Node(name), createElementNS: (_: string, name: string) => new Node(name), createTextNode: (data: string) => new Node('#text', data), addEventListener() {}, removeEventListener() {} });
   // the screen's clock ticks every second; its timers must not keep this test process alive
@@ -123,6 +123,11 @@ test('2.1.195: one tap on Speaker switches between the loudspeaker and the earpi
   assert.deepEqual(ear.tap(), [{ t: 'call.audioRoute', route: 'speaker' }]);
   assert.deepEqual(screen({ routes: ['earpiece', 'speaker', 'bluetooth'], current: 'speaker' }).tap(), [{ t: 'call.audioRoute', route: 'bluetooth' }], 'a headset is there: off goes to it');
   for (const routes of [{ routes: ['speaker'], current: 'speaker' }, null]) assert.equal(screen(routes).button, undefined, 'nothing to switch, or no app');
+});
+
+test('a switch the phone refused is said in the call screen itself, until the next answer: there it lies over the status lines', () => {
+  assert.match(screen({ routes: ['earpiece', 'speaker'], current: 'earpiece', error: 'Android kept the sound where it was.' }).text, /Sound not switched: Android kept the sound where it was\./);
+  assert.doesNotMatch(screen({ routes: ['earpiece', 'speaker'], current: 'speaker' }).text, /Sound not switched/);
 });
 
 test('the Audio control beside it says Audio, or Bluetooth while the call sounds there', () => {

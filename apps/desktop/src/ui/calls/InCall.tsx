@@ -93,6 +93,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
       {word && <p class="in-call-notice in-call-phase" role="status">{word}</p>}
       {miss && <p class="in-call-notice in-call-miss" role="status">{miss}</p>}
       {paid && <p class="in-call-notice in-call-paid" role="status">{paid}{can('settings.update') && <> <button type="button" class="text-button" onClick={() => void updateSettings({ routing: { allowPaidFallback: true } })}>Allow</button></>}</p>}
+      {routes?.error && <p class="in-call-notice" role="status">Sound not switched: {routes.error}</p>}
       <p class="call-ai-voice in-call-notice">{AI_VOICE_NOTICE}{state.voice?.mode === 'quiet' ? ' · the voice listens quietly' : ''}</p>
       <ShareStrip conversationId={state.conversationId} />
       <div class="in-call-body">

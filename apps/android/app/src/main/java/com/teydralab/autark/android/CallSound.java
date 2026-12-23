@@ -8,6 +8,8 @@
 // It takes the sound back (mend: focus, then CallAudioRoute's mode and route) when the person returns to the app, when Android gives
 // the focus back, and when the page asks ({t:'call.sound', why}: its voice connected, or its playback stands still). By itself it only
 // restores a call mode that nobody has, SELF_MENDS times: while another app has the sound it waits, so two apps never pull at it in turn.
+// connected() is KeepAlive's word that the page's voice is up, of every kind (a voice the page connects itself, one over the PC, the
+// chat's own voice conversation); from then on what plays as media is the agent (CallLoudness).
 // Never: changes a volume (CallLoudness), or routes by itself (CallAudioRoute). Main thread only.
 package com.teydralab.autark.android;
 
@@ -72,13 +74,15 @@ final class CallSound {
         app = null;
     }
 
+    /** The page's voice is up; nothing without a call here, and nothing more when it was said before. */
+    static void connected() { if (app != null) CallLoudness.connected(!"no".equals(echo)); }
+
     /** The call's sound is this app's again: the person returned, or the page `asked`, which gets an answer even when nothing changed. */
     static void mend(String why, boolean asked) {
         if (app == null) return;
         selfMends = 0;
         if (focused <= 0) take();
         CallAudioRoute.mend(app);
-        if ("connected".equals(why)) CallLoudness.connected(!"no".equals(echo));
         say(why, asked);
     }
 

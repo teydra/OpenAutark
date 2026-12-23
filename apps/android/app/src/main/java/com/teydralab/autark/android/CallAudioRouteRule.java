@@ -200,26 +200,32 @@ public final class CallAudioRouteRule {
      * Whether the media sound of the moment is the call's voice. Android does not say whose a sound is, and another app's music must not
      * get loud: it counts START_MS after the page said its voice is connected – not after the sound began, because the page's own silent
      * player starts before the voice (recorded on Android 17, 23.12.2026) – and a voice that plays as a call's shows itself by then. On a
-     * phone without an echo canceller the web view has no other kind, so there it counts at once. Else after PATIENCE_MS, also when this
+     * phone without an echo canceller the web view has no other kind, so there it counts at once (`only`), and a call's sound beside it is
+     * another app's. Else after PATIENCE_MS, also when this
      * call's voice was seen as a call's sound before: a media sound alone is then likely another app's while the voice's output restarts.
      * Android 17 leaves out what plays at volume 0, so at media volume 0 nothing to be seen means the same as media.
      */
     static final class MediaVoice {
         static final long START_MS = 300, PATIENCE_MS = 3_000;
-        private boolean asCall;
+        private boolean asCall, only;
         private long since = -1, ready = -1;
 
         /** The page's voice is connected; `echo`: the phone has an echo canceller, or nobody knows. */
-        void connected(boolean echo, long now) { if (ready < 0) ready = now + (echo ? START_MS : 0); }
+        void connected(boolean echo, long now) {
+            if (ready >= 0) return;
+            ready = now + (echo ? START_MS : 0);
+            only = !echo;
+            if (only) asCall = false; // what was seen before was another app's
+        }
 
         /** This call's voice was seen as a call's sound. */
         boolean asCall() { return asCall; }
 
         /** 0: media is the voice; above 0: look again after so many ms; -1: the voice does not play as media. `mute`: the media volume is 0. */
         long in(Collection<Integer> usages, boolean mute, long now) {
-            if (usages.contains(2)) asCall = true;
-            boolean said = ready >= 0 && !asCall, hidden = said && mute && !usages.contains(1);
-            if (!asMedia(usages) && !hidden) { since = -1; return -1; }
+            if (usages.contains(2) && !only) asCall = true;
+            boolean said = ready >= 0 && !asCall, hidden = said && mute && !usages.contains(1), media = only ? usages.contains(1) : asMedia(usages);
+            if (!media && !hidden) { since = -1; return -1; }
             if (since < 0) since = now;
             return Math.max(0, (said ? ready : since + PATIENCE_MS) - now);
         }

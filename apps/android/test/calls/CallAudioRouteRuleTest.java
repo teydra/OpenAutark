@@ -155,6 +155,12 @@ public final class CallAudioRouteRuleTest {
         CallAudioRouteRule.MediaVoice only = new CallAudioRouteRule.MediaVoice();
         only.connected(false, 100);
         check(only.in(List.of(1), false, 100) == 0 && only.in(List.of(1), false, 9_000) == 0, "no echo canceller: the voice can only be media, from its first word");
+        check(only.in(List.of(1, 2), false, 9_100) == 0 && !only.asCall() && only.in(List.of(2), false, 9_200) == -1 && !only.asCall() && only.in(List.of(1), false, 9_300) == 0, "... so a call's sound beside it is another app's and takes nothing from the voice");
+        check(only.in(List.of(), true, 9_400) == 0, "... and at media volume 0 on Android 17 it counts unseen");
+        CallAudioRouteRule.MediaVoice late = new CallAudioRouteRule.MediaVoice();
+        check(late.in(List.of(2), false, 0) == -1 && late.asCall(), "a call's sound before the voice is connected");
+        late.connected(false, 100);
+        check(!late.asCall() && late.in(List.of(1, 2), false, 100) == 0, "... was another app's, once it is known that there is no echo canceller");
         CallAudioRouteRule.MediaVoice hidden = new CallAudioRouteRule.MediaVoice();
         check(hidden.in(List.of(), true, 0) == -1, "nothing plays before the voice is connected");
         hidden.connected(true, 100);
