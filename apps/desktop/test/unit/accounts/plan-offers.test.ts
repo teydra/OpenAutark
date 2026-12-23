@@ -44,6 +44,8 @@ function plansPc(t: { after(fn: () => void): void }, net: Net, id: string, { use
     mkdirSync(path.join(root, folder));
     writeFileSync(path.join(root, folder, 'settings.json'), JSON.stringify({ profile: { name: 'Lena', company } }));
     writeFileSync(path.join(root, folder, LOCAL_PROFILE_FILE), '{"id":"legacy"}');
+    const books = new Db(path.join(root, folder, 'workforce.db')); // whose devices were in it is read there (accounts/signer.ts)
+    try { migrate(books); } finally { books.close(); }
   }
   const app = { dataDir: companies.first, companies };
   const logins = profileLogins(app)!;
@@ -54,7 +56,7 @@ function plansPc(t: { after(fn: () => void): void }, net: Net, id: string, { use
   Object.assign(pc.h.services, { accounts: accounts.service, paths: { data: app.dataDir, workspace: path.join(root, 'workspace'), accounts: logins, blobs: path.join(root, 'blobs'), resources: root } });
   const watchers = new Map<string, (event: string, name: string) => void>();
   pc.restart({ logins: { platform: 'win32', env: {}, homeDir, watch: (dir, listener) => { watchers.set(dir, listener as never); return quietWatch(); } } });
-  accounts.service.setOtherPcs(new PlanOffers({
+  const offers = new PlanOffers({
     here: () => ({ app, db: pc.h.db, numbers: pc.numbers }),
     device: (device) => pc.repo.get(device),
     mesh: {
@@ -66,11 +68,12 @@ function plansPc(t: { after(fn: () => void): void }, net: Net, id: string, { use
     own: () => accounts.service.ownOffers(),
     use: (key) => accounts.service.useFound(key),
     now: () => 1,
-  }));
+  });
+  accounts.service.setOtherPcs(offers);
   t.after(() => { pc.detach(); pc.h.db.close(); rmSync(root, { recursive: true, force: true }); });
   const file = (plan: string) => path.join(accounts.repo.get(plan)?.home ?? path.join(logins, 'claude', plan), '.credentials.json');
   return Object.assign(pc, {
-    accounts, service: accounts.service, homeDir, file,
+    accounts, service: accounts.service, offers, homeDir, file,
     /** A plan signed in to in Studio on this PC. */
     studioPlan: (plan: string, refresh: string, signer: 'own' | 'other' = 'own', email = EMAIL) => {
       const home = claimHome({ dataDir: path.join(root, 'company-2'), companies }, logins, 'claude', plan, false);
@@ -118,7 +121,7 @@ test('a plan signed in to in the other company on the other PC is offered once t
 
   const used = await desk.service.useFound(KEY);
   assert.equal(used.id, 'plan-1');
-  await until(() => desk.login('plan-1') !== undefined);
+  await until(() => desk.login('plan-1') !== undefined && readNote(path.dirname(desk.file('plan-1'))).signer === 'own'); // the mark comes last, after the file
   assert.equal(desk.login('plan-1'), claudeLogin('r1', T1), 'the login came over the plan sync');
   assert.equal(readNote(path.dirname(desk.file('plan-1'))).signer, 'own', 'still known as hers here');
   assert.deepEqual(await desk.others(), [], 'in use: not offered any more');
@@ -193,7 +196,7 @@ test('a plan declined before stays visible as not used here, and Use still bring
   await desk.service.declineFound(KEY);
   assert.deepEqual((await desk.others()).map(({ key, declined }) => [key, declined]), [[KEY, true]]);
   await desk.service.useFound(KEY);
-  await until(() => desk.login('plan-1') !== undefined);
+  await until(() => desk.login('plan-1') !== undefined && readNote(path.dirname(desk.file('plan-1'))).signer === 'own'); // the mark comes last, after the file
   assert.equal(desk.login('plan-1'), claudeLogin('r1', T1));
 });
 
@@ -211,7 +214,7 @@ test('the two PCs renew the login they share one after the other: the newest rea
   laptop.service.planPc('desk', true);
   await desk.others();
   await desk.service.useFound(KEY);
-  await until(() => desk.login('plan-1') !== undefined);
+  await until(() => desk.login('plan-1') !== undefined && readNote(path.dirname(desk.file('plan-1'))).signer === 'own'); // the mark comes last, after the file
 
   const second = claudeLogin('r2', T1 + HOUR);
   desk.renew('plan-1', second);
@@ -279,7 +282,7 @@ test('the person\'s word about a PC can be seen and changed, and ends when that 
   assert.equal((await desk.others()).length, 1);
 
   laptop.numbers.deviceList.set(desk.device.n, { ...desk.device, removedAt: 5 });
-  await laptop.words();
+  laptop.offers.forgetRemoved(); // at every change of the list (devices/connect.ts); nobody has to look at the plans in between
   laptop.numbers.deviceList.set(desk.device.n, desk.device);
   assert.equal((await laptop.words())?.said, undefined, 'removed and back: the word is asked for again');
   assert.deepEqual(await desk.others(), []);

@@ -35,7 +35,7 @@ import { acpProvider } from '../engines/acp/providers.ts';
 import type { AccountRepo } from './repo.ts';
 import type { AwaySignIn } from '../../shared/api/methods-providers.ts';
 import type { AwayAsk, SignInStart } from './sign-in-flows.ts';
-import { surelyOwn } from './signer.ts';
+import { offersDefault, surelyOwn } from './signer.ts';
 import { identity, loginEmail, loginIn, sameOwner, takeLogin } from './login-file.ts';
 import { writeWholeSync } from '../devices/files/writer.ts';
 
@@ -43,8 +43,8 @@ import { writeWholeSync } from '../devices/files/writer.ts';
 export const SIGNED_OUT = 'accounts.signed-out';
 const NOTE = '.autark-login.json';
 
-/** The app's own note in a home of its own: whose login it is, when the person signed out of it, and whether this person or somebody else signed in (signer.ts; 'open': a sign-in runs, `was` and `stamp` say what was here before it). */
-export interface HomeNote { email?: string; signedOut?: number; signer?: 'own' | 'other' | 'unclear' | 'open'; was?: 'own' | 'other' | 'unclear' | 'none'; stamp?: string }
+/** The app's own note in a home of its own: whose login it is, when the person signed out of it, and whether this person or somebody else signed in (signer.ts; 'open': a sign-in runs, `was` and `stamp` say what was here before it, `pid` and `by` which program of which company runs it). A CLI's default home has the same note elsewhere (signer.ts placeOf). */
+export interface HomeNote { email?: string; signedOut?: number; signer?: 'own' | 'other' | 'unclear' | 'open'; was?: 'own' | 'other' | 'unclear' | 'none'; stamp?: string; pid?: number; by?: string }
 
 export function readNote(home: string): HomeNote {
   try {
@@ -55,6 +55,8 @@ export function readNote(home: string): HomeNote {
       ...(['own', 'other', 'unclear', 'open'].includes(value?.signer as string) ? { signer: value!.signer as 'own' } : {}),
       ...(['own', 'other', 'unclear', 'none'].includes(value?.was as string) ? { was: value!.was as 'own' } : {}),
       ...(typeof value?.stamp === 'string' ? { stamp: value.stamp } : {}),
+      ...(typeof value?.pid === 'number' ? { pid: value.pid } : {}),
+      ...(typeof value?.by === 'string' ? { by: value.by } : {}),
     };
   } catch { return {}; }
 }
@@ -321,8 +323,7 @@ export class CliHomes {
     const mine = personLogins(this.deps.accounts, this.deps.app).find((shared) => shared.provider === 'codex' && sameEmail(shared.email, login && loginEmail('codex', login))
       && !used.has(homeKey(shared.home)) && sameOwner('codex', login, loginIn('codex', shared.home, loginFiles('codex')[0])?.json) !== false);
     const home = mine?.home ?? this.homeFor('codex', account.id);
-    if (this.take(home)) writeNote(home, { signer: 'own' }); // this PC's own sign-in, which only this person is offered (home-access.ts ownsDefault)
-    else if (!mine) void this.mkdir(home).catch(() => undefined); // its sign-in runs there
+    if (!this.take(home) && !mine) void this.mkdir(home).catch(() => undefined); // its sign-in runs there
     return { ...account, home, detected: true };
   }
 
@@ -369,12 +370,25 @@ export class CliHomes {
 
   /**
    * The default Codex home's login into `home` when it is newer there (login-file.ts takeLogin); false when nothing was
-   * copied. Where another person may run either of the two, only a login proven to be the one in `home`.
+   * copied. Where another person may run either of the two, only a login proven to be the one in `home`. Whose it is comes
+   * with it (signer.ts): unclear until it is there, then what holds for the default home.
    */
   private take(home: string): boolean {
     const { app, env = process.env, homeDir = os.homedir() } = this.deps;
     const from = defaultHome('codex', env, homeDir);
     const shared = sharedWithOthers(app, { provider: 'codex' }) || sharedWithOthers(app, { provider: 'codex', home });
-    try { return from ? takeLogin('codex', loginFiles('codex'), from, home, shared) : false; } catch { return false; }
+    const { signer } = readNote(home);
+    if (!from || signer === 'open') return false; // a sign-in runs there: it brings its own login
+    const [file] = loginFiles('codex');
+    const before = loginIn('codex', home, file)?.json;
+    try {
+      const taken = takeLogin('codex', loginFiles('codex'), from, home, shared, () => {
+        writeNote(home, { signer: 'unclear' });
+        if (readNote(home).signer !== 'unclear') throw new Error('its note cannot be written');
+      });
+      const kept = signer !== undefined && sameOwner('codex', before, loginIn('codex', home, file)?.json) === true;
+      if (taken) writeNote(home, { signer: kept ? signer : offersDefault(app, 'codex') ? 'own' : 'unclear' });
+      return taken;
+    } catch { return false; }
   }
 }

@@ -7,7 +7,7 @@
 // takes none until one is made here again; a login kept "Only on this PC" and an emptied one never travel, Claude Code on
 // a Mac has none; an employee's PC gets the company's shared plan and its refresh comes back, the person's own stays; a
 // login that comes before its account's row comes again (the engine's retry) once the row is there; a login the CLI renews
-// the moment it arrives still goes back.
+// the moment it arrives still goes back; one that comes while a sign-in to its plan runs waits for that one's end.
 
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { test } from 'node:test';
@@ -16,7 +16,8 @@ import { writeFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Account } from '../../../src/shared/model/providers.ts';
-import { signedOut, writeNote } from '../../../src/runtime/accounts/cli-homes.ts';
+import { readNote, signedOut, writeNote } from '../../../src/runtime/accounts/cli-homes.ts';
+import { loginsKind } from '../../../src/runtime/devices/sync/kinds/logins.ts';
 import { markOrigin } from '../../../src/runtime/devices/sync/employee.ts';
 import { firstPulled } from '../../../src/runtime/devices/sync/service.ts';
 import { link, makePc, Net, quietWatch, settle, unitCalls, type Pc } from './sync-net.ts';
@@ -177,21 +178,65 @@ test('a PC that was off has the login another one renewed meanwhile when its fir
   assert.ok(Date.now() - start < 3000);
 });
 
-test('a login that goes into a CLI\'s default home says there whose it is: that home has no note', async (t) => {
+test('a login that goes into a CLI\'s default home is noted as the person\'s own or somebody else\'s, outside the CLI\'s folder', async (t) => {
   for (const signer of ['own', 'other'] as const) {
     const net = new Net();
     const a = withLogins(net, 'dev_a', [plan('acc_found', 'codex', { detected: true, email: 'lena@example.com' })]); // in ~/.codex
     const b = withLogins(net, 'dev_b', [plan('acc_found', 'codex', { home: 'own', email: 'lena@example.com' })]);
     t.after(() => { a.done(); b.done(); });
-    const holds: unknown[] = [];
-    a.h.services.accounts.defaultHolds = (provider, own) => { holds.push([provider, own]); };
+    const data = path.join(a.home, 'autark');
+    Object.assign(a.h.services.host, { app: { dataDir: path.join(data, 'first'), companies: { dir: data, first: path.join(data, 'first') } } });
+    const note = path.join(data, '.profiles', 'defaults', 'codex');
     await put(path.join(b.own('acc_found'), 'auth.json'), codexLogin('r1', '2026-11-04T10:00:00Z'));
     writeNote(b.own('acc_found'), { signer });
     b.restart();
     link(a, b);
     await until(async () => await read(path.join(a.home, '.codex', 'auth.json')) !== undefined);
-    assert.deepEqual(holds, [['codex', signer === 'own']]);
+    await until(async () => readNote(note).signer === signer);
+    assert.equal(readNote(note).signer, signer);
+    assert.deepEqual(await readdir(path.join(a.home, '.codex')), ['auth.json']);
   }
+});
+
+test('a login that comes while a sign-in to its plan runs waits for that one\'s end, then is taken with its mark', async (t) => {
+  const net = new Net();
+  const a = withLogins(net, 'dev_a', [plan('acc_cx', 'codex', { home: 'own', email: 'lena@example.com' })]);
+  const b = withLogins(net, 'dev_b', [plan('acc_cx', 'codex', { home: 'own', email: 'lena@example.com' })]);
+  t.after(() => { a.done(); b.done(); });
+  await put(path.join(a.own('acc_cx'), 'auth.json'), codexLogin('r1', '2026-11-04T10:00:00Z'));
+  writeNote(a.own('acc_cx'), { signer: 'own' });
+  await mkdir(b.own('acc_cx'), { recursive: true });
+  writeNote(b.own('acc_cx'), { signer: 'open', was: 'none', stamp: 'none', pid: process.pid });
+  a.restart();
+  link(a, b);
+  await settled();
+  const waiting = () => new KvRepo(b.h.db).get<{ retry: string[][] }>('sync.pos', 'dev_a')?.retry ?? [];
+  await until(async () => waiting().length > 0);
+  assert.deepEqual(waiting(), [['logins', 'acc_cx']]);
+  assert.equal(await read(path.join(b.own('acc_cx'), 'auth.json')), undefined);
+  assert.equal(readNote(b.own('acc_cx')).signer, 'open');
+  writeNote(b.own('acc_cx'), { signer: undefined, was: undefined, stamp: undefined, pid: undefined }); // it was stopped
+  await until(async () => readNote(b.own('acc_cx')).signer === 'own');
+  assert.equal(await read(path.join(b.own('acc_cx'), 'auth.json')), codexLogin('r1', '2026-11-04T10:00:00Z'));
+  assert.equal(readNote(b.own('acc_cx')).signer, 'own');
+});
+
+test('a login whose mark changes while it is read leaves without a name', async (t) => {
+  const net = new Net();
+  const a = withLogins(net, 'dev_a', [plan('acc_cx', 'codex', { home: 'own', email: 'lena@example.com' })]);
+  t.after(() => a.done());
+  await put(path.join(a.own('acc_cx'), 'auth.json'), codexLogin('r1', '2026-11-04T10:00:00Z'));
+  const kind = loginsKind(a.h.services, { platform: 'win32', env: {}, homeDir: a.home });
+  const reads = async (meanwhile?: () => void) => {
+    writeNote(a.own('acc_cx'), { signer: 'own' });
+    const reading = kind.read('acc_cx');
+    meanwhile?.();
+    return await reading as { signer?: string; files: unknown[] } | undefined;
+  };
+  assert.ok((await reads())?.signer);
+  const crossed = await reads(() => writeNote(a.own('acc_cx'), { signer: 'unclear' })); // another PC's login is on its way in
+  assert.equal(crossed?.files.length, 1);
+  assert.equal(crossed?.signer, undefined, 'the file may be the new one already, the name the old one');
 });
 
 test('a login found in a CLI\'s default home travels and comes back there – never over a file of another account', async (t) => {

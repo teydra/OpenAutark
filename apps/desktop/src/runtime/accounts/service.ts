@@ -61,8 +61,8 @@ import { engineCwd } from '../system/paths.ts';
 import { newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { applySwitches } from './switches.ts';
-import { SignerMarks } from './signer.ts';
-import { claimDefault, markDefault, offersDefault, recordHome, sharedWithOthers, withdrawHome } from './home-access.ts';
+import { offersDefault, SignerMarks } from './signer.ts';
+import { claimDefault, recordHome, sharedWithOthers, withdrawHome } from './home-access.ts';
 
 export type { SecretPort } from './connect.ts';
 export type { AccountServiceDeps, AddAccountInput } from './service-shape.ts';
@@ -91,7 +91,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   /** Accounts that took the default home's newer login and wait for the check that reads it: their sign-out reports are stale. */
   private readonly retaking = new Set<string>();
   /** Who signed in to the homes a sign-in runs for (signer.ts). */
-  private readonly signers = new SignerMarks();
+  private readonly signers: SignerMarks;
   private otherPcs: (OtherPcs & { answer(device: string, mine: boolean): void }) | undefined;
   /** Keeps plan readings current (started by the runtime; explicit calls work without it). */
   readonly monitor: AccountMonitor;
@@ -104,11 +104,12 @@ export class AccountServiceImpl implements AccountServiceContract {
     const { data, temp } = deps.paths;
     const cwd = data ? engineCwd({ data }) : temp ?? os.tmpdir(); // never the process cwd, where project config could apply
     const failed = (id: string, message: string) => this.deps.bus.emit('account.sign_in_failed', { id, message }); // AF-024: a refusal or stop, CLI and ACP alike (08.12.2026)
+    this.signers = new SignerMarks({ db: deps.db, app: deps.app, numbers: deps.numbers, env: deps.env, homeDir: deps.homeDir, now: () => this.now(), stopped: () => this.disposed, again: (id) => { const now = this.repo.get(id); if (now) this.save(now); } });
     this.signIns = new SignIns({
       finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), terminal: deps.terminal, cwd,
       agentRoot: temp ?? os.tmpdir(), mkdir: deps.mkdir, urlWaitMs: deps.signInUrlMs, // Copilot CLI's window: a new folder each time, never the engine folder
       label: (provider) => PROVIDER_NAMES[provider] ?? provider, check: (id) => this.monitor.checkNow(id), state: (id) => this.repo.get(id)?.state, failed, log: deps.log, version: deps.version,
-      ...this.signers.hooks({ db: deps.db, app: deps.app, numbers: deps.numbers, now: () => this.now(), stopped: () => this.disposed, again: (id) => { const now = this.repo.get(id); if (now) this.save(now); } }),
+      ...this.signers.hooks,
     });
     this.launches = new AcpLaunches({ finder: deps.finder, supervisor: deps.supervisor, cwd, env: deps.env, promptDir: deps.enginePrompts }); // B-049 F3
     const store = {
@@ -277,7 +278,6 @@ export class AccountServiceImpl implements AccountServiceContract {
 
   /** The account before a linked PC's other sign-in goes into its home: never one another person may run too (cli-homes.ts). */
   forSignIn(id: string): Promise<Account> { return this.homes.forSignIn(this.require(id), true); }
-  defaultHolds(provider: ProviderId, own: boolean): void { markDefault(this.deps.app, provider, own); }
 
   /** What a phone answers its away sign-in with (B-091 the page's code, 2.1.110 the page's own answer), and the one it still has to; ok = signed in. */
   async loginCode(id: string, code: string, device?: string): Promise<{ ok: boolean }> { this.require(id); return this.signIns.code(id, code, device); }

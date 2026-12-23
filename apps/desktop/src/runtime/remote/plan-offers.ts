@@ -178,6 +178,13 @@ export class PlanOffers implements OtherPcs {
     });
   }
 
+  /** A PC the list has as removed loses what was said about it, at once: accepted again, also at another PC, it starts anew. */
+  forgetRemoved(): void {
+    const kv = this.kv();
+    const { numbers } = this.deps.here();
+    for (const ns of [HEARD, WORD, ASKED]) for (const { key } of kv.list(ns)) if (numbers?.deviceByKey(key)?.removedAt !== undefined) kv.delete(ns, key);
+  }
+
   /** Asks the PCs that are on; one that does not answer in time keeps what it said last. */
   async refresh(): Promise<void> {
     const pcs = this.pcs();
