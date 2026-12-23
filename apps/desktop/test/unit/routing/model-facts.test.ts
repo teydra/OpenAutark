@@ -51,14 +51,14 @@ test('the table ranks by the model table\'s overall, not internal smarts, and sh
   const recent = [{ model: 'Claude Opus 5.5', count: 8 }, { model: 'Opus via a gateway', count: 3 }, { model: 'Claude Fable 5.2', count: 10 }];
   const table = factsTable(options(models), recent);
   assert.deepEqual(rows(table), [
-    'Claude Fable 5.2 | 65 | – | – | none | – | plan | – | Good for: one hard text.',
-    'Claude Opus 5.5 | 59 | – | – | none | 4 / 20 | plan or API key | – | –',
-    'qwen3.8 | – | – | – | – | – | local | – | –',
+    'Claude Fable 5.2 | 65 | – | – | none | – | plan | Good for: one hard text.',
+    'Claude Opus 5.5 | 59 | – | – | none | 4 / 20 | plan or API key | –',
+    'qwen3.8 | – | – | – | – | – | local | –',
   ]);
   const [source] = table.split('\n');
   const columns = columnsOf(table);
   assert.match(source, /^Benchmark figures, not our price; "–" = not measured, never zero.*models\.list\.$/, 'one short line points to models.list for the full legend');
-  assert.ok(source.length < 250, 'the full legend is not repeated in every prompt');
+  assert.ok(source.length < 260, 'the full legend is not repeated in every prompt');
   assert.equal(columns.length, rows(table)[0].split(' | ').length, 'one column per cell of a row');
   assert.equal(columns.slice(1, 5).join(' | '), "overall | intelligence | Arena (people's votes) | Arena rank 1 on", 'the three values side by side, overall first, then where Arena ranks it first');
   assert.ok(!columns.some((column) => column.startsWith('cost per')), 'no cost column while no model has a cost');
@@ -74,10 +74,10 @@ test('cost per task: one test\'s own figures per effort the model takes; a figur
     scores: scored(58, { taskCosts: [{ test: 'arena', effort: 'low', dollars: 0.0001234 }, { test: 'arena', effort: 'max', dollars: 10 }, { test: 'arena', effort: 'high', dollars: 0.51 }] }),
   });
   const table = (entry: ModelInfo) => factsTable(options([entry]));
-  assert.equal(rows(table(values))[0], 'Test | 58 | – | – | none | 2 / 10 | low $0.000123 · high $0.51 | plan | – | –', 'an effort the model does not take is left out');
+  assert.equal(rows(table(values))[0], 'Test | 58 | – | – | none | 2 / 10 | low $0.000123 · high $0.51 | plan | –', 'an effort the model does not take is left out');
   assert.ok(columnsOf(table(values)).includes('cost per task (Arena)'), 'the column names its test');
-  assert.equal(rows(table({ ...values, scores: scored(58, { taskCosts: [{ test: 'arena', dollars: 0.2 }] }) }))[0], 'Test | 58 | – | – | none | 2 / 10 | $0.2 | plan | – | –');
-  assert.equal(rows(table(model('Other', { scores: scored(35) })))[0], 'Other | 35 | – | – | none | – | plan | – | –');
+  assert.equal(rows(table({ ...values, scores: scored(58, { taskCosts: [{ test: 'arena', dollars: 0.2 }] }) }))[0], 'Test | 58 | – | – | none | 2 / 10 | $0.2 | plan | –');
+  assert.equal(rows(table(model('Other', { scores: scored(35) })))[0], 'Other | 35 | – | – | none | – | plan | –');
 });
 
 test('one cost column per test, "–" where that test did not measure the model; a column too few rows fill is left out and named', () => {
@@ -89,12 +89,12 @@ test('one cost column per test, "–" where that test did not measure the model;
   ];
   const table = factsTable(options(models));
   assert.deepEqual(columnsOf(table), ['model', 'overall', 'intelligence', "Arena (people's votes)", 'Arena rank 1 on', '$ per 1M tokens in / out',
-    'cost per task (Arena)', 'cost per task (SWE-rebench)', 'cost per solved task (SWE-rebench)', 'paid by', 'effort note', "note (Autark's or the person's own)"]);
+    'cost per task (Arena)', 'cost per task (SWE-rebench)', 'cost per solved task (SWE-rebench)', 'paid by', "note (Autark's or the person's own)"], 'no day of release and no effort note on any row: no column for them');
   assert.deepEqual(rows(table), [
-    'A | 60 | – | – | none | – | max $4.03 | high $1.87 | high $1.92 | plan | – | –',
-    'B | 50 | – | – | none | – | medium $0.77 | – | $2.5 | plan | – | –',
-    'C | 40 | – | – | none | – | – | low $0.3 | – | plan | – | –',
-    'D | 30 | – | – | none | – | – | – | – | plan | – | –',
+    'A | 60 | – | – | none | – | max $4.03 | high $1.87 | high $1.92 | plan | –',
+    'B | 50 | – | – | none | – | medium $0.77 | – | $2.5 | plan | –',
+    'C | 40 | – | – | none | – | – | low $0.3 | – | plan | –',
+    'D | 30 | – | – | none | – | – | – | – | plan | –',
   ], 'each cell holds only its test\'s figures; a gap is "–", never another test\'s');
   assert.ok(table.split('\n')[0].endsWith(' Left out, too few of these models measured: cost per task (DeepSWE), cost per solved task (LLMBenchmark).'),
     'one row of four is below the least of two: the column goes and the head line names it; a test no row measured is no column');
@@ -120,7 +120,7 @@ test('the last place goes to the best-rated model with no recent use, so a new r
   assert.ok(table.endsWith(`(+3 more in models.list)\n${CREDITS}`));
   assert.ok(names(factsTable(options([...used, unused[2]]), recent)).includes('Used 7b'), 'without a rating no place is kept');
   const twoRoutes = [...used, model('Newer', { scores: scored(70) }), model('Newer', { id: 'api:Newer', accounts: ['acc_key'], scores: scored(70) })];
-  assert.equal(rows(factsTable(options(twoRoutes), [...recent.slice(0, -1), { model: 'api:Newer', count: 50 }, recent.at(-1)!]))[0], 'Newer | 70 | – | – | none | – | plan or API key | – | –', 'a use of either route counts for the model');
+  assert.equal(rows(factsTable(options(twoRoutes), [...recent.slice(0, -1), { model: 'api:Newer', count: 50 }, recent.at(-1)!]))[0], 'Newer | 70 | – | – | none | – | plan or API key | –', 'a use of either route counts for the model');
 });
 
 test('B-083: a key holding a plan\'s monthly API credits is paid like a plan, as routing and booking treat it', () => {
@@ -130,7 +130,7 @@ test('B-083: a key holding a plan\'s monthly API credits is paid like a plan, as
   assert.equal(sourceOf(opus, { ...key, credits: true }), 'plan');
   assert.equal(sourceOf(opus, { ...key, auth: 'env', credits: true }), 'plan');
   const table = factsTable(options([opus], [{ ...key, credits: true }]));
-  assert.deepEqual(rows(table), ['Claude Opus 5.5 | – | – | – | – | – | plan | – | –']);
+  assert.deepEqual(rows(table), ['Claude Opus 5.5 | – | – | – | – | – | plan | –']);
   assert.equal(table.split('\n').length, 3, 'no source to name without a figure');
 });
 
@@ -178,13 +178,26 @@ test('the model table leads the prompt table: its overall ranks, then intelligen
   const table = factsTable(options([noRow, top, opus]));
   assert.deepEqual(rows(table), [
     'Top | 70 | 54 | 1511 | none | – | medium $0.77 | $3 | plan | – | –',
-    `Opus | 57 (max), 53 (high) | 54 (max), 50 (high) | 1511 | agent; webdev: image to webdev | – | high $2.41 · max $7.6 | high $1.92 | plan | ${OPUS_MAX_NOTE} | –`,
+    `Opus | 57 (max), 53 (high) | 54 (max), 50 (high) | 1511 | agent; webdev (in part) | – | high $2.41 · max $7.6 | high $1.92 | plan | ${OPUS_MAX_NOTE} | –`,
     'No row | – | – | – | – | – | – | – | plan | – | –',
   ], 'low is an effort Opus does not take here; a model without a row ranks last, our smarts do not lift it');
   assert.match(table.split('\n')[0], /Left out, too few of these models measured: cost per task \(DeepSWE\)\.$/);
   assert.equal(table.split('\n').at(-1), CREDITS, 'a row of the model table names all its sources, with links and licences, under the rows');
   assert.equal(scoresLegend([{ scores: OPUS_SCORES }]).endsWith(CREDITS), true, 'models.list credits them too');
-  assert.equal(rows(factsTable(options([{ ...opus, efforts: ['high'] }])))[0], 'Opus | 57 (max), 53 (high) | 54 (max), 50 (high) | 1511 | agent; webdev: image to webdev | – | high $2.41 | high $1.92 | plan | – | –', 'an effort the model does not take is left out, also from the effort note; a table of one keeps the columns its row fills');
+  assert.equal(rows(factsTable(options([{ ...opus, efforts: ['high'] }])))[0], 'Opus | 57 (max), 53 (high) | 54 (max), 50 (high) | 1511 | agent; webdev (in part) | – | high $2.41 | high $1.92 | plan | –', 'an effort the model does not take is left out, also from the effort note; a table of one keeps the columns its row fills');
+});
+
+test('13.1.5: the day of release stands behind the name, from any route that knows it; many first places are cut to three boards', () => {
+  const opus = model('Claude Opus 5.6', { model: 'claude-opus-5-6', scores: scored(65), note: 'the safe pick' });
+  const gateway = model('Opus via a gateway', { model: 'anthropic/claude-opus-5.6', accounts: ['acc_key'], engine: 'compatible', released: '2026-12-21', scores: scored(65) });
+  const fable = model('Claude Fable 5.2', { model: 'claude-fable-5-2', scores: scored(64, { firsts: 'agent; agent capability (overall and all 3 categories); text with style control: french; vision; webdev: image to webdev' }) });
+  const table = factsTable(options([opus, gateway, fable]));
+  assert.deepEqual(columnsOf(table).slice(0, 3), ['model', 'released', 'overall']);
+  assert.deepEqual(rows(table), [
+    'Claude Opus 5.6 | 2026-12-21 | 65 | – | – | none | – | plan or API key | the safe pick',
+    'Claude Fable 5.2 | – | 64 | – | – | agent; agent capability; text with style control (in part) +2 | – | plan | –',
+  ]);
+  assert.match(scoresText(fable)!, /Arena rank 1 on agent; agent capability \(overall and all 3 categories\); text with style control: french; vision; webdev: image to webdev/, 'models.list keeps them all');
 });
 
 test('2.1.100: a mark says what a turn on this model really takes, by its engine – never what only the model could, and never a video', () => {
@@ -241,6 +254,6 @@ test('models.list: every source of the model table named, each cost under its te
   assert.equal(scoresText({ efforts: [] }), undefined);
   assert.equal(scoresLegend([{}]), '', 'no legend while no model has a row');
   const legend = scoresLegend([{}, { scores: coder }]);
-  assert.match(legend, /^Overall: agent work .*on one 0–100 scale, anchored on Artificial Analysis' index.*Arena \(people's votes\): .*no overall: not in the model table.*Sources \(credited as their licences ask\): Artificial Analysis \(https:\/\/artificialanalysis\.ai\) Intelligence Index via OpenRouter \(https:\/\/openrouter\.ai\/rankings\), only inside the averages;.*LLMBenchmark\.ai \(https:\/\/llmbenchmark\.ai\), CC BY 4\.0\.$/);
+  assert.match(legend, /^Overall: agent work .*on one 0–100 scale, anchored on Artificial Analysis' index.*Arena \(people's votes\): .*no overall: not in the model table.*Sources, rescaled and averaged by us: Epoch AI \(https:\/\/epoch\.ai\/eci\), CC BY;.*LLMBenchmark\.ai \(https:\/\/llmbenchmark\.ai\), CC BY 4\.0;.*Artificial Analysis \(https:\/\/artificialanalysis\.ai, via https:\/\/openrouter\.ai\/rankings\), only inside the averages\.$/);
   assert.doesNotMatch(legend, /AA's|from DeepSWE/, 'no AA scale, no DeepSWE-derived cost');
 });

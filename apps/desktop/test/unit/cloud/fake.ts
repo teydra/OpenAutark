@@ -111,6 +111,7 @@ export class FakeMachine implements MachineChannel {
     } else if (a.mode === 'cancel') {
       const job = this.jobs.get(a.id);
       if (job && !job.lost && job.endAt > now) { this.unsay(a.id); job.endAt = now; job.exit = 128; job.why = 'cancelled'; job.ms = now - job.t0; this.turnTill = now; }
+      if (!job) this.jobs.set(a.id, { ms: 0, exit: 130, output: '', files: {}, t0: now, endAt: now, why: 'cancelled', lost: false, minutes: 0, results: [] }); // its place is taken (runner.mjs cancel)
       return this.report(a.id, now, 0);
     } else if (a.mode === 'get') {
       const file = a.file ? this.jobs.get(a.id)?.files[decodeURIComponent(a.file)] : Buffer.from(this.jobs.get(a.id)?.output ?? '');

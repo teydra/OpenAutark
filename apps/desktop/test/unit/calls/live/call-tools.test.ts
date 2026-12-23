@@ -109,6 +109,20 @@ test('call.leave: an agent steps back to the background or out, with its note; o
   assert.match(not.error ?? '', /not in this call/);
 });
 
+test('2.1.211: the only agent goes out – a call with one person is over and its row says who hung up; a meeting goes on', async (t) => {
+  const f = setup(t);
+  for (const room of [false, true]) {
+    const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID, lead: 'ag_ava', ...(room ? { settings: { room: true as const } } : {}) });
+    const { callId } = await f.owner.call<{ callId: string }>('calls.start', { conversationId: chat.id });
+    f.hub.open({ callId, conversationId: chat.id, lead: 'ag_ava', agents: [{ id: 'ag_ava', name: 'Ava' }] }); // setup opens every call with Ben too
+    await f.run(leave, 'ag_ava', { to: 'listening' }, chat.id);
+    assert.equal(f.parts.log.record(chat.id, callId)?.endedAt, undefined, 'in the background it is still there');
+    await f.run(leave, 'ag_ava', { to: 'out' }, chat.id);
+    const record = f.parts.log.record(chat.id, callId);
+    assert.deepEqual([record?.endedAt !== undefined, record?.hungUp], room ? [false, undefined] : [true, 'ag_ava'], room ? 'a meeting' : 'a call of two');
+  }
+});
+
 test('the person\'s calls.role and calls.invite: let a knocking agent in, send one to the background, add agents', async (t) => {
   const f = setup(t);
   const { callId } = await f.owner.call<{ callId: string }>('calls.start', { conversationId: f.chat.id });
