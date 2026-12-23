@@ -174,10 +174,37 @@ test('sync: a member\'s phone paired again at their PC takes its new number, and
   assert.deepEqual([at.numbers.deviceByKey(lenas.key)?.n, at.ownerOf(lenas.key)], [11, LENA], 'another person\'s phone stays');
 });
 
+for (const way of WAYS) {
+  test(`${way}: of a person without a device a member's PC brings one, in one go as one after the other`, async () => {
+    const waiting = person(7, 'per_waiting'); // added by a CEO, no device yet
+    const added = person(NEW, 'per_new');
+    for (const [user, news] of [[waiting, []], [added, [added]]] as Array<[UserEntry, UserEntry[]]>) {
+      const [one, two] = [entry(9, user.n, 'their_first'), entry(10, user.n, 'their_second')];
+      const once = pc(STANS, [...PEOPLE, waiting]);
+      await once.hear(way, MAXS, [one, two], news);
+      const each = pc(STANS, [...PEOPLE, waiting]);
+      for (const device of [one, two]) await each.hear(way, MAXS, [device], news);
+      assert.deepEqual([once.ownerOf(one.key), once.ownerOf(two.key)], [user.n, undefined], user.name);
+      assert.deepEqual(once.list(), each.list(), 'the same end');
+      await once.hear(way, one, [two], news);
+      assert.equal(once.ownerOf(two.key), user.n, 'their second one comes from their own first one');
+    }
+  });
+}
+
+test('lists: of several first devices of a person the one added first stands, whatever their order and under whatever number', async () => {
+  const waiting = person(7, 'per_waiting');
+  const at = pc(STANS, [...PEOPLE, waiting]);
+  await at.say(MAXS, [...PEOPLE, waiting, person(8, 'per_waiting')], [...HELD, entry(10, 7, 'later'), entry(9, 8, 'earlier'), entry(11, MAX, 'max_second'), entry(12, MAX, 'max_third')]);
+  assert.deepEqual([at.ownerOf('key_earlier'), at.ownerOf('key_later')], [7, undefined]);
+  assert.deepEqual([at.ownerOf('key_max_second'), at.ownerOf('key_max_third')], [MAX, MAX], 'their own devices all come');
+});
+
 test('sync: the very same line is taken once it comes from the right device', async () => {
   const lena = pc(LENAS);
   version = 50;
   await lena.hear('sync', MAXS, [entry(9, STAN, 'stan_phone', { kind: 'phone' })]);
+  assert.equal(lena.ownerOf('key_stan_phone'), undefined, 'not from another member\'s PC');
   version = 50;
   await lena.hear('sync', STANS, [entry(9, STAN, 'stan_phone', { kind: 'phone' })]);
   assert.equal(lena.ownerOf('key_stan_phone'), STAN, 'no version was noted for the one not taken');

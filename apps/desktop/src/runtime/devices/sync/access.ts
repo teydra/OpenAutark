@@ -26,7 +26,7 @@ import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { areaIn, areaKey, areaOut, theirOwn } from './kinds/area.ts';
-import { ASSIGNED, isRights } from './kinds/assigned.ts';
+import { ASSIGNED, isRights, missesDevice } from './kinds/assigned.ts';
 import { CALLS_CLEARED } from './kinds/calls-cleared.ts';
 import { aboutOwnRoom, fromBefore, otherRoom, withRoom } from './own-room.ts';
 import { TABLE } from './tables.ts';
@@ -132,7 +132,7 @@ export type HeldBy = () => string | undefined;
 export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, heldBy: HeldBy = () => undefined): Taken | undefined {
   const moves: StatusMove[] = [];
   if (wire.k === 'users' || wire.k === 'devices') return entryTaken(s, wire, self, from, heldBy) ? { wire, moves, scoped: false } : undefined;
-  if (wire.k === ASSIGNED) return ceo(from.user) ? { wire, moves, scoped: false } : undefined; // whose a device is and who is a CEO: a CEO user's word only
+  if (wire.k === ASSIGNED) return ceo(from.user) && !ofAbsent(s, wire, from) ? { wire, moves, scoped: false } : undefined; // whose a device is and who is a CEO: a CEO user's word only
   if (wire.k === 'area') {
     const row = areaIn(s, wire, self, from);
     return row && { wire: row, moves, scoped: false };
@@ -173,9 +173,11 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
   const key = text(wire.s?.key);
   const known = wire.k === 'users' ? numbers.userOf(text(wire.s?.ref)) : key ? heldAs(numbers, wire.s as unknown as DeviceEntry) : undefined;
   if (wire.k === 'devices' && wire.s && !known) {
-    const brings = (user: unknown) => mayPlace(numbers, from.user.n, Number.isSafeInteger(user) ? numbers.user(user as number) : undefined);
+    if (!Number.isSafeInteger(wire.s.user)) return false;
+    const owner = numbers.user(wire.s.user as number);
+    if (!owner) throw new Error('the person of that device is not here yet'); // no refusal: their line can come after it (apply.ts)
     const row = numbers.deviceByRef(text(wire.s.ref));
-    if (!brings(wire.s.user) || (row && !(ceo(from.user) && brings(row.user)))) return false;
+    if (!mayPlace(numbers, from.user.n, owner) || (row && !(ceo(from.user) && mayPlace(numbers, from.user.n, numbers.user(row.user))))) return false;
   }
   if (ceo(from.user)) return true;
   const n = Number(wire.id);
@@ -197,6 +199,15 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
   // the CEO's word. Its version made by the member's PC itself (its first word) stays against it: a member never changes its own.
   const securityKept = security === undefined || held === undefined || sameSecurity(security, held) || (ceo(self.user) && madeByCeo(s, heldBy()));
   return securityKept && JSON.stringify(Object.entries(rest).sort()) === JSON.stringify(Object.entries(kept).sort());
+}
+
+/**
+ * Whether an assigned line is about a device not held here whose entry `from` may not bring either: left out like that entry,
+ * as both come from a device of that person. One `from` may bring, or of a person not known here, can only be early: it comes again.
+ */
+function ofAbsent(s: RuntimeServices, wire: Wire, from: Peer): boolean {
+  const person = s.numbers?.userOf(String(wire.s?.user ?? ''));
+  return person !== undefined && missesDevice(s.numbers!, wire.id) && !mayPlace(s.numbers!, from.user.n, person);
 }
 
 /** Whether `state` is the entry `held` under another number: nothing else in it differs (when a CEO set a security never comes from a member). */

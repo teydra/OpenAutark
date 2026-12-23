@@ -75,7 +75,9 @@ export function mayAccept(numbers: Numbers, decider: string, forUser: number | '
  * Whether the entry of a device not held here is taken from a device of user `by`; `forUser`: whose it is by that entry,
  * as this device knows them (undefined: nobody it knows – taken from no one). A person's own devices bring theirs. A CEO's
  * device brings the members' and passes on another CEO's, but none for the CEO this device belongs to: they add their own
- * (addsOwn). A member's device brings besides only the first device of a new person (mayAccept 'new').
+ * (addsOwn). A member's device brings besides only the first device of a new person (mayAccept 'new') – meant for anyone who
+ * never had a device here, also where mayAccept refuses it by hand: the person's line can come before their device's, and
+ * nothing in the lists tells a new person from one a CEO added earlier.
  */
 export function mayPlace(numbers: Numbers, by: number, forUser: UserEntry | undefined): boolean {
   const sender = numbers.user(by);
@@ -99,7 +101,8 @@ export function heldAs(numbers: Numbers, entry: Pick<DeviceEntry, 'key' | 'ref' 
  * The entries of `theirs.devices` that numbers.take may have, `theirs` coming from a device of user `by`: those held here
  * already (whose they are stays as it is here) and those mayPlace lets in. Whose one is goes by the person's record in the
  * same list, as take reads it, never by the number alone: numbers can differ until both lists are one. An entry that came
- * without any users is in the company's numbers.
+ * without any users is in the company's numbers. The first device a member's device brings for a new person is one within a
+ * list too: of several the one added first, as when they come one after the other.
  */
 export function placeable(numbers: Numbers, by: number, theirs: { users: UserEntry[]; devices: DeviceEntry[] }): DeviceEntry[] {
   const userOf = (n: number): UserEntry | undefined => {
@@ -108,7 +111,17 @@ export function placeable(numbers: Numbers, by: number, theirs: { users: UserEnt
     if (ref === undefined) return undefined;
     return numbers.userOf(ref) ?? { ...theirs.users.find((user) => user.ref === ref)!, n: 0 }; // new here: no number of this list yet
   };
-  return theirs.devices.filter((entry) => heldAs(numbers, entry) !== undefined || mayPlace(numbers, by, userOf(entry.user)));
+  const brought = new Set<string>(); // new persons, by their record: two numbers of a list can name the same one
+  const may = new Set([...theirs.devices].sort((a, b) => a.addedAt - b.addedAt || a.n - b.n).filter((entry) => {
+    if (heldAs(numbers, entry)) return true;
+    const user = userOf(entry.user);
+    if (!user || !mayPlace(numbers, by, user)) return false;
+    if (user.n === by || isCeo(numbers.user(by))) return true;
+    if (brought.has(user.ref)) return false;
+    brought.add(user.ref);
+    return true;
+  }));
+  return theirs.devices.filter((entry) => may.has(entry));
 }
 
 /** A refusal, or undefined: the device with key `by` may remove devices (a CEO user's device). */
