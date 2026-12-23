@@ -39,6 +39,19 @@ model() { # model <address without .tar.bz2> <sha256> <to>: a folder of sherpa-o
   mkdir -p down/m; get "$1.tar.bz2" -o down/m.tar.bz2; echo "$2  down/m.tar.bz2" | sha256sum -c -
   tar -xjf down/m.tar.bz2 -C down/m; mv "down/m/$(basename "$1")" "$3"; rm -r down/m down/m.tar.bz2; ls "$3"
 }
+blend() { # blend <copies> <artifact>...: rows/ for a training. talk-* and rows* are rows already; over all others come rooms and noise. A clean* comes last: its lists replace the full ones
+  local copies=$1 a c part; shift
+  mkdir -p dry/{train,choose} rows/{train,choose} sound
+  for a in "$@"; do case ${a#try:} in talk-*|rows*) ;; *) fetch base sound; break ;; esac; done
+  for a in "$@"; do case ${a#try:} in talk-*) bring "$a" sound ;; rows*) bring "$a" rows ;; others-*) bring "$a" dry/choose ;; *) bring "$a" dry ;; esac; done; rm -f dry/*/*-mls*; lap fetched
+  for part in train choose; do
+    find sound -maxdepth 1 \( -name "$part-*.u8" -o -name "$part-*.npy" \) -exec mv -t "rows/$part" {} +
+    c=$copies; [ $part = train ] || c=2
+    # a list whose sound was left out ("try:") is no set
+    find "dry/$part" -name '*.npy' -printf '%s %f\n' | sort -rn | cut -d' ' -f2 | sed 's/\.npy$//' | xargs -P 4 -I{} bash -c 'set -e; [ -s "$W/dry/'$part'/{}.pcm" ] || { echo "no sound for {}"; exit 0; }
+      go net sounds.py mix "$W/dry/'$part'" "$W/sound" '$part' {} '"$c"' "$W/rows/'$part'"'
+  done; lap mixed; du -sh rows/* dry sound; rm -r dry sound
+}
 ears() { # the app's own Java, as the function ear, and what its text check says of read texts
   javac -encoding UTF-8 -d "$W/classes" -sourcepath "$REPO/apps/android/app/src/main/java" "$HOT/Ear.java"
   python3 -I "$HERE/eight.py" "$REPO/apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/WordEar.java" "$W/eight/com/teydralab/autark/android/phoneuse/WordEar.java"
@@ -203,18 +216,21 @@ measure) # measure <choose|final> <de|en|both> <most calls of a voice set> <hour
   case $NEW in *marvin*) : > work/texts.tsv ;; *) go ear measure.py read "$W/parakeet" "$W/work" ;; esac; ear words < work/texts.tsv > work/judged.tsv
   awk -F'\t' '!was[$7]++ { print $7 "\t" $8 }' work/clips.tsv | ear words > work/clear.tsv; lap read
   go ear measure.py count "$W/work" "$W/out"; cp work/{texts,clear,clips}.tsv out/; cp -r work/hits out/ ;;
-train) # train <steps> <wide> <back> <copies> <artifact>...: rooms and noise over the clips, then the training. A clean-* comes last: its lists replace the full ones
+mix) # mix <copies> <artifact>...: as in train, but only the mixing, once for many trainings: they name what comes out (as:rows...) beside the talk-*, which is needed here too
+  space; shift; venv net numpy scipy soundfile
+  blend "$@"; rm -f rows/train/train-* rows/choose/choose-*; mv rows/* out/; for part in train choose; do echo "$part: $(find "out/$part" -name '*.u8' | wc -l) sets"; done ;;
+train) # train <steps> <wide> <back> <copies> <artifact, or word of train.py>...: rooms and noise over the clips, then the training. from= and teach= name artifacts of train
   space; STEPS=$2; WIDE=$3; BACK=$4; COPIES=$5; shift 5
   venv net --extra-index-url https://download.pytorch.org/whl/cpu torch numpy scipy soundfile
-  mkdir -p dry/{train,choose} rows/{train,choose}; fetch base sound
-  for a in "$@"; do case ${a#try:} in talk-*) bring "$a" sound ;; others-*) bring "$a" dry/choose ;; *) bring "$a" dry ;; esac; done; rm -f dry/*/*-mls*; lap fetched
-  mv sound/train-*.{u8,npy} rows/train/; mv sound/choose-*.{u8,npy} rows/choose/
-  for part in train choose; do
-    c=$COPIES; [ $part = train ] || c=2
-    find "dry/$part" -name '*.npy' -printf '%s %f\n' | sort -rn | cut -d' ' -f2 | sed 's/\.npy$//' | xargs -P 4 -I{} bash -c 'set -e; go net sounds.py mix "$W/dry/'$part'" "$W/sound" '$part' {} '"$c"' "$W/rows/'$part'"'
-  done; lap mixed; du -sh rows/* dry sound; rm -r dry sound
+  words=(); parts=()
+  for a in "$@"; do case $a in
+    from=*|teach=*) nets=; for n in $(echo "${a#*=}" | tr , ' '); do fetch "$n" "nets/$n"; nets+=",$W/nets/$n/hey_autark.bin.pt"; done; words+=("${a%%=*}=${nets#,}") ;;
+    *=*) words+=("$a") ;;
+    *) parts+=("$a") ;;
+  esac; done
+  go net train.py check "${words[@]}"; blend "$COPIES" "${parts[@]}"
   # a job may last 355 minutes; a training that is not through after 325 ends, and its best net so far counts
-  timeout -k 60 $((19500 - SECONDS)) bash -c 'go net train.py "$@"' _ "$W/rows/train" "$W/rows/choose" "$STEPS" "$W/out/hey_autark.bin" "$WIDE" "$BACK" 4 | tee out/train.txt || { echo "ENDED EARLY"; [ -s out/hey_autark.bin ]; }
+  timeout -k 60 $((19500 - SECONDS)) bash -c 'go net train.py "$@"' _ "$W/rows/train" "$W/rows/choose" "$STEPS" "$W/out/hey_autark.bin" "$WIDE" "$BACK" 4 "${words[@]}" | tee out/train.txt || { echo "ENDED EARLY"; [ -s out/hey_autark.bin ]; }
   lap trained; ls -la out ;;
 *) echo "no stage $1"; exit 2 ;;
 esac
