@@ -365,7 +365,7 @@ final class Outbox {
     private static boolean checked(Object said, String words) {
         if (!(said instanceof Map)) return false;
         Map<?, ?> read = (Map<?, ?>) said;
-        return "send".equals(read.get("kind")) && (read.get("hold") == null || Boolean.FALSE.equals(read.get("hold"))) && read.get("text") instanceof String && letters((String) read.get("text")).equals(letters(words));
+        return "send".equals(read.get("kind")) && !SpokenRead.holds(read) && read.get("text") instanceof String && letters((String) read.get("text")).equals(letters(words));
     }
 
     private static String letters(String text) {

@@ -404,7 +404,7 @@ final class SpokenTurn {
         Map<?, ?> to = read.get("to") instanceof Map ? (Map<?, ?>) read.get("to") : Collections.emptyMap();
         String id = string(to.get("id")), name = string(to.get("name"));
         long at = read.get("at") instanceof Number ? ((Number) read.get("at")).longValue() : 0;
-        boolean hold = locked && (keep || Boolean.TRUE.equals(read.get("hold")));
+        boolean hold = locked && (keep || SpokenRead.holds(read));
         if (id == null || name == null) return new Request(text, null, at, hold);
         boolean people = Boolean.TRUE.equals(to.get("people"));
         // anyone may be speaking, and the note for a locked phone's words is only read by agents (BubbleLock): one of them gets

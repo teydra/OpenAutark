@@ -389,7 +389,7 @@ public final class OutboxTest {
     private static void fromLockedPhone(File folder) throws Exception {
         String line = "Buy milk", name = BubbleChat.dictationName(2000, 1);
         // second review of 23.12.2026: only words it read whole, as something to send, are checked ones. What it takes for a call it never looks at for a risk
-        for (String pc : new String[] { "fine", "commas", "older", "holds", "silent", "calls", "asks", "shorter", "other", "nothing" }) {
+        for (String pc : new String[] { "fine", "commas", "older", "holds", "silent", "calls", "asks", "shorter", "other", "nothing", "null", "text" }) {
             File place = new File(folder, pc);
             Map<String, Object> how = Json.map("spoken", List.of(BubbleChat.spokenAt(line, line, name)));
             for (String mark : Outbox.marks(null, true)) how.put(mark, true);
@@ -405,6 +405,7 @@ public final class OutboxTest {
                     if (pc.equals("shorter")) return Json.map("kind", "send", "text", "Buy");
                     if (pc.equals("other")) return Json.map("kind", "request", "text", line);
                     if (pc.equals("nothing")) return null;
+                    if (pc.equals("null") || pc.equals("text")) return Json.map("kind", "send", "text", line, "hold", pc.equals("null") ? null : "false"); // no answer to the risk
                     return pc.equals("holds") ? Json.map("kind", "send", "text", line, "hold", true) : Json.map("kind", "send", "text", pc.equals("commas") ? "buy, milk." : line);
                 }
                 if (!method.equals("tasks.addLine")) return Json.map("received", 1, "file", Json.map("id", "file_1"));
