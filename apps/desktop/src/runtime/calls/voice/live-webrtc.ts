@@ -13,6 +13,7 @@ import type { LiveVoiceConfig, LiveVoiceEvents, LiveVoiceSession, VoiceEngineId 
 import { CUT_MAX_MS, PLAYBACK } from '../../../shared/model/call-voice-keys.ts';
 import type { SocketFactory } from '../realtime/engine.ts';
 import { HeardMark, sayAgain } from './heard-mark.ts';
+import { LastTurn, type LastAsk } from './last-turn.ts';
 import { LastWords, later, type Later } from './last-words.ts';
 import { Asked, BEGIN_WAIT_MS, Hush, HUSH_WAIT_MS, SpokeOn } from './live-answers.ts';
 import { chunks, contentText, deltaText, errorText, parseJson, turnOf } from './live-fields.ts';
@@ -158,6 +159,7 @@ export class LiveSideband implements LiveVoiceSession {
   private instructions: string;
   private quiet: boolean;
   private readonly last = new LastWords();
+  private readonly turn = new LastTurn(); // … and the silent turn after them
   private readonly mark = new HeardMark();
 
   constructor(options: SidebandOptions) {
@@ -199,7 +201,7 @@ export class LiveSideband implements LiveVoiceSession {
         const text = deltaText(event);
         if (!text) return;
         this.flushHeard();
-        if (this.last.on) { this.last.end(); return; } // hung up: the person's turn is over and no one hears the answer
+        if (this.last.on) { this.last.end(); this.turn.sign('speaks'); return; } // hung up: the person's turn is over and no one hears the answer
         if (!this.answering) this.startAnswer(); else if (this.made.over) this.uncut();
         this.saidText += text;
         this.made.says(text);
@@ -210,7 +212,7 @@ export class LiveSideband implements LiveVoiceSession {
       case 'turn.created': {
         this.turns = true;
         const role = turnOf(event)?.role; if (role === 'user') this.asking.ask();
-        if (role === 'assistant') { this.flushHeard(); if (this.last.on) this.last.end(); else if (!this.answering) this.startAnswer(); }
+        if (role === 'assistant') { this.flushHeard(); if (this.last.on) { this.last.end(); this.turn.sign('begins'); } else if (!this.answering) this.startAnswer(); }
         return;
       }
       case 'turn.done': {
@@ -231,10 +233,10 @@ export class LiveSideband implements LiveVoiceSession {
           if (this.last.on) this.last.end();
           return;
         }
-        if (turn?.role === 'assistant' && !this.last.on) this.finishAnswer(transcript);
+        if (turn?.role === 'assistant') { if (this.last.on) this.turn.sign('over'); else this.finishAnswer(transcript); }
         return;
       }
-      case 'output_audio.done': case 'response.done': if (!this.last.on) this.finishAnswer(''); return;
+      case 'output_audio.done': case 'response.done': if (this.last.on) this.turn.sign('over'); else this.finishAnswer(''); return;
       case 'delegation.created': {
         const item = (event.item ?? event.delegation) as Record<string, unknown> | undefined;
         if (item && item.target && item.target !== 'client') return;
@@ -246,7 +248,7 @@ export class LiveSideband implements LiveVoiceSession {
         this.made.pass();
         this.spokeOn.passed();
         events.delegated(asked, 'now');
-        if (this.last.on) this.last.end();
+        if (this.last.on) { this.last.end(); this.turn.sign('handed'); }
         return;
       }
       case 'usage.updated': {
@@ -335,13 +337,13 @@ export class LiveSideband implements LiveVoiceSession {
     if (!this.closed) this.link.send(JSON.stringify(event));
   }
 
-  /** Context the voice reads, in Live's chunk size. */
-  private context(text: string, channel?: 'speakable'): void {
+  /** Context the voice reads, in Live's chunk size; `about`: the hand-over it answers (null: none). */
+  private context(text: string, channel?: 'speakable', about: string | null = this.delegation): void {
     for (const piece of chunks(text, LIVE_CHUNK_BYTES)) {
       if (this.codex) {
-        if (channel && this.delegation) this.send({ type: 'delegation.context.append', delegation_item_id: this.delegation, channel, content: [{ type: 'input_text', text: piece }] });
+        if (channel && about) this.send({ type: 'delegation.context.append', delegation_item_id: about, channel, content: [{ type: 'input_text', text: piece }] });
         else this.send({ type: 'session.context.append', ...(channel ? { channel } : {}), content: [{ type: 'input_text', text: piece }] });
-      } else this.send({ type: channel ? 'session.commentary.append' : 'session.thinking.append', delegation_id: this.delegation, content: piece });
+      } else this.send({ type: channel ? 'session.commentary.append' : 'session.thinking.append', delegation_id: about, content: piece });
     }
   }
 
@@ -367,7 +369,7 @@ export class LiveSideband implements LiveVoiceSession {
 
   tell(text: string): void {
     const clean = text.trim();
-    if (!clean) return;
+    if (!clean || this.turn.on) return; // in its last turn nobody hears it
     if (this.made.looked && /[\p{L}\p{N}]/u.test(this.heardText)) this.spokeOn.hold(clean); else this.give(clean);
   }
 
@@ -410,10 +412,12 @@ export class LiveSideband implements LiveVoiceSession {
 
   /**
    * The person hung up (last-words.ts): the voice is cut at the leg at once and nothing it begins now is said; the wait
-   * ends when their last turn went out as a heard line, or at `maxMs`.
+   * ends when their last turn went out as a heard line, or at `maxMs`. Then its last turn when `ask` wants one
+   * (last-turn.ts): still cut, no word of it kept, only what the voice hands over goes out.
    */
-  drain(maxMs: number): Promise<void> {
+  drain(maxMs: number, ask?: LastAsk): Promise<void> {
     if (this.closed) return Promise.resolve();
+    this.turn.want(ask);
     if (!this.last.on) {
       this.cutTimer?.stop();
       this.cutTimer = null;
@@ -421,7 +425,8 @@ export class LiveSideband implements LiveVoiceSession {
       try { this.options.cut?.(true); } catch { /* the leg's own */ }
       if (this.answering) this.finishAnswer(''); // heard as far as it got: a line of the call (its turn.done comes too late)
     }
-    return this.last.start(maxMs, this.options.later ?? later, () => this.flushHeard());
+    const wait = this.options.later ?? later;
+    return this.turn.after(this.last.start(maxMs, wait, () => this.flushHeard()), wait, (text) => this.context(text, 'speakable', null));
   }
 
   close(): void { this.end(); }
@@ -430,6 +435,7 @@ export class LiveSideband implements LiveVoiceSession {
     if (this.closed) return;
     this.closed = true;
     this.last.end();
+    this.turn.end();
     this.spokeOn.take();
     this.cutTimer?.stop();
     this.link.close(this.codex ? JSON.stringify({ type: 'session.close' }) : undefined);

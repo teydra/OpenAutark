@@ -9,13 +9,13 @@
 // Sound that no longer comes out here is noticed (playback.ts), told to the runtime (PLAYBACK) and played anew.
 // Mute disables the microphone track; the meters read microphone and voice through analysers; realtimePhase turns 'listening'
 // once the connection is up. The leg ends when its connection fails, the call is gone from calls.live, or another device holds
-// it (TAKEN_OVER).
+// it (TAKEN_OVER). After a hang-up its connection stays a few seconds, silent both ways (quiet-line.ts).
 // Owns: the peer connection, microphone, audio element, analysers and mouths of one leg. Never: provider protocol, keys, the
 // call row (calls.start / calls.end are the caller's, realtime-call.ts).
 
 import { effect } from '@preact/signals';
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
-import { ARRIVAL, CUT_MAX_MS, LAST_WORDS_MS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK, VOICE_ENDED, VOICE_RENEW, type PlaybackEvent } from '../../../shared/model/call-voice-keys.ts';
+import { ARRIVAL, CUT_MAX_MS, MOUTH, OUTPUT_CUT, PHONE_SOUND, PLAYBACK, VOICE_ENDED, VOICE_RENEW, type PlaybackEvent } from '../../../shared/model/call-voice-keys.ts';
 import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import type { LiveCall } from '../../../shared/model/call.ts';
 import type { rpc } from '../../lib/rpc.ts';
@@ -27,6 +27,7 @@ import { closePeer, Mouths, offerSdp, silence } from './mouth-leg.ts';
 import { callMuted } from './mute.ts';
 import type { PhoneSound } from './phone-sound.ts';
 import { PlaybackWatch, type Repair } from './playback.ts';
+import { lastTurnMs, QuietLine, type SilentTrack } from './quiet-line.ts';
 import { METER_MS } from './speaking.ts';
 import type { VoiceTap } from './voice-out.ts';
 import type { VoiceSight } from './voice-sight.ts';
@@ -55,6 +56,8 @@ export interface MediaLegDeps {
   relay?(stream: MediaStream): VoiceTap | null;
   /** The video line to the voice; absent: it gets sound only. */
   sight?(callId: string): VoiceSight;
+  /** A track of silence for the last turn (quiet-line.ts); absent or null: the connection ends with the last words. */
+  silent?(): SilentTrack | null;
   /** The phone's own word on the sound (phone-sound.ts); absent: no phone. */
   phone?: PhoneSound;
   /** Sends the turns at the call's microphone to the PC (turn-feed.ts), until its end is called. */
@@ -89,6 +92,7 @@ export class MediaLeg {
   private closed = false;
   /** Hung up: the connection lingers for the last words (hangUp), nothing else happens on it. */
   private hung = false;
+  private line: QuietLine | null = null;
   private seen = false;
   private goneAt = 0;
   private loudAt = 0;
@@ -208,6 +212,7 @@ export class MediaLeg {
     if (this.closed) return;
     this.closed = true;
     for (const off of this.off.splice(0)) { try { off(); } catch { /* gone */ } }
+    this.line?.close();
     this.mouths.closeAll();
     this.sight?.close();
     this.tap?.off();
@@ -286,9 +291,10 @@ export class MediaLeg {
 
   /**
    * The person hung up (F2, hand check 07.12.2026): the microphone sends silence and the voice is muted at once, but the
-   * connection stays up for LAST_WORDS_MS, so the voice hears the end of the last turn and its transcript still comes.
+   * connection stays up for LAST_WORDS_MS, so the voice hears the end of the last turn and its transcript still comes – and
+   * for the voice's silent last turn, when the runtime gives it one (`ms`: it said so; quiet-line.ts).
    */
-  hangUp(): void {
+  hangUp(ms?: number): void {
     if (this.closed || this.hung) return;
     this.hung = true;
     for (const track of this.stream?.getAudioTracks() ?? []) track.enabled = false;
@@ -298,7 +304,7 @@ export class MediaLeg {
     this.sight?.close();
     micMeter.clear();
     playMeter.clear();
-    void this.deps.wait(LAST_WORDS_MS).catch(() => undefined).then(() => this.stop());
+    this.line = new QuietLine(this.callId, this.deps, { peer: () => this.pc, swapped: () => this.release(), over: () => this.stop() }, ms);
   }
 
   private release(): void {
@@ -328,6 +334,9 @@ export class MediaLeg {
     // the runtime found the shared voice mute: offer again (a mouth is never renewed – the runtime closes it)
     if (one.type === VOICE_RENEW) { if (!agentId) void this.renew(); return; }
     if (one.type === ARRIVAL) { void this.arrival(); return; }
+    // the call ended, and not by this device's own hang-up: over for the person now, the voice keeps the silent connection
+    const ms = lastTurnMs(event);
+    if (ms !== undefined) { if (ms) { this.hangUp(ms); this.events.ended(); } return; }
     if (this.channel?.readyState === 'open') { try { this.channel.send(JSON.stringify(event)); } catch { /* closed */ } }
   }
 

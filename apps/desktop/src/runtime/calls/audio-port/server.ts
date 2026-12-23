@@ -286,10 +286,11 @@ class PortLink {
     const leg = this.leg;
     if (leg && this.callId && (reason === undefined || reason === 'ended')) {
       // Hung up (F2): no more of the caller's audio and none of the voice's, but the leg sends silence a little longer, so the
-      // voice hears the end of the last turn and its transcript still comes (the session waits LAST_WORDS_MS for it).
+      // voice hears the end of the last turn and its transcript still comes (the session waits LAST_WORDS_MS for it), then has its silent last turn.
       leg.setMuted(true);
       leg.setOutputCut(true);
-      const timer = setTimeout(() => leg.close(), LAST_WORDS_MS);
+      const callId = this.callId;
+      const timer = setTimeout(() => { void (this.deps.voice()?.parting.settled(callId) ?? Promise.resolve()).then(() => leg.close()); }, LAST_WORDS_MS);
       timer.unref?.();
     } else leg?.close();
     this.abort.abort(); // the port leaves its call (the call ends with its last device)

@@ -5,6 +5,7 @@
 // Owns: the wait and its timer. Never: what ends the wait (live-webrtc.ts), the hub's own wait (live/hub.ts close).
 
 import { LAST_WORDS_MS, type LiveVoiceSession } from '../../../shared/model/call-live.ts';
+import type { LastAsk } from './last-turn.ts';
 
 export type Later = (ms: number, run: () => void) => { stop(): void };
 
@@ -36,9 +37,9 @@ export class LastWords {
   }
 }
 
-/** The call ended (hung up): `end` runs once the session's last words went out, at once for a session without drain. */
-export function afterLastWords(session: LiveVoiceSession | undefined, end: () => void): void {
-  const drain = session?.drain?.(LAST_WORDS_MS);
+/** The call ended (hung up): `end` runs once the session's last words went out (with `ask`: and its last turn is over, last-turn.ts), at once for a session without drain. */
+export function afterLastWords(session: LiveVoiceSession | undefined, end: () => void, ask?: LastAsk): void {
+  const drain = session?.drain?.(LAST_WORDS_MS, ask);
   if (drain) void drain.catch(() => undefined).then(end);
   else end();
 }

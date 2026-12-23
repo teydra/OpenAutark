@@ -32,6 +32,8 @@ interface CallEnd {
   fallback: string[];
   /** The names of the agents every line reached while the call ran. */
   have: string[];
+  /** The ids of the agents the voice handed work to after the hang-up, with the call's lines: they are at it, so no second wake. */
+  handed?: string[];
 }
 
 const claims = new WeakMap<object, Set<string>>();
@@ -50,7 +52,7 @@ async function endVerdict(s: RuntimeServices, end: CallEnd, say: (ask: string) =
   const acts = read ?? new Map((silent ? [] : end.fallback).map((id) => [id, '']));
   s.log.info('call end verdict', { conversationId, callId, agents: agents.length, act: acts.size, read: read !== undefined, silent });
   for (const agent of agents) {
-    if (!acts.has(agent.id)) continue;
+    if (!acts.has(agent.id) || end.handed?.includes(agent.id)) continue;
     try { s.wakes.wake({ agentId: agent.id, reason: 'message', conversationId, note: callWake(acts.get(agent.id)), coalesceKey: `call:${callId}` }); } catch (error) {
       s.log.warn('call wake failed', { agentId: agent.id, error: String(error) });
     }

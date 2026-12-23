@@ -65,8 +65,10 @@ export interface LiveEntry {
   seen: Set<string>;
   emitTimer?: unknown;
   lastEmit: number;
-  /** Hung up: waiting for the voice's last words (session.drain) before the end. */
+  /** Hung up: waiting for the voice's last words and its silent last turn (session.drain) before the end. Over for everyone else. */
   closing?: true;
+  /** The agents the voice handed work to after the hang-up: they have the call's lines, and its end wakes them no second time. */
+  handed?: Set<string>;
 }
 
 /** What the other live parts do at the hub's moments (live-wiring.ts connects them). */
@@ -78,6 +80,8 @@ export interface LiveParts {
   roles(entry: LiveEntry): void;
   brief(entry: LiveEntry, key: string, as?: string): Array<{ name: string; text: string }>;
   ended(entry: LiveEntry, handOver: boolean): void;
+  /** The deliveries to agents still on their way are through. */
+  settled?(entry: LiveEntry): Promise<void>;
   toolCall(entry: LiveEntry, name: VoiceToolName, args: Record<string, unknown>): Promise<string>;
 }
 
@@ -129,7 +133,8 @@ export class CallLive implements CallLiveHub {
 
   entry(callId: string): LiveEntry | undefined { return this.entries.get(callId); }
   recordOf(entry: LiveEntry): CallRecord | undefined { return quiet(() => this.deps.log.record(entry.state.conversationId, entry.state.callId), undefined); } // its row (ring, lines), read at its source
-  all(): LiveEntry[] { return [...this.entries.values()]; }
+  /** The running calls – one that waits for its voice's last words is over for the chat, its agents and the screens. */
+  all(): LiveEntry[] { return [...this.entries.values()].filter((entry) => !entry.closing); }
   state(callId: string): CallLiveState | undefined { return this.entries.get(callId)?.state; }
   byChat(conversationId: string): CallLiveState | undefined { return this.entryOf(conversationId)?.state; }
   entryOf(conversationId: string): LiveEntry | undefined { return this.all().find((entry) => entry.state.conversationId === conversationId); }
@@ -186,11 +191,14 @@ export class CallLive implements CallLiveHub {
     const entry = this.entries.get(callId);
     if (!entry) return;
     // The person hung up right after speaking – the voice still gets the transcript of those last
-    // words (LAST_WORDS_MS); until then the entry stays, so that line reaches the agents like any other before the end.
+    // words (LAST_WORDS_MS) and its silent last turn (voice/last-turn.ts); until then the entry stays, so that line and a
+    // last hand-over reach the agents like any other before the end.
     const drain = handOver && !entry.closing ? entry.session?.drain?.(LAST_WORDS_MS) : undefined;
     if (drain) {
       entry.closing = true;
-      void drain.catch(() => undefined).then(() => this.close(callId, handOver));
+      entry.state = { ...entry.state, state: 'ended' };
+      this.touch(entry, true);
+      void drain.catch(() => undefined).then(() => this.parts?.settled?.(entry)).catch(() => undefined).then(() => this.close(callId, handOver));
       return;
     }
     this.entries.delete(callId);

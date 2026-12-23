@@ -23,6 +23,8 @@ export interface DeltaView {
   time(ms: number): string;
   /** Someone else is on the line (a caller, another app's audio): they hear the voice. */
   outside?: true;
+  /** The call has ended: nobody hears the agent there any more. */
+  over?: true;
 }
 
 export interface SectionView extends DeltaView {
@@ -127,11 +129,14 @@ export function renderSection(delta: CallDelta, view: SectionView): string {
 
 /** A steer into a running turn, or the note of a wake (§5.3): the delta with a one-line head. */
 export function renderSteer(delta: CallDelta, view: DeltaView & { chatTitle: string }, wake = false): string {
-  const head = delta.mode === 'now'
-    ? `[Live call in "${clip(view.chatTitle, 80)}": my voice passes this on now] I take it into account in this work now.`
+  const chat = `"${clip(view.chatTitle, 80)}"`;
+  const call = view.over ? `The call in ${chat} has ended` : `Live call in ${chat}`;
+  const said = delta.mode === 'now'
+    ? `[${call}: my voice passes this on now] I take it into account in this work now.`
     : wake
-      ? `[Live call in "${clip(view.chatTitle, 80)}": my voice hands this to me]`
-      : `[Live call in "${clip(view.chatTitle, 80)}": new since my last step] I decide what it means for this work: carry on, change it or stop.`;
+      ? `[${call}: my voice hands this to me]`
+      : `[${call}: new since my last step] I decide what it means for this work: carry on, change it or stop.`;
+  const head = view.over ? `${said} Nobody hears me there any more: what the person should know I write in that chat.` : said;
   return [head, ...body(delta, view, CALL_DELTA_TOKENS - estimateTokens(head))].join('\n');
 }
 
