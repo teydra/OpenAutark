@@ -23,6 +23,7 @@ async function working(t: TestContext, options: { deaf?: boolean; ends?: boolean
   const data = mkdtempSync(path.join(os.tmpdir(), 'stop-wins-'));
   const servers: Array<{ ended: boolean; end: () => void }> = [];
   const cloudStops: string[] = [];
+  let said = 'none';
   const exec = fileTools({
     shell: (_command, given) => {
       const child = new EventEmitter();
@@ -35,7 +36,7 @@ async function working(t: TestContext, options: { deaf?: boolean; ends?: boolean
   }).find((item) => item.name === 'shell.exec')!;
   const serve = async (turn: TurnContext) => {
     const ctx = { agent: { id: turn.agentId, name: 'Mira' }, runId: turn.runId, taskId: turn.taskId, mode: 'general', services: w.services, signal: new AbortController().signal, status: () => {} };
-    await exec.run({ command: 'node server.js', background: true } as never, ctx as unknown as ToolContext);
+    said = JSON.stringify(await exec.run({ command: 'node server.js', background: true } as never, ctx as unknown as ToolContext));
   };
   const w = boot({
     agents: [agent('ag_one', 'Mira'), agent('ag_two', 'Noah')],
@@ -49,6 +50,8 @@ async function working(t: TestContext, options: { deaf?: boolean; ends?: boolean
       return { hang: true };
     },
   });
+  const settings = w.services.settings.get();
+  w.services.settings.get = () => ({ ...settings, routing: { ...settings.routing, allowPaidFallback: true } }); // the world's one account is a paid one
   Object.assign(w.services.paths, { workspace: process.cwd(), data });
   Object.assign(w.services, { cloud: { jobs: { stopOf: (taskId: string) => { cloudStops.push(taskId); } } } });
   const off = w.services.ownership.start!();
@@ -56,7 +59,7 @@ async function working(t: TestContext, options: { deaf?: boolean; ends?: boolean
   t.after(async () => { servers.forEach((one) => one.end()); await w.settle(12); off(); w.crash(); w.db.close(); rmSync(data, { recursive: true, force: true, maxRetries: 5 }); });
   const task = w.tasks.create({ title: 'Build the page', assigneeKind: 'agent', assigneeId: 'ag_one', createdBy: 'human' });
   await w.settle(16);
-  assert.equal(servers.length, 1, 'the turn started its server');
+  assert.equal(servers.length, 1, `the turn started its server (turns: ${w.turns.length}, runs: ${JSON.stringify(w.db.all('SELECT status, error FROM runs'))}, answer: ${said})`);
   const running = () => w.dispatcher.activity().filter((run) => run.agentId === 'ag_one' && run.taskId === task.id);
   const markDone = (by: string) => { w.clock.advance(1000); w.tasks.finish(task.id, { status: 'done', summary: 'Built' }, by); };
   const pass = async (ms: number) => { w.clock.advance(ms); t.mock.timers.tick(ms); await w.settle(16); };
