@@ -7,6 +7,8 @@ import type { Outgoing } from './people-media.ts';
 export interface MediaChannel { readonly label: string; readonly readyState: string; onopen: (() => void) | null; onclose: (() => void) | null; onmessage: ((event: { data: unknown }) => void) | null; send(data: string): void; close(): void }
 export const MEDIA_CHANNEL = 'autark-media-state-v1';
 export const SIDE_CHANNEL = 'autark-guests-v1';
+/** Said once on the media channel: this window takes a camera in 720p. An older app leaves the word alone and says none. */
+export const LARGE = 'takes:720';
 export type VideoState = NonNullable<Outgoing['video']>['kind'] | 'off';
 export type MediaState = `${'0' | '1'}:${VideoState}`;
 
