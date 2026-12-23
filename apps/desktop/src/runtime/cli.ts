@@ -26,6 +26,7 @@
 // Owns: argument parsing, the node host and signal handling. Never: runs the runtime without a data dir.
 
 import { randomBytes } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -63,10 +64,11 @@ function joinCode(): string | undefined {
   return code || undefined;
 }
 
-/** What a shell line sees on a device without programs: the agents' files at their own path, and a /tmp in the app's own one. */
+/** What a shell line sees on a device without programs: the agents' files at their own path, and a /tmp that is a folder of its own. */
 function openInside(worker: string, workspace: string): void {
-  const temp = workspace.startsWith('/tmp/') ? [] : [{ at: '/tmp', dir: path.resolve(tmpdir()) }];
-  runInside({ worker, mounts: [{ at: workspace, dir: workspace }, ...temp] });
+  const temp = path.resolve(tmpdir(), 'autark-shell');
+  for (const dir of [workspace, temp]) mkdirSync(dir, { recursive: true });
+  runInside({ worker, mounts: [{ at: workspace, dir: workspace }, ...(workspace.startsWith('/tmp/') ? [] : [{ at: '/tmp', dir: temp }])] });
 }
 
 async function main(): Promise<void> {

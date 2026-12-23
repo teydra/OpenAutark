@@ -39,9 +39,7 @@ jobs:
         with:
           node-version: '24.22.2'
           cache: npm
-          cache-dependency-path: |
-            apps/desktop/package-lock.json
-            apps/ios/Inside/package-lock.json
+          cache-dependency-path: apps/desktop/package-lock.json
       - name: The runtime's archive
         working-directory: apps/desktop
         run: |
@@ -114,8 +112,8 @@ jobs:
           cp -R "$FRAMEWORK" "$IN/NodeMobile.xcframework"
           tar -C "$IN" -xzf "$RUNNER_TEMP/parts/runtime.tar.gz" && mv "$IN/autark-runtime" "$IN/runtime"
           tar -C "$IN" -xzf "$RUNNER_TEMP/parts/shell.tar.gz"
+          find "$IN/runtime" "$IN/shell" \( -name '*.node' -o -name '*.so' -o -name '*.exe' -o -name '*.dll' \) -print -delete | sed 's/^/left out, a program has no place in an iPhone app: /'
           du -shL "$IN"/NodeMobile.xcframework/* "$IN/runtime" "$IN/shell"
-          find "$IN/runtime" "$IN/shell" \( -name '*.node' -o -name '*.so' -o -name '*.exe' -o -name '*.dll' \) -print | sed 's/^/a program that must not be in an iPhone app: /'
       - name: Build the app for the Simulator
         working-directory: apps/ios/Inside
         run: |

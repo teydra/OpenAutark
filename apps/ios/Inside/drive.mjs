@@ -20,6 +20,9 @@ const log = logger();
 const simctl = (...args) => execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8', timeout: 120_000 }).trim();
 const numbers = [];
 const note = (what, value) => { numbers.push([what, value]); console.log(`AUTARK-INSIDE ${what}: ${value}`); };
+/** What went wrong without ending the run: the rest is still measured, and the run is red at its end. */
+const wrong = [];
+const works = (what, body) => { if (!body.startsWith('DONE')) wrong.push(`${what}: ${clip(body, 200)}`); return body.startsWith('DONE'); };
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
 
 const server = await gitServer(work);
@@ -127,8 +130,8 @@ note('two agents at once, the same work each', seconds(both.took));
 note('most memory of the whole app meanwhile', `${both.peak} MB`);
 
 const stop = await watched(() => turn(manager, 'stop'));
-note('an endless command, stopped after 4 s, and the next one', stop.result.body.startsWith('DONE') ? `works; a question waited at most ${stop.longest} ms` : clip(stop.result.body, 200));
-const net = await turn(manager, 'net');
+note('an endless command, stopped after 4 s, and the next one', works('stop', stop.result.body) ? `works; a question waited at most ${stop.longest} ms` : clip(stop.result.body, 200));
+const net = await turn(manager, 'net'); // the machine's own way out may be closed: a number, no fault
 note('a page over HTTPS from inside the app', net.body.startsWith('DONE') ? 'works' : clip(net.body, 200));
 
 const kept = async () => (await call('messages.list', { conversationId: one.result.chat, limit: 50 })).some((message) => message.body.startsWith('DONE'))
@@ -153,13 +156,16 @@ const old = container;
 simctl('terminate', udid, ID);
 simctl('install', udid, app);
 await open();
-note('installed again', `the container's path ${container === old ? 'stays' : 'changes'}, chat and files are ${(await kept()) ? 'there' : 'not found'}`);
+const still = await kept();
+if (!still) wrong.push('chat or files are gone after the app was installed again');
+note('installed again', `the container's path ${container === old ? 'stays' : 'changes'}, chat and files are ${still ? 'there' : 'not found'}`);
 const again = await turn(manager, 'again');
-note('an agent turn after that', again.body.startsWith('DONE') ? 'works' : clip(again.body, 200));
+note('an agent turn after that', works('again', again.body) ? 'works' : clip(again.body, 200));
 
 const trouble = said().split('\n').filter((line) => /error|refus|not supported|ENOENT|EPERM/i.test(line));
 console.log(`--- ${trouble.length} lines with trouble in the runtime's log\n${[...new Set(trouble.map((line) => clip(line, 240)))].slice(0, 25).join('\n')}`);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `| What | Measured on the simulator |\n| --- | --- |\n${numbers.map((row) => `| ${row.join(' | ')} |`).join('\n')}\n`);
+if (wrong.length) fail(wrong.join('; '));
 log('PASS: agents work inside the iPhone app');
 simctl('terminate', udid, ID);
 process.exit(0);

@@ -10,8 +10,9 @@ import { gitCommand } from './git.mjs';
 
 /** Commands that would run code the app does not ship, or need a file it does not carry. */
 const LEFT_OUT = new Set(['python', 'python3', 'js-exec', 'node', 'sqlite3']);
-/** The shell tool ends a line at its own time and memory limit; the shell's own guards only have to stay out of the way of real work. */
-const LIMITS = { maxExecutionTimeMs: 2 ** 31 - 1, maxLoopIterations: 1e9, maxCommandCount: 1e9, maxOutputSize: 64 * 1024 * 1024 };
+/** The shell tool ends a line at its own time limit, so the shell's guards only have to stay out of the way of real work. Not so the one for
+    output: it is held whole, beside the thread's own memory limit, and iOS ends an app that takes too much. */
+const LIMITS = { maxExecutionTimeMs: 2 ** 31 - 1, maxLoopIterations: 1e9, maxCommandCount: 1e9, maxOutputSize: 16 * 1024 * 1024 };
 
 parentPort.once('message', async ({ line, cwd, env }) => {
   const answer = (stdout, stderr, code) => { parentPort.postMessage({ stdout, stderr, code }); };

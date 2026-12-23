@@ -1,13 +1,15 @@
 // git for the shell inside the iPhone app (shell-worker.mjs), on isomorphic-git: the words an agent's day begins with.
 // Owns: the words below, their short output, and the way from a path of the shell to the folder it is mounted from.
+// Its files come through open-files.mjs: a link in a repository leads nowhere the shell itself may not go.
 // Never: answers a word or an option it does not know as if it had done it: that ends with git's own code for a wrong use (129).
 // Prototype (2.1.120): no diff, no merge with conflicts, no login for a private repository yet.
 
-import fs from 'node:fs';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import git from 'isomorphic-git';
 import http from 'isomorphic-git/http/node';
 import { defineCommand } from 'just-bash';
+import { openFiles } from './open-files.mjs';
 
 const ok = (stdout = '') => ({ stdout, stderr: '', exitCode: 0 });
 const no = (stderr, exitCode = 128) => ({ stdout: '', stderr: `${stderr}\n`, exitCode });
@@ -17,21 +19,32 @@ const FLAGS = {
   push: ['--quiet', '-q', '-u', '--set-upstream'], pull: ['--quiet', '-q', '--ff-only'], remote: ['-v'],
 };
 
-/** The folder on the device behind a path of the shell. */
-function realOf(mounts, at) {
+/** The mounted folder a path of the shell lies in. */
+function mountOf(mounts, at) {
   const from = mounts.filter((one) => at === one.at || at.startsWith(`${one.at}/`)).sort((a, b) => b.at.length - a.at.length)[0];
   if (!from) throw new Error(`${at} is not open to the shell`);
-  return path.join(from.dir, at.slice(from.at.length));
+  return from;
+}
+/** The folder on the device behind a path of the shell. */
+const realOf = (mounts, at) => { const from = mountOf(mounts, at); return path.join(from.dir, at.slice(from.at.length)); };
+
+/** The repository around a path, looked for up to the mounted folder and no further. */
+function repositoryOf(mounts, at) {
+  const top = path.resolve(mountOf(mounts, at).dir);
+  for (let dir = path.resolve(realOf(mounts, at)); ; dir = path.dirname(dir)) {
+    if (existsSync(path.join(dir, '.git'))) return dir;
+    if (dir === top) throw new Error('not a git repository (or any of the folders above it that are open to the shell)');
+  }
 }
 
-async function stage(dir, cache) {
+async function stage(fs, dir, cache) {
   const rows = await git.statusMatrix({ fs, dir, cache });
   const there = rows.filter(([, , disk, index]) => disk !== index && disk !== 0).map(([file]) => file);
   if (there.length) await git.add({ fs, dir, cache, filepath: there, parallel: false }); // one after another: the thread's memory is small
   for (const [file, , disk, index] of rows) if (disk === 0 && index !== 0) await git.remove({ fs, dir, cache, filepath: file });
 }
 
-export const gitCommand = (mounts) => defineCommand('git', async (args, ctx) => {
+export const gitCommand = (mounts, fs = openFiles(mounts)) => defineCommand('git', async (args, ctx) => {
   const rest = [...args];
   let at = ctx.cwd;
   while (rest[0] === '-C' || rest[0] === '-c') { if (rest[0] === '-C') at = ctx.fs.resolvePath(at, rest[1] ?? ''); rest.splice(0, 2); }
@@ -52,17 +65,17 @@ export const gitCommand = (mounts) => defineCommand('git', async (args, ctx) => 
       return ok();
     }
     if (word === 'init') { await git.init({ fs, dir: here, defaultBranch: 'main' }); return ok(); }
-    const dir = await git.findRoot({ fs, filepath: here }), cache = {};
+    const dir = repositoryOf(mounts, at), cache = {};
     const author = { name: read('GIT_AUTHOR_NAME') ?? await git.getConfig({ fs, dir, path: 'user.name' }) ?? 'Agent', email: read('GIT_AUTHOR_EMAIL') ?? await git.getConfig({ fs, dir, path: 'user.email' }) ?? 'agent@localhost' };
     const branch = async () => await git.currentBranch({ fs, dir }) ?? 'HEAD';
     if (word === 'add') {
-      if (has('-A', '--all', '.')) await stage(dir, cache);
+      if (has('-A', '--all', '.')) await stage(fs, dir, cache);
       else for (const one of plain) await git.add({ fs, dir, cache, filepath: path.relative(dir, realOf(mounts, ctx.fs.resolvePath(at, one))) });
       return ok();
     }
     if (word === 'commit') {
       if (!message) return no('git commit: this git needs -m "message"', 129);
-      if (has('-a', '-am')) await stage(dir, cache);
+      if (has('-a', '-am')) await stage(fs, dir, cache);
       const staged = (await git.statusMatrix({ fs, dir, cache })).filter(([, head, , index]) => index !== head && !(head === 1 && index === 1));
       if (!staged.length) return { ...ok('nothing to commit\n'), exitCode: 1 };
       const oid = await git.commit({ fs, dir, cache, message, author });

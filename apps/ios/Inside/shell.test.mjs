@@ -1,7 +1,7 @@
 // The iPhone's own shell and git, through the door the runtime uses (apps/desktop/src/host/child-process.ts), on Linux or a Mac:
 //   node [--jitless] --test shell.test.mjs                 with AUTARK_SHELL=<bundled shell-worker.mjs>, else the file beside this one
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after, before } from 'node:test';
@@ -63,6 +63,25 @@ test('git: clone, change, commit, push; the server has it', async () => {
   server.check(path.join(work, 'app'));
 });
 
+test('git follows no link out of the open folders', async () => {
+  const trap = path.join(work, 'trap');
+  assert.equal((await run('mkdir trap && cd trap && git init && echo a > a.txt')).code, 0);
+  symlinkSync(path.join(base, 'private'), path.join(trap, 'out'));
+  symlinkSync(path.join(base, 'private', 'made'), path.join(trap, 'later'));
+  for (const line of ['git add out/key', `git clone ${server.url} out/app`, `git clone ${server.url} later`, 'git -C out init']) {
+    const got = await run(line, trap);
+    assert.equal(got.code, 128, `${line}: ${JSON.stringify(got)}`);
+    assert.match(got.err, /leads out of the folders open to the shell/, line);
+  }
+  assert.deepEqual(readdirSync(path.join(base, 'private')), ['key'], 'nothing was written there');
+  const links = await run('git add . && git commit -m links && git status --short && git checkout -b two', trap);
+  assert.equal(links.code, 0, JSON.stringify(links));
+  assert.match(links.out, /^\[main [0-9a-f]{7}\] links\n$/, 'a link itself is a file like any other');
+  mkdirSync(path.join(work, 'elsewhere'));
+  writeFileSync(path.join(work, 'elsewhere', '.git'), `gitdir: ${path.join(base, 'private')}\n`);
+  assert.equal((await run('git log', path.join(work, 'elsewhere'))).code, 128);
+});
+
 test('git: a new repository, a branch, and an honest no', async () => {
   const all = await run('mkdir own && cd own && git init && echo a > a.txt && git add a.txt && git commit -m one && git checkout -b two && echo b > b.txt && git add . && git commit -m second && git switch main && ls && git branch');
   assert.equal(all.code, 0, JSON.stringify(all));
@@ -70,5 +89,5 @@ test('git: a new repository, a branch, and an honest no', async () => {
   assert.ok(!existsSync(path.join(work, 'own', 'b.txt')));
   assert.equal((await run('git rebase main', path.join(work, 'own'))).code, 129);
   assert.equal((await run('git push --force', path.join(work, 'own'))).code, 129);
-  assert.equal((await run('git status', work)).code, 128, 'no repository here');
+  assert.deepEqual(await run('git status', work), { code: 128, out: '', err: 'fatal: not a git repository (or any of the folders above it that are open to the shell)\n' });
 });

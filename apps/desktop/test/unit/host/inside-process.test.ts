@@ -80,6 +80,18 @@ test('a line that fails in the shell itself ends with a reason, and the next one
   assert.deepEqual(await line('hello').closed, [3, null]);
 });
 
+test('a kept thread that ended by itself gets no line', async () => {
+  const file = path.join(dir, 'ends.mjs');
+  writeFileSync(file, 'process.exit(0);');
+  runInside({ worker: file, mounts: [] });
+  try {
+    for (let i = 0; i < 2; i += 1) {
+      assert.deepEqual(await line('hello').closed, [1, null]);
+      await new Promise((resolve) => { setTimeout(resolve, 500); }); // the kept one is loaded and has ended
+    }
+  } finally { runInside({ worker: path.join(dir, 'shell.mjs'), mounts: [{ at: '/work', dir }], memoryMb: 32 }); }
+});
+
 test('a program without a shell is a missing program in every form', async () => {
   for (const start of [() => spawn('claude', ['--version']), () => spawnDesktopApp('chrome', [], {})]) {
     const child = start();

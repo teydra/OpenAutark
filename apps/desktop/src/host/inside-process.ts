@@ -3,6 +3,7 @@
 // A thread per line: a busy line never holds the runtime up, and ending the thread ends the line at once, whatever it does.
 // Owns: the threads, one kept warm (loading the shell costs about a second), and what a caller sees of them.
 // Never: starts a program. A start without a shell ends like a program that is not installed (ENOENT).
+// Not there: a start's own `timeout` and `maxBuffer` (the shell tool stops its line itself, by kill), and output before the line ends.
 
 import { EventEmitter } from 'node:events';
 import { PassThrough, Writable, type Readable } from 'node:stream';
@@ -33,7 +34,9 @@ function startThread(from: Inside): Worker {
     resourceLimits: { maxOldGenerationSizeMb: from.memoryMb ?? MEMORY_MB },
   });
   thread.unref();
-  thread.on('error', () => { if (warm === thread) warm = undefined; });
+  const gone = () => { if (warm === thread) warm = undefined; }; // a line given to a thread that has ended would wait for nothing
+  thread.on('error', gone);
+  thread.on('exit', gone);
   return thread;
 }
 

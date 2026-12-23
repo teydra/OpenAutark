@@ -296,7 +296,7 @@ into. The arm64 Linux machine finishes the same turn through proot in 0.5 to 1.9
 | Requiring the Termux app | That is how Hermes Agent, which the owner remembered, runs on Android ([its guide][hermes]). It works, but the person installs and operates a second app. |
 | Android's own Linux Terminal (a real virtual machine) | Only for apps that come with the phone: "@SystemApi and require the restricted … permission, so they are not available to third party apps" ([AVF][avf]). It also exists on few phones: Pixels, some Samsung Exynos models, one Snapdragon phone so far ([overview][terminal]). |
 | An older target version (28), where direct starts are still allowed | The app would lose what newer versions give it and could not be on Play; a step back for everyone. |
-| nodejs-mobile (Node as a library) | Its newest release is Node 18, which ended in April 2025; the runtime needs 22.16. And still no shell or git. |
+| nodejs-mobile (Node as a library) | The project's own newest release is Node 18, which ended in April 2025; the runtime needs 22.16. And still no shell or git. (A fork has Node 24, and for the iPhone, where nothing else is possible, a prototype stands on it: "iPhone, plainly".) |
 
 ## Apps that already do this
 
@@ -348,6 +348,13 @@ What follows for the stages below:
   Apple threatened to remove iSH once already, in 2020 ([report][ish2020]).
 - In the background an iPhone app gets minutes, not hours, unless it plays sound, navigates or holds a call (2.5.4 forbids using those
   for other things). Agents that work on while the phone is in a pocket cannot live there.
+
+**What is being tried** (`apps/ios/Inside`, a prototype for the simulator, in no app anyone gets): a small app that carries Autark's own runtime
+and starts it on a thread of its own process, on Node 24 from a fork of nodejs-mobile, without JIT. Agents with an API key work there. The
+shell is one written in JavaScript that comes with the app, with git beside it (clone, commit, push over HTTPS); each line runs in a thread
+that ends with it. Not there: any program that is not in the app, so no Claude Code, no Codex, no Python, no `npm`; output before a command
+has ended; git's diff, merges with conflicts and sign-in. git and the shell reach the agents' work folder and a temporary one, also through
+no link in a cloned repository. A command shares the app's memory, and iOS ends an app that takes too much.
 
 **For work that goes on while the iPhone is in a pocket**, the company needs another home, and the iPhone app is its screen, as it is for a
 PC today: see the next section.
