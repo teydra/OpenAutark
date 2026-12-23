@@ -108,7 +108,7 @@ test('a step stopped during the repair is not run again', async (t) => {
   await h.phone.devices();
   h.hangs = true;
   const stop = new AbortController();
-  h.looked = () => stop.abort(new Error('stopped by the person'));
+  h.ending = () => stop.abort(new Error('stopped by the person'));
   await assert.rejects(h.phone.state(CABLE, { signal: stop.signal }), /stopped by the person/);
   assert.equal(h.count('dumpsys'), 1);
   assert.equal(h.starts, 1);
@@ -231,7 +231,7 @@ test('a phone that comes through the Autark app gets its link again after the re
   assert.equal((await h.phone.state(first)).serial, first);
   h.hangs = true;
   const during: Array<[boolean, boolean]> = [];
-  h.looked = () => { during.push([h.phone.repairing(PIXEL), h.phone.repairing(first)]); };
+  h.ending = () => { during.push([h.phone.repairing(PIXEL), h.phone.repairing(first)]); };
   await h.phone.state(first);
   assert.deepEqual(during, [[true, true]], 'phone.status can say so meanwhile');
   const second = shell.serialOf(PIXEL)!;

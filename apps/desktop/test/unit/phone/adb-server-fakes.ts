@@ -44,6 +44,8 @@ export async function adbBench(t: TestContext, deps: Partial<AdbDeps> = {}) {
     holder: { pid: 4242, name: 'adb.exe' } as ServerHolder | undefined,
     /** Called when the port's holder is looked up. */
     looked: () => {},
+    /** Called when the server is about to be ended: the repair is under way. */
+    ending: () => {},
     /** Called with each command before it goes; may let the server hang. */
     on: (_command: string) => {},
     ended: [] as number[],
@@ -120,7 +122,7 @@ export async function adbBench(t: TestContext, deps: Partial<AdbDeps> = {}) {
     where: `port ${port}`,
     says: (timeoutMs) => askServer({ host: '127.0.0.1', port }, timeoutMs),
     holder: async () => { await new Promise((resolve) => { setImmediate(resolve); }); bench.looked(); return bench.holder; }, // as long as a real look: not at once
-    end: async (holder) => { bench.ended.push(holder.pid); await stop(); return true; },
+    end: async (holder) => { bench.ending(); bench.ended.push(holder.pid); await stop(); return true; },
   };
   const build = (more: Partial<AdbDeps> = {}) => new AdbPhone({
     log: bench.log, exec, finder: { find: async () => ({ command: 'adb', prefixArgs: [], path: 'adb' }) }, timers, server: bench.server, repairWaits: WAITS, ...deps, ...more,
