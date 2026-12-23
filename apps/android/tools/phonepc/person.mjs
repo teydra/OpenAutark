@@ -172,7 +172,7 @@ export class Person {
 
 /** What another app on the phone gets when it asks for `line`: run as that app's own user. */
 export const asAnotherApp = async (line) => {
-  const uid = /userId=(\d+)|uid=(\d+)/.exec(await mine(`dumpsys package ${THEIRS}`))?.slice(1).find(Boolean);
+  const uid = / uid:(\d+)/.exec(await mine(`cmd package list packages -U ${THEIRS}`))?.[1];
   need(Number(uid) >= 10_000, 'the other app has no user of its own');
   return String(await run(['shell', `su ${uid} sh -c '${line}' 2>&1; true`], 30_000, { asShell: true })).replaceAll('\r', '').trim();
 };
