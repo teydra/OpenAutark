@@ -82,7 +82,7 @@ test('a PC that was off hears it at its next dial, from any PC of the company', 
   assert.equal(halted.length, 1);
 });
 
-test('a member\'s PC may not remove: it passes the removal on as it is, and waits for nobody at the meeting server', async () => {
+test('a member\'s PC passes a CEO\'s removal on as it is, and waits for the removed one at the meeting server too', async () => {
   const { world, a, b } = await two();
   const c = await makePc(world, 'Gamma', 'http://10.0.0.3:47812');
   await join(c, a, 'Cem');
@@ -93,7 +93,7 @@ test('a member\'s PC may not remove: it passes the removal on as it is, and wait
   await remove(a, b);
   await level(a, c);
   assert.deepEqual(said(c, b)?.removed, a.dev.company.state.removals()[0]);
-  assert.deepEqual([texts(a).pins().length, texts(c).pins().length], [1, 0]);
+  assert.deepEqual([texts(a).pins().length, texts(c).pins().length], [1, 1]);
   b.dev.off = false;
   await dials(b, c);
   assert.equal(out(b)?.by, key(a));
@@ -154,7 +154,17 @@ test('an app from before gets the plain refusal it knows, and an unknown PC no r
   assert.equal(said(a, stranger), undefined, 'never in the company');
 });
 
-test('a removal counts by its signature alone: not by a member, not with a wrong one, not about another device', async () => {
+test('a CEO\'s PC that a member\'s PC takes out hears it at once as well', async () => {
+  const { a, b } = await two();
+  const halted = runs(a);
+  await remove(b, a);
+  assert.equal(out(a)?.by, key(b));
+  assert.equal(halted.length, 1);
+  assert.ok(!a.dev.mesh.online(id(b)) && !b.dev.mesh.online(id(a)), 'the link ended');
+  assert.notEqual(b.dev.numbers.deviceByKey(key(a))?.removedAt, undefined, 'and it is out of the list');
+});
+
+test('a removal counts by its signature alone: not with a wrong one, not by a stranger, not about another device', async () => {
   const { a, b, halted } = await two();
   const signed = (by: Pc, about: string, at = a.s.clock.now() + 5000) => {
     const body = { key: about, at, by: key(by) };
@@ -162,7 +172,6 @@ test('a removal counts by its signature alone: not by a member, not with a wrong
   };
   const hear = async (value: unknown, believed = false) => { assert.equal(await texts(b).hear(value), believed); };
   const stranger = await makePc(new World({ realNumbers: true }), 'Other', 'http://10.0.0.9:47812', { setUp: true });
-  await hear({ removed: signed(b, key(b)) }); // a member's device
   await hear({ removed: { ...signed(a, key(b)), sig: signed(b, key(b)).sig } });
   await hear({ removed: signed(a, key(a)) });
   await hear({ removed: signed(stranger, key(b)) });

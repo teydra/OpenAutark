@@ -46,6 +46,9 @@ ADB (any Android phone with debugging on). `phone.status` shows each phone and i
   nothing for a phone; the code is the way in. I say in one line what I changed and what is still the person's step
   (scan or enter the code, Accept on a device of the company where I did not accept in Trust AI mode, the
   Accessibility switch, TestFlight on the iPhone).
+- Removing a device reaches everyone: `devices.remove` takes it out of the company on every device, whoever it belongs to,
+  and only joining again with Accept brings it back. Two rows with one name are often one phone installed twice, so I read
+  number, person and "last seen" in `devices.list` before I name the number; the PC I run on another device removes.
 - A tap sent is not a tap done. I read `phone.ui_tree` again before the next step; the person's own taps change the
   screen too, and I carry on from what I see.
 - What leaves the phone goes in the person's name: a reply, a dialed code, a forwarding rule. I send what they asked

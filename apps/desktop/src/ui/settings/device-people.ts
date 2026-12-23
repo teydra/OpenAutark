@@ -5,7 +5,8 @@
 // Whose a device is, says its user number (Device.user); its person link and its name only where a row has none. Which device this
 // page runs on, the runtime says: `self` in the PC's own window, session.info `device` for a phone or browser (the PC such a page
 // is connected to is `self` too, but not the device in the hand).
-// Owns: that grouping and its order. Never: words (connect-text.ts), rendering, or signals (callers pass what they read).
+// Of these the page shows the person using it open, the others in a closed list (apart, 23.12.2026).
+// Owns: that grouping, its order and which of them stand open. Never: words (connect-text.ts), rendering, or signals (callers pass what they read).
 
 import type { SessionInfo } from '../../shared/api/methods.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -84,6 +85,18 @@ function owners(shown: readonly Device[], people: readonly Known[]) {
         ?? (same.length === 1 && same[0]!.id !== HUMAN_ID && same[0]!.id !== OWNER_ALIAS ? same[0]!.id : undefined);
     },
   };
+}
+
+/** Who stands open on the page and who in the closed list below: the person using it, and everyone else. Is that person not among them, all stand open. */
+export function apart(persons: readonly DevicePerson[]): { yours: DevicePerson[]; others: DevicePerson[] } {
+  const yours = persons.filter((person) => person.you);
+  return yours.length ? { yours, others: persons.filter((person) => !person.you) } : { yours: [...persons], others: [] };
+}
+
+/** How many devices these persons have, a PC inside a phone's app counted as the device it is. */
+export function countDevices(persons: readonly DevicePerson[]): number {
+  const count = (nodes: readonly DeviceNode[]): number => nodes.reduce((sum, node) => sum + 1 + count(node.inside), 0);
+  return persons.reduce((sum, person) => sum + count(person.devices), 0);
 }
 
 /** The page's persons, each with their devices; a removed device is in no list. */

@@ -265,6 +265,8 @@ export function deviceFacts(device: Device, page: { here?: boolean; added?: stri
 export const hereMark = (kind: Device['kind']): string => (kind === 'phone' ? 'This phone' : kind === 'browser' ? 'This browser' : 'This PC');
 /** Above the devices nobody is known for, once a person stands above others. */
 export const NOBODYS_DEVICES = 'Other devices';
+/** The closed list of the company's other users with their devices (23.12.2026). */
+export const OTHER_USERS = 'Other users';
 /** What the PC inside the phone it stands under is. */
 export const INSIDE_THIS = 'Linux inside this phone’s Autark app, no screen or browser';
 

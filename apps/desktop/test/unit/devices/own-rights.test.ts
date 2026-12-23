@@ -176,18 +176,33 @@ test('another CEO\'s phone: the company\'s chats, and nothing that is the PC use
   await lena.call('messages.list', { conversationId: direct.id });
 });
 
-test('devices.list: a CEO\'s phone gets this company\'s devices without the wake key; a member\'s does not', async (t) => {
+test('devices.list: another user\'s phone, a CEO\'s or a member\'s, gets this company\'s devices without the wake key', async (t) => {
   const { r, phone } = await desk();
   t.after(() => r.cleanup());
-  const listed = await phone(2).call<Device[]>('devices.list');
-  assert.deepEqual(listed.map((entry) => entry.id).sort(), ['dev_pc', 'dev_phone1', 'dev_phone2', 'dev_phone3']);
-  assert.ok(!JSON.stringify(listed).includes('wake-key'));
-  for (const secure of [undefined, false]) {
-    const plain = new TestClient(r.server, { ...phoneScope({ db: r.db, numbers: () => r.services.numbers as never }, 'dev_phone2')!, secure } as never);
-    assert.equal((await plain.request('devices.list')).error?.code, 'forbidden', 'only over a secure transport');
+  for (const n of [2, 3]) {
+    const listed = await phone(n).call<Device[]>('devices.list');
+    assert.deepEqual(listed.map((entry) => entry.id).sort(), ['dev_pc', 'dev_phone1', 'dev_phone2', 'dev_phone3'], `user ${n}`);
+    assert.ok(!JSON.stringify(listed).includes('wake-key'), `user ${n}`);
+    for (const secure of [undefined, false]) {
+      const plain = new TestClient(r.server, { ...phoneScope({ db: r.db, numbers: () => r.services.numbers as never }, `dev_phone${n}`)!, secure } as never);
+      for (const method of ['devices.list', 'devices.revoke']) assert.equal((await plain.request(method, { id: 'dev_phone1' })).error?.code, 'forbidden', `${method}: only over a secure transport`);
+    }
   }
-  assert.equal((await phone(3).request('devices.list')).error?.code, 'forbidden');
   assert.ok(JSON.stringify(await phone(1).call('devices.list')).includes('wake-key'), 'her own phone as before');
+});
+
+test('devices.revoke: a member\'s phone removes any device of the company, a CEO\'s too, and none of another company', async (t) => {
+  const { r, phone } = await desk();
+  t.after(() => r.cleanup());
+  const removed: string[] = [];
+  Object.assign(r.extras, { company: { keyOf: (deviceId: string) => `key of ${deviceId}`, remove: (key: string) => { removed.push(key); } } });
+  const ben = phone(3);
+  await ben.call('devices.revoke', { id: 'dev_phone2' });
+  await ben.call('devices.revoke', { id: 'dev_phone1' });
+  assert.deepEqual(removed, ['key of dev_phone2', 'key of dev_phone1'], 'the other CEO\'s phone and the one of the PC\'s own user');
+  for (const elsewhere of ['dev_elsewhere', 'dev_nobody']) assert.equal((await ben.request('devices.revoke', { id: elsewhere })).error?.code, 'not_found', elsewhere);
+  for (const method of ['devices.rename', 'devices.commOnly', 'devices.give', 'devices.setSecurity']) assert.equal((await ben.request(method, { id: 'dev_phone2' })).error?.code, 'forbidden', method);
+  assert.equal(removed.length, 2);
 });
 
 test('an open connection ends as soon as its device is not this PC\'s user\'s any more; the others stay', async (t) => {
