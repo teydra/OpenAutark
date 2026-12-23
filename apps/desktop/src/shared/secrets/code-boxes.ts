@@ -147,9 +147,10 @@ const counts = (code: string): boolean => [1, -1, 0].some((step) => [...code].ev
  * `text` with every code of `codes` masked that an outline shows one character per line, whole and in order. Lines that show
  * no single character may stand between (a wrapper, a label). A longer run than a code has boxes is a grid and stays.
  * Outside text fields the same shape is often a pager or a calendar, so there only a code of six or more that does not
- * just count up or down is masked.
+ * just count up or down is masked. A run that is nothing but text fields may also hold a code's first characters (three or
+ * more: still being typed). `mark`: what stands instead, one for all or by code.
  */
-export function maskSpread(text: string, codes: Iterable<string>, mark: string): string {
+export function maskSpread(text: string, codes: Iterable<string>, mark: string | ((code: string) => string)): string {
   const wanted = [...codes];
   if (!wanted.length || !text.includes('\n')) return text;
   const lines = text.split('\n');
@@ -164,16 +165,20 @@ export function maskSpread(text: string, codes: Iterable<string>, mark: string):
     while (to < boxes.length && boxes[to].line - boxes[to - 1].line <= 4) to++;
     const run = boxes.slice(from, to);
     from = to;
-    if (run.length < MIN_BOXES || run.length > 2 * MAX_NAMED) continue;
+    if (run.length < 3 || run.length > 2 * MAX_NAMED) continue;
     const spelled = run.map((box) => box.char).join('');
+    const hide = (shown: typeof run, code: string): void => {
+      const instead = typeof mark === 'string' ? mark : mark(code);
+      for (const box of shown) {
+        if (lines[box.line].startsWith(`${box.head}${box.quote}${box.char}`)) lines[box.line] = `${box.head}${box.quote}${instead}${box.quote}${lines[box.line].slice(box.head.length + 2 * box.quote.length + box.char.length)}`;
+      }
+      hit = true;
+    };
     for (const code of wanted) {
+      if (run.length < code.length && code.startsWith(spelled) && run.every((box) => box.field)) hide(run, code);
       for (let at = spelled.indexOf(code); at >= 0; at = spelled.indexOf(code, at + code.length)) {
         const shown = run.slice(at, at + code.length);
-        if (!shown.every((box) => box.field) && (code.length < 6 || counts(code))) continue;
-        for (const box of shown) {
-          lines[box.line] = `${box.head}${box.quote}${mark}${box.quote}${lines[box.line].slice(box.head.length + 2 * box.quote.length + box.char.length)}`;
-          hit = true;
-        }
+        if (shown.every((box) => box.field) || (code.length >= 6 && !counts(code))) hide(shown, code);
       }
     }
   }
