@@ -4,15 +4,16 @@
 // removals the sender keeps. This is also the one-time switch of an installation from before: the CEO device that made
 // the key hands it to every device it links with, and each device signs its own certificate with it (index.ts).
 // Taking in: a key of a higher generation (a new Company ID) only from a CEO user's device, else the winning key
-// (keys.ts wins); rows about this device signed by the sender, at most MAX_ROWS signers kept; removals signed by a CEO
-// user's device of my list – the removed device's links end here and its fingerprint goes to the meeting server.
+// (keys.ts wins); rows about this device signed by the sender, at most MAX_ROWS signers kept; removals signed by any
+// device of my list (rules.ts mayRemove) – the removed device's links end here and its fingerprint goes to the meeting server.
 // identity-sync P6 (merged 01.12.2026): the devices list travels as units of the version-vector sync (lists first); this
 // message stays for the key, the rows (per receiver, needed at the handshake before any sync) and the signed removals (any
-// device passes one on, each receiver checks its CEO author – a unit's access checks the sender).
+// device passes one on, each receiver checks its signer – a unit's access checks the sender). Who signed one may be out
+// itself by the time it is passed on, or be no CEO's, which an older app does not believe: the sender vouches (index.ts confirmed).
 // 23.12.2026: the removal of this very device is heard too (takeOwn) – not beside a row about it, which the sender signs
 // only for a device it lists: a device that was added again under its key gets its old removal with every message.
 // Owns: the message, its rows and removals in kv ('company'/'rows', 'company'/'removals'). Never: takes a key, row or
-// removal from a device outside my list, or a removal from a member's device.
+// removal from a device outside my list.
 
 import type { Db } from '../db/database.ts';
 import type { Logger } from '../contracts.ts';
@@ -20,7 +21,7 @@ import type { Numbers } from '../numbers/types.ts';
 import { KvRepo } from '../store/kv.ts';
 import { removalOk, rowOk, type Removal, type SignedRow } from '../../shared/company/index.ts';
 import type { CompanyKeys } from './keys.ts';
-import { isCeoDevice, liveDevice } from './rules.ts';
+import { isCeoDevice, liveDevice, mayRemove } from './rules.ts';
 
 export const STATE_METHOD = 'company.state';
 const NS = 'company';
@@ -85,10 +86,10 @@ export class CompanyState {
     return true;
   }
 
-  /** The message for a linked device: the key, a row about it signed here (`row`), and my removals. */
-  message(row: SignedRow | undefined): StateMessage {
+  /** The message for a linked device: the key, a row about it signed here (`row`), and my removals, each as `confirmed` passes it on. */
+  message(row: SignedRow | undefined, confirmed: (removal: Removal) => Removal): StateMessage {
     const key = this.deps.keys.grant();
-    return { ...(key ? { key } : {}), ...(row ? { rows: [row] } : {}), removed: this.removals() };
+    return { ...(key ? { key } : {}), ...(row ? { rows: [row] } : {}), removed: this.removals().map(confirmed) };
   }
 
   /** 'company.state' from the linked device with key `from`; returns what changed here. */
@@ -110,10 +111,10 @@ export class CompanyState {
     return out;
   }
 
-  /** A removal from elsewhere: kept and applied when a CEO user's device of my list signed it. */
+  /** A removal from elsewhere: kept and applied when a device of my list signed it. */
   async takeRemoval(numbers: Numbers, value: unknown): Promise<boolean> {
     const removal = await removalOk(value);
-    if (!removal || removal.key === this.deps.selfKey || !isCeoDevice(numbers, removal.by)) return false;
+    if (!removal || removal.key === this.deps.selfKey || mayRemove(numbers, removal.by)) return false;
     if (!this.keepRemoval(removal)) return false;
     try { this.deps.removeHere(removal.key, removal.at); } catch (error) { this.deps.log.warn('a removal was not applied here', { error: errorText(error) }); }
     return true;
@@ -122,7 +123,7 @@ export class CompanyState {
   /** The removal of this very device: believed from a signer my list allows, unless this device was added again since. */
   async takeOwn(numbers: Numbers, value: unknown): Promise<boolean> {
     const removal = await removalOk(value);
-    if (!removal || removal.key !== this.deps.selfKey || !isCeoDevice(numbers, removal.by)) return false;
+    if (!removal || removal.key !== this.deps.selfKey || mayRemove(numbers, removal.by)) return false;
     if (removal.at <= (numbers.deviceByKey(this.deps.selfKey)?.addedAt ?? 0)) return false;
     this.deps.removedHere?.(removal);
     return true;

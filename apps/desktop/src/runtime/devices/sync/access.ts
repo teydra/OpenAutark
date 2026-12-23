@@ -222,11 +222,11 @@ const phoneAgain = (held: DeviceEntry, came: State, n: number, from: Peer): bool
 
 /**
  * 22.12.2026 (1.6.1): a member's device says that a phone of the same member left – paired again there, or forgotten on the
- * phone – and nothing else of its row. Whose phone it is says the row held here, never the one that came. One paired again
+ * phone –, or a device without a key (rules.ts saysRemoved), and nothing else of its row. Whose phone it is says the row held here, never the one that came. One paired again
  * under its key has another row id on each PC (2.1.163): the key says which phone it is.
  */
 function phoneLeft(before: DeviceEntry, came: State, from: Peer): boolean {
-  if (typeof came.removedAt !== 'number' || !(came.removedAt > 0) || before.kind !== 'phone' || !saysRemoved(from.user, before)) return false;
+  if (typeof came.removedAt !== 'number' || !(came.removedAt > 0) || !saysRemoved(from.user, before)) return false; // a CEO's word was taken before (entryTaken)
   const rest = ({ removedAt: _left, user: _user, securityAt: _at, ref, ...row }: State) => JSON.stringify([row.key ? '' : ref, ...Object.entries(row).sort()]);
   return rest(came) === rest(JSON.parse(JSON.stringify(before)) as State);
 }

@@ -1,9 +1,11 @@
 // Who may do what in a company, and what a link between two devices carries until the version-vector sync (identity-sync
 // §3.2 Authority, P5 30.11.2026) – read from the users and devices lists (runtime/numbers):
 // - any device of the company may accept a new member and a device for a new user or for its own user, and may rename
-//   itself; adding a device for another existing user, changing roles or managers of existing users, removing devices and
-//   a new Company ID are taken only from a device of a CEO user – and a CEO who has a device adds their next ones
-//   themselves: no other CEO accepts or gives one for them (addsOwn; company/give.ts asks it too);
+//   itself; adding a device for another existing user, changing roles or managers of existing users and a new Company ID
+//   are taken only from a device of a CEO user – and a CEO who has a device adds their next ones themselves: no other CEO
+//   accepts or gives one for them (addsOwn; company/give.ts asks it too);
+// - every device of the company removes every other one, a CEO's too (Stanislaus 23.12.2026: the users of a company trust
+//   each other). An app from before believes only a CEO's device: a CEO's PC signs such a removal again (index.ts confirmed);
 // - the entry of a device not held here yet is taken only from who may bring it, on every way it comes – the lists
 //   exchange, the sync, the row in a hello (mayPlace, placeable; devices/sync/lists.ts and access.ts, trust.ts);
 // - which devices show a pairing request: for a Company ID every device of the company, for a Personal ID only that
@@ -124,18 +126,20 @@ export function placeable(numbers: Numbers, by: number, theirs: { users: UserEnt
   return theirs.devices.filter((entry) => may.has(entry));
 }
 
-/** A refusal, or undefined: the device with key `by` may remove devices (a CEO user's device). */
+/** A refusal, or undefined: the device with key `by` may remove devices – every one the company lists, whoever's it is. */
 export function mayRemove(numbers: Numbers, by: string): string | undefined {
-  return isCeoDevice(numbers, by) ? undefined : 'Only a device of a CEO removes devices.';
+  const user = userOfKey(numbers, by);
+  return user && user.status !== 'removed' ? undefined : 'This device is not in the company\'s devices list.';
 }
 
 /**
- * Whether a device of `user` says by the sync that `device` left (22.12.2026, 1.6.1): a CEO user's device of every one, a
- * member's device only of that member's own phones – what it may add (mayAccept) it may also end. Signed for all is only a
- * CEO's removal (mayRemove).
+ * Whether a device of `user` says by the sync alone, unsigned, that `device` left (22.12.2026, 1.6.1): a CEO user's device
+ * of every one; a member's device of that member's own phones – what it may add (mayAccept) it may also end – and of a
+ * device without a key, which nobody can sign away. Every other one a member's device removes with its signature
+ * (mayRemove): an app from before would refuse the line, and it would wait there for good.
  */
-export const saysRemoved = (user: UserEntry | undefined, device: Pick<DeviceEntry, 'kind' | 'user'>): boolean =>
-  user !== undefined && user.status !== 'removed' && (isCeo(user) || (device.kind === 'phone' && device.user === user.n));
+export const saysRemoved = (user: UserEntry | undefined, device: Pick<DeviceEntry, 'kind' | 'user' | 'key'>): boolean =>
+  user !== undefined && user.status !== 'removed' && (isCeo(user) || !device.key || (device.kind === 'phone' && device.user === user.n));
 
 /** A refusal, or undefined: the device `by` may change roles or managers of existing users, or the Company ID. */
 export function mayLead(numbers: Numbers, by: string): string | undefined {
