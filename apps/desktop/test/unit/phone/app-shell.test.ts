@@ -3,9 +3,12 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { Duplex } from 'node:stream';
-import { APP_TOO_OLD, appShell, CANNOT, RELAY_SPENT, SHELL_RELAY_BYTES } from '../../../src/runtime/phone/app-shell.ts';
+import { APP_TOO_OLD, appShell, CANNOT, RELAY_SPENT, SHELL_RELAY_BYTES, type AppShellDeps } from '../../../src/runtime/phone/app-shell.ts';
 import { pipeShell, SHELL_CHUNK, SHELL_READS } from '../../../src/runtime/phone/app-shell-stream.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { recordingBus } from '../devices/fakes.ts';
@@ -15,14 +18,14 @@ const PHONE = 'dev_pixel0000001';
 const IDLE = 10 * 60_000;
 const DAY = 86_400_000;
 
-function rig(t: TestContext, device?: Parameters<typeof phoneShell>[2]) {
+function rig(t: TestContext, device?: Parameters<typeof phoneShell>[2], here?: AppShellDeps['here']) {
   const { bus } = recordingBus();
   const phone = phoneShell(bus, PHONE, device);
   const adb = dialingAdb();
   const at = { direct: true, use: 'on' as 'on' | 'off' | undefined, agentsOff: false, now: 0 };
   const waits = new Set<{ fn: () => void; ms: number }>();
   const shell = appShell({
-    bus, adb: adb as never, log: new MemoryLogger(), useOf: () => at.use, agentsOff: () => at.agentsOff, direct: () => at.direct, now: () => at.now,
+    bus, adb: adb as never, log: new MemoryLogger(), useOf: () => at.use, agentsOff: () => at.agentsOff, direct: () => at.direct, now: () => at.now, ...(here ? { here } : {}),
     timers: { set: (fn, ms) => { const wait = { fn, ms }; if (ms < 1000) setImmediate(fn); else waits.add(wait); return wait; }, clear: (wait) => { waits.delete(wait as never); } },
   });
   t.after(() => shell.stop());
@@ -64,6 +67,31 @@ test('an app without this way, a phone where it is off and one that is not used 
   h.at.use = 'on'; h.adb.here = false;
   assert.match((await h.shell.open(PHONE)).why!, /not installed on this PC/);
   assert.equal(h.phone.asked.length, before, 'the phone was not asked');
+});
+
+test('on a phone without a PC adb is fetched once Full access is on, and it comes to a file, not to a port', async (t) => {
+  // Every app on a phone reaches 127.0.0.1. Windows has no file for a socket: there a pipe stands in for it.
+  const file = process.platform === 'win32' ? `\\\\.\\pipe\\adb-${randomBytes(4).toString('hex')}` : path.join(tmpdir(), `adb-${randomBytes(4).toString('hex')}`);
+  let fetched = 0;
+  let missing: string | undefined = 'Autark is fetching adb.';
+  let during = () => {};
+  const h = rig(t, (data, say) => say(Buffer.from(data.toString().toUpperCase())), { fetch: async () => { fetched++; during(); return missing; }, door: async () => file });
+  h.phone.answer = () => ({ result: { state: 'off' } });
+  assert.deepEqual([await h.shell.open(PHONE), fetched], [{}, 0], 'nothing is fetched for a phone where Full access is off');
+  h.phone.answer = () => undefined;
+  h.adb.here = false;
+  assert.deepEqual([await h.shell.open(PHONE), fetched], [{ why: missing }, 1], 'the agent hears that it is on its way');
+  missing = undefined; h.adb.here = true;
+  during = () => { h.at.use = 'off'; h.bus.emit('phoneUse.attached', { deviceId: PHONE, on: false } as never); };
+  assert.deepEqual([await h.shell.open(PHONE), h.count('open'), h.adb.dialed], [{}, 0, []], 'switched off while it came');
+  during = () => {}; h.at.use = 'on';
+  const { serial } = await h.shell.open(PHONE);
+  assert.deepEqual([serial, h.adb.dialed, h.shell.deviceOf(serial)], [`localfilesystem:${file}`, [serial], PHONE]);
+  h.adb.socket(serial!).write('cnxn');
+  await until(() => h.adb.got.toString() === 'CNXN', 'the helper\'s answer');
+  if (process.platform !== 'win32') await assert.rejects(new Promise((resolve, reject) => { connect({ path: file }, () => resolve(1)).on('error', reject); }), /ENOENT|ECONNREFUSED/, 'taken once');
+  await h.shell.close(PHONE);
+  assert.deepEqual(h.adb.gone, [serial]);
 });
 
 test('what the person switches off closes it at once, and so do its idle end, the phone\'s end and the runtime\'s', async (t) => {

@@ -118,6 +118,11 @@ function stepLine(summary: string): string {
   return line.length > 200 ? `${line.slice(0, 199)}…` : line;
 }
 
+/** A step's line with stored secrets masked. Before the cut of stepLine: a key lying across it would keep its first characters and no longer be known as one. */
+export function maskedSummary(security: SecurityService, summary: string): string {
+  try { return security.redact?.(summary) ?? summary; } catch { return summary; }
+}
+
 /** The text a step gets when the gate itself failed: nothing ran. */
 export const GATE_FAILED = 'BLOCKED – not executed. The app could not check this step, so it did not run and is not done; I try it again later and until then never report it as done.';
 
@@ -136,7 +141,7 @@ export async function gateNative(security: SecurityService, step: NativeStep): P
       path = named.file;
     }
     return await security.gate({
-      agentId: step.agentId, capability: step.capability, summary: stepLine(step.summary), fingerprint: step.fingerprint,
+      agentId: step.agentId, capability: step.capability, summary: stepLine(maskedSummary(security, step.summary)), fingerprint: step.fingerprint,
       ...(path ? { path } : {}), ...(step.site ? { site: step.site } : {}), ...(step.web ? { web: step.web } : {}), ...(step.ask ? { ask: step.ask } : {}),
       ...(step.runId ? { runId: step.runId } : {}), ...(step.signal ? { signal: step.signal } : {}),
     });

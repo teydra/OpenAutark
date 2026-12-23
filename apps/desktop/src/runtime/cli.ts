@@ -34,6 +34,7 @@ import { createPowerWatch } from './host-node-power.ts';
 import { createRuntime } from './main.ts';
 import { LEFT } from './devices/away.ts';
 import { defaultPcName } from './devices/identity.ts';
+import { adbAlone } from './phone/adb-here.ts';
 import { attend, awakeHolds, readKey, tolerateHiddenInterfaces, type AttendedSay } from './remote/attended.ts';
 import { checkOwnFolder, linkOwnPhone, startOwn, tellPeerPort } from './remote/own-company.ts';
 import { phonePrograms } from './remote/phone-programs.ts';
@@ -113,6 +114,7 @@ async function main(): Promise<void> {
   }
   if (own) checkOwnFolder(path.resolve(dataDir));
   const phone = attended ? arg('phone')?.trim() : undefined;
+  if (phone) Object.assign(process.env, await adbAlone()); // before anything here can start adb
   const host = createNodeHost({
     dataDir: path.resolve(dataDir), resourcesDir, version, power, onNotify: (input) => console.error(`[notify] ${input.title}: ${input.body}`), ...(key ? { key } : {}),
     ...(join || (attended && !own) ? { start: 'join' as const } : {}), ...(attended ? { keepAwake: awakeHolds((awake) => say({ awake })) } : {}), ...(phone ? { noScreen: true as const } : {}),

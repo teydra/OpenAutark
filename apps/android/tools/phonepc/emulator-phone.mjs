@@ -1,4 +1,4 @@
-// The phone of join.mjs, switch.mjs and own.mjs as a person has it: the app in a running emulator, its own page, the switch tapped there, Android around it.
+// The phone of join.mjs, switch.mjs, own.mjs and screen.mjs as a person has it: the app in a running emulator, its own page, the switch tapped there, Android around it.
 // The page is reached over the WebView's DevTools (TestPhoneReceiver opens them, build type phonepc only) and used by touch at the
 // place where the thing is drawn. An emulator's WebView can be too old for Autark's page (PAGE_FROM; a real phone's comes from the
 // store): there the same receiver flips the switch, and what is shown is what Android itself shows.
@@ -9,7 +9,7 @@
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { adb, APP, Cable, look, Page, quoted, run, shell } from './emulator-page.mjs';
+import { adb, APP, asRoot, Cable, look, Page, quoted, root, run, shell } from './emulator-page.mjs';
 import { clip, rpcTo, sleep } from './stand-in.mjs';
 
 const ACTIVITY = `${APP}/com.teydralab.autark.android.MainActivity`;
@@ -18,8 +18,9 @@ export const PRIVATE = `/data/data/${APP}/no_backup/phonepc`;
 const PAGE_FROM = 111; // the page is built for chrome140; its style sheets need nesting and layers, the scripts class blocks
 const MAIN = 'Agents may work on this phone'; // the phone's own switch, and what stands beneath it:
 const SCREEN = 'Use its screen and apps';
-const TITLE = 'Run agents on this phone';
+export const TITLE = 'Run agents on this phone';
 const NOTICE = 'Agents on this phone'; // the title of Android's notice while they run
+const FRONT = 'dumpsys activity activities | grep -E "ResumedActivity" | head -1';
 const SERVICE = `${APP}/com.teydralab.autark.android.phoneuse.UseService`;
 
 export class EmulatorPhone {
@@ -73,8 +74,8 @@ export class EmulatorPhone {
       await sleep(400); // a sheet that slides in is somewhere else a moment later
       const missed = await this.page.tapAimed(await find());
       if (!missed) return;
-      this.log(`the tap missed ${what}: it had moved by ${missed} px`); // a person sees that and taps again
-      if (go === 3) throw new Error(`${what} moved away from three taps`);
+      this.log(`the tap missed ${what}: ${missed > 1 ? `it had moved by ${missed} px` : 'the page got no click'}`); // a person sees that and taps again
+      if (go === 3) throw new Error(`three taps did not come to ${what}`);
     }
   }
   /** A field of the page: tapped, then written into. */
@@ -131,6 +132,49 @@ export class EmulatorPhone {
   async uninstall() { this.page?.close(); this.page = undefined; await shell('settings delete secure enabled_accessibility_services'); await adb('uninstall', APP); }
   /** Its app ends as when Android needs the memory; Android brings the app's phone use back by itself. */
   async killed() { this.page?.close(); this.page = undefined; await shell(`kill -9 $(pidof ${APP})`); await sleep(3000); }
+  /** How often this Android has drawn the app's own window, by its own count. Unchanged: nobody opened the app, and Android did not either. */
+  async drawn() { return Number(await look("logcat -d -b events | grep -c 'on_create_called.*autark.android.MainActivity'")); }
+  /** The process numbers of the phone's Linux. */
+  async linux() { return (await look("ps -A -o PID,ARGS | grep -E '[p]root|[r]untime-cli'")).split('\n').map((line) => /^\s*(\d+)/.exec(line)?.[1]).filter(Boolean); }
+  /** Its runtime is on again, and the app was not opened for it: its window was not drawn since `drawn`, and is not in front. */
+  async backAlone(drawn, ms) {
+    await this.until(() => look("ps -A -o ARGS | grep -c '[r]untime-cli'"), (count) => Number(count) > 0, 'the runtime to start with nobody opening the app', ms, 1000);
+    await this.isOn(ms);
+    const now = await this.drawn(), front = await look(FRONT);
+    if (now > drawn || front.includes(APP)) throw new Error(`the app was opened: its window was drawn ${now} times, ${drawn} before; in front: ${front}`);
+  }
+  /** Android ends the app's process while its person is elsewhere, and nobody opens it. The seconds until the old Linux was gone, and until a new runtime was on. */
+  async endedBehind() {
+    await shell('input keyevent HOME'); await sleep(2000); // Android would draw a window again that was in front
+    const drawn = await this.drawn(), old = await this.linux();
+    if (!old.length) throw new Error('no runtime runs that could end with the app');
+    this.page?.close(); this.page = undefined;
+    const began = Date.now(), since = () => Math.round((Date.now() - began) / 1000);
+    await shell(`kill -9 $(pidof ${APP})`);
+    await this.until(async () => (await this.linux()).filter((pid) => old.includes(pid)).length, (left) => left === 0, 'the old runtime to end with the app', 60_000);
+    const gone = since();
+    await this.backAlone(drawn, 120_000);
+    return { gone, back: since() };
+  }
+  /** The phone off and on again. Nobody opens anything; when it returns, Android has told the app of the start. */
+  async restart() {
+    this.page?.close(); this.page = undefined;
+    await adb('reboot'); await sleep(8000);
+    await run(['wait-for-device', 'shell', 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'], 420_000);
+    await this.asRoot();
+    await this.until(() => look(`dumpsys activity broadcasts history | grep -c 'act=android.intent.action.BOOT_COMPLETED'; pidof ${APP}`), (text) => /^[1-9]\d*\n\d/.test(text), 'Android to tell the app that the phone started', 180_000, 2000);
+  }
+  /** Android's own question about the battery, asked once as soon as what the person wanted has begun: seen, then closed with Back. Not allowed
+   *  here on purpose: Android lets an app that is may start from behind at any time, and the proof that ours needs no such leave would be none. */
+  async battery() {
+    const asks = 'RequestIgnoreBatteryOptimizations';
+    await this.until(() => look(FRONT), (text) => text.includes(asks), 'Android’s question about the battery', 30_000);
+    await sleep(1000); await this.picture('battery');
+    await shell('input keyevent BACK');
+    await this.until(() => look(FRONT), (text) => text.includes(APP) && !text.includes(asks), 'the app again after Back', 20_000);
+    if ((await look('dumpsys deviceidle whitelist')).includes(APP)) throw new Error('the app is exempt although nobody allowed it');
+    this.fact('Android asks once whether the app may run in the background without limits; left with Back, everything goes on');
+  }
   /** Whether this Android can draw Autark's page (`withPage`). */
   async browser(drawn, old) {
     const webview = /Current WebView package.*\(([^,]+), (\d+)\.([\d.]+)/.exec(await shell('dumpsys webviewupdate'));
@@ -205,9 +249,21 @@ export class EmulatorPhone {
     for (let tries = 1; ; tries++) { // a device just started may drop the connection once ('unable to connect for root: closed')
       try { await adb('root'); break; } catch (error) { if (tries === 10) throw error; await sleep(3000); await adb('wait-for-device'); }
     }
-    await sleep(3000); await adb('wait-for-device');
+    await sleep(3000); await adb('wait-for-device'); await this.ways();
+  }
+  /** What the phone reaches out here at its own loopback address; gone whenever adbd starts anew. */
+  async ways() {
     if (this.relayPort) await adb('reverse', `tcp:${this.relayPort}`, `tcp:${this.cablePort}`); // own.mjs has no meeting server
     await adb('reverse', `tcp:${this.modelPort}`, `tcp:${this.modelPort}`);
+  }
+  /** adbd without root, as on a phone one buys: what an app of ours starts through it is the user shell then, and no more than that.
+   *  The proof's own looks as root go through su from here on. */
+  async unroot() {
+    this.page?.close(); this.page = undefined;
+    await adb('unroot'); await sleep(3000); await adb('wait-for-device'); root.su = true;
+    const [theirs, ours] = [await run(['shell', 'id -u'], undefined, { asShell: true }), await run(['shell', 'id -u'])].map((id) => String(id).trim());
+    if (theirs !== '2000' || ours !== '0') throw new Error(`adb's shell is user ${theirs} and su is ${ours}, not 2000 and 0`);
+    await this.ways();
   }
   /** Bytes the app and its Linux received, by Android's own count, and the whole device over its networks (loopback left out). */
   async received() { return { app: Number(await this.tell('received')), device: await this.deviceReceived() }; }
@@ -222,7 +278,11 @@ export class EmulatorPhone {
       const asked = await this.page.text();
       this.fact(`it asks first: ${clip(asked.slice(asked.indexOf('Run agents on this phone?')).split('\n').filter(Boolean).slice(0, 2).join(' – '), 400)}`);
       await this.tap('button', 'Turn on');
-    } else await this.tell('on', { code: (await pc.call('remote.invite', { role: 'own', name: this.name })).code });
+    } else {
+      await this.tell('on', { code: (await pc.call('remote.invite', { role: 'own', name: this.name })).code });
+      await shell('input keyevent HOME'); await sleep(1000); await this.launch(); // no page that asks: the app does when it is opened
+    }
+    await this.battery();
     const seen = [];
     let shot = false;
     await this.until(async () => {
@@ -285,7 +345,7 @@ export class EmulatorPhone {
   }
   /** What that file holds; undefined when there is none: `exec-out` hands over an error's words like a file's, so the shell says first. */
   readFile(name) {
-    const said = String(execFileSync('adb', ['exec-out', `f=${PRIVATE}/home/autark-proof/${name}; if [ -f "$f" ]; then echo there; cat "$f"; else echo none; fi`]));
+    const said = String(execFileSync('adb', asRoot(['exec-out', `f=${PRIVATE}/home/autark-proof/${name}; if [ -f "$f" ]; then echo there; cat "$f"; else echo none; fi`])));
     if (!/^(?:there|none)\r?\n/.test(said)) throw new Error(`reading ${name} on the phone: ${clip(said, 200)}`);
     return said.startsWith('there') ? said.slice(said.indexOf('\n') + 1) : undefined;
   }
@@ -363,6 +423,28 @@ export class EmulatorPhone {
     const online = (what, ms = 120_000) => this.until(() => pc.phonePc(), (device) => device?.id === row.id && device.status === 'online', what, ms);
     const offline = (what, ms = 120_000) => this.until(() => pc.phonePc(), (device) => device && device.status !== 'online', what, ms);
     const since = (began) => Math.round((Date.now() - began) / 1000);
+    /** The PC may not have noticed yet that the one before is gone: the new runtime says itself when it stands at the meeting server. */
+    const onlineAgain = async (what, ms = 240_000) => {
+      const rpc = await this.rpc();
+      await this.until(async () => (await rpc('remote.relay')).status, (status) => status === 'connected', `${what}: at the meeting server`, ms);
+      await online(what, ms);
+    };
+    const stopInTheNotice = async () => {
+      const shade = async () => { await shell('cmd statusbar expand-notifications'); await sleep(2500); };
+      await shell('input keyevent WAKEUP; wm dismiss-keyguard'); await shade(); await this.picture('notice');
+      // among several notices Android shows ours folded, its Stop behind the arrow (22.12.2026, Android 11)
+      const find = async () => {
+        const seen = await this.onScreen();
+        const [stop] = this.middles(seen, 'text="Stop"'); if (stop) return stop;
+        const [title] = this.middles(seen, `text="${NOTICE}"`); const away = (at) => Math.abs(at.y - title.y);
+        const [arrow] = title ? this.middles(seen, 'resource-id="android:id/expand_button"').sort((a, b) => away(a) - away(b)) : [];
+        // right after a deep sleep Android let the word to open the shade fall (22.12.2026, Android 16): said again
+        if (arrow) { await this.press(arrow); await sleep(1500); } else if (!title) await shade();
+      };
+      await this.press(await this.until(find, Boolean, 'the notice’s Stop', 40_000));
+      await this.whileOff(); await this.quiet(); await offline('the PC to see it stopped', 60_000);
+      await shell('cmd statusbar collapse');
+    };
     const trials = [
       ['app in the background, screen off', async () => {
         await shell('input keyevent HOME'); await sleep(2000); await shell('input keyevent SLEEP'); await sleep(90_000);
@@ -379,33 +461,15 @@ export class EmulatorPhone {
         await online('the phone’s PC online after the deep sleep');
       }],
       ['Stop in the notice', async () => {
-        const shade = async () => { await shell('cmd statusbar expand-notifications'); await sleep(2500); };
-        await shell('input keyevent WAKEUP; wm dismiss-keyguard'); await shade(); await this.picture('notice');
-        // among several notices Android shows ours folded, its Stop behind the arrow (22.12.2026, Android 11)
-        const find = async () => {
-          const seen = await this.onScreen();
-          const [stop] = this.middles(seen, 'text="Stop"'); if (stop) return stop;
-          const [title] = this.middles(seen, `text="${NOTICE}"`); const away = (at) => Math.abs(at.y - title.y);
-          const [arrow] = title ? this.middles(seen, 'resource-id="android:id/expand_button"').sort((a, b) => away(a) - away(b)) : [];
-          // right after a deep sleep Android let the word to open the shade fall (22.12.2026, Android 16): said again
-          if (arrow) { await this.press(arrow); await sleep(1500); } else if (!title) await shade();
-        };
-        await this.press(await this.until(find, Boolean, 'the notice’s Stop', 40_000));
-        await this.whileOff(); await this.quiet(); await offline('the PC to see it stopped', 60_000);
-        await shell('cmd statusbar collapse');
+        await stopInTheNotice();
         this.fact('Stop in Android’s notice turns it off: its processes and service end, the PC sees it offline');
         await this.openSettings(); await this.switchOnAgain(); await online('the phone’s PC online after Stop and on again');
       }],
       ['app killed', async () => {
-        let began = Date.now();
-        await shell(`kill -9 $(pidof ${APP})`);
-        await this.until(() => look("ps -A -o ARGS | grep -cE '[p]root|[r]untime-cli'"), (count) => count === '0', 'the runtime to end with the app', 60_000);
-        const ended = since(began);
-        await offline('the PC to see it gone');
-        this.fact(`the app's process killed: its Linux processes were gone after ${ended} s, offline on the PC after ${since(began)} s`);
-        began = Date.now();
-        await this.openSettings(); await online('the phone’s PC online after the app is open again');
-        this.fact(`the app opened again: online after ${since(began)} s, by itself, no code`);
+        const { gone, back } = await this.endedBehind();
+        await onlineAgain('the phone’s PC online again by itself');
+        this.fact(`the app's process killed behind the home screen: its Linux was gone after ${gone} s, a new runtime on after ${back} s, and nobody opened the app; a whole turn then took ${await work('killed')} s`);
+        await this.openSettings();
       }],
       ['network gone', async () => {
         let began = Date.now();
@@ -421,15 +485,26 @@ export class EmulatorPhone {
         this.fact(`network gone: offline on the PC after ${seen} s, the switch meanwhile says "${state.state}"${state.why ? ` (${state.why})` : ''}; network back: online after ${since(began)} s; a whole turn then took ${await work('network')} s`);
       }],
       ['phone restarted', async () => {
-        this.page?.close(); this.page = undefined;
-        await adb('reboot'); await sleep(8000);
-        await run(['wait-for-device', 'shell', 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'], 420_000);
-        await this.asRoot(); await sleep(20_000);
-        const status = (await pc.phonePc())?.status;
-        await shell('input keyevent WAKEUP; wm dismiss-keyguard');
+        await this.restart();
         const began = Date.now();
-        await this.openSettings(); await online('the phone’s PC online after the restart', 240_000);
-        this.fact(`phone restarted: before Autark is opened the PC sees it ${status}; Autark opened once: online after ${since(began)} s, no code`);
+        await this.backAlone(0, 180_000);
+        const back = since(began);
+        await onlineAgain('the phone’s PC online after the restart');
+        await shell('input keyevent WAKEUP; wm dismiss-keyguard; cmd statusbar expand-notifications'); await sleep(2500);
+        await this.picture('restarted'); await shell('cmd statusbar collapse');
+        this.fact(`phone restarted, Autark not opened: its runtime was on ${back} s after Android told the app, online after ${since(began)} s, no code; a whole turn then took ${await work('restarted')} s`);
+        await this.openSettings();
+      }],
+      ['stopped, then the phone restarted', async () => {
+        await stopInTheNotice();
+        await this.restart();
+        await sleep(45_000); // the start before took less
+        await this.quiet();
+        const { state } = await this.state(), status = (await pc.phonePc())?.status;
+        if (state !== 'off' || status === 'online') throw new Error(`after Stop and a restart it is "${state}", and ${status} for the PC`);
+        await this.openSettings(); await sleep(5000); await this.quiet();
+        this.fact('Stop in the notice, then the phone restarted: nothing of it runs, the PC sees it offline, and opening Autark does not start it either');
+        await this.switchOnAgain(); await online('the phone’s PC online once it is switched on again');
       }],
     ];
     const wrong = [];

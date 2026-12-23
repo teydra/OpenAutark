@@ -113,14 +113,15 @@ public final class LeaveJob extends JobService {
 
     /** One wish, for as long as `mine` says; true when it ended by itself without a PC that took it. */
     private static boolean one(LeaveWishes wishes, LeaveWishes.Wish wish, BooleanSupplier mine) {
-        LeaveTeller.End end = LeaveTeller.tell(wish.paired, wish.at, () -> CompanyLink.sharing(wish.paired), () -> goOn() && mine.getAsBoolean() && wishes.open(wish.id, wish.at),
+        Set<String> away = new HashSet<>();
+        LeaveTeller.End end = LeaveTeller.tell(wish.paired, wish.at, wish.alone, away, () -> CompanyLink.sharing(wish.paired), () -> goOn() && mine.getAsBoolean() && wishes.open(wish.id, wish.at),
                 line -> Log.i("AutarkRelay", line));
         boolean itself = goOn() && mine.getAsBoolean();
         Log.i("AutarkRelay", "leaving: " + end);
         synchronized (LOCK) {
             if (!wishes.open(wish.id, wish.at)) return false; // withdrawn meanwhile
-            if (end == LeaveTeller.End.TOLD) wishes.drop(wish.id);
-            else if (end == LeaveTeller.End.TURNED_AWAY) wishes.turnedAway(wish.id, System.currentTimeMillis());
+            if (end == LeaveTeller.End.TOLD) { wishes.told(wish.id); wishes.tidy(System.currentTimeMillis()); }
+            else if (end == LeaveTeller.End.TURNED_AWAY) wishes.turnedAway(wish.id, away, System.currentTimeMillis());
         }
         return itself && end != LeaveTeller.End.TOLD;
     }

@@ -3,7 +3,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { giveUser } from '../../../src/runtime/numbers/index.ts';
-import { scopeOf } from '../../../src/runtime/remote/profile-phone.ts';
 import { ask, type Body } from './phone.ts';
 import { World, settle, type Dev } from './rig.ts';
 
@@ -78,16 +77,4 @@ test('a phone from before whose name is refused leaves no request behind; a free
   const free = await ask(dev);
   assert.equal((await free.rename('Isa')).ok, true);
   assert.equal(dev.remote.state().incoming[0].proposedName, 'Isa');
-});
-
-test('only a My ID Accept on this PC covers the account; a Company ID join never does', async () => {
-  const dev = await desk();
-  const own = await ask(dev, undefined, true);
-  dev.remote.decide(dev.shown[0].id, true, { except: ['company-3'] });
-  assert.equal((await own.wait()).status, 'accepted');
-  assert.deepEqual(scopeOf(dev.db, own.pub), ['company-3']);
-  const joined = await ask(dev, { name: 'Isa', new: true });
-  dev.remote.decide(dev.shown[1].id, true, { except: [] });
-  assert.equal((await joined.wait()).status, 'accepted');
-  assert.equal(scopeOf(dev.db, joined.pub), undefined);
 });

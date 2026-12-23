@@ -49,6 +49,16 @@ test('a phone with Full access: the agent that phone.connect gave the serial run
   assert.ok(!runs(`adb -s ${PHONE} shell id`), 'the link has ended');
 });
 
+test('on the phone itself a forward listens on a file, never on a port every app there reaches', (t) => {
+  const PC = '127.0.0.1:50124', HERE = 'localfilesystem:/tmp/.adb/door-1';
+  for (const serial of [PC, HERE]) { giveSerial(serial, 'agent_a'); t.after(() => takeSerial(serial)); }
+  const said = (command: string) => shellPhoneRefusal(command, 'agent_a', 'linux');
+  for (const command of [`adb -s ${PC} forward tcp:9222 localabstract:chrome_devtools_remote`, `adb -s ${HERE} forward localfilesystem:/tmp/page localabstract:chrome_devtools_remote`,
+    `adb -s ${HERE} forward --list`, `adb -s ${HERE} shell getprop`]) assert.equal(said(command), undefined, command);
+  for (const local of ['tcp:9222', '--no-rebind tcp:0', 'localabstract:page', '$WHERE']) assert.match(said(`adb -s ${HERE} forward ${local} localfilesystem:/x`) ?? '', /forward localfilesystem:\/tmp\/<name>/, local);
+  assert.equal(said('adb devices'), refusal, 'another refused step keeps its own words');
+});
+
 test('shell.exec, the managed shell for HTTP/local, Claude Code and Codex: refuse before spawn; pass ordinary commands', async () => {
   const launched: string[] = [];
   const tool = fileTools({ shell: (command) => {

@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
 import { DEFAULT_BACKGROUND_SECONDS, DEFAULT_COMMAND_SECONDS, MAX_BACKGROUND_SECONDS, MAX_COMMAND_SECONDS, runCommand } from '../../../src/runtime/tools/builtin/command.ts';
 import { defaultShell, type ShellSpawn } from '../../../src/runtime/tools/builtin/files.ts';
+import { PROGRAM_MARK, PhonePrograms } from '../../../src/runtime/system/phone-programs.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
@@ -96,4 +97,34 @@ test('default shell abort closes the real shell and its long-running descendant'
     stop.abort();
     await closed;
   } finally { stop.abort(); }
+});
+
+// 23.12.2026, on a phone (system/phone-programs.ts): a command Android ended says so; one that failed, was stopped or ends itself never does.
+test('on a phone an end by signal 9 nobody asked for is explained, and a stopped command ends with all below it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const phoned = (command: string, timeoutSeconds = 60) => {
+    const f = fixture();
+    const killed: number[] = [];
+    const phone = new PhonePrograms({ runtime: 1, list: () => [{ pid: 7, parent: 1, group: 7, name: 'sh' }, { pid: 8, parent: 7, group: 8, name: 'node' }], mark: () => undefined, kill: (pid) => { killed.push(pid); } });
+    (f.ctx.services as { phonePrograms?: PhonePrograms }).phonePrograms = phone;
+    const seen: { options?: Parameters<ShellSpawn>[1] } = {};
+    const pending = runCommand((line, options) => { seen.options = options; return f.shell(line, options); }, f.ctx, { command, cwd: '.', timeoutSeconds });
+    return { ...f, pending, killed, seen };
+  };
+  const ended = async (command: string, code: number | null, signal: NodeJS.Signals | null) => {
+    const f = phoned(command); await flush();
+    f.child.emit('close', code, signal);
+    return (await textOf(f.pending)).text;
+  };
+  assert.match(await ended('npm test', null, 'SIGKILL'), /^Android probably ended this[^\n]+\nexit killed/);
+  assert.match(await ended('npm test', 137, null), /^Android probably ended this[^\n]+\nexit 137/);
+  assert.match(await ended('npm test', 1, null), /^exit 1/);
+  assert.match(await ended('kill -9 $$', null, 'SIGKILL'), /^exit killed/);
+  const slow = phoned('npm test', 2); await flush();
+  assert.ok(slow.seen.options?.env?.[PROGRAM_MARK], 'marked, so that what loses its parent is still found');
+  t.mock.timers.tick(2000); await flush();
+  slow.seen.options!.killTree!(7);
+  assert.deepEqual(slow.killed.sort(), [7, 8], 'also what took a group of its own');
+  slow.child.emit('close', null, 'SIGKILL');
+  assert.doesNotMatch((await textOf(slow.pending)).text, /Android/);
 });

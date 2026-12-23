@@ -482,8 +482,8 @@
    ]
   },
   "skills/devices/adb.md": {
-   "v": 5,
-   "sha256": "cf84c814107fac4d75f70c29627afe0627fea34886894e8f129c2d334a650dd3",
+   "v": 6,
+   "sha256": "4526cea50bac1ab58f6a74caa60950c94d32d4cdfd1df505ac80268c1e1c7125",
    "minApp": "0.3.77",
    "uses": [
     "devices.list",
@@ -544,7 +544,7 @@
   },
   "skills/devices/phone-app.md": {
    "v": 4,
-   "sha256": "91a22e9858181d2b3e51a0bba1bc912e232ea7ee570fca108190db0cb4c1d8b9",
+   "sha256": "e6041c103dd067177eb9813c9b485837e4d0067341599dfd85197f4f4f25f7b2",
    "minApp": "0.3.76",
    "uses": [
     "devices.decide",
@@ -584,8 +584,8 @@
    ]
   },
   "skills/devices/second-screen.md": {
-   "v": 5,
-   "sha256": "bcfbc255869c2f79e9ebf77a6deca467f8206d9220ab12b783afda2d46b3715d",
+   "v": 6,
+   "sha256": "fd27671bb034d0364eaf2321bea01471595cd57f4a2433d8a347f034e4861ff4",
    "minApp": "0.3.77",
    "uses": [
     "knowledge.open",
