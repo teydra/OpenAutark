@@ -57,7 +57,7 @@ const RELIST_AFTER_START_MS = 10 * 60_000;
 const CLI_LIST_TIMEOUT_MS = 45_000; // CLI engines may have to start their server first
 const HTTP_LIST_TIMEOUT_MS = 15_000;
 /** Engines that run a local CLI or agent process: each listing may start one, so they list one account at a time. */
-const CLI_ENGINES: ReadonlySet<EngineId> = new Set(['codex', 'claude', 'acp']);
+export const CLI_ENGINES: ReadonlySet<EngineId> = new Set(['codex', 'claude', 'acp']);
 const isCli = (account: Account): boolean => CLI_ENGINES.has(engineFor(account.provider) ?? 'fake');
 const UPSERT = `INSERT INTO models (id, provider, model, name, engine, efforts, default_effort, caps, scores, tier, strengths, accounts, available, updated_at)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)

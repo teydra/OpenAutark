@@ -341,6 +341,8 @@ export interface RuntimeServices {
   deviceInfo?: import('./system/device-info.ts').DeviceInfo;
   /** The memory budget all companies of this PC share (compose/pc-memory.ts); the turn gate asks it. */
   pcMemory?: import('./system/pc-memory.ts').PcMemory;
+  /** On a phone only: Android's rules for an app's programs (system/phone-programs.ts). */
+  phonePrograms?: import('./system/phone-programs.ts').PhonePrograms;
   context: ContextService;
   decisions: DecisionService;
   catalog: ModelCatalog;

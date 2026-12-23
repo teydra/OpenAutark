@@ -73,6 +73,7 @@ import { vaultReader } from '../accounts/connect.ts';
 import type { AccountMonitor } from '../accounts/monitor.ts';
 import { defaultFinderEnv, ExecutableFinder } from '../accounts/executables.ts';
 import { programsFolder } from '../root/companies.ts';
+import { PhonePrograms } from '../system/phone-programs.ts';
 import { createEngineRegistry, type EngineRegistry } from '../engines/registry.ts';
 import { agyCli } from '../models/agy/cli.ts';
 import { ManagedPathStore } from '../engines/managed-path.ts'; // 0.3.19: managed_paths, this PC's marks of native sessions
@@ -221,7 +222,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.files = withMediaHook(blobs, (file) => media.onFileStored(file), log);
   onArrival(s.files, (id) => media.arrived(id)); // B-080 F4: bytes a pull brought later are probed then
 
-  const supervisor = new Supervisor({ log });
+  if (host.noScreen) s.phonePrograms = new PhonePrograms();
+  const supervisor = new Supervisor({ log, phone: s.phonePrograms });
   // 22.12.2026: Autark's own CLI copies, shared by this PC's companies (accounts/programs.ts, engines/cli-update.ts)
   const programs = programsFolder({ dataDir: paths.data, companies: host.app.companies });
   const finder = new ExecutableFinder({ ...defaultFinderEnv(), programs });
@@ -388,6 +390,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
       relieve: () => relieveMemory(s),
       longWait: () => log.warn('turns wait long for memory – see the Memory line'),
       apps: () => heavyApps.list(),
+      ...(s.phonePrograms ? { programs: () => s.phonePrograms!.count() } : {}),
       pc: createPcMemory(s, { readings, supervisor, companies: host.app.companies }), // 18.12.2026: one budget for all companies here
     },
   ));
