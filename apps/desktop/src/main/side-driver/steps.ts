@@ -38,6 +38,8 @@ let groupSeq = 0;
 /** A fresh object group for one act call, so two acts on the same tab never free each other's nodes. */
 export function newStepGroup(): string { return `${GROUP}-${(groupSeq = (groupSeq + 1) % 1e9)}`; }
 const stale = (ref: string) => new SideError(`The element ${ref} is not on the page any more – take a new snapshot.`);
+/** The step's value for an error; a stored secret is never repeated – clipped, the vault would not know it again. */
+const said = (step: SideActStep, max: number) => (step.secret ? 'stored secret' : `value ${JSON.stringify(step.values ?? step.value).slice(0, max)}`);
 const noSize = (ref: string) => new SideError(`The element ${ref} is not visible on the page (it has no size there).`);
 
 interface Node { objectId: string; backendNodeId: number }
@@ -310,7 +312,7 @@ export async function runStep(ctx: StepContext, step: SideActStep): Promise<void
       await focus(ctx, step.ref!, field);
       const { node, info } = field;
       if (info.direct) {
-        if (!(await cdp.callOn<boolean>(node.objectId, SET_VALUE, [step.value ?? '']))) throw new SideError(`The field ${step.ref} did not take the value ${JSON.stringify(step.value).slice(0, 60)}.`);
+        if (!(await cdp.callOn<boolean>(node.objectId, SET_VALUE, [step.value ?? '']))) throw new SideError(`The field ${step.ref} did not take the ${said(step, 60)}.`);
         return;
       }
       await cdp.callOn(node.objectId, SELECT_ALL);
@@ -341,7 +343,7 @@ export async function runStep(ctx: StepContext, step: SideActStep): Promise<void
       const out = await cdp.callOn<{ error?: string; options?: string[]; picked?: string[] }>(node.objectId, SELECT, [step.values?.length ? step.values : [step.value ?? '']]);
       if (out.error === 'not-select') throw new SideError(`The element ${step.ref} is not a list box – click it, then click the option.`);
       if (out.error === 'disabled') throw new SideError(`The list box ${step.ref} is disabled.`);
-      if (out.error) throw new SideError(`No option matches ${JSON.stringify(step.values ?? step.value).slice(0, 80)}${out.options?.length ? ` (options: ${out.options.map((o) => JSON.stringify(o)).join(', ').slice(0, 300)})` : ''}.`);
+      if (out.error) throw new SideError(`No option matches the ${said(step, 80)}${out.options?.length ? ` (options: ${out.options.map((o) => JSON.stringify(o)).join(', ').slice(0, 300)})` : ''}.`);
       return;
     }
     case 'check': case 'uncheck': {

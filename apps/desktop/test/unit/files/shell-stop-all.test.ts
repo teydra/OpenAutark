@@ -1,5 +1,7 @@
 // 2.1.204 (23.12.2026): the person's "Stop all" (agents/work-stop.ts) ends every background command of shell.exec, also one
-// whose turn is long over and that has no task. Its agent reads that once, after the Resume; a task paused with it stays paused.
+// whose turn is long over and that has no task. Its agent reads that once, after the Resume, also when it was just waiting for
+// that command (a task paused with it: tasks/stop-notices.test.ts). A restart, too, leaves one word of a command: that its
+// outcome is unknown.
 // Owns: these checks with the real latch, dispatcher and wake queue. Never: a real shell, an engine.
 
 import { EventEmitter } from 'node:events';
@@ -11,7 +13,8 @@ import { test, type TestContext } from 'node:test';
 import { agent } from '../chat/harness.ts';
 import { flush, setup } from '../dispatcher/fakes.ts';
 import { bindWorkStop, WorkStop } from '../../../src/runtime/agents/work-stop.ts';
-import { stopBackgroundOf } from '../../../src/runtime/tools/builtin/background.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { recoverBackground, stopBackgroundOf } from '../../../src/runtime/tools/builtin/background.ts';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 
@@ -25,6 +28,7 @@ function stage(t: TestContext) {
   const stop = new WorkStop({ services: () => h.services });
   bindWorkStop(h.services, stop);
   h.dispatcher.start();
+  t.after(() => h.dispatcher.stop()); // also when a check fails: a dispatcher left running keeps the whole test run alive
   const children: Array<{ signal: AbortSignal; close: (code: number | null) => void }> = [];
   const tool = fileTools({ shell: (_command, options) => {
     const child = Object.assign(new EventEmitter(), { pid: 100 + children.length, stdout: new EventEmitter(), stderr: null, kill: () => true });
@@ -42,7 +46,7 @@ function stage(t: TestContext) {
   };
   const notes = () => h.executor.calls.flatMap((call) => call.request.notes);
   const wakes = () => h.services.wakes.list('ag_tom');
-  return { h, stop, children, start, notes, wakes };
+  return { h, stop, children, start, notes, wakes, tool, services };
 }
 
 test('"Stop all" ends a background command whose turn is over; its agent reads that once, after the Resume', async (t) => {
@@ -64,6 +68,114 @@ test('"Stop all" ends a background command whose turn is over; its agent reads t
   await h.dispatcher.stop();
 });
 
+test('an agent that waits for its command when "Stop all" comes reads after the Resume that it was stopped', async (t) => {
+  const { h, stop, start, notes, tool, services } = stage(t);
+  const id = await start();
+  const turn = new AbortController();
+  const waiting = tool.run({ wait: id, seconds: 300 } as never, {
+    agent: { id: 'ag_tom', name: 'Tom' }, runId: 'run_2', mode: 'coding', signal: turn.signal, status() {}, services,
+  } as unknown as ToolContext);
+  await flush(5);
+  stop.stop();
+  turn.abort(); // as "Stop all" does in the same moment: nobody reads what the wait answers
+  await waiting;
+  await flush(20);
+  stop.resume();
+  await flush(20);
+  const said = notes().filter((note) => note.text.includes(id));
+  assert.equal(said.length, 1);
+  assert.match(said[0].text, /the person had stopped all agent work/);
+  h.executor.last().finish();
+  await h.dispatcher.stop();
+});
+
+const silent = (id: string) => ({ agentId: 'ag_tom', reason: 'schedule' as const, coalesceKey: `command:${id}`, note: `${id} shows no sign of work` });
+
+test('a turn that took the word that a command is silent and is cut after its end starts again with the end alone', async (t) => {
+  const { h, start, children, notes } = stage(t);
+  Object.assign(h.services.runs, { items: () => [] }); // the cut turn had done nothing: it gets one more try
+  const id = await start();
+  h.services.wakes.wake(silent(id));
+  await flush(20);
+  assert.deepEqual(notes().map((note) => note.text), [`${id} shows no sign of work`]);
+  children[0].close(0);
+  await flush(20);
+  h.executor.last().finish({ status: 'interrupted' });
+  await flush(20);
+  assert.equal(h.executor.calls.length, 2);
+  const again = h.executor.last().request.notes.map((note) => note.text).join('\n\n');
+  assert.equal(again.split(`(${id}) ended`).length, 2, again);
+  assert.doesNotMatch(again, /no sign of work/);
+  h.executor.last().finish();
+  await flush();
+});
+
+test('the same when Autark itself ended in that turn, after the end of the command or after "Stop all"', async (t) => {
+  for (const how of ['ended', 'stopped'] as const) {
+    const { h, stop, start, children, wakes } = stage(t);
+    h.dispatcher.setHalted!(true);
+    const id = await start();
+    h.services.wakes.wake(silent(id));
+    assert.equal(h.services.wakes.claim('ag_tom').length, 1, 'a turn takes it');
+    if (how === 'ended') children[0].close(0); else stop.stop();
+    await flush(20);
+    h.services.wakes.reconcile(); // the next start
+    const left = wakes().map((wake) => wake.note ?? '').join('\n\n');
+    assert.equal(left.split(`(${id}) ${how === 'ended' ? 'ended' : 'was stopped'}`).length, 2, left);
+    assert.doesNotMatch(left, /no sign of work/);
+    await h.dispatcher.stop();
+  }
+});
+
+test('after a restart the unread word that a command is silent gives way to the one that its outcome is unknown', async (t) => {
+  const { h, start, children, wakes } = stage(t);
+  h.dispatcher.setHalted!(true); // nobody reads
+  const id = await start();
+  h.services.wakes.wake({ agentId: 'ag_tom', reason: 'schedule', coalesceKey: `command:${id}`, note: `${id} shows no sign of work` });
+  h.services.wakes.wake({ agentId: 'ag_tom', reason: 'schedule', coalesceKey: 'command:bg_other', note: 'bg_other ended' });
+  assert.equal(recoverBackground(h.services), 1);
+  const left = wakes().map((wake) => wake.note ?? '');
+  assert.equal(left.length, 2, 'another command keeps its word');
+  assert.equal(left.some((note) => note.includes(id)), false);
+  assert.equal(left.filter((note) => /outcome is unknown/.test(note)).length, 1);
+  children[0].close(0);
+  await flush(20);
+  await h.dispatcher.stop();
+});
+
+test('Autark ends while it keeps the end of a command, or the word after the restart: its agent reads one word of it, never two', async (t) => {
+  /** Autark ends right before the row of the command goes. */
+  const dies = () => {
+    const { delete: gone } = KvRepo.prototype;
+    return t.mock.method(KvRepo.prototype, 'delete', function (this: KvRepo, ...row: Parameters<typeof gone>) {
+      if (row[0] === 'shell.background') throw new Error('Autark ended here');
+      return gone.apply(this, row);
+    });
+  };
+  for (const how of ['ended', 'stopped', 'after the restart'] as const) {
+    const { h, stop, start, children, wakes } = stage(t);
+    const said = () => wakes().map((wake) => wake.note ?? '').join('\n\n');
+    h.dispatcher.setHalted!(true); // nobody reads
+    const id = await start();
+    h.services.wakes.wake(silent(id));
+    const crash = dies();
+    if (how === 'ended') children[0].close(0);
+    if (how === 'stopped') stop.stop();
+    if (how === 'after the restart') recoverBackground(h.services);
+    await flush(20);
+    assert.ok(crash.mock.callCount() > 0, how);
+    crash.mock.restore();
+    recoverBackground(h.services); // the next start
+    const left = said();
+    assert.deepEqual([left.split('npm run build').length - 1, /no sign of work/.test(left)], [1, false], `${how}: ${left}`);
+    recoverBackground(h.services);
+    assert.equal(said(), left, 'nothing more at the one after it');
+    if (how === 'after the restart') children[0].close(0);
+    await flush(20);
+    await h.dispatcher.stop();
+  }
+});
+
 test('one that starts while all is stopped ends at once; one begun after the Resume is its own again', async (t) => {
   const { h, stop, children, start } = stage(t);
   stop.stop();
@@ -83,14 +195,12 @@ test('one that starts while all is stopped ends at once; one begun after the Res
   await h.dispatcher.stop();
 });
 
-test('a task stopped before or with it keeps its own reason: that command wakes nobody, also after the Resume', async (t) => {
+test('the command of a task stopped before it keeps its own reason and wakes nobody, also after the Resume', async (t) => {
   const { h, stop, children, start, wakes } = stage(t);
   await start('task_before');
-  await start('task_with');
   assert.equal(stopBackgroundOf('task_before', 'its task was stopped'), 1);
   stop.stop();
-  assert.equal(stopBackgroundOf('task_with', 'its task was stopped'), 1);
-  assert.deepEqual(children.map((child) => child.signal.aborted), [true, true]);
+  assert.deepEqual(children.map((child) => child.signal.aborted), [true]);
   await flush(20);
   assert.equal(wakes().length, 0);
   stop.resume();

@@ -53,7 +53,9 @@ class FakeLeg implements PortLeg {
   closed = false;
   readonly audio: (pcm: Uint8Array) => void;
   constructor(audio: (pcm: Uint8Array) => void) { this.audio = audio; }
-  async offer(): Promise<string> { return 'v=0 offer'; }
+  /** Set: the offer waits for it (a connection still being made). */
+  static opening: Promise<void> | undefined;
+  async offer(): Promise<string> { await FakeLeg.opening; return 'v=0 offer'; }
   async answer(sdp: string): Promise<void> { this.answered = sdp; }
   send(data: Uint8Array): void { this.sent.push(data.byteLength); }
   setMuted(on: boolean): void { this.muted = on; }
@@ -87,7 +89,8 @@ function client(url: string, headers: Record<string, string> = { Authorization: 
   const frames: Array<Record<string, any>> = [];
   const audio: number[] = [];
   ws.on('message', (data, binary) => { if (binary) audio.push((data as Buffer).byteLength); else frames.push(JSON.parse(String(data))); });
-  const until = async (check: () => boolean, what: string) => { for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 10)); assert.ok(check(), what); };
+  // by the clock: a line closes LAST_WORDS_MS after the end, and 200 steps of 10 ms last 2 s on Linux, over 3 s on Windows
+  const until = async (check: () => boolean, what: string) => { for (const end = Date.now() + 2 * LAST_WORDS_MS; !check() && Date.now() < end;) await new Promise((r) => setTimeout(r, 10)); assert.ok(check(), what); };
   return { ws, frames, audio, until };
 }
 
@@ -153,6 +156,49 @@ test('attach starts a call with the port as its leg: audio in 960-byte frames bo
     assert.equal(legs[0].closed, true, 'the leg closes once the last words had their time (F2)');
     await c.until(() => !log.running().some((call) => call.callId === callId), 'the call ended with its last leg');
   } finally { c.ws.close(); server.close(); voice.stop(); }
+});
+
+test('2.1.197: the call ends from outside: the port hears and sends nothing from that moment, though the voice still has its last turn', async () => {
+  const { chat, log, voice, server, legs, session } = port();
+  let over = () => {};
+  Object.assign(session, { drain: () => new Promise<void>((resolve) => { over = resolve; }) });
+  await server.listen(0);
+  const c = client(server.url);
+  try {
+    await new Promise((resolve) => c.ws.once('open', resolve));
+    c.ws.send(JSON.stringify({ t: 'attach', chatId: chat.id }));
+    await c.until(() => c.frames.some((frame) => frame.t === 'attached'), 'attached');
+    log.end(c.frames.find((frame) => frame.t === 'attached')!.callId as string);
+    assert.ok(legs[0].muted && legs[0].cut, 'in the same tick');
+    c.ws.send(Buffer.from(pcm(480)));
+    await c.until(() => c.frames.some((frame) => frame.t === 'ended'), 'the client is told');
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.deepEqual(legs[0].sent, [], 'what it sends after the end reaches nobody');
+    assert.equal(legs[0].closed, false, 'the line itself stays for the last turn');
+    over();
+    await c.until(() => legs[0].closed && session.closed, 'and closes with it');
+  } finally { c.ws.close(); server.close(); voice.stop(); }
+});
+
+test('2.1.197: a call that ends while the port still connects leaves no line and no voice behind', async () => {
+  const { chat, log, voice, server, legs, session } = port();
+  let opened = () => {};
+  FakeLeg.opening = new Promise<void>((resolve) => { opened = resolve; });
+  await server.listen(0);
+  const c = client(server.url);
+  try {
+    await new Promise((resolve) => c.ws.once('open', resolve));
+    c.ws.send(JSON.stringify({ t: 'attach', chatId: chat.id }));
+    await c.until(() => legs.length === 1 && log.running().length === 1, 'the port connects');
+    const { callId } = log.running()[0];
+    log.end(callId);
+    opened();
+    await c.until(() => legs[0].closed, 'its line is closed');
+    assert.equal(legs[0].answered, '', 'it never got an answer');
+    assert.equal(voice.sessionOf(callId), undefined);
+    assert.equal(session.closed, false, 'no voice was opened for it');
+    assert.equal(c.frames.some((frame) => frame.t === 'attached'), false);
+  } finally { FakeLeg.opening = undefined; c.ws.close(); server.close(); voice.stop(); }
 });
 
 test('calls v3: the port never takes a running call from a device – its attach is refused, the holder keeps the call', async () => {

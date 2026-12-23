@@ -75,6 +75,7 @@ function rig(options: { sdk?: number; link?: () => PhoneAdbLink; answer?: (op: s
   return {
     phone: screens.phone, stop: screens.stop, person, helpers, asked, at, log,
     starts: () => starts,
+    waits: () => waits.map((item) => item.ms),
     idle: () => { const wait = waits.find((item) => item.ms === 10 * 60_000); assert.ok(wait, 'an open second screen waits for its idle end'); wait.fn(); },
     run: (id: string, status: string) => { for (const listener of listeners) listener({ id, status }); },
   };
@@ -329,8 +330,8 @@ test('a name the phone cannot place: in front of the person when they look, and 
 test('wake and lock are the phone\'s own: they go to it from the second screen too, and that screen goes on', async () => {
   const h = rig();
   await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
-  for (const key of ['wake', 'lock', 'wakeup']) await h.phone.key(undefined, key, CLARA);
-  assert.deepEqual(h.person, ['key wake', 'key lock', 'key wakeup']);
+  for (const key of ['wake', 'lock', 'wakeup', 'show']) await h.phone.key(undefined, key, CLARA);
+  assert.deepEqual(h.person, ['key wake', 'key lock', 'key wakeup', 'key show']);
   await h.phone.tap(undefined, 540, 200, CLARA);
   assert.deepEqual(h.asked(), ['start', 'open', 'tap']);
 });
@@ -377,6 +378,16 @@ test('a step called beside its phone.open waits for that screen, and two opens s
   ready();
   await Promise.all(steps);
   assert.deepEqual([h.starts(), h.person, h.asked().sort()], [1, [], ['open', 'open', 'start', 'tap']]);
+});
+
+test('a long text goes key by key, so its deadline grows with it: a busy phone is not taken for a hung one', async () => {
+  const h = rig({ answer: (op) => op === 'type' ? { silent: true } : undefined });
+  await h.phone.open(undefined, { package: 'com.maps' }, CLARA);
+  const typing = assert.rejects(h.phone.type(undefined, 'x'.repeat(2000), CLARA), refused('unavailable', /closed/));
+  await tick(); await tick();
+  assert.ok(h.waits().includes(1_220_000), `deadlines: ${h.waits().join()}`);
+  h.stop();
+  await typing;
 });
 
 test('the runtime ends: every second screen ends with it', async () => {

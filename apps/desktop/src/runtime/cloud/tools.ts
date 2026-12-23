@@ -15,7 +15,7 @@ import { CLOUD_FACTS, OPEN_JOB, shown, type CloudFile, type CloudJob, type Cloud
 import { findKeys } from '../../shared/secrets/token-patterns.ts';
 import { CLOUD_TEXT, furtherText, jobReport, jobText, machinesText, machineText } from '../../shared/text/cloud-text.ts';
 import { cloudWaitWords } from '../../shared/text/wait-words.ts';
-import { workStopSignal } from '../agents/work-stop.ts';
+import { ALL_STOPPED, workStopSignal } from '../agents/work-stop.ts';
 import { clockText, profileZone, stampText } from '../context/time.ts';
 import type { CloudService } from '../contracts/cloud.ts';
 import { zoneRefusal } from '../files/delete-zones.ts';
@@ -24,7 +24,7 @@ import { resolvePath } from '../tools/builtin/files.ts';
 import { zonesFor } from '../tools/builtin/files-delete.ts';
 import { clip, defineTool } from '../tools/builtin/util.ts';
 import { failure, text, type ToolContext, type ToolDef } from '../tools/types.ts';
-import { endedMeanwhile, workTask } from '../tools/work-task.ts';
+import { startsWork } from '../tools/work-task.ts';
 import { CloudError } from './channel.ts';
 import { plainName } from './files.ts';
 
@@ -167,7 +167,7 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
   inputSchema: {
     type: 'object',
     properties: {
-      script: { type: 'string', minLength: 1, maxLength: MAX_SCRIPT, description: 'The whole bash script. It runs in a new empty folder that holds the files. What matters it prints last: the last 1,800 characters come back by themselves, cloud.job shows more.' },
+      script: { type: 'string', minLength: 1, maxLength: MAX_SCRIPT, description: 'The whole bash script. It runs in a new empty folder that holds the files. What matters it prints last: the last of it (at most 1,800 characters) comes back by itself, cloud.job shows more.' },
       name: { type: 'string', maxLength: 60, description: 'A few words the person sees, e.g. "Build the website".' },
       files: { type: 'array', items: { type: 'string' }, maxItems: MAX_FILES, description: `Paths of files on this PC that go along, at most ${FILE_BYTES / MB} MB together. Only what the job needs: they leave this PC. No check sees into a compressed archive, so .env and key files stay out of one.` },
       results: { type: 'array', items: { type: 'string' }, maxItems: MAX_FILES, description: 'Names of files the script leaves in its folder that I want back, e.g. "report.pdf"; at most 5 MB together. They land in cloud/<job>/ of the workspace.' },
@@ -186,7 +186,8 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
     ask: { detail: [args.script, ...(args.files?.length ? [`Files that leave this PC: ${args.files.join(', ')}`] : [])].join('\n\n') },
   }),
   async run(args, ctx) {
-    const work = workTask(ctx); // as its task stands now
+    const { work, over: ended } = startsWork(ctx); // as its task stands now
+    const stopAll = workStopSignal(ctx.services); // the signal of now: Resume puts a new one in its place
     const cloud = ctx.services.cloud;
     if (!cloud) return failure(CLOUD_TEXT.none);
     try {
@@ -210,9 +211,11 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
         files: files.map(({ name, path: from }): CloudFile => ({ name, path: from })), results: results.map((name): CloudFile => ({ name })),
       };
       try { for (const file of files) await cloud.files.keep(job.id, file.name, file.bytes); } catch (error) { await cloud.files.drop(job.id); throw error; }
-      const over = endedMeanwhile(ctx, work); // no list held the job until here, so the drop itself did not reach it
-      const halted = workStopSignal(ctx.services)?.aborted;
-      if (over || halted) { await cloud.files.drop(job.id); refuse(`${halted ? 'The person stopped all agent work' : `The task of this job was ${over}`} while its files were read. Nothing was sent.`); }
+      const over = ended(); // no list held the job until here, so the drop itself did not reach it
+      const why = stopAll?.aborted ? 'The person stopped all agent work' : over ? `The task of this job was ${over}` : ctx.signal.aborted ? 'The turn that gives this job ended' : undefined;
+      if (stopAll?.aborted) cloud.jobs.addStopped(job, ALL_STOPPED); // the turn that would read this answer ended with that stop
+      else if (why) await cloud.files.drop(job.id);
+      if (why) refuse(`${why} while its files were read. Nothing was sent.`);
       const there = args.after === undefined ? cloud.jobs.line.first() : cloud.machines.get(machine.id);
       if (!there) { await cloud.files.drop(job.id); refuse('The cloud machine was removed while the files of this job were read. Nothing was sent.'); }
       const start = args.machine && cloud.further.start(1, clockOf(ctx)); // from here to the line nothing else runs: two agents count each other

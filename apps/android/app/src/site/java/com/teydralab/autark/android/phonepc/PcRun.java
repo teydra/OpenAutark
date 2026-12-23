@@ -12,8 +12,9 @@ import java.util.regex.Pattern;
 
 /**
  * One switched-on phone PC, from its Linux to its end: sets the Linux up, starts Autark's runtime in it, hands it its key and the
- * join code, sees when it ends and starts it again after a growing pause, and gives up when that does not help. run() is the whole
- * of it, on a thread of its own; every other method may be called from any thread and returns at once.
+ * join code, sees when it ends and starts it again after a growing pause, and gives up when that does not help. A start that shows no
+ * sign of life for long is ended: on a few phones with a changed kernel proot hangs for good. run() is the whole of it, on a thread
+ * of its own; every other method may be called from any thread and returns at once.
  * The other end of the lines is apps/desktop src/runtime/remote/attended.ts.
  * Owns: the states the switch and the notice show, the one process, its stdin and stdout. Never: knows Android (PhonePcService
  * does), or lets the key, the join code or a grant go anywhere but where it belongs – that process's stdin, and a grant to the one
@@ -24,8 +25,8 @@ final class PcRun {
     /** AGAIN: it ended or could not begin, and starts by itself after a pause. FAILED: only the person can go on. */
     enum State { OFF, SETUP, STARTING, JOINING, ON, AGAIN, FAILED }
 
-    /** LinuxFailure's reasons, and: CODE no code that still works, JOIN the company said no, KEY this phone no longer opens the runtime's key, ENDED the runtime stopped. */
-    enum Why { NONE, OFFLINE, DOWNLOAD, SPACE, PROCESSOR, PACKAGES, CODE, JOIN, KEY, ENDED, OTHER }
+    /** LinuxFailure's reasons, and: CODE no code that still works, JOIN the company said no, KEY this phone no longer opens the runtime's key, HANGS a start without a sign of life, KILLED something outside ended it at once (Android, over a limit of its own), ENDED the runtime stopped. */
+    enum Why { NONE, OFFLINE, DOWNLOAD, SPACE, PROCESSOR, PACKAGES, CODE, JOIN, KEY, HANGS, KILLED, ENDED, OTHER }
 
     /** What this needs of the phone's Linux; a test plays it. */
     interface Machine {
@@ -34,6 +35,8 @@ final class PcRun {
         String key() throws IOException;
         Process start() throws IOException;
         void stop(Process process);
+        /** Ends the Linux programs of a start that is over: when Android ends proot alone, what ran in it stays and counts against its limit. */
+        void clean();
         /** The phone is in another network: the Linux asks its name servers from now on. */
         void newNames() throws IOException;
     }
@@ -48,6 +51,8 @@ final class PcRun {
         void grant(String line);
         /** The runtime takes this phone's own app at 127.0.0.1 and this port; 0: not now. At each change, and when it ended. */
         void peer(int port);
+        /** When the runtime's next work is due, in milliseconds since 1970; 0: none is. At each change. What it said last holds after it ended, too. */
+        void due(long at);
         /** Claude Code or Codex in there: how it stands now. */
         void program(Program now);
         void log(String line, Throwable why);
@@ -102,17 +107,31 @@ final class PcRun {
     static final long STEADY = 10 * 60_000L;
     /** The runtime saves and closes on the end of its stdin; past this it is ended. */
     static final long GRACE = 10_000, GOODBYE = 6_000;
+    /**
+     * This long without anything new, and a start counts as hanging. Counted from the last sign of life, so a slow download is never cut
+     * off. The slowest measured gap is under a minute (docs/PHONE_RUNTIME.md), a slow phone may need several times that. LOADS: while
+     * something is fetched, one package of 60 MB on a thin line may bring no new number for minutes, and a silent server has time limits of its own.
+     * JOINS: the runtime says nothing while it looks for a PC of the company (3 minutes) and waits for its answer (7, headless-join.ts); then
+     * it says itself why it failed, so this has to be longer than both.
+     */
+    static final long QUIET = 5 * 60_000L, LOADS = 15 * 60_000L, JOINS = 12 * 60_000L;
+    /** Its programs ended and its output did not: something it started holds that open. */
+    private static final long TAIL = 2_000;
+    /** Ended by SIGKILL, as Java counts it. */
+    private static final int SIGKILLED = 137;
 
     // One flat object per line, written by our own runtime: two patterns do, and org.json is not on a computer's class path.
     private static final Pattern WORD = Pattern.compile("\"(company|join|why)\"\\s*:\\s*(?:\"((?:[^\"\\\\]|\\\\.)*)\"|null)");
     private static final Pattern FLAG = Pattern.compile("\"(ready|left|awake)\"\\s*:\\s*(true|false)");
     /** Known by how they begin: a grant holds names a person wrote and most words of the patterns above. */
-    private static final String GRANT = "{\"grant\":", PEER = "{\"peer\":";
+    private static final String GRANT = "{\"grant\":", PEER = "{\"peer\":", DUE = "{\"due\":";
     private static final Pattern PORT = Pattern.compile("\\{\"peer\":\\s*(\\d{1,5})\\s*\\}");
+    private static final Pattern TIME = Pattern.compile("\\{\"due\":\\s*(\\d{1,15})\\s*\\}");
 
     private final Machine machine;
     private final Watcher watcher;
     private final long[] pauses;
+    private final long quiet, loads, joins;
     private final CountDownLatch left = new CountDownLatch(1);
     private Status status = Status.of(State.STARTING);
     private String code;
@@ -121,14 +140,17 @@ final class PcRun {
     private boolean ending;
     private boolean online = true;
     private boolean settingUp, working, awake; // run()'s thread only
-    private int peer; // run()'s thread only
+    private int peer, hangs; // run()'s thread only
+    private long alive, limit; // the last sign of life, and how long until the next one; no limit: nobody waits for one
+    private boolean hung;
 
     /** What shared/company/invite.ts makes; anything else would only be a line of its own in the runtime's stdin. */
     private static final Pattern CODE = Pattern.compile("AJ1-\\d{9}-[A-Za-z0-9_-]{43}");
 
     /** `code`: the one-time join code, or null when this phone's PC is in its company already. */
     PcRun(Machine machine, Watcher watcher, String code) { this(machine, watcher, code, PAUSES); }
-    PcRun(Machine machine, Watcher watcher, String code, long[] pauses) { this.machine = machine; this.watcher = watcher; this.code = code != null && CODE.matcher(code).matches() ? code : null; this.pauses = pauses; }
+    PcRun(Machine machine, Watcher watcher, String code, long[] pauses) { this(machine, watcher, code, pauses, QUIET, LOADS, JOINS); }
+    PcRun(Machine machine, Watcher watcher, String code, long[] pauses, long quiet, long loads, long joins) { this.quiet = quiet; this.loads = loads; this.joins = joins; this.machine = machine; this.watcher = watcher; this.code = code != null && CODE.matcher(code).matches() ? code : null; this.pauses = pauses; }
 
     synchronized Status status() { return status; }
     /** Switched off or left: what runs of it is on its way out. */
@@ -136,6 +158,7 @@ final class PcRun {
 
     void run() {
         synchronized (this) { if (ending) { say(Status.of(State.OFF)); return; } thread = Thread.currentThread(); }
+        beside("phonepc-quiet", this::watch);
         int tries = 0, failures = 0;
         try {
             while (true) {
@@ -143,7 +166,7 @@ final class PcRun {
                 End end = round();
                 hold(false, false); // no pause keeps the phone awake, a setup's that failed neither
                 if (ends()) break;
-                if (System.nanoTime() - began > STEADY * 1_000_000L) tries = failures = 0;
+                if (end.why != Why.HANGS) { if (System.nanoTime() - began > STEADY * 1_000_000L) tries = failures = 0; hangs = 0; } // a hang takes long, and is no good run for that
                 // Starting it for good would cost battery and, with an agent at work, the model's money each time. A missing network is no failure of its own.
                 boolean gaveUp = end.why != Why.OFFLINE && failures++ >= pauses.length;
                 if (end.last || gaveUp) { say(new Status(State.FAILED, end.why, null, 0, 0, end.needed, end.free, 0, end.detail)); return; }
@@ -155,19 +178,42 @@ final class PcRun {
             }
             say(Status.of(State.OFF));
         } catch (InterruptedException e) {
-            say(Status.of(State.OFF)); // only stop() interrupts this thread
+            say(Status.of(State.OFF)); // stop(): the other one that interrupts, watch(), ends in round()
         } finally {
             hold(false, false);
-            synchronized (this) { thread = null; code = null; }
+            synchronized (this) { thread = null; code = null; notifyAll(); }
         }
     }
 
-    /** Set up what is missing, start, and stay until the runtime ends. */
+    /** One try, and what it was if watch() ended it: whatever broke then broke because of that. */
     private End round() throws InterruptedException {
+        End end = null;
+        synchronized (this) { hung = false; }
+        try { end = attempt(); }
+        catch (InterruptedException e) { synchronized (this) { if (!hung || ending) throw e; } }
+        finally { life(0); }
+        synchronized (this) {
+            if (!hung || ending) return end;
+            Thread.interrupted(); // watch()'s, if it came too late for the setup
+        }
+        // Once may be a bad moment of the phone; twice in a row it would hang for good.
+        return new End(Why.HANGS, ++hangs > 1, 0, 0, null);
+    }
+
+    /** Set up what is missing, start, and stay until the runtime ends. */
+    private End attempt() throws InterruptedException {
         try {
             hold(true, false); // a download would stand still once the screen is off
             say(Status.of(State.STARTING));
-            machine.prepare((step, done, total) -> say(new Status(State.SETUP, Why.NONE, step, done, total, 0, 0, 0, null)));
+            life(quiet);
+            machine.clean();
+            LinuxHome.Step[] at = { null }; long[] far = { -1 };
+            machine.prepare((step, done, total) -> {
+                // The packages' numbers are read again and again, also while nothing moves.
+                if (step != at[0] || done != far[0]) { at[0] = step; far[0] = done; life(step == LinuxHome.Step.DOWNLOAD || step == LinuxHome.Step.PACKAGES || done > 0 ? loads : quiet); }
+                say(new Status(State.SETUP, Why.NONE, step, done, total, 0, 0, 0, null));
+            });
+            life(quiet);
             say(Status.of(State.STARTING));
             String key = machine.key();
             if (key == null) return new End(Why.KEY, true, 0, 0, null); // a new one would make everything stored unreadable for good
@@ -190,21 +236,63 @@ final class PcRun {
             catch (IOException e) { watcher.log("the runtime took no key", e); } // how it ended says the rest
             synchronized (this) { process = started; }
             if (ends()) return null;
+            CountDownLatch read = new CountDownLatch(1);
+            beside("phonepc-tail", () -> {
+                started.waitFor();
+                if (!read.await(TAIL, TimeUnit.MILLISECONDS)) machine.clean();
+            });
             End refused = null;
             try (BufferedReader lines = new BufferedReader(new InputStreamReader(started.getInputStream(), StandardCharsets.UTF_8))) {
                 for (String line = lines.readLine(); line != null; line = lines.readLine()) {
                     End now = heard(line);
                     if (now != null) { refused = now; end(started, false); }
+                    synchronized (this) { if (limit > 0) life(refused != null || status.state == State.ON ? 0 : status.state == State.JOINING ? joins : quiet); }
                 }
             } catch (IOException e) { watcher.log("the runtime's output broke off", e); }
+            finally { read.countDown(); }
+            synchronized (this) { if (hung) return null; } // not even its end is waited for: one that hangs may not come to it
             int exit = started.waitFor();
-            if (refused == null && !ends()) watcher.log("the runtime ended with " + exit, null);
-            return refused != null ? refused : new End(Why.ENDED, false, 0, 0, null);
+            if (refused != null) return refused;
+            if (!ends()) watcher.log("the runtime ended with " + exit, null);
+            return new End(exit == SIGKILLED ? Why.KILLED : Why.ENDED, false, 0, 0, null);
         } finally {
             synchronized (this) { process = null; }
             peer(0);
             if (started.isAlive()) machine.stop(started);
+            machine.clean();
         }
+    }
+
+    /** A sign of life; the next one is due within `next`, 0: none is. */
+    private synchronized void life(long next) {
+        alive = System.nanoTime(); // stands still while the phone sleeps
+        if (limit != next) { limit = next; notifyAll(); }
+    }
+
+    /** On a thread of its own, as long as run() is: ends a start that hangs, and round() says so. */
+    private void watch() throws InterruptedException {
+        while (true) {
+            Process now;
+            synchronized (this) {
+                if (thread == null) return;
+                if (limit == 0 || ending) { wait(); continue; }
+                long rest = limit - (System.nanoTime() - alive) / 1_000_000L;
+                if (rest > 0) { wait(rest); continue; }
+                limit = 0;
+                hung = true;
+                now = process;
+                if (now == null) thread.interrupt(); // a program of the setup: LinuxHome ends it then
+            }
+            watcher.log("no sign of life: this start is ended", null);
+            if (now != null) end(now, false);
+        }
+    }
+
+    private interface Job { void run() throws InterruptedException; }
+    private static void beside(String name, Job job) {
+        Thread one = new Thread(() -> { try { job.run(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }, name);
+        one.setDaemon(true);
+        one.start();
     }
 
     /** One line of the runtime. An End means: this runtime is of no use, stop it. */
@@ -213,6 +301,11 @@ final class PcRun {
         if (line.startsWith(PEER)) {
             Matcher port = PORT.matcher(line);
             peer(port.matches() ? Integer.parseInt(port.group(1)) : 0);
+            return null;
+        }
+        if (line.startsWith(DUE)) {
+            Matcher time = TIME.matcher(line);
+            synchronized (this) { if (!ending) watcher.due(time.matches() ? Long.parseLong(time.group(1)) : 0); } // one on its way out names a time too, and whoever ended it takes the alarm away after this
             return null;
         }
         Program program = Program.of(line);
@@ -268,7 +361,7 @@ final class PcRun {
     }
 
     private void end(Process now, boolean goodbye) {
-        Thread last = new Thread(() -> {
+        beside("phonepc-end", () -> {
             try {
                 if (goodbye) { tell("{\"leave\":true}"); left.await(GOODBYE, TimeUnit.MILLISECONDS); }
                 now.getOutputStream().close(); // the end of its stdin is what the runtime takes as "stop"
@@ -276,9 +369,7 @@ final class PcRun {
             } catch (IOException e) { watcher.log("the runtime's input is closed already", e); }
             catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             machine.stop(now);
-        }, "phonepc-end");
-        last.setDaemon(true);
-        last.start();
+        });
     }
 
     /** The phone has a network, perhaps another one than before. */
@@ -295,6 +386,9 @@ final class PcRun {
 
     /** The person wants Claude Code or Codex in there; the runtime answers with program lines. */
     void get(String program) { if (Program.known(program)) tell("{\"get\":\"" + program + "\"}"); }
+
+    /** The time the runtime named has come, by Android's clock: its own timer may have stood still. */
+    void due() { tell("{\"due\":true}"); }
 
     /** Waits, or for a network: whichever comes first. */
     private synchronized void pause(long millis, boolean offline) throws InterruptedException {

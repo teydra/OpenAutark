@@ -1,0 +1,20 @@
+// Why the way of a cloud job (cloud/jobs.ts) breaks off: each reason is an error of its own, because it can come out of any wait.
+// Owns: these reasons. Never: what follows from one – that is the loop's (jobs.ts one, toItsEnd).
+
+import type { JobWhy } from '../../shared/model/cloud-machine.ts';
+
+/** The app closes, or the machine is gone from here: the loop ends without a word. */
+export class Closed extends Error {}
+/** The machine left a message unanswered, twice. */
+export class Silent extends Error {}
+/** The job was stopped before this message to the machine went out. */
+export class Halted extends Error {}
+/** A waiting job is no longer this machine's: another one takes it. */
+export class Moved extends Error {}
+/** The machine, or its silence about the job's own files, says that this job is over. */
+export class JobOver extends Error {
+  readonly why: JobWhy; readonly detail?: string;
+  constructor(why: JobWhy, detail?: string) { super(why); this.why = why; this.detail = detail; }
+}
+
+export const ignoreSilence = (error: unknown): undefined => { if (!(error instanceof Silent)) throw error; return undefined; };

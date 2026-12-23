@@ -44,9 +44,11 @@ interface Start { id: string; quiet: boolean; account: string; ready: () => void
 export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })], more: { plan?: (job: string) => Plan } = {}) {
   const kv = new KvRepo(memoryDb()); const clock = new SideBySide();
   const there = new Map<string, FakeMachine>(); const every: Array<[string, FakeMachine]> = [];
-  const starts: Start[] = []; const wakes: string[] = []; const held: string[] = []; const letGo: unknown[] = [];
+  const starts: Start[] = []; const wakes: string[] = []; const held: string[] = []; const letGo: unknown[] = []; const told: string[] = [];
+  const files = new FakeFiles();
   let windows = 0; let most = 0;
-  const on = { stopped: false };
+  /** `stopped`: "Stop all" is on. `dies`: Autark ends before it can tell of a stop. */
+  const on = { stopped: false, dies: false };
   const put = (id: string): FakeMachine => {
     const made = new FakeMachine(clock); made.plan = more.plan ?? (() => ({ ms: 25 * MIN }));
     there.set(id, made); every.push([id, made]); return made;
@@ -74,19 +76,25 @@ export function world(rows: CloudMachine[] = [machineRow({ startedAt: T0 - 1 })]
       changed: (id) => { parts.further?.look(); if (!machines.get(id)) parts.jobs?.drop(id); parts.jobs?.poke(id); parts.jobs?.spread(); },
     });
     const jobs = new CloudJobs({
-      kv, channel, machines, files: new FakeFiles(), clean: (text) => text, clock, log: quiet,
-      wake: (job) => { wakes.push(job.id); }, held: (job) => { held.push(job.id); }, changed: () => { parts.further?.look(); },
+      kv, channel, machines, files, clean: (text) => text, clock, log: quiet,
+      wake: (job) => { wakes.push(job.id); }, held: (job) => { held.push(job.id); }, stopped: (job, why) => { if (on.dies) throw new Error('ended'); told.push(`${job.id} ${why}`); }, changed: () => { parts.further?.look(); },
     });
     const further = new FurtherMachines({ machines, jobs, clock, halted: () => on.stopped, log: { info: (_message, fields) => { letGo.push(fields); } } });
     Object.assign(parts, { jobs, further });
     return { machines, jobs, further };
   };
   const w = {
-    kv, clock, starts, wakes, held, letGo, on, at, ...app(), most: () => most,
+    kv, clock, starts, wakes, held, told, letGo, on, at, ...app(), most: () => most,
     add: (...ids: string[]) => { for (const id of ids) w.jobs.add(jobRow(id, { at: clock.at })); },
     /** An agent's cloud.run with machine: "new": the name of the machine it gets, or why it gets none. */
     ask: (id: string): string => { const start = w.further.start(1, String); w.add(id); return 'none' in start ? start.none : start.machine.name; },
     remove: (id: string) => { w.machines.remove(id); },
+    /** From here on every read of a job's file waits for the test, one entry each. */
+    reads: () => {
+      const all: Array<{ done: () => void; fail: (error: Error) => void }> = [];
+      files.kept = () => new Promise((resolve, reject) => { all.push({ done: () => resolve(Buffer.from('x')), fail: reject }); });
+      return all;
+    },
     restart: () => { w.further.close(); w.jobs.close(); w.machines.close(); Object.assign(w, app()); w.machines.recover(); w.jobs.recover(); w.further.look(); },
     counts: () => w.jobs.line.counts(w.jobs.open()),
     ids: () => w.machines.list().map((machine) => machine.id),

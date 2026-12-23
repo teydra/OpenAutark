@@ -14,13 +14,15 @@
 // from outside when this port is forwarded: B-078 maps it itself while open in 'lan' mode (NAT-PMP or
 // UPnP, http/portmap.ts) and advertises the outside address first; b7 G1 (20.12.2026) closes its one gap: when that
 // gives no public IPv4 address (DS-Lite, carrier NAT), it asks the router for an IPv6 pinhole the same way (PCP or UPnP
-// IGDv2, http/pinhole.ts), so a phone on mobile data still dials this PC directly.
+// IGDv2, http/pinhole.ts), so a phone on mobile data still dials this PC directly – only while this listener itself is
+// bound on IPv6; an IPv6 address that comes later gets its '::' at the next refresh (a network change), then its pinhole.
 // Nothing here adds rules to this PC's own firewall.
 // Owns: when and where it listens (remembered fallback → configured port → any free port) and
 // its state. Never: client routes (/rpc, /ws, /mcp, /files, the UI), or cutting established peer
 // sockets when the listener closes (only shutdown closes them).
 
 import type { Server } from 'node:http';
+import { isIPv6 } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Device } from '../../shared/model/devices.ts';
 import type { PeerListenerState } from '../../shared/model/system.ts';
@@ -72,7 +74,8 @@ export interface PeerServerDeps {
   pinhole?: Pick<Pinhole, 'map'>;
 }
 
-interface Open { mode: PeerListenMode; port: number; key: string; servers: Server[] }
+/** `six`: this PC listens on IPv6 too, on the same port (only then may the router let IPv6 through to it). */
+interface Open { mode: PeerListenMode; port: number; key: string; servers: Server[]; six: boolean }
 
 const codeOf = (error: unknown): string => {
   const code = (error as NodeJS.ErrnoException | undefined)?.code;
@@ -133,7 +136,7 @@ export class PeerServer {
     this.deps = deps;
     this.routes = new PeerRoutes({ pairing: deps.pairing, mesh: deps.mesh, phones: deps.phones, log: deps.log, interfaces: deps.interfaces, allowedHosts: deps.allowedHosts });
     // The router's outside address joins the addresses when it maps (or leaves them): the linked PCs hear it at once.
-    this.keeper = deps.portmap ? new PortKeeper(deps.portmap, (url) => { this.deps.log().info('peer port mapping', { mapped: Boolean(url) }); this.announce(); }) : undefined;
+    this.keeper = deps.portmap ? new PortKeeper(deps.portmap, (url) => { this.deps.log().info('peer port mapping', { mapped: Boolean(url) }); this.announce(); this.fillGap(); }) : undefined;
     // The IPv6 addresses are advertised anyway (peerAddresses): the pinhole only lets them through the router.
     this.holes = deps.pinhole ? new PortKeeper(deps.pinhole, () => undefined) : undefined;
   }
@@ -249,8 +252,21 @@ export class PeerServer {
       this.set({ status: mode === 'off' ? 'off' : 'closed', mode });
       return;
     }
-    if (this.open || (this.failedKey === key && !force)) return;
+    if (this.open) return force ? this.addSix(this.open) : undefined;
+    if (this.failedKey === key && !force) return;
     await this.listen(mode, port, key, tailnet ?? this.hostsFor(mode));
+  }
+
+  /** IPv6 that came after the listener opened (or whose port was taken then): refresh(), as on a network change, adds it on the same port. */
+  private async addSix(open: Open): Promise<void> {
+    const host = open.mode === 'lan' && !open.six ? this.hostsFor(open.mode).find(isIPv6) : undefined;
+    const server = host ? await this.beside(host, open.port, open.mode) : undefined;
+    if (!server) return;
+    if (this.closed || this.open !== open) { server.close(); return; }
+    open.servers.push(server);
+    open.six = true;
+    this.deps.log().info('peer listener open on IPv6 too', { port: open.port });
+    this.fillGap();
   }
 
   /** Listen addresses: 0.0.0.0 (and '::' while this PC has a global IPv6 address) for 'lan', this PC's tailnet IPv4 addresses for 'tailscale'. */
@@ -265,16 +281,15 @@ export class PeerServer {
     if (!hosts.length) return this.fail(mode, key, 'NO_TAILNET');
     const log = this.deps.log();
     try {
-      const { servers, port, busy } = await this.bind(hosts, configured, mode);
+      const { servers, port, busy, six } = await this.bind(hosts, configured, mode);
       if (this.closed) { for (const server of servers) server.close(); return; }
-      this.open = { mode, port, key, servers };
+      this.open = { mode, port, key, servers, six };
       this.lastPort = port;
       this.failedKey = undefined;
       reportPort(log, 'peer listener', configured, { port, busy });
       log.info('peer listener open', { hosts, port });
       this.set({ status: 'open', mode, port });
-      // Only the gap of the mapping: no public IPv4 (DS-Lite, carrier NAT, no NAT-PMP/UPnP) leaves the IPv6 way.
-      if (mode === 'lan') void (this.keeper?.start(port) ?? Promise.resolve()).then(() => { if (!this.keeper?.url() && this.open?.port === port) void this.holes?.start(port); });
+      if (mode === 'lan') void (this.keeper?.start(port) ?? Promise.resolve()).then(() => { if (!this.keeper?.url() && this.open?.port === port) this.fillGap(); });
       for (const listener of this.openListeners) {
         try { listener(); } catch (error) { log.warn('peer listener open hook failed', { error: errorText(error) }); }
       }
@@ -285,12 +300,23 @@ export class PeerServer {
   }
 
   /**
+   * The pinhole only while the mapping leaves its gap: no public IPv4 (DS-Lite, carrier NAT, no NAT-PMP/UPnP, or a router
+   * that just lost it) leaves the IPv6 way; once the router maps again it goes. Never without a listener of this PC on
+   * IPv6: the router would let the internet in to whatever else answers on that port.
+   */
+  private fillGap(): void {
+    const open = this.open;
+    if (open?.mode === 'lan' && open.six && !this.keeper?.url()) void this.holes?.start(open.port);
+    else void this.holes?.stop();
+  }
+
+  /**
    * The remembered fallback first, then the configured port, then any free port; further hosts share it. 29.11.2026: the
    * fallback first – like the runtime port (listen.ts) –, so each company on one PC keeps its own port whichever starts
    * first; configured first had the companies swap 47812 and their fallbacks on every restart, and a phone or PC dialing
    * the port it stored reached another company's listener.
    */
-  private async bind(hosts: string[], configured: number, mode: PeerListenMode): Promise<{ servers: Server[]; port: number; busy: number[] }> {
+  private async bind(hosts: string[], configured: number, mode: PeerListenMode): Promise<{ servers: Server[]; port: number; busy: number[]; six: boolean }> {
     const remembered = configured > 0 ? this.deps.remember?.get(configured) : undefined;
     const ports = [...new Set([remembered ?? configured, configured, configured > 0 ? 0 : configured])];
     let first: { server: Server; port: number } | undefined;
@@ -306,15 +332,25 @@ export class PeerServer {
     if (!first) throw lastError;
     if (configured > 0 && first.port !== configured && first.port !== remembered) this.deps.remember?.set(first.port, configured);
     const servers = [first.server];
+    let six = isIPv6(hosts[0]);
     for (const host of hosts.slice(1)) {
-      const server = this.routes.createServer(mode);
-      // '::' beside 0.0.0.0 on the same port: IPv6 only, so it never collides with the IPv4 socket (B-078).
-      try { await listenOn(server, host, first.port, host === '::'); servers.push(server); } catch (error) {
-        server.close();
-        this.deps.log().warn('peer listener skipped an address', { host, code: codeOf(error) });
-      }
+      const server = await this.beside(host, first.port, mode);
+      if (!server) continue;
+      servers.push(server);
+      six ||= isIPv6(host);
     }
-    return { servers, port: first.port, busy };
+    return { servers, port: first.port, busy, six };
+  }
+
+  /** A further address on the port that is already open; undefined when it cannot listen there. */
+  private async beside(host: string, port: number, mode: PeerListenMode): Promise<Server | undefined> {
+    const server = this.routes.createServer(mode);
+    // '::' beside 0.0.0.0 on the same port: IPv6 only, so it never collides with the IPv4 socket (B-078).
+    try { await listenOn(server, host, port, host === '::'); return server; } catch (error) {
+      server.close();
+      this.deps.log().warn('peer listener skipped an address', { host, code: codeOf(error) });
+      return undefined;
+    }
   }
 
   /** One port; the port this listener just gave up gets a few short retries (it is still closing). */

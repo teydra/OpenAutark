@@ -21,7 +21,9 @@ public final class PhonePc {
     public static void off(Context context) {}
     public static void halt(Context context) {}
     public static boolean wanted(Context context) { return false; }
+    public static boolean lives(Context context) { return false; }
     public static void remove(Context context) {}
+    public static void back(Context context) {}
     public static void opened(Context context) {}
     public static void forget(Context context, String company) {}
     public static void get(String program) {}

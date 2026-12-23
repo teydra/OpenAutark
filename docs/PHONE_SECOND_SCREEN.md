@@ -42,6 +42,9 @@ an agent's own `adb -s <serial> …` (`phone.connect {phone}` gives the serial) 
 - The PC's side: `apps/desktop/src/runtime/phone/app-shell.ts`, the bytes in `app-shell-stream.ts`, the choice of the way in
   `drivers.ts`.
 - The port for `adb connect` listens on 127.0.0.1 during that one command and takes one connection.
+- Where the runtime itself lives in the phone ([PHONE_RUNTIME.md](PHONE_RUNTIME.md)) there is no port: every app on a phone reaches
+  127.0.0.1. adb's server and each door are files in a folder of the app, and Autark fetches adb itself (`adb-here.ts` beside it). Only
+  `app-shell.ts` can hand adb such an address; what an agent names for `phone.connect` is still a host and a port, or a phone's number.
 - It closes after ten idle minutes, when the phone leaves, when the person switches off phone use or the agents for that
   phone, and with Autark. All that runs on it ends then.
 - The direct channel between phone and PC carries it where there is one. Through the meeting server one phone's ADB may move
@@ -154,7 +157,7 @@ service on the same phone, the way [Shizuku](https://shizuku.rikka.app/) and LAD
    stays in its key store.
 2. The app starts one helper process (`shell/ShellHelper`) through `adbd` and switches wireless debugging off again.
 3. The helper hands itself to the app over Binder and speaks the phone's side of the ADB protocol (`shell/AdbServer`). It opens
-   no port. The app carries the bytes to the PC over the link it already has.
+   no port. The app carries the bytes to the PC over the link it already has, or to the runtime inside this phone.
 
 Tried on emulators only, on Android's "user" builds. The set-up (pairing, connecting, the helper's start) went through on Android
 13, 14, 16 and 17. On Android 12 the pairing went through; the connection after it is not shown on such a build. Android 11 cannot
@@ -200,6 +203,10 @@ Up to Android 13 the phone's mDNS service ends ten seconds after the last search
 announces its port once, when wireless debugging comes on. The app therefore keeps one search open while the person is on Android's
 page (`AdbPort.awake`). Without it the pairing went through and the port was then not found (Android 13 on the emulator).
 
+Before it connects, the app tries the port and hangs up again (`AdbPort.answers`). On Android 14 `adbd` can drop the connection
+that follows at once together with that one. The app therefore tries a second time after 0.3 s (`AdbClient.connect`); before, it said
+"Please try again" right after a pairing that had worked (Android 14 on the emulator).
+
 ### After a restart
 
 | | What happens | Source |
@@ -237,7 +244,8 @@ restart the helper is still there and renews the pairing itself.
 - Pairing the same company again with a code makes the phone a new device there: the old switch goes, and the person switches full
   access on anew.
 - The helper answers one app: it checks the caller's uid on every call. The app's door (`ShellDoor`) lets in the user `shell`
-  alone. No port is open on the phone; on the PC there is one on 127.0.0.1, for the length of one `adb connect`.
+  alone. No port for adb is open on the phone, also where the runtime lives in it; on the PC there is one on 127.0.0.1, until adb
+  has come through it or some seconds after an `adb connect` that did not.
 - The key lies in the Android key store, not in a backup, a log or on the PC. Switching off takes it back from Android, gives
   the settings right back, sets USB debugging as it was, and ends the helper. When no helper runs at that moment (after a restart,
   away from Wi-Fi), USB debugging goes back at once; the right only `adbd` can take, so the app still owes it (`ShellState.owes`): on

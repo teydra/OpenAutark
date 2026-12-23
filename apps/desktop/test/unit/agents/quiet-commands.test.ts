@@ -175,6 +175,25 @@ test('at its time limit one that has just gone on is seen: a list of a few secon
   assert.equal(await f.atLimit(watched), true);
 });
 
+for (const [name, neighbour] of [['alone', false], ['beside one whose own limit comes in the middle of that minute', true]] as const) {
+  for (const [ms, works] of [[40, true], [12, false]] as const) {
+    test(`at its time limit the last minute of a reported command counts, ${name}: twice ${ms} ms are ${works ? 'work' : 'none'}`, async (t) => {
+      const f = fixture(t);
+      f.pc.rows!.push(f.row(20, 1));
+      const watched = f.watch();
+      watched.limitIn(10 * MIN);
+      const other = neighbour ? f.watch(20) : undefined;
+      await f.minutes(9);
+      assert.equal(f.heard.length, neighbour ? 2 : 1, 'reported three minutes ago');
+      const half = async () => { f.program().cpuMs! += ms; t.mock.timers.tick(MIN / 2); await flush(); };
+      await half();
+      if (other) assert.equal(await f.atLimit(other), false);
+      await half();
+      assert.equal(await f.atLimit(watched), works);
+    });
+  }
+}
+
 test('time asleep and a first list that came late are no sign of work: the time limit is told that nobody knows', async (t) => {
   const f = fixture(t);
   const watched = f.watch();

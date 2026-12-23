@@ -155,6 +155,7 @@ stubs = {
         interface Pc {
             java.util.Map<String,Object> login(String language, boolean fresh) throws Missed, InterruptedException;
             String place();
+            String id();
         }
         static PlanHearing of(Pc pc, Object kept) { return new PlanHearing(); }
         void upToDate() throws InterruptedException {} // each attach asks for it; PlanHearingTest holds what it does

@@ -29,6 +29,7 @@ import { cutKey, forgetCuts } from '../agents/turn-cuts.ts';
 import { KvRepo } from '../store/kv.ts';
 import { HELD_AT } from '../wakes/queue.ts';
 import { backgroundRunning, recoverBackground, stopBackgroundOf } from '../tools/builtin/background.ts';
+import { workEnded } from '../tools/work-task.ts';
 import { approvalIdOf } from './approval-todo.ts';
 import { recoverDepends } from './depends.ts';
 import { placeTask, tell } from './give.ts';
@@ -37,6 +38,7 @@ import { askerOf } from './answer-receipt.ts';
 import { postAsk } from './human.ts';
 import { handOver } from './owners.ts';
 import type { TaskServiceImpl } from './service.ts';
+import { settleNotices } from './stop-notices.ts';
 import { roomOf } from './thread.ts';
 import { BURN_PASS_MS, burnPass } from './burn.ts';
 
@@ -75,14 +77,30 @@ export class TaskOwnership implements OwnershipService {
 
   private get t(): TaskServiceImpl { return this.s.tasks as unknown as TaskServiceImpl; }
 
+  /** 1.1.43: at the press of the person's Stop (agents/dispatcher.ts personStop), not at the end of the turn, which may never come. */
+  stopped(input: Pick<TurnInput, 'agentId' | 'taskId'>): void {
+    const task = this.own(input);
+    if (!task) return;
+    if (isFinished(task.status)) this.endWork(task.id, 'I was stopped'); // it takes no pause
+    else if (isPaused(task)) this.t.emit(task); // paused before; Autark may have ended before that ended its work (start)
+    else this.t.pause(task.id, HUMAN_ID); // that ends its work (start)
+  }
+
+  /** The task when it is this agent's: another agent's turn changes nothing. */
+  private own({ agentId, taskId }: Pick<TurnInput, 'agentId' | 'taskId'>): Task | undefined {
+    const task = this.t.repo.get(taskId);
+    return task?.assigneeKind === 'agent' && task.assigneeId === agentId ? task : undefined;
+  }
+
   afterTurn(input: TurnInput): void {
-    const task = this.t.repo.get(input.taskId);
-    if (!task || task.assigneeKind !== 'agent' || task.assigneeId !== input.agentId) return; // another agent's turn changes nothing
-    // 1.1.43: a dropped task takes no pause, but the person's Stop ends what its agent started after the drop as well
-    if (input.outcome === 'stopped' && task.status === 'dropped') this.endWork(task.id, 'the person stopped this work');
-    if (isFinished(task.status)) return;
-    if (input.outcome === 'stopped') { this.t.pause(task.id, HUMAN_ID); return; }
-    if (isPaused(task)) return;
+    const task = this.own(input);
+    if (!task) return;
+    if (isFinished(task.status)) { // a second look, for what the stopped turn still started. A task someone else marks done cuts its
+      // turn too (tasks/owners.ts): that alone is no Stop, so what the turn left running, a server say, goes on.
+      if (input.outcome === 'stopped' && !(input.taken && task.status === 'done')) this.endWork(task.id, 'I was stopped');
+      return;
+    }
+    if (isPaused(task) || input.outcome === 'stopped') return; // the Stop paused it; one that is open by now was told to go on since
     const now = this.s.clock.now();
     if (input.progressed) this.t.emit(this.t.mutate(task.id, (draft) => { draft.ledger = { ...draft.ledger, movedAt: now }; }));
     if (input.outcome === 'interrupted' && !this.s.wakes.list(input.agentId).some(w => w.taskId === task.id && w.claimedAt !== undefined)) tell(this.s, task.assigneeId!, { reason: 'retry', taskId: task.id, note: restartNote({ cause: 'cut', on: excerpt(task.title, 60) }) });
@@ -221,21 +239,24 @@ export class TaskOwnership implements OwnershipService {
     this.t.line(task, { type: 'note', text: `Autark paused this task: it has ${spentText(spent)}, past the company's limit of $${limit} per task (settings ai.taskSpendUsd). Go on? A line here resumes it.`, details: { taskId, brake: true } }, SYSTEM_ID);
   }
 
-  /** At start: the cut-off turns woken, one pass; returns how many tasks go on now. */
+  /** At start: the cut-off turns woken, one pass; returns how many go on now, a task's and a chat's alike (6.1.10). */
   recover(input: NonNullable<Parameters<OwnershipService['recover']>[0]> = {}): number {
     const now = this.s.clock.now();
     const stuck = new Map((input.stuck ?? []).map(({ taskId, times }) => [taskId, times]));
     const cut = new Set(stuck.keys()); // the tasks whose turn was cut off
+    const chats = new Set<string>(); // the chats, each once per agent
     for (const runId of input.interruptedRuns ?? []) {
       const run = this.s.runs?.get(runId);
       if (!run) continue;
       if (run.taskId) { cut.add(run.taskId); continue; }
       // Older versions and turns without claims need a fallback. Never duplicate a returned wake.
-      if (run.conversationId && this.active(run.agentId) && !this.s.wakes.list(run.agentId).some(w => w.conversationId === run.conversationId && !w.taskId && w.attempts > 0)) {
+      if (!run.conversationId || !this.active(run.agentId)) continue;
+      chats.add(`${run.agentId} ${run.conversationId}`);
+      if (!this.s.wakes.list(run.agentId).some(w => w.conversationId === run.conversationId && !w.taskId && w.attempts > 0)) {
         this.s.wakes.wake({ agentId: run.agentId, reason: 'retry', conversationId: run.conversationId, dueAt: now, note: restartNote({ cause: cutCause(run.error) }), coalesceKey: `recover:${run.conversationId}` });
       }
     }
-    let continued = 0;
+    let continued = chats.size;
     for (const id of cut) {
       const task = this.t.repo.get(id);
       if (task && !isFinished(task.status) && !isPaused(task) && task.assigneeKind === 'agent' && task.assigneeId && this.here(task)) {
@@ -256,6 +277,7 @@ export class TaskOwnership implements OwnershipService {
 
   /** Ends the background and held commands of a task and its cloud jobs (2.1.107). `drop`: what started after that drop goes on. */
   private endWork(taskId: string, why: string, drop?: number): void {
+    workEnded(taskId, drop); // what is only starting stands in no list yet: it asks for this
     stopBackgroundOf(taskId, why, drop);
     this.s.cloud?.jobs.stopOf(taskId, why, drop);
   }
@@ -269,6 +291,7 @@ export class TaskOwnership implements OwnershipService {
       if (task.status === 'dropped' || isPaused(task)) {
         this.endWork(task.id, task.status === 'dropped' ? 'its task was dropped' : 'its task was stopped', dropOf(task));
       }
+      settleNotices(this.s, task);
       if (isFinished(task.status)) return;
       if (task.assigneeKind === 'agent' && task.assigneeId && this.archived(task.assigneeId)) handOver(this.t, task.assigneeId);
     });

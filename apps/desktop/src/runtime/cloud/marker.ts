@@ -35,14 +35,3 @@ export function markersIn(text: string, key: string): Marker[] {
 
 /** Bytes a field carries (base64url; '-' is none). */
 export const bytesOf = (field: string | undefined): Buffer => (!field || field === '-' ? Buffer.alloc(0) : Buffer.from(field, 'base64url'));
-
-/** A file's name out of a marker. One that is written wrong matches no name that was asked for. */
-export const nameOf = (field: string): string => { try { return decodeURIComponent(field); } catch { return field; } };
-
-/** What a transcript's markers say of one job. */
-type Said = { markers: readonly Marker[] };
-export const about = (job: string, { markers }: Said): Marker[] => markers.filter((marker) => marker.fields.job === job);
-/** How it ended, when it did: an end beats whatever else was said. */
-export const ending = (job: string, said: Said): Marker | undefined => about(job, said).find((marker) => marker.kind === 'end') ?? about(job, said).findLast((marker) => marker.kind === 'lost');
-/** The last word about it as a whole. */
-export const answerFor = (job: string, said: Said): Marker | undefined => ending(job, said) ?? about(job, said).findLast((marker) => marker.kind === 'refused' || marker.kind === 'running');

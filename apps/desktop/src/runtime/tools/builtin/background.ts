@@ -24,6 +24,7 @@ import { ALL_STOPPED, workStopSignal } from '../../agents/work-stop.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { KvRepo } from '../../store/kv.ts';
 import type { ToolContext, ToolOutput } from '../types.ts';
+import { tellStopped } from '../../tasks/stop-notices.ts';
 import { workTask } from '../work-task.ts';
 import { SPLIT_TERMINAL } from '../../../shared/model/splits.ts';
 import type { ShellSpawn } from './files.ts';
@@ -65,7 +66,7 @@ export function stopBackground(id: string, agentId: string, splitId?: string): b
  *  `drop`: the drop it stands under; what started after that one goes on. */
 export function stopBackgroundOf(taskId: string, why: string, drop?: number): number {
   const runs = [...background.values()].filter((run) => run.taskId === taskId && (drop === undefined || run.drop !== drop));
-  for (const run of runs) { run.stopped = why; run.controller.abort(); }
+  for (const run of runs) { run.stopped ??= why; run.controller.abort(); } // one that is ending already keeps its reason: after "Stop all" its agent hears of it
   return runs.length + stopHeldOf(taskId, drop);
 }
 
@@ -114,22 +115,29 @@ export async function waitBackground(id: string, ctx: ToolContext, seconds = WAI
   return textResult(`${id} ${queued(run) ? `has not started yet: it has waited ${ran} s for memory and starts by itself` : `still runs after ${ran} s; it has not ended`}. ${heard}${heard ? `shell.exec {stop: "${id}"} ends it. ` : ''}${mine ? 'I need not wait for it: its end comes to me by itself' : 'Its end goes to the one of me who started it'}. Output so far:\n${sofar || '(none yet)'}`);
 }
 
+/** Its row's key is "<agent> <task> <id>" (follow). */
 const BACKGROUND_NS = 'shell.background';
 type BackgroundRow = { agentId: string; command: string; taskId?: string; conversationId?: string };
+/** The one wake each command has: its end, or a restart, takes the place of a word not read yet. */
+const wakeKey = (id: string): string => `command:${id}`;
 
 /** At start (tasks/ownership.ts recover): each background command the last run of Autark did not see end wakes its agent
- *  once – its outcome is unknown, never rerun blindly – and its row goes. Returns how many woke. */
+ *  once – its outcome is unknown, never rerun blindly – and its row goes. A word of it not read yet (that it was silent, or ran on)
+ *  goes too: it says that the command still runs. Returns how many woke. */
 export function recoverBackground(s: Pick<RuntimeServices, 'db' | 'wakes'> & Partial<Pick<RuntimeServices, 'log'>>): number {
   const kv = new KvRepo(s.db);
   let woken = 0;
   for (const { key, value } of kv.list<BackgroundRow>(BACKGROUND_NS)) {
     try {
-      if (value?.agentId) {
-        s.wakes.wake({ agentId: value.agentId, reason: 'retry', ...(value.taskId ? { taskId: value.taskId } : value.conversationId ? { conversationId: value.conversationId } : {}),
-          note: `Autark restarted while my background command "${value.command}" ran; its outcome is unknown – I check its result before running it again.` });
-        woken++;
-      }
-      kv.delete(BACKGROUND_NS, key);
+      s.db.tx(() => { // one word of each, also when Autark ends again in here
+        if (value?.agentId) {
+          s.wakes.cancelKey?.(value.agentId, wakeKey(key.slice(key.lastIndexOf(' ') + 1)));
+          s.wakes.wake({ agentId: value.agentId, reason: 'retry', ...(value.taskId ? { taskId: value.taskId } : value.conversationId ? { conversationId: value.conversationId } : {}),
+            note: `Autark restarted while my background command "${value.command}" ran; its outcome is unknown – I check its result before running it again.` });
+        }
+        kv.delete(BACKGROUND_NS, key);
+      });
+      if (value?.agentId) woken++;
     } catch (error) { s.log?.warn('background command not recovered', { error: String(error) }); }
   }
   return woken;
@@ -201,7 +209,7 @@ function follow(ctx: ToolContext, id: string, input: { command: string; words: C
   if (!run.part) try { kv?.set(BACKGROUND_NS, row, { agentId, command, ...target }, Date.now()); } catch (error) { ctx.services.log?.warn('background command not recorded', { error: String(error) }); }
   const name = `My background command "${command}" (${id})`;
   const { wakes } = ctx.services;
-  const coalesceKey = `command:${id}`;
+  const coalesceKey = wakeKey(id);
   news.taker = (word) => void lastOf(file, 700).then((last) => {
     if (background.get(id) !== run || run.stopped) return; // its end says more
     const note = `${name} ${wordText(word)} shell.exec {stop: "${id}"} ends it. Its output is in ${file}${last ? `, the last of it:\n${last}` : ': no whole line yet.'}`;
@@ -217,16 +225,22 @@ function follow(ctx: ToolContext, id: string, input: { command: string; words: C
     log(`\n[ended: ${run.stopped ?? lines[0]}]\n`);
     // How it ended always stays, however long its last lines are.
     const tail = [lines[0].slice(0, 300), ...(lines.length > 1 ? [lines.slice(1).slice(-20).join('\n').slice(-1700)] : [])].join('\n');
-    const read = run.reading.now > 0; // a wait of whoever started it has the end in its result
+    // A wait of whoever started it has the end in its result. Not after "Stop all": that ends the waiting turn in the same moment, before it reads anything.
+    const read = run.reading.now > 0 && run.stopped !== ALL_STOPPED;
     try {
       // 'schedule': automatic, as a watch's wake – it counts against the task's brake. A stopped one wakes nobody:
-      // its agent or the person ended it on purpose, and a wake would restart work the person stopped. After "Stop all" the wake
-      // waits for the Resume; the command of a task stopped with it has that reason instead (stopBackgroundOf).
+      // its agent or the person ended it on purpose, and a wake would restart work the person stopped. After "Stop all" its agent
+      // reads it once that work goes on (tasks/stop-notices.ts).
       const note = `${name} ${run.stopped ? `was stopped: ${run.stopped}.` : `ended – ${tail}`}`;
       if (run.part && splits?.commandEnded?.(run.part.splitId, id, run.part.byItself || read ? undefined : note)) return;
-      wakes.cancelKey?.(agentId, coalesceKey);
-      if ((!run.stopped || run.stopped === ALL_STOPPED) && !read) wakes.wake({ agentId, reason: 'schedule', ...target, coalesceKey, note });
-      kv?.delete(BACKGROUND_NS, row); // only after the wake is stored: a wake lost in shutdown leaves the row for the next start
+      const tell = () => {
+        wakes.outdateKey?.(agentId, coalesceKey, run.stopped === ALL_STOPPED ? undefined : note); // that it still runs, read or not
+        if (run.stopped === ALL_STOPPED && !read) tellStopped(ctx.services, { id, agentId, ...target }, note);
+        else if (!run.stopped && !read) wakes.wake({ agentId, reason: 'schedule', ...target, coalesceKey, note });
+        kv?.delete(BACKGROUND_NS, row);
+      };
+      // Kept whole or not at all: what is lost in a shutdown leaves the row, and the next start says one thing of it, never two.
+      if (ctx.services.db) ctx.services.db.tx(tell); else tell();
     } catch (error) { ctx.services.log?.warn('background command wake failed', { error: String(error) }); }
   };
   const done = begin(run, log);

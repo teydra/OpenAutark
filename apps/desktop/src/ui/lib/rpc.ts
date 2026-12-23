@@ -26,8 +26,8 @@
 // runtime/http/keepalive.ts – a page cannot see pings). A call that got no answer for ANSWER_QUIET_MS – one deadline for
 // all calls, only an answer clears it (a beat or an event proves the way in only) – sends the one probe (3 s for the ping), so a half-open socket under a waiting call
 // is replaced within seconds, never minutes; an idle socket that hears nothing for SILENT_MS (shared/api/protocol.ts) is
-// replaced too; while a file's bytes are on the way (MOVING) neither cuts before MOVING_LIMIT silent minutes. The new
-// socket reloads everything (rpc.open). The desktop port reports its own end.
+// replaced too. While a file's bytes are on the way (MOVING) nothing is probed, and bytes on their way down (READING) get
+// MOVING_LIMIT silent minutes. The new socket reloads everything (rpc.open). The desktop port reports its own end.
 // The PC's version (owner 27.11.2026: the phone app carries its own interface): a socket's first ask, right behind the
 // Hello, is system.info, and the socket counts as open only once its PC names a version this interface works with
 // (lib/pc-floor.ts) – queued calls, subscriptions and loads wait for that. An older PC gets nothing more: its name stays in
@@ -108,13 +108,14 @@ export const ANSWER_QUIET_MS = 4_000;
 const PROBE_MS = 3_000;
 /**
  * Calls that carry a file's bytes in one frame (lib/files.ts: a preview up to 8 MB, an upload chunk of 4 MB): on a slow
- * link that frame takes longer than a probe, and every frame behind it – the probe's answer and the beats – waits too.
- * While one is out the socket gets up to MOVING_LIMIT silent minutes and is not probed (review 27.11.2026: cutting under it
- * would reload, ask again and cut again).
+ * link that frame takes longer than a probe, which waits behind it: while one is out the socket is not probed. A read holds up
+ * the beats too and gets up to MOVING_LIMIT silent minutes (review 27.11.2026: cutting under it would reload, ask again and cut
+ * again); under an upload they come between two chunks at the latest, so a silent minute is a dead link (7.1.6).
  */
-const MOVING = new Set<string>(['files.read', 'files.upload', 'files.uploadChunk']);
+const READING = new Set<string>(['files.read']);
+const MOVING = new Set<string>([...READING, 'files.upload', 'files.uploadChunk']);
 const MOVING_LIMIT = 5;
-const moving = (): boolean => [...pending.values()].some((call) => MOVING.has(call.method));
+const moving = (which = MOVING): boolean => [...pending.values()].some((call) => which.has(call.method));
 /** A pending call's error when the connection went away under it (the status line says the rest, never as a line of its own). */
 export const LOST_TEXT = LOST;
 /** A queued call's error after QUEUE_LIMIT_MS without a connection (also never a line of its own: rpc-error.ts connectionFailure). */
@@ -220,11 +221,11 @@ function connectSocket(): Promise<void> {
     const socket = link ? (link as unknown as WebSocket) : new WebSocket(`${scheme}://${location.host}/ws`);
     const write = (frame: unknown) => { if (onLink) (socket as unknown as { send(data: object): void }).send(frame as object); else socket.send(JSON.stringify(frame)); };
     let silent: ReturnType<typeof setTimeout> | undefined;
-    let waits = 0; // silent minutes in a row a file's bytes were given (MOVING)
-    /** SILENT_MS without a frame replaces the socket – unless a file's bytes are on the way: up to MOVING_LIMIT minutes. */
+    let waits = 0; // silent minutes in a row a file's bytes were given (READING)
+    /** SILENT_MS without a frame replaces the socket – unless a file's bytes are on their way here: up to MOVING_LIMIT minutes. */
     const quiet = () => {
       if (transport !== next) return;
-      if (moving() && ++waits < MOVING_LIMIT) silent = setTimeout(quiet, SILENT_MS);
+      if (moving(READING) && ++waits < MOVING_LIMIT) silent = setTimeout(quiet, SILENT_MS);
       else reconnectNow();
     };
     /** Heard from the PC (or just opened): the silence wait starts over. */

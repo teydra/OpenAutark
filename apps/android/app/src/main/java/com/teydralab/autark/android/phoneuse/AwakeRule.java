@@ -8,6 +8,8 @@ public final class AwakeRule {
     static final long CHARGING_MS = 12 * 60 * 60_000L;
     /** How long a screen the AI woke stays on after its last step. */
     static final long LIT_MS = 30_000L;
+    /** The light a phone gets as the AI gives it to the person; then its own display time counts. */
+    static final long SEEN_MS = 2_000L;
 
     private AwakeRule() {}
 

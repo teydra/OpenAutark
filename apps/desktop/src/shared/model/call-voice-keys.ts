@@ -32,7 +32,7 @@ export const ARRIVAL = 'autark.voice_arrival';
 /** calls.voiceEvents event: how the phone's own sound stands during the call (its app's 'call.sound'), for the PC's log alone. */
 export const PHONE_SOUND = 'autark.phone_sound';
 /** What a PHONE_SOUND event may say, all short words: what else is in it is dropped. */
-export const PHONE_SOUND_KEYS = ['why', 'focus', 'mode', 'route', 'call', 'media', 'playing'] as const;
+export const PHONE_SOUND_KEYS = ['why', 'focus', 'mode', 'route', 'call', 'media', 'playing', 'owner', 'routes', 'echo', 'view'] as const;
 /**
  * calls.voiceControl event for a device's WebRTC media leg (F3): open (`open: true`) an own voice session – a "mouth" –
  * for `agentId`, deaf (a disabled mic track), offered through calls.voiceOffer {agentId}; `open: false` closes its peer.
@@ -55,3 +55,11 @@ export interface VoiceHush { hush?(): void }
 
 /** How long a hung-up call's voice waits for the transcript of the last words (hand check 07.12.2026 F2: 1.0–1.3 s). */
 export const LAST_WORDS_MS = 2_500;
+/**
+ * calls.voiceControl event for a media leg: the call is over for the people, but its voice gets a silent last turn
+ * (runtime/calls/voice/last-turn.ts). The leg keeps the connection for up to `ms` with no microphone and no playback; `ms: 0`:
+ * that turn is over, it closes. A leg that does not know it closes after LAST_WORDS_MS, and the voice ends with it.
+ */
+export const LAST_TURN = 'autark.last_turn';
+/** The shape of the LAST_TURN event, inside calls.voiceControl {callId, event}. */
+export interface LastTurnControl { type: typeof LAST_TURN; ms: number }

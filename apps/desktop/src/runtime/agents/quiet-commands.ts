@@ -10,6 +10,9 @@
 // - All processes are listed at most once a minute for all commands together, and only while one has shown nothing for a
 //   minute. One already reported is looked at every QUIET_MS only, and one whose next report is further away less often, so a
 //   server left alone costs next to nothing.
+// - In the last minutes before a time limit that nobody chose (limitIn) each such command is looked at every minute: over five
+//   minutes a short burst of work averages out, and it would live only if a neighbour happened to ask for a list in between.
+//   For the same reason a look that comes early, for a neighbour, does not cut a command's minute in two (`from`).
 // - When a time limit that nobody chose comes, the command goes on if it worked within QUIET_MS (works). That is judged by a
 //   list made then: one of half a minute ago would end a command that has just gone on. Meanwhile nothing is reported – the
 //   answer to the limit says it.
@@ -44,6 +47,8 @@ export interface QuietHears {
 export interface Watched {
   /** Output came. */
   output(): void;
+  /** A time limit that nobody chose comes in `ms`, and `works` will be asked then; undefined: none does. */
+  limitIn(ms: number | undefined): void;
   /** Whether it showed a sign of work within the last QUIET_MS (its start counts as one); undefined: this PC cannot tell. */
   works(): Promise<boolean | undefined>;
   /** It ended. */
@@ -62,8 +67,9 @@ export interface QuietDeps {
 }
 
 /** `since`: its last sign of work, or when the looking began; `worked`: that sign alone, its start being the first; `seen`, `at`:
- *  its processes at the last look, and when that was; `needs`: the silence its next report takes; `judged`: its limit is here. */
-interface One { pid: number; hears: QuietHears; since: number; worked: number; seen?: Map<number, UsageRow>; at: number; told: boolean; needs: number; judged: boolean }
+ *  its processes at the last look, and when that was; `from`: the look that the next one is compared with; `limit`: when its
+ *  limit comes; `needs`: the silence its next report takes; `judged`: its limit is here. */
+interface One { pid: number; hears: QuietHears; since: number; worked: number; seen?: Map<number, UsageRow>; at: number; from: number; limit?: number; told: boolean; needs: number; judged: boolean }
 
 export class QuietCommands {
   private readonly deps: QuietDeps;
@@ -84,11 +90,12 @@ export class QuietCommands {
   /** Watches a command that has just started, by its top process. */
   watch(pid: number, hears: QuietHears): Watched {
     const now = this.deps.now();
-    const one: One = { pid, hears, since: now, worked: now, at: -Infinity, told: false, needs: this.quietMs, judged: false };
+    const one: One = { pid, hears, since: now, worked: now, at: -Infinity, from: -Infinity, told: false, needs: this.quietMs, judged: false };
     this.watched.add(one);
     if (!this.timer) this.arm();
     return {
       output: () => this.sign(one, this.deps.now()),
+      limitIn: (ms) => { one.limit = ms === undefined ? undefined : this.deps.now() + ms; },
       works: () => this.works(one),
       end: () => { this.watched.delete(one); },
     };
@@ -107,11 +114,12 @@ export class QuietCommands {
     if (this.watched.size) this.arm();
   }
 
-  /** It showed nothing for a minute; one already reported, or far from its next report, is asked less often. A little early
-   *  counts: timers are not exact. */
+  /** It showed nothing for a minute; one already reported, or far from its next report, is asked less often, unless its limit
+   *  comes soon. A little early counts: timers are not exact. */
   private wants(one: One, now: number): boolean {
-    const every = one.told ? this.quietMs : Math.min(this.quietMs, this.everyMs * one.needs / this.quietMs);
-    return now - Math.max(one.since, one.at) >= 0.9 * every;
+    const left = (one.limit ?? -Infinity) - now;
+    const every = left > 0 && left <= this.quietMs + this.everyMs ? this.everyMs : one.told ? this.quietMs : Math.min(this.quietMs, this.everyMs * one.needs / this.quietMs);
+    return now - Math.max(one.since, one.from) >= 0.9 * every;
   }
 
   /** Whether the PC slept since the last look was due. Nothing could show meanwhile, so that time does not count: the quiet
@@ -124,6 +132,7 @@ export class QuietCommands {
       one.since = now;
       one.worked = Math.min(now, one.worked + gap);
       one.at = Math.min(now, one.at + gap);
+      one.from = Math.min(now, one.from + gap);
     }
     this.due = now + this.everyMs; // this gap is counted
     return true;
@@ -146,11 +155,12 @@ export class QuietCommands {
     if (at <= one.at) return;
     const family = familyOf(rows, one.pid, one.seen?.values());
     if (!family.size) return; // not in this list: no judgement
-    const { seen: before, at: last } = one;
-    one.seen = family;
+    const { seen: before, from } = one;
+    const works = before !== undefined && worked(before, family, Math.max(1, (at - from) / EVERY_MS));
     one.at = at;
+    if (!before || works || at - from >= 0.9 * this.everyMs) { one.seen = family; one.from = at; }
     if (!before) one.since = Math.max(one.since, at);
-    else if (worked(before, family, Math.max(1, (at - last) / EVERY_MS))) this.sign(one, at);
+    else if (works) this.sign(one, at);
     else if (!one.told && !one.judged && at - one.since >= one.needs) {
       one.told = true;
       one.needs *= 2;

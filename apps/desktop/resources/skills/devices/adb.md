@@ -28,6 +28,8 @@ ADB over its own link, from anywhere: no cable, no pairing, no shared network. T
 - Over the meeting server there is little room per day. Big files wait until phone and PC reach each other directly, or
   go over USB.
 - Without Full access the way is USB or wireless debugging, as below. adb itself has to be on the PC in both cases.
+- When I run on the phone itself, Full access is the only way there, and I install nothing: Autark fetches adb by itself when a step
+  first needs it. `phone.connect` then gives the same command, for my shell on the phone.
 
 ## 1. Is a phone there?
 I call `phone.status` first. It lists connected phones with their state and phones nearby that
