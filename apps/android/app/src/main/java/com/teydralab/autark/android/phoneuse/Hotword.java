@@ -42,7 +42,7 @@ public final class Hotword {
     /** The words and the moment the net needs to be sure: so much from before it heard them belongs to the take. Review of PR
      *  837: the training words last up to 1.3 s and a hit comes up to 0.5 s after them, so 1.8 s had no room for a slow
      *  "Hey … Autark", whose cut start also weakens the take's text check (WakeCheck). Memory only. */
-    private static final int BACK_MS = 2_500;
+    static final int BACK_MS = 2_500;
 
     private Hotword() {}
 

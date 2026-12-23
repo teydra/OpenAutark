@@ -61,6 +61,8 @@ final class Dictation {
         return thread;
     });
     private final TakeSound take = new TakeSound(this::keep, SpokenAudio.samples(TAKE_MAX_MS));
+    /** After the hit the phone vibrates (WakeLine.woke): until the motor starts, runs and stands still again. */
+    private static final int HUM_MS = 400;
     private volatile long spokeAt;
     private volatile float level;
     /** The take began with "Hey Autark": the words are in its sound, not in its text. */
@@ -133,8 +135,9 @@ final class Dictation {
     /** `always` (b1 G2, no words): the first seconds keep the take only when they were spoken to me (Addressed), and nobody to
      *  hear them is a wrong too – else every voice in the room would record unchecked. */
     void called(Runnable sure, Runnable wrong, boolean always) {
-        if (always) check.always();
         ear = new VoiceEar(Hotword.net(context, R.raw.silero_vad));
+        if (always) check.always();
+        else ear.humming(SpokenAudio.samples(Hotword.BACK_MS), SpokenAudio.samples(Hotword.BACK_MS + HUM_MS)); // the take begins BACK_MS before the hit
         called = true;
         this.sure = sure;
         this.wrong = wrong;
