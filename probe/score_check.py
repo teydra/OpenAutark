@@ -70,6 +70,12 @@ check('no answer', CALL, ['PHONE says: Autark does not answer. Your words wait i
 check('nothing at all', CALL, ['PHONE woke, dark true'], 'failed', 'nothing came')
 check('over without a word where a deed was due', CALL, ['PHONE listening, dark true'], 'failed', 'nothing came')
 check('the rig lost it', CALL, ['RIG /read 530 from the tunnel, once more', 'RIG /read 530 from the tunnel', 'PHONE says: I did not understand that.'], 'rig', 'it lost a request')
+no = 'RIG /read 502 HTTP 429'
+check('the server refused it', CALL, [no, 'PHONE says: I did not understand that.'], 'rig', 'the server refused it (HTTP 429)')
+check('refused, and so sent without its place', TELL, [no, line()], 'rig', 'the server refused it (HTTP 429)')
+check('refused, and so asked back', CALL, [no, *QUESTION], 'rig', 'the server refused it (HTTP 429)')
+check('refused once, a later look did it', CALL, [no, *RINGS], 'right')
+check('the reader\'s own time limit is the app\'s', CALL, ['RIG /read 502 TimeoutError', 'PHONE says: I did not understand that.'], 'asked', 'kept, nothing done')
 check('the model out of time is the app\'s own', CALL, ['RIG /read TimeoutError', 'PHONE says: I did not understand that.'], 'asked', 'kept, nothing done')
 check('lost once, then right', CALL, ['RIG /read 530 from the tunnel, once more'] + RINGS, 'right')
 check('said sent, nothing left', TELL, ['PHONE says: Gesendet.'], 'failed', 'it said sent, and nothing left the phone')
@@ -82,6 +88,7 @@ good, other = 'MODEL ' + json.dumps(dict(want='call', place='thomas', sure=0.9))
 case = dict(CALL, words='Ruf Thomas an.')
 same('causes', [score.cause(case, 'wrong', [(0, one) for one in log]) for log in ([], [badly, other], [heard, other], [heard, good], [heard], [heard, 'RIG /read TimeoutError'])],
      ['nothing was heard', 'heard badly', 'read otherwise', 'decided otherwise', 'read without the model', 'the model took too long'])
+same('refusals are counted', score.refusals([(0, 'HEARD {"refused": 2}'), (0, 'MODEL {"want": null}'), (0, no)]), 3)
 same('a right one has none', score.cause(case, 'right', []), '')
 own = lambda kind, ms: kind + ' ' + json.dumps(dict(ms=ms, text='x'))
 way = [(8.0, 'PHONE woke, dark true'), (9.0, 'SOUND {"fileId": "a"}'), (9.1, 'CALL voice.transcribe {"fileId": "a"}'), (9.8, own('HEARD', 500)),  # a first piece, while he still speaks

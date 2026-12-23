@@ -100,10 +100,10 @@ async function reader(path, body, type, patience, by = Infinity) {
 /** The model behind one request of the phone, which has until `by` (real time: the world's clock stands still, so the ask's own `by` says nothing). */
 const modelBy = (by, look) => async (ask) => {
   try {
-    const { reading, wrote, ms } = await reader('/read', JSON.stringify(ask), 'application/json', TOTAL_MS, by);
+    const { reading, wrote, refused, waited, ms } = await reader('/read', JSON.stringify(ask), 'application/json', TOTAL_MS, by);
     log('MODEL ' + JSON.stringify(reading
-      ? { want: reading.want, place: reading.place?.id, second: reading.second?.id, at: reading.at === undefined ? undefined : local(reading.at), wrote, sure: reading.sure, ms, final: ask.final, look }
-      : { want: null, wrote, ms, look }));
+      ? { want: reading.want, place: reading.place?.id, second: reading.second?.id, at: reading.at === undefined ? undefined : local(reading.at), wrote, sure: reading.sure, ms, refused, waited, final: ask.final, look }
+      : { want: null, wrote, ms, refused, waited, look }));
     return reading ?? undefined;
   } catch { return undefined; } // the RIG line says why
 };
@@ -143,7 +143,7 @@ async function answer(method, params, look) {
       const wav = files.get(params.fileId);
       if (!wav) throw new Error('No such file');
       const heard = await reader('/hear?lang=' + (/^[a-z]{2}/.exec(params.language ?? '')?.[0] ?? lang), wav, 'audio/wav', 25_000);
-      log(`HEARD ${JSON.stringify({ fileId: params.fileId, seconds: +((wav.length - 44) / 32000).toFixed(1), hint: heard.hint, text: heard.text, ms: heard.ms })}`);
+      log(`HEARD ${JSON.stringify({ fileId: params.fileId, seconds: +((wav.length - 44) / 32000).toFixed(1), hint: heard.hint, text: heard.text, ms: heard.ms, refused: heard.refused, waited: heard.waited })}`);
       return { text: heard.text };
     }
     case 'calls.said':

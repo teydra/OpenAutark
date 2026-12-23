@@ -188,7 +188,9 @@ def sentence(case):
             continue
         if score.lost(got['events']) and again < 2:  # the tunnel's fault, not the phone's: once more
             again += 1
-            got['outcome'] = RIG + 'it lost a request'
+            got['outcome'] = RIG + score.lost_why(got['events'])
+            if 'refused' in got['outcome']:
+                time.sleep(30 * again)  # the server wants fewer requests
             continue
         break
     last = takes[-1]
@@ -206,6 +208,7 @@ def sentence(case):
                    seconds=round(at - end, 1) if at else None, parts=score.parts(events, end, at) if at else None, deed=did[0]['kind'] if did else '', stands=round(stands - end, 1) if stands else None,
                    heard=[one['text'] for one in heard], hint=sorted({str(one['hint']) for one in heard}), like=score.arrived(case, events, at), looks=score.looks(events, at),
                    model=model, model_fits=score.model_fits(case, way['models'][-1] if way['models'] else None), read=way['read'][1] if way['read'] else None, words_read=way['ask'][1].get('words') if way['ask'] else None, after=state())
+    row['refused'] = score.refusals(last['events'])  # its seconds then hold the rig's waiting
     row['takes'] = [dict(one, heard=[what['text'] for what in score.of('HEARD', one['events'])], events=[(round(at - one['end'], 2), line[:1500]) for at, line in one['events']], end=round(one['end'], 2)) for one in takes]
     results.append(row)
     with open(OUT + '/results.json', 'w', encoding='utf8') as file:

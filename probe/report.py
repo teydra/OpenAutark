@@ -18,28 +18,39 @@ def count(some, verdict):
 
 print('# Spoken to a locked phone: what it did\n')
 print(f'{len(rows)} sentences. "Right" is judged on what the phone did, not on what the model answered. Seconds run from the end of speech to the deed (or to the answer), through the rig\'s tunnel.\n')
-print('| language | sentences | right | asked back or kept | sent without its place | wrong | failed | name not heard | the rig failed | the model\'s reading behind it fits |')
-print('|---|---|---|---|---|---|---|---|---|---|')
+print('| language | sentences | right | asked back or kept | sent without its place | wrong | failed | name not heard | refused by the server | the rig failed | the model\'s reading behind it fits |')
+print('|---|---|---|---|---|---|---|---|---|---|---|')
+no = lambda row: row['verdict'] == 'rig' and 'refused' in row['why']
 for name, some in [*((lang, [row for row in rows if row['lang'] == lang]) for lang in langs), ('**all**', rows)]:
     woke = [row for row in some if row['verdict'] not in ('not heard', 'rig')]
-    print(f'| {name} | {len(some)} | ' + ' | '.join(str(count(some, verdict)) for verdict in score.VERDICTS) + f' | {count(some, "not heard")} | {count(some, "rig")} | {sum(bool(row.get("model_fits")) for row in woke)} of {len(woke)} |')
+    print(f'| {name} | {len(some)} | ' + ' | '.join(str(count(some, verdict)) for verdict in score.VERDICTS) + f' | {count(some, "not heard")} | {sum(map(no, some))} | {count(some, "rig") - sum(map(no, some))} | {sum(bool(row.get("model_fits")) for row in woke)} of {len(woke)} |')
 woke = [row for row in rows if row['verdict'] not in ('not heard', 'rig')]
 print(f'\nOf the {len(woke)} sentences the phone woke for, **{count(woke, "right")} came out right**.\n')
 
+held = [row for row in woke if row.get('refused')]
+often = sum(score.refusals(take['events']) for row in rows for take in row['takes'])
+print(f'The server refused {often} requests (HTTP 429). {len(held)} sentences got their answer only after that: they count above, but not in the seconds, which would hold the rig\'s waiting.\n')
 print('| seconds after the last word | how many | half of them within | 95 of 100 within |')
 print('|---|---|---|---|')
-for name, values in [('a call opens', [row['seconds'] for row in woke if row.get('deed') == 'call' and row.get('seconds') is not None]),
-                     ('the call stands', [row['stands'] for row in woke if row.get('stands') is not None]),
-                     ('a line leaves the phone', [row['seconds'] for row in woke if row.get('deed') in ('message', 'line') and row.get('seconds') is not None]),
-                     ('only an answer', [row['seconds'] for row in woke if row.get('deed') == '' and row.get('seconds') is not None])]:
+free = [row for row in woke if not row.get('refused')]
+for name, values in [('a call opens', [row['seconds'] for row in free if row.get('deed') == 'call' and row.get('seconds') is not None]),
+                     ('the call stands', [row['stands'] for row in free if row.get('stands') is not None]),
+                     ('a line leaves the phone', [row['seconds'] for row in free if row.get('deed') in ('message', 'line') and row.get('seconds') is not None]),
+                     ('only an answer', [row['seconds'] for row in free if row.get('deed') == '' and row.get('seconds') is not None])]:
     print(f'| {name} | {len(values)} | {at(0.5, values)} | {at(0.95, values)} |')
 
 twice = [row for row in woke if (row.get('looks') or 0) > 1]
 print(f'\nThe phone has the words so far read at every pause, sometimes side by side. In {len(twice)} of {len(woke)} sentences it did so more than once before the deed (at most {max([row.get("looks") or 0 for row in woke], default=0)} times); the hearing and the reading below are those of the look whose answer led to it.')
 
+print('\n| seconds until it acts (call, line or answer) | how many | half of them within | 95 of 100 within |')
+print('|---|---|---|---|')
+for name in langs:
+    values = [row['seconds'] for row in free if row['lang'] == name and row.get('seconds') is not None]
+    print(f'| {name} | {len(values)} | {at(0.5, values)} | {at(0.95, values)} |')
+
 print('\n## Where the seconds go\n')
 print('Middle value (95 of 100 within) of every part, from the last word to the deed or the answer. "Its own" is what the reader needed on its PC; the rest of that way is the tunnel and the phone\'s link.\n')
-timed = [row for row in woke if row.get('parts') and row.get('seconds') is not None]
+timed = [row for row in free if row.get('parts') and row.get('seconds') is not None]
 kinds = [('everything', timed)] + [(name, [row for row in timed if row.get('deed') in deeds]) for name, deeds in (('a call opens', ['call']), ('a line leaves', ['message', 'line']), ('only an answer', ['']))]
 both = lambda values: f'{at(0.5, values)} ({at(0.95, values)})' if values else '–'
 print('| part | ' + ' | '.join(f'{name} ({len(some)})' for name, some in kinds) + ' |')

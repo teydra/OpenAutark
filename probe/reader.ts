@@ -11,7 +11,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { homedir } from 'node:os';
 import { createPublicKey, verify, type JsonWebKey } from 'node:crypto';
-import { leanBody, leanRead, LEAN_URL } from '../apps/desktop/src/runtime/engines/lean-codex.ts';
+import { hedged, leanBody, leanRead, LEAN_URL } from '../apps/desktop/src/runtime/engines/lean-codex.ts';
 import { readLoginToken } from '../apps/desktop/src/runtime/calls/voice/login-token.ts';
 import { READING_SCHEMA, READING_SYSTEM, readingInput, readingOf, type ReadingAsk, type SpokenPlace, type SpokenReading } from '../apps/desktop/src/runtime/calls/spoken-reading.ts';
 import { endpointHeard } from '../apps/desktop/src/runtime/voice/transcribe-endpoint.ts';
@@ -115,10 +115,12 @@ export function askOf(text: string): ReadingAsk | undefined {
 }
 
 // ---------------------------------------------------------------- the two services, as the app asks them
+/** What the log needs beside the answer. wrote: the time as the model wrote it, also one that the app then drops. refused: how often
+ *  the server said HTTP 429, waited: the time before it was asked again. */
+export interface Note { wrote?: string; refused?: number; waited?: number }
 export interface Services {
-  hear(wav: Buffer, language: string): Promise<{ text: string; hint: string }>;
-  /** wrote: the time as the model wrote it, also one that the app then drops. */
-  read(ask: ReadingAsk, wrote: (at: string) => void): Promise<SpokenReading | undefined>;
+  hear(wav: Buffer, language: string, note: Note): Promise<{ text: string; hint: string }>;
+  read(ask: ReadingAsk, note: Note): Promise<SpokenReading | undefined>;
 }
 
 /** The time in the model's answer as it stands there: only a time's own signs, anything else is named and not passed on. */
@@ -126,6 +128,21 @@ export function atWritten(answer: string): string {
   let at: unknown;
   try { at = (JSON.parse(answer) as { at?: unknown }).at; } catch { return 'not the form'; }
   return typeof at !== 'string' ? 'none' : /^[\dTZ:.+ -]{0,32}$/.test(at) ? at : 'not a time';
+}
+
+const WAITS_MS = [1_000, 2_000, 4_000];
+/** The server's "too many requests" says nothing about the app: asked again while there is time until `by`, then it is HTTP 429. */
+export async function patient<T>(once: () => Promise<T>, by: number, note: Note, waits = WAITS_MS): Promise<T> {
+  for (let turn = 0; ; turn++) {
+    try { return await once(); } catch (error) {
+      if (!(error instanceof Error) || (error.message !== 'HTTP 429' && (error as { code?: unknown }).code !== 'rate_limited')) throw error;
+      note.refused = (note.refused ?? 0) + 1;
+      const wait = waits[turn];
+      if (wait === undefined || Date.now() + wait + 1_000 > by) throw new Error('HTTP 429');
+      note.waited = (note.waited ?? 0) + wait;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
 }
 
 /** spoken-model.ts LEAN_MS and HEDGE_MS. Its last resort, the decisions' model, is not here: no answer then is no answer. */
@@ -136,36 +153,35 @@ export function planServices(home: string): Services {
   const login = () => readLoginToken({ provider: 'codex', home } as never);
   const system = Intl.DateTimeFormat().resolvedOptions().locale;
   return {
-    async hear(wav, language) {
+    async hear(wav, language, note) {
       const { token, accountId } = login();
       const hint = serviceLanguage(language, system);
-      const heard = await endpointHeard({ url: PLAN_TRANSCRIBE_URL, key: token, headers: { 'ChatGPT-Account-Id': accountId }, ...(hint ? { language: hint } : {}), dictation: true, fetch, timeoutMs: 20_000 },
-        { count: 1, piece: () => ({ bytes: wav, mime: 'audio/wav', name: 'dictation.wav' }) });
+      const heard = await patient(() => endpointHeard({ url: PLAN_TRANSCRIBE_URL, key: token, headers: { 'ChatGPT-Account-Id': accountId }, ...(hint ? { language: hint } : {}), dictation: true, fetch, timeoutMs: 20_000 },
+        { count: 1, piece: () => ({ bytes: wav, mime: 'audio/wav', name: 'dictation.wav' }) }), Date.now() + 14_000, note);
       return { text: heard.text, hint: hint ?? '' };
     },
-    async read(ask, wrote) {
+    async read(ask, note) {
       const { token, accountId } = login();
       const body = JSON.stringify(leanBody({ system: READING_SYSTEM, input: readingInput(ask), schema: READING_SCHEMA, effort: 'low' as never }, luna));
       const over = new AbortController();
-      const timer = setTimeout(() => over.abort(), LEAN_MS);
-      const once = async () => {
+      const timer = setTimeout(() => over.abort(), LEAN_MS), by = Date.now() + LEAN_MS;
+      const once = async (signal: AbortSignal) => {
         const reply = await fetch(LEAN_URL, {
-          method: 'POST', redirect: 'error', signal: over.signal, body,
+          method: 'POST', redirect: 'error', signal, body,
           headers: { Authorization: `Bearer ${token}`, 'chatgpt-account-id': accountId, 'Content-Type': 'application/json', Accept: 'text/event-stream', originator: 'autark' },
         });
         const text = await reply.text();
         if (!reply.ok) throw new Error(`HTTP ${reply.status}`);
         return leanRead(text).text;
       };
-      let hedge: NodeJS.Timeout | undefined;
       try {
-        const first = once();
-        const second = new Promise<string>((resolve, reject) => { hedge = setTimeout(() => once().then(resolve, reject), HEDGE_MS); });
-        // a first request that fails at once does not wait for the second one's turn: the caller sees the failure
-        const text = await Promise.race([first, second]);
-        wrote(atWritten(text));
+        const text = await hedged((signal) => patient(() => once(signal), by, note), HEDGE_MS, over.signal);
+        note.wrote = atWritten(text);
         return readingOf(text, ask);
-      } finally { clearTimeout(hedge); clearTimeout(timer); over.abort(); }
+      } catch (error) {
+        if (over.signal.aborted) throw new Error(note.refused ? 'HTTP 429' : 'TimeoutError'); // the app's own time limit, unless the server's refusals used it up
+        throw error;
+      } finally { clearTimeout(timer); over.abort(); }
     },
   };
 }
@@ -183,7 +199,7 @@ export function door(rules: Rules, services: Services, limits: Limits, log: (lin
       response.end(text);
       if (status !== 200) request.resume();
     };
-    const started = Date.now();
+    const started = Date.now(), note: Note = {};
     try {
       const url = new URL(request.url ?? '/', 'http://reader');
       const why = await refusal(request.headers.authorization, rules);
@@ -208,23 +224,22 @@ export function door(rules: Rules, services: Services, limits: Limits, log: (lin
         if (what === 'hear') {
           const seconds = wavSeconds(body);
           if (seconds === undefined) { log('refused: not such a recording'); end(400, { error: 'recording' }); return; }
-          const heard = await services.hear(body, language);
+          const heard = await services.hear(body, language, note);
           const ms = Date.now() - started;
           log(`hear ${language}, hint ${heard.hint || 'none'}: ${seconds.toFixed(1)} s of sound in ${ms} ms, ${heard.text.length} characters`);
-          end(200, { ...heard, ms });
+          end(200, { ...heard, ...note, ms });
         } else {
           const ask = askOf(body.toString('utf8'));
           if (!ask) { log('refused: not such a question'); end(400, { error: 'question' }); return; }
-          let at: string | undefined;
-          const reading = await services.read(ask, (one) => { at = one; });
+          const reading = await services.read(ask, note);
           const ms = Date.now() - started;
           log(`read: ${reading ? reading.want : 'not the form'} in ${ms} ms`);
-          end(200, { reading: reading ?? null, ...(at === undefined ? {} : { wrote: at }), ms });
+          end(200, { reading: reading ?? null, ...note, ms });
         }
-      } finally { busy--; }
+      } finally { busy--; if (note.refused) log(`the server refused ${note.refused} times (HTTP 429), waited ${note.waited ?? 0} ms`); }
     } catch (error) {
       // the shipped code's own sentences and "HTTP 429" hold no secret; anything longer is not passed on
-      const words = error instanceof Error && /^(HTTP \d+|The [\w ]+\.[\w .›:()-]*|Could not reach [\w ]+\.)$/.test(error.message) ? error.message : 'failed';
+      const words = error instanceof Error && /^(HTTP \d+|TimeoutError|The [\w ]+\.[\w .›:()-]*|Could not reach [\w ]+\.)$/.test(error.message) ? error.message : 'failed';
       log(`failed after ${Date.now() - started} ms: ${words}`);
       end(502, { error: words });
     }

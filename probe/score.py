@@ -61,6 +61,15 @@ def lost(events):
     return any(re.match(r'RIG /(hear|read) ', line) and not line.endswith(', once more') and 'TimeoutError' not in line for _, line in events)
 
 
+def refusals(events):
+    """How often the server said HTTP 429 to this take, also when it answered in the end."""
+    return sum(one.get('refused') or 0 for kind in ('HEARD', 'MODEL') for one in of(kind, events)) + sum(line.startswith('RIG ') and line.endswith('HTTP 429') for _, line in events)
+
+
+def lost_why(events):
+    return 'the server refused it (HTTP 429)' if any(line.startswith('RIG ') and line.endswith('HTTP 429') for _, line in events) else 'it lost a request'
+
+
 def judge(case, events):
     """(verdict, why, when it was there) of a take the phone woke for."""
     did, says = deeds(events), said_by_phone(events)
@@ -71,22 +80,22 @@ def judge(case, events):
 
     if case.get('ask'):
         if did:
-            return 'wrong', 'did it without asking', first
+            return ('rig', lost_why(events), first) if lost(events) else ('wrong', 'did it without asking', first)
         if question is not None:
             return 'right', '', question
     elif did:
         if len(did) == 1 and fits(case, did[0]):
             return 'right', '', first
+        if lost(events):  # without its reading the app did what it does without one
+            return 'rig', lost_why(events), first
         if len(did) == 1 and did[0]['kind'] == 'line' and want & {'tell', 'add'}:
             return 'no place', 'sent for the router to place', first
-        if lost(events):
-            return 'rig', 'it lost a request', first
         return 'wrong', 'more than one deed' if len(did) > 1 else 'another deed', first
-    elif question is not None:
+    elif question is not None and not lost(events):
         return ('wrong', 'asked back about something nobody wanted done', question) if want <= {'talk', 'stop', 'unfinished'} else ('asked', 'asked back', question)
 
     if lost(events):
-        return 'rig', 'it lost a request', first
+        return 'rig', lost_why(events), first
     if not says:
         # over without a word: right only for talk, and only when the turn really ended
         done = any(re.match('PHONE listening', line) for _, line in events)
@@ -209,7 +218,7 @@ def cause(case, verdict, events, at=None, end=None):
         return 'did it before the last word'
     if arrived(case, events, at) < 0.8:
         return 'did it on part of the sentence' if arrived(case, events) >= 0.8 else 'heard badly'
-    if any(re.match(r'RIG /\w+ TimeoutError$', line) for _, line in events):
+    if any(re.match(r'RIG /\w+ (502 )?TimeoutError$', line) for _, line in events):
         return 'the model took too long'
     if not readings:
         return 'read without the model'
