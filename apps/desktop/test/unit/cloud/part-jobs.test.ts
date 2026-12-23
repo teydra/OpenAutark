@@ -218,7 +218,7 @@ test('who stops a job decides who hears of it: its own part nothing, a waiting p
     else a.jobs().stopOf('task_one', why);
     await a.until('stopped', id);
     assert.equal(statusOf(a, one), 'running', 'it goes on instead of waiting for ever');
-    assert.match(inputOf(a), new RegExp(`My cloud job "Tests" \\(${id}\\) was stopped: ${why}\\.`));
+    assert.match(inputOf(a), new RegExp(`My cloud job "Tests" \\(${id}\\) was told to stop: ${why}\\.`));
     assert.deepEqual(wakes(a), []);
   }
 });
