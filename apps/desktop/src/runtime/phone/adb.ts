@@ -410,7 +410,7 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     if (fresh) this.adbPath = undefined;
     this.adbPath ??= (async () => {
       try {
-        const found = await this.deps.finder?.find('adb' as string as CliId, { force: fresh }); // the finder's lookup is generic over the name
+        const found = await this.deps.finder?.find('adb' as string as CliId, fresh ? { force: true } : undefined); // the finder's lookup is generic over the name
         if (found) { this.found = true; return found.command; }
       } catch { /* fall through to SDK paths */ }
       const exists = this.deps.exists ?? ((file: string) => { try { return existsSync(file); } catch { return false; } });
