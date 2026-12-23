@@ -142,7 +142,7 @@ test('5.1.19: what refusing devices say is heard one by one until one is believe
   believed = undefined;
   low.mesh.setMeeting({ addresses: () => [], rtc: saying(1), tunnel: async () => { const [mine, theirs] = socketPair(); void high.mesh.accept(theirs); return mine; } });
   assert.deepEqual(await dial(), [false, [], 0]);
-  assert.ok(linkedBoth(low, high));
+  await until(() => linkedBoth(low, high), 'the other end of that way');
 });
 
 test('revoke stops: the revoking PC never retries, the revoked one is refused', async () => {
