@@ -109,7 +109,7 @@ public final class PhoneConnection {
         public volatile List<String> have;
         public volatile String mark;
         volatile java.util.function.Function<String, Map<String, Object>> back;
-        /** This phone deleted the company at `at` and had been `gone` there: a PC of that person lets it in again without an Accept. */
+        /** This phone was in the company as `gone` until its delete at `at`: a PC of the same person lets it in again without an Accept. */
         public void comesBack(Paired gone, long at) { back = (pub) -> Proofs.back(gone, at, pub); }
         /** It failed because no device of the company is online. */
         public volatile boolean nobody;

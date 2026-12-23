@@ -100,8 +100,9 @@ final class CompanyOffers {
         request(key, ConnectionAddress.DEFAULT_RELAY, code, name, OfferRows.person(companies, companies.currentId()), null);
     }
 
-    private void request(String key, String relay, String code, String name, String person, LeaveWishes.Wish deleted) {
+    private void request(String key, String relay, String code, String name, String known, LeaveWishes.Wish deleted) {
         if (!ASKING.add(key)) return;
+        String person = OfferRows.joins(companies, known);
         PhoneConnection.Pairing running = new PhoneConnection.Pairing();
         running.have = HeldCompanies.keys(companies, CompanyLink.wishes(app));
         running.mark = DeviceMark.of(app);

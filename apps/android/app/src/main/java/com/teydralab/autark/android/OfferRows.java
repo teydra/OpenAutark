@@ -85,6 +85,12 @@ final class OfferRows {
         return name instanceof String && !((String) name).trim().isEmpty() ? (String) name : null;
     }
 
+    /** Who joins when the app asks by itself: `known`, else a name this phone has in any company – a PC accepts nobody without one. */
+    static String joins(Companies companies, String known) {
+        List<String> users = companies.users();
+        return known != null && !known.isEmpty() ? known : users.isEmpty() ? null : users.get(0);
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<String, Object> card(Companies companies, String id) {
         for (Object row : (List<?>) Json.parse(companies.listJson(null))) if (((Map<?, ?>) row).get("id").equals(id)) return (Map<String, Object>) row;

@@ -812,7 +812,6 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (!id.equals(companies.currentId())) return; // the switch did not happen
         if (!CompanyLink.wishes(this).keep(id, companies.current(), System.currentTimeMillis())) { told(leaveNotKept(companies.nameOf(id))); return; }
         deleting = id;
-
         deletingAsked = false;
         deletingApp = getApplicationContext();
         MAIN.postDelayed(DELETE_NOW, LEAVE_LINK_MS);

@@ -28,7 +28,7 @@ public final class Offers {
     public static final class Offer {
         public final String key, name, icon, on;
         public final boolean off, ask;
-        Offer(String key, String name, String icon, String on, boolean off, boolean ask) {
+        public Offer(String key, String name, String icon, String on, boolean off, boolean ask) {
             this.key = key; this.name = name; this.icon = icon; this.on = on; this.off = off; this.ask = ask;
         }
     }

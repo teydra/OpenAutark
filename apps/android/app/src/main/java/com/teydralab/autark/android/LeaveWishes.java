@@ -174,7 +174,7 @@ final class LeaveWishes {
                 Map<String, Object> away = map(row.get("away")); // a number there: from before each PC was counted by itself
                 for (String pc : pcs) {
                     Map<String, Object> one = map(away.get(pc));
-                    if (Math.abs(now - Json.num(one, "at", 0)) >= AWAY_GAP_MS) away.put(pc, Json.map("n", Json.num(one, "n", 0) + 1, "at", now));
+                    if (Math.abs(now - Json.num(one, "at", 0)) >= AWAY_GAP_MS) away.put(pc, Json.map("n", Json.num(one, "n", 0) + 1.0, "at", now)); // a double, as Json.num reads it below
                 }
                 row.put("away", away);
                 save(rows);
