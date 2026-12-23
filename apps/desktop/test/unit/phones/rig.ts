@@ -115,9 +115,11 @@ export class PhoneEnd {
   }
 }
 
-/** The phone dials `desk` (a tunnel the PC accepts for its row) and speaks frames on the channel. */
-export async function link(desk: Pc, handset: DeviceIdentity, handlers: PhoneEnd['handlers'] = {}, options: { direct?: boolean; quotaOnClose?: boolean } = {}): Promise<PhoneEnd> {
-  const [mine, theirs] = socketPair();
+/** The phone dials `desk` (a tunnel the PC accepts for its row) and speaks frames on the channel. `inOrder`: it hears the close
+ *  after every frame before it, as the app does (it opens a frame on the socket's own thread; this channel opens them beside it). */
+export async function link(desk: Pc, handset: DeviceIdentity, handlers: PhoneEnd['handlers'] = {}, options: { direct?: boolean; quotaOnClose?: boolean; inOrder?: boolean } = {}): Promise<PhoneEnd> {
+  const [pipe, theirs] = socketPair();
+  const mine: typeof pipe = options.inOrder ? { ...pipe, onClose: (listener) => pipe.onClose((code) => { setTimeout(() => listener(code), 100); }) } : pipe;
   const record = desk.repo.get(PHONE_ID)!;
   const wire: typeof theirs = options.quotaOnClose
     ? { ...theirs, onClose: (listener) => theirs.onClose((code) => listener(code, { error: 'relay daily limit' })) } : theirs;

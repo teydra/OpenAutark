@@ -24,7 +24,10 @@ const props = (name: string) => Object.keys((def(name).inputSchema as { properti
 test('phone: the one-line list carries the ask and the notification key', () => {
   assert.match(brief(def('phone.say').description), /^Asks the person on their phone, or shows them a line there, in the Autark app's bubble/); // the ask opens the one-liner
   assert.match(brief(def('phone.act').description), /^Acts on the phone's screen: tap, swipe, type into the focused field or press a key\./);
-  assert.match(def('phone.act').description, /press takes back, home, recents, enter, wakeup \(.*\) and lock \(.*\); on the phone with the Autark app also wake \(.*\), notifications \(the shade with fresh messages and codes, which phone\.ui_tree then reads\) and quick_settings/);
+  assert.match(def('phone.act').description, /press takes back, home, recents, enter, wakeup \(.*\) and lock \(.*\); on the phone with the Autark app also wake \(.*\), show \(.*\), notifications \(the shade with fresh messages and codes, which phone\.ui_tree then reads\) and quick_settings/);
+  const key = String(prop('phone.act', 'key').description); // 3.1.58: why the cover is there, and the two ways it ends
+  assert.match(key, /The phone may lie in public/);
+  assert.match(key, /the person at the phone and wants it, show takes the cover off.*nobody there, I press lock once my work is done/);
   assert.match(brief(def('phone.ui_tree').description), /^Reads the phone's screen/);
 });
 

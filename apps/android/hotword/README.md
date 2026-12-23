@@ -15,6 +15,29 @@ About 12.6 million multiplications a second and 506 KB in the app; the net befor
 For an hour of sound the computer that measured it needs 22 s of one core, for the net before 4 s; on a phone that is not
 measured. It knows two words and writes down nothing.
 
+## When it runs
+
+All day, so it should cost next to nothing (23 December 2026). The sound is fetched four times a second instead of a hundred
+(`LiveMic.REST_MS`), so the words are heard up to a quarter of a second later. The 40 numbers are made for every row; the net gets
+them only while something stands out from the room, and for 0.8 s after (`SoundGate`). When it starts again it first gets the rows
+it was spared, so it answers as if it had run on. Any net in this file format fits, whatever its width, depth and limit.
+
+Measured on a PC with the app's own classes. Net runs a minute, 3,000 without the gate; loudness as the RMS of 16-bit samples:
+
+| Room | soft (15; hiss 20) | 60 | loud (300; hiss 600) |
+|---|---|---|---|
+| steady hiss, like a still room or a fan | 0 | 0 | 2,733 |
+| a washing room | 0 | 836 | 2,056 |
+| an office | 156 | 1,433 | 2,807 |
+| a living room in use | 1,900 | 2,837 | 2,922 |
+| somebody reading aloud | – | – | 2,987 to 2,997 |
+
+So it rests in a still room, and hardly ever beside a loud fan or a television. 144 clips of the Windows voices
+Hedda, Katja, Stefan and Zira, near and with a room's echo, from 10 dB above to 3 dB below the noise, in hiss and in the three
+rooms, 13 scenes at both limits: every clip heard without the gate was heard with it, in the same 64 ms (1,626 at 0.85, 1,691 at
+0.7). A row costs 29 µs for the numbers and 53 for the net on that PC. The rooms are DEMAND's (Zenodo 1227121, CC BY-SA 3.0),
+used to measure only. Not measured: a phone's battery, and a real voice in a real room.
+
 ## How well it hears
 
 Both nets heard the same sounds, through the app's own `WordEar`, `WakeCheck` and `WakeWord` (`Ear.java`), each at its own limits.
@@ -74,6 +97,74 @@ java -cp classes com.teydralab.autark.android.phoneuse.Ear stream ../app/src/mai
 
 20 is every call. Fewer: the rest was missed. In the recording without the words every line is a wrong reaction. `measure.py limit`
 writes the same net at another limit. Afterwards the recordings are deleted, unless the person wants to keep them for the next net.
+
+### The second look: a name written down wrong
+
+The hearing does not know the name and often writes something like it ("Hey Ottawa, …", "Aotar, …"). Measured on 23 December
+2026 with the same sound at limit 0.5: the text check threw away 267 of the 1,445 calls the net had heard (252 with a text, 15 that came back without any). A text it rejects
+that still sounds near the words (`WakeWord.near`, distance 11 at most) is therefore shown to the small model on the PC
+(`calls.said` with `unsure`, `spoken-name.ts`): two answers side by side, and only two sure ones (0.6 each) keep the take. A
+text with the words never waits for it; without a yes the take goes, as before.
+
+The texts were split into two halves by a fixed rule. Wording and limit were chosen on one, the other was looked at once, at
+the end. Five rounds each; "saved" is the average round, "wrong" counts a text with a yes in any round.
+
+| Texts the check rejects | first half | second half | together |
+|---|---|---|---|
+| real calls, distance up to 11: saved | 59 of 104 | 59 of 102 | 118 of 206 |
+| wrong reactions, distance up to 11: wrong | 0 of 30 | 0 of 23 | 0 of 53 |
+| wrong reactions, distance 12 and 13, which the app never asks about: wrong | 0 of 20 | 2 of 33 | 2 of 53 |
+| made up: talk to other people or from a television that begins alike: wrong | 0 of 32 | 1 of 36 | 1 of 68 |
+
+So about 1,296 of the 1,445 heard calls are kept instead of 1,178 (90 % instead of 82 %). None of 53 still allows about one in
+eighteen, with 95 % certainty. The answer takes 1.0 s (the slower of the two; one in twenty over 1.5 s), and only a text near
+the words waits for it. These are computer voices again. Text in other than Latin letters has no distance and is never asked about.
+
+How much this helps hangs on who writes the text down: the table is Parakeet's. Of 40 other test calls that the text check took
+back on a locked emulator phone (seven languages, run once, nothing chosen on them), 22 were near and only 2 were kept. That
+hearing makes ordinary words of the name ("Hey, would you fancy …"), or leaves it out: 18 were not near at all.
+
+So the name's own second and a half is heard once more alone (`WakeCheck.alone`), in up to three cuts around the moment the net
+heard it (`MicSource.words`): from 1.5 s before that moment to it, from 1.25 s before to 0.15 s behind it, and from 1 s before to
+it, until one of them holds the words. Where a television talks before the name, the later beginnings leave it out. This starts
+0.15 s after the name, while the person still speaks. When the first four seconds are complete they go first, and a cut that is
+left comes behind them, only if their text does not hold the words. A cut without a voice in it goes nowhere, nor does any after
+the take was dropped. The person's own plan hears them from the phone, with a login it already holds, else the PC with whatever
+hears there, both together within two seconds (`NameHearer`); the PC's small model, which nobody chose, does not count. A PC
+that hears by itself puts its model away after five minutes without use, and the first cut after that comes back too late. It is
+asked once more behind the first four seconds, when the model is there.
+
+Beside it one rule for texts: what begins with "you" is never the name by its sound, and "your" only very near it (`SOUND_YOUR`).
+"You talk" sounds almost like the name, and on the sound that chose the rule 33 texts of wrong reactions that got through began so,
+and one of a call.
+
+Cuts and rule were chosen on other voices and other sound (457 calls and 528 wrong reactions in German, English and more) and then
+heard once with the calls and hours of the first table above (net 0.66 lit, 0.56 locked):
+
+| | First four seconds only | First cuts (to 0, 0.3 s, 0.15 s) | These cuts and the rule |
+|---|---|---|---|
+| **Parakeet**, 360 calls: heard and kept, lit / locked | 60 % / 61 % | 76 % / 78 % | **79 % / 80 %** |
+| television 5 dB below, lit / locked | 28 % / 30 % | 55 % / 57 % | **62 % / 62 %** |
+| wrong reactions kept, lit / locked | 0 of 52 / 0 of 77 | 0 of 52 / 0 of 77 | **1 of 52 / 1 of 77** |
+| **The plan**, 60 of these calls that the net heard: kept | 49 | 53 | **54** |
+| wrong reactions kept | 0 of 20 | 0 of 20 | 0 of 20 |
+| **The plan**, the 40 calls of the locked emulator that were lost: kept | 0 | 24 | **26** |
+| 219 wrong reactions from 15 hours of speech and music: kept | 0 | 0 | 0 |
+
+The Parakeet rows are counted on all 668 takes, with the same model file in sherpa-onnx's Python package. A first count on a random
+458 of them had shown 80 % / 81 %, and 70 % / 71 % with the television. The way over the PC (`NameHearer`) ran on 23.12.2026 with a
+real headless PC that hears with Parakeet, on Linux and on Windows: of 108 calls the net had heard, 86 and 87 were kept (television
+5 dB below: 7 and 8 of 18), of 150 wrong reactions 1 each, and of 1,345 cuts none stayed without an answer (half within 0.15 s).
+Right after a start the PC first loads the model, as it does after five quiet minutes. Eight fresh starts on each system: all 16
+calls were kept, after 1.4 s on Linux and 3.2 s on Windows, where the first question ran out of time and the second was answered.
+The wrong one in the table is "Hell oder K?", heard in read German; the locked net has 77 wrong reactions in the 8.5 hours, so it is
+this one in that time. Of 19 look-alikes 3 are kept instead of 1. With the plan the new cuts gain little over the first ones: one
+call in 60 is no proof.
+
+One cut takes about a third of a second (measured from a PC). A cut only says that the words were there, not where the request
+begins, so the text then stays whole, a wrong name included: cutting at a guess took words off 6 of 378 requests that began without
+a name ("Call Clara, no wait, Thomas"). With the first cuts the PC's model read 28 such texts three times each: 67 of 84 readings
+were right, 10 asked back, 7 waited for more words, none did a wrong thing. All calls here are computer voices.
 
 ## Made from
 

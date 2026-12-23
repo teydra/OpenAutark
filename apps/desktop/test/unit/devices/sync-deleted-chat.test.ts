@@ -571,3 +571,112 @@ test('what a person wrote in the local meeting of a PC that is only their seat, 
   await settled();
   assert.deepEqual(said(a), ['human: Welcome', `${LENA}: Hello all`]);
 });
+
+/** The words `asker` gets out of the first meeting on `pc` when it asks for everything (a new PC, or one restored from a backup). */
+const fromStart = async (pc: Pc, asker: string, who: string): Promise<unknown[]> =>
+  unitsIn({ params: await pc.sync.core.serve({ who: [who, `${LENA}:member`] }, asker) }, 'messages').map((row) => row?.body);
+
+test('what she writes in the old local meeting after joining, before the company\'s came, goes to nobody, nor does a new name', async () => {
+  const net = new Net();
+  const a = employer(net);
+  const first = makePc(net, 'dev_seat');
+  joinToday(a, first, LENA);
+  relink(net);
+  await settled();
+  const second = makePc(net, 'dev_lena');
+  second.h.clock.advance(2 * WEEK);
+  setUp(second);
+  second.h.clock.advance(60_000);
+  joinToday(a, second, LENA, { by: first, mine: [first] });
+  second.h.clock.advance(60_000);
+  say(second, 'Between');
+  second.h.chats.update(COMPANY_ROOM_ID, { title: 'My room' }, 'human');
+  second.h.clock.advance(60_000);
+  net.part(a, second); // her first PC is the only way
+  link(first, second);
+  await settled();
+  const title = a.h.chats.get(COMPANY_ROOM_ID)!.title;
+  const check = (when: string) => {
+    assert.deepEqual([said(a), said(first)], [['human: Welcome'], ['owner: Welcome']], when);
+    assert.deepEqual([a, first].map((pc) => pc.h.chats.get(COMPANY_ROOM_ID)?.title), [title, title], when);
+  };
+  check('through her first PC');
+  net.together(a, second);
+  relink(net);
+  await settled();
+  check('straight');
+  for (const [asker, who] of [['dev_a', 'human:ceo'], ['dev_seat', `${LENA}:member`]]) assert.ok(!(await fromStart(second, asker, who)).includes('Between'), asker);
+  second.h.clock.advance(60_000);
+  say(second, 'Hello all');
+  await settled();
+  assert.deepEqual([said(a), said(first)], [['human: Welcome', `${LENA}: Hello all`], ['owner: Welcome', 'human: Hello all']]);
+});
+
+test('a seat whose clock differs from the company\'s says in its meeting what is meant for it, and nothing older', async () => {
+  for (const off of [-60 * 60_000, 60 * 60_000]) {
+    const net = new Net();
+    const a = employer(net);
+    const lena = makePc(net, 'dev_lena');
+    setUp(lena);
+    lena.h.clock.advance(WEEK);
+    say(lena, 'Local before');
+    lena.h.clock.advance(60_000);
+    joinToday(a, lena, LENA, { at: lena.h.clock.now() + off });
+    relink(net);
+    await settled();
+    lena.h.clock.advance(60_000);
+    say(lena, 'Hello all');
+    await settled();
+    assert.deepEqual(said(a), ['human: Welcome', `${LENA}: Hello all`]);
+    assert.deepEqual((await fromStart(lena, 'dev_a', 'human:ceo')).filter((body) => body !== 'Welcome'), ['Hello all']);
+  }
+});
+
+test('her second PC takes the company\'s lines from before there was a change list from her first one too', async () => {
+  const net = new Net();
+  const a = employer(net);
+  const first = makePc(net, 'dev_seat');
+  joinToday(a, first, LENA);
+  relink(net);
+  await settled();
+  a.h.clock.advance(2 * WEEK);
+  const old = say(a, 'Old line');
+  a.h.db.run("UPDATE feed SET by = '', l = at WHERE kind = 'messages' AND id = ?", [old.id]); // as an app before the list left it
+  relink(net);
+  await settled();
+  assert.deepEqual(said(first), ['owner: Welcome', 'owner: Old line']);
+  assert.equal(first.sync.core.feed.get('messages', old.id)?.by, '');
+  const second = makePc(net, 'dev_lena');
+  second.h.clock.advance(4 * WEEK);
+  joinToday(a, second, LENA, { by: first, mine: [first] });
+  net.part(a, second);
+  link(first, second);
+  await settled();
+  assert.ok(said(second)?.includes('owner: Old line'));
+});
+
+test('what she wrote in the company\'s meeting between leaving and joining again stays with her', async () => {
+  const net = new Net();
+  const a = employer(net);
+  const lena = makePc(net, 'dev_lena');
+  lena.h.clock.advance(WEEK);
+  joinToday(a, lena, LENA);
+  relink(net);
+  await settled();
+  lena.h.clock.advance(60_000);
+  say(lena, 'Hello all');
+  await settled();
+  net.part(a, lena);
+  lena.repo.upsert({ ...lena.repo.get('dev_a')!, status: 'revoked', revokedAt: lena.h.clock.now() });
+  lena.h.clock.advance(60_000);
+  say(lena, 'Between');
+  lena.h.clock.advance(60_000);
+  joinToday(a, lena, LENA);
+  relink(net);
+  await settled();
+  lena.h.clock.advance(60_000);
+  say(lena, 'Back again');
+  await settled();
+  assert.deepEqual(said(a), ['human: Welcome', `${LENA}: Hello all`, `${LENA}: Back again`]);
+  assert.ok(!(await fromStart(lena, 'dev_a', 'human:ceo')).includes('Between'));
+});

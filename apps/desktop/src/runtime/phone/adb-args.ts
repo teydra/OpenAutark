@@ -13,6 +13,7 @@ export const KEYS: Record<string, string> = {
   left: 'KEYCODE_DPAD_LEFT', right: 'KEYCODE_DPAD_RIGHT', center: 'KEYCODE_DPAD_CENTER', menu: 'KEYCODE_MENU', search: 'KEYCODE_SEARCH',
   volume_up: 'KEYCODE_VOLUME_UP', volume_down: 'KEYCODE_VOLUME_DOWN', page_up: 'KEYCODE_PAGE_UP', page_down: 'KEYCODE_PAGE_DOWN',
   move_home: 'KEYCODE_MOVE_HOME', move_end: 'KEYCODE_MOVE_END', wakeup: 'KEYCODE_WAKEUP', wake: 'KEYCODE_WAKEUP',
+  show: 'KEYCODE_WAKEUP', // no cover lies over a phone reached by ADB alone
   lock: 'KEYCODE_SLEEP',
 };
 const ALLOWED_KEYCODES = new Set(Object.values(KEYS));
@@ -35,6 +36,9 @@ export function inputText(value: string): string {
   return shQuote(value.replace(/ /g, '%s'));
 }
 
+/** The key that takes Autark's black cover off and gives the phone to the person. */
+export const isShow = (name: unknown): boolean => String(name ?? '').trim().toLowerCase() === 'show';
+
 /** Key name ("back", "enter", "KEYCODE_HOME") → an allowed Android keycode. */
 export function keycode(name: string): string {
   const raw = name.trim();
@@ -48,7 +52,7 @@ export function movingKey(name: string): boolean {
   try { return MOVING_KEYCODES.has(keycode(String(name ?? ''))); } catch { return false; }
 }
 
-/** True for a key that only leaves the app, wakes the screen or locks it (home, recents, wake, wakeup, lock): it presses nothing in an app. */
+/** True for a key that only leaves the app, wakes the screen or locks it (home, recents, wake, wakeup, show, lock): it presses nothing in an app. */
 export function leavingKey(name: string): boolean {
   try { return LEAVING_KEYCODES.has(keycode(String(name ?? ''))); } catch { return false; }
 }

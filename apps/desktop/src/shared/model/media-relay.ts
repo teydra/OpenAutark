@@ -1,12 +1,19 @@
-// The relay for a call's sound and pictures (TURN), where two devices have no direct way to each other: its login as the
-// meeting server hands it out (services/remote-relay/src/turn.ts) – good for hours, never stored – and the check every
-// reader does first, because it comes from another machine (the meeting server; for a guest, the meeting's host). What
-// runs through a relay stays encrypted between the two devices: it sees their addresses and how much, never what.
+// The relay for a call's sound and pictures (TURN), where two devices have no direct way to each other: a PC of the company
+// (runtime/calls/relay), else one the meeting server names (services/remote-relay/src/turn.ts). Here is its login – never
+// stored – and the check every reader does first, because it comes from another machine (the company's PC, the meeting
+// server; for a guest, the meeting's host). What runs through a relay stays encrypted between the two devices: it sees
+// their addresses and how much, never what.
 // Owns: that shape, its check and the method calls.relay (augmenting Methods). Never: asks for a login or connects.
 
 /** One entry of RTCConfiguration.iceServers. */
 export interface MediaRelay { urls: string[]; username: string; credential: string }
 export interface MediaRelayLogin { servers: MediaRelay[]; /** Seconds from now that it is good for. */ ttl: number }
+
+/** A window's logins for the call it is in. `guests`: one for each guest it let in, by their id; missing where they get theirs from the meeting server. */
+export interface MediaRelayAnswer extends MediaRelayLogin { guests?: Record<string, MediaRelay[]> }
+
+/** The same, read: the logins at a PC of the company of the window that hosts guests and of each guest. */
+export interface GuestRelays { own: MediaRelayLogin; guests: ReadonlyMap<string, MediaRelay[]> }
 
 const TURN_URL = /^turns?:(?:\[[0-9a-f:]{2,45}\]|[a-z0-9][a-z0-9.-]{0,252})(?::\d{1,5})?(?:\?transport=(?:udp|tcp))?$/i;
 const MAX_SERVERS = 4;
@@ -35,7 +42,7 @@ export function mediaRelayLogin(answer: { servers?: unknown; ttl?: unknown }): M
 
 declare module '../api/methods.ts' {
   interface Methods {
-    /** A login at the meeting server's relay for a call's sound and pictures (an error: it has none, or none now). */
-    'calls.relay': { params: void; result: MediaRelayLogin };
+    /** The logins at the relay of the call this window is in, for its sound and pictures (an error: there is none now). `guests`: the guests it let in. */
+    'calls.relay': { params: { guests?: string[] }; result: MediaRelayAnswer };
   }
 }

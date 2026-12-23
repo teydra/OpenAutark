@@ -2,12 +2,14 @@
 // number, CVC and expiry). The whole DOM (DevTools DOM.getDocument, shadow roots – closed ones too – and the frames of
 // the tab's own process) names the password, card and code fields; a frame holding one, or a frame whose document the
 // tab cannot read (another site's process), is covered as a whole. Fail closed: when the fields cannot be read or
-// placed, or move while the picture is taken, there is no picture.
-// Owns: which elements are covered, where they are (viewport CSS px) and the black boxes in the bitmap. Never: reads a
+// placed, or move while the picture is taken, there is no picture. 23.12.2026: a code split over one-character fields is
+// covered as one: in the page itself by the rule its snapshot uses (codes.ts), in shadow roots and frames by the fields' attributes.
+// Owns: which elements are covered, where they are (viewport CSS px) and the black boxes in the bitmap. Never: keeps a
 // field's value, evaluates in the page's own world, or covers a value the page repeats as text.
 
 import { isSecretLabel } from '../../shared/secrets/secret-places.ts';
 import { SideError, type ImageLike } from './cdp.ts';
+import { hiddenNodes } from './codes.ts';
 import type { SideTab } from './tab.ts';
 
 /** A node as DOM.getDocument gives it (the parts read here). */
@@ -57,9 +59,10 @@ const textOf = (node: DomNode): string => (node.nodeType === 3 ? node.nodeValue 
 
 /**
  * The backend node ids to cover, all of them in the main frame's document (its shadow roots included): secret fields,
- * and frame elements that hold one or cannot be read.
+ * and frame elements that hold one or cannot be read. `typed`: a `secret://` step typed a code in this tab, so four to ten
+ * number fields of one kind in a frame or shadow root count as its boxes even when they do not say they take one digit.
  */
-export function coveredNodes(document: DomNode): number[] {
+export function coveredNodes(document: DomNode, typed = false): number[] {
   const out: number[] = [];
   /** One tree scope (a document or a shadow root): ids and labels count inside it only. */
   const scope = (root: DomNode, found: number[]): void => {
@@ -91,6 +94,23 @@ export function coveredNodes(document: DomNode): number[] {
       return said.some((part) => isSecretLabel(part?.replace(/\s+/g, ' ')));
     };
 
+    interface Box1 { id: number; secret: boolean; one: boolean; digit: boolean; kind: string }
+    const runs: Box1[][] = [[]];
+    const boxed = (name: string, a: Map<string, string>, id: number, hidden: boolean): void => {
+      if (name !== 'input' && name !== 'textarea' && name !== 'select') return;
+      const type = (a.get('type') ?? 'text').toLowerCase();
+      if (NO_TEXT.test(type)) return;
+      const box: Box1 = { id, secret: hidden, one: a.get('maxlength') === '1', kind: `${name}|${type}|${a.get('class') ?? ''}`,
+        digit: /^(?:tel|number)$/.test(type) || /numeric|decimal/i.test(a.get('inputmode') ?? '') || /\\d|0-9/.test(a.get('pattern') ?? '') };
+      const last = runs[runs.length - 1]!;
+      const before = last[last.length - 1];
+      const joined = !before || ((before.one || before.secret) && (box.one || box.secret)) || (typed && root !== document && before.digit && box.digit && before.kind === box.kind);
+      if (joined) last.push(box); else runs.push([box]);
+    };
+    const isCode = (run: Box1[]): boolean => (run.some((box) => box.secret)
+      ? run.length >= 3 && run.length <= 12 && run.some((box) => box.one)
+      : root !== document && run.length >= 4 && run.length <= 10 && run.some((box) => box.digit)); // the page itself: codes.ts, which sees a grid's rows
+
     const walk = (node: DomNode, wrapping: string): void => {
       let label = wrapping;
       if (node.nodeType === 1) {
@@ -107,12 +127,17 @@ export function coveredNodes(document: DomNode): number[] {
             const foreign = name !== 'object' && name !== 'embed' ? true : Boolean(a.get('data') ?? a.get('src')) && !/^(?:image\/|application\/pdf$)/i.test(a.get('type') ?? '');
             if (foreign) found.push(node.backendNodeId);
           }
-        } else if (secret(name, a, label)) found.push(node.backendNodeId);
+        } else {
+          const hidden = secret(name, a, label);
+          if (hidden) found.push(node.backendNodeId);
+          boxed(name, a, node.backendNodeId, hidden);
+        }
         for (const shadow of node.shadowRoots ?? []) if (shadow.shadowRootType !== 'user-agent') scope(shadow, found);
       }
       for (const child of node.children ?? []) walk(child, label);
     };
     walk(root, '');
+    for (const box of runs.filter(isCode).flat()) if (!box.secret) found.push(box.id);
   };
   scope(document, out);
   return out;
@@ -127,7 +152,9 @@ async function measure(tab: SideTab): Promise<Box[]> {
     void tab.cdp.send('DOM.disable').catch(() => {}); // no stream of DOM events afterwards; backend node ids stay
   }
   if (!document) throw new Error('the page gave no document');
-  const ids = coveredNodes(document);
+  const own = await hiddenNodes(tab);
+  if (own.missed) throw new Error('a field went away');
+  const ids = [...new Set([...coveredNodes(document, tab.hidden.known().length > 0), ...own.ids])];
   if (!ids.length) return [];
   if (ids.length > MAX_COVERED) throw new Error(`more than ${MAX_COVERED} fields and frames to cover`);
   const executionContextId = await tab.cdp.world();
@@ -137,7 +164,7 @@ async function measure(tab: SideTab): Promise<Box[]> {
     for (const backendNodeId of ids) {
       const node = await tab.cdp.send('DOM.resolveNode', { backendNodeId, executionContextId, objectGroup }) as { object?: { objectId?: string } };
       if (!node.object?.objectId) throw new Error('a field could not be reached');
-      const rects = await tab.cdp.callOn<unknown>(node.object.objectId, 'function () { return Array.from(this.getClientRects(), (r) => [r.left, r.top, r.right, r.bottom]); }');
+      const rects = await tab.cdp.callOn<unknown>(node.object.objectId, 'function () { return this.nodeType === 3 ? [] : Array.from(this.getClientRects(), (r) => [r.left, r.top, r.right, r.bottom]); }');
       if (!Array.isArray(rects)) throw new Error('a field could not be placed');
       for (const rect of rects as unknown[]) {
         if (!Array.isArray(rect) || rect.length !== 4 || !rect.every((n) => Number.isFinite(n))) throw new Error('a field could not be placed');

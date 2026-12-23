@@ -72,8 +72,9 @@ test('a long command returns at its soft wait with its output so far and an id, 
   const text = textOf(held);
   assert.notEqual(held.isError, true, 'nothing failed: it runs on');
   assert.match(text, new RegExp(`^Timeout reached: the command still runs after ${SOFT_SECONDS.search} s – a search gets ${SOFT_SECONDS.search} s at a time, and nothing was stopped\\. Do you want to keep waiting\\?\\n`));
-  assert.match(text, /shell\.exec \{wait: "run_\w+", seconds: N\} waits up to N more seconds; \{wait: "run_\w+"\} waits 30 s again; \{stop: "run_\w+"\} ends it\./);
-  assert.match(text, /Its time limit ends it in 570 s; so does the end of my turn\.\nOutput so far:\n/);
+  const ways = [text.indexOf('background: true} lets it run on without me'), text.indexOf('seconds: N} waits here up to N s'), text.indexOf('} ends it.')];
+  assert.ok(ways[0] > 0 && ways[0] < ways[1] && ways[1] < ways[2], `2.1.189: first the way that keeps its agent free, then the short wait, then the end: ${ways}`);
+  assert.match(text, /Its time limit ends it in 570 s; so does the end of my turn\. In the background it outlasts both\.\nOutput so far:\n/);
   assert.match(text, /Output so far:\nsrc\/a\.ts:1:needle\n\.+\n… \[still running: its last 512 characters not shown yet\]$/);
   assert.equal(f.children[0].signal()?.aborted, false, 'the command was not stopped');
   const id = idIn(text);

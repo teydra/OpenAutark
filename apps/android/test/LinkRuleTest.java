@@ -64,6 +64,7 @@ public final class LinkRuleTest {
         check(!events.contains("shown.companies"), "no company change hangs on a screen");
 
         check(source("java/com/teydralab/autark/android/LinkReturn.java").contains("MainActivity.linkBehind(context);"), "after a restart and an update");
+        check(source("java/com/teydralab/autark/android/LinkReturn.java").contains("finally { PhonePc.back(context); }"), "the phone's own agents go on after both too, also when the link could not open");
         check(part(source("java/com/teydralab/autark/android/phoneuse/UseService.java"), "void onServiceConnected()", "\n    }\n").contains("MainActivity.linkBehind(this);"), "after Android binds phone use again");
         String manifest = source("AndroidManifest.xml");
         String receiver = part(manifest, "android:name=\".LinkReturn\"", "</receiver>");

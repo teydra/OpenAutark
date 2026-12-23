@@ -49,6 +49,7 @@ export function statusOf(serial: string, raw: unknown): Record<string, unknown> 
   put(out, 'display', DISPLAYS.has(from.display) ? from.display : undefined);
   put(out, 'interactive', flag(from.interactive));
   put(out, 'locked', flag(from.locked));
+  put(out, 'covered', from.covered === true ? true : undefined); // Autark's black cover: the display is on and looks black
   put(out, 'batteryPercent', whole(from.batteryPercent, 100));
   put(out, 'charging', flag(from.charging));
   put(out, 'androidVersion', text(from.androidVersion, 80));

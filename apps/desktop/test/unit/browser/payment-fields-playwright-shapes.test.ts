@@ -11,7 +11,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
-import { hiddenValues, maskPasswords, type ContextLike, type LocatorLike, type PageLike } from '../../../src/runtime/browser/page.ts';
+import type { ContextLike, LocatorLike, PageLike } from '../../../src/runtime/browser/page.ts';
+import { hiddenValues, maskPasswords } from '../../../src/runtime/browser/page-secrets.ts';
 import { BrowserService } from '../../../src/runtime/browser/service.ts';
 import { MemoryLogger } from '../fakes.ts';
 

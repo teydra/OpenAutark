@@ -114,6 +114,43 @@ test('a PC of the owner\'s that is set up anew and takes the company\'s Manager 
   assert.deepEqual(archived, ['ag_seed']);
 });
 
+test('the company\'s Manager, changed on a PC that joined, stays when another PC of the company is asked for the first time; joining again looks anew', async () => {
+  const { net, a, e, archived } = withSeed();
+  a.h.db.run("UPDATE agents SET device_id = 'dev_e' WHERE id = 'ag_boss'");
+  joinToday(a, e);
+  relink(net);
+  await settle();
+  assert.deepEqual(archived, ['ag_seed']);
+  e.h.clock.advance(60_000);
+  e.h.db.run("UPDATE agents SET name = 'Chief' WHERE id = 'ag_boss'");
+  const other = async (id: string) => {
+    const pc = makePc(net, id);
+    new AgentRepo(pc.h.db).save(agent(`ag_${id}`, 'Nora', { createdAt: 1, deviceId: id }));
+    link(pc, e);
+    await settle();
+    assert.ok(row(e, `ag_${id}`), 'its agents came');
+  };
+  await other('dev_b');
+  assert.deepEqual(archived, ['ag_seed']);
+  const again = agent('ag_again', 'Manager', { template: 'manager', createdAt: 1 }); // set up anew, it made one again
+  new AgentRepo(e.h.db).save(again);
+  e.h.org.add(again);
+  e.h.clock.advance(60_000);
+  net.part({ id: 'dev_b' }, e);
+  e.h.db.run("DELETE FROM devices WHERE id = 'dev_b'"); // it left in between, and the company's PCs went from its list
+  joinToday(a, e);
+  await other('dev_c');
+  assert.deepEqual(archived, ['ag_seed', 'ag_again']);
+});
+
+test('the Manager a PC made for itself just before it joined goes also when its clock is ahead of the company\'s', async () => {
+  const { net, a, e, archived } = withSeed();
+  joinToday(a, e, undefined, { at: e.h.clock.now() - 60 * 60_000 });
+  relink(net);
+  await settle();
+  assert.deepEqual(archived, ['ag_seed']);
+});
+
 test('a PC with a company of her own keeps its Manager: that company is not the employer\'s', async () => {
   const { net, a, e, archived } = withSeed();
   e.h.tasks.create({ title: 'Pick up the prescription', assigneeKind: 'human', createdBy: 'human' });

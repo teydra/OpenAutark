@@ -56,7 +56,7 @@ export async function networkOf(browser: BrowserService, key: string, input: { t
 }
 
 export async function evaluate(browser: BrowserService, key: string, input: { tab?: string; expression: string; use?: UseContext }) {
-  const { page, tab } = await browser.tabOf(key, input.tab, input.use);
+  const { session, page, tab } = await browser.tabOf(key, input.tab, input.use);
   if (!page.evaluate) throw new WorkforceError('unavailable', 'This browser cannot evaluate scripts.');
   let text: string;
   try {
@@ -65,7 +65,8 @@ export async function evaluate(browser: BrowserService, key: string, input: { ta
   } catch (error) {
     text = `Error: ${(error instanceof Error ? error.message : String(error)).split('\n')[0].slice(0, 300)}`;
   }
-  return { tab, url: page.url(), text: text.slice(0, EVAL_MAX), truncated: text.length > EVAL_MAX };
+  text = session.hidden.redactCodes(text); // before the cut: a one-time code of this session, whole or box by box
+  return { tab, url: session.hidden.redactCodes(page.url()), text: text.slice(0, EVAL_MAX), truncated: text.length > EVAL_MAX };
 }
 
 export interface WaitFor { text?: string; gone?: string; url?: string; change?: boolean; idle?: boolean; timeoutMs?: number }

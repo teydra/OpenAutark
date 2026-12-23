@@ -183,10 +183,10 @@ export class TaskRepo {
     ).map(toTask);
   }
 
-  /** The earliest time of an unfinished task of a person or an agent after `now` (the clock's next moment). */
-  nextTimeAfter(now: number): number | undefined {
-    const row = this.db.get<{ at: number | null }>(`SELECT MIN("at") AS at FROM tasks WHERE assignee_kind IN ('human', 'agent') AND ${UNFINISHED_SQL} AND "at" > ?`, [now]);
-    return row?.at === null || row?.at === undefined ? undefined : Number(row.at);
+  /** For each person and agent, the earliest time of an unfinished task of theirs after `now` (the clock's next moments). */
+  nextTimesAfter(now: number): Array<{ kind: string; ownerId: string | null; at: number }> {
+    return this.db.all<{ kind: string; ownerId: string | null; at: number }>(`SELECT assignee_kind AS kind, assignee_id AS ownerId, MIN("at") AS at FROM tasks
+      WHERE assignee_kind IN ('human', 'agent') AND ${UNFINISHED_SQL} AND "at" > ? GROUP BY assignee_kind, assignee_id`, [now]);
   }
 
   /**

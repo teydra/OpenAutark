@@ -1,0 +1,60 @@
+// 3.1.8: at every start the sync looks for things without a line in the change list. It asked for each one by itself: with 137,403
+// synced files that took 10 to 18 s of every start, with the window empty. Now one query finds them.
+// Owns: how often a start asks, and that what has no line still gets one. Never: times.
+
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { FolderStore } from '../../../src/runtime/devices/folders/store.ts';
+import { Device } from './folders-rig.ts';
+import { Net, settle, type Pc } from './sync-net.ts';
+
+const T = 1_797_900_000_000;
+const FILES = 400;
+const GARDEN = '00000000000000f1';
+const MIRA = '00000000000000a1';
+
+function device(t: TestContext): Pc {
+  const dir = mkdtempSync(path.join(tmpdir(), 'autark-start-look-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const { pc } = new Device(new Net(), dir, 'pc_a');
+  t.after(() => pc.detach());
+  return pc;
+}
+
+test('a start asks once for all synced files, notes those without a line and leaves the others as they are', async (t) => {
+  const pc = device(t);
+  const { db } = pc.h;
+  const store = new FolderStore(db, () => T);
+  store.changed = () => {};
+  store.setMember(GARDEN, MIRA, { name: 'Garden', device: 'pc_b', path: 'C:/Garden' }); // another device's copy: only its records are here
+  for (let n = 0; n < FILES; n++) store.setRow(GARDEN, MIRA, `plan ${n}.md`, { sha: 'a'.repeat(64), size: 3, at: T, vv: { [MIRA]: 1 } });
+  const lines = () => pc.sync.core.feed.of('folder_files');
+  assert.equal(lines().length, 0);
+
+  pc.restart();
+  await settle();
+  const first = lines();
+  assert.equal(first.length, FILES, 'each has a line now');
+  assert.ok(first.every((line) => !line.gone && line.h !== ''));
+
+  store.setRow(GARDEN, MIRA, 'new.md', { sha: 'b'.repeat(64), size: 3, at: T, vv: { [MIRA]: 1 } });
+  let asked = 0;
+  const { get } = db;
+  db.get = ((sql: string, params) => { if (sql.includes('FROM feed') && Array.isArray(params) && params[0] === 'folder_files') asked++; return get.call(db, sql, params); }) as typeof db.get;
+  try { pc.restart(); await settle(); } finally { db.get = get; }
+  assert.ok(asked < 10, `asked ${asked} times for ${FILES} files`);
+  assert.deepEqual(lines().slice(0, FILES), first, 'the lines from before are as they were');
+  assert.deepEqual(lines().slice(FILES).map((line) => line.id), [`${GARDEN}/${MIRA}/new.md`]);
+});
+
+test('which of many things have no line: the change list says it in one go, and one that was removed has its line', (t) => {
+  const { feed } = device(t).sync.core;
+  feed.put('secrets', 'one', { l: 1, at: T, by: 'pc_a', h: 'x' });
+  feed.put('secrets', 'gone', { l: 1, at: T, by: 'pc_a', gone: true });
+  feed.put('settings', 'two', { l: 1, at: T, by: 'pc_a', h: 'x' });
+  assert.deepEqual(feed.unlisted({ name: 'secrets', keys: () => ['one', 'two', 'gone', 'three'] }), ['two', 'three']);
+  assert.deepEqual(feed.unlisted({ name: 'secrets', keys: () => [] }), []);
+});

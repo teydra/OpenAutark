@@ -34,10 +34,12 @@ import { autoCall } from '../../calls/auto-target.ts';
 import { callPeers, sendSignal } from '../../calls/call-peer.ts';
 import { ownerPersonId } from '../../calls/call-row.ts';
 import { spokenCommand } from '../../calls/spoken-command.ts';
-import { spokenModel } from '../../calls/spoken-model.ts';
+import { nameModel, spokenModel } from '../../calls/spoken-model.ts';
+import { isNamed } from '../../calls/spoken-name.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague } from '../../calls/live/ring-person.ts';
 import { configureCall, ringRoles, startPlace } from '../../calls/live/start-scope.ts';
+import { relayLogin } from '../../calls/relay/relay-wiring.ts';
 import { voiceOffer } from '../../calls/voice/wiring.ts';
 import { callLogOf, realtimeOf, recordingsOf, ringsOf } from '../../calls/wiring.ts';
 import { registerPersonVoice } from '../../people/rpc-voice.ts';
@@ -205,18 +207,20 @@ export function register(table: HandlerTable): void {
   // Stanislaus, 22.12.2026: what the words after "Hey Autark" ask for (calls/spoken-command.ts); it only reads, the phone acts.
   table.add('calls.said', { agent: 'person', params: {
     type: 'object',
-    description: 'What the words after "Hey Autark" ask for: a chat to call, a meeting to join, a finished request (the end word was said), a note (something to note, to do or to pass on; sent once the person stays quiet), stop, a question back, or more (nothing sure yet, listen on). final: the person has been quiet for long. asked: the question back these words answer, with the text it was about. places: the caller can send to a chat or a task, so the answer names it, and the time of a reminder. Nothing is started or posted.',
+    description: 'What the words after "Hey Autark" ask for: a chat to call, a meeting to join, a finished request (the end word was said), a note (something to note, to do or to pass on; sent once the person stays quiet), stop, a question back, or more (nothing sure yet, listen on). final: the person has been quiet for long. asked: the question back these words answer, with the text it was about. places: the caller can send to a chat or a task, so the answer names it, and the time of a reminder. unsure: only says whether the words begin with a "Hey Autark" that was written down wrong. Nothing is started or posted.',
     properties: {
       words: { type: ['string', 'null'], maxLength: 20000 },
       final: { type: ['boolean', 'null'] },
       asked: { type: ['object', 'null'], properties: { action: { type: 'string', enum: ['call', 'join', 'tell'] }, among: { type: 'array', maxItems: 5, items: { type: 'string', maxLength: 128 } }, text: { type: ['string', 'null'], maxLength: 20000 } }, additionalProperties: false },
       places: { type: ['boolean', 'null'] },
+      unsure: { type: ['boolean', 'null'] },
     },
     additionalProperties: false,
   } }, async (params, ctx) => {
     callDevice(ctx); // the person's own window or device only
     const o = input(params);
     const words = text(o, 'words', { max: 20_000, multiline: true });
+    if (optBool(o, 'unsure')) return { kind: 'named', named: await isNamed(words, nameModel(ctx.services)) };
     const back = o.asked ? input(o.asked) : undefined;
     const about = back?.text ? text(back, 'text', { max: 20_000, multiline: true }) : '';
     const asked = back ? { action: oneOf(back, 'action', ['call', 'join', 'tell'] as const), among: (Array.isArray(back.among) ? back.among : []).filter((entry): entry is string => typeof entry === 'string'), ...(about ? { text: about } : {}) } : undefined;
@@ -394,9 +398,14 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     return callPeers(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), callLog(ctx));
   });
-  table.add('calls.relay', { agent: 'person', secure: true, params: { type: 'object', description: 'A short login at the meeting server\'s relay, for call endpoints with no direct way to each other.', properties: {} } }, (_params, ctx) => {
-    requireCallSignalKey(ctx.scope);
-    return ctx.extras.relay.media();
+  table.add('calls.relay', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'The login at the relay of the call this device is in (a PC of the company, else the meeting server\'s), for devices with no direct way to each other.',
+    properties: { guests: { type: ['array', 'null'], maxItems: 8, items: { type: 'string', maxLength: 40 } } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const { guests } = input(params);
+    return relayLogin(ctx.services, requireCallSignalKey(ctx.scope), Array.isArray(guests) ? guests.map(String) : undefined, () => ctx.extras.relay.media());
   });
   table.add('calls.signal', { agent: 'person', secure: true, params: {
     type: 'object',

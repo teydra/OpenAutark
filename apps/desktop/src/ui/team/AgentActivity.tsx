@@ -11,7 +11,7 @@ import type { Run, RunItem } from '../../shared/model/runs.ts';
 import { ContextView } from './ContextView.tsx';
 import '../../shared/api/methods-log.ts'; // agents.log (module augmentation)
 import { RUN_STATUS_LABELS, durationText, tokenLine, triggerLabel } from '../../shared/text/run-notes.ts';
-import { Button, EmptyState, Spinner } from '../lib/ui.tsx';
+import { Button, EmptyState, Icon, Spinner } from '../lib/ui.tsx';
 import { Header, backCell } from '../lib/header.tsx';
 import { rpc, errorText } from '../lib/rpc.ts';
 import { back, go, navigate } from '../lib/router.ts';
@@ -134,12 +134,12 @@ function Steps({ agentId }: { agentId: string }) {
   );
 }
 
-/** One line on top: what the agent does right now, or that it is free. */
+/** One line on top: what the agent does right now – while it waits, an hourglass and since when it waits (2.1.189) –, or that it is free. */
 function Now({ agentId }: { agentId: string }) {
   const run = ownRun(agentId);
   return (
     <p class="activity-now">
-      {run ? <><Spinner size={12} label="Working" /> <span class="activity-doing" title={doingText(run)}>{doingText(run)}</span> <time class="muted tabular">since {time(run.startedAt)}</time></>
+      {run ? <>{run.waiting ? <Icon name="hourglass-simple" size={12} /> : <Spinner size={12} label="Working" />} <span class="activity-doing" title={doingText(run)}>{doingText(run)}</span> <time class="muted tabular">since {time((run.waiting && run.stepSince) || run.startedAt)}</time></>
         : <span class="muted">Not working right now.</span>}
     </p>
   );

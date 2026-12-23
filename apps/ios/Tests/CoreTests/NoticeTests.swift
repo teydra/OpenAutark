@@ -29,6 +29,8 @@ final class NoticePlanTests: XCTestCase {
         XCTAssertEqual(payload?.buttons.count, 4, "at most four buttons, empty ones dropped")
         XCTAssertEqual(payload?.buttons[1].count, 40)
         XCTAssertNil(PushPayload(json: [:]))
+        XCTAssertNil(PushPayload(json: ["title": "Done: a", "kind": "done", "push": false]), "what the PC's settings leave out is no notice")
+        XCTAssertEqual(PushPayload(json: ["title": "Done: a", "kind": "done", "push": true])?.title, "Done: a")
         XCTAssertEqual(PushPayload(userInfo: ["aps": ["alert": "x"] as JSONObject, "autark": ["title": "Hi", "tag": "t"] as JSONObject])?.title, "Hi", "the PC's payload sits beside Apple's aps")
         XCTAssertEqual(PushPayload(userInfo: ["title": "Flat", "aps": ["alert": "x"] as JSONObject])?.title, "Flat")
         XCTAssertNil(PushPayload(userInfo: ["aps": ["alert": "x"] as JSONObject]))
