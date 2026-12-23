@@ -82,6 +82,8 @@ const kept = () => sh(`run-as ${APP} cat shared_prefs/full_access.xml`).replace(
 const keys = () => sh('dumpsys adb').split('\n').filter((line) => /autark/i.test(line)).map((line) => line.trim().replace(/[A-Za-z0-9+/=]{20,}/g, '<key>').slice(0, 160));
 const stands = () => `permission ${right() ? 'granted' : 'not granted'}, helper ${helper() || 'none'}, USB debugging ${setting('adb_enabled')}, wireless debugging ${setting('adb_wifi_enabled')}, lines of Autark's key in dumpsys adb: ${keys().length}`;
 const clean = (text) => String(text).replace(/\b\d{6}\b/g, '……').replaceAll(PIN, '<pin>').replaceAll(pc.code, '<code>');
+/** USB debugging before Autark was set up on this phone (step 0), and how many lines of its key Android listed before the last set-up. */
+let usbWas = '', keysWere = 0;
 let reds = 0;
 const evidence = () => {
   now.seen = (now.seen ?? 0) + 1; if (now.seen > 6) { say('     no more pictures in this step, it has six already'); return; }
@@ -365,7 +367,7 @@ if (!(await until(() => nodes().length > 0, 60_000, 3000))) { say('FAIL the proo
 await step('0 the phone', async () => {
   sh('settings put system screen_off_timeout 1800000; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global stay_on_while_plugged_in 0; settings put secure lock_screen_lock_after_timeout 0');
   say('Android', sh('getprop ro.build.version.release'), SDK, sh('getprop ro.build.fingerprint'), '| build:', sh('getprop ro.build.type'), '| lock:', sh(`locksettings set-pin ${PIN}`), '| adb runs as', sh('id -u'));
-  say('listening before:', ports()); say(net());
+  say('listening before:', ports()); say(net()); usbWas = setting('adb_enabled'); keysWere = keys().length; say('before the set-up:', stands());
   sh('am start -a android.settings.FINGERPRINT_ENROLL'); await sleep(3000);
   const enrolled = () => /"count":[1-9]/.test(sh('dumpsys fingerprint'));
   let tried = '';
@@ -564,6 +566,44 @@ await step('8 the person’s switches close it at once', async () => {
   held = await helperAway('link-4b'); useOff(); await goesOn(held, 'phone use off in Android’s settings'); check(helper() === held, `the same helper (${held} → ${helper() || 'NOT THERE'})`); check(await serviceOn(), 'phone use is on again'); await sleep(3000);
 });
 
+// ---- what "Turn off" gives back
+/** All of it is given back. `had`: the lines of Autark's key in dumpsys adb just before "Turn off". */
+async function allBack(which, had, ms = 15_000) {
+  check(await until(() => !right(), ms, 1000), `${which}: the app gave back its right to settings`);
+  check(await until(() => helper() === '', 10_000, 1000), `${which}: the helper has ended`);
+  check(setting('adb_enabled') === usbWas, `${which}: USB debugging is as before the set-up (${usbWas} → ${setting('adb_enabled')})`);
+  const gone = await until(() => keys().length <= keysWere, 10_000, 1000);
+  if (had <= keysWere) say(`LOOK ${which}: dumpsys adb listed ${keysWere} lines of Autark's key before the set-up and ${had} with it, so it cannot show that this one is gone`);
+  else if (gone) say(`OK   ${which}: Android no longer lists Autark's key (${had} → ${keys().length})`);
+  // The one image with root here; its key file was made by root and handed over by the workflow. Whether a real Android 12 keeps the line is open.
+  else if (SDK === 31) say(`LOOK ${which}: Android 12's image still lists Autark's key (${had} → ${keys().length}):`, keys().join(' ; '));
+  else check(false, `${which}: Android no longer lists Autark's key (before the set-up ${keysWere}, before "Turn off" ${had}, now ${keys().length}): ${keys().join(' ; ')}`);
+  check(await until(() => !/name="(paired|networks|names|points|wireless_before|usb_debugging_by_us)"/.test(kept()), 10_000, 1000), `${which}: the app remembers nothing of it: ${kept().slice(0, 200)}`);
+}
+const onPage = () => front().includes('ShellSetup');
+const turnOn = async () => { await tapText(/^Turn on$/); await sleep(2500); await finger(); return check(await until(() => /Turn off/i.test(words()), 12_000, 1000), 'the fingerprint switches it on'); };
+/** The whole set-up once more, on Wi-Fi. What a failed step left switched on is switched off first. */
+/** A step that broke may have left the set-up half way: the open page is switched off first, so that its red line does not make the next steps red too. */
+async function switchedOff() {
+  if (!/Turn off/.test(words())) return;
+  say('LOOK a step before left it switched on, so it is switched off first'); await turnOff(); await sleep(15_000); sh('settings put global adb_wifi_enabled 0');
+}
+async function setUp(label) {
+  await wifi(true); await online(90_000); if (!(await openFullAccess())) throw new Error('the page did not open for the set-up'); await sleep(1500);
+  await switchedOff();
+  keysWere = keys().length; if (!(await turnOn())) throw new Error('it was not switched on'); await pairing(label);
+  if (!check(helper() !== '' && right(), 'the helper runs, the app holds the right to settings')) throw new Error('the set-up did not finish');
+}
+/** Seconds since Autark's process began; the emulator does not sleep in that time. */
+const processAge = () => { const [seconds = 0, minutes = 0, hours = 0, days = 0] = sh(`ps -o ETIME= -p ${appPid()}`).trim().split(/[:-]/).map(Number).reverse(); return seconds + 60 * minutes + 3600 * hours + 86_400 * days; };
+/** Reads the open page again and again until `done`, and keeps every different text of it. */
+async function watched(done, ms) {
+  const seen = [], end = Date.now() + ms, look = () => { const page = words(); if (page.includes('changed stays.') && !seen.includes(below(page))) seen.push(below(page)); };
+  for (;;) { look(); const ok = done(); if (ok || Date.now() > end) { if (ok) { await sleep(1500); look(); } return { ok: !!ok, seen }; } await sleep(400); }
+}
+/** Where the app may switch wireless debugging itself, the page never blames debugging that is on, and never sends the person to do it. */
+const neverSays = (seen, when) => check(seen.length > 0 && !seen.some((page) => SAYS.debuggingOff.test(page) || SAYS.onlyYou.test(page)), `${when} the page never says that debugging is off or that only the person can switch it on: ${seen.join(' || ') || 'THE PAGE WAS NOT READ'}`);
+
 let restarts = 0;
 const reboot = async () => { keepLog(`before-restart-${++restarts}`); adb('reboot'); await sleep(8000); adb('wait-for-device'); await until(() => sh('getprop sys.boot_completed') === '1', 240_000, 2000); await sleep(8000); adb('logcat', '-G', '8M'); };
 await step('9 the phone restarts beside its Wi-Fi', async () => {
@@ -581,7 +621,9 @@ await step('10 the phone restarts away from any Wi-Fi', async () => {
   for (let i = 0; i < 2 && /not connected through the Autark app/.test(await run.said(0, 500)); i += 1) { say('LOOK Autark was not linked when the agent asked:', await run.said(0, 160), '| Android:', sh(`logcat -d -b events | grep am_anr | grep ${APP} | tail -1`).slice(0, 260) || 'no word of it not answering'); await appAgain(); run = await ask(); }
   say('phone.connect:', await run.said(0, 500)); say('phone.open:', await run.said(1, 500));
   check((bySelf() ? /Wi-Fi/ : /on Wi-Fi they tap/i).test(await run.said(0, 500)), 'the agent hears what it waits for'); sh(`am force-stop ${AGENT}`); sh('input keyevent 3');
-  if (bySelf()) { await wifi(true); const from = Date.now(); check(await until(() => helper() !== '', 90_000, 1000), `on the known Wi-Fi it comes back by itself after ${((Date.now() - from) / 1000).toFixed(0)} s`); await sleep(6000); await wifi(false); await online(90_000); const it = await works('back-from-wifi'); check(it.ok, `and works without it: ${it.said}`); }
+  if (bySelf()) {
+    check(await openFullAccess(), 'the page opens'); await sleep(1500); shot('away-page'); const away = below(); check(SAYS.idle.test(away), `away from Wi-Fi the page says that it comes back by itself: ${away}`); neverSays([away], 'away from Wi-Fi');
+    sh('svc wifi enable'); const from = Date.now(), back = await watched(() => helper() !== '', 120_000); check(back.ok, `on the known Wi-Fi it comes back by itself after ${((Date.now() - from) / 1000).toFixed(0)} s`); neverSays(back.seen, 'on the way back'); shot('back-page'); sh('input keyevent 3'); await sleep(6000); await wifi(false); await online(90_000); const it = await works('back-from-wifi'); check(it.ok, `and works without it: ${it.said}`); }
   else { // away from Wi-Fi the page has to say already what will be needed there
     await pageAsks('away-'); sh('input keyevent 3'); await wifi(true); await sleep(5000); check(await byPerson('back-'), `on Wi-Fi again, ${ways()} it is back`); await sleep(6000); check(setting('adb_wifi_enabled') !== '1', 'wireless debugging is off again');
     sh('input keyevent 3'); await wifi(false); await online(90_000); const it = await works('back-from-wifi'); check(it.ok, `and works without it: ${it.said}`);
@@ -591,7 +633,7 @@ await step('10 the phone restarts away from any Wi-Fi', async () => {
 });
 
 await step('10b more than a week away, then a restart', async () => {
-  if (SDK < 33) { say('not on Android 12: it asks the person after every restart anyway'); return; }
+  if (SDK < 33) { notHere('not on Android 12: it asks the person after every restart anyway'); return; }
   // A userdebug image's adbd takes every key (run 51236373370). Joining the Wi-Fi brings back the helper step 10 ended.
   if (sh('getprop ro.build.type') !== 'user') { say('CANNOT BE SHOWN on this image: its build is', sh('getprop ro.build.type'), 'and takes every key; the user images of Android 13, 14, 16 and 17 show it'); endOther(); await wifi(true); await until(() => helper() !== '', 90_000, 1000); return; }
   await wifi(true); await online(90_000); sh('settings put global adb_allowed_connection_time 60000'); await sleep(80_000); await reboot(); check(await byHand(), 'the person unlocks it'); await sleep(45_000);
@@ -638,33 +680,140 @@ await step('10d the person force-stops Autark', async () => {
 });
 
 await step('11 the person switches it off', async () => {
-  const row = await phoneRow(); await wifi(true); await online(90_000); say('held before:', sh(`dumpsys package ${APP} | grep "WRITE_SECURE_SETTINGS: granted"`)); await doing('link-3', [tool('phone.connect', { phone: row.n })]); await leave(); await openFullAccess(); await sleep(1000); shot('page-on'); await tapText(/^Turn off$/); await sleep(5000); shot('page-off');
+  const row = await phoneRow(); await wifi(true); await online(90_000); say('held before:', sh(`dumpsys package ${APP} | grep "WRITE_SECURE_SETTINGS: granted"`)); await doing('link-3', [tool('phone.connect', { phone: row.n })]); await leave(); await openFullAccess(); await sleep(1000); shot('page-on'); const had = keys().length; await tapText(/^Turn off$/); await sleep(5000); shot('page-off');
   check(await until(() => helper() === '', 10_000), 'the helper has ended'); check(await until(() => left() === '', 5000), `what the agent left running has ended ${left()}`); check(!/WRITE_SECURE_SETTINGS: granted=true/.test(sh(`dumpsys package ${APP}`)), 'the app gave back its right to settings');
-  say('kept in the app:', sh(`run-as ${APP} ls shared_prefs | grep -i full`) || 'nothing', sh(`run-as ${APP} cat shared_prefs/full_access.xml`).replace(/\s+/g, ' ').slice(0, 200)); say(net()); say('keys Android still knows:', sh('dumpsys adb').split('\n').filter((line) => /autark/i.test(line)).length);
+  say('kept in the app:', sh(`run-as ${APP} ls shared_prefs | grep -i full`) || 'nothing', sh(`run-as ${APP} cat shared_prefs/full_access.xml`).replace(/\s+/g, ' ').slice(0, 200)); say(net()); say('keys Android still knows:', sh('dumpsys adb').split('\n').filter((line) => /autark/i.test(line)).length); await allBack('step 11', had);
   const run = await doing('after-off', [tool('phone.connect', { phone: row.n })]); say(await run.said(0, 400)); check(/REFUSED/.test(await run.said(0)) && pcPhones().length === 0, 'no agent gets ADB any more');
 });
 
 await step('11b set up once more, and the last company switched off while the helper is away', async () => {
   const row = await phoneRow(); check(await openFullAccess(), 'the page opens'); await tapText(/^Turn on$/); await sleep(2500); await finger(); check(await until(() => /Turn off/i.test(words()), 12_000, 1000), 'the fingerprint switches it on');
   await pairing('once-more-'); check(helper() !== '', 'the helper runs again'); sh('input keyevent 3'); await wifi(false); check(await online(90_000), 'on mobile data');
-  const held = await helperAway('link-last'); check(await openFullAccess(), 'the page opens'); await sleep(1500); check(await turnOff(), 'the person taps "Turn off"'); await goesOn(held, '"Turn off" of the last company');
-  check(await until(() => helper() === '', 25_000), `the helper has ended itself (${held} → ${helper() || 'none'})`); await sleep(2000); shot('last-off-without-helper'); check(!/WRITE_SECURE_SETTINGS: granted=true/.test(sh(`dumpsys package ${APP}`)), 'the app gave back its right to settings, although the helper was away'); say('kept in the app:', sh(`run-as ${APP} cat shared_prefs/full_access.xml`).replace(/\s+/g, ' ').slice(0, 200));
+  const had = keys().length, held = await helperAway('link-last'); check(await openFullAccess(), 'the page opens'); await sleep(1500); check(await turnOff(), 'the person taps "Turn off"'); await goesOn(held, '"Turn off" of the last company');
+  check(await until(() => helper() === '', 25_000), `the helper has ended itself (${held} → ${helper() || 'none'})`); await sleep(2000); shot('last-off-without-helper'); check(!/WRITE_SECURE_SETTINGS: granted=true/.test(sh(`dumpsys package ${APP}`)), 'the app gave back its right to settings, although the helper was away'); say('kept in the app:', sh(`run-as ${APP} cat shared_prefs/full_access.xml`).replace(/\s+/g, ' ').slice(0, 200)); await allBack('step 11b', had);
   const run = await doing('after-last-off', [tool('phone.connect', { phone: row.n })]); say(await run.said(0, 400)); check(/REFUSED/.test(await run.said(0)) && pcPhones().length === 0, 'no agent gets ADB any more');
 });
 
 await step('11c switched off after a restart away from Wi-Fi: the right goes back on the next Wi-Fi it knows', async () => {
-  if (!bySelf()) { say('not here: this Android starts its debugging only with the person, so the app keeps that right until a new set-up is switched off'); return; }
+  if (!bySelf()) { notHere('not here: this Android starts its debugging only with the person, so the app keeps that right until a new set-up is switched off'); return; }
   const held = right;
   await wifi(true); await online(90_000); check(await openFullAccess(), 'the page opens'); await tapText(/^Turn on$/); await sleep(2500); await finger(); check(await until(() => /Turn off/i.test(words()), 12_000, 1000), 'the fingerprint switches it on');
   await pairing('last-'); check(helper() !== '' && held(), 'the helper runs, the app holds the right to settings'); sh('input keyevent 3'); await wifi(false);
   await reboot(); check(await byHand(), 'the person unlocks it'); check(await appAgain(), 'linked over mobile data'); check(helper() === '', 'no helper without Wi-Fi');
-  check(await openFullAccess(), 'the page opens'); await sleep(1500); check(await turnOff(), 'the person taps "Turn off"'); await sleep(20_000); shot('off-away'); check(held(), 'away from Wi-Fi nothing on the phone can take the right back yet'); sh('input keyevent 3');
+  check(await openFullAccess(), 'the page opens'); await sleep(1500); check(await turnOff(), 'the person taps "Turn off"'); await sleep(20_000); shot('off-away'); check(held(), 'away from Wi-Fi nothing on the phone can take the right back yet'); check(SAYS.waits.test(below()), `and the page says that it goes back by itself on a Wi-Fi: ${below()}`); say(`LOOK lines of Autark's key in dumpsys adb: ${keys().length}; over this way the app cannot take its key out of Android's list`); sh('input keyevent 3');
   await wifi(true); const from = Date.now(); check(await until(() => !held(), 90_000, 1000), `on the known Wi-Fi the app gave back its right to settings after ${((Date.now() - from) / 1000).toFixed(0)} s`);
   check(await until(() => !/paired/.test(kept()), 20_000, 1000), `and remembers nothing: ${kept().slice(0, 200)}`); await sleep(4000); check(setting('adb_wifi_enabled') !== '1', 'wireless debugging is off again'); check(helper() === '', 'no helper was started for it');
+  check(await openFullAccess(), 'the page opens'); await sleep(1500); shot('off-given-back'); const page = below(); check(!SAYS.waits.test(page) && !SAYS.late.test(page) && !SAYS.stuck.test(page), `the page says nothing of it any more: ${page}`); check(setting('adb_enabled') === usbWas, 'USB debugging is as before the set-up'); sh('input keyevent 3');
 });
+
+// ---- 12: the small points of 3.1.62. Each step sets up what it needs and gives it back, so one that fails leaves the next its own chance.
+await step('12a the line under "Turn on", and the page without a link', async () => {
+  await wifi(true); await online(90_000); check(await openFullAccess(), 'the page opens'); await sleep(1500); await switchedOff(); const start = below();
+  await tapText(/^Turn on$/); await sleep(2500); shot('finger-back'); sh('input keyevent 4'); await sleep(2000); const line = below();
+  say(line === start ? 'LOOK Back at the finger left no line, so Cancel had none to take away' : `after Back at the finger the page says: ${line}`);
+  await tapText(/^Turn on$/); await sleep(2500); shot('finger-cancel'); check(await tapText(/^Cancel$/, 5000), 'Android’s question has a Cancel'); await sleep(2000); const after = below(); shot('after-cancel');
+  check(onPage() && after === start, `after Cancel no line is left under the button: ${after}`);
+  const night = /Night mode: (\w+)/.exec(sh('cmd uimode night'))?.[1] ?? 'no';
+  try {
+    sh('svc wifi disable; svc data disable'); const from = Date.now();
+    check(await until(() => SAYS.noLink.test(below()), 120_000, 1500) && onPage(), `without a link the open page stays and says so, after ${((Date.now() - from) / 1000).toFixed(0)} s: ${below()}`); shot('no-link');
+    await tapText(/^Turn on$/, 5000); await sleep(2500); check(onPage() && SAYS.noLink.test(below()), `"Turn on" asks for no finger then, and the line stays: ${below()}`);
+    // Android makes the page anew when dark mode changes: the same way as when it is opened, and that on every version without a link.
+    const relaunched = () => sh('logcat -d -b events | grep -c "wm_relaunch.*ShellSetup"'), was = relaunched(); sh(`cmd uimode night ${night === 'yes' ? 'no' : 'yes'}`); await sleep(4000);
+    if (relaunched() === was) say('LOOK Android’s log does not say that the page was made anew');
+    check(onPage() && SAYS.noLink.test(below()), `opened anew without a link and without full access, the page stays and says why: ${below()}`); shot('no-link-anew');
+    const made = () => Number(sh('logcat -d -b events | grep -c "wm_create_activity.*ShellSetup"')), before = made(); sh('input keyevent 3'); await sleep(1000);
+    if (await openFullAccess()) { await sleep(4000); check(onPage() && SAYS.noLink.test(below()), `opened from Autark without a link it stays and says why: ${below()}`); }
+    else if (made() > before) check(false, `opened from Autark without a link the page stays; it was opened and is gone again: ${front()}`);
+    else say('LOOK without a link Autark’s own settings do not lead to the page here, so only the page made anew shows it');
+  } finally { sh(`cmd uimode night ${night}; svc data enable`); await wifi(true); sh('input keyevent 3'); }
+  check(await online(120_000), 'online again');
+}, 7);
+
+await step('12b the person’s own wireless debugging stays on', async () => {
+  await wifi(true); await online(90_000);
+  if (await openFullAccess()) { await sleep(1500); await switchedOff(); }
+  try {
+    sh('am start -a android.settings.APPLICATION_DEVELOPMENT_SETTINGS'); await sleep(2500); await wirelessOn('own-');
+    if (!check(setting('adb_wifi_enabled') === '1', 'the person has wireless debugging on for themselves, before any set-up')) return;
+    sh('input keyevent 3'); await setUp('own-');
+    const still = check(setting('adb_wifi_enabled') === '1', 'after the set-up the person’s own wireless debugging is still on');
+    const had = keys().length; check(await turnOff(), 'the person taps "Turn off"'); await allBack('their own wireless debugging on', had); await sleep(5000);
+    if (still) check(setting('adb_wifi_enabled') === '1', 'after "Turn off" the person’s own wireless debugging is still on');
+  } finally { sh('settings put global adb_wifi_enabled 0; input keyevent 3'); await sleep(2000); }
+}, 5);
+
+await step('12c switched off and at once on again', async () => {
+  await setUp('gap-'); const pid = helper(), asks = /Once, on Wi-Fi:|Please pair it again/; let spot;
+  // The gap for certain: the helper is held still, so "Turn off" cannot be through before "Turn on" is approved.
+  sh(`kill -STOP ${pid}`);
+  try {
+    check(await turnOff(), 'the person taps "Turn off"'); await sleep(800); const button = nodes().find((node) => of(node, 'text') === 'Turn on'); spot = button && middle(button); await turnOn();
+  } finally { sh(`kill -CONT ${pid}`); }
+  await sleep(10_000); const on = () => helper() !== '' && right() && /It is on\./.test(words());
+  check(await until(on, 50_000, 1000) && !asks.test(words()), `on again before "Turn off" was through: it is on without a new pairing (${pid} → ${helper() || 'NOT THERE'}): ${below()}`); shot('gap-held');
+  // As fast as a hand can be. Once the pairing is given back too, a new one is asked for; that is known and only noted.
+  if (asks.test(words())) await pairing('gap-mend-');
+  const off = nodes().find((node) => of(node, 'text') === 'Turn off'), first = off && middle(off);
+  if (check(first && spot, 'both buttons are there to tap')) {
+    sh(`input tap ${first.x} ${first.y}; sleep 0.4; input tap ${spot.x} ${spot.y}`); await sleep(1000); await finger();
+    if (!(await until(() => /Turn off/.test(words()), 6000, 700))) {
+      if (words().split(' / ').includes('Turn on')) { say('LOOK the second tap came before the button was there, once more'); await tapText(/^Turn on$/); await sleep(2500); } else say('LOOK the finger came too early, once more');
+      await finger();
+    }
+    await sleep(12_000); const how = await until(() => (asks.test(words()) ? 'pair' : on() && 'on'), 50_000, 1000); shot('gap-fast');
+    if (how === 'pair') { say('LOOK two quick taps: "Turn off" was already through, so a new pairing is asked for (known limit)'); await pairing('gap-again-'); }
+    else check(how === 'on', `two quick taps: it is on again within a minute, or a new pairing is asked for: ${below()}`);
+  }
+  const had = keys().length; check(await turnOff(), 'the person taps "Turn off"'); await allBack('off for good', had); sh('input keyevent 3');
+}, 6);
+
+await step('12d switched off while the helper is held back for 40 s', async () => {
+  if (bySelf()) { notHere('not here: this Android lets the app give its right back by itself on a Wi-Fi (11c)'); return; }
+  await setUp('late-'); sh('input keyevent 3'); await wifi(false); check(await online(90_000), 'on mobile data'); const had = keys().length, held = await helperAway('link-late');
+  check(await openFullAccess(), 'the page opens'); await sleep(1000); const age = processAge(); say(`Autark's process is ${age} s old; it waits for its helper until it is 120 s old`);
+  check(await turnOff(), 'the person taps "Turn off"'); await sleep(1500); shot('late');
+  if (!(age <= 95)) { sh(`kill -CONT ${held}`); check(false, `the harness was too slow for this step: Autark's process was ${age} s old already`); await sleep(20_000); return; }
+  check(SAYS.late.test(below()) && right(), `the page says that it is still being given back: ${below()}`);
+  const hold = Math.min(35, 105 - age); if (hold < 35) say(`LOOK the helper is held for ${hold + 5} s only, because Autark's process was ${age} s old`); await sleep(hold * 1000);
+  check(SAYS.late.test(below()) && right(), `and says so for as long as the helper is away: ${below()}`);
+  await goesOn(held, '"Turn off"'); await allBack('the helper came late', had, 45_000);
+  check(await until(() => below() === 'Turn on', 8000, 1000), `nothing is held any more, and the page says nothing of it: ${below()}`); shot('late-done'); sh('input keyevent 3');
+}, 6);
+
+await step('12e switched off after the helper was killed', async () => {
+  if (bySelf()) { notHere('not here: this Android lets the app give its right back by itself on a Wi-Fi (11c)'); return; }
+  await setUp('stuck-'); sh('input keyevent 3'); await wifi(false); check(await online(90_000), 'on mobile data'); const pid = helper(); sh(`kill -9 ${pid}`);
+  check(await until(() => helper() === '', 5000), `the helper is killed (${pid})`); await sleep(4000); check(await openFullAccess(), 'the page opens'); await sleep(1500); check(await turnOff(), 'the person taps "Turn off"'); await sleep(1500);
+  const from = Date.now(), page = await watched(() => processAge() > 150 && Date.now() - from > 10_000, 200_000); say('the page said meanwhile:', page.seen.join(' || ')); shot('stuck');
+  check(page.ok && SAYS.stuck.test(below()) && right(), `after 150 s the page says that Autark cannot give it back by itself, and that is so: ${below()}`);
+  // What the sentence promises: set up and switched off again, it goes.
+  await setUp('stuck-again-'); const had = keys().length; check(await turnOff(), 'the person taps "Turn off"'); await allBack('set up once more and switched off', had);
+  check(await until(() => below() === 'Turn on', 8000, 1000), `the page says nothing of it any more: ${below()}`); sh('input keyevent 3');
+}, 9);
+
+await step('12f a search that finds nothing is not "Debugging is off"', async () => {
+  if (SDK <= 36 || !bySelf()) { notHere('not here: only from Android 17 on the search alone tells whether debugging is on, and the newest beta leaves the switch to the person'); return; }
+  /** What the app wrote for each try that did not get through, since the phone's start. */
+  const misses = (when) => { const lines = adb('logcat', '-d', '-s', 'AutarkFullAccess:*').split('\n').filter((one) => /not back yet/.test(one)); say(`LOOK ${when}: ${lines.length} tries did not get through`, [...new Set(lines.map((one) => one.replace(/^.*not back yet: /, '').slice(0, 120)))].join(' ; ')); };
+  await setUp('search-'); sh('input keyevent 3'); await wifi(false); await reboot(); check(await byHand(), 'the person unlocks it'); check(await appAgain(), 'linked over mobile data');
+  check(await openFullAccess(), 'the page opens'); await sleep(1500); check(SAYS.idle.test(below()), `away from Wi-Fi the page says that it comes back by itself: ${below()}`);
+  const seen = [];
+  for (const seconds of [4, 7, 10]) { // the Wi-Fi goes again in the middle of the app's look
+    sh('svc wifi enable'); await until(() => /inet /.test(sh('ip -4 -o addr show wlan0 2>/dev/null')), 40_000, 400); seen.push(...(await watched(() => false, seconds * 1000)).seen); sh('svc wifi disable'); seen.push(...(await watched(() => false, 8000)).seen);
+  }
+  misses('after three short Wi-Fis'); say('LOOK after them the helper is', helper() ? 'there already' : 'not there yet'); neverSays(seen, 'while the Wi-Fi comes and goes');
+  sh('svc wifi enable'); const last = await watched(() => helper() !== '', 150_000); check(last.ok, 'on the Wi-Fi that stays the helper comes back by itself'); neverSays(last.seen, 'until then');
+  for (const which of ['second', 'third']) {
+    await wifi(true); await sleep(8000); sh('input keyevent 3'); await reboot(); check(await byHand(), 'the person unlocks it'); check(await openFullAccess(), 'the page opens');
+    const back = await watched(() => helper() !== '', 150_000); check(back.ok, `the ${which} restart beside its Wi-Fi: the helper is back by itself`); neverSays(back.seen, `the ${which} restart`); misses(`the ${which} restart`);
+  }
+  await sleep(8000); await online(90_000); if (!onPage()) check(await openFullAccess(), 'the page opens'); const had = keys().length; check(await turnOff(), 'the person taps "Turn off"'); await allBack('after three restarts', had); sh('input keyevent 3');
+}, 15);
 
 for (const name of existsSync(path.join(dataDir, 'logs')) ? execFileSync('ls', [path.join(dataDir, 'logs')], { encoding: 'utf8' }).split('\n').filter(Boolean) : []) for (const line of readFileSync(path.join(dataDir, 'logs', name), 'utf8').split('\n')) if (/adb through the app|second screen/i.test(line)) say('PC log:', line.slice(0, 260));
 try { writeFileSync(path.join(out, 'logcat.txt'), adb('logcat', '-d', '-v', 'threadtime').split('\n').filter((line) => !line.includes(PIN)).join('\n')); } catch { /* the other files stand */ }
+now = undefined; table();
 say(failures ? `RESULT ${failures} failed` : 'RESULT all passed');
 writeFileSync(path.join(out, 'proof.txt'), written.join('\n'));
 process.exit(failures ? 1 : 0);
