@@ -1,7 +1,7 @@
 // What ends when a call's live voice goes by itself: it said that it hangs up (hang-up.ts), or its last agent left (tool
 // call.leave). Between one person and the voice that is the call itself; nobody cut the voice short, so it gets no silent last
-// turn. In a meeting – a room, or a second person in the call or on the way into it – only the voice leaves: its agents go out,
-// and the person's device stays in with the chat's voice conversation, whose lines wake no agent that is out (chat/delivery-route.ts).
+// turn. In a meeting – a room, or a second person in the call or on the way into it – only the voice leaves: the agents it spoke
+// for go out, and the person's device stays in with the chat's voice conversation, which wakes none of them (live/deaf-agents.ts).
 // A seat in an outside meeting leaves that meeting.
 // Owns: that choice. Never: the moment (hang-up.ts), the sessions (voice-calls.ts), or a person's own hang-up (leave-rule.ts).
 
@@ -38,7 +38,8 @@ export function voiceLeaves(d: VoiceLeavesDeps, held: Held): void {
   quiet(() => s.log.info('call voice hangs up', { callId, engine: held.engine, ends: held.seat ? 'seat' : ends ? 'call' : 'voice' }), undefined);
   if (held.seat) { held.seat.goodbye(); return; }
   if (ends) { hungUpBy(s, held, held.agentId); d.endCall(callId); return; }
-  const mine = held.mouth ? [held.mouth.agentId] : (state?.agents ?? []).filter((agent) => agent.role === 'in').map((agent) => agent.agentId);
+  // a room's voice speaks for its lead, who may only be listening there (live/start-scope.ts)
+  const mine = held.mouth ? [held.mouth.agentId] : (state?.agents ?? []).filter((agent) => agent.role === 'in' || (agent.role === 'listening' && (agent.agentId === held.agentId || agent.agentId === state?.lead))).map((agent) => agent.agentId);
   d.endVoice(held, VOICE_LEFT); // first: a voice that is gone needs no new rules for the roles below
   for (const agentId of mine) quiet(() => hub?.setRole(callId, agentId, 'out', `agent:${agentId}`, 'hung up'), undefined);
 }

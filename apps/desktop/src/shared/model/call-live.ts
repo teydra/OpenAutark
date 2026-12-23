@@ -231,7 +231,7 @@ export interface LiveVoiceEvents {
   heardPartial(text: string, source: AudioSource): void;
   heard(text: string, source: AudioSource): void;
   speaker?(label: string, heard: string, was?: string): void; // who spoke the turn heard (config.speakers); was: the placeholder it replaces
-  /** A finished voice answer: text, words spoken, how much the person heard (barge-in). `unasked`: a filler the voice said on its own – heard, never kept (voice/live-webrtc.ts Asked). `by`: the agent whose row it is, when the engine stored it itself; else the speaker the hub knows. */
+  /** A finished voice answer: text, words spoken, how much the person heard (barge-in). `unasked`: a filler the voice said on its own – it stands in the transcript, the agents get no line of it (voice/live-answers.ts Asked). `by`: the agent whose row it is, when the engine stored it itself; else the speaker the hub knows. */
   said(text: string, heard: { words: number; heardChars?: number; unasked?: true; by?: string }): void;
   speechStarted(): void;
   answerStarted(): void;

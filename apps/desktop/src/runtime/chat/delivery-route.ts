@@ -1,5 +1,6 @@
 // Routing of a committed text message for chat/delivery.ts: which agents it wakes, steers or reaches in their running
-// turn, the loop guards and the hand-over of a paused chat to its lead. The author is never woken by its own line.
+// turn, the loop guards and the hand-over of a paused chat to its lead. The author is never woken by its own line, and an
+// agent that left a call not by what is said there (calls/live/deaf-agents.ts).
 //  0. an AGENT's line wakes only the agents it @names (in a room of two the other member), into a running turn too;
 //     everyone else reads it at their next own turn. Rules 1–5 are for people's lines:
 //  1. an @mention wakes exactly the mentioned agents;
@@ -31,6 +32,7 @@ import type { RunItem, WakeReason } from '../../shared/model/runs.ts';
 import type { ActionCategory } from '../tools/types.ts';
 import { effectful } from '../agents/turn-types.ts';
 import { isPauseLine, pauseTeam } from './line-pause.ts';
+import { deafAgents } from '../calls/live/deaf-agents.ts';
 import { callHub } from '../calls/live/hub-of.ts';
 
 
@@ -74,8 +76,8 @@ export class DeliveryRouter {
 
   route(message: Message, members: Member[], important: boolean, evidence?: WakeInitiatorEvidence): void {
     if (message.kind !== 'text') return; // task anchors and answer receipts wake explicitly
-    const out = this.outOfCall(message);
-    const agents = members.filter(m => m.kind === 'agent' && m.memberId !== message.authorId && !out.has(m.memberId)).map(m => m.memberId);
+    const deaf = deafAgents(this.s, message);
+    const agents = members.filter(m => m.kind === 'agent' && m.memberId !== message.authorId && !deaf.has(m.memberId)).map(m => m.memberId);
     const agentLike = message.authorKind === 'agent';
     const mentioned = message.mentions.filter(id => agents.includes(id));
     // B-080: our agent's @mention of a colleague is addressed.
@@ -272,16 +274,6 @@ export class DeliveryRouter {
   /** Whether a live call runs in this chat now (calls/live/hub-of.ts; an ended call leaves the hub). */
   private inCall(conversationId: string): boolean {
     try { return Boolean(callHub(this.s)?.byChat(conversationId)); } catch { return false; }
-  }
-
-  /** What a person says into a call wakes no agent that left it (tool call.leave, or its voice hung up), unless the line names it. */
-  private outOfCall(message: Message): ReadonlySet<string> {
-    if (message.authorKind !== 'human' || !message.meta?.call) return new Set();
-    try {
-      const state = callHub(this.s)?.byChat(message.conversationId);
-      const left = state?.callId === message.meta.call.id ? state.agents.filter(agent => agent.role === 'out') : [];
-      return new Set(left.map(agent => agent.agentId).filter(id => !message.mentions.includes(id)));
-    } catch { return new Set(); }
   }
 
   /** B-080: whether the line's run did work (journalWorked); false without a run or when its journal cannot say. */

@@ -1,0 +1,177 @@
+// 2.1.211: what ends when the live voice hangs up by itself (runtime/calls/voice/voice-leaves.ts), from its sentence to the device:
+// between one person and it the call; in a meeting only the voice. Runs on the real sideband, hub and VoiceCalls; the provider
+// is a fake socket, the time a manual clock.
+// Owns: these checks. Never: a real socket, a real call.
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { LAST_TURN, VOICE_ENDED, VOICE_LEFT, type CallPersonState, type LiveVoiceEngine } from '../../../src/shared/model/call-live.ts';
+import type { Account } from '../../../src/shared/model/providers.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import type { CallLog } from '../../../src/runtime/calls/call-log.ts';
+import { ANSWER_MS, PLAYED_MS } from '../../../src/runtime/calls/voice/hang-up.ts';
+import { LAST_TURN_ASK } from '../../../src/runtime/calls/voice/last-turn.ts';
+import { DRAIN_MAX_MS } from '../../../src/runtime/calls/voice/last-words.ts';
+import { CODEX_LIVE_MODEL, LiveSideband } from '../../../src/runtime/calls/voice/live-webrtc.ts';
+import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
+import { fakeConnect, type FakeSocket } from './fake-socket.ts';
+import { ClockTimers, liveSetup } from './live-fixture.ts';
+
+const plan = { id: 'acc_plan', provider: 'codex', label: 'Codex', auth: 'cli', home: 'h', planVoice: true, state: 'ok', priority: 1, enabled: true, detected: true, createdAt: 0 } as unknown as Account;
+const LEG = 'pc-1';
+const BYE = 'Tschüss, bis später! Ich lege jetzt auf.';
+
+/** A call of the person with Ava (in) and Ben (listening), and a live voice on a fake provider. `room`: its chat is a meeting. */
+async function world(options: { room?: boolean } = {}) {
+  const s = liveSetup();
+  Object.assign(s.services, {
+    settings: { get: () => ({ profile: { name: 'Ben Muster' }, voice: { realtime: 'off', vocabulary: [] }, calls: {} }) },
+    accounts: { list: () => [plan], get: () => plan, apiKey: async () => undefined },
+    catalog: { list: () => [] },
+  });
+  if (options.room) s.db.run(`UPDATE conversations SET settings = json_set(settings, '$.room', json('true')) WHERE id = ?`, [s.call]);
+  const ended: string[] = [];
+  const open = new Set(['call_1']);
+  const over = s.log.end.bind(s.log);
+  Object.assign(s.log, {
+    running: () => [...open].map((callId) => ({ callId, conversationId: s.call })), holder: () => LEG, who: (key: string) => key,
+    end: (callId: string) => { if (!open.delete(callId)) return; ended.push(callId); over(s.call, callId); },
+  });
+  const { connect, sockets } = fakeConnect();
+  const later = (ms: number, run: () => void) => { const id = s.timers.set(run, ms); return { stop: () => s.timers.clear(id) }; };
+  const engine = (): LiveVoiceEngine => ({ id: 'codex-live', open: async (_config, events) => {
+    const session = new LiveSideband({ route: { engine: 'codex-live', dialect: 'codex', model: CODEX_LIVE_MODEL, headers: {}, secrets: [] }, callId: 'rtc_1', events, connect, instructions: 'I am Ava.', later, cut: (on) => voice.cut('call_1', on) });
+    sockets.at(-1)!.emit('open');
+    return { session, answer: 'v=0 answer' };
+  } });
+  const voice = new VoiceCalls({ services: () => s.services as unknown as RuntimeServices, log: s.log as unknown as CallLog, fetch: async () => { throw new Error('no network'); }, connect, engine, hub: () => s.hub, timers: s.timers });
+  const control: Array<Record<string, unknown>> = [];
+  s.services.bus.on('calls.voiceControl', ({ event }) => { control.push(event as Record<string, unknown>); });
+  s.startCall('call_1');
+  await voice.connect('call_1', LEG, 'v=0 offer');
+  const socket = sockets.at(-1)!;
+  return {
+    ...s, voice, control, socket, ended,
+    pass: async (ms: number) => { s.timers.advance(ms); await s.flush(); },
+    roles: () => Object.fromEntries(s.hub.state('call_1')?.agents.map((agent) => [agent.agentId, agent.role]) ?? []),
+    notes: () => s.chats.messages(s.call, { limit: 50 }).filter((one) => one.kind === 'status').map((one) => one.body),
+    asked: () => socket.sent.some((event) => JSON.stringify(event).includes(LAST_TURN_ASK.slice(0, 40))),
+    closed: () => socket.sent.filter((event) => event.type === 'session.close').length,
+    avaTurns: () => s.executor.calls.filter((one) => one.request.agentId === 'ag_ava').length,
+  };
+}
+
+const person = (id: string, state: CallPersonState['state'] = 'in') => ({ id, name: id, state, devices: [] }) as unknown as CallPersonState;
+const hears = (socket: FakeSocket, transcript: string) => {
+  socket.message({ type: 'session.input_transcript.delta', delta: transcript });
+  socket.message({ type: 'session.turn.done', turn: { role: 'user', transcript } });
+};
+const answers = (socket: FakeSocket, transcript: string) => {
+  socket.message({ type: 'session.turn.created', turn: { role: 'assistant' } });
+  socket.message({ type: 'session.output_transcript.delta', delta: transcript });
+  socket.message({ type: 'session.turn.done', turn: { role: 'assistant', transcript } });
+};
+
+test('between one person and the voice: its goodbye is heard, then the call is over and the device leaves', async () => {
+  const w = await world();
+  hears(w.socket, 'Danke, tschüss!');
+  answers(w.socket, BYE);
+  await w.pass(PLAYED_MS - 50);
+  assert.deepEqual(w.ended, [], 'the goodbye still plays');
+  await w.pass(100);
+  assert.deepEqual(w.ended, ['call_1']);
+  assert.ok(w.control.some((event) => event.type === LAST_TURN && Number(event.ms) > 0), 'the device lets go of microphone and loudspeaker at once');
+  await w.pass(DRAIN_MAX_MS);
+  assert.equal(w.asked(), false, 'nobody cut it short: no silent last turn');
+  assert.equal(w.closed(), 1, 'its session is closed, once');
+  assert.ok(!w.control.some((event) => event.type === VOICE_ENDED), 'and it is no failure');
+  assert.ok(w.chats.messages(w.call, { limit: 50 }).some((one) => one.body === BYE), 'what it said stands in the chat, whole');
+});
+
+test('a goodbye without its sentence, a "stop" and a thank-you end nothing', async () => {
+  const w = await world();
+  for (const [said, answer] of [['Stop.', 'Okay.'], ['Danke!', 'Gerne.'], ['Kannst du auflegen?', 'Ja, das kann ich.'], ['Er sagte tschüss.', 'Verstanden.']]) {
+    hears(w.socket, said);
+    answers(w.socket, answer);
+    await w.pass(20_000);
+  }
+  assert.deepEqual(w.ended, []);
+  assert.ok(w.voice.sessionOf('call_1'));
+});
+
+for (const [name, meeting] of [
+  ['a meeting room, one person in it', { room: true, people: [person('human')] }],
+  ['a call with a second person', { room: false, people: [person('human'), person('per_mia')] }],
+  ['a second person is on the way in', { room: false, people: [person('human'), person('per_mia', 'ringing')] }],
+] as const) {
+  test(`${name}: only the voice leaves, quietly, and its agent with it`, async () => {
+    const w = await world({ room: meeting.room });
+    w.hub.setPeople('call_1', [...meeting.people]);
+    hears(w.socket, 'Danke, du kannst gehen. Tschüss!');
+    answers(w.socket, BYE);
+    await w.pass(PLAYED_MS + 50);
+    assert.deepEqual(w.ended, [], 'the call goes on');
+    assert.equal(w.closed(), 1);
+    assert.equal(w.voice.sessionOf('call_1'), undefined);
+    assert.deepEqual(w.control.filter((event) => event.type === VOICE_ENDED), [{ type: VOICE_ENDED, reason: VOICE_LEFT }], 'the device goes on without it');
+    assert.deepEqual(w.notes(), [], 'no line about a lost voice');
+    assert.equal(w.roles().ag_ava, 'out');
+    assert.equal(w.roles().ag_ben, 'listening', 'who only listens stays');
+  });
+}
+
+test('after the voice left a meeting, what people say to each other wakes no agent – a name does', async () => {
+  const w = await world({ room: true });
+  w.hub.setRole('call_1', 'ag_ava', 'listening', 'gate'); // as a room opens: the voice speaks for its lead, who only listens
+  answers(w.socket, BYE);
+  await w.pass(PLAYED_MS + 50);
+  assert.deepEqual(w.roles(), { ag_ava: 'out', ag_ben: 'listening' });
+  const before = w.executor.calls.length;
+  const line = (body: string, mentions: string[] = []) => w.chats.send({ conversationId: w.call, body, authorId: 'human', mentions, meta: { call: { id: 'call_1', participant: 'device:pc', name: 'Laptop' } } });
+  line('Wir machen am Montag weiter.');
+  await w.pass(1_000);
+  assert.equal(w.executor.calls.length, before);
+  line('@Ava schreib das auf.', ['ag_ava']);
+  await w.pass(1_000);
+  assert.equal(w.avaTurns(), 1);
+});
+
+test('a call without a live voice: what the person says wakes who is in, not who left', async () => {
+  const w = await world();
+  const line = async (body: string) => {
+    const before = w.executor.calls.length;
+    w.chats.send({ conversationId: w.call, body, authorId: 'human', mentions: [], meta: { call: { id: 'call_1', participant: 'device:pc', name: 'Laptop' } } });
+    await w.pass(1_000);
+    const woken = w.executor.calls.slice(before).map((one) => one.request.agentId);
+    for (const one of w.executor.calls.slice(before)) one.finish();
+    await w.flush();
+    return woken;
+  };
+  assert.ok((await line('Wie spät ist es?')).includes('ag_ava'));
+  w.hub.setRole('call_1', 'ag_ava', 'out', 'agent:ag_ava');
+  assert.ok(!(await line('Und morgen?')).includes('ag_ava'));
+});
+
+test('the last agent leaves with a note (tool call.leave): the voice says it, then the call of two is over', async () => {
+  const w = await world();
+  w.hub.setRole('call_1', 'ag_ben', 'out', 'agent:ag_ben');
+  w.voice.agentsLeft(w.hub.setRole('call_1', 'ag_ava', 'out', 'agent:ag_ava', 'I am off to fix the build'), 'ag_ava', true);
+  await w.pass(ANSWER_MS - 500);
+  assert.deepEqual(w.ended, [], 'the voice still has time to begin');
+  w.socket.message({ type: 'session.turn.created', turn: { role: 'assistant' } });
+  await w.pass(4_000);
+  assert.deepEqual(w.ended, [], 'it speaks');
+  w.socket.message({ type: 'session.output_transcript.delta', delta: 'I am off to fix the build.' });
+  w.socket.message({ type: 'session.turn.done', turn: { role: 'assistant', transcript: 'I am off to fix the build.' } });
+  await w.pass(PLAYED_MS + 50);
+  assert.deepEqual(w.ended, ['call_1']);
+});
+
+test('without a note, or when the voice says nothing, it does not wait for ever', async () => {
+  for (const note of [false, true]) {
+    const w = await world();
+    w.voice.agentsLeft(w.hub.setRole('call_1', 'ag_ava', 'out', 'agent:ag_ava'), 'ag_ava', note);
+    await w.pass(ANSWER_MS + 50);
+    assert.deepEqual(w.ended, ['call_1'], `note: ${note}`);
+  }
+});
