@@ -188,8 +188,9 @@ others) # others <supertonic|kokoro|chatterbox> <lang> [<people> <seconds>] [mar
       for f in some/*.wav; do b=${f##*/}; mv "$f" "people/${b%%-*}-$l-${b##*-}"; done; rmdir some
     done; ls people | wc -l ;;
   esac; lap engine there
-  if [ $K = chatterbox ]; then go box others.py chatterbox "$W/people" "$L" "$W/out" "$5"; else go ear others.py $K "$W/engine" "$L" "$W/out" "${4:-autark}"; fi; lap spoken
-  go ear others.py read "$W/parakeet" "$W/out"; ears; share out; lap read; ls -la out ;;
+  if [ $K = chatterbox ]; then go box others.py chatterbox "$W/people" "$L" "$W/out" "$5"; else go ear others.py $K "$W/engine" "$L" "$W/out" "${4:-autark}" 2>&1 | tee spoken.txt; fi; lap spoken
+  if grep -sE 'OOV|Skip unknown' spoken.txt | sed 's/.*\(OOV\|Skip\)/\1/' | sort | uniq -c | grep .; then echo 'the engine left words out'; exit 1; fi
+  go ear others.py read "$W/parakeet" "$W/out"; go ear others.py sure "$W/out"; ears; share out; lap read; ls -la out ;;
 real) # real: a word that real people recorded, one clip a person, from Speech Commands (CC BY 4.0)
   space; venv ear numpy scipy soundfile; mkdir -p down/sc
   get https://storage.googleapis.com/download.tensorflow.org/data/speech_commands_v0.02.tar.gz -o down/sc/s.tar.gz

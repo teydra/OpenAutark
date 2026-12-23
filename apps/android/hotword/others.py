@@ -8,6 +8,8 @@ others.py real <Speech Commands .tar.gz> <out folder>       a word real people r
 others.py chatterbox <folder of speak.py people> <de|en|xx> <out folder> <seconds of work>   real people's voices, cloned; xx: people of
                                                             other languages, who take their accent along into German and English
 others.py read <recognizer folder> <out folder> [<most of each>] [<threads>]   <name>.txt beside each -yes and -near: clip number TAB what was understood
+others.py sure <out folder>                                 stops when a recognizer reads too little in the calls of a -yes: a voice
+                                                            that does not say the words must never test a net
 others.py keep <folder> <name> <judged> <out folder>        <name>.npy without the calls that are cut off or that nobody would understand:
                                                             judged is clip number TAB true|false, by the app's own text check
 
@@ -38,6 +40,22 @@ ACCENTS = dict(
     pl=["Hej Autark!", "Hey Autark."], cs=["Hej Autark!", "Hey Autark."], hu=["Hé Autark!", "Hej Autark."], ro=["Hei Autark!", "Hey Autark."],
     tr=["Hey Autark!", "Hey Autark."], nl=["Hé Autark!", "Hey Autark."], fi=["Hei Autark!", "Hey Autark."], ru=["Эй, Аутарк!", "Хей Аутарк."],
     uk=["Гей, Аутарк!", "Хей Аутарк."], ko=["헤이 아우타크!", "헤이, 아우타르크."], ja=["ヘイ、アウターク！", "ヘイ、アウタルク。"], hi=["हे आउटार्क!", "हे, आउटार्क।"])
+
+# Kokoro looks each word up and leaves out what it does not find, so what its lexicon-us-en.txt lacks stands here in that file's notation.
+# The call in the four ways English speakers read it, each as a word of its own, because a word has one entry: au-TARK, OW-tark, OR-tark, AW-tark
+CALLS = ("autarkow", "autarkou", "autarkor", "autarkaw")
+SOUNDS = """autarkow ˌ W t ˈ ɑ ɹ k
+autarkou ˈ W t ˌ ɑ ɹ k
+autarkor ˈ ɔ ɹ t ˌ ɑ ɹ k
+autarkaw ˈ ɔ t ˌ ɑ ɹ k
+marvin m ˈ ɑ ɹ v ɪ n
+marlon m ˈ ɑ ɹ l ə n
+garvin ɡ ˈ ɑ ɹ v ɪ n
+marcus m ˈ ɑ ɹ k ə s
+darwin d ˈ ɑ ɹ w ɪ n
+minutes m ˈ ɪ n ə t s
+that's ð æ t s
+"""
 
 
 class Voices:
@@ -72,8 +90,10 @@ def ready(kind, folder, lang, out, which="autark"):
             vocoder=at("vocoder.int8.onnx"), tts_json=at("tts.json"), unicode_indexer=at("unicode_indexer.bin"), voice_style=at("voice.bin")))
         people = range(10)
     else:
+        with open(at("own.txt"), "w", encoding="utf-8") as to:
+            to.write(SOUNDS)
         own = dict(kokoro=sherpa_onnx.OfflineTtsKokoroModelConfig(
-            model=at("model.onnx"), voices=at("voices.bin"), tokens=at("tokens.txt"), data_dir=at("espeak-ng-data"), lexicon=at("lexicon-us-en.txt")))
+            model=at("model.onnx"), voices=at("voices.bin"), tokens=at("tokens.txt"), data_dir=at("espeak-ng-data"), lexicon=at("lexicon-us-en.txt") + "," + at("own.txt")))
         people = range(28)  # the first 28 are the American and British ones
     tts = sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(num_threads=4, **own)))
     print(kind, "speakers", tts.num_speakers, flush=True)
@@ -101,9 +121,9 @@ def ready(kind, folder, lang, out, which="autark"):
     if lang == "xx":
         lang, people = "en", [who for who in range(28, 53) if who != 30]  # 30 is SIWIS, whose recordings a voice of the training has
     for who in people:
-        for speed in (.8, .9, 1., 1.1):
-            for text in WORDS[which]:
-                all_of.words(say(text, who, speed), who)
+        for j, speed in enumerate((.8, .9, 1., 1.1)):
+            for k, text in enumerate(WORDS[which]):  # each voice of Kokoro says each of the four ways three times
+                all_of.words(say(text.replace("Autark", CALLS[(j + k) % 4]) if kind == "kokoro" else text, who, speed), who)
         for text in NEAR[lang if which == "autark" else which]:
             all_of.near.add(say(text, who, 1.), -1, who)
         for text in TELL[lang]:
@@ -170,6 +190,18 @@ def read(engine, out, most=10 ** 6, threads=4):
                     print(os.path.basename(path)[:-4], who, round(n / RATE, 2), "s |", text, flush=True)
 
 
+def sure(out):
+    """Six letters are "hey" and three more, or "Marvin". Where the voices say the words, 95 to 100 of 100 calls read that long; with
+    Kokoro before it had "Autark" in its lexicon it was 7 of 100."""
+    for path in sorted(glob.glob(f"{out}/*-yes.txt")):
+        with open(path, encoding="utf-8") as f:
+            texts = [l.split("\t", 1)[1] for l in f.read().split("\n") if l]
+        long = sum(sum(c.isalpha() for c in t) >= 6 for t in texts)
+        print(os.path.basename(path)[:-4], "read as whole words:", long, "of", len(texts), flush=True)
+        if not texts or long * 2 < len(texts):
+            sys.exit(f"{path}: these voices do not say the words")
+
+
 def keep(folder, name, judged, out):
     """The sound stays where it is; only the list of its clips gets shorter. Every voice is counted, so that one which is
     hardly ever understood shows."""
@@ -190,4 +222,4 @@ if __name__ == "__main__":
     if kind in ("supertonic", "kokoro"):
         ready(*sys.argv[1:])
     else:
-        dict(chatterbox=chatterbox, real=real, read=read, keep=keep)[kind](*sys.argv[2:])
+        dict(chatterbox=chatterbox, real=real, read=read, sure=sure, keep=keep)[kind](*sys.argv[2:])
