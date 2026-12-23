@@ -72,7 +72,8 @@ public final class WorkFiles extends DocumentsProvider {
         File file = path.toFile();
         boolean top = id.equals(WorkFolders.TOP), folder = top || file.isDirectory();
         int flags = folder ? Document.FLAG_DIR_SUPPORTS_CREATE : Document.FLAG_SUPPORTS_WRITE;
-        if (!top) flags |= Document.FLAG_SUPPORTS_RENAME | Document.FLAG_SUPPORTS_DELETE | Document.FLAG_SUPPORTS_MOVE;
+        if (!top) flags |= Document.FLAG_SUPPORTS_RENAME | Document.FLAG_SUPPORTS_MOVE;
+        if (!top && !(folder && WorkFolders.repository(path))) flags |= Document.FLAG_SUPPORTS_DELETE; // without it Android offers neither "Delete" nor "Cut"
         rows.newRow().add(Document.COLUMN_DOCUMENT_ID, id).add(Document.COLUMN_DISPLAY_NAME, top ? "Autark" : file.getName())
             .add(Document.COLUMN_MIME_TYPE, folder ? Document.MIME_TYPE_DIR : type(file.getName())).add(Document.COLUMN_FLAGS, flags)
             .add(Document.COLUMN_SIZE, folder ? null : file.length()).add(Document.COLUMN_LAST_MODIFIED, file.lastModified());

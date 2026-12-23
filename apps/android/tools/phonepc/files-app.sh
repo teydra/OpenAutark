@@ -18,6 +18,8 @@ must 'Autark is one of the places' 'title=Autark' "$(ask content query --uri "$a
 list="$(ask content query --uri "$at/document/work%2Ftrain/children")"
 must "the agent's file is listed" '_display_name=note.txt' "$list"
 never 'hidden names and links are not' '_display_name=\(\.\|out\|link\)' "$list"
+# 328: create in it 8, rename 64, move 256. Delete would be 4, and Android offers "Cut" only with it.
+must 'a repository is offered neither for deleting nor for moving away' 'flags=328' "$(ask content query --uri "$at/document/work%2Ftrain")"
 must "the agent's file opens" '^from the agent$' "$(ask content read --uri "$at/document/work%2Ftrain%2Fnote.txt")"
 adb shell "echo 'from the person' | content write --uri $at/document/work%2Ftrain%2Fnote.txt"
 must 'and takes what the person writes' '^from the person$' "$(ask content read --uri "$at/document/work%2Ftrain%2Fnote.txt")"

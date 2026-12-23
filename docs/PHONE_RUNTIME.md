@@ -169,7 +169,8 @@ its model is masked like every stored secret, but a command it writes can use th
 **The Files app.** While the phone's Linux is set up, Android's own Files app has "Autark" among its places: the agents' work folder
 (`Workforce`), to open, copy in and out, make a folder, rename and delete. `WorkFolders.java` holds the one rule. The runtime's data, sign-ins and keys lie
 beside that folder and have no name there. A name that begins with a dot and a link are not shown and not followed. So a repository
-copied or moved out comes without its `.git`, and moving deletes the original: to take a whole repository along, let the agent push or pack it.
+copied out comes without its `.git`: to take a whole one along, let the agent push or pack it. Moving to another app is a copy and then a delete
+([MoveJob]), so a repository, or a folder with one in it, is not deleted there: its history would be gone unseen. An agent deletes it.
 A clone an agent puts elsewhere in its home folder is not shown.
 
 ## What was measured
@@ -373,6 +374,7 @@ other hosts, `http`, a redirect and a refused question must get none, and the to
 in the phone's Linux on the x86_64 and the arm64 machine, not on the emulators.
 `join.mjs --process` runs the join proof without an emulator, with a second runtime in the phone's place.
 
+[MoveJob]: https://android.googlesource.com/platform/packages/apps/DocumentsUI/+/refs/heads/main/src/com/android/documentsui/services/MoveJob.java
 [sepolicy]: https://android.googlesource.com/platform/system/sepolicy/+/refs/tags/android-16.0.0_r4/private/app_neverallows.te
 [play]: https://support.google.com/googleplay/android-developer/answer/16559646?hl=en
 [fgs-timeout]: https://developer.android.com/develop/background-work/services/fgs/timeout

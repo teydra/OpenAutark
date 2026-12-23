@@ -17,7 +17,8 @@ import java.util.List;
  * Owns: the one rule. A document is named "work" or "work/<name>/<name>"; each name on the way is an ordinary file or folder, never a
  * link and never hidden (a leading dot: .git, .env, .claude, task worktrees). While the phone's Linux is not set up there is nothing.
  * Never: shows the runtime's data, sign-ins or keys – they lie beside the work folder in home, and what is not below it has no name
- * here; follows a link; writes over a file that is there. It keeps other apps out, not the agents: their programs are this app's own
+ * here; follows a link; writes over a file that is there; deletes a repository, whose history nobody sees here.
+ * It keeps other apps out, not the agents: their programs are this app's own
  * Android user, so one that swaps a folder for a link between the look and the opening wins nothing it could not read itself.
  */
 final class WorkFolders {
@@ -72,38 +73,65 @@ final class WorkFolders {
         if (!shown(name)) throw new IOException("This name does not work here.");
         if (parent.equals(TOP)) Files.createDirectories(folder);
         if (!folder(folder)) throw none();
+        return parent + "/" + free(name, asFolder, one -> {
+            if (asFolder) Files.createDirectory(folder.resolve(one)); else Files.createFile(folder.resolve(one));
+        });
+    }
+
+    String rename(String id, String name) throws IOException {
+        Path from = of(id);
+        String parent = parent(id);
+        if (!shown(name)) throw new IOException("This name does not work here.");
+        Files.move(from, of(parent).resolve(name)); // without REPLACE_EXISTING it refuses a name that is taken
+        return parent + "/" + name;
+    }
+
+    /**
+     * To another folder, whole, with its hidden parts. A name that is taken there gets a number: were it refused, the Files app would
+     * copy what it sees and delete the rest (DocumentsUI, MoveJob.processDocument). A folder into itself the system refuses.
+     */
+    String move(String id, String into) throws IOException {
+        parent(id);
+        Path from = of(id), folder = of(into);
+        if (!folder(folder)) throw none();
+        return into + "/" + free(id.substring(id.lastIndexOf('/') + 1), folder(from), one -> Files.move(from, folder.resolve(one)));
+    }
+
+    private interface Step { void with(String name) throws IOException; }
+
+    /** The first of "name", "name (1)" and on that `step` finds free; what takes one may be something this rule does not show. */
+    private static String free(String name, boolean asFolder, Step step) throws IOException {
         int dot = asFolder ? -1 : name.lastIndexOf('.');
         String stem = dot > 0 ? name.substring(0, dot) : name, ending = dot > 0 ? name.substring(dot) : "";
         for (int i = 0; i < 1000; i++) {
-            String free = i == 0 ? name : stem + " (" + i + ")" + ending;
-            try {
-                if (asFolder) Files.createDirectory(folder.resolve(free)); else Files.createFile(folder.resolve(free));
-                return parent + "/" + free;
-            } catch (FileAlreadyExistsException taken) { /* also taken by something this rule does not show */ }
+            String one = i == 0 ? name : stem + " (" + i + ")" + ending;
+            try { step.with(one); return one; } catch (FileAlreadyExistsException taken) { /* the next one */ }
         }
         throw new IOException("This name is taken.");
     }
 
-    String rename(String id, String name) throws IOException { return put(id, parent(id), name); }
-
-    /** To another folder, whole: with the hidden parts of a repository, which a copy made outside would leave behind. */
-    String move(String id, String into) throws IOException {
-        parent(id);
-        return put(id, into, id.substring(id.lastIndexOf('/') + 1));
-    }
-
-    private String put(String id, String into, String name) throws IOException {
-        Path from = of(id), folder = of(into);
-        if (!shown(name)) throw new IOException("This name does not work here.");
-        if (!folder(folder)) throw none();
-        Files.move(from, folder.resolve(name)); // without REPLACE_EXISTING it refuses a name that is taken; a folder into itself the system refuses
-        return into + "/" + name;
-    }
-
-    /** For good, a folder with all that is in it, hidden parts too. The top itself stays. */
+    /**
+     * For good, a folder with all that is in it. Not one with a repository in it: to move a folder to another app, the Files app copies
+     * what it sees and then deletes it here, and the history would be gone unseen. An agent deletes a repository. The top itself stays.
+     */
     void delete(String id) throws IOException {
         parent(id);
-        LinuxFiles.remove(of(id));
+        Path gone = of(id);
+        if (history(gone)) throw new IOException("a repository is in it");
+        LinuxFiles.remove(gone);
+    }
+
+    /** This folder is a repository, or a worktree or submodule of one (.git is a file there). */
+    static boolean repository(Path folder) { return Files.exists(folder.resolve(".git"), LinkOption.NOFOLLOW_LINKS); }
+
+    /** One is somewhere in it. Where a folder cannot be read, nothing is guessed: the look fails, and nothing is deleted. */
+    private static boolean history(Path at) throws IOException {
+        if (!folder(at)) return false;
+        if (repository(at)) return true;
+        try (DirectoryStream<Path> list = Files.newDirectoryStream(at)) {
+            for (Path one : list) if (history(one)) return true;
+        }
+        return false;
     }
 
     static boolean isBelow(String parent, String id) { return id.startsWith(parent + "/"); }

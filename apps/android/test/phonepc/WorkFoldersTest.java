@@ -135,9 +135,27 @@ public final class WorkFoldersTest {
         check(Files.exists(top.resolve("Plans (1)/Plans/.git/config")), "a moved repository keeps what is hidden in it");
         refused(() -> work.move("work/Plans (1)", "work/Plans (1)/Plans"), "a folder does not go into itself");
         refused(() -> work.move("work/Plans (1)", "work/Plans (1)"), "at no depth");
+        file(top.resolve("Plans/new.txt"), "two");
+        equal("work/Plans (1)/Plans (1)", work.move("work/Plans", "work/Plans (1)")); // a refusal would let the Files app copy and delete
+        file(top.resolve("a.txt"), "three");
+        file(top.resolve("Plans (1)/a.txt"), "four");
+        equal("work/Plans (1)/a (1).txt", work.move("work/a.txt", "work/Plans (1)"));
+        equal("four", text(top.resolve("Plans (1)/a.txt")));
+        equal("work/Plans (1)/a.txt", work.move("work/Plans (1)/a.txt", "work/Plans (1)")); // where it is already
         refused(() -> work.delete("work"), "the top stays");
         refused(() -> work.rename("work", "x"), "under its name");
         refused(() -> work.move("work", "work/Plans (1)"), "where it is");
+        check(WorkFolders.repository(top.resolve("Plans (1)/Plans")) && !WorkFolders.repository(top.resolve("Plans (1)")), "the folder with .git in it is the repository");
+        refused(() -> work.delete("work/Plans (1)/Plans"), "a repository is not deleted here");
+        refused(() -> work.delete("work/Plans (1)"), "nor a folder with one in it");
+        for (String kept : new String[] { "Plans/.git/config", "Plans/b.txt", "Plans (1)/new.txt", "a.txt" }) check(Files.exists(top.resolve("Plans (1)").resolve(kept)), "nothing of it is gone: " + kept);
+        work.delete("work/Plans (1)/Plans/b.txt");
+        check(!Files.exists(top.resolve("Plans (1)/Plans/b.txt")), "a single file in it is");
+        LinuxFiles.remove(top.resolve("Plans (1)/Plans/.git"));
+        file(top.resolve("Plans (1)/Plans/.git"), "gitdir: elsewhere");
+        refused(() -> work.delete("work/Plans (1)"), "a worktree counts too");
+        Files.delete(top.resolve("Plans (1)/Plans/.git"));
+        file(top.resolve("Plans (1)/.env"), "hidden");
         work.delete("work/Plans (1)");
         check(names(work, "work").isEmpty() && !Files.exists(top.resolve("Plans (1)")), "a deleted folder is gone whole");
         check(WorkFolders.isBelow("work/a", "work/a/b") && !WorkFolders.isBelow("work/a", "work/ab") && !WorkFolders.isBelow("work/a", "work/a"), "below means below");
