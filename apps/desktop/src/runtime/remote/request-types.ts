@@ -20,6 +20,7 @@ export interface Naming {
   replace?: boolean;
   /** The row's `as` the person saw when they accepted: another name since then is refused. Absent from a device before 0.3.67. */
   as?: string;
+  byHand?: true; // this PC's person themselves, here (rpc/own-word.ts); never sent between PCs
   byAgent?: boolean; // an agent's Accept (devices.decide, here or from a linked PC): taken only in Trust AI mode here (2.1.82); absent: a person's
 }
 /** What the code typed means here. */
@@ -29,8 +30,8 @@ export interface Meaning { kind: JoinKind; user?: number }
  * device takes (absent: GRANT_MAX) – `link` refuses a longer one before it stores anything. `wanted`: false once the
  * request ended (cancelled, expired) – asked after every wait, right before something is stored. `about`: what a phone
  * says about itself (the companies it holds, its device mark); absent from an app before 22.12.2026. `byHand`: the person
- * pressed Accept on this device itself, or tapped the device here where another company of theirs has proven it (service.ts
- * linkPc, linkPhone) – no other device, no agent and no join code did.
+ * pressed Accept on this device itself or on a phone it has proven (rpc/own-word.ts), or tapped the device here where another
+ * company of theirs has proven it (service.ts linkPc, linkPhone) – no other device, no agent and no join code did.
  */
 export interface Accepted { room?: number; byHand?: true; wanted?: () => boolean; accountLink?: AccountLink; info: JoinerInfo; kind: JoinKind; user?: number; newPerson?: NewPerson; replace?: boolean; about?: About }
 
