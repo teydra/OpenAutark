@@ -34,7 +34,7 @@ test('reversible claims: only looking, listing, disconnecting and moving keys', 
     assert.equal(claim('phone.act', { steps: [{ action: 'press', key: 'home' }, step] }), reversible, `one step among others: ${JSON.stringify(step)}`);
   }
   assert.equal(claim('phone.open', { url: 'https://wa.me/1?text=hi' }), false);
-  for (const key of ['back', 'HOME', 'recents', 'tab', 'up', 'left', 'page_down', 'escape', 'KEYCODE_BACK', 'move_end', 'wakeup']) assert.equal(claim('phone.key', { key }), true, key);
+  for (const key of ['back', 'HOME', 'recents', 'tab', 'up', 'left', 'page_down', 'escape', 'KEYCODE_BACK', 'move_end', 'wakeup', 'show']) assert.equal(claim('phone.key', { key }), true, key);
   for (const key of ['enter', 'KEYCODE_ENTER', ' enter', 'center', 'KEYCODE_DPAD_CENTER', 'space', 'delete', 'del', 'backspace', 'forward_delete', 'menu', 'search', 'power', '']) {
     assert.equal(claim('phone.key', { key }), false, key);
   }

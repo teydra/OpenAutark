@@ -97,8 +97,9 @@ export interface PhoneDriver {
    *  on to that app, until ✓ (resolves), ✕ or RECORD_SECONDS (throws 'cancelled' / 'timeout'). */
   record?(serial: string | undefined, step?: PhoneStepOptions): Promise<RawRecording & { serial: string }>;
   /** Replays strokes (phone pixels, `t` ms after the first, `d` ms long) as one finger each, once – only while `expect`
-   *  still holds on the phone (the app in front, the screen's size and rotation); the bubble lets them through. */
-  gesture?(serial: string | undefined, strokes: PhoneStroke[], expect: PhoneExpect, step?: PhoneStepOptions): Promise<void>;
+   *  still holds on the phone (the app in front, the screen's size and rotation); the bubble lets them through. `dark`: they unlocked the phone, and
+   *  it is open under the black cover. */
+  gesture?(serial: string | undefined, strokes: PhoneStroke[], expect: PhoneExpect, step?: PhoneStepOptions): Promise<{ dark?: boolean } | void>;
 }
 
 /** What the layer with the second screens adds (second-screen.ts). */

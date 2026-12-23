@@ -162,6 +162,7 @@ test('an agent\'s screenshot is capturePage, also while the watcher\'s box is on
   r.dbg.handlers['Page.getLayoutMetrics'] = () => ({ cssVisualViewport: { clientWidth: 420, clientHeight: 860 } });
   r.dbg.handlers['Page.captureScreenshot'] = () => ({}); // no picture: the call says so (no Electron in a unit test)
   r.dbg.handlers['DOM.getDocument'] = () => ({ root: emptyDocument() });
+  r.dbg.handlers['Runtime.evaluate'] = (p) => (String(p.expression).startsWith('__wfSide.passwords(') ? { result: { objectId: 'no-secret-fields' } } : { result: {} });
   const call = { action: 'screenshot', agent: { id: 'ag_1', name: 'Ada' } } as unknown as SideBrowserCall;
   const shot = await screenshot(r.tab, call);
   assert.equal(captured, 1);
