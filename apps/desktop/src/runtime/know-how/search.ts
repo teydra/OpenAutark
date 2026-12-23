@@ -11,7 +11,6 @@
 // Owns: what is asked, the pages read lately, and the lines. Never: which hit comes first (order.ts), gets round a bot check (the
 // next page is read instead), or reaches a host outside the open web (public-host.ts).
 
-import { setTimeout as wait } from 'node:timers/promises';
 import type { ToolContext } from '../tools/types.ts';
 import { NotPublic, pageFor, webSiteOpen, type FetchFn, type PageAnswer } from '../tools/builtin/web.ts';
 import { searchWeb, type SearchFetch, type SearchResult } from '../tools/builtin/web-search.ts';
@@ -120,12 +119,11 @@ export async function askOutside(ctx: ToolContext, out: Outside, craft: string, 
   const [query, ...wordings] = [craft, ...wrong].map((each) => ctx.services.secrets.redact(each)); // a secret's value goes to no search engine: if it cannot be masked, nothing is asked
   let last: Promise<unknown> = Promise.resolve();
   const ask = (question: string, where = ''): Promise<Asked> => {
-    const answer = last.then(() => searchWeb(ctx, out.fetch as unknown as SearchFetch, question + where, 10, ctx.signal));
-    last = Promise.race([answer.catch(() => undefined), wait(NEXT_MS, undefined, { ref: false })]);
-    return answer.then(async ({ results, strays, note }) => {
-      if (where && strays) throw new Error(note ?? 'the first page found nothing'); // Bing and Seznam brought book shops and a pharmacy under these words, and no case (23.12.2026)
-      return { question, note, found: await look(ctx, out, question, results) };
-    }).catch((failed: Error) => ({ question, failed, found: [] }));
+    const before = last;
+    // Bing and Seznam brought book shops and a pharmacy for a case that went wrong, and no case (23.12.2026): they are not asked for one.
+    const answer = before.then(() => searchWeb(ctx, out.fetch as unknown as SearchFetch, question + where, 10, ctx.signal, { strays: !where }));
+    last = before.then(() => Promise.race([answer.catch(() => undefined), new Promise((resolve) => { setTimeout(resolve, NEXT_MS).unref(); })])); // its time begins when it is asked
+    return answer.then(async ({ results, note }) => ({ question, note, found: await look(ctx, out, question, results) })).catch((failed: Error) => ({ question, failed, found: [] }));
   };
   const [repos, web, ...bad] = await Promise.all([
     findRepos(query, asker(ctx, out, LOOK_MS, true)).catch(() => []), // beside the web: what GitHub cannot give is missing, nothing more
