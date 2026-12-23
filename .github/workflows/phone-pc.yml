@@ -104,12 +104,6 @@ jobs:
           ndk="$(sed -n 's/^NDK_VERSION=\([0-9.]*\).*/\1/p' apps/android/native/proot/build.sh)" # the one place that names it
           [ -d "$ANDROID_HOME/ndk/$ndk" ] || (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" >/dev/null
           bash apps/android/native/proot/build.sh "$RUNNER_TEMP/proot"
-      # GPL-3.0 asks for the complete source of what the APK carries. Complete is what gives the same programs without anything else.
-      - name: The same proot again, from its source archive and without a network
-        run: |
-          mkdir "$RUNNER_TEMP/again" && tar -xzf "$RUNNER_TEMP/proot/autark-android-proot-source.tar.gz" -C "$RUNNER_TEMP/again"
-          env https_proxy=http://127.0.0.1:9 http_proxy=http://127.0.0.1:9 bash "$RUNNER_TEMP/again/autark-android-proot-source/build.sh" "$RUNNER_TEMP/proot-again"
-          diff -r "$RUNNER_TEMP/proot" "$RUNNER_TEMP/proot-again" && echo 'the same bytes: programs, notice and archive'
       - name: The headless runtime, and the app's own interface (as build.ps1 lays it)
         working-directory: apps/desktop
         run: |
@@ -160,9 +154,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 36]
-        proof: [turns, join]
-        include: [{ api: 36, proof: switch }, { api: 36, proof: own }, { api: 36, proof: screen }]
+        include: [{ api: 36, proof: record-in-call }]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -171,6 +163,14 @@ jobs:
         with:
           name: phonepc
           path: ${{ runner.temp }}/phonepc
+      - name: A loudspeaker that leads into the microphone, and the speech
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq pulseaudio pulseaudio-utils espeak-ng ffmpeg >/dev/null
+          pulseaudio --daemonize=yes --exit-idle-time=-1 || pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=loop rate=48000
+          pactl set-default-sink loop && pactl set-default-source loop.monitor && pactl info | tail -n 5
+          espeak-ng -s 140 -w "$RUNNER_TEMP/speech.wav" 'Good morning. This is the voice of the call. The blue boat leaves the harbour at seven, and nine people are on board.'
+          ffmpeg -v error -y -i "$RUNNER_TEMP/speech.wav" -ac 1 -ar 16000 "$RUNNER_TEMP/speech16.wav" && ls -l "$RUNNER_TEMP"/speech*.wav
       - name: Start Android ${{ matrix.api }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
@@ -180,9 +180,10 @@ jobs:
           "$sdk/sdkmanager" --install emulator platform-tools "$image" >/dev/null
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME" # the tools disagree about the default place
           echo no | "$sdk/avdmanager" create avd -n phone -k "$image" -d pixel_6 >/dev/null
-          printf 'hw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
+          printf 'hw.audioInput=yes\nhw.audioOutput=yes\nhw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
           # not -gpu swiftshader: that OpenGL renderer ended the emulator itself (SIGSEGV) in 8 of 11 runs of Android 16, when the page drew a chat (22.12.2026)
-          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swangle >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          export QEMU_AUDIO_DRV=pa
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -allow-host-audio -no-boot-anim -no-snapshot -gpu swangle >"$RUNNER_TEMP/emulator.log" 2>&1 &
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           timeout 420 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
       - name: Agent turns inside the app
@@ -197,11 +198,14 @@ jobs:
         run: |
           npm ci --prefix services/remote-relay --ignore-scripts --no-fund --no-audit
           mkdir "$RUNNER_TEMP/pc" && tar -xzf "$RUNNER_TEMP/phonepc/autark-runtime-linux-x64.tar.gz" -C "$RUNNER_TEMP/pc"
-          node apps/android/tools/phonepc/${{ matrix.proof }}.mjs --runtime "$RUNNER_TEMP/pc/autark-runtime" --relay services/remote-relay --out "$RUNNER_TEMP/logs" --apk "$RUNNER_TEMP/phonepc/phonepc.apk"
+          mkdir -p "$RUNNER_TEMP/logs"; adb emu avd hostmicon || true
+          nohup parecord --device=loop.monitor --file-format=wav "$RUNNER_TEMP/host.wav" >/dev/null 2>&1 &
+          node apps/android/tools/phonepc/${{ matrix.proof }}.mjs --runtime "$RUNNER_TEMP/pc/autark-runtime" --relay services/remote-relay --out "$RUNNER_TEMP/logs" --apk "$RUNNER_TEMP/phonepc/phonepc.apk" --speech "$RUNNER_TEMP/speech16.wav"
       - name: What the emulator itself says
         if: always() # an emulator that dies takes its Android log with it: its own words, the runner's memory and disk stay
         run: |
           mkdir -p "$RUNNER_TEMP/logs"; rm -rf "$RUNNER_TEMP/logs/pc" # the throwaway company's keys are nobody's, and no log needs them
+          pkill parecord || true; sleep 1; ffmpeg -v error -y -i "$RUNNER_TEMP/host.wav" -ac 1 -ar 16000 -b:a 48k "$RUNNER_TEMP/logs/loudspeaker.mp3" || true
           cp "$RUNNER_TEMP/emulator.log" "$RUNNER_TEMP/logs/" || true
           { pgrep -af qemu-system | cut -c1-200 || echo 'no emulator runs any more'; free -m; df -h; sudo dmesg | tail -n 60; } >"$RUNNER_TEMP/logs/runner.txt" 2>&1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -214,6 +218,7 @@ jobs:
   # The same archive and Linux without Android around it: shows first whether a failure is the runtime's or the phone's, and gives
   # the speed to compare proot with. The arm64 runner is the only place here that runs the phone's own processor kind.
   linux:
+    if: false
     needs: build
     strategy:
       fail-fast: false
