@@ -116,6 +116,21 @@ test('hung up on A and back in on B: the phone is in, also after its channel to 
   assert.deepEqual(new Set(p.both(callId)), new Set(['dev_b/device:pc', ON_B]));
 });
 
+test('hung up on B, then a late word of its recording and a late line: the phone stays out on both PCs', async (t) => {
+  const p = await stage(true);
+  t.after(p.stop);
+  const callId = p.a.log.start(p.chat.id, WINDOW);
+  await settle();
+  await p.toB();
+  await p.talk(callId);
+  await p.hangUp(callId);
+  assert.deepEqual(p.both(callId), ['dev_a/device:pc']);
+  p.b.log.tellRecording(p.chat.id, callId, { key: PHONE, name: 'Phone' }, { id: 'rec_late' });
+  await settle();
+  await p.say(callId);
+  assert.deepEqual(p.both(callId), ['dev_a/device:pc']);
+});
+
 test('another person\'s PC holds the call: my second PC hangs up my phone, a third person\'s cannot', () => {
   const h = harness();
   h.org.add(agent('ag_ava', 'Ava'));

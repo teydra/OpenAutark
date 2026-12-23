@@ -364,7 +364,7 @@ export class CallLog {
     const call = this.calls.get(noted.callId), phone = phoneKey(this.s, noted.device), hungUp = noted.left && noted.hungUp;
     if (call && message.conversationId === call.conversationId) this.write(call.rowId, (record) => applyNote(record, noted, hungUp ? phoneLegs(this.s, record, noted.device) : []));
     if (phone !== undefined && hungUp) this.phoneOut(message.conversationId, noted.callId, phone);
-    else if (phone !== undefined && !noted.left) this.gone.drop(noted.callId, phone);
+    else if (phone !== undefined && !noted.left && !noted.recording) this.gone.drop(noted.callId, phone); // a recording's word is no join
     if (!call || this.calls.get(noted.callId) !== call || message.conversationId !== call.conversationId) return;
     const now = noted.left ? this.record(call.conversationId, call.id) : undefined;
     if (now && leaveEnds(notedLeave(now, noted), leaveChat(this.s, call.conversationId))) this.end(call.id);
