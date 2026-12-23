@@ -85,11 +85,12 @@ final class AudioNote {
         }
     }
 
-    /** The plain microphone; while the phone is in a call's mode Mic's source, chosen anew for every part. 1.1.49, 23.12.2026:
+    /** The plain microphone; when a part starts while the phone is in a call, Mic's source. 1.1.49, 23.12.2026:
      *  beside a running call a Samsung gave MIC exact zeros for all but the nearest voice, while Mic heard the call. */
     private int source() {
         AudioManager audio = context.getSystemService(AudioManager.class);
-        boolean call = audio != null && audio.getMode() != AudioManager.MODE_NORMAL;
+        int mode = audio == null ? AudioManager.MODE_NORMAL : audio.getMode(); // a ring alone is no call: declined, the part would keep the speech source
+        boolean call = mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_IN_CALL;
         return call ? MediaRecorder.AudioSource.VOICE_RECOGNITION : MediaRecorder.AudioSource.MIC;
     }
 
