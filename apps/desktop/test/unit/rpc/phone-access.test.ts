@@ -170,7 +170,7 @@ test('phone.forget: the phone app removes its own row (Forget there), never anot
   registerPhoneUse(table);
   const db = memoryDb();
   new DevicesRepo(db).upsert({ id: 'dev_phone0000001', name: 'iPhone', kind: 'phone', role: 'client', fingerprint: 'fphone', publicKey: 'B'.repeat(43), addresses: [], caps: {}, status: 'online', self: false });
-  const forget = (params: unknown, scope: ClientScope) => {
+  const forget = async (params: unknown, scope: ClientScope) => {
     const entry = table.get('phone.forget')!;
     if (!allowedScope(entry.rule, scope)) throw new WorkforceError('forbidden', 'Not allowed');
     const ctx = { scope, services: { db }, extras: { pwa: { revoke: async (id: string) => { revoked.push(id); } } }, topics: new Set(), signal: new AbortController().signal, secure: secureScope(scope) } as unknown as HandlerContext;
@@ -203,7 +203,7 @@ test('phone.leave (21.12.2026): only the paired phone itself, with its own key; 
   new DevicesRepo(db).upsert({ id: 'dev_phone0000001', name: 'iPhone', kind: 'phone', role: 'client', fingerprint: 'fphone', publicKey: 'B'.repeat(43), addresses: [], caps: {}, status: 'online', self: false });
   const wishes: unknown[] = [];
   const company = { leaveForPhone: async (key: string, answer: () => void, at?: number) => { asked.push(key); wishes.push(at); answer(); order.push('left'); } };
-  const leave = (params: unknown, scope: ClientScope) => {
+  const leave = async (params: unknown, scope: ClientScope) => {
     const entry = table.get('phone.leave')!;
     if (!allowedScope(entry.rule, scope)) throw new WorkforceError('forbidden', 'Not allowed');
     const ctx = { scope, services: { db }, extras: { company }, topics: new Set(), signal: new AbortController().signal, secure: secureScope(scope), replyNow: (value: unknown) => order.push(`reply ${JSON.stringify(value)}`) } as unknown as HandlerContext;
