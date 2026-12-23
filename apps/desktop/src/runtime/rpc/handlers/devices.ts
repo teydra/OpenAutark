@@ -13,6 +13,7 @@
 // Never: implements mesh/PWA behaviour.
 
 import { WorkforceError } from '../../../shared/errors.ts';
+import type { Device } from '../../../shared/model/devices.ts';
 import type { Settings } from '../../../shared/model/system.ts';
 import { bad, id, input, num, onlyKeys, optBool, optId, optNum, optOneOf, optText, text } from '../params.ts';
 import { computerActivityOf } from '../../computer/activity.ts';
@@ -91,6 +92,12 @@ function atThisDevice(ctx: HandlerContext): void {
   if (!atThisPc(ctx)) throw new WorkforceError('forbidden', 'Only you, in the app window on this device, change whose a device is.');
 }
 
+/** A device of this company (never a PC of another one) as another person's phone sees it: without the wake key, its addresses and network cards, and the phones on its cable. */
+function forPerson(device: Device): Device {
+  const { macs: _macs, adbPhones: _adbPhones, ...caps } = wakeSafeCaps(device.caps);
+  return { ...device, addresses: [], caps };
+}
+
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- linked devices
   table.add('devices.list', { agent: 'open', secure: true, person: 'member', personSecure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => {
@@ -99,8 +106,7 @@ export function register(table: HandlerTable): void {
       throw new WorkforceError('forbidden', 'Use the devices.list tool for the agent-view of linked devices.');
     }
     const devices = ctx.services.devices.list();
-    // Another person's phone sees this company's devices, without the key and without a PC of another company.
-    if (scope?.kind === 'person') return devices.filter(ofCompany).map((device) => ({ ...device, caps: wakeSafeCaps(device.caps) }));
+    if (scope?.kind === 'person') return devices.filter(ofCompany).map(forPerson);
     // main 63d926cd: the person's devices need the key to wake directly; an unbound CLI/token keeps the list, not the key.
     return !scope || isPersonScope(scope) || fromMain(scope) ? devices : devices.map((device) => ({ ...device, caps: wakeSafeCaps(device.caps) }));
   });

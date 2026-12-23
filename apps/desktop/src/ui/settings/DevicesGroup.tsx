@@ -110,7 +110,7 @@ function DeviceRow(props: { node: DeviceNode; ceo: boolean; wakes: boolean; unde
     if (await inline.run(() => rpc.call('devices.commOnly', { id: device.id, on }))) setCommOnly(on);
   };
   const wake = () => void inline.run(() => wakePc(device), `Waking ${device.name}`);
-  const removable = canRemove(device);
+  const removable = !here && canRemove(device);
   // 2.1.83: a CEO's device sets a member's PC's mode and switches on Settings › Security (shownPc picks it there)
   const securable = props.ceo && device.kind === 'pc' && device.member === true && !device.self && device.status !== 'revoked' && can('devices.setSecurity');
   const givable = platform === 'desktop' && props.ceo && can('devices.give') && device.status !== 'revoked' && device.kind !== 'browser'; // a browser is whose sign-in it holds

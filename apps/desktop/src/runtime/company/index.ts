@@ -114,9 +114,8 @@ export class Company {
       const key = this.keyOf(from) ?? '';
       const changed = await this.state.receive(params, key);
       if (changed.key || changed.rows || changed.removed) this.changed();
-      const numbers = this.deps.numbers();
-      // a key that won here goes on to my other links; so does a removal a CEO's PC took: an older app waits for its signature
-      if (changed.key || (changed.removed && numbers && isCeoDevice(numbers, this.selfKey))) this.broadcast();
+      // a key that won here goes on to my other links; so does a removal: the PC it came from may have no link to them, and an older app waits for a CEO's signature
+      if (changed.key || changed.removed) this.broadcast();
       const { left, told, gone } = (params ?? {}) as { left?: unknown; told?: unknown; gone?: unknown }; // after the rows: a leave's signer may have come with them
       await this.takeGone(gone, key);
       for (const [index, value] of (Array.isArray(left) ? left : []).slice(0, 64).entries()) await this.takeLeave(value, key, Array.isArray(told) ? told[index] : undefined);

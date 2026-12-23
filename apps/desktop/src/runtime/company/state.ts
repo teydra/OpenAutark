@@ -92,12 +92,18 @@ export class CompanyState {
     return true;
   }
 
-  /** Keeps a removal (made here or taken in), of a key the latest; false when it was known. */
-  keepRemoval(removal: Removal): boolean {
+  /**
+   * Keeps a removal (made here or taken in): of a key the latest, and in all the latest MAX_REMOVALS, the same ones on every PC
+   * whatever came first – two PCs that kept different ones would tell each other for good. 'full': too old to be among them.
+   */
+  keepRemoval(removal: Removal): 'kept' | 'known' | 'full' {
     const before = this.removals();
-    if (before.some((entry) => entry.key === removal.key && entry.at >= removal.at)) return false;
-    new KvRepo(this.deps.db).set(NS, 'removals', [removal, ...before.filter((entry) => entry.key !== removal.key)].slice(0, MAX_REMOVALS), Date.now());
-    return true;
+    if (before.some((entry) => entry.key === removal.key && entry.at >= removal.at)) return 'known';
+    const next = [removal, ...before.filter((entry) => entry.key !== removal.key)]
+      .sort((a, b) => b.at - a.at || (a.key < b.key ? -1 : 1)).slice(0, MAX_REMOVALS);
+    if (!next.includes(removal)) return 'full';
+    new KvRepo(this.deps.db).set(NS, 'removals', next, Date.now());
+    return 'kept';
   }
 
   /** The message for a linked device: the key, a row about it signed here (`row`), and my removals, each as `confirmed` passes it on. */
@@ -125,14 +131,15 @@ export class CompanyState {
     return out;
   }
 
-  /** A removal from elsewhere: kept and applied when a device of my list signed it. */
+  /** A removal from elsewhere: kept and applied when a device of my list signed it. True: kept, so it is news for my other links. */
   async takeRemoval(numbers: Numbers, value: unknown): Promise<boolean> {
     const removal = await removalOk(value);
     if (!removal || removal.key === this.deps.selfKey || mayRemove(numbers, removal.by)) return false;
-    if (!this.keepRemoval(removal)) return false;
-    if (isBack(numbers, removal.key, removal.at)) return true; // that phone was paired again after it
+    const kept = this.keepRemoval(removal);
+    if (kept === 'known' || (kept === 'full' && !liveDevice(numbers, removal.key))) return false;
+    if (isBack(numbers, removal.key, removal.at)) return kept === 'kept'; // that phone was paired again after it
     try { this.deps.removeHere(removal.key, removal.at); } catch (error) { this.deps.log.warn('a removal was not applied here', { error: errorText(error) }); }
-    return true;
+    return kept === 'kept';
   }
 
   /** The removal of this very device: believed from a signer my list allows, unless this device was added again since. */

@@ -4,8 +4,9 @@
 // different values for one phone and cannot find out that it is the same, and the mark as said is never stored or passed on.
 // Beside it stand when the device was last linked and, for an entry that went, which one took its place (`into`).
 // The company's PCs tell each other at every link-up and when something changed (company.marks): from a CEO's device
-// everything counts, from another one only what it says about its own person's devices. twins.ts decides; the rows that end go
-// by the company's own removal (removals.ts), so their keys and numbers are never given again. A member's device ends only
+// everything counts, from another one only what it says about its own person's devices – and, from every one, that a phone's row
+// went into another row of the same person: a removal without that word reads as a person's (insideGoes). twins.ts decides; the
+// rows that end go by the company's own removal (removals.ts), so their keys and numbers are never given again. A member's device ends only
 // that member's own phones. The PC inside a phone (caps.onPhone) has no mark, is never merged, and follows its phone's entry:
 // to the one that stayed when it was merged, and out of the company when a person took the phone out.
 // Owns: the kept marks, their exchange, acting on twins.ts, and that inner PC. Never: a name as proof, or a raw mark in the database.
@@ -279,12 +280,8 @@ export class DeviceMarks {
     const teller = numbers?.deviceByRef(from);
     if (!numbers || !teller || teller.removedAt !== undefined || entry.key === this.deps.selfKey) return; // about itself this PC knows more
     const device = numbers.deviceByKey(entry.key);
-    if (!device) {
-      this.early.set(entry.key, { entry, from });
-      if (this.early.size > MOST) this.early.delete(this.early.keys().next().value!);
-      return;
-    }
-    if (!isCeo(numbers.user(teller.user)) && teller.user !== device.user) return;
+    if (!device) { this.wait(entry, from); return; }
+    if (!isCeo(numbers.user(teller.user)) && teller.user !== device.user) { this.takeInto(numbers, device, entry, from); return; }
     const before = this.of(entry.key);
     const next: MarkEntry = { ...before };
     if (entry.mark && !this.said.has(entry.key) && (!before.mark || entry.at! > (before.at ?? 0))) { next.mark = entry.mark; next.at = entry.at!; }
@@ -293,6 +290,23 @@ export class DeviceMarks {
     if (entry.into && !before.into) next.into = entry.into;
     if (JSON.stringify(next) !== JSON.stringify(before)) this.put(entry.key, next);
     if (next.into !== before.into) this.tell(entry.key); // a PC that only knows the removal takes it for a person's (insideGoes)
+  }
+
+  /**
+   * The one word every PC of the company may pass on, whoever's the phone is: its row went into another row of the same
+   * person. The PC that joined the two may be off while this one is linked only with a colleague's.
+   */
+  private takeInto(numbers: Numbers, device: DeviceEntry, { key, into }: Told, from: string): void {
+    if (!into || device.kind !== 'phone' || this.of(key).into) return;
+    const other = numbers.deviceByKey(into);
+    if (!other) this.wait({ key, into }, from);
+    else if (other.kind === 'phone' && other.user === device.user) { this.put(key, { ...this.of(key), into }); this.tell(key); }
+  }
+
+  /** An entry about a key the lists do not hold yet waits for them (merge). */
+  private wait(entry: Told, from: string): void {
+    this.early.set(entry.key, { entry, from });
+    if (this.early.size > MOST) this.early.delete(this.early.keys().next().value!);
   }
 
   // ---------------------------------------------------------------- acting
@@ -347,7 +361,7 @@ export class DeviceMarks {
     this.insideGoes(numbers);
   }
 
-  /** The key of the row that stands for this one now: the first live one on the way. */
+  /** The key of the row that stands for this one now: the first live one on the way, else the last. */
   private stays(numbers: Numbers, key: string): string {
     let at = key;
     for (let i = 0; i < 20 && !liveDevice(numbers, at); i++) at = this.of(at).into ?? at;
@@ -367,12 +381,14 @@ export class DeviceMarks {
    * 5.1.18: the PC inside a phone that a person took out leaves with it, also where the PC that did so did not know the two
    * belong together (one on an older version, or one the inner PC never told). Every PC that knows says so, dated by the
    * phone's removal. A little later only: that the phone's entry was merged into another (`into`) can come after its removal.
+   * An inner PC that was off then still names the merged row: the row that took its place counts.
    */
   private insideGoes(numbers: Numbers): void {
     const now = this.deps.clock.now();
     const orphans = new Map<string, number>();
     for (const pc of numbers.devices()) {
-      const phone = pc.kind === 'pc' && pc.key && pc.key !== this.deps.selfKey ? this.phoneOf(numbers, pc) : undefined;
+      const named = pc.kind === 'pc' && pc.key && pc.key !== this.deps.selfKey ? this.phoneOf(numbers, pc) : undefined;
+      const phone = named?.key && named.user === pc.user ? numbers.deviceByKey(this.stays(numbers, named.key)) : undefined;
       const at = phone?.key && phone.user === pc.user && phone.removedAt !== undefined ? this.deps.takenOut(phone.key) : undefined;
       if (at === undefined || this.mergedAway(phone!.key!) || this.sameDevice(phone!.key!).some((device) => device.removedAt === undefined)) continue;
       const since = this.orphans.get(pc.key!) ?? now;

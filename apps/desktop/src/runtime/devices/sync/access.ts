@@ -313,16 +313,16 @@ const phoneAgain = (held: DeviceEntry, came: DeviceEntry, from: Peer): boolean =
   held.kind === 'phone' && came.kind === 'phone' && came.user === from.user.n && (held.user === from.user.n || pairedLater(held, came));
 
 /**
- * 5.1.8: a PC on an older version keeps a phone's earlier row, with the end it had, under number and time of the later pairing:
- * it ended before it began, or just when that earlier row did. That says nothing about the later pairing, so the entry is
- * left out; the PC that paired the phone says how it is.
+ * 5.1.8: an end that says nothing about the pairing it stands at, so the entry is left out; the PC that paired the phone says
+ * how it is. A PC on an older version ends a phone's row by every removal of its key, also one from before this pairing: it
+ * ended before it began – this version dates no end so (devices/repo.ts end, company/index.ts remove). Or it keeps the
+ * earlier row, with the end that one had, under number and time of the later pairing.
  */
 export function endOfEarlier(numbers: Numbers, entry: DeviceEntry): boolean {
   if (entry.kind !== 'phone' || entry.removedAt === undefined) return false;
+  if (entry.removedAt < entry.addedAt) return true;
   const row = entry.ref ? numbers.deviceByRef(entry.ref) : undefined;
-  const earlier = row?.key === entry.key ? row : undefined;
-  if (earlier && samePairing(earlier, entry)) return false; // it is about that row
-  return entry.removedAt < entry.addedAt || earlier?.removedAt === entry.removedAt;
+  return row !== undefined && row.key === entry.key && !samePairing(row, entry) && row.removedAt === entry.removedAt;
 }
 
 /**
