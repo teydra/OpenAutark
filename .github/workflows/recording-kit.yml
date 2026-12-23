@@ -1,0 +1,151 @@
+# Throwaway, never merged. proof: record-in-call.mjs with a microphone that hears, for the app with the change and for main's before it, both
+# from earlier runs' artifacts. rehearsal: real-phone.mjs, the kit for a real phone, against an emulator that is treated like one.
+name: Recording in a call (throwaway)
+on:
+  push:
+    branches: ['ci/recording-in-call-kit*']
+permissions:
+  contents: read
+  actions: read # an earlier run's artifact
+concurrency:
+  group: recording-kit-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  AUTARK_NO_COUNT: '1'
+defaults:
+  run:
+    shell: bash
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: change, run: 51424437130, extra: '' } # PR 1037 at 969fbb4b4e
+          - { app: main, run: 51293317912, extra: '--old' } # the nightly on main, 9a35193275
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: phonepc
+          path: ${{ runner.temp }}/phonepc
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+      - run: bash apps/android/tools/phonepc/mic/hearing.sh sound
+      - run: bash apps/android/tools/phonepc/mic/hearing.sh start out
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+      - name: The recordings
+        run: |
+          npm ci --prefix services/remote-relay --ignore-scripts --no-fund --no-audit
+          mkdir "$RUNNER_TEMP/pc" && tar -xzf "$RUNNER_TEMP/phonepc/autark-runtime-linux-x64.tar.gz" -C "$RUNNER_TEMP/pc"
+          node apps/android/tools/phonepc/record-in-call.mjs --runtime "$RUNNER_TEMP/pc/autark-runtime" --relay services/remote-relay --out "$RUNNER_TEMP/logs" --apk "$RUNNER_TEMP/phonepc/phonepc.apk" --speech "$RUNNER_TEMP/speech.wav" --sink mic ${{ matrix.extra }}
+      - name: Their words, and the logs
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"; rm -rf "$RUNNER_TEMP/logs/pc" # the throwaway company's keys
+          cp "$RUNNER_TEMP/emulator.log" "$RUNNER_TEMP/logs/" || true
+          "$RUNNER_TEMP/v/bin/python" -I apps/android/tools/phonepc/mic/words.py "$RUNNER_TEMP/logs"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: phonepc-logs-${{ matrix.app }}
+          path: ${{ runner.temp }}/logs
+          retention-days: 14
+
+  build: # as phone-pc.yml's, without its tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: proot, the runtime, the interface
+        run: |
+          ndk="$(sed -n 's/^NDK_VERSION=\([0-9.]*\).*/\1/p' apps/android/native/proot/build.sh)"
+          [ -d "$ANDROID_HOME/ndk/$ndk" ] || (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" >/dev/null
+          bash apps/android/native/proot/build.sh "$RUNNER_TEMP/proot"
+          cd apps/desktop
+          npm ci --ignore-scripts --no-fund --no-audit && node scripts/build.mjs --only cli,wf,ui && node scripts/runtime-tarball.mjs
+          ui=../android/app/build/generated/ui; mkdir -p "$ui" && cp -r app/ui "$ui/ui" && node scripts/ui-list.mjs "$ui/ui"
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: phonepc-gradle-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/**/*.gradle') }}
+          restore-keys: phonepc-gradle-
+      - name: The APK
+        run: |
+          bash apps/android/native/pack.sh "$RUNNER_TEMP/proot" apps/desktop/dist/autark-runtime-linux-x64.tar.gz --test
+          cd apps/android
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          for wait in 30 90 0; do
+            sh ./gradlew --no-daemon -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSitePhonepc 2>&1 | tee "$RUNNER_TEMP/gradle.log" && break
+            [ "$wait" != 0 ] && grep -qE "Could not (GET|HEAD|download)|status code (429|5[0-9][0-9])|response code: (429|5[0-9][0-9])" "$RUNNER_TEMP/gradle.log" || exit 1
+            sleep "$wait"
+          done
+          out="$RUNNER_TEMP/out"; mkdir -p "$out"; cp "$(find app/build/outputs/apk -name '*.apk')" "$out/phonepc.apk"
+          cp ../desktop/dist/autark-runtime-linux-x64.tar.gz "$out/"; ls -l "$out"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: phonepc
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+          if-no-files-found: error
+
+  rehearsal:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: phonepc
+          path: ${{ runner.temp }}/phonepc
+      - run: bash apps/android/tools/phonepc/mic/hearing.sh sound
+      - name: Android, whose own sound its microphone hears, as in a room
+        run: bash apps/android/tools/phonepc/mic/hearing.sh start mic
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+      - name: The kit
+        run: |
+          npm ci --prefix services/remote-relay --ignore-scripts --no-fund --no-audit
+          mkdir "$RUNNER_TEMP/pc" && tar -xzf "$RUNNER_TEMP/phonepc/autark-runtime-linux-x64.tar.gz" -C "$RUNNER_TEMP/pc"
+          adb shell id -u # 2000: not root, as on a phone one buys
+          node apps/android/tools/phonepc/real-phone.mjs --serial emulator-5554 --runtime "$RUNNER_TEMP/pc/autark-runtime" --relay services/remote-relay --out "$RUNNER_TEMP/logs" --apk "$RUNNER_TEMP/phonepc/phonepc.apk" --sink mic
+      - name: Broken off in the middle, it leaves nothing either
+        if: always()
+        run: |
+          adb shell 'input keyevent WAKEUP; wm dismiss-keyguard' || true
+          timeout --signal=INT --kill-after=120 75 node apps/android/tools/phonepc/real-phone.mjs --serial emulator-5554 --runtime "$RUNNER_TEMP/pc/autark-runtime" --relay services/remote-relay --out "$RUNNER_TEMP/broken" --apk "$RUNNER_TEMP/phonepc/phonepc.apk" --sink mic || true
+          mkdir -p "$RUNNER_TEMP/logs"; cp "$RUNNER_TEMP/broken/summary.txt" "$RUNNER_TEMP/logs/broken-off.txt"
+          grep -q 'the phone is as before' "$RUNNER_TEMP/logs/broken-off.txt"
+          ! adb shell pm list packages | grep phonepc
+      - name: Their words, and the logs
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"; rm -rf "$RUNNER_TEMP/logs/pc" "$RUNNER_TEMP/logs/home"
+          cp "$RUNNER_TEMP/emulator.log" "$RUNNER_TEMP/logs/" || true
+          adb logcat -d -t 4000 >"$RUNNER_TEMP/logs/logcat.txt" || true # an emulator's; the kit never reads a phone's whole log
+          "$RUNNER_TEMP/v/bin/python" -I apps/android/tools/phonepc/mic/words.py "$RUNNER_TEMP/logs"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: phonepc-logs-rehearsal
+          path: ${{ runner.temp }}/logs
+          retention-days: 14

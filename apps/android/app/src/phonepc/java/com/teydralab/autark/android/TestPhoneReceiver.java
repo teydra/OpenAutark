@@ -5,10 +5,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.TrafficStats;
+import android.os.PowerManager;
 import android.os.Process;
 import android.util.Log;
 import android.webkit.WebView;
 import com.teydralab.autark.android.phonepc.PhonePc;
+import com.teydralab.autark.android.phoneuse.TestBubble;
 import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import java.io.File;
@@ -22,10 +24,12 @@ import java.nio.file.Files;
  * that server too, open the page to the test, say how much the app received, agree to the notice about phone use, and – where
  * Android's WebView is too old for Autark's page – flip the switch.
  * One broadcast per step, `do` names it and `no` numbers it; what came of it is a line in logcat under TAG with that number.
- * Never: is reachable for another app (not exported: root's `am` alone), or writes a code to the log.
+ * Never: is reachable for another app (it takes only a sender with DUMP, a right Android gives adb's shell and itself, never an app one
+ * installs: so the proof on a real phone needs no root), or writes a code to the log.
  */
 public final class TestPhoneReceiver extends BroadcastReceiver {
     private static final String TAG = "TestPhone";
+    private static PowerManager.WakeLock awake;
 
     @Override public void onReceive(Context context, Intent intent) {
         Context app = context.getApplicationContext();
@@ -45,8 +49,21 @@ public final class TestPhoneReceiver extends BroadcastReceiver {
             case "agree": // as UseConsent stores it; any later version of the notice counts too (ConsentRule)
                 app.getSharedPreferences("phone-use-disclosure", Context.MODE_PRIVATE).edit().putInt("disclosureAgreed", Integer.MAX_VALUE).apply();
                 said(no, "agreed"); return;
+            case "bubble": said(no, TestBubble.step(String.valueOf(intent.getStringExtra("to")))); return;
+            case "awake": said(no, awake(app, "on".equals(intent.getStringExtra("to")))); return;
             default: said(no, "failed: unknown");
         }
+    }
+
+    /** The screen stays on while a proof taps through the page, whose touches Android does not count: at most ten minutes, and never longer than the app. */
+    @SuppressWarnings("deprecation")
+    private static String awake(Context app, boolean on) {
+        if (awake != null && awake.isHeld()) awake.release();
+        awake = null;
+        if (!on) return "off";
+        awake = app.getSystemService(PowerManager.class).newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "autark:proof");
+        awake.acquire(600_000);
+        return "on";
     }
 
     /** As PairRun does it; MainActivity opens the company at its next start. */

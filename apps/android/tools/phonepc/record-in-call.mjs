@@ -5,43 +5,33 @@
 // (blocks/ui/take-microphone.ts), and the call must keep its own.
 // Judged by what Android says of each recording (its source, whether it is silenced) and by the file that reached the PC.
 // Owns: the order of the steps and what must hold. Never: a real company, account, model or phone; a real room's echo (the page plays nothing).
-// Run: node record-in-call.mjs --runtime <folder with app/> --relay <services/remote-relay> --out <empty folder> --apk <apk> --speech <wav> --python <python with grpcio-tools>
+// Run: node record-in-call.mjs --runtime <folder with app/> --relay <services/remote-relay> --out <empty folder> --apk <apk> --speech <wav>
+//      --sink <PulseAudio sink whose monitor is the emulator's microphone> | --python <python with grpcio-tools>; --old: an app from before the change, for comparison
 
-import { execFileSync, spawn } from 'node:child_process';
-import { closeSync, copyFileSync, openSync, readdirSync, readSync, statSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { arg, meetingServer, Pc, proof, until } from './company.mjs';
 import { APP, look, shell } from './emulator-page.mjs';
 import { EmulatorPhone } from './emulator-phone.mjs';
+import { measure, said as inNumbers, soundsSince, wavSamples } from './sound.mjs';
 import { clip, sleep, standIn, useStandIn } from './stand-in.mjs';
 
 const [appRoot, relayDir, out, apk, speech] = ['runtime', 'relay', 'out', 'apk', 'speech'].map((name) => arg(name) && path.resolve(arg(name)));
 if (!appRoot || !relayDir || !out || !apk || !speech) { console.error('usage: node record-in-call.mjs --runtime <folder> --relay <folder> --out <folder> --apk <apk> --speech <wav>'); process.exit(2); }
 const { log, fact, step, cleanup, run } = proof(out);
-const python = arg('python') ?? 'python3';
+const python = arg('python') ?? 'python3', sink = arg('sink'), old = process.argv.includes('--old');
 const need = (ok, what) => { if (!ok) throw new Error(what); };
-
-/** Every WAV file under a folder that was written since then: what the page uploaded lies there without a name of its own. */
-function wavsSince(folder, since) {
-  const found = [];
-  for (const entry of readdirSync(folder, { withFileTypes: true, recursive: true })) {
-    if (!entry.isFile()) continue;
-    const file = path.join(entry.parentPath, entry.name);
-    try {
-      const { mtimeMs, size } = statSync(file);
-      if (mtimeMs < since || size < 4000) continue;
-      const head = Buffer.alloc(12), at = openSync(file, 'r');
-      readSync(at, head, 0, 12, 0); closeSync(at);
-      if (head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WAVE') found.push({ file, size });
-    } catch { /* a file that went while it was looked at */ }
-  }
-  return found.sort((a, b) => b.size - a.size);
-}
 
 /** The voice at the emulator's microphone. */
 async function voice() {
+  if (sink) { // the emulator listens to this machine's sound: the speech in a loop, in a process group of its own
+    let child;
+    const stop = async () => { if (child) { try { process.kill(-child.pid); } catch { /* gone already */ } child = undefined; await sleep(700); } };
+    return { start: async () => { if (!child) child = spawn('bash', ['-c', 'while :; do paplay --device="$0" "$1"; sleep 0.3; done', sink, speech], { detached: true, stdio: 'ignore' }); }, stop, end: stop };
+  }
   const child = spawn(python, [fileURLToPath(new URL('mic-feed.py', import.meta.url)), speech], { stdio: ['pipe', 'pipe', 'inherit'] }), said = [];
   let ended = false; child.on('exit', () => { ended = true; }); child.on('error', () => { ended = true; });
   createInterface({ input: child.stdout }).on('line', (line) => { said.push(line); log(`microphone feed: ${line}`); });
@@ -49,18 +39,6 @@ async function voice() {
   await answer('ready', 0);
   const tell = async (word) => { const from = said.length; child.stdin.write(`${word}\n`); await answer(`${word} done`, from); };
   return { start: () => tell('start'), stop: () => tell('stop'), end: () => child.kill() };
-}
-
-/** What a recording holds: its length, how much of it is exact silence, and how loud its louder tenth is (0 to 1). */
-function measure(file) {
-  const pcm = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-ac', '1', '-ar', '16000', '-f', 's16le', '-'], { maxBuffer: 64 << 20 });
-  const samples = new Int16Array(pcm.buffer, pcm.byteOffset, pcm.length >> 1), levels = [];
-  let zeros = 0;
-  for (const one of samples) if (one === 0) zeros += 1;
-  for (let at = 0; at + 1600 <= samples.length; at += 1600) { let sum = 0; for (let k = at; k < at + 1600; k += 1) sum += (samples[k] / 32768) ** 2; levels.push(Math.sqrt(sum / 1600)); }
-  levels.sort((a, b) => b - a);
-  const loud = levels.slice(0, Math.max(1, Math.ceil(levels.length / 10)));
-  return { seconds: samples.length / 16000, zeros: samples.length ? zeros / samples.length : 1, loud: loud.reduce((sum, one) => sum + one, 0) / loud.length, sounding: levels.filter((one) => one > 0.003).length / 10 };
 }
 
 async function main() {
@@ -136,7 +114,7 @@ async function main() {
   }, true);
 
   /** One recording with the speech at the microphone, beside the call or without one; gives what Android said of it and what the file holds. */
-  const record = async (name, call = true) => {
+  const record = async (name, { call = true, mute = false } = {}) => {
     const calls = async (when) => need(!call || await inCall(), `the call has ended ${when}`);
     await calls('before the recording');
     // The call fills the phone's screen until it is shrunk; the chat's own buttons lie under it.
@@ -148,7 +126,7 @@ async function main() {
     // The feed counts as arrived once any open microphone of the page hears it, the call's or the recording's: a recording that stays
     // silent beside a call that hears is the app's (or Android's) doing.
     let arrived = false;
-    for (let go = 1; go <= 8 && !arrived; go += 1) {
+    for (let go = 1; go <= 8 && !arrived && !mute; go += 1) {
       const before = await heard(); await feed.start();
       for (let look = 0; look < 10 && !arrived; look += 1) { await sleep(500); arrived = (await heard()).some((one, at) => one.live && one.sound - (before[at]?.sound ?? 0) >= 5); }
       if (!arrived) log(`${name}: nobody hears the feed, try ${go}`);
@@ -157,22 +135,24 @@ async function main() {
     const android = await recordings(name); await phone.picture(name); await sleep(5000);
     const end = await heard(), opens = await asked();
     const live = end.map((one, at) => ({ ...one, at })).filter((one) => one.live).map((one) => `${one.at >= opened ? 'the recording' : 'the call'} ${((one.sound - (start[one.at]?.sound ?? 0)) / 10).toFixed(1)} s`);
-    fact(`${name}: the speech ${arrived ? 'reaches' : 'DOES NOT REACH'} an open microphone of the page; sound heard live in the last 10 s and more: ${live.join(', ') || 'no open microphone'}`);
+    fact(`${name}: ${mute ? 'nobody speaks (the control)' : `the speech ${arrived ? 'reaches' : 'DOES NOT REACH'} an open microphone of the page`}; sound heard live in the last 10 s and more: ${live.join(', ') || 'no open microphone'}`);
     await calls('while the recording ran');
     const microphone = opens[opened];
     await phone.touch(() => phone.page.spot('.record-bar .record-primary'), 'Stop');
     await feed.stop();
     await until(() => phone.page.eval(`!document.querySelector('.record-bar')`), (gone) => gone === true, 'the recording to be attached', 60_000);
-    const [take] = await until(() => wavsSince(path.join(out, 'pc'), since), (found) => found?.length > 0, 'the recording at the PC', 30_000);
+    const [take] = await until(() => soundsSince(path.join(out, 'pc'), since, 'wav'), (found) => found?.length > 0, 'the recording at the PC', 30_000);
     const kept = path.join(out, `${name}.wav`); copyFileSync(take.file, kept);
-    const holds = measure(kept);
-    fact(`${name}: asked ${JSON.stringify(microphone?.asked)}, got ${JSON.stringify(microphone?.got)}; Android's mode ${android.mode}, recordings: ${android.active.map((one) => `${one.source}${one.silenced ? ', SILENCED' : ', not silenced'}`).join(' + ') || 'none seen'}; the file: ${holds.seconds.toFixed(1)} s, ${(holds.zeros * 100).toFixed(1)} % exact zeros, ${holds.sounding.toFixed(1)} s with sound, loud part ${holds.loud.toFixed(4)}`);
+    const holds = measure(wavSamples(readFileSync(kept)));
+    fact(`${name}: asked ${JSON.stringify(microphone?.asked)}, got ${JSON.stringify(microphone?.got)}; Android's mode ${android.mode}, recordings: ${android.active.map((one) => `${one.source}${one.silenced ? ', SILENCED' : ', not silenced'}`).join(' + ') || 'none seen'}; the file: ${inNumbers(holds)}, ${holds.sounding.toFixed(1)} s with sound`);
     return { ...android, microphone, holds, arrived };
   };
 
   await step('Record audio without a call: the microphone hears', async () => {
-    const alone = await record('recording-alone', false);
+    const alone = await record('recording-alone', { call: false });
     need(alone.holds.sounding > 2, `THE SETUP IS SILENT, NOT THE APP: without any call the recording has ${alone.holds.sounding.toFixed(1)} s of sound; this run says nothing about the change`);
+    const silent = await record('recording-alone-nobody', { call: false, mute: true });
+    need(silent.holds.sounding < 0.5, `without the speech the recording has ${silent.holds.sounding.toFixed(1)} s of sound: it is not the speech that is heard`);
   }, true);
 
   await step('a call runs on the phone', async () => {
@@ -185,6 +165,10 @@ async function main() {
     need(active.length, 'the call has no microphone at Android');
   }, true);
 
+  if (old) { // what the app before the change does in the same setup: said, not judged
+    await step('two recordings beside the call, by the app before the change', async () => { await record('old-1'); await record('old-2'); });
+    return;
+  }
   let now;
   await step('Record audio beside the call, from the app’s own microphone', async () => {
     now = await record('recording-now');
@@ -200,6 +184,10 @@ async function main() {
     const again = await record('recording-again');
     need(again.active.some((one) => one.source === 'VOICE_RECOGNITION' && !one.silenced), 'the second one is not on the app’s microphone');
     need(again.holds.sounding > 2, `only ${again.holds.sounding.toFixed(1)} s of the second recording have sound`);
+  });
+  await step('the same beside the call with nobody speaking', async () => {
+    const silent = await record('recording-nobody', { mute: true });
+    need(silent.holds.sounding < 0.5, `without the speech the recording has ${silent.holds.sounding.toFixed(1)} s of sound: it is not the speech that is heard`);
   });
   await step('the speech is in the recording', async () => {
     need(now, 'there is no recording to look at');

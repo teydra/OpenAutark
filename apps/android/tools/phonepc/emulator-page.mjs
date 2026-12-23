@@ -48,7 +48,7 @@ export class Page {
     const port = await adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${pid}`);
     const target = await until(async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((entry) => entry.type === 'page' && /^http/.test(entry.url)), (found) => Boolean(found?.webSocketDebuggerUrl), 'the page in the WebView', 60_000);
     const page = new Page();
-    page.waiting = new Map(); page.next = 1; page.errors = [];
+    page.port = port; page.waiting = new Map(); page.next = 1; page.errors = [];
     page.socket = new WebSocket(target.webSocketDebuggerUrl);
     await new Promise((resolve, reject) => { page.socket.onopen = resolve; page.socket.onerror = () => reject(new Error('the page’s DevTools did not open')); });
     page.socket.onmessage = ({ data }) => {

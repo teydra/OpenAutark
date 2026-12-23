@@ -37,8 +37,9 @@ const closing = (id) => [{ tool: /tasks.?.?save$/, args: { id, status: 'dropped'
  * made of what an earlier one gave – and then says DONE into the chat, or FAILED when a step did not give what it `gives`. A step's `args` may depend on the
  * tool that was found for it. A request without marks or without tools (a title, a weighing) gets one word.
  * `hold(tag, results so far)` may give a promise: the answer waits for it. `seen.turns` is its book: one entry for every turn that began, with what it is about, when, its results and whether each was right.
+ * `hears(body)` makes it a speech-to-text model too: it gets a request's bytes (multipart) and gives the words. `says(marks)`: what a turn ends with.
  */
-export function standIn({ plan, log, host = '127.0.0.1', hold = () => undefined }) {
+export function standIn({ plan, log, host = '127.0.0.1', hold = () => undefined, hears, says }) {
   const seen = { requests: 0, turns: [], tools: {} }; // tools: the names offered to the turn about it
   const server = http.createServer((req, res) => {
     const plain = (value) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
@@ -46,7 +47,8 @@ export function standIn({ plan, log, host = '127.0.0.1', hold = () => undefined 
     req.on('data', (chunk) => chunks.push(chunk));
     req.on('end', () => {
       const dialect = dialectOf(req.url);
-      if (req.method === 'GET' || req.method === 'HEAD') { plain({ object: 'list', data: [{ id: MODEL, object: 'model' }] }); return; }
+      if (req.method === 'GET' || req.method === 'HEAD') { plain({ object: 'list', data: [{ id: MODEL, object: 'model' }, ...(hears ? [{ id: 'whisper-1', object: 'model' }] : [])] }); return; }
+      if (hears && req.url.endsWith('/audio/transcriptions')) { plain({ text: hears(Buffer.concat(chunks)) }); return; }
       if (!dialect) { plain(req.url.includes('count_tokens') ? { input_tokens: 100 } : {}); return; }
       let body;
       try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { log(`a request to ${req.url} that is no JSON (${req.headers['content-encoding'] ?? 'plain'})`); res.writeHead(400).end(); return; }
@@ -67,7 +69,7 @@ export function standIn({ plan, log, host = '127.0.0.1', hold = () => undefined 
       log(`model request ${seen.requests}: ${tools.length} tools, ${results.length} results -> ${tool ? `${tool.name} ${clip(JSON.stringify(args), 260)}` : step ? 'no such tool' : `words (tools offered: ${tools.length ? 'yes' : 'no'})`}`);
       const answer = tool ? { call: { tool, args } }
         : step ? { text: `STOPPED: no tool like ${step.tool} among ${tools.map((one) => one.name).join(', ')}` }
-          : { text: about?.dir ? `<chat to="${about.chat}">${wrong.length ? `FAILED in step ${wrong.join(', ')} of` : 'DONE after'} ${results.length} tool calls. The last one gave: ${clip(results.at(-1) ?? '', 300)}</chat>` : 'ok' };
+          : { text: about?.dir ? `<chat to="${about.chat}">${says && !wrong.length ? says(about) : `${wrong.length ? `FAILED in step ${wrong.join(', ')} of` : 'DONE after'} ${results.length} tool calls. The last one gave: ${clip(results.at(-1) ?? '', 300)}`}</chat>` : 'ok' };
       const write = () => dialect.write(res, body, answer, `${seen.requests}_${Date.now()}`), wait = about && hold(about.tag, results.length);
       if (wait) void wait.then(write); else write();
     });
@@ -95,9 +97,9 @@ export function under(rootPid) {
 }
 
 /** The real headless runtime; `says` gets every JSON line it prints, anything else goes to its log. `ready` is its first one, or why there was none. */
-export function startRuntime({ appRoot, data, cwd, args = [], env = {}, stdin = 'ignore', says = () => {} }) {
+export function startRuntime({ appRoot, data, cwd, args = [], env = {}, base = process.env, stdin = 'ignore', says = () => {} }) {
   const child = spawn(process.execPath, [path.join(appRoot, 'app', 'runtime-cli.mjs'), '--data', data, '--resources', path.join(appRoot, 'resources'), '--port', '0', ...args],
-    { cwd, stdio: [stdin, 'pipe', 'pipe'], env: { ...process.env, AUTARK_NO_COUNT: '1', ...env } });
+    { cwd, stdio: [stdin, 'pipe', 'pipe'], env: { ...base, AUTARK_NO_COUNT: '1', ...env } });
   let stderr = '';
   child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-60_000); });
   const ready = new Promise((resolve, reject) => {

@@ -32,8 +32,12 @@ export function proof(out) {
     log(`== ${title}`);
     try { await work(); } catch (error) { bad += 1; fact(`FAILED ${title}: ${clip(error?.stack ?? error, 1500)}`); if (must) throw error; }
   }
-  async function end(code) {
+  let ending = false;
+  async function end(asked) {
+    if (ending) return; // broken off while it was ending: the clean-up goes on
+    ending = true;
     for (const undo of cleanup.reverse()) await Promise.resolve().then(undo).catch(() => undefined);
+    const code = asked || process.exitCode || 0; // a clean-up that did not come through counts too
     if (code && existsSync(path.join(out, 'pc', 'logs', 'runtime.log'))) log(`the PC's log: ${path.join(out, 'pc', 'logs', 'runtime.log')}`);
     console.log(`\n${facts.map((line) => ` - ${line}`).join('\n')}\n\n${code ? 'FAILED' : 'PASSED'}`);
     process.exit(code);
@@ -44,7 +48,7 @@ export function proof(out) {
     clearTimeout(limit);
     await end(bad ? 1 : 0);
   }
-  return { log, fact, step, cleanup, run };
+  return { log, fact, step, cleanup, run, end };
 }
 
 export function meetingServer(relayDir) {
@@ -61,9 +65,9 @@ export function meetingServer(relayDir) {
 
 /** The company's PC. Its data folder stays between two starts, so it can be switched off and on. */
 export class Pc {
-  constructor({ relayUrl, appRoot, out }) { Object.assign(this, { relayUrl, appRoot, out }); this.data = path.join(out, 'pc'); this.starts = 0; mkdirSync(this.data, { recursive: true }); }
+  constructor({ relayUrl, appRoot, out, base }) { Object.assign(this, { relayUrl, appRoot, out, base }); this.data = path.join(out, 'pc'); this.starts = 0; mkdirSync(this.data, { recursive: true }); }
   async start() {
-    const running = startRuntime({ appRoot: this.appRoot, data: this.data, cwd: this.data, args: ['--relay', this.relayUrl, '--log'],
+    const running = startRuntime({ appRoot: this.appRoot, data: this.data, cwd: this.data, args: ['--relay', this.relayUrl, '--log'], base: this.base,
       // a listener like any PC's (without one it takes no join), but no hello into this machine's own network
       env: { WORKFORCE_WORKSPACE: path.join(this.data, 'workspace'), WORKFORCE_DISCOVERY_TARGETS: '127.0.0.2' } });
     const { port, token } = await running.ready;
