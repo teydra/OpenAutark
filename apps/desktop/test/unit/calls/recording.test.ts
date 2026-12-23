@@ -17,6 +17,7 @@ import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import { QUIET_END_MS, Recordings, ROOM_MIN } from '../../../src/runtime/calls/recording.ts';
 import { headWithDuration } from '../../../src/runtime/calls/recording-duration.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
+import { Feed } from '../../../src/runtime/devices/sync/feed.ts';
 import { Blobs } from '../../../src/runtime/files/store.ts';
 import { withMediaHook } from '../../../src/runtime/media/hook.ts';
 import { matroskaFacts } from '../../../src/runtime/media/probe-container.ts';
@@ -462,6 +463,17 @@ test('a message sent right before a crash is known at the next start, and one th
   await h.recordings.settled();
   assert.equal(h.posted().length, 0);
   assert.equal(h.asked.length, asked, 'no summary for a message that is gone');
+  assert.deepEqual(h.left(), []);
+
+  const off = new Feed(h.db, () => h.clock.now()).watch();
+  const { id: synced } = await recorded(h); // its deletion came from another device, the mark in its place has not come yet
+  await crashedAfterSending(h, synced);
+  h.chats.removeMessage(h.posted()[0]!.id, HUMAN_ID);
+  h.db.run("DELETE FROM messages WHERE json_extract(meta, '$.status.details.tombstone') IS NOT NULL");
+  assert.equal(await h.recordings.finishLeftOver(), 1);
+  await h.recordings.settled();
+  off();
+  assert.equal(h.posted().length, 0);
   assert.deepEqual(h.left(), []);
 
   const { id: later } = await recorded(h); // still there: nothing is made for it again, so nothing can fail and wait
