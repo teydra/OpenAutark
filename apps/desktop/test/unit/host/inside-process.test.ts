@@ -14,6 +14,7 @@ let lines = 0;
 parentPort.on('message', ({ line, cwd, env }) => {
   lines += 1;
   if (line === 'count') { setTimeout(() => { parentPort.postMessage({ stdout: String(lines), stderr: '', code: 0 }); }, 300); return; }
+  if (line === 'half') { parentPort.postMessage({ stdout: '', stderr: '', code: 124, busy: true }); return; }
   if (line === 'loop') for (;;);
   if (line === 'eat') { const all = []; for (;;) all.push(new Array(1e5).fill(Math.random())); }
   if (line === 'break') throw new Error('broken');
@@ -51,14 +52,17 @@ test('a shell line runs in a thread and looks like a child process', async () =>
 
 test('the thread of a line that ended well takes the next one, that of a stopped line does not', async () => {
   await line('hello').closed;
+  const holding = () => process.getActiveResourcesInfo().filter((one) => one === 'MessagePort').length; // threads this process listens to and stays for
+  const none = holding();
   const first = line('count');
   await first.closed;
+  assert.equal(holding(), none);
   const next = line('count');
+  first.child.unref(); // long ended: it must not touch the thread, which has another line now
+  assert.equal(holding(), none + 1);
   assert.deepEqual(await next.closed, [0, null]);
   assert.equal(Number(next.got.out), Number(first.got.out) + 1, 'the same thread');
-  assert.equal(next.child.listenerCount('exit'), 1);
   const both = [line('count'), line('count')];
-  first.child.unref(); // long ended: it must not touch the thread, which has another line now
   await Promise.all(both.map((one) => one.closed));
   assert.deepEqual(both.map((one) => one.got.out), [String(Number(next.got.out) + 1), '1'], 'two at once are two threads');
   const loop = line('loop');
@@ -67,6 +71,18 @@ test('the thread of a line that ended well takes the next one, that of a stopped
   const after = line('count');
   await after.closed;
   assert.equal(after.got.out, '1');
+  assert.deepEqual(await line('half').closed, [124, null]);
+  const fresh = line('count');
+  await fresh.closed;
+  assert.equal(fresh.got.out, '1', 'nor that of a line which left something at work');
+});
+
+test('a thread carries nothing of its lines on', async () => {
+  const warned: string[] = [];
+  const hear = (warning: Error) => { warned.push(warning.name); };
+  process.on('warning', hear);
+  try { for (let i = 0; i < 12; i += 1) await line('hello').closed; } finally { process.off('warning', hear); }
+  assert.ok(!warned.includes('MaxListenersExceededWarning'), 'listeners of ended lines');
 });
 
 test('output nobody reads does not keep the end away', async () => {

@@ -139,7 +139,7 @@ note('a page over HTTPS from inside the app', net.body.startsWith('DONE') ? 'wor
 
 const kept = async () => (await call('messages.list', { conversationId: one.result.chat, limit: 50 })).some((message) => message.body.startsWith('DONE'))
   && existsSync(path.join(container, 'Library/Autark/workspace/work-one/app/README.md'));
-simctl('terminate', udid, ID);
+simctl('terminate', udid, ID); pid = 0;
 note('second start, until the runtime answers', seconds(await open()));
 if (!(await kept())) fail('the chat or the files are gone after a restart');
 note('chat and files after the app was ended', 'there');
@@ -158,7 +158,7 @@ if (!answers) wrong.push('back in front the runtime does not answer');
 note('back in front', `${answers ? `answers after ${seconds(Date.now() - back)}` : 'does not answer again'}, ${pid === before ? 'the same process' : 'a new process'}`);
 
 const old = container;
-simctl('terminate', udid, ID);
+simctl('terminate', udid, ID); pid = 0;
 simctl('install', udid, app);
 await open();
 const still = await kept();

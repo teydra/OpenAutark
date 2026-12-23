@@ -16,12 +16,15 @@ export function crashReport(app, since, waitMs = 30_000) {
   }
 }
 
+/** One field of the report on one line; the words of dyld and of an abort can name folders of whoever uses the Mac. */
+const field = (value) => JSON.stringify(value ?? null).replace(/\/Users\/[^/"\\\s]+/g, '/Users/-').slice(0, 2000);
+
 /** A report is one line of JSON about the report, then the report as JSON. */
 export function readReport(text) {
   const { exception, termination, asi, faultingThread, threads = [], usedImages = [] } = JSON.parse(text.slice(text.indexOf('\n') + 1));
   const calls = (thread) => (thread?.frames ?? []).slice(0, 40).map((one) => `    ${usedImages[one.imageIndex]?.name ?? '?'} ${one.symbol ? `${one.symbol} + ${one.symbolLocation ?? 0}` : `0x${(one.imageOffset ?? 0).toString(16)}`}`);
   return [
-    `exception: ${JSON.stringify(exception ?? null)}`, `ended by: ${JSON.stringify(termination ?? null)}`, ...(asi ? [`it said: ${JSON.stringify(asi)}`] : []),
+    `exception: ${field(exception)}`, `ended by: ${field(termination)}`, ...(asi ? [`it said: ${field(asi)}`] : []),
     `thread ${faultingThread} of ${threads.length}, "${threads[faultingThread]?.name ?? threads[faultingThread]?.queue ?? 'no name'}":`, ...calls(threads[faultingThread]),
     `the others: ${threads.filter((_, at) => at !== faultingThread).map((one) => one.name ?? one.queue ?? '-').join(', ')}`,
   ].join('\n');

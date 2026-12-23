@@ -65,6 +65,15 @@ test('git: clone, change, commit, push; the server has it', async () => {
   server.check(path.join(work, 'app'));
 });
 
+test('git that `timeout` cut off writes nothing more', async () => {
+  assert.equal((await run(`timeout 0.05 git clone ${server.url} late`)).code, 124);
+  const written = () => (existsSync(path.join(work, 'late')) ? readdirSync(path.join(work, 'late'), { recursive: true }).length : 0);
+  await new Promise((resolve) => { setTimeout(resolve, 300); });
+  const then = written();
+  await new Promise((resolve) => { setTimeout(resolve, 4000); });
+  assert.equal(written(), then);
+});
+
 test('git follows no link out of the open folders', async () => {
   const trap = path.join(work, 'trap');
   assert.equal((await run('mkdir trap && cd trap && git init && echo a > a.txt')).code, 0);
