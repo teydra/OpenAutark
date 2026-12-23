@@ -9,7 +9,8 @@
 // Both are borrowed: Android keeps one level per output, and each gets its own back (Levels) – at the call's end the output the call is
 // on, a moment later the one the phone returns to, and one that is not in use when it is the current one again in a next call or after
 // the app's process was killed (PREFS). What the person moved since stays. A level Android did not take is read back, never assumed.
-// Never: routes (CallAudioRoute), or changes the media volume while the voice plays as a call's.
+// Never: routes (CallAudioRoute), changes the media volume while the voice plays as a call's, or touches a volume while a phone call
+// or its ring has the sound: that is the person's own call, on their own level.
 package com.teydralab.autark.android;
 
 import android.content.BroadcastReceiver;
@@ -36,8 +37,10 @@ final class CallLoudness {
     private static final long SOON_MS = 150, SETTLE_MS = 700;
     /** The phone is back on its own output this long after a call; the second time for a slow Bluetooth headset. */
     private static final long[] PAY_MS = { 1_000, 4_500 };
+    /** Somebody else's call has the sound: asked again after this long. */
+    private static final long BUSY_MS = 30_000;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final Runnable LOOK = CallLoudness::look;
+    private static final Runnable LOOK = CallLoudness::look, PAY = CallLoudness::payLater;
 
     /** Set while a call's voice is live. */
     private static Context app;
@@ -49,6 +52,10 @@ final class CallLoudness {
     private static String saved;
     /** When the next look of `again` comes; 0: none. */
     private static long due;
+    /** Until then the output was only just switched: Android may still answer with the level of the one before. */
+    private static long switching;
+    /** Whose levels PAY gives back. */
+    private static Context owing;
     /** Before Android 13: the output of the last look, and since when. */
     private static int heard;
     private static long heardSince;
@@ -68,6 +75,7 @@ final class CallLoudness {
         voice = new CallAudioRouteRule.MediaVoice();
         follow = new CallAudioRouteRule.MediaFollow();
         due = 0;
+        switching = 0;
         heard = 0;
         load(app);
         AudioManager audio = audio(app);
@@ -87,6 +95,7 @@ final class CallLoudness {
     /** The call's sound goes to another output now. */
     static synchronized void moved() {
         if (app == null) return;
+        switching = SystemClock.elapsedRealtime() + SOON_MS;
         MAIN.postDelayed(LOOK, SOON_MS);
         MAIN.postDelayed(LOOK, SETTLE_MS);
     }
@@ -97,7 +106,9 @@ final class CallLoudness {
         if (audio == null) return;
         long now = SystemClock.elapsedRealtime();
         if (due <= now) due = 0;
+        if (now < switching) return; // moved has a look waiting for right after it
         try {
+            if (!CallAudioRouteRule.free(audio.getMode())) return;
             int output = CallAudioRoute.output(audio, true);
             if (!steady(output, now)) return;
             call(audio, output);
@@ -123,7 +134,7 @@ final class CallLoudness {
         int next = follow.look(output, audio.getStreamVolume(callStream), audio.getStreamMaxVolume(callStream), was, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
         if (next < 0) return;
         int got = write(audio, AudioManager.STREAM_MUSIC, was, next, CallAudioRouteRule.MediaFollow.guarded(output));
-        levels.moved(CallAudioRouteRule.Levels.key(AudioManager.STREAM_MUSIC, output), was, got);
+        if (got != was) levels.moved(CallAudioRouteRule.Levels.key(AudioManager.STREAM_MUSIC, output), was, got);
         follow.took(got);
     }
 
@@ -175,36 +186,44 @@ final class CallLoudness {
         if (audio == null) return;
         audio.unregisterAudioPlaybackCallback(PLAYBACK);
         try {
-            int output = CallAudioRoute.output(audio, true), stream = CallAudioRouteRule.callStream(output);
-            levels.seen(CallAudioRouteRule.Levels.key(stream, output), audio.getStreamVolume(stream)); // the last volume key
-            pay(audio);
+            if (CallAudioRouteRule.free(audio.getMode())) {
+                int output = CallAudioRoute.output(audio, true), stream = CallAudioRouteRule.callStream(output);
+                levels.seen(CallAudioRouteRule.Levels.key(stream, output), audio.getStreamVolume(stream)); // the last volume key
+                pay(audio);
+            }
         } catch (RuntimeException ignored) { /* the audio service went: it stays owed */ }
         save(context);
         owed(context);
     }
 
-    /** What earlier calls still owe the phone's outputs is given back shortly, unless a call runs then. */
+    /**
+     * What earlier calls still owe the phone's outputs is given back shortly, once no call has the sound: after a call, for a new page,
+     * and when a headset came or went, because the output that is back then may be the one that is owed.
+     */
     static synchronized void owed(Context context) {
-        Context at = context.getApplicationContext();
-        load(at);
+        if (app != null) return; // stop asks again
+        owing = context.getApplicationContext();
+        load(owing);
+        MAIN.removeCallbacks(PAY);
         if (levels.toString().isEmpty()) return;
-        for (long ms : PAY_MS) MAIN.postDelayed(() -> payLater(at), ms);
+        for (long ms : PAY_MS) MAIN.postDelayed(PAY, ms);
     }
 
-    private static synchronized void payLater(Context context) {
-        AudioManager audio = app != null ? null : audio(context);
+    private static synchronized void payLater() {
+        AudioManager audio = app != null ? null : audio(owing);
         if (audio == null) return;
         try {
-            if (audio.getMode() != AudioManager.MODE_NORMAL) return;
-            pay(audio);
+            if (audio.getMode() == AudioManager.MODE_NORMAL) pay(audio);
+            else { MAIN.removeCallbacks(PAY); MAIN.postDelayed(PAY, BUSY_MS); }
         } catch (RuntimeException ignored) { /* the audio service went: it stays owed */ }
-        save(context);
+        save(owing);
     }
 
-    /** The outputs of the moment, a call's and media's, get back what they had; a level Android refuses stays owed. */
+    /** The outputs of the moment, a call's and media's, get back what they had; a level Android refuses, or hides while it is muted, stays owed. */
     private static void pay(AudioManager audio) {
         for (boolean call : new boolean[] { true, false }) {
             int output = CallAudioRoute.output(audio, call), stream = call ? CallAudioRouteRule.callStream(output) : AudioManager.STREAM_MUSIC;
+            if (audio.isStreamMute(stream)) continue; // it reads 0 now, whatever it is
             String key = CallAudioRouteRule.Levels.key(stream, output);
             int now = audio.getStreamVolume(stream), back = levels.back(key, now);
             if (back < 0 || write(audio, stream, now, back, false) == back) levels.drop(key);

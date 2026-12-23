@@ -29,7 +29,7 @@ public final class CallAudioRouteRule {
 
     // AudioDeviceInfo.TYPE_*
     static final int BUILTIN_EARPIECE = 1, BUILTIN_SPEAKER = 2, WIRED_HEADSET = 3, WIRED_HEADPHONES = 4, BLUETOOTH_SCO = 7, BLUETOOTH_A2DP = 8,
-            USB_HEADSET = 22, HEARING_AID = 23, BUILTIN_SPEAKER_SAFE = 24, BLE_HEADSET = 26, BLE_SPEAKER = 27, BLE_BROADCAST = 30;
+            USB_DEVICE = 11, USB_HEADSET = 22, HEARING_AID = 23, BUILTIN_SPEAKER_SAFE = 24, BLE_HEADSET = 26, BLE_SPEAKER = 27, BLE_BROADCAST = 30;
 
     /** The route an output device type is, or null for a type a call does not use (HDMI, line, telephony…). */
     public static String routeOf(int deviceType) {
@@ -59,10 +59,10 @@ public final class CallAudioRouteRule {
         return at >= 0 ? deviceTypes.get(at) : SPEAKER.equals(route) ? BUILTIN_SPEAKER : BUILTIN_EARPIECE;
     }
 
-    /** Before Android 13, outside a call: where media plays – a headset, else the loudspeaker. */
-    static int mediaOutput(Collection<Integer> deviceTypes) {
-        for (int type : deviceTypes) if (MediaFollow.guarded(type)) return type;
-        return BUILTIN_SPEAKER;
+    /** Before Android 13, outside a call: the output of media, or of a `call`'s sound – what is plugged in or paired, else the loudspeaker or the earpiece. */
+    static int idleOutput(boolean call, Collection<Integer> deviceTypes) {
+        for (int type : deviceTypes) if (MediaFollow.guarded(type) || type == HEARING_AID || type == BLE_SPEAKER || type == USB_DEVICE) return type;
+        return call ? BUILTIN_EARPIECE : BUILTIN_SPEAKER;
     }
 
     /** True for one of the three words the page may ask for. */
@@ -198,11 +198,12 @@ public final class CallAudioRouteRule {
 
     /**
      * Whether the media sound of the moment is the call's voice. Android does not say whose a sound is, and another app's music must not
-     * get loud: it counts at once when the page says its voice is connected, else after PATIENCE_MS – also when this call's voice was
-     * seen as a call's sound before, because a media sound alone is then likely another app's while the voice's own output restarts.
+     * get loud: it counts START_MS after it began once the page says its voice is connected (a voice that plays as a call's shows itself
+     * by then), else after PATIENCE_MS – also when this call's voice was seen as a call's sound before, because a media sound alone is
+     * then likely another app's while the voice's own output restarts.
      */
     static final class MediaVoice {
-        static final long PATIENCE_MS = 3_000;
+        static final long START_MS = 300, PATIENCE_MS = 3_000;
         private boolean connected, asCall;
         private long since = -1;
 
@@ -213,7 +214,7 @@ public final class CallAudioRouteRule {
             if (usages.contains(2)) asCall = true;
             if (!asMedia(usages)) { since = -1; return -1; }
             if (since < 0) since = now;
-            return connected && !asCall ? 0 : Math.max(0, since + PATIENCE_MS - now);
+            return Math.max(0, since + (connected && !asCall ? START_MS : PATIENCE_MS) - now);
         }
     }
 

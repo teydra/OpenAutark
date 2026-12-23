@@ -119,9 +119,7 @@ final class CallAudioRoute {
             int output = CallAudioRouteRule.output(types(audio.getAudioDevicesForAttributes(new AudioAttributes.Builder().setUsage(usage).build())));
             if (output != 0) return output;
         }
-        if (audio.getMode() == AudioManager.MODE_NORMAL) {
-            return call ? CallAudioRouteRule.BUILTIN_EARPIECE : CallAudioRouteRule.mediaOutput(types(Arrays.asList(audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS))));
-        }
+        if (audio.getMode() == AudioManager.MODE_NORMAL) return CallAudioRouteRule.idleOutput(call, types(Arrays.asList(audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS))));
         AudioDeviceInfo device = Build.VERSION.SDK_INT >= 31 ? audio.getCommunicationDevice() : null;
         return device != null ? device.getType() : CallAudioRouteRule.outputOf(current(audio, available(audio)), types(devices(audio)));
     }
@@ -269,8 +267,14 @@ final class CallAudioRoute {
 
         Watch(Context app, Runnable changed) { this.app = app; this.changed = changed; }
 
-        @Override public void onAudioDevicesAdded(AudioDeviceInfo[] added) { devicesChanged(app); changed.run(); }
-        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) { devicesChanged(app); changed.run(); }
+        @Override public void onAudioDevicesAdded(AudioDeviceInfo[] added) { cameOrWent(); }
+        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) { cameOrWent(); }
+
+        private void cameOrWent() {
+            devicesChanged(app);
+            CallLoudness.owed(app);
+            changed.run();
+        }
     }
 
     /**

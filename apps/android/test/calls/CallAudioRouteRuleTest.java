@@ -127,7 +127,8 @@ public final class CallAudioRouteRuleTest {
         check(CallAudioRouteRule.output(List.of(4, 2)) == 2 && CallAudioRouteRule.output(List.of(7)) == 7 && CallAudioRouteRule.output(List.of()) == 0, "of several outputs the loudspeaker is the one Android counts");
         check(CallAudioRouteRule.outputOf("speaker", List.of(1, 2)) == 2 && CallAudioRouteRule.outputOf("earpiece", List.of(1, 2, 3)) == 3 && CallAudioRouteRule.outputOf("earpiece", List.of(2)) == 1, "the route's output, a wired headset before the earpiece");
         check(CallAudioRouteRule.outputOf("bluetooth", List.of(1, 2, 8, 7)) == 7, "a call on Bluetooth is on the headset's call sound, not on its music");
-        check(CallAudioRouteRule.mediaOutput(List.of(1, 2, 8)) == 8 && CallAudioRouteRule.mediaOutput(List.of(2, 3)) == 3 && CallAudioRouteRule.mediaOutput(List.of(1, 2)) == 2, "outside a call media goes to a headset, else to the loudspeaker");
+        check(CallAudioRouteRule.idleOutput(false, List.of(1, 2, 8)) == 8 && CallAudioRouteRule.idleOutput(false, List.of(2, 3)) == 3 && CallAudioRouteRule.idleOutput(false, List.of(1, 2)) == 2, "outside a call media goes to a headset, else to the loudspeaker");
+        check(CallAudioRouteRule.idleOutput(true, List.of(1, 2, 3)) == 3 && CallAudioRouteRule.idleOutput(true, List.of(1, 2, 23)) == 23 && CallAudioRouteRule.idleOutput(true, List.of(1, 2)) == 1, "... and a call's level is the headset's then, not the earpiece's");
     }
 
     /** Whether what plays as media is the call's voice. */
@@ -136,9 +137,12 @@ public final class CallAudioRouteRuleTest {
         check(early.in(List.of(13), 0) == -1 && early.in(List.of(1), 1_000) == 3_000 && early.in(List.of(1), 2_500) == 1_500 && early.in(List.of(1), 4_000) == 0, "not said to be connected: media counts after three seconds");
         CallAudioRouteRule.MediaVoice said = new CallAudioRouteRule.MediaVoice();
         said.connected();
-        check(said.in(List.of(1, 13), 0) == 0, "the page's voice is connected: media is the voice at once");
-        check(said.in(List.of(2, 1), 10) == -1, "it plays as a call: the media volume is not its own");
-        check(said.in(List.of(1), 20) == 3_000 && said.in(List.of(1), 3_020) == 0, "then media alone may be another app's for a moment");
+        check(said.in(List.of(1, 13), 0) == 300 && said.in(List.of(1, 13), 300) == 0, "the page's voice is connected: media is the voice a moment later");
+        check(said.in(List.of(2, 1), 310) == -1, "it plays as a call: the media volume is not its own");
+        check(said.in(List.of(1), 320) == 3_000 && said.in(List.of(1), 3_320) == 0, "then media alone may be another app's for a moment");
+        CallAudioRouteRule.MediaVoice other = new CallAudioRouteRule.MediaVoice();
+        other.connected();
+        check(other.in(List.of(1), 0) == 300 && other.in(List.of(1, 2), 200) == -1, "another app's music as the call connects: the voice's own sound comes in time, the music stays as it is");
         said.in(List.of(), 4_000);
         check(said.in(List.of(1), 5_000) == 3_000, "each time anew");
     }
