@@ -46,8 +46,12 @@ public final class CoverTouchTest {
         check(cover.contains("FLAG_WATCH_OUTSIDE_TOUCH"), "Android tells the cover of a finger that went below");
         check(!cover.contains("getX(") && !cover.contains("getY(") && !cover.contains("getRaw"), "the cover never asks where a finger was");
         check(!(cover + service).contains("setMotionEventSources"), "no motion sources: Android would keep the AI's own gestures from the app as well");
-        check(service.contains("cover.passThrough(true, new float[] { stroke.points[0], stroke.points[1] })")
-                && service.contains("passThrough(shown, button, cover, true, starts);"), "both kinds of gesture name where they begin");
+        check(service.contains("cover.passThrough(true, new float[] { stroke.points[0], stroke.points[1] })"), "the agent's own tap or swipe names where it begins");
+        int replay = service.indexOf("private void replay("), after = service.indexOf("private static void passThrough(", replay);
+        check(replay > 0 && after > replay, "the replay of a stored input is found");
+        String stored = service.substring(replay, after);
+        check(stored.contains("passThrough(shown, button, cover, true, null);") && !stored.contains("starts") && !stored.contains("cover.passThrough("),
+                "a stored input names no place: Android shows a window's openings to ADB");
         int landed = service.indexOf("cover.landed();");
         check(landed > 0 && service.indexOf("if (covered && cover.fingered()) return Went.TOUCHED;") > landed
                 && service.indexOf("return Went.TOUCHED;") < service.indexOf("return Went.THROUGH;"), "a finger is asked for before the step counts as done");
