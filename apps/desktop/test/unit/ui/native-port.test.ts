@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adoptPort, hasNativePort, isPortHello, onNative, parseNative, resetNativePort, sendNative } from '../../../src/ui/pwa/native-port.ts';
+import { adoptPort, hasNativePort, isPortHello, onNative, parseNative, resetNativePort, sendNative, takeHello } from '../../../src/ui/pwa/native-port.ts';
 
 class FakePort {
   sent: unknown[] = [];
@@ -94,6 +94,16 @@ test('the newest port wins: the old one is closed and its messages ignored; port
   sendNative({ t: 'haptic' });
   assert.deepEqual(first.sent, []);
   assert.deepEqual(second.sent, ['{"t":"haptic"}']);
+});
+
+test('every hello is answered over its own port, so the app offers no further one', () => {
+  resetNativePort();
+  const first = new FakePort();
+  const second = new FakePort();
+  takeHello(asPort(first));
+  takeHello(asPort(second)); // the app heard nothing in time and offered again
+  assert.deepEqual([first.sent, first.closed], [['{"t":"port"}'], true]);
+  assert.deepEqual([second.sent, second.closed], [['{"t":"port"}'], false]);
 });
 
 test('a throwing handler does not stop the others', () => {
