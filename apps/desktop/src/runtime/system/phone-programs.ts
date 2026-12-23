@@ -218,9 +218,10 @@ export const turnOwners = (runId: string, accountId: string): string[] => [`clau
 
 /**
  * Where a program is named in a shell command: at its start, after what separates commands, or behind a word that runs another (with its
- * options). Each try stays short, so that a long command costs its length: no line break after a separator (it is one itself), few options.
+ * options). Each try stays short, so that a long command costs its length: no line break after a separator (it is one itself), few options,
+ * and an option is taken whole or not at all.
  */
-const STARTS = String.raw`(?:^|[;&|(){}\n\x60"'!]|\b(?:do|then|else|elif|if|while|until|sudo|doas|env|exec|command|nohup|setsid|nice|time|xargs|busybox)\b(?:\s+-\S+(?:\s+[^\s-]\S*)?){0,6})[^\S\n]*(?:\w+=[^\s;&|(){}"'\x60]*[^\S\n]+){0,9}(?:/[^\s;&|(){}"'\x60]*/)?`;
+const STARTS = String.raw`(?:^|[;&|(){}\n\x60"'!]|\b(?:do|then|else|elif|if|while|until|sudo|doas|env|exec|command|nohup|setsid|nice|time|xargs|busybox)\b(?:\s+-\S+(?!\S)(?:\s+[^\s-]\S*(?!\S))?){0,6})[^\S\n]*(?:\w+=[^\s;&|(){}"'\x60]*[^\S\n]+){0,9}(?:/[^\s;&|(){}"'\x60]*/)?`;
 /** A script's own way: process.kill(…), os.killpg(…), exit(137), exit $((128+9)). */
 const IN_SCRIPT = String.raw`\.kill(?:pg)?\(|\b(?:exit|return)(?:\s+|\s*\(\s*)(?:137\b|\$\(\(\s*128\s*\+\s*9\b)|\bSIGKILL\b`;
 const ENDS = new RegExp(`${STARTS}(?:p?kill|killall|timeout|(?:docker|podman)(?:-compose)?)(?![\\w./-])|${IN_SCRIPT}`, 'i');

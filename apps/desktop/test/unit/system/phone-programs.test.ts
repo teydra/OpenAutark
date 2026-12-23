@@ -102,6 +102,7 @@ test('commands that end something themselves explain their own end', () => {
     'git log --grep=timeout', 'npm run build:docker', 'cat a/kill/readme.md', '[ "$a" != timeout ]', 'exit 1', 'exit 1370', 'python3 -c "print(137)"', 'node skill.mjs --kill', 'xargs -n 1 echo']) assert.equal(endsItself(command), false, command);
   const since = performance.now();
   for (const long of ['\n ', 'time -a ', 'xargs -n 1 ', '"a=', ';/a', 'exit ']) assert.equal(endsItself(long.repeat(20_000)), false);
+  for (const word of ['env -', 'if -x ', 'xargs -n ', 'time -a -']) assert.equal(endsItself(word + 'a'.repeat(100_000)), false);
   assert.ok(performance.now() - since < 2000, 'a long command costs its length, not its square (blank lines alone took 1 s and more)');
 });
 

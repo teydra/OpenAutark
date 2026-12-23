@@ -270,7 +270,7 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
       finish = (exitCode, signal) => {
         if (done) return;
         done = true;
-        byAndroid = phone !== undefined && !endsItself(input.command) && phone.ended(exitCode, signal);
+        byAndroid = phone !== undefined && (signal === 'SIGKILL' || exitCode === 137) && !endsItself(input.command) && phone.ended(exitCode, signal);
         resolve(exitCode);
       };
       const data = ctx.services.paths?.data;
