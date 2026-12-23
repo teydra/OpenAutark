@@ -1,0 +1,89 @@
+# language / kind | words before | the command | words behind it. Said in one breath, so that no pause helps.
+de
+call | also ich war gestern mit dem Team beim Kunden und wir haben lange geredet | ruf bitte Thomas an | weil wir das Angebot noch einmal zusammen durchgehen müssen
+send | und dann habe ich mir überlegt dass der Text eigentlich so gut ist wie er ist | schick das an Anna | und danach schauen wir weiter was am Montag passiert
+task | die Rechnung vom November ist immer noch offen und keiner kümmert sich darum | mach daraus eine Aufgabe | damit das bis Freitag endlich erledigt ist
+meeting | ich sitze noch im Auto und komme ein paar Minuten zu spät | tritt dem Meeting bei | und sag den anderen dass ich nur zuhöre
+stop | nein das ist nicht das was ich gemeint habe und es dauert viel zu lange | hör auf | wir machen das morgen in Ruhe noch einmal von vorne
+note | der Lieferant hat gesagt dass die Ware erst im Januar kommt | schreib das auf | sonst vergesse ich es bis zum nächsten Gespräch wieder
+remind | der Zug geht am Donnerstag ziemlich früh und ich muss vorher noch packen | erinnere mich daran | am besten schon am Abend davor
+call | das Wetter ist heute wirklich schlecht und die Kinder sind zu Hause | kannst du Maria anrufen | und fragen ob sie heute Nachmittag Zeit hat
+send | die Bilder von der Baustelle liegen schon alle im Ordner | sende die Nachricht an den Manager | und schreib dazu dass zwei davon noch fehlen
+task | wir brauchen für die Messe noch neue Karten und einen größeren Tisch | füg das zur Aufgabe hinzu | und dann reden wir nächste Woche darüber
+en
+call | so I was at the office yesterday and we talked about the new contract for hours | call Thomas | because we have to go through the numbers together once more
+send | and then I thought the text is actually fine the way it is right now | send it to Anna | and after that we will see what happens on Monday
+task | the invoice from November is still open and nobody is taking care of it | add this to the task | so that it finally gets done before Friday
+meeting | I am still sitting in the car and I will be a few minutes late | join the meeting | and tell the others that I am only listening today
+stop | no that is not what I meant at all and it is taking far too long | stop that | we will do it again tomorrow from the beginning
+note | the supplier told me that the goods will not arrive before January | take a note | otherwise I will forget it before we speak again
+remind | the train leaves quite early on Thursday and I still have to pack my things | remind me | preferably in the evening of the day before
+call | the weather is really bad today and the children are all at home | give Maria a call | and ask her whether she has time this afternoon
+send | the pictures from the building site are already in the folder | send a message to the manager | and tell him that two of them are still missing
+task | we need new cards for the fair and a larger table as well | create a task for it | and then we will talk about it next week
+fr
+call | alors hier j'étais au bureau et nous avons parlé du nouveau contrat pendant des heures | appelle Thomas | parce que nous devons revoir les chiffres ensemble encore une fois
+send | et puis je me suis dit que le texte est très bien comme il est maintenant | envoie ça à Anna | et après nous verrons bien ce qui se passe lundi
+task | la facture de novembre est toujours ouverte et personne ne s'en occupe | ajoute ça à la tâche | pour que ce soit enfin fait avant vendredi
+meeting | je suis encore dans la voiture et j'aurai quelques minutes de retard | rejoins la réunion | et dis aux autres que je ne fais qu'écouter aujourd'hui
+stop | non ce n'est pas du tout ce que je voulais dire et ça prend trop de temps | arrête | nous le referons demain depuis le début
+note | le fournisseur m'a dit que la marchandise n'arrivera pas avant janvier | prends une note | sinon je vais l'oublier avant notre prochaine conversation
+remind | le train part assez tôt jeudi et je dois encore faire ma valise | rappelle-moi ça | de préférence le soir de la veille
+call | il fait vraiment mauvais aujourd'hui et les enfants sont tous à la maison | tu peux appeler Maria | et lui demander si elle a du temps cet après-midi
+send | les photos du chantier sont déjà toutes dans le dossier | envoie un message au manager | et dis lui qu'il en manque encore deux
+task | il nous faut de nouvelles cartes pour le salon et une table plus grande | crée une tâche | et nous en parlerons la semaine prochaine
+es
+call | ayer estuve en la oficina y hablamos del nuevo contrato durante horas | llama a Thomas | porque tenemos que repasar los números juntos otra vez
+send | y entonces pensé que el texto está bien tal como está ahora | envía esto a Anna | y después ya veremos lo que pasa el lunes
+task | la factura de noviembre sigue abierta y nadie se ocupa de ella | añade esto a la tarea | para que por fin esté hecho antes del viernes
+meeting | todavía estoy en el coche y voy a llegar unos minutos tarde | únete a la reunión | y diles a los demás que hoy solo escucho
+stop | no eso no es lo que quería decir y está tardando demasiado | para ya | lo haremos mañana otra vez desde el principio
+note | el proveedor me dijo que la mercancía no llegará antes de enero | toma nota | porque si no lo voy a olvidar antes de hablar otra vez
+remind | el tren sale bastante temprano el jueves y todavía tengo que hacer la maleta | recuérdame eso | mejor por la noche del día anterior
+call | hoy hace muy mal tiempo y los niños están todos en casa | puedes llamar a María | y preguntarle si tiene tiempo esta tarde
+send | las fotos de la obra ya están todas en la carpeta | manda un mensaje al jefe | y dile que todavía faltan dos de ellas
+task | necesitamos tarjetas nuevas para la feria y una mesa más grande | crea una tarea | y luego hablamos de eso la semana que viene
+it
+call | ieri ero in ufficio e abbiamo parlato del nuovo contratto per ore | chiama Thomas | perché dobbiamo rivedere i numeri insieme ancora una volta
+send | e poi ho pensato che il testo va bene così come è adesso | manda questo ad Anna | e dopo vedremo che cosa succede lunedì
+task | la fattura di novembre è ancora aperta e nessuno se ne occupa | aggiungi questo al compito | così finalmente sarà fatto prima di venerdì
+meeting | sono ancora in macchina e arriverò con qualche minuto di ritardo | entra nella riunione | e di' agli altri che oggi ascolto soltanto
+stop | no non è quello che volevo dire e ci sta mettendo troppo tempo | fermati | lo rifaremo domani dall'inizio con calma
+note | il fornitore mi ha detto che la merce non arriverà prima di gennaio | prendi nota | altrimenti me lo dimentico prima di parlare di nuovo
+remind | il treno parte abbastanza presto giovedì e devo ancora fare la valigia | ricordamelo | meglio la sera del giorno prima
+call | oggi il tempo è davvero brutto e i bambini sono tutti a casa | puoi chiamare Maria | e chiederle se ha tempo questo pomeriggio
+send | le foto del cantiere sono già tutte nella cartella | invia un messaggio al capo | e digli che ne mancano ancora due
+task | ci servono biglietti nuovi per la fiera e un tavolo più grande | crea un'attività | e poi ne parliamo la settimana prossima
+pl
+call | wczoraj byłem w biurze i rozmawialiśmy o nowej umowie przez kilka godzin | zadzwoń do Tomasza | bo musimy jeszcze raz razem przejrzeć te liczby
+send | a potem pomyślałem że ten tekst jest dobry taki jaki jest teraz | wyślij to do Anny | i później zobaczymy co się wydarzy w poniedziałek
+task | faktura z listopada jest ciągle otwarta i nikt się nią nie zajmuje | dodaj to do zadania | żeby to wreszcie było zrobione przed piątkiem
+meeting | jeszcze siedzę w samochodzie i spóźnię się kilka minut | dołącz do spotkania | i powiedz innym że dzisiaj tylko słucham
+stop | nie to nie jest to co miałem na myśli i to trwa za długo | przestań | zrobimy to jutro jeszcze raz od początku
+note | dostawca powiedział że towar nie przyjdzie przed styczniem | zapisz to | bo inaczej zapomnę do następnej rozmowy
+remind | pociąg odjeżdża w czwartek dość wcześnie i muszę się jeszcze spakować | przypomnij mi o tym | najlepiej wieczorem dzień wcześniej
+call | dzisiaj jest naprawdę brzydka pogoda i dzieci są w domu | możesz zadzwonić do Marii | i zapytać czy ma czas dziś po południu
+send | zdjęcia z budowy są już wszystkie w folderze | wyślij wiadomość do szefa | i napisz że dwóch jeszcze brakuje
+task | potrzebujemy nowych wizytówek na targi i większego stołu | utwórz zadanie | a potem porozmawiamy o tym w przyszłym tygodniu
+tr
+call | dün ofisteydim ve yeni sözleşme hakkında saatlerce konuştuk | Thomas'ı ara | çünkü rakamlara birlikte bir kez daha bakmamız gerekiyor
+send | sonra düşündüm ki metin şu anki haliyle gayet iyi | bunu Anna'ya gönder | ve sonra pazartesi günü ne olacağına bakarız
+task | kasım ayının faturası hâlâ açık ve kimse onunla ilgilenmiyor | bunu göreve ekle | böylece cuma gününden önce nihayet bitmiş olur
+meeting | hâlâ arabada oturuyorum ve birkaç dakika geç kalacağım | toplantıya katıl | ve diğerlerine bugün sadece dinlediğimi söyle
+stop | hayır söylemek istediğim bu değildi ve çok uzun sürüyor | dur artık | yarın baştan bir daha yaparız
+note | tedarikçi malların ocak ayından önce gelmeyeceğini söyledi | bunu not al | yoksa bir sonraki görüşmeye kadar unuturum
+remind | tren perşembe günü oldukça erken kalkıyor ve daha bavul hazırlamam lazım | bana hatırlat | en iyisi bir gün önce akşam
+call | bugün hava gerçekten kötü ve çocukların hepsi evde | Maria'yı arar mısın | ve öğleden sonra vakti var mı diye sor
+send | şantiyenin fotoğrafları zaten klasörde duruyor | müdüre mesaj yolla | ve iki tanesinin eksik olduğunu yaz
+task | fuar için yeni kartlara ve daha büyük bir masaya ihtiyacımız var | bir görev oluştur | ve sonra haftaya bunun hakkında konuşuruz
+ru
+call | вчера я был в офисе и мы несколько часов говорили о новом договоре | позвони Томасу | потому что нам нужно ещё раз вместе посмотреть цифры
+send | а потом я подумал что текст хороший такой какой он есть сейчас | отправь это Анне | и после этого посмотрим что будет в понедельник
+task | счёт за ноябрь всё ещё открыт и никто им не занимается | добавь это в задачу | чтобы это наконец было сделано до пятницы
+meeting | я ещё сижу в машине и опоздаю на несколько минут | подключись к встрече | и скажи остальным что сегодня я только слушаю
+stop | нет это совсем не то что я имел в виду и это слишком долго | остановись | мы сделаем это завтра ещё раз с самого начала
+note | поставщик сказал что товар не придёт раньше января | запиши это | иначе я забуду до следующего разговора
+remind | поезд уходит в четверг довольно рано и мне ещё нужно собрать вещи | напомни мне об этом | лучше всего вечером накануне
+call | сегодня очень плохая погода и все дети дома | можешь позвонить Марии | и спросить есть ли у неё время сегодня днём
+send | фотографии со стройки уже все лежат в папке | отправь сообщение начальнику | и напиши что двух ещё не хватает
+task | нам нужны новые визитки для выставки и стол побольше | создай задачу | а потом поговорим об этом на следующей неделе
