@@ -104,6 +104,14 @@ export interface Held {
   rules?: string;
   quiet?: boolean;
   informs: Map<string, string>;
+  /** Its call ended (parting.ts): it only waits for its last words and its last turn. */
+  leaving?: true;
+  /** An agent of ours ended the call itself: no last turn. */
+  byAgent?: true;
+  /** When somebody was last heard on its line. */
+  heardAt?: number;
+  /** Its last turn: what it handed over there, and when it began (absent: none was due). `none`: another call wants the voice, so there will be none. */
+  lastTurn?: { handed: number; at?: number; none?: true };
 }
 
 /** A Held's fields that start empty. */

@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { READING_SYSTEM, readingInput, readingOf, TIME_SYSTEM, timeInput, withTime, type ReadingAsk, type SpokenPlace } from '../../../src/runtime/calls/spoken-reading.ts';
+import { DONE_SYSTEM, READING_SYSTEM, readingInput, readingOf, TIME_SYSTEM, timeInput, withTime, type ReadingAsk, type SpokenPlace } from '../../../src/runtime/calls/spoken-reading.ts';
 import { spokenModel, spokenPlaces } from '../../../src/runtime/calls/spoken-model.ts';
 import type { LeanCall } from '../../../src/runtime/engines/lean-codex.ts';
 import type { CallTarget } from '../../../src/runtime/calls/auto-target.ts';
@@ -86,7 +86,7 @@ const noon = JSON.stringify({ clock: 'at noon', kind: 'own', at: '2026-12-24T12:
 test('a reminder gets its time from the question of its own, asked at the same moment', async () => {
   const { asked, read } = reader({ reading: { want: 'task' }, time: noon });
   assert.deepEqual(await read(), { want: 'task', sure: 0.9, at: Date.parse('2026-12-24T11:00:00Z') });
-  assert.deepEqual(asked.map((call) => call.system).sort(), [READING_SYSTEM, TIME_SYSTEM].sort());
+  assert.deepEqual(asked.map((call) => call.system).sort(), [DONE_SYSTEM, READING_SYSTEM, TIME_SYSTEM].sort());
 });
 
 test('without an answer about the time the reading keeps its own', async () => {

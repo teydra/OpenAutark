@@ -107,8 +107,8 @@ public final class BubbleNowTest {
         equal("Call Anna\nabout the offer", BubbleNow.body(todo("Call Anna", "about the offer", 0, false, 0, false)), "a to-do says what is to be done");
         equal("Call Anna", BubbleNow.body(todo("Call Anna", "", 0, false, 0, false)), "and nothing more when nothing is said");
         equal("x", BubbleNow.body(BubbleNow.Row.chat("ch_1", "Mia", "x", 1)), "a chat its newest line");
-        equal("Nothing is up right now.", BubbleNow.waiting(0), "nothing");
-        check(BubbleNow.waiting(1).startsWith("1 thing is up") && BubbleNow.waiting(3).startsWith("3 things are up"), "the lock screen says how many only");
+        equal("Nothing is up right now.", BubbleNow.NOTHING, "nothing");
+
         check("Mia".equals(BubbleNow.name(BubbleNow.Row.chat("ch_1", "Mia", "", 0))) && "Chat".equals(BubbleNow.name(BubbleNow.Row.chat("ch_1", "", "", 0)))
                 && "To-do".equals(BubbleNow.name(todo("", "", 0, false, 0, false))), "a row always has a name");
     }
@@ -163,7 +163,7 @@ public final class BubbleNowTest {
         check(load.indexOf("if (readable && openRow != null) { loadLines(); return; }") < load.indexOf("closeRow();") && load.contains("boolean readable = BubbleLock.readable(locked());"), "a locked phone closes the row");
         check(method(button, "private void loadRows()").contains("readable ? rows : new ArrayList<>()"), "a locked phone keeps no words of the rows");
         check(load.contains("listing = NOW;") && load.contains("allRows = null;") && method(button, "private void showAll(int which)").contains("!BubbleLock.readable(locked())) return;")
-                && method(button, "private void renderNow()").contains("if (!quickReadable || up == null) return;"), "nor the way to all of them");
+                && method(button, "private void renderNow()").contains("if (!quickReadable) return;"), "nor the way to all of them");
         check(method(button, "private void loadAll()").contains("if (round != quickRound || closed) return;") && method(button, "private static List<BubbleNow.Row> allTodos(").contains("if (refused.late) throw refused;"), "a late list changes nothing; an older PC gives the to-dos that are up");
         check(method(button, "private void enter(").contains("!BubbleLock.readable(locked())) return;") && method(button, "private void finish(").contains("!BubbleLock.readable(locked())) return;")
                 && method(button, "private void markSeen(").contains("!BubbleLock.readable(locked())) return;"), "opened, done and read only unlocked");
@@ -179,8 +179,8 @@ public final class BubbleNowTest {
                 && tap.contains("submit(text, picture, to, toPlace, placed ? said.at : 0);"), "Send takes the open row along, and what was said goes where that says");
         String heard = method(button, "private void dictated(");
         check(heard.contains("BubbleNow.Row to = sendRow;") && heard.contains("sendRow = null;") && !heard.contains("openRow"), "dictated words go where the tap said");
-        String dropped = method(button, "private void dropDictation()");
-        check(dropped.contains("sendRow = null;") && dropped.contains("sendPlace = null;"), "a dropped take leaves no destination behind");
+        String dropped = method(button, "private void dropSend()");
+        check(method(button, "private void dropDictation()").contains("dropSend();") && dropped.contains("sendRow = null;") && dropped.contains("sendPlace = null;"), "a dropped take leaves no destination behind");
         String submit = method(button, "private void submit(String text,");
         check(submit.contains("String company = to == null ? company() : toPlace;") && !submit.contains("openRow"), "a line goes to the company the row is from");
         String put = method(button, "private Outbox.Entry put(");

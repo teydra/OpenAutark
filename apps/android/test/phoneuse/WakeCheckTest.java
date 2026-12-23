@@ -50,6 +50,12 @@ public final class WakeCheckTest {
         check("Was hat Anna geschrieben?".equals(yes.after(near, near)), "its text goes on without the garbled name");
         check("Aotar tell the team that I am sick".equals(yes.after("Aotar tell the team that I am sick", near)), "and whole where nothing says where the name ends");
         check("Ruf Thomas an.".equals(yes.after("Hey Autark, ruf Thomas an.", near)), "a second hearing that wrote the name well is cut as ever");
+        yes.words(spoken, (wav, before) -> near);
+        check(asked[0] == 1, "and not a second time");
+        WakeCheck judged = new WakeCheck();
+        judged.words(spoken, (wav, before) -> near);
+        judged.meant(near);
+        check("Was hat Anna geschrieben?".equals(judged.after(near, near)), "the PC judged the whole take a yes: the garbled name goes as well");
         WakeCheck no = new WakeCheck();
         no.near((said) -> false);
         check(Boolean.FALSE.equals(no.words(spoken, (wav, before) -> near)), "the model said no: a wrong reaction");

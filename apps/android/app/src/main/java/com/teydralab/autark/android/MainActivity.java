@@ -476,6 +476,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
                 devices.removeAll(companies.deviceIdsExcept(null)); // paired anew the phone is another device there: full access asks for the person again (2.1.145)
                 for (String old : devices) com.teydralab.autark.android.shell.FullAccess.off(this, old);
                 PhonePc.added(this, added, paired);
+                if (inFront()) optional(() -> BatteryExempt.ask(this, preferences)); // it lives on this phone now; from behind Android would not show it
                 optional(() -> LeaveJob.tell(this)); // a wish this pairing withdrew leaves no job behind
                 if (parked && companies.setCurrent(shown)) { // feedback is being written on the shown company's page: it stays
                     joined = added;
@@ -1206,13 +1207,13 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> LeaveJob.front(this, true));
         optional(() -> LeaveLook.look(this, EVENTS));
         if (link != null) { link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); optional(() -> Hotword.follow(this)); } // "Hey Autark" holds the microphone again from the front (Android 14+)
-        if (web != null && !setup) { web.onResume(); port.syncFront(true); port.sendHotword(); } // the notice's Off or the microphone's answer changed it
+        if (web != null && !setup) { web.onResume(); port.syncFront(true); }
         optional(() -> com.teydralab.autark.android.phonepc.PhonePc.opened(this)); // was it on, it goes on; the app is in front, so Android lets it start
         optional(() -> SelfUpdate.resumed(this, updates::step));
         optional(() -> SelfUpdate.maybeShowConfirm(this));
         optional(() -> PhoneUseUpgrade.resumed(this, updates::step)); // back from Android's "install unknown apps" switch
         optional(() -> PhoneUseAsk.settle(this)); // phone use there and agreed (or the full build after the upgrade): the request goes
-        optional(() -> BatteryExempt.ask(this, preferences)); // phone use on: once, so the AI reaches the phone behind a dark screen
+        optional(() -> BatteryExempt.ask(this, preferences)); // phone use on, or agents on this phone: once, so the AI goes on behind a dark screen
         optional(() -> UpdateCheck.start(this, updates));
         // Owner 27.11.2026: a newer interface fetched file by file loads now, unless the page's voice is live (PhoneUi).
         optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) web.reload(); PhoneUi.resumed(this); });
@@ -1281,7 +1282,6 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         super.onRequestPermissionsResult(code, permissions, results);
         if (code == NativePort.DICTATION_PERMISSION && port != null) port.micPermissionResult();
         if (code == AppNotices.REQUEST_NOTIFICATIONS) optional(this::offerFullScreenCalls);
-        if (code == Hotword.MIC_REQUEST) optional(() -> Hotword.asked(this));
         if (!PairScreens.onPermissionResult(code, results) && chrome != null) chrome.permissionResult(code);
     }
     @Override protected void onActivityResult(int code, int result, Intent data) {

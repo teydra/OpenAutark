@@ -333,6 +333,7 @@ stubs = {
         private PeerChannel used;
         private final PageLink link = new PageLink(() -> used, Runnable::run);
         public PageLink pageLink() { return link; }
+        public void held(String chat) {}
         public void up() { used = channel; link.linked(channel, "pc", false); }
         public void down() { used = null; link.unlinked(); }
     """,
@@ -390,7 +391,7 @@ stubs = {
         }
         /** A new document of the page. */
         void newPage() { close(); port = new WebMessagePort(); attachLink(port); Handler.pass(0); }
-        void live(boolean on) { voice(on, "call", true); }
+        void live(boolean on) { voice(on, "call", true, on ? "ch_1" : null); }
         ScreenShare screen() { return screen; }
 """ + methods,
 }

@@ -5,9 +5,11 @@
 // Full access. That call went through the phone's own gate, and the link behind the serial ends with their switches (phone/app-shell.ts).
 // Owns: the phone command recognition and refusal, and who was given which serial. Never: runs a command or touches Autark's internal ADB driver.
 
+import { SOCKET_FILE } from '../phone/adb-exec.ts';
 import { cmdStatements, commandName, powershellStatements, shStatements, type Word } from './shell-words.ts';
 
 const REFUSAL = 'Phones go through phone.* – ask for phone use on that phone. From my shell only `adb -s <serial> <step>` runs, with the serial phone.connect {phone} gave me (Full access on that phone).';
+const NO_PORT_THERE = ` On this phone itself every app reaches 127.0.0.1, so \`forward\` listens on a file there, never on a port: adb -s <serial> forward ${SOCKET_FILE}/tmp/<name> <remote>.`;
 /** The steps that stay on the one phone; the rest (connect, kill-server, tcpip …) would change the PC's adb or the link itself, or open the PC to the phone (reverse). */
 const ON_THE_PHONE = new Set(['shell', 'exec-out', 'exec-in', 'push', 'pull', 'sync', 'install', 'install-multiple', 'install-multi-package', 'uninstall',
   'logcat', 'bugreport', 'forward', 'get-state', 'get-serialno', 'wait-for-device']);
@@ -21,8 +23,13 @@ export function giveSerial(serial: string, agentId: string): void {
 /** Its link has ended. */
 export function takeSerial(serial: string): void { given.delete(serial); }
 
+/** A runtime that lives on the phone gets a file as serial (phone/app-shell.ts): a forward there opens no port either. */
+const opensPort = ([, serial = '', step, ...rest]: string[]): boolean =>
+  step === 'forward' && serial.startsWith(SOCKET_FILE) && !(rest.find((word) => !word.startsWith('-')) ?? SOCKET_FILE).startsWith(SOCKET_FILE);
 const mine = (args: string[], agentId: string | undefined): boolean =>
-  agentId !== undefined && args[0] === '-s' && given.get(args[1] ?? '')?.has(agentId) === true && ON_THE_PHONE.has(args[2] ?? '');
+  agentId !== undefined && args[0] === '-s' && given.get(args[1] ?? '')?.has(agentId) === true && ON_THE_PHONE.has(args[2] ?? '') && !opensPort(args);
+const onItsPhone = (agentId: string | undefined): boolean =>
+  agentId !== undefined && [...given].some(([serial, agents]) => serial.startsWith(SOCKET_FILE) && agents.has(agentId));
 const PHONE_TOOLS = new Set(['adb', 'adb_usb', 'fastboot', 'scrcpy', 'sndcpy']);
 const SH = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 const PS = new Set(['pwsh', 'powershell']);
@@ -96,6 +103,6 @@ export function shellPhoneRefusal(command: string | readonly string[], agentId?:
   const shell = platform === 'win32' ? 'ps' : 'sh';
   try {
     const hit = typeof command === 'string' ? readsPhone(command, shell, 0, agentId) : executable([...command], shell, 0, agentId);
-    return hit ? REFUSAL : undefined;
+    return hit ? onItsPhone(agentId) && /\bforward\b/.test(String(command)) ? REFUSAL + NO_PORT_THERE : REFUSAL : undefined;
   } catch { return undefined; } // the routing layer is not a shell parser or a sandbox
 }

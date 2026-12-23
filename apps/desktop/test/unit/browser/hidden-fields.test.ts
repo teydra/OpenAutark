@@ -7,7 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { hiddenValues, maskPasswords, PASSWORD_MASK, type PageLike } from '../../../src/runtime/browser/page.ts';
+import type { PageLike } from '../../../src/runtime/browser/page.ts';
+import { hiddenValues, maskPasswords, PASSWORD_MASK } from '../../../src/runtime/browser/page-secrets.ts';
 
 type Field = { type?: string; name?: string; id?: string; value: string; attrs?: Record<string, string> };
 const frame = (url: string, fields: Field[]) => ({

@@ -15,8 +15,9 @@
 // CrashReport's Report) once, to the first page that has its port – then the report's file goes,
 // and 'feedback' {down} (16.11.2026: volume up and down pressed together, then let go – VolumePair); 'feedback.open' {image?} (18.12.2026:
 // the same press on a pairing screen or while the page loads) waits for the page's port like the crash report. Owner
-// 19.11.2026 (a call or recording goes on outside the app): the page's 'voice.live' {on, kind, connected} – any voice capture of
-// the page started or ended, kind 'call' or 'dictation' – goes to the activity (Listener.voiceLive; KeepAlive), a page
+// 19.11.2026 (a call or recording goes on outside the app): the page's 'voice.live' {on, kind, connected, held} – any voice capture of
+// the page started or ended, kind 'call' or 'dictation' – goes to the activity (Listener.voiceLive; KeepAlive), `held` – the
+// chat of a live voice one PC holds – to the connection (PhoneConnection.held: the page returns to that PC), a page
 // that goes away ends it, and 'voice.stop' asks the page to end its voice (the voice notice's End). Owner 19.11.2026
 // (the way back to the to-do bubble): the page's 'bubble.pull' {x, y}, 'bubble.move' {x, y}, 'bubble.drop' {x, y} and 'bubble.park' {x, y} (dropped on the icon's own place: the bubble goes, as with the ✕), 'bubble.back' (the icon tapped while the bubble is out: it goes back in)
 // (CSS px of the page; a pull without x is a press without a finger) go to phoneuse/BubblePull in screen px, and
@@ -27,9 +28,8 @@
 // the page knows. Owner 25.11.2026 (anonymous usage count): 21.12.2026 the switch is this phone's own (task 2.1.75): {t:'usage', on,
 // own:true, title, text} goes to every new page and as the answer (Settings › General shows it, ui/lib/phone-usage.ts); only the
 // page's 'usage' {on, set:true} – the person's tap – changes it. A 0.3.71/0.3.72 page's {on:true, carried:true} is dropped unanswered (an answer would loop).
-// 16.12.2026 (task 2.1.29): 'hotword' {on?} sets the phone's "Hey Autark" switch (phoneuse/Hotword) and {t:'hotword', on,
-// available, title, text, always, alwaysTitle, alwaysText, locked, lockedTitle, lockedText} goes to every new page ({always} the second
-// switch, b1 G2; {locked} the third, 22.12.2026: also while the phone is locked), as the answer and when the app comes to the front (Settings › General).
+// The phone's "Hey Autark" switches stand in the bubble alone (23.12.2026, TodoButton.renderSettings): no 'hotword' goes to the page any
+// more, and a page that never hears it shows no row for it (ui/lib/hotword.ts).
 // 22.12.2026 (AgentsHere, the website's full version only): 'agentsHere' {on} or {screen} is the person's tap on "Agents may work on this
 // phone" or "Use its screen and apps"; {t:'agentsHere', on, asks, screen:'on'|'off'|'step', screenAsks} goes to every new page and whenever it changes.
 // 22.12.2026 (run agents on this phone, docs/PHONE_RUNTIME.md; the website's app only): 'phonePc' {on:true, code?} with a join code of this company,
@@ -91,7 +91,6 @@ import java.util.function.Supplier;
 import com.teydralab.autark.android.phonepc.PhonePc;
 import com.teydralab.autark.android.phoneuse.BubblePull;
 import com.teydralab.autark.android.phoneuse.MixedMic;
-import com.teydralab.autark.android.phoneuse.Hotword;
 import com.teydralab.autark.android.phoneuse.PhoneAudio;
 import com.teydralab.autark.android.phoneuse.PhoneAudioAsk;
 import com.teydralab.autark.android.phoneuse.PhoneAudioText;
@@ -195,7 +194,6 @@ final class NativePort {
     /** The bubble's state to the page ('bubble.state'). */
     private final BubblePull.State bubble = (available, out) -> {
         try { send(new JSONObject().put("t", "bubble.state").put("available", available).put("out", out)); } catch (JSONException ignored) { /* never for booleans */ }
-        sendHotword(); // it rests while the bubble is put away: its row says so at once
     };
     /** The phone's own switch for agents and its row for running them, to the page. */
     private final Runnable phonePc = this::sendPhonePc, agents = this::sendAgents;
@@ -235,7 +233,6 @@ final class NativePort {
         calls();
         attachLink(mine);
         sendPhoneAudio();
-        sendHotword();
         sendAgents();
         AgentsHere.listen(agents);
         sendPhonePc();
@@ -278,16 +275,6 @@ final class NativePort {
             return;
         }
         main.postDelayed(() -> movePage(pc, until), 100);
-    }
-
-    /** 16.12.2026 (task 2.1.29): the phone's "Listen for 'Hey Autark'" switch and its words to the page (Settings › General). */
-    void sendHotword() {
-        try {
-            send(new JSONObject().put("t", "hotword").put("on", Hotword.ready(activity)).put("available", Hotword.available(activity))
-                .put("title", Hotword.title()).put("text", Hotword.text(activity))
-                .put("always", Hotword.always(activity)).put("alwaysTitle", Hotword.alwaysTitle()).put("alwaysText", Hotword.alwaysText())
-                .put("locked", Hotword.locked(activity)).put("lockedTitle", Hotword.lockedTitle()).put("lockedText", Hotword.lockedText()));
-        } catch (JSONException ignored) { /* never for these values */ }
     }
 
     /** 22.12.2026: "Agents may work on this phone" as it stands, for its rows in Settings › Devices; an app without the switch says nothing. */
@@ -563,7 +550,7 @@ final class NativePort {
         attached = null;
         sink = null;
         ridden = null;
-        if (voice) voice(false, null, false);
+        if (voice) voice(false, null, false, null);
         CallSound.unlisten(callSound);
         CallAudioRoute.unwatch(activity, routeWatch);
         routeWatch = null;
@@ -612,7 +599,7 @@ final class NativePort {
                 sendUsage();
                 break;
             case "hear": hear(text(in, "id"), text(in, "data"), text(in, "mime"), text(in, "language"), text(in, "prompt")); break;
-            case "voice.live": voice(in.optBoolean("on"), text(in, "kind"), in.optBoolean("connected")); break;
+            case "voice.live": voice(in.optBoolean("on"), text(in, "kind"), in.optBoolean("connected"), text(in, "held")); break;
             case "call.audioRoute": send(CallAudioRoute.set(activity, text(in, "route"))); break;
             case "call.audioRoutes": send(CallAudioRoute.message(activity, null)); break;
             case "call.sound": CallSound.mend(text(in, "why"), true); break;
@@ -624,8 +611,6 @@ final class NativePort {
                 if (in.has("on")) UpdateCheck.beta(activity, in.optBoolean("on"));
                 try { send(new JSONObject().put("t", "beta").put("on", UpdateCheck.beta(activity))); } catch (JSONException ignored) { /* never for a boolean */ }
                 break;
-            case "hotword": if (in.has("locked")) Hotword.setLocked(activity, in.optBoolean("locked"));
-                if (in.has("always")) Hotword.setAlways(activity, in.optBoolean("always")); if (in.has("on")) Hotword.set(activity, in.optBoolean("on")); sendHotword(); break; // always: b1 G2
             case "agentsHere":
                 if (in.has("on")) AgentsHere.set(activity, in.optBoolean("on"));
                 else if (in.has("screen")) AgentsHere.setScreen(activity, in.optBoolean("screen"));
@@ -635,7 +620,7 @@ final class NativePort {
                 if (in.optBoolean("remove")) { if (PhonePc.isOwn(activity, listener.company())) listener.forget(); else PhonePc.remove(activity); }
                 else if (in.optBoolean("licences")) PhonePc.licences(activity);
                 else if (in.has("get")) PhonePc.get(text(in, "get"));
-                else if (in.has("on")) { if (in.optBoolean("on")) PhonePc.on(activity, listener.company(), listener.device(), text(in, "code")); else PhonePc.off(activity); }
+                else if (in.has("on")) { if (in.optBoolean("on")) { PhonePc.on(activity, listener.company(), listener.device(), text(in, "code")); BatteryExempt.ask(activity, activity.getSharedPreferences("pairing", android.content.Context.MODE_PRIVATE)); } else PhonePc.off(activity); }
                 sendPhonePc();
                 break;
             case "mic.start": micStart(text(in, "id")); break;
@@ -700,8 +685,11 @@ final class NativePort {
     private void sendText(WebMessagePort target, String text) {
         main.post(() -> { if (port == target) target.postMessage(new WebMessage(text)); });
     }
-    private void voice(boolean on, String kind, boolean connected) {
+    /** `held`: the chat of a live voice, which the PC the page is on holds (PhoneConnection.held). */
+    private void voice(boolean on, String kind, boolean connected, String held) {
         voice = on;
+        PhoneConnection current = connection.get();
+        if (current != null) current.held(on ? held : null);
         shareWait.voice(on);
         listener.voiceLive(on, kind, connected);
     }

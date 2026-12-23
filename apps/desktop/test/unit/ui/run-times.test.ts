@@ -5,8 +5,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runTimes, sinceText } from '../../../src/ui/chat/live-text.ts';
-import { partStartedText } from '../../../src/ui/splits/split-text.ts';
+import { runTimes, sinceText, timePieces } from '../../../src/ui/chat/live-text.ts';
+import { readFileSync } from 'node:fs';
+import type { SplitView } from '../../../src/shared/model/splits.ts';
+import { laneRows, newestRows } from '../../../src/ui/splits/split-lanes.ts';
+import { SPLIT_STATUS_LABEL, partInLine, partReason, partStartedText, shownStatus } from '../../../src/ui/splits/split-text.ts';
 
 const MIN = 60_000;
 const T0 = 1_000_000;
@@ -34,4 +37,45 @@ test("a part's page at work: when it started, and since when its current step ru
   assert.equal(partStartedText(T0, undefined, clock), 'This part started t+0');
   assert.equal(partStartedText(T0, T0 + 30 * 1000, clock), 'This part started t+0');
   assert.equal(partStartedText(T0, T0 + 18 * MIN, clock), 'This part started t+0 · this step since t+18');
+});
+
+test('2.1.189: a step that waits says so with its own time, from its first second', () => {
+  const run = { startedAt: T0, stepSince: T0 + 23 * MIN, waiting: true as const };
+  assert.deepEqual(runTimes(run, T0 + 40 * MIN), { text: 'waiting 17 min · 40 min total', title: 'Waiting for 17 min · working 40 min in all' });
+  assert.equal(runTimes(run, T0 + 23 * MIN + 5000).text, 'waiting <1 min · 23 min total');
+  assert.equal(runTimes({ ...run, stepSince: T0 }, T0 + 65 * MIN).text, 'waiting 1 h 5 min · 1 h 5 min total', 'the first step too');
+  const clock = (at: number) => `t+${Math.round((at - T0) / MIN)}`;
+  assert.equal(partStartedText(T0, T0 + 18 * MIN, clock, true), 'This part started t+0 · waiting since t+18');
+  assert.equal(partReason({ error: 'It waits.', waits: { line: 'Waiting for tests', since: T0 + 5 * MIN } }, clock), 'Waiting for tests, since t+5');
+  assert.equal(partReason({ error: 'Its model was away.' }, clock), 'Its model was away.');
+});
+
+test('2.1.189: the time in pieces – what counts now, and what a narrow chat hides: the total, and a "waiting" the words say already', () => {
+  const pieces = (run: Parameters<typeof runTimes>[0], at: number, line: string) => timePieces(runTimes(run, at).text, line);
+  const waits = { startedAt: T0, stepSince: T0 + 23 * MIN, waiting: true as const };
+  assert.deepEqual(pieces(waits, T0 + 40 * MIN, 'Waiting for the checks of the login fix'), { said: 'waiting ', now: '17 min', total: ' · 40 min total' });
+  assert.deepEqual(pieces(waits, T0 + 40 * MIN, '#2 Press · Waiting for tests'), { said: '', now: 'waiting 17 min', total: ' · 40 min total' }, "a part's title may leave no room for the word");
+  assert.deepEqual(pieces({ startedAt: T0, stepSince: T0 + 31 * MIN }, T0 + 40 * MIN, 'Waiting times.xlsx'), { said: '', now: 'this step 9 min', total: ' · 40 min total' });
+  assert.deepEqual(pieces({ startedAt: T0 }, T0 + 12 * MIN, 'Reading a file'), { said: '', now: '12 min total', total: '' }, 'a total alone stays at every width');
+});
+
+const readUi = (path: string) => readFileSync(new URL(`../../../src/ui/${path}`, import.meta.url), 'utf8');
+
+test('2.1.189: a waiting part says for what under its row, closed and open alike, and once', () => {
+  const rows = readUi('splits/SplitRows.tsx');
+  assert.match(rows, /<\/button>\s*\{split\.waits && <p class="split-row-note split-row-waits">\{reason\}<\/p>\}\s*\{open && \(/, 'outside the open body');
+  assert.match(rows, /\{split\.error && !split\.waits && <p class=/, 'the open body does not repeat it');
+  assert.doesNotMatch(/\.split-row-waits[^}]*\}/.exec(readUi('styles/splits.css'))![0], /nowrap|ellipsis|hidden/, 'it wraps, it is never cut');
+});
+
+test("2.1.189: in the columns a waiting part says for what in its newest column alone; without a column in the line below", () => {
+  const { rows, waiting } = laneRows([{ id: 'a', idx: 1, startedAt: T0 }, { id: 'b', idx: 2, startedAt: T0, endedAt: T0 + 5 * MIN }, { id: 'c', idx: 3 }], () => []);
+  assert.deepEqual([...newestRows(rows)], [['a', T0 + 5 * MIN], ['b', T0]], 'a goes on alone after b came back');
+  assert.match(readUi('splits/SplitLanes.tsx'), /\{split\.waits && newest\.get\(lane\.partId\) === row\.from && <p class="split-row-note split-lane-waits">\{partReason\(split, clockTime\)\}<\/p>\}/);
+  const clock = (at: number) => `t+${Math.round((at - T0) / MIN)}`;
+  const part = { id: 'c', idx: 3, title: 'Check the prices', status: 'queued', error: 'It waits.' } as SplitView;
+  assert.deepEqual(waiting.map(() => partInLine({ ...part, waits: { line: 'Waiting for tests', since: T0 + 5 * MIN } }, clock)), ['#3 Check the prices · Waiting for tests, since t+5']);
+  assert.equal(partInLine(part, clock), '#3 Check the prices · Queued');
+  const words = (one: SplitView) => SPLIT_STATUS_LABEL[shownStatus(one)];
+  assert.deepEqual([words(part), words({ ...part, waits: { line: 'Waiting for tests', since: T0 } })], ['Queued', 'Waiting'], 'one that ran and left a command running has begun');
 });

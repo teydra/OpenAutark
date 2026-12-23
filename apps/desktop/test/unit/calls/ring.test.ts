@@ -249,6 +249,9 @@ test('the live list and current(): a running call held by an offline PC drops ou
   h.bus.emit('device.upserted', { id: 'dev_server' } as never);
   assert.deepEqual(h.lives().at(-1)?.map((live) => [live.callId, live.state, live.device, live.holder, live.last?.name]), [['call_srv', 'running', 'Server PC', 'dev_server/device:pc', 'Ava']]);
   assert.deepEqual(h.rings.current(h.chat.id), { callId: 'call_srv', state: 'running' });
+  h.online.delete('dev_server');
+  h.bus.emit('device.upserted', { id: 'dev_server' } as never);
+  assert.deepEqual(h.lives().at(-1), [], '7.1.6: its PC died – the list goes out without it, and a phone that moved here ends its call');
 });
 
 // KI-Runde 17.11.2026, fix after the review: the app phone kept ringing for the rest of the ring when the call was

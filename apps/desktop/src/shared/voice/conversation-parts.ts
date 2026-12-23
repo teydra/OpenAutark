@@ -7,8 +7,9 @@
 import type { EventMap } from '../api/events.ts';
 import type { MethodName, ParamsOf, ResultOf } from '../api/methods.ts';
 import type { Topic } from '../api/protocol.ts';
-import { callMember, type CallRecord } from '../model/call.ts';
+import { callDevices, callMember, type CallRecord } from '../model/call.ts';
 import type { Attachment, SpeechMeta } from '../model/chat.ts';
+import { samePhone } from '../model/same-phone.ts';
 import { linkWords } from '../text/clean.ts';
 
 /** What the microphone does: the listening chat and its state ('speaking' while any reply is read). */
@@ -29,7 +30,7 @@ export interface VoiceSessionEntry extends VoiceSessionView {
 /** The runtime surface a conversation needs (the app's rpc). */
 export interface ConversationRpc {
   call<M extends MethodName>(method: M, params?: ParamsOf<M>, timeoutMs?: number): Promise<ResultOf<M>>;
-  on<E extends 'message.created' | 'message.updated'>(event: E, listener: (data: EventMap[E]) => void): () => void;
+  on<E extends 'message.created' | 'message.updated' | 'calls.live'>(event: E, listener: (data: EventMap[E]) => void): () => void;
   /** Holds the topic until the returned release is called. */
   subscribe(topic: Topic): Promise<() => void>;
 }
@@ -72,6 +73,8 @@ export interface TalkingChat {
   holder?: string;
   /** Owner 19.11.2026: this device is in the call beside its holder (calls.start's `joined`). */
   joined?: boolean;
+  /** Its call has been in the PC's list of running calls. */
+  listed?: boolean;
   /** Owner 19.11.2026: the newest person's line of the call, said on any device of it (its seq), and this device's lines on their way. */
   heard?: number;
   out?: number;
@@ -95,9 +98,11 @@ export function readingAloud(reading: Reading, chats: readonly TalkingChat[]): s
   return name ? `${name}: ${reading.text}` : reading.text;
 }
 
-/** B-081 / owner 19.11.2026: this device is out of the call – another device took it (the holder), or it is over (joined). */
+/** B-081 / owner 19.11.2026: this device is out of the call – another device took it (the holder), or it is over (joined). 7.1.7: a phone the call names on another PC now is still in it. */
 export function outOf(chat: TalkingChat, record: CallRecord): boolean {
-  return chat.joined ? record.endedAt !== undefined : !callMember(record, chat.holder!);
+  if (chat.joined) return record.endedAt !== undefined;
+  const me = { participant: chat.holder!.slice(chat.holder!.indexOf('/') + 1) };
+  return !callMember(record, chat.holder!) && !callDevices(record).some((leg) => samePhone(leg, me));
 }
 
 /** Owner 19.11.2026: another device of the call reads the replies – it heard the person's newest line (or this one joined and heard none yet). */
@@ -124,13 +129,14 @@ export const noLineOut = (chat: TalkingChat): boolean => !chat.out && !chat.pend
 /**
  * The chats whose call no longer runs at the PC, asked after a reconnect: a call that ended while the connection was
  * away never told this page (the row's update went by), which kept showing it with its timer (S9 finding 1.12.2026).
- * Only chats that are quiet before and after the question; none when the answer is not known.
+ * Only chats that are quiet before and after the question; none when the answer is not known. `heard` gets the answer's list.
  */
-export async function lostCalls(rpc: ConversationRpc, chats: () => readonly TalkingChat[], quiet: (chat: TalkingChat) => boolean): Promise<TalkingChat[]> {
+export async function lostCalls(rpc: ConversationRpc, chats: () => readonly TalkingChat[], quiet: (chat: TalkingChat) => boolean, heard: (calls: readonly { callId: string }[]) => void): Promise<TalkingChat[]> {
+  if (!chats().some((chat) => chat.callId !== undefined)) return [];
   const asked = chats().filter((chat) => chat.callId !== undefined && quiet(chat)).map((chat) => ({ chat, callId: chat.callId }));
-  if (!asked.length) return [];
   const live = await rpc.call('calls.live').catch(() => undefined);
   if (!live) return []; // not known: nothing ends on a guess
+  heard(live.calls);
   return asked.filter(({ chat, callId }) => chats().includes(chat) && chat.callId === callId && quiet(chat)
     && !live.calls.some((call) => call.callId === callId)).map(({ chat }) => chat);
 }

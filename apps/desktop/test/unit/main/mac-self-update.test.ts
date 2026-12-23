@@ -244,7 +244,7 @@ test('the service: it installs by itself with the wrapper, without it the downlo
   const clock = fakeClock();
   const options = {
     packaged: true, enabled: true, platform: 'darwin', arch: 'arm64', version: '1.0.0', autoDownload: () => false, beta: () => false,
-    facts: async () => ({ rendererReady: true, idleSeconds: 600, runtimeReady: true }),
+    facts: async () => ({ rendererReady: true, idleSeconds: 600, runtimeReady: true, personBusy: false }),
     prepareInstall: async () => {}, openExternal: async () => {}, changed: () => {}, ...clock.hooks,
   };
   const plain = new UpdateService(fakeUpdater().updater, options);

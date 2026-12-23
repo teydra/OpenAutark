@@ -28,7 +28,7 @@ import { SplitIcon } from './SplitRows.tsx';
 import { TitleMenu } from '../team/TitleMenu.tsx';
 import { splitMenu } from './split-menu.ts';
 import { applyGroup, findSplit } from './split-model.ts';
-import { SPLIT_STATUS_LABEL, elapsedText, isSettled, liveOfSplit, partLabel, partOf, partStartedText, splitModelText, tokensText } from './split-text.ts';
+import { SPLIT_STATUS_LABEL, elapsedText, isSettled, liveOfSplit, partLabel, partOf, partReason, partStartedText, shownStatus, splitModelText, tokensText } from './split-text.ts';
 
 /** Reads a split's group into the store; the error, if any (not_found = it is gone). */
 function readSplit(splitId: string): Promise<unknown> {
@@ -89,25 +89,25 @@ function SplitPage(props: { split: Split; group: SplitGroupView }) {
   // ended: how long it took in all; still at work: when this part started and – b1 G3 – since when its current step runs
   // (clock times: a duration would stand still – no ticking clock here)
   const time = settled ? `${elapsedText(started, split.endedAt ?? run?.endedAt)} in all`
-    : started ? partStartedText(started, live?.stepSince, clockTime) : '';
+    : started ? partStartedText(started, live?.stepSince, clockTime, live?.waiting) : '';
   const cost = [run ? runCostText(run) : '', tokensText(run)].filter(Boolean).join(' · ');
   /** A fact without a value yet keeps its row with a muted word (no blank row). */
   const none = (text: string) => <span class="split-fact-none">{text}</span>;
   return (
     <>
       <div class="split-page-title">
-        <SplitIcon status={split.status} />
+        <SplitIcon status={shownStatus(split)} />
         <h3 class="split-page-name">{partLabel(split)}</h3>
       </div>
       <dl class="agent-facts split-facts">
-        <div><dt>Status</dt><dd>{SPLIT_STATUS_LABEL[split.status]}{split.runs > 1 ? ` · attempt ${split.runs}` : ''}</dd></div>
+        <div><dt>Status</dt><dd>{SPLIT_STATUS_LABEL[shownStatus(split)]}{split.runs > 1 ? ` · attempt ${split.runs}` : ''}</dd></div>
         <div><dt>Model</dt><dd class="tabular">{model}</dd></div>
         <div><dt>Time</dt><dd class="tabular">{time || none('Not started')}</dd></div>
         <div><dt>Cost</dt><dd class="tabular">{cost || none(settled ? 'None' : 'None yet')}</dd></div>
         {split.after.length > 0 && <div><dt>After</dt><dd>{split.after.map((idx) => `#${idx}`).join(', ')}</dd></div>}
         <div><dt>Goal</dt><dd>{group.goal}</dd></div>
         {split.error && ( // last: a part that ends (Stop) adds this row below the others – nothing above it moves
-          <div><dt>{split.status === 'failed' ? 'Error' : 'Reason'}</dt><dd class={`split-fact-why status-${split.status}`}>{split.error}</dd></div>
+          <div><dt>{split.status === 'failed' ? 'Error' : 'Reason'}</dt><dd class={`split-fact-why status-${split.status}`}>{partReason(split, clockTime)}</dd></div>
         )}
       </dl>
       <Brief brief={split.brief} returns={split.returns} />

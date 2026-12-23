@@ -272,11 +272,17 @@ export class SideDriver {
     while (this.looks.size > LOOKS_MAX) this.looks.delete(this.looks.keys().next().value!);
   }
 
+  /** A tab's address and title for a list, without a code typed there. */
+  private shownAs(page: { id: string; url: string; title: string }): { url: string; title: string } {
+    const clean = this.tabs.get(page.id)?.hidden.redactCodes ?? ((text: string) => text);
+    return { url: clean(maskUrl(page.url, undefined, 2000)), title: clean(page.title) };
+  }
+
   private tabList(space = GLOBAL_SPACE): SideBrowserResult {
     const browser = this.deps.browser();
     if (!browser) throw new SideError(NO_BROWSER);
     const { pages, active } = browser.sideTabs(space);
-    const tabs = pages.filter((page) => (page.space ?? GLOBAL_SPACE) === space).map((page) => ({ id: page.id, url: maskUrl(page.url, undefined, 2000), title: page.title, active: page.id === active, ...(page.opener ? { by: page.opener.agentName || page.opener.agentId } : {}) }));
+    const tabs = pages.filter((page) => (page.space ?? GLOBAL_SPACE) === space).map((page) => ({ id: page.id, ...this.shownAs(page), active: page.id === active, ...(page.opener ? { by: page.opener.agentName || page.opener.agentId } : {}) }));
     const text = tabs.length ? tabs.map((t) => `${t.id}${t.active ? ' (the person looks at it)' : ''} · ${t.title || '(no title)'} · ${t.url}${t.by ? ` · opened by ${t.by}` : ''}`).join('\n') : 'This browser has no open tab.';
     return { ok: true, tabs, text };
   }
@@ -375,6 +381,7 @@ export class SideDriver {
         // 01.12.2026 (B1): no new step after the act's budget, so the runtime's wait (SIDE_CALL_MAX_MS) never ends while steps go on
         if (done > 0 && this.now() - started >= SIDE_ACT_BUDGET_MS) { timeUp = true; break; }
         if (tab.personActive(PERSON_PRIORITY_MS)) { failure = new SideError(BUSY, { personActive: true }); break; }
+        if (step.secret && step.value) tab.hidden.typed(step.value); // 23.12.2026: known before the first digit stands on the page
         await tab.refreshHidden(); // preserve payment data in frames before a step can remove or navigate them
         try { await runStep(ctx, step); } catch (error) {
           const why = tab.hidden.redact(error instanceof Error ? error.message : String(error)).slice(0, 200);

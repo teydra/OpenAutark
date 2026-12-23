@@ -118,8 +118,8 @@ the workspace of every company but the first is `<data>/workspace`, and `AUTARK_
 at its own runtime. `logins` is a reserved name: `<appData>/Autark Companies/logins` is the PC's one folder of plan
 logins that all its companies share (§6). Every `CompanyEntry` carries its `folder` (`first` or the id, shared
 `folderOf`), so two companies of the same name are told apart. The profile menu (`ui/shell/ProfileMenu.tsx`, desktop)
-lists the companies (the label from the profile's company or name, the folder under a name another company shares),
-"New company" and "Import a company"; `companies.open` (host op `company.open`) starts the target
+lists the companies (the label from the profile's company or name, the folder under a name another company shares);
+its plus offers "New company", "Connect to an existing company" and "Import a company"; `companies.open` (host op `company.open`) starts the target
 detached or shows it if it runs, and the asking window hides to its tray while its agents keep working; a new company's
 first window runs the normal first run. **Delete from this device, export, import** (16.11.2026; 17.12.2026: the profile menu's ⋯ alone,
 `ui/shell/ProfileMenu.tsx`, desktop window only, facts from `companies.list {facts: true}`; other devices keep it): `companies.remove
@@ -142,8 +142,11 @@ share one updater (18.12.2026, `updates/update-share.ts` over the local socket o
 company that gets the socket checks, downloads and installs, the others show its state and hand their clicks on, and
 when it quits or dies the next one takes over with the finished or half download (`updates/resume-download.ts`); macOS
 has no such socket yet, so there every company runs its own. It checks at start, when a company's window gains focus (at
-most every 15 min), 30 s after a wake and every 6 h in the background (failed checks back off to 30 min and log once per
-streak; `updates/update-service.ts`, 30.11.2026); a broken download goes on by itself, after a pressed Update in 5 s up
+most every 15 min), 30 s after a wake and every 6 h in the background, every hour with beta versions on (failed checks back
+off to 30 min and log once per streak; `updates/update-service.ts`, 30.11.2026); also while an update is ready, and once more
+right before the automatic restart, so a newer version takes its place. That restart (`updates/restart-gate.ts`, 23.12.2026)
+waits for the person as long as they use the PC, are in a call or type on any device (`compose/restart-readiness.ts`), and for
+agents at work at most 15 min: then their turns end cleanly and go on after the start; a broken download goes on by itself, after a pressed Update in 5 s up
 to 1 min. Beta versions (19.12.2026, X.Y.Z-beta.N, a GitHub
 prerelease): `preferences.betaVersions` is the person's setting (scope `user`), so it holds in all their companies and on
 their linked PCs. The PC's one install has one channel: betas when any running company wants them, so the checking company
@@ -2671,7 +2674,8 @@ source and in total (`RELAY_TUNNEL_BYTES_PER_DAY` 256 MiB, `…_TOTAL` 10 GiB) a
 minute), so direct paths can still be agreed on. The client marks this as `RelayState.held`; Settings › Devices ›
 Connection says how devices connect, links openautark.com/privacy/#meeting-server, and "Your own meeting server"
 (`ui/settings/own-server.tsx`) gives the line that runs the shipped `app/meet.mjs` and the container from the public
-source. Sound and pictures of a call that find no direct way go through a media relay (TURN) the server's operator names; the
+source. Sound and pictures of a call that find no direct way go through a PC of the company (`runtime/calls/relay`; off on a PC
+with `devices.meetingRelay: false`), else through a media relay (TURN) the server's operator names; for that one the
 server only hands out a login that ends by itself (its `turn.ts`; `calls.relay`, `shared/model/media-relay.ts`): to a device
 of a company, or to the host of a meeting while a guest is on its line, which passes it on to those it lets in
 (`ui/meeting/guest-link.ts`). Logins count per key, source and day (`RELAY_TURN_PER_DAY`, `…_TOTAL`; `RELAY_TURN=off` stops
@@ -2982,7 +2986,7 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
 ## 10. Browser, the global pane and the areas
 
 **The person's browser** (desktop only): `main/workspace-browser.ts` hosts native website tabs
-(`WebContentsView`) in a separate persistent session – sandboxed, no preload, no Node, no runtime access. Tabs live in
+(`WebContentsView`) in a separate persistent session – sandboxed, no Node, no runtime access; their preload (`preload/site.ts`) only refuses a passkey window nobody clicked for. Tabs live in
 spaces in `<data>/side-tabs.json` (`workspace-tabs.ts`: `{version:2, spaces:{global, "chat:<id>", "agent:<id>"}}`;
 main reloads it when an AI or an editor writes it; a tab not shown is only an entry until used). **One shown tab per
 space** (`workspace-shown.ts`): the global pane, a chat's area and an agent's area each show their own native page at
@@ -3332,8 +3336,9 @@ area). On the phone, files open with the system app.
   split groups and Team views without the runs stream still re-read the items when the agent's live note changes (at
   most every 2 s, `useRunItems`).
 * **Rail** (`shell/Rail.tsx`): Tasks · Chats · Team (the phone's three tabs the same, `lib/vocab.ts DESTINATIONS`;
-  the to-do badge on Tasks); from the bottom: profile (`ProfileMenu.tsx`: the
-  companies, "New company", "Import a company", Settings – §3), plan quotas, update. Command palette: Ctrl/Cmd+K.
+  the to-do badge on Tasks); from the bottom: profile (`ProfileMenu.tsx`, one menu for PC and phone: the user bar with
+  picture, name and gear, the plus for another company, the companies, Settings – §3; the gear shows `AccountView.tsx` in
+  their place: change picture and name, the own devices), plan quotas, update. Command palette: Ctrl/Cmd+K.
 * **Team** (`ui/team`): the Team page's second line per agent is its role and "· N reports" (`model.ts`
   `structureLine`; the sidebar and the phone's Team tab keep the live line); people who never joined sit in the
   sidebar's closed "Invited (n)" fold before Archived (§8); Add › Person opens the Add person page (§8).

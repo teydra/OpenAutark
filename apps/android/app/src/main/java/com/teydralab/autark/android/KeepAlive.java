@@ -36,7 +36,7 @@
 // 16.12.2026 (task 2.1.29, "Hey Autark"): while this phone's switch is on (phoneuse/Hotword) the service is also of type microphone
 // – from the app in front, or by itself behind the accessibility service, which hands Android's right to the microphone on (after a
 // restart or an update) – and, with no voice live, its notice is "Listening for “Hey Autark”" with Off, or why it does not listen
-// just now (hears, 22.12.2026). The wake lock for the locked phone's listener (Hotword.LOCKED) is TodoButton's, which knows when it
+// just now (hears, 22.12.2026). The wake lock for the locked phone's listener (Hotword.locked) is TodoButton's, which knows when it
 // is dark. holdsMicrophone stays the page's voice alone.
 // Never: connects, reads or sends anything, records itself, makes a projection, or posts its plain notice again while nothing changed.
 package com.teydralab.autark.android;

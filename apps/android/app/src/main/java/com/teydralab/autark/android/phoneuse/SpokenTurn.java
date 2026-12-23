@@ -10,10 +10,22 @@
 // acts at once); until then it waited for the line and the stop word first. When the line was said the microphone listens on
 // for STOP_MS beside the call: "stopp" hangs up, anything else lets it go on. What the PC is not sure of it asks back, ASKS
 // times at most; when that leads nowhere, the words the question was about stay in the bubble's line and go to nobody.
+// After "I did not understand that." it listens once more (REPLY_MS), so nobody has to say the name again; the second time the turn
+// ends. Anybody may be talking then: the PC first says whether the words go on with that line (`after`), and others end the turn
+// without a word. After a question back it need not: whether they answer it shows by itself.
 // The PC's model may also say where the words go ("tell Builder …", "send it to the task about the phone") and when ("remind
 // me tomorrow at nine"): both go along (Request). A locked phone writes to no person: an agent gets those words instead.
-// On the lock screen (locked) a request without the end word is not sent: it waits in the bubble's line for the unlocked
-// phone – unless nobody could hear that "Hey Autark" was said at all (keeps): that is the room's talk, not a request.
+// On the lock screen (locked) a request without the end word is not sent: it waits in the bubble for the unlocked phone –
+// unless nobody could hear that "Hey Autark" was said at all (keeps): that is the room's talk, not a request. So does one the PC finds
+// strange or risky (`hold`), and every one when the owner chose to keep them (`keep`, BubbleLock.KEEP). A call from there starts once
+// the phone is unlocked, and the phone says that instead of a name. A phone that locks in the middle of a turn does not end it: from
+// then on it goes by these rules (lock), also once it is unlocked again.
+// In doubt (the owner, 23.12.2026: as long as somebody speaks it goes on): the hearing found no "Hey Autark" in the take's
+// first seconds (WakeCheck). Until then that ended the take, also in the middle of his sentence. Now it goes on, but nothing acts and
+// nothing is said: at each pause the PC judges all that was said (`doubt` → `meant`). "yes" ends the doubt and all goes on as
+// usual; "no", the room's talk or a television, ends the take and nothing of it is kept; anything else listens on, and what was said
+// waits unsent once the person is finished – also when the PC gives no answer: a person never loses words without knowing it. A
+// television never pauses, so after DOUBT_MS it is judged as it stands. A tap on Send or on the mic is somebody meaning it (meant).
 // Never: Android, the microphone, or a word of a chat – what is said back is fixed lines and the name of the chat it calls,
 // because anybody near a locked phone can ask for it (BubbleLock). So a locked phone asks back without naming anybody.
 package com.teydralab.autark.android.phoneuse;
@@ -27,8 +39,9 @@ final class SpokenTurn {
     /** What the turn has the phone do (main thread). */
     interface Phone {
         /** Hears what was said so far and has the PC read it (calls.said); its answer comes to answer(), or null when there was none.
-         *  `action`, `among` and `about`: the question back it answers and the words that is about ("": none). */
-        void look(boolean last, String action, List<String> among, String about);
+         *  `action`, `among` and `about`: the question back it answers and the words that is about ("": none). `after`: the phone's
+         *  line they came after, when the PC has to say first whether they are for Autark at all (else its answer is "other"), or null. */
+        void look(boolean last, String action, List<String> among, String about, String after);
         /** What was read so far was no "stopp": the next look() hears only what is said from here on. */
         void fresh();
         /** The words were understood and nothing came after them yet: it listens. */
@@ -40,7 +53,9 @@ final class SpokenTurn {
         void call(String chat, String name, String before);
         /** "Stopp": the call it just started ends, also one that does not ring yet. */
         void hangUp();
-        /** A finished request: for the agents. On the locked phone sent() follows. */
+        /** The doubt is over: these words are for Autark. */
+        void sure();
+        /** A finished request: for the agents – or, with `hold`, for the owner to send himself. On the locked phone sent() follows. */
         void send(Request request);
         /** The turn is over. `kept`: words that were not sent and wait in the bubble's line ("": all that was said, which the
          *  PC did not read), or null. */
@@ -50,12 +65,13 @@ final class SpokenTurn {
     }
 
     /** Words for the agents. `to`: the chat or task they are for, or null (the team's router finds who it is for); `at`: when
-     *  the person wants to be reminded (epoch ms), 0: not said. */
+     *  the person wants to be reminded (epoch ms), 0: not said; `hold`: it waits on the locked phone for the owner. */
     static final class Request {
         final String text;
         final BubbleNow.Row to;
         final long at;
-        Request(String text, BubbleNow.Row to, long at) { this.text = text; this.to = to; this.at = at; }
+        final boolean hold;
+        Request(String text, BubbleNow.Row to, long at, boolean hold) { this.text = text; this.to = to; this.at = at; this.hold = hold; }
         /** The person said where or when. */
         boolean placed() { return to != null || at > 0; }
     }
@@ -82,7 +98,7 @@ final class SpokenTurn {
     static final long END_MS = 20_000;
     /** After a thought to note: longer than a breath, shorter than anybody waits for "noted". */
     static final long NOTE_MS = 5_000;
-    /** After a question back: an answer comes sooner. */
+    /** After a question back, or after "I did not understand that.": an answer comes sooner. */
     static final long REPLY_MS = 8_000;
     /** After the line that says whom it calls: the stop word's chance, while the call already starts. */
     static final long STOP_MS = 1_500;
@@ -90,34 +106,51 @@ final class SpokenTurn {
     static final long STOP_SHOWN_MS = 4_000;
     /** Somebody talks on after the line – perhaps the callee, out of the loudspeaker: from here on the call has the room alone. */
     static final long STOP_MAX_MS = 6_000;
+    /** In doubt the person is finished sooner: it may be a room in which nobody talks to the phone. */
+    static final long DOUBT_END_MS = 10_000;
+    /** So long a doubt lasts at most: then what was said is judged also without a pause … */
+    static final long DOUBT_MS = 60_000;
+    /** … and this long an answer may take, there and anywhere: hearing a minute again, and the PC's reading. Then there is none. */
+    static final long JUDGE_MS = 30_000;
     /** Questions back in one turn; then it ends without a call. */
     static final int ASKS = 2;
 
     private enum Phase { LISTENING, SAYING, STOPPABLE, OVER }
 
     private final Phone phone;
-    private final boolean german, locked;
+    private final boolean german;
+    private boolean locked, keep; // lock() turns them on, nothing off
     private Phase phase = Phase.OVER;
     private long since, looked;
     private boolean looking, last, talked, first;
     private boolean early; // the answer (soon) came before the pause was long enough to act
     private Object soon;
     private int looks; // which look is the newest one
+    private int stale; // up to this one they were asked for before the phone locked: their answers do not know what has to wait
     private boolean nothing; // there was a sound, and no word in it: as if nobody had spoken yet
     private int asks;
     private String action;
     private List<String> among = Collections.emptyList();
     private String about = ""; // the words the question back is about, or that a stop left over: they wait in the bubble's line
+    private boolean missed; // it said once that it did not understand
+    private String after; // that line, until the PC said that what came after it is for Autark
     private boolean called; // a call was started, and "stopp" still ends it
     private long chance = STOP_MS; // how long the stop word has
     private boolean ends; // the line being said is the last one
     private String kept;
     private Request noted; // a thought to note, read and not sent yet: the person may go on
+    private boolean doubt, limit; // whether the words are for Autark is open; and it lasted so long that they are judged as they stand
+    private long doubtAt;
+    private boolean unsure; // the PC read words in doubt and did not say that they are none for Autark: they are kept
 
-    SpokenTurn(Phone phone, boolean german, boolean locked) {
+    SpokenTurn(Phone phone, boolean german, boolean locked) { this(phone, german, locked, false); }
+
+    /** `keep`: on the locked phone nothing goes out, all of it waits for the owner (BubbleLock.KEEP). */
+    SpokenTurn(Phone phone, boolean german, boolean locked, boolean keep) {
         this.phone = phone;
         this.german = german;
         this.locked = locked;
+        this.keep = keep;
     }
 
     /** The words "Hey Autark" were just heard. */
@@ -128,6 +161,36 @@ final class SpokenTurn {
     }
 
     boolean over() { return phase == Phase.OVER; }
+
+    /** Whether it is open that the words are for Autark (Dictation.doubted; said again as often as one likes). */
+    void doubt(boolean on, long now) {
+        if (on == doubt || on && phase != Phase.LISTENING) return;
+        doubt = on;
+        limit = unsure = false;
+        noted = null;
+        doubtAt = now;
+    }
+
+    /** The phone locked in the middle of the turn: it goes on, and from now on whoever speaks may be anybody. `keep`: as in the constructor.
+     *  A reading from before that does not count, it would send what has to wait now: the words are read again. */
+    void lock(boolean keep, long now, long spokeAt) {
+        if (locked || phase == Phase.OVER) return;
+        locked = true;
+        this.keep = keep;
+        if (phase != Phase.LISTENING || !looking && noted == null) return;
+        stale = looks;
+        look(now, looking && last && (limit || spokeAt <= looked));
+    }
+
+    /** The person tapped Send or the mic: the words are meant, whatever the hearing made of their beginning. */
+    void meant(long now) {
+        if (phase == Phase.OVER) return;
+        doubt(false, now);
+        phone.sure();
+    }
+
+    /** Words that were not sent may wait: somebody meant them, or the PC could not tell (or did not answer). */
+    boolean keeps() { return phone.keeps() || unsure; }
 
     /** Words that were not sent stay as a draft – on the locked phone only of a take that somebody meant (Dictation.sure). When
      *  its first seconds could not be heard, it may be a wrong reaction and the room's talk: nothing of that is kept. */
@@ -157,8 +220,20 @@ final class SpokenTurn {
         }
         if (phase != Phase.LISTENING) return;
         talked |= spoke;
-        if (looking && spokeAt <= looked) return; // the person went on and pauses again: a new look, and the one still out is an old one
-        long end = action != null ? REPLY_MS : talked && !nothing ? END_MS : NOTHING_MS;
+        if (limit) {
+            if (now - looked >= JUDGE_MS) { unsure |= talked; finish(null, ""); } // no answer: as if the PC could not tell
+            return;
+        }
+        if (doubt && now - doubtAt >= DOUBT_MS && !(looking && last && spokeAt <= looked)) { // else all of it is being judged already
+            limit = true;
+            look(now, true);
+            return;
+        }
+        if (looking && spokeAt <= looked) { // else the person went on and pauses again: a new look, and the one still out is an old one
+            if (now - looked >= JUDGE_MS) answer(looks, null, now, spokeAt); // it does not come back
+            return;
+        }
+        long end = action != null ? REPLY_MS : talked && !nothing ? doubt ? DOUBT_END_MS : END_MS : NOTHING_MS;
         if (spokeAt > looked && quiet >= (action == null && now - since < EARLY_FOR_MS ? EARLY_MS : PAUSE_MS)) look(now, action != null); // an answer to a question is short: read whole at once
         else if (first && !spoke && quiet >= FIRST_MS) look(now, false);
         else if (noted != null && spokeAt <= looked && quiet >= NOTE_MS) send(noted);
@@ -173,7 +248,7 @@ final class SpokenTurn {
         looked = now;
         noted = null;
         last = end;
-        phone.look(end, action, among, about);
+        phone.look(end, action, among, about, after);
     }
 
     /** The number of the look that was just asked for: its answer brings it back. */
@@ -183,9 +258,15 @@ final class SpokenTurn {
      *  a newer look replaced this one, only the end word still counts: it was said, whatever came after it. A stop does not:
      *  "Stoff … für die Vorhänge bestellen" began like one, and the whole sentence was gone (review of 23.12.2026). */
     void answer(int look, Object said, long now, long spokeAt) {
-        if (!looking || phase == Phase.OVER) return;
+        if (!looking || phase == Phase.OVER || look <= stale) return;
         Map<?, ?> read = said instanceof Map ? (Map<?, ?>) said : Collections.emptyMap();
         String kind = String.valueOf(read.get("kind"));
+        if (doubt) {
+            if (!"yes".equals(read.get("meant"))) { doubted(look, read, kind, now, spokeAt); return; }
+            if (limit) last = false; // only the time was up, the person may go on
+            doubt(false, now);
+            phone.sure();
+        }
         // after "Anna Meyer or Anna Maier?" a send is the one picked, and the person may just have taken that back
         boolean end = kind.equals("send") && !"tell".equals(action);
         if (look != looks) {
@@ -209,58 +290,90 @@ final class SpokenTurn {
             if (!read.isEmpty()) phone.fresh(); // a "Stopp!" after a misheard "Stoff" is read alone: "Stoff Stopp!" was no stop, and the call went on
             return;
         }
+        if (kind.equals("other")) { finish(null, null); return; } // somebody talks to somebody else: nothing is said, and nothing of it kept
         String text = read.get("text") instanceof String ? (String) read.get("text") : "";
         nothing = kind.equals("request") && text.isEmpty();
+        if (!read.isEmpty() && !nothing) after = null;
         if (kind.equals("call") || kind.equals("join")) {
             String chat = string(read.get("conversationId")), name = string(read.get("name"));
-            if (chat == null) { finish(sorry(), null); return; }
+            if (chat == null) { miss(); return; }
             called = true;
             about = ""; // the call has them
             phase = Phase.SAYING;
-            phone.say(kind.equals("join") ? line("Joining " + name + ".", "Ich gehe in " + name + ".") : line("Calling " + name + ".", "Ich rufe " + name + " an."));
+            if (locked) phone.say(kind.equals("join") ? line("Unlock the phone, then you join.", "Entsperr das Handy, dann kommst du ins Meeting.") : line("Unlock the phone, then the call starts.", "Entsperr das Handy, dann startet der Anruf."));
+            else phone.say(kind.equals("join") ? line("Joining " + name + ".", "Ich gehe in " + name + ".") : line("Calling " + name + ".", "Ich rufe " + name + " an."));
             phone.call(chat, name, text.isEmpty() ? null : text); // while the line is said; one that follows from the call comes after it
-        } else if (!text.isEmpty() && (kind.equals("send") || last && kind.equals("note") && phone.keeps())) {
+        } else if (!text.isEmpty() && (kind.equals("send") || last && kind.equals("note") && keeps())) {
             send(request(read, text));
-        } else if (!last && kind.equals("note") && phone.keeps()) {
+        } else if (!last && kind.equals("note") && keeps()) {
             noted = text.isEmpty() ? null : request(read, text);
         } else if (kind.equals("ask")) {
             ask(read, now);
         } else if (last) { // quiet for long, and nothing that acts
-            if (action != null && !read.isEmpty()) leave(sorry()); // no answer to the question back
-            else if (read.isEmpty()) finish(!locked ? null : phone.keeps() ? line("Autark does not answer. Your words wait in the bubble.", "Autark antwortet nicht. Deine Worte warten in der Blase.")
+            if (action != null && !read.isEmpty()) miss(); // no answer to the question back
+            else if (read.isEmpty()) {
+                unsure |= talked;
+                finish(!locked ? null : keeps() ? line("Autark does not answer. Your words wait in the bubble.", "Autark antwortet nicht. Deine Worte warten in der Blase.")
                     : line("Autark does not answer.", "Autark antwortet nicht."), "");
-            else if (text.isEmpty()) finish(talked ? sorry() : null, null);
-            else finish(locked ? line("Not sent. It waits in the bubble. End with: " + END_WORD + ".", "Nicht gesendet. Es wartet in der Blase. Ende mit: " + END_WORD + ".") : null, text);
+            }
+            else if (text.isEmpty()) miss();
+            else finish(locked ? keep ? waiting() : line("Not sent. It waits in the bubble. End with: " + END_WORD + ".", "Nicht gesendet. Es wartet in der Blase. Ende mit: " + END_WORD + ".") : null, text);
         } else if (only && !talked && kind.equals("request") && text.isEmpty()) phone.ready();
+    }
+
+    /** The PC's reading of words in doubt, not a yes. As ever, one that came while the person went on speaking is old. */
+    private void doubted(int look, Map<?, ?> read, String kind, long now, long spokeAt) {
+        if (look != looks) return;
+        boolean old = !limit && spokeAt > looked;
+        if (!old && !limit && talked && !last && now - Math.max(spokeAt, since) < PAUSE_MS) {
+            early = true;
+            soon = read;
+            return;
+        }
+        looking = first = false;
+        if (old) return;
+        if ("no".equals(read.get("meant")) || kind.equals("other")) { finish(null, null); return; } // "other": talk to somebody else
+        boolean words = string(read.get("text")) != null || !kind.equals("request");
+        nothing = !read.isEmpty() && !words;
+        if (kind.equals("stop")) { unsure = string(read.get("text")) != null; finish(null, unsure ? "" : null); return; }
+        if (!read.isEmpty() && words) unsure = true;
+        if (last && talked && read.isEmpty()) unsure = true; // no answer is not a no
+        if (last) finish(null, talked && !nothing ? "" : null);
     }
 
     private Request request(Map<?, ?> read, String text) {
         Map<?, ?> to = read.get("to") instanceof Map ? (Map<?, ?>) read.get("to") : Collections.emptyMap();
         String id = string(to.get("id")), name = string(to.get("name"));
         long at = read.get("at") instanceof Number ? ((Number) read.get("at")).longValue() : 0;
-        if (id == null || name == null) return new Request(text, null, at);
+        boolean hold = locked && (keep || Boolean.TRUE.equals(read.get("hold")));
+        if (id == null || name == null) return new Request(text, null, at, hold);
         boolean people = Boolean.TRUE.equals(to.get("people"));
         // anyone may be speaking, and the note for a locked phone's words is only read by agents (BubbleLock): one of them gets
         // these, with the name when it was the answer to a question and stands nowhere in them
-        if (locked && people) return new Request(action == null ? text : text + " (" + name + ")", null, at);
-        return new Request(text, new BubbleNow.Row("task".equals(to.get("kind")), id, name, "", 0, false, 0, false, false, people, false), at);
+        // – unless they wait: then the owner sends them himself
+        if (locked && people && !hold) return new Request(action == null ? text : text + " (" + name + ")", null, at, false);
+        return new Request(text, new BubbleNow.Row("task".equals(to.get("kind")), id, name, "", 0, false, 0, false, false, people, false), at, hold);
     }
 
     private void send(Request request) {
+        holds = request.hold;
         phase = locked ? Phase.SAYING : Phase.OVER; // unlocked the panel shows what becomes of it, as after a tap on Send
         phone.send(request);
         if (!locked) phone.over(null);
     }
 
-    /** The locked phone's request is kept for the agents (Outbox), or the phone had no room for it: then it stays a draft. */
+    private boolean holds; // the request that was just given away waits for the owner
+
+    /** The locked phone's request is kept for the agents or the owner (Outbox), or the phone had no room for it: then it stays a draft. */
     void sent(boolean done) {
         if (phase != Phase.SAYING || ends) return;
-        finish(done ? line("Sent.", "Gesendet.") : line("Not sent. It waits in the bubble.", "Nicht gesendet. Es wartet in der Blase."), done ? null : "");
+        finish(done && !holds ? line("Sent.", "Gesendet.") : waiting(), done ? null : "");
     }
+
+    private String waiting() { return keep ? line("Kept. It waits in the bubble.", "Notiert. Es wartet in der Blase.") : line("Not sent. It waits in the bubble.", "Nicht gesendet. Es wartet in der Blase."); }
 
     private void ask(Map<?, ?> read, long now) {
         if (string(read.get("text")) != null) about = (String) read.get("text");
-        if (++asks > ASKS) { leave(sorry()); return; }
         // the names come with the PC's answer; only an unlocked phone says them
         List<String> names = new ArrayList<>(), ids = new ArrayList<>();
         if (read.get("among") instanceof List) for (Object one : (List<?>) read.get("among")) {
@@ -273,6 +386,7 @@ final class SpokenTurn {
         boolean join = "join".equals(read.get("action")), tell = "tell".equals(read.get("action"));
         action = join ? "join" : tell ? "tell" : "call";
         among = ids;
+        if (++asks > ASKS) { miss(); return; }
         phase = Phase.SAYING;
         String or = german ? " oder " : " or ";
         if (names.isEmpty()) phone.say(join ? line("Which meeting?", "Welches Meeting?") : tell ? line("Tell whom?", "Wem soll ich es sagen?") : line("Call whom?", "Wen soll ich anrufen?"));
@@ -280,6 +394,18 @@ final class SpokenTurn {
                 : line("There is more than one. Say the full name.", "Davon gibt es mehrere. Sag den ganzen Namen."));
         else if (names.size() == 1) phone.say(line("Do you mean " + names.get(0) + "?", "Meinst du " + names.get(0) + "?"));
         else phone.say(String.join(", ", names.subList(0, names.size() - 1)) + or + names.get(names.size() - 1) + "?");
+    }
+
+    /** Nothing it could understand. Once it says so and listens on; quiet after that ends the turn without a second line. A take that
+     *  nobody may have meant (keeps) gets no second chance: it would be the room's. */
+    private void miss() {
+        if (!talked && (missed || action == null)) { finish(null, about.isEmpty() || !keeps() ? null : about); return; }
+        if (missed || !phone.keeps()) { leave(sorry()); return; }
+        missed = true;
+        talked = nothing = false;
+        after = action == null ? sorry() : null;
+        phase = Phase.SAYING;
+        phone.say(sorry());
     }
 
     /** The line was said. What the microphone heard of the phone's own voice meanwhile is not the person. */
@@ -303,7 +429,7 @@ final class SpokenTurn {
 
     /** Over without a deed: what a question back was about, or a stop left over, is not lost: it waits in the bubble's line. */
     private void leave(String line) {
-        boolean waits = !about.isEmpty() && phone.keeps();
+        boolean waits = !about.isEmpty() && keeps();
         finish(waits ? line + " " + line("Your words wait in the bubble.", "Deine Worte warten in der Blase.") : line, waits ? about : null);
     }
 
@@ -318,7 +444,7 @@ final class SpokenTurn {
 
     private void close() {
         phase = Phase.OVER;
-        phone.over(phone.keeps() ? kept : null);
+        phone.over(keeps() ? kept : null);
     }
 
     private String sorry() { return line("I did not understand that.", "Das habe ich nicht verstanden."); }

@@ -103,6 +103,24 @@ test('a call is connected once its voice is up: the app hears that too, a dictat
   stop();
 });
 
+test('7.1.7: the app hears which chat holds the live voice (one PC has its session); a voice conversation, spoken through the chat, names none', () => {
+  const chats = signal<readonly TalkingChat[]>([{ conversationId: 'c' }]);
+  const realtime = signal<string | null>(null);
+  const voice = voiceSignals({ dictation: signal(false), chats, realtime, phase: signal('listening' as const), title: () => 'Call' });
+  const sent: unknown[] = [];
+  const again: Array<() => void> = [];
+  const stop = reportToApp(voice.kind, { send: (msg) => { sent.push(msg); return true; }, onPort: (fn) => { again.push(fn); return () => undefined; } }, voice.connected, voice.held);
+  const talk = { t: 'voice.live', on: true, kind: 'call', connected: true };
+  again[0]!();
+  realtime.value = 'a'; // the same kind, connected all along: told all the same
+  again[0]!();
+  realtime.value = 'b'; // a call in another chat right after it
+  realtime.value = null;
+  chats.value = [];
+  assert.deepEqual(sent, [talk, { ...talk, held: 'a' }, { ...talk, held: 'a' }, { ...talk, held: 'b' }, talk, { t: 'voice.live', on: false }]);
+  stop();
+});
+
 test('every Dictation reports its take in dictationLive: start, finish, cancel, and two at once', async () => {
   const deps: DictationDeps = {
     problem: () => undefined,
