@@ -3,20 +3,21 @@
 // ChatGPT plan goes first (engines/lean-codex.ts, purpose 'spoken'; about 1.5 s); without one the decisions' model is asked
 // with what is left of the time. The phone waits ten seconds for its PC (WakeTalk.READ_MS): no answer by then is no answer.
 // No answer is never an error here: the caller still has the exact names and keeps the words.
+// The time of a reminder is a second small question, sent at the same moment (spoken-reading.ts TIME_SYSTEM says why).
 // The small model also says whether a take began with the name at all, when the phone's own check of its text cannot tell
 // (nameModel; the question is spoken-name.ts). Only the one it was measured with: any other, or none, is no answer there.
-// Owns: which places are shown, and those two asks. Never: what a reading leads to (spoken-command.ts); the words stay out of the log.
+// Owns: which places are shown, and those asks. Never: what a reading leads to (spoken-command.ts); the words stay out of the log.
 
 import { isPersonId } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { NameDeps } from '../chat/titles.ts';
 import { createEngineRunner } from '../decision/engine-runner.ts';
-import { LEAN_DECISIONS, leanCodex, leanDecides } from '../engines/lean-codex.ts';
+import { LEAN_DECISIONS, leanCodex, leanDecides, type LeanCall } from '../engines/lean-codex.ts';
 import { relatedWork } from '../tasks/related.ts';
 import type { CallTarget } from './auto-target.ts';
 import { NAME_SCHEMA, NAME_SYSTEM, nameSure, type AskName } from './spoken-name.ts';
-import { READING_SCHEMA, READING_SYSTEM, readingInput, readingOf, type ReadingAsk, type SpokenPlace, type SpokenReading } from './spoken-reading.ts';
+import { READING_SCHEMA, READING_SYSTEM, readingInput, readingOf, TIME_SCHEMA, TIME_SYSTEM, timeInput, withTime, type ReadingAsk, type SpokenPlace, type SpokenReading } from './spoken-reading.ts';
 
 export type ReadSpoken = (ask: ReadingAsk) => Promise<SpokenReading | undefined>;
 
@@ -38,7 +39,7 @@ const TASKS_OWN = 12;
 const TITLE_CHARS = 90;
 
 /** The model's reading; undefined when none can answer now, or in time, or in the asked form. */
-export function spokenModel(s: RuntimeServices): ReadSpoken {
+export function spokenModel(s: RuntimeServices, plan: typeof leanCodex = leanCodex): ReadSpoken {
   const helper = createEngineRunner(s);
   return async (ask) => {
     const by = ask.by ?? s.clock.now() + TOTAL_MS;
@@ -46,9 +47,15 @@ export function spokenModel(s: RuntimeServices): ReadSpoken {
     try {
       const soon = Math.min(LEAN_MS, by - s.clock.now());
       if (soon >= LEAST_MS && leanDecides(s, PURPOSE)) {
-        const answer = await leanCodex(s, { system: READING_SYSTEM, input, schema: READING_SCHEMA, tier: LEAN_DECISIONS.get(PURPOSE), effort: 'low', purpose: PURPOSE, timeoutMs: soon, hedgeMs: HEDGE_MS });
-        const reading = answer && readingOf(answer.text, ask);
-        if (reading) return reading;
+        const lean = (question: Pick<LeanCall, 'system' | 'input' | 'schema' | 'signal'>) => plan(s, { ...question, tier: LEAN_DECISIONS.get(PURPOSE), effort: 'low', purpose: PURPOSE, timeoutMs: soon, hedgeMs: HEDGE_MS });
+        // The time is asked at the same moment, so a reminder waits no longer than a call does. An answer to a question back has none.
+        const unused = new AbortController();
+        const time = ask.question ? undefined : lean({ system: TIME_SYSTEM, input: timeInput(ask), schema: TIME_SCHEMA, signal: unused.signal }).catch(() => undefined);
+        try {
+          const answer = await lean({ system: READING_SYSTEM, input, schema: READING_SCHEMA });
+          const reading = answer && readingOf(answer.text, ask);
+          if (reading) return reading.want === 'task' || reading.want === 'note' ? withTime(reading, (await time)?.text, ask) : reading;
+        } finally { unused.abort(); }
       }
       const left = by - s.clock.now();
       if (left < LEAST_MS || !s.decisions.available()) return undefined;
