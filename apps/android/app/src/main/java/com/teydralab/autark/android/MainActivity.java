@@ -133,7 +133,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** The task whose pair link was followed last (ConnectionAddress.follows), kept in the prefs 'pairing'. */
     private static final String LINK_TASK = "linkTask";
     private Intent sent; // the last one that came in while the app was open: a person just opened it
-    /** What opened the app and is not handled yet. Without a WebView, or with one too old, it waits in the saved state for the next start; a recreated activity without one has handled its intent. */
+    /** What opened the app and is not handled yet. Without a WebView, or with one too old, it waits in the saved state for the next start (a pair link on the disk too: WaitingLink); a recreated activity without one has handled its intent. */
     private Intent unhandled;
     private static final String UNHANDLED = "unhandled", SENT = "sent";
     private final Runnable look = this::lookAgain;
@@ -204,6 +204,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             if (paired != null) open(paired); // onResume shows the update line (UpdateCheck)
             else showPair(null, false);
             if (!WebViewScreen.on(content)) { Intent intent = unhandled; unhandled = null; arrive(intent); }
+            if (!WebViewScreen.on(content)) followWaiting();
             forgetNote();
         };
         if (wipes.isEmpty()) proceed.run(); else wipeLeft(wipes, proceed);
@@ -228,14 +229,32 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         else if (!intent.hasCategory(Intent.CATEGORY_LAUNCHER)) unhandled = intent; // the app's icon brings nothing and takes nothing away
     }
 
+    /** A pair link that cannot be followed yet waits on the disk too: the WebView's update ends this process, and the saved state with it. */
+    private void keepLink() {
+        String code = unhandled == null ? null : ConnectionAddress.fromLink(unhandled.getDataString());
+        if (code == null) return;
+        SharedPreferences pairing = getSharedPreferences("pairing", MODE_PRIVATE); // without a WebView start() stopped before its own
+        if (ConnectionAddress.follows(unhandled == sent, getTaskId(), pairing.getInt(LINK_TASK, -1), CompanyLink.companies(this, pairing).size() > 0))
+            CompanyLink.waitingLink(this).keep(code, System.currentTimeMillis());
+    }
+
+    /** The link that waited through the update, unless one that just came in was followed instead. */
+    private void followWaiting() {
+        String code = CompanyLink.waitingLink(this).take(System.currentTimeMillis());
+        if (code != null) follow(code);
+    }
+
+    private void follow(String code) {
+        CompanyLink.waitingLink(this).clear();
+        preferences.edit().putInt(LINK_TASK, getTaskId()).apply();
+        showPair(code, companies.size() > 0);
+    }
+
     /** A pair link, a place (notification, shortcut), a share or the phone-use upgrade's tap. */
     private void arrive(Intent intent) {
         if (intent == null) return;
         String linked = ConnectionAddress.fromLink(intent.getDataString());
-        if (linked != null && ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0)) {
-            preferences.edit().putInt(LINK_TASK, getTaskId()).apply();
-            showPair(linked, companies.size() > 0);
-        }
+        if (linked != null && ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0)) follow(linked);
         String route = AppNotices.route(intent);
         String accepted = intent.getStringExtra(CallSession.EXTRA_ACCEPT);
         if (accepted != null) { // calls rebuild P3: the Accept tap of a ring (notice, call screen or Telecom): audio runs inside this one tap
@@ -1226,6 +1245,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (WebView.getCurrentWebViewPackage() != null && WebViewScreen.there(this)) recreate(); else keys.postDelayed(look, 3000);
     }
     private void resumed() {
+        optional(this::keepLink);
         if (viewless) { paused = false; lookAgain(); return; }
         current = this;
         paused = false;
