@@ -1,7 +1,6 @@
 // This device in its person's My ID (23.12.2026): one key and one list per local profile and PC, beside `.profiles/<id>.json`
 // at the root, for all companies of that person here (record.ts). Any company's process may look; only the one that holds the
 // lock (lock.ts) speaks for the key and changes the list, and it does both through the Speaker (speaker.ts).
-// Nothing uses this store yet: the screens and the connections come with the next steps.
 // Owns: where the record lies, and who may speak. Never: the rule itself (shared/person), any connection.
 
 import path from 'node:path';
@@ -42,6 +41,9 @@ export class PersonStore {
     this.#base = path.join(deps.dir, '.profiles', `${deps.person}.my-id`);
     this.#record = new PersonRecord(this.#base, verify);
   }
+
+  /** What the devices tell each other beside the signed list, and who holds the lock (notes.ts). */
+  get notes(): string { return this.#base + '.notes'; }
 
   /** What this device is now. Needs neither the lock nor the key. Throws when the record cannot be read at the moment. */
   look(): Look { return lookOf(this.#record.look()); }

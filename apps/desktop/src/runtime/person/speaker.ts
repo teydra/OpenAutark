@@ -49,16 +49,19 @@ export class Speaker {
 
   // ---------------------------------------------------------------- beginning and joining
 
-  /** A new My ID with this device as its first one. Not while it is in another: it leaves that one first. */
-  async begin(): Promise<void> {
-    this.#free(this.#read());
+  /**
+   * A new My ID with this device as its first one. Not while it is in another: it leaves that one first. `another`: the number
+   * of the one just begun belongs to somebody else, so a new one takes its place while no other device was ever in it.
+   */
+  async begin({ another = false } = {}): Promise<void> {
+    this.#free(this.#read(), another);
     const { own, row } = await madeKey(this.#deps.seal, this.#deps.mark);
     const r = generateEd25519(); // its private half is gone when this function ends
     const root = b64url(rawPublic(r.publicKey));
     const { key } = own;
     const open = { t: 'open', root, key, yes: signed(r.privateKey, openText(root, key)), sig: signed(own.private, firstText(root, key)) } as const;
     this.#change((snapshot, write) => {
-      this.#free(snapshot);
+      this.#free(snapshot, another);
       write.key('now', { ...row, root });
       write.key('next', undefined);
       write.keep(begun(open), this.#today(() => false));
@@ -250,7 +253,8 @@ export class Speaker {
   }
 
   /** Throws while this device is in a My ID with a key that works: there it leaves first, or the others would list it for good. */
-  #free(snapshot: Snapshot): void {
+  #free(snapshot: Snapshot, another = false): void {
+    if (another && lookOf({ is: 'here', snapshot }).list?.length === 1) return; // only its own first entry: nobody else can list it
     if (!this.#keys.silent && lookOf({ is: 'here', snapshot }).is === 'in') throw refuse('This device is in a My ID. It has to leave it first.');
   }
 

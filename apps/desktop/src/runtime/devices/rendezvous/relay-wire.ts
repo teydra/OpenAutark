@@ -26,6 +26,8 @@ export function socketError(error: unknown): string {
 
 export const PROBE_MS = 5_000;
 export const OPEN_TIMEOUT_MS = 10_000;
+/** `take` and `have` wait for the server's database; a lost answer is asked again (My ID). */
+export const NUMBER_TIMEOUT_MS = 20_000;
 export const MAX_INCOMING_PER_PEER = 2;
 export const MAX_INCOMING = 32;
 /** A relay that does not take tunnel data this fast loses the tunnel (memory stays bounded). */

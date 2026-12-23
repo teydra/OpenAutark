@@ -33,4 +33,9 @@ export interface RelayClientDeps {
   random?: () => number;
   socket?: (url: string) => WebSocket;
   now?: () => number;
+  /** My ID: the connection of a person. To a server that gives out no numbers it says nothing at all. */
+  numbersOnly?: boolean;
 }
+
+/** What the server said to `take` or `have`. */
+export type NumberReply = { yes: boolean } | { yes?: undefined; code: string; wait?: number };
