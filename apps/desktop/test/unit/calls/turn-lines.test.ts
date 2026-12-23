@@ -91,8 +91,31 @@ test('the text grows inside a word, and marks go onto the word before', () => {
   const tape = new HeardTape();
   for (const [i, text] of ['Ein', 'Einverstanden', 'Einverstanden .', 'Einverstanden . Gut'].entries()) tape.grow(text, i * 100);
   assert.equal(tape.length, 2);
-  assert.equal(tape.text(0, 2), 'Einverstanden . Gut');
+  assert.equal(tape.text(0, 2), 'Einverstanden. Gut');
   assert.equal(tape.word(0)!.key, 'einverstanden');
+});
+
+test('a mark ends the word before it, however the live voice spaced it: no line begins with a full stop', () => {
+  // As GPT-Live sent it on 23.12.2026: "geprüft .Gut", "Verstehe .Dann".
+  const chunks = [' schon', ' geprüft', ' .Gut', ', dann', ' ,wir', ' .', 'Den', '.Termin'];
+  const whole = 'schon geprüft. Gut, dann, wir. Den. Termin';
+  const tape = new HeardTape();
+  let text = '';
+  for (const [i, chunk] of chunks.entries()) { text += chunk; tape.grow(text, i * 100); }
+  assert.equal(tape.text(0, tape.length), whole);
+  assert.equal(tape.text(2, 4), 'Gut, dann,');
+  const anew = new HeardTape();
+  anew.grow('schon geprüfte', 0);
+  anew.grow(text, 100, 1);
+  assert.equal(anew.text(0, anew.length), whole, 'the same when the text is written anew after a line was cut');
+  const after = new HeardTape();
+  after.grow('Alte Zeile', 0);
+  after.end();
+  after.grow('. Gut', 100);
+  assert.equal(after.text(2, after.length), 'Gut', 'the mark of the turn before begins no line');
+  const kept = new HeardTape();
+  kept.grow('Um 9:30 kostet es z.B. 3.5 oder 1,5 in den U.S. bei www.example.com', 0);
+  assert.equal(kept.text(0, kept.length), 'Um 9:30 kostet es z.B. 3.5 oder 1,5 in den U.S. bei www.example.com');
 });
 
 test('a text written anew takes the open turn\'s place with its times; once lines were cut it only adds what it has more', () => {
@@ -116,9 +139,9 @@ test('written anew after lines were cut: a word more or less before the cut doub
   const less = new HeardTape();
   say(less, '', 'Wir wir fangen beim Angebot an', 1_000);
   less.grow('Wir fangen mit dem Angebot an .', 5_000, 3);
-  assert.equal(less.text(0, less.length), 'Wir wir fangen mit dem Angebot an .');
+  assert.equal(less.text(0, less.length), 'Wir wir fangen mit dem Angebot an.');
   less.grow('Wir fangen mit dem Angebot an . Gut', 6_000, 3);
-  assert.equal(less.text(0, less.length), 'Wir wir fangen mit dem Angebot an . Gut', 'and it goes on from there');
+  assert.equal(less.text(0, less.length), 'Wir wir fangen mit dem Angebot an. Gut', 'and it goes on from there');
 });
 
 test('the same word from two ears', () => {

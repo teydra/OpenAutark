@@ -54,6 +54,13 @@ export function sameWord(a: string, b: string): boolean {
   return row[b.length]! <= Math.floor(longer / 4);
 }
 
+/** Marks that end what stands before them. */
+const MARKS = /^[.,;:!?…]+$/;
+/** Between such a mark and the next word where no space was written (".Gut", "geprüft.Gut"); not in "z.B.", "U.S." or "3.5". */
+const JOINED = /(?<=[.!?…])(?=\p{Lu}(?![\p{Lu}.]))|(?<=[,;:])(?=\p{L})/u;
+/** What stands without a space in it, cut where two words were only joined by a mark. */
+const pieces = (text: string): string[] => (text.match(/\s+|\S+/g) ?? []).flatMap((piece) => piece.split(JOINED));
+
 /** The words of a call's live text as they arrive, over all its turns; the newest `keep` stay. Positions go on counting. */
 export class HeardTape {
   private words: HeardWord[] = [];
@@ -82,11 +89,13 @@ export class HeardTape {
     if (!goesOn) this.words.splice(Math.max(0, this.openAt - this.first));
     let fresh = !goesOn || !this.open;
     this.open = text;
-    for (const piece of added.match(/\s+|\S+/g) ?? []) {
+    for (const piece of pieces(added)) {
       if (!piece.trim()) { fresh = true; continue; }
       const last = this.length > this.openAt ? this.words.at(-1) : undefined;
-      // A chunk ends inside a word ("Ein" + "verstanden") or brings the mark of the word before (", wir").
-      if (last && (!fresh || !wordKey(piece))) { last.text += (fresh ? ' ' : '') + piece; last.key = wordKey(last.text); }
+      if (!last && MARKS.test(piece)) continue; // the end of what was said before the open turn
+      if (last && JOINED.test(last.text.slice(-1) + piece)) fresh = true;
+      // A chunk ends inside a word ("Ein" + "verstanden") or brings the mark of the word before (" ." + "Gut").
+      if (last && (!fresh || !wordKey(piece))) { last.text += (fresh && !MARKS.test(piece) ? ' ' : '') + piece; last.key = wordKey(last.text); }
       else this.words.push({ text: piece, key: wordKey(piece), at: before[this.length - this.openAt]?.at ?? at });
       fresh = false;
     }
@@ -95,9 +104,10 @@ export class HeardTape {
   /** The open turn's words from `written` on are those `text` has after the same place. */
   private anew(text: string, at: number, written: number): void {
     const fresh: string[] = [];
-    for (const piece of text.match(/\S+/g) ?? []) {
+    for (const piece of pieces(text)) {
+      if (!piece.trim() || (!fresh.length && MARKS.test(piece))) continue;
       if (wordKey(piece) || !fresh.length) fresh.push(piece);
-      else fresh[fresh.length - 1] += ` ${piece}`;
+      else fresh[fresh.length - 1] += (MARKS.test(piece) ? '' : ' ') + piece;
     }
     // The new text may have a word more or less before that place: the last written words show where it is.
     const count = written - this.openAt;
