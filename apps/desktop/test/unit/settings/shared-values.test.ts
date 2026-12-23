@@ -18,8 +18,8 @@ import { clock, memoryDb, recordingBus, tempDir } from '../store/helpers.ts';
 const env = { locale: 'en-US', timezone: 'Europe/Vienna' };
 type Plain = Record<string, unknown>;
 
-/** A PC with the companies `files` (folder → settings.json), none started yet. */
-function pc(t: TestContext, files: Record<string, Plain>) {
+/** A PC with the companies `files` (folder → settings.json), none started yet; `timezone`: its system's. */
+function pc(t: TestContext, files: Record<string, Plain>, timezone = env.timezone) {
   const temp = tempDir();
   t.after(() => temp.cleanup());
   const dir = path.join(temp.dir, 'companies');
@@ -34,7 +34,7 @@ function pc(t: TestContext, files: Record<string, Plain>) {
     const recorder = recordingBus();
     const watchers: RootWatcher[] = [];
     const store = new SettingsStore({
-      db: dbs.get(id), bus: recorder.bus, clock: clock(), env, dataDir: path.join(dir, id), app: app(id), log,
+      db: dbs.get(id), bus: recorder.bus, clock: clock(), env: { ...env, timezone }, dataDir: path.join(dir, id), app: app(id), log,
       sharedWatcher: (root: string) => { const watcher = new RootWatcher({ root, clock: clock(), watch: false, debounceMs: 1, maxWaitMs: 5 }); watchers.push(watcher); return watcher; },
     } as ConstructorParameters<typeof SettingsStore>[0]);
     t.after(() => store.close());
@@ -319,6 +319,45 @@ test('review 907: a picture the person changed in another company here is carrie
   assert.deepEqual(b.store.drainCarried(), [], 'nothing goes round');
   assert.deepEqual(b.store.drainAdopted(), ['profile.avatarFileId']);
   assert.deepEqual(a.store.drainCarried(), []);
+});
+
+// Task 2.1.200 (Stanislaus 22.12.2026: his time zone and how he wants to be spoken to differed between his devices).
+test('the time zone and the notes the person changed in another company here are carried on to the sync, those another PC sent stay quiet', (t) => {
+  const here = pc(t, { 'company-1': company('Ada'), 'company-2': company('Ada') });
+  const a = here.open('company-1'); const b = here.open('company-2');
+  a.store.get(); b.store.get();
+  a.store.drainAdopted(); b.store.drainAdopted();
+  a.store.update({ profile: { timezone: 'Europe/Lisbon', notes: 'English, short' }, day: { workStart: '06:00' } });
+  b.look();
+  assert.deepEqual([b.store.get().profile.timezone, b.store.get().profile.notes], ['Europe/Lisbon', 'English, short']);
+  assert.deepEqual(b.store.drainCarried().sort(), ['profile.notes', 'profile.timezone']);
+  assert.deepEqual(b.store.drainAdopted(), ['day.workStart'], 'every other value stays quiet');
+  a.store.update({ profile: { timezone: 'Europe/Vienna', notes: 'from another PC' } }, { synced: true });
+  b.look();
+  assert.equal(b.store.get().profile.notes, 'from another PC');
+  assert.deepEqual(b.store.drainCarried(), [], 'nothing goes round');
+  assert.deepEqual(b.store.drainAdopted().sort(), ['profile.notes', 'profile.timezone']);
+});
+
+test('a UTC that is only this PC\'s system\'s is never carried on; a zone the person picked is, also UTC on a PC whose system has another', (t) => {
+  const server = pc(t, { 'company-1': company('Ada') }, 'Etc/UTC');
+  const a = server.open('company-1');
+  assert.equal(a.store.get().profile.timezone, 'Etc/UTC', 'nobody set it');
+  mkdirSync(path.join(server.dir, 'company-2'));
+  writeFileSync(path.join(server.dir, 'company-2', 'settings.json'), JSON.stringify({ profile: { name: 'Ada', company: 'C', timezone: 'Europe/Vienna' } })); // moved here from another PC
+  const b = server.open('company-2');
+  assert.equal(b.store.get().profile.timezone, 'Etc/UTC', 'one value on this PC');
+  assert.deepEqual([b.store.drainCarried(), b.store.drainAdopted()], [[], ['profile.timezone']], 'the person\'s other PCs keep theirs');
+  a.store.update({ profile: { timezone: 'Europe/Lisbon' } });
+  b.look();
+  assert.deepEqual(b.store.drainCarried(), ['profile.timezone']);
+
+  const home = pc(t, { 'company-1': company('Ada'), 'company-2': company('Ada') });
+  const c = home.open('company-1'); const d = home.open('company-2');
+  c.store.get(); d.store.get();
+  c.store.update({ profile: { timezone: 'UTC' } });
+  d.look();
+  assert.deepEqual(d.store.drainCarried(), ['profile.timezone'], 'picked on a PC whose system says Vienna');
 });
 
 test('without a companies folder nothing is shared and nothing is written beside the data folder', (t) => {
