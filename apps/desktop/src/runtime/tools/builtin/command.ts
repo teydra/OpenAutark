@@ -300,18 +300,19 @@ function startCommand(shell: ShellSpawn, ctx: ToolContext, input: { command: str
   const arm = () => {
     clearTimeout(timer);
     if (!watch) delete limit.most; // nobody could tell whether it works
-    const mine = timer = setTimeout(() => {
-      if (!watch || limit.most === undefined) return cut();
+    const { seconds, most } = limit;
+    watch?.limitIn(most === undefined ? undefined : seconds * 1000);
+    timer = setTimeout(() => {
+      if (!watch || most === undefined) return cut();
+      // The rest runs from here, not from the answer: the time it takes to judge comes out of the most there is.
+      const mine = timer = setTimeout(() => { limit.seconds = most; delete limit.most; cut(); }, (most - seconds) * 1000);
       void watch.works().then((works) => {
-        if (done || timer !== mine || limit.most === undefined) return; // it ended, or moved to the background meanwhile
-        const went = { after: limit.seconds, most: limit.most };
+        if (done || timer !== mine) return; // it ended, or moved to the background meanwhile
         if (works !== false) delete limit.most; // false: the note says that it was quiet
         if (!works) return cut();
-        limit.seconds = went.most;
-        timer = setTimeout(cut, (went.most - went.after) * 1000);
-        limit.news.say({ went });
+        limit.seconds = most; limit.news.say({ went: { after: seconds, most } });
       });
-    }, limit.seconds * 1000);
+    }, seconds * 1000);
   };
   limit.moved = () => {
     if (!done) arm();

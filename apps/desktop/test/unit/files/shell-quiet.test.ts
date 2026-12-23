@@ -259,6 +259,45 @@ test('a build that goes on again half a minute before its limit is not ended by 
   assert.equal(f.aborted(), false);
 });
 
+test('a short burst of work in the last minute before the usual limit keeps a command that was reported silent', LIMIT, async (t) => {
+  const f = fixture(t);
+  await f.hold();
+  await f.minutes(4); // reported at 6 min; its next regular look would come after the limit
+  await f.minutes(1, 180);
+  await f.looks();
+  assert.equal(f.aborted(), false);
+});
+
+test('the time it takes to judge the usual limit comes out of the most there is', LIMIT, async (t) => {
+  const f = fixture(t);
+  const id = await f.hold();
+  await f.minutes(4);
+  f.pc.lists = false;
+  await f.minutes(1);
+  f.pc.lists = true;
+  f.children[0].ms += 2_000;
+  await f.tick(3_000);
+  assert.equal(f.aborted(), false, 'it works, seen 3 s after its limit');
+  await f.tick(2_996_000);
+  assert.equal(f.aborted(), false);
+  await f.tick(1_000);
+  assert.equal(f.aborted(), true, '3600 s after its start');
+  assert.match(textOf(await f.run({ wait: id })), /after its time limit of 3600 s and ended/);
+});
+
+test('moved with a time limit of its own while the usual one is judged: that answer ends it no more', LIMIT, async (t) => {
+  const f = fixture(t);
+  const id = await f.hold();
+  await f.minutes(4);
+  f.pc.lists = false;
+  await f.minutes(1);
+  await f.run({ wait: id, background: true, timeoutSeconds: 900 });
+  await f.looks();
+  assert.equal(f.aborted(), false);
+  await f.minutes(15);
+  assert.equal(f.aborted(), true);
+});
+
 test('silence that is five minutes old just when the limit comes is told once, with the end', LIMIT, async (t) => {
   const f = fixture(t);
   const id = await f.hold({}, 400);

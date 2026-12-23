@@ -18,7 +18,7 @@ const SILENT = { ms: 300_000, processes: 1, data: true };
 function stage() {
   const w = world();
   const watched: QuietHears[] = [];
-  Object.assign(w.services, { paths: { workspace: process.cwd() }, quietCommands: { watch: (_pid: number, hears: QuietHears) => { watched.push(hears); return { output() {}, works: async () => undefined, end() {} }; } } });
+  Object.assign(w.services, { paths: { workspace: process.cwd() }, quietCommands: { watch: (_pid: number, hears: QuietHears) => { watched.push(hears); return { output() {}, limitIn() {}, works: async () => undefined, end() {} }; } } });
   const children: Array<{ say: (text: string) => void; close: (code: number) => void }> = [];
   const tool = fileTools({ shell: () => {
     const stdout = new EventEmitter();
