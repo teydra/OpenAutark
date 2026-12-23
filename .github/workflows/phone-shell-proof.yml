@@ -10,7 +10,7 @@ concurrency:
 jobs:
   proof:
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 110
     strategy:
       fail-fast: false
       matrix:
@@ -26,13 +26,15 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Emulator
         env:
-          API: ${{ matrix.api }}
+          API: ${{ matrix.api == 'red' && '34' || matrix.api }}
         run: |
           export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           { echo "ANDROID_USER_HOME=$ANDROID_USER_HOME"; echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME"; } >> "$GITHUB_ENV"; echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           sdkmanager --list 2>/dev/null | grep -oE 'system-images;android-(3[0-9]|4[0-9])[^ ]*;google_apis[a-z0-9_]*;x86_64' | sort -uV > images.txt
-          if [ "$API" = newest ]; then image=$(grep -E ';google_apis(_ps16k)?;' images.txt | grep -vE 'android-[A-Za-z]' | sort -t'-' -k3 -V | tail -1); else image="system-images;android-$API;google_apis;x86_64"; fi
+          # The Play Store images are "user" builds with a real phone's locks. The others are "userdebug": their adbd takes every key, so it can never forget one (run 51236373370).
+          # Only Android 12 stays there: its image writes adb_keys as root, and a "user" build lets nobody put that right (below).
+          if [ "$API" = newest ]; then image=$(grep ';google_apis_playstore' images.txt | grep -vE 'android-[A-Za-z]' | sort -t'-' -k3 -V | tail -1); elif [ "$API" = 31 ]; then image="system-images;android-31;google_apis;x86_64"; else image="system-images;android-$API;google_apis_playstore;x86_64"; fi
           echo "IMAGE $image"
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
           yes | sdkmanager --install "$image" emulator platform-tools "platforms;android-36" "build-tools;36.0.0" > /dev/null
@@ -58,6 +60,12 @@ jobs:
           test "$(grep -c 'input.signal.aborted) return;\|await tools(fresh); if' $F)" = 2
           S=apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellSetup.java
           sed -i '/FLAG_SECURE);/d' $S; test "$(grep -c 'FLAG_SECURE);' $S)" = 0
+          # What the agent saw: a run keeps only the words of a picture.
+          T=apps/desktop/src/runtime/phone/tools.ts; mkdir -p /tmp/shellgates
+          sed -i 's#^      return imageOutput(shot, `Phone#      process.getBuiltinModule("node:fs").writeFileSync(`/tmp/shellgates/picture-${Date.now()}.${shot.mime.split("/")[1]}`, shot.data);\n&#' $T; test "$(grep -c 'shellgates/picture-' $T)" = 1
+      - name: Red, the app without 889b5a9f48
+        if: matrix.api == 'red'
+        run: git apply -R -v probe/without-889b5a9f48.patch
       - name: The PC
         env:
           # The PC's adb is a server of its own that looks for no emulator: what it knows of the phone comes through the app.
@@ -73,11 +81,16 @@ jobs:
           bash probe/build.sh
           cd apps/android && sh ./gradlew --no-daemon -q -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteDebug
       - name: Proof
-        timeout-minutes: 65
+        timeout-minutes: 75
+        env:
+          # The red one shows only that step 8 finds what another company's agent left running.
+          ONLY: ${{ matrix.api == 'red' && '^(0|1|2|8) ' || '' }}
         run: |
           timeout 400 adb wait-for-device
           for i in $(seq 1 150); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 2; done
           sleep 15; adb logcat -G 8M
+          # A real phone's system owns this file; here the image wrote it as root, so Android 12 could add no key to it.
+          if [ '${{ matrix.api }}' = 31 ]; then adb root; sleep 4; adb wait-for-device; adb shell 'chown system:shell /data/misc/adb/adb_keys; chmod 640 /data/misc/adb/adb_keys; restorecon /data/misc/adb/adb_keys; ls -lZ /data/misc/adb'; adb unroot; sleep 4; adb wait-for-device; adb shell id -u; fi
           adb install -r apps/android/app/build/outputs/apk/site/debug/*.apk | tail -1
           for app in person agent; do adb install -r probe/out/$app.apk | tail -1; done
           node probe/shell-proof.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out" out-proof

@@ -3,7 +3,7 @@
 // for the stretch that counts. Usage: shell-proof.mjs <checkout> <pc-out> <proof-out>. Prints OK/FAIL lines and what the tools said.
 // No code, key or token is printed; the PIN is invented for this emulator.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync, existsSync, copyFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, existsSync, copyFileSync, readdirSync, unlinkSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -80,6 +80,8 @@ const exec = (command, seconds = 110) => tool('shell.exec', { command, timeoutSe
 const pause = (s) => `pause:${s}`;
 const tree = tool('phone.ui_tree'), picture = tool('phone.screenshot');
 const seenRuns = new Set(), going = new Set();
+/** What the agent itself saw: a run keeps only a picture's words, so the proof's copy of phone.screenshot leaves the picture in GATES (the workflow writes that line). */
+const pictures = (label) => { for (const name of readdirSync(GATES).filter((one) => one.startsWith('picture-')).sort()) { const from = path.join(GATES, name); copyFileSync(from, path.join(out, `${String(++shots).padStart(3, '0')}-ai-${label.replace(/\W+/g, '-')}${path.extname(name)}`)); unlinkSync(from); } };
 let count = 0;
 /** Starts a run. A step 'gate:<name>' waits there until go(<name>). */
 async function start(label, steps) {
@@ -101,12 +103,11 @@ async function start(label, steps) {
     id: run.id, status: last,
     at: (gate, ms = 100_000) => until(() => existsSync(`${file(gate)}.at`), ms, 150),
     go: (gate) => writeFileSync(file(gate), ''),
-    ended: async (ms = 150_000) => { const end = await until(() => ['done', 'failed', 'interrupted'].includes(last()) && last(), ms, 100); if (end) going.delete(it); return end; },
+    ended: async (ms = 150_000) => { const end = await until(() => ['done', 'failed', 'interrupted'].includes(last()) && last(), ms, 100); if (end) going.delete(it); pictures(label); return end; },
     stop: async () => { try { await owner.call('messages.stop', { conversationId: pc.chatId }); } finally { writeFileSync(over, ''); } },
     /** What the nth phone tool of the run answered. */
     async raw(n) {
       const item = await until(async () => (await items())[n], 5000); if (!item) return '(no answer)';
-      for (const blob of item.data.blobIds ?? []) { const from = spawnSync('find', [path.join(dataDir, 'blobs'), '-name', `*${blob}*`], { encoding: 'utf8' }).stdout.trim().split('\n')[0]; if (from) try { copyFileSync(from, path.join(out, `ai-${label.replace(/[^\w]+/g, '-')}-${n}.png`)); } catch { /* the words stand */ } }
       return `${item.data.ok === false ? 'REFUSED ' : ''}${textOf(item)}`;
     },
     said: async (n, length = 260) => (await it.raw(n)).replace(/\s+/g, ' ').slice(0, length),
@@ -174,15 +175,18 @@ async function serviceOn() {
   sh(`settings put secure enabled_accessibility_services ${SERVICE}; settings put secure accessibility_enabled 1`);
   return until(() => sh('dumpsys accessibility').split('\n').some((line) => /Bound services/i.test(line) && /Autark/.test(line)), 20_000);
 }
+const useOff = () => sh('settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0');
 /** After Autark's process ended: only the opened app joins its PC. */
 async function appAgain() { await openApp(); const back = await online(90_000); await serviceOn(); await sleep(3000); sh('input keyevent 3'); await sleep(1500); return !!back; }
 const wifi = async (on) => { sh(`svc wifi ${on ? 'enable' : 'disable'}`); await until(() => /inet /.test(sh('ip -4 -o addr show wlan0 2>/dev/null')) === on, 40_000, 700); await sleep(2000); };
 /** The agent's app on its second screen (Android 14 and later), else in front. */
 const opens = [tool('phone.open', { package: AGENT }), pause(2), tree];
+/** phone.open's own word for where the app opened; on the person's screen it says "main" and why. */
+const ON_SECOND = /"screen":"second"/;
 /** One whole round of work, and what it said; the harness's adb is not asked for it. */
 async function works(label) {
-  const run = await doing(label, opens, 90_000); const said = await run.said(0), seen = await run.raw(1);
-  const second = SDK < 34 || /second screen/i.test(said) && !/in front of the person|needs ADB/i.test(said);
+  const run = await doing(label, [...opens, picture], 90_000); const said = await run.said(0), seen = await run.raw(1);
+  const second = SDK < 34 || ON_SECOND.test(said);
   return { ok: second && /Count \d/.test(seen), said, seen };
 }
 
@@ -224,7 +228,7 @@ async function byConnect() {
 if (!(await until(() => nodes().length > 0, 60_000, 3000))) { say('FAIL the proof cannot read the screen, so nothing was tried'); shot('unread'); keepLog('unread'); say('RESULT 1 failed'); writeFileSync(path.join(out, 'proof.txt'), written.join('\n')); process.exit(1); }
 await step('0 the phone', async () => {
   sh('settings put system screen_off_timeout 1800000; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global stay_on_while_plugged_in 0; settings put secure lock_screen_lock_after_timeout 0');
-  say('Android', sh('getprop ro.build.version.release'), SDK, sh('getprop ro.build.fingerprint'), '| lock:', sh(`locksettings set-pin ${PIN}`), '| adb runs as', sh('id -u'));
+  say('Android', sh('getprop ro.build.version.release'), SDK, sh('getprop ro.build.fingerprint'), '| build:', sh('getprop ro.build.type'), '| lock:', sh(`locksettings set-pin ${PIN}`), '| adb runs as', sh('id -u'));
   say('listening before:', ports()); say(net());
   sh('am start -a android.settings.FINGERPRINT_ENROLL'); await sleep(3000);
   const enrolled = () => /"count":[1-9]/.test(sh('dumpsys fingerprint'));
@@ -319,7 +323,7 @@ await step('3 mobile data only, no adb anywhere but through Autark', async () =>
 });
 
 await step('4 Autark’s own app stays closed to the agent', async () => {
-  const run = await doing('own-app', [tool('phone.open', { package: APP })]); say(await run.said(0, 400)); check(!/second screen\b.*open/i.test(await run.said(0)) || /REFUSED/.test(await run.said(0)), 'it does not open on the second screen'); sh('input keyevent 3');
+  const run = await doing('own-app', [tool('phone.open', { package: APP })]); say(await run.said(0, 400)); check(!ON_SECOND.test(await run.said(0, 2000)), 'it does not open on the second screen'); sh('input keyevent 3');
 });
 
 await step('5 the link goes in the middle of the work', async () => {
@@ -351,19 +355,32 @@ const leave = async () => {
   await until(left, 5000); check(left() !== '', `an agent left something running: ${left() || (await run.shell()).slice(0, 300)}`);
 };
 
+// Another company's agent on the same phone: the same mark with that company's device id. The switches of the whole phone end it as well (889b5a9f48).
+const OTHER = 'dev_another_company', other = () => sh("ps -A -o PID,ARGS | grep '[s]leep 7002'").trim();
+const endOther = () => { for (const line of other().split('\n')) if (/^\s*\d+ /.test(line)) sh(`kill -9 ${line.trim().split(/\s+/)[0]}`); };
+const leaveOther = async () => {
+  sh(`AUTARK_FULL_ACCESS=${OTHER} nohup sleep 7002 </dev/null >/dev/null 2>&1 &`); await until(other, 5000);
+  const pid = other().split(/\s+/)[0]; check(pid && sh(`tr '\\0' '\\n' < /proc/${pid}/environ | grep AUTARK_FULL`) === `AUTARK_FULL_ACCESS=${OTHER}`, `another company's agent left something running: ${other()}`);
+};
+/** The end goes through the helper, so the line names it before and after. */
+const otherEnded = async (which, pid) => { const gone = await until(() => other() === '', 8000); check(gone, `${which}: what another company's agent left running has ended too ${other()} (helper ${pid || 'NOT THERE'} → ${helper() || 'NOT THERE'})`); endOther(); };
+
 await step('8 the person’s switches close it at once', async () => {
   const row = await phoneRow(); await doing('link', [tool('phone.connect', { phone: row.n })]); check(pcPhones().length === 1, `open: ${pcPhones().join(', ')}`);
   for (const label of ['Agents may work on this phone', 'Use its screen and apps']) {
-    await leave();
+    await leave(); await leaveOther(); const pid = helper();
     check(await agentsSwitch(label, false), `the person switches off: ${label}`); check(await until(() => pcPhones().length === 0, 8000), 'closed');
-    check(await until(() => left() === '', 8000), `what the agent left running has ended ${left()}`); check(helper() !== '', 'the helper itself stays'); const off = await doing('agents-off', [tool('phone.connect', { phone: row.n })]); say(await off.said(0, 500)); check(/REFUSED/.test(await off.said(0)), 'and stays closed');
+    check(await until(() => left() === '', 8000), `what the agent left running has ended ${left()}`); await otherEnded(label, pid); check(helper() !== '', 'the helper itself stays'); const off = await doing('agents-off', [tool('phone.connect', { phone: row.n })]); say(await off.said(0, 500)); check(/REFUSED/.test(await off.said(0)), 'and stays closed');
     if (label.startsWith('Use')) { await openFullAccess(); await sleep(1500); shot('page-agents-off'); say('the page:', words()); }
     check(await agentsSwitch(label, true), 'and on again'); await sleep(3000); await doing('link-again', [tool('phone.connect', { phone: row.n })]); check(pcPhones().length === 1, `open again: ${pcPhones().join(', ')}`);
   }
   sh('input keyevent 3');
   await doing('link-2', [tool('phone.connect', { phone: row.n })]); check(pcPhones().length === 1, `open again: ${pcPhones().join(', ')}`);
-  sh('settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0'); check(await until(() => pcPhones().length === 0, 8000), 'phone use off: closed');
+  await leave(); await leaveOther(); const pid = helper();
+  useOff(); check(await until(() => pcPhones().length === 0, 8000), 'phone use off: closed'); check(await until(() => left() === '', 8000), `what the agent left running has ended ${left()}`); await otherEnded('phone use off', pid);
   const none = await doing('use-off', [tool('phone.connect', { phone: row.n })]); say(await none.said(0)); check(/REFUSED/.test(await none.said(0)), 'and stays closed'); await serviceOn(); await sleep(3000);
+  await leaveOther(); const last = helper(), links = pcPhones().length; check(await agentsSwitch('Agents may work on this phone', false), 'once more off'); await otherEnded(`with ${links} links open`, last);
+  check(await agentsSwitch('Agents may work on this phone', true), 'and on again'); sh('input keyevent 3'); await sleep(2000);
 });
 
 let restarts = 0;
@@ -382,16 +399,36 @@ await step('10 the phone restarts away from any Wi-Fi', async () => {
   check(/Wi-Fi/.test(await run.said(0, 500)), 'the agent hears what it waits for'); sh(`am force-stop ${AGENT}`); sh('input keyevent 3');
   if (SDK >= 33) { await wifi(true); const from = Date.now(); check(await until(() => helper() !== '', 90_000, 1000), `on the known Wi-Fi it comes back by itself after ${((Date.now() - from) / 1000).toFixed(0)} s`); await sleep(6000); await wifi(false); await online(90_000); const it = await works('back-from-wifi'); check(it.ok, `and works without it: ${it.said}`); }
   else { await wifi(true); check(await byConnect(), 'on Wi-Fi again, Connect and Allow bring it back'); }
+  // Seldom, so only looked at: the helper gone while the phone runs on. The restart of 10b ends what is left.
+  if (SDK >= 33) { await leaveOther(); sh(`kill -9 ${helper()}`); await sleep(1500); const none = helper(); useOff(); await sleep(8000); say('LOOK the helper ended by hand', none ? `(${none} is there)` : '(none is there)', 'and then phone use off: what another agent left', other() ? `goes on: ${other()}` : 'has ended', '| helper:', helper() || 'none'); await serviceOn(); await sleep(3000); }
 });
 
 await step('10b more than a week away, then a restart', async () => {
   if (SDK < 33) { say('not on Android 12: it asks the person after every restart anyway'); return; }
-  await wifi(true); await online(90_000); sh('settings put global adb_allowed_connection_time 60000'); await sleep(65_000); await reboot(); check(await byHand(), 'the person unlocks it'); await sleep(45_000);
+  await wifi(true); await online(90_000); sh('settings put global adb_allowed_connection_time 60000'); await sleep(80_000); await reboot(); check(await byHand(), 'the person unlocks it'); await sleep(45_000);
+  say('the build is', sh('getprop ro.build.type'), '(a userdebug one takes every key, so it can forget none) | left over:', other() || 'nothing');
   say('notices:', sh('dumpsys notification --noredact | grep -o "Android has forgotten Autark[^)]*" | sort -u') || 'none', '| helper:', helper() || 'none'); check(/forgotten/.test(sh('dumpsys notification --noredact')), 'the phone says that Android has forgotten Autark');
   sh('cmd statusbar expand-notifications'); await sleep(1500); shot('forgotten-notice'); sh('cmd statusbar collapse'); check(await appAgain(), 'linked again');
   const row = await phoneRow(); const run = await doing('forgotten', [tool('phone.connect', { phone: row.n })]); say(await run.said(0, 500)); check(/pair/i.test(await run.said(0, 500)), 'the agent hears that the person has to pair again');
   sh('settings delete global adb_allowed_connection_time'); check(await openFullAccess(), 'the page opens'); await sleep(1500); shot('forgotten-page'); say('the page:', words()); check(/Please pair it again/.test(words()), 'the page asks for a new pairing');
   await pairing('again-'); check(helper() !== '', 'the helper runs again'); const it = await works('paired-again'); check(it.ok, `it works after pairing again: ${it.said}`); sh('input keyevent 3');
+});
+
+await step('10c this company switches it off, another one keeps it', async () => {
+  // The second company is written into the app's own file, as its switch would write it; the app reads it at its next start.
+  const kept = () => sh(`run-as ${APP} cat shared_prefs/full_access.xml`);
+  const change = async (expression) => { sh(`run-as ${APP} sed -i '${expression}' shared_prefs/full_access.xml`); sh(`run-as ${APP} kill -9 ${appPid()}`); await sleep(3000); return appAgain(); };
+  await wifi(true); await online(90_000); const row = await phoneRow(), pid = helper();
+  check(await change(`s#</map>#<long name="grant:${OTHER}" value="1" /></map>#`) && kept().includes(`grant:${OTHER}`), 'a second company has full access on this phone');
+  await doing('link-two', [tool('phone.connect', { phone: row.n })]); check(pcPhones().length === 1, `open: ${pcPhones().join(', ')}`); await leave(); await leaveOther();
+  check(await openFullAccess(), 'the page opens'); await sleep(1000); await tapText(/^Turn off$/);
+  check(await until(() => left() === '', 10_000), `"Turn off": what this company's agent left running has ended ${left()}`); await sleep(5000); shot('one-of-two-off');
+  check(other() !== '', `what the other company's agent left running goes on: ${other() || 'IT IS GONE'}`);
+  check(helper() !== '' && helper() === pid && kept().includes(`grant:${OTHER}`), `the other company keeps it, with the same helper (${pid} → ${helper() || 'NOT THERE'})`);
+  const run = await doing('one-off', [tool('phone.connect', { phone: row.n })]); say(await run.said(0, 400)); check(/REFUSED/.test(await run.said(0)) && pcPhones().length === 0, 'this company’s agents get no ADB any more');
+  if (!front().includes('ShellSetup')) await openFullAccess();
+  await tapText(/^Turn on$/); await sleep(2500); await finger(); check(await until(() => /Turn off/i.test(words()), 12_000, 1000), `the fingerprint alone switches it on again: ${words().slice(0, 300)}`); shot('on-again');
+  endOther(); check(await change(`s#<long name="grant:${OTHER}"[^>]*>##`) && !kept().includes(OTHER), 'the second company is gone again'); await until(() => helper() !== '', 20_000);
 });
 
 await step('11 the person switches it off', async () => {
