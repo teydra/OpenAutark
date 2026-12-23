@@ -4,16 +4,22 @@
 // Owns: these checks. Never: a real socket, a real call.
 
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { LAST_TURN, VOICE_ENDED, VOICE_LEFT, type CallPersonState, type LiveVoiceEngine } from '../../../src/shared/model/call-live.ts';
+import { RING_MS } from '../../../src/shared/model/call.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { CallLog } from '../../../src/runtime/calls/call-log.ts';
+import { stopGate, wireGate } from '../../../src/runtime/calls/live/gate-wiring.ts';
+import { useCallHub } from '../../../src/runtime/calls/live/hub-of.ts';
+import { ringColleague } from '../../../src/runtime/calls/live/ring-person.ts';
 import { ANSWER_MS, PLAYED_MS } from '../../../src/runtime/calls/voice/hang-up.ts';
 import { LAST_TURN_ASK } from '../../../src/runtime/calls/voice/last-turn.ts';
 import { DRAIN_MAX_MS } from '../../../src/runtime/calls/voice/last-words.ts';
 import { CODEX_LIVE_MODEL, LiveSideband } from '../../../src/runtime/calls/voice/live-webrtc.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
+import type { CallParts } from '../../../src/runtime/calls/wiring.ts';
+import type { ChatOpener } from '../../../src/runtime/decision/engine-runner.ts';
 import { fakeConnect, type FakeSocket } from './fake-socket.ts';
 import { ClockTimers, liveSetup } from './live-fixture.ts';
 
@@ -153,6 +159,67 @@ test('after the voice left a meeting, what people say to each other wakes no age
   line('@Ava schreib das auf.', ['ag_ava']);
   await w.pass(1_000);
   assert.equal(w.avaTurns(), 1);
+});
+
+/** The Gate on that call, its model always bidding for Ben; what it was asked. */
+function gated(t: TestContext, w: Awaited<ReturnType<typeof world>>): string[] {
+  const asked: string[] = [];
+  const opener = (() => ({ open: () => {}, close: () => {}, say: async (line: { input: string }) => { asked.push(line.input); return { text: '{"live":true,"bids":[{"agentId":"ag_ben","about":"the date"}]}' }; } })) as unknown as ChatOpener;
+  const lean = { fetch: (async () => new Response('no', { status: 400 })) as unknown as typeof globalThis.fetch, readToken: () => undefined, refresh: async () => false };
+  wireGate(w.services, { log: w.log } as unknown as CallParts, { opener, lean });
+  t.after(() => stopGate(w.services));
+  return asked;
+}
+
+test('after the voice left a meeting, with the Gate: talk asks no model and wakes nobody; its agent called by its name is back', async (t) => {
+  const w = await world({ room: true });
+  const asked = gated(t, w);
+  answers(w.socket, BYE);
+  await w.pass(PLAYED_MS + 50);
+  assert.deepEqual(w.roles(), { ag_ava: 'out', ag_ben: 'listening' });
+  const line = async (body: string) => {
+    w.chats.send({ conversationId: w.call, body, authorId: 'human', mentions: [], meta: { call: { id: 'call_1', participant: 'device:pc', name: 'Laptop' } } });
+    for (let i = 0; i < 10; i += 1) await w.pass(200);
+  };
+  const before = w.executor.calls.length;
+  await line('Wir machen am Montag weiter.');
+  assert.deepEqual([asked.length, w.executor.calls.length - before], [0, 0]);
+  assert.deepEqual(w.roles(), { ag_ava: 'out', ag_ben: 'listening' });
+  await line('Ava, was war das Datum?');
+  assert.equal(w.roles().ag_ava, 'in');
+  assert.equal(w.avaTurns(), 1, 'woken once');
+});
+
+test('an agent the person took out of the call does not come back when its name is said', async (t) => {
+  const w = await world({ room: true });
+  gated(t, w);
+  answers(w.socket, BYE);
+  await w.pass(PLAYED_MS + 50);
+  w.hub.setRole('call_1', 'ag_ava', 'in', 'person');
+  w.hub.setRole('call_1', 'ag_ava', 'out', 'person');
+  w.chats.send({ conversationId: w.call, body: 'Ava, was war das Datum?', authorId: 'human', mentions: [], meta: { call: { id: 'call_1', participant: 'device:pc', name: 'Laptop' } } });
+  for (let i = 0; i < 10; i += 1) await w.pass(200);
+  assert.equal(w.roles().ag_ava, 'out');
+  assert.equal(w.avaTurns(), 0);
+});
+
+test('a colleague who was rung and never came does not hold the call: the goodbye ends it', async () => {
+  const w = await world();
+  const services = { ...w.services, chats: { members: () => [{ memberId: 'per_mia', kind: 'human' }] } } as unknown as RuntimeServices;
+  useCallHub(services, w.hub);
+  const ring = () => ringColleague(services, w.hub.state('call_1')!, 'ag_ava', 'per_mia', 'Please look', { timers: w.timers });
+  const mia = () => w.hub.state('call_1')!.people.find((one) => one.id === 'per_mia')?.state;
+  await ring();
+  await w.pass(RING_MS - 5_000);
+  await ring();
+  await w.pass(RING_MS - 1_000);
+  assert.equal(mia(), 'ringing', 'the second ring has its own time');
+  await w.pass(1_000);
+  assert.equal(mia(), 'missed');
+  hears(w.socket, 'Sie kommt nicht. Danke, tschüss!');
+  answers(w.socket, BYE);
+  await w.pass(PLAYED_MS + 50);
+  assert.deepEqual(w.ended, ['call_1']);
 });
 
 test('a call without a live voice: what the person says wakes who is in, not who left', async () => {

@@ -114,6 +114,7 @@ test('2.1.211: the only agent goes out – a call with one person is over and it
   for (const room of [false, true]) {
     const chat = f.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID, lead: 'ag_ava', ...(room ? { settings: { room: true as const } } : {}) });
     const { callId } = await f.owner.call<{ callId: string }>('calls.start', { conversationId: chat.id });
+    f.hub.open({ callId, conversationId: chat.id, lead: 'ag_ava', agents: [{ id: 'ag_ava', name: 'Ava' }] }); // setup opens every call with Ben too
     await f.run(leave, 'ag_ava', { to: 'listening' }, chat.id);
     assert.equal(f.parts.log.record(chat.id, callId)?.endedAt, undefined, 'in the background it is still there');
     await f.run(leave, 'ag_ava', { to: 'out' }, chat.id);

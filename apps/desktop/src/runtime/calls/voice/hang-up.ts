@@ -25,6 +25,8 @@ const QUOTE_BEFORE = /["“”„«»‚‘:]\s*$/u;
 const QUOTE_AFTER = /^\s*[.!]?["“”»«]/u;
 const GOODBYE = /(?:^|[^\p{L}])(?:tschüss|tschüß|tschau|ciao|servus|pfiat di|auf wiederhören|auf wiedersehen|bis (?:dann|später|bald|gleich|morgen|nachher)|mach'?s gut|schönen (?:tag|abend)|gute nacht|bye|goodbye|see you|talk (?:to you )?(?:soon|later)|take care|good night|have a (?:good|nice|great))(?![\p{L}])/u;
 const TAIL_WORDS = 8;
+/** What may stand between the sentence and a goodbye after it: a mark, or a joining word. "Ich lege jetzt auf deinen Tisch …" is none. */
+const JOINED = /^\s*(?:[^\p{L}\s]|(?:und|and|dann|also|so|then)(?!\p{L}))/u;
 
 const plain = (text: string): string => text.toLowerCase().replace(/[’`´]/g, "'").replace(/\s+/g, ' ').trim();
 const bare = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -45,13 +47,13 @@ export function hangsUp(text: string): boolean {
   const lead = said.slice(0, last.index + (/^[^\p{L}]/u.test(last[0]) ? 1 : 0));
   const sentence = lead.slice(Math.max(...['.', '!', '?', '…'].map((mark) => lead.lastIndexOf(mark))) + 1);
   if (QUOTE_BEFORE.test(lead) || ABOUT.test(sentence)) return false;
-  return !bare(after) || onlyGoodbye(after);
+  return !bare(after) || (onlyGoodbye(after) && (JOINED.test(after) || GOODBYE.exec(after.trim())?.index === 0));
 }
 
 /** A goodbye the voice said: its timer, and whether somebody spoke since. */
 export interface Goodbye { timer?: unknown; answered?: true }
 /** The answer a voice is in: when it began, how much sound of it came, and when somebody else was last heard. */
-export interface Speaking { began: number; bytes: number; otherAt?: number; talking?: true }
+export interface Speaking { began: number; bytes: number; otherAt?: number; talking?: true; over?: true }
 
 export interface HangUpDeps {
   timers: Timers;
@@ -72,7 +74,7 @@ export class HangUps {
         this.stop(held); // it speaks: what it says decides
         return;
       case 'said': this.said(held, String(first ?? '')); return;
-      case 'answerDone': if (held.goodbye && held.goodbye.timer === undefined) this.wait(held, ANSWER_MS); return; // an answer without a word
+      case 'answerDone': if (held.speaking) held.speaking.over = true; if (held.goodbye && held.goodbye.timer === undefined) this.wait(held, ANSWER_MS); return; // an answer without a word
       case 'speechStarted': this.other(held, true); return;
       case 'heardPartial': case 'heard': if (String(first ?? '').trim()) this.other(held, false); return;
       case 'delegated': if (held.goodbye) this.wait(held, ANSWER_MS); return;
@@ -83,10 +85,10 @@ export class HangUps {
   /** Sound of a socket voice on its way to the device. */
   sound(held: Held, bytes: number): void { if (held.speaking) held.speaking.bytes += bytes; }
 
-  /** The last agent leaves the call: the voice may still say `soon` a word, then it goes. */
+  /** The last agent leaves the call: the voice ends the answer it is in, may still say `soon` a word, then it goes. */
   leaves(held: Held, soon: boolean): void {
     held.goodbye = {};
-    this.wait(held, soon ? ANSWER_MS : 0);
+    this.wait(held, held.speaking && !held.speaking.over ? TALK_MS : soon ? ANSWER_MS : 0); // in an answer: its end decides (said)
   }
 
   /** The voice is gone, or stays after all. */
@@ -94,6 +96,7 @@ export class HangUps {
 
   private said(held: Held, text: string): void {
     const before = held.goodbye;
+    if (held.speaking) held.speaking.over = true;
     if (!hangsUp(text) && !(before && (!before.answered || onlyGoodbye(text)))) { this.forget(held); return; }
     this.stop(held);
     held.goodbye = {};

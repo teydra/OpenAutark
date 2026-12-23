@@ -18,7 +18,7 @@ import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { callRecord } from '../../../src/shared/model/call.ts';
+import { CALL_ENDED, callRecord } from '../../../src/shared/model/call.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { RealtimeCalls } from '../../../src/runtime/calls/realtime/session.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
@@ -66,6 +66,7 @@ async function fakeRealtime() {
   return {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, received, until,
     send: (event: Record<string, unknown>) => socket!.send(JSON.stringify(event)),
+    leave: () => socket!.close(1000),
     closed: () => new Promise<void>((resolve) => { if (!socket || socket.readyState === socket.CLOSED) resolve(); else socket.once('close', () => resolve()); }),
     close: () => new Promise<void>((resolve) => { for (const client of server.clients) client.terminate(); server.close(() => resolve()); }),
   };
@@ -196,6 +197,26 @@ test('a realtime session: audio both ways, quiet transcripts, hand-over, the age
   await fake.closed();
   assert.match((await realtime.pull(opened.sessionId, PC.key, 0)).closed ?? '', /ended/);
   assert.ok(callRow().endedAt !== undefined, 'the person\'s close ends the call');
+});
+
+test('the provider closes the voice in a running call: the device hears that the voice ended – and that the call ended only when it did', async (t) => {
+  const fake = await fakeRealtime();
+  t.after(() => fake.close());
+  const h = setup();
+  withAccount(h.services, fake.url);
+  const realtime = realtimeOf(h);
+  const row = () => h.chats.messages(h.solo.id, { limit: 50 }).map((m) => callRecord(m)).findLast(Boolean)!;
+  const until = async (sessionId: string) => { for (let next = 0; ;) { const pull = await realtime.pull(sessionId, PC.key, next); if (pull.closed) return pull.closed; next = pull.next; } };
+  const first = await realtime.open(h.solo.id, PC);
+  const left = until(first.sessionId);
+  fake.leave();
+  assert.equal(await left, 'The live voice ended.');
+  assert.equal(row().endedAt, undefined, 'the call goes on');
+  h.log.end(row().id);
+  const second = await realtime.open(h.solo.id, PC);
+  const over = until(second.sessionId);
+  h.log.end(row().id);
+  assert.equal(await over, CALL_ENDED);
 });
 
 test('a call\'s recording stands in the history as data, not as what the person said', () => {

@@ -78,6 +78,8 @@ export interface GateDeps {
   card: (state: CallLiveState, agentId: string) => RosterCard;
   /** Why this agent may not come into the call (calls-chat.ts mayJoin), or undefined. */
   mayJoin: (state: CallLiveState, agentId: string) => string | undefined;
+  /** The people talk to each other: the voice left their meeting (deaf-agents.ts). Only a name brings an agent in then. */
+  amongPeople?: (state: CallLiveState) => boolean;
   /** A call with a floor: the pass's bids, the person's newest final it read and the waiting agents it was asked about again (CallFloor.bids). Without it, no floor path. */
   bids?: (callId: string, bids: Bid[], heard: number, asked: string[]) => void;
   /** A call with a floor: the agents the sentence named, in the order said (CallFloor.named). */
@@ -201,7 +203,7 @@ export class Gate {
 
   /** The agents Luna could bring in. With none left, a voice the Gate left quiet speaks again (it would stay so for the rest of the call). */
   private toBringIn(callId: string, state: CallLiveState): CallAgentState[] {
-    const candidates = mayBid(state);
+    const candidates = this.deps.amongPeople?.(state) ? [] : mayBid(state);
     if (candidates.length === 0 && state.voice?.mode === 'quiet') this.deps.hub.setVoiceMode(callId, 'live');
     return candidates;
   }
@@ -213,8 +215,9 @@ export class Gate {
     const state = hub.state(callId);
     if (!state) return undefined;
     const candidates = this.toBringIn(callId, state);
-    const present = state.agents.filter((agent) => agent.role !== 'out');
-    if (candidates.length === 0 && present.length < 2) return this.unasked(callId, number, 'not asked'); // a 1:1: no Gate
+    // one that left by itself (call.leave, its voice hung up) comes back when it is called by its name; one the person took out does not
+    const present = state.agents.filter((agent) => agent.role !== 'out' || agent.by.startsWith('agent:'));
+    if (candidates.length === 0 && present.length < 2 && present.every((agent) => agent.role === 'in')) return this.unasked(callId, number, 'not asked'); // a 1:1: no Gate
     // 1. a name said
     const named = namedAgents(text, present.map((agent) => ({ id: agent.agentId, name: agent.name })));
     if (named.length > 0) {
@@ -242,7 +245,7 @@ export class Gate {
   private async after(callId: string, agentId: string, number: number): Promise<GateDecision | undefined> {
     const started = this.deps.clock.now();
     const state = this.deps.hub.state(callId);
-    const candidates = state?.floor ? mayBid(state).filter((agent) => agent.agentId !== agentId) : [];
+    const candidates = state?.floor && !this.deps.amongPeople?.(state) ? mayBid(state).filter((agent) => agent.agentId !== agentId) : [];
     if (!state || candidates.length === 0) return undefined;
     const answered = state.agents.find((agent) => agent.agentId === agentId)?.name ?? agentId;
     return this.pass(callId, number, state, candidates, started, { utterance: '', lines: linesOf(state), answered });

@@ -73,7 +73,7 @@ export class VoiceCalls {
     this.timers = deps.timers ?? realTimers;
     this.limits = new CallLimits(this.timers, () => this.s.clock.now());
     this.parting = new Parting({ voices: (callId) => (callId === undefined ? [...this.held.keys()].flatMap((id) => this.voices(id)) : this.voices(callId)), end: (callId) => this.end(callId), endVoice: (held) => this.endVoice(held, undefined, false), control: (held, event) => this.control(held, event), now: () => this.s.clock.now(), timers: this.timers, log: (message, details) => quiet(() => this.s.log.info(message, details), undefined) });
-    this.hangUps = new HangUps({ timers: this.timers, now: () => this.s.clock.now(), go: (held) => voiceLeaves({ services: deps.services, hub: deps.hub, endCall: (callId) => { this.parting.leaves(callId); this.endCall(callId); }, endVoice: (one, reason) => this.drop(one, reason) }, held) });
+    this.hangUps = new HangUps({ timers: this.timers, now: () => this.s.clock.now(), go: (held) => this.voice(held.callId, held.key) === held && voiceLeaves({ services: deps.services, hub: deps.hub, endCall: (callId) => { this.parting.leaves(callId); this.endCall(callId); }, endVoice: (one, reason) => this.drop(one, reason) }, held) });
     this.offs = [deps.log.onEnd((_conversationId, callId, here) => { this.parting.over(callId, here); this.limits.forget(callId); })];
   }
 
@@ -383,7 +383,7 @@ export class VoiceCalls {
    * The voice ends while nobody hung up: it closes. An agent's own mouth ends alone – the call and its other voices go on.
    * The shared voice's end (a lost control line, its session's length, paid use off) ends the live voice: the device's media leg closes
    * with the line and the call goes on in the chat. A caller
-   * that writes its own lines (`own`) tells its device itself, and its end without a reason is no failure. `act`: the person
+   * that writes its own lines (`own`) tells its device itself: it always hears a reason, for the call goes on. `act`: the person
    * can act on `reason`, so the line says it; any other reason stays in the log and the record. A replaced or closed session: nothing.
    */
   private drop(held: Held, reason: string | undefined, act = false): void {
@@ -397,7 +397,7 @@ export class VoiceCalls {
     const left = reason === VOICE_LEFT;
     if (reason && !left) voiceFailed(this.s, 'call voice ended', held, held.engine, act ? new WorkforceError('unavailable', reason, { details: PERSON_CAN_ACT }) : reason);
     const line = left ? VOICE_LEFT : fallbackLine('ended', undefined, act ? reason : undefined);
-    this.endVoice(held, held.own && reason ? line : reason, true);
+    this.endVoice(held, held.own ? line : reason, true);
     if (held.own) return;
     // the shared voice is gone: its mouths end with it and the device closes its leg with the line (F3)
     for (const one of this.voices(held.callId)) if (one.mouth) this.endVoice(one, 'the call voice ended', false);

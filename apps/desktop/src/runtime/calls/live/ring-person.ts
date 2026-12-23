@@ -3,8 +3,9 @@
 import { quiet } from '../call-row.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { RING_MS, ringBody } from '../../../shared/model/call.ts';
-import type { CallLiveState, ChatCallResult, RingAlert } from '../../../shared/model/call-live.ts';
+import type { CallLiveState, CallPersonState, ChatCallResult, RingAlert } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
+import { realTimers, type Timers } from '../../flow/timers.ts';
 import { localSubs, ownKey, pushTo } from '../../pwa/held.ts';
 import { pushTarget, type PushFetch } from '../../pwa/push.ts';
 import '../../contracts/people.ts'; // services.people (module augmentation)
@@ -44,9 +45,9 @@ export async function ringWorld(services: RuntimeServices, rings: Rings, targets
 /**
  * Team-Call (21.11.2026) + Calls rebuilt §2.6: a colleague – a person who is a member of the call's chat – is rung into a
  * running call: a push to their devices (their own subscriptions on this PC) that opens the chat, where their PC window
- * shows Join; the call lists them as ringing. Someone outside the chat is refused (add them to the chat first).
+ * shows Join; the call lists them as ringing for RING_MS, then as missed – they can still join. Someone outside the chat is refused (add them to the chat first).
  */
-export async function ringColleague(services: RuntimeServices, call: Pick<CallLiveState, 'callId' | 'conversationId' | 'people'>, agentId: string, wanted: string, why: string, options: { alert?: RingAlert; byPerson?: boolean; /** Tests: the push service's fetch. */ fetch?: PushFetch } = {}): Promise<{ person: string; devices: string[] } | { why: string }> {
+export async function ringColleague(services: RuntimeServices, call: Pick<CallLiveState, 'callId' | 'conversationId' | 'people'>, agentId: string, wanted: string, why: string, options: { alert?: RingAlert; byPerson?: boolean; /** Tests: the push service's fetch, and the timers. */ fetch?: PushFetch; timers?: Timers } = {}): Promise<{ person: string; devices: string[] } | { why: string }> {
   const key = wanted.trim().toLowerCase();
   const member = quiet(() => services.chats.members(call.conversationId), []).find((one) => one.kind === 'human' && one.memberId !== HUMAN_ID && one.leftAt === undefined && one.memberId.toLowerCase() === key);
   if (!member) return { why: "not a person in this call's chat – add them to the chat first" };
@@ -63,7 +64,15 @@ export async function ringColleague(services: RuntimeServices, call: Pick<CallLi
   const devices = subs.map((one) => one.deviceId ?? 'browser');
   const name = quiet(() => services.people?.nameOf(member.memberId), undefined) ?? 'A colleague';
   const hub = callHub(services);
-  if (hub) hub.setPeople(call.callId, [...call.people.filter((person) => person.id !== member.memberId), { id: member.memberId, name, state: 'ringing', devices }]);
+  const rung: CallPersonState = { id: member.memberId, name, state: 'ringing', devices };
+  if (hub) {
+    hub.setPeople(call.callId, [...(hub.state(call.callId) ?? call).people.filter((person) => person.id !== member.memberId), rung]);
+    (options.timers ?? realTimers).set(() => {
+      const now = quiet(() => hub.state(call.callId), undefined);
+      if (!now?.people.includes(rung)) return; // they came, were rung again, or the call is over
+      quiet(() => hub.setPeople(call.callId, now.people.map((person) => (person === rung ? { ...rung, state: 'missed' } : person))), undefined);
+    }, RING_MS);
+  }
   return { person: member.memberId, devices };
 }
 
