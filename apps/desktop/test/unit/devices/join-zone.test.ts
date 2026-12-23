@@ -128,6 +128,19 @@ test('so does one written into settings.json a moment before', (t) => {
   assert.equal(settings.get().profile.timezone, 'Asia/Tokyo');
 });
 
+test('a name written into settings.json a moment before stays, the proposed one does not replace it', (t) => {
+  const temp = tempDir();
+  t.after(() => temp.cleanup());
+  const db = memoryDb();
+  const settings = new SettingsStore({ db, bus: recordingBus().bus, clock: clock(), env: { timezone: 'UTC' }, dataDir: temp.dir });
+  t.after(() => settings.close());
+  settings.get();
+  writeFileSync(path.join(temp.dir, 'settings.json'), JSON.stringify({ profile: { name: 'Alex' } }));
+  joinedCompany({ settings, db }, 'Two', 'Proposed', 'Europe/Vienna', 'UTC');
+  const { name, company, timezone } = settings.get().profile;
+  assert.deepEqual([name, company, timezone], ['Alex', 'Two', 'Europe/Vienna']);
+});
+
 test('company name and zone are one change; a zone that is none stops nothing', (t) => {
   const { two } = twoCompanies(t);
   joinedCompany(two.s, 'Two', undefined, 'Europe/Vienna', 'UTC');

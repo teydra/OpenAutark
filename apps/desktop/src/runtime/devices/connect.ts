@@ -140,8 +140,9 @@ export function companyName(s: Pick<RuntimeServices, 'settings'>): string {
  * has in another company of this PC hold (settings/shared-values.ts), and a zone picked there stays.
  */
 export function joinedCompany(s: Pick<RuntimeServices, 'settings' | 'db'>, company: string, person?: string, zone?: unknown, system = systemEnvironment().timezone): void {
+  s.settings.latest?.(); // a name or zone set a moment ago counts
   const owner = nameOwner(s, person);
-  const profile = (s.settings.latest?.() ?? s.settings.get()).profile; // a zone picked a moment ago counts
+  const { profile } = s.settings.get();
   const named = explicitCompanyName(profile?.company) ? '' : explicitCompanyName(company);
   // Only beside a name written here: that makes this profile the newer one. Without one the person's own arrives with the sync.
   const timezone = owner || named ? zoneToTake(zone, profile?.timezone, system) : undefined;
