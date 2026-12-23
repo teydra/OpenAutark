@@ -22,6 +22,7 @@ import { handleText, secretFinds } from '../secrets/metadata.ts';
 import '../contracts/agent-core.ts';
 import { reaches, teammates } from './acl.ts';
 import { holdsAt, isPinned, itemOfEntry, memoryId, type MemoryTree } from './memory-tree.ts';
+import { OPENED_SPAN, openedLately, ProvenSources, type Proof } from './opened.ts';
 import { SavedRuns, type SavedRun } from './saved-runs.ts';
 import { WordIndex, queryTerms, type WordDoc, type WordText } from './words.ts';
 
@@ -35,7 +36,9 @@ const TEAMMATE = 0.8;
 /** What the agent opened (knowledge.open) in the last week ranks up to this much higher, the newest most: it decides near ties, never
  *  a clearly better word match. The opens are read from the tool calls the runs already keep. */
 const OPENED_BONUS = 0.05;
-const OPENED_SPAN = 7 * 24 * 3600_000;
+/** 3.1.34: what stood behind checked results in this company more often than the average ranks up to this much higher; it too decides
+ *  near ties only (opened.ts). */
+const PROVEN_BONUS = 0.05;
 /** WS7 C: a hint's length at most; an id in it is whole, on one line. */
 export const HINT_CHARS = 320;
 const SAFE_ID = /^[\w:.\-/]{1,160}$/;
@@ -65,6 +68,7 @@ export class Searcher {
   /** Notes, skills and the home project's texts in one index, so their scores compare. */
   private readonly knowledge = new WordIndex();
   private readonly runs: SavedRuns;
+  private readonly proven: ProvenSources;
   /** Per skill: its folder's mtime and the pages it held then. */
   private readonly skillPages = new Map<string, { at: number; files: string[] }>();
 
@@ -74,6 +78,7 @@ export class Searcher {
     this.tree = deps.tree;
     this.services = deps.services;
     this.runs = new SavedRuns(deps.db);
+    this.proven = new ProvenSources(deps.db, deps.tree);
   }
 
   async search(query: string, limit: number, by: SearchBy): Promise<SearchHit[]> {
@@ -193,29 +198,32 @@ export class Searcher {
       return reach(rel) && holdsAt(note, now);
     };
     let opened = new Map<string, number>();
-    try { opened = this.openedLately(by.agentId, now); } catch { /* no runs to read: plain word ranking */ }
+    let proven: ReadonlyMap<string, Proof> = new Map();
+    try { opened = openedLately(this.db, this.tree, by.agentId, now); proven = this.proven.read(now); } catch { /* no runs to read: plain word ranking */ }
     const hitId = (id: string) => (id.startsWith('note:') ? `note:${memoryId(id.slice(5))}` : mine.get(id)!.id);
     const mateOf = (id: string) => { const [top, owner] = id.split('/'); return top === 'note:agents' ? mates.get(owner) : undefined; };
     const weigh = (id: string, score: number) => {
       const at = opened.get(hitId(id));
-      return (mateOf(id) ? score * TEAMMATE : score) + (at ? OPENED_BONUS * Math.max(0, 1 - (now - at) / OPENED_SPAN) : 0);
+      return (mateOf(id) ? score * TEAMMATE : score) + (at ? OPENED_BONUS * Math.max(0, 1 - (now - at) / OPENED_SPAN) : 0)
+        + PROVEN_BONUS * (proven.get(hitId(id))?.lift ?? 0);
     };
-    return { now, reach, byId, keep, hitId, mateOf, weigh };
+    const checked = (id: string) => { const count = proven.get(id)?.checked ?? 0; return count > 1 ? { checked: count } : {}; };
+    return { now, reach, byId, keep, hitId, mateOf, weigh, checked };
   }
 
   private knowledgeHits(query: string, limit: number, by: SearchBy): SearchHit[] {
-    const { byId, keep, hitId, mateOf, weigh } = this.scope(by);
+    const { byId, keep, hitId, mateOf, weigh, checked } = this.scope(by);
     return this.knowledge.search(query, limit, keep, weigh).map(({ id, score }) => {
       const doc = byId.get(id)!;
       const text = doc.text();
-      if (doc.kind !== 'note') return { id: hitId(id), kind: doc.kind, title: text.title, line: lineFor(query, text.description, text.body), score };
+      if (doc.kind !== 'note') return { id: hitId(id), kind: doc.kind, title: text.title, line: lineFor(query, text.description, text.body), score, ...checked(hitId(id)) };
       const rel = id.slice(5);
       const mate = mateOf(id);
       // A tagged range's description holds the situations the tagger imagined for later ("Later: …"): its line is what happened.
       const tagged = RANGE_NOTE.test(rel) || RUNTIME_NOTE.test(rel);
       return {
         id: hitId(id), kind: 'note' as const, title: mate ? `${text.title} (${mate}'s note)` : text.title,
-        line: lineFor(query, tagged ? undefined : this.notes.get(rel)!.description, text.body), when: this.notes.get(rel)!.updated, score,
+        line: lineFor(query, tagged ? undefined : this.notes.get(rel)!.description, text.body), when: this.notes.get(rel)!.updated, score, ...checked(hitId(id)),
       };
     });
   }
@@ -316,26 +324,6 @@ export class Searcher {
     const description = note.description?.trim();
     const body = excerpt(note.text.body, 700, query);
     return { id: hitId(key), kind: 'note', title, text: description && !body.includes(description) ? `${description}\n${body}` : body, lines: [], when: note.updated };
-  }
-
-  /** Hit id → when the agent last opened it, this week; a skill opened by its bare name counts as `skill:<name>`. */
-  private openedLately(agentId: string, now: number): Map<string, number> {
-    const opened = new Map<string, number>();
-    for (const row of this.db.all<{ args: string; at: number }>(
-      `SELECT json_extract(i.data, '$.args') AS args, MAX(i.created_at) AS at FROM runs r JOIN run_items i ON i.run_id = r.id
-        WHERE r.agent_id = ? AND r.started_at > ? AND i.kind = 'tool_call' AND i.name = 'knowledge.open' GROUP BY args`, [agentId, now - OPENED_SPAN])) {
-      let id = '';
-      try { id = String((JSON.parse(row.args) as { id?: unknown }).id ?? '').trim(); } catch { continue; } // a cut preview: no id
-      if (!id) continue;
-      // The spellings knowledge.open reads as a note (note:…, a path or colon path ending .md) get their hit's id.
-      const [prefix, ...rest] = id.split(':');
-      let key = id.includes(':') ? id : `skill:${id}`;
-      if (prefix === 'note' || (prefix !== 'skill' && /\.md$/i.test(id))) {
-        try { key = `note:${memoryId(this.tree.fileRel(prefix === 'note' ? rest.join(':') : id))}`; } catch { continue; } // outside the memory folder
-      }
-      opened.set(key, Math.max(row.at, opened.get(key) ?? 0));
-    }
-    return opened;
   }
 
   private addSkills(agentId: string, docs: Doc[], mine: Map<string, { id: string }>): void {

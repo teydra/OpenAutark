@@ -28,7 +28,10 @@ import { placeOf } from '../../know-how/report.ts';
 import { feedbackOpen } from './feedback.ts';
 import '../../contracts/agent-core.ts';
 
-const hitLine = (hit: SearchHit, zone: string): string => `- [${hit.id}] ${hit.title}${hit.when ? ` (${wallOf(hit.when, zone).date})` : ''} – ${hit.line}`;
+const hitLine = (hit: SearchHit, zone: string): string => {
+  const facts = [hit.when ? wallOf(hit.when, zone).date : '', hit.checked ? `behind ${hit.checked} checked results here` : ''].filter(Boolean).join(', ');
+  return `- [${hit.id}] ${hit.title}${facts ? ` (${facts})` : ''} – ${hit.line}`;
+};
 
 /** The agent's own main skills, then the mode's, one line each with its pages' names – the catalogue's lines, the always-skills among them. */
 function skillLines(services: RuntimeServices, agent: Agent, mode: ModeInfo): string[] {
