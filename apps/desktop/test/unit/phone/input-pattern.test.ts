@@ -91,7 +91,7 @@ test('a prompt that still shows afterwards is told plainly: a wrong pattern, or 
   const out = await f.run('phone.act', { action: 'type', value: secret });
   assert.equal(out.isError, true);
   assert.equal(f.gestures.length, 1, 'one try');
-  assert.match(text(out), /Android's own prompt still shows\. Either the input was wrong, or this Android keeps apps out of the prompt \(Android 17 does\); then the person enters it on the phone\./);
+  assert.match(text(out), /Android's own prompt still shows, so the input was probably wrong, or this Android keeps apps out of the prompt \(17 does\): then it takes the phone's ADB link, or the person enters it\./);
   assert.match(text(out), /No pattern field could be read on the screen/);
 });
 

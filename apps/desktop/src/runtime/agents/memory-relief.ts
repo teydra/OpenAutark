@@ -4,7 +4,9 @@
 // conversations (~400 MiB each) and hidden browser pages loaded for 20 minutes.
 // One pass: engine processes kept without work (Engine.releaseIdle – Claude Code's kept call and mind conversations) and
 // main's hidden pages of the person's browser (host op memory.relieve – workspace-browser.ts relieve). Each step on its own,
-// best effort; one log line says what went.
+// best effort; one log line says what went, and none stands there when nothing did (971 of 975 passes, 8 to 22.12.2026: under
+// load every engine is at work). What frees memory then is agents/heavy-queue.ts: heavy commands wait for each other. The
+// runtime's own heap is no reserve (23.12.2026: 50-64 of 121 MiB in use, a forced collection would return about 60).
 // Owns: that pass and its words. Never: stops a running turn, takes a page someone looks at or an agent works in, or closes
 // another program (system/pc-cleanup.ts and computer.memory do, by the rule in system/unused-programs.ts).
 
@@ -24,6 +26,7 @@ export async function relieveMemory(s: Pick<RuntimeServices, 'engines' | 'host' 
     ...(processes ? [`${processes} idle engine process${processes === 1 ? '' : 'es'}`] : []),
     ...(tabs ? [`${tabs} hidden browser page${tabs === 1 ? '' : 's'}`] : []),
   ];
+  if (!parts.length) return undefined;
   s.log.info('memory relief', { processes, tabs });
-  return parts.length ? parts.join(', ') : undefined;
+  return parts.join(', ');
 }

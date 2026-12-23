@@ -6,13 +6,24 @@
 // choice on every PC –, on the home that holds the newest login of them. The other rows go on this PC only (`twinOf` on
 // account.removed: the sync (devices/sync/engine.ts) sends no removal for it, so no linked PC loses its own row of that login – a row that comes
 // again finds its login here and is not taken, tables.ts).
-// Owns: which rows are twins and which one stays. Never: deletes a home or a login file, reads a token.
+// Owns: which rows are twins, which one stays, and merging them. Never: deletes a home or a login file, returns a token.
 
 import type { Account } from '../../shared/model/providers.ts';
-import { ownHomes } from './cli-homes.ts';
+import type { Logger } from '../contracts.ts';
+import { loginDir, loginFiles, ownHomes, whoIn, whoseLogin } from './cli-homes.ts';
+import { loginIn } from './login-file.ts';
 
 /** What a row's home holds: whose login (undefined: the file does not say) and the login's own time (0: none). */
 export interface HomeLogin { who?: string; at: number }
+
+/** That of the home `account` runs on now. */
+export function heldLogin(account: Account, env: NodeJS.ProcessEnv, homeDir: string): HomeLogin {
+  const dir = loginDir(account, env, homeDir);
+  const file = loginFiles(account.provider)[0];
+  if (!dir || !file) return { at: 0 };
+  const who = account.home ? whoseLogin(account.provider, account.home) : whoIn(account.provider, dir);
+  return { ...(who ? { who } : {}), at: loginIn(account.provider, dir, file)?.at ?? 0 };
+}
 
 export interface TwinMerge {
   keep: Account;
@@ -44,4 +55,32 @@ export function twinMerges(accounts: readonly Account[], held: (account: Account
     out.push({ keep, home, drop });
   }
   return out;
+}
+
+export interface TwinDeps {
+  list(): Account[];
+  held(account: Account): HomeLogin;
+  /** The twin's row goes on this PC only; `keep`: the row that stays. */
+  forget(twin: Account, keep: string): void;
+  move(id: string, home: string | undefined): void;
+  log?: Logger;
+}
+
+/** One login, one plan: a twin row goes on this PC only, the kept one runs on the home with the newest login. */
+export class Twins {
+  private merging = false; // a merge saves rows, and each saved row asks for one
+  private readonly deps: TwinDeps;
+  constructor(deps: TwinDeps) { this.deps = deps; }
+
+  merge(): void {
+    if (this.merging) return;
+    this.merging = true;
+    try {
+      for (const { keep, home, drop } of twinMerges(this.deps.list(), (account) => this.deps.held(account))) {
+        for (const twin of drop) this.deps.forget(twin, keep.id);
+        if (home !== keep.home) this.deps.move(keep.id, home);
+      }
+    } catch (error) { this.deps.log?.warn('plan twins not merged', { error: String(error) }); }
+    finally { this.merging = false; }
+  }
 }

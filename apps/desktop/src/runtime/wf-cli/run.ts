@@ -38,7 +38,7 @@ export function usage(command?: string): string {
     'Usage: wf [--data <dir>] [--json] <command> [arguments] [options]',
     '',
     'Commands:',
-    ...Object.values(COMMANDS).flatMap((item) => [`  ${item.usage}`, `      ${item.summary}`]),
+    ...Object.values(COMMANDS).filter((item) => !item.hidden).flatMap((item) => [`  ${item.usage}`, `      ${item.summary}`]),
     '',
     'Options:',
     '  --data <dir>  data dir of the app or headless runtime (default: this user\'s app data folder)',
@@ -92,6 +92,7 @@ function prepare(argv: readonly string[], io: CliIo): Prepared | number {
   checkOptions(parsed, command.options);
   checkArity(parsed, command);
   command.check?.(parsed);
+  if (command.nothingToDo?.(parsed)) return EXIT.ok;
   return { parsed, command, limitMs: timeoutMs(parsed) ?? command.defaultTimeoutMs?.(parsed) };
 }
 

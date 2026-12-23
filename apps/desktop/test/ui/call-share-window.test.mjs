@@ -103,9 +103,9 @@ test('call: the screen is shown from the call, an agent looks, Stop and hang-up 
     }
     assert.fail(`no answer matching ${pattern}: ${JSON.stringify((await rpc.call('messages.list', { conversationId: chat.id })).slice(-4).map((message) => message.body))}`);
   };
-  const look = async (pattern) => {
+  const look = async (pattern, args = {}) => {
     const since = Date.now() - 50;
-    await rpc.call('messages.send', { conversationId: chat.id, body: '[[tool:call.look {}]]' });
+    await rpc.call('messages.send', { conversationId: chat.id, body: `[[tool:call.look ${JSON.stringify(args)}]]` });
     return lookSaid(since, pattern);
   };
 
@@ -120,8 +120,8 @@ test('call: the screen is shown from the call, an agent looks, Stop and hang-up 
 
   const said = await look(/Screen of /);
   assert.match(said, /Screen of .+ · .+, \d+×\d+, \d\d:\d\d:\d\d/);
-  await strip.getByText(/looked · /).waitFor({ timeout: 10_000 });
-  await shot('share-02-looked');
+  await strip.getByText(/ sees your screen$/).waitFor({ timeout: 10_000 });
+  await shot('share-02-seen');
 
   await panel.locator('button[aria-label="Shrink the call"]').click();
   await page.locator('.global-call-bar .call-pill .call-pill-share').waitFor({ timeout: 5_000 });
@@ -129,11 +129,15 @@ test('call: the screen is shown from the call, an agent looks, Stop and hang-up 
   await page.locator('.global-call-bar .call-pill').click();
   await size(420, 860);
   await page.waitForTimeout(800);
-  await page.locator('.in-call .call-share-strip').getByText(/looked · /).waitFor({ timeout: 5_000 }); // the layout switched
+  await page.locator('.in-call .call-share-strip').getByText(/ sees your screen$/).waitFor({ timeout: 5_000 }); // the layout switched
   await shot('share-04-phone-width');
   await size(1280, 820);
   await page.waitForTimeout(800);
   if (!(await panel.count())) await page.locator('.global-call-bar .call-pill').click();
+
+  await look(/see nobody's video/, { who: [] }); // an empty choice ends it: the strip names the last look again
+  await strip.getByText(/looked · /).waitFor({ timeout: 10_000 });
+  await shot('share-05-looked');
 
   await strip.getByRole('button', { name: 'Stop', exact: true }).click();
   await strip.waitFor({ state: 'detached', timeout: 5_000 });

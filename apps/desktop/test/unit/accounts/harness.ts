@@ -32,6 +32,8 @@ export interface HarnessOptions {
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   /** Another service on the same database (a restart). */
   db?: Db;
+  /** The bus of the device this service belongs to (its sync hears the accounts). */
+  bus?: Bus;
   /** B-044: what an engine lists, with the key the service hands it in-process (accounts.test). */
   listModels?: (account: Account, key: string | undefined) => Promise<Array<{ model: string }>>;
   /** B-044: the model whose test message is answered (accounts.test); default: no turn runs. */
@@ -64,7 +66,7 @@ export interface HarnessOptions {
 export function harness(options: HarnessOptions = {}) {
   const db = options.db ?? new Db(':memory:');
   migrate(db);
-  const bus = new Bus((error) => { throw error; });
+  const bus = options.bus ?? new Bus((error) => { throw error; });
   const clock = new ManualClock();
   /** What the default-home status commands report. */
   const login = { codex: true, claude: false };

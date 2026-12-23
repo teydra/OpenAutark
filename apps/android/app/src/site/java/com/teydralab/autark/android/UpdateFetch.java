@@ -80,7 +80,7 @@ final class UpdateFetch {
     }
 
     /** The answer's bytes from `from` on. */
-    private static InputStream open(HttpURLConnection connection, long from) throws IOException {
+    private InputStream open(HttpURLConnection connection, long from) throws IOException {
         connection.setConnectTimeout(15_000);
         connection.setReadTimeout(30_000);
         connection.setInstanceFollowRedirects(true);
@@ -91,6 +91,8 @@ final class UpdateFetch {
         String range = connection.getHeaderField("Content-Range");
         boolean fits = status == 200 || status == 206 && from > 0 && range != null && range.startsWith("bytes " + from + "-");
         if (!fits) throw new Refused("the server answered " + status);
+        long length = connection.getContentLengthLong(); // -1: not told; then the bytes themselves show it
+        if (length >= 0 && (status == 200 ? length : from + length) > total) throw new Refused("the file is larger than the release says");
         InputStream in = connection.getInputStream();
         if (status == 200) skip(in, from);
         return in;

@@ -37,9 +37,16 @@ const fromBack = (stream: MediaStream): boolean => stream.getVideoTracks()[0]?.g
 /** What a tile says while this device neither hears nor sees its person. */
 const LINK = { connecting: 'Connecting…', failed: 'No connection. Trying again…' };
 
-export interface TileProps<I extends string> { tile: StageTile; face: number; look: Look<I | TileIcon>; onRemove?(id: string, name: string): void }
+/** What a person can do on a tile, where the page offers it. */
+export interface TileActions {
+  /** The host's way to put a guest out. */
+  onRemove?(id: string, name: string): void;
+  /** Ends what an agent shows. */
+  onStop?(agentId: string): void;
+}
+export interface TileProps<I extends string> extends TileActions { tile: StageTile; face: number; look: Look<I | TileIcon> }
 
-/** One person, agent or further shared screen. `onRemove`: the host's way to put a guest out. */
+/** One person, agent or further shared screen. */
 export function Tile<I extends string>(props: TileProps<I>): ComponentChild {
   const { tile, look } = props;
   const word = tile.listening ? 'listening' : tile.next ? 'speaks next' : '';
@@ -57,11 +64,12 @@ export function Tile<I extends string>(props: TileProps<I>): ComponentChild {
       word && h('span', { class: 'meeting-word' }, word)),
     tile.muted && h('span', { class: 'meeting-muted', title: 'Muted' }, h(look.icon, { name: 'microphone-slash', size: 14 })),
     tile.guest && tile.kind === 'person' && props.onRemove && h('button', { type: 'button', class: 'meeting-remove', title: `Remove ${tile.name}`, 'aria-label': `Remove ${tile.name}`, onClick: () => props.onRemove?.(tile.id, tile.name) }, h(look.icon, { name: 'x', size: 14 })),
+    tile.kind === 'agent' && tile.stream && props.onStop && h('button', { type: 'button', class: 'meeting-remove', title: `Stop what ${tile.name} shows`, 'aria-label': `Stop what ${tile.name} shows`, onClick: () => props.onStop?.(tile.id) }, h(look.icon, { name: 'x', size: 14 })),
   );
 }
 
 /** The grid: measured, so tiles are as large as the stage lets all of them be (meeting-model.ts gridLayout). */
-export function TileGrid<I extends string>(props: { tiles: StageTile[]; phone: boolean; look: Look<I | TileIcon>; onRemove?(id: string, name: string): void }): ComponentChild {
+export function TileGrid<I extends string>(props: TileActions & { tiles: StageTile[]; phone: boolean; look: Look<I | TileIcon> }): ComponentChild {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
@@ -77,15 +85,15 @@ export function TileGrid<I extends string>(props: { tiles: StageTile[]; phone: b
   const face = Math.round(Math.min(96, Math.max(32, layout.height * 0.42)));
   const style = { width: `${layout.columns * layout.width + (layout.columns - 1) * TILE_GAP}px`, gap: `${TILE_GAP}px`, '--tile-width': `${layout.width}px`, '--tile-height': `${layout.height}px` };
   return h('div', { class: 'meeting-grid-box', ref: box }, layout.width > 0 && h('ul', { class: 'meeting-grid', 'aria-label': 'In the meeting', 'data-columns': layout.columns, style },
-    props.tiles.map((tile) => h(Tile<I>, { key: tile.key, tile, face, look: props.look, onRemove: props.onRemove }))));
+    props.tiles.map((tile) => h(Tile<I>, { key: tile.key, tile, face, look: props.look, onRemove: props.onRemove, onStop: props.onStop }))));
 }
 
 /** A shared screen large, everyone else in the strip. `screen`: the app puts its own preview with Stop there. */
-export function SharedStage<I extends string>(props: { screen: ComponentChild; tiles: StageTile[]; look: Look<I | TileIcon>; onRemove?(id: string, name: string): void }): ComponentChild {
+export function SharedStage<I extends string>(props: TileActions & { screen: ComponentChild; tiles: StageTile[]; look: Look<I | TileIcon> }): ComponentChild {
   return h('div', { class: 'meeting-shared' },
     h('div', { class: 'meeting-screen' }, props.screen),
     h('ul', { class: 'meeting-strip', 'aria-label': 'In the meeting' },
-      props.tiles.map((tile) => h(Tile<I>, { key: tile.key, tile, face: 48, look: props.look, onRemove: props.onRemove }))));
+      props.tiles.map((tile) => h(Tile<I>, { key: tile.key, tile, face: 48, look: props.look, onRemove: props.onRemove, onStop: props.onStop }))));
 }
 
 /** Somebody else's shared screen on the stage. */

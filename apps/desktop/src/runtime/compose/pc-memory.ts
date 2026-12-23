@@ -1,5 +1,5 @@
-// Composition of the memory budget (18.12.2026): the ledger all companies of this PC share (system/pc-memory.ts) and the
-// guard against a command that takes the PC down (agents/runaway.ts), built on this PC's readings, the engines' processes
+// Composition of the memory budget (18.12.2026): the ledger all companies of this PC share (system/pc-memory.ts), the
+// guard against a command that takes the PC down (agents/runaway.ts) and the queue of heavy commands (agents/heavy-queue.ts), built on this PC's readings, the engines' processes
 // and the late-bound dispatcher. Called once from compose/services.ts before the turn gate, which asks it; it looks at the
 // ledger from then on until shutdown (compose/lifecycle.ts 'memory budget').
 // Owns: this wiring and this company's name in the ledger. Never: behaviour.
@@ -12,6 +12,7 @@ import type { MemoryReadings } from '../system/memory-reading.ts';
 import type { AppInfo } from '../../shared/api/host-bridge.ts';
 import { FIRST_FOLDER } from '../../shared/model/companies.ts';
 import { addAppNote } from '../agents/app-notes.ts';
+import { HeavyQueue } from '../agents/heavy-queue.ts';
 import { relieveMemory } from '../agents/memory-relief.ts';
 import { criticalMemory, RunawayGuard, spentMemory } from '../agents/runaway.ts';
 import { MEMORY_FOLDER, PcMemory } from '../system/pc-memory.ts';
@@ -47,6 +48,13 @@ export function createPcMemory(s: RuntimeServices, deps: { readings: MemoryReadi
     onHeavy: (heavy, budget) => void guard.saw(heavy, budget).catch((error: unknown) => s.log.warn('a heavy command could not be handled', { error: String(error) })),
   });
   s.pcMemory = memory;
+  s.heavyCommands = new HeavyQueue({
+    now: () => Date.now(),
+    free: () => readings.available(), commit: () => readings.commit(), pressured: () => readings.pressured(),
+    others: () => memory.heavy(),
+    tell: (starts) => memory.tellHeavy(starts),
+    log: (message, data) => s.log.info(message, data),
+  });
   memory.start();
   return memory;
 }

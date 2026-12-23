@@ -50,7 +50,7 @@ async function phoneCall(t: { after(fn: () => void): void }, setup: (s: ReturnTy
     connect: sockets.connect,
     engine: () => new CodexLive({ provider: 'codex', home: 'h' }, { fetch, connect: sockets.connect }, () => ({ token: 't', accountId: 'a' })),
   });
-  s.log.records.set('call_1', { id: 'call_1', startedAt: s.clock.now() } as never);
+  s.log.records.set('call_1', { id: 'call_1', participant: 'device:phone', name: 'Phone', startedAt: s.clock.now() } as never);
   s.log.start(chat, 'call_1');
 
   const table = new HandlerTable();

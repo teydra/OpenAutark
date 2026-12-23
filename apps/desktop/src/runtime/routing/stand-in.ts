@@ -1,21 +1,26 @@
 // Which model stands in while the chosen one cannot run (22.12.2026, 2.1.112: whoever writes to an agent gets an answer
-// now, from a model that can run). Taken in this order:
-//   able    at least `floor` strong, and on a plan (or free) rather than on a key billed per use – a weaker one or a key
-//           only when nothing better can run;
-//   steady  the one the live session is already on, so an agent does not change its model from turn to turn;
-//   lead    whoever leads gets the strongest (tier, then smarts);
-//   others  a clever one that is good value: the cheapest within NEAR points of the best that is not above the chosen model.
+// now, from a model that can run). One rule for every agent's own work (2.1.172, Stanislaus: intelligence first, then "not
+// the very most expensive if there is something a bit cheaper that is minimally weaker"). Taken in this order:
+//   able     at least `floor` strong, and on a plan (or free) rather than on a key billed per use – a weaker one or a key
+//            only when nothing better can run;
+//   near     about as strong as the chosen model: at most NEAR points behind it on every scale known for both (smarts, and
+//            the model table's benchmarks);
+//   steady   of those the one the live session is already on, so an agent does not change its model from turn to turn;
+//   value    else the cheapest of those;
+//   closest  none is near: the one least behind, whatever it costs – never a weak one because it is cheap.
+// A part that names a cheap model runs on that model (router.ts); this rule is only for a model that cannot run.
 // Owns: that pick, and whether the live session's model only stood in. Never: asks whether the chosen model can run, or who
 // is allowed (router.ts does).
 
-import type { RuntimeServices } from '../contracts.ts';
+import type { RuntimeServices, Strength } from '../contracts.ts';
 import type { ModelInfo } from '../../shared/model/providers.ts';
 import { compareAccounts } from '../../shared/model/account-order.ts';
 import { modelKey } from '../../shared/model/family.ts';
 import { newestOnly, tierRank, type PoolEntry } from './pool.ts';
 
-/** Points of overall score a cheaper model may lie behind and still count as about as clever (Sonnet to Opus: 6, Terra to Sol: 5). */
-const NEAR = 10;
+/** Points a model may lie behind the chosen one and still count as about as strong (the feed of 08.12.2026, behind Opus 5.6:
+ *  Astra 6.3 and Fable 5.2 within it; Sonnet 5.5 6, Sol 6.2 6.6 and Terra 6.1 9.6 are not). */
+const NEAR = 3;
 
 export const smartsOf = (model: Pick<ModelInfo, 'smarts' | 'scores'>): number => model.smarts ?? model.scores?.overall ?? -1;
 
@@ -35,29 +40,54 @@ export function stoodIn(s: Pick<RuntimeServices, 'runs'>, agentId: string, model
 export interface StandInFor {
   /** Tier rank a stand-in should have at least. */
   floor: number;
-  /** The chosen model's own smarts, when known. */
-  smarts?: number;
-  /** The agent leads others. */
-  lead: boolean;
+  /** How strong the chosen model is; nothing known about it: the strongest that can run set the mark. */
+  like: Strength;
+  /** How strong a model is. */
+  strength(model: ModelInfo): Strength;
   /** modelKey of the model its live session is on. */
   on?: string;
   now: number;
   pays(entry: PoolEntry): boolean;
 }
 
+const SCALES = ['smarts', 'overall'] as const;
+
+/** Points `model` lies behind `like`, on the scale where it lies furthest behind (below 0: stronger on all); Infinity without a scale both have. */
+export function behind(model: Strength, like: Strength): number {
+  const gaps = SCALES.flatMap((scale) => (model[scale] === undefined || like[scale] === undefined ? [] : [like[scale] - model[scale]]));
+  return gaps.length ? Math.max(...gaps) : Infinity;
+}
+
+const known = (strength: Strength): boolean => SCALES.some((scale) => strength[scale] !== undefined);
+
+/** Whether `model` is about as strong as the chosen one (true while nothing is known about that one). */
+export const near = (model: ModelInfo, wish: Pick<StandInFor, 'like' | 'strength'>): boolean =>
+  !known(wish.like) || behind(wish.strength(model), wish.like) <= NEAR;
+
 /** How far an entry is from a full stand-in; 0 = strong enough and on a plan. */
 export const lacking = (entry: PoolEntry, wish: Pick<StandInFor, 'floor' | 'pays'>): number =>
   (tierRank(entry.model.tier) < wish.floor ? 2 : 0) + (wish.pays(entry) ? 1 : 0);
 
+/** The best value on each scale among `entries`. */
+function strongestOf(entries: readonly PoolEntry[], wish: StandInFor): Strength {
+  const best: Strength = {};
+  for (const entry of entries) {
+    const has = wish.strength(entry.model);
+    for (const scale of SCALES) if (has[scale] !== undefined) best[scale] = Math.max(best[scale] ?? -Infinity, has[scale]);
+  }
+  return best;
+}
+
 export function pickStandIn(entries: readonly PoolEntry[], wish: StandInFor): PoolEntry | undefined {
   const least = Math.min(...entries.map((entry) => lacking(entry, wish)));
   const pool = entries.filter((entry) => lacking(entry, wish) === least);
-  const same = pool.filter((entry) => modelKey(entry.model) === wish.on);
-  const list = same.length ? same : newestOnly(pool);
-  const best = Math.max(...list.map((entry) => smartsOf(entry.model)));
-  const enough = Math.min(best, wish.smarts !== undefined && wish.smarts >= 0 ? wish.smarts : best) - NEAR;
+  const like = known(wish.like) ? wish.like : strongestOf(pool, wish);
+  const gap = new Map(pool.map((entry) => [entry, behind(wish.strength(entry.model), like)]));
+  const close = pool.filter((entry) => gap.get(entry)! <= NEAR);
+  const same = close.filter((entry) => modelKey(entry.model) === wish.on);
+  const cost = (a: PoolEntry, b: PoolEntry) => (a.model.relCost ?? 1) - (b.model.relCost ?? 1);
+  const strong = (a: PoolEntry, b: PoolEntry) => { const x = gap.get(a)!, y = gap.get(b)!; return x === y ? 0 : x - y; }; // Infinity - Infinity is no order
   const seat = (a: PoolEntry, b: PoolEntry) => compareAccounts(a.accounts[0], b.accounts[0], wish.now) || a.model.id.localeCompare(b.model.id);
-  const strongest = (a: PoolEntry, b: PoolEntry) => tierRank(b.model.tier) - tierRank(a.model.tier) || smartsOf(b.model) - smartsOf(a.model);
-  const value = (a: PoolEntry, b: PoolEntry) => (a.model.relCost ?? 1) - (b.model.relCost ?? 1) || smartsOf(b.model) - smartsOf(a.model);
-  return list.filter((entry) => wish.lead || smartsOf(entry.model) >= enough).sort((a, b) => (wish.lead ? strongest(a, b) : value(a, b)) || seat(a, b))[0];
+  const list = same.length ? same : newestOnly(close.length ? close : pool);
+  return [...list].sort((a, b) => (close.length ? cost(a, b) || strong(a, b) : strong(a, b) || cost(a, b)) || seat(a, b))[0];
 }

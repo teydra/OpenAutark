@@ -34,6 +34,7 @@ import { askEnd } from '../../agents/chat-tool.ts';
 import { journalAnswer } from '../../agents/publishing.ts';
 import { EFFORT_ORDER } from '../../models/efforts.ts';
 import { noteKey } from '../../splits/gather.ts';
+import { COMMAND_WAIT } from '../../splits/commands.ts';
 import { TEMPERATURE_MAX } from '../../splits/validate.ts';
 import { TOLD_ITEM } from '../../splits/results.ts';
 import { clip, defineTool, internal } from './util.ts';
@@ -96,7 +97,7 @@ const tuneText = (tune: Tune): string => [tune.model, tune.effort, tune.temperat
 
 /** My working part ends now with what it has and comes back as I say: it reads so at its next step. */
 async function callBack(ctx: ToolContext, part: SplitView, end: End, text?: string): Promise<Record<string, unknown>> {
-  if (part.status !== 'running') return { idx: part.idx, error: 'It has not started, so it has nothing to bring back. stop: true ends it.' };
+  if (part.status !== 'running' && part.error !== COMMAND_WAIT) return { idx: part.idx, error: 'It has not started, so it has nothing to bring back. stop: true ends it.' };
   const note = `My origin calls me back now${text ? `: ${text}` : '.'}\nI start nothing new and end at once: agents.split_tell {to: "origin", end: "${end}", text}, with what I have so far first, then what is still open.`;
   const told = await notePart(ctx, part.id, note);
   if (!told) return { idx: part.idx, error: 'Its engine takes nothing while it works: it comes back when it is done. stop: true ends it now.' };

@@ -43,6 +43,9 @@ test('needs that depend on the call: a path, an export folder, my own agent, a c
   assert.deepEqual(methodNeed('agents.setHome', { agentId: 'ag_tom' }, 'ag_tom'), { kind: 'open' });
   assert.deepEqual(methodNeed('companies.remove', {}, 'ag_tom'), { kind: 'switch', capability: 'setup' });
   assert.deepEqual(methodNeed('companies.remove', {}), { kind: 'open' }, 'another company\'s main');
+  assert.deepEqual(methodNeed('github.credential', { protocol: 'https', host: 'github.com' }, 'ag_tom'),
+    { kind: 'switch', capability: 'accounts', ask: { text: 'GitHub sign-in for git', detail: 'git asks for your sign-in at https://github.com, to clone, pull or push.' } }, 'the ask names what it is for');
+  assert.deepEqual(methodNeed('github.credential', { protocol: 'https', host: 'gitlab.com' }, 'ag_tom'), { kind: 'open' }, 'refused by itself: nobody is asked about a host that gets nothing');
   assert.deepEqual(methodNeed('settings.update', { security: {} }), { kind: 'person', always: true });
   assert.deepEqual(methodNeed('settings.update', { voice: {} }), { kind: 'switch', capability: 'setup' });
 });

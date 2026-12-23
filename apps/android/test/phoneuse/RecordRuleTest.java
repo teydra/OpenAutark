@@ -125,7 +125,7 @@ public final class RecordRuleTest {
         check(!RecordRule.afterUnlock(end - 1, end), "began before the unlock: kept");
         check(!RecordRule.afterUnlock(end, -1), "not unlocked yet: kept");
         // 21.12.2026: the person's touches reach the phone live, so no touch of the AI may mix into them.
-        for (String op : new String[] { "tap", "bubble_tap", "swipe", "type", "key", "gesture", "open", "notification_action" }) check(RecordRule.TOUCHING.contains(op), op + " touches the phone");
+        for (String op : new String[] { "tap", "bubble_tap", "swipe", "type", "key", "gesture", "let_through", "open", "notification_action" }) check(RecordRule.TOUCHING.contains(op), op + " touches the phone");
         check(!RecordRule.TOUCHING.contains("tree") && !RecordRule.TOUCHING.contains("record"), "a read or the recording itself is no touch");
         // Re-review 06.12.2026: Android folds events of one type within notificationTimeout into the newest – counting clicks
         // and a pattern's dots needs 0.

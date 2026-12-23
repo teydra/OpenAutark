@@ -7,7 +7,7 @@
 // Also the two lines of each device row (2.1.163): `deviceState`, whether it is connected and else when it was seen (B-084 a
 // phone's dot, Sicher-Runde 19.11.2026 a PC that said goodbye), and the quiet `deviceFacts`; whose it is stands above the row
 // (device-people.ts); G 22.11.2026 its round trip; the Notifications row of a phone or browser,
-// "Forget this phone". 2.1.87: the "Join code" rows (a code for a cloud PC, each made code's state).
+// "Delete from this phone". 2.1.87: the "Join code" rows (a code for a cloud PC, each made code's state).
 // Owns: these pure formatters (test/unit/devices/connect-text.test.ts, test/unit/ui/push-hint.test.ts). Never: RPC or rendering.
 
 import type { FolderMember, FolderVersion, FolderView } from '../../shared/model/folders.ts';
@@ -182,11 +182,11 @@ export const ANDROID_APP_NOTIFY = 'The Autark app shows new messages itself · t
 /** The iPhone app's "AI data use" row: the app shows what goes to AI providers, and the consent can be given or withdrawn there. */
 export const AI_CONSENT_HINT = 'What this iPhone may send to the AI providers connected in your Autark';
 
-/** B-084: the "Forget this phone" row (Settings › Devices › This phone). `pc`: this phone is a PC of the company too, and that goes with it (PhonePc.forget). */
-export const forgetHint = (pc: boolean, own = false): string => (own
-  ? 'This company lives on this phone: forgetting it here deletes it, with its agents, chats and files. The app asks first.' : pc
-  ? 'Signs this phone out of this company and deletes its Linux with every file agents kept in it. Deleting the company from all your devices does the same. Joining again needs a code and Accept on a device of the company.'
-  : 'Signs this phone out of this company · joining again needs a code and Accept on a device of the company');
+/** The "Delete from this phone" row (Settings › Devices › This phone). `pc`: this phone is a PC of the company too, and that goes with it (PhonePc.forget); `again`: the app can offer it again; `own`: the company lives on this phone, so this deletes it. */
+export const forgetHint = (pc: boolean, again: boolean, own = false): string => (own ? 'This company lives on this phone: deleting it here deletes the company, with its agents, chats and files. The app asks first.' : [
+  'This phone leaves this company; your other devices keep it.', pc ? 'Its Linux goes too, with every file agents kept in it.' : '',
+  again ? 'You can add it again with one tap.' : 'Joining again needs a code and Accept on a device of the company.',
+].filter(Boolean).join(' '));
 
 /**
  * The hint under "Notifications" on a phone or browser: what reaches it once on (a person of the organisation: the new
@@ -334,7 +334,7 @@ export function memberNote({ online, hold, waiting, stuck, problems }: FolderMem
   return [
     online && hold ? hold : '',
     online && !hold && stuck && !named.some(({ why }) => why === stuck.why) ? stuck.why : '',
-    !online || hold ? (waiting ? `${count(waiting, 'file waits', 'files wait')} for it.` : '') : '',
+    (!online || hold) && waiting ? `${count(waiting, 'file', 'files')} still to come.` : '',
     problems ? `${count(problems, 'file cannot', 'files cannot')} be synced from here.` : '',
   ].filter(Boolean).join(' ');
 }

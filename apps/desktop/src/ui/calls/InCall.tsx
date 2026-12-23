@@ -4,8 +4,7 @@
 // right of the call's chat (chat/call/CallCard.tsx mounts it there when the window is wide enough). Top to bottom: the
 // chat's name and the clock, the voice switch (EngineLine.tsx VoiceSwitch: the voices with why one cannot run, then engine,
 // model, cost, plan state) and a small + Add, the AI voice notice; who is in (big faces, a ring on who speaks, what each
-// does now), who listens, who knocks; the red Stop banner with Continue while work is on hold (saying "Stop" stops), else
-// the caption's last three lines (the person's partial words greyed; a voice line the person cut short shows the unheard
+// does now), who listens, who knocks; the caption's last three lines (the person's partial words greyed; a voice line the person cut short shows the unheard
 // rest greyed); while this device shows its screen or camera, a red strip with Stop and the preview (ShareStrip.tsx, started
 // from the Audio menu); and 1.4.7679 (owner 07.12.2026, calm like Dot) only three controls – Mute, Audio, End. The Android app's
 // fourth, the sound button (09.12.2026), went again on 20.12.2026 (6S3, owner #25 "the speaker button is still there"): a call
@@ -41,8 +40,8 @@ import { captionView, knockingAgents, paidOffNote, titleLine } from './in-call-m
 import { KnockChip } from './KnockChip.tsx';
 import { askPhoneRoutes, audioControlLabel, phoneRoutes, setPhoneRoute, speakerButton } from './phone-route.ts';
 import { Roster } from './Roster.tsx';
+import { AgentPictures } from './AgentPicture.tsx';
 import { ShareStrip } from './ShareStrip.tsx';
-import { StopBanner } from './StopBanner.tsx';
 import { FloorQueue } from './FloorQueue.tsx';
 
 /** The clock of a running screen, once a second. */
@@ -62,9 +61,8 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
   const chat = conversationMap.value.get(state.conversationId);
   const title = chat ? chatTitle(chat) : 'Call';
   const knocking = knockingAgents(state);
-  const caption = captionView(state.caption, state.stop ? 2 : 3);
+  const caption = captionView(state.caption);
   const muted = callMuted.value;
-  const stopped = !!state.stop;
   const conversation = voiceSessions.value.some((session) => session.conversationId === state.conversationId); // the chat's plain voice conversation runs here
   const connecting = legConnecting(state.conversationId) || (!state.voice && !conversation); // nobody hears the person yet: the title says so, not a clock
   // the word under the title once this device's voice is up: Listening / Speaking (call-card-model.ts has the words); with the link down
@@ -81,7 +79,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
   const routes = phoneRoutes.value;
   const speaker = speakerButton(routes);
   return (
-    <section class={`in-call ${props.layout}${stopped ? ' stopped' : ''}${state.voice?.mode === 'quiet' ? ' quiet' : ''}`} aria-label={`Call in ${title}`} data-call={state.callId}>
+    <section class={`in-call ${props.layout}${state.voice?.mode === 'quiet' ? ' quiet' : ''}`} aria-label={`Call in ${title}`} data-call={state.callId}>
       <header class="in-call-head">
         {props.onMinimize && <button type="button" class="icon-button small" aria-label="Shrink the call" title="Shrink the call" onClick={props.onMinimize}><Icon name="caret-down" size={18} /></button>}
         <span class="in-call-title tabular">{titleLine(title, state.startedAt, now, connecting)}</span>
@@ -96,13 +94,13 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
       {routes?.error && <p class="in-call-notice" role="status">Sound not switched: {routes.error}</p>}
       <p class="call-ai-voice in-call-notice">{AI_VOICE_NOTICE}{state.voice?.mode === 'quiet' ? ' · the voice listens quietly' : ''}</p>
       <ShareStrip conversationId={state.conversationId} />
+      <AgentPictures conversationId={state.conversationId} />
       <div class="in-call-body">
         <Roster state={state} now={now} compact={props.layout === 'panel'} />
         {knocking.map((agent) => <KnockChip key={agent.agentId} callId={state.callId} agent={agent} />)}
       </div>
       <FloorQueue state={state} />
       <div class="in-call-caption" aria-live="polite">
-        {stopped && <StopBanner state={state} />}
         {cannotSpeak.value && conversation && <p class="in-call-notice">{CANNOT_SPEAK}</p>}
         {caption.map((line) => (
           <p key={line.key} class={`in-call-line${line.partial ? ' partial' : ''}`} data-side={line.side}>
