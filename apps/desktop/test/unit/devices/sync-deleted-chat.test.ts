@@ -13,7 +13,7 @@ import { KEEP_GONE_MS, pruneGone } from '../../../src/runtime/devices/sync/prune
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { SYSTEM_ID } from '../../../src/shared/ids.ts';
-import { joinToday, link, makePc, Net, record, relink, settle, type Pc } from './sync-net.ts';
+import { joinToday, link, makePc, Net, record, relink, settle, unitsIn, type Pc } from './sync-net.ts';
 
 const WEEK = 7 * 24 * 60 * 60_000;
 const settled = async (): Promise<void> => { for (let i = 0; i < 3; i++) await settle(); };
@@ -476,6 +476,83 @@ test('a PC that joins today as the person\'s seat only takes the company\'s meet
   await settled();
   assert.deepEqual(said(a), ['human: Welcome', `${LENA}: Hello all`]);
   assert.ok(said(lena)?.includes('owner: Welcome'));
+});
+
+/** Lena's first PC, only her seat, is in the company; `second`, which holds something already, is added from that one (My ID). */
+async function addedFromHers(net: Net, a: Pc, second: Pc): Promise<Pc> {
+  const first = makePc(net, 'dev_seat');
+  joinToday(a, first, LENA);
+  relink(net);
+  await settled();
+  assert.deepEqual(said(first), ['owner: Welcome']);
+  joinToday(a, second, LENA, { by: first, mine: [first] });
+  link(first, second);
+  relink(net);
+  await settled();
+  return first;
+}
+
+test('a PC with a company of the person\'s own that is added from their seat keeps its own meeting, and the company sees none of it', async () => {
+  const net = new Net();
+  const a = employer(net);
+  const second = makePc(net, 'dev_lena');
+  second.h.clock.advance(WEEK);
+  agent(second, 'ag_hers');
+  second.h.db.run('UPDATE agents SET created_at = ?', [second.h.clock.now()]);
+  setUp(second);
+  say(second, 'Private');
+  second.h.clock.advance(WEEK);
+  const first = await addedFromHers(net, a, second);
+  say(second, 'Private too');
+  say(a, 'Anyone?');
+  await settled();
+  assert.deepEqual(said(a), ['human: Welcome', 'human: Anyone?']);
+  assert.deepEqual(said(first), ['owner: Welcome', 'owner: Anyone?']);
+  assert.deepEqual(said(second), ['human: Private', 'human: Private too']);
+});
+
+test('a second seat that is added from the person\'s first one takes the company\'s meeting', async () => {
+  const net = new Net();
+  const a = employer(net);
+  const second = makePc(net, 'dev_lena');
+  second.h.clock.advance(WEEK);
+  setUp(second);
+  say(second, 'Local before');
+  second.h.chats.update(COMPANY_ROOM_ID, { title: 'My room' }, 'human');
+  second.h.clock.advance(WEEK);
+  const first = await addedFromHers(net, a, second);
+  say(second, 'Hello all');
+  await settled();
+  assert.deepEqual(said(a), ['human: Welcome', `${LENA}: Hello all`]);
+  assert.deepEqual(said(first), ['owner: Welcome', 'human: Hello all']);
+  assert.ok(said(second)?.includes('owner: Welcome'));
+  assert.deepEqual([a, first].map((pc) => pc.h.chats.get(COMPANY_ROOM_ID)?.title), Array(2).fill(a.h.chats.get(COMPANY_ROOM_ID)!.title));
+  assert.notEqual(first.h.chats.get(COMPANY_ROOM_ID)?.title, 'My room');
+  // A PC that asks from the start (a new one, or one restored from a backup) gets no more of it, the company's or hers.
+  for (const [asker, who] of [['dev_a', 'human:ceo'], ['dev_seat', `${LENA}:member`]]) {
+    const page = await second.sync.core.serve({ who: [who, `${LENA}:member`] }, asker);
+    const bodies = unitsIn({ params: page }, 'messages').map((row) => row?.body);
+    assert.ok(bodies.includes('Hello all') && !bodies.includes('Local before'), `${asker} gets ${bodies.join(', ')}`);
+  }
+});
+
+test('the old local meeting a seat with an older app sends does not reach the company through the person\'s other PC', async () => {
+  const net = new Net();
+  const a = employer(net);
+  const second = makePc(net, 'dev_lena');
+  second.h.clock.advance(WEEK);
+  setUp(second);
+  const old = say(second, 'Local before');
+  second.h.clock.advance(WEEK);
+  const first = await addedFromHers(net, a, second);
+  const { user, device } = first.numbers.self();
+  first.h.db.run('UPDATE devices SET user_n = ?, n = ? WHERE self = 1', [user, device]);
+  first.h.db.run('UPDATE devices SET user_n = ?, added_at = ? WHERE id = ?', [user, second.h.clock.now(), second.id]);
+  const sent = (id: string, body: string, at: number) => ({ k: 'messages', id, l: 5, at, by: second.id, s: { ...second.h.db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', [old.id]), id, body, created_at: at } });
+  await first.sync.receive([sent(old.id, 'Local before', second.h.clock.now() - WEEK), sent(`${old.id}9`, 'After', second.h.clock.now() + 1)], second.id);
+  await settled();
+  assert.deepEqual(said(first), ['owner: Welcome', 'human: After']);
+  assert.deepEqual(said(a), ['human: Welcome', `${LENA}: After`]);
 });
 
 test('what a person wrote in the local meeting of a PC that is only their seat, before they joined, never goes to the company', async () => {
