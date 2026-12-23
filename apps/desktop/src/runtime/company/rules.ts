@@ -2,14 +2,16 @@
 // §3.2 Authority, P5 30.11.2026) – read from the users and devices lists (runtime/numbers):
 // - any device of the company may accept a new member and a device for a new user or for its own user, and may rename
 //   itself; adding a device for another existing user, changing roles or managers of existing users, removing devices and
-//   a new Company ID are taken only from a device of a CEO user;
+//   a new Company ID are taken only from a device of a CEO user – and a CEO who has a device adds their next ones
+//   themselves: no other CEO accepts or gives one for them (addsOwn; company/give.ts asks it too);
 // - which devices show a pairing request: for a Company ID every device of the company, for a Personal ID only that
 //   person's own devices (CEO 17.12.2026: a My ID join is confirmed by devices of the same user);
 // - the relation a device row is stored with, from the two users (until P6 replaces the link kinds of devices/sync/home.ts
 //   with access by user): the same user or two CEO users – my own (link kind 'ceo'); a CEO user's device to a member's –
 //   that person's device (`personId`, 'employee'); a member's device to a CEO user's – the company's (`joinedAs`
 //   'employee', 'employer'); two members' devices – colleagues (`joinedAs` 'colleague': in the list, not linked by the mesh
-//   until P6 decides what colleagues share).
+//   until P6 decides what colleagues share). It says how rows are stored and PCs are linked, never whose rights a phone
+//   has: those are its own user's alone, also between two CEO users (devices/phones/whose.ts).
 // Owns: these rules. Never: storage, links or the person's answer.
 
 import type { DeviceEntry, Numbers, UserEntry } from '../numbers/types.ts';
@@ -36,6 +38,8 @@ export function holdsDevice(numbers: Numbers | undefined, ref: string): boolean 
 }
 
 export const isCeo = (user: UserEntry | undefined): boolean => user?.role === 'ceo' && user.status !== 'removed';
+/** Whether more than one person of the company is a CEO: only then "a CEO's" does not yet say whose. */
+export const severalCeos = (numbers: Numbers): boolean => numbers.users().filter((user) => user.kind === 'human' && isCeo(user)).length > 1;
 export const isCeoDevice = (numbers: Numbers, key: string | undefined): boolean => isCeo(userOfKey(numbers, key));
 
 /** The relation a device of user `theirs` is stored with on a device of user `mine`. */
@@ -49,11 +53,19 @@ export function relationOf(numbers: Numbers, mine: number, theirs: number): Rela
   return { joinedAs: 'colleague' };
 }
 
+/** A refusal, or undefined: a device for `forUser`, decided by user `by`. A CEO who has a device (a browser is none) adds their own; one without gets the first from another CEO. */
+export function addsOwn(numbers: Numbers, by: number, forUser: number): string | undefined {
+  const user = numbers.user(forUser);
+  if (by === forUser || !isCeo(user) || !numbers.devices().some((device) => device.user === forUser && device.kind !== 'web')) return undefined;
+  return `${user!.name} is a CEO and adds their own devices: on the new device, join with ${user!.name}'s My ID.`;
+}
+
 /** A refusal (why not), or undefined: the device with key `decider` may accept a device for `forUser` ('new': a new user). */
 export function mayAccept(numbers: Numbers, decider: string, forUser: number | 'new', own = false): string | undefined {
   const user = userOfKey(numbers, decider);
   if (!user) return 'This device is not in the company\'s devices list.';
-  if (forUser === 'new' || forUser === user.n || (!own && isCeo(user))) return undefined;
+  if (forUser === 'new' || forUser === user.n) return undefined;
+  if (!own && isCeo(user)) return addsOwn(numbers, user.n, forUser);
   return own ? 'Only a device of the person whose My ID was typed confirms it.' : 'Only a device of that person or of a CEO adds a device for an existing person.';
 }
 
