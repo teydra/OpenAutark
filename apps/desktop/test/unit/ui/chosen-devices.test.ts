@@ -1,7 +1,8 @@
 // 23.12.2026 (found in the code: a microphone or speaker chosen in a call counted for the agents' voice alone): the people of a
 // call hear the chosen microphone and are heard on the chosen speaker – from the start, when another is picked during the call,
 // and back on the default when the chosen one is gone. The new microphone is in use before the old one closes; picks made in a
-// row end on the last; a refused microphone keeps the choice; an empty device list says nothing about a device.
+// row end on the last; a refused microphone keeps the choice and is tried again when it is picked again; nobody plays before
+// they are on the chosen speaker; an empty device list says nothing about a device, and an unplugged one never undoes a later pick.
 // Owns: these assertions only. Never: a real device or connection.
 
 import { afterEach, beforeEach, test } from 'node:test';
@@ -14,16 +15,25 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 class FakeAudio {
   static readonly made: FakeAudio[] = [];
   static gone = new Set<string>();
+  /** The moves that still run, when they end one by one (undefined: each ends at once). As Chromium does it: a move to the speaker still in effect is answered at once. */
+  static moves?: Array<() => void>;
+  on = ''; played: unknown[] = [];
   srcObject: unknown = null; autoplay = false; volume = 1; readonly sinks: string[] = [];
   constructor() { FakeAudio.made.push(this); }
-  async play() {}
-  async setSinkId(id: string) { if (FakeAudio.gone.has(id)) throw new Error('NotFoundError'); this.sinks.push(id); }
+  async play() { this.played.push([this.srcObject && (this.srcObject as { name: string }).name, this.on]); }
+  async setSinkId(id: string) {
+    if (FakeAudio.gone.has(id)) throw new Error('NotFoundError');
+    this.sinks.push(id);
+    if (id !== this.on && FakeAudio.moves) await new Promise<void>((resolve) => { FakeAudio.moves!.push(resolve); });
+    this.on = id;
+  }
 }
 Object.assign(globalThis, { Audio: FakeAudio });
 
 const { AUDIO_KEY, audioChoice, chosenAudio, goneFrom, rememberAudio } = await import('../../../src/ui/chat/call/audio-devices.ts');
 const { callMicrophone } = await import('../../../src/ui/chat/call/call-sound.ts');
 const { ChosenMicrophone } = await import('../../../src/ui/chat/call/chosen-microphone.ts');
+const { GONE_FOR_MS, leaveGoneDevices } = await import('../../../src/ui/chat/call/gone-devices.ts');
 const { Players } = await import('../../../src/ui/chat/call/players.ts');
 
 const settle = async () => { for (let round = 0; round < 6; round++) await new Promise<void>((resolve) => setTimeout(resolve, 0)); };
@@ -47,7 +57,7 @@ function rig(refused: string[] = []) {
   return { mic, log, no };
 }
 
-beforeEach(() => { rememberAudio({ input: undefined, output: undefined }); FakeAudio.made.length = 0; FakeAudio.gone.clear(); });
+beforeEach(() => { rememberAudio({ input: undefined, output: undefined }); FakeAudio.made.length = 0; FakeAudio.gone.clear(); FakeAudio.moves = undefined; });
 afterEach(() => { assert.equal(callMicrophone.peek(), null, 'every test gives its microphone back'); });
 
 test('a choice reaches what follows it; the same choice again, or another store\'s, does not', () => {
@@ -128,6 +138,32 @@ test('no microphone at all: the choice stays, and the next pick that opens is us
   mic.close();
 });
 
+test('refused, then picked again although the choice did not change: it is tried again, and one that is open is left alone', async () => {
+  const { mic, log, no } = rig(['']);
+  await assert.rejects(mic.open());
+  await settle();
+  rememberAudio({ input: undefined });
+  await settle();
+  assert.deepEqual(log, ['open ', 'open '], 'one try for each pick');
+  no.clear(); // allowed in the system's settings
+  rememberAudio({ input: undefined });
+  await settle();
+  assert.deepEqual(log.slice(2), ['open ', 'swap ']);
+  rememberAudio({ input: undefined });
+  await settle();
+  assert.equal(log.length, 4);
+
+  no.add('headset').add('');
+  rememberAudio({ input: 'headset' });
+  await settle();
+  assert.deepEqual([log.slice(4), audioChoice()], [['open headset', 'open '], { input: 'headset' }], 'the one before goes on');
+  no.clear();
+  rememberAudio({ input: 'headset' });
+  await settle();
+  assert.deepEqual(log.slice(6), ['open headset', 'swap headset', 'close ']);
+  mic.close();
+});
+
 test('left while the microphone still opens: it closes again and nothing follows', async () => {
   const { mic, log } = rig();
   const opening = mic.open();
@@ -158,6 +194,29 @@ test('people play on the chosen speaker, all of them on a new one when it is pic
   assert.equal(FakeAudio.made[0].sinks.length, 3);
 });
 
+test('nobody is heard before their sound is on the chosen speaker; a move back meanwhile ends on the last pick; who left is not played', async () => {
+  const moves: Array<() => void> = FakeAudio.moves = [];
+  rememberAudio({ output: 'headset' });
+  const players = new Players();
+  players.play('ben', stream('ben'));
+  players.play('mia', stream('mia'));
+  players.play('mia', null);
+  await settle();
+  const [ben, mia] = FakeAudio.made;
+  assert.deepEqual([ben.srcObject, ben.played], [null, []], 'not on the default speaker for a moment');
+  rememberAudio({ output: undefined }); // back before the first move ended
+  await settle();
+  assert.deepEqual(ben.sinks, ['headset'], 'one move at a time');
+  moves.shift()!();
+  moves.shift()!();
+  await settle();
+  moves.shift()!();
+  await settle();
+  assert.deepEqual([ben.sinks, ben.on, ben.played], [['headset', ''], '', [['ben', '']]]);
+  assert.deepEqual([mia.srcObject, mia.played], [null, []]);
+  players.stop();
+});
+
 test('a chosen speaker that is gone: everybody on the default, and the choice is forgotten', async () => {
   const players = new Players();
   players.play('ben', stream('ben'));
@@ -170,7 +229,33 @@ test('a chosen speaker that is gone: everybody on the default, and the choice is
 
 test('which chosen device is gone: only one that is missing among devices that can be named', () => {
   const list = { inputs: [{ deviceId: 'mic' }], outputs: [{ deviceId: 'speaker' }] };
-  assert.deepEqual(goneFrom(list, { input: 'mic', output: 'headset' }), { input: false, output: true });
-  assert.deepEqual(goneFrom(list, {}), { input: false, output: false }, 'the default is never gone');
-  assert.deepEqual(goneFrom({ inputs: [], outputs: [] }, { input: 'mic', output: 'speaker' }), { input: false, output: false });
+  assert.deepEqual(goneFrom(list, { input: 'mic', output: 'headset' }), { output: 'headset' });
+  assert.deepEqual(goneFrom(list, {}), {}, 'the default is never gone');
+  assert.deepEqual(goneFrom({ inputs: [], outputs: [] }, { input: 'mic', output: 'speaker' }), {});
+});
+
+test('unplugged: only what is missing twice goes back to the default, the speaker without waiting for the microphone, and only in a call', async () => {
+  const run = async (looks: Array<{ input?: string; output?: string }>, talking = [true, true]) => {
+    const log: string[] = [];
+    let opened = () => {};
+    const ended = leaveGoneDevices({
+      talking: () => talking.shift()!,
+      gone: async () => looks.shift()!,
+      wait: async (ms) => { log.push(`wait ${ms}`); },
+      usualInput: () => new Promise<void>((_resolve, reject) => { log.push('input'); opened = () => reject(new Error('NotAllowedError')); }),
+      usualOutput: async () => { log.push('output'); },
+    });
+    await settle();
+    opened();
+    await ended;
+    return log;
+  };
+  const both = { input: 'headset', output: 'headset' };
+  const wait = `wait ${GONE_FOR_MS}`;
+  assert.deepEqual(await run([both, both]), [wait, 'output', 'input'], 'the question for the microphone holds nothing up');
+  assert.deepEqual(await run([both, {}]), [wait], 'a headset that changed its mode is back');
+  assert.deepEqual(await run([{ output: 'headset' }, { output: 'desk' }]), [wait], 'another one picked meanwhile has its own second');
+  assert.deepEqual(await run([{}]), []);
+  assert.deepEqual(await run([both, both], [true, false]), [wait], 'the call ended meanwhile');
+  assert.deepEqual(await run([], [false]), []);
 });

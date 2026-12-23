@@ -94,6 +94,8 @@ export class MediaLeg {
   private loudAt = 0;
   private speaking = false;
   private renewing = false;
+  /** How often another microphone was picked: the last pick wins, whichever opens first. */
+  private picks = 0;
   private micLevel: LevelReader | null = null;
   private voiceLevel: LevelReader | null = null;
   /** The shared voice on its way to the other people in the call. */
@@ -170,16 +172,22 @@ export class MediaLeg {
   /** Another microphone during the call (remembered for the next one too). */
   async setInput(input: string | undefined): Promise<void> {
     rememberAudio({ input });
-    const pc = this.pc;
-    if (!pc || this.closed) return;
+    if (!this.pc || this.closed) return;
+    const pick = ++this.picks;
     const next = await this.deps.mic(inputConstraints(input));
-    if (this.closed) { for (const track of next.getAudioTracks()) track.stop(); return; }
     const track = next.getAudioTracks()[0];
-    const senders = (pc as unknown as { getSenders?(): Array<{ track: MediaStreamTrack | null; replaceTrack(track: MediaStreamTrack): Promise<void> }> }).getSenders?.() ?? [];
+    const senders = (this.pc as unknown as { getSenders?(): Array<{ track: MediaStreamTrack | null; replaceTrack(track: MediaStreamTrack): Promise<void> }> }).getSenders?.() ?? [];
     const sender = senders.find((one) => one.track?.kind === 'audio');
-    if (!track || !sender) { for (const one of next.getAudioTracks()) one.stop(); return; }
-    track.enabled = !callMuted.peek();
-    await sender.replaceTrack(track);
+    const mute = () => { track.enabled = !callMuted.peek() && !this.hung; };
+    let used = false;
+    try {
+      if (this.closed || pick !== this.picks || !track || !sender) return;
+      mute();
+      await sender.replaceTrack(track);
+      used = !this.closed;
+    } finally { if (!used) for (const one of next.getAudioTracks()) one.stop(); } // else it stays open with nobody to close it
+    if (!used) return;
+    mute(); // Mute or a hang-up during the swap reached the old one alone
     microphoneIn(next, true);
     microphoneIn(this.stream, false);
     for (const old of this.stream?.getAudioTracks() ?? []) old.stop();

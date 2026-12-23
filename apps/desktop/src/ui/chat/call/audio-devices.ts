@@ -9,7 +9,7 @@
 // what runs for the people of a call follows `chosenAudio` (players.ts, chosen-microphone.ts), so one pick holds for both.
 // Owns: the remembered choice, the device list and the constraints a choice means. Never: opens audio or a connection.
 
-import { signal } from '@preact/signals';
+import { batch, signal } from '@preact/signals';
 
 export const AUDIO_KEY = 'autark.callAudio';
 
@@ -33,6 +33,8 @@ export function audioChoice(store: ChoiceStore | undefined = deviceStore()): Aud
 
 /** This device's choice as it stands now, for what follows it while a call runs. */
 export const chosenAudio = signal<AudioChoice>(audioChoice());
+/** Counts every pick of a microphone, also of the same one again: after a refusal that asks for another try. */
+export const microphonePicks = signal(0);
 
 /** Remembers a change (undefined or '' in the patch: back to the default). */
 export function rememberAudio(patch: AudioChoice, store: ChoiceStore | undefined = deviceStore()): AudioChoice {
@@ -43,16 +45,20 @@ export function rememberAudio(patch: AudioChoice, store: ChoiceStore | undefined
     if (value) next[key] = value; else delete next[key];
   }
   try { store?.setItem(AUDIO_KEY, JSON.stringify(next)); } catch { /* not remembered */ }
+  if (store !== deviceStore()) return next;
   const now = chosenAudio.peek();
-  if (store === deviceStore() && (now.input !== next.input || now.output !== next.output)) chosenAudio.value = next;
+  batch(() => { // together: one pick is one try
+    if (now.input !== next.input || now.output !== next.output) chosenAudio.value = next;
+    if ('input' in patch) microphonePicks.value = microphonePicks.peek() + 1;
+  });
   return next;
 }
 
 type Named = readonly Pick<MediaDeviceInfo, 'deviceId'>[];
-/** What of a choice is no longer among the devices. An empty list says nothing: a page that may not name them gets none. */
-export function goneFrom(list: { inputs: Named; outputs: Named }, choice: AudioChoice): { input: boolean; output: boolean } {
+/** The part of a choice that is no longer among the devices. An empty list says nothing: a page that may not name them gets none. */
+export function goneFrom(list: { inputs: Named; outputs: Named }, choice: AudioChoice): AudioChoice {
   const gone = (named: Named, id: string | undefined) => !!id && named.length > 0 && !named.some((device) => device.deviceId === id);
-  return { input: gone(list.inputs, choice.input), output: gone(list.outputs, choice.output) };
+  return { ...(gone(list.inputs, choice.input) ? { input: choice.input } : {}), ...(gone(list.outputs, choice.output) ? { output: choice.output } : {}) };
 }
 
 /** This page can send audio to a chosen speaker (desktop browsers; not phones' web views). */

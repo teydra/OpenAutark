@@ -23,6 +23,7 @@ import { conversationMap, settings } from '../../lib/store.ts';
 import { audioChoice, devices, goneFrom } from './audio-devices.ts';
 import { soundArrived } from './call-sound.ts';
 import { ChosenMicrophone } from './chosen-microphone.ts';
+import { leaveGoneDevices } from './gone-devices.ts';
 import { setInput, setOutput } from './media-leg.ts';
 import { callShare } from './call-view.ts';
 import { askMediaRelay, iceServers, mediaRelayServers, withMediaRelay } from './media-relay.ts';
@@ -300,21 +301,6 @@ export function peopleCalls(calls: readonly LiveCall[], talking: (conversationId
 
 const running = new Map<string, { key: string; people: { refresh(): void; stop(): void } }>();
 
-/** A device that is missing this long is unplugged: a headset leaves the list for a moment when it changes its mode. */
-const GONE_FOR_MS = 1_000;
-
-/** During a call, a chosen microphone or speaker that was unplugged gives way to the default, for the agents and the people alike: left alone, it would stay silent. */
-async function leaveGoneDevices(): Promise<void> {
-  const look = async () => goneFrom(await devices(), audioChoice());
-  const first = await look();
-  if (!running.size || (!first.input && !first.output)) return;
-  await new Promise((resolve) => setTimeout(resolve, GONE_FOR_MS));
-  const gone = await look();
-  if (!running.size) return;
-  if (gone.input) await setInput(undefined).catch(() => undefined);
-  if (gone.output) await setOutput(undefined);
-}
-
 /** Shell-level, once per app start (call-notices.ts registerCallNotices): people audio runs for every call this window talks in, whatever view is open; it stops when the window leaves that call. */
 export function watchPeopleAudio(calls: ReadonlySignal<readonly LiveCall[]>, talking: (conversationId: string) => boolean): () => void {
   if (typeof RTCPeerConnection === 'undefined') return () => undefined;
@@ -328,7 +314,15 @@ export function watchPeopleAudio(calls: ReadonlySignal<readonly LiveCall[]>, tal
     }
   });
   const media = typeof navigator === 'undefined' ? undefined : navigator.mediaDevices;
-  const changed = () => { void leaveGoneDevices(); };
+  const changed = () => {
+    void leaveGoneDevices({
+      talking: () => running.size > 0,
+      gone: async () => goneFrom(await devices(), audioChoice()),
+      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      usualInput: () => setInput(undefined),
+      usualOutput: () => setOutput(undefined),
+    });
+  };
   media?.addEventListener?.('devicechange', changed);
   return () => { off(); media?.removeEventListener?.('devicechange', changed); for (const entry of running.values()) entry.people.stop(); running.clear(); };
 }

@@ -1,39 +1,66 @@
 // The sound of a circle's connections in this window: one audio element per stream, at the call's volume and on the
 // speaker chosen for calls (audio-devices.ts), also when another one is picked while they play.
+// Decision: an element plays only once it is on the chosen speaker, and moves one step at a time. Chromium answers a second
+// setSinkId at once when it names the speaker still in effect, so a quick "headset, back to the default" would end on the headset.
 // Owns: those elements. Never: which stream plays (people-call.ts, agent-pictures.ts).
 
 import { effect } from '@preact/signals';
 import { chosenAudio, rememberAudio } from './audio-devices.ts';
 import { followCallVolume } from './call-volume.ts';
 
-/** Moves a player to a speaker ('': the default). One that is gone is forgotten, as the agents' leg does (media-leg.ts). */
-async function playOn(player: HTMLAudioElement, output: string): Promise<void> {
-  try { await player.setSinkId?.(output); } catch { if (output && chosenAudio.peek().output === output) rememberAudio({ output: undefined }); }
+/** `on`: the speaker its element was last sent to ('': the default). `moving`: until it is where it should be. */
+interface Out { readonly player: HTMLAudioElement; stream: MediaStream; on: string; moving?: Promise<void> }
+
+const wanted = (): string => chosenAudio.peek().output ?? '';
+
+/** Moves an element until it is on the speaker chosen now. One that is gone is forgotten, as the agents' leg does (media-leg.ts). */
+async function move(out: Out): Promise<void> {
+  while (out.on !== wanted()) {
+    const output = wanted();
+    try { await out.player.setSinkId?.(output); } catch { if (output && wanted() === output) rememberAudio({ output: undefined }); }
+    out.on = output;
+  }
+  out.moving = undefined;
+}
+
+/** What has to end before it may play; undefined: it is on the chosen speaker. */
+function route(out: Out): Promise<void> | undefined {
+  if (!out.moving && out.on !== wanted()) out.moving = move(out);
+  return out.moving;
 }
 
 export class Players {
-  private readonly all = new Map<string, HTMLAudioElement>();
+  private readonly all = new Map<string, Out>();
   private readonly off: () => void;
 
   constructor() {
-    this.off = effect(() => { const output = chosenAudio.value.output ?? ''; for (const player of this.all.values()) void playOn(player, output); });
+    this.off = effect(() => { void chosenAudio.value; for (const out of this.all.values()) void route(out); });
   }
 
   /** Plays `stream` as `id` from now (null: no longer). */
   play(id: string, stream: MediaStream | null): void {
     const had = this.all.get(id);
-    const player = had ?? new Audio();
-    this.all.set(id, player);
-    const output = chosenAudio.peek().output;
-    if (!had && stream && output) void playOn(player, output);
-    player.autoplay = true;
-    if (player.srcObject !== stream) { player.srcObject = stream; followCallVolume(player); } // at the call's level (call-volume.ts, 8-1.18)
-    if (stream) void player.play().catch(() => undefined); else this.all.delete(id);
+    if (!stream) {
+      if (had) had.player.srcObject = null;
+      this.all.delete(id);
+      return;
+    }
+    const out: Out = had ?? { player: new Audio(), stream, on: '' };
+    out.player.autoplay = true;
+    out.stream = stream;
+    this.all.set(id, out);
+    const start = () => {
+      if (this.all.get(id) !== out || out.stream !== stream) return; // left, or another stream took its place
+      if (out.player.srcObject !== stream) { out.player.srcObject = stream; followCallVolume(out.player); } // at the call's level (call-volume.ts, 8-1.18)
+      void out.player.play().catch(() => undefined);
+    };
+    const moving = route(out);
+    if (moving) void moving.then(start); else start();
   }
 
   stop(): void {
     this.off();
-    for (const player of this.all.values()) player.srcObject = null;
+    for (const { player } of this.all.values()) player.srcObject = null;
     this.all.clear();
   }
 }

@@ -138,6 +138,7 @@ export class PeopleAudio {
   private readonly links = new Map<string, Link>();
   private readonly stands = new Map<string, { state: LinkState }>();
   private stream?: Promise<MediaStream | undefined>;
+  private before?: Promise<MediaStream | undefined>; // the microphone before it: a connection may still send it while setMic swaps
   private muted = false;
   private sending: Outgoing = { voice: null, video: null };
   private seen: (peerId: string) => readonly string[] = () => [];
@@ -168,7 +169,7 @@ export class PeopleAudio {
 
   setMuted(on: boolean): void {
     this.muted = on;
-    void this.stream?.then((stream) => { for (const track of stream?.getAudioTracks() ?? []) track.enabled = !on; });
+    for (const mic of [this.stream, this.before]) void mic?.then((stream) => { for (const track of stream?.getAudioTracks() ?? []) track.enabled = !on; });
     for (const link of this.links.values()) this.publish(link);
   }
 
@@ -177,7 +178,7 @@ export class PeopleAudio {
     const track = stream.getAudioTracks()[0];
     if (this.closed || !track) return;
     for (const one of stream.getAudioTracks()) one.enabled = !this.muted;
-    this.stream = Promise.resolve(stream);
+    [this.before, this.stream] = [this.stream, Promise.resolve(stream)];
     await Promise.all([...this.links].map(async ([id, link]) => {
       if (link.mic === undefined) return; // still opening: it takes the new one (open())
       const swapped = await link.mic?.replaceTrack?.(track).then(() => true, () => false) ?? false;
