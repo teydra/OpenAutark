@@ -1,7 +1,7 @@
 // The browser side of people-audio.ts, run from the shell (watchPeopleAudio, once per app start) – for
 // every running call this window talks in (calls.live + the window's voice/realtime sessions), whatever view is open, it asks the runtime whom it hears (calls.peers, again whenever the call's devices change), hands the
 // event calls.signal in and sends with calls.signal. The peer connection is Chromium's own, with media-relay.ts's servers; the
-// microphone is lib/microphone.ts (echo cancellation, noise suppression, auto gain, the desktop's media gate armed), and
+// microphone is the one chosen for calls (chosen-microphone.ts: echo cancellation, noise suppression, auto gain), and
 // each peer plays in its own audio element. Mute follows mute.ts.
 // The first read of the peers is right at the start; refresh() follows every change of the call's devices.
 // The same connections carry this window's camera or screen (call-view.ts's one share, only in a
@@ -17,11 +17,13 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { LEG_PERSON, type CallMember, type CallPeer, type LiveCall } from '../../../shared/model/call.ts';
 import type { CallShareKind } from '../../../shared/model/call-share.ts';
 import { joinsDirectly } from '../../calls/calls-list-model.ts';
-import { openMicrophone, type Microphone } from '../../lib/microphone.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
 import { conversationMap, settings } from '../../lib/store.ts';
-import { microphoneIn, soundArrived } from './call-sound.ts';
+import { audioChoice, devices, goneFrom } from './audio-devices.ts';
+import { soundArrived } from './call-sound.ts';
+import { ChosenMicrophone } from './chosen-microphone.ts';
+import { setInput, setOutput } from './media-leg.ts';
 import { callShare } from './call-view.ts';
 import { askMediaRelay, iceServers, mediaRelayServers, withMediaRelay } from './media-relay.ts';
 import { callMuted } from './mute.ts';
@@ -199,22 +201,17 @@ export interface CircleInput {
 export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): void } {
   const { conversationId, callId, person } = input;
   const players = new Players();
-  let mic: Microphone | undefined;
-  let stopped = false;
+  const microphone = new ChosenMicrophone((stream) => audio.setMic(stream));
   const key = (peerId: string) => `${callId} ${peerId}`;
   const from = (peerId: string) => (input.guests ? person(peerId) : peerId); // as call-share.ts CallVideo names an end
-  const audio = new PeopleAudio({
+  const audio: PeopleAudio = new PeopleAudio({
     peer: () => new RTCPeerConnection({ iceServers: iceServers(), bundlePolicy: 'max-bundle' }) as unknown as PeerLike,
     relayed: () => mediaRelayServers().length > 0,
     state: (peerId, state) => {
       seen.link(key(peerId), person(peerId), state);
       if (state === 'connecting' && !input.guests) void askMediaRelay(); // a login that ran out is there again for the next try
     },
-    mic: async () => {
-      const opened = await openMicrophone();
-      if (stopped) opened.close(); else { mic = opened; microphoneIn(opened.stream, true); }
-      return opened.stream;
-    },
+    mic: () => microphone.open(),
     play: (peerId, stream) => {
       players.play(peerId, stream);
       soundArrived(key(peerId), stream && { callId, person: person(peerId), stream });
@@ -240,11 +237,9 @@ export function peopleCircle(input: CircleInput): { audio: PeopleAudio; stop(): 
   return {
     audio,
     stop() {
-      stopped = true;
       for (const off of offs) off();
       audio.close();
-      microphoneIn(mic?.stream, false);
-      mic?.close();
+      microphone.close();
       players.stop();
     },
   };
@@ -305,6 +300,21 @@ export function peopleCalls(calls: readonly LiveCall[], talking: (conversationId
 
 const running = new Map<string, { key: string; people: { refresh(): void; stop(): void } }>();
 
+/** A device that is missing this long is unplugged: a headset leaves the list for a moment when it changes its mode. */
+const GONE_FOR_MS = 1_000;
+
+/** During a call, a chosen microphone or speaker that was unplugged gives way to the default, for the agents and the people alike: left alone, it would stay silent. */
+async function leaveGoneDevices(): Promise<void> {
+  const look = async () => goneFrom(await devices(), audioChoice());
+  const first = await look();
+  if (!running.size || (!first.input && !first.output)) return;
+  await new Promise((resolve) => setTimeout(resolve, GONE_FOR_MS));
+  const gone = await look();
+  if (!running.size) return;
+  if (gone.input) await setInput(undefined).catch(() => undefined);
+  if (gone.output) await setOutput(undefined);
+}
+
 /** Shell-level, once per app start (call-notices.ts registerCallNotices): people audio runs for every call this window talks in, whatever view is open; it stops when the window leaves that call. */
 export function watchPeopleAudio(calls: ReadonlySignal<readonly LiveCall[]>, talking: (conversationId: string) => boolean): () => void {
   if (typeof RTCPeerConnection === 'undefined') return () => undefined;
@@ -317,5 +327,8 @@ export function watchPeopleAudio(calls: ReadonlySignal<readonly LiveCall[]>, tal
       else if (entry.key !== call.key) { entry.key = call.key; entry.people.refresh(); }
     }
   });
-  return () => { off(); for (const entry of running.values()) entry.people.stop(); running.clear(); };
+  const media = typeof navigator === 'undefined' ? undefined : navigator.mediaDevices;
+  const changed = () => { void leaveGoneDevices(); };
+  media?.addEventListener?.('devicechange', changed);
+  return () => { off(); media?.removeEventListener?.('devicechange', changed); for (const entry of running.values()) entry.people.stop(); running.clear(); };
 }
