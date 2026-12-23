@@ -1,0 +1,44 @@
+<!doctype html><meta charset="utf-8"><title>test</title><p>Autark test page
+<script>
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+let busy = false, hung = false;
+function hangUp() { T.log('told to hang up'); hung = true; } // what the real page does at the app's voice.stop
+// the real page answers a wake with its voice's state (ui/pwa/native-port.ts)
+document.addEventListener('visibilitychange', () => { T.log('now ' + document.visibilityState); if (document.visibilityState === 'visible' && !busy) T.voice(false, false); });
+async function call(route) {
+  if (busy) return;
+  busy = true; hung = false;
+  const began = performance.now(), at = () => Math.round(performance.now() - began) + ' ms';
+  T.log('call ' + route);
+  T.voice(true, false);
+  let stream, one, two, context;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    context = new AudioContext();
+    const analyser = context.createAnalyser(); analyser.fftSize = 2048;
+    context.createMediaStreamSource(stream).connect(analyser);
+    one = new RTCPeerConnection(); two = new RTCPeerConnection();
+    one.onicecandidate = (event) => event.candidate && two.addIceCandidate(event.candidate);
+    two.onicecandidate = (event) => event.candidate && one.addIceCandidate(event.candidate);
+    two.ontrack = (event) => { const audio = new Audio(); audio.srcObject = event.streams[0]; audio.volume = 0.01; audio.play().catch(() => {}); };
+    one.addTrack(stream.getAudioTracks()[0], stream);
+    await one.setLocalDescription(); await two.setRemoteDescription(one.localDescription);
+    await two.setLocalDescription(); await one.setRemoteDescription(two.localDescription);
+    for (let i = 0; i < 300 && !hung && one.connectionState !== 'connected'; i++) await wait(50);
+    T.log('call stands: ' + one.connectionState + ' after ' + at());
+    if (one.connectionState !== 'connected' && !hung) throw new Error('not connected');
+    if (!hung) T.voice(true, true);
+    const some = new Float32Array(2048); let peak = 0;
+    for (let i = 0; i < 120 && !hung; i++) { await wait(100); analyser.getFloatTimeDomainData(some); for (const value of some) peak = Math.max(peak, Math.abs(value)); }
+    let packets = 0; for (const stat of (await two.getStats()).values()) if (stat.type === 'inbound-rtp') packets = stat.packetsReceived;
+    T.log((hung ? 'call hung up: ' : 'call held: ') + one.connectionState + ', packets ' + packets + ', microphone peak ' + Math.round(peak * 32768) + ', after ' + at());
+  } catch (error) { T.log('call failed: ' + error.name + ' ' + error.message + ' after ' + at()); }
+  for (const track of stream?.getTracks() ?? []) track.stop();
+  one?.close(); two?.close(); await context?.close();
+  T.voice(false, false);
+  T.log('call over');
+  busy = false;
+}
+addEventListener('hashchange', () => { const route = location.hash; if (/call=1/.test(route)) { history.replaceState(null, '', '#/'); call(route); } });
+T.log('page up ' + navigator.userAgent.replace(/.*(Chrome\/[\d.]+).*/, '$1'));
+</script>

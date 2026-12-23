@@ -244,6 +244,14 @@ public final class UseService extends AccessibilityService {
     /** The person's to-do button while the service is on (BubblePull: the app's pull brings it out). Main thread. */
     TodoButton todo() { return todo; }
 
+    /** Throwaway: the ways the app's round icon has, without a finger on it. */
+    static void testBubble(boolean on) {
+        UseService service = current();
+        TodoButton button = service == null ? null : service.todo;
+        if (button == null) return;
+        if (on) button.comeOut(-1, -1); else button.goBack();
+    }
+
     /** Called when the service turns on or off (UseLink tells the PC). */
     public static synchronized void onChange(Runnable listener) { changed = listener; }
 
