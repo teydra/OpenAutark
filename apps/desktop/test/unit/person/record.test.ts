@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
@@ -118,6 +118,9 @@ const harm: Record<string, { is: 'lost' | 'damaged'; how: (one: Pc) => void }> =
   'the first entry is gone': { is: 'damaged', how: (one) => sql(one, 'DELETE FROM entries WHERE n = 1') },
   'an entry says something else': { is: 'damaged', how: (one) => sql(one, "UPDATE entries SET entry = replace(entry, '\"join\":\"', '\"join\":\"A')") },
   'an entry is filed as another one': { is: 'damaged', how: (one) => sql(one, "UPDATE entries SET id = 'x' WHERE n = 1") },
+  'a signature is another one': { is: 'damaged', how: (one) => sql(one, "UPDATE entries SET entry = json_set(entry, '$.sig', json_extract(entry, '$.yes')) WHERE n = 1") },
+  'a sealed key is empty': { is: 'damaged', how: (one) => sql(one, "UPDATE keys SET sealed = x''") },
+  'half a join stands beside it': { is: 'damaged', how: (one) => sql(one, "INSERT INTO keys SELECT 'next', key, sealed, seal, mark, root, NULL, NULL FROM keys") },
   'the key is another one': { is: 'damaged', how: (one) => sql(one, "UPDATE keys SET key = (SELECT root FROM entries)") },
   'the key belongs to no list': { is: 'damaged', how: (one) => sql(one, 'UPDATE keys SET root = NULL') },
 };
@@ -140,6 +143,21 @@ for (const [what, { is, how }] of Object.entries(harm)) test(`never a fresh star
   if (is === 'damaged') assert.deepEqual(b.files().get(`legacy.my-id.db.${BEGIN}`), left.get('legacy.my-id.db'));
   assert.equal(await joins(b, a), 'in');
   assert.throws(() => b.speaker.startOver(), /is fine/);
+});
+
+test('a removal that vanished from its page is damage, not a list without it', async (t) => {
+  const [a, b] = [await pc(t, 'a'), await pc(t, 'b')];
+  await a.speaker.begin();
+  await joins(b, a);
+  removes(b, a.me);
+  const at = (() => { using db = new DatabaseSync(b.db); return { page: Number(db.prepare("SELECT rootpage FROM sqlite_schema WHERE name = 'entries'").get()!.rootpage), size: Number(db.prepare('PRAGMA page_size').get()!.page_size) }; })();
+  const bytes = readFileSync(b.db);
+  const start = (at.page - 1) * at.size;
+  assert.deepEqual([bytes[start], bytes.readUInt16BE(start + 3)], [13, 3], 'one page with three rows');
+  bytes.writeUInt16BE(2, start + 3);
+  writeFileSync(b.db, bytes);
+  assert.equal(b.is, 'damaged');
+  assert.throws(() => b.speaker.trusts(a.me), refusedAs('damaged'));
 });
 
 test('a record of a newer version is left alone, whatever is pressed', async (t) => {
@@ -166,19 +184,28 @@ test('a stop while a damaged record is put aside asks again', async (t) => {
   rmSync(path.join(a.profiles, 'legacy.my-id.made'));
   await a.speaker.newKey();
   assert.equal(existsSync(path.join(a.profiles, 'legacy.my-id.made')), true, 'a marker that went missing comes back');
+  truncateSync(a.db, 5000);
+  mkdirSync(`${a.db}.${BEGIN}`); // the damaged file cannot be put aside
+  assert.throws(() => a.speaker.startOver());
+  assert.equal(existsSync(path.join(a.profiles, 'legacy.my-id.made')), true, 'the marker goes last');
 });
 
 test('a key that is replaced leaves nothing of itself in the file', async (t) => {
   const [a, b] = [await pc(t, 'a'), await pc(t, 'b')];
   await a.speaker.begin();
   await joins(b, a);
-  const sealed = () => { using db = new DatabaseSync(b.db); return Buffer.from(db.prepare("SELECT sealed FROM keys WHERE role = 'now'").get()!.sealed as Uint8Array); };
-  const old = sealed();
+  const sealed = (one: Pc, role: string) => { using db = new DatabaseSync(one.db); return Buffer.from(db.prepare('SELECT sealed FROM keys WHERE role = ?').get(role)!.sealed as Uint8Array); };
+  const old = sealed(b, 'now');
   assert.equal(b.files().get('legacy.my-id.db')!.includes(old), true);
   removes(a, b.me);
   meet(a, b);
   assert.equal(await joins(b, a), 'in');
   assert.equal(b.files().get('legacy.my-id.db')!.includes(old), false);
+  const c = await pc(t, 'c');
+  await c.speaker.newKey();
+  const unused = sealed(c, 'next');
+  await c.speaker.begin();
+  assert.equal(c.files().get('legacy.my-id.db')!.includes(unused), false, 'nor does one that was never used');
 });
 
 test('the key is in no backup of a company, and its files are no profiles', async (t) => {
@@ -227,8 +254,33 @@ test('a list with 199 devices more and 49 removals, one below each limit, is kep
   t.diagnostic(`one more look takes ${((performance.now() - begun) / 20).toFixed(1)} ms`);
 });
 
+test('a My ID that reached its limit trusts nobody any more, and a new one can begin', async (t) => {
+  const a = await pc(t, 'a');
+  const [root, first, ...rest] = ['R', ...Array.from({ length: 52 }, (_, n) => `d${n}`)].map(key);
+  const sealed = await seal.seal(Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), first.seed]).toString('base64'));
+  const [last, stays] = rest.slice(-2);
+  new PersonRecord(a.db.slice(0, -3), verify).change((_, write) => {
+    write.key('now', { key: first.pub, sealed, seal: seal.id, root: root.pub });
+    write.keep([open(root, first), ...rest.map((one) => add(root, first, one)), ...rest.slice(0, -2).map((one) => remove(root, first, [one]))], () => ({ seen: BEGIN, before: false }));
+  });
+  await a.restart();
+  assert.equal(a.is, 'in');
+  assert.equal(a.speaker.trusts(stays.pub) && a.speaker.proof()?.root === root.pub, true);
+  assert.equal(typeof removes(a, last.pub), 'object', 'the 50th');
+  assert.equal(a.is, 'finished');
+  assert.equal(a.speaker.trusts(stays.pub) || a.speaker.proof() !== undefined || a.speaker.give(stays.pub) !== undefined, false);
+  assert.throws(() => a.speaker.leave(), /in no My ID/);
+  await a.speaker.begin();
+  assert.equal(a.is, 'in');
+  assert.notEqual(a.store.look().root, root.pub);
+});
+
 test('a file in the way of the record or the lock is not written through', async (t) => {
   const a = await pc(t, 'a');
+  await a.speaker.begin();
+  linkSync(a.db, path.join(a.dir, 'a second name'));
+  assert.throws(() => a.store.look(), /private regular/);
+  assert.throws(() => a.speaker.leave(), /private regular/);
   a.speaker.release();
   rmSync(path.join(a.profiles, 'legacy.my-id.lock'), { force: true });
   mkdirSync(path.join(a.profiles, 'legacy.my-id.lock'));

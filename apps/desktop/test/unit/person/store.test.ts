@@ -224,8 +224,9 @@ test('a new key gives its word once', async (t) => {
   const to = { root, by, join: 'j'.repeat(22) };
   assert.throws(() => b.speaker.joinBy(to), /no key to join with/);
   assert.throws(() => b.speaker.joined([]), /no key to join with/);
-  await b.speaker.newKey();
+  const own = await b.speaker.newKey();
   assert.throws(() => b.speaker.joined(a.store.look().list), /no key to join with/, 'nor is there a list for a key that gave no word');
+  for (const self of [{ ...to, by: own }, { ...to, root: own }]) assert.throws(() => b.speaker.joinBy(self), /no key to join with/, 'nobody lets himself in');
   const word = b.speaker.joinBy(to);
   assert.equal(b.speaker.joinBy(to), word);
   for (const other of [{ ...to, join: 'k'.repeat(22) }, { ...to, by: root.replace(/^./, 'A') }]) assert.throws(() => b.speaker.joinBy(other));
@@ -333,9 +334,13 @@ test('a key that does not open is never spoken for, and only the person\'s word 
   const a = await pc(t, 'a');
   await a.speaker.begin();
   const old = a.store.look();
+  const b = await pc(t, 'b');
+  await b.speaker.begin();
+  using db = new DatabaseSync(b.db);
+  const foreign = await seal.open(db.prepare('SELECT sealed FROM keys').get()!.sealed as Uint8Array);
   a.speaker.release();
   const shut = { ...seal, open: async () => { throw new Error('the keyring is locked'); } };
-  for (const other of [shut, { ...seal, id: 'another way' }, { ...seal, open: async () => 'bm8=' }]) {
+  for (const other of [shut, { ...seal, id: 'another way' }, { ...seal, open: async () => 'bm8=' }, { ...seal, open: async () => foreign }]) {
     a.seal = other;
     assert.equal(await a.store.speak(), 'sealed');
     assert.deepEqual(a.store.look(), old, 'the list is still there to be seen');
@@ -354,6 +359,22 @@ test('a key that does not open is never spoken for, and only the person\'s word 
   assert.notEqual(a.store.look().root, old.root);
 });
 
+test('a keyring that opens again in the middle of a join: the old My ID is left first', async (t) => {
+  const [a, b] = [await pc(t, 'a'), await pc(t, 'b')];
+  await a.speaker.begin();
+  await b.speaker.begin();
+  let locked = true;
+  a.seal = { ...seal, open: async (sealed) => { if (locked) throw new Error('the keyring is locked'); return seal.open(sealed); } };
+  await a.restart({ anew: true });
+  locked = false;
+  const { key, list } = await letIn(a, b);
+  await a.restart();
+  assert.throws(() => a.speaker.joined(list), /leave it first/);
+  a.speaker.leave();
+  assert.equal(a.speaker.joined(list), 'in');
+  assert.equal(a.me, key);
+});
+
 test('a record that was exchanged under a running process is not spoken for', async (t) => {
   const [a, b] = [await pc(t, 'a'), await pc(t, 'b')];
   await a.speaker.begin();
@@ -361,6 +382,11 @@ test('a record that was exchanged under a running process is not spoken for', as
   copyFileSync(b.db, a.db);
   assert.throws(() => a.speaker.leave(), /can speak for/);
   assert.throws(() => a.speaker.proof(), /can speak for/);
+  const [c, d] = [await pc(t, 'c'), await pc(t, 'd')];
+  await c.speaker.newKey();
+  await d.speaker.newKey();
+  copyFileSync(d.db, c.db);
+  assert.throws(() => c.speaker.joinBy({ root: b.store.look().root!, by: b.me, join: 'j'.repeat(22) }), /no key to join with/);
 });
 
 test('there is no store without a folder for all companies, nor for a strange profile', (t) => {
