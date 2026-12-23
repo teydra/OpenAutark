@@ -20,7 +20,7 @@ import { certText, personalIdOf, rowText, type Cert, type RowBody, type SignedRo
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { CompanyKeys } from './keys.ts';
-import { CompanyState, STATE_METHOD } from './state.ts';
+import { CompanyState, STATE_METHOD, type PassedOn } from './state.ts';
 import { rowDeviceOf, rowUserOf } from './rows.ts';
 import { isBack, isCeo, isCeoDevice, liveDevice, mayLead, mayRemove } from './rules.ts';
 import { isSeat } from '../devices/sync/home.ts';
@@ -311,6 +311,13 @@ export class Company {
     return !isCeoDevice(numbers, this.selfKey) && isCeoDevice(numbers, removal.by) ? removal : this.signedRemoval(removal.key, removal.at);
   }
 
+  /** The same, and – where it stays as another device signed it – this device's own signature beside it (state.ts vouched): who hears it knows this one. */
+  passedOn(removal: Removal): PassedOn {
+    const removed = this.confirmed(removal);
+    const numbers = this.deps.numbers();
+    return removed.by === this.selfKey || !numbers || mayRemove(numbers, this.selfKey) ? { removed } : { removed, vouched: this.signedRemoval(removal.key, removal.at) };
+  }
+
   /** A new Company ID (owner 30.11.2026, answer 1: for someone who left on bad terms): a new key, handed to every link. */
   async newCompanyId(): Promise<string> {
     const numbers = this.deps.numbers();
@@ -356,7 +363,7 @@ export class Company {
     if (!key || !this.deps.mesh.online(deviceId)) return;
     const left = this.leaves.open();
     const gone = this.gones.list();
-    try { await this.deps.mesh.call(deviceId, STATE_METHOD, { ...this.state.message(this.rowFor(key), (removal) => this.confirmed(removal)), ...(left.length ? { left, told: left.map((leave) => this.leaves.told(leave)) } : {}), ...(gone.length ? { gone } : {}) }); } catch (error) {
+    try { await this.deps.mesh.call(deviceId, STATE_METHOD, { ...this.state.message(this.rowFor(key), (removal) => this.passedOn(removal)), ...(left.length ? { left, told: left.map((leave) => this.leaves.told(leave)) } : {}), ...(gone.length ? { gone } : {}) }); } catch (error) {
       this.deps.log.debug('company state not sent', { deviceId, error: errorText(error) });
     }
   }
