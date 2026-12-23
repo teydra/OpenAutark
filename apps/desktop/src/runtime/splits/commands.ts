@@ -236,4 +236,5 @@ export class PartCommands {
   }
 }
 
-const lateLine = (group: SplitGroup, split: Split, row: Row): string => `- #${split.idx} "${split.title}" (group ${group.id}): ${row.note}`;
+/** One line up to the note's own first break: seen() looks for that line whole, so a break in the title would bring the end back every turn. */
+const lateLine = (group: SplitGroup, split: Split, row: Row): string => `- #${split.idx} "${split.title.replace(/\s+/g, ' ')}" (group ${group.id}): ${row.note}`;

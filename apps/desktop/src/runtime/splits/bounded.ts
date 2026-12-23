@@ -9,6 +9,9 @@ import { logHint, newestLines, type CommandEnd } from './commands.ts';
 
 /** Characters of an answer below which its text gets tight; an answer that is shorter needs only its own length. */
 const ANSWER_MIN = 400;
+/** Of each part in a tight text: the room its answer keeps beside its head, and how long that head may be. */
+const START_MIN = 100;
+const HEAD_MAX = 1_000;
 /** Before a part's digest (digest.ts) in the "Split results" block. */
 export const DID_LEAD = 'What it did on the way:';
 
@@ -57,7 +60,7 @@ function joined(lead: string, sections: readonly Section[], bodies: readonly str
 /**
  * Many parts at once: what I had asked and the pointer under each answer go, one line in the lead stands for them. The
  * commands' lines get a third of the text; one without room there is not seen (commands.ts seen), so the next turn has it.
- * Should the heads alone be too much, the last parts go and the lead names them.
+ * Should the heads with the first words of each answer be too much, the last parts go and the lead names them.
  */
 function tight(lead: string, sections: readonly Section[], limit: number): { lead: string; sections: Section[] } {
   const group = sections.length === 1 ? JSON.stringify(sections[0].group) : '<its group>';
@@ -71,10 +74,11 @@ function tight(lead: string, sections: readonly Section[], limit: number): { lea
     room -= (section.head?.length ?? 0) + 1;
     const parts: PartText[] = [];
     for (const { asked: _asked, pointer: _pointer, ...part } of section.parts) {
-      room -= part.head.length + 2;
+      const head = cutTo(part.head, HEAD_MAX); // one endless reason of a failed part hides neither it nor the parts after it
+      room -= head.length + 2 + Math.min(part.body.length, START_MIN);
       if (room < 0) { left.push(gone(section, part.idx)); break; }
       const ends = part.ends?.filter(({ line }) => { lines -= line.length + 1; return lines >= 0 && line.length < room && (room -= line.length + 1) >= 0; });
-      parts.push({ ...part, ends });
+      parts.push({ ...part, head, ends });
     }
     return parts.length ? [{ ...section, parts }] : [];
   });
@@ -106,9 +110,10 @@ function filled(lead: string, sections: readonly Section[], limit: number): stri
   };
   let fit = share('');
   const hint = logHint(flat.filter((end, index) => fit.tails[index] !== end.tail));
-  if (hint) { // it takes room of its own, and no answer that was whole gets cut for it
+  if (hint) { // it takes room of its own: no answer that was whole gets cut for it, and no part drops out at the end
     const hinted = share(hint);
-    if (all.every((part, index) => hinted.bodies[index] === part.body || fit.bodies[index] !== part.body)) fit = hinted;
+    const fits = joined(hinted.top, sections, hinted.bodies, hinted.tails).length <= limit;
+    if (fits && all.every((part, index) => hinted.bodies[index] === part.body || fit.bodies[index] !== part.body)) fit = hinted;
   }
   const { top, bodies, tails } = fit;
   const text = joined(top, sections, bodies, tails);

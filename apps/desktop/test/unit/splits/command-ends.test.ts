@@ -125,3 +125,17 @@ test('ends that come after their parts were read: each line whole, their output 
   assert.ok(texts[0].includes(`${LOGS}\\<its id>.log`));
   assert.match(texts[0], /line 20 of the test run/, 'the newest lines stay');
 });
+
+// Review of 23.12.2026: a line break in the title cut the line seen() looks for, so five late ends or more came back every turn.
+test('late ends of parts whose title has a line break are told once', () => {
+  const w = world({ partsAtOnce: 12 });
+  splitAndEnd(w, all(12).map((nr) => part(`Page ${nr}\nof the handbook`)));
+  const ids = [...w.lanes.started];
+  ids.forEach((id, index) => { w.splits.commandStarted(id, { id: idOf(index + 1), command: `npm run test:${index + 1}`, log: `${LOGS}\\${idOf(index + 1)}.log`, stop: () => {} }); w.lanes.end(id, 'done', { answer: 'It stands.' }); });
+  w.splits.markGathered('run_1', w.splits.pendingResults('ag_ava', CHAT)!.splitIds);
+  ids.forEach((id, index) => w.splits.commandEnded(id, idOf(index + 1), `${lineOf(index + 1)}\n${OUTPUT}`));
+  const late = w.splits.pendingResults('ag_ava', CHAT)!;
+  for (const nr of all(12)) assert.ok(late.text.includes(lineOf(nr)), `the end of #${nr}`);
+  w.splits.markGathered('run_2', late.splitIds);
+  assert.equal(w.splits.pendingResults('ag_ava', CHAT), undefined);
+});

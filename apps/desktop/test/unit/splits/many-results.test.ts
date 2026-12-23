@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SPLIT_LIMITS } from '../../../src/shared/model/splits.ts';
+import { renderBounded, type Section } from '../../../src/runtime/splits/bounded.ts';
 import { CHAT, part, splitAndEnd, world } from './fixture.ts';
 
 const LIMIT = SPLIT_LIMITS.resultChars;
@@ -77,4 +78,29 @@ test('a part that builds on 60 others reads the start of each of their results',
   const text = notes.find((note) => note.text.startsWith('Results of the parts mine builds on'))!.text;
   assert.ok(text.length <= LIMIT);
   assert.deepEqual(all(60).filter((nr) => shown(text, nr) < 200), []);
+});
+
+// Review of 23.12.2026: the line that names the commands' logs came on top of a full text and pushed the last parts out, unnamed.
+test('several groups whose commands\' output is cut: each part stands with its whole head or is named', () => {
+  const lost: string[] = [];
+  for (const groups of [1, 3, 6]) for (const long of [60, 85, 110, 135]) for (const each of [1, 3, 7]) {
+    const sections: Section[] = all(groups).map((g) => ({ group: `sgr_${g}`, head: `Group ${g}`, parts: all(100).map((nr) => ({
+      idx: nr, head: `### #${nr} G${g} ${'x'.repeat(long)} – done`, body: answer(nr),
+      ends: all(each).map((n) => ({ line: `My background command "npm run test:${n}" (bg_${g}_${nr}_${n}) ended – exit 0`, tail: 'a line of output\n'.repeat(20).trimEnd(), log: `C:\\data\\logs\\background\\bg_${g}_${nr}_${n}.log` })),
+    })) }));
+    const out = renderBounded('Split results', sections, LIMIT);
+    assert.ok(out.length <= LIMIT);
+    for (const { group, parts } of sections) {
+      const named = Number(new RegExp(`#(\\d+) and the ended ones after it in group ${group}\\b`).exec(out)?.[1] ?? Infinity);
+      const gone = parts.find(({ idx, head }) => idx < named && !out.includes(`${head}\n`));
+      if (gone) lost.push(`${groups} groups, heads of ${long}, ${each} ends: ${group} #${gone.idx}`);
+    }
+  }
+  assert.deepEqual(lost, []);
+});
+
+test('one part with an endless reason hides neither its own status nor the parts after it', () => {
+  const { text } = together(3, (nr) => (nr === 1 ? { status: 'failed', error: 'no answer from the server, '.repeat(1_200) } : { status: 'done', answer: answer(nr) }));
+  assert.ok(text.includes('### #1 Page 1 of the handbook – failed'));
+  for (const nr of [2, 3]) assert.ok(shown(text, nr) > 1_000, `#${nr}: ${shown(text, nr)} characters`);
 });
