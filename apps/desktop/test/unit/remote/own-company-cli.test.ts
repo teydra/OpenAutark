@@ -107,21 +107,27 @@ test('the first start of a phone alone, everything written at once; the next sta
   assert.equal(await fourth.end(), 0);
 });
 
-/** A phone that slept, as Node sees it: once `file` is there, the clock on the wall is an hour ahead and no timer set before that goes off any more (they stand an hour behind). */
+/** A phone that sleeps, as Node sees it: once `file` is there, the clock on the wall is an hour ahead and no timer set before that goes off any more
+ *  (they stand an hour behind). Until `file` is gone it sleeps: a timer set by what the start was still busy with waits too, as nothing runs on such a phone. */
 const slept = (file: string) => ['--import', `data:text/javascript,${encodeURIComponent(`
   import { existsSync } from 'node:fs';
   const { now } = Date;
-  let ahead = 0;
+  let [ahead, asleep] = [0, false];
   const look = setInterval(() => {
-    if (!existsSync(${JSON.stringify(file)})) return;
-    clearInterval(look);
+    if (existsSync(${JSON.stringify(file)}) === asleep) return;
+    asleep = !asleep;
+    if (!asleep) return clearInterval(look);
     ahead = 3_600_000;
     console.error('[test] it slept for an hour');
   }, 50).unref();
   Date.now = () => now() + ahead;
   for (const name of ['setTimeout', 'setInterval']) {
     const real = globalThis[name];
-    globalThis[name] = Object.setPrototypeOf((run, ms, ...rest) => { const set = ahead; return real((...given) => { if (set === ahead) run(...given); }, ms, ...rest); }, real);
+    globalThis[name] = Object.setPrototypeOf((run, ms, ...rest) => {
+      const set = ahead;
+      const timer = real((...given) => { if (set !== ahead) return; if (asleep) timer.refresh(); else run(...given); }, ms, ...rest);
+      return timer;
+    }, real);
   }`)}`];
 
 test('the alarm begins the work that came due while the phone slept: the agent works, the person hears of theirs, and no timer did it', { timeout: 180_000 }, async (t) => {
@@ -151,11 +157,15 @@ test('the alarm begins the work that came due while the phone slept: the agent w
     assert.ok(Date.now() < until, 'the clock did not move');
     await new Promise((resolve) => { setTimeout(resolve, 25); });
   }
+  // Something still under way looks at the clock, as the end of a slow start does (GitHub, 23.12.2026: the work began by it, before the alarm).
+  phone.send({ phone: { id: 'dev_s23phoneapp', name: 'S23', pub: b64url(rawPublic(generateEd25519().publicKey)), mark: 'a1b2' } });
+  await phone.heard('grant');
   await new Promise((resolve) => { setTimeout(resolve, 1_500); });
   assert.equal(of('awake').length, before, 'without the alarm nothing begins');
   assert.doesNotMatch(phone.err(), /\[notify\] Due/);
   phone.send({ due: true });
-  assert.equal((await phone.heard('awake', before + 1)).awake, true, 'the agent works');
+  assert.equal((await phone.heard('awake', before + 1)).awake, true, 'the agent works, and every timer still stands');
+  rmSync(asleep);
   assert.equal(await phone.end(), 0);
   assert.match(phone.err(), /\[notify\] Due: Call Paul/, 'the person hears of theirs');
 });
