@@ -1,8 +1,8 @@
 // The proof that a recording into a message hears a call running on the same phone (ui/lib/microphone.ts recordingPlain): a throwaway
 // company (company.mjs) and a phone in an emulator with speech in its microphone (mic-feed.py) while each recording runs.
 // First a recording without a call, which must hold the speech: else the setup is silent and nothing here says anything of the app.
-// Then a call runs in the page and "Record audio" is tapped beside it, twice: as the page asks for the microphone now, and with the
-// switches it asked for before.
+// Then a call runs in the page and "Record audio" is tapped beside it, twice: both times it must come from the app's own microphone
+// (blocks/ui/take-microphone.ts), and the call must keep its own.
 // Judged by what Android says of each recording (its source, whether it is silenced) and by the file that reached the PC.
 // Owns: the order of the steps and what must hold. Never: a real company, account, model or phone; a real room's echo (the page plays nothing).
 // Run: node record-in-call.mjs --runtime <folder with app/> --relay <services/remote-relay> --out <empty folder> --apk <apk> --speech <wav> --python <python with grpcio-tools>
@@ -186,18 +186,20 @@ async function main() {
   }, true);
 
   let now;
-  await step('Record audio beside the call, as the page asks now', async () => {
+  await step('Record audio beside the call, from the app’s own microphone', async () => {
     now = await record('recording-now');
-    need(now.microphone?.asked?.echoCancellation === false, 'the recording asked for echo cancellation');
-    need(now.active.length > 1, 'Android names no second recording beside the call');
-    need(now.active.every((one) => !one.silenced), 'Android silences one of the two');
-    need(now.active.some((one) => one.source !== 'VOICE_COMMUNICATION'), 'the recording is a call’s for Android, too');
+    const own = now.active.filter((one) => one.source === 'VOICE_RECOGNITION');
+    need(own.length === 1, `Android names ${own.length} recordings of the app's own microphone (VOICE_RECOGNITION) beside the call`);
+    need(now.active.length > 1, 'the call’s own microphone is gone beside the recording');
+    need(now.active.every((one) => !one.silenced), 'Android silences one of them');
+    const after = await recordings('after');
+    need(!after.active.some((one) => one.source === 'VOICE_RECOGNITION'), 'the app’s microphone stays open after the recording');
+    need(after.active.length > 0 && after.active.every((one) => !one.silenced), 'the call has lost its microphone after the recording');
   });
-  await step('Record audio beside the call, as the page asked before', async () => {
-    await phone.page.eval('void (window.before = true)');
-    const before = await record('recording-before');
-    need(before.arrived || before.holds.sounding > 2, 'the feed reached no microphone: this recording says nothing');
-    if (now) fact(`the speech in the file: ${now.holds.sounding.toFixed(1)} s now, ${before.holds.sounding.toFixed(1)} s before`);
+  await step('a second recording in the same call', async () => {
+    const again = await record('recording-again');
+    need(again.active.some((one) => one.source === 'VOICE_RECOGNITION' && !one.silenced), 'the second one is not on the app’s microphone');
+    need(again.holds.sounding > 2, `only ${again.holds.sounding.toFixed(1)} s of the second recording have sound`);
   });
   await step('the speech is in the recording', async () => {
     need(now, 'there is no recording to look at');
