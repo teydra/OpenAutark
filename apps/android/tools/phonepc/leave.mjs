@@ -49,6 +49,7 @@ async function main() {
       const pc = pcs[name] = new Pc({ relayUrl: `ws://127.0.0.1:${relay.port}`, appRoot, out: path.join(out, name) });
       cleanup.push(() => pc.stop(true));
       await pc.start(); await pc.stop(); signIn(pc, name); await pc.start();
+      await until(() => pc.call('remote.state'), (state) => Boolean(state?.self?.myId && state.self.companyId), 'the company to have its key and IDs'); // before that nobody can pair
       await sleep(5000);
       const [login] = (await pc.call('accounts.list')).filter((account) => account.provider === 'codex');
       log(`   PC ${name}: the login is there as ${JSON.stringify({ state: login?.state, enabled: login?.enabled, says: login?.checkMessage })}`);
@@ -137,6 +138,12 @@ async function main() {
     const holds = await known(place.B2);
     fact(`B's PC pulled off its plug for 4 min and back for 1: the login ${holds.reads ? 'is still there' : 'IS LOST'}`);
     need(holds.reads, 'the login went although the PC was only off');
+    await pcs.B.stop(); await sleep(10_000); // an ordinary quit ends its phones' links by itself, as a removal does
+    const quit = await known(place.B2);
+    await pcs.B.start(); await sleep(30_000);
+    const back = await known(place.B2);
+    fact(`B's PC quit in the ordinary way and started again: the login ${quit.reads && back.reads ? 'is still there' : 'IS LOST'}`);
+    need(quit.reads && back.reads, 'the login went although the PC only quit');
   });
 
   await step('the company removes the phone', async () => {
@@ -146,15 +153,15 @@ async function main() {
     await shell('logcat -c');
     const at = Date.now();
     await pcs.B.call('devices.revoke', { id: me.id });
-    await sleep(30_000); await phone.picture('removed');
-    need((await files()).length === 1, 'gone at the first refusal');
     const tries = () => look("logcat -d -v epoch -s AutarkRelay | tail -n 40");
-    await until(files, (list) => list?.length === 0, 'the login to go', 15 * 60_000, 5000).catch(async (error) => { log(clip(await tries(), 6000)); throw error; });
+    await until(files, (list) => list?.length === 0, 'the login to go', 30_000, 200).catch(async (error) => { log(clip(await tries(), 6000)); throw error; });
     fact(`removed on B's PC: the login was gone ${since(at)} later`);
+    await sleep(60_000); await phone.picture('removed');
+    need(!(await files()).length, 'the login came back');
     log(clip(await tries(), 6000));
     const holds = await known(place.B2);
     fact(`then: ${holds.reads ? 'STILL READS' : 'not on the disk'}, in memory ${holds.memory.length}`);
-    need(!holds.reads && !holds.memory.length && Date.now() - at > 120_000, 'not after three refusals a minute apart');
+    need(!holds.reads && !holds.memory.length, 'a login is left');
   });
   writeFileSync(path.join(out, 'logcat.txt'), await look('logcat -d -v epoch', 60_000));
 }
