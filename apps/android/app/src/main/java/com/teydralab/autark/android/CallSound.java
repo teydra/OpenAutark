@@ -8,7 +8,6 @@
 // It takes the sound back (mend: focus, then CallAudioRoute's mode and route) when the person returns to the app, when Android gives
 // the focus back, and when the page asks ({t:'call.sound', why}: its voice connected, or its playback stands still). By itself it only
 // restores a call mode that nobody has, SELF_MENDS times: while another app has the sound it waits, so two apps never pull at it in turn.
-// It starts and ends CallLoudness, which keeps a voice that plays as media as loud as the call volume.
 // Never: changes a volume (CallLoudness), or routes by itself (CallAudioRoute). Main thread only.
 package com.teydralab.autark.android;
 
@@ -60,7 +59,6 @@ final class CallSound {
         last = null;
         echo = echoCanceller();
         view = webView();
-        CallLoudness.start(app, MAIN);
         take();
         MAIN.post(LOOK);
     }
@@ -68,7 +66,6 @@ final class CallSound {
     /** The call's voice went: other sound plays again. */
     static void stop() {
         MAIN.removeCallbacks(LOOK);
-        CallLoudness.stop();
         AudioManager audio = audio();
         if (audio != null && focus != null) audio.abandonAudioFocusRequest(focus);
         focus = null;
@@ -124,7 +121,7 @@ final class CallSound {
                     .put("focus", telecom() ? "system" : focused > 0 ? "held" : focused == AudioManager.AUDIOFOCUS_LOSS ? "lost" : "paused")
                     .put("mode", CallAudioRouteRule.modeName(audio.getMode()))
                     .put("route", CallAudioRoute.route(app))
-                    .put("call", level(audio, AudioManager.STREAM_VOICE_CALL))
+                    .put("call", level(audio, CallAudioRouteRule.callStream(CallAudioRoute.output(audio, true))))
                     .put("media", level(audio, AudioManager.STREAM_MUSIC))
                     .put("playing", CallAudioRouteRule.playing(CallLoudness.usages(audio)))
                     .put("owner", telecom() ? "telecom" : "app")

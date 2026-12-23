@@ -214,8 +214,9 @@ public final class CallRingPlanTest {
         check(source(base + "MainActivity.java").contains("CallSession.accepted(this, accepted)"), "the Accept tap reaches CallSession");
         check(source(base + "CallAudioRoute.java").contains("setCommunicationDevice"), "audio route: Android 12's communication device");
         String route = source(base + "CallAudioRoute.java");
-        check(route.contains("MODE_IN_COMMUNICATION") && route.contains("STREAM_VOICE_CALL") && route.contains("volume.arrive("), "a call runs in call mode with a call volume that has a floor");
-        check(route.contains("was.before()") && route.indexOf("was.before()") < route.indexOf("MODE_NORMAL"), "the call's end gives the phone its own call volume back, next to its normal mode");
+        String loudness = source(base + "CallLoudness.java");
+        check(route.contains("MODE_IN_COMMUNICATION") && route.contains("CallLoudness.start(context)") && loudness.contains("volume.arrive("), "a call runs in call mode with a call volume that has a floor");
+        check(route.contains("CallLoudness.stop()") && route.indexOf("CallLoudness.stop()") < route.indexOf("MODE_NORMAL);") && loudness.contains("levels.back("), "the call's end gives the phone its own volumes back, before its normal mode");
         String keep = source(base + "KeepAlive.java");
         check(keep.contains("CallAudioRoute.begin(this)") && keep.contains("CallAudioRoute.reset(this)"), "a call's voice begins and ends the call audio (KeepAlive's call hold)");
         check(keep.contains("CallSound.start(this)") && keep.contains("CallSound.stop()") && port.contains("case \"call.sound\"") && source(base + "MainActivity.java").contains("CallSound.mend(\"back\", false)"), "a call's sound is watched while it runs and taken back on return and when the page asks (2.1.152)");

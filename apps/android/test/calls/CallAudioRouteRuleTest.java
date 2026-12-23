@@ -1,7 +1,8 @@
 // Owns: host checks of the three audio routes of a call (CallAudioRouteRule; calls rebuild P3): which Android output device type is
 // 'earpiece', 'speaker' or 'bluetooth', which routes a phone offers (once each, in the page's order) and which one is current when
 // Android names a communication device and when it only has the speakerphone and Bluetooth SCO switches; where a call's sound belongs
-// from its start to its end (Plan), and the media volume of a voice that plays as media (MediaFollow). Never: switches a real route.
+// from its start to its end (Plan); the outputs and their volume streams, the media volume of a voice that plays as media (MediaVoice,
+// MediaFollow) and the levels the phone gets back (Levels). Never: switches a real route or sets a real volume.
 package com.teydralab.autark.android;
 
 import java.util.List;
@@ -40,17 +41,16 @@ public final class CallAudioRouteRuleTest {
         check(CallAudioRouteRule.volumeFor("earpiece", 0, 5) == 4 && CallAudioRouteRule.volumeFor("speaker", 9, 5) == 5, "muted is lifted too; never above the maximum");
         check(CallAudioRouteRule.volumeFor("speaker", 3, 0) == 3, "no range known: unchanged");
 
-        // one call's volume (Vera 09.12.): the level before the call comes back at its end; each route lifts once, so a turn-down stays
-        CallAudioRouteRule.CallVolume call = new CallAudioRouteRule.CallVolume(2);
-        check(call.before() == 2, "the level before the call is kept for its end");
-        check(call.arrive("earpiece", 2, 5) == 4, "first arrival on the earpiece: lifted to its floor");
-        check(call.arrive("earpiece", 1, 5) == -1, "back on the earpiece after a turn-down with the volume keys: left alone");
-        check(call.arrive("speaker", 1, 5) == 5, "first arrival on the speaker: lifted to its floor");
-        check(call.arrive("speaker", 2, 5) == -1 && call.arrive("earpiece", 2, 5) == -1, "switching back and forth: no more lifts");
-        check(call.before() == 2, "the level to give back does not follow the lifts");
-        CallAudioRouteRule.CallVolume loud = new CallAudioRouteRule.CallVolume(5);
-        check(loud.arrive("speaker", 5, 5) == -1 && loud.before() == 5, "already loud: nothing to set, the same level comes back");
-        check(new CallAudioRouteRule.CallVolume(3).arrive(null, 3, 5) == -1, "no route known: nothing to set");
+        // one call's volume (Vera 09.12.): each output lifts once, so a turn-down stays
+        CallAudioRouteRule.CallVolume call = new CallAudioRouteRule.CallVolume();
+        check(call.arrive(1, 2, 5) == 4, "first arrival on the earpiece: lifted to its floor");
+        check(call.arrive(1, 1, 5) == -1, "back on the earpiece after a turn-down with the volume keys: left alone");
+        check(call.arrive(2, 1, 5) == 5, "first arrival on the speaker: lifted to its floor");
+        check(call.arrive(2, 2, 5) == -1 && call.arrive(1, 2, 5) == -1, "switching back and forth: no more lifts");
+        check(call.arrive(3, 2, 15) == 11 && call.arrive(7, 1, 15) == 11, "a wired headset has a level of its own beside the earpiece, and so has Bluetooth");
+        CallAudioRouteRule.CallVolume loud = new CallAudioRouteRule.CallVolume();
+        check(loud.arrive(2, 5, 5) == 5 && loud.arrive(2, 1, 5) == -1, "already loud: its own level, and that was the first arrival");
+        check(loud.arrive(0, 3, 5) == -1, "no output known: nothing to set");
         // 6S3: where a call starts when nobody chose – the loudspeaker, unless the person wears something
         check("speaker".equals(CallAudioRouteRule.startRoute(List.of(1, 2))), "earpiece and speaker only: the call starts on the loudspeaker");
         check("bluetooth".equals(CallAudioRouteRule.startRoute(List.of(1, 2, 7))) && "bluetooth".equals(CallAudioRouteRule.startRoute(List.of(1, 3, 2, 26))), "a Bluetooth headset is asked for by name, also beside a wired one");
@@ -67,7 +67,10 @@ public final class CallAudioRouteRuleTest {
         check("13 call media".equals(CallAudioRouteRule.playing(List.of(2, 1, 13, 1))) && "".equals(CallAudioRouteRule.playing(List.of())), "what plays, each once");
         devices();
         plan();
+        outputs();
+        voice();
         media();
+        levels();
         System.out.println(assertions + " call audio route assertions passed.");
     }
 
@@ -114,8 +117,30 @@ public final class CallAudioRouteRuleTest {
 
         plan = new CallAudioRouteRule.Plan();
         check("speaker".equals(plan.begin(phone, 0)) && "speaker".equals(plan.telecom(2, true, 100)), "Telecom sends the call to a watch: the loudspeaker");
-        plan.choose("bluetooth");
-        check(plan.telecom(2, true, 200) == null, "the person sent it to the watch: stays");
+        plan.choose("earpiece");
+        check("speaker".equals(plan.telecom(2, true, 200)), "the loudspeaker switched off and Telecom picks the watch: never the watch");
+    }
+
+    /** Which output a sound comes out of, and the stream that holds a call's volume there. */
+    private static void outputs() {
+        check(CallAudioRouteRule.callStream(7) == 6 && CallAudioRouteRule.callStream(2) == 0 && CallAudioRouteRule.callStream(26) == 0 && CallAudioRouteRule.callStream(23) == 0, "only a classic Bluetooth headset's call has a volume of its own");
+        check(CallAudioRouteRule.output(List.of(4, 2)) == 2 && CallAudioRouteRule.output(List.of(7)) == 7 && CallAudioRouteRule.output(List.of()) == 0, "of several outputs the loudspeaker is the one Android counts");
+        check(CallAudioRouteRule.outputOf("speaker", List.of(1, 2)) == 2 && CallAudioRouteRule.outputOf("earpiece", List.of(1, 2, 3)) == 3 && CallAudioRouteRule.outputOf("earpiece", List.of(2)) == 1, "the route's output, a wired headset before the earpiece");
+        check(CallAudioRouteRule.outputOf("bluetooth", List.of(1, 2, 8, 7)) == 7, "a call on Bluetooth is on the headset's call sound, not on its music");
+        check(CallAudioRouteRule.mediaOutput(List.of(1, 2, 8)) == 8 && CallAudioRouteRule.mediaOutput(List.of(2, 3)) == 3 && CallAudioRouteRule.mediaOutput(List.of(1, 2)) == 2, "outside a call media goes to a headset, else to the loudspeaker");
+    }
+
+    /** Whether what plays as media is the call's voice. */
+    private static void voice() {
+        CallAudioRouteRule.MediaVoice early = new CallAudioRouteRule.MediaVoice();
+        check(early.in(List.of(13), 0) == -1 && early.in(List.of(1), 1_000) == 3_000 && early.in(List.of(1), 2_500) == 1_500 && early.in(List.of(1), 4_000) == 0, "not said to be connected: media counts after three seconds");
+        CallAudioRouteRule.MediaVoice said = new CallAudioRouteRule.MediaVoice();
+        said.connected();
+        check(said.in(List.of(1, 13), 0) == 0, "the page's voice is connected: media is the voice at once");
+        check(said.in(List.of(2, 1), 10) == -1, "it plays as a call: the media volume is not its own");
+        check(said.in(List.of(1), 20) == 3_000 && said.in(List.of(1), 3_020) == 0, "then media alone may be another app's for a moment");
+        said.in(List.of(), 4_000);
+        check(said.in(List.of(1), 5_000) == 3_000, "each time anew");
     }
 
     /** The media volume of a voice that plays as media. */
@@ -123,24 +148,57 @@ public final class CallAudioRouteRuleTest {
         check(CallAudioRouteRule.asMedia(List.of(1, 13)) && !CallAudioRouteRule.asMedia(List.of(1, 2)) && !CallAudioRouteRule.asMedia(List.of(2)) && !CallAudioRouteRule.asMedia(List.of()), "media alone: the media volume decides");
         check(CallAudioRouteRule.share(15, 15, 15) == 15 && CallAudioRouteRule.share(5, 5, 15) == 15 && CallAudioRouteRule.share(2, 5, 15) == 6 && CallAudioRouteRule.share(1, 15, 10) == 1 && CallAudioRouteRule.share(0, 5, 15) == 0, "the call volume's share, never mute by rounding");
         CallAudioRouteRule.MediaFollow follow = new CallAudioRouteRule.MediaFollow();
-        check(follow.look("speaker", 14, 15, 0, 15, 0) == 14, "media at 0: the voice is as loud as the call volume says");
-        check(follow.look("speaker", 14, 15, 14, 15, 100) == -1 && follow.look("speaker", 9, 15, 14, 15, 7_000) == 9, "a volume key moves the call volume: the voice goes along");
-        check(follow.look("speaker", 9, 15, 3, 15, 20_000) == -1 && follow.look("speaker", 10, 15, 3, 15, 21_000) == 10, "media moved by hand stays until the next key");
-        check(follow.end(10) == 0 && follow.end(4) == -1, "after the call the level before it, unless the person moved it since");
-        // Android keeps one media level per output: another output, another level
+        check(follow.look(2, 14, 15, 0, 15) == 14, "media at 0: the voice is as loud as the call volume says");
+        follow.took(14);
+        check(follow.look(2, 14, 15, 14, 15) == -1 && follow.look(2, 9, 15, 14, 15) == 9, "a volume key moves the call volume: the voice goes along");
+        check(follow.look(2, 9, 15, 3, 15) == -1 && follow.look(2, 10, 15, 3, 15) == 10, "media moved by hand stays until the next key");
+        check(follow.look(1, 10, 15, 2, 15) == 10 && follow.look(2, 10, 15, 10, 15) == -1, "another output has a level of its own");
+        check(follow.look(2, 5, 0, 3, 15) == -1, "no range known: left alone");
         follow = new CallAudioRouteRule.MediaFollow();
-        follow.look("speaker", 14, 15, 0, 15, 0);
-        check(follow.look("bluetooth", 14, 15, 14, 15, 10_000) == -1 && follow.look("bluetooth", 14, 15, 2, 15, 12_000) == 14, "the output moves a moment after the route: its own level is lifted too");
-        check(follow.end(14) == 2, "and that output's level comes back");
+        follow.look(2, 14, 15, 0, 15);
+        follow.took(0);
+        check(follow.look(2, 14, 15, 0, 15) == 14, "Do Not Disturb refused it: the next look tries again");
+        // a wired or LE headset, where Android guards the ear and warns: never asked for more than its safe part
+        check(CallAudioRouteRule.MediaFollow.guarded(3) && CallAudioRouteRule.MediaFollow.guarded(26) && !CallAudioRouteRule.MediaFollow.guarded(2) && !CallAudioRouteRule.MediaFollow.guarded(1) && !CallAudioRouteRule.MediaFollow.guarded(7), "where Android guards the media volume");
         follow = new CallAudioRouteRule.MediaFollow();
-        follow.look("speaker", 14, 15, 0, 15, 0);
-        check(follow.look("earpiece", 7, 15, 14, 15, 10_000) == 7 && follow.end(7) == 0, "the same output for both routes: the level from before the call is kept");
+        check(follow.look(3, 15, 15, 0, 15) == 9, "a wired headset at media 0: heard, at most 60 percent");
+        follow.took(7);
+        check(follow.look(3, 15, 15, 7, 15) == -1 && follow.look(3, 5, 15, 7, 15) == 2, "a phone that stops earlier: that is the headset's loudest");
         follow = new CallAudioRouteRule.MediaFollow();
-        check(follow.look("speaker", 14, 15, 14, 15, 0) == -1 && follow.end(14) == -1, "already as loud: nothing to set, nothing to give back");
-        check(follow.look("speaker", 5, 0, 3, 15, 0) == -1 && new CallAudioRouteRule.MediaFollow().end(3) == -1, "no range known, or never used: left alone");
+        check(follow.look(3, 15, 15, 12, 15) == -1 && follow.look(3, 10, 15, 12, 15) == 8 && follow.look(3, 15, 15, 8, 15) == 12, "the person's own louder music level is the headset's loudest");
         follow = new CallAudioRouteRule.MediaFollow();
-        check(follow.look("speaker", 14, 15, 0, 15, 0) == 14, "Do Not Disturb refuses the level ...");
-        follow.refused();
-        check(follow.look("speaker", 14, 15, 0, 15, 9_000) == 14 && follow.end(14) == 0, "... the next look sets it");
+        follow.look(3, 15, 15, 0, 15);
+        follow.took(0);
+        check(follow.look(3, 15, 15, 0, 15) == 9, "a headset level refused whole is tried again");
+    }
+
+    /** What the phone gets back, per stream and output. */
+    private static void levels() {
+        CallAudioRouteRule.Levels levels = new CallAudioRouteRule.Levels("");
+        String speaker = CallAudioRouteRule.Levels.key(0, 2), ear = CallAudioRouteRule.Levels.key(0, 1), music = CallAudioRouteRule.Levels.key(3, 2);
+        levels.moved(speaker, 3, 3);
+        levels.moved(speaker, 3, 14);
+        levels.moved(ear, 5, 11);
+        levels.moved(music, 0, 14);
+        levels.moved(music, 14, 9);
+        check(levels.back(speaker, 14) == 3 && levels.back(ear, 11) == 5 && levels.back(music, 9) == 0, "two outputs, two levels, and the media volume: each its own");
+        levels.seen(speaker, 9);
+        check(levels.back(speaker, 9) == 3, "the volume keys in the call: the level before it still comes back");
+        check(levels.back(ear, 8) == -1, "moved by the person since: theirs");
+        levels.seen("0@7", 4);
+        check(levels.back("0@7", 4) == -1, "an output the call never reached: nothing to give back");
+        String text = levels.toString();
+        check("0@1=5:11 0@2=3:9 3@2=0:9".equals(text) && text.equals(new CallAudioRouteRule.Levels(text).toString()), "kept as text over the app's end");
+        CallAudioRouteRule.Levels next = new CallAudioRouteRule.Levels(text);
+        next.moved(speaker, 9, 9);
+        next.moved(speaker, 9, 14);
+        check(next.back(speaker, 14) == 3, "a second call before it was given back: the level before the first");
+        next.moved(ear, 7, 11);
+        check(next.back(ear, 11) == 7, "... unless the person moved it in between");
+        next.drop(ear);
+        check(next.back(ear, 11) == -1, "given back once");
+        check("0@2=3:13".equals(new CallAudioRouteRule.Levels("0@2=3:13 x 3@2=a:4 3@2 0@1=1:2:3").toString()) && new CallAudioRouteRule.Levels(null).toString().isEmpty(), "broken text: only its whole entries");
+        levels.moved("3@3", 6, 6);
+        check(levels.back("3@3", 6) == -1, "refused, or never changed: nothing to set");
     }
 }
