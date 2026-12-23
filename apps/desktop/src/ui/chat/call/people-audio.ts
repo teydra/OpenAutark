@@ -24,6 +24,7 @@
 
 import { PACE, againIn } from '../../../shared/flow/again.ts';
 import type { CallPeer, CallSignal } from '../../../shared/model/call.ts';
+import { arrived, MEDIA_CHANNEL, SEEN, seenNames, SIDE_CHANNEL, type MediaChannel, type MediaState, type VideoState } from './people-channel.ts';
 import { PeerSlots, type Outgoing, type PeerMedia, type SlotLike, type SlotPeer } from './people-media.ts';
 import { AUDIO_MAX_BPS, answerTo, iceName, offerOf, tunedOpus } from './people-sdp.ts';
 
@@ -37,12 +38,6 @@ export const CONNECT_MS = 15_000;
 export const ARRIVED_MS = 300;
 /** Tries of a signal in a row, on the one waiting rule (againIn(try, PACE.link): 1, 2, 4, 8, 16 s) – about as long as a PC keeps a dropped device in the call. */
 export const RETRIES = 5;
-
-interface MediaChannel { readonly label: string; readonly readyState: string; onopen: (() => void) | null; onclose: (() => void) | null; onmessage: ((event: { data: unknown }) => void) | null; send(data: string): void; close(): void }
-const MEDIA_CHANNEL = 'autark-media-state-v1';
-const SIDE_CHANNEL = 'autark-guests-v1';
-type VideoState = NonNullable<Outgoing['video']>['kind'] | 'off';
-type MediaState = `${'0' | '1'}:${VideoState}`;
 
 /** What carries the microphone on a connection (the browser's RTCRtpSender). */
 interface MicSender { setParameters?(parameters: unknown): Promise<void>; getParameters?(): { encodings?: Array<Record<string, unknown>> }; replaceTrack?(track: MediaStreamTrack): Promise<void> }
@@ -94,42 +89,6 @@ export interface PeopleAudioDeps {
 }
 
 interface Link { pc: PeerLike; offerer: boolean; tries: number; slots: PeerSlots; /** Carries the microphone (null: this side had none; undefined: not there yet). */ mic?: MicSender | null; channel?: MediaChannel; published?: MediaState; saidMuted: boolean; farMuted: boolean; saidSeen: string; farSeen: string[]; side?: MediaChannel }
-
-const SEEN = 'seen:';
-/** The agents' names in a "seen:" message, fit to show; undefined: it is none. */
-function seenNames(data: unknown): string[] | undefined {
-  if (typeof data !== 'string' || !data.startsWith(SEEN) || data.length > 1_000) return undefined;
-  try {
-    const names: unknown = JSON.parse(data.slice(SEEN.length));
-    if (!Array.isArray(names)) return undefined;
-    return names.filter((name) => typeof name === 'string').map((name) => name.replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean).slice(0, 8);
-  } catch { return undefined; }
-}
-
-/**
- * A channel the far side made. Chromium calls it open while `datachannel` fires, a moment before it can send, and a word
- * said in that moment is lost without an error: the video came, and nobody was told to show it. So it counts as open once
- * the far side is heard on it (who made it speaks first), or after `quiet`.
- */
-function arrived(channel: MediaChannel, quiet: Promise<void>): MediaChannel {
-  let sure = false;
-  const line: MediaChannel = {
-    label: channel.label,
-    get readyState() { return sure || channel.readyState !== 'open' ? channel.readyState : 'connecting'; },
-    onopen: null, onclose: null, onmessage: null,
-    send: (data) => channel.send(data),
-    close: () => channel.close(),
-  };
-  const open = () => {
-    if (sure || channel.readyState !== 'open') return;
-    sure = true;
-    line.onopen?.();
-  };
-  channel.onmessage = (event) => { open(); line.onmessage?.(event); };
-  channel.onclose = () => line.onclose?.();
-  void quiet.then(() => { channel.onopen = open; open(); });
-  return line;
-}
 
 export class PeopleAudio {
   private readonly deps: PeopleAudioDeps;
