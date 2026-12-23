@@ -155,12 +155,15 @@ test('this device was removed from the company: nothing open and nothing due, so
   setRemovedHere(w.db, { key: 'key_here', at: 1, by: 'key_other' }, w.now());
   told();
   await w.later();
-  assert.deepEqual(word(await w.read()), { open: false, next: null });
+  const { at: _at, ...removed } = await w.read();
+  assert.deepEqual(removed, { v: 1, open: false, next: null, removed: true }, 'the launcher reads the mark here ("Keep agents running")');
 
   clearRemovedHere(w.db);
   told();
   await w.later();
-  assert.deepEqual(word(await w.read()), { open: true, next: w.now() + 5 * MIN });
+  const back = await w.read();
+  assert.deepEqual(word(back), { open: true, next: w.now() + 5 * MIN });
+  assert.equal('removed' in back, false);
 });
 
 test("the person's emergency stop: what waits is not open until Resume", async () => {

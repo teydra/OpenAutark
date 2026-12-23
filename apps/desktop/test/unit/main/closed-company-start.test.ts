@@ -22,7 +22,7 @@ const MIN = 60_000, NOW = Date.UTC(2026, 11, 23, 12, 0), BOOT = NOW - 120 * MIN;
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'wf-closed-start-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
-interface Closed { openAtLogin?: boolean; wakeHelper?: boolean; settings?: string; work?: { open: boolean; next: number | null }; run?: RunState; wakeFile?: boolean }
+interface Closed { openAtLogin?: boolean; wakeHelper?: boolean; settings?: string; work?: { open: boolean; next: number | null; removed?: true }; run?: RunState; wakeFile?: boolean }
 function company(folder: string, closed: Closed): string {
   const { openAtLogin = false, wakeHelper = true, work = { open: false, next: null }, run, wakeFile = wakeHelper } = closed;
   mkdirSync(folder, { recursive: true });
@@ -140,6 +140,24 @@ test('not started and no helper: taken out of a company (no wake.json), removed,
   helpClosedCompanies({ first, dir }, null, BOOT, helper);
   assert.deepEqual(spawned, []);
   assert.deepEqual(beginLaunch({ dataDir: path.join(dir, 'company-2'), source: 'task', mode: 'wake', now: NOW, bootAt: BOOT, pid: 1 }), { start: false, reason: 'unneeded' }, 'its own task: ends at once');
+});
+
+test('"Keep agents running" on: a company this PC was taken out of stays closed, by its own task and beside the others; let in again, it opens', () => {
+  const run = ENDS['the PC restarted'], out = { open: false, next: null, removed: true } as const;
+  // its wake.json went with the pairing; one that stayed only lets the helper wait, which nothing wakes
+  assert.equal(taskStart({ openAtLogin: true, run, work: out, wakeFile: false }).outcome, 'closed');
+  assert.equal(taskStart({ openAtLogin: true, run, work: out }).outcome, 'helper');
+  assert.equal(taskStart({ openAtLogin: true, wakeHelper: false, run, work: out }).outcome, 'closed');
+  assert.equal(taskStart({ openAtLogin: true, run, work: NEEDS.nothing, wakeFile: false }).outcome, 'opens', 'let in again');
+
+  const first = company(path.join(tmp, 'out', 'Autark'), { openAtLogin: true, run }), dir = companiesDir(first);
+  company(path.join(dir, 'company-2'), { openAtLogin: true, run, work: out, wakeFile: false });
+  company(path.join(dir, 'company-3'), { openAtLogin: true, run });
+  const started: string[][] = [], { spawned, helper } = helpers();
+  const mode = launchWindowsCompanies({ companies: { first, dir }, current: null, dataDir: first, bootAt: BOOT, now: NOW, start: (args) => { started.push(args); }, helper });
+  assert.equal(mode, 'login', 'the others keep the switch');
+  assert.deepEqual(started.map((args) => args.at(-1)), ['--company=company-3']);
+  assert.deepEqual(spawned, []);
 });
 
 test('a company with a mark from this session is left to its own quit or crash; one last seen before the sign-in is looked after (Fast Startup)', () => {

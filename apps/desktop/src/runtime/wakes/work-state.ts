@@ -19,11 +19,11 @@ import { cutAgents } from '../runs/journal.ts';
 import { SplitRepo } from '../store/splits.ts';
 import { backgroundAgents } from '../tools/builtin/background.ts';
 
-type Word = Pick<WorkState, 'open' | 'next'>;
+type Word = Pick<WorkState, 'open' | 'next' | 'removed'>;
 
 /** The file's word from the facts – the one place for a rule about this device. */
 export function workOf(facts: { removed: boolean; agentsOff: boolean; busy: boolean; next: number | null }): Word {
-  if (facts.removed) return { open: false, next: null }; // taken out of the company: its folder stays, but nothing in it starts Autark here
+  if (facts.removed) return { open: false, next: null, removed: true }; // taken out of the company: its folder stays, but nothing starts it here
   if (facts.agentsOff) return { open: false, next: facts.next }; // the time stays: it can be a person's reminder
   return { open: facts.busy, next: facts.next };
 }
@@ -153,7 +153,7 @@ export class WorkStateFile {
   }
 }
 
-const same = (a: Word, b: Word | undefined): boolean => a.open === b?.open && a.next === b.next;
+const same = (a: Word, b: Word | undefined): boolean => a.open === b?.open && a.next === b.next && a.removed === b.removed;
 
 /** The whole file or the old one, also after a power cut: a temp file, on the disk before it takes the name (wakes/next-due.ts). */
 async function writeWhole(file: string, text: string): Promise<void> {
