@@ -73,10 +73,13 @@ async function main() {
     need(holds.memory.includes(got.place) && holds.reads, `after the dictation: ${JSON.stringify(holds)}`);
     return got;
   };
-  const forget = async () => {
+  /** "Delete from this phone" as a person does it; `before` runs once the question stands there, right before the tap. */
+  const forget = async (before = () => undefined) => {
     await phone.page.eval("void (location.href = 'autark-app:forget')");
     await sleep(1500); await phone.picture('forget-asks');
-    await phone.pressText('Forget');
+    const at = await until(async () => phone.middles(await phone.onScreen(), 'text="Delete"')[0], (seen) => seen?.x > 0, 'the button "Delete" on the screen', 40_000, 1000);
+    before();
+    await phone.press(at);
     return Date.now();
   };
   const place = {};
@@ -119,10 +122,10 @@ async function main() {
 
   await step('Forget of A, the app killed in the middle', async () => {
     await phone.open(); await hears(1);
-    pcs.A.child.kill('SIGSTOP'); // it stands still, so the phone waits its 3 s for the answer
     let at;
     try {
-      at = await forget(); await sleep(700);
+      at = await forget(() => pcs.A.child.kill('SIGSTOP')); // the PC stands still, so the phone waits its 3 s for the answer
+      await sleep(700);
       await shell(`kill -9 $(pidof ${APP})`);
     } finally { pcs.A.child.kill('SIGCONT'); }
     const [left, owed] = [await files(), await journal()];
