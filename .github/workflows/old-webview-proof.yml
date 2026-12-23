@@ -12,16 +12,18 @@ jobs:
   proof:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
           # Android 11 comes with a WebView below 85: the sentence. With Google Play the button leads there, without it to Android's
-          # system update; there the WebView of Android 12's image is then installed as the update.
+          # system update; there the WebView of Android 12's image is then installed as the update,
+          # and the pair link tapped before it is followed.
           - { name: old-play, image: 'system-images;android-30;google_apis_playstore;x86_64', expect: sentence, play: '1' }
           - { name: old-system, image: 'system-images;android-30;google_apis;x86_64', expect: sentence, missing: '1', update: '1' }
-          # Android 12 has 91, where Autark said "Something went wrong.": now it opens.
+          # Android 12 has 91, where Autark said "Something went wrong.": now it opens. Its WebView is turned off first,
+          # and the pair link opens the app; later it is turned off and on again while the app stays in front.
           - { name: android-12, image: 'system-images;android-31;google_apis;x86_64', expect: page, missing: '1' }
           # A phone of today: nothing may change.
           - { name: new, image: 'system-images;android-36;google_apis_playstore;x86_64', expect: page }
@@ -76,7 +78,7 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_17_X64"
           cd apps/android && sh ./gradlew --no-daemon -q -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=512m' :app:assembleSiteDebug
       - name: What the person sees
-        timeout-minutes: 35
+        timeout-minutes: 45
         env:
           EXPECT: ${{ matrix.expect }}
           PLAY: ${{ matrix.play }}

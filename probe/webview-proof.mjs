@@ -94,35 +94,52 @@ async function leads(button) {
   check(at && (PLAY ? asked?.includes('com.android.vending') && (asked.includes(`id=${provider().name}`) || asked.includes('details/...')) : /^(com\.google\.android\.gms|com\.android\.settings|com\.google\.android\.settings[\w.]*)\//.test(at)), PLAY ? 'the tap opens Google Play at the WebView of this phone' : "the tap opens Android's settings or its system update");
 }
 
-/** No WebView at all: the app says so instead of ending, and goes on by itself when the person comes back to it. */
-async function missing(after) {
-  const off = [];
+/** No WebView at all: the app says so instead of ending. Then there is one again, and the app goes on: when the person comes back to it, or,
+ *  with stays, by itself while they look at it (Google Play replaces a WebView in front of them). With link the app is opened by the pair link,
+ *  and nobody taps that a second time: what follows can only come from the first tap. */
+async function missing(name, after, { link = false, stays = false } = {}) {
+  const off = [], stands = () => { const now = words(); return /Android System WebView is missing/.test(now) ? now : undefined; };
   for (let i = 0; i < 4; i += 1) { const now = provider(); if (!now || off.includes(now.name)) break; say('turned off:', now.name, sh(`pm disable-user --user 0 ${now.name}`)); off.push(now.name); await sleep(4000); }
   if (provider()) say('Android still has', provider().name, 'so this cannot be shown here');
-  sh(`am force-stop ${APP}`); adb('logcat', '-c'); openApp();
-  const text = await until(() => { const now = words(); return /Android System WebView is missing/.test(now) ? now : undefined; }, 40_000);
-  shot('missing'); if (check(text, 'without a WebView: "Android System WebView is missing" stands there')) say('it says:', text.replace(/\s+/g, ' ')); else say('the screen says:', words().slice(0, 400));
-  check(!/FATAL EXCEPTION/.test(adb('logcat', '-d', '-b', 'crash')), 'without a WebView: the app does not crash');
-  if (text) { sh('input keyevent 4'); await sleep(2000); check(!inFront(), 'Back puts the app in the background'); }
-  await home(); const before = pid();
-  for (const name of off) sh(`pm enable ${name}`);
-  await until(() => provider() && !/disabled/.test(sh(`pm list packages -d ${provider().name}`)), 20_000); await sleep(3000);
+  sh(`am force-stop ${APP}`); adb('logcat', '-c'); if (link) openLink(); else openApp();
+  const text = await until(stands, 40_000);
+  shot(name); if (check(text, `${name}: "Android System WebView is missing" stands there`)) say('it says:', text.replace(/\s+/g, ' ')); else say('the screen says:', words().slice(0, 400));
+  if (text) check(PLAY ? text.includes('Google Play') : /turn it on under Settings/.test(text), `${name}: it names the step for one that is turned off`);
+  check(!/FATAL EXCEPTION/.test(adb('logcat', '-d', '-b', 'crash')), `${name}: the app does not crash`);
+  if (text) { sh('input keyevent 4'); await sleep(2000); check(!inFront(), `${name}: Back puts the app in the background`); }
+  await home();
+  if (stays) { openApp(); check(await until(stands, 20_000), `${name}: it still stands there before the WebView comes back`); }
+  const before = pid();
+  for (const one of off) sh(`pm enable ${one}`);
+  await until(() => provider() && !/disabled/.test(sh(`pm list packages -d ${provider().name}`)), 20_000);
+  if (stays) check(await until(async () => inFront() && String(await pageText() ?? '').trim(), 60_000), `${name}: the app goes on by itself, nobody touched the phone`); else await sleep(3000);
   say('turned on again:', provider()?.name, provider()?.version, '| the app ran on:', before && pid() === before ? 'yes' : 'no');
-  openApp(); await after();
+  if (!stays) openApp();
+  await after();
 }
 
-async function pair() {
-  sh(`pm grant ${APP} android.permission.POST_NOTIFICATIONS; appops set ${APP} USE_FULL_SCREEN_INTENT allow; dumpsys deviceidle whitelist +${APP}`);
-  const link = () => sh(`am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d 'https://openautark.com/pair/#${pc.code}' ${APP}`);
-  link(); await sleep(4000);
+const openLink = () => sh(`am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d 'https://openautark.com/pair/#${pc.code}' ${APP}`);
+/** Goes through the pairing that stands there until the page does. again: a link that led nowhere is opened again. */
+async function linked({ again = false } = {}) {
   for (let i = 0; i < 45; i += 1) {
-    const all = nodes(), text = words(all);
-    if (text.includes(TITLE) || /Tasks/.test(await pageText().catch(() => '') ?? '')) return true;
-    if (i === 14 || i === 29) { say('not linked yet'); sh(`am force-stop ${APP}`); link(); await sleep(4000); continue; }
-    const hit = all.find((node) => /^(Connect|Join|Continue|Next|Allow|OK)$/.test(of(node, 'text'))); if (hit) tap(hit);
+    if (/Tasks/.test(await pageText().catch(() => '') ?? '')) return true;
+    if (again && (i === 14 || i === 29)) { say('not linked yet'); sh(`am force-stop ${APP}`); openLink(); await sleep(4000); continue; }
+    const hit = nodes().find((node) => /^(Connect|Join|Continue|Next|Allow|OK)$/.test(of(node, 'text'))); if (hit) tap(hit);
     await sleep(1500);
   }
+  shot('not-linked'); say('the screen says:', words().slice(0, 400));
   return false;
+}
+/** The link the person tapped before the WebView was there, or new enough, is followed now. */
+const goesOn = (name) => async () => { if (check(await linked(), `${name}: pairing goes on from the link tapped before`)) await works(name); };
+
+/** Puts the newer WebView on the phone while the app waits in the background. */
+async function update(files) {
+  openApp(); await sleep(2000); const before = pid(); await home();
+  for (const file of files) say('installed', file, adb('install', '-r', path.join(UPDATE, file)).split('\n').at(-1));
+  const now = await until(() => { const one = provider(); return one && one.version >= LOWEST ? one : undefined; }, 60_000);
+  if (check(now, `the WebView was updated (${files.length} files)`)) say('now', now.name, now.version, '| Android ended the app:', before && pid() !== before ? 'yes' : 'no');
+  return now;
 }
 
 try {
@@ -130,25 +147,33 @@ try {
   // An image that does not hold what this run is for proves nothing, so that is red too.
   check(has && (EXPECT === 'sentence' ? has.version < LOWEST : has.version >= LOWEST), `the image's WebView is ${EXPECT === 'sentence' ? 'below' : 'at least'} ${LOWEST}`);
   sh('cmd uimode night no');
-  check(await pair(), 'the phone is linked with the PC');
+  sh(`pm grant ${APP} android.permission.POST_NOTIFICATIONS; appops set ${APP} USE_FULL_SCREEN_INTENT allow; dumpsys deviceidle whitelist +${APP}`);
   if (EXPECT === 'page') {
-    await works('page');
-    if (process.env.MISSING === '1') { await home(); await missing(() => works('back-again')); }
-  } else if (await reads('sentence')) {
-    sh('cmd uimode night yes'); await sleep(3000); await reads('sentence-dark'); sh('cmd uimode night no'); await sleep(3000); await reads('sentence-light-again');
-    await leads(PLAY ? 'Update' : 'Open system update');
-    await home(); openApp(); await reads('sentence-back');
-    sh('input keyevent 4'); await sleep(2000); check(!inFront(), 'Back on the sentence puts the app in the background');
-    sh(`am force-stop ${APP}`); openApp(); await reads('sentence-new-start');
-    if (process.env.MISSING === '1') { await home(); await missing(() => reads('sentence-after-missing')); }
-    const files = UPDATE && existsSync(UPDATE) ? readdirSync(UPDATE).filter((name) => name.endsWith('.apk')).sort() : []; // the library first: 1-…, then 2-webview
-    if (UPDATE) {
-      openApp(); await sleep(2000); const before = pid(); await home();
-      for (const file of files) say('installed', file, adb('install', '-r', path.join(UPDATE, file)).split('\n').at(-1));
-      const now = await until(() => { const one = provider(); return one && one.version >= LOWEST ? one : undefined; }, 60_000);
-      if (check(now, `the WebView was updated (${files.length} files)`)) {
-        say('now', now.name, now.version, '| Android ended the app:', before && pid() !== before ? 'yes' : 'no');
-        openApp(); await works('after-the-update');
+    if (process.env.MISSING === '1') await missing('link-without-webview', goesOn('link-goes-on'), { link: true });
+    else { openLink(); await sleep(4000); if (check(await linked({ again: true }), 'the phone is linked with the PC')) await works('page'); }
+    if (process.env.MISSING === '1') { await home(); await missing('missing', () => works('back-by-itself'), { stays: true }); }
+  } else {
+    openLink(); // a person's first tap: the sentence comes before any pairing
+    if (await reads('sentence')) {
+      sh('cmd uimode night yes'); await sleep(3000); await reads('sentence-dark'); sh('cmd uimode night no'); await sleep(3000); await reads('sentence-light-again');
+      await leads(PLAY ? 'Update' : 'Open system update');
+      await home(); openApp(); await reads('sentence-back');
+      sh('input keyevent 4'); await sleep(2000); check(!inFront(), 'Back on the sentence puts the app in the background');
+      sh(`am force-stop ${APP}`); openApp(); await reads('sentence-new-start');
+      if (process.env.MISSING === '1') { await home(); await missing('missing', () => reads('sentence-after-missing')); }
+      const files = UPDATE && existsSync(UPDATE) ? readdirSync(UPDATE).filter((name) => name.endsWith('.apk')).sort() : []; // the library first: 1-…, then 2-webview
+      if (UPDATE) {
+        openLink(); await reads('sentence-link');
+        const now = await update(files);
+        if (now) {
+          openApp(); await goesOn('after-the-update')();
+          // A phone linked long ago whose WebView is too old: the update is taken off again, then put back.
+          await home(); say('the update taken off:', sh(`pm uninstall ${now.name}`));
+          if (check(await until(() => (provider()?.version ?? LOWEST) < LOWEST, 60_000), 'the WebView is the old one again')) {
+            sh(`am force-stop ${APP}`); openApp(); await reads('sentence-linked');
+            if (await update(files)) { openApp(); await works('still-linked'); }
+          }
+        }
       }
     }
   }
