@@ -752,15 +752,22 @@ public final class PhoneDisplay {
                 count[0] = 0;
                 xml.setLength(0);
                 xml.append("<hierarchy>");
-                for (AccessibilityWindowInfo window : windows) write(xml, window.getRoot(), count, 0, width, height);
+                for (AccessibilityWindowInfo window : windows) write(xml, window.getRoot(), count, 0, width, height, false);
             }
             return new JSONObject().put("ok", true).put("windows", windows.size()).put("xml", xml.append("</hierarchy>").toString());
         });
     }
 
-    /** The attributes of uiautomator's dump, so that uiautomator.ts reads both. */
-    static void write(StringBuilder xml, AccessibilityNodeInfo node, int[] count, int depth, int width, int height) {
-        if (node == null || !node.isVisibleToUser() || count[0]++ > 4_000 || depth > 100) return;
+    /**
+     * The attributes of uiautomator's dump, so that uiautomator.ts reads both. `through`: a node that counts as not visible is
+     * left out alone, not with what lies in it – Android 17's prompt holds its visible pattern field in such a one.
+     */
+    static void write(StringBuilder xml, AccessibilityNodeInfo node, int[] count, int depth, int width, int height, boolean through) {
+        if (node == null || !(through || node.isVisibleToUser()) || count[0]++ > 4_000 || depth > 100) return;
+        if (!node.isVisibleToUser()) {
+            for (int i = 0; i < node.getChildCount(); i++) write(xml, node.getChild(i), count, depth + 1, width, height, true);
+            return;
+        }
         Rect bounds = new Rect();
         node.getBoundsInScreen(bounds);
         if (!bounds.intersect(0, 0, width, height)) return;
@@ -782,7 +789,7 @@ public final class PhoneDisplay {
         flag(xml, "selected", node.isSelected());
         attribute(xml, "bounds", "[" + bounds.left + "," + bounds.top + "][" + bounds.right + "," + bounds.bottom + "]");
         xml.append('>');
-        for (int i = 0; i < node.getChildCount(); i++) write(xml, node.getChild(i), count, depth + 1, width, height);
+        for (int i = 0; i < node.getChildCount(); i++) write(xml, node.getChild(i), count, depth + 1, width, height, through);
         xml.append("</node>");
     }
 
