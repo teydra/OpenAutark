@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { MOUTH, OUTPUT_CUT, SHARED_VOICE,VOICE_ENDED, VOICE_RENEW,type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceMouth } from '../../../src/shared/model/call-live.ts';
+import { ARRIVAL, MOUTH, OUTPUT_CUT, SHARED_VOICE,VOICE_ENDED, VOICE_RENEW,type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceMouth } from '../../../src/shared/model/call-live.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog, callRowId, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
@@ -361,6 +361,53 @@ test('M-1 watchdog: the Audio Port\'s runtime leg hears the renewal itself; no s
   v.timers.advance(MUTE_MS);
   assert.equal(asked, 1);
   assert.deepEqual(v.control.filter((event) => event.type === VOICE_RENEW), [], 'no device event for the port');
+  v.voice.stop();
+});
+
+test('arrival: an answer whose sound never reached the device – the voice renews through its leg and says it again', async () => {
+  const v = voices();
+  const callId = await v.start();
+  const asked = () => v.control.splice(0).map((event) => event.type);
+  const answer = (at: number, text: string, heardChars?: number) => {
+    v.opened[at].events.answerStarted();
+    v.timers.advance(3_000);
+    v.opened[at].events.said(text, { words: 9, ...(heardChars === undefined ? {} : { heardChars }) });
+    v.timers.advance(2_000);
+  };
+  const reply = (ms: number) => v.voice.relayed(callId, DEVICE.key, [{ type: ARRIVAL, ms }]);
+  answer(0, 'An older page never offered to say what arrived.');
+  assert.deepEqual(asked(), []);
+  v.voice.relayed(callId, DEVICE.key, [{ type: ARRIVAL }]);
+  answer(0, 'The build went through and the page is online.');
+  assert.deepEqual(asked(), [ARRIVAL]);
+  reply(2_500);
+  answer(0, 'Yes, still here.');
+  answer(0, 'This one was cut in the middle by the person.', 12);
+  assert.deepEqual(asked(), [], 'it was heard; short and cut answers are not asked about');
+  reply(60_000);
+  assert.deepEqual(asked(), [], 'a word nobody asked for changes nothing');
+
+  answer(0, 'The meeting with the printer is at nine tomorrow.');
+  assert.deepEqual(asked(), [ARRIVAL]);
+  reply(20_000);
+  assert.deepEqual(asked(), [VOICE_RENEW]);
+  await v.voice.connect(callId, DEVICE.key, 'v=0 renewed', { renew: true });
+  assert.ok(v.opened[0].session.said.includes('close'));
+  assert.match(v.opened[1].session.said.at(-1)!, /^tell: My sound did not come out[\s\S]*The meeting with the printer is at nine tomorrow\./);
+
+  answer(1, 'My sound was gone: the printer meeting is at nine.');
+  reply(500);
+  for (let i = 0; i < MUTE_RENEWS; i++) { // what arrived again counts as healed: the renewals start over
+    asked();
+    answer(1 + i, 'Now nothing arrives at the person any more.');
+    reply(90_000);
+    assert.deepEqual(asked(), [ARRIVAL, VOICE_RENEW]);
+    await v.voice.connect(callId, DEVICE.key, 'v=0 again', { renew: true });
+  }
+  answer(1 + MUTE_RENEWS, 'And nothing arrives on the third one either.');
+  asked();
+  reply(90_000);
+  assert.deepEqual(asked(), [VOICE_ENDED], 'then the call goes on without this voice');
   v.voice.stop();
 });
 
