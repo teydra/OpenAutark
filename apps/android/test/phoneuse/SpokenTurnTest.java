@@ -446,6 +446,7 @@ public final class SpokenTurnTest {
         check(f.told().equals("over") && f.spoken().quiet(5_000).told().isEmpty(), "a stop from outside: nothing more is said or started");
 
         goesOn();
+        noPause();
         doubt();
         lockedPhone();
         locksMeanwhile();
@@ -476,9 +477,9 @@ public final class SpokenTurnTest {
         f = new Fake(false, false).speak(1_600).quiet(1_000).speak(200).answer(thomas());
         check(f.speak(2_800).told().equals("look") && f.speak(200).told().equals("look"), "the 3 s begin with the talk, not with the look");
         f = readIn(new Fake(false, false), thomas()).speak(2_200).speak(2_000).answer(said("note", "text", "Call Thomas back tomorrow"));
-        check(f.told().equals("look | look") && f.speak(20_000).told().isEmpty() && f.quiet(1_400).told().equals("look") && !f.amid, "\"... back tomorrow\": nobody is called, and the next pause looks as ever");
+        check(f.told().equals("look | look") && f.speak(7_000).told().isEmpty() && f.quiet(1_400).told().equals("look") && !f.amid, "\"... back tomorrow\": nobody is called, and the next pause looks as ever");
         for (Object read : new Object[] { said("stop"), said("other"), said("note", "text", "Milk"), said("ask", "action", "call", "conversationId", "c1"), said("more"), said("call"), null })
-            check(readIn(new Fake(false, false), read).speak(20_000).told().equals("look"), "nothing but an order is read again: " + read);
+            check(readIn(new Fake(false, false), read).speak(8_000).told().equals("look"), "nothing but an order is read again so soon: " + read);
 
         // who stops is not kept waiting
         f = readIn(new Fake(false, false), thomas()).quiet(600);
@@ -505,6 +506,43 @@ public final class SpokenTurnTest {
         f.turn.lock(false, f.now, f.spokeAt);
         check(f.answer(before, thomas()).speak(1_000).told().equals("look | look | look"), "locked meanwhile: the old answer counts for nothing");
         check(f.answer(thomas()).told().isEmpty() && f.speak(2_200).told().equals("look") && f.speak(400).answer(thomas()).told().startsWith("say Unlock the phone"), "and the order still needs both readings");
+    }
+
+    /** No pause at all (a loud television): the words are read in the middle of it, and what they ask for still needs both readings. */
+    private static void noPause() {
+        for (boolean locked : new boolean[] { false, true }) {
+            Fake f = new Fake(false, locked);
+            check(f.speak(10_400).told().isEmpty() && f.speak(200).told().equals("look") && f.amid, "10 s of talk without a pause are read, as words cut out of it");
+            check(f.speak(2_000).answer(thomas()).told().isEmpty() && f.speak(1_000).told().isEmpty() && f.speak(200).told().equals("look") && f.amid, "an order in them does not act yet: 3 s of talk later it is read again");
+            check(f.speak(400).answer(thomas()).told().endsWith("call c1"), "and still stands");
+        }
+        Fake f = new Fake(false, false).speak(10_600).speak(2_000).answer(said("more"));
+        check(f.told().equals("look") && f.speak(8_000).told().isEmpty() && f.speak(200).told().equals("look"), "nothing in it: 10 s of talk from there on");
+        check(f.speak(20_000).told().isEmpty(), "never a second one while a reading is out");
+        f = new Fake(false, false).speak(8_000).quiet(1_400).answer(said("more"));
+        check(f.told().equals("look") && f.speak(10_000).told().isEmpty() && f.speak(200).told().equals("look"), "a pause was a reading too: it counts from the talk after it");
+        f = new Fake(false, false).speak(10_600).quiet(1_000).answer(said("more"));
+        check(f.told().equals("look") && f.quiet(400).told().equals("look") && !f.amid && f.quiet(1_000).answer(thomas()).told().startsWith("say Calling Thomas."), "the pause comes right behind it: the whole of it is read");
+
+        // the end word at a cut may be the middle of a sentence
+        Object send = said("send", "text", "The report");
+        f = new Fake(false, false).speak(10_600).speak(400).answer(send);
+        check(f.told().equals("look") && f.quiet(1_400).told().equals("look"), "\"... absenden | müssen wir morgen\": nothing is sent, the next pause looks");
+        f = new Fake(false, false).speak(10_600).speak(400).quiet(1_400);
+        int cut = f.turn.looks() - 1;
+        check(f.told().equals("look | look") && f.answer(cut, send).told().isEmpty() && f.answer(send).told().equals("send The report | over"), "nor by its late answer; said at the end it sends as ever");
+        f = new Fake(false, false).speak(10_600).answer(send).quiet(1_400);
+        check(f.told().equals("look | send The report | over"), "he stopped right there: it was the end");
+
+        // elsewhere the words are few and have rules of their own
+        check(new Fake(false, false).doubted().speak(30_000).told().isEmpty(), "in doubt it waits for the pause");
+        Object anna = said("ask", "action", "call", "among", Arrays.asList(who("a", "Anna Meyer"), who("b", "Anna Maier")));
+        f = new Fake(false, false).speak(1_600).quiet(1_400).answer(anna).spoken();
+        f.told();
+        check(f.speak(30_000).told().isEmpty(), "after a question back too");
+        f = missed(false).spoken();
+        f.told();
+        check(f.speak(30_000).told().isEmpty(), "and after \"I did not understand that.\"");
     }
 
     /** The hearing found no "Hey Autark" (23.12.2026): the take goes on while somebody speaks, and the PC judges it. */
