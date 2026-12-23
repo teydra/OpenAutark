@@ -160,8 +160,8 @@ test('phone.open takes an id of the list and opens that; the page about one app 
 test('a page that did not stay says which app shows instead, and why that can be', BOUNDED, async () => {
   const { told } = await rig({ front: 'org.example.home' }).call('phone.open', { shortcut: 'settings:android.settings.BLUETOOTH_SETTINGS' });
   assert.equal(told.front, 'org.example.home');
-  assert.match(told.note, /"front" shows instead.*closed itself.*Not verified/);
-  assert.doesNotMatch((await rig().call('phone.open', { shortcut: 'settings:android.settings.BLUETOOTH_SETTINGS' })).told.note, /instead/);
+  assert.match(String(told.note), /"front" shows instead.*closed itself.*Not verified/);
+  assert.doesNotMatch(String((await rig().call('phone.open', { shortcut: 'settings:android.settings.BLUETOOTH_SETTINGS' })).told.note), /instead/);
 });
 
 test('what the phone does not list opens nothing: an own intent, an unlisted page, an app that is not there, a page without its app', BOUNDED, async () => {

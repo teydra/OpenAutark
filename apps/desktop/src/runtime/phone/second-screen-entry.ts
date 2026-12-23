@@ -10,6 +10,8 @@ import type { PhoneDisplay } from './second-screen-helper.ts';
 
 const LOOK_MS = 250;
 const LOOKS = 20;
+/** A settings page may close itself after it came up (developer options that are off): it has to be there at so many looks in a row. */
+const STAYS = 5;
 
 /** `refused`: Android has it not on a second screen; `elsewhere`: it came up in front of the person; `front`: the app it led on to. */
 export interface EntryOpened { opened?: string; front?: string; elsewhere?: string; nothing?: string; refused?: string }
@@ -39,10 +41,12 @@ export async function openEntry(entry: PhoneEntry, { display, start, adb, state,
   const started = await start(adb, entry, step, display.id);
   if ('refused' in started) return { refused: started.refused };
   let shows: string | undefined;
-  for (let look = 0; look < LOOKS; look++) {
+  const enough = entry.kind === 'settings' ? STAYS : 1;
+  for (let look = 0, seen = 0; look < LOOKS + seen; look++) {
     await new Promise<void>((done) => { timers.set(done, LOOK_MS); });
     shows = await top();
-    if (shows === started.package) return { opened: shows };
+    seen = shows === started.package ? seen + 1 : 0;
+    if (seen === enough) return { opened: started.package };
   }
   if (await held() === started.package) return { elsewhere: started.package };
   return shows !== undefined && shows !== before ? { opened: started.package, front: shows } : { nothing: started.package };

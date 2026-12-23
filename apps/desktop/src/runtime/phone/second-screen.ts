@@ -298,6 +298,8 @@ export function secondScreens<P extends Phones>(deps: SecondScreenDeps<P>): { ph
     } catch (error) { undo(); throw error; }
     if (told.refused) {
       undo();
+      // An agent's own home screen is no reason to send the person to theirs.
+      if (what.shortcut?.kind === 'place') throw new WorkforceError('unavailable', `${told.refused} phone.open with screen "main" shows the person's own.`);
       return onMain(told.refused);
     }
     if (told.busy) {

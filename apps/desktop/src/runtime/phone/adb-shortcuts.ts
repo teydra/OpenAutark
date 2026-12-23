@@ -18,6 +18,8 @@ const LAUNCHER = 'cmd package query-activities --brief -a android.intent.action.
 const OWN_TASK = '0x18800000';
 /** NEW_TASK, CLEAR_TASK: the page itself, not where somebody left the settings last. */
 const FRESH_TASK = '0x10008000';
+/** From Android 15 on a home screen comes up on the second screen it is started for. */
+const HOME_SDK = 35;
 /** Its place in front of a start command says which question an answer belongs to. */
 const MARK = '@ ';
 
@@ -184,10 +186,13 @@ export async function startOf(entry: PhoneEntry, run: (command: string) => Promi
   if (entry.kind === 'place') {
     if (entry.place !== 'home') return display === undefined ? { command: `cmd statusbar ${entry.place === 'notifications' ? 'expand-notifications' : 'expand-settings'}`, package: 'com.android.systemui' } : { refused: ON_PHONE };
     if (display === undefined) return { command: 'input keyevent KEYCODE_HOME', package: '' };
-    const [home, second] = (await run(`cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME; echo "${MARK}"; cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.SECONDARY_HOME; true`)).split(MARK.trim());
+    const [home, second, sdk] = (await run(`cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME; echo "${MARK}"; cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.SECONDARY_HOME; echo "${MARK}"; getprop ro.build.version.sdk`)).split(MARK.trim());
     const own = parseApps(home ?? '')[0]?.package;
     const there = parseApps(second ?? '').find((item) => item.package === own); // Android's own bare one answers too, whatever the home screen is
-    return there ? start(['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.SECONDARY_HOME', '-n', shQuote(`${there.package}/${there.activity}`)], there.package) : { refused: 'This phone\'s home screen has no version for a second screen.' };
+    if (!there) return { refused: 'This phone\'s home screen has no version for a second screen.' };
+    // Android 14 brings it up in front of the person, whichever screen it is started for.
+    if (!(Number(sdk) >= HOME_SDK)) return { refused: 'Before Android 15 a home screen for the second screen comes up in front of the person.' };
+    return start(['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.SECONDARY_HOME', '-n', shQuote(`${there.package}/${there.activity}`)], there.package);
   }
   if (entry.kind === 'app') return start(['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-n', shQuote(`${entry.package}/${entry.activity}`)], entry.package);
   if (entry.kind === 'settings') {

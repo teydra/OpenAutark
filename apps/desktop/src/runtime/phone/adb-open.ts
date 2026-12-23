@@ -12,7 +12,7 @@ import { phoneLink } from './link.ts';
 import { decode } from './maintenance.ts';
 import { lockLine } from './wait.ts';
 
-/** An entry that is not in front yet gets this long to come up. */
+/** An entry that is not in front yet gets this long to come up, and a settings page as long again to show that it stays. */
 const LOOK_MS = 500;
 const LOOKS = 3;
 /** Over ADB an app opens by its package; the name under its icon works through the Autark app. */
@@ -38,7 +38,7 @@ export class AdbOpen {
       const before = await this.before(device, step);
       const started = await this.startEntry(device, target.shortcut, step);
       if ('refused' in started) throw new WorkforceError('unavailable', started.refused);
-      return target.shortcut.kind === 'place' ? this.after(device, target.shortcut.place, before, step) : this.stayed(device, started.package, before, step);
+      return target.shortcut.kind === 'place' ? this.after(device, target.shortcut.place, before, step) : this.stayed(device, started.package, target.shortcut.kind === 'settings' ? LOOKS : 1, before, step);
     }
     if (target.app && !target.url && !target.package) throw new WorkforceError('bad_request', OPEN_BY_NAME_ADB);
     if (target.url) {
@@ -103,15 +103,17 @@ export class AdbOpen {
     return before;
   }
 
-  /** After an entry: Android takes the start of a page that closes itself at once too (developer options that are off), so the app that is
-   *  in front instead is named. */
-  private async stayed(device: string, opened: string, before: PhoneState | undefined, step?: PhoneStepOptions): Promise<PhoneOpened> {
+  /** After an entry: Android also takes the start of a page that then closes itself (developer options that are off), so it has to be there
+   *  at `enough` looks in a row; else the app that is in front instead is named. */
+  private async stayed(device: string, opened: string, enough: number, before: PhoneState | undefined, step?: PhoneStepOptions): Promise<PhoneOpened> {
     let front: string | undefined;
-    for (let look = 0; look < LOOKS; look++) {
+    for (let look = 0, seen = 0; look < LOOKS + seen; look++) {
       if (look) await this.deps.wait(LOOK_MS);
       const now = await this.deps.state(device, step).catch(() => undefined);
-      if (!now || now.locked || now.biometric || !now.front || now.front.pkg === opened) return this.after(device, opened, before, step);
+      if (!now || now.locked || now.biometric || !now.front) return this.after(device, opened, before, step);
       front = now.front.pkg;
+      seen = front === opened ? seen + 1 : 0;
+      if (seen === enough) return this.after(device, opened, before, step);
     }
     return { opened, front };
   }

@@ -341,11 +341,30 @@ test('an entry of the phone\'s list opens on the second screen, and the helper\'
   assert.deepEqual(await on.phone.open(undefined, { shortcut: BLUETOOTH }, CLARA), { opened: 'com.android.settings', front: 'com.maker.battery', screen: 'second' });
 });
 
+test('a settings page on the second screen that comes up and closes itself is not called open', async () => {
+  // The first answer is the look before the start.
+  const open = (shortcut: PhoneEntry, ...shown: string[]) => {
+    let look = 0;
+    const h = rig({ start: { package: 'com.android.settings' }, answer: (op) => op === 'state' ? { package: shown[Math.min(look++, shown.length - 1)] } : undefined });
+    return h.phone.open(undefined, { shortcut }, CLARA).then((answer) => ({ answer, looks: look }));
+  };
+  const [maps, page] = ['com.maps', 'com.android.settings'];
+  await assert.rejects(open(BLUETOOTH, maps, page, page, page, maps), refused('unavailable', /com\.android\.settings opened no window/));
+  assert.deepEqual(await open(BLUETOOTH, maps, page), { answer: { opened: page, screen: 'second' }, looks: 6 });
+  assert.deepEqual(await open(BLUETOOTH, ...Array<string>(20).fill(maps), page), { answer: { opened: page, screen: 'second' }, looks: 25 }, 'one that comes up at the last look gets its time too');
+  assert.deepEqual(await open({ kind: 'app', package: page, activity: 'a.B' }, maps, page), { answer: { opened: page, screen: 'second' }, looks: 2 }, 'an app does not close itself');
+});
+
 test('an entry that cannot be on the second screen opens in front of the person, and the answer says why', async () => {
-  const h = rig({ start: { refused: 'This phone\'s home screen has no version for a second screen.' } });
-  assert.deepEqual(await h.phone.open(undefined, { shortcut: { kind: 'place', place: 'home' } }, CLARA), { opened: 'com.front', screen: 'main', why: 'This phone\'s home screen has no version for a second screen.' });
+  const h = rig({ start: { refused: 'Android did not start it on a second screen (no).' } });
+  assert.deepEqual(await h.phone.open(undefined, { shortcut: BLUETOOTH }, CLARA), { opened: 'com.front', screen: 'main', why: 'Android did not start it on a second screen (no).' });
   assert.equal(h.helpers[0].stdin.writableEnded, true, 'a screen made for it goes again');
-  assert.deepEqual(h.person, ['open place']);
+  assert.deepEqual(h.person, ['open settings']);
+
+  const home = rig({ start: { refused: 'This phone\'s home screen has no version for a second screen.' } });
+  await assert.rejects(home.phone.open(undefined, { shortcut: { kind: 'place', place: 'home' } }, CLARA), refused('unavailable', /no version for a second screen\. phone\.open with screen "main"/));
+  assert.equal(home.helpers[0].stdin.writableEnded, true);
+  assert.deepEqual(home.person, [], 'the person is not sent to their home screen for it');
 
   const own = rig();
   for (const shortcut of [{ kind: 'place', place: 'notifications' }, { kind: 'shortcut', package: KEEP_OUT[0], id: 'new' }] as PhoneEntry[]) {

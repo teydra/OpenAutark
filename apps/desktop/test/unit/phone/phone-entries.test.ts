@@ -119,7 +119,7 @@ test('the commands run in a real shell: what they filter is what the list needs,
     `    *"-n ${CHAT}/.NewTab"*) printf '%s\\n' 'Activity #0:' '${activity(`${CHAT}.NewTab`, { pkg: CHAT, exported: false })}' ;;`,
     '    *query-activities*) echo \'No activities found\' ;;',
     `    *"get-shortcuts ${CHAT}"*) printf '%s\\n' 'Shortcuts: [' '${SHORTCUTS.split('\n').slice(1).join('\n')}' ']' 'Success' ;;`,
-    '    *get-shortcuts*) echo Success ;;', '  esac', '}',
+    '    *get-shortcuts*) echo Success ;;', '  esac', '}', 'getprop() { [ "$1" = ro.build.version.sdk ] && echo 35; }',
     'am() { for word in "$@"; do printf \'[%s]\' "$word"; done; echo; }',
   ].join('\n');
   const run = async (command: string): Promise<string> => {
@@ -146,7 +146,7 @@ test('over ADB an entry starts with one command, on the person\'s screen or on t
   const command = async (entry: PhoneEntry, display?: number): Promise<string> => {
     const { phone, calls } = fakeAdb([LISTING((args) => {
       const line = args.join(' ');
-      if (line.includes('category.SECONDARY_HOME') && !line.includes('am start')) return out([brief('org.example.home/.Launcher').split('\n').at(-1), '@ ', brief('com.android.internal/.Plain', 'org.example.home/.Second')].join('\n'));
+      if (line.includes('category.SECONDARY_HOME') && !line.includes('am start')) return out([brief('org.example.home/.Launcher').split('\n').at(-1), '@ ', brief('com.android.internal/.Plain', 'org.example.home/.Second'), '@ ', '35'].join('\n'));
       return line.includes('am start') ? out('Starting: Intent { }') : undefined;
     })]);
     const started = await phone.startEntry(S, entry, undefined, display);
@@ -171,6 +171,9 @@ test('over ADB an entry starts with one command, on the person\'s screen or on t
 test('what does not go says so: no second home, a shortcut told too little about, one that is gone, a start Android refused', async () => {
   const none = async () => '';
   assert.match((await startOf({ kind: 'place', place: 'home' }, async () => `${APPS}\n@ \n${brief('com.android.internal/.Plain')}`, 7) as { refused: string }).refused, /no version for a second screen/);
+  const homeOn = async (sdk: string) => startOf({ kind: 'place', place: 'home' }, async () => `priority=0\norg.example.home/.Launcher\n@ \n${brief('org.example.home/.Second')}\n@ \n${sdk}\n`, 7);
+  for (const sdk of ['34', '']) assert.match((await homeOn(sdk) as { refused: string }).refused, /comes up in front of the person/, `SDK "${sdk}"`);
+  assert.equal((await homeOn('36') as { package: string }).package, 'org.example.home');
   assert.match((await startOf({ kind: 'place', place: 'notifications' }, none, 7) as { refused: string }).refused, /phone's own screen/);
   assert.match((await startOf({ kind: 'shortcut', package: CHAT, id: 'data' }, async () => SHORTCUTS, 7) as { refused: string }).refused, /too little/);
   await assert.rejects(startOf({ kind: 'shortcut', package: CHAT, id: 'gone' }, async () => SHORTCUTS), /no longer offers/);
@@ -186,7 +189,7 @@ test('what does not go says so: no second home, a shortcut told too little about
 });
 
 test('over ADB the answer names what is in front when a page closed itself; one that comes up a moment later is there', async () => {
-  const opened = async (...fronts: Array<Partial<PhoneState>>) => {
+  const start = async (shortcut: PhoneEntry, fronts: Array<Partial<PhoneState>>) => {
     let look = 0;
     const waits: number[] = [];
     const said = (text: string) => ({ code: 0, stdout: utf8(text), stderr: '' });
@@ -194,13 +197,18 @@ test('over ADB the answer names what is in front when a page closed itself; one 
       pick: async () => S, admit: () => {}, run: async (_args, options) => said(pagesFor(options?.stdin ?? '')), input: async () => said('Starting: Intent { }'),
       state: async () => ({ serial: S, interactive: true, locked: false, biometric: false, ...fronts[Math.min(look++, fronts.length - 1)] }), wait: async (ms) => { waits.push(ms); },
     });
-    return { answer: await opener.open(S, { shortcut: { kind: 'settings', action: BLUETOOTH, page: SETTINGS } }), waits: waits.length };
+    return { answer: await opener.open(S, { shortcut }), waits: waits.length };
   };
+  const opened = (...fronts: Array<Partial<PhoneState>>) => start({ kind: 'settings', action: BLUETOOTH, page: SETTINGS }, fronts);
   const home = { front: { pkg: 'org.example.home' } };
   const page = { front: { pkg: SETTINGS } };
-  assert.deepEqual(await opened(home, page), { answer: SETTINGS, waits: 0 });
-  assert.deepEqual(await opened(home, home, page), { answer: SETTINGS, waits: 1 });
-  assert.deepEqual(await opened(home), { answer: { opened: SETTINGS, front: 'org.example.home' }, waits: 2 });
+  assert.deepEqual(await opened(home, page), { answer: SETTINGS, waits: 2 });
+  assert.deepEqual(await opened(home, home, home, page), { answer: SETTINGS, waits: 4 }, 'a page that comes up late gets its whole time too');
+  const instead = { opened: SETTINGS, front: 'org.example.home' };
+  assert.deepEqual(await opened(home), { answer: instead, waits: 2 });
+  assert.deepEqual(await opened(home, page, home), { answer: instead, waits: 2 }, 'it came up and closed itself');
+  assert.deepEqual(await opened(home, home, home, page, page, home), { answer: instead, waits: 4 });
+  assert.deepEqual(await start({ kind: 'app', package: SETTINGS, activity: 'a.B' }, [home, page]), { answer: SETTINGS, waits: 0 }, 'an app does not close itself');
   assert.deepEqual(await opened({ locked: true }), { answer: { opened: SETTINGS, behind: true }, waits: 0 });
   assert.deepEqual(await opened({}), { answer: SETTINGS, waits: 0 }, 'a phone that does not say what is in front');
 });
