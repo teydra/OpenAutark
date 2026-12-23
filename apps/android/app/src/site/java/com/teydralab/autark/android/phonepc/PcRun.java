@@ -11,24 +11,27 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * One switched-on phone PC, from its Linux to its end: sets the Linux up, starts Autark's runtime in it, hands it the join code,
- * sees when it ends and starts it again after a growing pause, and gives up when that does not help. run() is the whole of it, on
- * a thread of its own; every other method may be called from any thread and returns at once.
+ * One switched-on phone PC, from its Linux to its end: sets the Linux up, starts Autark's runtime in it, hands it its key and the
+ * join code, sees when it ends and starts it again after a growing pause, and gives up when that does not help. run() is the whole
+ * of it, on a thread of its own; every other method may be called from any thread and returns at once.
  * The other end of the lines is apps/desktop src/runtime/remote/attended.ts.
  * Owns: the states the switch and the notice show, the one process, its stdin and stdout. Never: knows Android (PhonePcService
- * does), or puts the join code anywhere but into that process's stdin – no file, no state, no log, no argument, because an
- * agent's shell in there can read the arguments and the environment of every process beside it.
+ * does), or lets the key, the join code or a grant go anywhere but where it belongs – that process's stdin, and a grant to the one
+ * watcher: no file, no state, no log, no argument, because an agent's shell in there can read the arguments and the environment of
+ * every process beside it.
  */
 final class PcRun {
     /** AGAIN: it ended or could not begin, and starts by itself after a pause. FAILED: only the person can go on. */
     enum State { OFF, SETUP, STARTING, JOINING, ON, AGAIN, FAILED }
 
-    /** LinuxFailure's reasons, and: CODE no code that still works, JOIN the company said no, ENDED the runtime stopped. */
-    enum Why { NONE, OFFLINE, DOWNLOAD, SPACE, PROCESSOR, PACKAGES, CODE, JOIN, ENDED, OTHER }
+    /** LinuxFailure's reasons, and: CODE no code that still works, JOIN the company said no, KEY this phone no longer opens the runtime's key, ENDED the runtime stopped. */
+    enum Why { NONE, OFFLINE, DOWNLOAD, SPACE, PROCESSOR, PACKAGES, CODE, JOIN, KEY, ENDED, OTHER }
 
     /** What this needs of the phone's Linux; a test plays it. */
     interface Machine {
         void prepare(LinuxHome.Progress progress) throws LinuxFailure, InterruptedException;
+        /** The key that opens the runtime's stored secrets (KeyBox), or null when this phone keeps it and can no longer read it. */
+        String key() throws IOException;
         Process start() throws IOException;
         void stop(Process process);
         /** The phone is in another network: the Linux asks its name servers from now on. */
@@ -39,8 +42,12 @@ final class PcRun {
         void changed(Status status);
         /** The Linux is set up or an agent works (true), or neither: the processor may sleep then. */
         void awake(boolean on);
-        /** The runtime is in a company, so it needs no code any more. */
+        /** The runtime is in a company, so it needs no code any more. Comes after each start. */
         void joined();
+        /** The answer to phone(), the runtime's whole line: this phone's place in the company, with the company's private key. */
+        void grant(String line);
+        /** The runtime takes this phone's own app at 127.0.0.1 and this port; 0: not now. At each change, and when it ended. */
+        void peer(int port);
         /** Claude Code or Codex in there: how it stands now. */
         void program(Program now);
         void log(String line, Throwable why);
@@ -99,6 +106,9 @@ final class PcRun {
     // One flat object per line, written by our own runtime: two patterns do, and org.json is not on a computer's class path.
     private static final Pattern WORD = Pattern.compile("\"(company|join|why)\"\\s*:\\s*(?:\"((?:[^\"\\\\]|\\\\.)*)\"|null)");
     private static final Pattern FLAG = Pattern.compile("\"(ready|left|awake)\"\\s*:\\s*(true|false)");
+    /** Known by how they begin: a grant holds names a person wrote and most words of the patterns above. */
+    private static final String GRANT = "{\"grant\":", PEER = "{\"peer\":";
+    private static final Pattern PORT = Pattern.compile("\\{\"peer\":\\s*(\\d{1,5})\\s*\\}");
 
     private final Machine machine;
     private final Watcher watcher;
@@ -111,6 +121,7 @@ final class PcRun {
     private boolean ending;
     private boolean online = true;
     private boolean settingUp, working, awake; // run()'s thread only
+    private int peer; // run()'s thread only
 
     /** What shared/company/invite.ts makes; anything else would only be a line of its own in the runtime's stdin. */
     private static final Pattern CODE = Pattern.compile("AJ1-\\d{9}-[A-Za-z0-9_-]{43}");
@@ -158,7 +169,9 @@ final class PcRun {
             say(Status.of(State.STARTING));
             machine.prepare((step, done, total) -> say(new Status(State.SETUP, Why.NONE, step, done, total, 0, 0, 0, null)));
             say(Status.of(State.STARTING));
-            return live(machine.start());
+            String key = machine.key();
+            if (key == null) return new End(Why.KEY, true, 0, 0, null); // a new one would make everything stored unreadable for good
+            return live(machine.start(), key);
         } catch (LinuxFailure e) {
             watcher.log("the phone's Linux could not be set up", e);
             // More room or another processor does not come by itself; a network and a server's file do.
@@ -170,9 +183,12 @@ final class PcRun {
         }
     }
 
-    private End live(Process started) throws InterruptedException {
-        synchronized (this) { process = started; }
+    private End live(Process started, String key) throws InterruptedException {
         try {
+            // The runtime reads its key before anything else, so nothing may come earlier: tell() finds no process until this is out.
+            try { write(started.getOutputStream(), "{\"key\":\"" + key + "\"}"); }
+            catch (IOException e) { watcher.log("the runtime took no key", e); } // how it ended says the rest
+            synchronized (this) { process = started; }
             if (ends()) return null;
             End refused = null;
             try (BufferedReader lines = new BufferedReader(new InputStreamReader(started.getInputStream(), StandardCharsets.UTF_8))) {
@@ -186,12 +202,19 @@ final class PcRun {
             return refused != null ? refused : new End(Why.ENDED, false, 0, 0, null);
         } finally {
             synchronized (this) { process = null; }
+            peer(0);
             if (started.isAlive()) machine.stop(started);
         }
     }
 
     /** One line of the runtime. An End means: this runtime is of no use, stop it. */
     private End heard(String line) {
+        if (line.startsWith(GRANT)) { watcher.grant(line); return null; }
+        if (line.startsWith(PEER)) {
+            Matcher port = PORT.matcher(line);
+            peer(port.matches() ? Integer.parseInt(port.group(1)) : 0);
+            return null;
+        }
         Program program = Program.of(line);
         if (program != null) { watcher.program(program); return null; }
         Matcher flag = FLAG.matcher(line);
@@ -267,6 +290,9 @@ final class PcRun {
         tell("{\"reconnect\":true}");
     }
 
+    /** This phone's app wants its place in the company the runtime holds itself (OwnCompany makes the line); grant() brings the answer. */
+    void phone(String line) { tell(line); }
+
     /** The person wants Claude Code or Codex in there; the runtime answers with program lines. */
     void get(String program) { if (Program.known(program)) tell("{\"get\":\"" + program + "\"}"); }
 
@@ -280,9 +306,18 @@ final class PcRun {
         Process now;
         synchronized (this) { now = process; }
         if (now == null) return;
-        OutputStream in = now.getOutputStream();
-        try { synchronized (in) { in.write((line + "\n").getBytes(StandardCharsets.UTF_8)); in.flush(); } }
+        try { write(now.getOutputStream(), line); }
         catch (IOException e) { watcher.log("the runtime no longer reads", e); } // without the line: it may hold the code
+    }
+
+    private static void write(OutputStream in, String line) throws IOException {
+        synchronized (in) { in.write((line + "\n").getBytes(StandardCharsets.UTF_8)); in.flush(); }
+    }
+
+    private void peer(int port) {
+        if (peer == port) return;
+        peer = port;
+        watcher.peer(port);
     }
 
     private void say(Status next) { synchronized (this) { status = next; } watcher.changed(next); }
