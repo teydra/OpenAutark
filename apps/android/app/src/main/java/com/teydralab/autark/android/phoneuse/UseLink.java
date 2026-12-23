@@ -89,6 +89,8 @@ public final class UseLink {
     private final SharedFiles sharedFiles;
     /** Checks the connection now (a call that heard nothing in time: a half-dead link ends and comes back). */
     private final Runnable probe;
+    /** The fingerprint of the PC the link is on now, or null: whose login the phone holds (PlanHearing). */
+    private final java.util.function.Supplier<String> pcNow;
     private final StepThread steps = new StepThread((line) -> android.util.Log.w("autark", line));
     private final StepDeadline deadline = new StepDeadline();
     /** My listener for the service turning on or off (one object, so stop() drops exactly mine). */
@@ -133,10 +135,10 @@ public final class UseLink {
         if (listener != null) listener.run();
     }
 
-    public UseLink(Context context, String origin, String deviceId, byte[] seed, Pcs pcs, PageLink link, Runnable probe) {
+    public UseLink(Context context, String origin, String deviceId, byte[] seed, Pcs pcs, PageLink link, Runnable probe, java.util.function.Supplier<String> pcNow) {
         this.context = context.getApplicationContext();
         sharedFiles = new SharedFiles(this.context, deviceId);
-        this.origin = origin; this.deviceId = deviceId; this.seed = seed; this.pcs = pcs; this.link = link; this.probe = probe;
+        this.origin = origin; this.deviceId = deviceId; this.seed = seed; this.pcs = pcs; this.link = link; this.probe = probe; this.pcNow = pcNow;
     }
 
     private synchronized long nextProofAt() {
@@ -248,6 +250,7 @@ public final class UseLink {
                 return map;
             }
             @Override public String place() { return origin; }
+            @Override public String id() { return pcNow.get(); }
         }, KeptLogins.of(context)); // 29.11.2026: kept between starts, encrypted – the plan hears without the PC
     }
 

@@ -3,7 +3,8 @@
 // language hint), the login is asked once and kept per PC until it nears its expiry or the language changes, a 401 asks
 // the PC for a fresh login once and tries again, a second 401 rests that PC's direct way for REST_MS, every other failure
 // is Missed (a PC without a login, a 500, a broken answer, a format the endpoint is not sent), no words is "", and the
-// token never appears in a text or a reason. The PC's login is asked with the device key's proof: the same signature the
+// token never appears in a text or a reason. A phone that leaves its company holds that company's login no longer, neither in
+// memory nor in the keep (Forget; a PC of the company says it was removed; or turned away for good by the PC that gave it). The PC's login is asked with the device key's proof: the same signature the
 // PC's test checks (test/unit/rpc/voice-plan-login.test.ts, seed 32 × 7). Never: the network or a real login (fakes).
 package com.teydralab.autark.android.phoneuse;
 
@@ -29,6 +30,8 @@ public final class PlanHearingTest {
     private static final class Pc implements PlanHearing.Pc {
         final List<String> asks = new ArrayList<>();
         String place = "http://company-1.localhost:4711";
+        /** Which PC of the company the link is on; null: none. */
+        String id = "pc-a";
         boolean refuse;
         boolean hears;
         long expiresAt;
@@ -51,6 +54,7 @@ public final class PlanHearingTest {
             return answer;
         }
         @Override public String place() { return place; }
+        @Override public String id() { return id; }
     }
 
     /** A fake endpoint: answers in turn, records each request. */
@@ -87,6 +91,9 @@ public final class PlanHearingTest {
         keeping();
         best();
         ready();
+        left();
+        removed();
+        told();
         System.out.println("PlanHearingTest: " + assertions + " assertions passed");
     }
 
@@ -223,6 +230,8 @@ public final class PlanHearingTest {
         final List<String> saved = new ArrayList<>();
         final List<String> forgotten = new ArrayList<>();
         boolean throwing;
+        /** The disk does not let the text go. */
+        boolean stuck;
         /** Runs once, after the text was read and before the reader has it. */
         Runnable reading;
         @Override public String load(String place) {
@@ -234,7 +243,12 @@ public final class PlanHearingTest {
             return text;
         }
         @Override public void save(String place, String value) { if (throwing) throw new IllegalStateException("keystore"); texts.put(place, value); saved.add(place); }
-        @Override public void forget(String place) { if (throwing) throw new IllegalStateException("keystore"); texts.remove(place); forgotten.add(place); }
+        @Override public boolean forget(String place) {
+            if (throwing) throw new IllegalStateException("keystore");
+            forgotten.add(place);
+            if (!stuck) texts.remove(place);
+            return !stuck;
+        }
     }
 
     private static String keptText(String asked, String token, long expires) {
@@ -537,6 +551,208 @@ public final class PlanHearingTest {
         new PlanHearing(never, new Http(), () -> NOW, new Kept()).upToDate();
         check(never.asks.isEmpty(), "no login here: none is fetched");
         PlanHearing.forgetAll();
+    }
+
+    /** 8.1.8: a Forget takes the company's login from memory and from the keep, whatever still runs. */
+    private static void left() throws Exception {
+        PlanHearing.forgetAll();
+        Kept keep = new Kept();
+        Pc gone = pc("left-a", NOW + 10 * DAY), stays = pc("left-b", NOW + 10 * DAY);
+        for (Pc pc : List.of(gone, stays)) new PlanHearing(pc, new Http().answer(200, "{\"text\":\"x\"}"), () -> NOW, keep).hear(WAV, "audio/wav", "de");
+        check(PlanHearing.leave(gone.place, keep), "the Forget may end");
+        check(!keep.texts.containsKey(gone.place) && keep.texts.get(stays.place).contains("tok-1"), "its login is off the disk, the other company's stays");
+        Http other = new Http().answer(200, "{\"text\":\"b\"}");
+        new PlanHearing(stays, other, () -> NOW, keep).hear(WAV, "audio/wav", "de");
+        check(stays.asks.size() == 1 && "Bearer tok-1".equals(other.headers.get(0).get("Authorization")), "and goes on hearing");
+        gone.refuse = true;
+        Http silent = new Http().answer(200, "{\"text\":\"x\"}");
+        expectMissed(new PlanHearing(gone, silent, () -> NOW, keep), "audio/wav", "nothing in memory either");
+        check(silent.urls.isEmpty(), "no request with the login of a company the phone left");
+        check(PlanHearing.leave(gone.place, keep) && PlanHearing.leave("http://left-never.localhost:1", keep) && PlanHearing.leave(gone.place, null), "nothing to delete is gone as well");
+
+        // the phone leaves while the PC still answers a dictation: the words come, the login is held nowhere
+        PlanHearing.forgetAll();
+        Pc busy = pc("left-c", NOW + 10 * DAY);
+        busy.meanwhile = () -> { busy.meanwhile = null; check(PlanHearing.leave(busy.place, keep), "left meanwhile"); };
+        check("x".equals(new PlanHearing(busy, new Http().answer(200, "{\"text\":\"x\"}"), () -> NOW, keep).hear(WAV, "audio/wav", "de")), "the dictation that ran ends well");
+        check(!keep.texts.containsKey(busy.place), "its login did not come back to the disk");
+        busy.refuse = true;
+        expectMissed(new PlanHearing(busy, new Http().answer(200, "{\"text\":\"x\"}"), () -> NOW, keep), "audio/wav", "nor to memory");
+        // ... or while a link brings a younger one
+        PlanHearing.forgetAll();
+        Pc link = pc("left-d", NOW + 2 * DAY);
+        new PlanHearing(link, new Http().answer(200, "{\"text\":\"x\"}"), () -> NOW, keep).hear(WAV, "audio/wav", "de");
+        link.expiresAt = NOW + 10 * DAY;
+        link.meanwhile = () -> { link.meanwhile = null; PlanHearing.leave(link.place, keep); };
+        new PlanHearing(link, new Http(), () -> NOW, keep).upToDate();
+        check(link.asks.size() == 2 && !keep.texts.containsKey(link.place), "the younger one is not kept: " + link.asks);
+
+        // the file stays although it was to go: the Forget stays open, this process does not use it, the next start deletes it
+        for (boolean throwing : new boolean[] { false, true }) {
+            PlanHearing.forgetAll();
+            Kept held = new Kept();
+            Pc pc = pc("left-e", NOW + 10 * DAY);
+            held.texts.put(pc.place, keptText("de", "tok-kept", NOW + DAY));
+            pc.refuse = true;
+            held.stuck = !throwing;
+            held.throwing = throwing;
+            check(!PlanHearing.leave(pc.place, held), "not off the disk: the Forget does not end");
+            held.throwing = false;
+            Http unused = new Http().answer(200, "{\"text\":\"x\"}");
+            expectMissed(new PlanHearing(pc, unused, () -> NOW, held), "audio/wav", "the file is not read again");
+            check(unused.urls.isEmpty() && held.texts.containsKey(pc.place), "though it is still there");
+            PlanHearing.forgetAll(); // the next start
+            held.stuck = false;
+            check(PlanHearing.leave(pc.place, held) && held.texts.isEmpty(), "the next start's Forget deletes it");
+        }
+        PlanHearing.forgetAll();
+    }
+
+    /** 8.1.8: the company removed the phone. The PC that gave the login turns it away, again and again: the login goes. */
+    private static void removed() throws Exception {
+        long gap = PlanHearing.AWAY_GAP_MS;
+        Kept keep = new Kept();
+        long[] now = { NOW };
+        Pc pc = kept("removed-a", keep);
+        PlanHearing hearing = new PlanHearing(pc, new Http(), () -> now[0], keep);
+        for (int i = 0; i < 50; i++) { hearing.turnedAway("pc-a"); now[0] += 1_000; }
+        check(keep.texts.containsKey(pc.place), "fifty tries in a minute are a PC that quits or starts, not a removal");
+        now[0] = NOW + gap;
+        hearing.turnedAway("pc-a");
+        check(keep.texts.containsKey(pc.place), "twice: not yet");
+        now[0] = NOW + 2 * gap;
+        hearing.turnedAway("pc-a");
+        check(!keep.texts.containsKey(pc.place), "the third time in a row: off the disk");
+        pc.refuse = true;
+        expectMissed(new PlanHearing(pc, new Http().answer(200, "{\"text\":\"x\"}"), () -> now[0], keep), "audio/wav", "and out of memory");
+        pc.refuse = false;
+        new PlanHearing(pc, new Http().answer(200, "{\"text\":\"x\"}"), () -> now[0], keep).hear(WAV, "audio/wav", "de");
+        check(keep.texts.containsKey(pc.place), "paired again there after all: a new login is held as ever");
+
+        // the app started anew in between: the kept login still says whose it is
+        Pc anew = kept("removed-b", keep);
+        PlanHearing.forgetAll();
+        away(anew, keep, "pc-a", NOW, NOW + gap, NOW + 2 * gap);
+        check(!keep.texts.containsKey(anew.place), "also one read from the disk");
+
+        // another PC, or no PC known: it stays
+        Pc second = kept("removed-c", keep);
+        away(second, keep, "pc-b", NOW, NOW + gap, NOW + 2 * gap, NOW + 3 * gap);
+        away(second, keep, null, NOW, NOW + gap, NOW + 2 * gap, NOW + 3 * gap);
+        check(keep.texts.containsKey(second.place), "a PC that did not give it may just not know this phone yet");
+        Pc before = pc("removed-d", NOW + 10 * DAY);
+        keep.texts.put(before.place, keptText("de", "tok-before", NOW + DAY));
+        away(before, keep, "pc-a", NOW, NOW + gap, NOW + 2 * gap, NOW + 3 * gap);
+        check(keep.texts.containsKey(before.place), "a login from before the giver was kept runs out by itself");
+        PlanHearing.forgetAll();
+        Pc moved = pc("removed-e", NOW + 10 * DAY);
+        moved.meanwhile = () -> { moved.meanwhile = null; moved.id = "pc-b"; };
+        new PlanHearing(moved, new Http().answer(200, "{\"text\":\"x\"}"), () -> NOW, keep).hear(WAV, "audio/wav", "de");
+        away(moved, keep, "pc-a", NOW, NOW + gap, NOW + 2 * gap);
+        away(moved, keep, "pc-b", NOW, NOW + gap, NOW + 2 * gap);
+        check(keep.texts.containsKey(moved.place), "the link moved to another PC during the ask: nobody is named as its giver");
+
+        // not in a row: the PC lets the phone in again, or a long time lies between
+        Pc back = kept("removed-f", keep);
+        away(back, keep, "pc-a", NOW, NOW + gap);
+        new PlanHearing(back, new Http(), () -> NOW + gap + 1, keep).upToDate();
+        away(back, keep, "pc-a", NOW + 2 * gap, NOW + 3 * gap);
+        check(back.asks.size() == 1 && keep.texts.containsKey(back.place), "a link to it starts the count anew");
+        Pc other = kept("removed-g", keep);
+        away(other, keep, "pc-a", NOW, NOW + gap);
+        other.id = "pc-b";
+        new PlanHearing(other, new Http(), () -> NOW + gap + 1, keep).upToDate();
+        away(other, keep, "pc-a", NOW + 2 * gap);
+        check(!keep.texts.containsKey(other.place), "a link to another PC does not: that one may not know of the removal yet");
+        Pc evenings = kept("removed-h", keep);
+        for (int day = 0; day < 9; day++) away(evenings, keep, "pc-a", NOW + day * DAY);
+        check(keep.texts.containsKey(evenings.place), "a PC that quits every evening never adds up");
+        Pc clock = kept("removed-i", keep);
+        away(clock, keep, "pc-a", NOW, NOW + gap, NOW - DAY);
+        check(keep.texts.containsKey(clock.place), "a clock set back starts anew, too");
+        away(clock, keep, "pc-a", NOW - DAY + gap, NOW - DAY + 2 * gap);
+        check(!keep.texts.containsKey(clock.place), "and does not stop it");
+
+        // the disk does not let it go: the next tries of the link go on trying
+        Pc stuck = kept("removed-k", keep);
+        keep.stuck = true;
+        away(stuck, keep, "pc-a", NOW, NOW + gap, NOW + 2 * gap);
+        check(keep.texts.containsKey(stuck.place), "still there");
+        keep.stuck = false;
+        away(stuck, keep, "pc-a", NOW + 3 * gap, NOW + 4 * gap, NOW + 5 * gap);
+        check(!keep.texts.containsKey(stuck.place), "gone three tries later");
+        Pc nowhere = pc("removed-l", NOW + 10 * DAY);
+        nowhere.place = null;
+        away(nowhere, keep, "pc-a", NOW, NOW + gap, NOW + 2 * gap);
+        PlanHearing.forgetAll();
+    }
+
+    /** 8.1.8: a PC of the company says that it removed this phone: the login goes at once, and nothing that still runs brings it back. */
+    private static void told() throws Exception {
+        String words = "{\"text\":\"x\"}";
+        Kept keep = new Kept();
+        Pc pc = kept("told-a", keep), stays = pc("told-b", NOW + 10 * DAY);
+        new PlanHearing(stays, new Http().answer(200, words), () -> NOW, keep).hear(WAV, "audio/wav", "de");
+        pc.id = "pc-b";
+        new PlanHearing(pc, new Http(), () -> NOW, keep).removed();
+        check(!keep.texts.containsKey(pc.place), "off the disk, whichever PC of the company gave it");
+        check(keep.texts.get(stays.place).contains("tok-1"), "the other company's stays");
+        pc.refuse = true;
+        Http silent = new Http().answer(200, words);
+        expectMissed(new PlanHearing(pc, silent, () -> NOW, keep), "audio/wav", "and out of memory");
+        check(silent.urls.isEmpty(), "no request with the login of a company that removed the phone");
+        pc.refuse = false;
+        new PlanHearing(pc, new Http().answer(200, words), () -> NOW, keep).hear(WAV, "audio/wav", "de");
+        check(keep.texts.containsKey(pc.place), "taken back by the company: a new login is held as ever");
+
+        // the app started anew in between: only the disk has it
+        Pc anew = kept("told-c", keep);
+        PlanHearing.forgetAll();
+        new PlanHearing(anew, new Http(), () -> NOW, keep).removed();
+        check(!keep.texts.containsKey(anew.place), "also one this process never read");
+        Pc nowhere = pc("told-d", NOW + 10 * DAY);
+        nowhere.place = null;
+        new PlanHearing(nowhere, new Http(), () -> NOW, keep).removed();
+
+        // removed while the PC still answers a dictation: the words come, the login is held nowhere
+        PlanHearing.forgetAll();
+        Pc busy = pc("told-e", NOW + 10 * DAY);
+        busy.meanwhile = () -> { busy.meanwhile = null; new PlanHearing(busy, new Http(), () -> NOW, keep).removed(); };
+        check("x".equals(new PlanHearing(busy, new Http().answer(200, words), () -> NOW, keep).hear(WAV, "audio/wav", "de")), "the dictation that ran ends well");
+        check(!keep.texts.containsKey(busy.place), "its login did not come back to the disk");
+        busy.refuse = true;
+        expectMissed(new PlanHearing(busy, new Http().answer(200, words), () -> NOW, keep), "audio/wav", "nor to memory");
+
+        // removed while a link asks for a younger login, or for one that names the hearing model but lives shorter than the one held
+        for (boolean younger : new boolean[] { true, false }) {
+            PlanHearing.forgetAll();
+            Pc link = pc("told-f-" + younger, NOW + 2 * DAY);
+            link.hears = younger;
+            new PlanHearing(link, new Http().answer(200, words), () -> NOW, keep).hear(WAV, "audio/wav", "de");
+            check(keep.texts.containsKey(link.place), "held");
+            link.hears = true;
+            link.expiresAt = younger ? NOW + 10 * DAY : NOW + DAY;
+            link.meanwhile = () -> { link.meanwhile = null; new PlanHearing(link, new Http(), () -> NOW, keep).removed(); };
+            new PlanHearing(link, new Http(), () -> NOW, keep).upToDate();
+            check(link.meanwhile == null && !keep.texts.containsKey(link.place), "neither the asked one nor the one from before comes back: " + link.asks);
+            link.refuse = true;
+            expectMissed(new PlanHearing(link, new Http().answer(200, words), () -> NOW, keep), "audio/wav", "not in memory either");
+        }
+        PlanHearing.forgetAll();
+    }
+
+    /** A PC of its own ("pc-a") whose login tok-1 this phone holds, in memory and in `keep`. */
+    private static Pc kept(String name, Kept keep) throws Exception {
+        PlanHearing.forgetAll();
+        Pc pc = pc(name, NOW + 10 * DAY);
+        new PlanHearing(pc, new Http().answer(200, "{\"text\":\"x\"}"), () -> NOW, keep).hear(WAV, "audio/wav", "de");
+        check(keep.texts.get(pc.place).contains("tok-1"), "held");
+        return pc;
+    }
+
+    /** PC `id` turns the phone away at each of these times. */
+    private static void away(Pc pc, Kept keep, String id, long... times) {
+        for (long at : times) new PlanHearing(pc, new Http(), () -> at, keep).turnedAway(id);
     }
 
     /** A PC of its own whose login names the hearing model. */

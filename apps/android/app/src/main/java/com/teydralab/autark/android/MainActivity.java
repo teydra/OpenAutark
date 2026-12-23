@@ -682,7 +682,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         origin = null;
         pendingShare = null;
         boolean kept = forgetKept(this, gone, journal(this), companies, company, true);
-        if (!journal(this).endedWhen(saved, kept, company, gone, revoked, wiped)) Log.w("Autark", "forget: the company list or the bubble's recipient was not written; the next start finishes the Forget");
+        if (!journal(this).endedWhen(saved, kept, company, gone, revoked, wiped)) Log.w("Autark", "forget: the company list, the bubble's recipient or the plan login was not written; the next start finishes the Forget");
         forgetting = null;
         forgettingOrigin = null;
         LeaveJob.tell(this);
@@ -700,7 +700,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** What the phone kept for the forgotten company besides its web storage; `rows` are the companies (the forgotten one may be off
      *  the list already), `journal` still holds this Forget's device id. `front`: it is the one on screen, so shares, captures and
-     *  notices are its; else they are another company's and stay (2.1.118: also a running call's notice). True once the bubble's recipient removal is on the disk. */
+     *  notices are its; else they are another company's and stay (2.1.118: also a running call's notice). True once the bubble's recipient and the plan login are off the disk. */
     private static boolean forgetKept(android.content.Context context, String gone, ForgetJournal journal, Companies rows, String company, boolean front) {
         if (front) ShareIn.clear();
         com.teydralab.autark.android.phoneuse.UseService.forgetDraft(context, gone); // written for this company (its outbox entries too): never to go out to the next one
@@ -709,6 +709,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             AppNotices.clear(context);
             CallNotice.clear(context);
         }
+        boolean login = com.teydralab.autark.android.phoneuse.UseService.forgetLogin(context, gone); // the ChatGPT login a PC of it gave for the phone's own hearing
         com.teydralab.autark.android.phonepc.PhonePc.forget(context, company); // a phone that left the company keeps no PC in it, whichever is in front
         com.teydralab.autark.android.shell.FullAccess.off(context, ForgetTargets.deviceOf(journal, rows, company)); // and gives its PCs no debugging rights
         // task_244tjyzf: the bubble's recipient (chat id and title) is the company's own and goes with it. N5: only this
@@ -724,7 +725,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
                 if (sync == null) drop.remove(DiskCommit.KEY); else drop.putString(DiskCommit.KEY, sync);
                 return drop.commit();
             }
-        }, journal, rows, company);
+        }, journal, rows, company) && login;
     }
 
     /**
@@ -741,7 +742,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         boolean kept = forgetKept(app, gone, journal(app), rows, company, linked || rows.currentId() == null || company.equals(rows.currentId()));
         boolean saved = rows.removeNow(company); // B2: the pairing is off the disk before the journal ends
         PhoneWeb.forgetOriginStorage(gone, rows.size() == 0); // B1: another company's living page keeps the shared gate cookie
-        if (!journal(app).endedWhen(saved, kept, company, gone, revoked, wiped)) Log.w("Autark", "forget: the company list or the bubble's recipient was not written; the next start finishes the Forget"); // the journal still names it
+        if (!journal(app).endedWhen(saved, kept, company, gone, revoked, wiped)) Log.w("Autark", "forget: the company list, the bubble's recipient or the plan login was not written; the next start finishes the Forget"); // the journal still names it
         if (company.equals(forgetting)) { forgetting = null; forgettingOrigin = null; }
         if (link == null) optional(() -> KeepAlive.stop(app));
         if (rows.size() == 0) pairing.edit().remove("gate").apply();
