@@ -76,9 +76,25 @@ public final class WakePaceTest {
         // the dark phone and a PC that is away: awake for a short drop, asleep after it, awake again once it is back
         WakePace away = new WakePace();
         check(!away.awake(1_000, false), "a PC that was never there keeps nobody awake");
-        check(away.awake(2_000, true) && away.awake(2_000 + WakePace.AWAY_MS - 1, false), "a short drop: awake, the link tries again");
-        check(!away.awake(2_000 + WakePace.AWAY_MS, false) && !away.awake(9_000_000, false), "away for longer: the phone sleeps");
+        check(away.awake(2_000, true) && away.awake(3_000, false) && away.awake(3_000 + WakePace.AWAY_MS - 1, false), "a short drop: awake, the link tries again");
+        check(!away.awake(3_000 + WakePace.AWAY_MS, false) && !away.awake(9_000_000, false), "away for longer: the phone sleeps");
         check(away.awake(9_100_000, true), "back: awake");
+        // on a still phone the look before it may be minutes old (WakeLook): the drop begins with the look that finds it
+        long night = 9_100_000 + 60 * 60_000;
+        check(away.awake(night, false) && away.awake(night + WakePace.AWAY_MS - 1, false) && !away.awake(night + WakePace.AWAY_MS, false),
+                "the last look was an hour ago: a short drop is still one");
+
+        // what is due by the clock alone: a still phone is looked at then, and at nothing else
+        WakePace due = new WakePace();
+        check(due.due(0) == Long.MAX_VALUE, "nothing lost, nobody away: nothing is due");
+        due.awake(1_000, true);
+        check(due.due(1_000) == Long.MAX_VALUE, "the PC is there: nothing either");
+        due.lost(1_000);
+        check(due.due(1_000) == 1_000 + WakePace.AGAIN_MS && due.due(1_000 + WakePace.AGAIN_MS) == Long.MAX_VALUE, "the next try, until it came");
+        due.awake(2_000, false);
+        check(due.due(2_000) == 1_000 + WakePace.AGAIN_MS && due.due(20_000) == 2_000 + WakePace.AWAY_MS, "the PC went too: whichever is first");
+        due.awake(2_000 + WakePace.AWAY_MS, false);
+        check(due.due(2_000 + WakePace.AWAY_MS) == Long.MAX_VALUE, "it stayed away: nothing more, its return tells");
         System.out.println("WakePaceTest: " + assertions + " assertions passed");
     }
 }

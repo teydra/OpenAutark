@@ -59,8 +59,11 @@ public final class FileTransferTest {
             // 6A1: only the finished push goes to the media scan – not the pull, not the push with a wrong hash.
             test(landed.equals(List.of(root.toRealPath().resolve("target")))); // resolve() hands out real paths (CI temp dirs are 8.3 short names)
             files.call(peer, Json.map("action", "push", "path", "expired", "id", ID, "size", 0), root, staging, allowed::get, () -> true);
+            files.sweep();
+            test(files.open()); // SharedFiles looks after it until it ends
             clock.set(FileTransfer.IDLE_MS);
             files.sweep();
+            test(!files.open());
             expects("not_found", () -> files.call(peer, Json.map("action", "abort", "id", ID), root, staging, allowed::get, () -> true));
             try (var entries = Files.list(staging)) { test(entries.findAny().isEmpty()); }
 

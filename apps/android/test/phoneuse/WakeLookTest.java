@@ -1,0 +1,262 @@
+// Owns: host checks of when "Hey Autark" is looked after (WakeLook with WakePace, as TodoButton.followWake uses them), on a counted
+// clock with made-up events: a still dark phone is hardly ever looked at, an event looks at once, what is due has its exact time,
+// and nothing leaves the phone without a next look – an event that never comes, two at once, one while it is switched off, a
+// clock that jumped over a deep sleep. Never: Android's events themselves (WakeWordTest has the wiring, an emulator the rest).
+package com.teydralab.autark.android.phoneuse;
+
+import java.util.Random;
+
+public final class WakeLookTest {
+    private static int assertions;
+
+    private static void check(boolean ok, String what) {
+        assertions++;
+        if (!ok) throw new AssertionError(what);
+    }
+
+    /** A phone as followWake sees it: `now` runs always, a set look only while the processor is awake. */
+    private static final class Phone {
+        final WakeLook look = new WakeLook();
+        final WakePace pace = new WakePace();
+        long now = 1_000_000, at = WakeLook.NONE;
+        int looks, late;
+        boolean on = true, lit, busy, reached = true, listens;
+        /** What the last look saw: another state now is news. */
+        private String seen = "";
+
+        void event() { look(); }
+
+        private void look() {
+            looks++;
+            boolean may = pace.may(now, on, reached, false);
+            listens = on && reached && !busy && may;
+            String state = on + " " + reached + " " + busy + " " + listens;
+            boolean news = !state.equals(seen);
+            if (news && look.rare()) late++;
+            seen = state;
+            pace.awake(now, reached);
+            long next = look.next(now, on, lit || busy || news, pace.due(now));
+            check(on ? next > 0 && next <= WakeLook.SAFE_MS : next == WakeLook.NONE, "switched on there is always a next look, off there is none: " + next);
+            at = next == WakeLook.NONE ? WakeLook.NONE : now + next;
+        }
+
+        /** The clock runs `ms` on with the processor awake. */
+        void runs(long ms) {
+            long end = now + ms;
+            while (at != WakeLook.NONE && at <= end) {
+                now = at;
+                look.byTime();
+                look();
+            }
+            now = end;
+        }
+
+        /** The processor sleeps `ms`: the clock goes on, a set look waits. */
+        void sleeps(long ms) {
+            now += ms;
+            if (at != WakeLook.NONE) at += ms;
+        }
+
+        Phone still() {
+            event();
+            runs(60_000);
+            looks = 0;
+            return this;
+        }
+    }
+
+    public static void main(String[] args) {
+        night();
+        inUse();
+        neverTold();
+        twoAtOnce();
+        switchedOff();
+        sleepsDeep();
+        due();
+        always();
+        System.out.println("WakeLookTest: " + assertions + " assertions passed");
+    }
+
+    private static void night() {
+        Phone phone = new Phone().still();
+        phone.runs(8 * 60 * 60_000L);
+        check(phone.looks <= 8 * 12, "a still night of 8 hours: at most 12 looks an hour, not " + phone.looks / 8);
+        check(phone.listens && phone.late == 0, "and it listened all along");
+    }
+
+    private static void inUse() {
+        Phone phone = new Phone().still();
+        phone.lit = true;
+        phone.event();
+        phone.looks = 0;
+        phone.runs(60_000);
+        check(phone.looks == 30, "in use: every 2 s, as ever");
+        phone.lit = false;
+        phone.busy = true;
+        phone.event();
+        phone.looks = 0;
+        phone.runs(60_000);
+        check(phone.looks == 30, "a turn on the dark phone: every 2 s until it is over");
+        phone.busy = false; // nobody tells of it
+        phone.runs(WakeLook.CHECK_MS);
+        check(phone.listens, "and it listens again right after it");
+        phone.runs(60_000);
+        phone.looks = 0;
+        phone.runs(60 * 60_000);
+        check(phone.looks <= 12, "then it is still again");
+    }
+
+    private static void neverTold() {
+        Phone phone = new Phone().still();
+        phone.reached = false; // the PC went, and the event got lost
+        phone.runs(WakeLook.SAFE_MS);
+        check(!phone.listens && phone.late == 1, "an event that never came: found by the rare look, and known as such");
+        phone.runs(60_000);
+        phone.reached = true; // and so did the one of its return: the look that ends the short drop comes first and finds it
+        phone.runs(WakeLook.SAFE_MS);
+        check(phone.listens, "the phone is never deaf for longer than the rare look takes");
+        check(phone.late == 1, "the look that ends the short drop has its exact time, so it was no rare one");
+        phone.runs(60_000);
+        phone.reached = false;
+        phone.event();
+        check(!phone.listens && phone.late == 1, "one that comes is no late find");
+        phone.runs(WakePace.AWAY_MS + 60_000); // away for long: nothing is due any more
+        phone.reached = true;
+        phone.runs(WakeLook.SAFE_MS);
+        check(phone.listens && phone.late == 2, "its return after a long time, told by nobody: the rare look has it");
+
+        // the words were heard on the still phone: the look set for that is no rare one, whatever it finds
+        Phone heard = new Phone().still();
+        heard.look.stir();
+        heard.at = heard.now + WakeLook.CHECK_MS;
+        heard.busy = true;
+        heard.runs(WakeLook.CHECK_MS);
+        check(!heard.listens && heard.late == 0, "a hit is told of: its look must not say that nobody did");
+
+        // what an event announces may come a moment behind it: the looks after it find that
+        Phone lags = new Phone().still();
+        lags.event();
+        lags.runs(WakeLook.CHECK_MS * WakeLook.SETTLE - 1);
+        lags.reached = false;
+        lags.runs(1);
+        check(!lags.listens, "a state that follows its event within 10 s is seen");
+    }
+
+    private static void twoAtOnce() {
+        Phone phone = new Phone().still();
+        phone.event();
+        phone.event();
+        phone.looks = 0;
+        phone.runs(60_000);
+        check(phone.looks == WakeLook.SETTLE, "two events at once: one row of looks, not two – " + phone.looks);
+        phone.event();
+        phone.runs(3 * WakeLook.CHECK_MS);
+        phone.event();
+        phone.looks = 0;
+        phone.runs(60_000);
+        check(phone.looks == WakeLook.SETTLE, "the second one starts the row anew");
+    }
+
+    private static void switchedOff() {
+        Phone phone = new Phone().still();
+        phone.on = false;
+        phone.event();
+        phone.looks = 0;
+        check(phone.at == WakeLook.NONE && !phone.listens, "off: no look at all");
+        phone.event(); // the stopped listener's last word, or a screen
+        phone.runs(24 * 60 * 60_000L);
+        check(phone.looks == 1 && phone.at == WakeLook.NONE, "an event while it is off starts nothing");
+        phone.on = true;
+        phone.event();
+        check(phone.listens && phone.at == phone.now + WakeLook.CHECK_MS, "on again: it listens and is looked after");
+
+        WakeLook look = new WakeLook();
+        for (int i = 0; i < 9; i++) { look.byTime(); look.next(0, true, false, Long.MAX_VALUE); }
+        look.stir(); // a listener was stopped between two looks
+        look.byTime();
+        check(look.next(0, true, false, Long.MAX_VALUE) == WakeLook.CHECK_MS, "whoever stops the listener gets the looks back");
+    }
+
+    private static void sleepsDeep() {
+        Phone phone = new Phone().still();
+        phone.reached = false;
+        phone.event();
+        phone.runs(WakePace.AWAY_MS); // the PC stayed away: the processor may sleep now
+        check(!phone.pace.awake(phone.now, false), "asleep after the short drop");
+        phone.sleeps(7 * 60 * 60_000L);
+        phone.reached = true;
+        phone.event(); // the PC is back and wakes it
+        check(phone.listens && phone.at == phone.now + WakeLook.CHECK_MS, "the clock jumped 7 hours: it listens at once");
+        phone.runs(60_000);
+        check(phone.at > phone.now && phone.at <= phone.now + WakeLook.SAFE_MS, "and the next look is ahead, not behind");
+
+        Phone lost = new Phone().still();
+        lost.pace.lost(lost.now);
+        lost.event();
+        lost.sleeps(60 * 60_000L);
+        lost.runs(WakeLook.CHECK_MS);
+        check(lost.listens, "a pause that passed in its sleep is over at the first look");
+    }
+
+    private static void due() {
+        Phone phone = new Phone().still();
+        phone.pace.lost(phone.now);
+        long again = phone.now + WakePace.AGAIN_MS;
+        phone.event();
+        check(!phone.listens, "it lost its microphone");
+        phone.runs(WakePace.AGAIN_MS - 1);
+        check(!phone.listens && phone.at == again, "the next try has its exact time");
+        phone.runs(1);
+        check(phone.listens && phone.late == 0, "and comes then");
+
+        Phone third = new Phone().still();
+        third.pace.lost(third.now);
+        third.pace.lost(third.now);
+        third.pace.lost(third.now); // 5 minutes
+        third.event();
+        third.runs(WakePace.again(2) - 1);
+        check(!third.listens, "the longest pause holds");
+        third.runs(1);
+        check(third.listens, "and ends on time");
+
+        Phone away = new Phone().still();
+        long went = away.now;
+        away.reached = false;
+        away.event();
+        away.runs(WakePace.AWAY_MS - 1);
+        check(away.at == went + WakePace.AWAY_MS, "the time a PC that went keeps the phone awake ends at a look");
+        away.runs(1);
+        check(!away.pace.awake(away.now, false), "which lets it sleep");
+
+        WakeLook past = new WakeLook();
+        for (int i = 0; i < 9; i++) { past.byTime(); past.next(0, true, false, Long.MAX_VALUE); }
+        past.byTime();
+        check(past.next(100, true, false, 99) == 1, "what was due a moment ago is looked at now, not never"); // -1 would be NONE
+    }
+
+    /** Whatever comes in whatever order: with the switch on a next look stands (checked in look()), and it ends up listening. */
+    private static void always() {
+        Random random = new Random(171);
+        for (int run = 0; run < 200; run++) {
+            Phone phone = new Phone();
+            phone.event();
+            for (int i = 0; i < 200; i++) {
+                switch (random.nextInt(8)) {
+                    case 0: phone.on = !phone.on; phone.event(); break; // the switch always tells
+                    case 1: phone.lit = !phone.lit; phone.event(); break;
+                    case 2: phone.busy = !phone.busy; if (random.nextBoolean()) phone.event(); break;
+                    case 3: phone.reached = !phone.reached; if (random.nextBoolean()) phone.event(); break;
+                    case 4: phone.pace.lost(phone.now); phone.event(); break;
+                    case 5: phone.sleeps(random.nextInt(9_000_000)); break;
+                    case 6: phone.event(); phone.event(); break;
+                    default: phone.runs(random.nextInt(400_000));
+                }
+            }
+            phone.busy = false;
+            phone.reached = true;
+            if (!phone.on) { phone.on = true; phone.event(); }
+            phone.runs(2 * WakeLook.SAFE_MS);
+            check(phone.listens, "run " + run + ": whatever came before, it listens again");
+        }
+    }
+}
