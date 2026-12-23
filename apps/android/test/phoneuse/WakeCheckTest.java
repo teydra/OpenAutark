@@ -3,6 +3,7 @@
 // to hear them leaves the take unchecked, a take without voice holds none and goes to nobody, and a take ends on QUIET_MS
 // without speech – not while the check's answer is out, and only after that answer was said (second review, finding A). A text
 // near the words asks the PC's model, one that holds them never waits for it, and without its yes the take goes (23.12.2026).
+// The name's own second is heard alone while the first seconds still run, up to three cuts, and one that holds it is enough.
 // Never: the hearing itself (Dictation.hearer) or a device.
 package com.teydralab.autark.android.phoneuse;
 
@@ -76,6 +77,53 @@ public final class WakeCheckTest {
         for (Object other : new Object[] { null, "true", java.util.Map.of("kind", "named", "named", false), java.util.Map.of("named", "true"), java.util.Map.of("kind", "send") }) {
             check(!WakeCheck.yes(other), other + " is no yes");
         }
+    }
+
+    /** The name heard alone: which sound goes out, when, how often, and what its yes changes. */
+    private static void alone(short[] spoken) throws Exception {
+        String lost = "Hey, would you fancy a quick chat with Thomas?";
+        int hit = SpokenAudio.samples(WakeCheck.HIT_MS), late = hit + SpokenAudio.samples(300);
+        java.util.List<Integer> sizes = new java.util.ArrayList<>();
+        java.util.List<byte[]> sent = new java.util.ArrayList<>();
+        String[] says = { "Hey, I would.", "Hey Autark, fan", "never" };
+
+        WakeCheck early = new WakeCheck();
+        early.again((wav, before) -> { sent.add(wav); sizes.add(wav.length); return says[sizes.size() - 1]; });
+        check(early.heard(spoken, late - 1) == null && !early.cuttable(), "not before the longest cut is there");
+        check(!early.alone(true) && sizes.isEmpty(), "and nothing goes out");
+        check(early.heard(spoken, 1) == null && early.cuttable() && !early.cuttable(), "then once, long before the first seconds are complete");
+        check(early.alone(true) && sizes.size() == 2, "cut after cut until one holds the words");
+        int quiet = SpokenAudio.samples(WakeCheck.HUSH_MS), head = SpokenAudio.wav(new short[0], 0, 0).length;
+        check(sizes.get(0) == head + 2 * (SpokenAudio.samples(WakeCheck.ALONE_MS) + quiet) && sizes.get(1) == sizes.get(0) + 2 * SpokenAudio.samples(300), "only the name's own second and a half goes, and silence behind it");
+        short[] own = new short[SpokenAudio.samples(WakeCheck.ALONE_MS) + quiet];
+        System.arraycopy(spoken, hit - SpokenAudio.samples(WakeCheck.ALONE_MS), own, 0, SpokenAudio.samples(WakeCheck.ALONE_MS));
+        check(java.util.Arrays.equals(sent.get(0), SpokenAudio.wav(own, 0, own.length)), "and it is the second and a half before the net heard the words");
+        check(early.alone(true) && early.holds(lost) && sizes.size() == 2, "a yes stays one, and nothing is heard again");
+        check("Fancy a quick chat with Thomas?".equals(early.after(lost, lost)), "a word that came along shows where the request begins");
+        check("Order Thomas, please, call him.".equals(early.after("Order Thomas, please, call him.", null)), "without one the text stays whole: it may have no name in it");
+        check("Ruf Thomas an.".equals(early.after("Hey Autark, ruf Thomas an.", null)), "and a name written well goes as ever");
+
+        // the first seconds are complete: they are heard first, what is left of the cuts behind them, the model last
+        int[] heard = new int[2];
+        WakeCheck behind = new WakeCheck();
+        behind.again((wav, before) -> { heard[0]++; return "Hey."; });
+        behind.near((said) -> { heard[1]++; return heard[0] == WakeCheck.CUTS.length; });
+        short[] first = whole(behind, spoken);
+        check(behind.cuttable() && !behind.alone(true) && heard[0] == 0, "no cut goes ahead of the complete first seconds");
+        check(Boolean.TRUE.equals(behind.words(first, (wav, before) -> "Hey Ottawa, was hat Anna geschrieben?")) && heard[0] == 3 && heard[1] == 1, "the model is asked once every cut was a no");
+        WakeCheck well = new WakeCheck();
+        well.again((wav, before) -> { heard[0]++; return ""; });
+        check(Boolean.TRUE.equals(well.words(whole(well, spoken), (wav, before) -> "Hey Autark, schreib Mama")) && heard[0] == 3, "a text that holds the words needs no cut");
+
+        // nobody hears it now, or the words are not what started the take: as it was without it
+        WakeCheck nobody = new WakeCheck();
+        nobody.again((wav, before) -> { heard[0]++; throw new HeldAudio.Unheard("no link"); });
+        first = whole(nobody, spoken);
+        check(nobody.cuttable() && Boolean.FALSE.equals(nobody.words(first, (wav, before) -> lost)) && heard[0] == 4, "nobody to hear it: one try, and a wrong reaction as before");
+        WakeCheck any = new WakeCheck();
+        any.always();
+        whole(any, spoken);
+        check(!any.cuttable(), "a take from any voice has no name to hear");
     }
 
     /** Feeds a check until its first seconds are complete. */
@@ -162,6 +210,7 @@ public final class WakeCheckTest {
         gone.unasked();
         check(gone.ends(60_000, 0, 0), "a check whose worker was gone does not hold the take open");
         model(spoken);
+        alone(spoken);
         System.out.println("WakeCheckTest: " + assertions + " assertions passed");
     }
 }

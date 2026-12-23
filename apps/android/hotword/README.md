@@ -78,6 +78,13 @@ How much this helps hangs on who writes the text down: the table is Parakeet's. 
 back on a locked emulator phone (seven languages, run once, nothing chosen on them), 22 were near and only 2 were kept. That
 hearing makes ordinary words of the name ("Hey, would you fancy …"), or leaves it out: 18 were not near at all.
 
+So the name's own second and a half is heard once more alone (`WakeCheck.alone`): from 1.5 s before the moment the net heard it to
+that moment, then to 0.3 s and to 0.15 s behind it, until one of the three holds the words. The first two or three of them run while
+the person still speaks; one takes about a third of a second (measured from a PC). It brought back 28 of those 40. What was left as
+the request was then read three times each: 67 of 84 readings were right, 10 asked back, 7 waited for more words, none did a wrong
+thing. Of 219 wrong wakes from the 15 hours of speech and music, each heard in all three cuts, none was written down as the words;
+that still allows about one in seventy, with 95 % certainty. German and English only, and computer voices for the calls.
+
 ## Made from
 
 | What | Used for | Licence |

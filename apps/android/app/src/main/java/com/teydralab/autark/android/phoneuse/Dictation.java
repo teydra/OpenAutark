@@ -108,6 +108,7 @@ final class Dictation {
         this.hearer = hearer(link, language, () -> smallModel = true);
         HeldAudio.Hearer first = hearer(link, language, () -> { }); // the check's words never reach the person
         this.checker = (wav, before) -> firstSaid = first.hear(wav, before);
+        check.again(first);
         check.near((text) -> link != null && WakeCheck.yes(link.request("calls.said", WakeCheck.question(text), WakeCheck.NAME_MS)));
     }
 
@@ -276,8 +277,11 @@ final class Dictation {
         if (take.heard(block, count)) end();
         if (!called) return;
         short[] first = check.heard(block, count);
+        if (check.cuttable()) run(() -> { if (!confirmed && check.alone(true)) checked(true); });
         if (first != null && !run(() -> {
-            if (confirmed) check.unasked(); // a pause was heard meanwhile and held the words: not the same seconds once more
+            // a pause was heard meanwhile and held the words: not the same seconds once more. The name heard alone is not enough
+            // for that where no pause is heard: these seconds may show where the request begins (WakeCheck.after)
+            if (confirmed && (patient || !check.alone(true))) check.unasked();
             else check.answer(first, checker, this::checked);
         })) check.unasked();
         if (patient) return; // SpokenTurn knows when the person is finished, not ten quiet seconds
