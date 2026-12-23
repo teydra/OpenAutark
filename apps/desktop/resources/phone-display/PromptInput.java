@@ -186,7 +186,7 @@ public final class PromptInput {
                     int uid = systemUid(String.valueOf(root.getPackageName()));
                     if (uid < 0) return null;
                     StringBuilder xml = new StringBuilder("<hierarchy>");
-                    PhoneDisplay.write(xml, root, new int[] { 0 }, 0, size[0], size[1]);
+                    PhoneDisplay.write(xml, root, new int[] { 0 }, 0, size[0], size[1], true);
                     return new Top(xml.append("</hierarchy>").toString(), uid, field != null && fills(root, field, 0));
                 }
                 if (ended || SystemClock.uptimeMillis() > until) return null;
@@ -239,10 +239,10 @@ public final class PromptInput {
     }
 
     private static boolean fills(AccessibilityNodeInfo node, Rect field, int depth) {
-        if (node == null || !node.isVisibleToUser() || depth > 100) return false;
+        if (node == null || depth > 100) return false;
         Rect at = new Rect();
         node.getBoundsInScreen(at);
-        if (Math.abs(at.left - field.left) <= 2 && Math.abs(at.top - field.top) <= 2 && Math.abs(at.right - field.right) <= 2 && Math.abs(at.bottom - field.bottom) <= 2) return true;
+        if (node.isVisibleToUser() && Math.abs(at.left - field.left) <= 2 && Math.abs(at.top - field.top) <= 2 && Math.abs(at.right - field.right) <= 2 && Math.abs(at.bottom - field.bottom) <= 2) return true;
         for (int i = 0; i < node.getChildCount(); i++) if (fills(node.getChild(i), field, depth + 1)) return true;
         return false;
     }

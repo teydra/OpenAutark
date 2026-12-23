@@ -39,7 +39,10 @@ const root = node(0, 'auth_container', [0, 0, W, H]);
 const SHEET = [root, node(1, 'compose_credential_view', [0, 0, W, H])];
 const OPEN = [root, node(1, 'lockPattern', FIELD)];
 const FINGERPRINT = [root, node(1, 'biometric_scrollview', [0, 1200, W, H]), node(2, 'button_use_credential', [100, 2200, 500, 2300], { clickable: true, text: 'Use pattern' })];
-const xml = (nodes: PhoneNode[]) => `<hierarchy>${nodes.map((item) => `<node text="${item.text ?? ''}" resource-id="${item.id}" class="${item.cls}" package="${UI}" clickable="${item.clickable === true}" password="${item.password === true}" enabled="true" bounds="[${item.bounds![0]},${item.bounds![1]}][${item.bounds![2]},${item.bounds![3]}]"></node>`).join('')}</hierarchy>`;
+const xml = (nodes: PhoneNode[], parent = -1): string => {
+  const inside = nodes.filter((item) => item.parent === parent).map((item) => `<node text="${item.text ?? ''}" resource-id="${item.id ?? ''}" class="${item.cls}" package="${UI}" clickable="${item.clickable === true}" password="${item.password === true}" enabled="true" bounds="[${item.bounds![0]},${item.bounds![1]}][${item.bounds![2]},${item.bounds![3]}]">${xml(nodes, item.index)}</node>`).join('');
+  return parent < 0 ? `<hierarchy>${inside}</hierarchy>` : inside;
+};
 
 type Told = Record<string, unknown>;
 interface Options {
@@ -224,6 +227,43 @@ test('a phone maker\'s prompt with keys of its own gets the PIN on them', async 
   const [draw] = h.lines('draw');
   assert.deepEqual((draw.strokes as Array<{ points: number[] }>).map(({ points }) => points.slice(0, 2)), ['1', '3', '5', '7'].map((digit) => [centre(digit).x, centre(digit).y - 200]));
   h.silent(said);
+});
+
+/** The prompt of Android 17.0 (CE2A) as the helper reads it: its views have no names but these (emulator run 51204692228). */
+const bare = (index: number, parent: number, bounds: number[], more: Partial<PhoneNode> = {}): PhoneNode => ({ ...node(index, '', bounds, { parent, id: undefined }), ...more });
+const CREDENTIAL = [root, bare(1, 0, [0, 717, W, H], { clickable: true }), node(2, 'compose_credential_view', [0, 717, W, 2337]), bare(3, 2, [0, 717, W, 2337]), bare(4, 3, [913, 760, 1039, 886], { clickable: true })];
+
+test('Android 17.0 names its pattern field nowhere: the one large square to touch in the credential view is it', async () => {
+  const h = await phone({ shell: [...CREDENTIAL, bare(5, 3, FIELD, { clickable: true })] });
+  const { said } = await h.enter();
+  assert.match(said, /prompt has closed/);
+  assert.deepEqual((h.lines('draw')[0].strokes as Array<{ points: number[] }>)[0].points, dotsOn(FIELD));
+  assert.deepEqual(h.lines('draw')[0].field, FIELD);
+
+  for (const [what, shell] of [
+    ['outside the credential view', [root, bare(1, 0, FIELD, { clickable: true })]],
+    ['with a word on it', [...CREDENTIAL, bare(5, 3, FIELD, { clickable: true, text: 'Scan' })]],
+    ['not to touch', [...CREDENTIAL, bare(5, 3, FIELD)]],
+    ['not square', [...CREDENTIAL, bare(5, 3, [83, 1276, 997, 1700], { clickable: true })]],
+    ['one of two', [...CREDENTIAL, bare(5, 3, FIELD, { clickable: true }), bare(6, 3, FIELD, { clickable: true })]],
+  ] as const) {
+    const other = await phone({ shell: [...shell] });
+    assert.match((await other.enter()).said, /shows no field this recording goes into\. Nothing was touched\./, what);
+    assert.equal(other.lines('draw').length, 0, what);
+  }
+});
+
+test('the prompt\'s Enter is found by its id where its keypad is built from other views, never at its recorded place', async () => {
+  // The lock screen's Enter lies where this keypad, a row lower, has its 9 (Android 17.0, emulator run 51204692228: a seventh digit went in).
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'].map((digit, i) => { const { b } = centre(digit); return bare(5 + i, 3, [b[0], b[1] + 200, b[2], b[3] + 200], { clickable: true, text: digit }); });
+  const enter = node(15, 'key_enter', [740, 2100, 940, 2300], { parent: 3, clickable: true });
+  for (const label of ['', 'Enter']) {
+    const h = await phone({ record: pin, shell: [...CREDENTIAL, ...keys, { ...enter, ...(label ? { text: label } : {}) }] });
+    const { said } = await h.enter();
+    const points = (h.lines('draw')[0].strokes as Array<{ points: number[] }>).map((stroke) => stroke.points.slice(0, 2));
+    assert.deepEqual(points, [...['1', '3', '5', '7'].map((digit) => [centre(digit).x, centre(digit).y + 200]), [840, 2200]]);
+    h.silent(said);
+  }
 });
 
 test('a prompt without a field for the recording is left alone', async () => {

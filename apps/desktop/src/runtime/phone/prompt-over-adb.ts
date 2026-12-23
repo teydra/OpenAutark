@@ -20,7 +20,7 @@ import type { AdbPhone } from './adb.ts';
 import type { AppPhones } from './app-driver.ts';
 import type { PhonePromptLink, PhoneStepOptions, PromptEntry, PromptLook, PromptSeen } from './driver.ts';
 import type { PhoneAdbLink } from './drivers.ts';
-import { promptField, type PromptInput } from './prompt-input.ts';
+import { promptField, withPatternField, type PromptInput } from './prompt-input.ts';
 import { helperFile } from './second-screen-helper.ts';
 import { screenNodes } from './input-tools.ts';
 import { parseDump, type PhoneNode } from './uiautomator.ts';
@@ -195,7 +195,7 @@ export function promptOverAdb(deps: PromptOverAdbDeps): NonNullable<PhonePromptL
       }
       try {
         const now = await helper.call<Look>('look', {}, LOOK_MS, step?.signal);
-        const nodes = parseDump(now.xml ?? '');
+        const nodes = withPatternField(parseDump(now.xml ?? ''));
         if (!named && !promptField(screenNodes({ nodes }))) { named = true; log.info('prompt over adb: no field', { views: idsOf(nodes) }); }
         return { by: 'adb', width: now.width, height: now.height, nodes };
       } catch (error) {
