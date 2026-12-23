@@ -144,8 +144,9 @@ export function deviceRows(db: Db, options: { numbered?: boolean } = {}): Device
   return db.all<RawDevice>(`SELECT ${deviceColumns(db)} FROM devices ${where} ORDER BY n`).map(device);
 }
 
+/** Of a phone paired again under its key the entry that counts: in use before one that left, then the one added last (as lists.ts current). */
 export function deviceRow(db: Db, where: 'id' | 'n' | 'public_key', value: string | number): DeviceRow | undefined {
-  const row = db.get<RawDevice>(`SELECT ${deviceColumns(db)} FROM devices WHERE ${where} = ? ORDER BY revoked_at IS NOT NULL, n DESC LIMIT 1`, [value]);
+  const row = db.get<RawDevice>(`SELECT ${deviceColumns(db)} FROM devices WHERE ${where} = ? ORDER BY revoked_at IS NOT NULL, added_at DESC, n DESC LIMIT 1`, [value]);
   return row ? device(row) : undefined;
 }
 

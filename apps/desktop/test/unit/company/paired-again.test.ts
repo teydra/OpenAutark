@@ -425,7 +425,8 @@ test('one phone paired at two PCs of its person that were apart: the later pairi
   await pair(b);
   await pair(b, { keys });
   later([a, b, c]);
-  await pair(c, { keys });
+  const { key, addedAt } = c.dev.numbers.device(await pair(c, { keys }))!;
+  assert.ok(addedAt > b.dev.numbers.deviceByKey(key)!.addedAt);
   await on(b);
   await on(c, b);
   await on(a, b, c);
@@ -433,6 +434,7 @@ test('one phone paired at two PCs of its person that were apart: the later pairi
   assert.deepEqual(lists(b), lists(a));
   assert.deepEqual(lists(c), lists(a));
   assert.equal(phonesOf(a).length, 2, 'this phone and the other one, once each');
+  for (const pc of [a, b, c]) assert.equal(pc.dev.numbers.deviceByKey(key)!.addedAt, addedAt, `the later one at ${pc.dev.name}`);
 });
 
 /** The CEO's two PCs, level. */

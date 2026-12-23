@@ -106,6 +106,12 @@ export class CompanyState {
     return 'kept';
   }
 
+  /** The earliest time a removal of `key` can have to be among those kept here: an older one no other PC would hear of. */
+  from(key: string): number {
+    const others = this.removals().filter((entry) => entry.key !== key);
+    return others.length < MAX_REMOVALS ? 0 : Math.min(...others.map((entry) => entry.at)) + 1;
+  }
+
   /** The message for a linked device: the key, a row about it signed here (`row`), and my removals, each as `confirmed` passes it on. */
   message(row: SignedRow | undefined, confirmed: (removal: Removal) => Removal): StateMessage {
     const key = this.deps.keys.grant();

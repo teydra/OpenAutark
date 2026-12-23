@@ -14,7 +14,7 @@ import { HUMAN_ID } from '../../../../shared/ids.ts';
 import { cleanScopes } from '../../../../shared/model/from-row.ts';
 import { CEO_SCOPES, NEW_PERSON_SCOPES, type PersonScopes } from '../../../../shared/model/people.ts';
 import { json, type Db } from '../../../db/database.ts';
-import { pairedLater, type Pairing } from '../../../numbers/pairing.ts';
+import { pairedLater, pairingOf, type Pairing } from '../../../numbers/pairing.ts';
 import type { DeviceEntry, Numbers, UserEntry } from '../../../numbers/types.ts';
 import { KvRepo } from '../../../store/kv.ts';
 import { Feed } from '../feed.ts';
@@ -87,7 +87,7 @@ export function assignedKind(s: RuntimeServices, numbers: Numbers): Kind {
     const device = deviceOf(numbers, key);
     if (device) {
       const owner = numbers.user(device.user);
-      const pairing = device.kind === 'phone' ? { pairing: { n: device.n, addedAt: device.addedAt, ...(device.ref ? { ref: device.ref } : {}) } } : {};
+      const pairing = device.kind === 'phone' ? { pairing: pairingOf(device) } : {};
       return owner && { user: owner.ref, ...giftOf(s.db, key), ...pairing };
     }
     const user = personOf(numbers, key);

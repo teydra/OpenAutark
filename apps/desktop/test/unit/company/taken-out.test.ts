@@ -1,7 +1,7 @@
 // 5.1.18 (23.12.2026): every person of a company takes out any device, and it is out on every PC, whoever's word brought it:
 // a PC that joins later and runs an app from before, a device without a key, an older PC's mixed-up row of a phone, and the PC
 // inside a phone whose phone was taken out by somebody who did not know that the two belong together; two devices that take
-// each other out, and more removals than a PC keeps. PCs as in pcs.ts.
+// each other out, and more removals than a PC keeps, also with a clock that is behind. PCs as in pcs.ts.
 // Owns: these assertions. Never: who may remove what (rules.ts, removal.test.ts), or a phone paired again (paired-again.test.ts).
 
 import { test } from 'node:test';
@@ -10,7 +10,7 @@ import { receiveLists } from '../../../src/runtime/devices/sync/lists.ts';
 import type { DeviceEntry } from '../../../src/runtime/numbers/types.ts';
 import { markOf } from '../../../src/shared/company/index.ts';
 import { apart, company as companyOf, join, level, link, makePc, pair, phonesOf, row, together, unlink, type Pc } from './pcs.ts';
-import { phoneKeys } from './phone.ts';
+import { phoneKeys, type PhoneKeys } from './phone.ts';
 import { World } from './rig.ts';
 
 const HOUR = 3_600_000;
@@ -108,13 +108,13 @@ test('a phone that leaves at a PC whose clock is behind is out on the other PC t
 });
 
 /** The CEO's PC, the member's and the PC inside a phone of the CEO; `of`: at whose PC that one joined, so whose it is. */
-async function withInside(of: 'the CEO' | 'the member' = 'the CEO') {
+async function withInside(of: 'the CEO' | 'the member' = 'the CEO', keys?: PhoneKeys) {
   const w = world();
   const { a, b } = await companyOf(w);
   const inside = await makePc(w, 'Linux part', 'http://10.0.0.3:47812');
   await join(inside, of === 'the CEO' ? a : b);
   const mark = await markOf('android', 'one');
-  const phone = await pair(a, { about: { mark } });
+  const phone = await pair(a, { about: { mark }, ...(keys ? { keys } : {}) });
   await link(a, phone, mark);
   await level(a, b, inside);
   inside.dev.mesh.updateSelf({ caps: { onPhone: row(a, phone)!.id } });
@@ -229,8 +229,12 @@ for (const whose of ['the CEO', 'a member'] as const) {
     await apart(a, d);
     await installedAgain(a, phone, mark, c, d);
     assert.ok(!a.dev.mesh.online(d.dev.identity.deviceId) && removalOf(d, key), 'the removal came by way of Gamma');
+    const fresh = phonesOf(a).map((n) => row(a, n)!.publicKey!)[0]!;
+    assert.equal(listed(d, fresh), whose === 'the CEO', 'a member\'s PC brings no phone of a CEO');
     for (let i = 0; i < 2; i++) { later(HOUR, a, c, d); await look(d); }
     assert.ok(listed(d, inside.dev.company.selfKey));
+    assert.equal(d.entries!.marks.of(key).into, fresh, 'kept, so it is passed on');
+    assert.equal(listed(d, fresh), whose === 'the CEO', 'and lets nobody in');
   });
 }
 
@@ -247,6 +251,27 @@ test('a phone installed again and then taken out takes the PC inside it along, t
   await level(a, b);
   for (const pc of [a, b]) assert.equal(removalOf(pc, linux)?.at, removalOf(pc, key)?.at, pc.dev.name);
   assert.ok(!listed(a, linux) && !listed(b, linux));
+});
+
+test('a phone that was replaced by another, then paired anew under its old key and taken out by a person takes the PC inside it along', async () => {
+  const keys = phoneKeys();
+  const { a, b, inside, linux, phone, key } = await withInside('the CEO', keys);
+  for (const pc of [a, b]) if (inside.dev.mesh.online(pc.dev.identity.deviceId)) await apart(inside, pc);
+  inside.dev.off = true;
+  await unlink(a, phone);
+  const other = await pair(a, { replace: true, about: { mark: await markOf('android', 'two') } });
+  await level(a, b);
+  for (const pc of [a, b]) assert.deepEqual([phonesOf(pc), pc.entries!.marks.mergedAway(key)], [[other], true], pc.dev.name);
+  later(HOUR, a, b);
+  const again = await pair(a, { keys });
+  await level(a, b);
+  for (const pc of [a, b]) assert.deepEqual([phonesOf(pc), pc.entries!.marks.mergedAway(key)], [[other, again], false], pc.dev.name);
+  later(HOUR, a, b);
+  b.dev.company.remove(key);
+  await level(a, b);
+  for (let i = 0; i < 2; i++) { await look(a, b); later(HOUR, a, b); }
+  await level(a, b);
+  for (const pc of [a, b]) assert.deepEqual([phonesOf(pc), listed(pc, linux)], [[other], false], pc.dev.name);
 });
 
 test('two devices take each other out: where a PC hears one word first, the other counts no more; both are out once two PCs meet that heard them in another order', async () => {
@@ -285,4 +310,19 @@ test('of more removals than a PC keeps, every PC keeps the same ones, and none i
   for (const one of many) assert.notEqual(ofA.keepRemoval(one), 'kept', one.key);
   assert.equal(await ofA.takeRemoval(a.dev.numbers, old), false, 'too old to be kept, so it is not passed on');
   assert.equal(listed(a, key!), false, 'and yet it counts');
+});
+
+test('a member\'s PC whose clock is behind takes a CEO\'s PC out after more removals than a PC keeps: it is out on the others too', async () => {
+  const w = world();
+  const { a, b } = await companyOf(w);
+  const c = await makePc(w, 'Gamma', 'http://10.0.0.3:47812');
+  await join(c, a);
+  await level(a, b, c);
+  const { selfKey } = c.dev.company;
+  assert.ok(listed(a, selfKey) && listed(b, selfKey));
+  for (const pc of [a, b]) for (let i = 0; i < 300; i++) pc.dev.company.state.keepRemoval({ key: `key-${i}`, at: b.s.clock.now() + i, by: 'one', sig: 'one' });
+  b.clock.advance(-HOUR);
+  b.dev.company.remove(selfKey);
+  await level(a, b);
+  for (const pc of [a, b]) assert.deepEqual([listed(pc, selfKey), removalOf(pc, selfKey) !== undefined], [false, true], pc.dev.name);
 });
