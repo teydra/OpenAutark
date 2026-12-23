@@ -177,6 +177,7 @@ export function createNetwork(options: NetworkOptions): Network {
       return { models: status.models, fetchedAt: status.refreshedAt ?? s.clock.now() };
     },
     remote: devices.remote, // pairing devices to the company (Settings › Devices)
+    offers: devices.offers,
     company: { // identity-sync P5: removals everywhere, communication only
       keyOf: (deviceId) => s.devices.list().some((device) => device.id === deviceId) ? new DevicesRepo(s.db).get(deviceId)?.publicKey : undefined,
       remove: (key) => devices.company.remove(key),
@@ -185,6 +186,8 @@ export function createNetwork(options: NetworkOptions): Network {
       giveBack: (deviceId) => devices.company.giveBack(deviceId),
       given: (deviceId) => devices.company.given(deviceId),
       marked: (key, mark, was) => devices.marks.sibling(key, mark, was),
+      leaveAlone: () => devices.leaving.alone(),
+      phoneGone: async (key, gone) => (await devices.company.takeGone([gone], key)) > 0,
       leaveAll: async () => { await devices.leaving.leaveAll(); },
       leaveForPhone: (key, answer, at) => devices.leaving.forPhone(key, answer, at),
     },

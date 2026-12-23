@@ -101,7 +101,7 @@ test('B-091: the phone\'s Codex/Claude Code sign-in is away – finished on the 
   ], 'the PC window signs in at the PC; the person\'s add starts a fresh sign-in, an agent\'s never ends theirs (Stanislaus 20.12.2026)');
 
   assert.deepEqual(await call('accounts.loginCode', { id: 'acc_2', code: ' abc#def ' }, PHONE), { ok: true });
-  assert.deepEqual(codes, [['acc_2', ' abc#def ']]);
+  assert.deepEqual(codes, [['acc_2', ' abc#def ', PHONE.deviceId]], 'with the phone it came from: whose sign-in it is (accounts/signer.ts)');
   await rejects(call('accounts.loginCode', { id: 'acc_2', code: 'abc' }, LAN), 'forbidden');
   for (const params of [{ id: 'acc_2', code: '' }, { id: 'acc_2', code: 'a\nb' }, { id: 'acc_2', code: 'a\u0007b' }, { id: 'acc_2', code: 'x'.repeat(4097) }, { id: 'acc_2', code: 'a', extra: 1 }]) {
     await rejects(call('accounts.loginCode', params, PHONE), 'bad_request');
@@ -127,7 +127,7 @@ test('2.1.110: a phone app that can take the page\'s answer asks with returns, h
   assert.deepEqual(asked, [{ page: true, ...phone }, phone, { page: true, away: false, fresh: true }], 'the PC\'s own window opens the page beside the CLI: nothing to hand back');
 
   assert.deepEqual(await call('accounts.loginReturn', { id: 'acc_1', query: 'code=a%23b&state=s' }, PHONE), { ok: true });
-  assert.deepEqual(answers, [['acc_1', 'code=a%23b&state=s']]);
+  assert.deepEqual(answers, [['acc_1', 'code=a%23b&state=s', PHONE.deviceId]]);
   await rejects(call('accounts.loginReturn', { id: 'acc_1', query: 'code=a&state=s' }, LAN), 'forbidden');
   for (const params of [{ id: 'acc_1', query: '' }, { id: 'acc_1', query: 'a\nb' }, { id: 'acc_1', query: 'x'.repeat(8193) }, { id: 'acc_1', query: 'a', extra: 1 }]) await rejects(call('accounts.loginReturn', params, PHONE), 'bad_request');
   assert.equal(answers.length, 1);

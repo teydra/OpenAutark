@@ -1,7 +1,7 @@
 // The page inside one of Autark's phone apps: the Android app (apps/android: its WebView adds "AutarkAndroid/" to the
 // user agent) or the iPhone app ("AutarkIOS/"). What the web UI does
 // differently there – no "Install app" row, Back from the app's own Back (window.autarkBack, back.ts; the iPhone app
-// calls it from an edge swipe), and "Forget this phone" (Settings › Devices since B-084): the Android app takes it over
+// calls it from an edge swipe), and "Delete from this phone" (Settings › Devices since B-084): the Android app takes it over
 // its port (native-port.ts) or, before the port is there, intercepts the autark-app: address, and asks before it clears
 // this company's pairing; the iPhone app asks, then clears its own. The apps have no toolbar of their own, so the phone
 // looks like the web UI. Feedback 16.11.2026 F15: Pair again opens the Android app's pairing over this company instead
@@ -21,7 +21,7 @@ import { effect, type ReadonlySignal } from '@preact/signals';
 import type { Refusal } from '../lib/refusal.ts';
 import { onNative, sendNative } from './native-port.ts';
 
-/** The address the app's WebView intercepts for "Forget this phone" (MainActivity / PhoneNavigation). */
+/** The address the app's WebView intercepts for "Delete from this phone" (MainActivity / PhoneNavigation). */
 const FORGET_ADDRESS = 'autark-app:forget';
 
 /** True inside the Autark Android app. */
@@ -39,7 +39,7 @@ export function isPhoneApp(): boolean {
   return inNativeApp();
 }
 
-/** "Forget this phone": the app asks, then clears its pairing and shows its connect screen. */
+/** "Delete from this phone": the app asks, then clears its pairing and shows its connect screen. */
 export function forgetThisPhone(): void {
   if (!sendNative({ t: 'forget' })) location.href = FORGET_ADDRESS;
 }

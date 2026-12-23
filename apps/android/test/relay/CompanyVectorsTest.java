@@ -4,8 +4,9 @@
 // certificate's signed text and signature (Proofs.cert; a changed byte, key or number fails), the signed list row's text as
 // the phone's stable JSON writes it after a JSON round trip (the row it forwards in the hello stays verifiable), the sealed
 // grant (Proofs: it opens to exactly grant.plain with the session key and transcript, seals back to the same bytes, and
-// opens with no other key), the role texts, the hello with `rows: [row]` against link-v1.json's plain hello, and
-// RelayLink.find / findKey against a loopback stand-in of the meeting server (FakeWs). Never: a network test.
+// opens with no other key), the role texts, a deleted phone's goodbye, its way back and a tap's `add` (23.12.2026: gone, back,
+// add), the hello with `rows: [row]` against link-v1.json's plain hello, and RelayLink.find / findKey against a loopback
+// stand-in of the meeting server (FakeWs). Never: a network test.
 package com.teydralab.autark.android.relay;
 
 import java.nio.charset.StandardCharsets;
@@ -87,8 +88,22 @@ public final class CompanyVectorsTest {
         String mark = AboutPhone.mark(Json.str(androidMark, "value"));
         equal(Json.str(androidMark, "mark"), mark);
         check(AboutPhone.mark(null) == null && AboutPhone.mark("") == null, "no value, no mark");
-        equal(Json.str(about, "sealed"), AboutPhone.seal(sessionKey, transcript, java.util.Collections.singletonList(company), mark));
-        check(AboutPhone.seal(sessionKey, transcript, null, null) == null && AboutPhone.seal(sessionKey, transcript, new java.util.ArrayList<>(), null) == null, "nothing to say");
+        equal(Json.str(about, "sealed"), AboutPhone.seal(sessionKey, transcript, java.util.Collections.singletonList(company), mark, null));
+        check(AboutPhone.seal(sessionKey, transcript, null, null, null) == null && AboutPhone.seal(sessionKey, transcript, new java.util.ArrayList<>(), null, null) == null, "nothing to say");
+
+        // the goodbye of one deleted phone, the same phone asking to come back with a new key, and one tap's `add`
+        Map<String, Object> gone = cast(v.get("gone")), back = cast(v.get("back")), add = cast(v.get("add"));
+        String again = Crypto.b64url(Crypto.ed25519Public(hex(Json.str(inputs, "againSeed"))));
+        PhoneConnection.Paired was = new PhoneConnection.Paired("wss://relay", Crypto.b64url(phoneSeed), "dev_0123456789abcdefghij", java.util.Collections.emptyList());
+        equal(Json.write(gone.get("value")), Json.write(Proofs.gone(was, 1_790_000_000_000L)));
+        equal(again, Json.str(back, "pub"));
+        equal(Json.write(back.get("value")), Json.write(Proofs.back(was, 1_790_000_000_000L, again)));
+        equal(again, Json.str(add, "pub"));
+        equal(Json.str(add, "sig"), Proofs.add(phoneSeed, company, again));
+        for (Map<String, Object> signed : java.util.Arrays.asList(gone, back, add)) {
+            Object value = signed.get("value");
+            check(Crypto.verify(Crypto.fromB64url(phone), Crypto.utf8(Json.str(signed, "text")), Crypto.fromB64url(Json.str(value == null ? signed : cast(value), "sig"))), "signed by this phone's old key");
+        }
 
         // the role texts the transcript covers
         Map<String, Object> roles = cast(v.get("roles"));

@@ -96,7 +96,7 @@ test('S1: this PC is the authority for its own legs – a leg that left is refus
   assert.ok(callPeers(h.s, h.chat.id, h.id, 'pc', h.log).peers.some(p => p.id === 'dev_ava/device:phone'));
   h.log.end(h.id, 'phone'); // the phone leaves on this PC …
   h.setJoined([h.local, h.remotePc, h.remotePhone]); // … but a stale row copy still names it
-  assert.throws(() => servePeer(h.s, signal, 'dev_ben', h.log), /running room call/);
+  assert.throws(() => servePeer(h.s, signal, 'dev_ben', h.log), /running call/);
   assert.deepEqual(callPeers(h.s, h.chat.id, h.id, 'phone', h.log).peers, [], 'a left leg talks to nobody');
   assert.equal(callPeers(h.s, h.chat.id, h.id, 'pc', h.log).peers.some(p => p.id === 'dev_ava/device:phone'), false, 'nor is it anyone\'s peer');
   assert.equal(await sendSignal(h.s, h.chat.id, h.id, 'pc', 'dev_ava/device:phone', hello, h.log), false);

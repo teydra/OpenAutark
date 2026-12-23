@@ -5,11 +5,13 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
 import path from 'node:path';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { AccountServiceImpl } from '../../../src/runtime/accounts/service.ts';
 import { recordAccountFailure } from '../../../src/runtime/accounts/failure.ts';
 import { GEMINI_NEEDS_NODE, installCli } from '../../../src/runtime/accounts/install.ts';
-import { loginDir, onePerPc } from '../../../src/runtime/accounts/cli-homes.ts';
+import { loginDir, onePerPc, readNote, writeNote } from '../../../src/runtime/accounts/cli-homes.ts';
 import type { ExecutableFinder } from '../../../src/runtime/accounts/executables.ts';
 import { ACP_PROVIDERS, ACP_SIGN_IN_MS, GEMINI_PERSONAL_SIGN_IN_GONE, acpArgs, acpHomeEnv, signInMethod, signInRefusal, startAuthentication } from '../../../src/runtime/engines/acp/providers.ts';
 import { signInStopped } from '../../../src/shared/model/providers.ts';
@@ -33,7 +35,7 @@ const MODELS = { configOptions: [{ id: 'model', name: 'Model', category: 'model'
   options: [{ value: 'gemini-4-argon', name: 'Gemini 4 Argon' }, { value: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' }] }] };
 
 /** The account service over a scripted Gemini CLI; `refusal`: what authenticate answers instead of signing in. */
-function service(refusal?: string) {
+function service(refusal?: string, { paths = PATHS, mkdir = async (_dir: string): Promise<void> => {}, authenticated = (_home: string): string | undefined => refusal } = {}) {
   const db = new Db(':memory:');
   migrate(db);
   const signedIn = new Set<string>(); // by GEMINI_CLI_HOME
@@ -44,7 +46,8 @@ function service(refusal?: string) {
     handle: (msg, reply, child) => {
       if (msg.method === 'session/new' && !signedIn.has(home)) { reply.error(-32000, 'Authentication required'); return true; }
       if (msg.method !== 'authenticate') return false;
-      if (refusal) child.send({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: 'Internal error', data: { details: refusal } } });
+      const no = authenticated(home);
+      if (no) child.send({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: 'Internal error', data: { details: no } } });
       else { signedIn.add(home); reply.result({}); }
       return true;
     },
@@ -64,8 +67,8 @@ function service(refusal?: string) {
   let registry: EngineRegistry | undefined;
   const clock = new ManualClock();
   const accounts = new AccountServiceImpl({
-    db, bus, clock, paths: PATHS, env: { PATH: '/usr/bin' }, finder, supervisor, version: '1.0.0',
-    engines: () => registry!, mkdir: async () => {},
+    db, bus, clock, paths, env: { PATH: '/usr/bin' }, finder, supervisor, version: '1.0.0',
+    engines: () => registry!, mkdir,
     secrets: { save: async () => ({ id: 'none' }), read: async () => undefined, remove: () => {} },
     detectDeps: { fetch: async () => { throw new Error('offline'); }, probeTimeoutMs: 1 },
   });
@@ -253,4 +256,35 @@ test('antigravity: a Google sign-in nobody finished says how long it waited, lik
     assert.deepEqual(await done, end, String(answer));
   }
   assert.equal(signInStopped(ACP_SIGN_IN_MS), 'Sign-in stopped after waiting 5 minutes. Press Start again and use the new link – an older link no longer works.');
+});
+test('gemini: a sign-in at the PC says whose plan it is, and only a new login makes it the person\'s own', async (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'gemini-signer-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let step: (home: string) => string | undefined = () => undefined;
+  const h = service(undefined, { paths: { accounts: path.join(root, 'accounts'), data: root, temp: path.join(root, 'tmp') }, mkdir: async (dir) => { mkdirSync(dir, { recursive: true }); }, authenticated: (home) => step(home) });
+  t.after(() => h.close());
+  const write = (home: string, refresh: string, token = 'a') => {
+    mkdirSync(path.join(home, '.gemini'), { recursive: true });
+    writeFileSync(path.join(home, '.gemini', 'oauth_creds.json'), JSON.stringify({ access_token: token, refresh_token: refresh, expiry_date: 1_793_900_000_000 }));
+  };
+  const seen: Array<string | undefined> = [];
+  step = (home) => { seen.push(readNote(home).signer); write(home, 'lena'); return undefined; };
+  const plan = await h.accounts.add({ provider: 'gemini-cli' });
+  await h.settle();
+  const home = plan.home!;
+  assert.deepEqual([seen, readNote(home).signer], [['open'], 'own'], 'while it runs it is nobody\'s, then hers');
+
+  const again = async (before: 'own' | 'other', next: typeof step) => {
+    writeNote(home, { signer: before });
+    step = next;
+    await h.accounts.login(plan.id, { fresh: true });
+    await h.settle();
+    return readNote(home).signer;
+  };
+  write(home, 'max');
+  assert.equal(await again('other', () => undefined), 'other', 'it used the login that was here: still the colleague\'s');
+  assert.equal(await again('other', () => { write(home, 'max', 'a-renewed-one'); return undefined; }), 'other', 'it renewed that login: still the colleague\'s');
+  assert.equal(await again('own', () => 'Access denied'), 'own', 'refused: what was here stays');
+  assert.equal(await again('own', () => { write(home, 'somebody'); return 'Access denied'; }), 'unclear', 'refused, but another login lies there');
+  assert.equal(await again('other', () => { write(home, 'lena-again'); return undefined; }), 'own');
 });

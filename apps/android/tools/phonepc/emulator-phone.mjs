@@ -68,10 +68,14 @@ export class EmulatorPhone {
   /** Taps what a person would tap, once it is there and nothing lies over it. */
   tap(role, name, ms) { return this.touch(() => this.page.find(role, name), `${role} "${name}"`, ms); }
   async touch(find, what, ms = 30_000) {
-    await this.until(find, (at) => at?.hit, `${what} to tap`, ms);
-    await sleep(400); // a sheet that slides in is somewhere else a moment later
-    const at = await find();
-    await this.page.tap(at.x, at.y);
+    for (let go = 1; ; go += 1) {
+      await this.until(find, (at) => at?.hit, `${what} to tap`, ms);
+      await sleep(400); // a sheet that slides in is somewhere else a moment later
+      const missed = await this.page.tapAimed(await find());
+      if (!missed) return;
+      this.log(`the tap missed ${what}: ${missed > 1 ? `it had moved by ${missed} px` : 'the page got no click'}`); // a person sees that and taps again
+      if (go === 3) throw new Error(`three taps did not come to ${what}`);
+    }
   }
   /** A field of the page: tapped, then written into. */
   async write(selector, text) {

@@ -4,7 +4,7 @@
 // PC holding the call has (calls/call-live-store.ts), adds what the agents do, who knocks, captions and the clock. Top to
 // bottom: the app's header row (the room's name and clock, how many are here, + Add), the dark stage – a thin row with the
 // AI voice notice and the voice switch; the tiles (meeting-model.ts chooses the layout: everyone in a grid, or a shared
-// screen large with the others in a strip); who knocks and who speaks next; the captions or the red Stop banner – and the
+// screen large with the others in a strip); who knocks and who speaks next; the captions – and the
 // controls: Mute · Camera · Share · Chat · Leave, each with its word under it (the Android app adds its sound button). Not joined: the same tiles,
 // read-only, a line that says whom this device hears, one Join and the meeting's own outside link. The room's chat stands beside the stage on a PC; a phone opens it as its own page.
 // Owns: this screen's markup and its join/leave tones (meeting-sound.ts). Never: starts or ends audio or video itself
@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { AI_VOICE_NOTICE } from '../../shared/model/call.ts';
 import { AddSheet } from '../calls/AddSheet.tsx';
+import { endPicture } from '../calls/AgentPicture.tsx';
 import { demo, liveInChat } from '../calls/call-live-store.ts';
 import { VoiceSwitch } from '../calls/EngineLine.tsx';
 import { fakePictures } from '../calls/fake-live.ts';
@@ -22,7 +23,7 @@ import { captionView, knockingAgents, titleLine } from '../calls/in-call-model.t
 import { useNow } from '../calls/InCall.tsx';
 import { KnockChip } from '../calls/KnockChip.tsx';
 import { askPhoneRoutes } from '../calls/phone-route.ts';
-import { StopBanner } from '../calls/StopBanner.tsx';
+import { agentPictures } from '../chat/call/agent-pictures.ts';
 import { micMeter, SPEAKER_FLOOR } from '../chat/call/levels.ts';
 import { callShare } from '../chat/call/call-view.ts';
 import { callMuted } from '../chat/call/mute.ts';
@@ -118,6 +119,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   const onRemove = guests.hosting ? (id: string, who: string) => {
     if (hasGuest(conversationId, id)) { removeGuest(conversationId, id); pushToast({ title: `${who} was removed` }, 4000); }
   } : undefined;
+  const onStop = (agentId: string) => { const picture = agentPictures.value.find((one) => one.callId === callId && one.agentId === agentId); if (picture) endPicture(picture); };
 
   const cells: HeaderCell[] = [
     ...(chat?.settings.room && canInvite() ? [{ id: 'guests', icon: 'user-plus' as const, label: 'Invite guests', onClick: () => setInviting(true) }] : []),
@@ -148,7 +150,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
     </>
   );
   const knocking = joined && state ? knockingAgents(state) : [];
-  const caption = joined && state && !state.stop ? captionView(state.caption, 2) : [];
+  const caption = joined && state ? captionView(state.caption, 2) : [];
   const loadingVoice = joined && cannotSpeak.value && voiceSessions.value.some((one) => one.conversationId === conversationId);
 
   return (
@@ -181,9 +183,9 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
               {joinRow}
             </div>
           ) : scene.stage ? (
-            <SharedStage screen={<ScreenTile tile={scene.stage} conversationId={conversationId} />} tiles={scene.tiles} look={look} onRemove={onRemove} />
+            <SharedStage screen={<ScreenTile tile={scene.stage} conversationId={conversationId} />} tiles={scene.tiles} look={look} onRemove={onRemove} onStop={onStop} />
           ) : (
-            <TileGrid tiles={scene.tiles} phone={phone} look={look} onRemove={onRemove} />
+            <TileGrid tiles={scene.tiles} phone={phone} look={look} onRemove={onRemove} onStop={onStop} />
           )}
 
           {(scene.count > 0 || scene.stage) && joinRow}
@@ -195,7 +197,6 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
               {joined && state && <FloorQueue state={state} />}
             </div>
           )}
-          {joined && state?.stop && <div class="meeting-stop"><StopBanner state={state} /></div>}
           {joined && state && (caption.length > 0 || loadingVoice) && (
             <div class="meeting-captions" aria-live="polite">
               {loadingVoice && <p class="meeting-caption">{CANNOT_SPEAK}</p>}
@@ -256,7 +257,7 @@ function useSelfSpeaking(on: boolean): boolean {
   return speaking;
 }
 
-/** The pictures of this meeting: this device's own (first, so it wins) and the other people's (part C's signal). */
+/** The pictures of this meeting: this device's own (first, so it wins), the other people's and what the agents show. */
 function usePictures(conversationId: string, callId: string | undefined, joined: boolean): Picture<MediaStream>[] {
   const drawn = joined && !!demo?.state?.startsWith('meeting'); // the demo's drawn camera and screen (tests, screenshots)
   const fake = useMemo(() => (drawn ? fakePictures(demo?.state === 'meeting-share') : undefined), [drawn]);
@@ -268,6 +269,7 @@ function usePictures(conversationId: string, callId: string | undefined, joined:
   return [
     ...(joined && own?.conversationId === conversationId ? [{ personId: HUMAN_ID, kind: own.kind, stream: own.stream }] : []),
     ...(joined ? [...peopleVideo.value, ...(fake?.pictures ?? [])].filter((picture) => picture.callId === callId) : []),
+    ...(joined ? agentPictures.value.filter((one) => one.callId === callId).map(({ agentId, stream, shown }) => ({ personId: agentId, kind: 'screen' as const, stream, shown })) : []),
   ];
 }
 

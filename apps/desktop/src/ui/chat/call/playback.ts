@@ -7,7 +7,7 @@
 // Owns: the look at one connection's playback, when it counts as still, and the pace of the repairs. Never: the repair itself
 // or who is told (the leg, media-leg.ts; a mouth, mouth-leg.ts).
 
-import type { LegAudio, LegPeer } from './media-leg.ts';
+import type { LegAudio, LegPeer } from './leg-peer.ts';
 
 /** How often it looks. */
 export const LOOK_MS = 2_000;

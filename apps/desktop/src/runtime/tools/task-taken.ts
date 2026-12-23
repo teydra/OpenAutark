@@ -34,6 +34,7 @@ function wrapsUp(tool: Pick<ToolDef, 'name' | 'category'>, input: unknown): bool
   if (name.startsWith('tasks.') || name.startsWith('chat.') || name === 'browser.tabs') return true;
   const cleanup = CLEANUP.get(name);
   if (cleanup) return cleansUp(cleanup, input);
+  if (name === 'call.show') return Object.keys(input ?? {}).every((key) => key === 'call'); // back to its look
   if (OUTSIDE_READS.has(name)) return false;
   return tool.category === 'read' || tool.category === 'think';
 }

@@ -180,6 +180,15 @@ test('a meeting outside Autark: the ask names the service, what people there wil
   assert.match(plainSentence({ capability: 'message', ...words({ action: 'share', window: 'A long window title '.repeat(8), audio: ['mic', 'pc'] }) }), /^I want to share the microphone, this PC's sound and the window “A long/);
 });
 
+test('my picture in a call: the ask names what everyone there will see, a file by its name', () => {
+  const words = (args: Record<string, unknown>) => realTool('call.show').describe!(args as never, ctxFor(toolSetup())).ask;
+  assert.equal(plainSentence({ capability: 'message', ...words({ window: 'Budget.xlsx' }) }), 'I want to show the window “Budget.xlsx” to everyone in a call.');
+  assert.equal(plainSentence({ capability: 'computer', ...words({ screen: 0 }) }), 'I want to capture a whole screen on this PC and show it in a call.');
+  assert.equal(plainSentence({ capability: 'message', ...words({ file: 'C:\\Pictures\\cat.png' }) }), 'I want to show the file “cat.png” to everyone in a call.');
+  assert.equal(plainSentence({ capability: 'message', ...words({ file: 'a'.repeat(64) }) }), 'I want to show the file “a stored file” to everyone in a call.');
+  assert.equal(words({}), undefined, 'going back to my look asks nothing');
+});
+
 test('every switch has a sentence, never "undefined"', () => {
   for (const capability of ['read', 'write', 'commands', 'web', 'computer', 'phone', 'message', 'publish', 'accounts', 'setup', 'team', 'money', 'feedback'] as const) {
     const text = plainSentence({ capability });

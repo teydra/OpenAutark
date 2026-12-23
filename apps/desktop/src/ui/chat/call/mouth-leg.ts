@@ -9,7 +9,8 @@
 // when (the runtime).
 
 import { audioChoice } from './audio-devices.ts';
-import type { LegAudio, LegChannel, LegPeer, LevelReader, MediaLegDeps } from './media-leg.ts';
+import type { LevelReader, MediaLegDeps } from './media-leg.ts';
+import type { LegAudio, LegChannel, LegPeer } from './leg-peer.ts';
 import { PlaybackWatch } from './playback.ts';
 import type { VoiceTap } from './voice-out.ts';
 import { followCallVolume } from './call-volume.ts';

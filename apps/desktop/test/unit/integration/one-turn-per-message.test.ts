@@ -14,7 +14,7 @@ import { agent } from '../chat/harness.ts';
 import { boot, type Brain, type World } from './world.ts';
 
 const TOM = 'ag_tom';
-/** tasks/ownership.ts CRASH_CUTS, as the person meets it. */
+/** agents/turn-cuts.ts CRASH_CUTS, as the person meets it. */
 const CRASHES = 3;
 
 /** One start of the runtime on `last`'s database and clock (or on a new one). */
