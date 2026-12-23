@@ -35,6 +35,9 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   sleep 3
   adb shell 'uiautomator dump /sdcard/files-app.xml >/dev/null 2>&1'; screen="$(adb exec-out cat /sdcard/files-app.xml 2>/dev/null)"
   grep -q 'text="train"' <<<"$screen" && break
+  # "… isn't responding" of another app, from before emulator.sh turned such dialogs off: its button "Wait"
+  wait_button="$(grep -o 'resource-id="android:id/aerr_wait"[^>]*bounds="\[[0-9]*,[0-9]*\]' <<<"$screen" | grep -o '[0-9]*,[0-9]*\]$' | tr -d ']')"
+  [ -n "$wait_button" ] && adb shell input tap $((${wait_button%,*} + 20)) $((${wait_button#*,} + 20))
 done
 adb exec-out screencap -p >"$out/files-app.png"; printf '%s' "$screen" >"$out/files-app.xml"
 must "the Files app shows the agent's folder" 'text="train"' "$screen"

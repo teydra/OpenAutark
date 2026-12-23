@@ -19,6 +19,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do adb root >/dev/null && break; sleep 3; adb wai
 sleep 3; adb wait-for-device
 say "Android $(adb shell getprop ro.build.version.release) (API $(adb shell getprop ro.build.version.sdk)), $(adb shell getprop ro.product.cpu.abi), SELinux $(adb shell getenforce), $(adb shell getconf PAGE_SIZE) byte pages"
 adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS 2>/dev/null
+adb shell settings put global hide_error_dialogs 1 # the emulator's own launcher hangs at times, and its dialog lay over what files-app.sh looks at
 adb logcat -c
 
 # run <name> <seconds> <shell line>: one command in the phone's Linux; its output is <name>.log
