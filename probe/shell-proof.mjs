@@ -54,7 +54,9 @@ async function byHand() {
   }
   say('unlock by hand did not work'); return false;
 }
-const nodes = () => { sh('rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml'); return sh('cat /sdcard/ui.xml').match(/<node [^>]*>/g) ?? []; };
+/** The screen's elements. Not `uiautomator dump`: it suspends every accessibility service while it looks, so Autark's phone use would read as off (Read.java). */
+adb('push', path.join(root, 'probe/out/read.jar'), '/data/local/tmp/read.jar'); sh('chmod 444 /data/local/tmp/read.jar');
+const nodes = () => { const said = sh('CLASSPATH=/data/local/tmp/read.jar app_process /data/local/tmp Read'), found = said.match(/<node [^>]*>/g); if (!found) say('the screen was not read:', said.replace(/\s+/g, ' ').slice(0, 900)); return found ?? []; };
 const of = (node, key) => new RegExp(` ${key}="([^"]*)"`).exec(node)?.[1] ?? '';
 const middle = (node) => { const box = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node); return box ? { x: Math.round((+box[1] + +box[3]) / 2), y: Math.round((+box[2] + +box[4]) / 2) } : undefined; };
 const words = (all = nodes()) => all.map((node) => of(node, 'text')).filter(Boolean).map((one) => one.replace(/\b\d{6}\b/g, '……')).join(' / ').slice(0, 500);
@@ -111,11 +113,15 @@ async function start(label, steps) {
   };
   going.add(it); return it;
 }
+/** The phone's log since the last call, into a file of its own: a restart and `logcat -c` drop what is older. */
+let logged = '';
+const keepLog = (name) => { try { const lines = adb('logcat', '-d', '-v', 'threadtime', ...(logged ? ['-T', logged] : [])).split('\n').filter((line) => !line.includes(PIN)); writeFileSync(path.join(out, `logcat-${name.replace(/\W+/g, '-').slice(0, 24)}.txt`), lines.join('\n')); logged = /^(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)/.exec(lines.at(-1) ?? '')?.[1] ?? logged; } catch (error) { say('no log', name, String(error.message).slice(0, 80)); } };
 const doing = async (label, steps, ms) => { const run = await start(label, steps); if (!(await run.ended(ms))) { say(label, 'did not end:', run.status()); await run.stop(); await run.ended(20_000); } return run; };
 const step = async (name, work) => {
   if (ONLY && !new RegExp(ONLY).test(name)) return;
   say(`--- ${name}`);
   try { await work(); } catch (error) { failures += 1; say('FAIL', name, 'broke:', String(error?.stack ?? error).replace(/\s+/g, ' ').slice(0, 400)); if (adb('get-state') !== 'device') { adb('start-server'); adb('wait-for-device'); } shot(`broke-${name.replace(/\W+/g, '-').slice(0, 30)}`); }
+  keepLog(name);
   for (const run of [...going]) { await run.stop().catch(() => undefined); if (!(await run.ended(30_000))) going.delete(run); }
   await sleep(1000);
 };
@@ -255,7 +261,7 @@ await step('2 the person sets it up', async () => {
 
 await step('3 mobile data only, no adb anywhere but through Autark', async () => {
   await wifi(false); say(net()); check(!/inet /.test(sh('ip -4 -o addr show wlan0 2>/dev/null')), 'Wi-Fi is off'); check(await online(90_000), 'the phone is online over mobile data');
-  sh(`am start -W -n ${PERSON}/com.autark.probe.Main`); await sleep(1500); const before = front(); adb('logcat', '-c'); const pid = helper();
+  sh(`am start -W -n ${PERSON}/com.autark.probe.Main`); await sleep(1500); const before = front(); keepLog('3-before'); adb('logcat', '-c'); const pid = helper();
   check(pcPhones().length === 0, 'the PC’s adb has no phone yet');
   adb('kill-server'); await sleep(1000);
   const others = () => spawnSync('bash', ['-c', "ss -Htn state established '( dport = :5555 or dport = :5554 )' | wc -l; ss -Hltn 'sport = :5037' | wc -l"], { encoding: 'utf8' }).stdout.trim().replace('\n', ' + ');
@@ -310,8 +316,8 @@ await step('6 locked and dark', async () => {
 });
 
 await step('7 Autark’s process ends, and Autark is updated', async () => {
-  const pid = helper(); sh(`am crash ${APP}`); await sleep(4000); check(await appAgain(), 'the app is back'); let it = await works('after-crash'); check(it.ok, `it works again without Wi-Fi: ${it.said}`); check(helper() === pid && pid !== '', `the same helper (${pid} → ${helper()})`);
-  say('update:', adb('install', '-r', path.join(root, 'apps/android/app/build/outputs/apk/site/debug', readApk())).split('\n').at(-1)); await sleep(8000); check(await appAgain(), 'the updated app is back');
+  const pid = helper(); sh(`am crash ${APP}`); await sleep(4000); check(await appAgain(), 'the app is back'); await openApp(); shot('after-crash'); say('the app shows:', words()); sh('input keyevent 3'); let it = await works('after-crash'); check(it.ok, `it works again without Wi-Fi: ${it.said}`); check(helper() === pid && pid !== '', `the same helper (${pid} → ${helper()})`);
+  say('update:', adb('install', '-r', path.join(root, 'apps/android/app/build/outputs/apk/site/debug', readApk())).split('\n').at(-1)); await sleep(8000); check(await appAgain(), 'the updated app is back'); await openApp(); shot('after-update'); say('the app shows:', words()); sh('input keyevent 3');
   it = await works('after-update'); check(it.ok, `after the update it works without Wi-Fi: ${it.said}`); const next = helper(); check(next !== '' && next !== pid, `the helper runs from the new version (${pid} → ${next})`);
 });
 function readApk() { return execFileSync('ls', [path.join(root, 'apps/android/app/build/outputs/apk/site/debug')], { encoding: 'utf8' }).split('\n').find((name) => name.endsWith('.apk')); }
@@ -339,7 +345,8 @@ await step('8 the person’s switches close it at once', async () => {
   const none = await doing('use-off', [tool('phone.connect', { phone: row.n })]); say(await none.said(0)); check(/REFUSED/.test(await none.said(0)), 'and stays closed'); await serviceOn(); await sleep(3000);
 });
 
-const reboot = async () => { adb('reboot'); await sleep(8000); adb('wait-for-device'); await until(() => sh('getprop sys.boot_completed') === '1', 240_000, 2000); await sleep(8000); adb('logcat', '-G', '8M'); };
+let restarts = 0;
+const reboot = async () => { keepLog(`before-restart-${++restarts}`); adb('reboot'); await sleep(8000); adb('wait-for-device'); await until(() => sh('getprop sys.boot_completed') === '1', 240_000, 2000); await sleep(8000); adb('logcat', '-G', '8M'); };
 await step('9 the phone restarts beside its Wi-Fi', async () => {
   await wifi(true); await sleep(8000); say(net()); await reboot(); say('after the start:', net(), '| helper:', helper() || 'none'); check(await byHand(), 'the person unlocks it');
   if (SDK >= 33) { const from = Date.now(); check(await until(() => helper() !== '', 120_000, 1500), `the helper is back by itself, ${((Date.now() - from) / 1000).toFixed(0)} s after the unlocking, with no tap and Autark not opened`); }

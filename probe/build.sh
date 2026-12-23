@@ -17,4 +17,6 @@ for app in person agent extra; do
   "$bt/zipalign" -f 4 out/$app/u.apk out/$app/a.apk
   "$bt/apksigner" sign --ks out/k.jks --ks-pass pass:probeprobe --out out/$app.apk out/$app/a.apk
 done
-ls -l out/*.apk
+# the screen's reader, a program of the shell's own
+mkdir -p out/read; javac -nowarn --release 11 -cp "$jar" -d out/read Read.java; "$bt/d8" --min-api 31 --lib "$jar" --output out/read.jar out/read/Read.class
+ls -l out/*.apk out/read.jar
