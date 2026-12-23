@@ -124,11 +124,13 @@ export class PhonePrograms {
 
   /**
    * All that is Autark's here. In the app only its own processes can be seen, process 1 is not among them: what has process 1
-   * as its parent lost its own and is Autark's too. Where process 1 can be seen (a server, CI) that would be anybody's.
+   * as its parent lost its own and is Autark's too. Where process 1 can be seen (a server, CI) that would be anybody's: there
+   * the mark this runtime gave tells them apart.
    */
   private own(list: readonly ProcessEntry[]): Set<number> {
-    const orphans = list.some((entry) => entry.pid === 1) ? [] : list.filter((entry) => entry.parent === 1).map((entry) => entry.pid);
-    return withBelow(list, [...this.base(list), ...orphans]);
+    const shared = list.some((entry) => entry.pid === 1);
+    const lost = list.filter((entry) => (shared ? this.mark(entry.pid)?.startsWith(`${this.id}-`) : entry.parent === 1)).map((entry) => entry.pid);
+    return withBelow(list, [...this.base(list), ...lost]);
   }
 
   /** How many of Android's places Autark takes now. */

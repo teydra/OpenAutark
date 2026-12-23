@@ -66,6 +66,16 @@ test('the end of the runtime leaves no program, and never signals proot, the run
   assert.deepEqual(p.left(), [5, PROOT, RUNTIME]);
 });
 
+test('where process 1 shows, the end of the runtime takes what carries its mark and nobody else\'s', async () => {
+  const p = phone();
+  p.add(1, 0, 1, undefined, 'init');
+  p.add(20, RUNTIME); p.add(30, 1, 30, p.programs.commandMark()); p.add(31, 30); // a command left 30 behind
+  p.add(40, 1); p.add(41, 1, 41, '99-zz-c1'); // a service, and another runtime's
+  assert.equal(p.programs.count(), 5);
+  assert.equal(await p.programs.endRest(), 3);
+  assert.deepEqual(p.left(), [1, 5, PROOT, RUNTIME, 40, 41]);
+});
+
 test('an end by signal 9 is Android\'s only when Autark did not do it', () => {
   const p = phone();
   assert.equal(p.programs.ended(1, null), false, 'a failed command is just that');

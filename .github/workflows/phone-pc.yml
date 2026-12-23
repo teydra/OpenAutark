@@ -224,7 +224,7 @@ jobs:
           case "$(uname -m)" in aarch64) abi=arm64-v8a ;; *) abi=x86_64 ;; esac
           got="$RUNNER_TEMP/phonepc"; chmod +x "$got/proot/$abi"/lib*.so # an artifact keeps no permissions
           java="$(env | sed -n 's/^JAVA_HOME_17[^=]*=//p' | head -1)/bin/java" # named after the runner's processor
-          mkdir -p "$RUNNER_TEMP/assets/tools"; cp "$got/autark-runtime-linux-x64.tar.gz" "$RUNNER_TEMP/assets/autark-runtime.tgz"; cp apps/android/tools/phonepc/{turn,stand-in,dialects,plans,clis,speed}.mjs "$RUNNER_TEMP/assets/tools/"
+          mkdir -p "$RUNNER_TEMP/assets/tools"; cp "$got/autark-runtime-linux-x64.tar.gz" "$RUNNER_TEMP/assets/autark-runtime.tgz"; cp apps/android/tools/phonepc/{turn,stand-in,dialects,plans,limit,clis,speed}.mjs "$RUNNER_TEMP/assets/tools/"
           printf '#!/bin/bash\nexec "%s" -cp "%s" com.teydralab.autark.android.phonepc.LinuxHomeTest "$1" "${FOLDER:-%s}" "%s" "%s" "${@:2}"\n' "$java" "$got/classes" "$RUNNER_TEMP/home" "$got/proot/$abi" "$RUNNER_TEMP/assets" >"$RUNNER_TEMP/linux-home"
           bash "$RUNNER_TEMP/linux-home" live || { tail -n 40 "$RUNNER_TEMP"/home/logs/*.log; exit 1; }
       - name: The same LinuxHome on a disk that fills up in every step
