@@ -316,6 +316,8 @@ test('a goodbye back and only "Danke!" from the voice is the end; "Danke!" to ne
     [['Ich wollte dich noch was fragen.'], 'Klar, jederzeit!', false],
     [['Kannst du mir noch helfen'], 'Klar, jederzeit!', false],
     [['I would like to ask you something.'], 'Sure, any time!', false],
+    [['Danke!'], 'Jederzeit?', false],
+    [['Danke!'], 'Okay? Jederzeit!', false],
   ] as const) {
     const w = world();
     w.answers(BYE);
@@ -346,8 +348,8 @@ test('an answer that ends in many dots is read at once', () => {
   assert.ok(performance.now() - from < 500);
 });
 
-test('a kind word heard again and again is read at once', () => {
-  for (const words of ['sehr lieb von dir', 'so nice of you', 'das ist so nett von euch', "that's very kind of you"]) {
+test('words heard again and again are read at once', () => {
+  for (const words of ['sehr lieb von dir', 'so nice of you', 'das ist so nett von euch', "that's very kind of you", 'tschüss eine']) {
     const w = world(), from = performance.now();
     w.ups.event(w.held, 'heard', `${`${words} `.repeat(24)}x`);
     assert.ok(performance.now() - from < 500, words);

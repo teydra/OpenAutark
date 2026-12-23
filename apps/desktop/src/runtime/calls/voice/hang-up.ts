@@ -106,14 +106,14 @@ function onlyThanks(said: string): boolean {
 
 const CLOSINGS = new RegExp(`${CLOSING.source}|${/(?<!\p{L})(?:(?:du|ihr|sie) auch|you as well)(?!\p{L})/u.source}`, 'gu');
 /** What may stand around the goodbyes in a line that is nothing else. Not "alles gut": "Servus, alles gut" asks. */
-const AROUND = /^(?:(?:und|dann|also|ja|na|oh|ach|gut|okay|ok|klar|alles(?! gut)|super|perfekt|danke|dankeschön|vielen|besten|herzlichen|dank|sehr|lieb|nett|von|für|deine|eure|ihre|hilfe|dir|euch|ihnen|du|ihr|ich|wir|wünschen?|dich|auch|noch|schon|mal|ganz|einen?|eine|schönen?|heute|morgen|abend|allen|zusammen|and|so|well|yes|sure|great|alright|thanks|thank|you|very|much|for|your|help|everything|i|wish|have|a|too|as|to|the|everyone|all) )*$/u;
+const AROUND = /^(?:(?:und|dann|also|ja|na|oh|ach|gut|okay|ok|klar|alles(?! gut)|super|perfekt|danke|dankeschön|vielen|besten|herzlichen|dank|sehr|lieb|nett|von|für|deine|eure|ihre|hilfe|dir|euch|ihnen|du|ihr|ich|wir|wünschen?|dich|auch|noch|schon|mal|ganz|einen?|schönen?|heute|morgen|abend|allen|zusammen|and|so|well|yes|sure|great|alright|thanks|thank|you|very|much|for|your|help|everything|i|wish|have|a|too|as|to|the|everyone|all) )*$/u;
 
 /** "Ja, danke!" and "Gut, danke!" answer a question, also one written without its mark. */
 const REPLIES = /(?<!\p{L})(?:ja|nein|gut|gerne?|yes|no|good|great|well|sure)(?!\p{L})/u;
 /** "Jederzeit!": the end after a goodbye or a thank-you; after "Ich wollte dich noch was fragen." it says: ask. */
 const ANYTIME = new RegExp(String.raw`${LEAD}(?:jederzeit|any ?time)$`, 'u');
 /** The voice only thanks, or is glad to have helped: the end when all the person said was a goodbye back or a thank-you (goodbyeBack). */
-const thanksBack = (said: string): boolean => (onlyThanks(said) && !REPLIES.test(said)) || ANYTIME.test(bare(said));
+const thanksBack = (said: string): boolean => (onlyThanks(said) && !REPLIES.test(said)) || (!said.includes('?') && ANYTIME.test(bare(said)));
 /** "Danke und dann": there is more to come. */
 const GOES_ON = /(?<!\p{L})(?:und|and)(?: (?:dann|then))?$/u;
 /** All the person says is a goodbye back or a thank-you: then the voice's "Danke!" is the end too. After "Wie geht es dir heute" or "Ich schicke es dir bis morgen" it is none. */
