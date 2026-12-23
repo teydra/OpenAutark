@@ -50,7 +50,7 @@ export function createPcMemory(s: RuntimeServices, deps: { readings: MemoryReadi
   s.pcMemory = memory;
   s.heavyCommands = new HeavyQueue({
     now: () => Date.now(),
-    free: () => readings.available(), commit: () => readings.commitFree(), pressured: () => readings.pressured(),
+    free: () => readings.available(), commit: () => readings.commit(), pressured: () => readings.pressured(),
     others: () => memory.heavy(),
     tell: (starts) => memory.tellHeavy(starts),
     log: (message, data) => s.log.info(message, data),

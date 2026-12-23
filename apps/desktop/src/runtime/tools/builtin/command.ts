@@ -158,7 +158,10 @@ export function runInBackground(shell: ShellSpawn, ctx: ToolContext, input: { co
     } catch (error) { ctx.services.log?.warn('background command wake failed', { error: String(error) }); }
   };
   void runCommand(shell, { ...ctx, signal: run.controller.signal }, { ...input, log })
-    .then((out) => ended(out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n')), () => ended('Could not run the command.'));
+    .then((out) => ended(out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n')), (error: unknown) => {
+      ctx.services.log?.warn('background command failed', { id, error: String(error) });
+      ended('Could not run the command.');
+    });
   return { content: [{ type: 'text', text: `Started in the background as ${id}; its output goes to ${file} (files.read follows it). When it ends I am woken${taskId ? ` on ${taskId}` : ''} with its exit code and last lines – no need to check on it. shell.exec with stop: "${id}" ends it.` }] };
 }
 
