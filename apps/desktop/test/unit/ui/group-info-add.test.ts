@@ -12,7 +12,7 @@ import { Node, tinyDocument } from '../../helpers/dom-node.ts';
 import { test, transformSync } from '../../helpers/esbuild-gate.ts';
 import * as leave from '../../../src/ui/chat/leave.ts';
 
-function details(t: TestContext, permissions: string[], { direct = false, meeting = false } = {}) {
+function details(t: TestContext, permissions: string[], { direct = false, meeting = false, task = false } = {}) {
   const root = new Node('main');
   const doc = Object.assign(new Node('document'), tinyDocument, { activeElement: root });
   class Element extends Node {
@@ -25,7 +25,7 @@ function details(t: TestContext, permissions: string[], { direct = false, meetin
   const calls: unknown[] = [];
   const agents = [{ id: 'a', name: 'Ada' }, { id: 'b', name: 'Ben' }, { id: 'c', name: 'Cy', archivedAt: 1 }];
   const noop = () => null;
-  const chat = { id: meeting ? 'meeting' : 'group', settings: { direct, room: meeting }, members: [{ kind: 'agent', memberId: 'a' }] };
+  const chat = { id: meeting ? 'meeting' : task ? 'task' : 'group', task, settings: { direct, room: meeting }, members: [{ kind: 'agent', memberId: 'a' }] };
   const modules: Record<string, any> = {
     preact, 'preact/hooks': hooks, 'preact/jsx-runtime': jsx, 'preact/compat': compat, '@preact/signals': signals,
     'icons.tsx': { Icon: noop }, 'leave.ts': leave,
@@ -37,10 +37,10 @@ function details(t: TestContext, permissions: string[], { direct = false, meetin
     'rpc.ts': { rpc: { call: (...args: unknown[]) => calls.push(args) } },
     'avatar.tsx': { agentMembers: () => ['a'] }, 'chat-naming.ts': { otherPeople: () => [] },
     'context-menu.tsx': { useContextMenu: noop }, 'working.ts': { workingIn: () => [] },
-    'shell-state.ts': { showsGroupInfo: () => !direct, openMemberProfile: () => calls.push('profile') },
+    'TaskFacts.tsx': { TaskFacts: () => 'Task facts' },
     'profile-model.ts': { profilePartner: () => direct }, 'chat-face.tsx': { ChatFace: noop, chatTitle: () => 'Group' },
     'MessageSearch.tsx': { MessageSearch: ({ query }: { query: string }) => query }, 'Notes.tsx': { Notes: () => 'Notes' },
-    'threads.ts': { isTaskRoom: () => false }, 'chat-actions.ts': { parentChoices: () => [] },
+    'chat-actions.ts': { parentChoices: () => [] },
     'controls.tsx': { Group: ({ children }: { children: preact.ComponentChildren }) => children, Row: ({ label }: { label: string }) => label },
   };
   Object.assign(globalThis, { document: doc });
@@ -52,6 +52,9 @@ function details(t: TestContext, permissions: string[], { direct = false, meetin
     new Function('module', 'exports', 'require', code)(mod, mod.exports, (id: string) => modules[id] ?? modules[id.split('/').pop()!] ?? {});
     modules[file.split('/').pop()!] = mod.exports;
   };
+  load('lib/shell-state.ts');
+  modules['shell-state.ts'] = { ...modules['shell-state.ts'], openMemberProfile: () => calls.push('profile') };
+  load('chat/threads.ts');
   load('lib/back-layers.ts');
   load('lib/panel.tsx');
   load('lib/popover.tsx');
@@ -108,6 +111,22 @@ for (const extra of [[], ['chats.archive', 'chats.delete']]) {
 }
 
 for (const permissions of [['chats.members'], ['chats.members', 'chats.update']]) {
+  test('Task room keeps Add in Members with ' + permissions.join(' and '), t => {
+    const { root, click, calls, buttons } = details(t, permissions, { task: true });
+    assert.match(root.textContent, /Task facts/);
+    const members = root.all('section').find(s => s.attributes['aria-label'] === 'Members');
+    assert.equal(buttons('Add member').length, 1);
+    assert.ok(members?.contains(buttons('Add member')[0]!));
+    if (permissions.includes('chats.update')) {
+      click('Advanced');
+      const advanced = root.all('section').find(s => s.attributes['aria-label'] === 'Advanced');
+      assert.equal(advanced?.textContent, 'AdvancedNotifications');
+    } else assert.equal(buttons('Advanced').length, 0);
+    click('Add member');
+    click('Ben');
+    assert.deepEqual(calls, [['chats.members', { id: 'task', add: ['b'] }]]);
+  });
+
   test('Meeting settings keeps Add in Members with ' + permissions.join(' and '), t => {
     const { root, click, calls, buttons } = details(t, permissions, { meeting: true });
     assert.equal(buttons('Advanced').length, 0);

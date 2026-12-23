@@ -48,11 +48,11 @@ function Rows(props: { chat: ConversationSummary }) {
   );
 }
 
-export function Advanced(props: { chat: ConversationSummary }) {
+export function Advanced(props: { chat: ConversationSummary; addInAdvanced: boolean }) {
   const { chat } = props;
   const [open, setOpen] = useState(false);
   const canManageMembers = can('chats.members');
-  const canAdd = canManageMembers && !chat.settings.direct;
+  const canAdd = props.addInAdvanced && canManageMembers && !chat.settings.direct;
   const showRows = can('chats.update') || leaveShown(chat, isPersonSession(), canManageMembers);
   if (!canAdd && !showRows) return null;
   return (
