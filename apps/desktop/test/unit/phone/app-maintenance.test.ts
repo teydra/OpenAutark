@@ -52,6 +52,16 @@ test('phone.status on an app phone is asked over the link and answers in the ADB
   assert.deepEqual(adbCalls, []);
 });
 
+test('phone.status says that the black cover is up, and nothing about it when it is not', async () => {
+  for (const [covered, told] of [[true, true], [false, undefined], ['yes', undefined]]) {
+    const { merged, answer } = rig(ONE);
+    const status = merged.maintenance!(undefined, { kind: 'status' }, signal()) as Promise<Record<string, unknown>>;
+    await tick();
+    answer(0, { display: 'on', interactive: true, locked: false, covered });
+    assert.equal((await status).covered, told);
+  }
+});
+
 test('a status field the app cannot read or sends wrongly is left out, not faked', async () => {
   const { merged, answer } = rig(ONE);
   const status = merged.maintenance!(S23, { kind: 'status' }, signal()) as Promise<Record<string, unknown>>;

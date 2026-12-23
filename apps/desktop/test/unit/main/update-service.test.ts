@@ -188,7 +188,7 @@ test('gate: an active person delays the restart; a busy UI waits for its event',
 });
 
 test('evaluateGate: the restart table', () => {
-  const base: GateInput = { packaged: true, automaticInstall: true, autoDownload: true, deferred: false, rendererReady: true, idleSeconds: 600, runtimeReady: true };
+  const base: GateInput = { packaged: true, automaticInstall: true, autoDownload: true, deferred: false, rendererReady: true, idleSeconds: 600, runtimeReady: true, personBusy: false, readyMs: 0 };
   assert.deepEqual(evaluateGate(base), { action: 'restart' });
   for (const off of [{ packaged: false }, { automaticInstall: false }, { autoDownload: false }, { deferred: true }]) {
     assert.deepEqual(evaluateGate({ ...base, ...off }), { action: 'never' }, JSON.stringify(off));
@@ -221,7 +221,7 @@ test('desktop wiring: the manual download goes through the injected opener; only
     autoDownload: () => true, beta: () => false,
     renderer: { rendererReady: true, prepareRestart: async () => true },
     idleSeconds: () => 600,
-    runtime: { readiness: async () => ({ ready: true }), prepareRestart: async () => {}, stop: async () => {}, start: () => {} },
+    runtime: { readiness: async () => ({ ready: true, personBusy: false }), prepareRestart: async () => {}, stop: async () => {}, start: () => {} },
     publish: () => {},
     openExternal: async (url) => { opened.push(url); },
     ...clock.hooks,

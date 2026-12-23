@@ -168,14 +168,16 @@ function shell(t: TestContext, awaited = false, fromPc?: string) {
   const tool = fileTools({ shell: spawn }).find((item) => item.name === 'shell.exec')!;
   const turn = new AbortController();
   const wakes: string[] = [];
+  const said: Array<string | undefined> = [];
   const ctx = {
+    waiting: (line: string | undefined) => { said.push(line); },
     agent: { id: 'ag_ada', name: 'Ada' }, runId: 'run_1', taskId: 'task_1', mode: 'coding', signal: turn.signal, status() {}, ...(fromPc ? { fromPc } : {}),
-    services: { paths: { workspace: process.cwd(), data: mkdtempSync(path.join(tmpdir(), 'heavy-shell-')) }, secrets: { redact: (value: string) => value }, heavyCommands, dispatcher: { awaited: () => awaited }, wakes: { wake: (wake: { note: string }) => wakes.push(wake.note) } },
+    services: { paths: { workspace: process.cwd(), data: mkdtempSync(path.join(tmpdir(), 'heavy-shell-')) }, secrets: { redact: (value: string) => value.replaceAll('hunter2', '[secret]') }, heavyCommands, dispatcher: { awaited: () => awaited }, wakes: { wake: (wake: { note: string }) => wakes.push(wake.note) } },
   } as unknown as ToolContext;
   t.after(() => rmSync(ctx.services.paths.data, { recursive: true, force: true, maxRetries: 5 }));
   const run = async (args: Record<string, unknown>) => tool.run(args as never, ctx) as Promise<ToolOutput>;
   const pass = async (ms: number) => { t.mock.timers.tick(ms); await flush(); };
-  return { run, children, turn, state, pass, wakes };
+  return { run, children, turn, state, pass, wakes, said };
 }
 
 test('shell.exec: the second build waits, a search does not; it starts when the first ends and says how long it waited', async (t) => {
@@ -213,7 +215,23 @@ test('shell.exec: a long wait answers with an id; wait goes on, stop takes it ba
   assert.match(textOf(await again), /^run_\w+ ended after 2 s\.\nexit 0\n\n\[It waited 330 s for memory/);
 });
 
-test('shell.exec: the end of the turn takes a waiting command back; a background one waits on and wakes its agent', async (t) => {
+test('shell.exec: a list says of the command it stopped at whether that still runs or has not started yet', async (t) => {
+  const f = shell(t);
+  const running = f.run({ commands: [{ command: BUILD }, { command: 'git status' }] }); await flush(); // the first heavy one starts
+  const waiting = f.run({ commands: [{ command: 'npm test' }, { command: 'git status' }] }); await flush(); // this one waits for memory
+  await f.pass(SOFT_SECONDS.build * 1000);
+  const first = textOf(await running), second = textOf(await waiting);
+  assert.match(first, /^2 commands one after another: 0 ok, 0 failed, 1 still running, 1 not run/);
+  assert.match(first, /git status – not run: command 1 still runs – I wait on it, then send the rest/);
+  assert.match(second, /^2 commands one after another: 0 ok, 0 failed, 1 not started yet, 1 not run/);
+  assert.match(second, /git status – not run: command 1 has not started yet, it waits for memory – I wait on it, then send the rest/);
+  assert.doesNotMatch(second, /still run/);
+  assert.deepEqual(f.children.map((child) => child.command), [BUILD]);
+  await f.run({ stop: /wait: "(run_\w+)"/.exec(second)![1] });
+  f.children[0].close(0); await flush();
+});
+
+test('shell.exec: the end of the turn takes a waiting command back;a background one waits on and wakes its agent', async (t) => {
   const f = shell(t);
   const release = f.run({ command: BUILD, background: true }); await release;
   const queued = textOf(await f.run({ command: 'npm test', background: true }));
@@ -230,6 +248,22 @@ test('shell.exec: the end of the turn takes a waiting command back; a background
   f.children[1].close(1); await flush();
   assert.equal(f.wakes.length, 2);
   assert.match(f.wakes[1], /"npm test" \(bg_\w+\) ended – exit 1/);
+});
+
+test('shell.exec: how long a background command runs counts from its start, not from when it was given', async (t) => {
+  const f = shell(t);
+  await f.run({ command: BUILD, background: true });
+  const id = /as (bg_\w+);/.exec(textOf(await f.run({ command: 'npm test', background: true })))![1];
+  await f.pass(30_000);
+  f.children[0].close(0); await flush();
+  assert.equal(f.children.length, 2, 'it starts after 30 s of waiting');
+  const looked = f.run({ wait: id, seconds: 20 }); await flush();
+  await f.pass(20_000);
+  assert.match(textOf(await looked), /^bg_\w+ still runs after 20 s; it has not ended\./);
+  const ended = f.run({ wait: id, seconds: 60 }); await flush();
+  await f.pass(10_000);
+  f.children[1].close(0); await flush();
+  assert.match(textOf(await ended), /^bg_\w+ ended after 30 s\.\n[\s\S]*It waited 30 s for memory before it started/);
 });
 
 test('shell.exec: a command of a linked PC\'s agent says where it waits, and that the end of the turn does not take it back', async (t) => {
@@ -250,4 +284,63 @@ test('shell.exec: a turn a person waits on starts its build beside the other one
   void f.run({ command: BUILD }); void f.run({ command: 'npm test' });
   await flush();
   assert.equal(f.children.length, 2);
+});
+
+test('2.1.189: while it waits for memory the step says so; handed to the background it starts by itself without its turn', async (t) => {
+  const f = shell(t);
+  void f.run({ command: BUILD, timeoutSeconds: 3600 }); await flush();
+  assert.deepEqual(f.said, [], 'one that starts at once waits for nothing');
+  const second = f.run({ command: 'npm test', why: 'Runs the tests of the login page' }); await flush();
+  assert.deepEqual(f.said, ['Waiting for free memory to start tests']);
+  await f.pass(SOFT_SECONDS.build * 1000);
+  const text = textOf(await second);
+  const id = /shell\.exec \{wait: "(run_\w+)", background: true\} lets it wait and run without me/.exec(text)![1];
+  assert.match(textOf(await f.run({ wait: id, background: true })), new RegExp(`^Not started yet: [\\s\\S]*It starts by itself in the background as ${id};`));
+  const waits = f.run({ wait: id, seconds: 60 }); await flush();
+  f.said.length = 0;
+  f.turn.abort(); await flush(); await waits;
+  assert.deepEqual(f.children.map((child) => child.command), [BUILD, 'npm test'], 'the first ended with the turn, the second takes its turn');
+  f.children[1].close(0); await flush();
+  assert.equal(f.wakes.length, 1);
+  assert.match(f.wakes[0], new RegExp(`"npm test" \\(${id}\\) ended – exit 0`));
+});
+
+test('2.1.189: one moved to the background while it waits for memory counts its wait from when it was given, its time from its start', async (t) => {
+  const f = shell(t);
+  await f.run({ command: BUILD, background: true });
+  const second = f.run({ command: 'npm test' }); await flush();
+  await f.pass(SOFT_SECONDS.build * 1000);
+  const id = /wait: "(run_\w+)"/.exec(textOf(await second))![1];
+  await f.run({ wait: id, background: true });
+  const looked = f.run({ wait: id, seconds: 30 }); await flush();
+  await f.pass(30_000);
+  assert.match(textOf(await looked), new RegExp(`^${id} has not started yet: it has waited ${SOFT_SECONDS.build + 30} s for memory`));
+  f.children[0].close(0); await flush();
+  assert.equal(f.children.length, 2, 'it starts now');
+  const runs = f.run({ wait: id, seconds: 20 }); await flush();
+  await f.pass(20_000);
+  assert.match(textOf(await runs), new RegExp(`^${id} still runs after 20 s; it has not ended\\.`));
+  f.children[1].close(0); await flush();
+});
+
+test('2.1.189: the line of a command that waits for memory shows no secret of it', async (t) => {
+  const f = shell(t);
+  void f.run({ command: BUILD, timeoutSeconds: 3600 }); await flush();
+  const second = f.run({ command: 'dotnet publish -p:Key=hunter2' }); await flush();
+  assert.equal(f.said.length, 1);
+  assert.match(f.said[0]!, /^Waiting for free memory to start a command: dotnet publish -p:Key=/);
+  assert.doesNotMatch(f.said[0]!, /hunter2/);
+  f.turn.abort(); await flush(); await second;
+});
+
+test('2.1.189: a wait on a command that waits for memory names the command once it runs', async (t) => {
+  const f = shell(t);
+  void f.run({ command: BUILD, timeoutSeconds: 3600 }); const second = f.run({ command: 'npm test' }); await flush();
+  await f.pass(SOFT_SECONDS.build * 1000);
+  const id = /wait: "(run_\w+)"/.exec(textOf(await second))![1];
+  const waits = f.run({ wait: id }); await flush();
+  f.said.length = 0;
+  f.children[0].close(0); await flush();
+  assert.ok(f.said.includes('Waiting for tests'), `${f.said}`);
+  f.children[1].close(0); await flush(); await waits;
 });

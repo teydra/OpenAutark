@@ -73,7 +73,7 @@ export interface SettingsService {
   latest?(): Settings;
   /** The keys whose value came from another company of this PC since this was last asked (settings/shared-values.ts). */
   drainAdopted?(): string[];
-  /** The keys taken over likewise that this company sends on as its own change, not in drainAdopted: the picture the person chose here (CARRIED). */
+  /** The keys taken over likewise that this company sends on as its own change, not in drainAdopted: the person's picture, time zone and notes changed here (CARRIED). */
   drainCarried?(): string[];
   /** What this company's own file said for 'section.key' before its values were first shared (null: not set, undefined: not known). */
   valueBefore?(key: string): unknown;
@@ -341,6 +341,8 @@ export interface RuntimeServices {
   deviceInfo?: import('./system/device-info.ts').DeviceInfo;
   /** The memory budget all companies of this PC share (compose/pc-memory.ts); the turn gate asks it. */
   pcMemory?: import('./system/pc-memory.ts').PcMemory;
+  /** On a phone only: Android's rules for an app's programs (system/phone-programs.ts). */
+  phonePrograms?: import('./system/phone-programs.ts').PhonePrograms;
   /** When a build, a test or a type check of an agent may start (compose/pc-memory.ts); absent in narrow tests: at once. */
   heavyCommands?: import('./agents/heavy-queue.ts').HeavyQueue;
   context: ContextService;

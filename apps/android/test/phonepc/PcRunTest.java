@@ -14,7 +14,8 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * A switched-on phone PC with a played runtime: what the switch shows, that the key is the first line of every start and that it, the
- * join code and a grant travel only where they belong, when it starts again and when it does not, and that nothing is left running.
+ * join code and a grant travel only where they belong, when it starts again and when it does not, that a start without a sign of life
+ * ends and a slow one does not, and that nothing is left running.
  * Run by apps/android/test.ps1 and .github/workflows/phone-pc.yml; the real runtime at the other end of these lines is apps/desktop
  * test/unit/remote/attended.test.ts.
  */
@@ -52,6 +53,38 @@ public final class PcRunTest {
         ownCompany();
         keyFirst();
         noKey();
+        setupHangs();
+        slowSetup();
+        startHangs();
+        silentOnceOn();
+        endedFromOutside();
+        wokenForItsWork();
+    }
+
+    /** The runtime names the time of its next work, the phone's alarm for it comes back as a line of its own. */
+    private static void wokenForItsWork() throws Exception {
+        Phone phone = new Phone();
+        PcRun run = phone.on(null, 20);
+        run.due(); // nothing runs yet: a start looks for due work itself
+        Runtime runtime = phone.runtime();
+        runtime.says("{\"due\":null}");
+        runtime.says("{\"ready\":true,\"port\":40123}");
+        runtime.says("{\"company\":\"123456789\"}");
+        runtime.says("{\"due\":1800000000000}");
+        same(0L, phone.dues.poll(5, TimeUnit.SECONDS), "nothing is due: an older alarm goes");
+        same(1800000000000L, phone.dues.poll(5, TimeUnit.SECONDS), "the time, to the millisecond");
+        run.due();
+        same("{\"due\":true}", runtime.hears(), "the alarm reaches the runtime");
+        check(!phone.awake, "the time alone keeps no phone awake");
+        runtime.ends(1);
+        Runtime next = phone.runtime();
+        next.says("{\"company\":\"123456789\"}");
+        same("STARTING, STARTING, ON, AGAIN ENDED, STARTING, STARTING, ON", phone.said(7), "a time is no state of the switch");
+        same(null, phone.dues.poll(), "an end takes no alarm away: it brings the runtime back when that does not come back itself");
+        run.stop();
+        next.ends(0);
+        same("OFF", phone.said(1), "off");
+        phone.over();
     }
 
     private static void joins() throws Exception {
@@ -127,7 +160,7 @@ public final class PcRunTest {
         phone.runtime.says("{\"awake\":true}");
         phone.sleeps(false);
         phone.runtime.ends(137); // Android ended it
-        same("STARTING, STARTING, ON, AGAIN ENDED", phone.said(4), "it says so");
+        same("STARTING, STARTING, ON, AGAIN KILLED", phone.said(4), "it says so");
         phone.sleeps(true);
         phone.runtime().says("{\"company\":\"1\"}");
         same("STARTING, STARTING, ON", phone.said(3), "and is back by itself after the first pause");
@@ -304,7 +337,7 @@ public final class PcRunTest {
         same(40201, phone.peers.poll(5, TimeUnit.SECONDS), "another one");
         phone.runtime.ends(137);
         same(0, phone.peers.poll(5, TimeUnit.SECONDS), "a runtime that ended is nowhere");
-        same("AGAIN ENDED", phone.said(1), "no word of the grant changed the switch");
+        same("AGAIN KILLED", phone.said(1), "no word of the grant changed the switch");
         phone.runtime().says("{\"company\":\"123456789\"}");
         same("STARTING, STARTING, ON", phone.said(3), "and it is back");
         run.stop();
@@ -356,6 +389,133 @@ public final class PcRunTest {
         same(0, phone.starts, "and the runtime is not started without it");
     }
 
+    /** proot never comes back on a few kernels: apk's numbers stand still, though they are read all the time. */
+    private static void setupHangs() throws Exception {
+        Phone phone = new Phone();
+        phone.quiet = 300; phone.loads = 600;
+        CountDownLatch ended = new CountDownLatch(2);
+        phone.setup = (progress) -> {
+            try { while (true) { progress.at(LinuxHome.Step.PACKAGES, 0, 0); Thread.sleep(50); } }
+            catch (InterruptedException e) { ended.countDown(); throw e; }
+        };
+        phone.on(CODE, 20, 20, 20);
+        phone.over(false);
+        check(ended.getCount() == 0, "each hanging setup is ended, and there are two");
+        String last = "", all = String.valueOf(phone.said);
+        for (String one : phone.said) last = one;
+        same("FAILED HANGS", last, "then the person reads why");
+        check(all.contains("AGAIN HANGS"), "after one more try: " + all);
+        same(0, phone.starts, "no runtime is started in a Linux that hangs");
+
+        Phone off = new Phone(); // the person was faster: that is off, not a hang
+        off.quiet = 60_000;
+        CountDownLatch in = new CountDownLatch(1);
+        off.setup = (progress) -> { in.countDown(); Thread.sleep(60_000); };
+        PcRun run = off.on(CODE);
+        in.await();
+        run.stop();
+        same("STARTING, OFF", off.said(2), "switched off while it hung");
+        off.over();
+    }
+
+    /** Longer than the limit in all, but never without news for that long. */
+    private static void slowSetup() throws Exception {
+        Phone phone = new Phone();
+        phone.quiet = 400; phone.loads = 1_200;
+        phone.setup = (progress) -> {
+            for (int at = 1; at <= 8; at++) { progress.at(LinuxHome.Step.DOWNLOAD, at, 8); Thread.sleep(100); }
+            progress.at(LinuxHome.Step.PACKAGES, 5, 9);
+            Thread.sleep(700); // one big package on a thin line
+        };
+        PcRun run = phone.on(null);
+        phone.runtime().says("{\"company\":\"1\"}");
+        check(phone.said(12).endsWith("SETUP PACKAGES, STARTING, ON"), "a slow setup is not cut off");
+        run.stop();
+        phone.runtime.ends(0);
+        same("OFF", phone.said(1), "off");
+        phone.over();
+        same(1, phone.setupCalls, "and was one");
+    }
+
+    private static void startHangs() throws Exception {
+        Phone phone = new Phone();
+        phone.quiet = 300;
+        phone.on(null, 20, 20, 20);
+        for (int at = 0; at < 2; at++) {
+            Runtime silent = phone.runtime();
+            check(silent.inputEnds(), "a silent runtime is told to end");
+            silent.ends(0);
+        }
+        same("STARTING, STARTING, AGAIN HANGS, STARTING, STARTING, FAILED HANGS", phone.said(6), "one more try, then the person reads why");
+        phone.over();
+
+        Phone joining = new Phone(); // it speaks, but never joins
+        joining.quiet = 400; joining.joins = 900;
+        PcRun run = joining.on(CODE, 60_000);
+        joining.runtime().says("{\"ready\":true,\"port\":1}");
+        Thread.sleep(250);
+        joining.runtime.says("{\"company\":null}");
+        joining.runtime.hears();
+        check(!joining.runtime.closed.await(600, TimeUnit.MILLISECONDS), "the company's answer may take longer than any other sign of life");
+        check(joining.runtime.inputEnds(), "and none at all ends it");
+        joining.runtime.ends(0);
+        same("STARTING, STARTING, JOINING, AGAIN HANGS", joining.said(4), "it says so");
+        run.stop();
+        same("OFF", joining.said(1), "off");
+        joining.over();
+        slowJoin("{\"join\":\"joined\"}", "STARTING, STARTING, JOINING, ON");
+        slowJoin("{\"join\":\"failed\",\"why\":\"no answer\"}", "STARTING, STARTING, JOINING, FAILED JOIN (no answer)");
+        check(PcRun.JOINS > 10 * 60_000L, "longer than the runtime itself looks and waits (headless-join.ts)");
+    }
+
+    /** The company answers late: what it says counts, not the time. */
+    private static void slowJoin(String answer, String expected) throws Exception {
+        Phone phone = new Phone();
+        phone.quiet = 200; phone.joins = 5_000;
+        PcRun run = phone.on(CODE);
+        phone.runtime().says("{\"company\":null}");
+        phone.runtime.hears();
+        check(!phone.runtime.closed.await(600, TimeUnit.MILLISECONDS), "a slow join is not cut off");
+        phone.runtime.says(answer);
+        boolean on = expected.endsWith("ON");
+        if (!on) { check(phone.runtime.inputEnds(), "a refused runtime ends"); phone.runtime.ends(0); } // only then the reason is told
+        same(expected, phone.said(4), "and its answer arrives");
+        if (on) { run.stop(); phone.runtime.ends(0); same("OFF", phone.said(1), "off"); }
+        phone.over();
+    }
+
+    /** Agents may have nothing to do for days. */
+    private static void silentOnceOn() throws Exception {
+        Phone phone = new Phone();
+        phone.quiet = 100;
+        PcRun run = phone.on(null);
+        phone.runtime().says("{\"company\":\"1\"}");
+        same("STARTING, STARTING, ON", phone.said(3), "on");
+        check(!phone.runtime.closed.await(500, TimeUnit.MILLISECONDS), "a runtime that is on may be silent");
+        phone.runtime.says("{\"awake\":false}");
+        check(!phone.runtime.closed.await(500, TimeUnit.MILLISECONDS), "also after a line");
+        run.stop();
+        phone.runtime.ends(0);
+        same("OFF", phone.said(1), "off");
+        phone.over();
+    }
+
+    /** Android ends proot alone: what ran in it still holds the runtime's output open. */
+    private static void endedFromOutside() throws Exception {
+        Phone phone = new Phone();
+        phone.on(null, 5);
+        for (int at = 0; at < 2; at++) {
+            Runtime runtime = phone.runtime();
+            runtime.says("{\"company\":\"1\"}");
+            phone.held = runtime;
+            runtime.exit = 137;
+            runtime.over.countDown(); // no end of its output
+        }
+        same("STARTING, STARTING, ON, AGAIN KILLED, STARTING, STARTING, ON, FAILED KILLED", phone.said(8), "it is noticed, and has a reason of its own in the end");
+        phone.over();
+        same(0, phone.killed, "nothing was left to end but its programs");
+    }
+
     private interface Setup { void run(LinuxHome.Progress progress) throws LinuxFailure, InterruptedException; }
 
     private static final class Phone implements PcRun.Machine, PcRun.Watcher {
@@ -364,6 +524,7 @@ public final class PcRunTest {
         final LinkedBlockingQueue<PcRun.Program> programs = new LinkedBlockingQueue<>();
         final LinkedBlockingQueue<String> grants = new LinkedBlockingQueue<>();
         final LinkedBlockingQueue<Integer> peers = new LinkedBlockingQueue<>();
+        final LinkedBlockingQueue<Long> dues = new LinkedBlockingQueue<>();
         final StringBuffer log = new StringBuffer();
         volatile String key = KEY;
         /** Runs as the key is about to be written. */
@@ -372,12 +533,15 @@ public final class PcRunTest {
         volatile boolean deaf;
         volatile boolean awake, joined;
         volatile int starts, setups, setupCalls, killed, names;
+        long quiet = PcRun.QUIET, loads = PcRun.LOADS, joins = PcRun.JOINS;
+        /** Its output ends once its leftover programs are gone. */
+        volatile Runtime held;
         Setup setup = (progress) -> { };
         Runtime runtime;
         private Thread thread;
 
         PcRun on(String code, long... pauses) {
-            PcRun run = pauses.length == 0 ? new PcRun(this, this, code) : new PcRun(this, this, code, pauses);
+            PcRun run = pauses.length == 0 ? new PcRun(this, this, code, PcRun.PAUSES, quiet, loads, joins) : new PcRun(this, this, code, pauses, quiet, loads, joins);
             thread = new Thread(run::run);
             thread.start();
             return run;
@@ -398,17 +562,23 @@ public final class PcRunTest {
             for (int at = 0; at < 500 && awake == may; at++) Thread.sleep(10);
             check(awake != may, may ? "the phone may sleep now" : "the phone stays awake while an agent works");
         }
-        void over() throws InterruptedException {
+        void over() throws InterruptedException { over(true); }
+        void over(boolean silent) throws InterruptedException {
             thread.join(15_000);
             check(!thread.isAlive(), "the run is over");
             check(!awake, "and holds the phone awake no longer");
-            same(null, said.poll(), "nothing more is said");
+            if (silent) same(null, said.poll(), "nothing more is said");
         }
 
         @Override public void prepare(LinuxHome.Progress progress) throws LinuxFailure, InterruptedException { setupCalls++; setup.run(progress); }
         @Override public String key() { return key; }
         @Override public Process start() throws IOException { starts++; Runtime next = new Runtime(hold, deaf); started.add(next); return next; }
         @Override public void stop(Process process) { killed++; ((Runtime) process).kill(); }
+        @Override public void clean() {
+            Runtime now = held;
+            held = null;
+            if (now != null) try { now.out.close(); } catch (IOException e) { throw new java.io.UncheckedIOException(e); }
+        }
         @Override public void newNames() { names++; }
         @Override public void changed(PcRun.Status status) { said.add(status.toString()); }
         @Override public void awake(boolean on) { awake = on; }
@@ -416,6 +586,7 @@ public final class PcRunTest {
         @Override public void program(PcRun.Program now) { programs.add(now); }
         @Override public void grant(String line) { grants.add(line); }
         @Override public void peer(int port) { peers.add(port); }
+        @Override public void due(long at) { dues.add(at); }
         @Override public void log(String line, Throwable why) { log.append(line).append(why == null ? "" : " " + why).append('\n'); }
     }
 

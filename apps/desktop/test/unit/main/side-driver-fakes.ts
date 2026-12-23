@@ -87,6 +87,7 @@ export function pageHandlers(dbg: FakeDebugger, state: { tree: AXNode[]; human?:
   dbg.handlers['Runtime.evaluate'] = (p) => {
     const expression = String(p.expression);
     if (expression.startsWith('__wfSide.facts()')) return { result: { value: { human: state.human === true, passwords: 0 } } };
+    if (expression.startsWith('__wfSide.passwords(')) return { result: { objectId: 'no-secret-fields' } }; // a list, as every page answers
     const wanted = /^__wfSide\.text\(4000000\)\.toLowerCase\(\)\.includes\((".*")\)$/.exec(expression);
     if (wanted) return { result: { value: (state.text ?? '').toLowerCase().includes(JSON.parse(wanted[1]!)) } };
     if (expression.startsWith('__wfSide.text(')) return { result: { value: state.text ?? '' } };

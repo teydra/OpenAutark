@@ -1,4 +1,4 @@
-// A phone that answers the 'shell' contract (shared/api/methods-phone.ts) over the bus, and an adb that really comes to the port it is
+// A phone that answers the 'shell' contract (shared/api/methods-phone.ts) over the bus, and an adb that really comes to the port or file it is
 // told – for the tests of ADB through the Autark app (app-shell.ts). `device` is what the helper on the phone does with adb's bytes.
 
 import { connect, type Socket } from 'node:net';
@@ -73,7 +73,7 @@ export function dialingAdb() {
       adb.dialed.push(address);
       const [host, port] = address.split(':');
       await new Promise<void>((resolve, reject) => {
-        const socket = connect(Number(port), host, resolve);
+        const socket = host === 'localfilesystem' ? connect({ path: address.slice(host.length + 1) }, resolve) : connect(Number(port), host, resolve);
         socket.on('data', (data) => { adb.got = Buffer.concat([adb.got, data]); });
         socket.on('error', reject);
         sockets.set(address, socket);

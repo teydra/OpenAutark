@@ -54,7 +54,7 @@ export interface Methods {
   'ui.state': { params: void; result: { drafts: Record<string, string>; secretDrafts?: Record<string, string[]>; draftFiles?: Record<string, Attachment[]>; lastConversationId?: string } };
   'ui.saveDraft': { params: { conversationId: string; text: string; attachments?: Attachment[]; secrets?: string[] }; result: { ok: true } };
   /** Added for the desktop updater (package B): may the app restart now without losing work? */
-  'system.restartReadiness': { params: void; result: { ready: boolean; reasons: string[] } };
+  'system.restartReadiness': { params: void; result: { ready: boolean; reasons: string[]; personBusy: boolean } };
   /**
    * Added for the desktop updater (package B): pause new wakes, checkpoint runs, flush WAL before
    * quitAndInstall. `cancel: true` resumes when the restart did not happen after all. B-080: `to` – the version the

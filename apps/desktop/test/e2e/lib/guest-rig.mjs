@@ -75,14 +75,14 @@ export async function hearsAndSees(name, page, count) {
 
 export const guestBrowser = () => chromium.launch({ channel, headless: true, args: ['--disable-gpu', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=user-gesture-required'] });
 
-/** A person without the app opens the link. `seen` collects the addresses the page asked for and its errors. */
-export async function openGuest(browser, relay, link, options, seen = { asked: [], errors: [] }) {
+/** A person without the app opens the link. `seen` collects the addresses the page asked for and its errors, `watch` reads its connections. */
+export async function openGuest(browser, relay, link, options, seen = { asked: [], errors: [] }, watch = [watchPeers]) {
   const { asked, errors } = seen;
   const page = await (await browser.newContext(options)).newPage();
   page.setDefaultTimeout(20_000);
   page.on('pageerror', (error) => errors.push(String(error)));
   page.on('console', (line) => { if (line.type() === 'error' && !line.text().includes('favicon')) errors.push(line.text()); });
-  await page.addInitScript(watchPeers);
+  await page.addInitScript(...watch);
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());
     asked.push(url.href);

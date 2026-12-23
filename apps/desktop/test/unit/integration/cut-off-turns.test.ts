@@ -5,6 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { TurnDeps } from '../../../src/runtime/agents/dispatch-runs.ts';
 import { heldText, takeUpHeld } from '../../../src/runtime/agents/held-turns.ts';
 import { CRASH_CUTS, CUTS_AT_MOST } from '../../../src/runtime/agents/turn-cuts.ts';
 import { recordShutdownRuns } from '../../../src/runtime/runs/journal.ts';
@@ -21,9 +22,21 @@ const EVA = 'ag_eva';
 const hang: Brain = async () => ({ hang: true });
 const answer: Brain = async () => ({ text: 'Done.' });
 
+/** A phone whose places for programs are all taken: a turn on a CLI waits, for ever or (`free`) for a moment. */
+interface Places { free: boolean }
+const gateOf = (places: Places): TurnDeps['memoryGate'] => ({
+  acquire: async () => () => {}, engineStarts: () => {},
+  program: (_runId, report) => {
+    report({ freeMiB: 4096, reservedMiB: 0, targetMiB: 0, short: 'programs' });
+    return places.free ? Promise.resolve() : new Promise(() => {});
+  },
+});
+
 /** One start of the runtime on `last`'s database and clock (or on a new one). */
-function start(brain: Brain, last?: { db: Db; clock: ManualClock }) {
-  const w = boot({ agents: [agent(TOM, 'Tom'), agent(EVA, 'Eva')], brain, ...(last ? { db: last.db, clock: last.clock } : {}) });
+function start(brain: Brain, last?: { db: Db; clock: ManualClock }, places?: Places) {
+  const w = boot({ agents: [agent(TOM, 'Tom'), agent(EVA, 'Eva')], brain, ...(last ? { db: last.db, clock: last.clock } : {}), ...(places ? { memoryGate: gateOf(places) } : {}) });
+  const { route } = w.services.router;
+  if (places) w.services.router.route = async (request) => ({ ...await route(request), engine: 'claude' }); // only a CLI needs a place
   const settings = w.services.settings.get();
   w.services.settings.get = () => ({ ...settings, routing: { ...settings.routing, allowPaidFallback: true } });
   w.start();
@@ -31,12 +44,12 @@ function start(brain: Brain, last?: { db: Db; clock: ManualClock }) {
 }
 
 /** The world across its starts, closed with the test. */
-function world(t: { after(fn: () => void): void }, brain: Brain) {
-  let w = start(brain);
+function world(t: { after(fn: () => void): void }, brain: Brain, places?: Places) {
+  let w = start(brain, undefined, places);
   t.after(() => { w.crash(); w.db.close(); });
   const next = async (then: Brain, end: (w: World) => Promise<void> = async (last) => { last.crash(); }) => {
     await end(w);
-    w = start(then, w);
+    w = start(then, w, places);
     await w.settle(12);
     return w.turns.length;
   };
@@ -148,6 +161,27 @@ test('a turn that got further each time goes on longer, but not for ever; the sa
   const same = world(t, steps(() => 'the same'));
   await same.asks();
   assert.equal(await same.crashes(30, steps(() => 'the same')), CRASH_CUTS - 1);
+});
+
+// 23.12.2026: on a phone a turn has its run before it has a place for its program, so its journal alone looks like a turn that died at its first step.
+test('a turn that only waited for a place for its program is a bystander: other work took the app down', async (t) => {
+  const places = { free: false };
+  const at = world(t, answer, places);
+  const chat = await at.asks();
+  assert.equal(at.w.dispatcher.activity()[0]?.queued, 'programs', 'it waits');
+  assert.equal(await at.crashes(CRASH_CUTS, answer), 0, 'its engine never ran');
+  assert.deepEqual([at.lines(chat).length, at.w.wakes.held!().length], [0, 0], 'it is not held');
+  places.free = true;
+  assert.equal(await at.next(answer), 1, 'with a place it runs');
+  assert.equal(at.w.runs.get(at.w.turns[0]!.runId)?.status, 'done');
+});
+
+test('once it has its place it counts like any other turn', async (t) => {
+  const at = world(t, hang, { free: true });
+  const chat = await at.asks();
+  assert.equal(at.w.turns.length, 1);
+  assert.equal(await at.crashes(10), CRASH_CUTS - 1);
+  assert.equal(at.lines(chat).length, 1);
 });
 
 test('a line from an agent is held in the same way, and the person reads it in their own chat with that agent', async (t) => {

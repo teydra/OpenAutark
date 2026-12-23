@@ -29,6 +29,8 @@
 .split-row-body > .run-items.split-steps { margin: 0 0 0 -4px; padding: 0; border: 0; }
 .split-row-note, .split-row-error { margin: 2px 0 4px; font-size: calc(12px * var(--ui-text, 1)); line-height: 1.5; }
 .split-row-note { color: var(--muted); }
+.split-row-waits, .split-lane-waits { overflow-wrap: anywhere; } /* 2.1.189: what a part waits for, always whole */
+.split-row-waits { padding-left: 22px; } /* under the title, like .split-row-body */
 .split-row-error { color: var(--danger); overflow-wrap: anywhere; }
 .split-row-loading { display: flex; padding: 4px 0; }
 /* a narrow column (a phone, the 360 px popover): the slots get narrower and the model slot names the effort alone (the
