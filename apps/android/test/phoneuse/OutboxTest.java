@@ -421,10 +421,24 @@ public final class OutboxTest {
                 check(asked.size() == 1 && sent.size() == 1 && sent.get(0).get("text").equals(line) && sent.get(0).containsKey("attachments"), "his own now: not read again, and without the note");
                 continue;
             }
+            if (pc.equals("older")) { check(sent.isEmpty() && round.held.size() == 1 && outbox.waiting(HERE).size() == 1, "a PC that cannot say what is risky: it waits for him"); continue; }
             check(round.sent.size() == 1 && sent.size() == 1 && sent.get(0).get("text").equals(BubbleLock.NOTE_TEXT + ": " + line), pc + ": it goes with the note in front: " + sent);
             Map<?, ?> take = (Map<?, ?>) ((List<?>) ((Map<?, ?>) sent.get(0).get("marks")).get("dictated")).get(0);
             int from = ((Number) take.get("start")).intValue(), to = ((Number) take.get("end")).intValue();
             check(((String) sent.get(0).get("text")).substring(from, to).equals(line), "and the recording still knows its words: " + take);
+        }
+        // what nobody could read waits: sound without words, a video, a text that went into a file; a photo beside words does not
+        for (String file : new String[] { name + " audio/wav", "Clip.mp4 video/mp4", BubbleChat.WHOLE + " text/plain", "Photo.jpg image/jpeg" }) for (String words : new String[] { "", line }) {
+            Outbox one = new Outbox(new File(folder, "unread" + Math.abs((file + words).hashCode())));
+            int at = file.lastIndexOf(' ');
+            one.putAll(HERE, words, List.of(new Outbox.Part(file.substring(0, at), file.substring(at + 1), new byte[] {1})), 1, Json.map(Outbox.NOTE, true, Outbox.ASK, true));
+            List<String> sent = new ArrayList<>();
+            Outbox.Round round = one.round((method, params) -> {
+                if (method.equals("tasks.addLine")) sent.add(String.valueOf(params.get("text")));
+                return method.equals("calls.said") ? Json.map("kind", "send", "text", line) : method.startsWith("files") ? Json.map("received", 1, "file", Json.map("id", "f")) : Json.map("tasks", List.of(Json.map("id", "t")), "failed", List.of());
+            }, HERE);
+            boolean photo = file.startsWith("Photo");
+            check(sent.size() == (photo ? 1 : 0) && round.held.size() == (photo ? 0 : 1), file + " with \"" + words + "\": " + sent);
         }
         // words nobody needs to read, words too long to be read, and several that are kept
         File place = new File(folder, "more");
