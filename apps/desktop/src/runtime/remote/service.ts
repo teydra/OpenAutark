@@ -310,6 +310,7 @@ export class RemoteService {
   /**
    * A new company folder on the person's other PC, where they tapped this company, and this PC's sibling vouches for it
    * (profile-pc.ts grantForPc): this company's own admission, for its own person's PC only, and only as it stands (standing).
+   * Its mark is not kept here, as a phone's is: before its first link this entry could lose against a PC copied from the same disk (twins.ts).
    */
   async linkPc({ pc, person, mark }: PcApproval): Promise<PcGrant> {
     const { deps } = this;

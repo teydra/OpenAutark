@@ -245,7 +245,7 @@ export function useByHand(app: App): string | undefined {
   if (!takeLock(lock)) return BEING_ADDED;
   try {
     const removed = refusal(); // looked at under the lock: the tidying removes under it too
-    if (!removed) unlinkSync(path.join(app.dataDir, FOLLOW_FILE));
+    if (!removed) dropMark(app.dataDir); // the add may have ended before the lock was held: its mark is gone then
     return removed;
   } finally { freeLock(lock); }
 }

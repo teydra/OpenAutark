@@ -132,6 +132,28 @@ test('a folder the person takes by hand in the moment the tidying looks at it st
   assert.equal(hasMark(two, left), false);
 });
 
+test('the add ends in the moment the person takes its folder by hand: no error of the file system reaches them', async (t) => {
+  const { two, a2Dir, b, b1Dir } = await twoPcs('by-hand-ends');
+  const deps = depsOf(two, a2Dir);
+  const { remove } = deps;
+  delete deps.remove;
+  loopback.linkFails = b1Dir;
+  try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { loopback.linkFails = undefined; deps.remove = remove; }
+  const app = two.app(two.dir(two.ids()[1]!));
+  const mark = path.join(app.dataDir, FOLLOW_FILE);
+  assert.equal(existsSync(mark), true);
+  let ended = false;
+  const real = fs.writeFileSync;
+  t.mock.method(fs, 'writeFileSync', (...args: Parameters<typeof real>) => { // after its mark was read, before the lock is held
+    if (!ended && String(args[0]).endsWith('.lock')) { ended = true; rmSync(mark); }
+    return real(...args);
+  });
+  syncBuiltinESMExports();
+  try { claimByHand(app); } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+  assert.ok(ended);
+  assert.equal(addingHere(app), false);
+});
+
 test('a folder the tidying removed while it started is not set up by hand: what is done in it would go to the bin', async () => {
   const { two, a2Dir, b, b1Dir } = await twoPcs('by-hand-late');
   const deps = depsOf(two, a2Dir);

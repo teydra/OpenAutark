@@ -67,7 +67,7 @@ export function deleteQuestion(entry: CompanyEntry, others: readonly CompanyEntr
   const here = !entry.linkedPcs ? 'Other devices that have it keep it.'
     : !entry.linkedPcs.length ? 'No other PC has its files, so use Export… first to keep a copy.'
     : !ownPcs(entry).length ? 'No other PC of yours has it, so use Export… first to keep a copy.'
-    : comesBack(entry, others) ? 'Your other devices keep it, and you can add it again in Settings › Devices.' : 'Your other devices keep it.';
+    : comesBack(entry, others) ? 'Your other devices keep it. If they run a current Autark, you can add it again in Settings › Devices.' : 'Your other devices keep it.';
   return { title: `Delete ${entry.label}?`, body, choices: [{ value: 'here', label: 'Delete from this device', hint: here }, leaveChoice(entry.profile?.name, entry.label)] };
 }
 
@@ -77,7 +77,7 @@ export function phoneDeleteQuestion(name: string, person: string | undefined, { 
     title: `Delete ${name}?`,
     body: `Its unsent messages and drafts on this phone go too.${pc ? ' If this phone is a PC of it, its Linux and every file agents kept there go too.' : ''}`,
     choices: [
-      { value: 'here', label: 'Delete from this phone', hint: `Your other devices keep it${again ? ', and you can add it to this phone again' : ''}.` },
+      { value: 'here', label: 'Delete from this phone', hint: `Your other devices keep it.${again ? ' If they run a current Autark, you can add it to this phone again.' : ''}` },
       leaveChoice(person, name),
     ],
   };
