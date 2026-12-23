@@ -168,7 +168,8 @@ function announce(sync: DeviceSync, took: Taken, existed: boolean, ctx: Ctx, sel
  * company joined nobody: `from` joined it, and its Manager is the company's, written with or not. The seed was made before
  * the join, and this device's own row says when that was: the row of `from` came with the company's list and is dated when
  * the company added that PC, often long before this one had anything. Only a link from before there were lists says itself
- * who joined whom, and when.
+ * who joined whom, and when. The seed was made here, and the change list names who made it: the company's Manager can be
+ * older, run on this PC and carry no mark of the company, when the PC was in the company before and was set up anew.
  */
 function retireSeed(s: RuntimeServices, from: string): void {
   const link = new DevicesRepo(s.db).get(from);
@@ -181,6 +182,7 @@ function retireSeed(s: RuntimeServices, from: string): void {
   const joined = (member ? joinedAt(s.db) : row?.at) ?? link?.pairedAt ?? s.clock.now();
   const seed = s.db.get<{ id: string }>(
     `SELECT a.id FROM agents a WHERE a.device_id IS NULL AND a.archived_at IS NULL AND a.template = 'manager' AND a.created_at < ?
+       AND NOT EXISTS (SELECT 1 FROM feed f JOIN devices me ON me.self = 1 WHERE f.kind = 'agents' AND f.id = a.id AND f.by NOT IN ('', me.id))
        AND NOT EXISTS (SELECT 1 FROM kv WHERE ns = 'sync.origin' AND key = 'agents/' || a.id)
        AND NOT EXISTS (SELECT 1 FROM members x JOIN messages m ON m.conversation_id = x.conversation_id WHERE x.member_id = a.id AND m.author_kind = 'human')
      ORDER BY a.created_at LIMIT 1`, [joined])?.id;

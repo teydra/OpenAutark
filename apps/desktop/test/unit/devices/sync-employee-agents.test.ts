@@ -102,6 +102,18 @@ test('the company\'s Manager is never the one that goes, also when it runs on he
   assert.deepEqual(archived, ['ag_seed']);
 });
 
+test('a PC of the owner\'s that is set up anew and takes the company\'s Manager over: its own goes, not the company\'s', async () => {
+  const { net, a, e, archived } = withSeed();
+  // The Manager ran on this PC before; its two entries became one there (devices/one-entry.ts agentsFollow), and nobody wrote with it.
+  a.h.db.run("UPDATE agents SET device_id = 'dev_e' WHERE id = 'ag_boss'");
+  joinToday(a, e);
+  relink(net);
+  await settle();
+  assert.equal(row(e, 'ag_boss')?.device_id, null, 'it runs here');
+  assert.equal(fromEmployer(e.h.db, 'ag_boss'), false, 'nothing marks it as the company\'s');
+  assert.deepEqual(archived, ['ag_seed']);
+});
+
 test('a PC with a company of her own keeps its Manager: that company is not the employer\'s', async () => {
   const { net, a, e, archived } = withSeed();
   e.h.tasks.create({ title: 'Pick up the prescription', assigneeKind: 'human', createdBy: 'human' });
