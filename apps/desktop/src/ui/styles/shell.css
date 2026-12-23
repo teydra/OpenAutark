@@ -331,6 +331,7 @@ body:has(.mobile-shell) .popover .company-strip > .button { min-height: 40px; }
 .profile-menu .own-device { min-height: 52px; gap: 6px 10px; padding: 6px 6px 6px 12px; border-bottom: 0; }
 .profile-menu .own-device.under { padding-left: 38px; }
 .own-device > .set-row-text { flex: 1 1 150px; gap: 1px; }
+.own-device.asking > .set-row-text { flex-basis: 100%; } /* the question has the whole row, its two buttons stand under it */
 .own-device .device-icon { flex: none; align-self: flex-start; margin-top: 1px; color: var(--secondary); }
 .own-device-name { flex: 1 1 0; min-width: 0; }
 .own-device .set-row-hint { padding-left: 26px; }

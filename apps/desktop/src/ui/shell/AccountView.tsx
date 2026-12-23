@@ -81,7 +81,7 @@ function OwnDevice(props: { node: DeviceNode; ceo: boolean; removeHere?: RemoveH
   }, [inline.asking]);
   return (
     <>
-      <Row class={`own-device${props.under ? ' under' : ''}`} inline={inline}
+      <Row class={`own-device${props.under ? ' under' : ''}${inline.asking ? ' asking' : ''}`} inline={inline}
         label={<><Icon name={deviceIcon(device)} size={18} class="device-icon" /><span class="own-device-name">{device.name}</span></>}
         hint={<span class="device-state"><span class={`dot ${state.dot}`} aria-hidden="true" /><span>{here ? THIS_DEVICE : [state.text, props.under ? INSIDE_ITS_APP : ''].filter(Boolean).join(' · ')}</span></span>}>
         {removing && <button ref={remove} type="button" class="button secondary small" aria-label={`Remove ${device.name}`} onClick={() => removing(inline.ask)}>Remove</button>}

@@ -532,6 +532,8 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 420_000 }
     const question = account.getByRole('alert');
     assert.match(await question.innerText(), /^Remove this device from Harbor Lab\? Your other devices keep it, and you can add it to this phone again\./);
     assert.deepEqual(await inside(page), [], 'the question stays in the sheet');
+    const under = await question.evaluate((node) => { const row = node.closest('.own-device'); return row.querySelector('.set-row-control').getBoundingClientRect().top - row.querySelector('.set-row-text').getBoundingClientRect().bottom; });
+    assert.ok(under >= 0, 'the question has the whole width, its buttons stand under it');
     await shoot('phone-remove-here');
     await shoot('phone-remove-here-dark', 'dark');
     assert.equal(await page.evaluate(() => window.autarkBack()), true);
