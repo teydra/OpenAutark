@@ -235,7 +235,7 @@ train) # train <steps> <wide> <back> <copies> <artifact, or word of train.py>...
   # a job may last 355 minutes; a training that is not through after 325 ends, and its best net so far counts
   timeout -k 60 $((19500 - SECONDS)) bash -c 'go net train.py "$@"' _ "$W/rows/train" "$W/rows/choose" "$STEPS" "$W/out/hey_autark.bin" "$WIDE" "$BACK" 4 "${words[@]}" | tee out/train.txt || { echo "ENDED EARLY"; [ -s out/hey_autark.bin ]; }
   lap trained; ls -la out ;;
-still) # still <train|choose>: still sounds without the words (still.py). train: rows for a training; choose: rows of other people's, and the same as raw/ to count wrong hits an hour
+still) # still <train|choose> [coughvid]: still sounds without the words (still.py). train: rows for a training; choose: rows of other people's, and the same as raw/ to count wrong hits an hour. coughvid: 2.3 GB more from Zenodo, which can take very long
   space; PART=$2; venv plain numpy scipy soundfile; go plain still.py try > try.txt || { cat try.txt; exit 1; }; lap tried
   sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg > /dev/null
   mkdir -p down/fsd down/wav down/cv pools; fetch base sound; rm -f sound/{talk,music}-*; lap base there
@@ -250,7 +250,7 @@ still) # still <train|choose>: still sounds without the words (still.py). train:
   one() { for s in $(echo {a..z} | tr ' ' '\n' | head -"$2"); do get "$C/$1/$1.tar.gz.a$s"; done | tee >(sha256sum | sed "s/-/coswara $1.tar.gz/" >> "$W/out/sums-$PART.txt") | go plain still.py coswara "$PART" "$W/down/people.csv" "$1" "$W/pools"; }; export -f one
   case $PART in train) printf '%s\n' '20200415 9' '20200416 11' '20200417 10' '20200502 9' ;; choose) printf '%s\n' '20210406 4' '20210507 3' '20210618 4' '20210816 4' ;; esac | xargs -P 4 -L 1 bash -c 'set -eo pipefail; one "$@"' _; lap coswara there
   if [ "$PART" = train ]; then
-    if get --max-time 2400 "$Z/7024894/files/public_dataset_v3.zip?download=1" -o down/cv/c.zip && echo '7c6cdf184748a2600538c331ba0ba718  down/cv/c.zip' | md5sum -c -; then go plain still.py coughvid "$W/down/cv/c.zip" "$W/pools"; else echo "LEFT OUT coughvid"; fi; rm -f down/cv/c.zip; lap coughvid there
+    if [ "${3:-}" != coughvid ]; then echo "without coughvid"; elif get --max-time 2400 "$Z/7024894/files/public_dataset_v3.zip?download=1" -o down/cv/c.zip && echo '7c6cdf184748a2600538c331ba0ba718  down/cv/c.zip' | md5sum -c -; then go plain still.py coughvid "$W/down/cv/c.zip" "$W/pools"; else echo "LEFT OUT coughvid"; fi; rm -f down/cv/c.zip; lap coughvid there
     for k in breath:4 handling:2 hiss:3 cough:2 room:2 event:2; do for ((i = 1; i <= ${k#*:}; i++)); do echo "${k%:*} $i"; done; done |
       xargs -P 4 -L 1 bash -c 'set -e; go plain still.py train "$W/pools" "$W/sound" "$1" "$2" 3400 "$W/out/train"' _
   else
