@@ -51,7 +51,7 @@ public final class DueAlarm extends BroadcastReceiver {
         Log.i("PhonePc", "the alarm went off " + (now - intent.getLongExtra(AT, now)) + " ms after its time; the processor stood still for " + (stood() - intent.getLongExtra(STOOD, 0)) / 1000 + " of the " + (now - set) / 1000 + " s since it was set");
         Log.i("PhonePc", "work is due: " + (on ? "the runtime hears it" : PhonePc.running() ? "the runtime is starting" : "the runtime is not there"));
         if (PhonePc.running()) PhonePc.tell(PcRun::due); // one that is only starting looks for due work itself
-        else if (!endedSince(app, set)) PhonePc.back(app);
+        else if (endedSince(app, set) || !PhonePc.back(app)) moment.release(); // nothing begins: the phone may sleep again
     }
 
     /** How long the processor has stood still since the phone's start: one of the two clocks goes on in its sleep. */

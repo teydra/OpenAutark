@@ -151,6 +151,9 @@ test('the alarm begins the work that came due while the phone slept: the agent w
     assert.ok(Date.now() < until, 'the clock did not move');
     await new Promise((resolve) => { setTimeout(resolve, 25); });
   }
+  await new Promise((resolve) => { setTimeout(resolve, 1_500); });
+  assert.equal(of('awake').length, before, 'without the alarm nothing begins');
+  assert.doesNotMatch(phone.err(), /\[notify\] Due/);
   phone.send({ due: true });
   assert.equal((await phone.heard('awake', before + 1)).awake, true, 'the agent works');
   assert.equal(await phone.end(), 0);

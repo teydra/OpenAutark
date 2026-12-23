@@ -142,7 +142,7 @@ public final class PhonePcService extends Service implements PcRun.Watcher {
     @Override public void joined() { PhonePc.joined(this); }
     @Override public void grant(String line) { OwnStart.grant(this, line); }
     @Override public void peer(int port) { OwnStart.peer(port); }
-    @Override public void due(long at) { DueAlarm.set(this, at); }
+    @Override public void due(long at) { if (PhonePc.running()) DueAlarm.set(this, at); } // one on its way out names a time too, and Stop took the alarm away
     @Override public void program(PcRun.Program now) { PhonePc.program(now); }
     @Override public void log(String line, Throwable why) { Log.w("PhonePc", line, why); }
 

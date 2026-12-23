@@ -221,10 +221,11 @@ has a row for it, the later way is Android's: Settings → Apps → Autark → B
 On a Galaxy S23 with the screen off a timer of five minutes missed three beats that way (23 December 2026). So the runtime tells
 the app when its next work is due (`{"due":…}`, the time that also stands in `next-due.json`), and the app sets one alarm of Android's for it,
 `DueAlarm`. The alarm goes off, the phone stays awake for a minute, three when the runtime has to start first (more while it pauses after failed starts), and the app says
-`{"due":true}`: the runtime does what is due, and from then on the working agent keeps the phone awake. If the runtime is gone, it comes back by the same
-rule as after a restart. The alarm goes away with the switch and with "Stop" in the notice. After a restart of the phone Android has
-forgotten it; the runtime comes back by itself then and names the time again. In Android's log (`PhonePc`) the app then says how late the alarm went off
-and for how long the processor had stood still, so a real phone shows it too.
+`{"due":true}`: the runtime does what is due, and from then on the working agent keeps the phone awake. Each time the app writes into Android's
+log (`PhonePc`) how late the alarm went off and for how long the processor had stood still, so a real phone shows it too. If the runtime is gone, it
+comes back by the same rule as after a restart; when that rule or Android refuses, the phone may sleep again at once. The alarm goes away with
+the switch, with "Stop" in the notice, with the company and when the runtime stopped for good: due work does not bring that one back. After a restart
+of the phone Android has forgotten the alarm; the runtime comes back by itself then and names the time again.
 
 **What Android allows**, read at the source on 23 December 2026:
 

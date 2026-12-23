@@ -125,10 +125,10 @@ public final class PhonePc {
 
     private static void stop(Context context) {
         PhonePcService.forget(context);
-        DueAlarm.set(context, 0); // the service does it at its end too, but Android may have ended that one long ago
         PcRun now;
         synchronized (PhonePc.class) { now = run; code = null; }
         if (now != null) now.stop(); else say(PcRun.Status.of(PcRun.State.OFF));
+        DueAlarm.set(context, 0); // after it, so that the runtime's last word sets none again; the service does it at its end too, but Android may have ended that one long ago
     }
 
     /** The person has it on beneath the phone's own switch for agents, running or not. */
@@ -177,10 +177,10 @@ public final class PhonePc {
         if (OwnStart.own(kept) && !OwnStart.unfinished(kept) && !kept.getBoolean(OwnStart.AGREED, false)) { tell(); return; } // whoever asks: not without the person's yes
         kept.edit().putBoolean(ON, false).putBoolean(REMOVING, true).commit(); // an app that ends in the middle goes on with it at its next start
         PhonePcService.forget(app);
-        DueAlarm.set(app, 0);
         PcRun now;
         synchronized (PhonePc.class) { now = run; code = null; }
         if (now != null) now.leave();
+        DueAlarm.set(app, 0);
         tell();
         AgentsHere.tell();
         WORK.execute(() -> clear(app));
@@ -189,13 +189,16 @@ public final class PhonePc {
     /**
      * The phone restarted or the app was updated, and nobody opened it: what was on goes on. From a receiver of BOOT_COMPLETED or
      * MY_PACKAGE_REPLACED, where Android lets a service begin in the background; after a restart that comes once the person unlocked the phone.
+     * False: nothing begins.
      */
-    public static void back(Context context) {
+    public static boolean back(Context context) {
         Context app = context.getApplicationContext();
-        if (running() || !returns(app) || start(app)) return;
+        if (running()) return true;
+        if (!returns(app)) return false;
+        if (start(app)) return true;
         // Before Android 12 a plain start needs the app in front, and one that promises its notice does not. Later Android refuses both here, or neither.
-        try { app.startForegroundService(new Intent(app, PhonePcService.class)); }
-        catch (RuntimeException refused) { Log.w("PhonePc", "not back by itself", refused); PhonePcService.refused(app); }
+        try { app.startForegroundService(new Intent(app, PhonePcService.class)); return true; }
+        catch (RuntimeException refused) { Log.w("PhonePc", "not back by itself", refused); PhonePcService.refused(app); return false; }
     }
 
     /** It may start without the person, and this start is counted. Before the loop's end it says so in a notice. */
