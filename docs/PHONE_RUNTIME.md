@@ -142,6 +142,7 @@ phone goes the same way as one on a PC, over the app's link to it, with three di
   answer says that adb is on its way, and a later `phone.open` gets the second screen. A Linux that was rebuilt fetches it again.
 - **No port.** Every app on a phone reaches 127.0.0.1, and neither adb's server nor the helper behind the door asks who is there: on
   their usual ports any app could work with the rights of `shell`. Here both are files in `/tmp/.adb`, a folder only Autark's app may enter.
+  An agent's own `adb forward` listens on a file there too; one that names a port is refused (`files/shell-phone.ts`).
 - **One phone.** The server looks for no others, on USB, in the network or as emulators.
 
 adb's server and one `adb shell` for each second screen are programs of the app like any other: they count among Android's 32 ("It
