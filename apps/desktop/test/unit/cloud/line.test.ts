@@ -112,19 +112,29 @@ function looksAt(w: ReturnType<typeof world>, id: string): number[] {
   machine.look = () => { times.push(w.clock.at); return look(); };
   return times;
 }
+/** Until `ms` after a look, once the pauses are 60 s long. */
+async function pastLook(w: ReturnType<typeof world>, looks: number[], ms: number): Promise<number> {
+  await w.clock.run(10 * MIN);
+  await w.clock.run(looks.at(-1)! + 60_000 - w.clock.at);
+  const last = looks.at(-1)!;
+  assert.equal(last, w.clock.at);
+  await w.clock.run(ms);
+  assert.equal(looks.at(-1), last);
+  return last;
+}
 const pauses = (times: number[]) => times.slice(1).map((at, i) => at - times[i]);
 const LONG = { plan: (job: string) => ({ ms: job === 'cj_long' ? 40 * MIN : MIN }) };
 
 test('while a job waits, the end of the one before is seen within 15 s, however long that one ran', async () => {
-  for (const [minutes, after] of [[3], [7], [11], [16], [23], [11, 'cj_a'], [23, 'cj_a']] as Array<[number, string?]>) {
-    const w = world(undefined, { plan: (job) => ({ ms: (job === 'cj_a' ? minutes : 1) * MIN }) });
+  for (const [seconds, after] of [200, 437, 700, 985, 1400].flatMap((s) => [[s], [s, 'cj_a']]) as Array<[number, string?]>) {
+    const w = world(undefined, { plan: (job) => ({ ms: job === 'cj_a' ? seconds * 1_000 : MIN }) });
     const looks = looksAt(w, 'cm_one');
     w.add('cj_a');
     w.jobs.add(jobRow('cj_b', after ? { after } : {}));
     await w.clock.run(HOUR);
     const given = (id: string) => w.at('cm_one').sent.find((one) => one.modes.includes('run') && one.text.includes(id))!.at;
-    const free = given('cj_b') - (given('cj_a') + minutes * MIN);
-    assert.ok(free >= 0 && free <= 15_000, `after ${minutes} min the machine stood free for ${free / 1000} s`);
+    const free = given('cj_b') - (given('cj_a') + seconds * 1_000);
+    assert.ok(free >= 0 && free <= 15_000, `after ${seconds} s the machine stood free for ${free / 1000} s`);
     const early = pauses(looks.filter((at) => at > given('cj_a') + MIN && at <= given('cj_b')));
     assert.ok(early.every((ms) => ms >= 15_000), `and no look comes sooner: ${early.join()}`);
   }
@@ -140,6 +150,12 @@ test('while nothing waits for this machine the pauses grow to 60 s and no furthe
   assert.deepEqual(w.ran('cj_other'), ['cm_two']);
   const steady = pauses(looks.filter((at) => at > T0 + 5 * MIN));
   assert.ok(steady.length > 20 && steady.every((ms) => ms === 60_000), steady.join());
+  // Also while the other one still reads the files of what it took.
+  w.kv.set('cloud.jobs', 'cj_files', jobRow('cj_files', { at: w.clock.at }), T0);
+  assert.equal(w.jobs.line.lookIn('cm_one', 9, w.jobs.open()), 15_000, 'nobody has it yet');
+  assert.equal(w.jobs.line.next('cm_two', w.jobs.open())!.id, 'cj_files');
+  assert.equal(w.jobs.line.lookIn('cm_one', 9, w.jobs.open()), 60_000);
+  w.jobs.close(); w.machines.close(); w.further.close();
 });
 
 test('a job that comes in during a long pause brings the next look forward to 15 s after the last, once for many jobs', async () => {
@@ -147,11 +163,7 @@ test('a job that comes in during a long pause brings the next look forward to 15
     const w = world(undefined, LONG);
     w.add('cj_long');
     const looks = looksAt(w, 'cm_one');
-    await w.clock.run(10 * MIN);
-    await w.clock.run(looks.at(-1)! + 60_000 - w.clock.at); // right at a look: the pause of 60 s begins
-    const last = looks.at(-1)!;
-    await w.clock.run(into);
-    assert.equal(looks.at(-1), last);
+    const last = await pastLook(w, looks, into);
     w.add('cj_b', 'cj_c', 'cj_d');
     await w.clock.run(50_000);
     assert.deepEqual(pauses([last, ...looks.filter((at) => at > last)]).slice(0, 2), [next, 15_000]);
@@ -162,7 +174,7 @@ test('a job that is stopped in the moment another one comes in is told so at onc
   for (const first of ['stop', 'add']) {
     const w = world(undefined, LONG);
     w.add('cj_long');
-    await w.clock.run(10 * MIN);
+    await pastLook(w, looksAt(w, 'cm_one'), 2_000);
     const at = w.clock.at;
     if (first === 'stop') { w.jobs.stop('cj_long'); w.add('cj_b'); } else { w.add('cj_b'); w.jobs.stop('cj_long'); }
     await w.clock.run(1_000);
