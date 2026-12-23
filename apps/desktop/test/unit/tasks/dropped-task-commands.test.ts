@@ -95,7 +95,8 @@ function cloud(w: World, reading: () => Promise<void> = async () => {}) {
   const call = async () => {
     const ctx = w.ctx();
     Object.assign(ctx.services, { cloud: { jobs, files, machines } });
-    return cloudTools.find((tool) => tool.name === 'cloud.run')!.run({ script: 'true', files: [fileURLToPath(import.meta.url)] } as never, ctx);
+    const file = fileURLToPath(new URL('../../../package.json', import.meta.url)); // not this file: a job takes none that holds a secret:// handle
+    return cloudTools.find((tool) => tool.name === 'cloud.run')!.run({ script: 'true', files: [file] } as never, ctx);
   };
   return { kv, jobs, kept, call };
 }
