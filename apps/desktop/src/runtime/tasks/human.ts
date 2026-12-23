@@ -19,12 +19,14 @@ import { askProblem, becomesTodo, deadlineAnswer, isImportantAsk, type UiBlock }
 import { appTodosOf, textOutsideBlocks, uiBlocksOf } from '../../shared/blocks/parse.ts';
 import { blockId } from '../../shared/blocks/validate.ts';
 import type { Message } from '../../shared/model/chat.ts';
-import { isFinished, type Task, type TaskView } from '../../shared/model/tasks.ts';
+import { isFinished, ownerOf, type Task, type TaskView } from '../../shared/model/tasks.ts';
+import { checkAnswer, tickRow, type DesktopTick } from '../../shared/model/task-check.ts';
+import { repeatWord } from '../../shared/model/repeat.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { ringAt } from '../../shared/model/day-settings.ts';
 import { dayZone, daySettings } from '../day/clock.ts';
 import type { TaskService } from '../contracts.ts';
-import type { TaskServiceImpl } from './service.ts';
+import type { FinishInput, TaskServiceImpl } from './service.ts';
 import { answerText, bringsWork, oneLine } from '../../shared/blocks/answer-text.ts';
 import { answerFiles, fileNames } from './answer-files.ts';
 import { releaseAppFiles } from './app-files.ts';
@@ -49,6 +51,7 @@ const DAY_MS = 86_400_000;
 const NOTES_MAX = 1000;
 /** Two Dones on a repeating to-do within this are one tap (each tap has its own clientId, and the row stays open). */
 const DOUBLE_TAP_MS = 5_000;
+type AnswerInput = Parameters<TaskService['answer']>[0];
 
 /** A chat block's notes: its `why`, then the message's text outside its blocks – at most NOTES_MAX characters. */
 function askNotes(block: UiBlock, around: string): string {
@@ -207,25 +210,62 @@ export class HumanTodos {
     return parent && !isFinished(parent.status) && !parent.parentId ? parent.id : undefined;
   }
 
-  answer(input: Parameters<TaskService['answer']>[0]): TaskView | undefined {
+  /** Called inside the desktop check's write transaction. Even creating a missing answer room must wait for commit. */
+  prepareTick(task: Task, row: DesktopTick, by: string, readOn?: string): { input: FinishInput; post?: () => void } {
+    const s = this.t.s;
+    if (by !== HUMAN_ID || task.assigneeKind !== 'human' || ownerOf(task) !== by) {
+      throw new WorkforceError('forbidden', 'Only your own to-dos can be checked.');
+    }
+    const current = tickRow(task);
+    if (task.kind !== 'todo' || (task.status !== 'open' && task.status !== 'waiting')
+        || row.id !== current.id || row.rev !== current.rev || row.at !== current.at || row.repeat !== current.repeat
+        || row.repeatFrom !== current.repeatFrom || row.doneCount !== current.doneCount
+        || (current.repeat !== null && (current.at === null || !repeatWord(current.repeat)))) {
+      throw new WorkforceError('conflict', 'This to-do changed. Refresh and try again.');
+    }
+    const check = checkAnswer(task);
+    // Other people's non-timer widgets are ask cards on the Tasks page.
+    if (!check || (task.widget && task.widget.type !== 'timer' && task.createdBy !== by) || approvalIdOf(s.db, task.id)) {
+      throw new WorkforceError('forbidden', 'Open this to-do to answer it.');
+    }
+    if (!task.widget && !askerOf(s, task)) return { input: { status: 'done', summary: 'Done' } };
+    if (this.doubleTap(task, by)) throw new WorkforceError('conflict', 'Already checked.');
+    const input = { by, readOn, clientId: row.clientId, answer: check.answer ?? { done: true } };
+    const { message, blockKey, room } = this.answerTarget(input, task);
+    const answer = this.prepareAnswer(input, task, message, blockKey);
+    return { input: answer.finishInput(), post: () => answer.post(room()) };
+  }
+
+  private doubleTap(task: Task, by: string): boolean {
+    return Boolean(task.ledger.repeat && by !== SYSTEM_ID && this.t.s.clock.now() - (task.ledger.answeredAt ?? 0) < DOUBLE_TAP_MS);
+  }
+
+  private answerTarget(input: AnswerInput, task?: Task) {
+    const messageId = input.messageId ?? task?.messageId;
+    const message = messageId ? this.t.s.chats.message(messageId) : undefined;
+    const id = task?.widget?.id;
+    const blockKey = typeof id === 'string' && id ? id
+      : messageId && input.blockIndex !== undefined ? `${messageId}:${input.blockIndex}` : task?.id ?? messageId!;
+    const room = () => message?.conversationId ?? task?.conversationId ?? (task ? this.askRoom(task, input.by) : undefined);
+    return { message, blockKey, room };
+  }
+
+  answer(input: AnswerInput): TaskView | undefined {
     const s = this.t.s;
     let task: Task | undefined = input.taskId ? this.t.repo.get(input.taskId) : undefined;
     if (!task && input.messageId && input.blockIndex !== undefined) task = blockTodo(s, input.messageId, input.blockIndex);
     if (input.taskId && !task) throw new WorkforceError('not_found', 'To-do not found.', { details: { taskId: input.taskId } });
     if (!task && !input.messageId) throw new WorkforceError('bad_request', 'An answer needs a taskId or a messageId.');
     if (task && isFinished(task.status) && task.result?.answer !== undefined) return this.t.views([task])[0]; // a second tap, or another device's: the first answer stands
-    if (task?.ledger.repeat && input.by !== SYSTEM_ID && s.clock.now() - (task.ledger.answeredAt ?? 0) < DOUBLE_TAP_MS) return this.t.views([task])[0]; // a repeating one stays open: the same tap again, not the next round
+    if (task && this.doubleTap(task, input.by)) return this.t.views([task])[0]; // a repeating one stays open: the same tap again, not the next round
     const approval = task ? approvalIdOf(s.db, task.id) : undefined; // a security request: its answer goes to the service, no chat line
     if (task && approval) return this.answerApproval(task, approval, approvalAnswer(input.answer, declineFrom(input, task) !== undefined));
-    const messageId = input.messageId ?? task?.messageId;
-    const message = messageId ? s.chats.message(messageId) : undefined;
+    const { message, blockKey, room } = this.answerTarget(input, task);
     // The message's own chat (P6); an agent's ask whose line could not be posted (the start's repair, watch.ts recover, tries
     // again) answers into its own room (A3 rule 1); B-054: none for the person's own chat-free to-do.
-    const conversationId = message?.conversationId ?? task?.conversationId ?? (task ? this.askRoom(task, input.by) : undefined);
+    const conversationId = room();
     if (!task && !message) throw new WorkforceError('not_found', 'Message not found.');
     const block = task?.widget;
-    const blockKey = typeof block?.id === 'string' && block.id ? block.id
-      : messageId && input.blockIndex !== undefined ? `${messageId}:${input.blockIndex}` : task?.id ?? messageId!;
     // "Can't do this…" (F06): the to-do is cancelled and its author hears why (tasks/decline.ts);
     // the entry point decides – a mini-app's own data never declines (declineFrom).
     const declined = declineFrom(input, task);
@@ -241,6 +281,15 @@ export class HumanTodos {
       releaseAppFiles(s, block, []);
       return ended;
     }
+    const answer = this.prepareAnswer(input, task, message, blockKey);
+    const view = task && !ended ? this.t.finish(task.id, answer.finishInput(), input.by) : ended;
+    answer.post(conversationId);
+    return view;
+  }
+
+  private prepareAnswer(input: AnswerInput, task: Task | undefined, message: Message | undefined, blockKey: string) {
+    const s = this.t.s;
+    const block = task?.widget;
     // A block without a to-do ("todo": false) is read from its message, so its line says what was picked too.
     const asked = block ?? (message && input.blockIndex !== undefined ? uiBlocksOf(message.body).find((item) => item.index === input.blockIndex)?.block : undefined);
     const files = answerFiles(s, input.answer, asked); // stored files only: attached to the person's line
@@ -249,7 +298,6 @@ export class HumanTodos {
     const text = input.by === SYSTEM_ID && asked?.deadline // tasks/due.ts: the deadline answered it
       ? `No answer by the deadline, so the recommended option counts: ${picked}. Reply here to change it.` : picked;
 
-    let view = ended;
     let receiptKey = blockKey;
     let first = true;
     if (task?.ledger.repeat) { // done for now (service.ts nextRound): each Done has its own receipt, the author wakes on the first
@@ -257,12 +305,13 @@ export class HumanTodos {
       first = count === 1;
       receiptKey = `${blockKey}@${count}`;
     }
-    if (task && !ended) view = this.t.finish(task.id, { status: 'done', summary, evidence: evidenceFor(summary, files, input.answer), answer: input.answer }, input.by);
-    // The person's line (with the answer's files; only in a chat) and, for the first answer, the author's wake.
-    const question = asked ? titleForBlock(asked) : task?.title; // review fix: which ask this line answers
-    postAnswer({ ...s, tasks: this.t }, { conversationId, text, summary, question, by: input.by, message, task, blockKey, receiptKey, clientId: input.clientId, readOn: input.readOn, files, wake: first });
-    releaseAppFiles(s, block, files.map((file) => file.attachment.fileId)); // the takes it did not hand back go
-    return view;
+    const post = (conversationId?: string) => {
+      const question = asked ? titleForBlock(asked) : task?.title;
+      postAnswer({ ...s, tasks: this.t }, { conversationId, text, summary, question, by: input.by, message, task, blockKey, receiptKey, clientId: input.clientId, readOn: input.readOn, files, wake: first });
+      releaseAppFiles(s, block, files.map((file) => file.attachment.fileId));
+    };
+    const finishInput = (): FinishInput => ({ status: 'done', summary, evidence: evidenceFor(summary, files, input.answer), answer: input.answer });
+    return { finishInput, post };
   }
 
   /**

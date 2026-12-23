@@ -18,6 +18,7 @@ import type { UiBlock } from '../../shared/blocks/catalog.ts';
 import type { Message, StatusLine } from '../../shared/model/chat.ts';
 import { giverOf, isFinished, type CreateTaskInput, type Task, type TaskFilter, type TaskResult, type TaskView, type TaskWait, type TaskWatch } from '../../shared/model/tasks.ts';
 import { nextRepeat } from '../../shared/model/repeat.ts';
+import type { DesktopTick } from '../../shared/model/task-check.ts';
 import type { RuntimeServices, TaskService } from '../contracts.ts';
 import { ActivityTracker } from '../chat/activity.ts';
 import { chatTitleFor } from '../chat/titles.ts';
@@ -251,19 +252,48 @@ export class TaskServiceImpl implements TaskService {
    * back as it is. An agent never ends an "Only me" task, nor a quest that still holds an open one (onlyMeLine).
    */
   finish(id: string, input: FinishInput, by: string): TaskView {
-    const before = this.require(id);
-    if (isFinished(before.status)) return this.views([before])[0];
+    const publish = this.writeFinish(this.require(id), input, by);
+    return publish();
+  }
+
+  /** BEGIN IMMEDIATE holds the displayed occurrence through the revision-checked save. Publish only after COMMIT. */
+  tickDesktop(row: DesktopTick, by: string, readOn?: string): TaskView {
+    const { publish, post } = this.s.db.tx(() => {
+      const before = this.require(row.id);
+      const { input, post } = this.human.prepareTick(before, row, by, readOn);
+      return { publish: this.writeFinish(before, input, by, true), post };
+    });
+    const view = publish();
+    post?.();
+    return view;
+  }
+
+  /** A locked row is the exact snapshot just checked. Other callers keep their usual reload at mutate(). */
+  private writeFinish(before: Task, input: FinishInput, by: string, locked = false): () => TaskView {
+    const id = before.id;
+    if (isFinished(before.status)) return () => this.views([before])[0];
     if (!input.summary?.trim()) throw new WorkforceError('bad_request', 'Finishing a task needs a summary.');
     const human = isHumanActor(by);
     const kept = human || by === SYSTEM_ID ? undefined : before.private ? before : this.repo.children(id).find((todo) => todo.private && !isFinished(todo.status));
     if (kept) throw new WorkforceError('conflict', onlyMeLine(kept === before ? undefined : kept.title), { details: { taskId: kept.id } });
-    if (input.status === 'done' && before.ledger.repeat && before.at !== undefined && before.kind !== 'quest') return this.nextRound(before, input, by);
+    const save = (change: (draft: Task) => void) => locked ? this.saveChange(before, change) : this.mutate(id, change);
+    if (input.status === 'done' && before.ledger.repeat && before.at !== undefined && before.kind !== 'quest') {
+      const now = this.s.clock.now();
+      const checks = (input.evidence ?? []).filter((item) => item.kind === 'check').map((item) => ` · ${item.label}: ${item.passed === undefined ? 'noted' : item.passed ? 'passed' : 'failed'}${item.ref?.trim() ? ` (${item.ref.trim()})` : ''}`);
+      const note = () => this.line(before, { type: 'note', text: `Round done: ${input.summary.trim()}${checks.join('')}`, details: { taskId: id, round: (before.ledger.doneCount ?? 0) + 1 } }, by);
+      if (!locked) note(); // keep the existing order for shared callers
+      const task = save(draft => this.nextRound(draft, input, now));
+      return () => {
+        if (locked) note();
+        return this.emit(task);
+      };
+    }
     const named = input.status === 'dropped' && by !== before.assigneeId && by !== HUMAN_ID && by !== SYSTEM_ID;
     const summary = named ? `Dropped by ${nameOf(this.s, by)}: ${input.summary.trim()}` : input.summary.trim();
     const now = this.s.clock.now();
     const checks = (input.evidence ?? []).filter((item) => item.passed !== undefined);
     const verified = input.status === 'done' && checks.some((item) => item.kind === 'check' && item.ref?.trim()) && checks.every((item) => item.passed);
-    const task = this.mutate(id, draft => {
+    const task = save(draft => {
       draft.status = input.status;
       draft.result = {
         summary, evidence: input.evidence ?? [], verification: human ? 'reported_by_human' : verified ? 'verified' : 'claimed_by_agent',
@@ -274,9 +304,11 @@ export class TaskServiceImpl implements TaskService {
       delete draft.waitingOn;
       recordChange(draft, before, by, 'finish', now);
     });
-    const view = this.emit(task);
-    this.life.finished(task, by, before);
-    return task.kind === 'quest' ? this.views([this.require(id)])[0] : view; // its to-dos ended after `view`
+    return () => {
+      const view = this.emit(task);
+      this.life.finished(task, by, before);
+      return task.kind === 'quest' ? this.views([this.require(id)])[0] : view; // its to-dos ended after `view`
+    };
   }
 
   /**
@@ -284,19 +316,14 @@ export class TaskServiceImpl implements TaskService {
    * moved when it woke its owner, tasks/due.ts). Dropping it, or repeat "", ends it. The round's summary and checks stay
    * as one quiet line in the thread – the row itself keeps no result.
    */
-  private nextRound(before: Task, input: FinishInput, by: string): TaskView {
-    const now = this.s.clock.now();
-    const checks = (input.evidence ?? []).filter((item) => item.kind === 'check').map((item) => ` · ${item.label}: ${item.passed === undefined ? 'noted' : item.passed ? 'passed' : 'failed'}${item.ref?.trim() ? ` (${item.ref.trim()})` : ''}`);
-    this.line(before, { type: 'note', text: `Round done: ${input.summary!.trim()}${checks.join('')}`, details: { taskId: before.id, round: (before.ledger.doneCount ?? 0) + 1 } }, by);
-    return this.emit(this.mutate(before.id, (draft) => {
-      if (draft.assigneeKind === 'human') {
-        const from = draft.ledger.repeatFrom ?? draft.at!;
-        draft.at = nextRepeat(draft.ledger.repeat!, from, Math.max(now, draft.at!), dayZone(this.s));
-        draft.ledger.repeatFrom = draft.ledger.repeat === 'monthly' ? from : undefined; // the anchor day: 31 January is back on 31 March
-        if (draft.widget?.type === 'timer') draft.widget = { ...draft.widget, at: new Date(draft.at).toISOString() };
-      }
-      draft.ledger = { ...draft.ledger, doneCount: (draft.ledger.doneCount ?? 0) + 1, movedAt: now, ...(input.answer !== undefined ? { answeredAt: now } : {}) };
-    }));
+  private nextRound(draft: Task, input: FinishInput, now: number): void {
+    if (draft.assigneeKind === 'human') {
+      const from = draft.ledger.repeatFrom ?? draft.at!;
+      draft.at = nextRepeat(draft.ledger.repeat!, from, Math.max(now, draft.at!), dayZone(this.s));
+      draft.ledger.repeatFrom = draft.ledger.repeat === 'monthly' ? from : undefined; // the anchor day: 31 January is back on 31 March
+      if (draft.widget?.type === 'timer') draft.widget = { ...draft.widget, at: new Date(draft.at).toISOString() };
+    }
+    draft.ledger = { ...draft.ledger, doneCount: (draft.ledger.doneCount ?? 0) + 1, movedAt: now, ...(input.answer !== undefined ? { answeredAt: now } : {}) };
   }
 
   /** The person's Stop: a wait on 'paused' (who stopped it) until they or its owner move it on. */
@@ -342,13 +369,17 @@ export class TaskServiceImpl implements TaskService {
     if (expectedRev !== undefined && expectedRev !== current.rev) {
       throw new WorkforceError('conflict', 'The task changed meanwhile. Reload and try again.', { details: { taskId: id, rev: current.rev } });
     }
+    return this.saveChange(current, change);
+  }
+
+  private saveChange(current: Task, change: (draft: Task) => void): Task {
     const draft: Task = structuredClone(current);
     change(draft);
     draft.rev = current.rev + 1;
     draft.updatedAt = this.s.clock.now();
     settleRing(draft, current, draft.updatedAt); // a time set that came already counts as rung (tasks/timers.ts)
     if (!this.repo.save(draft, current.rev)) {
-      throw new WorkforceError('conflict', 'The task changed meanwhile. Reload and try again.', { details: { taskId: id } });
+      throw new WorkforceError('conflict', 'The task changed meanwhile. Reload and try again.', { details: { taskId: current.id } });
     }
     return draft;
   }
