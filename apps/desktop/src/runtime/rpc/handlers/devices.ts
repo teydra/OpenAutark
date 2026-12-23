@@ -83,12 +83,14 @@ function atThisDevice(ctx: HandlerContext): void {
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- linked devices
-  table.add('devices.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => {
+  table.add('devices.list', { agent: 'open', secure: true, person: 'ceo', personSecure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => {
     const { scope } = ctx;
     if (scope?.kind === 'owner' && scope.agentId) {
       throw new WorkforceError('forbidden', 'Use the devices.list tool for the agent-view of linked devices.');
     }
     const devices = ctx.services.devices.list();
+    // Another CEO's phone sees this company's devices, without the key and without a PC of another company.
+    if (scope?.kind === 'person') return devices.filter((device) => device.n !== undefined && device.joinedAs !== 'employee').map((device) => ({ ...device, caps: wakeSafeCaps(device.caps) }));
     // main 63d926cd: the person's devices need the key to wake directly; an unbound CLI/token keeps the list, not the key.
     return !scope || isPersonScope(scope) || fromMain(scope) ? devices : devices.map((device) => ({ ...device, caps: wakeSafeCaps(device.caps) }));
   });

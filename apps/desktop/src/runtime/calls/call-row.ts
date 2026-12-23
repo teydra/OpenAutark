@@ -21,6 +21,17 @@ export const quiet = <T>(read: () => T, fallback: T): T => { try { return read()
 export const onlyAccountName = (s: Pick<RuntimeServices, 'accounts'>, text: string): boolean =>
   isOnlyAccountName(text, accountTerms(quiet(() => s.accounts.list(), [])));
 
+/** The devices row (chat send's readOn) of a call leg here, `<pc>/device:<key>`: this PC for 'pc', the paired device's own id; none for another PC's, a program's or an agent's leg. */
+export function legDevice(s: Pick<RuntimeServices, 'db'>, leg: string): string | undefined {
+  const [, pc, key] = /^(?:([^/]*)\/)?device:(.+)$/.exec(leg) ?? [];
+  if (!key) return undefined;
+  return quiet(() => {
+    const devices = new DevicesRepo(s.db), self = devices.self();
+    if (pc && pc !== self?.id) return undefined;
+    return (key === 'pc' ? self : devices.get(key))?.id;
+  }, undefined);
+}
+
 /** The record without the devices `out` (callHolder form) among its joined ones, and without a recording of theirs; the same record when none of them is in. */
 export function withoutDevices(before: CallRecord, out: readonly string[]): CallRecord {
   const record = before.recording && out.includes(before.recording.by) ? withoutRecording(before) : before;

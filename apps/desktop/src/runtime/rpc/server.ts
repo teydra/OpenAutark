@@ -37,6 +37,7 @@ import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { allActivity } from '../chat/live.ts';
 import { withCaller } from './caller.ts';
+import { OwnDevices } from './own-devices.ts';
 import { callLogOf } from '../calls/wiring.ts';
 import { liveForDevice, ringForDevice } from './ring-device.ts';
 import { joinEventFor } from './join-codes.ts';
@@ -100,6 +101,7 @@ export class RpcServer {
   /** The `open` list last sent (openKey) and the timer of the next look at it. */
   private lastOpen = '';
   private openTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly ownDevices = new OwnDevices(this.clients, () => this.deps.services(), (client) => this.drop(client), () => this.log());
   private readonly openWork = new OpenWorkLook(() => openWorkOf(this.deps.services()));
 
   constructor(deps: RpcServerDeps) {
@@ -269,6 +271,7 @@ export class RpcServer {
     if (event === 'run.upserted') this.rememberRun(data as Run);
     if (event === 'device.upserted') this.dropRevoked(data as Device);
     if (event === 'person.upserted' || event === 'settings.updated') this.dropPeople(event === 'person.upserted' ? data as Person : undefined); // revoked or rights changed
+    if (event === 'numbers.changed' || event === 'person.upserted') this.ownDevices.look();
     if (!this.clients.size) return;
     let topic: Topic;
     if (event === 'run.item') {

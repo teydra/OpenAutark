@@ -231,7 +231,7 @@ export class RemoteService {
       db: deps.db, log: deps.log, company: deps.company, numbers: () => deps.numbers(),
       addPc: (info, row) => { deps.mesh.add(info, { side: 'inviter', ...row }); },
       ...(deps.addPhone ? { addPhone: deps.addPhone } : {}), ...(deps.createPerson ? { createPerson: deps.createPerson } : {}), ...(deps.joinedPc ? { joinedPc: deps.joinedPc } : {}),
-      companyName: () => deps.companyName(), ...(deps.linked ? { linked: deps.linked } : {}), terms: (ref) => deps.terms?.of(ref),
+      companyName: () => deps.companyName(), ...(deps.linked ? { linked: deps.linked } : {}), terms: (ref) => deps.terms?.of(ref), timezone: () => deps.timezone?.(),
     }, accepted);
   }
 
@@ -280,7 +280,7 @@ export class RemoteService {
     if (listed && (listed.user !== user || listed.removedAt !== undefined || listed.kind !== 'pc')) return refuse();
     await deps.company.keys.ready();
     const grant = listed?.ref // its last answer got lost: the same place again, no second row
-      ? grantFor({ db: deps.db, company: deps.company, numbers: deps.numbers, companyName: deps.companyName, terms: (ref) => deps.terms?.of(ref) }, pc.pub, listed.ref)
+      ? grantFor({ db: deps.db, company: deps.company, numbers: deps.numbers, companyName: deps.companyName, terms: (ref) => deps.terms?.of(ref), timezone: () => deps.timezone?.() }, pc.pub, listed.ref)
       : await this.link({ kind: 'personal', user, info: pc });
     keepPcScope(deps.db, pc.pub, except, deps.clock.now());
     return { grant: { ...grant, account: true }, holder: this.self() };
@@ -388,7 +388,7 @@ export class RemoteService {
     const cover = () => { if (!covered) keepPcScope(this.deps.db, holder.pub, [], this.deps.clock.now()); covered = true; };
     await applyGrant({
       db: this.deps.db, log: this.deps.log, company: this.deps.company, numbers: () => this.deps.numbers(), selfId: this.deps.identity.deviceId,
-      named: (company, person) => { try { this.deps.joinedCompany?.(company, person); } catch (error) { this.deps.log.warn('first run not finished', { error: errorText(error) }); } },
+      named: (company, person, zone) => { try { this.deps.joinedCompany?.(company, person, zone); } catch (error) { this.deps.log.warn('first run not finished', { error: errorText(error) }); } },
       dial: (deviceId) => { cover(); this.deps.mesh.linked(deviceId, 'joiner'); }, // before the dial, so the accepting PC's first ask finds it
       alreadyHere: (company) => this.deps.alreadyHere?.(company), terms: (ref, record) => this.deps.terms?.take(ref, record),
     }, grant, holder, how.name);

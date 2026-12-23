@@ -2,8 +2,8 @@
 // encrypted notifications through the browser vendor's push service (no own cloud).
 // It is one channel of the NotificationService (the notification module decides *when*).
 // Who receives a message is decided per subscription at send time: the owner's (no device id) and
-// every paired phone/browser with a live device token get everything (one tier); a subscription
-// whose device has no active token gets nothing.
+// every paired phone/browser of this PC's own user (deps.mine, devices/phones/whose.ts) with a live device token get
+// everything (one tier); a subscription whose device has no active token gets nothing.
 // F-52: a person's device (person token) never gets the owner's messages; sendToPerson reaches only
 // that person's live devices (pwa/person-push.ts decides when). A person's subscription must point at a
 // browser vendor's push service (isPushServiceEndpoint – never a LAN or other host) and a device keeps
@@ -131,13 +131,15 @@ export class PushService {
   private readonly log: Logger;
   private readonly vapid: () => Promise<VapidKeys>;
   private readonly fetch: PushFetch;
+  private readonly mine: (deviceId: string) => boolean;
 
-  constructor(deps: { db: Db; clock: Clock; log: Logger; vapid: () => Promise<VapidKeys>; fetch?: PushFetch }) {
+  constructor(deps: { db: Db; clock: Clock; log: Logger; vapid: () => Promise<VapidKeys>; fetch?: PushFetch; mine?(deviceId: string): boolean }) {
     this.db = deps.db;
     this.clock = deps.clock;
     this.log = deps.log;
     this.vapid = deps.vapid;
     this.fetch = deps.fetch ?? (globalThis.fetch as unknown as PushFetch);
+    this.mine = (deviceId) => deps.mine?.(deviceId) ?? true;
   }
 
   subscribe(subscription: unknown, deviceId?: string): void {
@@ -199,7 +201,7 @@ export class PushService {
   }
 
   /**
-   * Sends to the owner's subscriptions and those of live device tokens; gone ones (404/410)
+   * Sends to the owner's subscriptions and those of their devices with a live token; gone ones (404/410)
    * are deleted. `silent`: the owner's Sound off (global or the chat's) – shown without sound or
    * vibration. Returns delivered count.
    */
@@ -210,7 +212,7 @@ export class PushService {
             AND (t.expires_at IS NULL OR t.expires_at > ?) ORDER BY t.created_at DESC LIMIT 1) AS scope
        FROM push_subscriptions p`,
       [this.clock.now()],
-    ).flatMap((row) => (row.device_id === null || row.scope !== null ? [{ row, chat: true }] : []));
+    ).flatMap((row) => (row.device_id === null || (row.scope !== null && this.mine(row.device_id)) ? [{ row, chat: true }] : []));
     return this.post(targets, message, options.silent === true);
   }
 

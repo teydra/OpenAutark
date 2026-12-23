@@ -7,12 +7,14 @@
 // body; an edit changes the words they were made for, so it drops them (unmarked). Wish 18.12.2026 (voice messages like
 // WhatsApp): `recording` names the line's file that holds what the body says; it is kept as meta.dictation, the same mark
 // a recording transcribed on arrival gets (media/dictation.ts), so both look and read alike.
+// 2.1.173: withDevice adds the device the line was written on, from its connection alone.
 // Owns: that validation. Never: trusts more than these fields from the client, or puts marks into the body.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Attachment, Message, MessageMeta, SpeechMeta } from '../../shared/model/chat.ts';
 import { cleanMarks, type DictatedSpan, type TextMarks } from '../../shared/voice/marks.ts';
 import { cleanFrom } from '../../shared/voice/spoken-from.ts';
+import type { Db } from '../db/database.ts';
 
 const SOURCES: ReadonlyArray<SpeechMeta['source']> = ['endpoint'];
 
@@ -48,6 +50,17 @@ export function withSpeech(meta: MessageMeta, value: unknown, body = '', marks?:
   const speech = speechMeta(value);
   const kept = marks === undefined || marks === null ? undefined : ownRecordings(cleanMarks(body, marks), attachments);
   return { ...meta, ...(speech ? { via: 'voice' as const, speech, ...spokenIn(value, body, attachments) } : {}), ...(kept ? { marks: kept } : {}) };
+}
+
+/**
+ * 2.1.173: the meta with the device a person's line was written on – its public key, the same on every PC of the company, from
+ * the devices row of the connection it came in on (`readOn`). A device a caller names itself is dropped, never believed.
+ */
+export function withDevice(db: Pick<Db, 'get'>, meta: MessageMeta, readOn: string | undefined): MessageMeta {
+  const device = readOn ? db.get<{ public_key: string | null }>('SELECT public_key FROM devices WHERE id = ?', [readOn])?.public_key : undefined;
+  if (!device && meta.device === undefined) return meta;
+  const { device: _given, ...rest } = meta;
+  return device ? { ...rest, device } : rest;
 }
 
 /** The message without its marks when `body` replaces its words (messages.edit). */

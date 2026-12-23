@@ -23,7 +23,7 @@ const STUBS: Record<string, string> = {
   'lib/chat-naming.ts': 'export const personLabel = (id) => id;',
   'lib/files.ts': `import { signal } from '@preact/signals'; lab.urls = signal({});
     const loaded = new Map(); export const fileBlob = (id) => loaded.get(id);
-    export const useFileUrl = (id) => (id && lab.urls.value[id]) || null; export const fileUrlReady = async (id) => { loaded.set(id, { of: id }); return 'blob:' + id; };`,
+    export const usePictureUrl = (id) => (id && lab.urls.value[id]) || null; export const fileUrlReady = async (id) => { loaded.set(id, { of: id }); return 'blob:' + id; };`,
   'lib/rpc.ts': 'export const rpc = { call: async (method, params) => { lab.calls.push([method, params]); return {}; } }; export class RpcError extends Error {}',
   'lib/ui.tsx': `export { HumanAvatar, paletteIndex } from './avatar.tsx';`,
   'lib/dialog.tsx': 'export const Dialog = () => null; export const DialogActions = () => null;',
@@ -38,8 +38,8 @@ const bundle = await build({
   stdin: {
     resolveDir: UI, loader: 'ts',
     contents: `export { h, render } from 'preact'; export { act } from 'preact/test-utils';
-      export { Avatar, HumanAvatar } from './lib/avatar.tsx'; export { OwnFace } from './shell/LocalProfile.tsx';
-      export { settings } from './lib/store.ts'; export { companyList } from './settings/settings-lists.ts';`,
+      export { Avatar, CompanyLogo, HumanAvatar } from './lib/avatar.tsx'; export { OwnFace } from './shell/LocalProfile.tsx';
+      export { settings } from './lib/store.ts'; export { appCard } from './lib/app-card.ts'; export { companyList } from './settings/settings-lists.ts';`,
   },
   bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
   plugins: [{
@@ -95,7 +95,8 @@ function page() {
   };
   const companies = (profile: object) => act(() => { p.companyList.items.value = [{ id: 'company-3', current: true, profile }]; });
   const settings = (profile: object | null) => act(() => { p.settings.value = profile && { profile }; });
-  return { lab, act, tick, draw, companies, settings };
+  const card = (held: object | null) => act(() => { p.appCard.value = held; });
+  return { lab, act, tick, draw, companies, settings, card };
 }
 
 async function until(what: string, holds: () => boolean): Promise<void> {
@@ -105,6 +106,25 @@ async function until(what: string, holds: () => boolean): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
+
+test('a phone app: the picture it holds stands in until the settings and the picture are here, and never for a removed one', () => {
+  const { draw, tick, settings, card, lab, act } = page();
+  card({ name: 'Studio', person: 'Sam', avatar: 'data:held-face', logo: 'data:held-logo' });
+  const own = draw('HumanAvatar', { size: 36 });
+  const logo = draw('CompanyLogo', { size: 24 });
+  assert.equal(own.picture(), 'data:held-face', 'no settings yet: the held picture, no empty place');
+  assert.equal(logo.picture(), 'data:held-logo');
+  settings({ name: 'Sam', company: 'Studio', avatarFileId: 'face', logoFileId: 'brand' });
+  tick(60_000);
+  assert.equal(own.picture(), 'data:held-face', 'the picture does not come: still no initials');
+  assert.equal(logo.picture(), 'data:held-logo');
+  act(() => { lab.urls.value = { face: 'blob:face', brand: 'blob:brand' }; });
+  assert.equal(own.picture(), 'blob:face', 'the picture itself, once here');
+  settings({ name: 'Sam', company: 'Studio' });
+  assert.equal(own.picture(), undefined, 'the person has no picture any more: initials');
+  assert.equal(own.face().textContent, 'S');
+  assert.equal(logo.picture(), undefined);
+});
 
 test('review 907: before the settings come the own bubble is an empty place – for a while only, then the initials stand in', () => {
   const { draw, tick, settings } = page();

@@ -51,12 +51,14 @@ import { secondScreens } from '../phone/second-screen.ts';
 import { DiscoveryResponder, discover } from './discovery.ts';
 import { loopbackOnly } from '../root/test-network.ts';
 import type { DeviceIdentity } from './identity.ts';
+import { zoneToHand, zoneToTake } from './join-zone.ts';
 import type { DeviceMesh } from './mesh.ts';
 import { fail } from './pair-proof.ts';
 import { Meeting, RELAY_PREFIX } from './rendezvous/service.ts';
 import { PhoneBridge, hasRelayPhone } from './rendezvous/phone.ts';
 import { Courier } from './rendezvous/courier.ts';
 import { PhoneLinks, phoneScope } from './phones/index.ts';
+import { ownDevice } from './phones/whose.ts';
 import { rtcStun } from './rendezvous/rtc.ts';
 import { DevicesRepo } from './repo.ts';
 import { takeLists } from './sync/lists.ts';
@@ -65,6 +67,7 @@ import { meetingAddress } from './meeting-address.ts';
 import { canWelcome, welcomeMember } from '../org/member-welcome.ts';
 import { PersonTerms } from '../people/terms.ts';
 import { modeOf } from '../security/policy.ts';
+import { systemEnvironment } from '../settings/defaults.ts';
 import { dropHandedCode, handedCode, madeToJoin } from '../root/profiles.ts';
 import { followAccount, servePcAccount, startPcAccount } from '../remote/profile-pc.ts';
 import { forgetRemoved } from '../remote/company-keys.ts';
@@ -134,12 +137,19 @@ export function companyName(s: Pick<RuntimeServices, 'settings'>): string {
  * This device joined a company (remote/grant.ts): the company's own name becomes this folder's (profile.company) where
  * it has no real name yet, and the name proposed for my person fills an empty profile.name; the first run is done. A name
  * that is set stays (it is the person's or the company's own); an empty name, or the folder name an older sender put
- * there, changes nothing. An older "company-3" left in profile.company counts as no name and is replaced.
+ * there, changes nothing. An older "company-3" left in profile.company counts as no name and is replaced. `zone`: my
+ * person's time zone, from their PC that accepted this one (join-zone.ts). My name comes first: with it the values my person
+ * has in another company of this PC hold (settings/shared-values.ts), and a zone picked there stays.
  */
-export function joinedCompany(s: Pick<RuntimeServices, 'settings' | 'db'>, company: string, person?: string): void {
-  const named = explicitCompanyName(company);
-  if (named && !explicitCompanyName(s.settings.get().profile?.company)) s.settings.update({ profile: { company: named } });
-  finishFirstRun(s, person);
+export function joinedCompany(s: Pick<RuntimeServices, 'settings' | 'db'>, company: string, person?: string, zone?: unknown, system = systemEnvironment().timezone): void {
+  s.settings.latest?.(); // a name or zone set a moment ago counts
+  const owner = nameOwner(s, person);
+  const { profile } = s.settings.get();
+  const named = explicitCompanyName(profile?.company) ? '' : explicitCompanyName(company);
+  // Only beside a name written here: that makes this profile the newer one. Without one the person's own arrives with the sync.
+  const timezone = owner || named ? zoneToTake(zone, profile?.timezone, system) : undefined;
+  if (named || timezone) s.settings.update({ profile: { ...(named ? { company: named } : {}), ...(timezone ? { timezone } : {}) } }); // one change, as before
+  finishFirstRun(s);
 }
 
 const COMPANY = { ns: 'company.state', key: 'setUp' } as const;
@@ -176,10 +186,17 @@ export function findableNow(s: Pick<RuntimeServices, 'settings' | 'db'>, peer: P
  * none is set yet (an employee's PC named its company after the person's folder before: "company-3").
  */
 export function finishFirstRun(s: Pick<RuntimeServices, 'settings' | 'db'>, name?: string): void {
-  const own = name?.trim().slice(0, 80);
-  if (own && !s.settings.get().profile?.name?.trim()) s.settings.update({ profile: { name: own } });
+  nameOwner(s, name);
   if (s.settings.get().onboarding?.step !== 'done') s.settings.update({ onboarding: { completed: true, step: 'done' } });
   isSetUp(s); // the mark
+}
+
+/** The name I joined with is this PC's person's name where none is set yet; true when it was written. */
+function nameOwner(s: Pick<RuntimeServices, 'settings'>, name?: string): boolean {
+  const own = name?.trim().slice(0, 80);
+  if (!own || s.settings.get().profile?.name?.trim()) return false;
+  s.settings.update({ profile: { name: own } });
+  return true;
 }
 
 /** B-078 (D15): an employee's PC accepted here – the personal manager's one wake about that person (idempotent per person). */
@@ -192,14 +209,15 @@ function welcomeEmployee(s: RuntimeServices, personId: string): void {
 export function createDevices(input: DevicesInput): Devices {
   const { s, mesh, identity } = input;
   let vapid: Promise<VapidKeys> | undefined;
+  const mine = (deviceId: string): boolean => ownDevice({ db: s.db, numbers: () => s.numbers }, deviceId);
   const push = new PushService({
-    db: s.db, clock: s.clock, log: s.log,
+    db: s.db, clock: s.clock, log: s.log, mine,
     vapid: () => (vapid ??= VapidKeys.load({ db: s.db, host: s.host, clock: s.clock, log: s.log }).catch((error: unknown) => {
       s.log.warn('web-push key unavailable');
       throw error;
     })),
   });
-  const pwa = new PwaService({ db: s.db, clock: s.clock, bus: s.bus, log: s.log, settings: s.settings, push, port: input.port, qr: qrDataUrl });
+  const pwa = new PwaService({ db: s.db, clock: s.clock, bus: s.bus, log: s.log, settings: s.settings, push, port: input.port, qr: qrDataUrl, mine });
   s.notifications.addChannel?.((message) => { void pwa.pushNotify(message).catch((error) => s.log.warn('web push failed', { error: String(error) })); });
   const offPeoplePush = pushPeopleMessages(s, push); // employees' devices: a new message in a chat they are in
   const offReadClear = startReadClear(s); // B-078: a chat read anywhere closes its notice on every phone
@@ -223,7 +241,8 @@ export function createDevices(input: DevicesInput): Devices {
     addPhone: (phone) => pwa.pairPhone(phone), twins: (name) => pwa.twinsOf(name),
     linked: (note) => s.notifications.notify({ kind: 'important', ...note }),
     companyName: () => companyName(s),
-    joinedCompany: (name, person) => joinedCompany(s, name, person), terms: { of: (ref) => new PersonTerms(s).of(ref), take: (ref, record) => { new PersonTerms(s).take(ref, record); } },
+    timezone: () => zoneToHand(s.settings.get().profile?.timezone, systemEnvironment().timezone),
+    joinedCompany: (name, person, zone) => joinedCompany(s, name, person, zone), terms: { of: (ref) => new PersonTerms(s).of(ref), take: (ref, record) => { new PersonTerms(s).take(ref, record); } },
     rejoined: (key) => { if (s.host.app.companies) forgetRemoved(s.host.app, key); courier.withdrawOf(key); }, // a company removed here and joined again follows again
     joinedPc: (personId, device) => {
       try { s.people?.joinedWith(personId, device); }
