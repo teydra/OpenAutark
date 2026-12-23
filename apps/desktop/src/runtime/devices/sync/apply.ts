@@ -13,6 +13,7 @@ import { heldAs } from '../../company/rules.ts';
 import type { DeviceEntry } from '../../numbers/types.ts';
 import { taken, type Self, type Taken } from './access.ts';
 import { areaKey } from './kinds/area.ts';
+import { hangAgain, letGo, waits } from './hangs.ts';
 import { moveStatus, takeSetup } from './employee.ts';
 import { hashOf, type Entry } from './feed.ts';
 import { selfId } from './home.ts';
@@ -38,8 +39,9 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
   const self = sync.self();
   if (!self) throw new WorkforceError('unavailable', 'This device has no number yet.');
   const { s } = sync;
-  // Kind order (what a line names first), within a kind in the order made (a chat line's place here).
-  const made = (wire: Wire) => (typeof wire.s?.created_at === 'number' ? wire.s.created_at : 0);
+  // Kind order (what a line names first), within a kind in the order made (a chat line's place here). A removed to-do comes
+  // last: what hangs on it is let go here (hangs.ts), which is a change of that row and would beat the one that came with it.
+  const made = (wire: Wire) => (typeof wire.s?.created_at === 'number' ? wire.s.created_at : wire.k === 'tasks' && !wire.s ? Number.MAX_SAFE_INTEGER : 0);
   const wires = incoming.filter((raw): raw is Wire => valid(sync, raw))
     .sort((a, b) => (sync.order.get(a.k)! - sync.order.get(b.k)!) || made(a) - made(b));
   // An id I made that another device still holds (a restored or reinstalled device): my counter never hands it out again.
@@ -84,10 +86,11 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
         else if (!took.scoped) took.wire = { ...took.wire, l: line.l + 1, at: s.clock.now(), by: self.id }; // above the line it beats, so it wins on an older app too
       }
       const ctx: Ctx = { s, first: first && !took.person, from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}) };
-      if (took.back === 'gone') keepCompanys(s, took.wire.id);
+      if (took.back === 'gone') letGo(sync, took.wire.id, ctx);
       const existed = sync.kinds.get(took.wire.k)!.has(took.wire.id);
       const outcome = await write(sync, took, ctx, existed, line);
       sync.stuck.clear('refused', wire.k, wire.id);
+      if (took.person) waits(s, took.wire);
       if (outcome === 'same') continue;
       applied.push({ took, existed, ctx });
       if (outcome === 'partial') partial.push({ took, ctx, wire });
@@ -109,6 +112,9 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
     try { if ((await write(sync, took, ctx, true, undefined)) === 'partial') failed.push([wire.k, wire.id]); else sync.feed.put(kind.name, took.wire.id, line); } catch (error) { s.log.warn('synced thing not completed', { kind: took.wire.k, key: took.wire.id, error: errorText(error) }); }
   }
   for (const item of applied) announce(sync, item.took, item.existed, item.ctx, self.id);
+  if (self.user.role === 'ceo') for (const { took, ctx } of applied) if (took.wire.k === 'tasks' && took.wire.s) {
+    try { hangAgain(sync, took.wire.id, ctx); } catch (error) { s.log.warn('what hung on a shared to-do not hung again', { key: took.wire.id, error: errorText(error) }); }
+  }
   for (const { took } of applied) for (const move of took.moves) if (took.wire.k === 'tasks' && took.wire.id === move.id) moveStatus(s, move, took.person!);
   if (first && from.user.role === 'ceo' && applied.some(({ took }) => took.wire.k === 'agents')) retireSeed(s, from.id);
   if (applied.length || again) sync.poke();
@@ -169,12 +175,6 @@ async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx
     if (k === 'messages' && !existed && (person || scoped)) queueDelivery(sync.s.db, id, scoped ? sync.s.clock.now() : undefined);
     return after(written, kind.read(id) as State | undefined);
   });
-}
-
-/** A member's to-do goes from here: what the company hung on it (to-dos under it, appointments with a name of their own) stays, on its own. */
-function keepCompanys(s: DeviceSync['s'], id: string): void {
-  s.db.run('UPDATE tasks SET parent_id = NULL WHERE parent_id = ?', [id]);
-  s.db.run("UPDATE calendar_events SET task_id = NULL WHERE task_id = ? AND COALESCE(title, '') <> ''", [id]);
 }
 
 /** The service event of an applied line, and what follows from it here. */

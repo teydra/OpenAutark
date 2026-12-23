@@ -29,6 +29,7 @@ import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { areaIn, areaKey, areaOut, theirOwn } from './kinds/area.ts';
 import { ASSIGNED, isRights, missesDevice } from './kinds/assigned.ts';
 import { CALLS_CLEARED } from './kinds/calls-cleared.ts';
+import { stillOn } from './hangs.ts';
 import { aboutOwnRoom, fromBefore, otherRoom, withRoom } from './own-room.ts';
 import { TABLE } from './tables.ts';
 import { planShared } from './plan-peers.ts';
@@ -207,7 +208,7 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, he
     // back from there, takes a private one from none of their PCs (those tell each other).
     if (wire.k === 'tasks' && ((!wire.s && maker?.n === self.user.n) || (heldBack(s, wire.id) && wentThere(s, wire, self, companyPeer(s, wire, from))))) return undefined;
     markOrigin(s.db, unit(wire), from.id, s.clock.now());
-    return { wire, moves, scoped: true };
+    return { wire: stillOn(s, wire, (id) => madeOnPcOf(s, id, self.user) || !new KvRepo(s.db).has('sync.origin', `tasks/${id}`)), moves, scoped: true };
   }
   if (!ceo(self.user)) return undefined; // two members' devices share nothing directly
   const person = from.user.ref;

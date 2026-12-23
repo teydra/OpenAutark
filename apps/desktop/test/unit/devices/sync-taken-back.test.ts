@@ -9,9 +9,11 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { CalendarRepo } from '../../../src/runtime/calendar/repo.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { hashOf } from '../../../src/runtime/devices/sync/feed.ts';
 import type { Wire } from '../../../src/runtime/devices/sync/kinds/kind.ts';
+import type { CalendarEvent } from '../../../src/shared/model/calendar.ts';
 import { joinToday, link, makePc, Net, record, relink, settle, unitsIn, type Pc } from './sync-net.ts';
 
 const LENA = 'per_lena000001';
@@ -261,18 +263,131 @@ test('nobody else\'s PC takes a to-do of hers from the company, nor does hers on
   assert.deepEqual(titles(a), ['Order the badge', 'Prepare the slides']);
 });
 
+/** An appointment of the company for a to-do, as the calendar writes it. */
+function talk(pc: Pc, taskId: string): void {
+  const now = pc.h.clock.now();
+  const event = { id: 'cal_talk', ownerId: 'company', kind: 'event', title: 'The talk', startAt: now, endAt: now + 3_600_000, sourceId: 'local', setBy: 'person', state: 'planned', createdBy: 'human', rev: 0, createdAt: now, updatedAt: now, taskId } as CalendarEvent;
+  new CalendarRepo(pc.h.db).insert(event);
+  pc.h.bus.emit('calendar.upserted', event);
+}
+
 test('what the company hung on a to-do she takes back stays with the company, on its own', async () => {
   const { net, a, lena } = await start();
   const slides = todo(lena, 'Prepare the slides');
   await settled();
   const under = a.h.tasks.create({ title: 'Check the numbers', assigneeKind: 'human', assigneeId: 'human', createdBy: 'human', parentId: slides.id });
-  a.h.db.run(`INSERT INTO calendar_events (id, owner_id, kind, title, start_at, end_at, task_id, set_by, created_by, created_at, updated_at) VALUES ('cal_talk', 'company', 'event', 'The talk', 1, 2, ?, 'person', 'human', 1, 1)`, [slides.id]);
+  talk(a, slides.id);
   await settled();
+  assert.ok(new CalendarRepo(lena.h.db).get('cal_talk'));
   later(lena, () => lena.h.tasks.remove(slides.id, 'human'));
   await back(net);
   assert.deepEqual(titles(a), ['Check the numbers']);
   assert.equal(a.h.db.get<{ up: string | null }>('SELECT parent_id AS up FROM tasks WHERE id = ?', [under.id])?.up, null);
   assert.equal(a.h.db.get<{ up: string | null }>("SELECT task_id AS up FROM calendar_events WHERE id = 'cal_talk'")?.up, null);
+});
+
+/** `title < the to-do it hangs on` of everything on a PC that hangs on one, and the bare title of what hangs on none. */
+const tree = (pc: Pc): string[] => pc.h.db.all<{ line: string }>(
+  "SELECT t.title || COALESCE(' < ' || up.title, '') AS line FROM tasks t LEFT JOIN tasks up ON up.id = t.parent_id ORDER BY 1").map((row) => row.line);
+const under = (pc: Pc, title: string, parentId: string, more: { assigneeId?: string } = {}) => pc.h.tasks.create({ title, assigneeKind: 'human', createdBy: 'human', parentId, ...more });
+const asksAgain = (pc: Pc, from: Pc): unknown => new KvRepo(pc.h.db).get<{ retry: unknown }>('sync.pos', from.id)?.retry;
+
+test('a quest she makes private keeps its steps on her PC, the company keeps them on their own, and shared again it has them again', async () => {
+  const { net, a, lena } = await start();
+  const b = await office(net, a, lena);
+  const quest = todo(lena, 'The fair');
+  const stand = under(lena, 'Book the stand', quest.id);
+  under(lena, 'Print the flyers', quest.id);
+  await settled();
+  const call = under(a, 'Call the printer', quest.id, { assigneeId: LENA });
+  await settled();
+  const whole = ['Book the stand < The fair', 'Call the printer < The fair', 'Print the flyers < The fair', 'The fair'];
+  assert.deepEqual([a, b, lena].map(tree), [whole, whole, whole]);
+
+  later(lena, () => lena.h.tasks.update(quest.id, { private: true }, 'human'));
+  await back(net);
+  const alone = ['Book the stand', 'Call the printer', 'Print the flyers'];
+  assert.deepEqual([a, b, lena].map(tree), [alone, alone, whole]);
+
+  later(a, () => a.h.tasks.update(call.id, { title: 'Call the print shop' }, 'human')); // a change on either side arrives, and moves nothing
+  await settled();
+  later(lena, () => lena.h.tasks.update(stand.id, { title: 'Book a big stand' }, 'human'));
+  await settled();
+  const extra = under(lena, 'Pack the car', quest.id); // a new one, shared under the private quest
+  await back(net);
+  await back(net);
+  assert.deepEqual([a, b].map(tree), Array(2).fill(['Book a big stand', 'Call the print shop', 'Pack the car', 'Print the flyers']));
+  const hers = ['Book a big stand < The fair', 'Call the print shop < The fair', 'Pack the car < The fair', 'Print the flyers < The fair', 'The fair'];
+  assert.deepEqual(tree(lena), hers);
+  assert.deepEqual([asksAgain(a, lena), asksAgain(b, lena), asksAgain(lena, a)], [[], [], []], 'nothing is asked for again and again');
+
+  later(lena, () => lena.h.tasks.update(quest.id, { private: false }, 'human'));
+  await back(net);
+  assert.deepEqual([a, b, lena].map(tree), [hers, hers, hers]);
+  later(a, () => a.h.tasks.update(extra.id, { parentId: null }, 'human')); // now the company knows the quest: what it takes out of it is out
+  await back(net);
+  assert.ok([a, b, lena].every((pc) => tree(pc).includes('Pack the car')));
+  assert.equal(a.h.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM kv WHERE ns = 'sync.hung'")?.n, 0);
+});
+
+test('what she takes out of her private quest stays out of it when she shares it again', async () => {
+  const { net, a, lena } = await start();
+  const quest = todo(lena, 'The fair');
+  const stand = under(lena, 'Book the stand', quest.id);
+  await settled();
+  later(lena, () => lena.h.tasks.update(quest.id, { private: true }, 'human'));
+  await settled();
+  later(lena, () => lena.h.tasks.update(stand.id, { parentId: null }, 'human'));
+  await settled();
+  later(lena, () => lena.h.tasks.update(quest.id, { private: false }, 'human'));
+  await back(net);
+  assert.deepEqual([a, lena].map(tree), [['Book the stand', 'The fair'], ['Book the stand', 'The fair']]);
+});
+
+test('her change of a step reaches the company also when she made its quest private right before or after it, offline', async () => {
+  for (const order of [['quest', 'step'], ['step', 'quest']]) {
+    const { net, a, lena } = await start();
+    const quest = todo(lena, 'The fair');
+    under(lena, 'Call the printer', quest.id);
+    under(lena, 'Print the flyers', quest.id);
+    const stand = under(lena, 'Book the stand', quest.id); // the last to be let go at the company
+    await settled();
+    net.part(a, lena);
+    for (const what of order) later(lena, () => (what === 'quest' ? lena.h.tasks.update(quest.id, { private: true }, 'human') : lena.h.tasks.update(stand.id, { title: 'Book a big stand' }, 'human')));
+    a.h.clock.advance(5 * 60_000);
+    net.together(a, lena);
+    await back(net);
+    assert.deepEqual([a, lena].map(tree), [['Book a big stand', 'Call the printer', 'Print the flyers'], ['Book a big stand < The fair', 'Call the printer < The fair', 'Print the flyers < The fair', 'The fair']], order.join(', '));
+  }
+});
+
+test('on her other PC the steps stay under the quest she made private as well', async () => {
+  const { net, a, lena } = await start();
+  const second = await secondSeat(net, a, lena);
+  const quest = todo(lena, 'The fair');
+  under(lena, 'Book the stand', quest.id);
+  await settled();
+  const whole = ['Book the stand < The fair', 'The fair'];
+  assert.deepEqual([a, lena, second].map(tree), [whole, whole, whole]);
+  later(lena, () => lena.h.tasks.update(quest.id, { private: true }, 'human'));
+  await back(net);
+  assert.deepEqual([a, lena, second].map(tree), [['Book the stand'], whole, whole]);
+});
+
+test('an appointment of the company for a to-do she made private stays with it on her PC, and is for it again at the company once she shares it', async () => {
+  const { net, a, lena } = await start();
+  const slides = todo(lena, 'Prepare the slides');
+  await settled();
+  talk(a, slides.id);
+  await settled();
+  const on = (pc: Pc) => pc.h.db.get<{ up: string | null }>("SELECT task_id AS up FROM calendar_events WHERE id = 'cal_talk'")?.up;
+  assert.deepEqual([on(a), on(lena)], [slides.id, slides.id]);
+  later(lena, () => lena.h.tasks.update(slides.id, { private: true }, 'human'));
+  await back(net);
+  assert.deepEqual([on(a), on(lena)], [null, slides.id]);
+  later(lena, () => lena.h.tasks.update(slides.id, { private: false }, 'human'));
+  await back(net);
+  assert.deepEqual([on(a), on(lena)], [slides.id, slides.id]);
 });
 
 test('a to-do that rested as private work before she shared it leaves nothing at the company when she deletes it', async (t) => {
@@ -314,7 +429,11 @@ test('that her PC held a company of her own stays known after what showed it was
   assert.deepEqual(titles(a), []);
 });
 
-test('what she took back while an app before this one kept it from the company goes with the first link-up after the update', async () => {
+// Whichever of the two updates first: her PC's list has a new id with the new app; the company's PC reads the list again when
+// its own place in it carries no mark of the new app (position.ts `back`).
+for (const [which, older] of [
+  ['her PC had it as well', "replace(value, '.back', '.areas')"], ['her PC had the new one already', "json_remove(value, '$.back')"],
+] as const) test(`what she took back while an app before this one kept it at the company goes with the first link-up after the update (${which})`, async () => {
   const { net, a, lena } = await start();
   const [slides, room] = [todo(lena, 'Prepare the slides'), todo(lena, 'Book the room')];
   await settled();
@@ -329,11 +448,12 @@ test('what she took back while an app before this one kept it from the company g
   }
   const places = a.h.db.all<{ value: string }>("SELECT value FROM kv WHERE ns = 'sync.pos' AND key = ?", [lena.id]);
   assert.match(places[0].value, /\.back/);
-  a.h.db.run("UPDATE kv SET value = replace(value, '.back', '.areas') WHERE ns = 'sync.pos' AND key = ?", [lena.id]);
+  a.h.db.run(`UPDATE kv SET value = ${older} WHERE ns = 'sync.pos' AND key = ?`, [lena.id]);
   a.restart();
   assert.deepEqual(titles(a), ['Book the room', 'Prepare the slides']);
   await back(net);
   assert.deepEqual([titles(a), titles(lena)], [[], ['Book the room']]);
+  assert.equal(new KvRepo(a.h.db).get<{ back?: true }>('sync.pos', lena.id)?.back, true, 'once');
 });
 
 for (const [name, off] of [['ahead of', -1], ['behind', 1]] as const) {

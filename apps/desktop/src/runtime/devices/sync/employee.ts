@@ -265,8 +265,8 @@ export function takenFrom(item: Unit, personId: string, db: Db, from: string): b
       && Boolean(membership(db, author, chat)) && !db.get('SELECT 1 FROM conversations WHERE id = ? AND archived_at IS NOT NULL', [chat])
       && (!here || (here.author_id === author && here.conversation_id === chat && here.kind === 'text'));
   }
-  // A task stays theirs on both sides; an update never moves its chat, parent or maker (TaskRepo.save). A new one is a
-  // shared open to-do of their own – whoever made it on their PC (mostly an agent there, theirMaker).
+  // A task stays theirs on both sides (what hangs on it: hangs.ts). A new one is a shared open to-do of their own –
+  // whoever made it on their PC (mostly an agent there, theirMaker).
   const theirs = (task: Wire | undefined) => task?.assignee_kind === 'human' && task.assignee_id === personId;
   if (item.t !== 'tasks' || !theirs(row)) return false;
   const here = db.get<Wire>('SELECT assignee_kind, assignee_id FROM tasks WHERE id = ?', [item.id]);
