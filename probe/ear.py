@@ -33,6 +33,9 @@ CASES = [
     dict(name='own: a real order', order='call', after='after', gap=0.7, want='thomas'),
 ]
 ONLY = json.load(open('probe/run.json', encoding='utf8')).get('cases')
+PARTS = json.load(open('probe/run.json', encoding='utf8')).get('parts')  # one list of cases a job, so that one emulator has less to live through
+if PARTS:
+    ONLY = PARTS[int(os.environ['JOB'])]
 CASES = [case for case in CASES if not ONLY or case['name'] in ONLY]
 assert CASES, 'no such case'
 TV = {}
@@ -68,7 +71,35 @@ def sound_of(case, take):
 LITER = ['as it is', 'no animations', '540x1200 210', '270x600 105']  # from unclear.py: what the lit phone draws, less and less
 
 
+def recovers(seconds=50):
+    """After the phone played a sound, the emulator's sound device often fails in both directions, until the app opens the microphone anew
+    (15 to 30 s; rig 2, every one of the long failures began there). That is no reason to draw less."""
+    until = time.time() + seconds
+    while time.time() < until:
+        began = spoken.clock()
+        time.sleep(4)
+        if not broken(began):
+            return True
+    return False
+
+
+def fails_until(there, began, until):
+    """How often the sound device failed from the take's start to that moment; `there` and `began` are the same moment, on the phone's clock
+    and on this one. What fails after the phone has acted changes nothing about when it acted."""
+    said = adb(f"logcat -d -v epoch -T {there} | grep 'pcmRead.*failure'")
+    limit = float(there) + until - began
+    return sum(float(one) <= limit for one in re.findall(r'^\s*(\d+\.\d+)', said, re.M))
+
+
+def acted(began):
+    """When the phone did something that settles the row: a call, or the request to unlock it. None when it did neither."""
+    said = lines(began)
+    at = [when for when, line in said if re.search(UNLOCK, line)] + [one['at'] for one in score.deeds(said) if one['kind'] == 'call']
+    return min(at) if at else None
+
+
 def lit_hears():
+    recovers()
     while LITER:
         listening(time.time() - 1, 40)
         time.sleep(2)
@@ -125,7 +156,8 @@ def attempt(case, take):
     if 'end' not in played:
         return dict(got, outcome=RIG + 'the sound never ended')
     got['end'] = played['end'] - rest
-    why = base.room.trouble() or (f'the emulator\'s microphone failed {broken(there)} times' if broken(there) else '')
+    fails = fails_until(there, began, acted(began) or time.time())
+    why = base.room.trouble() or (f'the emulator\'s microphone failed {fails} times' if fails else '')
     if why or not woke:
         base.room.close()
         if woke:

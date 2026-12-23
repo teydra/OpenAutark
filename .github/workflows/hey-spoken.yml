@@ -35,7 +35,7 @@ jobs:
       id-token: write # the reader lets in only a job that GitHub vouches for
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 3
       matrix:
         langs: ${{ fromJSON(needs.build.outputs.jobs) }}
     env:
