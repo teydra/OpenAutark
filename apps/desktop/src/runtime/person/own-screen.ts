@@ -12,7 +12,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { drivenFromOutside } from '../computer/outside.ts';
-import type { ClientScope } from '../contracts.ts';
+import type { ClientScope } from '../../shared/api/protocol.ts';
 
 export interface AgentRule {
   /** Trust AI or Full Autark is on in this company on this PC. */

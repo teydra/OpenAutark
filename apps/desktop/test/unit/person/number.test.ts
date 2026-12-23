@@ -9,6 +9,8 @@ import { DEFAULT_RELAY } from '../../../src/shared/model/relay.ts';
 import type { NumberReply } from '../../../src/runtime/devices/rendezvous/relay-shapes.ts';
 import { Notes } from '../../../src/runtime/person/notes.ts';
 import { MAX_TAKEN, takeNumber, type Took } from '../../../src/runtime/person/number.ts';
+import type { MyIdDeps } from '../../../src/runtime/person/service.ts';
+import type { Speaker } from '../../../src/runtime/person/speaker.ts';
 import { comesIn, home, until, type Home } from './homes.ts';
 import { meetingServer } from './meeting-server.ts';
 import { joins, pc, type Pc } from './pcs.ts';
@@ -186,7 +188,14 @@ test('two devices of one person have one number, and the second one never takes 
   const number = await numberOf(office);
   await comesIn(laptop, office);
   assert.equal(await numberOf(laptop), number);
-  // The laptop began one of its own before it came in; nobody shows that one any more.
-  assert.ok(at.records.size <= 2);
   assert.equal((await office.get()).number, number);
+  /** What a device asks a server that says yes to everything, on its first connection. */
+  const asks = async ({ pc: { store } }: Home) => {
+    const asked: string[] = [];
+    const notes = new Notes(store.notes + '.empty');
+    const speaker = { proof: () => ({}), begin: () => Promise.reject(new Error('no new one')) } as unknown as Speaker;
+    assert.deepEqual(await takeNumber({ store, speaker, notes, clock: { now: Date.now } as MyIdDeps['clock'], ask: (command) => { asked.push(command); return Promise.resolve({ yes: true }); } }), { is: 'have' });
+    return asked;
+  };
+  assert.deepEqual([await asks(office), await asks(laptop)], [['take', 'have'], ['have']]);
 });

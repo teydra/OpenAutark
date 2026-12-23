@@ -18,7 +18,7 @@ const OFFLINE_MS = 5_000;
 const LONGEST_MS = 3_600_000;
 
 /** `have`: the server knows this device under the number. `other`: a new root and key, so the connection has to begin anew. */
-export type Took = { is: 'have' | 'other' } | { is: 'wait'; why: 'offline' | 'soon'; ms: number };
+export type Took = { is: 'have' } | { is: 'other' } | { is: 'wait'; why: 'offline' | 'soon'; ms: number };
 
 interface Deps {
   store: Pick<PersonStore, 'look'>;

@@ -87,6 +87,14 @@ test('a person of the company, a CEO too', async (t) => {
 test('a linked PC', (t) => shut(t, { kind: 'peer', deviceId: 'dev_pc2' }, refused));
 test('a scope that says of itself it is an agent, over the calls', (t) => shut(t, { kind: 'agent', agentId: 'ag_ida00001', runId: 'run_1' }, refused));
 
+test('reading is for this device\'s person too: a phone, a linked PC, another person and a guest get neither number nor devices', async (t) => {
+  const { app, laptop } = await desk(t);
+  const others = [{ kind: 'device', deviceId: 'dev_phone1', secure: true }, { kind: 'peer', deviceId: 'dev_pc2' }, { kind: 'person', personId: 'per_ben', deviceId: 'dev_b', role: 'ceo' }, { kind: 'agent', agentId: 'ag_ida00001', runId: 'run_1' }, { ...WINDOW, guest: 'guest_1' }];
+  for (const scope of others) for (const [method, params] of [['myId.get', {}], ['myId.qr', { size: 'small' }], ['myId.qrClosed', {}], ['myId.falls', { key: laptop.pc.me }]] as const) {
+    await assert.rejects(async () => app.call(method, params, scope as unknown as ClientScope), (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable', `${scope.kind} ${method}`);
+  }
+});
+
 test('none of these ways is in the table\'s own rule for people and linked devices', () => {
   for (const method of ['myId.remove', 'myId.first'] as const) {
     const { rule } = table.get(method)!;

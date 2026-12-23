@@ -113,13 +113,16 @@ test('asked instead: another own device, a company that does not say, no window'
   assert.deepEqual([server.calls, server.records.size], [[], 0]);
 });
 
-test('a linked device without a number yet may be one of the person\'s own: this company does not say, so the person is asked', async (t) => {
-  const app = open(t, root(t), { seed: TWO }); // asked anyway, so nothing begins while the test turns the list round
-  app.db.run(`INSERT INTO devices (id, name, kind, role, fingerprint, public_key, self, paired_at, allow) VALUES ('dev_new', 'New', 'pc', 'home', 'fp_new', 'key_new', 0, 5, '{}')`);
-  app.db.run(`UPDATE devices SET revoked_at = 5 WHERE self = 0 AND id <> 'dev_new'`);
-  const alone = { ...app.s.numbers!, devices: () => app.s.numbers!.devices().filter(({ name }) => name === 'Tower') };
-  (app.s as { numbers: unknown }).numbers = alone;
-  app.bus.emit('device.upserted', {} as never);
-  await until('it says nothing', () => { try { beside(app); return false; } catch { return true; } });
-  assert.equal((await app.get()).is, 'ask');
+test('another person\'s company on this PC says nothing about this person, and that person has a My ID of their own', { timeout: 90_000 }, async (t) => {
+  const server = await meetingServer(t);
+  const at = root(t);
+  writeFileSync(besideFile(folder(at, 'company-2', BEN)), JSON.stringify({ v: 1, others: 3 }));
+  const anna = open(t, at, { server });
+  const number = await until('her number', async () => (await anna.get()).number);
+  const ben = open(t, at, { id: 'company-2', person: BEN, server });
+  const other = await until('his number', async () => (await ben.get()).number);
+  assert.notEqual(other, number);
+  const [hers, his] = [await anna.get(), await ben.get()];
+  assert.deepEqual([hers.devices.length, his.devices.length], [1, 1]);
+  assert.notEqual(hers.devices[0]!.key, his.devices[0]!.key);
 });
