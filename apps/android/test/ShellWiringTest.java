@@ -203,7 +203,10 @@ public final class ShellWiringTest {
         check(state.contains("if (!key.startsWith(GRANT)) edit.remove(key);") && !state.contains(".clear().commit()"), "clearing up never takes a switch-on that came meanwhile");
         check(back.contains("if (!ShellState.any(context)) { if (ShellState.owes(context)) clear(context); return; }") && back.contains("!ShellState.any(of) && !ShellState.owes(of)) return;"), "what could not be given back is tried at each start of the app and each Wi-Fi");
         String give = back.substring(Math.max(0, back.indexOf("private static boolean givenBack(")), back.indexOf("private static void later("));
-        check(give.contains("adb.run(\"pm revoke \"") && give.indexOf("if (!ShellState.known(app, wifi)) return false;") > 0 && give.indexOf("if (!ShellState.known(app, wifi)) return false;") < give.indexOf("wireless(true);"), "without the helper the right goes back through adbd, only where Android does not ask");
+        check(give.contains("adb.run(\"pm revoke \"") && give.contains("ShellState.known(app, wifi));") && give.indexOf("if (next != ShellGiveBack.TRY) return next == ShellGiveBack.DONE;") > 0 && give.indexOf("if (next != ShellGiveBack.TRY)") < give.indexOf("wireless(true);"), "without the helper the right goes back through adbd, only where Android does not ask");
+        // Android 17 lets no app read the switch: a search of one second that missed the port switched the person's own wireless debugging off
+        check(back.contains("QUIET_MS = Build.VERSION.SDK_INT > 36 ? 5_000 : 1_000;") && give.contains("wireless(app, QUIET_MS)") && back.substring(through, reach).contains("person ? 1_000 : QUIET_MS")
+            && back.contains("AdbPort.find(context, AdbPort.CONNECT, QUIET_MS) != 0") && back.contains("stays != null ? stays : wireless(context, QUIET_MS)"), "where nobody waits, the search takes its time before it says the person had it off");
         int first = clear.indexOf("why = ShellWhy.NOTHING;");
         check(first > 0 && first < clear.indexOf("AdbKey.forget()"), "after switching off, the next set-up is a first one, not \"Please pair it again\"");
         // "Turn on" did nothing at all while the phone had no link

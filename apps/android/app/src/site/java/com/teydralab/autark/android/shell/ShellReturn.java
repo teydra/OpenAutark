@@ -43,7 +43,10 @@ final class ShellReturn {
 
     private static final String TAG = "AutarkFullAccess", WIRELESS = "adb_wifi_enabled", USB = "adb_enabled";
     /** A helper that lives comes to a new app process within its own rounds of five seconds. */
-    private static final long COMES_MS = 12_000, SHORT_LIFE_MS = 10 * 60_000, LATER_MS = 30 * 60_000, AGAIN_MS = 60_000, RENEW_MS = 24 * 3_600_000L, FORGOTTEN_MS = 7 * RENEW_MS;
+    private static final long COMES_MS = 12_000, SHORT_LIFE_MS = 10 * 60_000, LATER_MS = 30 * 60_000, AGAIN_MS = 60_000, RENEW_MS = 24 * 3_600_000L;
+    /** How long a search for the port may take to tell that the person has wireless debugging on, where nobody waits for it: from Android 17 on it alone tells,
+     *  and one that missed it would end with their own debugging switched off. */
+    private static final long QUIET_MS = Build.VERSION.SDK_INT > 36 ? 5_000 : 1_000;
     private static final Pattern STATUS = Pattern.compile("SSID: \"(.*?)\", BSSID: ([0-9a-fA-F:]{17})");
 
     private static final ScheduledExecutorService WORK = Executors.newSingleThreadScheduledExecutor(run -> {
@@ -153,11 +156,11 @@ final class ShellReturn {
     /** Without the helper only adbd takes the right to settings from the app: wireless debugging on once more, for seconds, on a Wi-Fi
      *  where Android does not ask. True when the app no longer holds it, or when this way cannot open any more without the person. */
     private static boolean givenBack(Context app) {
-        if (!mayWrite(app) || Build.VERSION.SDK_INT < 33 || ShellState.byHand(app) || why == ShellWhy.PAIR
-            || System.currentTimeMillis() - ShellState.paired(app) > FORGOTTEN_MS) return true;
-        if (!ShellState.known(app, wifi)) return false;
+        ShellGiveBack next = ShellGiveBack.of(mayWrite(app), Build.VERSION.SDK_INT, ShellState.byHand(app), why,
+            System.currentTimeMillis() - ShellState.paired(app), ShellState.known(app, wifi));
+        if (next != ShellGiveBack.TRY) return next == ShellGiveBack.DONE;
         try {
-            boolean was = wireless(app, 1_000);
+            boolean was = wireless(app, QUIET_MS);
             if (!was) wireless(true);
             try (AdbClient adb = reach(AdbKey.of(), false, null)) {
                 // in one command, because without the right the app cannot switch it off itself; adbd then ends the connection
@@ -211,7 +214,7 @@ final class ShellReturn {
     private static void through(boolean person) throws IOException {
         AdbKey key = AdbKey.of();
         Boolean before = ShellState.wirelessBefore(context);
-        boolean was = wireless(context, 1_000);
+        boolean was = wireless(context, person ? 1_000 : QUIET_MS); // off, a person would wait on the page for all of it
         AdbFailure refused = null;
         if (!was) try { wireless(true); } catch (AdbFailure only) { refused = only; was = true; } // the person may have it on and that second missed it: the search in reach() tells
         boolean stays = was && (before == null || before);
@@ -271,7 +274,7 @@ final class ShellReturn {
     private static void renew() throws IOException {
         SecureRandom random = new SecureRandom();
         String code = String.format(Locale.ROOT, "%06d", random.nextInt(1_000_000));
-        boolean was = AdbPort.find(context, AdbPort.CONNECT, 1_000) != 0;
+        boolean was = AdbPort.find(context, AdbPort.CONNECT, QUIET_MS) != 0;
         if (!was) wireless(true);
         try {
             ShellDoor.pairing("autark-" + Long.toHexString(random.nextLong()), code);
@@ -295,7 +298,7 @@ final class ShellReturn {
         String name = status.group(1), point = status.group(2);
         if (!person && !ShellState.allowedName(context, name)) return;
         if (person || !ShellState.told(context, point)) {
-            boolean on = stays != null ? stays : wireless(context, 1_000);
+            boolean on = stays != null ? stays : wireless(context, QUIET_MS);
             ShellDoor.trust(point, name);
             SystemClock.sleep(2_000);
             if (!on) wireless(false); // up to 16 the word of trust also switches it on
