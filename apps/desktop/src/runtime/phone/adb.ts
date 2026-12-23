@@ -88,6 +88,7 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
   private readonly opener = new AdbOpen({
     pick: (serial) => this.pick(serial), admit: (step, device) => this.admit(step, device), run: this.runner,
     input: (device, args, step) => this.input(device, args, step), state: (device, step) => this.state(device, step),
+    wait: (ms) => new Promise((done) => { this.timers.set(done, ms); }),
   });
   private readonly now: () => number;
   private readonly sdk: SdkTools;

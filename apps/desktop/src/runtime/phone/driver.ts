@@ -87,7 +87,7 @@ export type PhoneTouched = { woke?: boolean } | void;
 export type PhonePressed = string | { key: string; dark?: boolean; already?: boolean; noCode?: boolean; open?: boolean; here?: boolean };
 
 /** `behind`: it started behind the lock screen and shows only once the phone is unlocked. `screen`: where it opened, told where a second
- *  screen was tried; `why`: why it is not there but in front of the person. `front`: the app it led on to. */
+ *  screen was tried; `why`: why it is not there but in front of the person. `front`: the app that is in front instead, one it led on to or, where it closed itself, the one from before. */
 export type PhoneOpened = string | { opened: string; front?: string; already?: boolean; biometric?: boolean; stateUnknown?: boolean; behind?: boolean; screen?: 'second' | 'main'; why?: string };
 
 export interface PhoneDriver {

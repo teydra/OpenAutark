@@ -11,6 +11,9 @@ import type { PhoneEntries, PhoneEntry, PhoneOpened, PhoneOpenTarget, PhoneState
 import { phoneLink } from './link.ts';
 import { lockLine } from './wait.ts';
 
+/** An entry that is not in front yet gets this long to come up. */
+const LOOK_MS = 500;
+const LOOKS = 3;
 /** Over ADB an app opens by its package; the name under its icon works through the Autark app. */
 const OPEN_BY_NAME_ADB = 'Over ADB I open an app by its package (phone.apps lists them); the name under its icon works on a phone with the Autark app.';
 
@@ -20,6 +23,7 @@ export interface AdbOpenDeps {
   run: AdbRun;
   input(device: string, args: string[], step?: PhoneStepOptions): Promise<ExecResult>;
   state(device: string, step?: PhoneStepOptions): Promise<PhoneState>;
+  wait(ms: number): Promise<void>;
 }
 
 export class AdbOpen {
@@ -33,7 +37,7 @@ export class AdbOpen {
       const before = await this.before(device, step);
       const started = await this.startEntry(device, target.shortcut, step);
       if ('refused' in started) throw new WorkforceError('unavailable', started.refused);
-      return this.after(device, target.shortcut.kind === 'place' ? target.shortcut.place : started.package, before, step);
+      return target.shortcut.kind === 'place' ? this.after(device, target.shortcut.place, before, step) : this.stayed(device, started.package, before, step);
     }
     if (target.app && !target.url && !target.package) throw new WorkforceError('bad_request', OPEN_BY_NAME_ADB);
     if (target.url) {
@@ -86,6 +90,19 @@ export class AdbOpen {
     // On a locked phone an app starts behind the lock screen, as from a notification there.
     if (before?.biometric && !before.locked) throw new WorkforceError('conflict', `Nothing was opened. ${lockLine(before)}`);
     return before;
+  }
+
+  /** After an entry: Android takes the start of a page that closes itself at once too (developer options that are off), so the app that is
+   *  in front instead is named. */
+  private async stayed(device: string, opened: string, before: PhoneState | undefined, step?: PhoneStepOptions): Promise<PhoneOpened> {
+    let front: string | undefined;
+    for (let look = 0; look < LOOKS; look++) {
+      if (look) await this.deps.wait(LOOK_MS);
+      const now = await this.deps.state(device, step).catch(() => undefined);
+      if (!now || now.locked || now.biometric || !now.front || now.front.pkg === opened) return this.after(device, opened, before, step);
+      front = now.front.pkg;
+    }
+    return { opened, front };
   }
 
   private async after(device: string, opened: string, before: PhoneState | undefined, step?: PhoneStepOptions): Promise<PhoneOpened> {

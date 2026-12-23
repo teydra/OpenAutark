@@ -1,8 +1,8 @@
 // What shortcuts.ts needs from a phone reached over ADB: which apps, settings pages and app shortcuts it has, read with Android's own
 // commands, and the one command that starts an entry of that list – in front of the person or on a second screen.
 // adb's user may start more than an app may, so an entry is only what any app could start: a settings page that is exported and asks for
-// no permission, a shortcut only inside the app that made it. A shortcut's data and extras are not printed whole, so one that has some is
-// left out here (the Autark app reads those an app declares). App names are not told over ADB.
+// no permission (or one the catalogue names as `shell`), a shortcut only inside the app that made it. A shortcut's data and extras are not
+// printed whole, so one that has some is left out here (the Autark app reads those an app declares). App names are not told over ADB.
 // Owns: those commands and what their answers say. Never: runs adb (adb.ts), or starts what the list did not hold.
 
 import { WorkforceError } from '../../shared/errors.ts';
@@ -41,13 +41,16 @@ export function parseApps(out: string): PhoneEntries['apps'] {
 
 interface Page { action: string; data: boolean; package: string; activity: string }
 
-/** The activity each action opens: the settings' own where several answer; none that only the system may start. */
-export function parsePages(out: string): Page[] {
+/** The pages that ask for a permission adb's user has, and only show something. */
+const GUARDED: ReadonlySet<string> = new Set(SETTINGS_PAGES.filter((page) => page.shell).map((page) => page.action));
+
+/** The activity each action opens: the settings' own where several answer; none that asks for a permission, except for `guarded` actions. */
+export function parsePages(out: string, guarded = GUARDED): Page[] {
   const pages = new Map<string, Page>();
   let at: { action: string; data: boolean } | undefined;
   let found: { name?: string; package?: string; open?: boolean; closed?: boolean } | undefined;
   const take = () => {
-    const page = found?.name && found.package && found.open && !found.closed && at ? { ...at, package: found.package, activity: found.name } : undefined;
+    const page = found?.name && found.package && found.open && at && (!found.closed || guarded.has(at.action)) ? { ...at, package: found.package, activity: found.name } : undefined;
     found = undefined;
     if (!page) return;
     const key = `${page.action} ${page.data}`;

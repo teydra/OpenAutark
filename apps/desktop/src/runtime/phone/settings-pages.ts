@@ -11,6 +11,8 @@ export interface SettingsPage {
   needs?: 'package';
   /** It opens alone, and with an app's package it goes to that app. */
   takes?: 'package';
+  /** It asks for a permission that adb's shell has and an app does not: it opens only over ADB. */
+  shell?: true;
   minSdk?: number;
   maker?: string;
   /** Opening it does something at once. */

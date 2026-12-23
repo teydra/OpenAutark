@@ -6,8 +6,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { isCall, LIST, listOf, ownIntent, parseApps, parsePages, parseShortcuts, startError, startOf } from '../../../src/runtime/phone/adb-shortcuts.ts';
+import { AdbOpen } from '../../../src/runtime/phone/adb-open.ts';
 import { AppPhones } from '../../../src/runtime/phone/app-driver.ts';
-import type { PhoneEntries, PhoneEntry, PhoneOpenTarget } from '../../../src/runtime/phone/driver.ts';
+import type { PhoneEntries, PhoneEntry, PhoneOpenTarget, PhoneState } from '../../../src/runtime/phone/driver.ts';
 import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
 import { entriesOf, ENTRIES_KEPT_MS, entryMemory, joinEntries, readBoth } from '../../../src/runtime/phone/entries.ts';
 import { NEEDS_SHORTCUTS_APP } from '../../../src/runtime/phone/old-app.ts';
@@ -59,6 +60,8 @@ test('the answers over ADB: every icon, the settings pages any app may open, and
   assert.deepEqual(parseApps('No activities found\r\n'), []);
   const page = (...answers: string[]) => parsePages([`@ ${BLUETOOTH}`, ...answers].join('\n')).map((item) => `${item.package}/${item.activity}`);
   assert.deepEqual(page(activity('x.Hidden', { exported: false }), activity('x.Guarded', { permission: 'android.permission.WRITE_SECURE_SETTINGS' })), [], 'adb may start these, an app may not');
+  const guarded = [`@ ${BLUETOOTH}`, activity('x.Hidden', { exported: false }), activity('x.Guarded', { permission: 'android.permission.GRANT_RUNTIME_PERMISSIONS' })].join('\n');
+  assert.deepEqual(parsePages(guarded, new Set([BLUETOOTH])).map((item) => item.activity), ['x.Guarded'], 'one the catalogue names opens over ADB; a hidden one never');
   assert.deepEqual(page(activity('org.example.Page', { pkg: 'org.example.other' }), activity('a.Page')), [`${SETTINGS}/a.Page`], 'the settings\' own comes first');
   assert.deepEqual(parseShortcuts(SHORTCUTS), [
     { package: CHAT, id: 'new_chat', label: 'New chat', start: ['-a', '\'android.intent.action.VIEW\'', '-c', '\'a.b.C\'', '-n', `'${CHAT}/.Compose'`] },
@@ -159,6 +162,26 @@ test('what does not go says so: no second home, a shortcut told too little about
   const denied = fakeAdb([LISTING((args) => (args.join(' ').includes('am start') ? out('java.lang.SecurityException: Permission Denial') : undefined))]);
   await assert.rejects(denied.phone.open(S, { shortcut: { kind: 'settings', action: BLUETOOTH, page: SETTINGS } }), /Android did not open it/);
   assert.match((await denied.phone.startEntry(S, { kind: 'settings', action: BLUETOOTH, page: SETTINGS }, undefined, 7) as { refused: string }).refused, /did not start it on a second screen/);
+});
+
+test('over ADB the answer names what is in front when a page closed itself; one that comes up a moment later is there', async () => {
+  const opened = async (...fronts: Array<Partial<PhoneState>>) => {
+    let look = 0;
+    const waits: number[] = [];
+    const said = (text: string) => ({ code: 0, stdout: Buffer.from(text), stderr: '' });
+    const opener = new AdbOpen({
+      pick: async () => S, admit: () => {}, run: async (_args, options) => said(pagesFor(options?.stdin ?? '')), input: async () => said('Starting: Intent { }'),
+      state: async () => ({ serial: S, interactive: true, locked: false, biometric: false, ...fronts[Math.min(look++, fronts.length - 1)] }), wait: async (ms) => { waits.push(ms); },
+    });
+    return { answer: await opener.open(S, { shortcut: { kind: 'settings', action: BLUETOOTH, page: SETTINGS } }), waits: waits.length };
+  };
+  const home = { front: { pkg: 'org.example.home' } };
+  const page = { front: { pkg: SETTINGS } };
+  assert.deepEqual(await opened(home, page), { answer: SETTINGS, waits: 0 });
+  assert.deepEqual(await opened(home, home, page), { answer: SETTINGS, waits: 1 });
+  assert.deepEqual(await opened(home), { answer: { opened: SETTINGS, front: 'org.example.home' }, waits: 2 });
+  assert.deepEqual(await opened({ locked: true }), { answer: { opened: SETTINGS, behind: true }, waits: 0 });
+  assert.deepEqual(await opened({}), { answer: SETTINGS, waits: 0 }, 'a phone that does not say what is in front');
 });
 
 const ANSWER = {
