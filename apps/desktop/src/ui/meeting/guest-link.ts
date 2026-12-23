@@ -4,7 +4,7 @@
 // learns nothing but "wait". Once in, a guest gets the names of who is in the call, their WebRTC signals (people-audio.ts
 // carries the sound and the pictures from person to person) and the live chat.
 //
-// { ice: servers }, host → guest (0.3.77): the login at the media relay, for two who have no direct way to each other
+// { ice: servers }, host → guest (0.3.76-beta.8): the login at the media relay, for two who have no direct way to each other
 // (shared/model/media-relay.ts). Only those let in get one: their own at a PC of the company (`relays`), which ends when
 // they are out and is told anew when another PC relays, else the one the meeting server gives the host for all of them.
 // An older page passes over it, an older host sends none: then only direct ways work.
