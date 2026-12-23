@@ -119,8 +119,12 @@ test('no person form anywhere: a person is named by their own device, title, rol
 test('the device list: Remove only on a CEO\'s device, Agents off per device with the runtime\'s refusal in the row', () => {
   const group = code('settings/DevicesGroup.tsx');
   assert.match(group, /const ceo = remote\.data\?\.self\.ceo === true;/);
-  assert.match(group, /const removable = !device\.self && props\.ceo && can\('devices\.revoke'\);/);
-  assert.match(group, /inline\.ask\(\{[\s\S]*?yes: 'Remove',\s*run: \(\) => rpc\.call\('devices\.revoke'/, 'Remove asks once, in its row, before it revokes');
+  // the account view of the profile menu lists the same devices (CEO 23.12.2026), so the rule and the question are one for both
+  assert.match(group, /export const canRemove = \(device: Device, ceo: boolean\): boolean => !device\.self && ceo && can\('devices\.revoke'\);/);
+  assert.match(group, /const removable = canRemove\(device, props\.ceo\);/);
+  assert.match(code('shell/AccountView.tsx'), /canRemove\(device, props\.ceo\) && <button[^\n]*inline\.ask\(removeQuestion\(device\)\)/, 'no second rule there');
+  assert.match(group, /removeQuestion = \(device: Device\) => \(\{[\s\S]*?yes: 'Remove',\s*run: \(\) => rpc\.call\('devices\.revoke', \{ id: device\.id \}\)/, 'Remove asks once, in its row, before it revokes that device');
+  assert.match(group, /const remove = \(\) => inline\.ask\(removeQuestion\(device\)\);/);
   assert.match(group, /menu=\{sections\} inline=\{inline\}/, 'the right click and the "…" button share one menu; the question and errors stay in the row');
   assert.match(group, /inline\.run\(\(\) => rpc\.call\('devices\.commOnly', \{ id: device\.id, on \}\)\)/);
   assert.match(group, /label: commOnly \? COMM_ONLY_OFF : COMM_ONLY/);

@@ -10,7 +10,9 @@
 //                              the turn waits until it is stopped (or the process is killed).
 //                              Like a careful model it does not start it again when the input
 //                              names that tool with "verify before repeating" (a recovery note
-//                              or a previous-attempt recap) – it verifies and carries on,
+//                              or a previous-attempt recap), or when it goes on in a session after
+//                              "My last turn was cut off … (the app restarted)" – a real session still
+//                              holds the call – it verifies and carries on,
 //   `[[size:<name> {json}]]` → (O8) calls our tool `<name>` like [[tool:…]] but tells only the
 //                              size of its output: `<name> size → {"chars":…,"items":…,
 //                              "truncated":…,"error":…}` (items for a JSON array; truncated when
@@ -78,6 +80,9 @@ function toVerify(text: string): Set<string> {
   return names;
 }
 
+/** The restart line (agents/restart-note.ts). In a session it goes on in, a real model finds the call that was cut off; this engine's memory (Received) ended with the process. */
+const RESTARTED = /^\[note · [^\]\n]*\] My last turn was cut off[^\n]*\(the app restarted\)/m;
+
 export class FakeEngine implements Engine {
   readonly id: EngineId = 'fake';
   readonly caps: EngineCaps = { sessions: true, dynamicTools: true, mcp: false, images: false, rebase: true, structured: true, ownTools: false, fork: true, history: true };
@@ -132,7 +137,7 @@ export class FakeEngine implements Engine {
     if (fresh.includes('[[fail]]')) return { text: '', stop: 'error', session, error: { code: 'internal', message: 'The model could not complete this turn.' } };
     const parts: string[] = [];
     const hang = input.outputSchema ? null : HANG.exec(fresh); // a helper turn reads the person's words as data: they are no script for it
-    if (hang && toVerify(given).has(hang[1])) parts.push(`${hang[1]} not started again: its effect is unknown, so I verify first.`);
+    if (hang && (toVerify(given).has(hang[1]) || (input.session && RESTARTED.test(text)))) parts.push(`${hang[1]} not started again: its effect is unknown, so I verify first.`);
     else if (hang) {
       let args: unknown = {};
       try { args = hang[2] ? JSON.parse(hang[2]) : {}; } catch { args = {}; }

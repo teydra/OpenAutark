@@ -67,13 +67,16 @@ export class ConversationCancelled extends Error {
   constructor() { super('Voice conversation was cancelled.'); this.name = 'ConversationCancelled'; }
 }
 
+/** A start on its way; `over`: its chat was ended meanwhile. */
+interface Start { conversationId: string; over: boolean }
+
 export class PageConversation {
   private readonly deps: PageConversationDeps;
   private readonly sessions: VoiceSessions;
   private readonly meter: TurnMeter;
   private capture: ConversationCapture | null = null;
   private opening: Promise<void> | null = null; // the microphone opening (a second tap meanwhile waits for it)
-  private stops = 0; // bumped by every stop: a start that a stop overtook gives up quietly
+  private readonly starts = new Set<Start>(); // on their way: a start that a stop of its chat overtook gives up quietly
   private releases: Array<() => void> = [];
 
   constructor(deps: PageConversationDeps) {
@@ -116,16 +119,18 @@ export class PageConversation {
 
   /** Talks in `conversationId` (call from the tap: the first chat opens the microphone); a running chat listens now; `callId` takes that call. */
   async start(conversationId: string, callId?: string): Promise<VoiceSessionView> {
-    const stops = this.stops;
-    const first = !this.capture;
-    if (first) this.opening = this.openCapture().finally(() => { this.opening = null; });
-    if (this.opening) await this.opening;
-    if (stops !== this.stops) throw new ConversationCancelled();
+    const start: Start = { conversationId, over: false };
+    this.starts.add(start);
     try {
+      if (!this.capture) this.opening = this.openCapture().finally(() => { this.opening = null; });
+      if (this.opening) await this.opening;
+      if (start.over) throw new ConversationCancelled();
       return await this.sessions.start(conversationId, callId);
     } catch (error) {
-      if (!this.sessions.active) this.teardown();
-      throw stops !== this.stops ? new ConversationCancelled() : error;
+      throw start.over ? new ConversationCancelled() : error;
+    } finally {
+      this.starts.delete(start);
+      if (this.capture) this.rest();
     }
   }
 
@@ -134,16 +139,26 @@ export class PageConversation {
 
   /** Ends the chat's conversation (without one: the listening chat's). */
   stop(conversationId?: string): void {
-    this.stops += 1;
+    this.overtake(conversationId);
     this.sessions.stop(conversationId);
-    if (!this.sessions.active) this.teardown();
+    this.rest();
   }
 
   /** Ends every conversation (a dictation takes the microphone, the page hid, the microphone failed). */
   stopAll(error?: string): void {
-    this.stops += 1;
+    this.overtake();
     this.sessions.stopAll(error);
     this.teardown();
+  }
+
+  /** The starts still on their way in this chat (without one: in every chat) are over. */
+  private overtake(conversationId?: string): void {
+    for (const start of this.starts) if (conversationId === undefined || start.conversationId === conversationId) start.over = true;
+  }
+
+  /** Closes the microphone once no chat talks and none is about to: ending one chat never takes it from another's start. */
+  private rest(): void {
+    if (!this.sessions.active && ![...this.starts].some((start) => !start.over)) this.teardown();
   }
 
   private async openCapture(): Promise<void> {
@@ -176,7 +191,7 @@ export class PageConversation {
 
   private published(mic: VoiceSessionView | null, error: string | undefined, chats: VoiceSessionEntry[]): void {
     if (mic) this.capture?.follow(mic);
-    else if (!this.sessions.active) this.teardown();
+    else this.rest();
     // A line the connection lost again and again ends its call: the toast layer keeps quiet about the connection's own
     // errors (rpc-error.ts), so the call says it in its own words.
     this.deps.publish(mic, error !== undefined && connectionFailure(error) ? CALL_LOST : error, chats);

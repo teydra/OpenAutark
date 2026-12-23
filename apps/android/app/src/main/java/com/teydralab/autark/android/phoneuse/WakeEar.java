@@ -2,14 +2,19 @@
 // words were not heard – Android's recognizer opened and closed the microphone for every utterance and was deaf in between).
 // The sound of the last moment stays in memory only; once the Spotter hears the words, the SAME running microphone becomes
 // the take's source (take()): it first hands on what was said since, then goes on live. So nothing said right after the words
-// is lost, and there is never a second recorder to wait for. stop() returns once the microphone is released: whatever opens
-// it next finds it free.
+// is lost, and there is never a second recorder to wait for. Until the words the microphone is read a few times a second only,
+// from then on at once (LiveMic, quick). stop() returns once the microphone is released: whatever opens it next finds it free.
 // Never: sends or keeps sound, touches Android, or closes a take's microphone by a late stop() of the listener.
 package com.teydralab.autark.android.phoneuse;
 
 final class WakeEar implements WakeWord {
     /** Tells from the sound that the words just ended (WordEar). */
-    interface Spotter { boolean heard(short[] block, int count); }
+    interface Spotter {
+        boolean heard(short[] block, int count);
+
+        /** What it did since the start, a few words for the phone's log (any thread); empty: nothing to say. */
+        default String tally() { return ""; }
+    }
 
     /** So much digital silence in a row is no quiet room: the microphone is switched off in Android's quick settings, or it died,
      *  or Android keeps it from an app in the background, and reports none of them. LiveMic leaves silence alone; a listener that
@@ -27,6 +32,8 @@ final class WakeEar implements WakeWord {
     /** Guarded by this, as all below: the last sound, a ring; `kept` samples end at `at`. */
     private final short[] ring = new short[KEEP];
     private int at, kept;
+    /** How much was kept when the words were heard: `back`, or less when it had only just begun to listen. */
+    private int hit;
     private Phase phase = Phase.OVER;
     private int zeros;
     private boolean sounded;
@@ -41,9 +48,9 @@ final class WakeEar implements WakeWord {
         this.back = back;
     }
 
-    @Override public boolean start(Runnable heard, Runnable lost) {
+    @Override public boolean start(Runnable heard, Runnable lost, Runnable turned) {
         synchronized (this) { phase = Phase.LISTENING; zeros = 0; sounded = false; }
-        if (mic.start((block, count) -> sound(block, count, heard), () -> gone(lost))) return true;
+        if (mic.start((block, count) -> sound(block, count, heard, turned), () -> gone(lost))) return true;
         synchronized (this) { phase = Phase.OVER; }
         return false;
     }
@@ -53,20 +60,25 @@ final class WakeEar implements WakeWord {
         return why != null || !mute() ? why : sounded ? "fell silent" : "gave only silence";
     }
 
+    @Override public String tally() { return spotter.tally(); }
+
     @Override public synchronized boolean mute() { return zeros >= MUTE; }
 
     @Override public synchronized boolean sounds() { return sounded && zeros < MUTE; }
 
     /** The microphone's thread. */
-    private void sound(short[] block, int count, Runnable heard) {
+    private void sound(short[] block, int count, Runnable heard, Runnable turned) {
         MicSource.Sink to;
         short[] before = null;
+        boolean turns;
         synchronized (this) {
             if (phase == Phase.OVER) return;
+            boolean sounds = sounds(), mute = mute();
             int first = 0;
             while (first < count && block[first] == 0) first++;
             if (first < count) { zeros = 0; sounded = true; }
             else zeros = Math.min(MUTE, zeros + count);
+            turns = phase == Phase.LISTENING && (sounds != sounds() || mute != mute());
             to = phase == Phase.TAKEN ? sink : null;
             if (to == null) keep(block, count);
             else before = said();
@@ -76,12 +88,15 @@ final class WakeEar implements WakeWord {
             to.heard(block, count);
             return;
         }
+        if (turns) turned.run(); // this thread is awake for the sound anyway: nobody else need wake up to ask
         synchronized (this) { if (phase != Phase.LISTENING) return; }
         if (!spotter.heard(block, count)) return;
         synchronized (this) {
             if (phase != Phase.LISTENING) return;
             phase = Phase.HEARD;
+            hit = kept;
         }
+        mic.quick(); // what is said now is a take's
         heard.run();
     }
 
@@ -137,7 +152,10 @@ final class WakeEar implements WakeWord {
     @Override public synchronized MicSource take() {
         if (phase != Phase.HEARD || gone) return null;
         phase = Phase.TAKEN;
+        int words = hit;
         return new MicSource() {
+            @Override public int words() { return words; }
+
             @Override public boolean start(MicSource.Sink to, Runnable end) {
                 synchronized (WakeEar.this) {
                     if (gone || phase != Phase.TAKEN) return false;

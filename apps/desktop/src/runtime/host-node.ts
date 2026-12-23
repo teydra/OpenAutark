@@ -101,6 +101,8 @@ export interface NodeHostOptions {
   power?: PowerWatch;
   /** 22.12.2026: whoever started this runtime keeps the device awake for it (cli.ts --attended); default nobody does. */
   keepAwake?(reason: string): () => void;
+  /** 23.12.2026: whoever started this runtime wakes the device for its next work (cli.ts --attended); default nobody does. */
+  nextDue?(at: number | null): void;
   /** 22.12.2026: this PC can never have a screen (cli.ts --phone). */
   noScreen?: true;
   /** 23.12.2026: the 32-byte key of the stored secrets, kept by whoever starts this runtime (cli.ts --key-in); default the key file. */
@@ -138,6 +140,7 @@ export function createNodeHost(options: NodeHostOptions): Host {
     idleSeconds: async () => 3600, // nobody sits at a headless runtime
     keepAwake: options.keepAwake ?? (() => () => {}),
     ...(options.keepAwake ? { guestsKeepAwake: true as const } : {}),
+    ...(options.nextDue ? { nextDue: options.nextDue } : {}),
     ...(options.noScreen ? { noScreen: true as const } : {}),
     app: { version: options.version, packaged: false, resourcesDir: options.resourcesDir, dataDir: options.dataDir, executable: process.execPath, ...(options.start ? { start: options.start } : {}) },
   };

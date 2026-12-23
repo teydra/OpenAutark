@@ -8,7 +8,7 @@
 // the offer it is for: a hello and an offer that cross make two offers, and the first one's answer must not land on the second. No
 // trickle: an SDP goes out with its candidates (≤ GATHER_MS of gathering, with a relay ≤ RELAY_GATHER_MS more until its candidate is there). The SDP that goes out asks the other side to
 // send Opus mono with in-band FEC and DTX at ≤ AUDIO_MAX_BPS (people-sdp.ts); the sender caps itself the same way. No
-// buffering of our own: the remote track plays as it comes (Chromium's jitter buffer only). A failed connection is offered
+// buffering of our own: the remote track plays as it comes (Chromium's jitter buffer only). A failed connection, or one that broke off for LOST_MS, is offered
 // again by the offerer for as long as the peer is in the call, and a signal that did not go out is sent again, up to RETRIES times,
 // both on the one waiting rule (shared/flow/again.ts); a peer that never answered is greeted again every CONNECT_MS, and
 // `state` says all along how each link stands, so nobody sits before a silent tile. Once this window's own link is back, every peer it is not connected to is greeted anew. Mute (mute.ts) disables the microphone track; leaving closes every
@@ -24,6 +24,7 @@
 
 import { PACE, againIn } from '../../../shared/flow/again.ts';
 import type { CallPeer, CallSignal } from '../../../shared/model/call.ts';
+import { ARRIVED_MS, SEEN, arrived, seenNames, type MediaChannel } from './people-channel.ts';
 import { PeerSlots, type Outgoing, type PeerMedia, type SlotLike, type SlotPeer } from './people-media.ts';
 import { AUDIO_MAX_BPS, answerTo, iceName, offerOf, tunedOpus } from './people-sdp.ts';
 
@@ -33,12 +34,11 @@ export const GATHER_MS = 1_500;
 export const RELAY_GATHER_MS = 3_500;
 /** How long a link may take before its peer's tile says that there is none. */
 export const CONNECT_MS = 15_000;
-/** How long the answerer waits for the far side's first word on a channel before it speaks itself (arrived()). */
-export const ARRIVED_MS = 300;
+/** A connection that broke off and is not back after this is made anew: its relay or its network is gone. The browser itself would wait 30 s. */
+export const LOST_MS = 8_000;
 /** Tries of a signal in a row, on the one waiting rule (againIn(try, PACE.link): 1, 2, 4, 8, 16 s) – about as long as a PC keeps a dropped device in the call. */
 export const RETRIES = 5;
 
-interface MediaChannel { readonly label: string; readonly readyState: string; onopen: (() => void) | null; onclose: (() => void) | null; onmessage: ((event: { data: unknown }) => void) | null; send(data: string): void; close(): void }
 const MEDIA_CHANNEL = 'autark-media-state-v1';
 const SIDE_CHANNEL = 'autark-guests-v1';
 type VideoState = NonNullable<Outgoing['video']>['kind'] | 'off';
@@ -93,43 +93,7 @@ export interface PeopleAudioDeps {
   wait?(ms: number): Promise<void>;
 }
 
-interface Link { pc: PeerLike; offerer: boolean; tries: number; slots: PeerSlots; /** Carries the microphone (null: this side had none; undefined: not there yet). */ mic?: MicSender | null; channel?: MediaChannel; published?: MediaState; saidMuted: boolean; farMuted: boolean; saidSeen: string; farSeen: string[]; side?: MediaChannel }
-
-const SEEN = 'seen:';
-/** The agents' names in a "seen:" message, fit to show; undefined: it is none. */
-function seenNames(data: unknown): string[] | undefined {
-  if (typeof data !== 'string' || !data.startsWith(SEEN) || data.length > 1_000) return undefined;
-  try {
-    const names: unknown = JSON.parse(data.slice(SEEN.length));
-    if (!Array.isArray(names)) return undefined;
-    return names.filter((name) => typeof name === 'string').map((name) => name.replace(/\s+/g, ' ').trim().slice(0, 60)).filter(Boolean).slice(0, 8);
-  } catch { return undefined; }
-}
-
-/**
- * A channel the far side made. Chromium calls it open while `datachannel` fires, a moment before it can send, and a word
- * said in that moment is lost without an error: the video came, and nobody was told to show it. So it counts as open once
- * the far side is heard on it (who made it speaks first), or after `quiet`.
- */
-function arrived(channel: MediaChannel, quiet: Promise<void>): MediaChannel {
-  let sure = false;
-  const line: MediaChannel = {
-    label: channel.label,
-    get readyState() { return sure || channel.readyState !== 'open' ? channel.readyState : 'connecting'; },
-    onopen: null, onclose: null, onmessage: null,
-    send: (data) => channel.send(data),
-    close: () => channel.close(),
-  };
-  const open = () => {
-    if (sure || channel.readyState !== 'open') return;
-    sure = true;
-    line.onopen?.();
-  };
-  channel.onmessage = (event) => { open(); line.onmessage?.(event); };
-  channel.onclose = () => line.onclose?.();
-  void quiet.then(() => { channel.onopen = open; open(); });
-  return line;
-}
+interface Link { pc: PeerLike; offerer: boolean; tries: number; broke?: number; slots: PeerSlots; /** Carries the microphone (null: this side had none; undefined: not there yet). */ mic?: MicSender | null; channel?: MediaChannel; published?: MediaState; saidMuted: boolean; farMuted: boolean; saidSeen: string; farSeen: string[]; side?: MediaChannel }
 
 export class PeopleAudio {
   private readonly deps: PeopleAudioDeps;
@@ -314,7 +278,7 @@ export class PeopleAudio {
       }
       if (pc.connectionState === 'connected') link.tries = 0;
       if (pc.connectionState === 'connected' || pc.connectionState === 'failed') this.stand(id, pc.connectionState);
-      if (pc.connectionState === 'disconnected') this.stand(id, 'connecting');
+      if (pc.connectionState === 'disconnected') { this.stand(id, 'connecting'); void this.lost(id, link).catch(() => undefined); }
       if (pc.connectionState === 'failed') void this.again(id, link).catch(() => undefined);
     };
     let asked = this.microphone();
@@ -386,7 +350,13 @@ export class PeopleAudio {
   private async again(id: string, link: Link): Promise<void> {
     if (!link.offerer) return;
     await this.wait(againIn(link.tries + 1, PACE.link));
-    if (this.links.get(id) === link && !this.closed) await this.offer(id, link.tries + 1);
+    if (this.links.get(id) === link && !this.closed && link.pc.connectionState !== 'connected') await this.offer(id, link.tries + 1);
+  }
+
+  private async lost(id: string, link: Link): Promise<void> {
+    const broke = link.broke = (link.broke ?? 0) + 1;
+    await this.wait(LOST_MS);
+    if (link.broke === broke && link.pc.connectionState === 'disconnected') await this.again(id, link);
   }
 
   private report(id: string, link: Link): void {

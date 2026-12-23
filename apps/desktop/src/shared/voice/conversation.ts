@@ -55,6 +55,7 @@ export class VoiceSessions {
   private queue: Reading[] = [];
   private reading: Reading | null = null;
   private transcribing = false;
+  private hearing: Chat | undefined; // whose take is transcribed, while transcribing: another chat may listen meanwhile
   private held: { chat: Chat; fileId: string }[] = []; // takes said while the one before is heard or a reply is read, in order, each for the chat that listened when it was said
   private hint: string | undefined;
   private live = new Set<string>(); // the calls in the PC's newest list
@@ -129,7 +130,7 @@ export class VoiceSessions {
 
   /** The connection to the PC is back: a chat whose call ended while it was away ends here and says why. */
   async resync(): Promise<void> {
-    const quiet = (chat: Chat) => noLineOut(chat) && !(this.transcribing && chat === this.chats[0]) && !this.held.some((take) => take.chat === chat);
+    const quiet = (chat: Chat) => noLineOut(chat) && !(this.transcribing && chat === this.hearing) && !this.held.some((take) => take.chat === chat);
     for (const chat of await lostCalls(this.deps.rpc, () => this.chats, quiet, (calls) => this.listed(calls))) this.end(chat, CALL_LOST);
   }
 
@@ -171,12 +172,13 @@ export class VoiceSessions {
 
   /** The takes that waited, in the order they were said, until a reply is read again (then the reading's end drains them). */
   private async drainHeld(micId: string): Promise<void> {
-    while (micId === this.micId && !this.reading && this.held.length) await this.hear(micId, this.held[0].chat, this.held.shift()!.fileId); // looked at before a take leaves the list
+    while (micId === this.micId && !this.reading && !this.transcribing && this.held.length) await this.hear(micId, this.held[0].chat, this.held.shift()!.fileId); // looked at before a take leaves the list
   }
 
   /** A take belongs to the chat that listened when it was said: if that call ended meanwhile, its words go nowhere (never to another chat). */
   private async hear(micId: string, chat: Chat, fileId: string): Promise<void> {
     this.transcribing = true;
+    this.hearing = chat;
     this.hint = undefined;
     this.publish();
     try {
@@ -430,6 +432,8 @@ export class VoiceSessions {
       this.transcribing = false;
       this.hint = undefined;
     } else if (!this.reading) this.readNext();
+    const mic = this.micId;
+    if (mic && this.held.length) void Promise.resolve().then(() => this.drainHeld(mic)); // its reading is over; not at once: a line being heard can end its own chat
     this.watchMissing(); // nothing waits for a chat that is gone
     if (publish) this.publish(error);
   }

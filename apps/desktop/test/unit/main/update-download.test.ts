@@ -20,7 +20,7 @@ const resumable = (url: string, base: string): RealUpdater => withResume(realUpd
 /** One company's service over its updater; nothing to drain. */
 const serviceOf = (updater: RealUpdater, hooks: ReturnType<typeof fakeClock>['hooks']) => new UpdateService(updater, {
   packaged: true, enabled: true, platform: 'win32', arch: 'x64', version: '0.2.0', autoDownload: () => false, beta: () => false,
-  facts: async () => ({ rendererReady: true, idleSeconds: 0, runtimeReady: true }),
+  facts: async () => ({ rendererReady: true, idleSeconds: 0, runtimeReady: true, personBusy: false }),
   prepareInstall: async () => {}, openExternal: () => {}, changed: () => {}, ...hooks,
 });
 const partName = (sha: string) => `${createHash('sha256').update(sha).digest('hex').slice(0, 24)}.part`;

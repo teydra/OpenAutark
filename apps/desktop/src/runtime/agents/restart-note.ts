@@ -18,6 +18,7 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { maskKeyShapes } from '../secrets/redact.ts';
 import { CRASH_ERROR } from '../store/runs.ts';
 import { CLOSED_ERROR } from '../runs/journal.ts';
+import { PROGRAM_ENDED } from '../system/phone-programs.ts';
 import { STALL_MESSAGE, SWITCHED_OFF_MESSAGE } from './stall-watch.ts';
 
 /** The longest line. */
@@ -31,6 +32,7 @@ export type RestartCause =
   | 'declined'     // the model declined the request (agents/declined.ts)
   | 'unavailable'  // no model or account reachable
   | 'timeout'      // the model timed out
+  | 'ended'        // Android ended the engine's program (system/phone-programs.ts)
   | 'switched_off' // the person switched the account off while the turn ran
   | 'session'      // the engine's session could not continue
   | 'restart'      // the app restarted or crashed
@@ -66,6 +68,7 @@ export function causeOf(error: ErrorLike | string | undefined): RestartCause {
   const message = e.message ?? '';
   if (e.details?.stalled === true || message === STALL_MESSAGE) return 'stall';
   if (e.details?.switchedOff === true || message === SWITCHED_OFF_MESSAGE) return 'switched_off';
+  if (e.details?.androidEnded === true || message === PROGRAM_ENDED) return 'ended';
   if (e.details?.rebase === true) return 'session';
   if (isDeclined(e)) return 'declined';
   if (message === CRASH_ERROR || message === CLOSED_ERROR) return 'restart';
@@ -115,6 +118,7 @@ function what(input: RestartInput, detail: string): string {
     case 'declined': return `stopped: ${who ? `the model on ${who}` : 'the model'} declined the request`;
     case 'unavailable': return `stopped: ${who ? `${who} was not reachable` : 'no model or account was reachable'}${at}${why}`;
     case 'timeout': return `stopped: ${who || 'the model'} timed out${at}${why}`;
+    case 'ended': return `was cut off${at}: Android probably ended ${who || 'its program'} (a phone allows few side by side)`;
     case 'switched_off': return `stopped: ${who ? `${who} was` : 'its account was'} switched off`;
     case 'session': return 'stopped: its session could not continue';
     case 'restart': return `was cut off${at} (the app restarted)`;
@@ -132,6 +136,7 @@ function next(input: RestartInput): string {
   switch (input.cause) {
     case 'limit': return 'I am running again after the limit reset.';
     case 'restart':
+    case 'ended':
     case 'moved':
     case 'cut': return input.part ? 'I do the part again; its reads and checks are safe to repeat.' : 'I check what it already did, then continue.';
     case 'wait': return input.part ? 'I start again now that an account can run it.' : 'I run again now that an account can.';

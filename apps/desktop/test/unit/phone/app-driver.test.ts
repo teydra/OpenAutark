@@ -50,6 +50,33 @@ test('state reads use the attached phone, handle older versions and do not accep
   await assert.rejects(old, /newer Autark website build/);
 });
 
+test('show on an app that does not know it says what to press instead; any other refusal stays (3.1.58)', async () => {
+  const { phones, requests, reply } = rig();
+  const id = 'dev_phone0000001';
+  const press = async (key: string, message: string) => {
+    const pressed = phones.key(id, key);
+    await tick();
+    assert.deepEqual([requests.at(-1)!.op, requests.at(-1)!.args], ['key', { key }]);
+    reply(id, requests.at(-1)!.id, { error: { code: 'bad_request', message } });
+    return pressed;
+  };
+  const old = 'Through the Autark app the keys are wake, wakeup, lock, back, home, recents, notifications, quick_settings and enter.';
+  await assert.rejects(press('show', old), /does not know show yet.*press lock, then wakeup.*unlocks the phone themselves/);
+  await assert.rejects(press('delete', old), /the keys are wake/);
+  await assert.rejects(press('show', 'The person paused me.'), /The person paused me/);
+});
+
+test('a gesture that opened the phone under the cover says so (3.1.58)', async () => {
+  const { phones, requests, reply } = rig();
+  const id = 'dev_phone0000001';
+  for (const [result, told] of [[{ dark: true }, { dark: true }], [{}, {}], [undefined, {}]]) {
+    const drawn = phones.gesture(id, [{ t: 0, d: 60, points: [{ x: 1, y: 2 }] }], { width: 10, height: 20 });
+    await tick();
+    reply(id, requests.at(-1)!.id, { result });
+    assert.deepEqual(await drawn, told);
+  }
+});
+
 test('a step goes to the attached phone and comes back with its answer only', async () => {
   const { phones, requests, reply } = rig();
   assert.deepEqual(await phones.devices(), [{ serial: 'dev_phone0000001', state: 'device', model: 'Pixel 8', transport: 'autark-app' }]);

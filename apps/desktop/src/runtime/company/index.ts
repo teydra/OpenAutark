@@ -265,8 +265,8 @@ export class Company {
   /** What the meeting server is told (§3.3): the certificate, the users this device answers for, removed fingerprints. */
   relay(): { cert?: Cert; users: number[]; removed: string[] } {
     const numbers = this.deps.numbers();
-    const cert = this.cert();
-    const self = this.self();
+    const self = numbers?.self(); // an error goes to who asks: "no certificate" would be an answer the server believes (5.1.9)
+    const cert = self && this.keys.has() ? this.certFor(self.device, self.user, this.selfKey) : undefined;
     const me = self && numbers ? numbers.user(self.user) : undefined;
     const users = !numbers || !self ? [] : isCeo(me) ? numbers.users().filter((user) => user.status !== 'removed').map((user) => user.n).slice(0, MAX_ANSWERED) : [self.user];
     const removed = new Set(this.state.removals().map((removal) => fingerprintOf(fromB64url(removal.key))));

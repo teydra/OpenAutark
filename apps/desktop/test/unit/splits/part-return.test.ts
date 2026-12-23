@@ -3,7 +3,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DID_LEAD, stepsText } from '../../../src/runtime/splits/results.ts';
+import { DID_LEAD } from '../../../src/runtime/splits/bounded.ts';
+import { stepsText } from '../../../src/runtime/splits/results.ts';
 import { DIGEST_CHARS } from '../../../src/runtime/splits/digest.ts';
 import { CHAT, PARENT, part, splitAndEnd, world, type World } from './fixture.ts';
 

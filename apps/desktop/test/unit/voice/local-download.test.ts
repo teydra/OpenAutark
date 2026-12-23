@@ -10,11 +10,11 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { LocalSpeechModel } from '../../../src/shared/model/local-speech-models.ts';
+import { localSpeechModel, type LocalSpeechModel } from '../../../src/shared/model/local-speech-models.ts';
 import { installModel, systemTar, type DownloadFetch } from '../../../src/runtime/voice/local/download.ts';
 import { isInstalled, modelDir, partFile, speechRoot } from '../../../src/runtime/voice/local/store.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { tempData } from './local-fixture.ts';
+import { installFake, tempData } from './local-fixture.ts';
 
 const BYTES = Buffer.from('0123456789abcdefghijklmnopqrstuvwxyz'.repeat(1000));
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -206,5 +206,29 @@ test('keepFree: the disk must hold the model and the margin to keep; the refusal
     assert.equal(requests.length, 0, 'nothing fetched');
     await installModel(model, { dataDir: data.dir, fetch, freeDisk: async () => enough + 2_000_000_000, keepFree: 2_000_000_000 });
     assert.ok(isInstalled(data.dir, model));
+  } finally { data.done(); }
+});
+
+// 14.12.2026: Parakeet's archive was replaced under the same name; the SHA-256 below is the one PCs installed it from.
+test('a copy installed from the replaced Parakeet archive stays installed and is not fetched again; any other is not', async () => {
+  const data = tempData();
+  try {
+    const parakeet = localSpeechModel('parakeet-tdt-0.6b-v3-int8', 'stt')!;
+    installFake(data.dir, parakeet, '5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf');
+    assert.ok(isInstalled(data.dir, parakeet));
+    await installModel(parakeet, { dataDir: data.dir, fetch: async () => { throw new Error('nothing is fetched'); }, freeDisk: async () => 10e9 });
+    installFake(data.dir, parakeet, '0'.repeat(64));
+    assert.ok(!isInstalled(data.dir, parakeet));
+  } finally { data.done(); }
+});
+
+test('an earlier archive counts for a copy already there only: a download that serves it is refused', async () => {
+  const data = tempData();
+  try {
+    const before = Buffer.from(BYTES).reverse();
+    const model = fileModel(BYTES, { earlier: [sha(before)] });
+    await assert.rejects(installModel(model, { dataDir: data.dir, fetch: server(before).fetch, freeDisk: async () => 10e9 }), /checksum does not match/);
+    assert.ok(!isInstalled(data.dir, model));
+    assert.ok(!existsSync(partFile(data.dir, model)), 'the next try starts clean');
   } finally { data.done(); }
 });

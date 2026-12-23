@@ -1,8 +1,8 @@
 // Page-level browser work for agents' own browsers: the structural Playwright surface we use (incl. the CDP session
 // the live view screencasts through, view.ts), locating a target (ARIA ref from the last snapshot, role+name, label,
 // placeholder, text or CSS), one action with Playwright's actionability checks (a pointer action first moves the
-// page's mouse there, motion.ts), the AI-mode ARIA snapshot, reading one field for the vault and the page's password
-// field values (masked in every snapshot).
+// page's mouse there, motion.ts), the AI-mode ARIA snapshot and reading one field for the vault. What a snapshot hides:
+// page-secrets.ts.
 // Owns: target → locator rules, action dispatch, error translation into short sentences, snapshot truncation, titles.
 // Never: launches browsers or keeps state (service.ts does), or uses JS clicks instead of real pointer events.
 
@@ -10,7 +10,6 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 import { moveTo, POINTER_ACTIONS, type PointerMove } from './motion.ts';
 import { pageSelectScript, SELECT_WAIT_MS } from '../../shared/model/page-select.ts';
-import { isSecretLabel, SECRET_LABEL } from '../../shared/secrets/secret-places.ts';
 
 export interface LocatorLike {
   click(options?: { timeout?: number; button?: 'left' | 'right' | 'middle'; delay?: number }): Promise<void>;
@@ -319,21 +318,6 @@ export async function readField(target: LocatorLike, timeoutMs: number): Promise
   try { return { value: (await target.innerText({ timeout: timeoutMs })).trim(), password: false }; } catch (error) { throw translateError(error, undefined); }
 }
 
-/** Evaluated in the page (a string: the runtime has no DOM types): the values of its password fields. */
-const PASSWORD_VALUES = "Array.from(document.querySelectorAll('input[type=password]'), (input) => input.value).filter(Boolean).slice(0, 20)";
-export const PASSWORD_MASK = '•••• (password field)';
-
-/** The page's password field values (main frame, at most 20, read within 1.5 s; [] when the page cannot say). Never logged. */
-export async function passwordValues(page: PageLike): Promise<string[]> {
-  if (!page.evaluate) return [];
-  try {
-    const values = await orLate<unknown>(page.evaluate(PASSWORD_VALUES), []);
-    return Array.isArray(values) ? values.filter((value): value is string => typeof value === 'string' && value.length > 0 && value.length <= 500) : [];
-  } catch {
-    return [];
-  }
-}
-
 /**
  * The next press opens a drop-down's list in the page itself, where the live view shows it (shared/model/page-select.ts);
  * `on` false closes such a list. In every frame, side by side; a page that does not answer never holds the click up.
@@ -344,97 +328,6 @@ export async function drawSelects(page: PageLike, on: boolean): Promise<void> {
     const frames = page.frames?.() ?? (page.evaluate ? [{ evaluate: (code: string) => page.evaluate!(code) }] : []);
     await orLate(Promise.allSettled(frames.map(async (frame) => frame.evaluate(script))), [], SELECT_WAIT_MS);
   } catch { /* the page is gone: its list went with it */ }
-}
-
-/** A field's line; Playwright single-quotes the whole key when the name holds ": " (`- 'textbox "Card: CVC" [ref=e3]': "123"`). */
-const FIELD_LINE = /^\s*[-+−]\s+'?(textbox|combobox|spinbutton|searchbox)\b/;
-const TEXT_LINE = /^(\s*[-+−]\s+text:\s*)(.+)$/;
-/** A field's property between its line and its value (`- /placeholder: MM / JJ`, then `- text: …`). */
-const PROP_LINE = /^\s*[-+−]\s+\/[\w-]+:/;
-/** A field's value after its name and marks: `textbox "CVC" [ref=e3] [active]: 123`. */
-const FIELD_VALUE = /^(.*\]'?:\s*)(\S.*)$/;
-/** Hidden values this long are masked on every line (22.11.: a Stripe frame showed the number as a `text:` line under a button). */
-const ANYWHERE_CHARS = 8;
-
-/**
- * `text` with the page's hidden values masked (a snapshot or its diff shows a text box's value on the field line or on
- * a `text:` line below it): long ones on every line, short ones (a CVC, an expiry) on field lines and the line below.
- * 22.11.2026: a text box named like a card, code or password field (shared/secrets/secret-places.ts) shows no value
- * even when the page could not say which values are hidden (a frame that did not answer in time).
- * 01.12.2026 (feedback BFBC9813, expiry and CVC in clear text): a field with a placeholder writes `/placeholder:`
- * between its line and its value – the value below still belongs to the field; a quoted key is a field line too.
- */
-export function maskPasswords(text: string, values: readonly string[]): string {
-  const sorted = [...values].sort((a, b) => b.length - a.length);
-  const mask = (line: string, all: boolean) => sorted.reduce((out, value) => (all || value.length >= ANYWHERE_CHARS ? out.split(value).join(PASSWORD_MASK) : out), line);
-  const indent = (line: string) => /^\s*/.exec(line)![0].length;
-  let after: { secret: boolean; indent: number } | undefined;
-  return text.split('\n').map((line) => {
-    const field = FIELD_LINE.exec(line);
-    const below = after;
-    after = undefined;
-    if (field) {
-      const name = /"((?:[^"\\]|\\.)*)"/.exec(line)?.[1];
-      const secret = field[1] !== 'combobox' && isSecretLabel(name);
-      after = { secret, indent: indent(line) };
-      const out = mask(line, true);
-      return secret ? out.replace(FIELD_VALUE, (_all, head: string, value: string) => `${head}${value === PASSWORD_MASK ? value : PASSWORD_MASK}`) : out;
-    }
-    if (below && PROP_LINE.test(line)) {
-      after = below;
-      return mask(line, false);
-    }
-    const shown = TEXT_LINE.exec(line);
-    // the field's own value line: deeper in the snapshot, or in a diff (no indent kept) a value without letters
-    const own = !!below && !!shown && (indent(line) > below.indent || (/^\s*[+−]/.test(line) && !/\p{L}/u.test(shown[2])));
-    if (below?.secret && own) return line.replace(TEXT_LINE, (_all, head: string) => `${head}${PASSWORD_MASK}`);
-    return mask(line, own);
-  }).join('\n');
-}
-
-/**
- * 17.11.2026 (BEFUND-RUNTIME-JAN §6): the snapshot is an ARIA snapshot over all frames, so a card number typed into a
- * Stripe iframe showed in clear text (2 journal entries with a valid card number, 16./17.11.) – only password fields of
- * the main document were masked. Hidden now, in every frame: password fields, fields whose autocomplete names a card,
- * a one-time code or a password, fields named like a card number, CVC or expiry, and every field of a payment
- * provider's frame (Stripe, Adyen, Braintree, PayPal, Mollie, Checkout.com).
- * 22.11.2026: also a field whose label, aria-label or placeholder names a card, code or password (SECRET_LABEL – the
- * billing form of 21.11. named its field only by its label), and every hidden field is marked HIDDEN_MARK so a
- * screenshot paints over it (hiddenBoxes).
- */
-const PAYMENT_FRAME = /(^|\.)(stripe\.com|stripe\.network|adyen\.com|adyenpayments\.com|braintreegateway\.com|braintree-api\.com|paypal\.com|paypalobjects\.com|mollie\.com|checkout\.com)$|^checkoutshopper-/i;
-export const HIDDEN_MARK = 'data-autark-hidden';
-const hiddenExpression = (all: boolean) => `Array.from(document.querySelectorAll('input, textarea, select'), (field) => {
-  const type = String(field.type || '').toLowerCase();
-  if (['hidden', 'submit', 'button', 'checkbox', 'radio', 'file', 'image', 'reset'].includes(type)) return '';
-  const auto = String(field.getAttribute('autocomplete') || '').toLowerCase();
-  const named = (String(field.name || '') + ' ' + String(field.id || '') + ' ' + String(field.getAttribute('data-elements-stable-field-name') || '')).toLowerCase();
-  const labels = field.labels ? Array.from(field.labels, (label) => String(label.textContent || '')).join(' ') : '';
-  const said = [field.getAttribute('aria-label'), field.getAttribute('placeholder'), labels].map((part) => String(part || '')).join(' ');
-  const hide = ${all ? 'true' : 'false'} || type === 'password' || /(^|\\s)(cc-|one-time-code|current-password|new-password)/.test(auto)
-    || /(card.?number|cardnumber|cc.?num|cvc|cvv|csc|security.?code|exp.?date|expiry|expiration)/.test(named)
-    || new RegExp(${JSON.stringify(SECRET_LABEL.source)}, 'iu').test(said + ' ' + named);
-  if (!hide) return '';
-  if (typeof field.setAttribute === 'function') field.setAttribute('${HIDDEN_MARK}', '');
-  return String(field.value || '');
-}).filter(Boolean).slice(0, 20)`;
-
-/** The values of the page's hidden fields in all its frames (see above; at most 40; a frame that does not answer within 1.5 s gives none, the others still count). Never logged. */
-export async function hiddenValues(page: PageLike): Promise<string[]> {
-  const frames = page.frames?.() ?? [];
-  const reads = frames.length
-    ? frames.map((frame) => frame.evaluate(hiddenExpression(PAYMENT_FRAME.test(hostOf(frame.url())))).catch(() => []))
-    : page.evaluate ? [page.evaluate(hiddenExpression(false)).catch(() => [])] : [];
-  const found = await Promise.all(reads.map((read) => orLate<unknown>(read, []))); // each frame for itself: one slow frame must not unmask the rest
-  const values = found.flatMap((list) => (Array.isArray(list) ? list : [])).filter((value): value is string => typeof value === 'string' && value.trim().length >= 3 && value.length <= 500); // a 1–2 character value would mask every field line it is in
-  // a grouped card number shows grouped or not, depending on the field
-  return [...new Set(values.flatMap((value) => (/^[\d  -]{12,23}$/.test(value) && /\D/.test(value) ? [value, value.replace(/\D/g, '')] : [value])))].slice(0, 40);
-}
-
-/** 22.11.2026: what a screenshot paints over – the hidden fields of every frame, marked by hiddenValues just now. */
-export async function hiddenBoxes(page: PageLike): Promise<unknown[]> {
-  await hiddenValues(page);
-  return (page.frames?.() ?? []).flatMap((frame) => (frame.locator ? [frame.locator(`[${HIDDEN_MARK}]`)] : []));
 }
 
 /** Host of a page URL ('' for about:blank or invalid). */

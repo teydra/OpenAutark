@@ -6,13 +6,14 @@
 // 08.12.2026: the journal, not the context ledger – a part's run is never captured there (agents/turn-attempt.ts), so a
 // digest read from the ledger was always empty.
 // The "Split results" block carries it under the part's last words, in the room those leave (gather.ts pendingResults,
-// results.ts renderBounded).
+// bounded.ts renderBounded).
 // Owns: that choice of lines and their bound. Never: writes anything, or reads a run that is not the part's.
 
 import type { RunJournal } from '../contracts.ts';
 import type { Run, RunItem } from '../../shared/model/runs.ts';
 import type { Split } from '../../shared/model/splits.ts';
-import { failedCalls, stepLine, type Did } from './results.ts';
+import { failedCalls, stepLine } from './results.ts';
+import type { Did } from './bounded.ts';
 import { runsBySplit } from './views.ts';
 
 /** Characters a part's digest gets at most (its last words come on top). */
