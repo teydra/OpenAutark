@@ -113,6 +113,7 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/WakeWhen.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/MicWatch.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/SpokenTurn.java') +
+(Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/SpokenRead.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/WordEar.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/SoundGate.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/phoneuse/VoiceEar.java') +

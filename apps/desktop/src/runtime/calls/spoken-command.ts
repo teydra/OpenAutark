@@ -166,7 +166,8 @@ async function commandOf(s: S, input: SpokenInput, chats: readonly ConversationS
     const own = bare(words, reading?.called);
     // nobody but who means the phone says the end word; and talk that is meant for it is no answer that fits together
     const meant: SpokenMeant = !reading ? 'unsure' : sent !== undefined ? 'yes' : reading.meant === 'yes' && reading.want === 'talk' && plain(own).length ? 'unsure' : reading.meant ?? 'unsure';
-    if (meant !== 'yes') return input.final ? { kind: 'request', text: words, meant } : { kind: 'more', meant };
+    // the bent name alone is nothing to keep: "Hier o." waited in the bubble like a request (23.12.2026)
+    if (meant !== 'yes') return input.final ? { kind: 'request', text: plain(own).length ? words : '', meant } : { kind: 'more', meant };
     const once: ReadSpoken = async (ask) => { const first = reading; reading = undefined; return first ?? model?.(ask); };
     return { ...await commandOf(s, { ...input, words: own, doubt: false }, chats, running, once), meant };
   }

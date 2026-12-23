@@ -785,7 +785,7 @@ public final class TodoTest {
         check(button.substring(button.indexOf("private void cycleLock()"), button.indexOf("private ImageView icon(")).contains("if (locked())"));
         // the settings dialog: the App info entry, nothing changes while locked
         check(manifest.contains("android:name=\".phoneuse.BubbleSettings\" android:exported=\"true\"") && manifest.contains("android.intent.action.APPLICATION_PREFERENCES"));
-        check(settings.contains("keyguard.isKeyguardLocked()") && settings.indexOf("isKeyguardLocked()") < settings.indexOf("putString(BubbleLock.KEY")
+        check(settings.contains("keyguard.isKeyguardLocked()") && settings.indexOf("isKeyguardLocked()") < settings.indexOf("choose(place, ")
                 && settings.contains("setSingleChoiceItems(") && settings.contains("BubbleLock.ORDER[which]"));
     }
 

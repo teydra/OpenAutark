@@ -114,6 +114,18 @@ test('a doubtful take: the bent name does not go along, and only when it stands 
   assert.deepEqual(await read({ words: `Hey Ottawa, ${text}. Mission complete.`, doubt: true }, says({ want: 'note', meant: 'no', called: 'Hey Ottawa' })), { kind: 'send', text, meant: 'yes' }, 'who says the end word means the phone');
 });
 
+test('a doubtful take with nothing but the bent name leaves nothing to keep; a few words without a name stay', async () => {
+  for (const meant of ['no', 'unsure'] as const) {
+    assert.deepEqual(await read({ words: 'Hier o.', doubt: true, final: true }, says({ want: 'talk', meant, called: 'Hier o.' })), { kind: 'request', text: '', meant });
+    assert.deepEqual(await read({ words: 'Hier o.', doubt: true }, says({ want: 'talk', meant, called: 'Hier o.' })), { kind: 'more', meant }, 'more may still come');
+    assert.deepEqual(await read({ words: 'Milch kaufen.', doubt: true, final: true }, says({ want: 'note', meant, called: '' })), { kind: 'request', text: 'Milch kaufen.', meant });
+  }
+  // the model reads a name alone as unfinished, also after the last word: what it says about the name counts
+  const form = '{"want":"unfinished","sure":0.2,"meant":"unsure","called":"Hier o."}';
+  assert.deepEqual(readingOf(form, { places: [], now: NOW, doubt: true, final: true }), { want: 'talk', sure: 0.2, meant: 'unsure', called: 'Hier o.' });
+  assert.equal(readingOf(form, { places: [], now: NOW, doubt: true })?.want, 'unfinished');
+});
+
 test('doubtful and locked: one reading for both, held all the same', async () => {
   const input = { words: 'Hey Ottawa, buy a car', doubt: true, locked: true };
   assert.deepEqual(await read(input, says({ want: 'task', meant: 'yes', called: 'Hey Ottawa', risk: 'money' })), { kind: 'note', text: 'buy a car', hold: true, meant: 'yes' });

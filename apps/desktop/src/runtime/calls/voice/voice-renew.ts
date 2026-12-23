@@ -9,6 +9,7 @@
 
 import type { LiveVoiceSession } from '../../../shared/model/call-live.ts';
 import type { Timers } from '../../flow/timers.ts';
+import type { LastAsk } from './last-turn.ts';
 import type { GuardedSession } from './outside-leg.ts';
 import type { Held } from './voice-held.ts';
 
@@ -48,7 +49,7 @@ export function renewable(held: Held, told: (text: string) => void, sent: (what:
     tell: (text) => { send('tell', text, () => now().tell(text)); told(text); },
     redirect: (text) => { held.rules = text; send('instructions', text, () => now().redirect(text)); },
     setQuiet: (quiet) => { held.quiet = quiet; now().setQuiet(quiet); },
-    ...(raw.drain ? { drain: (maxMs: number) => now().drain?.(maxMs) ?? Promise.resolve() } : {}),
+    ...(raw.drain ? { drain: (maxMs: number, ask?: LastAsk) => now().drain?.(maxMs, ask) ?? Promise.resolve() } : {}),
     close: () => now().close(),
     feed: (event) => now().feed?.(event),
   };

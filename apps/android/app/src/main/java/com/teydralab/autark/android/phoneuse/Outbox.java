@@ -334,17 +334,17 @@ final class Outbox {
         return round;
     }
 
-    /** Whether the PC finds the words of an entry from the locked phone strange or risky: it waits from now on. Asked once, and only
-     *  about words; a PC from before the question holds nothing. Sending is the same as saying the end word, so that is said to it. */
+    /** Whether an entry from the locked phone waits from now on: the PC finds its words strange or risky, or could not be asked about
+     *  all of it – sound without words, a text in a file, a PC that does not know the question. A photo alone goes. Sending is the same as saying the end word, so that is said to it. */
     private boolean holds(Entry entry, Wire wire) throws Waiting, IOException, InterruptedException {
         if (!entry.is(ASK)) return false;
         String words = entry.text.trim();
-        boolean hold = words.length() > SAID_MAX;
+        boolean hold = words.length() > SAID_MAX || unread(entry);
         if (!hold && !words.isEmpty()) {
             Object said = null;
             try { said = wire.call(SAID, Json.map("words", words + "\n" + SpokenTurn.END_WORD, "final", true, "places", true, "locked", true)); }
-            catch (Refused older) { /* it goes with its note, as it did */ }
-            hold = said instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) said).get("hold"));
+            catch (Refused older) { hold = true; } // it cannot say what is risky
+            hold |= said instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) said).get("hold"));
         }
         synchronized (this) {
             entry.fields.remove(ASK);
@@ -352,6 +352,18 @@ final class Outbox {
             save(entry);
         }
         return hold;
+    }
+
+    /** Whether it brings something its words do not have: a recording or a video nobody heard, a text too long for a line. */
+    private static boolean unread(Entry entry) {
+        List<Object> heard = new ArrayList<>();
+        Object spoken = entry.fields.get("spoken");
+        if (spoken instanceof List) for (Object one : (List<?>) spoken) if (one instanceof Map) heard.add(((Map<?, ?>) one).get("name"));
+        for (Item item : entry.files) {
+            boolean sound = item.mime != null && (item.mime.startsWith("audio/") || item.mime.startsWith("video/"));
+            if (sound && !heard.contains(item.name) || BubbleChat.WHOLE.equals(item.name)) return true;
+        }
+        return false;
     }
 
     /** The words as they go out: with the note in front when they come from the locked phone. */

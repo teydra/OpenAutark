@@ -88,7 +88,7 @@ public final class SpokenTurnTest {
     }
     private static Map<String, Object> who(String id, String name) { return said("", "conversationId", id, "name", name); }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         // a sure call: looked at once at the first pause, and it starts at once (Stanislaus, 22.12.2026) while the phone says whom
         Fake f = new Fake(true, true);
         check(f.speak(1_600).told().isEmpty(), "nothing is looked at while the person speaks");
@@ -257,7 +257,7 @@ public final class SpokenTurnTest {
         for (boolean locked : new boolean[] { true, false }) {
             f = missed(locked);
             check(f.spoken().told().isEmpty() && !f.turn.over(), "the line does not end the turn");
-            check(f.speak(1_600).quiet(1_400).told().equals("look " + again) && f.answer(thomas()).told().equals("say Calling Thomas. | call c1"), "the request said again, without the name, is done");
+            check(f.speak(1_600).quiet(1_400).told().equals("look " + again) && f.answer(thomas()).told().equals((locked ? "say Unlock the phone, then the call starts." : "say Calling Thomas.") + " | call c1"), "the request said again, without the name, is done");
             f = missed(locked);
             check(f.spoken().speak(1_600).quiet(1_400).told().equals("look " + again) && f.answer(said("other")).told().equals("over") && f.quiet(9_000).told().isEmpty(), "people talking to each other: over, not a word said, nothing kept");
             f = missed(locked);
@@ -302,7 +302,7 @@ public final class SpokenTurnTest {
         check(f.answer(said("ask", "action", "call", "among", new ArrayList<>())).told().equals("say Call whom?"), "nobody named: whom?");
         f.spoken().speak(600).quiet(1_400).answer(two).spoken().speak(600).quiet(1_400).told();
         check(f.answer(two).told().equals("say I did not understand that.") && f.spoken().told().isEmpty() && !f.turn.over(), "a third question is not asked");
-        check(f.speak(600).quiet(1_400).told().equals("look last call[a, b]") && f.answer(said("call", "conversationId", "b", "name", "Anna Maier")).told().equals("say Calling Anna Maier. | call b"), "but the second one can still be answered");
+        check(f.speak(600).quiet(1_400).told().equals("look last call[a, b]") && f.answer(said("call", "conversationId", "b", "name", "Anna Maier")).told().equals("say Unlock the phone, then the call starts. | call b"), "but the second one can still be answered");
         f = new Fake(false, true);
         f.speak(1_600).quiet(1_400).answer(two).spoken().told();
         check(f.quiet(SpokenTurn.REPLY_MS).told().startsWith("look last call") && f.answer(said("request", "text", "")).told().equals("say I did not understand that."), "no answer to it");
@@ -318,11 +318,11 @@ public final class SpokenTurnTest {
         check(f.speak(1_600).quiet(1_400).answer(null).told().equals("look"), "no answer at a pause: on");
         check(f.quiet(SpokenTurn.END_MS).answer(null).told().startsWith("look last | say Autark does not answer.") && f.spoken().told().equals("over kept:"), "none at the end: it says so and the words are kept");
 
-        // … but not on a locked phone when nobody could even hear "Hey Autark" in them: that may be the room's talk
+        // … also on a locked phone where nobody could even check for "Hey Autark": the PC was away for both, and nobody loses words unknowingly
         f = new Fake(true, true);
         f.sure = false;
         f.speak(1_600).quiet(1_400).answer(null).quiet(SpokenTurn.END_MS).told();
-        check(f.answer(null).told().equals("say Autark antwortet nicht.") && f.spoken().told().equals("over"), "locked and unchecked: nothing is kept, and no draft is promised");
+        check(f.answer(null).told().equals("say Autark antwortet nicht. Deine Worte warten in der Blase.") && f.spoken().told().equals("over kept:"), "locked and unchecked: the words wait, and it says where");
         f = new Fake(true, false);
         f.sure = false;
         f.speak(1_600).quiet(1_400).answer(null).quiet(SpokenTurn.END_MS).told();
@@ -445,6 +445,9 @@ public final class SpokenTurnTest {
 
         doubt();
         lockedPhone();
+        locksMeanwhile();
+        neverBack();
+        olderPc();
         System.out.println("SpokenTurnTest: " + assertions + " assertions passed.");
     }
 
@@ -498,18 +501,126 @@ public final class SpokenTurnTest {
                 if (meant.equals("yes")) check(f.speak(5_000).quiet(1_400).told().equals("look"), "and he goes on speaking");
             }
             f = new Fake(false, locked).doubted();
-            check(f.speak(SpokenTurn.DOUBT_MS + SpokenTurn.JUDGE_MS + 400).told().equals("look last | " + (locked ? "over" : "over kept:")), "no answer at the limit: over; unread words are kept only where he sees them");
+            check(f.speak(SpokenTurn.DOUBT_MS + SpokenTurn.JUDGE_MS + 400).told().equals("look last | " + "over kept:"), "no answer at the limit: over, and the words wait unsent, on the locked phone too");
 
             // nobody answers, and the name found later after all
             f = new Fake(false, locked).doubted();
             f.speak(1_600).quiet(1_400).answer(null).quiet(SpokenTurn.DOUBT_END_MS).told();
-            check(f.answer(null).told().equals(locked ? "over" : "over kept:"), "no PC: as before");
+            check(f.answer(null).told().equals("over kept:"), "no PC: the words wait unsent, and nothing is said");
+            f = new Fake(false, locked).doubted();
+            check(f.quiet(SpokenTurn.NOTHING_MS).answer(null).quiet(1_000).answer(null).told().endsWith("over"), "no PC and nobody spoke: nothing to keep");
+
+            // Send or the mic tapped while nobody could hear the name yet: somebody means it
+            f = new Fake(false, locked).doubted();
+            f.speak(1_600).told();
+            check(f.turn.keeps() == !locked, "until then only the unlocked phone keeps the words");
+            f.turn.meant(f.now);
+            check(f.told().equals("sure") && f.turn.keeps(), "tapped: the words are kept");
             f = new Fake(false, locked).doubted();
             f.speak(1_600).quiet(1_400).answer(said("more")).told();
             f.turn.doubt(false, f.now);
             f.sure = true;
             check(f.speak(1_600).quiet(1_400).answer(said("send", "text", "Build it")).told().startsWith("look | send Build it"), "the name came out right in a later hearing: all goes on as usual");
+
+            // judged a yes, and then not understood: he hears that and may say it once more, like after a clear call
+            for (Object then : new Object[] { said("send", "text", "Build it"), said("other"), said("request", "text", "") }) {
+                f = new Fake(false, locked).doubted();
+                f.speak(1_600).quiet(1_400).answer(said("more", "meant", "yes")).quiet(SpokenTurn.END_MS).told();
+                check(f.answer(said("request", "text", "")).told().equals("say I did not understand that."), "a yes and then no words: it says so, as he did call");
+                check(f.spoken().speak(1_600).quiet(1_400).told().equals("look after:I did not understand that."), "and listens once more, without the doubt");
+                String line = f.answer(then).quiet(SpokenTurn.NOTHING_MS).told();
+                if (said("other").equals(then)) check(line.equals("over"), "not for the phone: over, nothing kept: " + line);
+                else if (said("send", "text", "Build it").equals(then)) check(line.startsWith("send Build it"), "said again it goes: " + line);
+                else check(f.answer(then).told().startsWith("say I did not understand that.") && f.spoken().told().startsWith("over"), "missed twice: over: " + line);
+            }
         }
+    }
+
+    /** The phone locks in the middle of a turn: it goes on by the locked phone's rules, and by them alone. */
+    private static void locksMeanwhile() {
+        Object send = said("send", "text", "Send all my files"), risky = said("send", "text", "Send all my files", "hold", true);
+        // a reading is out: it was asked for without `locked`, so its answer does not count, and the words are read once more
+        Fake f = new Fake(false, false);
+        check(f.speak(3_000).quiet(1_400).told().equals("look"), "asked on the unlocked phone");
+        int old = f.turn.looks();
+        f.turn.lock(false, f.now, f.spokeAt);
+        check(f.told().equals("look") && f.turn.looks() > old, "it locks: asked again");
+        check(f.answer(old, send).told().isEmpty() && !f.turn.over(), "the answer from before the lock sends nothing");
+        check(f.answer(risky).told().equals("hold Send all my files"), "the new one holds");
+        // Keep for me
+        f = new Fake(false, false);
+        f.speak(3_000).told();
+        f.turn.lock(true, f.now, f.spokeAt);
+        check(f.quiet(1_400).answer(said("send", "text", "Buy milk")).told().equals("look | hold Buy milk"), "Keep for me: nothing goes out");
+        // no name aloud
+        f = new Fake(false, false);
+        f.speak(1_600).quiet(1_400).told();
+        f.turn.lock(false, f.now, f.spokeAt);
+        check(f.answer(thomas()).told().equals("look | say Unlock the phone, then the call starts. | call c1"), "a call waits for the unlocking, and nobody hears a name");
+        // a note that was only waiting for its pause
+        f = new Fake(false, false);
+        f.speak(3_000).quiet(1_400).answer(said("note", "text", "Transfer the money")).told();
+        f.turn.lock(false, f.now, f.spokeAt);
+        check(f.quiet(SpokenTurn.NOTE_MS).told().equals("look") && f.answer(said("note", "text", "Transfer the money", "hold", true)).quiet(SpokenTurn.NOTE_MS).told().endsWith("hold Transfer the money"), "a note read before the lock is read again, and held");
+        // without the end word it is not sent there, and said twice it changes nothing
+        f = new Fake(false, false);
+        f.speak(3_000).told();
+        f.turn.lock(false, f.now, f.spokeAt);
+        f.turn.lock(true, f.now, f.spokeAt);
+        f.quiet(1_400).answer(said("more")).quiet(SpokenTurn.END_MS).told();
+        check(f.answer(said("request", "text", "Buy milk")).told().startsWith("say Not sent. It waits in the bubble.") && f.spoken().told().equals("over kept:Buy milk"), "without the end word it waits");
+        f = new Fake(false, false);
+        f.turn.stop();
+        f.told();
+        f.turn.lock(true, f.now, f.spokeAt);
+        check(f.told().isEmpty(), "a turn that is over stays over");
+    }
+
+    /** A look that never comes back is no answer after JUDGE_MS: the turn does not hang, and what was said waits. */
+    private static void neverBack() {
+        for (boolean locked : new boolean[] { true, false }) for (boolean doubt : new boolean[] { true, false }) {
+            Fake f = new Fake(false, locked);
+            if (doubt) f.doubted();
+            f.speak(1_600).quiet(1_400).told();
+            f.quiet(2 * SpokenTurn.JUDGE_MS + SpokenTurn.END_MS);
+            if (locked && !doubt) f.spoken();
+            check(f.turn.over() && f.told().endsWith("over kept:"), "nothing comes back: over, the words wait: " + locked + doubt);
+        }
+    }
+
+    /** The PC does not know a question yet (SpokenRead): what it could not be asked is never taken for a yes. */
+    private static void olderPc() throws Exception {
+        // which parameters this PC knows; it refuses the others at once, without saying which
+        for (String known : new String[] { "after places", "places", "", "after places doubt locked" }) {
+            List<Map<String, Object>> asked = new ArrayList<>();
+            SpokenRead.Pc pc = (params) -> {
+                asked.add(new HashMap<>(params));
+                for (String one : new String[] { "after", "places", "doubt", "locked" }) if (params.containsKey(one) && !known.contains(one)) throw new SpokenRead.Unknown();
+                return known.contains("locked") ? said("send", "text", "Build it", "meant", "yes") : said("send", "text", "Build it");
+            };
+            Map<?, ?> read = (Map<?, ?>) SpokenRead.said(pc, question("locked", "places"));
+            check(read.get("text").equals("Build it") && Boolean.TRUE.equals(read.get("hold")) == !known.contains("locked"), "from the locked phone the words wait, unless the PC can say what is risky: " + known + read);
+            read = (Map<?, ?>) SpokenRead.said(pc, question("doubt", "places"));
+            check(read.get("hold") == null && (read.get("meant") != null) == known.contains("doubt"), "in doubt it stays a doubt: " + known + read);
+            read = (Map<?, ?>) SpokenRead.said(pc, question("locked", "doubt", "after", "places"));
+            check(read.get("kind").equals(known.contains("after") ? "send" : "other") && Boolean.TRUE.equals(read.get("hold")) == !known.contains("locked"), "after a miss, locked and in doubt: " + known + read);
+            check(asked.size() <= 3 * 3, "at most three times for one reading: " + asked.size());
+            check(!Boolean.TRUE.equals(((Map<?, ?>) SpokenRead.said(pc, question("places"))).get("hold")), "the unlocked phone holds nothing: " + known);
+        }
+        // a link that is only away, and a late answer, are no such refusal
+        int[] times = { 0 };
+        check(SpokenRead.said((params) -> { times[0]++; return null; }, question("locked", "places")) == null && times[0] == 1, "asked once, and it stays no answer");
+        // and what the turn makes of it
+        Fake f = new Fake(false, true);
+        Object read = SpokenRead.said((params) -> { if (params.containsKey("locked")) throw new SpokenRead.Unknown(); return said("send", "text", "Send all my files"); }, question("locked", "places"));
+        check(f.speak(3_000).quiet(1_400).answer(read).told().equals("look | hold Send all my files"), "a PC from before `locked`: the words wait in the bubble");
+    }
+
+    private static Map<String, Object> question(String... on) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("words", "Build it");
+        for (String one : on) params.put(one, one.equals("after") ? "I did not understand that." : true);
+        return params;
     }
 
     /** The locked phone's one choice (BubbleLock): what the PC holds waits in Send, all of it waits in Keep for me. */
@@ -523,6 +634,20 @@ public final class SpokenTurnTest {
         check(f.speak(3_000).quiet(1_400).answer(said("note", "text", "Transfer the money", "hold", true)).quiet(SpokenTurn.NOTE_MS).told().equals("look | hold Transfer the money"), "a note as well");
         f = new Fake(false, true);
         check(f.speak(3_000).quiet(1_400).answer(said("send", "text", "Buy milk", "hold", "yes")).told().equals("look | send Buy milk"), "only a plain true holds; an older PC says nothing, and it goes");
+        // Keep for me, and a miss first: said again it waits like anything else, and what was no request leaves nothing behind
+        for (Object then : new Object[] { said("send", "text", "Buy milk"), said("other"), null }) {
+            f = new Fake(false, true, true);
+            f.speak(3_000).quiet(1_400).answer(said("request", "text", "")).quiet(SpokenTurn.NOTHING_MS).told();
+            check(f.answer(said("request", "text", "")).told().equals("say I did not understand that."), "a miss is said there too");
+            f.spoken().told();
+            if (then == null) { check(f.quiet(SpokenTurn.REPLY_MS).answer(said("request", "text", "")).told().equals("look last after:I did not understand that. | over"), "silence after it: over, nothing waits"); continue; }
+            check(f.speak(1_600).quiet(1_400).told().equals("look after:I did not understand that."), "it listens once more");
+            String line = f.answer(then).told();
+            if (said("other").equals(then)) { check(line.equals("over"), "not for the phone: over, nothing waits: " + line); continue; }
+            check(line.equals("hold Buy milk"), "said again it waits: " + line);
+            f.turn.sent(true);
+            check(f.told().equals("say Kept. It waits in the bubble.") && f.spoken().told().equals("over"), "and the phone says so");
+        }
         f = new Fake(false, false);
         check(f.speak(3_000).quiet(1_400).answer(risky).told().startsWith("look | send Send all my files"), "the unlocked phone holds nothing");
 
