@@ -36,6 +36,8 @@ const locked = () => /deviceLocked=1/.test(sh('dumpsys trust'));
 const panel = () => /mScreenState=(\w+)|mGlobalDisplayState=(\w+)/.exec(sh('dumpsys display'))?.slice(1).find(Boolean) ?? '?';
 const front = () => /topResumedActivity=.*? ([\w.]+\/[\w.$]+)/.exec(sh('dumpsys activity activities'))?.[1] ?? '';
 const helper = () => sh('pidof autark_helper').replace(/\D+/g, ' ').trim();
+/** The app's own process, not the WebView's beside it (its name goes on after a colon). */
+const appPid = () => sh(`ps -A -o PID,NAME | awk '$2=="${APP}"{print $1}'`).split(/\s+/)[0];
 const setting = (key) => sh(`settings get global ${key}`);
 const ports = () => sh("cat /proc/net/tcp /proc/net/tcp6 | awk '$4==\"0A\"{print $2}'").split('\n').map((line) => { const [host, port] = line.trim().split(':'); return port ? `${/^0+$/.test(host) ? 'any' : 'loopback'}:${parseInt(port, 16)}` : ''; }).filter(Boolean).filter((one, i, all) => all.indexOf(one) === i).sort().join(' ');
 const net = () => `wifi ${sh('ip -4 -o addr show wlan0 2>/dev/null').match(/inet ([\d.]+)/)?.[1] ?? 'none'}, wireless debugging ${setting('adb_wifi_enabled')}, USB debugging ${setting('adb_enabled')}, default network ${/Active default network: (\S+)/.exec(sh('dumpsys connectivity'))?.[1] ?? '?'}, ${/Transports: (\w+)/.exec(sh('dumpsys connectivity | grep -A3 "NetworkAgentInfo{" | grep "VALIDATED\\|INTERNET" | head -1'))?.[1] ?? '?'}`;
@@ -59,7 +61,7 @@ adb('push', path.join(root, 'probe/out/read.jar'), '/data/local/tmp/read.jar'); 
 const nodes = () => { const said = sh('CLASSPATH=/data/local/tmp/read.jar app_process /data/local/tmp Read'), found = said.match(/<node [^>]*>/g); if (!found) say('the screen was not read:', said.replace(/\s+/g, ' ').slice(0, 900)); return found ?? []; };
 const of = (node, key) => new RegExp(` ${key}="([^"]*)"`).exec(node)?.[1] ?? '';
 const middle = (node) => { const box = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node); return box ? { x: Math.round((+box[1] + +box[3]) / 2), y: Math.round((+box[2] + +box[4]) / 2) } : undefined; };
-const words = (all = nodes()) => all.map((node) => of(node, 'text')).filter(Boolean).map((one) => one.replace(/\b\d{6}\b/g, '……')).join(' / ').slice(0, 500);
+const words = (all = nodes()) => all.map((node) => of(node, 'text')).filter(Boolean).map((one) => one.replace(/\b\d{6}\b/g, '……')).join(' / '); // whole: a check that read a cut text took 'Turn off' at its end for missing (run 51220121327)
 const tapText = async (exact, ms = 15_000) => { const text = new RegExp(exact.source, 'i'); const at = await until(() => { const hit = nodes().find((node) => text.test(of(node, 'text')) || text.test(of(node, 'content-desc'))); return hit && middle(hit); }, ms, 700); if (!at) { say('not there to tap:', String(text), '· seen:', words()); return false; } sh(`input tap ${at.x} ${at.y}`); return true; };
 const finger = async () => { adb('emu', 'finger', 'touch', '1'); await sleep(400); adb('emu', 'finger', 'remove', '1'); };
 
@@ -252,7 +254,11 @@ await step('2 the person sets it up', async () => {
   shot('off');
   await tapText(/^Turn on$/); await sleep(2500); shot('finger'); await finger();
   const on = await until(() => /Turn off/i.test(words()), 12_000, 1000); if (!check(on, 'the fingerprint switches it on')) { say(words()); return; }
+  // Developer options are off on most phones: Android sends the person back from its page, and Autark's must still say how to go on.
   sh('settings put global development_settings_enabled 0'); await sleep(2500); shot('steps-developer'); say('the steps:', words());
+  await tapText(/^Open Wireless debugging$/); await sleep(4000); shot('developer-options-off'); say('Android shows:', front(), words().slice(0, 300));
+  if (!front().includes('ShellSetup')) { sh('input keyevent 4'); await sleep(2000); }
+  const steps = words(); check(front().includes('ShellSetup') && /Open About phone/.test(steps) && /Open Wireless debugging/.test(steps), `sent back without developer options, the person still finds the steps: ${steps.slice(0, 600)}`);
   sh('settings put global development_settings_enabled 1'); await sleep(2000); shot('steps');
   await pairing('');
   check(/WRITE_SECURE_SETTINGS: granted=true/.test(sh(`dumpsys package ${APP}`)), 'the set-up gave the app its right to settings'); say(net()); say('listening after:', ports()); say('helper:', helper(), sh('ps -A -o PID,USER,PPID,NAME | grep autark_helper'));
@@ -317,8 +323,10 @@ await step('6 locked and dark', async () => {
 });
 
 await step('7 Autark’s process ends, and Autark is updated', async () => {
-  const pid = helper(); sh(`am crash ${APP}`); await sleep(4000); check(await appAgain(), 'the app is back'); await openApp(); shot('after-crash'); say('the app shows:', words()); sh('input keyevent 3'); let it = await works('after-crash'); check(it.ok, `it works again without Wi-Fi: ${it.said}`); check(helper() === pid && pid !== '', `the same helper (${pid} → ${helper()})`);
-  say('update:', adb('install', '-r', path.join(root, 'apps/android/app/build/outputs/apk/site/debug', readApk())).split('\n').at(-1)); await sleep(8000); check(await appAgain(), 'the updated app is back'); await openApp(); shot('after-update'); say('the app shows:', words()); sh('input keyevent 3');
+  // `am crash <package>` ends only the WebView's own process of that name (run 51220121327), so the app's is ended by its number.
+  const pid = helper(), app = appPid(); sh(`run-as ${APP} kill -9 ${app}`); await sleep(1500); if (appPid() === app) { say('kill did not reach it, so it is crashed'); sh(`am crash ${app}`); }
+  await sleep(4000); check(app && appPid() !== app, `Autark's process ended (${app} → ${appPid() || 'none'})`); check(await appAgain(), 'the app is back'); await openApp(); shot('after-crash'); say('the app shows:', words()); sh('input keyevent 3'); let it = await works('after-crash'); check(it.ok, `it works again without Wi-Fi: ${it.said}`); check(helper() === pid && pid !== '', `the same helper (${pid} → ${helper()})`);
+  say('update:', adb('install', '-r', path.join(root, 'apps/android/app/build/outputs/apk/site/debug', readApk())).split('\n').at(-1)); await sleep(8000); check(await appAgain(), 'the updated app is back'); await openApp(); shot('after-update'); const shows = words(); say('the app shows:', shows); check(shows !== '' && !/Enter ID/.test(shows), 'after the update the company opens, not "Enter ID"'); sh('input keyevent 3');
   it = await works('after-update'); check(it.ok, `after the update it works without Wi-Fi: ${it.said}`); const next = helper(); check(next !== '' && next !== pid, `the helper runs from the new version (${pid} → ${next})`);
 });
 function readApk() { return execFileSync('ls', [path.join(root, 'apps/android/app/build/outputs/apk/site/debug')], { encoding: 'utf8' }).split('\n').find((name) => name.endsWith('.apk')); }
