@@ -114,6 +114,9 @@ and 5 → 2, locked 13 → 2 and 9 → 5, whispers 29 → 26 and 27 → 25. So f
 net takes such a sound so rarely, the rules were also compared at a limit of 0.40, where it took 50. Milder rules (0.10 instead of 0.15) kept
 three whispers more and let two breaths through. Without the part for a very sure net ten whispers were lost instead of five.
 
+All these numbers belong to this net. Another net is sure in another way: with a new one the 0.9 and both limits are measured again, with this table,
+before it goes into the app.
+
 Would a lower limit now pay? At 0.60 on the lit phone the 68 calls give 55 instead of 54, and 6 wrong starts are left instead of 3. So the
 limits stay: what the net does not know it does not know at 0.60 either.
 
