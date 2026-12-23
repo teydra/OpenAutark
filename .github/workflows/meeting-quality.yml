@@ -130,6 +130,41 @@ jobs:
           path: ${{ runner.temp }}/out
           retention-days: 14
 
+  # Whether a chosen speaker may be offered for people's voices: the other side must not hear itself.
+  echo:
+    needs: input
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci --no-fund --no-audit --ignore-scripts
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends pulseaudio pulseaudio-utils xvfb
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: input
+          path: ${{ runner.temp }}/kept
+      - run: |
+          xvfb-run -a node test/e2e/meeting-quality/echo.mjs "$RUNNER_TEMP/kept" "$RUNNER_TEMP/echo"
+          cat "$RUNNER_TEMP/echo/echo.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: echo
+          path: ${{ runner.temp }}/echo
+          retention-days: 90
   table:
     needs: measure
     if: ${{ !cancelled() }}
