@@ -9,17 +9,19 @@
 // quietly. An agent moved to that PC runs there with its setup; its finished lines come back like the person's. Every
 // company agent reaches that PC without its setup; a chat started there with company agents goes to the company once
 // (startedWith). On a PC that is only the person's seat (seat.ts) their shared open to-dos go to the company as tasks
-// assigned to them, and a status change runs the task service there (heldStatus, moveStatus).
+// assigned to them, and a status change runs the task service there (heldStatus, moveStatus). One they delete or make
+// private goes from the company again (access.ts wentThere, ownerOf).
 // Owns: the id mapping on this link, the way back and its checks. Never: writes synced rows or sends.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { OWNER_ALIAS } from '../../../shared/model/people.ts';
+import { COMPANY_ROOM_ID } from '../../chat/company-room.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Db } from '../../db/database.ts';
 import { membership } from '../../people/access.ts';
 import { realId, viewId } from '../../people/perspective.ts';
 import { KvRepo } from '../../store/kv.ts';
-import { ownRoom } from './own-room.ts';
+import { ownRoom, roomCame } from './own-room.ts';
 import { seatAt } from './seat.ts';
 import type { Wire } from './tables.ts';
 
@@ -104,6 +106,7 @@ export function markOrigin(db: Db, item: Unit, peer: string, now: number): void 
   if (item.t !== 'conversations' && item.t !== 'tasks' && item.t !== 'agents' && item.t !== 'accounts') return; // 22.11.2026: a plan's too (plan-peers.ts)
   const kv = new KvRepo(db);
   const key = `${item.t}/${item.id}`;
+  if (key === `conversations/${COMPANY_ROOM_ID}` && !item.gone) roomCame(db, now);
   if (item.gone) kv.delete(ORIGIN, key);
   else if (kv.get<string>(ORIGIN, key) !== peer) kv.set(ORIGIN, key, peer, now);
 }

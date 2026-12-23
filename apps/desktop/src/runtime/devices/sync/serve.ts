@@ -78,13 +78,14 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
       return;
     }
     if (!wire) return;
-    wire = outgoing(sync.s, wire, self, peer);
-    if (!mayHave(sync.s, wire, self, peer)) return;
-    for (const [parent, parentKey] of needs(wire)) await add(parent, parentKey);
-    const shaped = shapeOut(sync.s, wire, self, peer);
-    chars += JSON.stringify(shaped).length;
-    rows.push(shaped);
-    out.push(wire);
+    for (const one of outgoing(sync.s, wire, self, peer)) {
+      if (!mayHave(sync.s, one, self, peer)) continue;
+      for (const [parent, parentKey] of needs(one)) await add(parent, parentKey);
+      const shaped = shapeOut(sync.s, one, self, peer);
+      chars += JSON.stringify(shaped).length;
+      rows.push(shaped);
+      out.push(one);
+    }
   };
   for (const pair of Array.isArray(ask.retry) ? ask.retry.slice(0, sync.pageSize) : []) if (Array.isArray(pair)) await add(String(pair[0]), String(pair[1]));
   let next = after;
@@ -108,10 +109,12 @@ export async function servePage(sync: DeviceSync, params: unknown, id: string): 
 /**
  * This list's id for `peer`: a member's device starts over when its chats changed (old lines of a chat it joined), any
  * device when it became another person's or its person's role changed – what was held back for the one is due to the other.
+ * A company's PC asks a member's from the start once more with the app that lets them take a to-do back ('.back'; '.areas'
+ * before it): what they deleted or made private until then goes from there too.
  */
 function epochFor(sync: DeviceSync, self: Self, peer: Peer): string {
   if (peer.user.n === self.user.n) return sync.feed.epoch();
-  if (peer.user.role === 'ceo') return sync.feed.epoch() + (self.user.role === 'member' ? '.areas' : '.other');
+  if (peer.user.role === 'ceo') return sync.feed.epoch() + (self.user.role === 'member' ? '.back' : '.other');
   const chats = sync.s.db.all<{ id: string }>('SELECT conversation_id AS id FROM members WHERE member_id = ? AND left_at IS NULL ORDER BY 1', [peer.user.ref]);
   return `${sync.feed.epoch()}.${hashOf(chats.map((chat) => chat.id)).slice(0, 12)}`;
 }

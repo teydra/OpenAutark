@@ -60,11 +60,22 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
         continue;
       }
       if (line && !newer(wire, line, from, self)) {
-        if (stands !== 'came' || from.user.role !== 'ceo') continue;
-        if (!took.scoped) took.wire = { ...took.wire, l: line.l + 1, at: s.clock.now(), by: self.id }; // above the line it beats, so it wins on an older app too
+      if (line && took.back === 'stays') { // a member took it back: that goes to the company's other PC, above its change
+        if (!newer(wire, line, from, self)) continue;
+        sync.feed.put(took.wire.k, took.wire.id, { ...line, l: Math.max(sync.feed.clock(), wire.l + 1) });
+        again = true;
+        continue;
+      }
+        // A member took their to-do back, or shares it again after that: it counts, whatever was changed here meanwhile. The
+        // version it got here for that did not go to their PC, so the next change made there counts by its time.
+        const back = took.back === 'gone' ? !line.gone : took.back === 'theirs' && wire.at > line.at && (line.gone || wire.by === line.by);
+        if (!back && (stands !== 'came' || from.user.role !== 'ceo')) continue;
+        if (back) took.wire = { ...took.wire, l: line.l + 1 }; // still that member's change, so the company's other PCs know it as one
+        else if (!took.scoped) took.wire = { ...took.wire, l: line.l + 1, at: s.clock.now(), by: self.id }; // above the line it beats, so it wins on an older app too
       }
       const ctx: Ctx = { s, first: first && !took.person, from, at: wire.at, by: wire.by, ...(line ? { local: { at: line.at } } : {}) };
       const existed = sync.kinds.get(took.wire.k)!.has(took.wire.id);
+      if (took.back === 'gone') keepCompanys(s, took.wire.id);
       const outcome = await write(sync, took, ctx, existed, line);
       sync.stuck.clear('refused', wire.k, wire.id);
       if (outcome === 'same') continue;
@@ -145,6 +156,12 @@ async function write(sync: DeviceSync, { wire, scoped, person }: Taken, ctx: Ctx
 }
 
 /** The service event of an applied line, and what follows from it here. */
+/** A member's to-do goes from here: what the company hung on it (to-dos under it, appointments with a name of their own) stays, on its own. */
+function keepCompanys(s: DeviceSync['s'], id: string): void {
+  s.db.run('UPDATE tasks SET parent_id = NULL WHERE parent_id = ?', [id]);
+  s.db.run("UPDATE calendar_events SET task_id = NULL WHERE task_id = ? AND COALESCE(title, '') <> ''", [id]);
+}
+
 function announce(sync: DeviceSync, took: Taken, existed: boolean, ctx: Ctx, self: string): void {
   const { s } = sync;
   const wire = took.wire;
