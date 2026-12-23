@@ -19,7 +19,8 @@
 // (UseLink.attach) and after a hearing.
 // 8.1.8: the login goes when the phone leaves its company: with every Forget (leave); when a PC of the company says that this
 // phone has no access any more (removed); and, for a phone that was off at that moment, when the PC that gave it turned this
-// phone away AWAY_TIMES times in a row (turnedAway). After the last two the pairing stays until the person taps it away.
+// phone away AWAY_TIMES times in a row (turnedAway). After the last two the pairing stays until the person taps it away, and a phone
+// the company takes back (paired again: its old row goes first) gets a login at its next link (returned).
 // Pure Java (the PC, HTTP and the keep behind interfaces), so a host test pins it (test/phoneuse/PlanHearingTest.java).
 // Never: logs or shows a token or an account id, or stores one on disk other than through Keep; sends the audio or the
 // token anywhere but the one endpoint; follows a redirect; refreshes a token itself.
@@ -128,6 +129,8 @@ public final class PlanHearing {
     private static final Set<String> left = new HashSet<>();
     /** How often a place's login went in this process because the phone left or was removed: one from before the last time is not held. */
     private static final Map<String, Integer> drops = new LinkedHashMap<>();
+    /** The places whose login went because a PC ended this phone's access, with the language it was for. */
+    private static final Map<String, String> ended = new LinkedHashMap<>();
 
     private final Pc pc;
     private final Http http;
@@ -201,7 +204,7 @@ public final class PlanHearing {
      * While a PC answers: the login this phone has is made ready for the time without one. With less than RENEW_MS left it is
      * replaced by the PC's own, and when that is as old, by one Codex refreshes there. One kept from before the PC named its hearing
      * model is asked for once more (one time per process), so that the better words are there too. A phone that never heard by
-     * itself has no login and gets none here. Whatever does not come leaves the known one as it is. Not the main thread.
+     * itself has no login and gets none here; one whose login went with its access does (returned). Whatever does not come leaves the known one as it is. Not the main thread.
      */
     public void upToDate() throws InterruptedException {
         String place = pc.place();
@@ -209,7 +212,7 @@ public final class PlanHearing {
         Login known;
         synchronized (PlanHearing.class) { known = logins.get(place); }
         if (known == null) known = kept(place);
-        if (known == null) return;
+        if (known == null) { returned(place); return; }
         if (known.from != null && known.from.equals(pc.id())) synchronized (PlanHearing.class) { away.remove(place); } // it lets this phone in
         long now = clock.getAsLong();
         boolean silent;
@@ -229,11 +232,23 @@ public final class PlanHearing {
         try { better(known, given(place, known.asked, true, now)); } catch (Missed none) { /* the known one goes on */ }
     }
 
+    /** A PC lets this phone in whose access had ended in this process: the company took it back, and the login that went then comes
+     *  again now, not only with the next dictation – by then the PC may be off. */
+    private void returned(String place) throws InterruptedException {
+        String asked;
+        synchronized (PlanHearing.class) {
+            if (!ended.containsKey(place)) return;
+            asked = ended.get(place);
+        }
+        try { fetch(place, asked, false, clock.getAsLong()); } catch (Missed none) { /* the next link asks again */ }
+    }
+
     /** This phone leaves the company at `place`: its login goes from memory and `keep`, and a dictation still running brings none back.
      *  True once nothing of it is stored any more; false: the Forget stays open and asks again at the next start. */
     static boolean leave(String place, Keep keep) {
         synchronized (PlanHearing.class) {
             left.add(place);
+            ended.remove(place);
             return drop(place, keep);
         }
     }
@@ -242,7 +257,13 @@ public final class PlanHearing {
      *  company gives after that is held as ever (it may take the phone back). Any thread but the main one. */
     public void removed() {
         String place = pc.place();
-        if (place != null) synchronized (PlanHearing.class) { drop(place, keep); }
+        if (place == null) return;
+        synchronized (PlanHearing.class) {
+            Login held = logins.get(place);
+            if (held == null) held = kept(place);
+            if (held != null) ended.put(place, held.asked);
+            drop(place, keep);
+        }
     }
 
     /** The PC `id` was online and ended the handshake with this phone. The login it gave goes with the AWAY_TIMES-th time in a row
@@ -259,7 +280,9 @@ public final class PlanHearing {
             long since = before == null ? -1 : now - before[1];
             if (since >= 0 && since < AWAY_GAP_MS) return;
             long times = since >= 0 && since <= AWAY_ROW_MS ? before[0] + 1 : 1;
-            if (times >= AWAY_TIMES) drop(place, keep); else away.put(place, new long[] { times, now });
+            if (times < AWAY_TIMES) { away.put(place, new long[] { times, now }); return; }
+            ended.put(place, held.asked);
+            drop(place, keep);
         }
     }
 
@@ -323,7 +346,7 @@ public final class PlanHearing {
     private Login hold(Login login) {
         synchronized (PlanHearing.class) {
             if (left.contains(login.place) || login.drop != dropsOf(login.place)) return login;
-            away.remove(login.place);
+            away.remove(login.place); ended.remove(login.place);
             logins.put(login.place, login);
             if (keep != null) {
                 try { keep.save(login.place, Json.write(Json.map("asked", login.asked, "token", login.token, "account", login.account, "language", login.language, "hearing", login.hearing, "expires", login.expires, "from", login.from))); }
@@ -430,7 +453,7 @@ public final class PlanHearing {
 
     /** Tests: forget every login and rest. */
     static void forgetAll() {
-        synchronized (PlanHearing.class) { logins.clear(); resting.clear(); renewed.clear(); tried.clear(); away.clear(); left.clear(); drops.clear(); }
+        synchronized (PlanHearing.class) { logins.clear(); resting.clear(); renewed.clear(); tried.clear(); away.clear(); left.clear(); drops.clear(); ended.clear(); }
     }
 
     private static boolean same(String a, String b) { return a == null ? b == null : a.equals(b); }
