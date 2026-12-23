@@ -12,6 +12,8 @@ export interface FakeSecurityOptions {
   open?: (path: string) => boolean;
   /** The gate's answer (default: a refusal that says the request waits). */
   gate?: (request: GateRequest) => GateResult | Promise<GateResult>;
+  /** The vault's redactor (default: none). */
+  redact?: (text: string) => string;
 }
 
 export const WAITING = 'The person has not answered yet; the request stays in their to-dos.';
@@ -28,6 +30,7 @@ export function fakeSecurity(options: FakeSecurityOptions = {}) {
     fileScope: () => scope,
     requests: () => [],
     answer: () => {},
+    ...(options.redact ? { redact: options.redact } : {}),
   };
   return { service, gates, lookup: () => service };
 }
