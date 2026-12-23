@@ -378,6 +378,10 @@ async function main() {
   if (apk) await part('work with a time, while the phone sleeps', async () => {
     const { phone: android } = phone, ahead = await android.clockAhead(), now = () => Date.now() + ahead; // the phone's clock, to a second
     const alarmFor = async (at) => { const text = await android.clockText(at); return until(() => android.alarm(), (alarm) => alarm.when === text, `Android's alarm at ${text}`, 20_000, 1000); };
+    // The runtime gives the Manager timed work of its own (a photo and the logo, five minutes after the first answer), and the alarm holds the earliest: only this part's to-do may be due.
+    const others = (await phone.call('tasks.list', { status: ['open', 'waiting'] })).filter((one) => one.at);
+    for (const { id } of others) await phone.call('tasks.finish', { id, status: 'dropped' });
+    if (others.length) fact(`dropped first, because it had a time too: ${others.map((one) => one.title).join('; ')}`);
     const minute = Math.ceil(now() / 1000) * 1000, later = minute + 3_600_000, at = minute + MINUTES * 60_000;
     const task = await phone.call('tasks.create', { title: 'Look through the morning list', at: later, to: manager.id });
     await alarmFor(later);
