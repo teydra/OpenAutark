@@ -327,7 +327,9 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
     if (started.voice && started.voice.transport !== 'webrtc') throw failed('The call runs on another voice.');
     if (started.joined) throw failed('This device is in the call beside another one.');
   } catch (error) {
-    if (before && !current) stopRealtime(); // the call before is over, and shown until here: a phone's app pauses a page without a voice
+    // the call before is over, and shown until here: a phone's app pauses a page without a voice.
+    // Hung up meanwhile: nothing is shown any more, and Mute may belong to another voice by now.
+    if (!current && realtimeChat.peek() !== null) stopRealtime();
     throw error;
   }
   let ended = false;

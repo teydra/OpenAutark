@@ -305,6 +305,21 @@ test('startLive: a call that takes the place of a running one and cannot start l
   }
 });
 
+test('startLive: hung up while the next call was still asked for, its late failure touches nothing: another voice stays muted', async () => {
+  const first = harness();
+  await startLive(CHAT, () => undefined, null, undefined, first.deps);
+  let refuse: (error: Error) => void = () => undefined;
+  const asked = { ...harness().deps, call: (() => new Promise((_, reject) => { refuse = reject; })) as MediaLegDeps['call'] };
+  const next = startLive('ch_next', () => undefined, null, undefined, asked);
+  stopRealtime();
+  setCallMuted(true); // the person is in a meeting or a voice conversation by now, which share the one Mute
+  try {
+    refuse(new Error('This call has ended.'));
+    await assert.rejects(next, /has ended/);
+    assert.deepEqual([realtimeChat.peek(), callMuted.peek()], [null, true]);
+  } finally { setCallMuted(false); }
+});
+
 test('startLive: the card and the call bar say Connecting… until the connection is up, then Listening; a connect that fails ends the leg with why', async () => {
   const said = () => statusLine(phaseOf(realtimeChat.peek() ? realtimePhase.peek() : undefined, undefined), 1_000, 4_000);
   {
