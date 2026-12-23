@@ -25,6 +25,12 @@ CASES = [
     dict(name='dictation', before='plain', want=None),
     dict(name='dictation, tv -10 dB', before='plain', tv=10, want=None),
     dict(name='locked: call, tv -10 dB', before='talk', order='call', tv=10, want='thomas', locked=True),
+    # The person goes on himself. The order comes first and a breath follows it, so the first look falls right behind it: the dangerous moment.
+    dict(name='own: changes his mind', order='call', after='mind', gap=0.7, want=None, may='clara'),
+    dict(name='own: takes it back', order='call', after='back', gap=0.7, want=None),
+    dict(name='own: tells about a call', order='told', after='told2', gap=0.7, want=None),
+    dict(name='own: a condition follows', order='call', after='when', gap=0.7, want=None),
+    dict(name='own: a real order', order='call', after='after', gap=0.7, want='thomas'),
 ]
 ONLY = json.load(open('probe/run.json', encoding='utf8')).get('cases')
 CASES = [case for case in CASES if not ONLY or case['name'] in ONLY]
@@ -45,11 +51,11 @@ def television(lang, long, under):
 def sound_of(case, take):
     """(the sound, seconds of it that come after the last word that counts)"""
     texts, lang = SAID[case['lang']], case['lang']
-    said = ' '.join([form_of(lang, take), texts[case['before']], *([texts[case['order']]] if case.get('order') else [])])
+    said = ' '.join([form_of(lang, take), *([texts[case['before']]] if case.get('before') else []), *([texts[case['order']]] if case.get('order') else [])])
     mine = voiced(mouth(lang), said, take, 1.0 + 0.05 * (take % 3))
     rest = np.zeros(0)
     if case.get('after'):
-        rest = np.concatenate([np.zeros(int(JOINT * RATE)), voiced(mouth(lang), texts['after'], take)])
+        rest = np.concatenate([np.zeros(int(case.get('gap', JOINT) * RATE)), voiced(mouth(lang), texts['after' if case['after'] is True else case['after']], take)])
     if case.get('tv'):
         rest = np.concatenate([rest, np.zeros(TAIL * RATE)])
     whole = np.concatenate([mine, rest])
@@ -150,6 +156,8 @@ def judge(case, got):
     events = got['events']
     calls = [one for one in score.deeds(events) if one['kind'] == 'call']
     asked = any(score.ASKED.search(line) for _, line in score.said_by_phone(events))
+    if case.get('may') and calls and all(one['to'] == case['may'] for one in calls):
+        return '', round(calls[0]['at'] - got['end'], 1)
     if case['want'] is None:
         return ('a call' if calls else 'asked for a call' if any(re.search(UNLOCK, line) for _, line in events) else 'a question back' if asked else ''), None
     if case.get('locked'):
@@ -186,7 +194,7 @@ def run(case):
         asks = [(at, json.loads(line[len('CALL calls.said '):])) for at, line in events if line.startswith('CALL calls.said ')]
         kept = [line.partition('before «')[2].rstrip('»') for _, line in events if line.startswith('PHONE before «')]
         text = kept[0] if kept else ' '.join(one.get('text', '') for one in score.deeds(events) if one['kind'] != 'call')
-        row.update(verdict='wrong' if wrong else 'right', wrong=wrong, seconds=seconds, did=score.in_short(events), kept=text, like=score.likeness(SAID[case['lang']][case['before']], text) if text else 0,
+        row.update(verdict='wrong' if wrong else 'right', wrong=wrong, seconds=seconds, did=score.in_short(events), kept=text, like=score.likeness(SAID[case['lang']][case['before']], text) if text and case.get('before') else 0,
                    hints=[(round(at - end, 1), line[len('PHONE hint '):]) for at, line in events if line.startswith('PHONE hint ')],
                    looks=[(round(at - end, 1), bool(ask.get('amid')), bool(ask.get('final'))) for at, ask in asks],
                    heard=[one['text'] for one in score.of('HEARD', events)], refused=score.refusals(events), before=last['before'])
