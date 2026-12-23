@@ -119,9 +119,10 @@ public enum PhonePairing {
     public static let notFound = "No device with this code is online. Open Autark on a device of that company – its Devices page shows the Company ID and My ID."
 
     /// Pairs a new phone key with the company `typed` names (a Company ID or My ID): the code shows through `codes`, then a person accepts on a device of the company.
-    /// `have` and `mark` are what the phone says about itself (AboutPhone); `back`: it was in this company before, its goodbye for the fresh key.
+    /// `have` and `mark` are what the phone says about itself (AboutPhone); `back`: it was in this company before, its goodbye for the fresh key;
+    /// `person`: who joins with a Company ID (RemotePair).
     public static func pair(relay: String, code typed: String, name: String, pairing: Pairing, connector: WebSocketConnector, have: [String] = [], mark: String? = nil,
-                            back: ((_ pub: String) -> JSONObject?)? = nil, codes: CodeHandler) throws -> Paired {
+                            back: ((_ pub: String) -> JSONObject?)? = nil, person: String? = nil, codes: CodeHandler) throws -> Paired {
         let code = typed.filter { !$0.isWhitespace && $0 != "-" }
         if !Crypto.codeOk(code) { throw AutarkError("Enter the 9-digit Company ID or My ID.") }
         let seed = Crypto.newSeed()
@@ -177,7 +178,7 @@ public enum PhonePairing {
                     }
                 }
             }
-            let exchange = RemotePair(transport: send, seed: seed, deviceId: deviceId, name: name, have: have, mark: mark, back: back?(Crypto.b64url(Crypto.ed25519Public(seed: seed))))
+            let exchange = RemotePair(transport: send, seed: seed, deviceId: deviceId, name: name, have: have, mark: mark, back: back?(Crypto.b64url(Crypto.ed25519Public(seed: seed))), person: person)
             pairing.asks(exchange)
             let asked: RemotePair.Asked
             do { asked = try exchange.ask(code: code, found: device) } catch { if first == nil { first = error }; continue }

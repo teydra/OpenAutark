@@ -498,7 +498,7 @@ final class AppModel: ObservableObject {
         screen = .waiting
         message = ""
         running = PairRun.start(code: code, name: deviceName, connector: connector, relay: row?.relay ?? relayOverride ?? ConnectionAddress.defaultRelay,
-                                have: companies.keys, mark: AboutPhone.mark(store: store), back: row.map { $0.back }, status: { [weak self] wait in
+                                have: companies.keys, mark: AboutPhone.mark(store: store), back: row.map { $0.back }, person: row?.person, status: { [weak self] wait in
             var wait = wait
             if let row = row, wait.code != nil { wait.line = "Press Accept on one of your devices in \(row.name)." }
             let shown = wait

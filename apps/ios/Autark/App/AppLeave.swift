@@ -120,7 +120,7 @@ extension AppModel {
 
     /// The company deleted from this phone alone can come back with one tap.
     private func offerAgain(_ id: String, _ paired: Paired, _ gone: JSONObject) {
-        deleted.keep(paired, name: companyName(id), icon: companies.card(id).logo, gone: gone)
+        deleted.keep(paired, name: companyName(id), icon: companies.card(id).logo, person: companies.person(id), gone: gone)
     }
 
     private func companyName(_ id: String) -> String {

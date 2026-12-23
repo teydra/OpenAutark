@@ -206,6 +206,8 @@ public final class DeletedCompanies {
         public let company: String
         public let name: String
         public let icon: String?
+        /// Who this phone's person is there: the name it asks to come back under.
+        public let person: String?
         public let relay: String
         let seed: String
         let gone: JSONObject
@@ -226,10 +228,11 @@ public final class DeletedCompanies {
     public init(store: StringStore) { self.store = store }
 
     /// Offered again from now on; `gone`: the goodbye this phone signed (Leaving.gone).
-    public func keep(_ paired: Paired, name: String, icon: String?, gone: JSONObject) {
+    public func keep(_ paired: Paired, name: String, icon: String?, person: String?, gone: JSONObject) {
         guard let company = paired.company?.companyPub else { return }
         var row: JSONObject = ["company": company, "name": String(name.prefix(Offer.nameMax)), "relay": paired.relay, "seed": paired.seed, "gone": gone]
         if let icon = Offer.picture(icon) { row["icon"] = icon }
+        if let person = person { row["person"] = person }
         save(saved.filter { Json.str($0, "company") != company } + [row])
     }
 
@@ -248,7 +251,7 @@ public final class DeletedCompanies {
         return young.reversed().compactMap { row in
             guard let company = Json.str(row, "company"), let name = Json.str(row, "name"), let relay = Json.str(row, "relay"), let seed = Json.str(row, "seed"),
                   let gone = row["gone"] as? JSONObject else { return nil }
-            return Row(company: company, name: name, icon: Json.str(row, "icon"), relay: relay, seed: seed, gone: gone)
+            return Row(company: company, name: name, icon: Json.str(row, "icon"), person: Json.str(row, "person"), relay: relay, seed: seed, gone: gone)
         }
     }
 

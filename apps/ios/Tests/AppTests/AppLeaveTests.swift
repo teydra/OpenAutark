@@ -328,6 +328,7 @@ final class AppLeaveTests: XCTestCase {
         let phone = paired(company, studio, seed: 0x31), id = Companies(store: store).add(phone)
         let model = try model(store)
         model.start(arguments: [])
+        say(model, ["t": "card", "name": company.name, "person": "Ana Berg"])
         say(model, ["t": "leave", "id": id, "all": false])
         let row = try XCTUnwrap(model.offeredAgain.first)
         XCTAssertEqual(row.name, company.name)
@@ -335,6 +336,7 @@ final class AppLeaveTests: XCTestCase {
         await waitFor("the request on the PC") { model.waiting.code != nil }
         XCTAssertEqual(model.waiting.line, "Press Accept on one of your devices in \(company.name).")
         XCTAssertTrue(studio.remote.comesBack)
+        XCTAssertEqual(studio.remote.joins, "Ana Berg")
         studio.remote.decision.complete(true)
         await waitFor("the company open") { model.screen == .page }
         XCTAssertNotEqual(model.companies.currentPaired.map { Leaving.key($0) }, Leaving.key(phone), "a fresh key")

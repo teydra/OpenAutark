@@ -105,6 +105,12 @@ public final class Companies {
         return (name, Json.str(row, "logo"))
     }
 
+    /// The person's name as the page of the company `id` gave it, else as any other company here has it.
+    public func person(_ id: String?) -> String? {
+        let own = list.filter { Json.str($0, "id") == id }
+        return (own + list).lazy.compactMap { Json.str($0, "person") }.first { !$0.isEmpty }
+    }
+
     @discardableResult
     public func setCurrent(_ id: String) -> Bool {
         if byId(id) == nil { return false }

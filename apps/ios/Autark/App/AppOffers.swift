@@ -61,7 +61,7 @@ extension AppModel {
         guard let name = adding?.name else { return }
         let row = deleted.rows().first { $0.company == key }
         adding?.run = PairRun.start(code: code, name: deviceName, connector: connector, relay: relay, have: companies.keys, mark: AboutPhone.mark(store: store),
-                                    back: row.map { $0.back }, status: { [weak self] wait in
+                                    back: row.map { $0.back }, person: row?.person ?? companies.person(companies.currentId), status: { [weak self] wait in
             if wait.code != nil { onMain { if self?.adding?.key == key { self?.answerOffer(key, ["asking": true]) } } }
         }, done: { [weak self] paired, reason in
             onMain {

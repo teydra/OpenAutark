@@ -147,7 +147,7 @@ final class CompanyOffersTests: XCTestCase {
     private func deleted(_ store: StringStore, at: Int64) -> (DeletedCompanies, Paired) {
         let paired = Paired(relay: "wss://old.test/autark", seed: Crypto.b64url(phoneSeed), deviceId: "dev_x", pcs: Paired.pcsOf([pcRow] as [Any]), company: other.membership(phoneSeed: phoneSeed))
         let companies = DeletedCompanies(store: store)
-        companies.keep(paired, name: "Orchard", icon: "data:image/png;base64,AA", gone: Leaving.gone(paired, at: at)!)
+        companies.keep(paired, name: "Orchard", icon: "data:image/png;base64,AA", person: "Ana Berg", gone: Leaving.gone(paired, at: at)!)
         return (companies, paired)
     }
 
@@ -174,13 +174,14 @@ final class CompanyOffersTests: XCTestCase {
         relay.addPc(pc)
         let row = deleted(MemoryStore(), at: Clock.nowMs() - 1_000).0.rows()[0]
         spawn("pair-test") {
-            do { done.complete(try PhonePairing.pair(relay: row.relay, code: row.code, name: "iPhone", pairing: Pairing(), connector: relay, back: row.back, codes: { _, _, _ in codes.with { $0 += 1 } })) } catch { done.fail(error) }
+            do { done.complete(try PhonePairing.pair(relay: row.relay, code: row.code, name: "iPhone", pairing: Pairing(), connector: relay, back: row.back, person: row.person, codes: { _, _, _ in codes.with { $0 += 1 } })) } catch { done.fail(error) }
         }
         eventually(5, "code shown") { codes.value > 0 }
         eventually(5, "waits") { !pc.remote.abouts.isEmpty }
         pc.remote.decision.complete(true)
         let paired = try done.get(timeout: 10)
         XCTAssertTrue(pc.remote.comesBack, "the device knows before it asks its person")
+        XCTAssertEqual(pc.remote.joins, "Ana Berg", "without a name nobody there could accept it")
         let back = try XCTUnwrap(pc.remote.about?["back"] as? JSONObject), gone = try XCTUnwrap(back["gone"] as? JSONObject)
         let old = Crypto.ed25519Public(seed: phoneSeed), at = Int64(try XCTUnwrap(gone["at"] as? Double))
         XCTAssertTrue(Crypto.verify(publicKey: old, message: Crypto.utf8("wf-gone-v1|dev_x|\(pub(phoneSeed))|\(at)"), signature: Crypto.fromB64url(Json.str(gone, "sig")!)))
