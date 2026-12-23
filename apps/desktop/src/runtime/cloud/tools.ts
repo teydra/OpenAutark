@@ -21,7 +21,7 @@ import { resolvePath } from '../tools/builtin/files.ts';
 import { zonesFor } from '../tools/builtin/files-delete.ts';
 import { clip, defineTool } from '../tools/builtin/util.ts';
 import { failure, text, type ToolContext, type ToolDef } from '../tools/types.ts';
-import { workTask } from '../tools/work-task.ts';
+import { endedMeanwhile, workTask } from '../tools/work-task.ts';
 import { CloudError } from './channel.ts';
 import { plainName } from './files.ts';
 
@@ -128,7 +128,7 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
     ask: { detail: [args.script, ...(args.files?.length ? [`Files that leave this PC: ${args.files.join(', ')}`] : [])].join('\n\n') },
   }),
   async run(args, ctx) {
-    const work = workTask(ctx); // as its task stands now: a drop while the files are read ends the job
+    const work = workTask(ctx); // as its task stands now
     const cloud = ctx.services.cloud;
     let machine = cloud?.machines.list()[0];
     if (!cloud || !machine) return failure(CLOUD_TEXT.none);
@@ -156,6 +156,8 @@ const cloudRun = defineTool<{ script: string; name?: string; files?: string[]; r
         files: files.map(({ name, path: from }): CloudFile => ({ name, path: from })), results: results.map((name): CloudFile => ({ name })),
       };
       try { for (const file of files) await cloud.files.keep(job.id, file.name, file.bytes); } catch (error) { await cloud.files.drop(job.id); throw error; }
+      const over = endedMeanwhile(ctx, work); // no list held the job until here, so the drop itself did not reach it
+      if (over) { await cloud.files.drop(job.id); refuse(`The task of this job was ${over} while its files were read. Nothing was sent.`); }
       cloud.jobs.add(job);
       let ours = false; // the part that started it has its end
       if (splitId) try { ours = ctx.services.splits?.commandStarted?.(splitId, { id: job.id, command: job.name, line: cloudWaitWords(job.name), cloud: true }) ?? false; } catch (error) { ctx.services.log?.warn('cloud job not handed to its part', { splitId, error: String(error) }); }

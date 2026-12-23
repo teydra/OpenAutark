@@ -8,17 +8,20 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { CloudJobs } from '../../../src/runtime/cloud/jobs.ts';
+import { cloudTools } from '../../../src/runtime/cloud/tools.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { SOFT_SECONDS } from '../../../src/runtime/tools/builtin/command-kinds.ts';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
-import type { ToolContext } from '../../../src/runtime/tools/types.ts';
+import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { workTask } from '../../../src/runtime/tools/work-task.ts';
 import { agent, harness } from '../chat/harness.ts';
-import { jobRow } from '../cloud/fake.ts';
+import { jobRow, machineRow } from '../cloud/fake.ts';
 
+const said = (out: ToolOutput) => out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
 const ticks = async () => { for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => setImmediate(resolve)); };
 
 function world(t: TestContext) {
@@ -64,6 +67,26 @@ function world(t: TestContext) {
   const drop = async () => { h.clock.advance(60_000); h.tasks.finish(task.id, { status: 'dropped', summary: 'Not needed' }, 'ag_one'); await ticks(); };
   const reopen = () => { h.clock.advance(60_000); h.tasks.update(task.id, { status: 'open' }, 'human'); };
   return { h, task, ctx, run, background, turnOnIt, drop, reopen };
+}
+
+type World = ReturnType<typeof world>;
+
+/** The cloud jobs of this world, on a machine that takes none on: they stay queued. `reading`: what happens while a job's file is kept. */
+function cloud(w: World, reading: () => Promise<void> = async () => {}) {
+  const { h } = w;
+  const kv = new KvRepo(h.db);
+  const kept = new Set<string>();
+  const files = { keep: async (job: string) => { kept.add(job); await reading(); }, drop: async (job: string) => { kept.delete(job); } };
+  const machines = { list: () => [machineRow()], get: () => undefined };
+  const jobs = new CloudJobs({ kv, clock: h.clock, wake: () => {}, changed: () => {}, clean: (value: string) => value, log: { warn: () => {} }, files, machines, channel: {} } as never);
+  Object.assign(jobs, { go: () => {} });
+  Object.assign(h.services, { cloud: { jobs, files, machines } });
+  const call = async () => {
+    const ctx = w.ctx();
+    Object.assign(ctx.services, { cloud: { jobs, files, machines } });
+    return cloudTools.find((tool) => tool.name === 'cloud.run')!.run({ script: 'true', files: [fileURLToPath(import.meta.url)] } as never, ctx);
+  };
+  return { kv, jobs, kept, call };
 }
 
 for (const byPart of [false, true]) {
@@ -116,12 +139,49 @@ test('a held command: one started after the drop runs on, one from before it end
   assert.equal(after.ended(), true);
 });
 
+for (const [word, end] of [['dropped', (w: World) => w.drop()], ['stopped', async (w: World) => { w.h.tasks.pause(w.task.id, 'human'); await ticks(); }]] as const) {
+  test(`a command in its first wait when its task is ${word} ends when that wait is over and is not kept`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const w = world(t);
+    const one = await w.run({ command: 'rg -n needle src' });
+    await end(w);
+    assert.equal(one.child.ended(), false, 'one that is over sooner gives its result as ever');
+    t.mock.timers.tick(SOFT_SECONDS.search * 1000);
+    const out = await one.pending;
+    assert.match(said(out), new RegExp(`^Stopped: its task was ${word} while it ran`));
+    assert.doesNotMatch(said(out), /run_/, 'no id: it can neither be waited for nor go to the background');
+    assert.equal(one.child.ended(), true);
+  });
+
+  test(`a cloud job whose task is ${word} while its files are read is not given to the machine`, async (t) => {
+    const w = world(t);
+    const { jobs, kept, call } = cloud(w, () => end(w));
+    const out = await call();
+    assert.equal(out.isError, true);
+    assert.match(said(out), new RegExp(`^The task of this job was ${word} while its files were read\\. Nothing was sent\\.$`));
+    assert.deepEqual([jobs.list().length, kept.size], [0, 0], 'no job, and no copy of its file is left');
+  });
+}
+
+test('the person\'s Stop of a turn on a dropped task ends what started after the drop too; any other end of the turn does not', async (t) => {
+  const w = world(t);
+  const { jobs, call } = cloud(w);
+  await w.drop();
+  const after = await w.background();
+  assert.notEqual((await call()).isError, true);
+  const turnEnds = async (outcome: 'done' | 'stopped') => { w.h.ownership.afterTurn({ agentId: 'ag_one', taskId: w.task.id, runId: 'run_1', outcome, progressed: true }); await ticks(); };
+  await turnEnds('done');
+  assert.deepEqual([after.ended(), jobs.list()[0].state], [false, 'queued']);
+  await turnEnds('stopped');
+  assert.deepEqual([after.ended(), jobs.list()[0].state], [true, 'stopped']);
+  assert.equal(w.h.tasks.get(w.task.id)!.status, 'dropped');
+  assert.equal(w.h.wakeRows().filter((row) => /background command/.test(row.note ?? '')).length, 0, 'and wakes nobody');
+});
+
 test('a cloud job: one given after the drop goes on, one from before it is stopped', async (t) => {
   const w = world(t);
   const { h, task } = w;
-  const kv = new KvRepo(h.db);
-  const jobs = new CloudJobs({ kv, clock: h.clock, wake: () => {}, changed: () => {}, clean: (value: string) => value, log: { warn: () => {} }, files: { drop: async () => {} }, machines: { list: () => [], get: () => undefined }, channel: {} } as never);
-  Object.assign(h.services, { cloud: { jobs } });
+  const { kv, jobs } = cloud(w);
   const give = (id: string) => { kv.set('cloud.jobs', id, jobRow(id, { agentId: 'ag_one', ...workTask(w.ctx()), taskId: task.id }), h.clock.now()); };
   give('cj_before');
   await w.drop();
