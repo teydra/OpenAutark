@@ -10,6 +10,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Db } from '../../db/database.ts';
 import { KvRepo } from '../../store/kv.ts';
+import type { Kind } from './kinds/kind.ts';
 import { TABLES } from './tables.ts';
 
 export interface Entry { kind: string; id: string; seq: number; l: number; at: number; by: string; gone: boolean; h: string }
@@ -74,6 +75,13 @@ export class Feed {
   /** Every line of one kind. */
   of(kind: string): Entry[] {
     return this.db.all<Row>('SELECT * FROM feed WHERE kind = ? ORDER BY seq', [kind]).map(entry);
+  }
+
+  /** What of a kind has no line. One query for all of it: asked one by one, 137,000 synced files kept a start waiting 10 to 18 s. */
+  unlisted(kind: Pick<Kind, 'name' | 'keys' | 'unlisted'>): string[] {
+    if (kind.unlisted) return kind.unlisted();
+    const held = new Set(this.db.all<{ id: string }>('SELECT id FROM feed WHERE kind = ?', [kind.name]).map(({ id }) => id));
+    return kind.keys().filter((key) => !held.has(key));
   }
 
   /** How many lines follow position `seq`. */

@@ -320,7 +320,7 @@ stubs = {
     package + ".AppNotices": "static android.app.Notification.Builder branded(android.app.Notification.Builder builder) { return builder; }",
     package + ".CallAudioRoute": "static void begin(Object on) {} static void reset(Object on) {} static void unwatch(Object on, Object watch) {}",
     package + ".CallSession": "static void end(Object context) {}",
-    package + ".CallSound": "static void start(Object on) {} static void stop() {} static void unlisten(Object to) {}",
+    package + ".CallSound": "static void start(Object on) {} static void stop() {} static void connected() {} static void unlisten(Object to) {}",
     package + ".CallVoiceNote": 'static final String TEXT = "";',
     package + ".MainActivity": """
         static int voiceStops;
@@ -363,7 +363,7 @@ stubs = {
         static final class Quiet { void stop() {} void cancel() {} }
         private final Activity activity = new Activity();
         private final Supplier<PhoneConnection> connection;
-        private final Listener listener = (on, kind, connected) -> KeepAlive.voice(new Activity(), on, kind);
+        private final Listener listener = (on, kind, connected) -> KeepAlive.voice(new Activity(), on, kind, connected);
         private PageLink attached;
         private PageLink.Page sink;
         private final Handler main = new Handler(Looper.getMainLooper());

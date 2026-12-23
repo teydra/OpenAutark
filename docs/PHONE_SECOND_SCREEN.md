@@ -200,6 +200,10 @@ Up to Android 13 the phone's mDNS service ends ten seconds after the last search
 announces its port once, when wireless debugging comes on. The app therefore keeps one search open while the person is on Android's
 page (`AdbPort.awake`). Without it the pairing went through and the port was then not found (Android 13 on the emulator).
 
+Before it connects, the app tries the port and hangs up again (`AdbPort.answers`). On Android 14 `adbd` can drop the connection
+that follows at once together with that one. The app therefore tries a second time after 0.3 s (`AdbClient.connect`); before, it said
+"Please try again" right after a pairing that had worked (Android 14 on the emulator).
+
 ### After a restart
 
 | | What happens | Source |

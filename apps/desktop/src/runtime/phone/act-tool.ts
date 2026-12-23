@@ -14,6 +14,8 @@ import { waitNeeds } from '../waits/condition.ts';
 import { readSteps, runWithWaits, type WithWait } from '../waits/steps.ts';
 import { BATCH_MAX, said } from '../computer/flow-tools.ts';
 import { phone, VERIFY } from './step.ts';
+import { isShow } from './adb-args.ts';
+import { SHOW_SINCE } from './old-app.ts';
 import { handlesIn, judgeHandles } from '../secrets/handles.ts';
 import { BOX_SCHEMA } from '../secrets/input-replay.ts';
 import type { Area } from '../secrets/input-place.ts';
@@ -35,7 +37,7 @@ const STEP_PROPS = {
   durationMs: { type: 'integer', minimum: 50, maximum: 10_000, description: 'For swipe; 300–500 ms scrolls a list.' },
   value: { type: 'string', maxLength: 2000, description: 'For type: the text; a newline presses Enter. The handle of an input recording alone enters its touches.' },
   box: { ...BOX_SCHEMA, description: 'For type with an input recording: the place it goes to, in phone pixels, when its field lies elsewhere now; default where the field shows, else where it was recorded.' },
-  key: { type: 'string', minLength: 1, maxLength: 40, description: 'For press.' },
+  key: { type: 'string', minLength: 1, maxLength: 40, description: 'For press. The phone may lie in public. So one I unlock through the Autark app stays under a black cover while I work: whoever is near it neither sees what I do nor gets at it. Is the person at the phone and wants it, show takes the cover off and leaves it open to them. Is nobody there, I press lock once my work is done.' },
   bubble: { type: 'boolean', description: "For tap: true lets Autark's to-do button or its panel take the tap; without it the tap passes through to the app. My own bubble never takes one." },
 };
 const STEPS_PROP = {
@@ -146,7 +148,7 @@ export function actTool(tools: Record<Plan['by'], ToolDef>): ToolDef {
 
   return defineTool<ActCall>({
     name: NAME,
-    description: "Acts on the phone's screen: tap, swipe, type into the focused field or press a key. A point is an element's @x,y from phone.ui_tree, in phone pixels. press takes back, home, recents, enter, wakeup (dark screen on; the lock stays) and lock (screen off too); on the phone with the Autark app also wake (under a black cover, for me), notifications (the shade with fresh messages and codes, which phone.ui_tree then reads) and quick_settings; over ADB also delete, tab, escape, arrows, page_up, page_down. A swipe up scrolls. type takes any text through the Autark app, only ASCII over ADB; a secret as its handle (secret://<id>). An input recording's handle (pattern, PIN keypad, drawing) enters its touches once, on any screen, in Android's unlock prompt in apps up to Android 16. After several wrong ones Android makes all wait. Several actions go in one call as steps, up to the first that fails.",
+    description: "Acts on the phone's screen: tap, swipe, type into the focused field or press a key. A point is an element's @x,y from phone.ui_tree, in phone pixels. press takes back, home, recents, enter, wakeup (screen on, lock stays) and lock (screen off too); on the phone with the Autark app also wake (under a black cover), show (cover off), notifications (the shade with fresh messages and codes, which phone.ui_tree then reads) and quick_settings; over ADB also delete, tab, escape, arrows, page_up, page_down. A swipe up scrolls. type takes any text through the Autark app, only ASCII over ADB; a secret as its handle (secret://<id>). An input recording's handle (pattern, PIN keypad, drawing) enters its touches once, on any screen, in Android's unlock prompt in apps up to Android 16. After several wrong ones Android makes all wait. Several actions go in one call as steps, up to the first that fails.",
     inputSchema: { type: 'object', properties: { ...STEP_PROPS, steps: STEPS_PROP }, additionalProperties: false },
     category: 'device', remote: true, onPhone: true, waitsOn: 'phone',
     replaces: { 'phone.click': (args) => ({ ...args, action: 'tap' }) },
@@ -183,9 +185,9 @@ export function actTool(tools: Record<Plan['by'], ToolDef>): ToolDef {
       };
     },
     wire(call) {
-      if (call.steps) return { name: NAME, args: { ...call }, since: SINCE };
+      if (call.steps) return { name: NAME, args: { ...call }, since: actsOf(call).some(({ plan }) => plan?.by === 'key' && isShow(plan.args.key)) ? SHOW_SINCE : SINCE };
       const { by, args } = planOf(call);
-      return { name: `phone.${by}`, args: given({ ...args, serial: call.serial, waitFor: call.waitFor }) };
+      return { name: `phone.${by}`, args: given({ ...args, serial: call.serial, waitFor: call.waitFor }), ...(by === 'key' && isShow(args.key) ? { since: SHOW_SINCE } : {}) };
     },
     run(call, ctx) {
       const acts = actsOf(call);
