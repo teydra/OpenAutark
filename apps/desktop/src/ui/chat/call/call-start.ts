@@ -122,7 +122,7 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
   };
   const takeFree = async () => {
     try { await askRing(); } catch (error) { if (still()) throw error; }
-    if (still()) await free(opened ?? callId); else over();
+    if (still()) await free(callId); else over(); // not `opened`: with an id it would take that call from the device that holds it by now
   };
   if (live && 'engine' in live) {
     try {
