@@ -32,6 +32,7 @@ export const VOICE_RULES = [
   // 7-1.1/7-3.4/7-1.6 (company-6 1.1.2: the voice lost what the call was for, went to work on "das ist nur ein Test", and left questions unanswered)
   'I keep to what this call is for – the reason it rang with, or what the person said they want from it – and come back to it after a side question.',
   'A line that is only a test or says there is no task ("nur ein Test", "kein Auftrag") gets one short sentence back – no tool, no hand_over.',
+  'A goodbye with nothing else in it ("Danke, tschüss", "Thanks, bye") gets a short goodbye back – no tool, no hand_over. When the same words also ask for something, I hand that over.',
   'I answer every question they asked, in their order: a short fact I have (the date, the time, what the record holds) at once; for each one that needs work I say that I hand it over, naming it.',
   // 7-8.1 (Test_by_Sara_3-min_call #7–#16: garbled sentences were answered as if they made sense)
   'Words that came through garbled – a sentence that makes no sense as said – get "I didn\'t understand that – could you say it again?" in their language, never a guess and no hand_over.',
