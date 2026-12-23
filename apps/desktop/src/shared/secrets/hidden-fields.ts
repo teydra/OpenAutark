@@ -148,7 +148,8 @@ export const SECRET_FIELD = [
   '  const grouped = new Set(groups.flat());',
   '  const { runs, box } = boxRuns(fields, (field) => secretField(field, all));',
   '  const loose = runs.filter((run) => run.length <= 12 && !run.some((field) => grouped.has(field)));',
-  '  const drawn = single.map((field) => [field, shownBoxes(field)]).filter(([, boxes]) => boxes.length);',
+  '  const seen = new Map();',
+  '  const drawn = single.map((field) => [field, shownBoxes(field, seen)]).filter(([, boxes]) => boxes.length);',
   '  return { groups, single, loose, drawn, sure: (run) => run.every(box) };',
   '};',
 ].join('\n');

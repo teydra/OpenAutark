@@ -27,6 +27,8 @@ const PART = /^([a-z0-9]+|\*)?((?:\[[^\]]+\])*)$/i;
 const BY_KEY = /^([#.])([\w-]+)$/;
 const ATTR = /\[([\w-]+)(?:([*^$~]?=)"?([^"\]]*?)"?\s*(i)?)?\]/g;
 
+const TOO_LONG = 'a browser would still be searching this page when its reader gives up';
+
 export class El {
   readonly nodeType = 1;
   readonly id: any = '';
@@ -90,13 +92,18 @@ export class El {
       });
     });
   }
-  querySelectorAll(selector: string): El[] { return this.children.flatMap((child) => [...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)]); }
+  querySelectorAll(selector: string): El[] {
+    if ((El.searched += this.children.length) > 500_000) throw new Error(TOO_LONG);
+    return this.children.flatMap((child) => [...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)]);
+  }
   querySelector(selector: string): El | null { return this.querySelectorAll(selector)[0] ?? null; }
   closest(selector: string): El | null { return this.matches(selector) ? this : this.parentElement?.closest(selector) ?? null; }
   /** Questions since the last script or event began. A real page's reader has 1.5 s and hides nothing after that; this page counts instead of waiting. */
   static asked = 0;
+  /** Elements the selectors went through since then. */
+  static searched = 0;
   contains(other: El | Text | null): boolean {
-    if (++El.asked > 20_000) throw new Error('a browser would still be searching this page when its reader gives up');
+    if (++El.asked > 20_000) throw new Error(TOO_LONG);
     return other === this || (other?.parentElement ? this.contains(other.parentElement) : false);
   }
 }
@@ -131,12 +138,12 @@ export class Doc {
 
   /** What a script gives back, copied out of the page as a browser does it. */
   run(code: string): unknown {
-    El.asked = 0;
+    El.asked = El.searched = 0;
     const value: unknown = new vm.Script(code).runInContext(this.win);
     return value && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value;
   }
   fields(): El[] { return this.body.deep('input, textarea'); }
-  fire(type: string, target?: El): void { El.asked = 0; for (const fn of this.listeners.get(type) ?? []) fn({ type, target, isTrusted: true, composedPath: () => [target] }); }
+  fire(type: string, target?: El): void { El.asked = El.searched = 0; for (const fn of this.listeners.get(type) ?? []) fn({ type, target, isTrusted: true, composedPath: () => [target] }); }
 
   /** Types at the focused field; a field for one character jumps on to the next one, as such pages do. */
   type(text: string): void {
@@ -225,6 +232,12 @@ export const PAGES = {
   sheet: (legend = '') => {
     const cells = h('table', {}, ...Array.from({ length: 60 }, () => h('tr', {}, ...Array.from({ length: 10 }, () => h('td', {}, h('input', { class: 'cell' }))))));
     return new Doc(h('body', {}, ...heading(), h('input', { type: 'password', 'aria-label': 'Password' }), row(NAMED, ONE), legend ? h('fieldset', {}, h('legend', {}, legend), cells) : cells));
+  },
+  /** A table of 2,000 filled password fields, as an administrator's list has them: each has a row and the table around it. */
+  vault: () => {
+    const doc = new Doc(h('body', {}, ...heading(), h('table', {}, ...Array.from({ length: 200 }, () => h('tr', {}, ...Array.from({ length: 10 }, () => h('td', {}, h('input', { type: 'password' }))))))));
+    doc.fields().forEach((field, i) => { field.value = `pin-${i % 50}`; });
+    return doc;
   },
   /** A web component with the six fields in its shadow root. */
   shadow: () => new Doc(h('body', {}, ...heading(), h('otp-code').attach(row(NAMED, ONE)))),

@@ -109,6 +109,13 @@ test('a page full of narrow fields is searched once per field, not each against 
   }
 });
 
+test('a page full of short passwords: what is drawn around them is searched once, not once per field, and they stay hidden', async () => {
+  const rig = await open(PAGES.vault);
+  const fresh = (await rig.browser.snapshot(AG)).snapshot; // cut at its length, the screenshot is not
+  assert.ok(!fresh.includes('pin-') && fresh.includes(TEXT) && masked(fresh) > 100);
+  assert.equal((await rig.covered()).length, 2_000);
+});
+
 test('fields in the shadow roots of web components: typed by hand, by the page or from a secret, all hidden and covered', async () => {
   for (const name of ['shadow', 'digits', 'shadowDrawn'] as const) {
     const rig = await open(PAGES[name]);

@@ -81,13 +81,17 @@ const codeBoxes = (fields, secret, named) => {
   });
 };
 // One real field under drawn boxes: the elements near it that show its value one character each.
-const shownBoxes = (field) => {
+// seen: what each element searched shows, kept for one look at the page, so thousands of fields in one table search it once.
+const shownBoxes = (field, seen) => {
   const value = String(field.value || '');
   if (!value || value.length > ${MAX_BOXES}) return [];
   let near = field.parentElement || field.getRootNode?.(); // a field may stand directly in its shadow root
   for (let up = 0; near?.querySelectorAll && up < 3; up++, near = near.parentElement || (near.host ? null : near.getRootNode?.())) {
-    const boxes = Array.from(near.querySelectorAll('*')).slice(0, 200).filter((item) => !item.children.length && !/^(?:input|textarea|select|option|script|style)$/i.test(item.tagName) && String(item.textContent || '').trim().length === 1);
-    if (boxes.length && boxes.map((item) => item.textContent.trim()).join('') === value) return boxes;
+    if (!seen.has(near)) {
+      const boxes = Array.from(near.querySelectorAll('*')).slice(0, 200).filter((item) => !item.children.length && !/^(?:input|textarea|select|option|script|style)$/i.test(item.tagName) && String(item.textContent || '').trim().length === 1);
+      seen.set(near, { boxes, text: boxes.map((item) => item.textContent.trim()).join('') });
+    }
+    if (seen.get(near).text === value) return seen.get(near).boxes;
   }
   return [];
 };`;
