@@ -68,8 +68,18 @@ export function hangsUp(text: string): boolean {
 
 /** A goodbye the voice said: its timer, whether somebody spoke since, and that the last agent's note may still come after the answer it is in. */
 export interface Goodbye { timer?: unknown; answered?: true; note?: true }
-/** The answer a voice is in: when it began, how much sound of it came, and when somebody else was last heard. */
-export interface Speaking { began: number; bytes: number; otherAt?: number; talking?: true; over?: true }
+/** When somebody else was last heard, and whether they had only begun: no word of it yet. */
+interface Heard { at: number; begins: boolean }
+/** The answer a voice is in: when it began, how much sound of it came, who spoke into it, and the open sentence it may go on with. */
+export interface Speaking { began: number; bytes: number; heard?: Heard; over?: true; open?: Open }
+/** Words the voice stopped in the middle of: whoever speaks into a sentence cuts it into two answers ("… Ich lege" and "jetzt auf."). */
+interface Open { text: string; at: number; heard?: Heard }
+
+/** The words of an answer that did not come to the end of their sentence. */
+function unfinished(text: string): string | undefined {
+  const said = text.trim(), left = said.replace(/(?:\.{2,}|[\s…–—-])+$/u, '');
+  return /\p{L}/u.test(left) && (left !== said || !/[.!?]["“”»«]?$/u.test(said)) ? left : undefined;
+}
 
 export interface HangUpDeps {
   timers: Timers;
@@ -86,7 +96,7 @@ export class HangUps {
   event(held: Held, name: keyof LiveVoiceEvents, first?: unknown): void {
     switch (name) {
       case 'answerStarted':
-        held.speaking = { began: this.deps.now(), bytes: 0 };
+        held.speaking = { began: this.deps.now(), bytes: 0, open: this.open(held.speaking) };
         this.stop(held); // it speaks: what it says decides
         return;
       case 'said': this.said(held, String(first ?? '')); return;
@@ -112,20 +122,34 @@ export class HangUps {
   forget(held: Held): void { this.stop(held); held.goodbye = undefined; }
 
   private said(held: Held, text: string): void {
-    const before = held.goodbye;
-    if (held.speaking) held.speaking.over = true;
-    if (!hangsUp(text) && !(before && (!before.answered || onlyGoodbye(text)))) { this.forget(held); return; }
+    const before = held.goodbye, now = this.deps.now(), speaking = held.speaking, open = speaking?.open;
+    const whole = open ? `${open.text} ${text.trim()}` : text;
+    const goesOn = !!open && (/^\s*\p{Ll}/u.test(text) || /[,;:]$/u.test(open.text)); // the same sentence: only the whole of it counts
+    const alone = !goesOn && hangsUp(text);
+    const joined = !alone && !!open && (goesOn || !hangsUp(open.text)) && hangsUp(whole);
+    if (speaking) {
+      const left = unfinished(goesOn ? whole : text);
+      speaking.over = true;
+      speaking.open = left === undefined ? undefined : { text: left, at: now };
+    }
+    if (!alone && !joined && !(before && (!before.answered || onlyGoodbye(text)))) { this.forget(held); return; }
     this.stop(held);
     held.goodbye = {};
-    const now = this.deps.now(), speaking = held.speaking;
     const played = PLAYED_MS + Math.max(0, speaking ? speaking.began + speaking.bytes / BYTES_PER_MS - now : 0);
-    const other = speaking?.otherAt === undefined ? 0 : speaking.otherAt + (speaking.talking ? TALK_MS : ANSWER_MS) - now; // somebody spoke into it
+    const heard = speaking?.heard ?? (joined ? open?.heard : undefined); // somebody spoke into it, or into its first half
+    const other = heard ? heard.at + (heard.begins ? TALK_MS : ANSWER_MS) - now : 0;
     if (other > 0) held.goodbye.answered = true;
     this.wait(held, Math.max(played, other, before?.note ? ANSWER_MS : 0));
   }
 
+  /** The sentence the last answer left open, for the one that begins now. */
+  private open(last: Speaking | undefined): Open | undefined {
+    const open = last?.open;
+    return open && this.deps.now() - open.at <= TALK_MS ? { ...open, heard: last.heard ?? open.heard } : undefined;
+  }
+
   private other(held: Held, begins: boolean): void {
-    if (held.speaking) { held.speaking.otherAt = this.deps.now(); held.speaking.talking = begins || undefined; }
+    if (held.speaking) held.speaking.heard = { at: this.deps.now(), begins };
     if (!held.goodbye) return;
     held.goodbye.answered = true;
     if (held.goodbye.timer !== undefined) this.wait(held, begins ? TALK_MS : ANSWER_MS);

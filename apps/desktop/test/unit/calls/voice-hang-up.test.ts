@@ -109,6 +109,58 @@ test('a socket voice: its sound came faster than it plays, and all of it is play
   assert.equal(w.gone.length, 1);
 });
 
+test('the person says goodbye into the sentence and cuts it into two answers: it is read whole', () => { // real: a meeting call of 23.12.2026
+  const w = world();
+  w.ups.event(w.held, 'answerStarted');
+  w.pass(260);
+  w.ups.event(w.held, 'said', 'Alles klar, tschüss! Ich lege');
+  w.ups.event(w.held, 'answerDone');
+  w.ups.event(w.held, 'speechStarted');
+  w.ups.event(w.held, 'heardPartial', 'Tschüss.');
+  w.pass(830);
+  w.ups.event(w.held, 'heard', 'Tschüss.');
+  w.answers('jetzt auf.', 1_720);
+  w.pass(ANSWER_MS - 1_720 - 50);
+  assert.deepEqual(w.gone, [], 'they spoke into it: the voice may still answer');
+  w.pass(50);
+  assert.equal(w.gone.length, 1);
+});
+
+test('"no, wait" into the cut sentence keeps the call', () => {
+  const w = world();
+  w.answers('Tschüss! Ich lege—');
+  w.ups.event(w.held, 'speechStarted');
+  w.pass(300);
+  w.answers('jetzt auf.', 800);
+  w.ups.event(w.held, 'heard', 'Nein, warte');
+  w.pass(1_500);
+  w.answers('Klar, was gibt es noch?');
+  w.pass(60_000);
+  assert.deepEqual(w.gone, []);
+});
+
+test('what is no hang-up whole is none in pieces, and a new sentence stands alone', () => {
+  for (const [parts, goes] of [
+    [['Tschüss! Ich', 'lege jetzt', 'auf.'], true],
+    [["Bye! I'm hanging", 'up now.'], true],
+    [['Das ist nicht', 'Ich lege jetzt auf.'], true],
+    [['Wenn du tschüss sagst,', 'lege ich jetzt auf.'], false],
+    [['Ich lege', 'jetzt auf deinen Tisch die Notiz.'], false],
+    [['Ich lege.', 'jetzt auf.'], false],
+    [['Ich lege', 'Klar, sechsundfünfzig.', 'jetzt auf.'], false],
+  ] as const) {
+    const w = world();
+    for (const part of parts) { w.answers(part); w.pass(500); }
+    w.pass(60_000);
+    assert.equal(w.gone.length, goes ? 1 : 0, parts.join(' | '));
+  }
+  const late = world();
+  late.answers('Ich lege');
+  late.pass(TALK_MS + 50);
+  late.answers('jetzt auf.');
+  late.pass(60_000);
+  assert.deepEqual(late.gone, [], 'too long ago to be the same sentence');
+});
 test('an answer without the sentence ends nothing', () => {
   const w = world();
   w.answers('Klar, ich bin da.');
