@@ -13,6 +13,8 @@ import type { DeviceEntry, UserEntry } from '../../../src/runtime/numbers/types.
 import { DeviceSync } from '../../../src/runtime/devices/sync/pull.ts';
 import { receiveLists } from '../../../src/runtime/devices/sync/lists.ts';
 import { numberKinds } from '../../../src/runtime/devices/sync/kinds/numbers.ts';
+import type { DeviceService } from '../../../src/runtime/contracts.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 import { record } from './sync-net.ts';
 
 const [STAN, LENA, MAX, GONE, AGENT, NEW] = [1, 2, 3, 4, 5, 6];
@@ -42,6 +44,7 @@ function pc(self: DeviceEntry, users = PEOPLE) {
   const numbers = createNumbers({ db: h.db, clock: h.clock, bus: h.bus, stampIds: true });
   h.services.numbers = numbers;
   numbers.join({ users, devices: HELD }, { user: self.user, device: self.n });
+  h.services.devices = { self: () => repo.self()!, list: () => repo.list(), online: () => false, call: async () => { throw new WorkforceError('unavailable', 'offline'); } } as unknown as DeviceService;
   const core = new DeviceSync(h.services, numbers, numberKinds(h.services, numbers), { pokeMs: 0 });
   /** Its whole lists, as `from` sends them. */
   const say = async (from: DeviceEntry, theirs: UserEntry[], devices: DeviceEntry[]): Promise<void> => { await receiveLists(core, { users: theirs, devices }, from.ref!); };
@@ -135,6 +138,41 @@ for (const way of WAYS) {
     assert.deepEqual(lena.numbers.self(), { user: LENA, device: 2 });
   });
 }
+
+for (const way of WAYS) {
+  test(`${way}: a device that left stands only for itself, and its key brings nobody else's device`, async () => {
+    const phone = entry(9, MAX, 'max_phone', { kind: 'phone' });
+    const at = pc(STANS);
+    await at.hear(way, MAXS, [phone]);
+    await at.hear('sync', STANS, [{ ...phone, removedAt: 500 }]);
+    assert.equal(at.numbers.deviceByKey(phone.key)?.removedAt, 500, 'it left');
+    const left = at.list();
+    for (const user of [STAN, LENA, GONE, AGENT, 77]) await at.hear(way, MAXS, [entry(10, user, 'again', { kind: 'phone', key: phone.key })]);
+    await at.hear(way, LENAS, [entry(10, STAN, 'again', { key: phone.key })]);
+    assert.deepEqual(at.list(), left, 'no entry under its key for somebody else');
+    await at.hear(way, MAXS, [entry(10, MAX, 'again', { kind: 'phone', key: phone.key })]);
+    assert.notEqual(at.numbers.deviceByKey(phone.key)?.removedAt, undefined, 'and the key stays out for its own person too');
+    assert.equal(at.numbers.devices().some((device) => device.key === phone.key), false);
+  });
+}
+
+test('sync: a member\'s phone paired again at their PC takes its new number, and only theirs does', async () => {
+  const phone = entry(9, MAX, 'max_phone', { kind: 'phone' });
+  const again = entry(10, MAX, 'max_phone_again', { kind: 'phone', key: phone.key });
+  const at = pc(STANS);
+  await at.hear('sync', MAXS, [phone]);
+  for (const other of [{ ...again, user: STAN }, { ...again, kind: 'pc' as const }, { ...again, n: 8 }]) await at.hear('sync', MAXS, [other]);
+  assert.deepEqual([at.numbers.deviceByKey(phone.key)?.n, at.ownerOf(phone.key)], [9, MAX]);
+  await at.hear('sync', MAXS, [again]);
+  assert.deepEqual([at.numbers.deviceByKey(phone.key)?.n, at.ownerOf(phone.key)], [10, MAX]);
+  await at.hear('sync', MAXS, [{ ...phone, removedAt: 500 }]);
+  assert.equal(at.numbers.deviceByKey(phone.key)?.removedAt, undefined, 'that its earlier row left says nothing about the one in use');
+
+  const lenas = entry(11, LENA, 'lena_phone', { kind: 'phone' });
+  await at.hear('sync', LENAS, [lenas]);
+  await at.hear('sync', MAXS, [entry(12, LENA, 'lena_again', { kind: 'phone', key: lenas.key }), entry(12, MAX, 'lena_again', { kind: 'phone', key: lenas.key })]);
+  assert.deepEqual([at.numbers.deviceByKey(lenas.key)?.n, at.ownerOf(lenas.key)], [11, LENA], 'another person\'s phone stays');
+});
 
 test('sync: the very same line is taken once it comes from the right device', async () => {
   const lena = pc(LENAS);

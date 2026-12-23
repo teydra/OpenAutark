@@ -145,7 +145,10 @@ export function put(db: Db, input: { list: 'users'; entry: UserEntry } | { list:
       return restamp(db, moved, new Map()).moved;
     }
     const { entry } = input;
-    const row = (entry.key ? deviceRow(db, 'public_key', entry.key) : undefined) ?? (entry.ref ? deviceRow(db, 'id', entry.ref) : undefined);
+    const keyed = entry.key ? deviceRow(db, 'public_key', entry.key) : undefined;
+    // a phone paired again under its key: that its earlier row left says nothing about the one in use
+    if (entry.removedAt !== undefined && keyed && keyed.removedAt === undefined && keyed.n !== undefined && keyed.n > entry.n) return new Map<string, string>();
+    const row = keyed ?? (entry.ref ? deviceRow(db, 'id', entry.ref) : undefined);
     const holder = deviceRow(db, 'n', entry.n);
     const moved = new Map<number, number>();
     const pcs = new Map<number, number>();
@@ -155,7 +158,7 @@ export function put(db: Db, input: { list: 'users'; entry: UserEntry } | { list:
     moveNumbers(db, 'devices', moved);
     if (row) {
       db.run(`UPDATE devices SET n = ?, user_n = ?, name = ?, comm_only = ?, added_by = ?, added_at = ?, revoked_at = COALESCE(?, revoked_at) WHERE id = ?`,
-        [entry.n, entry.user, entry.name, entry.commOnly ? 1 : 0, entry.addedBy ?? null, entry.addedAt, entry.removedAt ?? null, row.id]);
+        [entry.n, entry.user, entry.name, entry.commOnly ? 1 : 0, entry.addedBy ?? null, entry.addedAt, row.self ? null : entry.removedAt ?? null, row.id]); // this device itself never leaves by a list: a signed removal tells it
     } else {
       addDevice(db, entry, entry.n, { user: (n) => n, device: (n) => n });
     }

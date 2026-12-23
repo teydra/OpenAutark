@@ -9,6 +9,7 @@
 import type { RuntimeServices } from '../../../contracts.ts';
 import type { EventName } from '../../../../shared/api/events.ts';
 import { compared, readRow, TABLE, TABLES, upsert, type Table, type Wire as Row } from '../tables.ts';
+import { chatDeleted } from '../deleted-chats.ts';
 import { selfId } from '../home.ts';
 import { ConversationRepo } from '../../../chat/conversation-repo.ts';
 import type { Kind, State } from './kind.ts';
@@ -40,6 +41,8 @@ function rowKind(s: RuntimeServices, table: Table): Kind {
     has: (id) => Boolean(s.db.get(`SELECT 1 FROM ${table.name} WHERE ${key} = ?`, [id])),
     keys: () => [], // the change list's triggers note every row (feed.ts)
     write: (_id, state, ctx, existed) => (table.write ? table.write(state as Row, { s: ctx.s, first: ctx.first, at: ctx.at }, existed) : upsert(s.db, table.name, state as Row, [key])),
+    skips: (_id, _ctx, state) => Boolean(state && table.chat) && chatDeleted(s.db, String(state![table.chat!])),
+    stands: (id, state, gone) => table.stands?.(id, state as Row | null, gone, s.db),
     drop: (id, ctx) => table.drop(id, { s: ctx.s, first: ctx.first }),
     emit: (id, ctx, existed) => table.emit(id, { s: ctx.s, first: ctx.first }, existed),
     events: EVENTS[table.name],
@@ -80,6 +83,7 @@ function readsKind(s: RuntimeServices): Kind {
       const members = reads.flatMap((pair) => (Array.isArray(pair) && typeof pair[0] === 'string' && typeof pair[1] === 'string' ? [{ member_id: pair[0], read_id: pair[1], ...readOnIn(s, pair) }] : []));
       merged.take({ id, members }, { s: ctx.s, first: ctx.first }); // the furthest wins; one naming a message not here yet waits for it
     },
+    skips: (id, _ctx, state) => state !== null && chatDeleted(s.db, id),
     drop: () => {},
     emit: (id, ctx) => chats.emit(id, { s: ctx.s, first: ctx.first }, true),
     events: [['conversation.upserted', false]],

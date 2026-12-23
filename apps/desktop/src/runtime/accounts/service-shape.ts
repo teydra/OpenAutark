@@ -7,6 +7,7 @@ import type { Bus } from '../bus.ts';
 import type { Db } from '../db/database.ts';
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import type { Supervisor } from '../system/supervisor.ts';
+import type { CliInstallDeps } from './cli-installs.ts';
 import type { AwaySignIn, ResetOutcome } from '../../shared/api/methods-providers.ts';
 import type { SignInOptions, SignInStart } from './sign-in-flows.ts';
 import type { ExecutableFinder } from './executables.ts';
@@ -77,6 +78,8 @@ export interface AccountServiceDeps {
   chatModel?: EndpointTestDeps['chatModel'];
   /** An isolated test profile installs no CLI by itself (default: the runtime's WORKFORCE_TEST_DATA, like engines/cli-update.ts). */
   testProfile?: boolean;
+  /** Task 2.1.101: this runtime is Autark's Linux on a phone (HostApi.noScreen) – where its own CLI copies live (accounts/phone-install.ts). */
+  phone?: CliInstallDeps['phone'];
   /** Platform and PATH lookup of the sign-in terminal window (tests). */
   terminal?: SignInDeps['terminal'];
   /** B-051 L4: how long add()/login() wait for the sign-in page a CLI prints (default sign-in.ts URL_WAIT_MS; tests 0). */

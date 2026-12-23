@@ -86,6 +86,16 @@ export function mayPlace(numbers: Numbers, by: number, forUser: UserEntry | unde
 }
 
 /**
+ * The device held here that `entry` is about: the one with its key, for an entry without a key the one with its row id. A
+ * device that left stands only for itself: another entry under its key is a new one, which mayPlace has to let in (and
+ * the key stays out all the same, numbers/lists.ts put and addDevice).
+ */
+export function heldAs(numbers: Numbers, entry: Pick<DeviceEntry, 'key' | 'ref' | 'removedAt'>): DeviceEntry | undefined {
+  const row = entry.key ? numbers.deviceByKey(entry.key) : entry.ref ? numbers.deviceByRef(entry.ref) : undefined;
+  return row?.removedAt === undefined || entry.removedAt !== undefined || row.ref === entry.ref ? row : undefined;
+}
+
+/**
  * The entries of `theirs.devices` that numbers.take may have, `theirs` coming from a device of user `by`: those held here
  * already (whose they are stays as it is here) and those mayPlace lets in. Whose one is goes by the person's record in the
  * same list, as take reads it, never by the number alone: numbers can differ until both lists are one. An entry that came
@@ -98,14 +108,21 @@ export function placeable(numbers: Numbers, by: number, theirs: { users: UserEnt
     if (ref === undefined) return undefined;
     return numbers.userOf(ref) ?? { ...theirs.users.find((user) => user.ref === ref)!, n: 0 }; // new here: no number of this list yet
   };
-  const held = (entry: DeviceEntry) => (entry.key ? numbers.deviceByKey(entry.key) : entry.ref ? numbers.deviceByRef(entry.ref) : undefined);
-  return theirs.devices.filter((entry) => held(entry) !== undefined || mayPlace(numbers, by, userOf(entry.user)));
+  return theirs.devices.filter((entry) => heldAs(numbers, entry) !== undefined || mayPlace(numbers, by, userOf(entry.user)));
 }
 
 /** A refusal, or undefined: the device with key `by` may remove devices (a CEO user's device). */
 export function mayRemove(numbers: Numbers, by: string): string | undefined {
   return isCeoDevice(numbers, by) ? undefined : 'Only a device of a CEO removes devices.';
 }
+
+/**
+ * Whether a device of `user` says by the sync that `device` left (22.12.2026, 1.6.1): a CEO user's device of every one, a
+ * member's device only of that member's own phones – what it may add (mayAccept) it may also end. Signed for all is only a
+ * CEO's removal (mayRemove).
+ */
+export const saysRemoved = (user: UserEntry | undefined, device: Pick<DeviceEntry, 'kind' | 'user'>): boolean =>
+  user !== undefined && user.status !== 'removed' && (isCeo(user) || (device.kind === 'phone' && device.user === user.n));
 
 /** A refusal, or undefined: the device `by` may change roles or managers of existing users, or the Company ID. */
 export function mayLead(numbers: Numbers, by: string): string | undefined {

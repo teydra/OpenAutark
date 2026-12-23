@@ -111,6 +111,9 @@ public final class RemotePair {
     /** What cancel() takes back: known from remote1's answer on, null again once the other device was told. */
     private volatile String open;
     private byte[] openKey;
+    /** What this phone says about itself with every wait (AboutPhone): the companies it holds (null: not known) and its device mark. */
+    List<String> have;
+    String mark;
 
     /** `deviceId` "dev_…" and `name` (≤ 60 characters) as the company will store them; `seed` the phone's Ed25519 key. */
     public RemotePair(Transport transport, byte[] seed, String deviceId, String name) {
@@ -199,10 +202,13 @@ public final class RemotePair {
 
     /** remote3 until a person decides on a device of the company (each wait ≤ 55 s there); accepted: the grant, opened and checked. */
     public Accepted await(Asked asked, java.util.function.BooleanSupplier cancelled) throws IOException {
+        String about = AboutPhone.seal(asked.key, asked.transcript, have, mark); // once: the same text goes with every wait
         while (!cancelled.getAsBoolean()) {
             long since = now.getAsLong();
             Map<String, Object> reply;
-            try { reply = step(Json.map("kind", "remote3", "session", asked.session, "parts", true, "mac", mac(asked.key, "remote-wait", asked.session)), WAIT_MS); }
+            Map<String, Object> wait = Json.map("kind", "remote3", "session", asked.session, "parts", true, "mac", mac(asked.key, "remote-wait", asked.session));
+            if (about != null) wait.put("about", about);
+            try { reply = step(wait, WAIT_MS); }
             catch (IOException error) {
                 // an Autark before 0.3.68 sends a long answer whole, and the meeting server drops it without a word
                 if (now.getAsLong() - since < LOST_MS) throw error;

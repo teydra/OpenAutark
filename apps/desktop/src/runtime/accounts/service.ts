@@ -115,14 +115,14 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.adoption = new Adoption({
       ...store, found: (account) => this.homes.found(account), shared: () => this.homes.shared(), ownsDefault: (provider) => ownsDefault(deps.app, provider), taken: (login) => recordHome(deps.app, login), checkOnce: (id) => this.monitor.checkOnce(id), programsChanged: (report) => programsChanged(deps.finder, report), env: () => this.env(), now: () => this.now(), demo: deps.demo,
       whose: (provider, home) => whoseLogin(provider, home), defaultLogin: (provider) => defaultLogin(provider, this.env(), deps.homeDir ?? os.homedir()),
-      scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, ...deps.detectDeps }),
+      scan: () => scan({ finder: deps.finder, supervisor: deps.supervisor, env: deps.env, now: () => this.now(), cwd, launches: this.launches, version: deps.version, phone: deps.phone !== undefined, ...deps.detectDeps }),
     });
     this.acp = new AcpPlans({
       ...store, check: (id) => this.monitor.checkNow(id), signIns: this.signIns, log: deps.log, engine: () => this.deps.engines().get('acp'), failed, claim: (provider, signedOut) => claimDefault(deps.app, provider, signedOut),
     });
     this.readings = new CheckReadings(deps.log);
     this.installs = new CliInstalls({
-      ...deps, now: () => this.now(), rescan: () => void this.detect(true).catch(() => undefined),
+      ...deps, now: () => this.now(), rescan: () => void this.detect(true).catch(() => undefined), progress: (now) => deps.bus.emit('account.installing', now),
       accounts: () => (this.disposed ? [] : this.repo.list()), check: (id) => void this.monitor.checkNow(id),
     });
     this.resets = new Resets({ get: (id) => this.repo.get(id), engine: () => this.deps.engines().get('codex'), check: (id) => this.monitor.checkNow(id) });
@@ -229,8 +229,8 @@ export class AccountServiceImpl implements AccountServiceContract {
       return this.acp.add(provider, label, { ...options, page: true });
     }
     if (CLI_PROVIDERS.has(provider) && input.envVar === undefined) {
-      if (provider === 'codex' || provider === 'claude' || provider === 'gemini-cli' || provider === 'grok-cli' || provider === 'kimi-cli') await this.installs.ensure(provider); // B-051 L3 (AF-024, #28): install first, else nothing is created
-      return this.homes.add(provider, input.label?.trim() ? label : undefined, label, options.away === true, options.fresh === true, { returns: options.returns, device: options.device });
+      if (provider === 'codex' || provider === 'claude' || provider === 'gemini-cli' || provider === 'grok-cli' || provider === 'kimi-cli') await this.installs.forPlan(provider); // B-051 L3 (AF-024, #28): install first, else nothing is created
+      return this.homes.add(provider, input.label?.trim() ? label : undefined, label, options.away === true, options.fresh === true, { returns: options.returns, inside: options.inside, device: options.device });
     }
     const plan = input.planAccountId ? this.repo.get(input.planAccountId) : undefined;
     // 15.12.2026: a key shown under one plan login – checked before its key reaches the vault; display only, no routing.
@@ -273,7 +273,7 @@ export class AccountServiceImpl implements AccountServiceContract {
    */
   async login(id: string, options: SignInOptions = {}): Promise<SignInStart> {
     const account = await this.homes.forSignIn(this.require(id));
-    return AcpPlans.handles(account.provider) ? await this.acp.login(account, options) : await this.signIns.login(account, options.page === true, options.away === true, options.fresh === true, { returns: options.returns, device: options.device });
+    return AcpPlans.handles(account.provider) ? await this.acp.login(account, options) : await this.signIns.login(account, options.page === true, options.away === true, options.fresh === true, { returns: options.returns, inside: options.inside, device: options.device });
   }
 
   /** The account before a linked PC's other sign-in goes into its home: never one another person may run too (cli-homes.ts). */

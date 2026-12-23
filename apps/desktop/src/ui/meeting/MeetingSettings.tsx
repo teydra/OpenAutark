@@ -8,7 +8,7 @@
 import { useEffect } from 'preact/hooks';
 import type { ConversationSummary, GuestAccess } from '../../shared/model/chat.ts';
 import { hangUp, inCallHere } from '../chat/call/CallHeader.tsx';
-import { archive, changeImage, remove, rename, setMuted, setOutsideAgents, setOutsideLink } from '../chat/chat-actions.ts';
+import { archive, changeImage, remove, rename, setEveryone, setMuted, setOutsideAgents, setOutsideLink } from '../chat/chat-actions.ts';
 import { Members, visibleMemberRows } from '../chat/details/Members.tsx';
 import { Panel } from '../lib/panel.tsx';
 import { openExternal } from '../lib/platform.ts';
@@ -58,7 +58,6 @@ function Rows(props: { chat: ConversationSummary }) {
   const name = meetingName(chat);
   const editable = can('chats.update');
   const guests = guestAccess(chat.id);
-  const kept = chat.settings.defaultRoom === true; // the company room always stays (runtime/chat/default-room.ts)
   return (
     <>
       <Group>
@@ -79,6 +78,11 @@ function Rows(props: { chat: ConversationSummary }) {
         )}
         {editable && outsideLink && <OutsideRows chat={chat} />}
         {editable && (
+          <Row label="Invite everyone" hint="Everyone in the company, people who join later too">
+            <Toggle label="Invite everyone" checked={chat.settings.everyone === true} onChange={(on) => void setEveryone(chat, on)} />
+          </Row>
+        )}
+        {editable && (
           <Row label="Guests" hint={GUEST_HINT[guests]}>
             <Segmented label="Guests" value={guests} options={GUEST_CHOICES} onChange={(value) => chooseGuests(chat, value)} />
           </Row>
@@ -91,8 +95,8 @@ function Rows(props: { chat: ConversationSummary }) {
       </Group>
       <Members chat={chat} rows={visibleMemberRows(chat)} heading="People and AI agents" />
       <Group>
-        {!kept && can('chats.archive') && <Row label="Archive meeting"><ActionButton label="Archive" onClick={() => void archive(chat, gone)} /></Row>}
-        {!kept && can('chats.delete') && <Row label="Delete meeting"><ActionButton label="Delete" class="danger" onClick={() => void remove(chat, gone)} /></Row>}
+        {can('chats.archive') && <Row label="Archive meeting"><ActionButton label="Archive" onClick={() => void archive(chat, gone)} /></Row>}
+        {can('chats.delete') && <Row label="Delete meeting"><ActionButton label="Delete" class="danger" onClick={() => void remove(chat, gone)} /></Row>}
       </Group>
     </>
   );

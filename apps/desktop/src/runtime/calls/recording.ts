@@ -20,7 +20,6 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, newId } from '../../shared/ids.ts';
 import { isOutsideLeg, type CallDevice } from '../../shared/model/call.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
-import { speakerAt } from '../../shared/voice/speaker.ts';
 import { pcm16Wav } from '../../shared/voice/wav.ts';
 import { queueReclaim } from '../chat/reclaim.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -34,6 +33,7 @@ import type { CallLog } from './call-log.ts';
 import { unseen } from './call-row.ts';
 import { writeWithDuration } from './recording-duration.ts';
 import { keepRecording } from './recording-media.ts';
+import { saidIn } from './recording-said.ts';
 import { PENDING, summarise, type Said } from './recording-summary.ts';
 import { BROKE_OFF, clock, day, ended, lasted, mustShow, naming, plain, transcriptHead, two, whose, type Why } from './recording-text.ts';
 import { flat } from './voice-text.ts';
@@ -55,8 +55,6 @@ const FINISH_TRIES = 5;
 const LOG = 'log.jsonl';
 const SOUND = 'sound.webm';
 const RATE = 16_000;
-/** A turn and the live voice's labelled line of the same words: the line is written when the turn ends, a long turn later. */
-const LABEL_NEAR_MS = 20_000;
 
 interface Start { id: string; conversationId: string; callId: string; device: CallDevice; startedAt: number; title: string; wish?: string }
 interface Turn { turn: number; name: string; at: number; done?: true; text?: string; lost?: true }
@@ -315,7 +313,7 @@ export class Recordings {
       await rec.hearing;
       await awaitRetakes([...rec.again]);
       if (this.stopped) return;
-      const said = this.said(rec);
+      const said = saidIn(this.s, rec);
       if (this.s.chats.get(conversationId) && (rec.bytes || rec.turns.size || BROKE_OFF[rec.end!.why])) {
         if (!rec.posted) await this.post(rec, said);
         if (!rec.kept) await this.keep(rec);
@@ -374,34 +372,6 @@ export class Recordings {
     rec.missedInARow = heard?.missed ? rec.missedInARow + 1 : 0;
     const text = heard?.better ? flat(heard.better.text, 20_000) : '';
     if (text && !this.stopped && this.all.get(rec.start.id) === rec) await this.jot(rec, { heard: turn.turn, text });
-  }
-
-  /**
-   * Everything said, in order: the people's heard turns and the agents' own lines of the call. A turn takes the speaker the
-   * live voice named on the call's line nearest to it (Owner 20.12.2026, meta.call.speaker), else its connection's name.
-   */
-  private said(rec: Recording): Said[] {
-    const { conversationId, callId, startedAt } = rec.start;
-    const out: Said[] = [];
-    const labelled: Array<{ at: number; speaker: string }> = [];
-    for (let beforeSeq: number | undefined; ;) {
-      const page = this.s.chats.messages(conversationId, { limit: 200, ...(beforeSeq === undefined ? {} : { beforeSeq }) });
-      for (const line of page) {
-        if (line.meta?.call?.id !== callId || line.kind !== 'text' || !line.body.trim()) continue;
-        if (line.createdAt < startedAt || line.createdAt > rec.end!.at) continue;
-        const speaker = line.authorKind === 'agent' ? undefined : plain(String((line.meta.call as { speaker?: unknown }).speaker ?? ''));
-        if (speaker) labelled.push({ at: line.createdAt - startedAt, speaker });
-        if (line.authorKind === 'agent') out.push({ at: line.createdAt - startedAt, name: plain(this.s.org.get(line.authorId)?.name ?? '') || 'Agent', text: flat(line.body, 20_000) });
-      }
-      if (page.length < 200 || page.some((line) => line.createdAt < startedAt)) break;
-      beforeSeq = Math.min(...page.map((line) => line.seq));
-    }
-    // turns of several connections are told apart by them already; one connection (a room around one microphone) by the labels
-    const oneSource = new Set([...rec.turns.values()].map((turn) => turn.name)).size <= 1;
-    for (const turn of rec.turns.values()) {
-      if (turn.lost || turn.text) out.push({ at: turn.at, name: (oneSource ? speakerAt(labelled, turn.at, LABEL_NEAR_MS) : undefined) ?? turn.name, text: turn.text || '[not understood]' });
-    }
-    return out.sort((a, b) => a.at - b.at);
   }
 
   private async post(rec: Recording, said: Said[]): Promise<void> {

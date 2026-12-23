@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { effectOf, gateNative, nativeFingerprint } from '../../../src/runtime/engines/codex/native-gate.ts';
+import { effectOf, GATE_FAILED, gateNative, nativeFingerprint, secureService, securityMode } from '../../../src/runtime/engines/codex/native-gate.ts';
 import { acpStep } from '../../../src/runtime/engines/acp/turn.ts';
 import { secureTurn } from '../../../src/runtime/engines/claude/permissions.ts';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
@@ -45,6 +45,21 @@ test('gateNative passes the run along', async () => {
   const fake = fakeSecurity();
   await gateNative(fake.service, { agentId: 'ag_1', runId: 'run_3', capability: 'commands', summary: 'Run: x', fingerprint: 'f' });
   assert.equal(fake.gates[0].runId, 'run_3');
+});
+
+test('a mode that cannot be read counts as Secure: the turn asks the gate, and what the gate cannot check does not run', async () => {
+  const unread = () => { throw new Error('settings.json cannot be read'); };
+  const { service } = fakeSecurity();
+  const broken = { ...service, current: unread, check: unread, fileScope: unread, gate: async () => unread() };
+  assert.equal(secureService(() => broken), broken, 'not undefined: that would be Trust mode, every step open');
+  assert.equal(securityMode(() => broken), 'secure', 'the same answer for a loaded Codex thread');
+  const turn = secureTurn(broken, { agentId: 'ag_1', runId: 'run_9' }, 'linux');
+  for (const step of [{ tool_name: 'Bash', input: { command: 'npm ci' } }, { tool_name: 'Edit', input: { file_path: '/work/a.ts' } }]) {
+    assert.deepEqual(await turn.answer(step, new AbortController().signal), { behavior: 'deny', message: GATE_FAILED }, step.tool_name);
+  }
+  // As before: Trust mode, and a runtime without the service, run without the gate.
+  assert.deepEqual([secureService(fakeSecurity({ mode: 'trust' }).lookup), securityMode(fakeSecurity({ mode: 'trust' }).lookup)], [undefined, 'trust']);
+  assert.deepEqual([secureService(undefined), secureService(() => undefined), securityMode(undefined), securityMode(() => undefined)], [undefined, undefined, 'trust', 'trust']);
 });
 
 /** An app-server whose turns end at once; it answers thread/start, thread/resume and thread/unsubscribe. */

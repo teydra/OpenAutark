@@ -234,6 +234,8 @@ final class AppModel: ObservableObject {
         link.pageLink.allows = { [aiConsent] method in aiConsent.allows(method) }
         link.pageLink.onBlocked = { [weak self] method in if AiConsent.asksAgain(method) { onMain { self?.askAiConsent() } } }
         link.onLinked { [weak self] in onMain { self?.bridge.send(["t": "resume"]) } }
+        // every new link says this phone's mark, so a phone from before is known too; a PC that does not know the word drops it
+        if let mark = AboutPhone.mark(store: store) { link.pageLink.onLinked { [weak link] in link?.pageLink.tell(["t": "mark", "mark": mark]) } }
         // a phone paired before identity-sync P5 re-enrolled: its certificate, row, company and pins are kept with the company
         link.onEnrolled { [weak self] next in onMain { if let id = companyId { self?.companies.setCompany(company: id, next) } } }
         hearLeft(link, paired, company: companyId)
@@ -484,7 +486,8 @@ final class AppModel: ObservableObject {
         screen = .waiting
         message = ""
         let name = UIDevice.current.name
-        running = PairRun.start(code: code, name: name, connector: connector, relay: relayOverride ?? ConnectionAddress.defaultRelay, status: { [weak self] wait in
+        running = PairRun.start(code: code, name: name, connector: connector, relay: relayOverride ?? ConnectionAddress.defaultRelay,
+                                have: companies.keys, mark: AboutPhone.mark(store: store), status: { [weak self] wait in
             onMain { self?.waiting = wait }
         }, done: { [weak self] paired, reason in
             onMain { self?.pairingDone(paired, reason) }

@@ -14,12 +14,13 @@
 // The person's perspective (people/perspective.ts: 'human' is the person there, the CEO is 'owner') is swapped on the way
 // to a member's device and back (employee.ts asPerson): every id is kept for ever, and in a row 'human' is the person of
 // the device that holds it. The users and devices lists are the one place in company terms on every device.
+// On a member's PC the first meeting of the person's own company stays apart from the company's, both ways (own-room.ts).
 // Owns: these rules. Never: versions, sending, or writing a row (pull.ts and the kinds).
 
 import { sameSecurity } from '../../../shared/model/security-settings.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { DeviceEntry, UserEntry } from '../../numbers/types.ts';
-import { mayPlace } from '../../company/rules.ts';
+import { heldAs, mayPlace, saysRemoved } from '../../company/rules.ts';
 import { asPerson, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirMaker, type StatusMove } from './employee.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
@@ -27,6 +28,7 @@ import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { areaIn, areaKey, areaOut, theirOwn } from './kinds/area.ts';
 import { ASSIGNED, isRights } from './kinds/assigned.ts';
 import { CALLS_CLEARED } from './kinds/calls-cleared.ts';
+import { aboutOwnRoom, fromBefore, otherRoom, withRoom } from './own-room.ts';
 import { TABLE } from './tables.ts';
 import { planShared } from './plan-peers.ts';
 import { homePeers } from '../files/index.ts';
@@ -76,7 +78,7 @@ export function outgoing(s: RuntimeServices, wire: Wire, self: Self, to: Peer): 
 }
 
 /** Whether `to`'s user may have this unit as this device holds it. */
-export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, self: Self, to: Peer): boolean {
+export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'> & Partial<Pick<Wire, 'by' | 'at'>>, self: Self, to: Peer): boolean {
   if (wire.k === 'users' || wire.k === 'devices') return true;
   if (wire.k === ASSIGNED) return ceo(self.user) && (ceo(to.user) || !isRights(wire.id)); // nobody takes it from a member (taken); rights stay with CEO users
   if (wire.k === 'area') return Boolean(areaKey(wire.id, self, to));
@@ -84,6 +86,7 @@ export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, 
   if (other !== undefined) return other;
   const table = TABLE.get(wire.k);
   if (!table) return false;
+  if (!ceo(self.user) && !windowed(to.device) && fromBefore(s.db, wire)) return false; // it never was the company's
   if (same(self, to)) return true; // a person's own devices hold the same
   if (ceo(to.user)) return ceo(self.user) ? !theirOwn(s, wire) : (Boolean(table.employee) && goesBack(unit(wire), companyPeer(s, wire, to), s.db, s.clock.now())); // from a member's device: their own part
   if (!ceo(self.user) || !table.employee) return false;
@@ -105,7 +108,8 @@ function companyPeer(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, to:
 }
 
 /** The unit as it goes to `to`: in the person's terms for a member's device, with its origin for a person's own device. */
-export function shapeOut(s: RuntimeServices, wire: Wire, self: Self, to: Peer): Wire {
+export function shapeOut(s: RuntimeServices, line: Wire, self: Self, to: Peer): Wire {
+  const wire = same(self, to) && !ceo(self.user) ? withRoom(s.db, line) : line;
   if (!wire.s || !TABLE.has(wire.k)) return wire;
   if (!ceo(to.user) && !same(self, to)) {
     const shaped = asPerson(unit(wire), to.user.ref, true, to.id, (id) => s.org.instructions(id));
@@ -138,12 +142,13 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, he
   const table = TABLE.get(wire.k);
   if (!table) return undefined;
   if (same(self, from)) {
+    if (!ceo(self.user) && otherRoom(s.db, wire, self.id)) return undefined; // my other device holds the other first meeting
     if (wire.o && wire.o !== self.id && ORIGIN_KINDS.has(wire.k)) markOrigin(s.db, unit(wire), wire.o, s.clock.now()); // from my other device, with the company it came from
     return { wire, moves, scoped: false };
   }
   if (ceo(self.user) && ceo(from.user)) return { wire, moves, scoped: false };
   if (ceo(from.user)) { // this is a member's device: the company's part, marked as the company's
-    if (!table.employee) return undefined;
+    if (!table.employee || aboutOwnRoom(s.db, wire)) return undefined;
     markOrigin(s.db, unit(wire), from.id, s.clock.now());
     return { wire, moves, scoped: true };
   }
@@ -158,14 +163,15 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, he
 /**
  * §3.2 Authority for a user or device entry. A device not held here (its key says which it is): only from who may bring it,
  * and over the row of another device only from who may bring that one too. From a member's device: a new entry (Accept – a
- * new user only as a member, roles come from a CEO user), one held here that only changed its number, or the sender's own
+ * new user only as a member, roles come from a CEO user), one held here that only changed its number, a phone of theirs paired again, or the sender's own
  * name and agents switch.
  */
 function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, heldBy: HeldBy): boolean {
   const numbers = s.numbers;
   if (!numbers) return ceo(from.user);
   const text = (value: unknown): string => (typeof value === 'string' ? value : '');
-  const known = wire.k === 'devices' ? numbers.deviceByKey(text(wire.s?.key)) : numbers.userOf(text(wire.s?.ref));
+  const key = text(wire.s?.key);
+  const known = wire.k === 'users' ? numbers.userOf(text(wire.s?.ref)) : key ? heldAs(numbers, wire.s as unknown as DeviceEntry) : undefined;
   if (wire.k === 'devices' && wire.s && !known) {
     const brings = (user: unknown) => mayPlace(numbers, from.user.n, Number.isSafeInteger(user) ? numbers.user(user as number) : undefined);
     const row = numbers.deviceByRef(text(wire.s.ref));
@@ -174,7 +180,8 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
   if (ceo(from.user)) return true;
   const n = Number(wire.id);
   const before = wire.k === 'users' ? numbers.user(n) : numbers.device(n);
-  if (!before) return Boolean(wire.s) && (wire.k !== 'users' || wire.s!.role === 'member') && (!known || onlyMoved(wire.s!, known));
+  if (!before) return Boolean(wire.s) && (wire.k !== 'users' || wire.s!.role === 'member') && (!known || onlyMoved(wire.s!, known) || (wire.k === 'devices' && phoneAgain(known as DeviceEntry, wire.s!, n, from)));
+  if (wire.k === 'devices' && wire.s && phoneLeft(before as DeviceEntry, wire.s, from)) return true;
   if (wire.k !== 'devices' || n !== from.device.n || !wire.s) return false;
   // Whose it is travels on its own (kinds/assigned.ts) and stays as it is here. Agents off (commOnly) is the switch of the
   // person at that PC (comm-only.ts). A row refused for it would leave every CEO's PC without it, and that PC with a newer row
@@ -196,6 +203,21 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
 function onlyMoved(state: State, held: UserEntry | DeviceEntry): boolean {
   const rest = ({ n: _n, securityAt: _at, ...entry }: State) => JSON.stringify(Object.entries(entry).sort());
   return rest(state) === rest(JSON.parse(JSON.stringify(held)) as State);
+}
+
+/** 2.1.163: a member's phone paired again at one of that member's devices: its key under a new, higher number, still theirs. */
+const phoneAgain = (held: DeviceEntry, came: State, n: number, from: Peer): boolean =>
+  held.kind === 'phone' && came.kind === 'phone' && held.user === from.user.n && came.user === from.user.n && n > held.n;
+
+/**
+ * 22.12.2026 (1.6.1): a member's device says that a phone of the same member left – paired again there, or forgotten on the
+ * phone – and nothing else of its row. Whose phone it is says the row held here, never the one that came. One paired again
+ * under its key has another row id on each PC (2.1.163): the key says which phone it is.
+ */
+function phoneLeft(before: DeviceEntry, came: State, from: Peer): boolean {
+  if (typeof came.removedAt !== 'number' || !(came.removedAt > 0) || before.kind !== 'phone' || !saysRemoved(from.user, before)) return false;
+  const rest = ({ removedAt: _left, user: _user, securityAt: _at, ref, ...row }: State) => JSON.stringify([row.key ? '' : ref, ...Object.entries(row).sort()]);
+  return rest(came) === rest(JSON.parse(JSON.stringify(before)) as State);
 }
 
 /** Whether the device `id` (as a sync line names who made it) is a CEO user's. */
