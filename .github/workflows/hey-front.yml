@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: ['36']
+        api: ['37.0']
         half: ['front']
     env:
       API: ${{ matrix.api }}

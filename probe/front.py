@@ -21,7 +21,12 @@ def live():
     """The app's own open recordings, as Android's sound service counts them now (not its history of past ones)."""
     text = adb('dumpsys audio')
     part = text[text.find('RecordActivityMonitor'):][:30000].split('Events log')[0]
-    return [line.strip() for line in part.split('\n') if 'session:' in line and 'src:' in line and PKG in line]
+    return [line.strip() for line in part.split('\n') if 'session:' in line and 'source client=' in line and PKG in line]
+
+
+def broken():
+    """How often the emulator's own sound device failed so far (Android 36's image does, below the app): such a take proves nothing."""
+    return adb('logcat -d').count('pcm_readi failed')
 
 
 def allowed():
@@ -45,13 +50,14 @@ def after(name, since, take):
     shot(name.replace(' ', '-').replace(',', ''))
     note(f'{name}: listens after {up and round(up[0] - since, 2)} s, {json.dumps(now)}, allowed {allowed()}, open recordings {open_}, log {applog()}')
     time.sleep(4)
+    faults = broken()
     began, end = say(HEY[take % len(HEY)] + ' ' + NOTE, take=take)
     woke = wait('PHONE woke', began, 5)
     line = sent(began, 45) if woke else None
     heard = [text for _, text in lines(began) if 'HEARD' in text]
     good = bool(line) and all(word in line[1].lower() for word in NOTED)
-    note(f'{name}: said, woke {bool(woke)}, heard {heard}, sent {line and line[1]}, log {applog()}')
-    table.append((name, up is not None and 'MainActivity' in str(now['front']) and bool(open_), bool(woke), good))
+    note(f'{name}: said, woke {bool(woke)}, heard {heard}, sent {line and line[1]}, faults of the emulated sound device {broken() - faults}, log {applog()}')
+    table.append((name, up is not None and 'MainActivity' in str(now['front']) and any('silenced:false' in line for line in open_), bool(woke), good))
     time.sleep(6)
 
 
@@ -63,7 +69,7 @@ def off(name):
 
 base.start()
 adb('am start -n ' + APP); time.sleep(6)
-for take in range(4):
+for take in range(6):
     out = take % 2 == 0
     tell(cmd='bubble', on=out); time.sleep(3)
     name = f'switched on in front, bubble {"out" if out else "closed"}, {take}'
