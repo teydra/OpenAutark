@@ -174,7 +174,11 @@ public final class ShellWiringTest {
     /** 23.12.2026, emulator run 51270176509: three things a person met there. */
     private static void fullAccess() throws Exception {
         String setup = shell("ShellSetup.java"), pairing = shell("ShellPairing.java"), back = shell("ShellReturn.java"), door = shell("ShellDoor.java");
-        check(setup.contains("String now = !ShellState.granted(this, device) ? \"off\" : "), "while full access is off nothing draws the page anew under the finger on Turn on");
+        // Run 51400997008, Android 14: the tap on "Open About phone" opened nothing, and no word of the page had changed
+        String lines = setup.replace("\r\n", "\n"), watch = lines.substring(lines.indexOf("private void watch() {"), lines.indexOf("private void under() {"));
+        check(watch.contains("String now = words.toString();\n        if (now.equals(shown)) under = stands; else { shown = now; setContentView(page); }")
+            && lines.indexOf("setContentView(") == lines.lastIndexOf("setContentView("), "the page is put up anew only when a word or a button of it changed, else a tap in that second is lost");
+        check(lines.contains("words.append(line).append('\\n');") && lines.contains("words.append(name).append('\\n');") && lines.split("form\\.addView\\(", -1).length == 3, "and every line and every button counts");
         int awake = pairing.indexOf("Runnable rest = AdbPort.awake(context);");
         check(awake > 0 && awake < pairing.indexOf("ShellReturn.pairing(context);") && pairing.indexOf("rest.run();") > pairing.indexOf("ShellReturn.connect(context);"), "a search stays open from the first tap until the helper runs, so Android 13 keeps adbd's announcement");
         String state = shell("ShellState.java");
