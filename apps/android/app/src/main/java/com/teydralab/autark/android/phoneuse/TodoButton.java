@@ -3748,15 +3748,17 @@ final class TodoButton {
         // the switch off, a new screen-on or Autark coming to the front start the pause anew: it tries at once
         if (wakeSeenDark && !dark) wakePace.free();
         wakeSeenDark = dark;
-        boolean mute = wake != null && !wakeTake && wake.mute();
-        if (mute && !micWatch.others()) wakeLost(wake); // open and deaf, and nobody else has the sound
+        // open and deaf, and nobody else has the sound: it stays open, as the sound may come back, and is opened anew when the pace says so
+        boolean mute = wake != null && !wakeTake && wake.mute(), deaf = mute && !micWatch.others();
+        if (deaf) wakeDeaf = true;
         boolean may = wakePace.may(SystemClock.elapsedRealtime(), on, state.may(), appFront);
+        if (deaf && may) wakeLost(wake);
         if (!state.may()) stopWake();
         else if (!wakeTake) { // else its microphone waits for the panel, at most WAKE_MS
             if (state == WakeWhen.BUSY) stopWake();
             else if (wake == null && may) listen();
         }
-        if (wake != null && wake.sounds()) wakeDeaf = false;
+        if (wake != null && wake.sounds()) { wakeDeaf = false; wakePace.heard(); }
         boolean taken = wake != null && !wakeTake && (mute || wakeHushed) && micWatch.others();
         wakeNow(taken ? WakeWhen.TAKEN : state.heard(wake != null && !wakeDeaf), dark);
         if (wakePace.awake(SystemClock.elapsedRealtime(), reached) && on && darkToo && pc != null) stayAwake();
@@ -3809,16 +3811,17 @@ final class TodoButton {
         else wakeLost(listener);
     }
 
-    /** The microphone went, could not be had or gave only silence: one line in the phone's log says which (review of PR 837:
+    /** The microphone went, could not be had or gives only silence: one line in the phone's log says which (review of PR 837:
      *  a deaf listener said nothing), and it is asked for again later, each time after a longer pause, so its green dot does
-     *  not go on and off. */
+     *  not go on and off. A silent one is opened anew right now (followWake) and stays open through that pause. */
     private void wakeLost(WakeWord listener) {
         String why = listener.why();
+        boolean anew = listener.mute();
         wakeDeaf = true;
         stopWake();
         long pause = wakePace.lost(SystemClock.elapsedRealtime());
         android.util.Log.w("autark", "Hey Autark: the microphone " + (why != null ? why : "went") + " (service holds microphone: " + KeepAlive.micTypeHeld()
-                + "); again in " + pause / 1000 + " s");
+                + "); " + (anew ? "opened anew, if it stays silent again in " : "again in ") + pause / 1000 + " s");
     }
 
     /** Something of the bubble or the page uses the microphone, or is about to. */

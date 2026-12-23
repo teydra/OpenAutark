@@ -11,8 +11,9 @@ final class WakeEar implements WakeWord {
     /** Tells from the sound that the words just ended (WordEar). */
     interface Spotter { boolean heard(short[] block, int count); }
 
-    /** So much digital silence in a row is no quiet room: the microphone is switched off in Android's quick settings, or it died
-     *  after it was heard, and Android reports neither. LiveMic leaves silence after sound alone; a listener may not (mute). */
+    /** So much digital silence in a row is no quiet room: the microphone is switched off in Android's quick settings, or it died,
+     *  or Android keeps it from an app in the background, and reports none of them. LiveMic leaves silence alone; a listener that
+     *  says it listens may not (mute). */
     static final int MUTE = SpokenAudio.RATE * 30;
 
     /** Said since the words and not taken yet: more than opening the panel ever needs; after that the oldest goes. */
@@ -47,9 +48,9 @@ final class WakeEar implements WakeWord {
         return false;
     }
 
-    @Override public String why() {
+    @Override public synchronized String why() {
         String why = mic.why();
-        return why == null && mute() ? "fell silent" : why;
+        return why != null || !mute() ? why : sounded ? "fell silent" : "gave only silence";
     }
 
     @Override public synchronized boolean mute() { return zeros >= MUTE; }

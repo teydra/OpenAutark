@@ -122,7 +122,7 @@ public final class WakeWordTest {
         String hotword = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java");
         check(hotword.contains("getBoolean(KEY, false)"), "the switch is off by default");
         check(hotword.contains("getSharedPreferences(\"todo_button\""), "the switch is this phone's own, beside the bubble's");
-        check(hotword.contains("new WakeEar(new Mic(context, true), ear,") && hotword.contains(": new WordEar(net(context, R.raw.hey_autark), locked ? WordEar.LOCKED : 0)"), "the app's own ear on one open microphone, a keener one on the locked phone");
+        check(hotword.contains("new WakeEar(new Mic(context), ear,") && hotword.contains(": new WordEar(net(context, R.raw.hey_autark), locked ? WordEar.LOCKED : 0)"), "the app's own ear on one open microphone, a keener one on the locked phone");
         check(hotword.contains("anyVoice(context, locked) ? new VoiceStart()") && hotword.contains("return !locked && always(context);") && hotword.contains("getBoolean(ALWAYS, false)"), "without the words only by its own switch, off by default (b1 G2)");
         String manifest = source("app/src/main/AndroidManifest.xml");
         check(!hotword.contains("SpeechRecognizer") && !manifest.contains("android.speech.RecognitionService"),
@@ -236,12 +236,16 @@ public final class WakeWordTest {
                 "the person's remedies let the listener try at once");
         check(!button.contains("wakeLosses") && !button.contains("wakeNot"), "no second count of losses beside the pace");
         // emulator run 51156563294 (Android 16): sound for a moment, then zeros for minutes, and the notice said "Listening"
-        check(follow.contains("if (mute && !micWatch.others()) wakeLost(wake);") && follow.indexOf("wakeLost(wake);") < pace && follow.contains("state.heard(wake != null && !wakeDeaf)")
-                && follow.contains("if (wake != null && wake.sounds()) wakeDeaf = false;"), "an open microphone without sound is a lost one, and the notice says \"Listening\" again once there is sound");
+        check(follow.contains("boolean mute = wake != null && !wakeTake && wake.mute(), deaf = mute && !micWatch.others();") && follow.contains("if (deaf) wakeDeaf = true;")
+                && follow.contains("state.heard(wake != null && !wakeDeaf)"), "an open microphone without sound: the notice says so");
+        // emulator run 51199462408 (Android 12): closed for its silence, the listener heard nothing for up to five minutes after the sound was back
+        int anew = follow.indexOf("if (deaf && may) wakeLost(wake);");
+        check(anew > pace && anew < follow.indexOf("if (!state.may())") && follow.split("wakeLost\\(", -1).length == 2, "a silent listener is closed only to be opened anew in the same look, and stays open until then");
+        check(follow.contains("if (wake != null && wake.sounds()) { wakeDeaf = false; wakePace.heard(); }"), "once there is sound the notice says \"Listening\" again, and the next loss is a first one");
         check(follow.contains("if (wakeSeenDark && !dark) wakePace.free();"), "unlocking lets a lost microphone be tried at once");
         // review of PR 837: a lost microphone is said in the log with its reason, and tried again ever later (15 s, 1 min, 5 min)
         String lost = part(button, "    private void wakeLost(", "    private void stopWake() {");
-        check(lost.contains("listener.why()") && lost.contains("long pause = wakePace.lost(SystemClock.elapsedRealtime());") && lost.contains("KeepAlive.micTypeHeld()"),
+        check(lost.contains("listener.why()") && lost.contains("listener.mute()") && lost.indexOf("listener.mute()") < lost.indexOf("stopWake();") && lost.contains("long pause = wakePace.lost(SystemClock.elapsedRealtime());") && lost.contains("KeepAlive.micTypeHeld()"),
                 "the reason, the microphone type and the pause are logged");
         check(part(button, "    private void woke() {", "    private void wakeDictate() {").contains("wakePace.heard();"), "a hit: the next loss is a first one");
         // finding C: Android 8/9 never opens it, also with a key an earlier build stored there
