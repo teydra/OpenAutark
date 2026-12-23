@@ -38,9 +38,11 @@ $sources = @(Get-ChildItem (Join-Path $root 'app/src/main/java/com/teydralab/aut
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/UpdateIdle.java'), (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/PageAwake.java') +
     (Join-Path $root 'app/src/site/java/com/teydralab/autark/android/UpdateConfirmation.java') +
     (Join-Path $root 'app/src/site/java/com/teydralab/autark/android/UpdateFetch.java') +
-    @('TarGz', 'LinuxImage', 'LinuxCommand', 'LinuxFiles', 'LinuxFailure', 'LinuxHome', 'PcRun', 'KeyBox', 'OwnCompany', 'OwnWords' | ForEach-Object { Join-Path $root "app/src/site/java/com/teydralab/autark/android/phonepc/$_.java" }) + # its other tests need Linux: phone-pc.yml
+    @('TarGz', 'LinuxImage', 'LinuxCommand', 'LinuxFiles', 'LinuxFailure', 'LinuxHome', 'PcRun', 'BackRule', 'Leftovers', 'KeyBox', 'OwnCompany', 'OwnWords' | ForEach-Object { Join-Path $root "app/src/site/java/com/teydralab/autark/android/phonepc/$_.java" }) + # its other tests need Linux: phone-pc.yml
     (Join-Path $root 'test/phonepc/PcRunTest.java') +
     (Join-Path $root 'test/phonepc/own/KeyBoxTest.java') + # in a folder of their own: phone-pc.yml compiles the one above without the relay
+    (Join-Path $root 'test/phonepc/own/BackRuleTest.java') +
+    (Join-Path $root 'test/phonepc/own/LeftoversTest.java') +
     (Join-Path $root 'test/phonepc/own/OwnCompanyTest.java') +
     (Join-Path $root 'test/phonepc/own/OwnWordsTest.java') +
     (Join-Path $root 'app/src/main/java/com/teydralab/autark/android/UpdatePhoneGate.java') +
@@ -151,7 +153,7 @@ foreach ($test in 'ConnectionAddressTest', 'RelayCryptoTest', 'relay.RemotePairT
     if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
 }
 # Build A1: the bubble's gear strip (R27) and the other A1 checks.
-foreach ($test in 'phoneuse.BubbleLockTest', 'phoneuse.RelockRuleTest', 'InstallHintTest', 'phonepc.PcRunTest', 'phonepc.KeyBoxTest', 'phonepc.OwnCompanyTest', 'phonepc.OwnWordsTest', 'AgentsRuleTest') {
+foreach ($test in 'phoneuse.BubbleLockTest', 'phoneuse.RelockRuleTest', 'InstallHintTest', 'phonepc.PcRunTest', 'phonepc.BackRuleTest', 'phonepc.LeftoversTest', 'phonepc.KeyBoxTest', 'phonepc.OwnCompanyTest', 'phonepc.OwnWordsTest', 'AgentsRuleTest') {
     & $runtime "-Dautark.android=$root" -cp $classpath "com.teydralab.autark.android.$test"
     if ($LASTEXITCODE -ne 0) { throw "Host test $test failed." }
 }

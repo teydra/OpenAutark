@@ -419,6 +419,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
                 String added = companies.add(paired);
                 if (added.equals(deleting) && !deletingAsked) { deleting = null; MAIN.removeCallbacks(DELETE_NOW); } // joined again while its Delete… waited for a PC: the person changed their mind
                 PhonePc.added(this, added, paired);
+                if (inFront()) optional(() -> BatteryExempt.ask(this, preferences)); // it lives on this phone now; from behind Android would not show it
                 optional(() -> LeaveJob.tell(this)); // a wish this pairing withdrew leaves no job behind
                 if (parked && companies.setCurrent(shown)) { // feedback is being written on the shown company's page: it stays
                     joined = added;
@@ -1122,7 +1123,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> SelfUpdate.maybeShowConfirm(this));
         optional(() -> PhoneUseUpgrade.resumed(this, updates::step)); // back from Android's "install unknown apps" switch
         optional(() -> PhoneUseAsk.settle(this)); // phone use there and agreed (or the full build after the upgrade): the request goes
-        optional(() -> BatteryExempt.ask(this, preferences)); // phone use on: once, so the AI reaches the phone behind a dark screen
+        optional(() -> BatteryExempt.ask(this, preferences)); // phone use on, or agents on this phone: once, so the AI goes on behind a dark screen
         optional(() -> UpdateCheck.start(this, updates));
         // Owner 27.11.2026: a newer interface fetched file by file loads now, unless the page's voice is live (PhoneUi).
         optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) web.reload(); PhoneUi.resumed(this); });

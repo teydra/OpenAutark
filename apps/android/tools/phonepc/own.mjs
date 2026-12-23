@@ -7,8 +7,8 @@
 //                 over stdin): the company without Android, for a quick look on any Linux; there the first questions go over its door,
 //                 all but the terms, which only a person accepts
 // What it goes through: the size is asked before anything is fetched, the phone's Linux, the first questions, the Manager works
-// (shell: a file, a git commit, read back), the app ended and opened again, the same with no network at all, and what must not be
-// there: a key file, or a key or the company's keys in a log.
+// (shell: a file, a git commit, read back), the app ended and opened again, the app's process ended by Android and nobody opening it,
+// the same as the first with no network at all, and what must not be there: a key file, or a key or the company's keys in a log.
 // A turn counts only when each of its steps gave what it should and its own file and commit lie on the phone.
 // The app knows the public meeting server alone. Before it is opened for the first time, the emulator is kept from finding that one.
 // Owns: the order of the steps and what must hold after each. Never: a real company, account, model or meeting server; never prints a
@@ -87,6 +87,7 @@ class OnAndroid {
       if (seen.at(-1) !== now) { seen.push(now); log(`   the phone: ${now}`); }
       if (!shot && state.state === 'setup') { shot = true; await phone.picture('sets-up'); }
     });
+    await phone.battery();
     const got = await phone.received();
     fact(`from "Start" to running ${seconds(began)} s, ${((got.app - before.app) / 1e6).toFixed(1)} MB received, ${await shell(`du -sm ${PRIVATE} | cut -f1`)} MB on the disk; on the way: ${seen.join(' | ')}`);
     await phone.open();
@@ -129,8 +130,9 @@ class OnAndroid {
   }
 
   async call(...asked) { this.rpc ??= await this.phone.rpc(); return this.rpc(...asked); }
-  /** Written and sent on the page. */
+  /** Written and sent on the page; while nobody has opened the app, over the runtime's door. */
   async say(text) {
+    if (!this.page) return this.call('messages.send', { conversationId: this.chat, body: text });
     await this.page.go(`#/chat/${encodeURIComponent(this.chat)}`);
     await this.phone.write('textarea.composer-input', text);
     await this.phone.tap('button', 'Send');
@@ -138,10 +140,13 @@ class OnAndroid {
   }
   /** The person sees the answer in that chat. */
   async shows(tag) {
+    if (!this.page) return;
     await until(() => this.page.text(), (text) => typeof text === 'string' && text.slice(text.lastIndexOf('DONE after')).includes(wrote(tag)), `the answer about ${tag} on the page`, 60_000);
     await sleep(1000); await this.phone.picture(`answer-${tag}`);
   }
-  /** Swiped away for good: nothing of it runs any more. */
+  /** Its process ended as Android ends one, and back with nobody opening the app. */
+  async endedByAndroid() { const took = await this.phone.endedBehind(); this.rpc = undefined; return took; }
+  /** Ended for good, as "Force stop" does it: nothing of it runs any more, and Android lets nothing of it start before it is opened. */
   async end() {
     this.page?.close(); this.phone.page = undefined; this.rpc = undefined;
     await shell(`am force-stop ${APP}`);
@@ -307,6 +312,13 @@ async function main() {
     const took = seconds(began);
     await theSame('first');
     fact(`ended, then opened again: the same company and chat after ${took} s without a question; one more turn (${await turn('again')} s)`);
+  });
+
+  if (apk) await part('ended by Android, and nobody opens the app', async () => {
+    const { gone, back } = await phone.endedByAndroid();
+    await theSame('first');
+    fact(`the app's process killed: its Linux gone after ${gone} s, the company open again after ${back} s with nobody opening the app; the Manager's whole turn meanwhile (${await turn('alone')} s)`);
+    await phone.open();
   });
 
   // Without any network there is no meeting server either; the emulator could not find the public one from the beginning.

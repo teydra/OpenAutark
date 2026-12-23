@@ -23,7 +23,8 @@ import com.teydralab.autark.android.MainActivity;
  * Keeps the phone's PC running while Autark is not on the screen: a foreground service, because Android ends an app's child
  * processes soon after the app itself is no longer in front. It is there exactly as long as one PcRun is.
  * Owns: the notice with its Stop, the one that stays when it stopped for good, the wake lock – held while the Linux is set up or an
- * agent works, not all day –, and telling the run about another network. Never: starts by itself (PhonePc does, from the open app), or is reachable for another app.
+ * agent works, not all day –, and telling the run about another network. When Android ends the app's process it begins this service
+ * again, without an Intent (START_STICKY). Never: decides by itself whether it may run then (PhonePc.returns does), or is reachable for another app.
  */
 public final class PhonePcService extends Service implements PcRun.Watcher {
     private static final String CHANNEL = "phonepc", STOP = "stop";
@@ -36,7 +37,7 @@ public final class PhonePcService extends Service implements PcRun.Watcher {
 
     @Override public void onCreate() {
         super.onCreate();
-        getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL, "Agents on this phone", NotificationManager.IMPORTANCE_LOW));
+        channel(this);
         awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "autark:phonepc");
         awake.setReferenceCounted(false);
         network = new ConnectivityManager.NetworkCallback() {
@@ -54,6 +55,7 @@ public final class PhonePcService extends Service implements PcRun.Watcher {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && STOP.equals(intent.getAction())) { PhonePc.off(this); if (run == null) stopSelf(); return START_NOT_STICKY; }
+        if (intent == null && !PhonePc.returns(this)) { if (run == null) stopSelf(); return START_NOT_STICKY; } // Android's own restart of it
         try {
             if (Build.VERSION.SDK_INT >= 34) startForeground(NOTICE, notice("Starting"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             else startForeground(NOTICE, notice("Starting"));
@@ -64,9 +66,9 @@ public final class PhonePcService extends Service implements PcRun.Watcher {
         }
         said = null; // the notice above took the place of what stood there
         forget(this);
-        if (run != null && PhonePc.running()) { changed(PhonePc.last()); return START_NOT_STICKY; } // it runs already
+        if (run != null && PhonePc.running()) { changed(PhonePc.last()); return START_STICKY; } // it runs already
         begin();
-        return START_NOT_STICKY;
+        return START_STICKY; // stopSelf() takes that back: only a process that ended under it brings it again
     }
 
     /** One run; a run that was switched off and is still ending goes first (PhonePc's one thread). */
@@ -103,20 +105,28 @@ public final class PhonePcService extends Service implements PcRun.Watcher {
     }
 
     /** The person switched it on and may not be looking at the app: that it stopped for good stays until they saw it. The row in Settings says why; an own company's Settings stopped with it. */
-    private Notification stopped() {
-        String why = OwnStart.own(PhonePc.prefs(this)) ? OwnWords.failure(PhonePc.last()) : "Stopped – Settings › Devices says why";
-        return AppNotices.branded(new Notification.Builder(this, CHANNEL)).setContentTitle("Agents on this phone").setContentText(why)
-            .setStyle(new Notification.BigTextStyle().bigText(why)).setContentIntent(open()).setAutoCancel(true).build();
+    private Notification stopped() { return stopped(this, OwnStart.own(PhonePc.prefs(this)) ? OwnWords.failure(PhonePc.last()) : "Stopped – Settings › Devices says why"); }
+    private static Notification stopped(Context context, String why) {
+        return AppNotices.branded(new Notification.Builder(context, CHANNEL)).setContentTitle("Agents on this phone").setContentText(why)
+            .setStyle(new Notification.BigTextStyle().bigText(why)).setContentIntent(open(context)).setAutoCancel(true).build();
+    }
+    /** It ended too often right after it came back by itself (BackRule): a loop must not empty the battery. */
+    static void held(Context context) {
+        channel(context);
+        context.getSystemService(NotificationManager.class).notify(FAILED, stopped(context, "Stopped – it ended several times in a row. Open Autark to start it again."));
+    }
+    private static void channel(Context context) {
+        context.getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL, "Agents on this phone", NotificationManager.IMPORTANCE_LOW));
     }
     /** It starts again, or was switched off. */
     static void forget(Context context) { context.getSystemService(NotificationManager.class).cancel(FAILED); }
 
-    private PendingIntent open() { return PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE); }
+    private static PendingIntent open(Context context) { return PendingIntent.getActivity(context, 0, new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE); }
 
     private Notification notice(String text) {
         PendingIntent stop = PendingIntent.getService(this, 0, new Intent(this, PhonePcService.class).setAction(STOP), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         return AppNotices.branded(new Notification.Builder(this, CHANNEL)).setContentTitle("Agents on this phone").setContentText(text)
-            .setContentIntent(open()).setOngoing(true).setOnlyAlertOnce(true)
+            .setContentIntent(open(this)).setOngoing(true).setOnlyAlertOnce(true)
             .addAction(new Notification.Action.Builder(null, "Stop", stop).build()).build();
     }
 

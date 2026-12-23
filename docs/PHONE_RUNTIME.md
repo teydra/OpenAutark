@@ -15,7 +15,8 @@ source is named; what nobody has measured yet says so.
 
 Three stages are built, in the app from the website. A switch, off by default, makes the phone one of the person's PCs ("The switch"
 below). A phone without a company offers "Start without a PC" and holds a company alone ("A company that lives only on the phone").
-Claude Code and Codex run in both. Before the person taps one of the two the app fetches nothing and starts nothing. The Play version
+Claude Code and Codex run in both, and both come back by themselves ("It keeps going").
+Before the person taps one of the two the app fetches nothing and starts nothing. The Play version
 contains none of it.
 
 ## How it works on Android
@@ -92,11 +93,12 @@ PhonePc ──▶ PhonePcService ──▶ PcRun ──stdin──▶ runtime-cl
 - `PhonePc` holds the switch and the one company it belongs to, `PhonePcService` the notice, the wake lock and the network,
   `PcRun` the process: it starts the runtime, sees it end, and starts it again after 2 s, 10 s, 30 s, 2 min and 10 min. One that
   still ends within ten minutes of its start then stays off, and a notice says so; without a connection it goes on waiting. What only
-  the person can solve (no room, wrong processor, a refused code) stops at once with the reason and what helps.
+  the person can solve (no room, wrong processor, a refused code) stops at once with the reason and what helps. What it does with a start
+  that hangs and with a process that Android ended stands under "It keeps going".
 - The other end of the lines is `apps/desktop/src/runtime/remote/attended.ts`. The end of stdin means stop, so the runtime never
   outlives the app.
 - The processor is kept awake while the Linux is set up and while an agent works, not otherwise.
-- After a restart of the phone, or when Android ended the app, it is back when the person opens Autark (stage 4 changes that).
+- After a restart of the phone, an update of the app, or when Android ended the app, it is back by itself ("It keeps going").
 
 **Why no second person and no typed code.** The code is what "Add a PC" makes: 30 minutes, once, answered only by the PC that made it,
 role `own` – the new device belongs to the person who asked. The page asks for it as the person, and in
@@ -151,14 +153,73 @@ Start without a PC ──▶ OwnStart ──▶ PcRun ──stdin──▶ runti
   company, as on every PC. The runtime adds a phone without a second Accept only over its own stdin, which only the app holds.
 - **Without the internet.** A PC that runs on this phone counts as online while it runs, whatever the meeting server says or when it cannot
   be reached. The page opens; what then still needs a network is the model.
-- **Off and on.** "Stop" in Android's notice ends it, and opening the app again starts it. There is no switch in Settings for it, because
-  those Settings come from the runtime that would be off. It does not hang on "Agents may work on this phone" either.
+- **Off and on.** "Stop" in Android's notice ends it, also over a restart of the phone, and opening the app again starts it.
+  There is no switch in Settings for it, because those Settings come from the runtime that would be off. It does not hang on "Agents may work on this phone" either.
 - **One company of this kind per phone.** While it is there, "Run agents on this phone" in another company says so and stays off.
 - **It exists once.** A lost phone, an uninstalled app or cleared app data is a lost company, until a PC is added as a further device and
   has its copy. There is no backup in this stage. So every Forget, Delete or Remove asks one question that names the company and says
   whether there is another copy. If the phone falls out of the app's list in any other way, the company stays, and the start screen
   offers "Open your company on this phone".
-- **After a restart** of the phone, or when Android ended the app, it is back when the person opens Autark (stage 4 changes that).
+- **After a restart** of the phone, an update of the app, or when Android ended the app, it is back by itself, see the next section.
+
+## It keeps going
+
+For both ways, the switch and the company of its own. The proof on the emulator is written and has not run yet; what it will show and what
+it cannot stands at the end of this section.
+
+**Back without opening the app.** `PhonePc.back` is the one entry for a receiver, after a restart of the phone (once it was unlocked the
+first time) and after an update of the app. When Android ended the app's process, Android itself starts the service again
+(`START_STICKY`), with an empty intent. Both ask the same rule, `BackRule`. It stays off:
+
+- after "Stop" in the notice and after the switch went off, over any number of restarts;
+- in a company of the person's PCs while "Agents may work on this phone" is off, or when this phone never finished joining;
+- while it is being removed from the phone;
+- when a company of its own was begun and nobody was ever in it: the start screen offers that one.
+
+**No loop.** A start that takes the app down each time would do so at every boot. So it starts by itself at most four times within an
+hour; then a notice says it stopped, and opening Autark starts it and the count anew.
+
+**A start that hangs.** On a few custom kernels proot never answers. `PcRun` counts from the last sign of life, a new step or more bytes,
+and not from the beginning: 5 minutes without one, 15 while something is being fetched or unpacked. The slowest start measured was 53 s,
+so a slow phone has room, and a slow download that still moves is never cut off. The first time it ends the process and tries once more;
+the second time in a row it stays off and the person reads: "It started and then did nothing more. Restart the phone and try again. A phone
+with a changed Android may not be able to run it." A runtime that is on may be silent for as long as it likes.
+
+**Ended by Android's process limit.** Over 32 child processes of all apps together, Android ends the oldest first, and that is proot itself.
+`PcRun` sees exit 137 without a stop of its own, starts it again as after any end, and if that keeps happening the person reads about
+"Disable child process restrictions" in Developer options (Android 14 and newer; before that only adb changes it). Programs that outlived
+their proot are ended before a new one starts (`Leftovers`), so they neither count against the limit nor hold files.
+
+**The battery question.** Android's own dialog, once per installation, shared with phone use: right after the person turned agents on here or
+started without a PC, with the work already going on behind it. "Deny" changes nothing else and is not asked about again. Until Settings
+has a row for it, the later way is Android's: Settings → Apps → Autark → Battery → Unrestricted. With the exemption the app
+[keeps its network and its wake lock in Doze][doze]; it is also one of the reasons for which Android lets a service start from the background.
+
+**What Android allows**, read at the source on 23 December 2026:
+
+| | |
+| --- | --- |
+| After a restart or an update | A receiver of `BOOT_COMPLETED` or `MY_PACKAGE_REPLACED` [may start a foreground service][bg-start] from the background. |
+| Which types | From `BOOT_COMPLETED` not dataSync, camera, mediaPlayback, phoneCall, mediaProjection and microphone ([Android 14 and 15][fgs-changes]). Ours, specialUse, is not among them, and the pages on [Android 16][a16] and [17][a17] add none. |
+| The process ended | [`START_STICKY`][sticky]: Android starts the service again later with a null intent, and the ban on background starts does not apply to that. After repeated crashes Android gives up by itself. |
+| Force stop | [Nothing comes back][a15] until the person opens the app. "Stop" in Android's list of active apps ends the app too. Neither can or should be got round. |
+| Before the first unlock | The app [does not run][direct-boot], and its files and its key cannot be read; `BOOT_COMPLETED` arrives after the unlock. A phone that restarts at night for an update therefore waits for its person. |
+
+The runtime's key stays readable without the app on screen: `KeyBox` asks Android's Keystore for no fingerprint and no unlocked screen, so
+after the first unlock a locked phone starts it as well. Opening the box never makes a new key.
+
+**Samsung and Xiaomi** have rules of their own on top. Known from their pages and from others, not measured by us:
+
+- Samsung puts an app to sleep after about 3 days without use and [into deep sleep after about 16][samsung]; there it does nothing until it
+  is opened. The person's way out: Settings → Device care → Battery → Background usage limits → Never sleeping apps. Samsung promises
+  that foreground services of apps for Android 14 work as intended from One UI 6.0 on; [reports about older ones][dkma-samsung] say otherwise.
+- Xiaomi has [a permission of its own for starting in the background][dkma-xiaomi], off by default and without an official way to ask for it:
+  Settings → Apps → Autark → App permissions → Background autostart. Without it the phone may restart without Autark. Under App Battery
+  Saver, "No restriction" helps against being ended.
+
+**What nobody measured:** both of these makers' phones, a kernel on which proot really hangs, the [memory limits for apps][a17] that
+Android 17 brings, and a night on battery. The emulator proof covers the restart, the ended process and the "Stop" that holds; the
+update only when `switch.mjs` is run by hand with `--before`, which the workflow does not do.
 
 ## Claude Code and Codex on the phone
 
@@ -217,9 +278,9 @@ The switch, from the join proof (run 51071610563, 22 Dec 2026; in other runs tha
 | PC off: an agent on the phone opens Android's settings on the phone's screen and reads them | 3 s | 5 s |
 | Off, then on again: back under Devices | 1 s | 4 s |
 | App in the background with a dark screen for 90 s, then a minute of deep sleep | stays online, agents answer | stays online, agents answer |
-| App ended by force, then opened | back after 4 s | back after 9 s |
+| App ended by force, then opened (before "It keeps going") | back after 4 s | back after 9 s |
 | Network gone: the PC's list says offline | after 75 s; back 1 s after the network | after 75 s; back 1 s after the network |
-| Phone restarted, Autark opened once | back after 4 s | back after 22 s |
+| Phone restarted, Autark opened once (before "It keeps going") | back after 4 s | back after 22 s |
 | Turns started in all of this, by 8 messages and 2 tasks of Autark's own | one each | one each |
 | Removed | no file of it left | no file of it left |
 
@@ -303,9 +364,9 @@ What follows for the stages below:
   some phones (a Pixel 6a) the hidden screen sleeps when the phone's own does. Autark's runtime already speaks Wireless debugging from a
   PC (`runtime/phone/connect.ts`), so the phone's Linux needs adb and this pairing. Not tried yet; it belongs to stage 4.
 - **Battery (stage 4).** Horus asks for the exemption from battery saving; Buddy has the person set its battery use to "Unrestricted"
-  during the set-up.
-- **Old kernels.** Buddy names a few custom systems (kernel 4.14.357 "openela") on which proot hangs. The switch needs a time limit and a
-  sentence for that case.
+  during the set-up. Autark asks once, see "It keeps going".
+- **Old kernels.** Buddy names a few custom systems (kernel 4.14.357 "openela") on which proot hangs. The start has a time limit and a
+  sentence for that case, see "It keeps going"; nobody has tried it on such a kernel.
 - **Google Play (stage 7).** Buddy says Play turned it down because it carries out tasks through accessibility. Autark's phone use rests on
   accessibility too, so the Play version may fail on that and not only on the Linux.
 - **A model on the phone itself, later.** [LiteRT-LM][litert] from Google runs small models inside Android and iPhone apps, tool calls
@@ -333,7 +394,8 @@ questions while the app is open.
 The emulator is Android's real system with its real rules, but it runs on a server's processor. The phone's processor kind (arm64) is
 tested on an arm64 Linux machine with the same proot, not inside Android. Nobody has yet measured on a phone:
 
-- heat, battery and speed over hours, and whether Samsung, Xiaomi and others end the service although Android would not;
+- heat, battery and speed over hours, and whether Samsung, Xiaomi and others end the service, or keep it from starting after a restart,
+  although Android would not (what is known stands under "It keeps going");
 - arm64 and Android together. One trap is already closed: Android on arm64 refuses programs whose thread memory is aligned to less than
   64 bytes, which the x86_64 emulator never shows; `tls_align.c` and a check in the build see to it. Open is the first start of proot on a phone's own kernel (some old kernels refuse it: [Galaxy S7][ccandroid]);
 - the limit on processes with several CLIs at once, screen off;
@@ -351,8 +413,9 @@ anywhere else in the Linux.
 2. **A company that lives only on the phone.** Built, see the section of that name. *No PC needed any more.*
 3. **Claude Code and Codex on the phone.** Built, see "Claude Code and Codex on the
    phone". *Your own plan works on the phone.*
-4. **It keeps going.** Restart after the system ended it, the question about battery saving, a cap on CLIs at once that respects
-   Android's limit. *It is back by itself after a restart.*
+4. **It keeps going.** Back after a restart, an update and an ended process, the question about battery saving, a time limit for a start
+   that hangs, a cap on processes that respects Android's limit. Built, see the section of that name; the emulator has not shown it yet.
+   *It is back by itself after a restart.*
 5. **Your code on the phone.** Clone, commit and push with the stored GitHub sign-in, folders reachable from the phone's Files app.
    *Work on a repository from the train.*
 6. **iPhone without a PC.** The iPhone app starts the company in a cloud session and connects to it. *The same company, on an iPhone.*
@@ -366,16 +429,19 @@ anywhere else in the Linux.
   install its Linux, one agent turn, three agents side by side, and a turn of the real Claude Code;
 - on the same two, the join (`join.mjs`): the runtime on the runner is "Office PC" with a throwaway company, the app is paired with it,
   the switch goes on, the phone's PC joins, and an agent of the PC writes a file there, commits it and reads it back. Then the PC goes
-  off, an agent on the phone works on there and on the phone's screen, the PC comes back, the switch goes off and on, the app is
-  killed, the network goes, the phone restarts, and the PC is removed;
+  off, an agent on the phone works on there and on the phone's screen, the PC comes back, the switch goes off and on, the network
+  goes, Android's battery question comes once, and the PC is removed. In between the app's process is ended and the phone restarts, and
+  nobody opens the app: the runtime has to be back, and an agent writes, commits and reads back a file there each time. Once the person
+  taps "Stop" before the restart: then it stays off;
 - on Android 16, the switch on top (`switch.mjs`): an agent of the PC looks at the phone's screen while the switch is tapped on the
   phone's page. Off refuses the look on the phone although the PC was made to allow it, on lets it through, and both survive the app's
   end. With `--before` (an app without the switch), `--runtime-before` (an older PC) and `--without` (Lite, Play) it also shows
   the update, an agent asking for a phone nobody decided about and the "Don't ask" that ends it, the older PC, and that those versions
   have no such switch; the workflow runs it without these three;
 - on Android 16, the phone alone (`own.mjs`): "Start without a PC" in a fresh app, the first questions on the page with the stand-in as
-  a server of one's own, and the Manager writes, commits and reads back a file – then again after the app's end, and with no network at
-  all. No key file lies on the phone, and neither the runtime's key nor the company's keys stand in a log;
+  a server of one's own, and the Manager writes, commits and reads back a file – then again after the app's process was ended and
+  nobody opened the app, and with no network at all. (Its restart is left to `join.mjs`: it would lift the rules that hide the public
+  meeting server from this phone.) No key file lies on the phone, and neither the runtime's key nor the company's keys stand in a log;
 - runs the app's own `LinuxHome` on an x86_64 and an arm64 Linux machine (`test/phonepc/LinuxHomeTest.java`): killed in every step of the
   installation, healed, rebuilt around people's work, removed, and set up on a disk that fills up on the way – and then the same turn in it.
 
@@ -390,6 +456,17 @@ so the proof shows the engine, not a model's cleverness. The logs of each run ar
 [sepolicy]: https://android.googlesource.com/platform/system/sepolicy/+/refs/tags/android-16.0.0_r4/private/app_neverallows.te
 [play]: https://support.google.com/googleplay/android-developer/answer/16559646?hl=en
 [fgs-timeout]: https://developer.android.com/develop/background-work/services/fgs/timeout
+[bg-start]: https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start
+[fgs-changes]: https://developer.android.com/about/versions/15/changes/foreground-service-types
+[sticky]: https://developer.android.com/reference/android/app/Service#START_STICKY
+[direct-boot]: https://developer.android.com/privacy-and-security/direct-boot
+[doze]: https://developer.android.com/training/monitoring-device-state/doze-standby
+[a15]: https://developer.android.com/about/versions/15/behavior-changes-all
+[a16]: https://developer.android.com/about/versions/16/behavior-changes-all
+[a17]: https://developer.android.com/about/versions/17/behavior-changes-all
+[samsung]: https://developer.samsung.com/mobile/app-management.html
+[dkma-samsung]: https://dontkillmyapp.com/samsung
+[dkma-xiaomi]: https://dontkillmyapp.com/xiaomi
 [fgs-types]: https://developer.android.com/develop/background-work/services/fgs/service-types
 [phantom]: https://github.com/agnostic-apollo/Android-Docs/blob/master/en/docs/apps/processes/phantom-cached-and-empty-processes.md
 [pages]: https://developer.android.com/guide/practices/page-sizes

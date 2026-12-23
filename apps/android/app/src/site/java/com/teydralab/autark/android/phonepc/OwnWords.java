@@ -34,7 +34,7 @@ final class OwnWords {
             case SETUP: return now.step == null ? FIRST : "Step " + (now.step.ordinal() + 1) + " of " + LinuxHome.Step.values().length + ": " + step(now.step)
                 + (now.total > 0 ? " – " + 100 * now.done / now.total + " %" : "…");
             case ON: return OPENING;
-            case AGAIN: return now.why == PcRun.Why.OFFLINE ? "Waiting for a connection…" : "That did not work yet – trying again…";
+            case AGAIN: return now.why == PcRun.Why.OFFLINE ? "Waiting for a connection…" : now.why == PcRun.Why.HANGS ? "It does not answer – trying once more…" : "That did not work yet – trying again…";
             default: return "Starting Autark on this phone…";
         }
     }
@@ -57,6 +57,8 @@ final class OwnWords {
             case DOWNLOAD: return "The download did not work: something on this network changes or blocks it. Try another network.";
             case PACKAGES: return "The programs it needs could not be added. Try again later.";
             case KEY: return "This phone cannot open the key to your company's data. Nothing was deleted. Restart the phone, then open Autark again.";
+            case HANGS: return "It started and then did nothing more. Restart the phone and try again. A phone with a changed Android may not be able to run it.";
+            case KILLED: return "Android keeps ending it. On Android 14 or newer, turn on “Disable child process restrictions” in Developer options, then open Autark again.";
             default: return "Autark stopped on this phone. Open the app again to try once more.";
         }
     }
