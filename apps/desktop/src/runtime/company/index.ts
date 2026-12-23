@@ -28,7 +28,7 @@ import { deviceKey, leftWith, noteGift } from '../devices/sync/kinds/assigned.ts
 import type { PeopleService } from '../people/service.ts';
 import type { DeviceGift, DeviceGiveInput } from '../../shared/api/methods-devices.ts';
 import { give, giveBack, givenWith, type GiveDeps } from './give.ts';
-import { leaveOk, removalText, type Gone, type Leave } from '../../shared/company/index.ts';
+import { leaveOk, removalText, type Gone, type Leave, type Removal } from '../../shared/company/index.ts';
 import { admitByRow } from './trust.ts';
 import { LEAVE_METHOD, Leaves } from './leave.ts';
 import { GONE_METHOD, Gones, MAX_GONE } from './gone.ts';
@@ -65,6 +65,8 @@ export interface CompanyDeps {
   people?(): PeopleService | undefined;
   /** A removal reached this device: the removed device's links end here, its tokens go (devices/connect.ts). */
   removeHere(key: string, at: number): void;
+  /** This very device was removed from the company (removed.ts). */
+  removedHere?(removal: Removal): void;
 }
 
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
@@ -98,7 +100,7 @@ export class Company {
     this.keys = new CompanyKeys({ db: deps.db, host: deps.host, clock: deps.clock, log: deps.log });
     this.state = new CompanyState({
       db: deps.db, log: deps.log, keys: this.keys, numbers: () => deps.numbers(), selfKey: this.selfKey,
-      removeHere: (key, at) => deps.removeHere(key, at), linkKind: (key) => linkKindOf(deps.db, key),
+      removeHere: (key, at) => deps.removeHere(key, at), removedHere: (removal) => deps.removedHere?.(removal), linkKind: (key) => linkKindOf(deps.db, key),
     });
     const own = { db: deps.db, selfKey: this.selfKey, now: () => deps.clock.now(), sign: (text: string) => b64url(deps.identity.sign(Buffer.from(text, 'utf8'))) };
     this.leaves = new Leaves(own);
@@ -281,13 +283,28 @@ export class Company {
     const refusal = numbers ? mayRemove(numbers, this.selfKey) : 'This device has no numbers yet.';
     if (refusal) throw new WorkforceError('forbidden', refusal);
     if (key === this.selfKey) throw new WorkforceError('bad_request', 'This device cannot remove itself.');
-    const body = { key, at: this.deps.clock.now(), by: this.selfKey };
     const device = liveDevice(numbers!, key);
-    if (device) noteGift(this.deps.db, deviceKey(device), { keep: leftWith(numbers!, device.user, new Set([device.n])) }, body.at); // what their person had left then (devices/sync/keep-one.ts)
-    this.state.keepRemoval({ ...body, sig: b64url(this.deps.identity.sign(Buffer.from(removalText(body), 'utf8'))) });
-    this.deps.removeHere(key, body.at);
+    // never before it was added, also when this clock runs behind: such a removal is taken for an old one (state.ts takeOwn)
+    const at = Math.max(this.deps.clock.now(), (device?.addedAt ?? 0) + 1);
+    if (device) noteGift(this.deps.db, deviceKey(device), { keep: leftWith(numbers!, device.user, new Set([device.n])) }, at); // what their person had left then (devices/sync/keep-one.ts)
+    this.state.keepRemoval(this.signedRemoval(key, at));
+    this.deps.removeHere(key, at);
     this.changed();
     this.broadcast();
+  }
+
+  private signedRemoval(key: string, at: number): Removal {
+    const body = { key, at, by: this.selfKey };
+    return { ...body, sig: b64url(this.deps.identity.sign(Buffer.from(removalText(body), 'utf8'))) };
+  }
+
+  /**
+   * A kept removal the way its device hears it from here (removed.ts): under this device's own signature, at the time it has,
+   * where this device may remove – the removed one may not know who signed it first. A member's device passes it on as it is.
+   */
+  confirmed(removal: Removal): Removal {
+    const numbers = this.deps.numbers();
+    return removal.by !== this.selfKey && numbers && !mayRemove(numbers, this.selfKey) ? this.signedRemoval(removal.key, removal.at) : removal;
   }
 
   /** A new Company ID (owner 30.11.2026, answer 1: for someone who left on bad terms): a new key, handed to every link. */

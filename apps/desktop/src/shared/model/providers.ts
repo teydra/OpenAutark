@@ -273,7 +273,9 @@ export interface ModelInfo {
   smarts?: number;
   /** 20.12.2026: the model table's row (the daily feed, scripts/model-priors/table.mts); undefined when it has no row for the model. */
   scores?: ModelScores;
-  /** 08.12.2026: our own practice line for the model ("Good for: … Not for: …", the priors' note). */
+  /** 23.12.2026: its release day ("2026-12-21", from the public price list); undefined when that list does not know the model. */
+  released?: string;
+  /** 08.12.2026: our own practice line for the model (the priors' note); for one we have not tried, what the public list says of it. */
   note?: string;
   /** B-078 (D16): the API list price (curated, else the daily OpenRouter list); undefined when unknown. */
   price?: ModelPrice;

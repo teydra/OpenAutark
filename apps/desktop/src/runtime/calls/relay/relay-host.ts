@@ -12,7 +12,7 @@
 // Owns: the relay's life on this PC, its limits per asker, its addresses. Never: a login of its own making, a log line with
 // an address or a login in it, a relay without a running meeting.
 
-import type os from 'node:os';
+import os from 'node:os';
 import type { Logger } from '../../contracts.ts';
 import { defaultGateways, localAddressFor } from '../../http/gateway.ts';
 import { ip6Bytes } from '../../http/pinhole.ts';
@@ -65,6 +65,7 @@ export interface HostDeps {
   mapped: () => boolean;
   /** Kept over restarts. */
   proof: { get(): Proof | undefined; set(proof: Proof): void };
+  /** This PC's own, unless a test passes others. */
   interfaces?: () => NodeJS.Dict<os.NetworkInterfaceInfo[]>;
   gateways?: () => Promise<string[]>;
   /** A test network without a router: the address everybody reaches this PC at. */
@@ -180,11 +181,11 @@ export class RelayHost {
 
   private async addresses(): Promise<{ local?: string; all: string[] }> {
     if (this.deps.testAddress) return { local: this.deps.testAddress, all: [this.deps.testAddress] };
-    const interfaces = this.deps.interfaces;
+    const interfaces = this.deps.interfaces ?? os.networkInterfaces;
     const { lan } = lanAddresses(interfaces);
     let local = lan.find((address) => !unreachableIp(address)); // a server with an address of its own on the internet
     for (const router of local ? [] : await (this.deps.gateways ?? defaultGateways)().catch(() => [] as string[])) {
-      local ??= localAddressFor(router, (interfaces ?? (() => ({})))()) ?? undefined;
+      local ??= localAddressFor(router, interfaces()) ?? undefined;
     }
     return { ...(local ? { local } : {}), all: [...(local ? [local] : []), ...globalIpv6(interfaces)] };
   }

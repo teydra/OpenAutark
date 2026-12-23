@@ -10,7 +10,7 @@ import { agent } from '../chat/harness.ts';
 import { FakeExecutor, flush, openWakes, setup } from '../dispatcher/fakes.ts';
 import { DispatcherImpl } from '../../../src/runtime/agents/dispatcher.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
-import { WorkStop, bindWorkStop, workStopOf } from '../../../src/runtime/agents/work-stop.ts';
+import { WorkStop, bindWorkStop, endWork, workStopOf } from '../../../src/runtime/agents/work-stop.ts';
 import { createHandlerTable } from '../../../src/runtime/rpc/handlers/index.ts';
 import { mayReceive } from '../../../src/runtime/rpc/scopes.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
@@ -126,4 +126,24 @@ test("scopes: 'work.state' reaches every paired device (the brake's state on the
   for (const scope of [device(false), device(true)]) assert.equal(mayReceive(scope, 'system', 'work.state'), true);
   assert.equal(mayReceive({ kind: 'person', personId: 'p', deviceId: 'd', tokenId: 't' }, 'system', 'work.state'), false, 'a person hears through people/events.ts');
   assert.equal(mayReceive({ kind: 'owner' }, 'system', 'work.state'), true);
+});
+
+test('5.1.19: this device was removed from the company: its turns, engines\' commands and linked PCs\' calls end once, without the latch; another company works on', async () => {
+  const { h, chat, stop } = stage();
+  const other = stage();
+  const asked: string[] = [];
+  h.services.engines = { all: () => [{ id: 'claude', stopBackground: async () => { asked.push('claude'); } }] } as unknown as typeof h.services.engines;
+  for (const one of [{ h, chat }, other]) {
+    one.h.dispatcher.start();
+    one.h.chats.send({ conversationId: one.chat.id, body: 'go', authorId: 'human' });
+  }
+  await flush();
+  const here = stop.hold(new AbortController().signal), there = other.stop.hold(new AbortController().signal);
+  endWork(h.services, 'This device was removed from the company.');
+  assert.deepEqual([h.executor.last().request.signal.aborted, here.signal.aborted, asked], [true, true, ['claude']]);
+  assert.match(String(here.signal.reason), /was removed from the company/);
+  assert.deepEqual([other.h.executor.last().request.signal.aborted, there.signal.aborted], [false, false]);
+  assert.equal(stop.current().stopped, false, 'no latch: in another company its agents work again');
+  assert.equal(stop.hold(new AbortController().signal).signal.aborted, false, 'nor is a later call ended');
+  for (const one of [h, other.h]) { one.executor.last().finish(); await flush(); await one.dispatcher.stop(); }
 });

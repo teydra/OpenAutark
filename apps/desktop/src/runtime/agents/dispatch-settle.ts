@@ -71,7 +71,7 @@ export function abandonRun(services: RuntimeServices, entry: RunEntry): void {
   try { services.splits?.afterParentTurn(entry.runId, stopKind === 'human' ? 'stopped' : 'failed'); } catch (error) { services.log.warn('splits of a released turn not settled', { runId: entry.runId, error: String(error) }); }
   if (!entry.taskId || !open || stopKind !== 'human') return; // urgent/shutdown: its wakes come back with the task
   try {
-    services.ownership.afterTurn({ agentId: entry.agentId, taskId: entry.taskId, runId: entry.runId, outcome: 'stopped', progressed: false, note: RELEASED_NOTE });
+    services.ownership.afterTurn({ agentId: entry.agentId, taskId: entry.taskId, runId: entry.runId, outcome: 'stopped', taken: entry.control.taken, progressed: false, note: RELEASED_NOTE });
   } catch (error) {
     services.log.warn('after-turn of a released turn failed', { taskId: entry.taskId, error: String(error) });
   }

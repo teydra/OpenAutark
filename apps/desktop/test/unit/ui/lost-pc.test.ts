@@ -1,18 +1,19 @@
 // 7.1.6: the PC that runs a call is gone (src/ui/chat/call/lost-pc.ts) – a live voice, which needs no PC to go on, ends by
 // itself after DROP_GRACE_MS with its microphone, says why and starts no other voice; a short break of the link changes
-// nothing; a hang-up the connection lost reaches the PC once when the link is back, and no other error is said again.
+// nothing; a hang-up the connection lost reaches the PC once when the link is back, and no other error is said again. The
+// phone app knows before the page that the link is gone (relay/PageLink.java): its own words for it count like the page's.
 // Owns: these assertions only. Never: a real microphone, peer connection or runtime.
 
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DROP_GRACE_MS } from '../../../src/shared/model/call-share.ts';
 import { CALL_LOST } from '../../../src/shared/voice/conversation-parts.ts';
-import { leaveCall, watchLostPc } from '../../../src/ui/chat/call/lost-pc.ts';
+import { leaveCall, throughBreak, watchLostPc, whyGone } from '../../../src/ui/chat/call/lost-pc.ts';
 import type { LegAudio, LegPeer } from '../../../src/ui/chat/call/leg-peer.ts';
 import type { MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { realtimeChat, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
 import { LOST_TEXT, NOT_SENT_PHONE } from '../../../src/ui/lib/rpc-error.ts';
-import { rpc } from '../../../src/ui/lib/rpc.ts';
+import { RpcError, rpc } from '../../../src/ui/lib/rpc.ts';
 
 const CHAT = 'ch_lostpc0001';
 const CALL = 'call_lost_1';
@@ -199,4 +200,74 @@ test('a hang-up is said again only when the connection lost it', async () => {
   rpc.status.value = 'open';
   await flush();
   assert.equal(said, 3, 'and never a third time');
+});
+
+/** The phone app's answer to a page's call while it has no channel to a PC (relay/PageLink.java UNLINKED). */
+const unlinked = () => new RpcError({ code: 'unavailable', message: 'Autark is not reachable right now.' });
+
+/** A call that the phone app refuses until `up`, as it does between the end of one PC's channel and the next PC's. */
+function phoneApp() {
+  const app = { up: false, asked: 0, arrived: 0 };
+  const call = (async () => { app.asked += 1; if (!app.up) throw unlinked(); app.arrived += 1; return { ok: true }; }) as unknown as typeof rpc.call;
+  return { app, call };
+}
+
+test('the phone app has no channel, the page does not know it yet: a hang-up is said again when the page\'s link is back, not at once', async () => {
+  rpc.status.value = 'open';
+  const { app, call } = phoneApp();
+  await assert.rejects(leaveCall(call, CALL));
+  await flush();
+  assert.equal(app.asked, 1, 'at once it would only be refused again');
+  rpc.status.value = 'closed';
+  rpc.status.value = 'connecting';
+  await flush();
+  assert.equal(app.asked, 1);
+  app.up = true;
+  rpc.status.value = 'open';
+  await flush();
+  assert.deepEqual([app.asked, app.arrived], [2, 1], 'the call hears the hang-up');
+  rpc.status.value = 'closed';
+  rpc.status.value = 'open';
+  await flush();
+  assert.equal(app.asked, 2, 'once');
+});
+
+test('the phone app has no channel, the page does not know it yet: a line of the call goes out when the link is back', async () => {
+  rpc.status.value = 'open';
+  const { app, call } = phoneApp();
+  const line = throughBreak(() => call('voice.transcribe', { fileId: 'f1' }), () => false);
+  await flush();
+  assert.equal(app.asked, 1, 'its repeats are not used up in the moment the link is away');
+  rpc.status.value = 'closed';
+  app.up = true;
+  rpc.status.value = 'open';
+  await line;
+  assert.equal(app.asked, 2);
+});
+
+test('the page never hears that its link was away: the hang-up is said again after the grace all the same, once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  rpc.status.value = 'open';
+  const { app, call } = phoneApp();
+  await assert.rejects(leaveCall(call, CALL));
+  app.up = true;
+  t.mock.timers.tick(DROP_GRACE_MS - 1);
+  assert.equal(app.asked, 1);
+  t.mock.timers.tick(1);
+  assert.equal(app.arrived, 1);
+  rpc.status.value = 'closed';
+  rpc.status.value = 'open';
+  t.mock.timers.tick(DROP_GRACE_MS);
+  assert.equal(app.asked, 2, 'once');
+});
+
+test('the call left the list and the phone app has no channel to ask why: the call ends with its reason and is left', async () => {
+  rpc.status.value = 'open';
+  const { app, call } = phoneApp();
+  assert.equal(await whyGone(call, CALL), CALL_LOST);
+  app.up = true;
+  rpc.status.value = 'closed';
+  rpc.status.value = 'open';
+  await flush();
+  assert.equal(app.arrived, 1, 'the PC that still holds this device in the call hears it');
 });
