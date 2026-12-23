@@ -392,6 +392,27 @@ for (const heard of [true, false]) {
   });
 }
 
+test('mute while another microphone is swapped in: the old one, which is still sent, falls silent too', async () => {
+  const { audio, peers, track, settle } = rig();
+  audio.update(A, [{ id: B, name: 'Momo' }]);
+  await settle();
+  const slot = peers[0].slots[0];
+  let done = () => {};
+  slot.sender.replaceTrack = (next) => new Promise<void>((resolve) => { done = () => { slot.track = next; resolve(); }; });
+  const next = { enabled: true, stop() {} };
+  const swapped = audio.setMic({ getAudioTracks: () => [next], getTracks: () => [next] } as unknown as MediaStream);
+  audio.setMuted(true);
+  await settle();
+  assert.deepEqual([slot.track as unknown === track, track.enabled, next.enabled], [true, false, false], 'nobody hears either of them');
+  audio.setMuted(false);
+  await settle();
+  assert.deepEqual([track.enabled, next.enabled], [true, true]);
+  done();
+  await swapped;
+  assert.equal(slot.track as unknown, next);
+  audio.close();
+});
+
 test('another microphone: every connection sends it, muted or not as before; one that still opens takes it; one that went out without a microphone is made anew', async () => {
   const mic = () => { const track = { enabled: true, stop() {} }; return { track, stream: { getAudioTracks: () => [track], getTracks: () => [track] } as unknown as MediaStream }; };
   const { audio, peers, track, settle } = rig();

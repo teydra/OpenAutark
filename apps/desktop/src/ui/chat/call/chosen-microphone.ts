@@ -1,12 +1,12 @@
 // The microphone the people of a call hear: the one chosen for calls on this device (audio-devices.ts), swapped while the
 // call runs when another is picked. The new one is open and in use before the old one closes, so nobody hears a gap. One that
 // cannot be opened gives way to the default and is forgotten, as the agents' leg does (media-leg.ts); when the default does
-// not open either, the microphone itself is refused, and the choice stays.
+// not open either, the microphone itself is refused, and the choice stays; picked again, it is tried again.
 // Owns: that microphone of one circle (people-call.ts). Never: the connections it goes out on (people-audio.ts) or mute.
 
 import { effect } from '@preact/signals';
 import { openMicrophone, type Microphone } from '../../lib/microphone.ts';
-import { chosenAudio, inputConstraints, rememberAudio } from './audio-devices.ts';
+import { chosenAudio, inputConstraints, microphonePicks, rememberAudio } from './audio-devices.ts';
 import { microphoneIn } from './call-sound.ts';
 
 export type OpenMicrophone = (constraints: MediaTrackConstraints) => Promise<Microphone>;
@@ -17,6 +17,8 @@ export class ChosenMicrophone {
   private mic?: Microphone;
   /** The choice it was opened with, or tried with. */
   private used?: string;
+  /** The pick (microphonePicks) for which none opened; undefined: the last try brought one. */
+  private refused?: number;
   private busy = false;
   private closed = false;
   private off?: () => void;
@@ -37,7 +39,7 @@ export class ChosenMicrophone {
     } finally {
       this.busy = false;
       // once the caller has the first stream: a pick made meanwhile goes through swap like any other
-      setTimeout(() => { if (!this.closed) this.off = effect(() => { void chosenAudio.value; void this.follow(); }); }, 0);
+      setTimeout(() => { if (!this.closed) this.off = effect(() => { void chosenAudio.value; void microphonePicks.value; void this.follow(); }); }, 0);
     }
   }
 
@@ -49,12 +51,17 @@ export class ChosenMicrophone {
     this.mic = undefined;
   }
 
+  /** Another one is chosen than the one tried last, or that one was refused and picked again: permission or the device may be back. */
+  private behind(): boolean {
+    return this.used !== chosenAudio.peek().input || (this.refused !== undefined && this.refused !== microphonePicks.peek());
+  }
+
   /** Goes on to the choice as it stands, one swap at a time, until both are the same. */
   private async follow(): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     try {
-      while (!this.closed && this.used !== chosenAudio.peek().input) {
+      while (!this.closed && this.behind()) {
         const next = await this.chosen().catch(() => undefined);
         if (!next) continue; // neither opens: the old one goes on until the next pick
         if (!this.closed) await this.swap(next.stream);
@@ -76,12 +83,15 @@ export class ChosenMicrophone {
   private async chosen(): Promise<Microphone> {
     const input = chosenAudio.peek().input;
     this.used = input;
-    try { return await this.opener(inputConstraints(input)); } catch (error) {
+    this.refused = microphonePicks.peek(); // until one is open
+    let mic: Microphone;
+    try { mic = await this.opener(inputConstraints(input)); } catch (error) {
       if (!input) throw error;
-      const usual = await this.opener(inputConstraints(undefined));
+      mic = await this.opener(inputConstraints(undefined));
       this.used = undefined;
       if (chosenAudio.peek().input === input) rememberAudio({ input: undefined });
-      return usual;
     }
+    this.refused = undefined;
+    return mic;
   }
 }
