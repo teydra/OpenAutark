@@ -46,7 +46,7 @@ import { ProviderFile } from './provider-file.ts';
 import { keyFitsPlan } from '../../shared/model/providers-connect.ts';
 import { Adoption, CLI_PROVIDERS, type HomeOffer, type OtherPcs } from './adoption.ts';
 import { AcpPlans } from './acp-plans.ts';
-import { CliHomes, defaultLogin, signedOut, whoseLogin } from './cli-homes.ts';
+import { CliHomes, defaultLogin, planWho, signedOut, whoseLogin } from './cli-homes.ts';
 import { TurnReports } from './turn-reports.ts';
 import { heldLogin, Twins } from './twins.ts';
 import { AcpLaunches, acpProvider } from '../engines/acp/providers.ts';
@@ -352,7 +352,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.resets.forget(account.id);
     this.repo.remove(account.id);
     // detection must not add it back; a twin's login is the kept row's
-    this.dismissed.addAccount(account, twinOf ? undefined : { who: () => (account.home ? whoseLogin(account.provider, account.home) : defaultLogin(account.provider, this.env(), this.deps.homeDir ?? os.homedir()).who), everywhere: !synced });
+    this.dismissed.addAccount(account, twinOf ? undefined : { who: () => planWho(account, this.env(), this.deps.homeDir), everywhere: !synced });
     this.deps.bus.emit('account.removed', { id: account.id, ...(twinOf ? { twinOf } : {}) });
   }
 

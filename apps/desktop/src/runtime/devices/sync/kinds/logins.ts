@@ -19,7 +19,8 @@
 // login, shared by every company here – each company's kind reads and writes the same file whole, the newer login wins.
 // A CLI may renew a login the moment it arrives: what was written is noted, not what a later look finds, so that renewal
 // goes to the others too (kind.ts Written `left`).
-// With it travels which device it was signed in on, so a plan somebody else shares is never taken for the person's own; one
+// With it travels which workspace a Claude Code login is for (two plans of one address stay two, accounts/removed-logins.ts)
+// and which device it was signed in on, so a plan somebody else shares is never taken for the person's own; one
 // that comes while a sign-in to its plan runs here waits for that one's end (accounts/signer.ts).
 // Owns: reading and writing these files as units. Never: logs, journals or returns their content, or shows them to an
 // agent, a tool or the UI.
@@ -31,7 +32,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { RuntimeServices } from '../../../contracts.ts';
 import type { Account } from '../../../../shared/model/providers.ts';
-import { loginDir, loginFiles, onePerPc, sharedLogins, signedOut } from '../../../accounts/cli-homes.ts';
+import { loginDir, loginFiles, onePerPc, planWho, readNote, sharedLogins, signedOut, writeNote } from '../../../accounts/cli-homes.ts';
 import { homeKey } from '../../../accounts/company-homes.ts';
 import { markAgain, signerOf, takeArrived } from '../../../accounts/signer.ts';
 import { loginStores } from '../../../system/paths.ts';
@@ -44,8 +45,8 @@ import { unref } from '../../basics.ts';
 const LOGINS = ROOTS.logins;
 
 interface LoginFile { name: string; data: string }
-/** One account's login as it travels (`data`: the file's bytes, base64); `own` (AF-024): the sender's account has a home of its own; `signer`: the public key of the device it was signed in on (accounts/signer.ts). */
-export interface Login { provider: string; email?: string; at: number; files: LoginFile[]; own?: boolean; signer?: string }
+/** One account's login as it travels (`data`: the file's bytes, base64); `own` (AF-024): the sender's account has a home of its own; `signer`: the public key of the device it was signed in on (accounts/signer.ts); `who`: the workspace of a Claude Code login, which its file does not name (accounts/cli-homes.ts planWho). */
+export interface Login { provider: string; email?: string; at: number; files: LoginFile[]; own?: boolean; signer?: string; who?: string }
 
 export interface LoginDeps {
   platform?: NodeJS.Platform;
@@ -66,7 +67,7 @@ function loginOf(state: State): Login | undefined {
   const ok = typeof login.provider === 'string' && typeof login.at === 'number' && Array.isArray(login.files) && login.files.length > 0 && login.files.length <= 4
     && login.files.every((file) => typeof file?.name === 'string' && LOGINS.carries(file.name) && typeof file.data === 'string' && file.data.length <= LOGINS.maxBytes * 2)
     && new Set(login.files.map((file) => file.name)).size === login.files.length;
-  return ok && (login.signer === undefined || typeof login.signer === 'string') ? login : undefined;
+  return ok && [login.signer, login.who].every((value) => value === undefined || typeof value === 'string') ? login : undefined;
 }
 
 export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
@@ -123,7 +124,8 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
       files.push({ name, data: bytes.toString('base64') });
     }
     const own = account.provider === 'gemini-cli' && account.home ? { own: true } : {};
-    return { provider: account.provider, ...(account.email ? { email: account.email } : {}), at, files, ...own, ...(signer && signer === signerOf(marks(), account) ? { signer } : {}) };
+    const who = account.provider === 'claude' ? planWho(account, deps.env, deps.homeDir) : undefined;
+    return { provider: account.provider, ...(account.email ? { email: account.email } : {}), at, files, ...own, ...(signer && signer === signerOf(marks(), account) ? { signer } : {}), ...(who ? { who } : {}) };
   };
 
   /** The login file in the home here with its time (0: no login in it, e.g. emptied). */
@@ -151,6 +153,11 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     return same || now.at <= at ? { left: now as unknown as State } : 'kept';
   };
 
+  /** Notes which workspace the login now in this plan's home is for; undefined: nobody says. */
+  const noteWho = ({ home, provider }: Account, who: string | undefined): void => {
+    if (home && provider === 'claude' && readNote(home).who !== who) writeNote(home, { who });
+  };
+
   const write = async (id: string, state: State, ctx: Ctx): Promise<Written> => {
     const login = loginOf(state);
     if (!login) throw new Error('not a login');
@@ -168,7 +175,10 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     const verdict = newerToken(here?.at, login.at, same);
     const arrived = { signer: login.signer, from: ctx.from.device.key };
     const token = refreshToken(target.provider, first);
-    if (verdict === 'older' && here && token && refreshToken(target.provider, here.json) === token) markAgain(marks(), target, arrived, s.clock.now());
+    if (verdict === 'older' && here && token && refreshToken(target.provider, here.json) === token) {
+      markAgain(marks(), target, arrived, s.clock.now());
+      if (login.who && !planWho(target)) noteWho(target, login.who);
+    }
     if (verdict === 'older') return here && here.at > login.at && target.id === id && same !== false ? 'kept' : undefined; // newer here: it goes back, another user's never
     if (verdict === 'other') { s.log.info('login of another account kept', { account: target.id }); return undefined; }
     const twin = await heldElsewhere(target, first);
@@ -186,6 +196,7 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     };
     // AF-024: a new .gemini folder is watched from the next account change, which the check below brings
     await takeArrived(marks(), target, arrived, same === true, s.clock.now(), put, stands);
+    if (await stands()) noteWho(target, login.who || (same && target.home ? readNote(target.home).who : undefined)); // a PC with an older version names none
     s.log.info('login taken from a linked device', { account: target.id });
     const left = target.id === id ? await leftBy(target, state, login.at, files) : undefined;
     if (home !== before || !SETTLED.has(target.state)) void s.accounts.checkNow?.(target.id); // moved: what it shows was the login it left
@@ -202,7 +213,7 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
       if (login && out) signedOut.clear(s.db, account); // a login here ends a sign-out mark: the person signed in here again
       return login as unknown as State | undefined;
     },
-    compared: ({ files, ...rest }) => ({ ...rest, digest: digestOf(files) }),
+    compared: ({ files, who: _who, ...rest }) => ({ ...rest, digest: digestOf(files) }), // the workspace is told along, no change of its own
     has: (id) => Boolean(s.accounts.get(id)),
     keys: () => plans().map((account) => account.id),
     write: (id, state, ctx) => {

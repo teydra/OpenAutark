@@ -3,7 +3,9 @@
 // record of persons (root/home-owners.ts) and every company of theirs drops it – here at once when it runs, else at its
 // next start – and so do their other PCs once they hear of it (remote/plan-offers.ts plans.removed).
 // What is kept is a key and a time, no address and no login: whose login it is (dismissed.ts whoseKey), or its folder's
-// name where the CLI tells no address. A plan added after that time is a new one and stays.
+// name where the CLI tells no address. A plan added after that time is a new one and stays. So does the second of two plans
+// at one address (the person's own and a team's): a removal means the workspace it names. A PC that does not know a login's
+// workspace takes it for the removed one only while no second workspace of that address is known where the other side looks.
 // A plan somebody else brought into the company (devices/sync/employee.ts planFrom) or signed in to (signer.ts) is not this
 // person's to remove everywhere.
 // Its sign-in here goes at once, only in a home nobody but this person ever used (home-access.ts) and no company added it
@@ -26,12 +28,13 @@ import { keepRemoved, removedIn } from '../root/home-owners.ts';
 import { bound, owners, recorded, used } from '../root/person.ts';
 import { KvRepo } from '../store/kv.ts';
 import { loginStores } from '../system/paths.ts';
-import { defaultLogin, loginDir, loginFiles, ownHomes, readNote, sameEmail, signedOut, storedHomes, whoseLogin } from './cli-homes.ts';
+import { loginDir, loginFiles, ownHomes, planWho, readNote, sameEmail, signedOut, storedHomes } from './cli-homes.ts';
 import { homeKey, otherCompanies, otherUse } from './company-homes.ts';
-import { homeLoginKey, loginKey, namesLogin, whoseKey } from './dismissed.ts';
+import { homeLoginKey, loginKey, whoseKey } from './dismissed.ts';
 import { exclusiveHome, withdrawHome } from './home-access.ts';
 import type { AccountServiceDeps } from './service-shape.ts';
 import { signedByMe } from './signer.ts';
+import { takingOut } from './taking-out.ts';
 
 /** One removed plan, as PCs tell each other of it. */
 export interface RemovedLogin { key: string; at: number }
@@ -41,6 +44,9 @@ const APPLIED = 'removed'; // key → the removal's time this company has applie
 const DAY = 86_400_000;
 const MAX = 200;
 const KEY = /^([a-z][a-z-]{0,39}):[\w:.-]{1,150}$/;
+type Login = Pick<Account, 'provider' | 'home' | 'email'>;
+/** Goes with a removal that names a workspace, from a PC that knows only that one of the address: a login without one is meant too. */
+const onlyKey = (provider: ProviderId, email: string): string => `${whoseKey(provider, email)}:only`;
 
 export interface RemovedLoginsDeps {
   db: Db;
@@ -81,17 +87,32 @@ export class RemovedLogins {
     return who && !who.failed ? { app, me: who.id } : undefined;
   }
 
-  /** Whose login a row runs on: the address it or its home names, and the workspace where the login says one. */
-  private login({ provider, home, email }: Pick<Account, 'provider' | 'home' | 'email'>): { email?: string; who?: string } {
-    if (home) return { email: email ?? readNote(home).email, who: whoseLogin(provider, home) };
-    const own = defaultLogin(provider, this.deps.env(), this.deps.homeDir());
-    return { email, who: sameEmail(email, own.email) ? own.who : undefined };
+  /** Whose login a row runs on: the address it or its home names, and the workspace where one is known here. */
+  private login({ provider, home, email }: Login): { email?: string; who?: string } {
+    const address = email ?? (home ? readNote(home).email : undefined);
+    return { email: address, who: address && planWho({ provider, home, email: address }, this.deps.env(), this.deps.homeDir()) };
   }
 
-  private names(key: string, account: Pick<Account, 'provider' | 'home' | 'email'>): boolean {
+  /** The homes Autark made on this PC, whichever company they are for. */
+  private made(): Array<Login & { home: string }> {
+    return loginStores(this.deps.accounts).flatMap((store) => (Object.keys(PROVIDER_NAMES) as ProviderId[]).filter(ownHomes)
+      .flatMap((provider) => storedHomes(store, provider).map(({ home }) => ({ provider, home, email: undefined }))));
+  }
+
+  /** No two workspaces of this address are known here: a login that names none is taken for the one plan there is. */
+  private single(provider: ProviderId, email: string): boolean {
+    const made = this.made().filter(({ home }) => readNote(home).signedOut === undefined);
+    const known = [...this.deps.list(), ...made].filter((plan) => plan.provider === provider).map((plan) => this.login(plan));
+    return new Set(known.flatMap(({ email: other, who }) => (who && sameEmail(email, other) ? [who] : []))).size < 2;
+  }
+
+  /** Whether the removal `key` means this login. */
+  private names(key: string, account: Login): boolean {
+    const { provider, home } = account;
+    if (key === (home ? homeLoginKey(provider, home) : loginKey(provider))) return true;
     const { email, who } = this.login(account);
-    return (email !== undefined && namesLogin(key, account.provider, email, who))
-      || key === (account.home ? homeLoginKey(account.provider, account.home) : loginKey(account.provider));
+    if (!email) return false;
+    return key === whoseKey(provider, email, who) || (who ? key === whoseKey(provider, email) && this.single(provider, email) : key === onlyKey(provider, email));
   }
 
   /** Whether a plan is this person's to remove everywhere. Two CEOs' PCs do not mark whose plan they bring each other
@@ -111,8 +132,14 @@ export class RemovedLogins {
     try {
       const person = this.person();
       if (!person || !this.hers(person.app, account)) return false;
-      const key = email ? whoseKey(account.provider, email, who) : account.home ? homeLoginKey(account.provider, account.home) : loginKey(account.provider);
-      owners(person.app, (db) => keepRemoved(db, person.me, [[key, Math.max(this.deps.now(), account.createdAt, (removedIn(db, person.me).get(key) ?? 0) + 1)]]));
+      const { provider, home } = account;
+      const keys = !email ? [home ? homeLoginKey(provider, home) : loginKey(provider)]
+        : [whoseKey(provider, email, who), ...(who && this.single(provider, email) ? [onlyKey(provider, email)] : [])];
+      owners(person.app, (db) => {
+        const known = removedIn(db, person.me);
+        const at = Math.max(this.deps.now(), account.createdAt, ...keys.map((key) => (known.get(key) ?? 0) + 1));
+        keepRemoved(db, person.me, keys.map((key) => [key, at] as const));
+      });
       return true;
     } catch (error) {
       this.deps.log?.warn('removed plan not recorded', { id: account.id, error: String(error) });
@@ -171,12 +198,15 @@ export class RemovedLogins {
     const news = [...removed].filter(([key, at]) => !((applied[key] ?? 0) >= at));
     if (!news.length) return false;
     const out = [...gone];
-    for (const account of this.deps.list()) {
-      if (account.auth !== 'cli' || !news.some(([key, at]) => account.createdAt <= at && this.names(key, account)) || !this.hers(person.app, account)) continue;
-      await this.deps.drop(account.id);
-      out.push(account);
-    }
-    const open = await this.signOut(person.app, news, out);
+    const open = await takingOut(db, news.map(([key]) => KEY.exec(key)?.[1] as ProviderId), async () => {
+      // all of them first: whether an address has a second plan is asked before the first one goes
+      const meant = this.deps.list().filter((account) => account.auth === 'cli' && news.some(([key, at]) => account.createdAt <= at && this.names(key, account)) && this.hers(person.app, account));
+      for (const account of meant) {
+        await this.deps.drop(account.id);
+        out.push(account);
+      }
+      return this.signOut(person.app, news, out);
+    });
     const done = news.some(([key]) => !open.has(key));
     if (done) kv.set(NS, APPLIED, Object.fromEntries([...removed].map(([key, at]) => [key, open.has(key) ? applied[key] ?? 0 : at])), this.deps.now());
     return done || out.length > gone.length;
@@ -185,12 +215,9 @@ export class RemovedLogins {
   /** Ends the sign-ins of the removed plans in the homes Autark made here, unless an account added since runs on one. Returns the
    * keys of the removals that could not end theirs now. */
   private async signOut(app: NonNullable<AccountServiceDeps['app']>, news: ReadonlyArray<readonly [string, number]>, out: readonly Account[]): Promise<Set<string>> {
-    const { accounts, list, now, db, log } = this.deps;
-    const stores = loginStores(accounts);
-    const made = stores.flatMap((store) => (Object.keys(PROVIDER_NAMES) as ProviderId[]).filter(ownHomes)
-      .flatMap((provider) => storedHomes(store, provider).map(({ home }) => ({ provider, home, email: undefined }))));
+    const { accounts, list, db, log } = this.deps;
     const homes = new Map<string, { provider: ProviderId; home: string; removals: Map<string, number> }>();
-    for (const { provider, home, email } of [...out, ...made]) {
+    for (const { provider, home, email } of [...out, ...this.made()]) {
       for (const [key, at] of home ? news : []) {
         if (!this.names(key, { provider, home, email })) continue;
         const entry = homes.get(homeKey(home!)) ?? { provider, home: home!, removals: new Map<string, number>() };
@@ -199,18 +226,21 @@ export class RemovedLogins {
       }
     }
     const open = new Set<string>();
-    const inside = stores.map((store) => homeKey(store) + path.sep);
+    const inside = loginStores(accounts).map((store) => homeKey(store) + path.sep);
     const running = new Set(list().flatMap(({ home }) => (home ? [homeKey(home)] : [])));
     for (const [at, { provider, home, removals }] of homes) {
-      if (running.has(at) || !inside.some((store) => at.startsWith(store)) || signedByMe(app, { provider, home }) === false) continue;
+      const mine = signedByMe(app, { provider, home });
+      if (running.has(at) || !inside.some((store) => at.startsWith(store)) || mine === false) continue;
       if (!exclusiveHome(app, home)) { // it may be another person's too: it is offered to this one no more
         withdrawHome(app, home);
         log?.info('removed plan stays signed in here: another person may use it too', { provider });
         continue;
       }
       using leases = new DisposableStack();
-      // A folder that never was a company has no say. True: added again there; what is older goes as that company looks.
-      const again = otherUse(app, home, leases, (folder) => !used(folder), Math.max(...removals.values()));
+      // A folder that never was a company has no say. True: added again there; what is older goes as that company looks. While
+      // it is not known who signed in, any plan on it there counts, as that company may keep it (hers): the last to drop it ends it.
+      const last = Math.max(...removals.values());
+      const again = otherUse(app, home, leases, (folder) => !used(folder), mine ? last : undefined);
       if (again) continue;
       const files = loginFiles(provider).map((name) => path.join(loginDir({ provider, home })!, name));
       if (again === undefined || await removeLoginFiles(files) < files.length) {
@@ -218,7 +248,9 @@ export class RemovedLogins {
         for (const key of removals.keys()) open.add(key);
         continue;
       }
-      signedOut.mark(db, { id: '', home }, now()); // also where the login is no file (macOS Keychain): it is not offered any more
+      // As of the removal, not of now: a PC that was off takes a plan added since (arrivingHome). Also where the login is no
+      // file (macOS Keychain): it is not offered any more.
+      signedOut.mark(db, { id: '', home }, last);
       log?.info('removed plan signed out here', { provider });
     }
     return open;

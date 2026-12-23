@@ -37,13 +37,13 @@ function onePc(t: TestContext) {
     const db = new Db(path.join(folder(name), 'workforce.db'));
     try { migrate(db); } finally { db.close(); }
   };
-  const open = (name: string) => {
+  const open = (name: string, numbers?: NonNullable<Parameters<typeof harness>[0]>['numbers']) => {
     const app = { dataDir: folder(name), companies };
     const accounts = profileLogins(app)!;
     const db = new Db(path.join(folder(name), 'workforce.db'));
     dbs.push(db);
     const h = harness({
-      app, db, accounts, homeDir: path.join(root, 'user'), realMkdir: true,
+      app, db, accounts, homeDir: path.join(root, 'user'), realMkdir: true, numbers,
       callCompany: async (dir, method) => {
         const other = running.get(path.resolve(dir));
         if (!other || method !== 'accounts.detect') throw new Error('that company does not run');
@@ -155,6 +155,24 @@ test('an employer\'s plan is not the person\'s to remove everywhere, and a row n
   await studio.service.remove('acc_one', { everywhere: true });
   await team.service.detect(true);
   assert.deepEqual([plans(team), plans(studio)], [['acc_job'], []]);
+});
+
+/** The company's list with two CEOs, as far as it is asked here. */
+const twoCeos = { self: () => ({ user: 1 }), users: () => [1, 2].map((n) => ({ n, kind: 'human', role: 'ceo', status: 'active' })), devices: () => [], deviceByKey: () => undefined } as never;
+
+for (const why of ['the employer\'s', 'maybe the other CEO\'s'] as const) test(`a sign-in stays while a plan in another company that is ${why} runs on it`, async (t) => {
+  const pc = onePc(t);
+  for (const name of ['first', 'company-2']) pc.make(name);
+  const home = pc.signIn('first', 'acc_job');
+  writeFileSync(path.join(home, '.autark-login.json'), JSON.stringify({ email: EMAIL, signer: 'unclear' })); // nobody says who signed in
+  pc.addRow('company-2', 'acc_own', home);
+  const team = pc.open('first', why === 'the employer\'s' ? undefined : twoCeos);
+  if (why === 'the employer\'s') new KvRepo(team.db).set('sync.origin', 'accounts/acc_job', 'office-pc', 1);
+  const studio = pc.open('company-2');
+  await studio.service.remove('acc_own', { everywhere: true });
+  await team.service.detect(true);
+  assert.deepEqual([plans(team), plans(studio), signedIn(home)], [['acc_job'], [], true]);
+  assert.equal(studio.service.removedPlans().length > 0, true);
 });
 
 test('a plan in a home another person ran too goes from the one who removes it, and the other keeps the sign-in', async (t) => {

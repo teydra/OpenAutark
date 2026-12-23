@@ -5,7 +5,8 @@
 // plan declined before stays under "Not used here" and still works; the two PCs renew the same login one after the other and
 // neither is signed out. A PC hands on only offers of its own, and "Not mine" about a PC refuses it, can be taken back and
 // ends with that PC. 23.12.2026: Remove takes a plan from both PCs, from one that was off once it is on again, whichever of the
-// row's end and the word of the removal comes first; one added again since works on both, and another CEO's plan stays theirs.
+// row's end and the word of the removal comes first; one added again since works on both, also on a PC that was off all the
+// while; of two plans at one address only the removed one goes, and another CEO's plan stays theirs.
 // Owns: these assertions only. Never: a real CLI, account, login or network; every login here is invented.
 
 import { test } from 'node:test';
@@ -93,10 +94,11 @@ function plansPc(t: { after(fn: () => void): void }, net: Net, id: string, { use
       try { migrate(db); new AccountRepo(db).save(row(plan, { provider: 'claude', auth: 'cli', home, email })); } finally { db.close(); }
     },
     /** A plan signed in to in Team on this PC; it goes to the PCs Team shares it with. */
-    teamPlan: (plan: string, refresh: string, { signer = 'own', email = EMAIL, thisPcOnly = true }: { signer?: 'own' | 'unclear'; email?: string; thisPcOnly?: boolean } = {}) => {
+    teamPlan: (plan: string, refresh: string, { signer = 'own', email = EMAIL, thisPcOnly = true, org }: { signer?: 'own' | 'unclear'; email?: string; thisPcOnly?: boolean; org?: string } = {}) => {
       const home = claimHome(app, logins, 'claude', plan, false);
       mkdirSync(home, { recursive: true });
       writeFileSync(path.join(home, '.credentials.json'), claudeLogin(refresh, T1 + 5 * HOUR));
+      if (org) writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: email, organizationUuid: org } }));
       writeNote(home, { email, signer });
       accounts.repo.save(row(plan, { provider: 'claude', auth: 'cli', home, email, thisPcOnly, createdAt: accounts.clock.now() }));
       pc.h.bus.emit('account.upserted', accounts.repo.get(plan)!);
@@ -114,6 +116,11 @@ function plansPc(t: { after(fn: () => void): void }, net: Net, id: string, { use
 async function soon(check: () => boolean): Promise<void> {
   await until(check);
   assert.ok(check(), `never came: ${check}`);
+}
+
+/** Everything under way between the PCs has come to rest: for what must not happen. */
+async function calm(): Promise<void> {
+  for (let i = 0; i < 12; i++) { await settle(); await new Promise((done) => setTimeout(done, 20)); }
 }
 
 /** Lena's laptop (Team and Studio) and desk (Team), linked; with `max`, his PC in Team, linked to both. */
@@ -366,6 +373,88 @@ for (const again of ['laptop', 'desk'] as const) test(`a plan signed in to again
     assert.equal(pc.login('plan-3'), claudeLogin('r9', T1 + 5 * HOUR));
     assert.equal(readNote(path.dirname(pc.file('plan-3'))).signedOut, undefined, 'and nothing says that it is signed out');
   }
+});
+
+for (const first of ['word', 'sync', 'both'] as const) test(`a PC that was off while a plan was removed and signed in to again takes the new sign-in (first comes: ${first})`, async (t) => {
+  const net = new Net();
+  const [laptop, desk] = [plansPc(t, net, 'laptop'), plansPc(t, net, 'desk')];
+  link(laptop, desk);
+  laptop.teamPlan('plan-1', 'r1');
+  await soon(() => desk.login('plan-1') !== undefined);
+  await calm();
+  for (const pc of [laptop, desk]) writeNote(path.dirname(pc.file('plan-1')), { email: EMAIL });
+  for (const pc of [laptop, desk]) pc.later(10_000);
+  net.part(laptop, desk);
+  await desk.service.remove('plan-1', { everywhere: true });
+  for (const pc of [laptop, desk]) pc.later(HOUR);
+  desk.teamPlan('plan-3', 'r9');
+  await calm();
+  for (const pc of [laptop, desk]) pc.later(HOUR);
+  laptop.accounts.answers.set('plan-3', { state: 'needs_login' }); // what a check says where no login lies
+
+  const word = () => laptop.handlers.get('plans.removed')!({ logins: desk.service.removedPlans() }, 'desk');
+  if (first === 'word') await word();
+  net.apart.clear();
+  relink(net);
+  if (first === 'both') desk.offers.came({ id: 'laptop', kind: 'pc', self: false, status: 'online' });
+  await calm();
+  if (first === 'sync') await word();
+  await laptop.service.detect(true);
+  await calm();
+  assert.deepEqual(laptop.accounts.repo.list().map(({ id }) => id), ['plan-3']);
+  assert.equal(laptop.login('plan-3'), claudeLogin('r9', T1 + 5 * HOUR), 'the sign-in made since is there');
+  assert.equal(readNote(path.dirname(laptop.file('plan-3'))).signedOut, undefined);
+});
+
+/** Lena's own plan and her seat in a team, both at her one address, on the laptop; her own came to the desk before the seat was there. */
+async function twoPlans(t: { after(fn: () => void): void }) {
+  const net = new Net();
+  const [laptop, desk] = [plansPc(t, net, 'laptop'), plansPc(t, net, 'desk')];
+  link(laptop, desk);
+  laptop.teamPlan('plan-max', 'r1', { org: 'org-own' });
+  await soon(() => desk.login('plan-max') !== undefined);
+  await calm();
+  for (const pc of [laptop, desk]) pc.later(10_000);
+  laptop.teamPlan('plan-team', 'r2', { org: 'org-team' });
+  await calm();
+  for (const pc of [laptop, desk]) pc.later(10_000);
+  const look = async () => { await calm(); for (const pc of [laptop, desk]) { await pc.service.detect(true); await calm(); } };
+  return { laptop, desk, look, files: { max: laptop.file('plan-max'), team: laptop.file('plan-team'), desk: desk.file('plan-max') } };
+}
+
+for (const known of [true, false]) test(`Remove of the team's seat leaves the person's own plan at the same address on both PCs${known ? '' : ', also where a login came before its workspace was told'}`, async (t) => {
+  const { laptop, desk, look, files } = await twoPlans(t);
+  assert.equal(readNote(path.dirname(files.desk)).who !== undefined, true, 'the desk was told which workspace its login is for');
+  if (!known) writeNote(path.dirname(files.desk), { who: undefined });
+  await laptop.service.remove('plan-team', { everywhere: true });
+  await look();
+  assert.deepEqual([laptop, desk].map((pc) => pc.accounts.repo.list().map(({ id }) => id)), [['plan-max'], ['plan-max']]);
+  assert.deepEqual([files.max, files.team, files.desk].map(existsSync), [true, false, true]);
+});
+
+test('Remove of the person\'s own plan on the PC that got it leaves the team\'s seat at the same address where it is', async (t) => {
+  const { laptop, desk, look, files } = await twoPlans(t);
+  await desk.service.remove('plan-max', { everywhere: true });
+  await look();
+  assert.ok(laptop.accounts.repo.get('plan-team'), 'the seat stays');
+  assert.deepEqual([laptop, desk].map((pc) => pc.accounts.repo.get('plan-max')), [undefined, undefined]);
+  assert.deepEqual([files.max, files.team, files.desk].map(existsSync), [false, true, false]);
+});
+
+for (const on of ['laptop', 'desk'] as const) test(`a login that came before its workspace was told goes as well when its plan is removed on the ${on}`, async (t) => {
+  const net = new Net();
+  const [laptop, desk] = [plansPc(t, net, 'laptop'), plansPc(t, net, 'desk')];
+  link(laptop, desk);
+  laptop.teamPlan('plan-1', 'r1', { org: 'org-own' });
+  await soon(() => desk.login('plan-1') !== undefined);
+  await calm();
+  const files = [laptop, desk].map((pc) => pc.file('plan-1'));
+  writeNote(path.dirname(files[1]!), { email: EMAIL, who: undefined });
+  for (const pc of [laptop, desk]) pc.later(10_000);
+  await (on === 'laptop' ? laptop : desk).service.remove('plan-1', { everywhere: true });
+  await soon(() => !files.some(existsSync));
+  await calm();
+  assert.deepEqual([laptop, desk].map((pc) => pc.accounts.repo.list().length), [0, 0]);
 });
 
 test('with two CEOs, Remove everywhere is for one\'s own plans: the other\'s, and one nobody knows whose it is, go from this company only', async (t) => {

@@ -83,9 +83,9 @@ const loginOf = ({ env, homeDir }: Here, plan: Plan): Json | undefined => {
 };
 
 /** A sign-in ended without one that counts: the mark of before holds only for the very file of before. */
-function giveBack(here: Here, plan: Plan, { was, stamp }: Pick<HomeNote, 'was' | 'stamp'>): void {
+function giveBack(here: Here, plan: Plan, { was, stamp, who }: Pick<HomeNote, 'was' | 'stamp' | 'who'>): void {
   const same = stamp !== undefined && stamp === stampOf(here, plan);
-  keep(here, plan, { signer: !same || !was ? 'unclear' : was === 'none' ? undefined : was });
+  keep(here, plan, { signer: !same || !was ? 'unclear' : was === 'none' ? undefined : was, ...(same && who ? { who } : {}) });
 }
 
 function lives(pid: number | undefined): boolean {
@@ -105,8 +105,8 @@ function signsIn(here: Here, plan: Plan, fresh = false): boolean {
 
 const tokenOf = (here: Here, plan: Plan): string | undefined => refreshToken(plan.provider, loginOf(here, plan) ?? {});
 
-/** One sign-in: what the note, the file and its token were before it, whether another login came under it (from a PC, or from the sign-in it replaced), and the file its CLI left. */
-interface SignIn { plan: Plan; was: HomeNote['was']; stamp?: string; token?: string; arrived?: boolean; left?: string; login?: Json }
+/** One sign-in: what the note (`was`, `who`), the file and its token were before it, whether another login came under it (from a PC, or from the sign-in it replaced), and the file its CLI left. */
+interface SignIn { plan: Plan; was: HomeNote['was']; who?: string; stamp?: string; token?: string; arrived?: boolean; left?: string; login?: Json }
 
 /** The sign-ins running in this company. While one runs the mark says 'open', so no login leaves this PC under the name of the one before. */
 export class SignerMarks {
@@ -149,19 +149,19 @@ export class SignerMarks {
     const note = readNote(place);
     if (runs && note.by !== this.here.app?.dataDir) throw new WorkforceError('conflict', 'A sign-in to this plan already runs in another of your companies. Finish or close it there first.');
     // It replaces one of this company: what was before that one still counts, as far as the file tells whether that one wrote a login.
-    const entry: SignIn = runs ? { plan, was: note.stamp === undefined ? 'unclear' : note.was, stamp: note.stamp } : { plan, was: note.signer as HomeNote['was'] ?? 'none', stamp: stampOf(this.here, plan) };
-    const open = keep(this.here, plan, { signer: 'open', was: entry.was, stamp: entry.stamp, pid: process.pid, by: this.here.app?.dataDir });
+    const entry: SignIn = runs ? { plan, was: note.stamp === undefined ? 'unclear' : note.was, who: earlier?.who, stamp: note.stamp } : { plan, was: note.signer as HomeNote['was'] ?? 'none', who: note.who, stamp: stampOf(this.here, plan) };
+    const open = keep(this.here, plan, { who: undefined, signer: 'open', was: entry.was, stamp: entry.stamp, pid: process.pid, by: this.here.app?.dataDir });
     if (!open && existsSync(place)) throw new WorkforceError('unavailable', 'The sign-in could not start: Autark cannot write into this plan\'s folder.');
     // What a replaced one wrote is not the login of before, and this one's CLI may only renew it.
     this.running.set(plan.id, { ...entry, token: runs ? earlier?.token : tokenOf(this.here, plan), arrived: runs && entry.stamp !== stampOf(this.here, plan) });
   }
 
   /** Signed in: by the person when every device that took part is theirs (undefined: this PC; one this company does not know is not), as far as the file is still the one the CLI left. */
-  private done({ plan, was, stamp, token, arrived, left, login }: SignIn, devices: ReadonlyArray<string | undefined>, told: boolean): void {
+  private done({ plan, was, who, stamp, token, arrived, left, login }: SignIn, devices: ReadonlyArray<string | undefined>, told: boolean): void {
     const { here } = this;
     const now = stampOf(here, plan);
-    if (now !== undefined && now === stamp) return giveBack(here, plan, { was, stamp }); // it wrote no login
-    if (token && token === tokenOf(here, plan)) return void keep(here, plan, { signer: was === 'none' ? undefined : was ?? 'unclear' }); // the CLI only renewed the login of before
+    if (now !== undefined && now === stamp) return giveBack(here, plan, { was, stamp, who }); // it wrote no login
+    if (token && token === tokenOf(here, plan)) return void keep(here, plan, { ...(who ? { who } : {}), signer: was === 'none' ? undefined : was ?? 'unclear' }); // the CLI only renewed the login of before
     const self = here.numbers?.self();
     const by = [...new Set(devices)].map((id) => (id === undefined ? undefined : { device: here.numbers?.deviceByRef(id) }));
     if (by.some((other) => other && !isMine(here, other.device))) mark(here, plan, 'other', by.length === 1 ? by[0]?.device?.key : undefined, here.now());

@@ -43,14 +43,15 @@ import { writeWholeSync } from '../devices/files/writer.ts';
 export const SIGNED_OUT = 'accounts.signed-out';
 const NOTE = '.autark-login.json';
 
-/** The app's own note in a home of its own: whose login it is, when the person signed out of it, and whether this person or somebody else signed in (signer.ts; 'open': a sign-in runs, `was` and `stamp` say what was here before it, `pid` and `by` which program of which company runs it). A CLI's default home has the same note elsewhere (signer.ts placeOf). */
-export interface HomeNote { email?: string; signedOut?: number; signer?: 'own' | 'other' | 'unclear' | 'open'; was?: 'own' | 'other' | 'unclear' | 'none'; stamp?: string; pid?: number; by?: string }
+/** The app's own note in a home of its own: whose login it is (`who`: the workspace that came with it from another PC, planWho), when the person signed out of it, and whether this person or somebody else signed in (signer.ts; 'open': a sign-in runs, `was` and `stamp` say what was here before it, `pid` and `by` which program of which company runs it). A CLI's default home has the same note elsewhere (signer.ts placeOf). */
+export interface HomeNote { email?: string; who?: string; signedOut?: number; signer?: 'own' | 'other' | 'unclear' | 'open'; was?: 'own' | 'other' | 'unclear' | 'none'; stamp?: string; pid?: number; by?: string }
 
 export function readNote(home: string): HomeNote {
   try {
     const value = JSON.parse(readFileSync(path.join(home, NOTE), 'utf8')) as Record<string, unknown> | null;
     return {
       ...(typeof value?.email === 'string' && value.email ? { email: value.email } : {}),
+      ...(typeof value?.who === 'string' && value.who ? { who: value.who } : {}),
       ...(typeof value?.signedOut === 'number' ? { signedOut: value.signedOut } : {}),
       ...(['own', 'other', 'unclear', 'open'].includes(value?.signer as string) ? { signer: value!.signer as 'own' } : {}),
       ...(['own', 'other', 'unclear', 'none'].includes(value?.was as string) ? { was: value!.was as 'own' } : {}),
@@ -156,6 +157,17 @@ export function defaultLogin(provider: ProviderId, env: NodeJS.ProcessEnv = proc
     return login ? named(loginEmail(provider, login), identity(provider, login)) : {};
   }
   try { return named((JSON.parse(readFileSync(path.join(home, 'google_accounts.json'), 'utf8')) as { active?: unknown } | null)?.active, undefined); } catch { return {}; }
+}
+
+/**
+ * Which workspace a plan's login is for, to tell two plans of one address apart: what came with the login from another PC
+ * (devices/sync/kinds/logins.ts: a Claude Code login file names none, and its .claude.json stays where it was signed in),
+ * else what its home says. Undefined: not known here.
+ */
+export function planWho({ provider, home, email }: Pick<Account, 'provider' | 'home' | 'email'>, env?: NodeJS.ProcessEnv, homeDir?: string): string | undefined {
+  if (home) return readNote(home).who ?? whoseLogin(provider, home);
+  const own = defaultLogin(provider, env, homeDir);
+  return sameEmail(email, own.email) ? own.who : undefined;
 }
 
 /** Two logins of one e-mail are one login: neither says whose it is, or both name the same. */
