@@ -41,8 +41,8 @@ export interface MyIdDeps {
   clock: Clock;
   timers: Timers;
   log: Logger;
-  /** This company's id, for the other windows. */
-  company: string;
+  /** This company's id, for the other windows; null: the first one of this PC. */
+  company: string | null;
   card(): Card;
   /** This device has no other own device beside it in any company (alone.ts). */
   alone(): boolean;
@@ -88,6 +88,9 @@ export class MyIdService {
     const now = this.#speaking;
     if (now) { now.meeting.nudge(); now.near?.refresh(); now.links.wake(); } else void this.start();
   }
+
+  /** This device has another name now: its others hear it. */
+  renamed(): void { this.#speaking?.links.tell(); }
 
   async get(): Promise<MyId> {
     if (this.#sealed === 'sealed' && this.#deps.clock.now() - this.#sealedAt > SEALED_MS) void this.start(); // the menu opened: try again

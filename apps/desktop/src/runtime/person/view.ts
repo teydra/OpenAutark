@@ -37,7 +37,7 @@ export function viewOf(seen: Seen): MyId {
   const { look, kept, card, companies, elsewhere, waits, number, online } = seen;
   const { list, me, root } = look;
   const is = whatIs(seen);
-  const others = { companies, ...(elsewhere && kept.company ? { elsewhere: { company: kept.company } } : {}) };
+  const others = { companies, ...(elsewhere && kept.company !== undefined ? { elsewhere: { company: kept.company } } : {}) };
   if (is === 'soon') return { is: 'in', waits: waits ?? 'soon', devices: [{ key: '', ...card, here: true }], news: [], ...others }; // it begins by itself in this moment
   if (!list || !me || !root || is === 'ask' || is === 'lost' || is === 'newer' || is === 'sealed') return { is, devices: [], news: [], ...others };
   const by = is === 'out' ? noticeFor(list, me)?.removal.by : undefined;

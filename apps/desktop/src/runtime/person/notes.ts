@@ -10,8 +10,8 @@ import type { MyDeviceKind } from '../../shared/model/my-id.ts';
 export interface Card { name: string; kind: MyDeviceKind }
 interface Kept {
   v: 1;
-  /** The company whose window holds the lock. */
-  company?: string;
+  /** The company whose window holds the lock; null: the first one of this PC, which has no id. */
+  company?: string | null;
   /** The root whose number the server said yes to, twice. */
   number?: string;
   /** Numbers in a row that belonged to somebody else, and when the last one did. */
@@ -66,7 +66,7 @@ export class Notes {
       const { taken } = value;
       return {
         v: 1,
-        ...(typeof value.company === 'string' ? { company: value.company.slice(0, 100) } : {}),
+        ...(typeof value.company === 'string' ? { company: value.company.slice(0, 100) } : value.company === null ? { company: null } : {}),
         ...(typeof value.number === 'string' ? { number: value.number.slice(0, 100) } : {}),
         ...(isRecord(taken) && Number.isSafeInteger(taken.count) && Number.isFinite(taken.at) ? { taken: { count: taken.count as number, at: taken.at as number } } : {}),
         cards: rows(value.cards, (row) => { const card = cardOf(row); return card && { ...card, ...(isRecord(row) && row.own === true ? { own: true as const } : {}) }; }),
