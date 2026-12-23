@@ -166,7 +166,7 @@ export function loginsKind(s: RuntimeServices, deps: LoginDeps = {}): Kind {
     const here = await loginHere(target, path.join(home, names[0]));
     const same = sameOwner(target.provider, here?.json, first);
     const verdict = newerToken(here?.at, login.at, same);
-    const arrived = { signer: login.signer, from: ctx.from.user.n };
+    const arrived = { signer: login.signer, from: ctx.from.device.key };
     const token = refreshToken(target.provider, first);
     if (verdict === 'older' && here && token && refreshToken(target.provider, here.json) === token) markAgain(marks(), target, arrived, s.clock.now());
     if (verdict === 'older') return here && here.at > login.at && target.id === id && same !== false ? 'kept' : undefined; // newer here: it goes back, another user's never

@@ -21,6 +21,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import type { DeviceOffer, HomeOffer, OtherPcs, OwnOffer } from '../accounts/adoption.ts';
 import { homeKey, homesOf, otherCompanies } from '../accounts/company-homes.ts';
+import { disown, PC_WORD as WORD } from '../accounts/signer.ts';
 import { isCeo } from '../company/rules.ts';
 import type { Db } from '../db/database.ts';
 import type { DeviceRecord } from '../devices/repo.ts';
@@ -44,7 +45,6 @@ export interface PlanOffersDeps {
   now(): number;
 }
 
-const WORD = 'plan-pc'; // PC key → the person's word here: true "It is mine", false "Not mine"
 const ASKED = 'plan-pc.asked'; // PC key → it asked while the word was missing
 const HEARD = 'plan-pc.heard'; // PC key → what it answered last
 const ASK_MS = 4000;
@@ -256,11 +256,12 @@ export class PlanOffers implements OtherPcs {
     return asks.length || waits.length || said.length ? { asks, waits, ...(said.length ? { said } : {}) } : undefined;
   }
 
-  /** The person's word, said at this PC, about a PC the list has as theirs. */
+  /** The person's word, said at this PC, about a PC the list has as theirs. "Not mine" also ends that logins signed in there count as theirs here. */
   answer(device: string, mine: boolean): void {
     const pc = this.pcs().find((entry) => entry.id === device);
     if (!pc) throw new WorkforceError('not_found', 'That PC is not in your devices any more.');
     this.kv().set(WORD, pc.pub, mine, this.deps.now());
     this.kv().delete(ASKED, pc.pub);
+    if (!mine) disown(this.deps.here(), pc.pub, this.deps.now());
   }
 }

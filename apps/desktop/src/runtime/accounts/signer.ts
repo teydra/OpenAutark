@@ -12,6 +12,8 @@
 // so does a sign-in to the same home in another company here.
 // Logins travel with the public key of the device they were signed in on (devices/sync/kinds/logins.ts), which each company
 // keeps for its own plans. That key is a claim nobody signs, so another user's PC cannot make a login the person's with it.
+// Which PCs are the person's the devices list says, until they say "Not mine" about one here: then neither what it sends nor
+// what was signed in on it is theirs, and a mark it had goes at once (disown).
 // Without a mark (from before this file) a home is offered only where nobody else can have signed in: no company here that
 // runs it ever had another user's device, and a home of its own was made on this PC by a company still here.
 // Owns: that mark, its key per plan and the answer for a home without one. Never: writes a login, keeps one longer than a sign-in runs, or writes into another company.
@@ -24,7 +26,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { REMOVED_FILE } from '../../shared/model/companies.ts';
 import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import type { Db } from '../db/database.ts';
-import type { Numbers } from '../numbers/types.ts';
+import type { DeviceEntry, Numbers } from '../numbers/types.ts';
 import { DB_FILE } from '../portability/backup.ts';
 import { homesIn } from '../root/home-owners.ts';
 import { bound, recorded, used, type App } from '../root/person.ts';
@@ -33,9 +35,12 @@ import { loginDir, loginFiles, readNote, writeNote, type HomeNote } from './cli-
 import { defaultKey, homeKey, otherCompanies } from './company-homes.ts';
 import { knownHomes, ownsDefault, syncedHere } from './home-access.ts';
 import { loginIn, refreshToken, sameOwner, type Json } from './login-file.ts';
+import { AccountRepo } from './repo.ts';
 
 /** kv namespace: plan id → the public key of the device its login was signed in on. */
 const SIGNERS = 'accounts.signer';
+/** kv namespace: a PC's public key → the person's word about it here (remote/plan-offers.ts): true "It is mine", false "Not mine". */
+export const PC_WORD = 'plan-pc';
 /** What travels for a login of somebody else whose device this company does not know, and while a sign-in runs: no device has this key. */
 const SOMEBODY = 'other';
 /** A new plan's row and its home are made within this time; a plan adopted from another company gets its row after a whole sign-in. */
@@ -122,8 +127,9 @@ export class SignerMarks {
     signed: (plan: Plan, done: boolean, devices: ReadonlyArray<string | undefined>, told = true): void => {
       const entry = this.running.get(plan.id);
       this.running.delete(plan.id);
-      const { stamp } = entry ? readNote(placeOf(this.here.app, entry.plan)!) : {};
-      if (entry) Object.assign(entry, { stamp, arrived: entry.arrived || stamp !== entry.stamp }); // a login that was on its way when it began counts as before it (takeArrived)
+      const { stamp, was } = entry ? readNote(placeOf(this.here.app, entry.plan)!) : {};
+      // What the note says by now: a login that was on its way when it began counts as before it (takeArrived), and "Not mine" said meanwhile holds (disown).
+      if (entry) Object.assign(entry, { stamp, was: was ?? entry.was, arrived: entry.arrived || stamp !== entry.stamp });
       const ended = done && !this.here.stopped();
       if (entry) { if (ended) this.done(entry, devices, told); else giveBack(this.here, entry.plan, entry); }
       if (ended) this.here.again(plan.id);
@@ -158,7 +164,7 @@ export class SignerMarks {
     if (token && token === tokenOf(here, plan)) return void keep(here, plan, { signer: was === 'none' ? undefined : was ?? 'unclear' }); // the CLI only renewed the login of before
     const self = here.numbers?.self();
     const by = [...new Set(devices)].map((id) => (id === undefined ? undefined : { device: here.numbers?.deviceByRef(id) }));
-    if (by.some((other) => other && !isMe(here.numbers, other.device?.user))) mark(here, plan, 'other', by.length === 1 ? by[0]?.device?.key : undefined, here.now());
+    if (by.some((other) => other && !isMine(here, other.device))) mark(here, plan, 'other', by.length === 1 ? by[0]?.device?.key : undefined, here.now());
     else if (now === undefined && !told) keep(here, plan, { signer: was === 'none' ? undefined : was ?? 'unclear' }); // closed at this PC, signed in or not: what held before still does
     else if (by.length && (told || !arrived) && (now === undefined || now === left || sameOwner(plan.provider, login, loginOf(here, plan)) === true)) mark(here, plan, 'own', self && here.numbers?.device(self.device)?.key, here.now());
     else keep(here, plan, { signer: 'unclear' });
@@ -166,23 +172,24 @@ export class SignerMarks {
 }
 
 /** What goes with this plan's login to another PC: the key of the device it was signed in on; undefined: this PC does not know. */
-export function signerOf({ db, app, numbers }: Here, plan: Plan): string | undefined {
+export function signerOf(here: Here, plan: Plan): string | undefined {
+  const { db, app, numbers } = here;
   const place = placeOf(app, plan);
   const signer = place && readNote(place).signer;
   if (!signer || signer === 'unclear') return undefined;
   if (signer === 'open') return SOMEBODY;
   const key = new KvRepo(db).get<string>(SIGNERS, plan.id);
-  if (key && isMine(numbers, key) === (signer === 'own')) return key;
+  if (key && isMine(here, numbers?.deviceByKey(key)) === (signer === 'own')) return key;
   const self = numbers?.self();
   return signer === 'other' ? SOMEBODY : self && numbers?.device(self.device)?.key;
 }
 
-/** `user` is this company's person; one that is not known never is. */
-const isMe = (numbers: Lists | undefined, user: number | undefined): boolean => user !== undefined && numbers?.self()?.user === user;
-const isMine = (numbers: Lists | undefined, key: string): boolean => isMe(numbers, numbers?.deviceByKey(key)?.user);
+/** This company's person has that device: the list says so, and they did not say "Not mine" about it here. One that is not known is not theirs. */
+const isMine = ({ db, numbers }: Here, device: DeviceEntry | undefined): boolean =>
+  device?.user !== undefined && numbers?.self()?.user === device.user && new KvRepo(db).get<boolean>(PC_WORD, device.key) !== false;
 
-/** What a login from another PC says about who signed in: `signer` as it came, `from` the sending device's user. */
-export interface Arrived { signer: string | undefined; from: number }
+/** What a login from another PC says about who signed in: `signer` as it came, `from` the sending PC's own key. */
+export interface Arrived { signer: string | undefined; from: string }
 
 /**
  * Puts a login from another PC into this plan's home (`put`) and notes whose it is, once `stands` finds it there. `same`: it is
@@ -200,8 +207,8 @@ export async function takeArrived(here: Here, plan: Plan, { signer, from }: Arri
   const there = await stands();
   if (readNote(place).signer === 'open') { writeNote(place, { was: 'unclear', stamp: stampOf(here, plan) }); return; } // a sign-in began: it says whose it is, by what it writes from here on
   if (!there) return; // another login lies there by now
-  const mine = isMe(here.numbers, from);
-  const hers = signer !== undefined && isMine(here.numbers, signer);
+  const mine = isMine(here, here.numbers?.deviceByKey(from));
+  const hers = signer !== undefined && isMine(here, here.numbers?.deviceByKey(signer));
   if (signer === undefined) keep(here, plan, { signer: same && was ? was : mine ? 'unclear' : 'other' });
   else if (hers && (mine || (same && was === 'own'))) mark(here, plan, 'own', signer, now);
   else mark(here, plan, 'other', hers ? undefined : signer, now);
@@ -212,9 +219,21 @@ export async function takeArrived(here: Here, plan: Plan, { signer, from }: Arri
 export function markAgain(here: Here, plan: Plan, { signer, from }: Arrived, now: number): void {
   const place = placeOf(here.app, plan);
   if (!place || signer === undefined || signsIn(here, plan)) return;
-  const says = isMine(here.numbers, signer) ? 'own' : 'other';
+  const says = isMine(here, here.numbers?.deviceByKey(signer)) ? 'own' : 'other';
   const was = readNote(place).signer;
-  if (isMe(here.numbers, from) || was === says || (was !== 'own' && says === 'other')) mark(here, plan, says, signer, now);
+  if (isMine(here, here.numbers?.deviceByKey(from)) || was === says || (was !== 'own' && says === 'other')) mark(here, plan, says, signer, now);
+}
+
+/** "Not mine" about a PC: the logins signed in on it are somebody else's from now on, also one a running sign-in would give back. */
+export function disown(here: Here, key: string, now: number): void {
+  for (const { key: id, value } of new KvRepo(here.db).list<string>(SIGNERS)) {
+    const plan = value === key ? new AccountRepo(here.db).get(id) : undefined;
+    const place = plan && placeOf(here.app, plan);
+    if (!place) continue;
+    const { signer, was } = readNote(place);
+    if (signer === 'own') mark(here, plan, 'other', key, now);
+    else if (signer === 'open' && was === 'own') writeNote(place, { was: 'other' });
+  }
 }
 
 function mark(here: Here, plan: Plan, signer: Whose, key: string | undefined, now: number): void {

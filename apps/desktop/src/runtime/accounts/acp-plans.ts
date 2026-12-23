@@ -145,10 +145,12 @@ export class AcpPlans {
 
   /** A sign-in still waiting ends with its agent process (no refusal is announced: it answers 'closed'), so a new one can start. */
   private async restart(account: Account): Promise<void> {
-    if (!this.signingIn.has(account.id)) return;
-    this.signingIn.delete(account.id);
-    this.deps.marks?.signed(account, false, []);
+    const runs = this.signingIn.get(account.id);
+    if (!runs) return;
     await (this.deps.engine() as Partial<AcpSignInPort> | undefined)?.stopSignIn?.(account);
+    if (this.signingIn.get(account.id) !== runs) return; // it ended itself meanwhile (login's leave)
+    this.signingIn.delete(account.id);
+    this.deps.marks?.signed(account, false, []); // only now: until its process is gone it may still write a login
   }
 
   /** Sign-out stays with the CLI itself: Workforce only stops using the account (Remove). */

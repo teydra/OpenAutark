@@ -45,7 +45,7 @@ function plans() {
     marks: { signing: () => marked.push('signing'), exited: () => marked.push('exited'), signed: (_plan, done) => marked.push(`signed ${done}`) },
     failed: (id, message) => { failed.push(`${id}: ${message}`); },
   });
-  return { service, auths, failed, marked, phone, stops: () => stops };
+  return { service, engine, auths, failed, marked, phone, stops: () => stops };
 }
 
 test('the person\'s Google plan button again: the waiting sign-in ends and a new one starts; without fresh it is kept', async () => {
@@ -71,6 +71,24 @@ test('the person\'s Google plan button again: the waiting sign-in ends and a new
   await h.service.login(account);
   assert.equal(h.auths.length, 3, 'once it ended, a later sign-in starts');
   assert.deepEqual(h.marked.filter((mark) => mark !== 'signed false'), [], 'its login lies in no file: the end says nothing about whose it is');
+});
+
+test('a sign-in that is replaced counts as ended only once its agent process is gone, and one that ends itself meanwhile is not ended twice', async () => {
+  for (const itself of [false, true]) {
+    const h = plans();
+    await h.service.add('gemini-cli', 'Google plan', { page: true, fresh: true });
+    const stop = h.engine.stopSignIn;
+    let gone = () => {};
+    h.engine.stopSignIn = async () => { if (itself) await stop(); await new Promise<void>((resolve) => { gone = resolve; }); if (!itself) await stop(); };
+    const again = h.service.add('gemini-cli', 'Google plan', { page: true, fresh: true });
+    await flush();
+    assert.deepEqual([h.marked, h.auths.length], [itself ? ['signing', 'exited', 'signed false'] : ['signing'], 1], 'its process may still write a login: no other sign-in begins');
+    gone();
+    await again;
+    await flush();
+    assert.equal(h.auths.length, 2);
+    assert.deepEqual(h.marked.filter((mark) => mark !== 'exited'), ['signing', 'signed false', 'signing']);
+  }
 });
 
 test('from the phone the CLI\'s own login runs and its page comes back; one waiting at the PC ends, and the other way round', async () => {

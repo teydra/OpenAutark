@@ -13,22 +13,25 @@ import path from 'node:path';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import { claimDefault, claimHome, ownsDefault } from '../../../src/runtime/accounts/home-access.ts';
-import { offersDefault, SignerMarks, signerOf, takeArrived, type Here } from '../../../src/runtime/accounts/signer.ts';
+import { disown, markAgain, offersDefault, PC_WORD, SignerMarks, signerOf, takeArrived, type Here } from '../../../src/runtime/accounts/signer.ts';
 import { readNote, writeNote } from '../../../src/runtime/accounts/cli-homes.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { profileLogins } from '../../../src/runtime/root/profiles.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { LOCAL_PROFILE_FILE, REMOVED_FILE } from '../../../src/shared/model/companies.ts';
 import { harness, row } from './harness.ts';
 
 const login = (refresh: string) => JSON.stringify({ claudeAiOauth: { accessToken: `a-${refresh}`, refreshToken: refresh, expiresAt: 1_793_900_000_000, scopes: [], subscriptionType: 'max' } });
 
 const lena = { user: 1, device: 'lena-pc', key: 'key-lena-pc' };
-/** A device list with Lena's PC (this one) and phone, and Max's. */
+const laptop = { user: 1, device: 'lena-laptop', key: 'key-lena-laptop' };
+const max = 'key-max-pc';
+/** A device list with Lena's PC (this one), laptop and phone, and Max's. */
 const numbers = {
   self: () => lena, device: () => lena,
-  deviceByRef: (ref: string) => (ref === 'lena-phone' ? { ...lena, device: ref, key: 'key-lena-phone' } : ref.startsWith('max') ? { user: 2, device: ref, key: `key-${ref}` } : undefined),
-  deviceByKey: (key: string) => (key === lena.key ? lena : key.startsWith('key-max') ? { user: 2, device: 'max-pc', key } : undefined),
+  deviceByRef: (ref: string) => (ref === laptop.device ? laptop : ref === 'lena-phone' ? { ...lena, device: ref, key: 'key-lena-phone' } : ref.startsWith('max') ? { user: 2, device: ref, key: `key-${ref}` } : undefined),
+  deviceByKey: (key: string) => (key === lena.key ? lena : key === laptop.key ? laptop : key.startsWith('key-max') ? { user: 2, device: 'max-pc', key } : undefined),
 } as never;
 const marks = (here: Here) => new SignerMarks({ numbers, ...here, now: () => 1, stopped: () => false, again: () => undefined });
 
@@ -230,8 +233,8 @@ test('a Codex plan that takes the default home\'s login takes over whose it is',
 test('a login from another user\'s PC never becomes the person\'s own by the key it names', async (t) => {
   const { app, db, plan, defaultNote } = pc(t);
   const here = { app, db, numbers };
-  const says = async (from: number, signer: string | undefined, same: boolean, before?: 'own' | 'other') => {
-    const id = `p${from}${signer ?? ''}${same}${before ?? ''}`;
+  const says = async (from: string, signer: string | undefined, same: boolean, before?: 'own' | 'other') => {
+    const id = [from, signer, same, before].join('-');
     const answers: unknown[] = [];
     for (const home of [plan(id), undefined]) { // a home of its own and the CLI's default one
       const note = home ?? defaultNote;
@@ -243,14 +246,69 @@ test('a login from another user\'s PC never becomes the person\'s own by the key
     assert.equal(answers[0], answers[1]);
     return answers[0];
   };
-  assert.equal(await says(2, lena.key, false, 'own'), 'other', 'Max\'s PC sends another login and names Lena\'s PC');
-  assert.equal(await says(2, lena.key, true, 'other'), 'other');
-  assert.equal(await says(2, lena.key, true, 'own'), 'own', 'the very login she signed in to, back from his PC');
-  assert.equal(await says(1, lena.key, false), 'own');
-  assert.equal(await says(1, 'key-max-pc', false, 'own'), 'other');
-  assert.equal(await says(1, undefined, false, 'own'), 'unclear', 'her own PC with an older version names nobody');
-  assert.equal(await says(2, undefined, false, 'own'), 'other');
-  assert.equal(await says(1, undefined, true, 'own'), 'own');
+  assert.equal(await says(max, lena.key, false, 'own'), 'other', 'Max\'s PC sends another login and names Lena\'s PC');
+  assert.equal(await says(max, lena.key, true, 'other'), 'other');
+  assert.equal(await says(max, lena.key, true, 'own'), 'own', 'the very login she signed in to, back from his PC');
+  assert.equal(await says(laptop.key, lena.key, false), 'own');
+  assert.equal(await says(laptop.key, max, false, 'own'), 'other');
+  assert.equal(await says(laptop.key, undefined, false, 'own'), 'unclear', 'her own PC with an older version names nobody');
+  assert.equal(await says(max, undefined, false, 'own'), 'other');
+  assert.equal(await says(laptop.key, undefined, true, 'own'), 'own');
+});
+
+test('a PC the person called "Not mine" counts as somebody else\'s, whatever the devices list says: nothing it sends is theirs', async (t) => {
+  const { app, db, plan } = pc(t);
+  const here = { app, db, numbers };
+  const at = { id: 'mine', provider: 'claude' as const, home: plan('mine') };
+  const word = (mine: boolean) => new KvRepo(db).set(PC_WORD, laptop.key, mine, 1);
+  const arrives = async (signer: string | undefined, from: string, before: 'own' | 'other') => {
+    writeNote(at.home, { signer: before });
+    await takeArrived(here, at, { signer, from }, false, 1, async () => undefined, async () => true);
+    return readNote(at.home).signer;
+  };
+  const again = (signer: string, from: string, before: 'own' | 'other') => {
+    writeNote(at.home, { signer: before });
+    markAgain(here, at, { signer, from }, 1);
+    return readNote(at.home).signer;
+  };
+  for (const mine of [undefined, true]) {
+    if (mine) word(mine);
+    assert.deepEqual([await arrives(laptop.key, laptop.key, 'other'), again(laptop.key, laptop.key, 'other')], ['own', 'own'], `the list says hers, she said ${mine}`);
+  }
+  word(false);
+  assert.equal(await arrives(laptop.key, laptop.key, 'own'), 'other');
+  assert.equal(await arrives(lena.key, laptop.key, 'own'), 'other', 'it names her PC');
+  assert.equal(await arrives(undefined, laptop.key, 'own'), 'other', 'an older version there names nobody');
+  assert.equal(await arrives(laptop.key, lena.key, 'own'), 'other', 'her own PC passes on what was signed in there');
+  assert.equal(again(lena.key, laptop.key, 'other'), 'other', 'the same login once more does not make it hers');
+  assert.equal(again(laptop.key, lena.key, 'own'), 'other');
+  const { hooks } = marks(here);
+  hooks.signing(at);
+  writeFileSync(path.join(at.home, '.credentials.json'), login('with-help-from-there'));
+  hooks.exited(at);
+  hooks.signed(at, true, [laptop.device, undefined]);
+  assert.equal(readNote(at.home).signer, 'other', 'it took part in the sign-in');
+});
+
+test('"Not mine" takes back what was signed in on that PC, also under a sign-in that runs; every other mark stays', async (t) => {
+  const { app, db, plan } = pc(t);
+  const here = { app, db, numbers };
+  const at = (id: string) => ({ id, provider: 'claude' as const, home: plan(id) });
+  const [there, waiting, here2, his] = ['there', 'waiting', 'here', 'his'].map(at);
+  const arrives = (to: typeof there, key: string) => takeArrived(here, to, { signer: key, from: key }, false, 1, async () => undefined, async () => true);
+  await arrives(there, laptop.key);
+  await arrives(waiting, laptop.key);
+  await arrives(here2, lena.key);
+  await arrives(his, max);
+  const { hooks } = marks(here);
+  hooks.signing(waiting);
+  new KvRepo(db).set(PC_WORD, laptop.key, false, 1);
+  disown(here, laptop.key, 1);
+  const says = () => [there, waiting, here2, his].map(({ home }) => readNote(home).signer);
+  assert.deepEqual(says(), ['other', 'open', 'own', 'other']);
+  assert.deepEqual([signerOf(here, there), signerOf(here, here2), signerOf(here, his)], [laptop.key, lena.key, max], 'each still travels with where it was signed in');
+  hooks.signed(waiting, false, []);
+  assert.deepEqual(says(), ['other', 'other', 'own', 'other'], 'closed without signing in: the login of that PC is still there');
 });
 
 test('a login from another PC is hers only once it lies there; one that fails halfway, is replaced or meets a sign-in is not', async (t) => {
@@ -258,7 +316,7 @@ test('a login from another PC is hers only once it lies there; one that fails ha
   const here = { app, db, numbers };
   const home = plan('mine');
   const at = { id: 'mine', provider: 'claude' as const, home };
-  const arrived = { signer: lena.key, from: 1 };
+  const arrived = { signer: lena.key, from: laptop.key };
   const nothing = async () => undefined;
   writeNote(home, { signer: 'own' });
   await assert.rejects(takeArrived(here, at, arrived, true, 1, async () => { throw new Error('disk full'); }, async () => true));
@@ -266,7 +324,7 @@ test('a login from another PC is hers only once it lies there; one that fails ha
   await takeArrived(here, at, arrived, true, 1, nothing, async () => false);
   assert.equal(readNote(home).signer, 'unclear', 'something else lies there by now');
   writeNote(home, { signer: 'own' });
-  await takeArrived(here, at, { signer: undefined, from: 1 }, true, 1, nothing, async () => false);
+  await takeArrived(here, at, { signer: undefined, from: laptop.key }, true, 1, nothing, async () => false);
   assert.equal(readNote(home).signer, 'unclear', 'the same with a PC that names nobody yet');
   await takeArrived(here, at, arrived, true, 1, nothing, async () => { marks(here).hooks.signing(at); return true; });
   assert.equal(readNote(home).signer, 'open', 'a sign-in that began meanwhile says whose it is');
@@ -283,7 +341,7 @@ test('a login on its way when a sign-in begins is not taken for what that sign-i
   const file = path.join(at.home, '.credentials.json');
   const { hooks } = marks(here);
   writeNote(at.home, { signer: 'own' });
-  await takeArrived(here, at, { signer: 'key-max-pc', from: 2 }, false, 1, async () => { hooks.signing(at); writeFileSync(file, login('max-with-another-size')); }, async () => true);
+  await takeArrived(here, at, { signer: max, from: max }, false, 1, async () => { hooks.signing(at); writeFileSync(file, login('max-with-another-size')); }, async () => true);
   hooks.exited(at);
   hooks.signed(at, true, [undefined]);
   assert.equal(readNote(at.home).signer, 'unclear', 'its CLI ended well and wrote nothing: the login is Max\'s');
@@ -308,7 +366,7 @@ test('a CLI that only renews the login it found does not make it the person\'s',
   assert.equal(renewed('  '), 'unclear');
   write('mine');
   writeNote(at.home, { signer: 'own' });
-  await takeArrived(here, at, { signer: 'key-max-pc', from: 2 }, false, 1, async () => { hooks.signing(at); write('max'); }, async () => true);
+  await takeArrived(here, at, { signer: max, from: max }, false, 1, async () => { hooks.signing(at); write('max'); }, async () => true);
   assert.equal(renewed('   '), 'unclear', 'his login was on its way when she began');
 });
 
@@ -319,14 +377,14 @@ test('two companies here that take a login for one home at the same time never l
   const file = path.join(at.home, '.credentials.json');
   const lies = (text: string) => async () => readFileSync(file, 'utf8') === text;
   const [hers, his] = [login('hers'), login('max')];
-  const take = (text: string, signer: string, from: number, between: () => Promise<void> = async () => undefined) =>
+  const take = (text: string, signer: string, from: string, between: () => Promise<void> = async () => undefined) =>
     takeArrived(here, at, { signer, from }, false, 1, async () => { await between(); writeFileSync(file, text); }, lies(text));
-  await take(his, 'key-max-pc', 2, () => take(hers, lena.key, 1)); // hers is there and marked, then his lands
+  await take(his, max, max, () => take(hers, lena.key, laptop.key)); // hers is there and marked, then his lands
   assert.equal(readNote(at.home).signer, 'other');
   for (const signer of [lena.key, undefined]) { // undefined: her PC with an older version, and the login that was here
     writeNote(at.home, { signer: 'own' });
     let looks = 0;
-    await takeArrived(here, at, { signer, from: 1 }, true, 1, async () => writeFileSync(file, hers), async () => {
+    await takeArrived(here, at, { signer, from: laptop.key }, true, 1, async () => writeFileSync(file, hers), async () => {
       const there = await lies(hers)();
       if (++looks === 1) writeFileSync(file, his); // his lands right after the look
       return there;
@@ -379,7 +437,7 @@ test('without a mark that can be written there is no login and no sign-in', asyn
   rmSync(path.join(home, '.autark-login.json'), { force: true });
   mkdirSync(path.join(home, '.autark-login.json')); // no note can be written there
   let put = false;
-  await assert.rejects(takeArrived({ app, db, numbers }, { id: 'locked', provider: 'claude', home }, { signer: 'key-max-pc', from: 2 }, false, 1, async () => { put = true; }, async () => true), /cannot be written/);
+  await assert.rejects(takeArrived({ app, db, numbers }, { id: 'locked', provider: 'claude', home }, { signer: max, from: max }, false, 1, async () => { put = true; }, async () => true), /cannot be written/);
   assert.equal(put, false, 'Max\'s login would lie there under the mark of before');
   const h = harness({ app, db, accounts: profileLogins(app)! });
   await assert.rejects(h.service.login('locked'), { code: 'unavailable' });

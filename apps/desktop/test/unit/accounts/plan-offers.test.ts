@@ -346,6 +346,27 @@ test('the person\'s word about a PC can be seen and changed, and ends when that 
   assert.deepEqual(await desk.others(), []);
 });
 
+test('"Not mine" about a PC takes back that a login signed in there counts as the person\'s here, and what it renews stays somebody else\'s', async (t) => {
+  const { laptop, desk } = world(t);
+  laptop.studioPlan('plan-1', 'r1');
+  laptop.service.planPc('desk', true);
+  await desk.others();
+  await desk.service.useFound(KEY);
+  const signer = () => readNote(path.dirname(desk.file('plan-1'))).signer;
+  await until(() => desk.login('plan-1') !== undefined && signer() === 'own');
+  desk.service.planPc('laptop', false);
+  assert.equal(signer(), 'other');
+  const second = claudeLogin('r2', T1 + HOUR);
+  laptop.renew('plan-1', second);
+  await until(() => desk.login('plan-1') === second && signer() !== 'unclear');
+  assert.equal(signer(), 'other');
+  desk.service.planPc('laptop', true);
+  const third = claudeLogin('r3', T1 + 2 * HOUR);
+  laptop.renew('plan-1', third);
+  await until(() => desk.login('plan-1') === third && signer() !== 'unclear');
+  assert.equal(signer(), 'own', 'said again that it is theirs: the next login from there counts');
+});
+
 test('no offer for a plan that is here already by provider and e-mail, or whose login is no file and so cannot come', async (t) => {
   const { laptop, desk } = world(t);
   laptop.studioPlan('plan-1', 'r1');
