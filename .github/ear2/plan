@@ -1,9 +1,11 @@
 # New voices, the tiny run: a few people and clips of each new stage, then read and looked at by machine.
 1 pockets german_24l p0 6 600 as:tiny2-pocket-de
-1 pockets french_24l p0 6 600 as:tiny2-pocket-fr
 1 into x0 .6 de:12 120 de:2:12:0/4 as:tiny2-into-de
-1 into x0 .6 foreign-300+clean1 20 fr:2:6:0/1 it:1:6:0/1 pl:0:6:0/1 as:tiny2-into-xx
 1 clone de c0 900 de:3:8:0/4 as:tiny2-clone-de
-1 clone own c0 900 tr:0:4:0/1 pl:0:4:0/1 fr:3:4:0/1 as:tiny2-clone-own
-2 clean try:tiny2-pocket-de try:tiny2-pocket-fr try:tiny2-into-de try:tiny2-into-xx try:tiny2-clone-de try:tiny2-clone-own as:tiny2-clean
-2 look try:tiny2-pocket-de try:tiny2-pocket-fr try:tiny2-into-de try:tiny2-clone-de try:tiny2-clone-own as:tiny2-look
+2 clean try:tiny2-pocket-de try:tiny2-into-de try:tiny2-clone-de as:tiny2-clean-de
+2 look try:tiny2-pocket-de try:tiny2-into-de try:tiny2-clone-de as:tiny2-look-de
+2 pockets french_24l p0 6 600 as:tiny2-pocket-fr
+2 into x0 .6 foreign-300+clean1 20 fr:2:6:0/1 it:1:6:0/1 pl:0:6:0/1 as:tiny2-into-xx
+2 clone own c0 900 tr:0:4:0/1 pl:0:4:0/1 fr:3:4:0/1 as:tiny2-clone-own
+3 clean try:tiny2-pocket-fr try:tiny2-into-xx try:tiny2-clone-own as:tiny2-clean-xx
+3 look try:tiny2-pocket-fr try:tiny2-into-xx try:tiny2-clone-own as:tiny2-look-xx
