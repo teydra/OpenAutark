@@ -2,7 +2,7 @@
 // the QR's pair link (PAIR_LINK + the code, apps/desktop/src/shared/api/methods-phone.ts PHONE_PAIR_LINK; Android App
 // Links open it here), its 9th digit the Luhn check digit of the first 8 so a typo is caught before anything is sent (the
 // desktop's shared/company/codes.ts readCode, same words) – and the origin comparison for the local entrance
-// (http://127.0.0.1:<port>); scanned(): what a QR or picture (pair/ scanner, photo strip) may carry.
+// (http://127.0.0.1:<port>); scanned(): what a QR or picture (pair/ scanner, photo strip) may carry. follows(): whether a pair link still opens "Enter ID".
 // Never: persists what was typed, or takes a pair link of another host.
 package com.teydralab.autark.android;
 
@@ -40,6 +40,12 @@ public final class ConnectionAddress {
         if (url == null || !(url.startsWith(PAIR_LINK) || url.startsWith(META_PAIR_LINK) || url.startsWith(OLD_PAIR_LINK))) return null;
         try { return code(url); } catch (IllegalArgumentException error) { return null; }
     }
+
+    /**
+     * Whether a pair link opens "Enter ID". One a person just opened always does. One a start finds in its task does once: after
+     * an app update Android starts the task again with the link it began with, long after the phone was linked (2.1.145).
+     */
+    static boolean follows(boolean justOpened, int task, int lastTask, boolean linked) { return justOpened || !linked || task != lastTask; }
 
     /** A scanned QR's text: the pair link of this host, or the nine digits alone ("482 913 076"); anything else null. */
     public static String scanned(String text) {

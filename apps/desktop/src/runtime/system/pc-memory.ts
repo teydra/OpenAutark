@@ -13,6 +13,8 @@
 // - The measurement (pc-usage.ts) is taken by one company for all, once a minute, only while turns work, and not at all while
 //   the whole PC uses less than the budget. What in it may be a heavy command goes to the company it runs below
 //   (agents/runaway.ts), which looks for itself before it acts on it.
+// - The start times of its heavy commands (agents/heavy-queue.ts) stand there too: while memory is low, one at a time starts on
+//   the whole PC.
 // - Listing all processes takes a short PC about 2 s of work, so one company does it at a time (alone, `measuringAt`).
 // Owns: the ledger, the budget and when the PC is measured. Never: decides which turn starts (the gate does) or ends a process.
 
@@ -62,7 +64,7 @@ export interface PcTurns {
 }
 
 interface Measured extends PcUsage { at: number }
-interface Entry { pid: number; at: number; turns: number[]; reliefAt?: number; used?: Measured; /** It lists the PC's processes since then. */ measuringAt?: number }
+interface Entry { pid: number; at: number; turns: number[]; /** Its heavy commands at work, by start; an older version writes none. */ heavy?: number[]; reliefAt?: number; used?: Measured; /** It lists the PC's processes since then. */ measuringAt?: number }
 
 export interface PcMemoryDeps {
   /** The folder all companies share (AppInfo.companies.dir/.memory); undefined: this company is alone. */
@@ -144,6 +146,18 @@ export class PcMemory implements PcTurns {
     this.write();
   }
 
+  /** This company's heavy commands at work, by their start. */
+  tellHeavy(starts: number[]): void {
+    this.own.heavy = starts;
+    this.write();
+  }
+
+  /** How long the heavy commands of the other companies run. */
+  heavy(): number[] {
+    const now = this.deps.now();
+    return this.read().flatMap((entry) => (now - entry.at <= STALE_MS ? (entry.heavy ?? []).map((at) => Math.max(0, now - at)) : []));
+  }
+
   /** This company's gate is short of memory and frees its own: the others do the same. */
   askRelief(): void {
     this.answered = this.own.reliefAt = this.deps.now();
@@ -153,7 +167,7 @@ export class PcMemory implements PcTurns {
   beat(): void {
     const now = this.deps.now();
     const others = this.read();
-    if (this.unwritten || (this.own.turns.length && now - this.own.at >= HEARTBEAT_MS)) this.write();
+    if (this.unwritten || ((this.own.turns.length || this.own.heavy?.length) && now - this.own.at >= HEARTBEAT_MS)) this.write();
     const asked = Math.max(0, ...others.map((entry) => entry.reliefAt ?? 0));
     if (asked > this.answered) {
       this.answered = asked;
@@ -250,6 +264,7 @@ function entryOf(value: unknown, now: number): Entry | undefined {
   const measuringAt = time(given.measuringAt);
   return {
     pid: given.pid!, at, turns: given.turns.flatMap((turn) => time(turn) ?? []),
+    ...(Array.isArray(given.heavy) ? { heavy: given.heavy.flatMap((start) => time(start) ?? []) } : {}),
     ...(reliefAt !== undefined ? { reliefAt } : {}),
     ...(measuringAt !== undefined ? { measuringAt } : {}),
     ...(used && usedAt !== undefined && typeof used.bytes === 'number' && used.bytes >= 0 ? { used: { at: usedAt, bytes: used.bytes, heavy: Array.isArray(used.heavy) ? used.heavy.filter(isHeavy) : [] } } : {}),

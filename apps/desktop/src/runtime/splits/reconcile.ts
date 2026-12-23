@@ -4,8 +4,9 @@
 // (runs/journal.ts cutByShutdown) – bounded by PUT_BACKS per part, so a part that ends every run that way (a crash
 // loop) still ends.
 // Boot recovery (reconcileSplits), idempotent: a split left 'running' with no lane of the dispatcher behind it (the app
-// stopped while it ran) whose newest run had already ended 'done' does not run again – its worktree work is committed on
-// its branch first, like any ended part (the app stopped while that commit ran) – it ends done, or as its words say (ended.ts); any other is put back
+// stopped while it ran) whose newest run had already ended 'done', or in which it had ended itself (agents.split_tell
+// {end}), does not run again – its worktree work is committed on its branch first, like any ended part (the app stopped
+// while that commit ran) – it ends done, or as its words say (ended.ts); any other is put back
 // as above (else failed); a pending group whose parent turn no longer runs starts (that turn ended – also by a crash:
 // the parent asked for its parts) or, when the parent's run is gone, is stopped; every running group advances (ready
 // parts queued, a group whose parts all ended settles and wakes its parent); the native sessions of ended parts and of
@@ -22,9 +23,11 @@ import type { Dispatcher, RunJournal } from '../contracts.ts';
 import type { SplitRunEnd } from '../contracts/splits.ts';
 import { cutByShutdown } from '../runs/journal.ts';
 import type { SplitCore } from './core.ts';
-import { FROM_HANDOVER, partEnd } from './ended.ts';
+import { COMMAND_WAIT } from './commands.ts';
+import { FROM_HANDOVER, partEnd, waitsForCommand, wakesOrigin } from './ended.ts';
 import { returned } from './gather.ts';
 import { releaseEnded } from './release.ts';
+import { endedItself } from './results.ts';
 import type { SplitRunner } from './runner.ts';
 import { runsBySplit } from './views.ts';
 
@@ -96,17 +99,22 @@ export function reconcileSplits(core: SplitCore, runner: SplitRunner): SplitReco
   const changed = new Set<string>();
   const now = core.now();
 
+  core.commands.recover(); // 2.1.177: what a part's background command brought is unknown now – its part, or its origin, reads that
   for (const split of core.repo.listSplits({ statuses: ['running'] })) {
     if (lanes.has(split.id) || runner.busy(split.id)) continue;
     const last = runsOf(core, split.id).at(-1);
-    const end = last?.status === 'done' ? partEnd(core.deps, { agentId: split.agentId, splitId: split.id }, last.id) : undefined;
+    const over = last !== undefined && (last.status === 'done' || endedItself(core.deps.runs, last) !== undefined);
+    const end = over ? partEnd(core.deps, { agentId: split.agentId, splitId: split.id }, last.id) : undefined;
     if (end && 'goesOn' in end) {
       core.repo.updateSplit(split.id, { status: 'queued', attempts: Math.max(0, split.attempts - 1), error: FROM_HANDOVER });
       out.requeued++;
-    } else if (last?.status === 'done') { // journaled as done; the app stopped before the part was told (or committed)
+    } else if (over && !end && core.commands.open(split.id) && waitsForCommand(core.deps.runs, split.id, last.id)) {
+      core.repo.updateSplit(split.id, { status: 'queued', attempts: Math.max(0, split.attempts - 1), error: COMMAND_WAIT });
+      out.requeued++;
+    } else if (over) { // journaled as done, or its own end was; the app stopped before the part was told (or committed)
       const outcome = end ? { status: 'failed' as const, error: end.unfinished } : { status: 'done' as const };
-      if (split.worktree) runner.finishThenEnd(split, outcome);
-      else core.repo.updateSplit(split.id, { error: undefined, ...outcome, endedAt: now });
+      if (split.worktree) runner.finishThenEnd(split, last.id, outcome);
+      else core.repo.updateSplit(split.id, { error: undefined, ...outcome, endedAt: now, notify: wakesOrigin(core.deps.runs, split, last.id) });
       out.finished++;
     } else if (mayPutBack(core, split)) {
       core.repo.updateSplit(split.id, { status: 'queued', attempts: Math.max(0, split.attempts - 1), error: RESTART_AGAIN });

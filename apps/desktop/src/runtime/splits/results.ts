@@ -28,6 +28,7 @@ import { ANSWER_ITEM } from '../agents/publishing.ts';
 import { runsBySplit, spentOf } from './views.ts';
 import { spentText } from '../../shared/text/run-cost.ts';
 import { WAIT_TEXT } from './holds.ts';
+import { COMMAND_WAIT } from './commands.ts';
 import { legacyNativeShell } from '../engines/call-rules.ts';
 
 /** B-080: the reason of a ready part that waits for one of its agent's running parts to end (Split.error while queued). */
@@ -35,6 +36,8 @@ export const QUEUED_TEXT = "All the parts its agent can run at once are running;
 /** 2.1.40: the reason of a ready worktree part that waits because the disk has no room for one more worktree (WORKTREE_LIMITS). */
 export const WORKTREE_QUEUED_TEXT = 'The disk has too little free room for one more worktree; it starts as soon as one closes.';
 const DEFAULT_RETURNS = 'a concise result my origin can merge';
+/** To a part its origin marked notify. */
+const WANTS_IT = 'My origin waits for this one: my end wakes it, unless I end with "quiet".';
 const RESULTS_TITLE = '# Split results';
 const RESULTS_LEAD = 'Parts of me have ended and come back: their last words, and what they did on the way, step by step as their record kept it. '
   + 'This is mine again – I merge it into my work and carry on from it; what they already posted in chats is there. '
@@ -55,11 +58,20 @@ function itemsOf(runs: Pick<RunJournal, 'items'>, run: Pick<Run, 'id'> | undefin
   try { return runs.items(run.id); } catch { return []; }
 }
 
+/** A run's final text; for a part that ended itself (agents.split_tell {end}) the text it last did so with, whatever it said after it. */
 function answerIn(items: readonly RunItem[]): string | undefined {
-  const parts = items.filter((item) => item.kind === 'note' && item.name === ANSWER_ITEM && item.data.answer !== false)
+  const all = items.filter((item) => item.kind === 'note' && item.name === ANSWER_ITEM && item.data.answer !== false);
+  const closing = all.findLast((item) => item.data.closing)?.data.closing;
+  const parts = all.filter((item) => !closing || item.data.closing === closing)
     .sort((a, b) => Number(a.data.part ?? 0) - Number(b.data.part ?? 0) || a.seq - b.seq);
   const text = parts.map((item) => String(item.data.text ?? '')).join('').trim();
   return text || undefined;
+}
+
+/** How a part ended itself in this run (agents.split_tell {end}); its last such call holds. Undefined: it did not. */
+export function endedItself(runs: Pick<RunJournal, 'items'>, run: Pick<Run, 'id'> | undefined): { wake: boolean } | undefined {
+  const last = itemsOf(runs, run).findLast((item) => item.kind === 'note' && item.name === ANSWER_ITEM && item.data.closing);
+  return last && { wake: last.data.wake === true };
 }
 
 /** The run item a part's note to its origin is journaled as (tools/builtin/agents-split-tell.ts), whole. */
@@ -211,6 +223,7 @@ function queuedText(error: string | undefined): string {
   if (error === QUEUED_TEXT) return 'waiting – all the parts I run at once are running; this one starts when one ends';
   if (error === WORKTREE_QUEUED_TEXT) return 'waiting – the disk has too little free room for one more worktree; this one starts when one closes';
   if (error === WAIT_TEXT) return 'waiting for an account';
+  if (error === COMMAND_WAIT) return 'waiting for a background command it started; it goes on when that ends, or at once with a note from me (agents.split_tell)';
   return error ? `waiting – ${error}` : 'not started yet';
 }
 
@@ -302,16 +315,17 @@ function partResults(runs: RunJournal, splits: readonly Split[]): Map<string, Pa
 /**
  * The origin's "Split results" block for these groups (oldest first), within `limit` characters: the parts in `shown`
  * (default all), each with its last words and – `digest`, where those leave room – what it did (digest.ts); the group head
- * counts all of them.
+ * counts all of them. `command`: the line on background commands the part left (commands.ts).
  */
 export function resultsBlock(runs: RunJournal, groups: ReadonlyArray<{ group: SplitGroup; splits: readonly Split[]; shown?: readonly Split[] }>,
-  limit: number = SPLIT_LIMITS.resultChars, digest?: (split: Split) => Did | undefined): string {
+  limit: number = SPLIT_LIMITS.resultChars, digest?: (split: Split) => Did | undefined, command?: (split: Split) => string | undefined): string {
   const results = partResults(runs, groups.flatMap((entry) => entry.shown ?? entry.splits));
   const sections: Section[] = groups.map(({ group, splits, shown }) => ({
     head: groupHead(runs, group, splits),
     parts: (shown ?? splits).map((split) => {
       const found = results.get(split.id);
-      const head = `${partHead(group, split, found)}\n${askedLine(split)}`;
+      const left = command?.(split);
+      const head = `${partHead(group, split, found)}\n${askedLine(split)}${left ? `\n${left}` : ''}`;
       return { head, body: found?.answer ?? NO_TEXT, pointer: pointerOf(group, split), did: digest?.(split) };
     }),
   }));
@@ -319,12 +333,13 @@ export function resultsBlock(runs: RunJournal, groups: ReadonlyArray<{ group: Sp
 }
 
 /** The full text of a group, or of its part #`idx`, for agents.split_results (no bound: the registry stores long outputs). */
-export function fullResults(runs: RunJournal, group: SplitGroup, splits: readonly Split[], idx?: number): string {
+export function fullResults(runs: RunJournal, group: SplitGroup, splits: readonly Split[], idx?: number, command?: (split: Split) => string | undefined): string {
   const shown = idx === undefined ? splits : splits.filter((split) => split.idx === idx);
   const results = partResults(runs, shown);
   const parts = shown.map((split) => {
     const found = results.get(split.id);
-    return `${partHead(group, split, found)}\n${askedLine(split)}\n${found?.answer ?? NO_TEXT}`;
+    const left = command?.(split);
+    return `${partHead(group, split, found)}\n${askedLine(split)}${left ? `\n${left}` : ''}\n${found?.answer ?? NO_TEXT}`;
   });
   return [groupHead(runs, group, splits), ...parts].join('\n');
 }
@@ -333,7 +348,7 @@ export function fullResults(runs: RunJournal, group: SplitGroup, splits: readonl
 export function workerNotes(runs: RunJournal, group: SplitGroup, split: Split, splits: readonly Split[]): Array<{ text: string; at: number }> {
   // CEO 19.12.2026: what the part works from, never how its session began – that only made agents tell the person about it.
   const start = split.context === 'brief' ? 'I work from my brief' : 'what came before is me up to my agents.split call; from here on I am this part';
-  const part = `I have just split myself: ${start}.\nMy part #${split.idx} of ${split.of} – ${split.title}\n${split.brief}\nI bring back: ${split.returns ?? DEFAULT_RETURNS}`;
+  const part = `I have just split myself: ${start}.\nMy part #${split.idx} of ${split.of} – ${split.title}\n${split.brief}\nI bring back: ${split.returns ?? DEFAULT_RETURNS}${split.notify ? `\n${WANTS_IT}` : ''}`;
   const notes = [{ text: part, at: group.startedAt ?? split.createdAt }];
   const before = splits.filter((other) => split.after.includes(other.idx)).sort((a, b) => a.idx - b.idx);
   if (!before.length) return notes;

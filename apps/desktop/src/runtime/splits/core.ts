@@ -4,8 +4,8 @@
 // → 'gathered' (a parent turn with the results ended 'done'); or 'stopped' (the person stopped it, or the turn that split).
 // A split: 'pending' (its group waits, or the parts it builds on run) → 'queued' (ready, waiting for a lane) →
 // 'running' (on its lane) → 'done' | 'failed' | 'stopped' | 'skipped' (a part it builds on did not end done).
-// Owns: those sets, the dependencies' shape, the emit, the session release call and the open waits of turns that split
-// with `wait` (wait.ts). Never: a lifecycle step itself (runner.ts, gather.ts).
+// Owns: those sets, the dependencies' shape, the emit, the session release call, the open waits of turns that split
+// with `wait` (wait.ts), the parts' background commands (commands.ts) and which results a turn has read or was shown. Never: a lifecycle step itself (runner.ts, gather.ts).
 
 import type { Bus } from '../bus.ts';
 import type { Clock, Dispatcher, Logger, OrgService, RunJournal, RuntimeServices, WakeQueue } from '../contracts.ts';
@@ -15,6 +15,7 @@ import { SPLIT_TERMINAL, type Split, type SplitGroup, type SplitGroupStatus, typ
 import type { SplitRepo } from '../store/splits.ts';
 import { releaseSessions, type ReleasedSession } from './release.ts';
 import { SplitWaits } from './wait.ts';
+import { PartCommands } from './commands.ts';
 import type { canIsolate, finishSplitWorktree, mergeSplit, openSplitWorktree, sweepSplitWorktrees } from '../git/split-worktree.ts';
 import type { roomyDisk } from '../git/worktree.ts';
 import { groupViews } from './views.ts';
@@ -57,14 +58,28 @@ export class SplitCore {
   readonly repo: SplitRepo;
   /** Decision 10: the turns that wait for their parts inside their own turn (service.waitFor). */
   readonly waits: SplitWaits;
+  /** The ended parts each running turn read inside itself (a waited call, agents.split_results, a result told at its next step): gathered when it ends done. */
+  readonly read = new Map<string, string[]>();
+  /** Ended parts a turn has in its input ("Split results") and that are not gathered yet: a running turn is not told them again. */
+  readonly shown = new Set<string>();
+  /** Parts at work that their origin called back (agents.split_tell {end}), and whether with "wake". */
+  readonly calledBack = new Map<string, boolean>();
+  /** 2.1.177: the background commands parts started, until their end was read. */
+  readonly commands: PartCommands;
 
   constructor(deps: SplitServiceDeps) {
     this.deps = deps;
     this.repo = deps.repo;
     this.waits = new SplitWaits((splitId) => this.repo.getSplit(splitId));
+    this.commands = new PartCommands(deps, (runId, splitIds) => this.noteRead(runId, splitIds));
   }
 
   now(): number { return this.deps.clock.now(); }
+
+  /** Run `runId` was shown these ended parts (see `read`). */
+  noteRead(runId: string, splitIds: readonly string[]): void {
+    this.read.set(runId, [...(this.read.get(runId) ?? []), ...splitIds]);
+  }
 
   /** The agent's name for texts ('This agent' when it is unknown). */
   agentName(agentId: string): string {

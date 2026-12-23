@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
-import { addCompany, keepCompanyCard, parseCompanies, parseStatus, statusLine, switchCompany } from '../../../src/ui/pwa/phone-companies.ts';
+import { appCard } from '../../../src/ui/lib/app-card.ts';
+import { addCompany, keepCompanyCard, parseCompanies, phoneCompanies, takeCompanies, parseStatus, statusLine, switchCompany } from '../../../src/ui/pwa/phone-companies.ts';
 
 const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==';
 
@@ -34,7 +35,7 @@ test('the list: ids required, names trimmed (the id when empty), current only wh
   assert.deepEqual(parseCompanies({ t: 'companies', list: 'x' }), []);
 });
 
-test('the card requests the two pictures independently and keeps both names when the files are unavailable', async (t) => {
+test('a card whose pictures did not load carries the ones the app holds: a lost connection never wipes them', async (t) => {
   const ids: string[] = [];
   t.mock.method(rpc, 'call', async (method: string, { id }: { id: string }) => {
     ids.push(method + ':' + id);
@@ -42,10 +43,19 @@ test('the card requests the two pictures independently and keeps both names when
   });
   const sent: string[] = [];
   adoptPort({ postMessage: (data: string) => sent.push(data), close: () => undefined, onmessage: null } as unknown as MessagePort);
-  t.after(resetNativePort);
-  await keepCompanyCard({ name: 'Sam', company: 'Studio', avatarFileId: 'face', logoFileId: 'brand' });
+  t.after(() => { resetNativePort(); phoneCompanies.value = []; appCard.value = null; });
+  const profile = { name: 'Sam', company: 'Studio', avatarFileId: 'face', logoFileId: 'brand' };
+  assert.equal(await keepCompanyCard(profile), false, 'before the app said what it holds, no card goes that could wipe it');
+  assert.equal(sent.length, 0);
+  const PNG = 'data:image/png;base64,AAAA';
+  takeCompanies({ list: [{ id: 'c1', name: 'Studio', person: 'Sam', avatar: JPEG, logo: PNG, current: true }, { id: 'c2', name: 'Other', avatar: PNG }] });
+  assert.deepEqual(appCard.value, { name: 'Studio', person: 'Sam', avatar: JPEG, logo: PNG }, 'the page has them as the stand-in');
+  ids.length = 0;
+  await keepCompanyCard(profile);
   assert.deepEqual(ids, ['files.read:face', 'files.read:brand']);
-  assert.deepEqual(JSON.parse(sent[0]!), { t: 'card', name: 'Studio', person: 'Sam' });
+  assert.deepEqual(JSON.parse(sent[0]!), { t: 'card', name: 'Studio', person: 'Sam', avatar: JPEG, logo: PNG });
+  await keepCompanyCard({ name: 'Sam', company: 'Studio' });
+  assert.deepEqual(JSON.parse(sent[1]!), { t: 'card', name: 'Studio', person: 'Sam' }, 'a picture that was removed goes from the phone too');
 });
 
 test('status and the one status line', () => {

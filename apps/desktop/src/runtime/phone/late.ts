@@ -1,5 +1,7 @@
-// What the phone steps say when a step got no answer or its phone went offline (task_cjh2j9p3, task_fcse84jh).
-// Owns: those two lines. Never: sends a step.
+// What the phone steps say when a step got no answer, its phone went offline meanwhile (task_cjh2j9p3, task_fcse84jh) or was
+// offline before (3.1.40). Owns: those lines. Never: sends a step.
+
+import { WorkforceError } from '../../shared/errors.ts';
 
 /** After a step was sent and no answer came (task_cjh2j9p3, 0.3.28): the PC cannot tell whether the phone ran it, so an
  *  acting step says it may have run and to look before repeating it – a second tap or a second typed text is real. */
@@ -24,4 +26,10 @@ export function phoneGone(acts = true): string {
   return acts
     ? `The phone went offline before it answered this step. ${MAY_HAVE_RUN} phone.status shows when it is back.`
     : 'The phone went offline before it answered this step. phone.status shows when it is back; then I read it again.';
+}
+
+/** The refusal of a step whose phone (`serial`, else any) is not attached now. "without a device": naming the phone there asks
+ *  that phone itself and ends in this line again. */
+export function phoneAway(serial?: string): WorkforceError {
+  return new WorkforceError(serial ? 'not_found' : 'unavailable', `${serial ? `Phone ${serial} is not` : 'No phone is'} connected through the Autark app right now; phone.status without a device says since when and what brings it back. The step was not sent.`);
 }

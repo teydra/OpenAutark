@@ -216,18 +216,21 @@ function cannotSteer(run: SteeredRun): SteerResult | undefined {
 /**
  * Hands `text` to the running turn's engine and journals `note` with the masked text (`said`; a relay's `text`) as a run note (best effort); 'refused' when the engine did not
  * take it or the turn ended meanwhile. `lines`: the chat lines in `text` – on an engine that confirms later they stay
- * unconfirmed, and so unread (turn-types.ts hadTo), until it does.
+ * unconfirmed, and so unread (turn-types.ts hadTo), until it does. `taken` runs once the turn has the text (confirmed,
+ * where its engine confirms); such a text is no new message: calls the model already chose still run.
  */
-async function push(services: RuntimeServices, run: SteeredRun, text: string, note: Record<string, unknown>, stillRunning: () => boolean, lines?: OfferedLines): Promise<'all' | 'refused'> {
+async function push(services: RuntimeServices, run: SteeredRun, text: string, note: Record<string, unknown>, stillRunning: () => boolean, lines?: OfferedLines, taken?: () => void): Promise<'all' | 'refused'> {
   const engine = run.control.engine!;
   const pending = engine.steerConfirms ? lines : undefined;
+  const confirmed = engine.steerConfirms && (pending || taken) ? () => { if (pending) run.control.unconfirmed?.delete(pending); taken?.(); } : undefined;
   if (pending) (run.control.unconfirmed ??= new Set()).add(pending);
   let ok = false;
-  try { ok = await engine.steer!(run.runId, text, pending && (() => { run.control.unconfirmed?.delete(pending); })); } catch (error) {
+  try { ok = await (taken ? engine.steer!(run.runId, text, confirmed, true) : engine.steer!(run.runId, text, confirmed)); } catch (error) {
     services.log.info('steer failed', { agentId: run.agentId, error: String(error) });
   }
   if (!ok && pending) run.control.unconfirmed?.delete(pending); // not offered: the cursor below does not move either
   if (!ok || !stillRunning()) return 'refused';
+  if (!engine.steerConfirms) taken?.();
   let said: string | undefined;
   try { said = services.secrets.redact(text); } catch { /* never stored unmasked: the note stands without the words */ }
   try { services.runs.item(run.runId, { kind: 'note', data: said === undefined ? note : { ...note, ['relayed' in note ? 'text' : 'said']: said }, effectStatus: 'none' }); } catch { /* the journal is best effort */ }
@@ -308,8 +311,8 @@ export function hasPerson(services: Pick<RuntimeServices, 'chats'>, conversation
  * read at its next step; journaled as a run note. 'refused': its engine did not take it now (its turn had not started, or
  * just ended – the dispatcher tries again while it runs); 'held': an engine that never steers.
  */
-export async function steerNote(services: RuntimeServices, run: SteeredRun, text: string, stillRunning: () => boolean): Promise<SteerResult> {
-  return cannotSteer(run) ?? push(services, run, text, { told: { chars: text.length } }, stillRunning);
+export async function steerNote(services: RuntimeServices, run: SteeredRun, text: string, stillRunning: () => boolean, taken?: () => void): Promise<SteerResult> {
+  return cannotSteer(run) ?? push(services, run, text, { told: { chars: text.length } }, stillRunning, undefined, taken);
 }
 
 /** Engines whose steered text waits for the running turn's next model request (Codex turn/steer, Claude Code's queued stdin line, the HTTP loop) – a soft 'next' relay. */

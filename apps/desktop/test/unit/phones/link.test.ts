@@ -13,6 +13,8 @@ import { phoneUseWait } from '../../../src/runtime/devices/phones/link.ts';
 import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
 import { DEFAULT_PERSON_SCOPES } from '../../../src/shared/model/people.ts';
 import { connectSecure } from '../../../src/runtime/devices/channel.ts';
+import { b64url } from '../../../src/runtime/devices/keys.ts';
+import { FakeNumbers } from '../company/fake-numbers.ts';
 import { socketPair } from '../devices/socket-pair.ts';
 import { PHONE_ID, PhoneEnd, link, pairedPhone, pc, settle, until, type Pc } from './rig.ts';
 
@@ -179,6 +181,59 @@ test('a removed phone\'s link ends and a new channel is refused; a person\'s pho
   await assert.rejects(link(desk, handset), 'a removed phone gets no channel');
 });
 
+/** What a phone's channel says besides calls, answers, live frames and beats, and its end, in the order they came. */
+function lastWords(phone: PhoneEnd): unknown[] {
+  const heard: unknown[] = [];
+  phone.channel.onMessage((message) => { if ((message as { t?: unknown }).t === 'removed') heard.push(message); });
+  phone.channel.onClose(() => heard.push('closed'));
+  return heard;
+}
+
+const ANA = { id: 'per_anaaaaaaaa', name: 'Ana', title: '', avatar: { kind: 'initials' as const, value: 'A' }, status: 'active' as const, owner: false, scopes: DEFAULT_PERSON_SCOPES, createdAt: 0, updatedAt: 0 };
+const giveToAna = (desk: Pc) => desk.db.run(`UPDATE devices SET allow = json_set(allow, '$.personId', 'per_anaaaaaaaa') WHERE id = ?`, [PHONE_ID]);
+
+// 8.1.8: a removed phone kept the company's plan login, because all it saw was a closed connection – as when the PC quits.
+test('a removed phone hears {t:\'removed\'} on every channel before it closes', async (t) => {
+  const desk = await pc();
+  t.after(() => desk.stop());
+  const handset = await pairedPhone(desk);
+  const tunnel = lastWords(await link(desk, handset, {}, { inOrder: true })), direct = lastWords(await link(desk, handset, {}, { inOrder: true, direct: true }));
+  desk.repo.patch(PHONE_ID, { status: 'revoked', revokedAt: Date.now() });
+  desk.bus.emit('device.upserted', { id: PHONE_ID, status: 'revoked', revokedAt: Date.now() } as never);
+  await until(() => tunnel.includes('closed') && direct.includes('closed'), 'both channels end');
+  assert.deepEqual([tunnel, direct], [[{ t: 'removed' }, 'closed'], [{ t: 'removed' }, 'closed']]);
+});
+
+test('a phone whose person has no access any more hears {t:\'removed\'} too', async (t) => {
+  const desk = await pc();
+  t.after(() => desk.stop());
+  const handset = await pairedPhone(desk);
+  new PeopleRepo(desk.db).save(ANA);
+  giveToAna(desk);
+  const heard = lastWords(await link(desk, handset, {}, { inOrder: true }));
+  new PeopleRepo(desk.db).save({ ...ANA, status: 'revoked' });
+  desk.links.rescope();
+  await until(() => heard.includes('closed'), 'its channel ends');
+  assert.deepEqual(heard, [{ t: 'removed' }, 'closed']);
+});
+
+test('a phone that keeps its access hears only the close: new rights, a PC that quits, rows that cannot be read', async (t) => {
+  const ends: Record<string, (desk: Pc) => void> = {
+    'given to another person': (desk) => { new PeopleRepo(desk.db).save(ANA); giveToAna(desk); desk.links.rescope(); },
+    'the server closes': (desk) => desk.rpc.close(),
+    'the links close': (desk) => desk.links.closeAll(),
+    'no rows': (desk) => { desk.db.close(); desk.rpc.close(); },
+  };
+  for (const [why, end] of Object.entries(ends)) {
+    const desk = await pc();
+    t.after(() => desk.stop());
+    const heard = lastWords(await link(desk, await pairedPhone(desk), {}, { inOrder: true }));
+    end(desk);
+    await until(() => heard.includes('closed'), `${why}: its channel ends`);
+    assert.deepEqual(heard, ['closed'], why);
+  }
+});
+
 test('a phone given to another person while it changes its way comes back with that person\'s scope, not in the connection that waited for it', async (t) => {
   const desk = await pc();
   t.after(() => desk.stop());
@@ -216,6 +271,27 @@ test('rescope: a phone given to another person loses the link with the scope it 
   assert.equal(again.channel.closed, false);
 });
 
+test('rescope: a phone whose person becomes CEO links again as theirs, with the new role', async (t) => {
+  let numbers: FakeNumbers | undefined;
+  const desk = await pc({ numbers: () => numbers });
+  t.after(() => desk.stop());
+  const handset = await pairedPhone(desk);
+  const user = (role: 'ceo' | 'member') => {
+    numbers!.join({ users: [{ n: 1, kind: 'human', name: 'Lena', role: 'ceo', ref: 'human', status: 'active', addedAt: 0 }, { n: 2, kind: 'human', name: 'Ana', role, ref: 'per_anaaaaaaaa', status: 'active', addedAt: 0 }], devices: [] }, { user: 1, device: 1 });
+    numbers!.give(b64url(handset.publicKey), 2);
+    new PeopleRepo(desk.db).save({ id: 'per_anaaaaaaaa', name: 'Ana', title: '', avatar: { kind: 'initials', value: 'A' }, status: 'active', owner: false, role, scopes: DEFAULT_PERSON_SCOPES, createdAt: 0, updatedAt: 0 });
+  };
+  numbers = new FakeNumbers(desk.db, 'Lena');
+  user('member');
+  const scopeOf = async (phone: PhoneEnd) => (await phone.call('test.who') as { scope: unknown }).scope;
+  const phone = await link(desk, handset);
+  assert.deepEqual(await scopeOf(phone), { kind: 'person', personId: 'per_anaaaaaaaa', deviceId: PHONE_ID, secure: true, role: 'member' });
+  user('ceo');
+  desk.links.rescope();
+  await until(() => phone.channel.closed && !desk.links.online(PHONE_ID), 'the link with the old scope ends');
+  assert.deepEqual(await scopeOf(await link(desk, handset)), { kind: 'person', personId: 'per_anaaaaaaaa', deviceId: PHONE_ID, secure: true, role: 'ceo' });
+});
+
 test('a phone of a revoked person is refused in its handshake – its link never comes up, nothing is closed after it', async (t) => {
   const desk = await pc();
   t.after(() => desk.stop());
@@ -235,7 +311,7 @@ test('a phone of a revoked person is refused in its handshake – its link never
   assert.equal(desk.links.online(PHONE_ID), false);
 });
 
-test('file requests prefer the direct link and name quota when the fallback closes', async (t) => {
+for (const [op, args] of [['files', { action: 'list', path: '.' }], ['shell', { do: 'state' }]] as const) test(`op '${op}' prefers the direct link and names the quota when the fallback closes`, async (t) => {
   const desk = await pc();
   t.after(() => desk.stop());
   const handset = await pairedPhone(desk);
@@ -244,10 +320,12 @@ test('file requests prefer the direct link and name quota when the fallback clos
   const relay = await link(desk, handset, {
     'phoneUse.request': () => { started = true; return new Promise(() => {}); },
   }, { quotaOnClose: true });
-  const params = { op: 'files', args: { action: 'list', path: '.' } };
+  const params = { op, args };
+  assert.equal(desk.links.direct(PHONE_ID), true);
   assert.equal(await desk.links.call(PHONE_ID, 'phoneUse.request', params), 'direct');
   direct.channel.close();
   await settle();
+  assert.equal(desk.links.direct(PHONE_ID), false);
   const waiting = desk.links.call(PHONE_ID, 'phoneUse.request', params);
   const checked = assert.rejects(waiting, /daily transfer limit/);
   await until(() => started, 'the relayed file request');

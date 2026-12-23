@@ -2,7 +2,7 @@
 // and nobody talks over anybody – through the real hub, Bridge and floor on fake time, with fake voice sessions. Ava plays
 // the lead (the shared voice and the ear), Ben the listening agent who gets a mouth, Clara a second listener. What counts
 // is what the person would hear and see: which session gets the words, which one is cut or closed, which lines exist and in
-// which order. A cut, a Stop and a lost device peer also run on real codex-live sessions (a fake provider), as production
+// which order. A cut and a lost device peer also run on real codex-live sessions (a fake provider), as production
 // wires them. The sessions' own life (a mouth's engine, its voice, its device's events) is voice-mouths.test.ts.
 // Owns: these assertions only.
 
@@ -15,7 +15,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { stopGate, wireGate } from '../../../src/runtime/calls/live/gate-wiring.ts';
 import { floorOf } from '../../../src/runtime/calls/live/live-wiring.ts';
 import { SEVERAL_VOICES_RULE } from '../../../src/runtime/calls/live/voice-context.ts';
-import { CUT_MAX_MS } from '../../../src/runtime/calls/voice/live-webrtc.ts';
+import { CUT_MAX_MS } from '../../../src/shared/model/call-voice-keys.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import type { CallParts } from '../../../src/runtime/calls/wiring.ts';
 import type { ChatOpener } from '../../../src/runtime/decision/engine-runner.ts';
@@ -278,27 +278,6 @@ test('F3 7: a mouth that dies before its first word leaves the words to the shar
   assert.equal(m.told(m.shared, 'grün'), 1);
 });
 
-test('F3: after a Stop nothing that waited for its turn is said', async () => {
-  const m = withMouth();
-  m.sink.answerStarted();
-  await m.post(BEN, 'Die Tests sind grün.'); // held while Ava speaks
-  await m.s.stops.stop(m.entry, 'button');
-  m.sink.answerDone();
-  assert.equal(m.told(m.ben.session, 'grün'), 0);
-  assert.equal(m.told(m.shared, 'grün'), 0);
-});
-
-test('F3: a Stop closes a speaking mouth, and its end brings nobody else in', async () => {
-  const m = withMouth();
-  await m.post(BEN, 'Die Tests sind grün.');
-  m.ben.sink.answerStarted();
-  m.floor.bids('call_1', [{ agentId: CLARA, about: 'Auch kurz' }], m.s.clock.now()); // she waits for his answer to end
-  await m.s.stops.stop(m.entry, 'button');
-  assert.ok(m.ben.session.said.includes('close') && !m.ben.session.said.includes('interrupt'));
-  assert.deepEqual(m.speaking(), []);
-  assert.deepEqual(m.asked.map((event) => event.agentId), [BEN], 'a Stop gives nobody the floor');
-});
-
 test('F3: the person names an agent – its own mouth opens', async (t) => {
   const m = meeting();
   wireGate(m.s.services, { log: m.s.log } as unknown as CallParts, { opener: (() => { throw new Error('a name asks no model'); }) as unknown as ChatOpener });
@@ -381,20 +360,6 @@ test('F3 real session: the person cuts a mouth mid-answer – its device closes 
   assert.equal(m.voice.sessionOf('call_1', BEN), undefined);
   assert.equal(m.ben.sent.at(-1)?.type, 'session.close', 'the provider stops answering');
   assert.equal(m.told(m.shared, 'grün'), 0);
-});
-
-test('F3 real session: a Stop with words told but not started – nothing of them plays after it', async (t) => {
-  const m = await realMeeting(t);
-  await m.post('Die Tests sind grün.'); // told, no answer yet
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  await m.s.stops.stop(m.entry, 'button');
-  m.answers(); // the provider was about to say them
-  t.mock.timers.tick(CUT_MAX_MS);
-  assert.deepEqual(m.closes(), CLOSED);
-  assert.ok(!m.cuts().some((event) => event.agentId !== undefined), 'a cut is the shared voice\'s only');
-  assert.equal(m.voice.sessionOf('call_1', BEN), undefined);
-  assert.equal(m.told(m.shared, 'grün'), 0);
-  assert.deepEqual(m.entry.state.agents.filter((one) => one.speaking), []);
 });
 
 test('F3 real session: the device lost its mouth\'s connection – the runtime closes that mouth only, the shared voice takes over', async (t) => {

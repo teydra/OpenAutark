@@ -32,6 +32,7 @@ import { callDevice } from './calls.ts';
 import { drivenBy } from '../../chat/driven-input.ts';
 import { todos } from '../../agents/chat-line.ts';
 import { stopInChat } from '../../agents/stop-in-chat.ts';
+import { takeUpHeld } from '../../agents/held-turns.ts';
 import { repairNotesOf } from '../../agents/repair-notes.ts'; // 04.12.2026: an agent's wf hears of an ask block that became nothing
 
 const MAX_BODY = 100_000;
@@ -218,13 +219,15 @@ export function registerMessages(table: HandlerTable): void {
     const o = input(params);
     const who = actorOf(ctx);
     const conversationId = who.reads(id(o, 'conversationId')).chat.id;
-    await stopInChat(ctx.services, conversationId, optId(o, 'agentId'), who.id); // the same stop a call's "Stop" uses (agents/stop-in-chat.ts)
+    await stopInChat(ctx.services, conversationId, optId(o, 'agentId'), who.id);
     return { ok: true };
   });
   table.add('messages.retry', { agent: 'open', params: { type: 'object', properties: { messageId: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     const messageId = id(input(params), 'messageId');
     const { chats, org, wakes } = ctx.services;
     const message = chats.message(messageId) ?? notFound('Message', { messageId });
+    const by = ctx.services.settings.get().profile.name.trim() || 'The person';
+    if (takeUpHeld(ctx.services, message, by)) return { ok: true }; // 3.1.37: the line about a turn that no longer starts by itself
     if (message.authorKind !== 'agent') bad('messageId', 'an answer written by an agent');
     if (message.state !== 'failed' && message.state !== 'stopped') {
       throw new WorkforceError('conflict', 'Only failed or stopped answers can be retried.', { details: { messageId, state: message.state } });
@@ -239,7 +242,7 @@ export function registerMessages(table: HandlerTable): void {
     const taskId = message.taskId ?? (message.runId ? ctx.services.runs.get(message.runId)?.taskId : undefined);
     wakes.wake({
       agentId: agent.id, reason: 'manual', conversationId: message.conversationId, taskId,
-      note: `${ctx.services.settings.get().profile.name.trim() || 'The person'} asked me to try again: my answer ${why}.`, coalesceKey: `retry:${messageId}`,
+      note: `${by} asked me to try again: my answer ${why}.`, coalesceKey: `retry:${messageId}`,
     });
     return { ok: true };
   });

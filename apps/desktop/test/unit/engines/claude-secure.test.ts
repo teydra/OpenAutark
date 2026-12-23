@@ -1,4 +1,4 @@
-// Sicher-Runde 19.11.2026: Claude Code agent turns in Secure mode – `--permission-mode default` + `--permission-prompts host`,
+// Sicher-Runde 19.11.2026: Claude Code agent turns in Secure mode – `--permission-mode default`, its questions to the host on stdio,
 // `--settings` allow rules for the open folders and a deny for the closed one, read folders as `--add-dir`; each
 // `can_use_tool` request is answered from the gate (Bash → commands, Read → read with its file, the hub's tools without
 // the gate), a control_cancel_request gets no answer. Trust mode and helper turns keep today's flags.
@@ -13,6 +13,7 @@ import { TEMP, claudeAccount, claudeSetup, until } from './claude-fixture.ts';
 import { WAITING, fakeSecurity } from './security-fake.ts';
 
 const HUB = { url: 'http://127.0.0.1:4555/mcp', token: 'hub-token-for-test' };
+const ASKS_HERE = ['--permission-mode', 'default', '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio'];
 const flag = (args: string[], name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const input = (patch: Record<string, unknown> = {}) => turnInput({ model: 'claude-opus-5-5', account: claudeAccount(), cwd: '/work', mcp: HUB, ...patch });
 const ask = (id: string, tool: string, toolInput: Record<string, unknown>) => ({ type: 'control_request', request_id: id, request: { subtype: 'can_use_tool', tool_name: tool, input: toolInput, tool_use_id: `tu_${id}` } });
@@ -37,8 +38,8 @@ test('claude secure: settings allow the open folders, the hub, open switches –
   const guarded = JSON.parse(secureSettings({ mode: 'secure', read: 'all', write: ['/work'], commands: 'ask', web: 'ask', closed: [], guarded: ['/work/skills'] } as any, 'linux'));
   assert.deepEqual(guarded.permissions.ask, ['Edit(//work/skills/**)'], 'setup inside an open folder still asks');
   assert.deepEqual(secureArgs({ mode: 'secure', read: ['/work', '/docs'], write: [], commands: 'ask', web: 'ask', closed: [] }),
-    ['--permission-mode', 'default', '--permission-prompts', 'host', '--add-dir', '/work', '--add-dir', '/docs']);
-  assert.deepEqual(secureArgs({ mode: 'secure', read: 'all', write: [], commands: 'ask', web: 'ask', closed: [] }), ['--permission-mode', 'default', '--permission-prompts', 'host']);
+    [...ASKS_HERE, '--add-dir', '/work', '--add-dir', '/docs']);
+  assert.deepEqual(secureArgs({ mode: 'secure', read: 'all', write: [], commands: 'ask', web: 'ask', closed: [] }), ASKS_HERE);
 });
 
 test('claude secure (25.11.2026): web chosen – a search is allowed, WebFetch only for the chosen sites, the rest goes to the gate', () => {
@@ -85,6 +86,138 @@ test('claude secure (25.11.2026): an agent turn in Secure mode runs with TMP, TE
   }
 });
 
+test('claude on a phone (2.1.101): a Trust turn starts without bypassPermissions, which the CLI refuses as root; its tools are allowed and what it asks gets a yes', async () => {
+  const fake = fakeSecurity({ mode: 'trust' });
+  const h = claudeSetup({ exit: false, turn: () => [ask('r1', 'Bash', { command: 'git status' }), ask('r2', 'Write', { file_path: '/elsewhere/a.md', content: 'x' })] }, { security: fake.lookup, onPhone: true });
+  const running = h.engine.run(input().input);
+  await until(() => responses(h.cli.of('turn')[0]?.child.lines ?? []).length >= 2);
+  const call = h.cli.of('turn')[0]!;
+  assert.equal(call.args.includes('bypassPermissions'), false);
+  assert.equal(flag(call.args, '--permission-mode'), 'default');
+  assert.equal(flag(call.args, '--permission-prompts'), 'host');
+  assert.equal(flag(call.args, '--permission-prompt-tool'), 'stdio', 'without it the CLI refuses by itself and asks nobody');
+  const settings = JSON.parse(flag(call.args, '--settings')!);
+  assert.equal(settings.disableAllHooks, true, 'still no hooks');
+  assert.deepEqual(settings.permissions, { allow: ['mcp__workforce', 'Read', 'Edit', 'Write', 'Bash', 'WebSearch', 'WebFetch'] });
+  assert.deepEqual(responses(call.child.lines).map((line) => line.response.response), [
+    { behavior: 'allow', updatedInput: { command: 'git status' } },
+    { behavior: 'allow', updatedInput: { file_path: '/elsewhere/a.md', content: 'x' } },
+  ]);
+  assert.equal(fake.gates.length, 0, 'Trust mode asks nobody');
+  assert.ok(Object.values(call.options.env ?? {}).every((value) => value !== TEMP), 'the temp folder stays the device\'s');
+  call.child.send({ type: 'result', subtype: 'success', is_error: false, result: 'Done.' });
+  call.child.exit(0);
+  assert.equal((await running).stop, 'done');
+});
+
+test('claude on a phone (2.1.101): Secure mode still asks the gate, and a helper turn still asks nobody', async () => {
+  const fake = fakeSecurity({ gate: () => ({ ok: false, text: WAITING }) });
+  const h = claudeSetup({ exit: false, turn: () => [ask('r1', 'Bash', { command: 'npm install' })] }, { security: fake.lookup, onPhone: true });
+  const running = h.engine.run(input().input);
+  await until(() => responses(h.cli.of('turn')[0]?.child.lines ?? []).length >= 1);
+  const call = h.cli.of('turn')[0]!;
+  assert.deepEqual(responses(call.child.lines)[0].response.response, { behavior: 'deny', message: WAITING });
+  assert.equal(fake.gates.length, 1);
+  call.child.send({ type: 'result', subtype: 'success', is_error: false, result: 'Done.' });
+  call.child.exit(0);
+  await running;
+  const helper = claudeSetup({}, { onPhone: true });
+  await helper.engine.run(input({ mcp: undefined, tools: [] }).input);
+  assert.equal(flag(helper.cli.of('turn')[0]!.args, '--permission-prompts'), 'none');
+});
+
+// 23.12.2026, real Claude Code 2.1.356: a line that comes while an answer ends is replayed after that answer's result and answered on
+// its own; with its input ended the CLI cannot ask and refuses every step of it ("Tool permission request failed: AbortError: Stream closed").
+const done = (text: string) => ({ type: 'result', subtype: 'success', is_error: false, result: text });
+async function lateLine(lateLineMs?: number, signal?: AbortSignal) {
+  const h = claudeSetup({ exit: false, turn: () => [ask('r1', 'Bash', { command: 'git status' })] }, { security: fakeSecurity({ gate: () => ({ ok: true }) }).lookup, lateLineMs });
+  const running = h.engine.run(input(signal ? { signal } : {}).input);
+  await until(() => responses(h.cli.of('turn')[0]?.child.lines ?? []).length === 1);
+  const { child } = h.cli.of('turn')[0]!;
+  assert.equal(await h.engine.steer('run_1', 'And write it down'), true);
+  return { h, running, child, line: child.lines.at(-1) as Record<string, unknown> };
+}
+
+test('claude secure: a line that came while the answer ended may still ask; the turn ends with its answer', async () => {
+  const { h, running, child, line } = await lateLine();
+  child.send(done('Clean.'));
+  for (let i = 0; i < 5; i++) await until(() => false, 5);
+  assert.equal(child.stdin.writableEnded, false, 'the CLI still has a line to answer');
+  assert.equal(await h.engine.steer('run_1', 'One more'), false, 'the next turn reads it');
+  child.send({ ...line, isReplay: true });
+  child.send(ask('r2', 'Write', { file_path: '/elsewhere/a.md', content: 'x' }));
+  await until(() => responses(child.lines).length === 2);
+  assert.equal(responses(child.lines)[1].response.response.behavior, 'allow');
+  child.send(done('Written.'));
+  assert.equal((await running).stop, 'done');
+});
+
+test('claude secure: a line taken before the answer ended needs no more: the input ends with that answer', async () => {
+  const { running, child, line } = await lateLine();
+  child.send({ ...line, isReplay: true });
+  child.send(done('Clean, and written down.'));
+  await until(() => child.stdin.writableEnded);
+  assert.equal(child.stdin.writableEnded, true);
+  child.exit(0);
+  assert.equal((await running).stop, 'done');
+});
+
+test('claude secure: two late lines answered in one: the input ends with that answer', async () => {
+  const { h, running, child, line } = await lateLine();
+  await h.engine.steer('run_1', 'In English');
+  const second = child.lines.at(-1) as Record<string, unknown>;
+  child.send(done('Clean.'));
+  child.send({ ...line, isReplay: true });
+  child.send({ ...second, isReplay: true });
+  child.send(done('Written, in English.'));
+  await until(() => child.stdin.writableEnded);
+  assert.equal(child.stdin.writableEnded, true);
+  child.exit(0);
+  assert.equal((await running).stop, 'done');
+});
+
+test('claude secure: a late line the CLI never takes holds the turn for a moment only, whatever else it prints', async () => {
+  const { running, child } = await lateLine(40);
+  child.send(done('Clean.'));
+  child.send({ type: 'system', subtype: 'status' });
+  await until(() => false, 5);
+  assert.equal(child.stdin.writableEnded, false);
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(child.stdin.writableEnded, true);
+  child.exit(0);
+  assert.equal((await running).stop, 'done');
+});
+test('claude secure: a Stop while a late line waits withdraws it over the open input, and the turn takes no more', async () => {
+  const stop = new AbortController();
+  const { h, running, child, line } = await lateLine(undefined, stop.signal);
+  child.send(done('Clean.'));
+  for (let i = 0; i < 5; i++) await until(() => false, 5);
+  assert.equal(child.stdin.writableEnded, false, 'the CLI still has a line to answer');
+  child.onLine = () => {}; // like the CLI: an interrupt ends the answer, not the process
+  stop.abort();
+  await until(() => child.lines.some((one: any) => one?.request?.subtype === 'interrupt'));
+  assert.deepEqual(child.lines.slice(-2).map((one: any) => one.request), [{ subtype: 'cancel_async_message', message_uuid: line.uuid }, { subtype: 'interrupt' }], 'a line nobody waits for is withdrawn too');
+  assert.equal(await h.engine.steer('run_1', 'Too late'), false, 'the next turn reads it');
+  child.exit(0);
+  assert.equal((await running).stop, 'interrupted');
+});
+
+test('claude secure: a Stop while a late line is answered ends the turn with that answer, and nothing is withdrawn', async () => {
+  const stop = new AbortController();
+  const { running, child, line } = await lateLine(undefined, stop.signal);
+  child.send(done('Clean.'));
+  child.send({ ...line, isReplay: true });
+  child.send({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Writing' } } });
+  for (let i = 0; i < 5; i++) await until(() => false, 5);
+  child.onLine = () => {};
+  stop.abort();
+  await until(() => child.lines.some((one: any) => one?.request?.subtype === 'interrupt'));
+  assert.equal(child.lines.some((one: any) => one?.request?.subtype === 'cancel_async_message'), false, 'the CLI is on it already');
+  child.send({ type: 'result', subtype: 'error_during_execution', is_error: true });
+  assert.equal((await running).stop, 'interrupted');
+  child.exit(0);
+});
+
 test('claude secure: a helper turn keeps --permission-prompts none in Secure mode', async () => {
   const fake = fakeSecurity();
   const h = claudeSetup({}, { security: fake.lookup });
@@ -115,6 +248,7 @@ test('claude secure: each can_use_tool request is answered from the gate; the hu
   const call = h.cli.of('turn')[0];
   assert.equal(flag(call.args, '--permission-mode'), 'default');
   assert.equal(flag(call.args, '--permission-prompts'), 'host');
+  assert.equal(flag(call.args, '--permission-prompt-tool'), 'stdio', 'without it the CLI refuses by itself and asks nobody');
   const deny: string[] = JSON.parse(flag(call.args, '--settings')!).permissions.deny;
   assert.equal(deny.length, 1);
   assert.match(deny[0]!, /^Edit\(\/\/(c\/)?data\/security\/\*\*\)$/, 'this platform\'s rule form (Windows resolves /data to C:)');

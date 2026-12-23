@@ -9,7 +9,12 @@
 //     (SplitService.tune – checked like agents.split's) and a working part switches model or effort inside its turn where
 //     its engine and account allow (dispatcher.continueNow with its run and the model its turn runs on now);
 //     the part is told what changed and from when; stop ends a part (SplitService.stop) – the origin's to "all" with stop
-//     and no groupId ends every active group of this thread.
+//     and no groupId ends every active group of this thread;
+//   end (22.12.2026, Stanislaus: "ein Part soll sich selbst beenden können … auch der Hauptzweig") – a part's last step:
+//     its text is its result (kept with its choice as its run's Answer, splits/results.ts) and its turn ends with the call
+//     where the engine can (agents/chat-tool.ts askEnd). It chooses how it comes back (splits/ended.ts wakesOrigin): "wake"
+//     wakes its origin, "quiet" leaves the result for its origin's next step or turn. From the origin to a working part, end
+//     calls that part back (SplitService.callBack): it reads at its next step that it ends now with what it has.
 // A part's note to another part is framed "My other part #n “title” tells me:" (08.12.2026: clearly another part of me).
 // A part's note to its origin is journaled with the summary "To my origin: …" (TOLD_ORIGIN) – "My parts" shows the last –
 // and whole as its own run item (splits/results.ts TOLD_ITEM), the part's result when it ends without last words.
@@ -21,11 +26,15 @@
 import type { ToolContext } from '../types.ts';
 import { failure, json } from '../types.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
+import { newId } from '../../../shared/ids.ts';
 import { threadKey } from '../../../shared/model/origin.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { SPLIT_LIMITS, SPLIT_TERMINAL, TOLD_ORIGIN, type Split, type SplitGroupView, type SplitView } from '../../../shared/model/splits.ts';
+import { askEnd } from '../../agents/chat-tool.ts';
+import { journalAnswer } from '../../agents/publishing.ts';
 import { EFFORT_ORDER } from '../../models/efforts.ts';
 import { noteKey } from '../../splits/gather.ts';
+import { COMMAND_WAIT } from '../../splits/commands.ts';
 import { TEMPERATURE_MAX } from '../../splits/validate.ts';
 import { TOLD_ITEM } from '../../splits/results.ts';
 import { clip, defineTool, internal } from './util.ts';
@@ -33,7 +42,8 @@ import { clip, defineTool, internal } from './util.ts';
 
 const NOTE_CHARS = 2000;
 
-type Args = { to: string | number; group?: string; text?: string; stop?: boolean; model?: string; effort?: Effort; temperature?: number };
+type End = 'wake' | 'quiet';
+type Args = { to: string | number; group?: string; text?: string; end?: End; stop?: boolean; model?: string; effort?: Effort; temperature?: number };
 type Tune = { model?: string; effort?: Effort; temperature?: number };
 
 /** The thread a split call belongs to: the turn's (the plan's threadKey); a part's own call – its origin's. */
@@ -51,7 +61,9 @@ export function myGroup(ctx: ToolContext, groupId?: string): SplitGroupView | un
   return mine.find((group) => group.thread === thread) ?? mine[0];
 }
 
-const DESCRIPTION = 'Writes to my split parts while they work, steers or stops them. From inside a part, to: "origin" reaches the one who split me and wakes it for a whole turn, or ends its wait; I write there when I need its answer to go on. What I found belongs in my last words, which return to it anyway.';
+const DESCRIPTION = 'Writes to my split parts while they work, steers them, calls one back early with what it has (end) or stops it. '
+  + 'From inside a part, to: "origin" with end is my last step: text is my whole result, and I choose how it comes back. "wake" wakes my origin now, when my result lets it start or decide something; "quiet" leaves it for its next step or turn, when it only counts beside the others. '
+  + 'Without end it is a note that wakes my origin for a whole turn, or ends its wait; I write one when I need its answer to go on.';
 
 /**
  * A note for my origin: it rides in the result of the call that waits for me (decision 10) – else the origin's running
@@ -83,12 +95,23 @@ async function notePart(ctx: ToolContext, splitId: string, note: string): Promis
 /** What changed, in a few words ("claude:claude-opus-5-5 · high · temperature 0.3"). */
 const tuneText = (tune: Tune): string => [tune.model, tune.effort, tune.temperature !== undefined ? `temperature ${tune.temperature}` : undefined].filter(Boolean).join(' · ');
 
-/** One part: stop it, or change it and tell it. */
+/** My working part ends now with what it has and comes back as I say: it reads so at its next step. */
+async function callBack(ctx: ToolContext, part: SplitView, end: End, text?: string): Promise<Record<string, unknown>> {
+  if (part.status !== 'running' && part.error !== COMMAND_WAIT) return { idx: part.idx, error: 'It has not started, so it has nothing to bring back. stop: true ends it.' };
+  const note = `My origin calls me back now${text ? `: ${text}` : '.'}\nI start nothing new and end at once: agents.split_tell {to: "origin", end: "${end}", text}, with what I have so far first, then what is still open.`;
+  const told = await notePart(ctx, part.id, note);
+  if (!told) return { idx: part.idx, error: 'Its engine takes nothing while it works: it comes back when it is done. stop: true ends it now.' };
+  ctx.services.splits?.callBack?.(part.id, end === 'wake');
+  return { idx: part.idx, note: `${told}, ends and comes back` };
+}
+
+/** One part: stop it, call it back, or change it and tell it. */
 async function toPart(ctx: ToolContext, part: SplitView, args: Args, from: string): Promise<Record<string, unknown>> {
   const splits = ctx.services.splits!;
   const dispatcher = ctx.services.dispatcher;
   if (SPLIT_TERMINAL.includes(part.status)) return { idx: part.idx, ended: part.status };
   if (args.stop) return { idx: part.idx, stopped: splits.stop({ splitId: part.id }, ctx.agent.id) > 0 };
+  if (args.end) return callBack(ctx, part, args.end, args.text?.trim());
   const tune: Tune = {
     ...(args.model !== undefined ? { model: args.model } : {}), ...(args.effort !== undefined ? { effort: args.effort } : {}),
     ...(args.temperature !== undefined ? { temperature: args.temperature } : {}),
@@ -129,10 +152,11 @@ export const tellTool = defineTool<Args>({
   inputSchema: {
     type: 'object',
     properties: {
-      to: { anyOf: [{ type: 'string', enum: ['origin', 'all'] }, { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall }], description: '"origin" (from a part), a part\'s number, or "all".' },
+      to: { anyOf: [{ type: 'string', enum: ['origin', 'all'] }, { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall }], description: 'origin (from a part), a part\'s number, or all.' },
       group: { type: 'string', minLength: 1, maxLength: 80, description: "Default this thread's newest group; from a part, its own." },
-      text: { type: 'string', minLength: 1, maxLength: NOTE_CHARS, description: 'Read at its next step, or at its start.' },
-      stop: { type: 'boolean', description: 'true ends it; to: "all" without group ends every group of this thread.' },
+      text: { type: 'string', minLength: 1, maxLength: SPLIT_LIMITS.resultChars, description: `Read at its next step, or at its start; up to ${NOTE_CHARS} characters. With end from a part: the whole result.` },
+      end: { type: 'string', enum: ['wake', 'quiet'], description: 'From a part: I am done, and this is how I come back. To a part: it ends now with what it has and comes back so.' },
+      stop: { type: 'boolean', description: 'true ends it without its last words; to: "all" without group ends every group of this thread.' },
       model: { type: 'string', minLength: 1, maxLength: 200, description: 'From its next start; a part at work switches inside its turn where its engine allows.' },
       effort: { type: 'string', enum: [...EFFORT_ORDER] },
       temperature: { type: 'number', minimum: 0, maximum: TEMPERATURE_MAX },
@@ -143,19 +167,26 @@ export const tellTool = defineTool<Args>({
   needs: {},
   describe: (args) => internal(clip(args.to === 'origin'
     ? `${TOLD_ORIGIN} ${args.text ?? ''}`
-    : `To ${args.to === 'all' ? 'my other parts' : `my part #${args.to}`}: ${[args.stop ? 'stop' : '', tuneText(args), args.text ?? ''].filter(Boolean).join(' · ')}`, 300)),
+    : `To ${args.to === 'all' ? 'my other parts' : `my part #${args.to}`}: ${[args.stop ? 'stop' : '', args.end ? 'come back' : '', tuneText(args), args.text ?? ''].filter(Boolean).join(' · ')}`, 300)),
   async run(args, ctx) {
     if (!ctx.services.splits) return failure('Splitting is not available here.');
     const self = ctx.split; // set when a part of me calls
     const text = args.text?.trim();
     const tuned = args.model !== undefined || args.effort !== undefined || args.temperature !== undefined;
     const from = self ? `My part #${self.idx} “${clip(self.title, 80)}”` : 'My origin';
+    if (args.end && (args.stop || tuned)) return failure('end goes alone or with text: stop ends a part without its last words, and a part that ends needs no other model.');
+    if (text && text.length > NOTE_CHARS && !(args.end && args.to === 'origin')) return failure(`A note holds ${NOTE_CHARS} characters, this one has ${text.length}. The long text goes into a file, the note names it.`);
     if (args.to === 'origin') {
       if (!self) return failure('I am the origin: my notes go to a part number or "all".');
       if (args.stop || tuned) return failure('My origin sets its own model and stops its own work – I tell it what I see (text).');
       if (!text) return failure('Give the note (text).');
       const own = myGroup(ctx, self.groupId);
       if (!own) return failure('My group is no longer at work.');
+      if (args.end) {
+        const closing = { id: ctx.callId ?? newId('ri'), wake: args.end === 'wake' };
+        if (!journalAnswer(ctx.services, ctx.runId, text, 'internal', undefined, closing)) return failure('My result could not be kept. I end with it as my last words instead.');
+        return askEnd(ctx.runId) ? json({ ok: true, ended: true }) : json({ ok: true, ended: true, next: 'My origin has this text as my result once my turn is over: I end it now with one word.' });
+      }
       try { ctx.services.runs.item(ctx.runId, { kind: 'note', name: TOLD_ITEM, effectStatus: 'none', data: { text: ctx.services.secrets.redact(text) } }); } catch { /* the note still goes */ }
       return json({ ok: true, to: 'origin', note: await toOrigin(ctx, own, `${from} (group ${own.id}) tells me: ${text}`) });
     }
@@ -165,6 +196,7 @@ export const tellTool = defineTool<Args>({
       const groups = ctx.services.splits.list({ agentId: ctx.agent.id, active: true }).filter((group) => group.agentId === ctx.agent.id && group.thread === thread);
       return json({ ok: true, stopped: groups.reduce((sum, group) => sum + ctx.services.splits!.stop({ groupId: group.id }, ctx.agent.id), 0) });
     }
+    if (args.end && self) return failure('Only my origin calls a part back. I end myself with to: "origin".');
     const group = myGroup(ctx, args.group);
     if (!group) return failure(args.group ? `I have no split group ${clip(args.group, 80)}.` : 'I have no parts to talk with.');
     const idx = args.to === 'all' ? undefined : Number(args.to);
@@ -172,7 +204,7 @@ export const tellTool = defineTool<Args>({
     if (idx !== undefined && group.splits.some((part) => part.idx === idx && mine(part))) return failure('That part is me.');
     const parts = group.splits.filter((part) => (idx === undefined ? !mine(part) : part.idx === idx));
     if (!parts.length) return failure(idx === undefined ? `Group ${group.id} has no other part.` : `Group ${group.id} has no part #${idx}.`);
-    if (!text && !args.stop && !tuned) return failure('Say what: text, model, effort, temperature or stop.');
+    if (!text && !args.stop && !tuned && !args.end) return failure('Say what: text, end, model, effort, temperature or stop.');
     const told: Array<Record<string, unknown>> = [];
     const sibling = self ? `My other part #${self.idx} “${clip(self.title, 80)}”` : from; // 08.12.2026: to another part, clearly another part of me
     for (const part of parts) told.push(await toPart(ctx, part, args, sibling));

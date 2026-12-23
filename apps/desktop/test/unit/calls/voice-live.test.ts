@@ -15,10 +15,12 @@ import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { CodexLive } from '../../../src/runtime/calls/voice/voice-engines.ts';
 import { fallbackLine } from '../../../src/shared/model/voice-line.ts';
 import { autoEngine, engineCandidates, tryOrder, type ChoiceInput, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
-import { chunks, CODEX_CALLS_URL, CODEX_LIVE_MODEL, createLiveCall, CUT_MAX_MS, LIVE_CHUNK_BYTES, LiveSideband, type LiveFetch, type LiveRoute } from '../../../src/runtime/calls/voice/live-webrtc.ts';
+import { chunks } from '../../../src/runtime/calls/voice/live-fields.ts';
+import { CODEX_CALLS_URL, CODEX_LIVE_MODEL, createLiveCall, LIVE_CHUNK_BYTES, LiveSideband, type LiveFetch, type LiveRoute } from '../../../src/runtime/calls/voice/live-webrtc.ts';
+import { BEGIN_WAIT_MS, HUSH_WAIT_MS, NEXT_ANSWER_MS, SPOKE_ON_MS, spokeOnNote, unheardNote, unsaidNote } from '../../../src/runtime/calls/voice/live-answers.ts';
 import { LOGIN_NEEDS_SIGN_IN, readLoginToken, redactSecrets, type TokenFiles } from '../../../src/runtime/calls/voice/login-token.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
-import { OUTPUT_CUT } from '../../../src/shared/model/call-voice-keys.ts';
+import { CUT_MAX_MS, OUTPUT_CUT, PHONE_SOUND, PLAYBACK } from '../../../src/shared/model/call-voice-keys.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { fakeConnect } from './fake-socket.ts';
 
@@ -175,13 +177,14 @@ test('1.4.7679: a plan at its limit greys ChatGPT Live with why; a second plan t
 
 // ------------------------------------------------------------------ the sideband
 
-function sideband(extra: { cut?: (on: boolean) => void; route?: LiveRoute } = {}) {
+function sideband(extra: { cut?: (on: boolean) => void; route?: LiveRoute } = {}, on: Partial<LiveVoiceEvents> = {}) {
   const { connect, last, sockets } = fakeConnect();
   const { log, events } = recorder();
   const timers: Array<{ ms: number; run: () => void; stopped: boolean }> = [];
   const later = (ms: number, run: () => void) => { const timer = { ms, run, stopped: false }; timers.push(timer); return { stop: () => { timer.stopped = true; } }; };
-  const session = new LiveSideband({ route: codexRoute(), callId: 'rtc_abc123', events, connect, instructions: 'You are Ava.', later, ...extra });
-  return { session, socket: last(), sockets, log, timers };
+  const all: LiveVoiceEvents = { ...events, ...on };
+  const session = new LiveSideband({ route: codexRoute(), callId: 'rtc_abc123', events: all, connect, instructions: 'You are Ava.', later, ...extra });
+  return { session, socket: last(), sockets, log, timers, on: all };
 }
 
 test('sideband: codex events become one heard line and one said line, in order; a delegation hands the ask to the agent', () => {
@@ -322,6 +325,260 @@ test('sideband: a lost control line is tried again, then the call ends with a re
   assert.ok(!log.join(' ').includes(TOKEN));
 });
 
+test('a question with a pause in it: the agent gets the whole line, not the last piece the provider hands over', () => {
+  const { session, socket, log } = sideband();
+  socket.emit('open');
+  const hands = (text: string) => socket.message({ type: 'session.delegation.created', item: { id: 'item_1', content: [{ type: 'input_text', text }] } });
+  socket.message({ type: 'session.input_transcript.delta', delta: 'Please look at the screen.' });
+  hands('Please look at the screen.');
+  socket.message({ type: 'session.input_transcript.delta', delta: 'What is the code word on it?' });
+  hands('?');
+  hands('it');
+  assert.deepEqual(log.filter((one) => one.startsWith('delegated')), ['delegated:now:Please look at the screen.', 'delegated:now:What is the code word on it?', 'delegated:now:it']);
+  session.close();
+});
+
+/**
+ * A call in which the person's question went to the agent and the voice said "Sure."; `told`: what the voice was given to say,
+ * `cuts`: when the leg fell silent or played again, `orders`: each word to it, repeats too, `kept`: the lines and how much of them was heard.
+ */
+function asked() {
+  const cuts: boolean[] = [], orders: boolean[] = [];
+  const kept: Array<[string, number | 'all']> = [];
+  const s = sideband({ cut: (on) => { orders.push(on); if (cuts.at(-1) !== on) cuts.push(on); } });
+  const said_ = s.on.said!; s.on.said = (text, heard) => { kept.push([text, heard.heardChars ?? 'all']); said_(text, heard); };
+  s.socket.emit('open');
+  const says = (delta: string) => s.socket.message({ type: 'session.output_transcript.delta', delta });
+  const turn = (state: 'created' | 'done') => s.socket.message({ type: `session.turn.${state}`, turn: { role: 'assistant' } });
+  s.socket.message({ type: 'session.input_transcript.delta', delta: 'What is on the screen?' });
+  s.socket.message({ type: 'session.delegation.created', item: { id: 'item_1', content: [{ type: 'input_text', text: 'What is on the screen?' }] } });
+  turn('created');
+  says('Sure.');
+  const told = () => s.socket.sent.filter((one) => one.channel === 'speakable').map((one) => String(one.content[0].text));
+  const said = () => s.log.filter((one) => one.startsWith('said:'));
+  return { ...s, cuts, orders, kept, says, turn, told, said };
+}
+
+test('while an agent looks, what the voice makes up is neither played nor kept; the true answer waits for the end of that sentence', () => {
+  const c = asked();
+  c.session.hush!();
+  assert.deepEqual(c.cuts, [true]);
+  c.says(' The code word is');
+  c.session.tell('TRACTOR 316');
+  assert.deepEqual(c.told(), [], 'the voice is in the middle of its own');
+  c.says(' Company Room.');
+  assert.deepEqual([c.told(), c.cuts], [[unheardNote('TRACTOR 316')], [true]], 'its sound may still be on the way');
+  c.says(' It says Tractor 316.');
+  c.turn('done');
+  assert.deepEqual([c.said(), c.cuts], [['said:It says Tractor 316.'], [true, false]]);
+});
+
+test('a made-up answer that is a turn of its own: the true one comes in the next turn, and plays', () => {
+  const c = asked();
+  c.session.hush!();
+  c.says(' The code word is Company Room');
+  c.session.tell('TRACTOR 316');
+  c.turn('done');
+  assert.deepEqual([c.told(), c.said(), c.cuts], [[unheardNote('TRACTOR 316')], [], [true]]);
+  c.turn('created');
+  c.says('It says Tractor 316.');
+  c.turn('done');
+  assert.deepEqual([c.said(), c.cuts], [['said:It says Tractor 316.'], [true, false]]);
+});
+
+test('a voice that only said "Sure." gets the answer at once, and it plays in the same breath', () => {
+  const c = asked();
+  c.session.hush!();
+  c.session.tell('TRACTOR 316');
+  c.says(' It says Tractor 316.');
+  c.turn('done');
+  assert.deepEqual([c.told(), c.cuts, c.said()], [['TRACTOR 316'], [true, false], ['said:It says Tractor 316.']]);
+});
+
+test('the second half of a question makes the agent look again: the answer the voice is passing on is not cut; the next question is hushed again', () => {
+  const c = asked();
+  const asks = (text: string) => c.socket.message({ type: 'session.delegation.created', item: { id: 'item_2', content: [{ type: 'input_text', text }] } });
+  c.session.hush!();
+  c.session.tell('Mia ANCHOR 247, Kim PEPPER 665');
+  asks('What do they say?');
+  c.says(' Mia says Anchor');
+  c.session.hush!();
+  c.says(' 247, Kim says Pepper 665.');
+  c.session.tell('ANCHOR 247 and PEPPER 665');
+  c.turn('done');
+  assert.deepEqual([c.cuts, c.said()], [[true, false], ['said:Mia says Anchor 247, Kim says Pepper 665.']]);
+  c.turn('created');
+  c.says('Anchor 247, Pepper 665.');
+  c.turn('done');
+  asks('And now?');
+  c.turn('created');
+  c.says('Sure.');
+  c.session.hush!();
+  assert.deepEqual(c.cuts, [true, false, true]);
+});
+
+test('an answer the person spoke over waits for the next one: the voice gets both then, and nothing before', () => {
+  const c = asked();
+  const hears = (delta: string) => c.socket.message({ type: 'session.input_transcript.delta', delta });
+  const waits = () => c.timers.filter((one) => !one.stopped && (one.ms === SPOKE_ON_MS || one.ms === NEXT_ANSWER_MS)).map((one) => one.ms);
+  c.session.hush!();
+  hears(' What is');
+  c.session.tell('Quarterly numbers: North 41.2');
+  hears(' the code word on it?');
+  assert.deepEqual(c.told(), [], 'they are still speaking');
+  const sent = c.socket.sent.length;
+  c.socket.message({ type: 'session.delegation.created', item: { id: 'item_2', content: [{ type: 'input_text', text: 'What is the code word on it?' }] } });
+  assert.deepEqual([c.socket.sent.length, waits()], [sent, [NEXT_ANSWER_MS]], 'a voice that knew it would begin to say it');
+  c.session.tell('WALNUT 670');
+  assert.deepEqual([c.told(), waits()], [[spokeOnNote('Quarterly numbers: North 41.2', 'WALNUT 670')], []]);
+  c.session.tell('The mail is sent.');
+  assert.equal(c.told().at(-1), 'The mail is sent.', 'only once');
+
+  const alone = asked();
+  alone.session.hush!();
+  alone.socket.message({ type: 'session.input_transcript.delta', delta: ' Thanks.' });
+  alone.session.tell('TRACTOR 316');
+  alone.socket.message({ type: 'session.delegation.created', item: { id: 'item_2', content: [{ type: 'input_text', text: 'Thanks.' }] } });
+  alone.timers.findLast((one) => one.ms === NEXT_ANSWER_MS)!.run();
+  assert.deepEqual(alone.told(), ['TRACTOR 316'], 'the agent has nothing to add: it is said all the same');
+});
+
+test('words the voice said into the silence that were right: it learns that nobody heard them and says the answer', () => {
+  // 23.12.2026, real call: it had said both words muted, and after the agent's answer it said no more
+  const c = asked();
+  c.session.hush!();
+  c.says(' Mia\'s says TRACTOR 944, and Kim\'s says SADDLE 100.');
+  assert.deepEqual([c.told(), c.cuts.at(-1)], [[], true]);
+  c.session.tell('TRACTOR 944 and SADDLE 100');
+  assert.deepEqual(c.told(), [unheardNote('TRACTOR 944 and SADDLE 100')]);
+  c.says(' TRACTOR 944 and SADDLE 100.');
+  c.turn('done');
+  assert.deepEqual([c.cuts.at(-1), c.said().at(-1)], [false, 'said:TRACTOR 944 and SADDLE 100.']);
+  c.session.tell('The mail is sent.');
+  assert.equal(c.told().at(-1), 'The mail is sent.', 'only the first answer after them carries it');
+});
+
+test('a voice that says nothing after the answer gets it once more when the silence ends, and only once', () => {
+  const c = asked();
+  c.session.hush!();
+  c.says(' It says TRACTOR 316.');
+  c.session.tell('TRACTOR 316');
+  const wait = c.timers.at(-1)!;
+  assert.equal(wait.ms, BEGIN_WAIT_MS, 'the silence ends soon after the voice has the answer');
+  wait.run();
+  assert.deepEqual([c.told(), c.cuts], [[unheardNote('TRACTOR 316'), unsaidNote('TRACTOR 316')], [true, false]]);
+  assert.ok(c.timers.every((one) => one === wait || one.stopped || one.ms !== BEGIN_WAIT_MS), 'nothing waits any more');
+
+  const quick = asked();
+  quick.session.hush!();
+  quick.session.tell('TRACTOR 316');
+  quick.says(' It says Tractor 316.');
+  assert.ok(quick.timers.filter((one) => one.ms === BEGIN_WAIT_MS).every((one) => one.stopped), 'it said it: no second time');
+  assert.deepEqual(quick.told(), ['TRACTOR 316']);
+});
+
+test('words that do not go to the agent: the answer they spoke over is said SPOKE_ON_MS after the last of them; without a look nothing waits; a stop drops it', () => {
+  const spoken = () => {
+    const c = asked();
+    const hears = (delta: string) => c.socket.message({ type: 'session.input_transcript.delta', delta });
+    c.session.hush!();
+    hears(' Ah');
+    c.session.tell('TRACTOR 316');
+    hears(' okay');
+    return { ...c, waits: () => c.timers.filter((one) => one.ms === SPOKE_ON_MS && !one.stopped) };
+  };
+  const c = spoken();
+  assert.equal(c.waits().length, 1, 'each word starts the wait again');
+  c.waits()[0]!.run();
+  assert.deepEqual(c.told(), ['TRACTOR 316']);
+
+  const stopped = spoken();
+  stopped.session.interrupt();
+  assert.deepEqual([stopped.waits(), stopped.told()], [[], []]);
+
+  const plain = asked();
+  plain.socket.message({ type: 'session.input_transcript.delta', delta: ' And' });
+  plain.session.tell('The mail is sent.');
+  assert.deepEqual(plain.told(), ['The mail is sent.']);
+});
+
+test('a look nobody asked for mutes nothing; an answer that waits comes at the latest after HUSH_WAIT_MS; a stop drops it', () => {
+  const idle = sideband({ cut: () => assert.fail('muted') });
+  idle.socket.emit('open');
+  idle.session.hush!();
+
+  const late = asked();
+  late.session.hush!();
+  late.says(' The code word is');
+  late.session.tell('TRACTOR 316');
+  const wait = late.timers.at(-1)!;
+  assert.equal(wait.ms, HUSH_WAIT_MS);
+  wait.run();
+  assert.deepEqual([late.told(), late.cuts], [[unheardNote('TRACTOR 316')], [true, false]]);
+
+  const stopped = asked();
+  stopped.session.hush!();
+  stopped.says(' The code word is');
+  stopped.session.tell('TRACTOR 316');
+  stopped.session.interrupt();
+  stopped.turn('done');
+  assert.deepEqual(stopped.told(), []);
+});
+
+test('the leg hears of the silence again when an answer makes it longer: it plays by itself CUT_MAX_MS after the last word of it', () => {
+  const c = asked();
+  c.session.hush!();
+  c.says(' The code word is');
+  c.session.tell('TRACTOR 316');
+  assert.deepEqual([c.orders, c.cuts], [[true, true], [true]]);
+});
+
+test('what the voice makes up while an agent looks counts as not heard: after a stop, and when the leg had no sound', () => {
+  const stopped = asked();
+  stopped.session.hush!();
+  stopped.says(' The code word is');
+  stopped.session.interrupt();
+  stopped.turn('done');
+  assert.deepEqual(stopped.kept, [['Sure. The code word is', 5]], 'only "Sure." was heard');
+
+  const own = asked();
+  own.turn('done');
+  own.session.hush!();
+  own.turn('created');
+  own.says('The code word is');
+  own.session.interrupt();
+  own.turn('done');
+  assert.deepEqual(own.kept.at(-1), ['The code word is', 0], 'an answer that began in the silence');
+
+  const still = asked();
+  still.session.feed({ type: PLAYBACK, still: true });
+  still.session.hush!();
+  still.says(' The code word is Company Room.');
+  still.turn('done');
+  still.session.feed({ type: PLAYBACK, still: false });
+  assert.deepEqual([still.told(), still.kept], [[], []], 'made-up words are never said again');
+});
+
+test('after the silence the count of what was heard starts with the true answer', () => {
+  const whole = asked();
+  whole.session.hush!();
+  whole.says(' The code word is Company Room.');
+  whole.session.tell('TRACTOR 316');
+  whole.says(' It says Tractor 316.');
+  whole.turn('done');
+  assert.deepEqual(whole.kept, [['It says Tractor 316.', 'all']]);
+
+  const cut = asked();
+  cut.session.hush!();
+  cut.says(' The code word is Company Room.');
+  cut.session.tell('TRACTOR 316');
+  cut.says(' It says');
+  cut.session.interrupt();
+  cut.says(' Tractor 316.');
+  cut.turn('done');
+  assert.deepEqual(cut.kept, [['It says Tractor 316.', 8]], 'a stop in the true answer');
+});
+
 test('a stop cuts the voice at the leg at once; the cut ends with the next answer, the person\'s words or the timer', () => {
   const cuts: boolean[] = [];
   const { session, socket, timers } = sideband({ cut: (on) => cuts.push(on) });
@@ -330,13 +587,13 @@ test('a stop cuts the voice at the leg at once; the cut ends with the next answe
   socket.message({ type: 'session.output_transcript.delta', delta: 'A long answer' });
   session.interrupt();
   session.interrupt();
-  assert.deepEqual(cuts, [true], 'cut once, in the same tick');
+  assert.deepEqual(cuts.splice(1), [true], 'cut in the same tick; a second stop says so again, for the leg counts CUT_MAX_MS too');
   assert.equal(timers.at(-1)!.ms, CUT_MAX_MS);
   socket.message({ type: 'session.output_transcript.delta', delta: ' goes on' });
   assert.deepEqual(cuts, [true], 'the rest of the cut answer stays cut');
   socket.message({ type: 'session.turn.done', turn: { role: 'assistant', transcript: 'A long answer goes on' } });
   socket.message({ type: 'session.turn.created', turn: { role: 'assistant' } });
-  assert.deepEqual(cuts, [true, false], 'its next answer ("Stopped.") plays');
+  assert.deepEqual(cuts, [true, false], 'its next answer plays');
 
   session.interrupt(); // nothing is being said: the next answer plays
   socket.message({ type: 'session.input_transcript.delta', delta: 'Wait' });
@@ -348,7 +605,33 @@ test('a stop cuts the voice at the leg at once; the cut ends with the next answe
   session.close();
 });
 
-// ------------------------------------------------------------------ VoiceCalls: the next engine, the cut to the device
+test('what the person heard of an answer: only up to a cut, nothing while the leg plays no sound – and then it is said again', () => {
+  const said: Array<{ text: string; heardChars?: number }> = [];
+  const { session, socket } = sideband({}, { said: (text, heard) => { said.push({ text, ...(heard.heardChars !== undefined ? { heardChars: heard.heardChars } : {}) }); } });
+  socket.emit('open');
+  const answer = (text: string, during?: () => void) => {
+    socket.message({ type: 'session.turn.created', turn: { role: 'assistant' } });
+    socket.message({ type: 'session.output_transcript.delta', delta: text.slice(0, 5) });
+    during?.();
+    socket.message({ type: 'session.turn.done', turn: { role: 'assistant', transcript: text } });
+  };
+  answer('All of it.');
+  answer('Only the start of it.', () => session.interrupt());
+  answer('All again.');
+  const before = socket.sent.length;
+  session.feed({ type: PLAYBACK, still: true });
+  answer('The meeting is at nine.');
+  session.feed({ type: PLAYBACK, still: false });
+  answer('It is at nine.');
+  assert.deepEqual(said, [{ text: 'All of it.' }, { text: 'Only the start of it.', heardChars: 5 }, { text: 'All again.' }, { text: 'The meeting is at nine.', heardChars: 0 }, { text: 'It is at nine.' }]);
+  const told = socket.sent.slice(before);
+  assert.equal(told.length, 1, 'the voice learns it once the sound is back');
+  assert.match(JSON.stringify(told[0]), /speakable.*The meeting is at nine\./);
+  session.feed({ type: PLAYBACK, still: true });
+  session.feed({ type: PLAYBACK, still: false });
+  assert.equal(socket.sent.length, before + 1, 'nothing was lost: nothing to say');
+  session.close();
+});
 
 function calls(allowPaid: boolean) {
   const h = harness();
@@ -408,6 +691,31 @@ test('VoiceCalls: codex-live\'s login needs a sign-in → gpt-live takes the cal
   assert.deepEqual(controls, [{ callId, event: { type: OUTPUT_CUT, on: true } }], 'a device leg hears the cut as calls.voiceControl');
   voice.stop();
   assert.equal(opened.closed, true);
+});
+
+test('VoiceCalls: a cut and the device\'s words about its sound are in the log, and the voice hears that it stands still', async () => {
+  const { h, chat, services, log } = calls(true);
+  const fed: Array<Record<string, unknown>> = [];
+  const opened = Object.assign(session(), { feed: (event: Record<string, unknown>) => { fed.push(event); } });
+  const logged: unknown[][] = [];
+  const line = (level: string) => (message: string, data?: Record<string, unknown>) => logged.push([level, message, data]);
+  Object.assign(h.services, { log: { debug() {}, error() {}, warn: line('warn'), info: line('info') } });
+  const voice = new VoiceCalls({ services: () => services, log, fetch: fakeFetch(500, '').fetch, connect: fakeConnect().connect, engine: (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async () => ({ session: opened, answer: ANSWER }) }) });
+  const device = { key: 'dev-1', name: 'Phone' };
+  const callId = log.start(chat.id, device);
+  await voice.connect(callId, device.key, OFFER);
+  logged.length = 0;
+  voice.cut(callId, true);
+  const still = { type: PLAYBACK, still: true, ms: 4000, by: 'samples', words: 'never logged' };
+  const phone = { type: PHONE_SOUND, why: 'focus', focus: 'lost', mode: 'normal', route: 'x'.repeat(200), call: '3/7', media: '0/15', words: 'never logged' };
+  voice.relayed(callId, device.key, [still, null, 'x', phone]);
+  assert.deepEqual(logged, [
+    ['info', 'call voice cut', { callId, on: true }],
+    ['warn', 'call voice playback', { callId, still: true, ms: 4000, by: 'samples' }],
+    ['info', 'call phone sound', { callId, why: 'focus', focus: 'lost', mode: 'normal', route: 'x'.repeat(60), call: '3/7', media: '0/15', playing: '' }],
+  ]);
+  assert.deepEqual(fed, [still]);
+  voice.stop();
 });
 
 test('VoiceCalls: with the cost lock on, a failing codex-live never falls to a paid engine', async () => {

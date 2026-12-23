@@ -56,6 +56,18 @@ final class CompanyVectorTests: XCTestCase {
         #endif
     }
 
+    func testTheTextsThisPhoneSignsAreTheDesktops() throws {
+        let inputs = part("inputs"), goneV = part("gone"), addV = part("add"), backV = part("back")
+        let gone = try XCTUnwrap(goneV["value"] as? JSONObject), at = Int64(try XCTUnwrap(gone["at"] as? Double)), ref = Json.str(gone, "ref")!, old = Json.str(gone, "key")!
+        let goneText = Proofs.goneText(ref: ref, key: old, at: at), addText = Proofs.addText(company: Json.str(part("keys"), "company")!, pub: Json.str(addV, "pub")!)
+        let backText = Proofs.backText(ref: ref, key: old, at: at, pub: Json.str(backV, "pub")!)
+        XCTAssertEqual([goneText, addText, backText], [goneV, addV, backV].map { Json.str($0, "text") })
+        XCTAssertEqual(Json.str(addV, "pub"), Crypto.b64url(Crypto.ed25519Public(seed: hexBytes(Json.str(inputs, "againSeed")!))))
+        for (text, sig) in [(goneText, gone["sig"]), (addText, addV["sig"]), (backText, (backV["value"] as? JSONObject)?["sig"])] {
+            XCTAssertTrue(Crypto.verify(publicKey: Crypto.fromB64url(old), message: Crypto.utf8(text), signature: Crypto.fromB64url(sig as? String ?? "")), text)
+        }
+    }
+
     func testTheSealedGrantOpensOnlyWithItsSession() {
         let inputs = part("inputs"), grant = part("grant")
         let key = hexBytes(Json.str(inputs, "sessionKey")!), t = hexBytes(Json.str(inputs, "transcript")!)
@@ -66,6 +78,27 @@ final class CompanyVectorTests: XCTestCase {
         let roles = part("roles")
         XCTAssertEqual(Proofs.role(kind: "company", user: 0), Json.str(roles, "company"))
         XCTAssertEqual(Proofs.role(kind: "personal", user: 2), Json.str(roles, "personal2"))
+    }
+
+    func testWhatThePhoneSaysAboutItselfIsTheDesktops() throws {
+        let inputs = part("inputs"), about = part("about")
+        let marks = try XCTUnwrap(part("marks")["ios"] as? JSONObject)
+        XCTAssertEqual(AboutPhone.mark(of: Json.str(marks, "value")!), Json.str(marks, "mark"))
+        let key = hexBytes(Json.str(inputs, "sessionKey")!), t = hexBytes(Json.str(inputs, "transcript")!)
+        let plain = try Json.object(Json.str(about, "plain")!)
+        XCTAssertEqual(AboutPhone.seal(sessionKey: key, transcript: t, have: plain["have"] as? [String] ?? [], mark: Json.str(plain, "mark")), Json.str(about, "sealed"))
+        XCTAssertNil(AboutPhone.seal(sessionKey: key, transcript: t, have: [], mark: nil), "nothing to say, nothing sealed")
+    }
+
+    /// The mark's value is made once and stays in the store; a store that does not keep it gives no mark.
+    func testTheMarkStaysTheSameInOneStore() {
+        final class Forgetful: StringStore { func get(_ key: String) -> String? { nil }; func put(_ key: String, _ value: String?) {} }
+        let store = MemoryStore()
+        let mark = AboutPhone.mark(store: store)
+        XCTAssertEqual(mark?.count, 43)
+        XCTAssertEqual(AboutPhone.mark(store: store), mark)
+        XCTAssertNotEqual(AboutPhone.mark(store: MemoryStore()), mark, "another iPhone has another")
+        XCTAssertNil(AboutPhone.mark(store: Forgetful()))
     }
 
     func testWhatAGrantGivesThePhone() throws {

@@ -108,7 +108,7 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     // ------------------------------------------------------------------ SpokenTurn.Phone
 
-    @Override public void look(boolean last, String action, List<String> among, String about) {
+    @Override public void look(boolean last, String action, List<String> among, String about, String after) {
         int look = turn.looks();
         take.soFar((words) -> {
             if (over) return;
@@ -122,6 +122,7 @@ final class WakeTalk implements SpokenTurn.Phone {
                 if (!about.isEmpty()) asked.put("text", about);
                 params.put("asked", asked);
             }
+            if (after != null) params.put("after", after);
             try {
                 reader.execute(() -> {
                     Object said = null;
@@ -138,23 +139,25 @@ final class WakeTalk implements SpokenTurn.Phone {
 
     @Override public void fresh() { from = heard; }
 
-    /** The PC's reading. One from before `places` refuses the words for it, at once: it is asked without, and still calls and stops. */
+    /** The PC's reading. One from before `places` refuses the words for it, at once: it is asked without, and still calls and stops.
+     *  One from before `after` cannot say whether the words are for Autark: then they are not, and the turn ends as it did with it. */
     private Object said(Map<String, Object> params) throws UseLink.Refused, InterruptedException {
         try { return link.request("calls.said", params, READ_MS); }
         catch (UseLink.Refused refused) {
             if (!"bad_request".equals(refused.code)) throw refused;
+            if (params.containsKey("after")) return Json.map("kind", "other");
             params.remove("places");
             return link.request("calls.said", params, READ_MS);
         }
     }
 
-    /** Only on the locked phone: on a lit one the glow already said it. A phone that does not ring vibrates instead. */
+    /** The vibration came at the hit (WakeLine.woke). Here the words are read, and he waits: a locked phone that rings says so once
+     *  more with a tone, as it may lie where nobody feels it. A lit one shows it. */
     @Override public void ready() {
         TestLink.log("ready, locked " + locked);
-        if (!locked) return;
+        if (!locked || !WakeLine.rings(context)) return;
         take.deaf(true);
-        if (!WakeLine.rings(context)) WakeLine.buzz(context, WakeLine.READY_MS);
-        else try {
+        try {
             ToneGenerator tone = new ToneGenerator(AudioManager.STREAM_NOTIFICATION, TONE_LOUD);
             tone.startTone(ToneGenerator.TONE_PROP_ACK, TONE_MS);
             main.postDelayed(tone::release, 2 * TONE_MS);

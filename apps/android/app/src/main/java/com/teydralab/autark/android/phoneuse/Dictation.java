@@ -135,8 +135,12 @@ final class Dictation {
     /** `always` (b1 G2, no words): the first seconds keep the take only when they were spoken to me (Addressed), and nobody to
      *  hear them is a wrong too – else every voice in the room would record unchecked. */
     void called(Runnable sure, Runnable wrong, boolean always) {
-        if (always) check.always();
         ear = new VoiceEar(Hotword.net(context, R.raw.silero_vad));
+        if (always) check.always();
+        else { // the hit lies BACK_MS into the take, or sooner when the listener had only just opened
+            int hit = mic.words() < 0 ? SpokenAudio.samples(Hotword.BACK_MS) : mic.words();
+            ear.humming(hit, hit + SpokenAudio.samples(VoiceEar.HUM_MS));
+        }
         called = true;
         check.words(mic.words());
         this.sure = sure;
@@ -195,14 +199,11 @@ final class Dictation {
         };
     }
 
-    /** Who hears the name of "Hey Autark" alone (WakeCheck.alone): the person's plan from this phone, or nobody. The words after it
-     *  wait on the same worker, so there is no way over the PC and only a moment for it. */
+    /** Who hears the name of "Hey Autark" alone (WakeCheck.alone): the person's plan from this phone, else the PC, and only for a
+     *  moment (NameHearer): the words after it wait on the same worker. */
     private static HeldAudio.Hearer alone(UseLink link, String language) {
-        return (wav, before) -> {
-            if (link == null) throw new HeldAudio.Unheard("no link");
-            try { return link.hearing().soon(wav, language, WakeCheck.ALONE_WAIT_MS); }
-            catch (PlanHearing.Missed missed) { throw new HeldAudio.Unheard("the plan did not hear it now"); }
-        };
+        if (link == null) return (wav, before) -> { throw new HeldAudio.Unheard("no link"); };
+        return new NameHearer((wav, asked, ms) -> link.hearing().soon(wav, asked, ms), link::request, language, SystemClock::elapsedRealtime);
     }
 
     /** Starts recording (main thread); false when the microphone could not be opened. */

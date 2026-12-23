@@ -15,6 +15,24 @@ export const VOICE_RENEW = 'autark.voice_renew';
  * never reaches the provider. A mouth is never cut: one that must stop is closed (MOUTH open: false).
  */
 export const OUTPUT_CUT = 'autark.output_cut';
+/** A cut ends when the person talks or the voice's next answer begins; at the latest after this. */
+export const CUT_MAX_MS = 15_000;
+/**
+ * calls.voiceEvents from the media leg of the shared voice: its sound no longer comes out on the device (`still: true`), or
+ * it plays again (`still: false`). The voice's transcripts go on either way, so only the device can say so.
+ */
+export const PLAYBACK = 'autark.playback';
+/** The shape of the PLAYBACK event, inside calls.voiceEvents: `ms` it stood still, `by` what brought it back (for the log). */
+export interface PlaybackEvent { type: typeof PLAYBACK; still: boolean; ms?: number; by?: string }
+/**
+ * Did an answer have any sound on the device? calls.voiceEvents from the media leg without `ms`: it counts the sound and can be
+ * asked. calls.voiceControl to it: an answer ended, say it. calls.voiceEvents with `ms`: the last sound was that long ago.
+ */
+export const ARRIVAL = 'autark.voice_arrival';
+/** calls.voiceEvents event: how the phone's own sound stands during the call (its app's 'call.sound'), for the PC's log alone. */
+export const PHONE_SOUND = 'autark.phone_sound';
+/** What a PHONE_SOUND event may say, all short words: what else is in it is dropped. */
+export const PHONE_SOUND_KEYS = ['why', 'focus', 'mode', 'route', 'call', 'media', 'playing'] as const;
 /**
  * calls.voiceControl event for a device's WebRTC media leg (F3): open (`open: true`) an own voice session – a "mouth" –
  * for `agentId`, deaf (a disabled mic track), offered through calls.voiceOffer {agentId}; `open: false` closes its peer.
@@ -32,7 +50,8 @@ export const MAX_MOUTHS = 1;
 export const SHARED_VOICE = '';
 /** How a session joins its call's hub: an agent's own mouth (else the shared voice), and whether it is the call's one ear. */
 export interface VoiceMouth { agentId: string; ear?: boolean }
-
+/** A voice that can be told that an agent looks at what the person asked about: until its answer comes, nothing it makes up is played or kept. */
+export interface VoiceHush { hush?(): void }
 
 /** How long a hung-up call's voice waits for the transcript of the last words (hand check 07.12.2026 F2: 1.0–1.3 s). */
 export const LAST_WORDS_MS = 2_500;

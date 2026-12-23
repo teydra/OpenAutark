@@ -34,7 +34,8 @@ import { autoCall } from '../../calls/auto-target.ts';
 import { callPeers, sendSignal } from '../../calls/call-peer.ts';
 import { ownerPersonId } from '../../calls/call-row.ts';
 import { spokenCommand } from '../../calls/spoken-command.ts';
-import { nameModel, spokenModel } from '../../calls/spoken-model.ts';
+import { isAfter } from '../../calls/spoken-after.ts';
+import { afterModel, nameModel, spokenModel } from '../../calls/spoken-model.ts';
 import { isNamed } from '../../calls/spoken-name.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague } from '../../calls/live/ring-person.ts';
@@ -48,6 +49,7 @@ import { callSignalKey } from '../call-signal.ts';
 import { callerDeviceName } from '../device-name.ts';
 import { base64Length, decodeBase64 } from '../uploads.ts';
 import { bad, id, input, num, oneOf, optBool, optNum, optText, text, type Obj } from '../params.ts';
+import { readerDevice } from '../actor.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
 /** Who heard a call turn: the `HeardBy` ways voice.transcribe answers with, plus 'unknown' for a take that carried none (ui/chat/call/turn-meter.ts). */
@@ -200,18 +202,19 @@ export function register(table: HandlerTable): void {
     const words = text(input(params), 'words', { max: 4000, multiline: true }).trim();
     if (!words) bad('words', 'the spoken words');
     const running = new Set(callLogOf(ctx.services)?.running().map((call) => call.conversationId) ?? []);
-    return (await autoCall(ctx.services, words, ctx.services.chats.list(), running)) ?? null;
+    return (await autoCall(ctx.services, words, ctx.services.chats.list(), running, readerDevice(ctx))) ?? null;
   });
   // Stanislaus, 22.12.2026: what the words after "Hey Autark" ask for (calls/spoken-command.ts); it only reads, the phone acts.
   table.add('calls.said', { agent: 'person', params: {
     type: 'object',
-    description: 'What the words after "Hey Autark" ask for: a chat to call, a meeting to join, a finished request (the end word was said), a note (something to note, to do or to pass on; sent once the person stays quiet), stop, a question back, or more (nothing sure yet, listen on). final: the person has been quiet for long. asked: the question back these words answer, with the text it was about. places: the caller can send to a chat or a task, so the answer names it, and the time of a reminder. unsure: only says whether the words begin with a "Hey Autark" that was written down wrong. Nothing is started or posted.',
+    description: 'What the words after "Hey Autark" ask for: a chat to call, a meeting to join, a finished request (the end word was said), a note (something to note, to do or to pass on; sent once the person stays quiet), stop, a question back, or more (nothing sure yet, listen on). final: the person has been quiet for long. asked: the question back these words answer, with the text it was about. places: the caller can send to a chat or a task, so the answer names it, and the time of a reminder. unsure: only says whether the words begin with a "Hey Autark" that was written down wrong. after: the line the phone said before these words, without a new "Hey Autark"; when they do not go on with it, the answer is other. Nothing is started or posted.',
     properties: {
       words: { type: ['string', 'null'], maxLength: 20000 },
       final: { type: ['boolean', 'null'] },
       asked: { type: ['object', 'null'], properties: { action: { type: 'string', enum: ['call', 'join', 'tell'] }, among: { type: 'array', maxItems: 5, items: { type: 'string', maxLength: 128 } }, text: { type: ['string', 'null'], maxLength: 20000 } }, additionalProperties: false },
       places: { type: ['boolean', 'null'] },
       unsure: { type: ['boolean', 'null'] },
+      after: { type: ['string', 'null'], maxLength: 200 },
     },
     additionalProperties: false,
   } }, async (params, ctx) => {
@@ -223,7 +226,11 @@ export function register(table: HandlerTable): void {
     const about = back?.text ? text(back, 'text', { max: 20_000, multiline: true }) : '';
     const asked = back ? { action: oneOf(back, 'action', ['call', 'join', 'tell'] as const), among: (Array.isArray(back.among) ? back.among : []).filter((entry): entry is string => typeof entry === 'string'), ...(about ? { text: about } : {}) } : undefined;
     const running = new Set(callLogOf(ctx.services)?.running().map((call) => call.conversationId) ?? []);
-    return spokenCommand(ctx.services, { words, final: optBool(o, 'final') ?? false, places: optBool(o, 'places') ?? false, ...(asked ? { asked } : {}) }, ctx.services.chats.list(), running, spokenModel(ctx.services));
+    const after = optText(o, 'after', { max: 200 });
+    const read = spokenCommand(ctx.services, { words, final: optBool(o, 'final') ?? false, places: optBool(o, 'places') ?? false, ...(asked ? { asked } : {}) }, ctx.services.chats.list(), running, spokenModel(ctx.services));
+    if (!after) return read;
+    const [said, forMe] = await Promise.all([read, isAfter(after, words, afterModel(ctx.services))]); // side by side: the person waits
+    return forMe || said.kind === 'send' ? said : { kind: 'other' }; // who says the end word means Autark
   });
   table.add('calls.end', { agent: 'open', params: {
     type: 'object',

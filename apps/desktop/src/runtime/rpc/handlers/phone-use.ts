@@ -1,6 +1,6 @@
 // RPC handlers (B-078, D5/D6): the owner's Android phone. phoneUse.attach – the app on its link makes phone use reachable
 // while that link stands (phone/app-driver.ts hears it on the bus) and gets my PCs back (this PC and my other PCs, never an
-// employer's or an employee's), so the phone tunnels to one that is online. identity-sync P8: the steps are calls to the
+// employer's, an employee's or another CEO's), so the phone tunnels to one that is online. identity-sync P8: the steps are calls to the
 // phone on that same link (devices/phones), its answers their replies – no phoneUse.reply method. Only for the paired
 // phone app itself (secure transport, a phone row with its key); so are phoneUse.agents – the phone's own switch
 // "Agents may work on this phone", which the phone holds by itself (Android AgentsHere) and the devices list shows –,
@@ -34,9 +34,14 @@ function deviceOf(ctx: HandlerContext): string {
   return ctx.scope.deviceId;
 }
 
-/** This PC and my other PCs (no employer's or employee's PC) with the key the phone pins and – F29 – their peer addresses. */
-export function myPcs(s: Pick<RuntimeServices, 'db'>): PhonePc[] {
-  const own = (record: DeviceRecord) => record.kind === 'pc' && !record.revokedAt && record.status !== 'revoked' && !record.personId && record.joinedAs !== 'employee' && Boolean(record.publicKey);
+/**
+ * This PC and my other PCs (no employer's, employee's or other CEO's PC) with the key the phone pins and – F29 – their peer
+ * addresses. The phone that asks is this PC's user's (devices/phones/whose.ts); a PC the lists name no user of stays in.
+ */
+export function myPcs(s: Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'numbers'>>): PhonePc[] {
+  const me = s.numbers?.self()?.user;
+  const another = (record: DeviceRecord) => { const user = s.numbers?.deviceByRef(record.id)?.user; return me !== undefined && user !== undefined && user !== me; };
+  const own = (record: DeviceRecord) => !another(record) && record.kind === 'pc' && !record.revokedAt && record.status !== 'revoked' && !record.personId && record.joinedAs !== 'employee' && Boolean(record.publicKey);
   return new DevicesRepo(s.db).list({ kinds: ['pc'] }).filter(own)
     .sort((a, b) => Number(b.self) - Number(a.self))
     .slice(0, 16)
@@ -139,27 +144,30 @@ export function register(table: HandlerTable): void {
     return { ok: true as const };
   });
 
-  // "Forget this phone" in the phone app: its own row ends like Remove on a device of the company (push subscriptions, the pin; the devices
+  // "Delete from this phone" in the phone app: its own row ends like Remove on a device of the company (push subscriptions, the pin; the devices
   // list carries the removed row to my other devices). The answer goes out before the removal closes the phone's connection
   // (main e9807285, replyNow: rpc/server.ts sends it at once, the link's frames carry it before the channel ends).
   table.add('phone.forget', { agent: 'setup', params: {
     type: 'object',
-    description: 'The paired phone itself ("Forget this phone"): its own row and push subscriptions end, on every device of the company.',
-    properties: {},
+    description: 'The paired phone itself ("Delete from this phone"): its own row and push subscriptions end, on every device of the company. gone: its signed goodbye.',
+    properties: { gone: { type: 'object' } },
     additionalProperties: false,
-  } }, async (_params, ctx) => {
+  } }, async (params, ctx) => {
     const deviceId = deviceOf(ctx);
     const result = { ok: true as const };
     const { replyNow } = ctx;
+    // 23.12.2026: its goodbye goes on to my other PCs, and says later that the phone went by itself (company/gone.ts)
+    const key = params?.gone === undefined ? undefined : new DevicesRepo(ctx.services.db).get(deviceId)?.publicKey;
+    if (key && await ctx.extras.company.phoneGone(key, params!.gone)) { replyNow?.(result); return result; }
     await ctx.extras.pwa.revoke(deviceId, replyNow && (() => replyNow(result)));
     return result;
   });
 
-  // 21.12.2026: "All my devices" in the phone app's company menu – the answer goes out once this PC keeps the leave, before
+  // 21.12.2026: "Remove <person> from <company>" in the phone app's company menu – the answer goes out once this PC keeps the leave, before
   // it acts on it and the phone's channel ends (as phone.forget; runtime/company/leaving.ts forPhone).
   table.add('phone.leave', { agent: 'setup', params: {
     type: 'object',
-    description: 'The paired phone itself ("All my devices"): its person leaves this company on every device of theirs. at: when they asked (epoch ms), for a wish the phone kept while no PC answered.',
+    description: 'The paired phone itself: its person leaves this company on every device of theirs. at: when they asked (epoch ms), for a wish the phone kept while no PC answered.',
     properties: { at: { type: 'integer', minimum: 0 } },
     additionalProperties: false,
   } }, async (params, ctx) => {

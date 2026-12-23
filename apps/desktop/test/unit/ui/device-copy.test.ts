@@ -15,10 +15,12 @@ import {
   APP_KEY, CHAT_PREFIX, COPY_VERSION, applyCopy, currentCopy, keepDeviceCopy, readAppCopy, readChatCopy, restoreDeviceCopy,
 } from '../../../src/ui/pwa/device-copy.ts';
 import type { AppCopy, ChatCopy, CopyStore } from '../../../src/ui/pwa/device-copy.ts';
+import { people } from '../../../src/ui/lib/people.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { can, session } from '../../../src/ui/lib/session.ts';
 import { calendarWindow } from '../../../src/ui/lib/day-store.ts';
-import { cachedAt, conversations, forgetChat, loaded, messages, messagesFor, putMessage, settings, todos } from '../../../src/ui/lib/store.ts';
+import type { UsageSummary } from '../../../src/shared/model/providers.ts';
+import { cachedAt, conversations, forgetChat, loaded, messages, messagesFor, putMessage, settings, todos, usage } from '../../../src/ui/lib/store.ts';
 import { putTasks, replaceTasks, taskViews } from '../../../src/ui/lib/task-map.ts';
 import { draftFor, draftText, seedDrafts } from '../../../src/ui/chat/composer/draft.ts';
 
@@ -67,6 +69,32 @@ function reset(): void {
   rpc.status.value = 'connecting';
   rpc.refused.value = null;
 }
+
+test('the plans stay at a start without a PC: their last readings are in the copy', () => {
+  reset();
+  const plan = { accountId: 'acc_1', provider: 'codex', label: 'Work', active: true, weeklyRemainingPercent: 40 } as unknown as UsageSummary;
+  usage.value = [plan];
+  const copy = readAppCopy(JSON.parse(JSON.stringify(currentCopy(5))))!;
+  usage.value = [];
+  assert.equal(applyCopy(copy), true);
+  assert.deepEqual(usage.value, [plan]);
+  assert.deepEqual(readAppCopy(stored())!.usage, [], 'a copy from before has none and still reads');
+  usage.value = [];
+  reset();
+});
+
+test('the people stay at a start without a PC: the own row and the colleagues are in the copy', () => {
+  reset();
+  const team = [{ id: 'human', name: 'Alex', avatar: { kind: 'initials', value: '' } }, { id: 'per_abcdefgh1', name: 'Kim', avatar: { kind: 'image', value: 'a1' } }] as unknown as typeof people.value;
+  people.value = team;
+  const copy = readAppCopy(JSON.parse(JSON.stringify(currentCopy(5))))!;
+  people.value = [];
+  assert.equal(applyCopy(copy), true);
+  assert.deepEqual(people.value, team);
+  assert.deepEqual(readAppCopy(stored({ people: [{ id: 'per_x' }, 3] }))!.people, [], 'an unusable row is left out');
+  people.value = [];
+  reset();
+});
 
 test('readAppCopy: only a copy of this version with a time; broken parts read as empty; no line of a chat is carried', () => {
   assert.equal(readAppCopy(undefined), null);

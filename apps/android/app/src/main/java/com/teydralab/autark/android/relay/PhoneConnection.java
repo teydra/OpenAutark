@@ -32,6 +32,7 @@
 // on all their devices – goes to onLeft; a close code alone never means that. 2.1.118: so does the leave a PC still carries that
 // this phone does not pin (it left the company itself: LeaveHeard), and the phone answers {t:'leftHeard'}; a kept wish is
 // told over a connection without a page (start() alone, LeaveTeller).
+// 8.1.8 (23.12.2026): a pinned PC's {t:'removed'} – this phone has no access there any more, the PC closes next – goes to onRemoved.
 // Never: stores anything itself (the caller keeps Paired), polls the PC, or talks to a PC it does not pin.
 package com.teydralab.autark.android.relay;
 
@@ -105,6 +106,14 @@ public final class PhoneConnection {
     public static final class Pairing {
         public final List<Paired> companies = new java.util.ArrayList<>();
         public int missed;
+        /** What this phone says about itself (AboutPhone): the companies it holds (null: not known) and its device mark. */
+        public volatile List<String> have;
+        public volatile String mark;
+        volatile java.util.function.Function<String, Map<String, Object>> back;
+        /** This phone was in the company as `gone` until its delete at `at`: a PC of the same person lets it in again without an Accept. */
+        public void comesBack(Paired gone, long at) { back = (pub) -> Proofs.back(gone, at, pub); }
+        /** It failed because no device of the company is online. */
+        public volatile boolean nobody;
         /** Runs on the pairing's thread when the code is a Company ID: the person picks the account that joins, then choose(). Null: no account is named. */
         public Runnable whoJoins;
         private final java.util.concurrent.CompletableFuture<String> account = new java.util.concurrent.CompletableFuture<>();
@@ -173,19 +182,21 @@ public final class PhoneConnection {
     private volatile boolean probeNow;
     /** 08.12.2026: the page on the tunnel tries its PC directly again on these steps, without a resume. */
     private final DirectAgain directAgain = new DirectAgain();
+    /** The PC that runs on this phone came, went or has another port (OnThisPhone): it is dialed now, also while the page rides a tunnel to it. */
+    private final Runnable here = () -> { links.cameOnline(); directAgain.now(); nudge(); };
     /** Why a PC gave this app no channel (floor hint 0.3.29), or null. */
     private volatile PhoneFloor floor;
     private volatile Runnable linked;
     /** P5: a phone paired before asks a PC for its certificate once (Enrol); onEnrolled hears the pairing that gives. */
     private final Enrol enrol;
     private volatile java.util.function.Consumer<Paired> enrolled;
-    /** The account's companies this phone lacks, asked of its pinned PCs (MoreCompanies); onCompanies hears the pairings that gives. */
-    private final MoreCompanies more;
-    private volatile java.util.function.Consumer<List<Paired>> found;
+    /** The person's companies on other devices, as this link's pinned PCs offer them; null: nobody asked for them (offers()). */
+    private volatile Offers offers;
     /** 21.12.2026: a pinned PC said {t:'left'} – this phone's person left the company on all their devices (onLeft). */
     private volatile java.util.function.Consumer<Runnable> left;
     private volatile java.util.function.BiConsumer<Map<String, Object>, Runnable> others;
-    private volatile Runnable turnedAway;
+    private volatile java.util.function.Consumer<String> turnedAway;
+    private volatile Runnable removed;
     /** 2.1.118: the meeting server knows a device key once, a second registration ends the first. So a connection that shares
      *  its key with the one on screen uses that one's link (lender, lent), and that one pins the other's PCs as well (guests). */
     private volatile java.util.function.Supplier<PhoneConnection> lender = () -> null;
@@ -198,7 +209,7 @@ public final class PhoneConnection {
         this.paired = paired;
         this.seed = Crypto.fromB64url(paired.seed);
         this.enrol = new Enrol(seed);
-        this.more = new MoreCompanies(seed);
+
         this.status = status;
     }
 
@@ -213,11 +224,13 @@ public final class PhoneConnection {
     void start() {
         worker = new Thread(this::run, "autark-connection");
         worker.setDaemon(true);
+        OnThisPhone.listen(here);
         worker.start();
     }
 
     public void stop() {
         stopped = true;
+        OnThisPhone.quiet(here);
         nudge();
         endLink(); // first: it ends the tunnels too and never waits for a stuck send (UI thread)
         for (PeerChannel open : links.all()) open.close();
@@ -276,7 +289,7 @@ public final class PhoneConnection {
         attempt = 0;
         links.retryNow();
         directAgain.now();
-        askForMore();
+        askForOffers();
         probe();
     }
 
@@ -295,8 +308,14 @@ public final class PhoneConnection {
     /** Runs on the connection's thread when a re-enrolment gave this phone its certificate, row, company and pins: the caller stores it. */
     public void onEnrolled(java.util.function.Consumer<Paired> listener) { enrolled = listener; }
 
-    /** Runs on the connection's thread when a PC let this phone into more of its account's companies: the caller stores them, then says have() again. */
-    public void onCompanies(java.util.function.Consumer<List<Paired>> listener) { found = listener; }
+    /** From here on this link asks for the person's other companies (Offers); before start(). `name` and `mark`: the phone as an added company lists it. */
+    public void offers(String name, String mark, Offers.Listener listener) { offers = new Offers(seed, name, mark, listener); }
+
+    /** What is offered now; empty when nobody asked for it. */
+    public List<Offers.Offer> offers() { Offers asked = offers; return asked == null ? Collections.emptyList() : asked.list(); }
+
+    /** The person tapped the offer of company `key`: the listener hears how it ends. */
+    public void addOffered(String key) { Offers asked = offers; if (asked != null) { asked.tap(key); nudge(); } }
 
     /** Runs on the channel's thread when a pinned PC of this company said {t:'left'} over its authenticated channel, or another
      *  one showed a leave a pinned PC signed (LeaveHeard): it names this phone (its person left the company on all their
@@ -307,8 +326,13 @@ public final class PhoneConnection {
      *  (LeaveHeard.others), with what tells the PC that this phone has it. */
     public void onOthers(java.util.function.BiConsumer<Map<String, Object>, Runnable> listener) { others = listener; }
 
-    /** Runs on the connection's thread when a pinned PC that is online ended the handshake before its welcome (as for a phone it removed). */
-    void onTurnedAway(Runnable listener) { turnedAway = listener; }
+    /** Runs on the connection's thread when a pinned PC that is online ended the handshake before its welcome, with that
+     *  PC's fingerprint. It does so for a phone it removed, for one it does not know yet, and while it quits: once proves nothing. */
+    public void onTurnedAway(java.util.function.Consumer<String> listener) { turnedAway = listener; }
+
+    /** Runs on the channel's thread when a pinned PC said {t:'removed'}: the company removed this phone, or its person's access
+     *  ended. An older PC only closes, and a phone without a channel at that moment hears nothing. */
+    public void onRemoved(Runnable listener) { removed = listener; }
 
     /** While `lender` names another connection (one with this device key), its meeting-server link is used and never closed here. */
     void through(java.util.function.Supplier<PhoneConnection> lender) { this.lender = lender; }
@@ -323,8 +347,6 @@ public final class PhoneConnection {
         return true;
     }
 
-    /** The companies (their keys) this phone has or was told to forget; null: it does not ask for more (Companies.known). */
-    public void have(List<String> companies) { if (more.have(companies)) nudge(); }
 
     /** The company's PCs changed (phoneUse.attach). */
     public void updatePcs(List<Pc> pcs) { if (!pcs.isEmpty()) update(before -> before.withPcs(pcs)); }
@@ -358,7 +380,7 @@ public final class PhoneConnection {
     }
 
     /** The fingerprint of the PC the page uses now, or null while there is none. */
-    String usedPc() { return links.usedPc(); }
+    public String usedPc() { return links.usedPc(); }
 
     /** The name of the PC the page uses now, or null while there is none. */
     public String pcName() {
@@ -376,6 +398,7 @@ public final class PhoneConnection {
         while (!stopped) {
             try {
                 watch();
+                openHere();
                 ensureLink();
                 RelayLink current = link;
                 List<String> order = order();
@@ -389,7 +412,7 @@ public final class PhoneConnection {
                     catch (IOException | RuntimeException error) {
                         links.failed(fp, System.currentTimeMillis(), front);
                         if (paired.pcs.stream().noneMatch(pc -> pc.fingerprint.equals(fp))) unwilling.add(fp); // P5: an unpinned device is tried once per server connection
-                        if (error instanceof PeerChannel.Refused && turnedAway != null && pinned(fp) && current.isUp() && current.online(fp)) turnedAway.run();
+                        if (error instanceof PeerChannel.Refused && turnedAway != null && pinned(fp) && current.isUp() && current.online(fp)) turnedAway.accept(fp);
                         failure = error.getMessage();
                         continue;
                     }
@@ -398,15 +421,16 @@ public final class PhoneConnection {
                 settle(order, current, failure);
                 Paired enrolledNow = update(enrol::apply); // P5: a re-enrolment's answer, kept here and stored by the caller
                 if (enrolledNow != null && enrolled != null) enrolled.accept(enrolledNow);
-                List<Paired> foundNow = more.take(paired);
-                if (!foundNow.isEmpty() && found != null) found.accept(foundNow);
-                more.ask(System.currentTimeMillis());
+                Offers asking = offers;
+                if (asking != null) asking.turn(System.currentTimeMillis());
                 upgrade(order, current);
                 long now = System.currentTimeMillis();
-                pause(Math.min(Math.min(CHECK_MS, links.nextRetry(now)), directAgain.waitMs(now)));
+                long rest = Math.min(Math.min(CHECK_MS, links.nextRetry(now)), directAgain.waitMs(now));
+                pause(asking == null ? rest : Math.min(rest, asking.waitMs(now)));
             } catch (IOException | RuntimeException error) {
                 if (stopped) break; // stop() came while the link was being made (it closed what it could reach): the failure is its doing, nothing is said or reported
-                if (!pageCarried() && !openDirect()) say(error.getMessage() == null ? "Connection failed." : error.getMessage(), false);
+                String here = OnThisPhone.waiting(order());
+                if (!pageCarried() && !openDirect()) say(here != null ? here : error.getMessage() == null ? "Connection failed." : error.getMessage(), false);
                 pause(backoff(attempt++, front));
             }
         }
@@ -439,7 +463,7 @@ public final class PhoneConnection {
         synchronized (lock) { next = links.pick(order); pc = links.usedPc(); lock.notifyAll(); }
         if (stopped) return null; // a stopped connection (company switch, forget) never speaks to the page: the next one owns it
         if (next != null && pc != null) {
-            attempt = 0;
+            if (current != null && current.isUp()) attempt = 0; // a channel that needs no meeting server leaves the pauses towards it as they are
             PhoneFloor said = floor;
             if (said != null && !pc.equals(said.fingerprint)) floor = null; // another PC carries the page now
             boolean otherPc = !pc.equals(shownPc);
@@ -456,8 +480,9 @@ public final class PhoneConnection {
         if (shown != null) pageLink.unlinked();
         shown = null;
         boolean any = false;
-        for (String fp : order) any |= current != null && current.online(fp);
-        if (!any) say("No device of the company is online. Autark has to be running on at least one of them.", false);
+        for (String fp : order) any |= online(current, fp);
+        String here = OnThisPhone.waiting(order);
+        if (!any) say(here != null ? here : "No device of the company is online. Autark has to be running on at least one of them.", false);
         else if (failure != null) say(failure, false); // else: an online PC waits its retry, the last line stays
         return null;
     }
@@ -502,10 +527,28 @@ public final class PhoneConnection {
         return true;
     }
 
+    /**
+     * 23.12.2026: the PC that runs on this phone itself is dialed each round before anything waits for the meeting server – a
+     * company without a PC opens in flight mode too. Its loopback address passes the pinned handshake like any other, a failure
+     * waits its own backoff (PcLinks).
+     */
+    private void openHere() {
+        List<String> order = order();
+        for (String fp : links.toOpen(order, fp -> pinned(fp) && OnThisPhone.up(fp), System.currentTimeMillis())) {
+            if (stopped) return;
+            try { openChannel(fp, true); }
+            catch (IOException | RuntimeException error) { links.failed(fp, System.currentTimeMillis(), front); continue; }
+            if (links.used() == null) settle(order, link, null);
+        }
+    }
+
+    /** Online at the meeting server, or running on this phone. */
+    private static boolean online(RelayLink current, String fp) { return OnThisPhone.up(fp) || (current != null && current.online(fp)); }
+
     /** The pinned PCs' fingerprints in the phone's order, then (P5) the company's unpinned devices as a fallback (PhonePairing.order). */
     private List<String> order() {
         RelayLink current = link;
-        return PhonePairing.order(paired.pcs, current == null ? fp -> false : current::online,
+        return PhonePairing.order(paired.pcs, fp -> online(current, fp),
                 mates(current).keySet(), links::live, unwilling);
     }
 
@@ -530,7 +573,7 @@ public final class PhoneConnection {
     }
 
     private List<String> addressesOf(String fp) {
-        for (Pc pc : paired.pcs) if (pc.fingerprint.equals(fp)) return pc.addresses;
+        for (Pc pc : paired.pcs) if (pc.fingerprint.equals(fp)) return OnThisPhone.addresses(fp, pc.addresses);
         return Collections.emptyList();
     }
 
@@ -578,7 +621,7 @@ public final class PhoneConnection {
             }
             @Override public void limit(long at) { sawLimit(at); }
         });
-        say("Reaching the meeting server…", false);
+        if (links.used() == null) say("Reaching the meeting server…", false); // a page that a direct channel carries stays connected
         next.connect(paired.relay);
         upAt[0] = System.currentTimeMillis();
         synchronized (lock) { link = next; lent = false; }
@@ -617,10 +660,16 @@ public final class PhoneConnection {
                 PeerChannel current = holder[0];
                 if (enrol.heard(current, message)) { nudge(); return; } // P5: the PC's answer to {t:'enrol'}, applied on the loop thread
                 if (pinned(fp)) LeaveHeard.others(message, current, others);
-                if (more.heard(current, message)) { nudge(); return; }
+                Offers asking = offers;
+                if (asking != null && asking.heard(current, message, paired)) { nudge(); return; }
                 java.util.function.Consumer<Runnable> heardBy = left;
                 if (heardLeft(message, heardBy != null && (pinned(fp) || LeaveHeard.carried(message.get("left"), paired.pcs, Crypto.ed25519Public(seed)))
                         ? () -> heardBy.accept(answer) : null)) return; // 21.12.2026: the PC closes next; MainActivity forgets the company here – an unpinned mate's bare one never counts
+                if ("removed".equals(message.get("t"))) {
+                    Runnable gone = removed;
+                    if (gone != null && pinned(fp)) gone.run();
+                    return;
+                }
                 PhoneFloor heard = PhoneFloor.heard(message, fp, nameOf(fp));
                 if (heard != null) { floor = heard; say(heard.text(), false); return; } // the PC closes next: this app is older than it links with
                 if (current != null) pageLink.fromPc(current, message); // P8: the one frame set
@@ -642,17 +691,19 @@ public final class PhoneConnection {
         adopt(fp, next);
         if (next.isClosed()) pageLink.channelClosed(next);
         else enrol.opened(next, paired.company != null || enrolled == null); // nobody to store the answer (LeaveTeller): the company's own link asks
-        askForMore(fp);
+        askForOffers(fp);
     }
 
-    /** The pinned PCs' open channels (all, or one PC's) are asked for the account's companies this phone lacks; a device the phone does not pin never is. */
-    private void askForMore(String... only) {
+    /** The pinned PCs' open channels (all, or one PC's) are asked what they offer; a device the phone does not pin never is. */
+    private void askForOffers(String... only) {
+        Offers asking = offers;
+        if (asking == null) return;
         List<PeerChannel> due = new ArrayList<>();
         for (Pc pc : paired.pcs) {
             PeerChannel open = only.length == 0 || only[0].equals(pc.fingerprint) ? links.open(pc.fingerprint) : null;
             if (open != null) due.add(open);
         }
-        more.due(due);
+        asking.due(due);
     }
 
     /** A channel to `fp` is kept from now on (the loop's openChannel; host tests set one up the same way). */

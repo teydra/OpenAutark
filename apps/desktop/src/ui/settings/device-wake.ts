@@ -6,7 +6,7 @@
 //   helper takes it because the PC pinned my phones (wake.ts wakeFileFor).
 // - The kept list: the last live device list (with each PC's wake key) in this device's IndexedDB (DEVICES_KEY), shown
 //   while the PC does not answer – as "unreachable": no PC is this page's own or online then, so each can be woken.
-// Owns: the list's order, which PC can be woken and the way a wake takes, the kept list and its unreachable view.
+// Owns: the order of the devices of one person (whose they are: device-people.ts), which PC can be woken and the way a wake takes, the kept list and its unreachable view.
 // Never: holds a private key or a token (the list carries public keys only), or wakes anything but the PC asked for.
 
 import { signal } from '@preact/signals';
@@ -17,10 +17,10 @@ import { idbGet, idbSet } from '../pwa/idb.ts';
 import { inNativeApp } from '../pwa/native.ts';
 import { hasNativePort, onNative, sendNative } from '../pwa/native-port.ts';
 
-/** The list as shown: without removed or pairing rows; this device first, then PCs, then by name. */
-export function shownDevices<T extends Pick<Device, 'self' | 'kind' | 'name' | 'status'>>(list: readonly T[]): T[] {
+/** The list as shown: without removed or pairing rows; PCs first, then by name. The PC that answers has no place of its own: a kept list knows none, and the order stays when the connection goes. */
+export function shownDevices<T extends Pick<Device, 'kind' | 'name' | 'status'>>(list: readonly T[]): T[] {
   return list.filter((device) => device.status !== 'revoked' && device.status !== 'pairing')
-    .sort((a, b) => Number(b.self) - Number(a.self) || Number(b.kind === 'pc') - Number(a.kind === 'pc') || a.name.localeCompare(b.name));
+    .sort((a, b) => Number(b.kind === 'pc') - Number(a.kind === 'pc') || a.name.localeCompare(b.name));
 }
 
 /** My own PC (no employee's, none I joined as an employee) that is offline and sent its wake helper's key. */

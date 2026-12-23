@@ -129,6 +129,11 @@ export class DevicesRepo {
     return this.get(id);
   }
 
+  /** A device that left: ended here. The time it left is `at` (a signed removal), else what its row already says, else now. */
+  end(id: string, at: number | undefined, now: number): DeviceRecord | undefined {
+    return this.patch(id, { status: 'revoked', revokedAt: at ?? this.get(id)?.revokedAt ?? now });
+  }
+
   patch(id: string, patch: Partial<Omit<DeviceRecord, 'id'>>): DeviceRecord | undefined {
     const current = this.get(id);
     if (!current) return undefined;

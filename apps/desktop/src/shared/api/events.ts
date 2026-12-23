@@ -7,7 +7,7 @@
 import type { Agent, Space } from '../model/org.ts';
 import type { ConversationSummary, Message } from '../model/chat.ts';
 import type { TaskView } from '../model/tasks.ts';
-import type { Account, ModelInfo, UsageSummary } from '../model/providers.ts';
+import type { Account, CliInstalling, ModelInfo, UsageSummary } from '../model/providers.ts';
 import type { Device, PwaState } from '../model/devices.ts';
 import type { AgentActivity, Run, RunItem } from '../model/runs.ts';
 import type { Settings, UpdateState } from '../model/system.ts';
@@ -81,6 +81,8 @@ export interface EventMap {
   'account.removed': { id: string; twinOf?: string };
   /** AF-024 (Autark-Plus #24): an agent's own sign-in ended with its refusal (Gemini CLI: Google no longer serves personal accounts). */
   'account.sign_in_failed': { id: string; message: string };
+  /** Task 2.1.101: Claude Code or Codex is being fetched into a phone's Linux (accounts/phone-install.ts). */
+  'account.installing': CliInstalling;
   'usage.updated': UsageSummary[];
   'models.updated': ModelInfo[];
   // system
@@ -175,6 +177,7 @@ export function topicOf(event: EventName, data: unknown): Topic {
     case 'account.upserted':
     case 'account.removed':
     case 'account.sign_in_failed':
+    case 'account.installing':
     case 'usage.updated':
     case 'models.updated':
       return 'providers';

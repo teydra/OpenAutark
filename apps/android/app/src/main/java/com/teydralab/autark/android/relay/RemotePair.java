@@ -96,7 +96,7 @@ public final class RemotePair {
                 Membership other = Membership.of(grant, pub);
                 Object phone = grant == null ? null : grant.get("phone");
                 String id = phone instanceof Map ? Json.str(cast(phone), "deviceId") : null;
-                if (other == null || company.companyPub.equals(other.companyPub) || id == null || !id.matches("dev_[a-z0-9]{10,40}")
+                if (other == null || company.companyPub.equals(other.companyPub) || id == null || !id.matches(DEVICE_ID)
                         || deviceId.equals(id) || Membership.pcs(grant).isEmpty()) { missed++; continue; }
                 companies.add(new Accepted(id, other, Membership.pcs(grant)));
             }
@@ -111,6 +111,12 @@ public final class RemotePair {
     /** What cancel() takes back: known from remote1's answer on, null again once the other device was told. */
     private volatile String open;
     private byte[] openKey;
+    static final String DEVICE_ID = "dev_[a-z0-9]{10,40}";
+    /** What this phone says about itself with every wait (AboutPhone): the companies it holds (null: not known), its device
+     *  mark and, on the way back to a company it deleted, Proofs.back. */
+    List<String> have;
+    String mark;
+    Map<String, Object> back;
 
     /** `deviceId` "dev_…" and `name` (≤ 60 characters) as the company will store them; `seed` the phone's Ed25519 key. */
     public RemotePair(Transport transport, byte[] seed, String deviceId, String name) {
@@ -162,6 +168,7 @@ public final class RemotePair {
         if (account != null && "company".equals(kind)) {
             reveal.put("name", account); reveal.put("new", fresh); reveal.put("mac", mac(key, "remote-name", session, account, fresh));
         }
+        if (back != null) reveal.put("back", true); // the PC waits for what the first wait says, before it asks a person
         Map<String, Object> second = transport.send(reveal, STEP_MS);
         Object refusal = second.get("error");
         if (refusal instanceof Map && "conflict".equals(cast(refusal).get("code"))) throw new AccountRefused(reason(second));
@@ -199,10 +206,13 @@ public final class RemotePair {
 
     /** remote3 until a person decides on a device of the company (each wait ≤ 55 s there); accepted: the grant, opened and checked. */
     public Accepted await(Asked asked, java.util.function.BooleanSupplier cancelled) throws IOException {
+        String about = AboutPhone.seal(asked.key, asked.transcript, have, mark, back); // once: the same text goes with every wait
         while (!cancelled.getAsBoolean()) {
             long since = now.getAsLong();
             Map<String, Object> reply;
-            try { reply = step(Json.map("kind", "remote3", "session", asked.session, "parts", true, "mac", mac(asked.key, "remote-wait", asked.session)), WAIT_MS); }
+            Map<String, Object> wait = Json.map("kind", "remote3", "session", asked.session, "parts", true, "mac", mac(asked.key, "remote-wait", asked.session));
+            if (about != null) wait.put("about", about);
+            try { reply = step(wait, WAIT_MS); }
             catch (IOException error) {
                 // an Autark before 0.3.68 sends a long answer whole, and the meeting server drops it without a word
                 if (now.getAsLong() - since < LOST_MS) throw error;

@@ -24,8 +24,8 @@ export interface BubbleInputDeps {
   ready(deviceId: string): boolean;
   /** Into the running turn `job` of `agentId` (dispatcher.tell): 'held' – no such run on this PC; `onLost` when that turn ends without reading it. */
   tell(agentId: string, job: string, text: string, onLost: () => void): Promise<'all' | 'held' | 'refused'>;
-  /** The person's line into their 1:1 with `agentId`, found or made when it runs. */
-  post(agentId: string, text: string): void;
+  /** The person's line, written on phone `deviceId`, into their 1:1 with `agentId`, found or made when it runs. */
+  post(agentId: string, text: string, deviceId: string): void;
   /** One quiet line in `room` (the chat the run works in) that this run now uses phone `deviceId` (gap b8 G1, owner in the
    *  Leadership chat: "Wenn wirklich jemand das Handy nutzt, dann bitte hier sagen"). The bubble alone tells only who looks at the phone. */
   announce?(room: string, deviceId: string, who: BubbleHolder): void;
@@ -42,9 +42,9 @@ export const takesBubble = (op: string, passive: unknown): boolean => !NO_BUBBLE
 export function lineDeps(services: () => RuntimeServices): Pick<BubbleInputDeps, 'tell' | 'post' | 'announce'> {
   return {
     tell: async (agentId, job, text, onLost) => (await services().dispatcher.tell?.(agentId, job, text, onLost)) ?? 'held',
-    post: (agentId, text) => {
+    post: (agentId, text, deviceId) => {
       const conversationId = findOrCreateDirect(services(), HUMAN_ID, agentId);
-      services().chats.send({ conversationId, body: text, authorId: HUMAN_ID, authorKind: 'human', meta: { via: 'phone' } });
+      services().chats.send({ conversationId, body: text, authorId: HUMAN_ID, authorKind: 'human', meta: { via: 'phone' }, readOn: deviceId });
     },
     announce: (room, deviceId, who) => {
       const s = services();
@@ -103,7 +103,7 @@ export class BubbleInputs {
     const holder = this.holders.get(line.job);
     if (!holder?.devices.has(deviceId) || !holder.agent) throw new WorkforceError('not_found', 'The AI that was using the phone is finished, so the line did not go to it.');
     const { agent } = holder;
-    const handed = this.deps.tell(agent, line.job, lineNote(text, deviceId), () => this.deps.post(agent, text)).then((result) => {
+    const handed = this.deps.tell(agent, line.job, lineNote(text, deviceId), () => this.deps.post(agent, text, deviceId)).then((result) => {
       if (result === 'held') throw new WorkforceError('not_found', 'The AI that was using the phone is not taking lines on this PC, so the line did not go to it.');
     });
     this.clients.set(key, handed);

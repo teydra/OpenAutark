@@ -332,29 +332,7 @@ export interface UsageSummary {
   limits?: AccountLimits;
 }
 
-/**
- * A CLI sign-in not used here yet. Only the person's Use makes an account.
- * A known source company is named; profile-wide homes have no single owning company.
- * Declined sign-ins stay available at the bottom of My plans.
- */
-export interface FoundLogin {
-  key: string; // opaque: what accounts.useFound and accounts.declineFound take
-  provider: ProviderId;
-  where: 'this-pc' | 'other-company';
-  company?: string;
-  email?: string;
-  declined?: true;
-}
-
-export interface DetectionReport {
-  // `dismissed` (PR5): the person removed this login or server – detection no longer adds it ("Add again").
-  clis: Array<{ provider: 'codex' | 'claude' | 'gemini-cli' | 'antigravity' | 'copilot' | 'kimi-cli' | 'grok-cli'; path?: string; version?: string; loggedIn?: boolean; method?: string; dismissed?: boolean }>;
-  localServers: Array<{ provider: 'ollama' | 'lmstudio' | 'llamacpp' | 'vllm'; baseUrl: string; models: string[]; dismissed?: boolean }>;
-  envKeys: string[]; // names of provider env vars that are set (never values; ENV_KEY_PROVIDERS)
-  found?: FoundLogin[]; // 17.11.2026: plan logins offered, not adopted (FoundLogin); absent in an old report
-  tailscale?: { running: boolean; dnsName?: string };
-  checkedAt: number;
-}
+export { PHONE_CLI_DOWNLOADS, type CliDownload, type CliInstalling, type DetectionReport, type FoundLogin, type PlanPcs } from './detection.ts';
 
 // ------------------------------------------------------------------ provider keys in the environment (PR5)
 

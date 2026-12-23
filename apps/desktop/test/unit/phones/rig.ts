@@ -19,6 +19,7 @@ import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { register as system } from '../../../src/runtime/rpc/handlers/system.ts';
 import { register as files } from '../../../src/runtime/rpc/handlers/files.ts';
 import type { Timers } from '../../../src/runtime/flow/timers.ts';
+import type { Numbers } from '../../../src/runtime/numbers/types.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { RpcExtras } from '../../../src/runtime/rpc/extras.ts';
 import { systemClock } from '../../../src/runtime/system/clock.ts';
@@ -39,7 +40,7 @@ function storedFile(size: number): { ref: FileRef; file: string; remove(): void 
   return { ref: { id, name: 'clip.mp4', mime: 'video/mp4', size, createdAt: 1 } as FileRef, file, remove: () => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) };
 }
 
-export async function pc(options: { beatMs?: number; fileSize?: number; timers?: Timers } = {}) {
+export async function pc(options: { beatMs?: number; fileSize?: number; timers?: Timers; numbers?: () => Numbers | undefined } = {}) {
   const db = memoryDb();
   const { bus, events } = recordingBus();
   const identity = await DeviceIdentity.load({ db, host: fakeHost(), clock: systemClock, name: 'Desk' });
@@ -53,7 +54,7 @@ export async function pc(options: { beatMs?: number; fileSize?: number; timers?:
   files(table);
   table.add('test.who' as never, { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, (_params, ctx) => ({ scope: ctx.scope }) as never);
   const rpc = new RpcServer({ services: () => services, extras: () => ({}) as RpcExtras, table, log: silentLog });
-  const links = new PhoneLinks({ rpc, scope: (deviceId) => phoneScope({ db, numbers: () => undefined }, deviceId), bus, log: silentLog, ...(options.beatMs ? { beatMs: options.beatMs } : {}), ...(options.timers ? { timers: options.timers } : {}) });
+  const links = new PhoneLinks({ rpc, scope: (deviceId) => phoneScope({ db, numbers: options.numbers ?? (() => undefined) }, deviceId), bus, log: silentLog, ...(options.beatMs ? { beatMs: options.beatMs } : {}), ...(options.timers ? { timers: options.timers } : {}) });
   const repo = new DevicesRepo(db);
   const bridge = new PhoneBridge({ identity, log: silentLog, links, phone: (fp) => repo.byFingerprint(fp) });
   return { db, bus, events, identity, rpc, links, repo, bridge, stored, stop: () => { bridge.closeAll(); links.closeAll(); rpc.close(); stored.remove(); } };
@@ -114,9 +115,11 @@ export class PhoneEnd {
   }
 }
 
-/** The phone dials `desk` (a tunnel the PC accepts for its row) and speaks frames on the channel. */
-export async function link(desk: Pc, handset: DeviceIdentity, handlers: PhoneEnd['handlers'] = {}, options: { direct?: boolean; quotaOnClose?: boolean } = {}): Promise<PhoneEnd> {
-  const [mine, theirs] = socketPair();
+/** The phone dials `desk` (a tunnel the PC accepts for its row) and speaks frames on the channel. `inOrder`: it hears the close
+ *  after every frame before it, as the app does (it opens a frame on the socket's own thread; this channel opens them beside it). */
+export async function link(desk: Pc, handset: DeviceIdentity, handlers: PhoneEnd['handlers'] = {}, options: { direct?: boolean; quotaOnClose?: boolean; inOrder?: boolean } = {}): Promise<PhoneEnd> {
+  const [pipe, theirs] = socketPair();
+  const mine: typeof pipe = options.inOrder ? { ...pipe, onClose: (listener) => pipe.onClose((code) => { setTimeout(() => listener(code), 100); }) } : pipe;
   const record = desk.repo.get(PHONE_ID)!;
   const wire: typeof theirs = options.quotaOnClose
     ? { ...theirs, onClose: (listener) => theirs.onClose((code) => listener(code, { error: 'relay daily limit' })) } : theirs;

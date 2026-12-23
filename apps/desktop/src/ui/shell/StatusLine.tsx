@@ -24,6 +24,7 @@ import { openTask } from '../tasks/jump.ts';
 import { realtimeChat, stopRealtime } from '../chat/call/realtime-call.ts';
 import { answerCall, talking } from '../chat/call/CallHeader.tsx';
 import { liveCalls, registerCallNotices } from '../chat/call/call-notices.ts';
+import { watchSeen } from '../chat/call/seen-video.ts';
 import { watchGuests } from '../meeting/guest-host.ts';
 import { guestNotices } from '../meeting/MeetingGuests.tsx';
 import { recordingNotices } from '../meeting/MeetingRecording.tsx';
@@ -101,6 +102,7 @@ export function registerShellNotices(): () => void {
     registerNotice(workStopNotice),
     registerCallNotices({ answer: answerCall, talking }), // B-081: rings and calls on another device
     watchGuests(liveCalls, talking),
+    watchSeen(liveCalls, talking),
     registerNotice(guestNotices),
     registerNotice(recordingNotices),
     registerNotice(voiceNotices),

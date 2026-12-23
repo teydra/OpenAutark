@@ -7,7 +7,7 @@
 export const END_WORD = 'mission complete';
 
 /** Where words go that are no call: a chat (an agent, a group) or an open task. `people`: somebody else than the person and
- * their agents reads it too, so a locked phone, which anyone may be talking to, does not send there. */
+ * their agents is in it, so a locked phone, which anyone may be talking to, does not send there (another CEO: tasks/thread.ts othersRead). */
 export interface SpokenTo { kind: 'chat' | 'task'; id: string; name: string; people?: true }
 /** A question back: which of these to call, join or tell (none: nobody was named). `text`: the words it is about, which the
  * phone gives back with the answer. */
@@ -25,11 +25,14 @@ export type SpokenCommand =
   | { kind: 'more' };
 /** The answer to `unsure`: whether the words begin with a garbled "Hey Autark". */
 export interface SpokenNamed { kind: 'named'; named: boolean }
+/** The answer to `after` when the words are not for Autark. */
+export interface SpokenOther { kind: 'other' }
 
 declare module '../api/methods.ts' {
   interface Methods {
     /** The words after "Hey Autark" so far (`final`: the person is quiet; `asked`: the question they answer; `places`: this phone can send to a chat or a task).
-     * `unsure`: the phone could not find the name in what a recognizer wrote, only something near it. Then nothing else is read: the answer says whether it was the name. */
-    'calls.said': { params: { words: string; final?: boolean; asked?: SpokenAsk; places?: boolean; unsure?: boolean }; result: SpokenCommand | SpokenNamed };
+     * `unsure`: the phone could not find the name in what a recognizer wrote, only something near it. Then nothing else is read: the answer says whether it was the name.
+     * `after`: the line the phone said before them, which it listens on after without the name (at most 200 characters). */
+    'calls.said': { params: { words: string; final?: boolean; asked?: SpokenAsk; places?: boolean; unsure?: boolean; after?: string }; result: SpokenCommand | SpokenNamed | SpokenOther };
   }
 }

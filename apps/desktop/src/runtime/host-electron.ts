@@ -35,6 +35,7 @@ const TIMEOUTS: Partial<Record<HostOp, number>> = {
   'media.preview': (PREVIEW_LIMITS.waiting + 1) * PREVIEW_LIMITS.jobMs + 15_000, // 17.11.2026: its own queue, every job at its own time
   'pdf.print': (PDF_LIMITS.waiting + 1) * PDF_LIMITS.jobMs + 15_000, // 08.12.2026: its own queue (main/print-pdf.ts)
   meeting: 40_000, // 19.12.2026: the longest is a share – the page takes the screen, then the service its button
+  picture: 40_000, // 22.12.2026: its news wait up to NEWS_MS for something to tell
   trash: 10 * 60_000, // 10.12.2026: a big folder, or a Windows elevation question
   sideBrowser: SIDE_CALL_MAX_MS, // B-055: a wait for the page or 20 steps in the side browser (01.12.2026: an act stops itself after SIDE_ACT_BUDGET_MS)
 };
@@ -102,6 +103,7 @@ export function createElectronHost(bridge: HostBridgeClient, app: AppInfo): Host
     },
     printPdf: async (html) => (await bridge.call('pdf.print', { html })).data, // 08.12.2026: main/print-pdf.ts
     meeting: (ask) => bridge.call('meeting', ask), // 19.12.2026: main/meeting-window.ts
+    picture: (ask) => bridge.call('picture', ask), // 22.12.2026: main/picture-window.ts
     macRights: (need) => bridge.call('mac.rights', { need }), // 22.12.2026: main/mac-rights/rights.ts
     sideBrowser: (call) => bridge.call('sideBrowser', call), // B-055: main/side-driver (the person's side browser)
     sideView: { // B-076: main/side-driver/caster.ts (a side tab watched from another PC or a phone)

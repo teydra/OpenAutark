@@ -10,7 +10,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import { GO_ON_KEY, inFullAutark } from '../security/full-autark.ts';
 import { KvRepo } from '../store/kv.ts';
-import { anyBackground } from '../tools/builtin/command.ts';
+import { anyBackground } from '../tools/builtin/background.ts';
 
 const NS = 'full_autark.turns';
 export const EMPTY_TURNS = 3;

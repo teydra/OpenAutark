@@ -3,56 +3,100 @@
 Owns: how `app/src/main/res/raw/hey_autark.bin` is made, what it was made from, and how well it hears. The phone runs it
 in `phoneuse/WordEar.java`; nothing here is in the app. The last section is about the second small net, `silero_vad.bin`. Never: sound or voices in the repository beyond the test clips.
 
-Tested on computer voices and recorded reading only. **No person's recording of "Hey Autark" was available**: how well it
-hears a real person on a real phone is not measured.
+**The net in the app is a snapshot of 23 December 2026**: the training goes on, and this one was measured small, against the net
+before it. **No person's recording of "Hey Autark" was available.** All calls below are computer voices; how well it hears a real
+person on a real phone is not measured. "A real voice" below says how to find out.
 
 ## What it is
 
-One row of 40 numbers every 20 ms (`front.py`; `WordEar` must give the same bytes), a net of 31,233 weights that looks back
-about 1.6 s (`train.py`), and one likelihood per row. The mean of the last three rows over the limit in the file: heard.
-About 1.5 million multiplications a second, 61 KB in the app. It knows two words and writes down nothing.
+One row of 40 numbers every 20 ms (`front.py`; `WordEar` must give the same bytes), a net of 252,673 weights that looks back
+about 1.7 s (`train.py`), and one likelihood per row. The mean of the last three rows over the limit in the file: heard.
+About 12.6 million multiplications a second and 506 KB in the app; the net before had 30,529 weights, 1.5 million and 61 KB.
+For an hour of sound the computer that measured it needs 22 s of one core, for the net before 4 s; on a phone that is not
+measured. It knows two words and writes down nothing.
+
+## When it runs
+
+All day, so it should cost next to nothing (23 December 2026). The sound is fetched four times a second instead of a hundred
+(`LiveMic.REST_MS`), so the words are heard up to a quarter of a second later. The 40 numbers are made for every row; the net gets
+them only while something stands out from the room, and for 0.8 s after (`SoundGate`). When it starts again it first gets the rows
+it was spared, so it answers as if it had run on. Any net in this file format fits, whatever its width, depth and limit.
+
+Measured on a PC with the app's own classes. Net runs a minute, 3,000 without the gate; loudness as the RMS of 16-bit samples:
+
+| Room | soft (15; hiss 20) | 60 | loud (300; hiss 600) |
+|---|---|---|---|
+| steady hiss, like a still room or a fan | 0 | 0 | 2,733 |
+| a washing room | 0 | 836 | 2,056 |
+| an office | 156 | 1,433 | 2,807 |
+| a living room in use | 1,900 | 2,837 | 2,922 |
+| somebody reading aloud | – | – | 2,987 to 2,997 |
+
+So it rests in a still room, and hardly ever beside a loud fan or a television. 144 clips of the Windows voices
+Hedda, Katja, Stefan and Zira, near and with a room's echo, from 10 dB above to 3 dB below the noise, in hiss and in the three
+rooms, 13 scenes at both limits: every clip heard without the gate was heard with it, in the same 64 ms (1,626 at 0.85, 1,691 at
+0.7). A row costs 29 µs for the numbers and 53 for the net on that PC. The rooms are DEMAND's (Zenodo 1227121, CC BY-SA 3.0),
+used to measure only. Not measured: a phone's battery, and a real voice in a real room.
 
 ## How well it hears
 
-Measured with `WordEar` itself at the limit in the file (0.85). "Heard" is one hit from 0.2 s before to 0.5 s after the end of
-the words, in the middle about 0.15 s after it. None of these voices was trained on. "In a room" adds echo and other people
-talking. The look-alikes are nasty on purpose ("Hey, the dark side", "Hey Alter", "autark" in a sentence).
+Both nets heard the same sounds, through the app's own `WordEar`, `WakeCheck` and `WakeWord` (`Ear.java`), each at its own limits.
+"Heard" is a hit from 0.2 s before to 0.5 s after the end of the words. "Kept" is what the text check (`WakeWord.heard`, on the text
+of the PC's own model, Parakeet) let through.
+The 360 calls are 60 German ones by Supertonic, each in 6 surroundings. Each cell: heard / heard and kept.
 
-| Voice | heard, quiet | heard, in a room | look-alikes wrongly heard, quiet | in a room |
-|---|---|---|---|---|
-| Piper Kerstin, German | 56 of 60 | 53 of 60 | 1 of 60 | 5 of 60 |
-| Piper VCTK, English | 90 of 100 | 85 of 100 | 2 of 100 | 3 of 100 |
-| Piper LibriTTS, American | 47 of 60 | 42 of 60 | 1 of 60 | 3 of 60 |
-| Windows Hedda, Katja, Stefan, German | 106 of 108 | – | 9 of 78 | – |
-| Windows Zira, American | 36 of 36 | – | 3 of 24 | – |
-| Supertonic, German | 18 of 20 | – | 1 of 30 | – |
-| Supertonic, English | 19 of 20 | – | 8 of 30 | – |
+| Around the call | Calls | Lit phone: net before | Lit phone: this net | Locked phone: net before | Locked phone: this net |
+|---|---|---|---|---|---|
+| quiet, close | 60 | 78 % / 75 % | 88 % / 85 % | 85 % / 83 % | 90 % / 87 % |
+| quiet, in a room | 60 | 75 % / 68 % | 93 % / 83 % | 83 % / 77 % | 95 % / 87 % |
+| television 10 dB below | 60 | 67 % / 25 % | 98 % / 43 % | 75 % / 32 % | 97 % / 40 % |
+| television 5 dB below | 60 | 58 % / 22 % | 95 % / 28 % | 65 % / 22 % | 98 % / 30 % |
+| music 10 dB below | 60 | 63 % / 48 % | 92 % / 68 % | 77 % / 58 % | 93 % / 68 % |
+| music 5 dB below | 60 | 55 % / 33 % | 92 % / 53 % | 68 % / 42 % | 93 % / 55 % |
+| **all** | 360 | 66 % / 45 % | 93 % / 60 % | 76 % / 52 % | 94 % / 61 % |
 
-People reading aloud without a pause (FLEURS `test`), where every hit is a false one: 7 in 3.2 h of German, 7 in 1.8 h of
-English, so between two and four an hour of steady talk. On `dev`, where the limit was chosen: 3 in 2.3 h. 0.9 would have made
-it 10 instead of 14 on `test`, and 0.95 5, for 4 and 13 of 100 words fewer heard.
+Wrong reactions an hour, by the ear alone / after the text check:
 
-Weak: American English, and English words close to it.
+| Sound | Hours | Lit phone: net before | Lit phone: this net | Locked phone: net before | Locked phone: this net |
+|---|---|---|---|---|---|
+| talk (radio, video, reading) | 4.3 | 4.0 / 0.0 | 5.6 / 0.0 | 5.9 / 0.0 | 6.8 / 0.0 |
+| music | 4.2 | 5.6 / 0.0 | 6.6 / 0.0 | 9.9 / 0.0 | 11.3 / 0.0 |
 
-## The limit, and the text check after it
+Of 120 look-alikes ("Hey Alter", "völlig autark" and the like) the ear took 13 with the net before and 16 with this one on the lit phone, 18 and 19 on the locked one; the text check then let 0 and 1, 0 and 1 through.
 
-Measured again on 22 December 2026 with `WordEar` and `WakeWord` as they are in the app: 11 hours of speech (German and English,
-read and in parliament) and 4 hours of music without the words in it, and 1,800 sentences "Hey Autark, <a command>" in the
-three Piper voices that were only used for tests, quiet, in a room, and with music 10 and 5 dB below the voice. "Kept" is
-what the text check (`WakeWord.heard`, on the text of the PC's own local model, Parakeet) let through. The commands follow the words without a pause here, which is harder than
-the table above.
+What this small measurement leaves open:
 
-| Limit | calls heard | calls heard and kept | quiet: heard and kept | wrong reactions per hour of speech | of music | wrong ones kept |
-|---|---|---|---|---|---|---|
-| 0.85, the file's: the lit phone | 60 % | 47 % | 54 % | 3.8 | 3.5 | 0 |
-| 0.7, `WordEar.LOCKED`: the locked phone | 69 % | 57 % | 64 % | 7.6 | 6.7 | 0 |
-| 0.5 | 80 % | 65 % | 74 % | 15.3 | 13.4 | 0 |
+- The voices (Supertonic) trained no net, but by them, among others, the training picked its best step. That flatters the new net a little.
+- It is German only. English calls and calls with an accent come with the whole measurement.
+- The test that `split.py` keeps closed (other engines, other people, and real people saying another word) is opened once, for the
+  finished net, not for a snapshot.
 
-None kept in 15 hours means fewer than one in four hours, with 95 % certainty. The locked phone takes the lower limit because a
-wrong reaction there shows and says nothing. It still sends sound of the room to the hearing, so not the lowest one: four seconds,
-and up to three times the two seconds around the supposed name, which lie within them (the second look, below; a text that sounds
-near the words also goes to the small model on the PC, 200 letters at most). A miss is still common:
-the net knows few voices, and only a larger one, trained on more of them, changes that.
+## The limit
+
+0.66 in the file, for the lit phone, and 0.56 on the locked one (`WordEar.LOCKED`). The net before had 0.85 and
+0.70. A limit says nothing across nets, so both were chosen anew: the lowest at which `measure.py limits` counts no more wrong
+reactions than for the net before at its own limit, on the talk and music of the table above. The app's own code, which made the
+table, counts a little more of them for this net. That talk and music chose the limits, so they are no test of their own.
+
+## A real voice
+
+Nothing of this leaves the person's own PC. About ten minutes:
+
+1. The phone lies where it usually lies. Any recorder app, one recording each: half a metre away; two metres; across the room;
+   half a metre with the television on; in bed, quietly.
+2. In each one "Hey Autark" 20 times with about 4 seconds of quiet between them, said as it comes, not like a reader. Half of
+   them with a request right behind ("Hey Autark, wie spät ist es?").
+3. One more recording: 20 minutes of ordinary talk without the words.
+4. Each becomes raw sound, and the app's own ear counts:
+
+```sh
+ffmpeg -i near.m4a -ac 1 -ar 16000 -f s16le near.raw
+javac -encoding UTF-8 -d classes -sourcepath ../app/src/main/java Ear.java
+java -cp classes com.teydralab.autark.android.phoneuse.Ear stream ../app/src/main/res/raw/hey_autark.bin 2500 2500 near.raw takes | grep -c ^raw
+```
+
+20 is every call. Fewer: the rest was missed. In the recording without the words every line is a wrong reaction. `measure.py limit`
+writes the same net at another limit. Afterwards the recordings are deleted, unless the person wants to keep them for the next net.
 
 ### The second look: a name written down wrong
 
@@ -80,35 +124,88 @@ How much this helps hangs on who writes the text down: the table is Parakeet's. 
 back on a locked emulator phone (seven languages, run once, nothing chosen on them), 22 were near and only 2 were kept. That
 hearing makes ordinary words of the name ("Hey, would you fancy …"), or leaves it out: 18 were not near at all.
 
-So the name's own second and a half is heard once more alone (`WakeCheck.alone`): from 1.5 s before the moment the net heard it
-(`MicSource.words`) to that moment, then to 0.3 s and to 0.15 s behind it, until one of the three holds the words. This begins
-0.3 s after the name, while the person still speaks. When the first four seconds are complete they go first, and a cut that is
-left comes behind them, only if their text does not hold the words. A cut without a voice in it goes nowhere (all 120 cuts of the
-40 calls have one), nor does any after the take was dropped. Only the person's own plan hears them, with a login the phone already
-holds and within two seconds (`PlanHearing.soon`); where that is not to be had, everything is as it was without them.
+So the name's own second and a half is heard once more alone (`WakeCheck.alone`), in up to three cuts around the moment the net
+heard it (`MicSource.words`): from 1.5 s before that moment to it, from 1.25 s before to 0.15 s behind it, and from 1 s before to
+it, until one of them holds the words. Where a television talks before the name, the later beginnings leave it out. This starts
+0.15 s after the name, while the person still speaks. When the first four seconds are complete they go first, and a cut that is
+left comes behind them, only if their text does not hold the words. A cut without a voice in it goes nowhere, nor does any after
+the take was dropped. The person's own plan hears them from the phone, with a login it already holds, else the PC with whatever
+hears there, both together within two seconds (`NameHearer`); the PC's small model, which nobody chose, does not count.
 
-One cut takes about a third of a second (measured from a PC). They brought back 28 of those 40. A cut only says that the words were
-there, not where the request begins, so the text then stays whole, a wrong name included: cutting at a guess took words off 6 of 378
-requests that began without a name ("Call Clara, no wait, Thomas"). The PC's model read each of the 28 three times: 67 of 84 readings
-were right, 10 asked back, 7 waited for more words, none did a wrong thing. Of 219 wrong wakes from the 15 hours of speech and music,
-each heard in all three cuts, none was written down as the words; that still allows about one in seventy, with 95 % certainty.
-German and English only there, and computer voices for the calls.
+Beside it one rule for texts: what begins with "you" is never the name by its sound, and "your" only very near it (`SOUND_YOUR`).
+"You talk" sounds almost like the name, and on the sound that chose the rule 33 texts of wrong reactions that got through began so,
+and one of a call.
+
+Cuts and rule were chosen on other voices and other sound (457 calls and 528 wrong reactions in German, English and more) and then
+heard once with the calls and hours of the first table above (net 0.66 lit, 0.56 locked):
+
+| | First four seconds only | First cuts (to 0, 0.3 s, 0.15 s) | These cuts and the rule |
+|---|---|---|---|
+| **Parakeet**, 360 calls: heard and kept, lit / locked | 60 % / 61 % | 76 % / 78 % | **80 % / 81 %** |
+| television 5 dB below, lit / locked | 28 % / 30 % | 54 % / 57 % | **70 % / 71 %** |
+| wrong reactions kept, locked | 0 of 50 | 0 of 50 | **1 of 50** |
+| **The plan**, 60 of these calls that the net heard: kept | 49 | 53 | **54** |
+| wrong reactions kept | 0 of 20 | 0 of 20 | 0 of 20 |
+| **The plan**, the 40 calls of the locked emulator that were lost: kept | 0 | 24 | **26** |
+| 219 wrong reactions from 15 hours of speech and music: kept | 0 | 0 | 0 |
+
+What the cuts bring back with Parakeet is measured on a random part, 458 of 668 takes, with the same model file in sherpa-onnx's
+Python package; the way over the PC (`NameHearer`) is tested with a made-up PC only. The wrong one is "Hell oder K?", heard in
+read German; the locked net has 77 wrong reactions in the 8.5 hours, so one in 50 is one or two in that time. Of 13 look-alikes 3
+are kept instead of 1. With the plan the new cuts gain little over the first ones: one call in 60 is no proof.
+
+One cut takes about a third of a second (measured from a PC). A cut only says that the words were there, not where the request
+begins, so the text then stays whole, a wrong name included: cutting at a guess took words off 6 of 378 requests that began without
+a name ("Call Clara, no wait, Thomas"). With the first cuts the PC's model read 28 such texts three times each: 67 of 84 readings
+were right, 10 asked back, 7 waited for more words, none did a wrong thing. All calls here are computer voices.
+
+### Once more, without the name
+
+After "I did not understand that." the phone listens for 8 seconds more, once in a turn, and nobody has to say the name again. Others
+may be talking there, so the PC is first asked whether the words go on with that line (`calls.said` with `after`,
+`spoken-after.ts`): two answers side by side, and only two sure ones (0.9 each) let them count. Else the turn ends without a word
+and keeps nothing. After a question back ("Call whom?") the question stays open and nobody is asked: only an answer to it counts.
+
+Measured on 23 December 2026 with computer voices, half of them with noise or a second voice behind, English and German: of 40
+requests said after that line 35 were taken (likely 74 to 95 %), of 80 lines of everyday talk and films 4. The answer takes 1.5 s
+in the middle, one in ten over 2.6 s, beside the reading and not after it. The same question after "Sent." and "Stopped." took under half of the requests, so
+there the phone does not listen on. How often others speak in those 8 seconds is not measured.
 
 ## Made from
 
+`split.py` says which voice, person, room and hour of sound trains the net, which chooses its limit, and which only tests it. It
+was written before the first training, and no source is in two of the three.
+
 | What | Used for | Licence |
 |---|---|---|
-| Piper voice `de_DE-thorsten-medium` | training | CC0 |
-| Piper voice `de_DE-thorsten_emotional-medium` | training | CC0 |
+| Piper voices `de_DE-thorsten-medium`, `de_DE-thorsten_emotional-medium` | training | CC0 |
 | Piper voices `de_DE-eva_k-x_low`, `de_DE-ramona-low` (M-AILABS) | training | M-AILABS licence, below |
-| Piper voice `en_GB-vctk-medium`, speakers 0–98 | training; speakers from 99 on only for the test | CC BY 4.0 (CSTR VCTK Corpus, University of Edinburgh) |
-| FLEURS German and English, `train` (Google) | training: speech that is not the words | CC BY 4.0 |
-| FLEURS `dev` / `test` | the limit / the false alarms above | CC BY 4.0 |
-| Piper voice `de_DE-kerstin-medium` | test only | CC0 |
-| Piper voice `en_US-libritts-high` | test only | CC BY 4.0 (LibriTTS) |
-| Windows voices, Supertonic 3 (another engine) | test only, no sound of them is kept here | – |
+| Piper voice `en_GB-vctk-medium`, speakers 0–98; from 99 on only for tests | training | CC BY 4.0 (CSTR VCTK Corpus, University of Edinburgh) |
+| Piper voice `en_US-libritts-high`, speakers 0–749; 750–799 for the choice, 800–903 only for tests | training | CC BY 4.0 (LibriTTS) |
+| Pocket TTS, German (Kyutai), 19 of its own voices | training | CC BY 4.0; the voices CC BY 4.0 (VCTK, Alba MacKenna) and CC0 |
+| Piper voices of 28 other languages, `split.py` FOREIGN names all 48: they say the call as somebody of that language would | training: accents | CC0, CC BY 3.0/4.0, Apache-2.0, Unlicense, public domain |
+| Common Voice 17 (Mozilla), German and English, people of `train` | training: their voice colour, put on the clips above | CC0 |
+| OpenVoice V2 (MyShell) | training: the tool that changes the voice | MIT |
+| YODAS, German: the 130 recordings (106 videos) with "autark" in their caption, and "hey" from the same archives (`joined.py`) | training: the words of real people, joined | CC BY 3.0 |
+| FLEURS (Google), `train` / `dev` | training / the limit: speech without the words | CC BY 4.0 |
+| YODAS (ESPnet), YouTube under CC BY, archives 0–5 / 100 | training / the limit: talk | CC BY 3.0 |
+| VoxPopuli (Meta), European Parliament, `train` | training: talk | CC0 |
+| MUSAN, music and noise, by file number | training / the limit | CC BY 4.0 |
+| Rooms of SLR28: computed and RWCP / RVB2014 | training / the limit | Apache-2.0 |
+| Supertonic 3 (Supertone) | the choice of the best step, and the calls measured above | OpenRAIL-M |
+| Piper voice `de_DE-kerstin-medium` | tests only | CC0 |
 
-Piper itself (GPL-3.0-or-later) and espeak-ng only spoke the sentences; no part of them is in the app or in this repository.
+102,842 clips of the words, 163,730 of other sentences in the same voices and 556,490 of real talk, with rooms and noise laid over them.
+
+"Hey" and "Autark" of real people, joined: free recordings of "autark" are rare. The look-alikes are joined in the same way out of
+other words, so the cut is no sign of the call, and no joined clip is in any test. 658 of 1,620 joined calls were good enough to keep.
+
+Cleaning: a call the app's own text check does not take for the words is not trained on (`others.py keep`). Kept were 17,839 of
+25,688 German calls, 22,131 of 29,414 English ones and 11,451 of 20,007 of the voices of other languages.
+
+Left out: `de_DE-mls-medium` (a recognizer found the words in only 14 of 200 of its clips), the Pocket voices `cosette` and `jean`
+(non-commercial). Piper (GPL-3.0-or-later), espeak-ng and the other engines only spoke the sentences; no part of them is in the app
+or in this repository. Who the people of Common Voice are is not looked at: the scripts number them and drop its ids.
 
 M-AILABS: Copyright (c) 2017-2019 by the original creators @ M-AILABS, (c) 2020 I. Celeste Aurora Solak. Redistribution and
 use in any form, including any commercial use, with or without modification are permitted provided that the source keeps this
@@ -117,24 +214,19 @@ notice, and nobody uses their names to endorse a product
 
 ## Making it again
 
-Python 3.12 on Linux with `numpy scipy torch onnxruntime piper-tts`, two threads, about two hours. A voice folder holds Piper's
-`v.onnx` and `v.onnx.json` (<https://huggingface.co/rhasspy/piper-voices>), `data` starts empty.
+It is trained and measured on GitHub's machines, not on a PC. `rig/` holds what drives it: `run.sh` (every stage, with what it fetches
+and from where), `eight.py`, `autark.txt` and `plan`, the lines of the run that made this net. On a branch `ci/hey-autark-ear2-<name>`
+these four lie in `.github/ear2` and `rig/workflow.yml` in `.github/workflows`. A push that changes `plan` starts it: one job a line,
+the number in front says in which round. What a job makes stays with GitHub for the jobs after it (`actions/upload-artifact`).
 
-```sh
-F=https://huggingface.co/datasets/google/fleurs/resolve/main/data
-for l in de:de_de en:en_us; do # pool-*.npy: people talking, mixed behind the voices
-  curl -sSfL $F/${l#*:}/audio/dev.tar.gz | python sounds.py speech data dev-${l%:*} 1 pool-${l%:*}.npy
-  curl -sSfL $F/${l#*:}/audio/train.tar.gz | python sounds.py speech data train-${l%:*} 1
-done
-say() { python sounds.py say voices/$1 $1 $2 data pool-$4.npy && python sounds.py near voices/$1 $1 $3 data pool-$4.npy; }
-say thorsten 450 350 de; say eva_k 600 350 de; say ramona 700 350 de; say thorsten_emotional 700 350 de
-say kerstin 150 100 de; say vctk 2600 800 en
-python train.py data 6000 hey_autark.bin 2
-```
+1. Rounds 1 and 2 of `plan`: the voices, their cleaning. The first runs also made `base` (rooms, music, noise) and the talk
+   (`talk train 3 10`, `talk choose 2 10`).
+2. Round 3, the line that ends in `as:wide1`: 20,000 steps, 192 channels, a little under six hours.
+3. The small measurement: `measure choose de 60 3 wide=wide1 - others-supertonic-de`. It makes the table above and both limits.
+4. `measure.py limit <net> <out> <limit>` writes the lit limit into the file; the locked one stands in `WordEar.LOCKED`.
 
-`train.py` prints hits and false alarms of the held-out voices every 1,000 steps. The limit is the float at byte 4 of the file;
-it was chosen on FLEURS `dev`, never on `test`. Then `test/phoneuse/WordEarTest.java` (in `test.ps1`) checks the file with the app's
-own code on twelve clips of voices it was not trained on.
+`test/phoneuse/WordEarTest.java` (in `test.ps1`) then checks the file with the app's own code on twelve clips of voices that no net
+was trained on.
 
 ## The word that ends a dictation
 

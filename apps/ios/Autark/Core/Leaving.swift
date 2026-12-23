@@ -1,11 +1,13 @@
-// What it is: the companies this phone is leaving although they are off its list already ("Delete … on all my devices").
+// What it is: the companies this phone is leaving although they are off its list already: the person on all their devices ("Remove …
+// from …"), or this phone alone ("Delete from this phone").
 // Owns: the kept wish – the bare pairing (seed, device id, PCs, meeting server, membership without the company's private key) with
 // the time of the person's wish, under its own key of the keychain store, so no reader of Companies ever meets it; the mark of a
 // company that has to go from this phone still (written before anything else happens, so a killed app finishes at its next start); the
 // end of a wish – told, turned away for good, or withdrawn because the person joined that company again – which never ends the mark: only
 // WebKit's own word that the page's data is gone does, and the telling never waits for that; and the quiet telling (LeaveTeller): one
-// connection without an entrance or a page per wish, which asks each PC it reaches phone.leave {at} and closes at the first yes. A PC
-// that refuses (an older one does not know `at`) leaves the wish as it is.
+// connection without an entrance or a page per wish, which asks each PC it reaches phone.leave {at}, or phone.forget with this phone's
+// signed goodbye, and closes at the first yes. A PC that refuses leaves the wish as it is. A wish nobody took ends after a year, as the
+// PCs forget one.
 // Never: touches the list, a page or web storage (AppModel does), opens a connection for a company that is still on the list, or
 // writes a key to a log.
 import Foundation
@@ -17,12 +19,16 @@ public final class Leaving {
         public let paired: Paired
         public let at: Int64
         public let here: Bool
+        /// Only this phone goes; the person stays on their other devices.
+        public let alone: Bool
     }
 
     /// A PC that has removed this phone ends its handshake each time – so may one that is just quitting. Only so many refusals, each at
     /// least this long after the one before, mean the first.
     static let refusalsMax = 3
     static let refusalApartMs: Int64 = 3_600_000
+    /// How long a wish waits for a PC (the desktop's GONE_MS).
+    static let keepMs: Int64 = 365 * 24 * 3_600_000
     private static let storeKey = "leaving"
 
     private let store: StringStore
@@ -40,11 +46,19 @@ public final class Leaving {
         Crypto.fromB64url(paired.seed).map { Crypto.b64url(Crypto.ed25519Public(seed: $0)) } ?? ""
     }
 
-    /// The person wants out on all devices, at `at`: kept before anything of the company goes.
-    public func keep(_ paired: Paired, at: Int64, port: Int) {
+    /// This phone's signed goodbye in the company of `paired`; nil for a pairing from before companies had a key.
+    public static func gone(_ paired: Paired, at: Int64) -> JSONObject? {
+        guard let seed = Crypto.fromB64url(paired.seed), !paired.deviceId.isEmpty, paired.company != nil else { return nil }
+        let own = key(paired)
+        return ["ref": paired.deviceId, "key": own, "at": Double(at), "sig": Crypto.b64url(Crypto.sign(seed: seed, message: Crypto.utf8(Proofs.goneText(ref: paired.deviceId, key: own, at: at))))]
+    }
+
+    /// The person wants out at `at`, on all devices or (`alone`) on this phone: kept before anything of the company goes.
+    public func keep(_ paired: Paired, at: Int64, port: Int, alone: Bool = false) {
         var row: JSONObject = ["key": Leaving.key(paired), "port": Double(port), "at": Double(at), "relay": paired.relay, "seed": paired.seed, "deviceId": paired.deviceId, "here": true, "page": true,
                                "pcs": (try? Json.parse(paired.pcsJson)) ?? [Any]()]
         if let company = paired.company { row["company"] = company.json }
+        if alone { row["alone"] = true }
         put(row)
     }
 
@@ -65,12 +79,13 @@ public final class Leaving {
     /// The wish is told (or void): nothing of that pairing is left, only the mark while the page's data still has to go.
     public func finished(_ key: String) { edit(key) { row in row = row.filter { ["key", "port", "page"].contains($0.key) } } }
 
-    /// The person has the company of `paired` on this phone (again): a wish from an earlier membership is withdrawn. Returns its keys.
+    /// The person has the company of `paired` on this phone (again): a wish from an earlier membership is withdrawn. Returns its keys. One
+    /// for this phone alone stays: it names the old key only, so it ends the old row and never the new one.
     @discardableResult
     public func joined(_ paired: Paired) -> [String] {
         let own = Leaving.key(paired)
         let old = wishes.filter { wish in
-            if wish.key == own { return false }
+            if wish.key == own || wish.alone { return false }
             if let left = wish.paired.company, let joined = paired.company { return left.companyPub == joined.companyPub }
             return wish.paired.pcs.contains { pc in paired.pcs.contains { $0.fingerprint == pc.fingerprint } } // one of them was paired before companies had a key
         }.map { $0.key }
@@ -82,22 +97,32 @@ public final class Leaving {
     public var wishes: [Wish] {
         lock.guarded { rows }.compactMap { row in
             guard let key = Json.str(row, "key"), let paired = Companies.paired(row) else { return nil }
-            return Wish(key: key, paired: paired, at: Int64(row["at"] as? Double ?? 0), here: row["here"] as? Bool == true)
+            return Wish(key: key, paired: paired, at: Int64(row["at"] as? Double ?? 0), here: row["here"] as? Bool == true, alone: row["alone"] as? Bool == true)
         }
     }
 
-    /// A pinned PC that is online ended the handshake of `key`; true when that now means it has removed this phone.
-    func turnedAway(_ key: String, now: Int64) -> Bool {
+    /// The PC `by` is online and ended the handshake of `key`; true when that now means every PC of the wish has removed this phone. One
+    /// PC never speaks for the others: what this phone still has to say may be news to them.
+    func turnedAway(_ key: String, by: String, now: Int64) -> Bool {
         var enough = false
         change { rows in
-            guard let index = rows.firstIndex(where: { Json.str($0, "key") == key && $0["seed"] != nil }) else { return }
-            let count = Json.num(rows[index], "refusals", 0)
-            if count > 0 && now - Int64(rows[index]["refusedAt"] as? Double ?? 0) < Leaving.refusalApartMs { return }
-            rows[index]["refusals"] = Double(count + 1)
-            rows[index]["refusedAt"] = Double(now)
-            enough = count + 1 >= Leaving.refusalsMax
+            guard let index = rows.firstIndex(where: { Json.str($0, "key") == key && $0["seed"] != nil }),
+                  let pcs = Companies.paired(rows[index])?.pcs.map({ $0.fingerprint }), pcs.contains(by) else { return }
+            var refusals = rows[index]["refusals"] as? JSONObject ?? [:] // a count from before is one number for all PCs: it starts again
+            let mine = refusals[by] as? JSONObject ?? [:]
+            if let last = mine["at"] as? Double, now - Int64(last) < Leaving.refusalApartMs { return }
+            refusals[by] = ["n": Double(Json.num(mine, "n", 0) + 1), "at": Double(now)] as JSONObject
+            rows[index]["refusals"] = refusals
+            enough = pcs.allSatisfy { Json.num(refusals[$0] as? JSONObject ?? [:], "n", 0) >= Leaving.refusalsMax }
         }
         return enough
+    }
+
+    /// Ends the wishes no PC took in a year; returns their keys.
+    func tidy(now: Int64) -> [String] {
+        let old = wishes.filter { !$0.here && now - $0.at > Leaving.keepMs }.map { $0.key }
+        for key in old { finished(key) }
+        return old
     }
 
     private func put(_ row: JSONObject) {
@@ -141,6 +166,7 @@ public final class LeaveTeller {
     /// The app started, came to the front, or has a network again: every wish gets its connection, one that has it tries at once. It
     /// stands while the app runs, so a PC that comes online hears the wish then. A company still on the list has its own connection.
     public func tryNow() {
+        for key in leaving.tidy(now: Clock.nowMs()) { stop(key) }
         for wish in leaving.wishes where !wish.here {
             lock.lock()
             let running = open[wish.key]
@@ -162,14 +188,28 @@ public final class LeaveTeller {
 
     private func begin(_ link: PhoneConnection, _ wish: Leaving.Wish) {
         link.onLeft { [weak self] answer in self?.leaving.finished(wish.key); answer(); later(milliseconds: PhoneConnection.leftFlushMs) { self?.stop(wish.key) } }
-        link.onTurnedAway { [weak self] in if let self = self, self.leaving.turnedAway(wish.key, now: Clock.nowMs()) { self.told(wish.key) } }
+        link.onTurnedAway { [weak self] by in if let self = self, self.leaving.turnedAway(wish.key, by: by, now: Clock.nowMs()) { self.told(wish.key) } }
         link.pageLink.onLinked { [weak self, weak link] in
+            let heard: (Bool) -> Void = { ok in if ok { self?.told(wish.key) } else { link?.refused() } } // the next PC is asked
+            if wish.alone { link?.pageLink.forget(Leaving.gone(wish.paired, at: wish.at), heard); return }
             link?.pageLink.appCall(LeaveTeller.method, ["at": wish.at]) { result in
-                if case .success(let value) = result, (value as? JSONObject)?["ok"] as? Bool == true { self?.told(wish.key) } else { link?.refused() } // the next PC is asked
+                if case .success(let value) = result { heard((value as? JSONObject)?["ok"] as? Bool == true) } else { heard(false) }
             }
         }
         link.startQuiet()
     }
 
     private func told(_ key: String) { leaving.finished(key); stop(key) }
+}
+
+extension PageLink {
+    /// Asks the device to take this phone off the company's list, with its signed goodbye; an older device refuses that and is asked once
+    /// more without.
+    func forget(_ gone: JSONObject?, _ done: @escaping (Bool) -> Void) {
+        appCall(UseLink.forgetMethod, gone.map { ["gone": $0] } ?? [:]) { [weak self] result in
+            if case .success(let value) = result, (value as? JSONObject)?["ok"] as? Bool == true { return done(true) }
+            if gone != nil, case .failure(let refusal) = result, refusal.code != "unavailable", let self = self { return self.forget(nil, done) }
+            done(false)
+        }
+    }
 }

@@ -1,5 +1,5 @@
 // The one search and the one opener (knowledge/search.ts, open.ts) and the history tagger (tagger.ts): notes of one's own, the
-// company and teammates (never another branch), chats one is in, one's own earlier answers with split parts marked, and the
+// company and teammates (never another branch), chats one is in, earlier answers with split parts marked, and the
 // tagged ranges of a chat that lead back to its lines.
 // Owns: these assertions only. Never: real models.
 
@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { setup } from '../tools/helpers.ts';
 import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
+import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { Tagger } from '../../../src/runtime/knowledge/tagger.ts';
 import { pagesOf } from '../../../src/runtime/knowledge/open.ts';
 import { memoryTools } from '../../../src/runtime/tools/builtin/memory.ts';
@@ -23,6 +24,7 @@ function world(t: { after(fn: () => void): void }) {
   const services = h.services as RuntimeServices;
   const knowledge = new KnowledgeStore({ db: h.db, clock: h.clock, bus: h.bus, root, services: () => services });
   services.knowledge = knowledge;
+  services.runs = new Journal({ db: h.db, clock: h.clock, bus: h.bus });
   services.skills = { list: () => [], every: () => [], indexFor: () => [], get: () => undefined } as unknown as RuntimeServices['skills'];
   const now = h.clock.now();
   for (const space of ['sp_a', 'sp_b']) h.db.run(`INSERT OR IGNORE INTO spaces (id, name, kind, created_at) VALUES (?, ?, 'company', ?)`, [space, space, now]);
@@ -72,8 +74,24 @@ test('history: a chat line and an earlier answer of a split part, both openable'
   assert.match(turn.title, /part 2 "Find a hut" of the split "Plan the offsite" · small-model/);
   assert.match(knowledge.open('ag_tom', turn.id).text, /80 euros/);
   assert.match(knowledge.open('ag_tom', hits.find((hit) => hit.kind === 'chat')!.id).text, /#\d+ Person: The Zugspitze hut/);
-  assert.throws(() => knowledge.open('ag_far', turn.id), /does not exist/, 'another agent\'s turn stays its own');
+  assert.throws(() => knowledge.open('ag_far', turn.id), /does not exist/, 'a turn of another branch stays there');
   assert.throws(() => knowledge.open('ag_far', hits.find((hit) => hit.kind === 'chat')!.id), /does not exist/);
+});
+
+test('half the places are knowledge, then saved answers and chat lines in turn; an answer said in the chat comes once', async (t) => {
+  const { h, knowledge, now } = world(t);
+  const say = (body: string) => h.chats.send({ conversationId: h.chat.id, body, authorId: HUMAN_ID });
+  const answer = (id: string, text: string) => {
+    h.db.run(`INSERT INTO runs (id, agent_id, trigger, status, started_at, ended_at) VALUES (?, 'ag_tom', 'chat', 'done', ?, ?)`, [id, now, now]);
+    h.db.run(`INSERT INTO run_items (id, run_id, seq, kind, name, data, created_at) VALUES (?, ?, 1, 'note', 'Answer', ?, ?)`, [`ri_${id}`, id, JSON.stringify({ text }), now]);
+  };
+  for (let i = 0; i < 9; i++) knowledge.memoryWrite({ folder: 'company', title: `Ferry ${i}`, text: `The ferry note ${i}.` });
+  for (let i = 0; i < 4; i++) { say(`The ferry leaves from pier ${i}.`); answer(`run_f${i}`, `The ferry costs ${i} euros.`); }
+  assert.deepEqual((await knowledge.search('ferry', 8, by)).map((hit) => hit.kind),
+    ['note', 'note', 'note', 'note', 'turn', 'chat', 'turn', 'chat']);
+  say('The lighthouse opens at nine.');
+  answer('run_l', 'The lighthouse opens at nine.');
+  assert.deepEqual((await knowledge.search('lighthouse', 8, by)).map((hit) => hit.id), ['turn:run_l']);
 });
 
 test('a chat hit opens on the line that matched: a person\'s answer, the end of a long line, a file\'s name', async (t) => {

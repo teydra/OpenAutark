@@ -1,5 +1,5 @@
-// M-1 (REVIEW H1, H3; PROBE-A1): several voice sessions in one call. The hub holds them by agent with one ear; a stop
-// reaches every one, a post or a status line the one of its agent, and one that ends leaves the others. VoiceCalls opens an
+// M-1 (REVIEW H1, H3; PROBE-A1): several voice sessions in one call. The hub holds them by agent with one ear; a
+// post or a status line reaches the one of its agent, and one that ends leaves the others. VoiceCalls opens an
 // agent's own mouth beside the shared voice without closing it, and only the shared voice's end hands the device on. A
 // one-voice call behaves as before (the rest of test/unit/calls). The mute watchdog renews a shared WebRTC session that took
 // a tell and started no answer within MUTE_MS – through its leg's new offer, with the tell sent again; a mouth it closes.
@@ -8,11 +8,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { MOUTH, OUTPUT_CUT, SHARED_VOICE,VOICE_ENDED, VOICE_RENEW,type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceMouth } from '../../../src/shared/model/call-live.ts';
+import { ARRIVAL, MOUTH, OUTPUT_CUT, SHARED_VOICE,VOICE_ENDED, VOICE_RENEW,type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession, type VoiceMouth } from '../../../src/shared/model/call-live.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog, callRowId, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
-import { STOPPED_RULE } from '../../../src/runtime/calls/live/stop.ts';
 import { register as callsVoice } from '../../../src/runtime/rpc/handlers/calls-voice.ts';
 import { stopVoice, voiceCallsOf, wireVoice } from '../../../src/runtime/calls/voice/wiring.ts';
 import type { EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
@@ -73,20 +72,6 @@ test('M-1 hub: a status line goes to the voice of its agent', () => {
   s.bus.emit('agent.activity', { active: [{ agentId: 'ag_ben', runId: 'run_b', startedAt: s.clock.now(), conversationId: 'task_b', note: '' }] });
   assert.ok(ben.said.some((line) => line.startsWith('inform[status:ag_ben]')), 'Ben\'s status to his mouth');
   assert.ok(!shared.said.some((line) => line.startsWith('inform[status:ag_ben]')), 'not to the shared voice');
-});
-
-test('M-1 hub: Stop cuts the shared voice and closes the mouth; the resume gives the shared voice every agent\'s rules back', async () => {
-  const { s, entry, shared, ben, benSink } = twoVoices();
-  ben.close = () => { ben.said.push('close'); benSink.closed(); }; // as an engine's session does
-  s.tasks.create({ conversationId: s.work, title: 'Build the release', assigneeId: 'ag_ava', createdBy: 'human' }); // Ava works
-  await s.flush();
-  await s.stops.stop(entry, 'button');
-  assert.ok(shared.said.includes('interrupt'), 'the shared voice is cut');
-  assert.ok(shared.said.includes(`redirect: ${STOPPED_RULE}`));
-  assert.ok(ben.said.includes('close') && !ben.said.includes('interrupt'), 'a mouth that must stop is closed, never cut');
-  assert.deepEqual([...entry.voices.keys()], [SHARED_VOICE]);
-  s.stops.resume(entry, 'button');
-  assert.match(shared.said.at(-1)!, /^redirect: I am Ava, speaking live[\s\S]*This call has more agents: Ben/);
 });
 
 test('M-1 hub: one session that ends leaves the other – its agent falls back to the shared voice', async () => {
@@ -361,6 +346,53 @@ test('M-1 watchdog: the Audio Port\'s runtime leg hears the renewal itself; no s
   v.timers.advance(MUTE_MS);
   assert.equal(asked, 1);
   assert.deepEqual(v.control.filter((event) => event.type === VOICE_RENEW), [], 'no device event for the port');
+  v.voice.stop();
+});
+
+test('arrival: an answer whose sound never reached the device – the voice renews through its leg and says it again', async () => {
+  const v = voices();
+  const callId = await v.start();
+  const asked = () => v.control.splice(0).map((event) => event.type);
+  const answer = (at: number, text: string, heardChars?: number) => {
+    v.opened[at].events.answerStarted();
+    v.timers.advance(3_000);
+    v.opened[at].events.said(text, { words: 9, ...(heardChars === undefined ? {} : { heardChars }) });
+    v.timers.advance(2_000);
+  };
+  const reply = (ms: number) => v.voice.relayed(callId, DEVICE.key, [{ type: ARRIVAL, ms }]);
+  answer(0, 'An older page never offered to say what arrived.');
+  assert.deepEqual(asked(), []);
+  v.voice.relayed(callId, DEVICE.key, [{ type: ARRIVAL }]);
+  answer(0, 'The build went through and the page is online.');
+  assert.deepEqual(asked(), [ARRIVAL]);
+  reply(2_500);
+  answer(0, 'Yes, still here.');
+  answer(0, 'This one was cut in the middle by the person.', 12);
+  assert.deepEqual(asked(), [], 'it was heard; short and cut answers are not asked about');
+  reply(60_000);
+  assert.deepEqual(asked(), [], 'a word nobody asked for changes nothing');
+
+  answer(0, 'The meeting with the printer is at nine tomorrow.');
+  assert.deepEqual(asked(), [ARRIVAL]);
+  reply(20_000);
+  assert.deepEqual(asked(), [VOICE_RENEW]);
+  await v.voice.connect(callId, DEVICE.key, 'v=0 renewed', { renew: true });
+  assert.ok(v.opened[0].session.said.includes('close'));
+  assert.match(v.opened[1].session.said.at(-1)!, /^tell: My sound did not come out[\s\S]*The meeting with the printer is at nine tomorrow\./);
+
+  answer(1, 'My sound was gone: the printer meeting is at nine.');
+  reply(500);
+  for (let i = 0; i < MUTE_RENEWS; i++) { // what arrived again counts as healed: the renewals start over
+    asked();
+    answer(1 + i, 'Now nothing arrives at the person any more.');
+    reply(90_000);
+    assert.deepEqual(asked(), [ARRIVAL, VOICE_RENEW]);
+    await v.voice.connect(callId, DEVICE.key, 'v=0 again', { renew: true });
+  }
+  answer(1 + MUTE_RENEWS, 'And nothing arrives on the third one either.');
+  asked();
+  reply(90_000);
+  assert.deepEqual(asked(), [VOICE_ENDED], 'then the call goes on without this voice');
   v.voice.stop();
 });
 

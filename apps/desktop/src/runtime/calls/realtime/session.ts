@@ -25,7 +25,7 @@ import { chatWakeKey } from '../../chat/delivery.ts';
 import { attachOrRefuse, VOICE_ELSEWHERE } from '../call-attach.ts';
 import { admit, refuseElsewhere } from '../call-door.ts';
 import type { CallLog, Taken } from '../call-log.ts';
-import { onlyAccountName } from '../call-row.ts';
+import { legDevice, onlyAccountName } from '../call-row.ts';
 import { writeHeard } from '../live/utterance.ts';
 import type { LiveVoiceEvents } from '../../../shared/model/call-live.ts';
 import { socketCandidate } from '../voice/engine-choice.ts';
@@ -127,7 +127,7 @@ export class RealtimeCalls {
           this.end(session, (error as Error).message); // no handle yet: still connecting
         }
       }));
-      // the provider session opens in the call's voice seam (voice-calls.ts openSocket) and joins the hub, so a spoken stop,
+      // the provider session opens in the call's voice seam (voice-calls.ts openSocket) and joins the hub, so
       // status lines and a redirect reach it; this class keeps the device's queue and the call's chat lines
       const candidate = socketCandidate(choice.account, choice.model);
       const config = voiceConfig(this.s, candidate, conversationId, agentId, 'person-mic');
@@ -241,7 +241,7 @@ export class RealtimeCalls {
       heard: (text: string) => onlyAccountName(this.s, text) ? undefined : this.write(session, () => {
         const row = {
           conversationId: session.conversationId, body: text, authorId: HUMAN_ID, authorKind: 'human' as const, silent: true, mentions: [], speech: spokenMeta(true),
-          meta: { call: call(`device:${session.device.key}`, session.device.name) },
+          meta: { call: call(`device:${session.device.key}`, session.device.name) }, readOn: legDevice(this.s, `device:${session.device.key}`),
         };
         return writeHeard(this.s, session.conversationId, row, () => this.s.chats.send(row)); // 7-1.4: one utterance, one line
       }),

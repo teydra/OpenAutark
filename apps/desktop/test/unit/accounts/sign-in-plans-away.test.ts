@@ -22,7 +22,7 @@ const STATE = 'Hq3sYw0rPzXn6TtKcV1mBd';
 const KIMI = 'https://www.kimi.ai/code/authorize_device?user_code=K1M2-N3P4';
 const GROK = 'https://accounts.x.ai/oauth2/device?user_code=GR0K-C0DE';
 const GOOGLE = 'https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=https%3A%2F%2Fcodeassist.google.com%2Fauthcode&client_id=g1&state=hidden';
-const NO_BROWSER = process.platform === 'win32' ? 'C:\\Windows\\System32\\where.exe' : '/usr/bin/true';
+const NO_BROWSER = process.platform === 'win32' ? 'C:\\Windows\\System32\\where.exe' : process.platform === 'darwin' ? '/usr/bin/true' : '/bin/true';
 const ended = (error: unknown) => error instanceof WorkforceError && error.code === 'not_found' && error.message === 'The sign-in ended – start it again.';
 
 /** SignIns with scripted CLIs that print what `print` writes; `h.state` is what the account check finds. */

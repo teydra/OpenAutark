@@ -37,7 +37,7 @@ import { offerMoment } from '../../offers/offers.ts';
 
 const MAX_BODY = 100_000;
 /** Chat settings a client may send. Never 'system': only the runtime marks app-owned chats (C1). */
-const SETTINGS_KEYS = ['notifications', 'sound', 'mode', 'image', 'hiddenFromList', 'parentId', 'guests', 'outsideLink', 'outsideAgents'] as const; // No model, effort or temperature (15.12.2026: a chat carries no model choice). No 'history': nobody sets what a later joiner reads (people/history-seam.ts)
+const SETTINGS_KEYS = ['notifications', 'sound', 'mode', 'image', 'hiddenFromList', 'parentId', 'everyone', 'guests', 'outsideLink', 'outsideAgents'] as const; // No model, effort or temperature (15.12.2026: a chat carries no model choice). No 'history': nobody sets what a later joiner reads (people/history-seam.ts)
 
 /** Chat settings a phone/browser may change: all but hiding a chat from the list (the owner's window changes all). */
 function checkDeviceSettings(ctx: HandlerContext, settings: Partial<ConversationSettings> | undefined): void {
@@ -68,6 +68,7 @@ function settingsOf(value: unknown): Partial<ConversationSettings> | undefined {
   delete out.mode; // the mode is the agent's own (agents.update), never a chat's
   if (out.image !== undefined) text(out, 'image', { max: 120 });
   if (out.parentId !== undefined) id(out, 'parentId');
+  if (out.everyone !== undefined) optBool(out, 'everyone');
   if (out.guests !== undefined) optOneOf(out, 'guests', ['ask', 'direct', 'off']);
   if (out.outsideLink !== undefined) out.outsideLink = outsideLink(out.outsideLink);
   if (out.outsideAgents !== undefined) out.outsideAgents = ids(out, 'outsideAgents', 50); // b2 G6: who may join the link
@@ -140,7 +141,7 @@ export function register(table: HandlerTable): void {
     const members = who.person ? personNewChat(ctx, who.person, o) : { agentIds: ids(o, 'agentIds', 50), spaceId: optId(o, 'spaceId'), people: optIds(o, 'people', 50) }; // chat/create.ts checks each person
     const conversation = chats.create({ title: optText(o, 'title', { max: 120, allowEmpty: true }), ...members, createdBy: who.id, ...(room ? { settings: { room: true as const, ...(link ? { outsideLink: link } : {}) } } : {}) });
     const first = optText(o, 'firstMessage', { max: MAX_BODY, allowEmpty: true, multiline: true });
-    if (first?.trim()) chats.send({ conversationId: conversation.id, body: first, authorId: who.id, authorKind: 'human' });
+    if (first?.trim()) chats.send({ conversationId: conversation.id, body: first, authorId: who.id, authorKind: 'human', readOn: readerDevice(ctx) });
     rememberConversation(ctx, conversation.id);
     if (!first?.trim() && isPersonScope(ctx.scope)) offerMoment(ctx.services); // a new, still empty chat: a quiet moment for one offer (3.1.176)
     const made = chats.get(conversation.id) ?? conversation;

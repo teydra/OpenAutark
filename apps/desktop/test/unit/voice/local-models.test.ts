@@ -25,6 +25,8 @@ test('the catalog: unique ids, pinned HTTPS release downloads with SHA-256, Germ
   assert.deepEqual([german.kind, german.download.folder, german.download.sha256, german.download.bytes], ['nemo-transducer', 'sherpa-onnx-nemo-transducer-stt_de_fastconformer_hybrid_large_pc-int8', '73b3cce9f94a19fc04bc54b55abd576b622e3925a84ddd554a95e5984bc11677', 108_124_747]);
   assert.deepEqual(german.files, ['encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt']);
   assert.equal(localSpeechModel('silero-vad')?.purpose, 'vad');
+  const parakeet = localSpeechModel('parakeet-tdt-0.6b-v3-int8', 'stt')!.download;
+  assert.deepEqual([parakeet.sha256, parakeet.bytes, parakeet.earlier], ['a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1', 488_251_891, ['5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf']]);
 });
 
 const pc = (totalRamMb: number, freeRamMb: number, cpuCores: number) => ({ totalRamMb, freeRamMb, cpuCores });
@@ -50,7 +52,7 @@ test('fit: a language the tiny models lack recommends the model that speaks it; 
   assert.deepEqual(picked(italian, 'stt'), ['parakeet-tdt-0.6b-v3-int8'], 'no tiny model has Italian, Parakeet fits tight and speaks it');
   const rows = fitLocalSpeech(pc(8_192, 1_700, 8), 'de', (id) => id === 'canary-180m-flash-int8');
   assert.deepEqual(rows.filter((row) => row.installed).map((row) => row.id), ['canary-180m-flash-int8']);
-  assert.deepEqual(rows.map((row) => row.downloadMb), [108, 154, 487]);
+  assert.deepEqual(rows.map((row) => row.downloadMb), [108, 154, 488]);
 });
 
 test('B-082: Smart Turn v3.2 is pinned (Hugging Face revision, SHA-256, size), fetched with the VAD, never listed or chosen; turn files by fixed name', () => {

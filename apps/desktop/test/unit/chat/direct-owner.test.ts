@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { harness, tick } from './harness.ts';
+import { COMPANY_ROOM_ID } from '../../../src/runtime/chat/company-room.ts';
 import { findDirect, findOrCreateDirect, firstDirect, isDirect, keepArchivedDirects } from '../../../src/runtime/chat/direct.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { Onboarding } from '../../../src/runtime/onboarding/service.ts';
@@ -121,7 +122,7 @@ test('first run: firstDirect makes the Manager\'s 1:1 – onboarding.start uses 
   assert.equal(firstDirect(deps, manager.id), first, 'idempotent');
   const { conversationId } = new Onboarding({ services: () => h.services }).start();
   assert.equal(conversationId, first);
-  assert.equal(allChats(h).length, 1, 'no duplicate first-run chat');
+  assert.deepEqual(allChats(h).map((chat) => chat.id).filter((id) => id !== COMPANY_ROOM_ID), [first], 'no duplicate first-run chat beside the company\'s meeting');
 
   const warnings: string[] = [];
   const failing = { ...deps, log: { warn: (message: string) => warnings.push(message) },

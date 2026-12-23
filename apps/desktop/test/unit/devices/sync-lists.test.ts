@@ -11,7 +11,7 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { createNumbers } from '../../../src/runtime/numbers/index.ts';
 import { CHANGED_METHOD, DeviceSync, PULL_METHOD } from '../../../src/runtime/devices/sync/pull.ts';
-import { LISTS_METHOD, receiveLists } from '../../../src/runtime/devices/sync/lists.ts';
+import { LISTS_METHOD, receiveLists, takeLists } from '../../../src/runtime/devices/sync/lists.ts';
 import { numberKinds } from '../../../src/runtime/devices/sync/kinds/numbers.ts';
 import { rowKinds } from '../../../src/runtime/devices/sync/kinds/rows.ts';
 import type { DeviceService } from '../../../src/runtime/contracts.ts';
@@ -74,4 +74,18 @@ test('two devices that both started as number 1 never merge two different things
   assert.equal(a.h.db.get<{ id: string }>("SELECT id FROM conversations WHERE title = 'Made on B'")!.id, movedId, 'and arrived on A under it');
   assert.ok(b.core.feed.get('conversations', movedId), 'its line in B\'s change list moved with it');
   assert.equal(a.core.feed.get('conversations', movedId)?.l, b.core.feed.get('conversations', movedId)?.l, 'A holds the same version');
+});
+
+test('a PC\'s word on whose a device is counts only when it says what was decided and its own list says that it is a CEO\'s', async () => {
+  const a = device('dev_a');
+  const b = device('dev_b', 60_000);
+  a.repo.upsert(record('dev_b'));
+  b.repo.upsert(record('dev_a', { joinedAs: 'ceo', pairedAt: b.h.clock.now() }));
+  assert.equal(await takeLists(b.core, 'dev_a'), true);
+  const own = a.handlers.get(LISTS_METHOD)!;
+  const answers = (change: (lists: Record<string, unknown>) => unknown) => a.handlers.set(LISTS_METHOD, async (params, from) => change(await own(params, from) as Record<string, unknown>));
+  answers((lists) => ({ ...lists, users: (lists.users as object[]).map((user) => ({ ...user, role: 'member' })) }));
+  assert.equal(await takeLists(b.core, 'dev_a'), false, 'a CEO\'s only in the list here, which may be from before');
+  answers(({ assigned: _, ...lists }) => lists);
+  assert.equal(await takeLists(b.core, 'dev_a'), false, 'an older Autark does not say it');
 });

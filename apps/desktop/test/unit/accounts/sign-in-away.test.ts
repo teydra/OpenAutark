@@ -18,7 +18,7 @@ const DEVICE_URL = 'https://auth.openai.com/codex/device';
 const CLAUDE_URL = 'https://claude.com/cai/oauth/authorize?code=true&client_id=c1&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&state=s2';
 const C = (code: number) => `\u001b[${code}m`;
 /** A program that opens nothing. */
-const NO_BROWSER = process.platform === 'win32' ? 'C:\\Windows\\System32\\where.exe' : '/usr/bin/true';
+const NO_BROWSER = process.platform === 'win32' ? 'C:\\Windows\\System32\\where.exe' : process.platform === 'darwin' ? '/usr/bin/true' : '/bin/true';
 
 /** SignIns whose sign-ins print what `print` writes; the account state the check leaves is `h.state`. */
 function rig(print: (call: SpawnCall) => void = () => {}, urlWaitMs = 2_000) {

@@ -19,6 +19,7 @@ import java.security.Key;
 import java.security.KeyStore;
 import java.security.MessageDigest;
 import java.util.Arrays;
+import javax.crypto.AEADBadTagException;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -55,9 +56,11 @@ final class KeptLogins implements PlanHearing.Keep {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(TAG_BITS, Arrays.copyOfRange(stored, 1, 1 + ivLength)));
             return new String(cipher.doFinal(stored, 1 + ivLength, stored.length - 1 - ivLength), StandardCharsets.UTF_8);
-        } catch (GeneralSecurityException | IOException | RuntimeException unreadable) {
+        } catch (AEADBadTagException damaged) {
             forget(place); // a key that changed or a damaged file never reads again
             return null;
+        } catch (GeneralSecurityException | IOException | RuntimeException unreadable) {
+            return null; // the Keystore may answer the next time: the login stays
         }
     }
 
@@ -85,10 +88,16 @@ final class KeptLogins implements PlanHearing.Keep {
         }
     }
 
-    @Override public synchronized void forget(String place) {
+    /** The file goes, and one a process that ended mid-save left beside it. */
+    @Override public synchronized boolean forget(String place) {
+        if (place == null) return true;
         File file = file(place);
-        if (file != null && file.exists() && !file.delete()) android.util.Log.w("autark", "plan login not forgotten");
+        boolean gone = file != null && gone(file) & gone(new File(folder, file.getName() + ".new"));
+        if (!gone) android.util.Log.w("autark", "plan login not forgotten");
+        return gone;
     }
+
+    private static boolean gone(File file) { return file.delete() || !file.exists(); }
 
     /** The file of a PC origin: a hash of the origin, so no address stands on disk. */
     private File file(String place) {
