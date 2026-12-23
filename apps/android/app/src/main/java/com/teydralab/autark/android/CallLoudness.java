@@ -37,8 +37,8 @@ final class CallLoudness {
     private static final long SOON_MS = 150, SETTLE_MS = 700;
     /** The phone is back on its own output this long after a call; the second time for a slow Bluetooth headset. */
     private static final long[] PAY_MS = { 1_000, 4_500 };
-    /** Somebody else's call has the sound: asked again after this long. */
-    private static final long BUSY_MS = 30_000;
+    /** Somebody else's call has the sound: asked again after this long, until it is over. */
+    private static final long BUSY_MS = 5_000;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Runnable LOOK = CallLoudness::look, PAY = CallLoudness::payLater;
 
@@ -56,6 +56,8 @@ final class CallLoudness {
     private static long switching;
     /** Whose levels PAY gives back. */
     private static Context owing;
+    /** PAY met somebody else's call: once that is over, a slow Bluetooth headset gets its second time then. */
+    private static boolean busy;
     /** Before Android 13: the output of the last look, and since when. */
     private static int heard;
     private static long heardSince;
@@ -205,16 +207,20 @@ final class CallLoudness {
         owing = context.getApplicationContext();
         load(owing);
         MAIN.removeCallbacks(PAY);
+        busy = false;
         if (levels.toString().isEmpty()) return;
         for (long ms : PAY_MS) MAIN.postDelayed(PAY, ms);
     }
 
     private static synchronized void payLater() {
         AudioManager audio = app != null ? null : audio(owing);
-        if (audio == null) return;
+        if (audio == null || levels.toString().isEmpty()) return;
         try {
-            if (audio.getMode() == AudioManager.MODE_NORMAL) pay(audio);
-            else { MAIN.removeCallbacks(PAY); MAIN.postDelayed(PAY, BUSY_MS); }
+            boolean over = audio.getMode() == AudioManager.MODE_NORMAL, again = !over || busy;
+            if (over) pay(audio);
+            else MAIN.removeCallbacks(PAY);
+            busy = !over;
+            if (again) MAIN.postDelayed(PAY, BUSY_MS);
         } catch (RuntimeException ignored) { /* the audio service went: it stays owed */ }
         save(owing);
     }

@@ -9,6 +9,7 @@
 // Owns: the routes signal, the asks over the port and their words. Never: routes audio itself or keeps a choice.
 
 import { signal } from '@preact/signals';
+import { toastError } from '../lib/toasts.ts';
 import { nativeCan, onNative, sendNative } from '../pwa/native-port.ts';
 
 export interface PhoneRoutes { routes: string[]; current?: string; error?: string }
@@ -74,7 +75,12 @@ export function askPhoneRoutes(): boolean {
   if (!nativeCan('audioRoute')) return false;
   if (!listening) {
     listening = true;
-    onNative('call.audioRoutes', (msg) => { const next = readRoutes(msg); if (next) phoneRoutes.value = next; });
+    onNative('call.audioRoutes', (msg) => {
+      const next = readRoutes(msg);
+      if (!next) return;
+      phoneRoutes.value = next;
+      if (next.error) toastError(next.error, 'Sound not switched'); // a tap Android refused: the button alone would just stay as it was
+    });
   }
   return sendNative({ t: 'call.audioRoutes' });
 }
