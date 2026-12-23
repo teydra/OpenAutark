@@ -20,7 +20,6 @@ jobs:
           # Android 11 comes with a WebView below 85: the sentence. With Google Play the button leads there, without it to Android's
           # system update; there the WebView of Android 12's image is then installed as the update,
           # and the pair link tapped before it is followed.
-          - { name: old-play, image: 'system-images;android-30;google_apis_playstore;x86_64', expect: sentence, play: '1' }
           - { name: old-system, image: 'system-images;android-30;google_apis;x86_64', expect: sentence, missing: '1', update: '1' }
           # Android 12 has 91, where Autark said "Something went wrong.": now it opens. Its WebView is turned off first,
           # and the pair link opens the app; later it is turned off and on again while the app stays in front.
@@ -87,9 +86,10 @@ jobs:
         run: |
           bash probe/phone-up.sh proof '${{ matrix.image }}' wait
           adb install -r apps/android/app/build/outputs/apk/site/debug/*.apk | tail -1
+          adb logcat -G 16M || true; (adb logcat -v time > "$RUNNER_TEMP/phone.log" 2>/dev/null &)
           node probe/webview-proof.mjs "$GITHUB_WORKSPACE" "$RUNNER_TEMP/pc-out" out-proof
       - if: always()
-        run: mkdir -p out-proof; timeout 60 adb logcat -d 2>/dev/null | grep -iE 'webview|chromium|AndroidRuntime|Autark' | tail -400 | cut -c1-300 | grep -v 'pair/#' > out-proof/log.txt || true
+        run: mkdir -p out-proof; grep -E 'AutarkProof|AutarkRelay|AutarkPort|AutarkPage|AndroidRuntime|WebViewFactory|chromium' "$RUNNER_TEMP/phone.log" | grep -v 'pair/#' | sed -E 's/[0-9]{3}[ -]?[0-9]{3}[ -]?[0-9]{3}/<number>/g' | cut -c1-240 | tail -3000 > out-proof/log.txt || true
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

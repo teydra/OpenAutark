@@ -216,7 +216,7 @@ function connectSocket(): Promise<void> {
     // identity-sync P8: inside a phone app the socket is the link's frames (pwa/phone-link.ts: no Hello, no token, objects
     // in and out); elsewhere the page's own host.
     const link = phoneSocket();
-    const onLink = link?.frames === true;
+    const onLink = link?.frames === true; { const w = window as unknown as { __proof?: string[] }; (w.__proof ??= []).push(`${Math.round(performance.now())} connect onLink=${onLink}`); }
     if (onLink && !everOpen && nextId < 2) nextId = 1 + Math.floor(Math.random() * 2 ** 40); // the app's channel outlives a page: a new page's ids never meet an old one's answers
     const socket = link ? (link as unknown as WebSocket) : new WebSocket(`${scheme}://${location.host}/ws`);
     const write = (frame: unknown) => { if (onLink) (socket as unknown as { send(data: object): void }).send(frame as object); else socket.send(JSON.stringify(frame)); };
@@ -239,7 +239,7 @@ function connectSocket(): Promise<void> {
     let admitted = false; // its PC named a version this interface works with: the connection is open
     let token = '';
     let ask = 0; // the version ask's request id
-    const end = (why = 'socket did not open') => {
+    const end = (why = 'socket did not open') => { { const w = window as unknown as { __proof?: string[] }; (w.__proof ??= []).push(`${Math.round(performance.now())} end ${String(why)}`); }
       clearTimeout(limit);
       clearTimeout(silent);
       pending.delete(ask);
@@ -258,7 +258,7 @@ function connectSocket(): Promise<void> {
         return;
       }
       clearTimeout(limit);
-      admitted = true;
+      admitted = true; { const w = window as unknown as { __proof?: string[] }; (w.__proof ??= []).push(`${Math.round(performance.now())} admitted`); }
       outdated.value = null;
       onOpen(next);
       resolve();
@@ -273,7 +273,7 @@ function connectSocket(): Promise<void> {
       }
       heard();
       limit = setTimeout(end, PROBE_MS); // a PC that never says its version is as dead as one that never opens
-      ask = nextId++;
+      ask = nextId++; { const w = window as unknown as { __proof?: string[] }; (w.__proof ??= []).push(`${Math.round(performance.now())} opened, asks ${ask}`); }
       pending.set(ask, { method: 'system.info', resolve: (info) => answered(info as SystemInfo), reject: () => answered(null) });
       write({ id: ask, method: 'system.info' });
     };
@@ -282,7 +282,7 @@ function connectSocket(): Promise<void> {
       if (onLink && isCall(event.data)) { serveCall(event.data, write); return; } // P8: a device's call to this phone (the sync's window)
       handleFrame(event.data);
     };
-    socket.onclose = (event) => {
+    socket.onclose = (event) => { { const w = window as unknown as { __proof?: string[] }; (w.__proof ??= []).push(`${Math.round(performance.now())} closed ${event.code}`); }
       clearTimeout(limit);
       clearTimeout(silent);
       const refusal = refusals.closed(event.code, token);

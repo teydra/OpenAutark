@@ -90,6 +90,7 @@ public final class PageLink {
     public void attach(Page next) {
         page = next;
         PeerChannel now = shown;
+        android.util.Log.i("AutarkProof", "attach page, shown=" + (now == null ? "none" : now.isClosed() ? "closed" : "open"));
         next.state(now != null && !now.isClosed(), shownPc);
     }
 
@@ -120,6 +121,7 @@ public final class PageLink {
         Map<String, Object> outgoing = topics(frame, method, pageTopics, appTopics);
         if (outgoing == null) { deliver(Json.map("id", n, "result", Json.map("ok", true))); return; } // every topic stays for the app
         PeerChannel channel = channels.used();
+        android.util.Log.i("AutarkProof", "page asks " + n + " " + method + " channel=" + (channel == null ? "none" : channel.isClosed() ? "closed" : "open"));
         if (channel == null || channel.isClosed()) { deliver(Json.map("id", n, "error", Json.map("code", "unavailable", "message", UNLINKED))); return; }
         send(channel, outgoing);
     }
@@ -175,6 +177,7 @@ public final class PageLink {
         if (id instanceof Number && method == null) { // an answer or an error
             long n = ((Number) id).longValue();
             if (n < 0) { callChannel.remove(n); Answer answer = appCalls.remove(n); if (answer != null) answered(answer, message); return; }
+            android.util.Log.i("AutarkProof", "pc answers " + n + (message.get("error") != null ? " error" : "") + " page=" + (page != null));
             deliver(message);
             return;
         }
@@ -207,6 +210,7 @@ public final class PageLink {
         boolean back = before == null || before.isClosed();
         shown = channel;
         shownPc = pc;
+        android.util.Log.i("AutarkProof", "linked otherPc=" + otherPc + " back=" + back + " page=" + (page != null));
         if (!otherPc && !back) return;
         Page now = page;
         if (now != null) {
@@ -221,6 +225,7 @@ public final class PageLink {
 
     /** No channel for the page now. */
     public void unlinked() {
+        android.util.Log.i("AutarkProof", "unlinked shown=" + (shown != null) + " page=" + (page != null));
         synchronized (this) { if (shown == null) return; shown = null; } // the loop and a channel's own end both report: the first one tells
         Page now = page;
         if (now != null) now.state(false, null);

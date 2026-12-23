@@ -217,6 +217,7 @@ final class NativePort {
     void pageLoaded(WebView loaded, String url) {
         String own = origin.get();
         if (own == null || !ConnectionAddress.sameOrigin(own, url)) return;
+        android.util.Log.i("AutarkProof", "page loaded, had port=" + (port != null));
         close();
         // A stored file opened as the whole page (GET /files/<sha>) is the person's content, not the app: no port.
         String path = Uri.parse(url).getPath();
@@ -657,6 +658,7 @@ final class NativePort {
     /** P8: the page's frames reach the company's device through the current connection's link (main thread: it only hands them over). */
     private void attachLink(WebMessagePort mine) {
         PhoneConnection current = connection.get();
+        android.util.Log.i("AutarkProof", "attachLink connection=" + (current != null));
         if (current == null) return;
         attached = current.pageLink();
         sink = new PageLink.Page() {

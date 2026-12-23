@@ -161,6 +161,8 @@ function deliver(msg: NativeMessage): void {
   const type = msg.t;
   if (typeof type !== 'string' || !type || type === 'port') return; // 'port' is only ever local
   if (REPLAYED.has(type)) last.set(type, msg);
+  if (type === 'link.state' || type === 'status') { const w = window as unknown as { __proof?: string[] }; (w.__proof ??= []).push(`${Math.round(performance.now())} ${type} ${String(msg.up ?? msg.connected)}`); }
+  if (type === 'link') { const f = msg.f as Record<string, unknown> | undefined; if (f && f.id !== undefined) { const w = window as unknown as { __proof?: string[] }; (w.__proof ??= []).push(`${Math.round(performance.now())} in ${String(f.id)} ${String(f.method ?? '')}${f.error ? ` error ${String((f.error as Record<string, unknown>).code)}` : ''}`); } }
   const now = [...(handlers.get(type) ?? [])];
   if (type === 'feedback' && msg.down === true && !now.length) { deliver({ t: 'feedback.open' }); return; }
   for (const fn of now) call(fn, msg);
@@ -178,6 +180,7 @@ export function adoptPort(next: MessagePort): void {
   if (port === next) return;
   port?.close();
   port = next;
+  { const w = window as unknown as { __proof?: string[] }; (w.__proof ??= []).push(`${Math.round(performance.now())} port`); }
   next.onmessage = (event: MessageEvent) => { if (port === next) { const msg = parseNative(event.data); if (msg) deliver(msg); } };
   for (const fn of [...(handlers.get('port') ?? [])]) call(fn, { t: 'port' });
 }
@@ -194,6 +197,7 @@ export function startNativePort(): void {
   if (started || typeof window === 'undefined') return;
   started = true;
   if (window.top !== window) return;
+  { const w = window as unknown as { __proof?: string[] }; (w.__proof ??= []).push(`${Math.round(performance.now())} listens`); }
   window.addEventListener('message', (event) => { if (isPortHello(event, window)) adoptPort(event.ports[0]!); });
 }
 

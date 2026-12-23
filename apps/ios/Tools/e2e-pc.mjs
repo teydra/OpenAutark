@@ -152,7 +152,7 @@ const deadline = Date.now() + 25 * 60_000;
 
 const seen = new Set();
 const answered = new Set();
-let sent = false;
+let sent = '', sends = 0; // each new text in send.txt is one message
 while (!stopping) {
   if (existsSync(path.join(out, 'stop'))) { await finish('stop file'); break; }
   if (Date.now() > deadline) { await finish('25 minutes are over'); break; }
@@ -186,10 +186,10 @@ while (!stopping) {
       }
     }
     const sendFile = path.join(out, 'send.txt');
-    if (!sent && existsSync(sendFile)) {
-      sent = true;
-      const body = readFileSync(sendFile, 'utf8').trim();
-      await owner.call('messages.send', { conversationId: chat.id, body, clientId: 'e2e-send' });
+    const body = existsSync(sendFile) ? readFileSync(sendFile, 'utf8').trim() : '';
+    if (body && body !== sent) {
+      sent = body;
+      await owner.call('messages.send', { conversationId: chat.id, body, clientId: `e2e-send-${++sends}` });
       say('sent', { body });
     }
   } catch (error) { say('poll-error', { error: String(error?.message ?? error) }); }

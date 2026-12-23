@@ -20,7 +20,7 @@ const adb = (...args) => { const run = spawnSync('adb', args, { encoding: 'utf8'
 const sh = (command) => adb('shell', command);
 const until = async (read, ms, step = 1000) => { const end = Date.now() + ms; for (;;) { const value = await Promise.resolve().then(read).catch(() => undefined); if (value) return value; if (Date.now() > end) return undefined; await sleep(step); } };
 const lines = []; let failures = 0, shots = 0;
-const say = (...words) => { const line = words.join(' ').replaceAll(pc.code, '<code>'); lines.push(line); console.log('PROOF', line); };
+const say = (...words) => { const line = [new Date().toISOString().slice(11, 23), ...words].join(' ').replaceAll(pc.code, '<code>'); lines.push(line); console.log('PROOF', line); };
 const check = (ok, what) => { say(ok ? 'OK  ' : 'FAIL', what); if (!ok) failures += 1; return Boolean(ok); };
 const shot = (name) => { try { writeFileSync(path.join(out, `${String(++shots).padStart(2, '0')}-${name}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 30e6, timeout: 30_000 })); } catch (error) { say('no picture', name, String(error.message).slice(0, 80)); } };
 
@@ -52,6 +52,18 @@ async function inPage(expression) {
   } finally { socket.terminate(); }
 }
 const pageText = () => inPage('document.body.innerText');
+/** What the page and the app noted about their link (for-the-proof lines, no contents). */
+const notes = async (name, last = 60) => { const said = await inPage('JSON.stringify([Math.round(performance.now()), location.hash.slice(0, 7), window.__proof || []])').catch(() => undefined); say(name, 'the page noted:', said ? JSON.parse(said).flat().slice(-last).join(' | ') : 'nothing'); };
+/** A ring as the PC sends it, over the debug build's hook: shows nothing where no call can start, the notice (and the card in the app) where one can. */
+async function rings(name, shown) {
+  const id = `ring-${name}`, title = 'Proof caller';
+  const has = () => sh('dumpsys notification --noredact').split('\n').some((line) => /NotificationRecord\(/.test(line) && line.includes(`pkg=${APP}`) && /channel=[\w-]*call/i.test(line));
+  sh(`am broadcast -a com.teydralab.autark.android.DEBUG_RING -n ${APP}/com.teydralab.autark.android.DebugRing --es alert display --el ms 40000 --es id ${id} --es title "'${title}'"`);
+  const card = await until(() => words().includes(title), shown ? 15_000 : 8_000), notice = has();
+  shot(`${name}-ring`); say(`${name}: ring`, 'card:', card ? 'yes' : 'no', '| notice:', notice ? 'yes' : 'no');
+  if (shown) check(card || notice, `${name}: a ring shows itself`); else check(!card && !notice, `${name}: a ring shows no card and no notice`);
+  sh(`am broadcast -a com.teydralab.autark.android.DEBUG_RING -n ${APP}/com.teydralab.autark.android.DebugRing --el ms 0 --es id ${id}`); await sleep(1500);
+}
 
 /** Autark's page stands there and works: its places, a chat with an answer, and none of the sentences of a broken one. */
 async function works(name) {
@@ -61,8 +73,8 @@ async function works(name) {
   await sleep(2500); shot(`${name}-page`);
   await inPage(`location.hash = '#/chat/${pc.chatId}'`);
   writeFileSync(path.join(pcOut, 'send.txt'), `Hello, ${name}. This one is **bold**.`);
-  const text = await until(async () => { const now = await pageText(); return now?.includes('Echo:') && now.includes(`Hello, ${name}.`) ? now : undefined; }, 60_000);
-  check(text, `${name}: a chat shows the message and its answer`); await sleep(1500); shot(`${name}-chat`);
+  const text = await until(async () => { const now = await pageText(); return now && now.split(`Hello, ${name}.`).length > 2 && now.includes('Echo:') ? now : undefined; }, 60_000);
+  check(text, `${name}: a chat shows the message and its answer`); await notes(name); await sleep(1500); shot(`${name}-chat`);
   const now = String(await pageText());
   check(!/Something went wrong|Couldn.t display/.test(now), `${name}: nothing on the page says that it broke`);
   const screen = await until(() => words(), 20_000); if (!screen) say('LOOK the screen could not be read here, see the picture');
@@ -124,7 +136,7 @@ async function linked({ again = false } = {}) {
   for (let i = 0; i < 45; i += 1) {
     if (/Tasks/.test(await pageText().catch(() => '') ?? '')) return true;
     if (again && (i === 14 || i === 29)) { say('not linked yet'); sh(`am force-stop ${APP}`); openLink(); await sleep(4000); continue; }
-    const hit = nodes().find((node) => /^(Connect|Join|Continue|Next|Allow|OK)$/.test(of(node, 'text'))); if (hit) tap(hit);
+    const hit = nodes().find((node) => /^(Connect|Join|Continue|Next|Allow|OK)$/.test(of(node, 'text'))); if (hit) { say('taps', of(hit, 'text')); tap(hit); }
     await sleep(1500);
   }
   shot('not-linked'); say('the screen says:', words().slice(0, 400));
@@ -150,7 +162,7 @@ try {
   sh(`pm grant ${APP} android.permission.POST_NOTIFICATIONS; appops set ${APP} USE_FULL_SCREEN_INTENT allow; dumpsys deviceidle whitelist +${APP}`);
   if (EXPECT === 'page') {
     if (process.env.MISSING === '1') await missing('link-without-webview', goesOn('link-goes-on'), { link: true });
-    else { openLink(); await sleep(4000); if (check(await linked({ again: true }), 'the phone is linked with the PC')) await works('page'); }
+    else { openLink(); await sleep(4000); if (check(await linked({ again: true }), 'the phone is linked with the PC')) { await works('page'); await rings('new', true); } }
     if (process.env.MISSING === '1') { await home(); await missing('missing', () => works('back-by-itself'), { stays: true }); }
   } else {
     openLink(); // a person's first tap: the sentence comes before any pairing
@@ -159,6 +171,7 @@ try {
       await leads(PLAY ? 'Update' : 'Open system update');
       await home(); openApp(); await reads('sentence-back');
       sh('input keyevent 4'); await sleep(2000); check(!inFront(), 'Back on the sentence puts the app in the background');
+      openApp(); await reads('sentence-before-ring'); await rings('old', false); await home();
       sh(`am force-stop ${APP}`); openApp(); await reads('sentence-new-start');
       if (process.env.MISSING === '1') { await home(); await missing('missing', () => reads('sentence-after-missing')); }
       const files = UPDATE && existsSync(UPDATE) ? readdirSync(UPDATE).filter((name) => name.endsWith('.apk')).sort() : []; // the library first: 1-…, then 2-webview
@@ -171,7 +184,7 @@ try {
           await home(); say('the update taken off:', sh(`pm uninstall ${now.name}`));
           if (check(await until(() => (provider()?.version ?? LOWEST) < LOWEST, 60_000), 'the WebView is the old one again')) {
             sh(`am force-stop ${APP}`); openApp(); await reads('sentence-linked');
-            if (await update(files)) { openApp(); await works('still-linked'); }
+            if (await update(files)) { openApp(); await works('still-linked'); await rings('updated', true); }
           }
         }
       }
