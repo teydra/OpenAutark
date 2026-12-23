@@ -147,7 +147,7 @@ final class Dictation {
         if (always) check.always();
         else { // the hit lies BACK_MS into the take, or sooner when the listener had only just opened
             int hit = mic.words() < 0 ? SpokenAudio.samples(Hotword.BACK_MS) : mic.words();
-            ear.humming(hit, hit + SpokenAudio.samples(VoiceEar.HUM_MS));
+            ear.humming(hit, hit + mic.late() + SpokenAudio.samples(VoiceEar.HUM_MS));
         }
         called = true;
         check.words(mic.words());
