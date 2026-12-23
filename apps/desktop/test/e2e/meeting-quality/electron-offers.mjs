@@ -4,10 +4,12 @@ import { writeFileSync } from 'node:fs';
 import { app, BrowserWindow } from 'electron';
 import { offers } from './watch.mjs';
 
-await app.whenReady();
-const window = new BrowserWindow({ show: false });
-await window.loadURL('about:blank');
-const can = await window.webContents.executeJavaScript(`(${offers})()`);
-writeFileSync(process.argv.at(-1), JSON.stringify(can, null, 1));
-console.log('Electron', process.versions.electron, can.browser, JSON.stringify(can.offer));
-app.exit(0);
+async function ask() {
+  const window = new BrowserWindow({ show: false });
+  await window.loadURL('about:blank');
+  const can = await window.webContents.executeJavaScript(`(${offers})()`);
+  writeFileSync(process.argv.at(-1), JSON.stringify(can, null, 1));
+  console.log('Electron', process.versions.electron, can.browser, JSON.stringify(can.offer));
+}
+// Not awaited up here: Electron is ready only once this file has run to its end.
+app.whenReady().then(ask).then(() => app.exit(0), (error) => { console.error(error); app.exit(1); });
