@@ -12,7 +12,7 @@ import { TestClient } from '../rpc/s1-helpers.ts';
 import { ManualClock, fakeHost, memoryDb, recordingBus, silentLog } from './fakes.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { b64url, fingerprintOf } from '../../../src/runtime/devices/keys.ts';
-import { phoneScope } from '../../../src/runtime/devices/phones/index.ts';
+import { phoneGone, phoneScope } from '../../../src/runtime/devices/phones/index.ts';
 import { ownDevice } from '../../../src/runtime/devices/phones/whose.ts';
 import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
 import { DEFAULT_PERSON_SCOPES } from '../../../src/shared/model/people.ts';
@@ -135,6 +135,22 @@ test('a removed device, a person whose access ended and another member\'s phone 
   const members = pcOf(3, [LENA, OTHER, MEMBER]);
   assert.deepEqual(members.scope(3), own(3));
   assert.deepEqual([members.scope(1), members.scope(2)], [undefined, undefined]);
+});
+
+test('a phone counts as let go only when the company did it, not when this PC merely does not serve it (2.1.199)', () => {
+  const gone = (pc: ReturnType<typeof pcOf>, n: number) => phoneGone({ db: pc.db, numbers: () => pc.numbers }, `dev_phone${n}`);
+  const members = pcOf(3, [LENA, OTHER, MEMBER]);
+  assert.deepEqual([1, 2, 3].map((n) => gone(members, n)), [false, false, false], 'a member\'s PC gives the others no link, yet they are in the company');
+  const lena = pcOf(1, [LENA, OTHER, MEMBER]);
+  lena.db.run(`UPDATE people SET status = 'revoked' WHERE id = ?`, [MAX]);
+  assert.deepEqual([gone(lena, 1), gone(lena, 2)], [false, true], 'its user\'s access ended');
+  assert.equal(phoneGone({ db: lena.db, numbers: () => lena.numbers }, 'dev_unknown'), false, 'no row: it cannot be told');
+  const db = memoryDb();
+  device(db, 'dev_phone1');
+  const alone = () => phoneGone({ db, numbers: () => undefined }, 'dev_phone1');
+  assert.equal(alone(), false);
+  new DevicesRepo(db).patch('dev_phone1', { status: 'revoked', revokedAt: 5 });
+  assert.equal(alone(), true, 'its own entry was removed');
 });
 
 /** The RPC of Lena's PC with Max (a CEO) and Ben (a member), each with a phone linked by its row. */

@@ -524,6 +524,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
                 for (PhoneConnection.Paired extra : running[0].companies) companies.add(extra, true);
                 List<String> devices = companies.deviceIdsExcept(null);
                 String added = companies.add(paired);
+                CompanyLink.removedMark(this).clear(added);
                 if (added.equals(deleting) && !deletingAsked) { deleting = null; MAIN.removeCallbacks(DELETE_NOW); } // joined again while its Delete… waited for a PC: the person changed their mind
                 devices.removeAll(companies.deviceIdsExcept(null)); // paired anew the phone is another device there: full access asks for the person again (2.1.145)
                 for (String old : devices) com.teydralab.autark.android.shell.FullAccess.off(this, old);
@@ -763,6 +764,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             CallNotice.clear(context);
         }
         boolean login = com.teydralab.autark.android.phoneuse.UseService.forgetLogin(context, gone); // the ChatGPT login a PC of it gave for the phone's own hearing
+        CompanyLink.removedMark(context).clear(company);
         com.teydralab.autark.android.phonepc.PhonePc.forget(context, company); // a phone that left the company keeps no PC in it, whichever is in front
         com.teydralab.autark.android.shell.FullAccess.off(context, ForgetTargets.deviceOf(journal, rows, company)); // and gives its PCs no debugging rights
         // task_244tjyzf: the bubble's recipient (chat id and title) is the company's own and goes with it. N5: only this
@@ -843,7 +845,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     /** The link's state: the page's 'status' and 'companies'. */
     private void linkStatus(boolean connected) {
-        port.status(connected && link != null ? link.pcName() : null, connected, link == null ? 0 : link.online(), link == null ? 0 : link.total(), link == null ? 0 : link.limitUntil(), link == null ? null : link.floor());
+        boolean removed = !connected && link != null && CompanyLink.removedMark(this).on(link.company, companies.deviceIdOf(link.company));
+        port.status(connected && link != null ? link.pcName() : null, connected, link == null ? 0 : link.online(), link == null ? 0 : link.total(), link == null ? 0 : link.limitUntil(), link == null ? null : link.floor(), removed);
         sendCompanies();
         deleteWhenLinked();
     }

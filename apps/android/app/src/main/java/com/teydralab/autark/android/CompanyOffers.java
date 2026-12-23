@@ -115,6 +115,7 @@ final class CompanyOffers {
     private void store(String key, List<PhoneConnection.Paired> extras, PhoneConnection.Paired paired, String why) {
         String id = paired == null ? null : OfferRows.add(companies, key, extras, paired);
         if (id == null) { say(key, "error", why == null ? NOT_ADDED : why); return; }
+        CompanyLink.removedMark(app).clear(id);
         LeaveJob.tell(app); // a wish this withdrew leaves no job behind
         say(key, "ok", true, "id", id);
         listed.run();
