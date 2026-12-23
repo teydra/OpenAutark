@@ -37,7 +37,7 @@ export { recordingOf } from './recording-of.ts';
 import { renderDump, screenOf, type PhoneDevice, type PhoneNode } from './uiautomator.ts';
 import { BubbleInputs, takesBubble, type BubbleInputDeps } from './bubble-input.ts';
 import { sayButtons, sayLine } from './bubble-text.ts';
-import { phoneGone, phoneLate } from './late.ts';
+import { phoneAway, phoneGone, phoneLate } from './late.ts';
 
 export const APP_PHONE_TIMEOUT_MS = 20_000;
 /** A question in the bubble: the phone waits 60 s for ✓ or ✕, plus the way there and back. */
@@ -101,20 +101,19 @@ export class AppPhones implements PhoneDriver {
   private readonly disconnected = new Map<string, string | undefined>();
   /** A dropped socket does not make its phone unmanaged for screenshots. */
   get attachmentRevision(): number { return this.revision; }
+  /** The paired phones whose app is not attached now. */
+  private away(): Device[] {
+    return this.deps.devices().filter(({ id, kind, self, status, revokedAt }) => kind === 'phone' && !self && status !== 'revoked' && revokedAt == null && !this.attached.has(id));
+  }
+  /** This paired phone (none named: one of them) is offline, the word phone.status has for it (list.ts), or its link just ended: ADB has no answer for it (drivers.ts). */
+  offline(serial?: string): boolean { return this.away().some(({ id, status }) => (!serial || id === serial) && (status === 'offline' || this.disconnected.has(id))); }
   *disconnectedModels(): Iterable<string | undefined> {
     yield* this.disconnected.values();
     // After restart a paired phone has only an editable name, so its hardware model is unknown.
-    for (const { id, kind, self, status, revokedAt } of this.deps.devices()) {
-      if (kind !== 'phone' || self || status === 'revoked' || revokedAt != null) continue;
-      if (!this.attached.has(id) && !this.disconnected.has(id)) yield undefined;
-    }
+    for (const { id } of this.away()) if (!this.disconnected.has(id)) yield undefined;
   }
   /** Paired phones with agents off whose app is not attached, by their last hardware model (unknown: undefined): ADB on their cable is refused too (drivers.ts appsFor). */
-  *offModels(): Iterable<string | undefined> {
-    for (const { id, kind, self, status, revokedAt, commOnly } of this.deps.devices()) {
-      if (kind === 'phone' && commOnly && !self && status !== 'revoked' && revokedAt == null && !this.attached.has(id)) yield this.disconnected.get(id);
-    }
-  }
+  *offModels(): Iterable<string | undefined> { for (const { id, commOnly } of this.away()) if (commOnly) yield this.disconnected.get(id); }
 
   private readonly attached = new Map<string, Attached>();
   /** The steps waiting for their phone (shared/flow/pending.ts); a step that ends lets its run's phone hear 'done' soon. */
@@ -318,12 +317,12 @@ export class AppPhones implements PhoneDriver {
   // ---------------------------------------------------------------- internals
 
   private pick(serial: string | undefined): string {
-    if (serial && !this.attached.has(serial)) throw new WorkforceError('not_found', `Phone ${serial} is not connected through the Autark app right now; phone.status says since when and what brings it back. ${NOT_SENT}`);
+    if (serial && !this.attached.has(serial)) throw phoneAway(serial);
     if (serial) return serial;
     const all = this.serials();
     if (all.length === 1) return all[0];
     if (all.length > 1) throw new WorkforceError('conflict', `Several phones are connected (${all.join(', ')}); pass one as device.`);
-    throw new WorkforceError('unavailable', `No phone is connected through the Autark app right now; phone.status says since when and what brings it back. ${NOT_SENT}`);
+    throw phoneAway();
   }
 
   /** One step on the phone: the request on the bus, its answer (or the timeout – `limitMs`, else the step limit – / the run's cancel). */
