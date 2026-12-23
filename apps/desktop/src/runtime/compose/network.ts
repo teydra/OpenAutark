@@ -54,8 +54,8 @@ export interface NetworkOptions {
   startedAt: number;
   /** Fixed port (tests: 0 = ephemeral). Default from settings/47811. */
   port?: number;
-  /** Peer listener mode for this process (headless CLI `--peer`); default settings.devices.peer. */
-  peer?: PeerMode;
+  /** Peer listener mode for this process (headless CLI `--peer`; 'self': devices/connect.ts); default settings.devices.peer. */
+  peer?: PeerMode | 'self';
   /** 2.1.87: the meeting server for this process (headless CLI `--relay`; '' = off); default settings.devices.relay. */
   relay?: string;
 }
@@ -197,7 +197,7 @@ export function createNetwork(options: NetworkOptions): Network {
     services, rpc, mcp: core.mcp, pwa: devices.pwa, pairing: devices.http, mesh: core.mesh,
     staticDir: options.staticDir, launchToken: options.launchToken, personToken: options.personToken, log: s.log,
     bind: () => ({ host: bindHostFor(s.settings.get().pwa.bind), port: options.port ?? DEFAULT_PORT }),
-    peerMode: () => options.peer ?? s.settings.get().devices.peer,
+    peerMode: () => (options.peer === 'self' ? 'off' : options.peer ?? s.settings.get().devices.peer), // this computer passes in every mode
   });
   const listen = http.listen.bind(http);
   http.listen = async () => { const result = await listen(); port = result.port; core.mesh.updateSelf({ addresses: devices.peer.state().addresses }); return result; };
