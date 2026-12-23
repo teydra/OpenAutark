@@ -8,7 +8,8 @@
 //                 all but the terms, which only a person accepts
 // What it goes through: the size is asked before anything is fetched, the phone's Linux, the first questions, the Manager works
 // (shell: a file, a git commit, read back), the app ended and opened again, the app's process ended by Android and nobody opening it,
-// the same as the first with no network at all, and what must not be there: a key file, or a key or the company's keys in a log.
+// the same as the first with no network at all, what must not be there (a key file, or a key or the company's keys in a log), and with
+// --apk the end of it: Delete and Cancel change nothing, Delete and yes leave nothing of the company on the phone.
 // A turn counts only when each of its steps gave what it should and its own file and commit lie on the phone.
 // The app knows the public meeting server alone. Before it is opened for the first time, the emulator is kept from finding that one.
 // Owns: the order of the steps and what must hold after each. Never: a real company, account, model or meeting server; never prints a
@@ -20,7 +21,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from 'node:path';
 import { arg, proof, until } from './company.mjs';
 import { APP, look, quoted, run as adbRun, shell } from './emulator-page.mjs';
-import { EmulatorPhone, PRIVATE } from './emulator-phone.mjs';
+import { EmulatorPhone, PRIVATE, TITLE } from './emulator-phone.mjs';
 import { clip, rpcTo, sleep, standIn, startRuntime, useStandIn } from './stand-in.mjs';
 
 const appRoot = arg('runtime') && path.resolve(arg('runtime'));
@@ -34,11 +35,14 @@ const { log, fact, step, cleanup, run } = proof(out);
 const need = (ok, what) => { if (!ok) throw new Error(what); };
 const seconds = (since) => Math.round((Date.now() - since) / 1000);
 
-/** What the app itself says before there is a page (OwnWords.java, OwnStart.java). */
-const WORDS = { start: 'Start without a PC', size: /text="([^"]*\d+ MB to download now[^"]*)"/, yes: 'Start' };
+/** What the app itself says before there is a page, and before it deletes (OwnWords.java, OwnStart.java). */
+const WORDS = { start: 'Start without a PC', size: /text="([^"]*\d+ MB to download now[^"]*)"/, yes: 'Start', only: /text="([^"]*exists only on this phone[^"]*)"/ };
 const MEETING = 'telecoding-relay.onrender.com'; // ConnectionAddress.DEFAULT_RELAY
 
 // ---- the app on the emulator ----------------------------------------------------------------------------------------------
+
+/** The phone has no company of its own and nothing of its Linux, as on the first day. */
+const holdsNone = (state) => state.available && state.own === undefined && !state.joined && !state.installed;
 
 class OnAndroid {
   constructor() { this.phone = new EmulatorPhone({ apk, out, log, fact, until }); this.dir = this.phone.dir; }
@@ -56,7 +60,7 @@ class OnAndroid {
       await this.withoutMeetingServer();
       await phone.launch();
       const state = await phone.state();
-      need(state.available && state.own === undefined && !state.joined && !state.installed, `the app does not begin empty: ${JSON.stringify(state)}`);
+      need(holdsNone(state), `the app does not begin empty: ${JSON.stringify(state)}`);
     }, true);
     await part('Start without a PC', () => this.setUp(), true);
     await part('the first questions, on the company’s page', () => this.firstQuestions(model), true);
@@ -180,6 +184,55 @@ class OnAndroid {
     return [...kept.map((match) => match[2]), JSON.parse(await shell(`cat ${PRIVATE}/home/.autark/runtime.json`)).token];
   }
   async keyFiles() { return look(`find /data/data/${APP} -name runtime.key 2>/dev/null`); }
+
+  /** "Delete this company…" on its row in Settings › Devices, and the person's answer to the app's own question. What that one says. */
+  async askedToDelete(answer) {
+    const { phone } = this;
+    await phone.openSettings();
+    await phone.tap('button', `More for ${TITLE}`);
+    await phone.tap('menuitem', 'Delete this company…');
+    const asked = await until(async () => WORDS.only.exec(await phone.onScreen())?.[1], (text) => typeof text === 'string', 'the question before the company is deleted', 20_000, 1000);
+    await phone.picture(`delete-${answer.toLowerCase()}`);
+    await phone.pressText(answer);
+    return asked;
+  }
+  /** The company that lives on this phone, by the name the app's own list gives it (not the company's ID). */
+  async owns() { return (await this.phone.state()).own; }
+  /** The person's yes, and what is left then; the same once more after the app ended and was opened again. */
+  async deleted() {
+    const { phone } = this;
+    const secrets = await this.secrets();
+    need((await this.where(secrets)).length, 'the search does not find the company’s keys while they are there');
+    await phone.keepLog(); // it goes with the company
+    await this.askedToDelete('Delete');
+    const began = Date.now();
+    phone.page?.close(); phone.page = undefined; this.rpc = undefined;
+    await until(() => phone.state(), (state) => state?.state === 'off' && holdsNone(state), 'the phone to be as on the first day', 90_000, 1000);
+    await phone.quiet();
+    const took = seconds(began);
+    for (const again of [false, true]) {
+      const when = again ? ' after the app was opened again' : '';
+      if (again) { await this.end(); await phone.launch(); }
+      await phone.pressText(WORDS.start); // the way in is there again, and asks as on the first day
+      await until(async () => WORDS.size.test(await phone.onScreen()), Boolean, `the question with the size${when}`, 20_000, 1000);
+      await phone.picture(again ? 'deleted-opened-again' : 'deleted');
+      await shell('input keyevent BACK');
+      need(holdsNone(await phone.state()), `the company is back${when}`);
+      const files = await look(`find ${PRIVATE} /data/data/${APP}/no_backup/phonepc-key -type f 2>/dev/null | head -5`);
+      need(!files, `files of the company are still there${when}: ${files}`);
+      const found = await this.where(secrets);
+      need(!found.length, `a key of the deleted company is still on the phone${when}, in ${found.join(', ')}`);
+    }
+    return took;
+  }
+  /** The app's files outside its Linux that hold one of these: their names, never what it is. */
+  async where(secrets) {
+    const mark = '== file ';
+    const all = String(await adbRun(['exec-out', `find /data/data/${APP} -type f -size -8192k -not -path '${PRIVATE}/*' -not -path '*/code_cache/*' -exec sh -c 'for f; do echo; echo "${mark}$f"; cat "$f"; done' sh {} +`]));
+    const files = all.split(`\n${mark}`).slice(1);
+    need(files.length, 'no file of the app could be read');
+    return files.filter((file) => secrets.some((secret) => file.includes(secret))).map((file) => file.slice(0, file.indexOf('\n')).replace(`/data/data/${APP}/`, ''));
+  }
 }
 
 // ---- the runtime without Android --------------------------------------------------------------------------------------------
@@ -344,7 +397,21 @@ async function main() {
     fact(`no runtime.key; neither the runtime's key nor the company's keys in ${texts.length} places searched (${clip(texts.map(([name]) => name).join(', '), 500)})`);
   });
 
-  if (!apk) await part('it ends when the app closes its pipe', () => phone.end());
+  if (!apk) { await part('it ends when the app closes its pipe', () => phone.end()); return; }
+
+  await part('Delete, then Cancel: nothing changes', async () => {
+    const before = await phone.owns();
+    need(before, 'no company lives on this phone before it is asked');
+    const asked = await phone.askedToDelete('Cancel');
+    await sleep(3000);
+    need(await phone.owns() === before, 'the company is not there any more after Cancel');
+    await theSame('first');
+    fact(`before it deletes it asks: ${clip(asked, 300)} After Cancel the company is there and the Manager works (${await turn('kept')} s)`);
+  });
+
+  await part('Delete, then yes: nothing of it stays', async () => {
+    fact(`gone ${await phone.deleted()} s after the yes: no file of its Linux, no key box and none of its keys in the app's files; "${WORDS.start}" is offered again, also after the app was opened anew`);
+  });
 }
 
 await run(main, 45);
