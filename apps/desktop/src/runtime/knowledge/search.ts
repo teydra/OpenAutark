@@ -1,8 +1,8 @@
 // The one search: a word search over everything an agent may find again – memory notes (title, summary line, tags, text), skills,
-// the home project's instructions and skills, the secrets catalog's names, the chats it is in and its own earlier answers, split
-// parts marked as parts with the model that ran them. Knowledge comes first (two thirds of the places), history after it; either
-// side fills what the other leaves. Nothing is copied or stored: the indexes live in memory and follow the files and rows as they
-// are read. open.ts opens a hit.
+// the home project's instructions and skills, the secrets catalog's names, the chats it is in and the saved runs' answers: its own
+// and (2.1.133) its teammates', as acl.ts runReach lets it, each named as whose it is, split parts marked as parts, with the model
+// that ran them. Knowledge comes first (half of the places), history after it; either side fills what the other leaves. Nothing is
+// copied or stored: the indexes live in memory and follow the files and rows as they are read. open.ts opens a hit.
 // Owns: the sources, their ids and the ranking. Never: calls a model, grants anything or keeps a query.
 
 import { statSync } from 'node:fs';
@@ -20,17 +20,20 @@ import { skillDocs } from './skill-docs.ts';
 import { KEY_LINES, NOTHING_LATER, RANGE_NOTE, RUNTIME_NOTE, turnDigest, turnsBetween } from './tagger.ts';
 import { handleText, secretFinds } from '../secrets/metadata.ts';
 import '../contracts/agent-core.ts';
-import { reaches, teammates } from './acl.ts';
+import { reaches, runReach, teammates, type RunPlace } from './acl.ts';
 import { holdsAt, isPinned, itemOfEntry, memoryId, type MemoryTree } from './memory-tree.ts';
 import { WordIndex, queryTerms, type WordDoc, type WordText } from './words.ts';
 
 export const MAX_LIMIT = 20;
-/** Notes and earlier turns indexed at most (the newest). */
+/** Notes and saved runs indexed at most (the newest; all agents' runs share one index). An older run is still found by the note its
+ *  range got (tagger.ts), which opens with its turns. */
 const NOTES_MAX = 20_000;
 const READ_BATCH = 8;
-const TURNS_MAX = 2000;
+const TURNS_MAX = 6000;
+/** Runs read and indexed in one go: about 40 ms; the first search of a session has them all to read. */
+const TURNS_BATCH = 100;
 const LINE_CHARS = 200;
-/** A teammate's note ranks a little below one's own or the company's. */
+/** A teammate's note or run ranks a little below one's own or the company's. */
 const TEAMMATE = 0.8;
 /** What the agent opened (knowledge.open) in the last week ranks up to this much higher, the newest most: it decides near ties, never
  *  a clearly better word match. The opens are read from the tool calls the runs already keep. */
@@ -44,6 +47,7 @@ const MIN_LINE_WORDS = 2;
 
 interface Note { mtime: number; text: WordText; description?: string; updated: number; validFrom?: number; validTo?: number }
 interface Doc extends WordDoc { kind: SearchHit['kind'] }
+interface SavedRun extends RunPlace { id: string; ended_at: number; model: string | null }
 
 /** A knowledge hit's line: the description, or the body when only it holds a query word. */
 function lineFor(query: string, description: string | undefined, body: string): string {
@@ -63,6 +67,13 @@ export function partOf(db: Db, splitId: string): string | undefined {
   return row && `part ${row.idx} "${row.title}" of the split "${excerpt(row.goal, 80)}"`;
 }
 
+/** What a hit and an opened run call it; `whose` as runReach says it. */
+export function runName(db: Db, run: RunPlace, whose: string): string {
+  const part = run.split_id ? partOf(db, run.split_id) : undefined;
+  if (whose === 'mine') return part ?? 'my earlier answer';
+  return part ? `${whose}'s ${part}` : `${whose}'s earlier answer`;
+}
+
 export class Searcher {
   private readonly db: Db;
   private readonly clock: Clock;
@@ -76,8 +87,8 @@ export class Searcher {
   private readonly routedSkills = new Map<string, SkillInfo[]>();
   /** Notes, skills and the home project's texts in one index, so their scores compare. */
   private readonly knowledge = new WordIndex();
-  /** One index of earlier answers per agent. */
-  private readonly turns = new Map<string, WordIndex>();
+  /** Every agent's saved answers in one index; who may find which is decided per search (turnHits). */
+  private readonly turns = new WordIndex();
   /** Per skill: its folder's mtime and the pages it held then. */
   private readonly skillPages = new Map<string, { at: number; files: string[] }>();
 
@@ -91,7 +102,7 @@ export class Searcher {
   async search(query: string, limit: number, by: SearchBy): Promise<SearchHit[]> {
     const max = Math.max(1, Math.min(limit, MAX_LIMIT));
     if (!queryTerms(query).length) return [];
-    return this.afterWalk(() => this.rank(query, max, by));
+    return this.afterWalk(async () => this.rank(query, max, by, await this.savedRuns()));
   }
 
   /** Recall (knowledge/recall.ts): the earlier pieces most likely to belong to `focus`, best first, at most `limit`. `until`: only
@@ -103,7 +114,7 @@ export class Searcher {
 
   /** Share only a walk that has not started: even a search just after a direct file edit gets a fresh snapshot. Queue the
    *  synchronous ranking per caller (its own permissions), yielding to the hub between them. */
-  private afterWalk<T>(work: () => T): Promise<T> {
+  private afterWalk<T>(work: () => T | Promise<T>): Promise<T> {
     const walk = this.queuedWalk ??= this.tail.then(() => {
       this.queuedWalk = undefined;
       return this.refresh();
@@ -117,10 +128,12 @@ export class Searcher {
     return result;
   }
 
-  private rank(query: string, max: number, by: SearchBy): SearchHit[] {
+  private rank(query: string, max: number, by: SearchBy, runs: SavedRun[]): SearchHit[] {
     const known = [...this.knowledgeHits(query, max, by), ...quiet(() => this.secretHits(query))].sort((a, b) => b.score - a.score);
-    const history = [...quiet(() => this.chatHits(query, max, by)), ...quiet(() => this.turnHits(query, max, by))].sort((a, b) => b.score - a.score);
-    const share = Math.min(known.length, Math.max(Math.ceil(max * 2 / 3), max - history.length));
+    // Half for knowledge, and runs and chat lines in turn (their scores do not compare: a chat line's is only its place). Graded blind
+    // on 36 past queries of a real company, 8 hits each: 37 useful hits, 32 with two thirds for knowledge and history by score.
+    const history = inTurn(quiet(() => this.turnHits(query, max, by, runs)), quiet(() => this.chatHits(query, max, by)));
+    const share = Math.min(known.length, Math.max(Math.ceil(max / 2), max - history.length));
     return [...known.slice(0, share), ...history.slice(0, max - share)];
   }
 
@@ -312,7 +325,7 @@ export class Searcher {
       return { id: hitId(key), kind: 'range', title: note.text.title, text: summary, lines, when: note.updated };
     }
     const runtime = RUNTIME_NOTE.exec(rel);
-    // A teammate's runtime range shows its summary only, as knowledge.open does (open.ts); one's own brings its best turns.
+    // Unasked, a teammate's runtime range brings its summary only – knowledge.open shows its turns; one's own brings its best turns.
     if (runtime && runtime[1] !== agentId) return { id: hitId(key), kind: 'runtime', title, text: summary, lines: [], when: note.updated };
     if (runtime) {
       const zone = quiet(() => { const services = this.services?.(); return services ? [profileZone(services)] : []; })[0];
@@ -392,28 +405,46 @@ export class Searcher {
     });
   }
 
-  /** The agent's own earlier answers, split parts among them. */
-  private turnHits(query: string, limit: number, by: SearchBy): SearchHit[] {
-    let index = this.turns.get(by.agentId);
-    if (!index) this.turns.set(by.agentId, index = new WordIndex());
-    const runs = this.db.all<{ id: string; ended_at: number; model: string | null; split_id: string | null }>(
-      `SELECT r.id, r.ended_at, r.model, r.split_id FROM runs r WHERE r.agent_id = ? AND r.ended_at IS NOT NULL
-         AND EXISTS (SELECT 1 FROM run_items i WHERE i.run_id = r.id AND i.kind = 'note' AND i.name = 'Answer')
-       ORDER BY r.started_at DESC LIMIT ?`, [by.agentId, TURNS_MAX]);
+  /** The finished runs that gave an answer, newest first, with the index holding exactly them. Called one at a time (afterWalk). */
+  private async savedRuns(): Promise<SavedRun[]> {
+    try {
+      const runs = this.db.all<SavedRun>(
+        `SELECT r.id, r.agent_id, r.conversation_id, r.task_id, r.split_id, r.ended_at, r.model FROM runs r WHERE r.ended_at IS NOT NULL
+           AND EXISTS (SELECT 1 FROM run_items i WHERE i.run_id = r.id AND i.kind = 'note' AND i.name = 'Answer')
+         ORDER BY r.started_at DESC LIMIT ?`, [TURNS_MAX]);
+      const docs = runs.map((run) => ({
+        id: run.id, version: String(run.ended_at),
+        text: () => ({ title: (run.split_id && partOf(this.db, run.split_id)) || '', description: '', body: answerOf(this.db, run.id) }),
+      }));
+      while (!this.turns.sync(docs, TURNS_BATCH)) await setImmediate();
+      return runs;
+    } catch { return []; } // as quiet() below: the other sources still answer
+  }
+
+  /** The saved answers of the agent and its teammates; the best of them stands level with the best chat line. */
+  private turnHits(query: string, limit: number, by: SearchBy, runs: SavedRun[]): SearchHit[] {
     const byId = new Map(runs.map((run) => [run.id, run]));
-    index.sync(runs.map((run) => ({
-      id: run.id, version: String(run.ended_at),
-      text: () => ({ title: (run.split_id && partOf(this.db, run.split_id)) || '', description: '', body: answerOf(this.db, run.id) }),
-    })));
-    return index.search(query, limit).map(({ id, score }) => {
+    const whose = runReach(this.db, by.agentId);
+    const hits = this.turns.search(query, limit, (id) => { const run = byId.get(id); return !!run && whose(run) !== undefined; },
+      (id, score) => (byId.get(id)!.agent_id === by.agentId ? score : score * TEAMMATE));
+    return hits.map(({ id, score }) => {
       const run = byId.get(id)!;
-      const part = run.split_id ? partOf(this.db, run.split_id) : undefined;
       return {
-        id: `turn:${id}`, kind: 'turn' as const, title: `${part ?? 'my earlier answer'}${run.model ? ` · ${run.model}` : ''}`,
-        line: excerpt(answerOf(this.db, id), LINE_CHARS, query), when: run.ended_at, score,
+        id: `turn:${id}`, kind: 'turn' as const, title: `${runName(this.db, run, whose(run)!)}${run.model ? ` · ${run.model}` : ''}`,
+        line: excerpt(answerOf(this.db, id), LINE_CHARS, query), when: run.ended_at, score: score / (hits[0].score || 1),
       };
     });
   }
+}
+
+/** The best of each in turn; an answer that also stands in the chat comes once, as whichever ranks first. */
+function inTurn(turns: SearchHit[], chats: SearchHit[]): SearchHit[] {
+  const seen = new Map<string, SearchHit['kind']>();
+  return Array.from({ length: Math.max(turns.length, chats.length) }, (_, i) => [turns[i], chats[i]]).flat().filter((hit) => {
+    if (!hit || (seen.get(hit.line) ?? hit.kind) !== hit.kind) return false;
+    seen.set(hit.line, hit.kind);
+    return true;
+  });
 }
 
 /** A source that cannot be read gives nothing; the others still answer. */

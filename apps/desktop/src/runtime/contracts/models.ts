@@ -157,7 +157,7 @@ export interface EngineRegistry {
 // ------------------------------------------------------------------ knowledge
 
 export interface KnowledgeService {
-  /** The one search over notes, skills, secrets, chats and earlier answers, best first (knowledge/search.ts). */
+  /** The one search over notes, skills, secrets, chats and saved runs, best first (knowledge/search.ts). */
   search(query: string, limit: number, by: SearchBy): Promise<SearchHit[]>;
   /** WS7 C: a new request's pointers – one routed skill, one note of its chat – as one line, from the warm search (knowledge/search.ts). */
   hint?(query: string, by: SearchBy): Promise<string | undefined>;

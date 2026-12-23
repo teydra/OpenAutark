@@ -1208,6 +1208,15 @@ rewords every scheduled message – an agent's too, still posted under its name 
   - The catalog index (`knowledge/find.ts findInCatalog`) holds every entry of the viewer's catalog with its text, up to 32 KB.
   - The memory index (`KnowledgeStore`) holds the whole tree, the newest 5,000 files. A search rereads only a file whose time changed; the query's folders and filters pick the hits.
   - There is no ranking by meaning (D1, §5.3): what the words of a text miss, its tags carry.
+  - **Saved runs** (2.1.133): `knowledge.find` ranks the answers of the newest 6,000 finished runs of the agent and of its
+    teammates (`knowledge/search.ts turnHits`, a teammate's at 0.8 of its score); the index keeps no text of them, a hit's
+    line is read from the journal. Half of the places are knowledge (notes, skills); of the rest saved answers and chat lines
+    take turns, their scores do not compare, and an answer that also stands in the chat comes once. `knowledge/acl.ts runReach` alone decides whose run a reader gets, in the search, by its id
+    and in a tagged runtime range: a teammate's (as for notes), never one of an assistant or a double, never one whose chat,
+    task or split lies in a private space the reader is not in, or is gone. `knowledge.open turn:<run>` shows it whole
+    (`knowledge/run-text.ts`): where it ran, what woke it, its answer, every step on one line; `turn:<run>:<step>` one step
+    whole, its output from the stored copy. What a colleague looked up with its own reach (chats, notes, its context) is
+    named, not shown.
   - Open tasks are found by the same index (`tasks/related.ts relatedWork`, §4.3): a to-do's title finds its quest in the top 3 in 0.89 of the cases (tasks_fts AND 0.01).
   - The stable prompt says where memory is and what it holds (`context/environment.ts memoryLine`).
   - Files are searched with `files.search` (below its `path`; without one the workspace first, then the person's home folder – app-data, hidden, dependency and, inside files, OneDrive folders left out; at most 60,000 entries and 8 s).
