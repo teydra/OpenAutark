@@ -181,6 +181,7 @@ function stillEmpty(dir: string, read: (dir: string) => KeyRead = storedKey): bo
 }
 
 const BEING_ADDED = 'A company from your other device is being added here right now. This can take a few minutes.';
+const WAS_REMOVED = 'This company was removed from this PC. Close this window and open Autark again.';
 
 /** This folder is made for a company that is being added to it right now (remote.state `adding`). */
 export function addingHere(app: App): boolean {
@@ -190,15 +191,20 @@ export function addingHere(app: App): boolean {
 
 /**
  * The person is about to set this company up, or to join one in it, by hand: why that cannot be now – the add this folder
- * was made for still runs –, else undefined, and what is left of an add that broke off is off it: the folder is theirs.
+ * was made for still runs, or the folder was removed while it started (tidyFollows: it goes to the bin once it ends) –, else
+ * undefined, and what is left of an add that broke off is off it: the folder is theirs.
  */
 export function useByHand(app: App): string | undefined {
+  const refusal = () => (existsSync(path.join(app.dataDir, REMOVED_FILE)) ? WAS_REMOVED : undefined);
   const mark = followMarkAt(app.dataDir);
-  if (!mark || !app.companies) return undefined;
+  if (!mark || !app.companies) return refusal();
   const lock = lockOf(app.companies.dir, mark.key);
   if (!takeLock(lock)) return BEING_ADDED;
-  try { unlinkSync(path.join(app.dataDir, FOLLOW_FILE)); } finally { freeLock(lock); }
-  return undefined;
+  try {
+    const removed = refusal(); // looked at under the lock: the tidying removes under it too
+    if (!removed) unlinkSync(path.join(app.dataDir, FOLLOW_FILE));
+    return removed;
+  } finally { freeLock(lock); }
 }
 
 /** The same before the person's own first run goes on here (settings.update, onboarding.start): refused while the add runs. */
