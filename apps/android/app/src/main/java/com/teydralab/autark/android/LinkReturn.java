@@ -15,7 +15,7 @@ public final class LinkReturn extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
         String action = intent == null ? null : intent.getAction();
         if (!Intent.ACTION_BOOT_COMPLETED.equals(action) && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) return;
-        MainActivity.linkBehind(context);
-        PhonePc.back(context); // the agents that run on this phone, if they were on
+        try { MainActivity.linkBehind(context); }
+        finally { PhonePc.back(context); } // the agents that run on this phone, if they were on: they need no link, so a fault there does not keep them away
     }
 }
