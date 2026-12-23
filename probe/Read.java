@@ -13,7 +13,10 @@ import java.util.concurrent.TimeoutException;
 public class Read {
     static final StringBuilder out = new StringBuilder();
 
-    public static void main(String[] args) {
+    /** Android's own answers may come over the main looper (37 asks for it), so that one runs and the reading has a thread of its own. */
+    public static void main(String[] args) { Looper.prepareMainLooper(); new Thread(Read::read).start(); Looper.loop(); }
+
+    static void read() {
         int exit = 0;
         try {
             HandlerThread thread = new HandlerThread("read"); thread.start();
