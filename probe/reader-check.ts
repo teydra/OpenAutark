@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { askOf, door, githubKeys, ISSUER, MAX_ASK, MAX_WAV, planServices, REPOSITORY, WORKFLOW, type Rules, type Services } from './reader.ts';
+import { askOf, atWritten, door, githubKeys, ISSUER, MAX_ASK, MAX_WAV, planServices, REPOSITORY, WORKFLOW, type Rules, type Services } from './reader.ts';
 
 const ours = generateKeyPairSync('rsa', { modulusLength: 2048 }), theirs = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const ref = 'refs/heads/ci/hey-understands-1', audience = 'autark-spoken-check';
@@ -28,7 +28,7 @@ function wav(seconds: number, rate = 16_000): Buffer {
 const question = { words: 'Ruf bitte Thomas an.', final: false, places: [{ kind: 'chat', id: 'thomas', name: 'Thomas', label: 'Thomas (1:1, sales and offers)' }, { kind: 'chat', id: 'clara', name: 'Clara', label: 'Clara (1:1, social media and videos)' }], now: Date.UTC(2026, 11, 22, 20, 40), zone: 'Europe/Vienna' };
 
 let asked = 0, bad = 0;
-const fake: Services = { hear: async () => { asked++; return { text: 'heard', hint: 'de' }; }, read: async () => { asked++; return { want: 'call', sure: 1 }; } };
+const fake: Services = { hear: async () => { asked++; return { text: 'heard', hint: 'de' }; }, read: async (_, wrote) => { asked++; wrote('2026-12-22T09:00'); return { want: 'call', sure: 1 }; } };
 const lines: string[] = [];
 async function stand(services: Services, limits = { requests: 100, atOnce: 4 }, use = rules) {
   const server = door(use, services, limits, (line) => lines.push(line));
@@ -76,7 +76,10 @@ same('a stranger learns nothing about what is here', (await go('/anything', unde
 same('nothing reached the plan so far', asked, 0);
 
 const good = `Bearer ${token()}`;
-same('our own job reads', (await go('/read', good, body)).body.reading, { want: 'call', sure: 1 });
+same('and only a time does', ['{"at":"2026-12-23T09:00"}', '{"at":""}', '{"at":"tomorrow"}', '{}', 'x'].map(atWritten), ['2026-12-23T09:00', '', 'not a time', 'none', 'not the form']);
+const own = (await go('/read', good, body)).body;
+same('our own job reads', own.reading, { want: 'call', sure: 1 });
+same('the time as the model wrote it comes along', own.wrote, '2026-12-22T09:00');
 same('our own job hears', (await go('/hear?lang=de', good, wav(2))).body.text, 'heard');
 same('both reached the plan', asked, 2);
 for (const [name, where, sent, status] of [

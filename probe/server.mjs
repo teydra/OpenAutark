@@ -100,10 +100,10 @@ async function reader(path, body, type, patience, by = Infinity) {
 /** The model behind one request of the phone, which has until `by` (real time: the world's clock stands still, so the ask's own `by` says nothing). */
 const modelBy = (by, look) => async (ask) => {
   try {
-    const { reading, ms } = await reader('/read', JSON.stringify(ask), 'application/json', TOTAL_MS, by);
+    const { reading, wrote, ms } = await reader('/read', JSON.stringify(ask), 'application/json', TOTAL_MS, by);
     log('MODEL ' + JSON.stringify(reading
-      ? { want: reading.want, place: reading.place?.id, second: reading.second?.id, at: reading.at === undefined ? undefined : local(reading.at), sure: reading.sure, ms, final: ask.final, look }
-      : { want: null, ms, look }));
+      ? { want: reading.want, place: reading.place?.id, second: reading.second?.id, at: reading.at === undefined ? undefined : local(reading.at), wrote, sure: reading.sure, ms, final: ask.final, look }
+      : { want: null, wrote, ms, look }));
     return reading ?? undefined;
   } catch { return undefined; } // the RIG line says why
 };

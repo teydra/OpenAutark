@@ -117,7 +117,15 @@ export function askOf(text: string): ReadingAsk | undefined {
 // ---------------------------------------------------------------- the two services, as the app asks them
 export interface Services {
   hear(wav: Buffer, language: string): Promise<{ text: string; hint: string }>;
-  read(ask: ReadingAsk): Promise<SpokenReading | undefined>;
+  /** wrote: the time as the model wrote it, also one that the app then drops. */
+  read(ask: ReadingAsk, wrote: (at: string) => void): Promise<SpokenReading | undefined>;
+}
+
+/** The time in the model's answer as it stands there: only a time's own signs, anything else is named and not passed on. */
+export function atWritten(answer: string): string {
+  let at: unknown;
+  try { at = (JSON.parse(answer) as { at?: unknown }).at; } catch { return 'not the form'; }
+  return typeof at !== 'string' ? 'none' : /^[\dTZ:.+ -]{0,32}$/.test(at) ? at : 'not a time';
 }
 
 /** spoken-model.ts LEAN_MS and HEDGE_MS. Its last resort, the decisions' model, is not here: no answer then is no answer. */
@@ -135,7 +143,7 @@ export function planServices(home: string): Services {
         { count: 1, piece: () => ({ bytes: wav, mime: 'audio/wav', name: 'dictation.wav' }) });
       return { text: heard.text, hint: hint ?? '' };
     },
-    async read(ask) {
+    async read(ask, wrote) {
       const { token, accountId } = login();
       const body = JSON.stringify(leanBody({ system: READING_SYSTEM, input: readingInput(ask), schema: READING_SCHEMA, effort: 'low' as never }, luna));
       const over = new AbortController();
@@ -155,6 +163,7 @@ export function planServices(home: string): Services {
         const second = new Promise<string>((resolve, reject) => { hedge = setTimeout(() => once().then(resolve, reject), HEDGE_MS); });
         // a first request that fails at once does not wait for the second one's turn: the caller sees the failure
         const text = await Promise.race([first, second]);
+        wrote(atWritten(text));
         return readingOf(text, ask);
       } finally { clearTimeout(hedge); clearTimeout(timer); over.abort(); }
     },
@@ -206,10 +215,11 @@ export function door(rules: Rules, services: Services, limits: Limits, log: (lin
         } else {
           const ask = askOf(body.toString('utf8'));
           if (!ask) { log('refused: not such a question'); end(400, { error: 'question' }); return; }
-          const reading = await services.read(ask);
+          let at: string | undefined;
+          const reading = await services.read(ask, (one) => { at = one; });
           const ms = Date.now() - started;
           log(`read: ${reading ? reading.want : 'not the form'} in ${ms} ms`);
-          end(200, { reading: reading ?? null, ms });
+          end(200, { reading: reading ?? null, ...(at === undefined ? {} : { wrote: at }), ms });
         }
       } finally { busy--; }
     } catch (error) {
