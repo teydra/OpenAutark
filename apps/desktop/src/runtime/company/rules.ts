@@ -9,7 +9,8 @@
 //   with access by user): the same user or two CEO users – my own (link kind 'ceo'); a CEO user's device to a member's –
 //   that person's device (`personId`, 'employee'); a member's device to a CEO user's – the company's (`joinedAs`
 //   'employee', 'employer'); two members' devices – colleagues (`joinedAs` 'colleague': in the list, not linked by the mesh
-//   until P6 decides what colleagues share).
+//   until P6 decides what colleagues share). It says how rows are stored and PCs are linked, never whose rights a phone
+//   has: those are its own user's alone, also between two CEO users (devices/phones/whose.ts).
 // Owns: these rules. Never: storage, links or the person's answer.
 
 import type { DeviceEntry, Numbers, UserEntry } from '../numbers/types.ts';
@@ -36,6 +37,8 @@ export function holdsDevice(numbers: Numbers | undefined, ref: string): boolean 
 }
 
 export const isCeo = (user: UserEntry | undefined): boolean => user?.role === 'ceo' && user.status !== 'removed';
+/** Whether more than one person of the company is a CEO: only then "a CEO's" does not yet say whose. */
+export const severalCeos = (numbers: Numbers): boolean => numbers.users().filter((user) => user.kind === 'human' && isCeo(user)).length > 1;
 export const isCeoDevice = (numbers: Numbers, key: string | undefined): boolean => isCeo(userOfKey(numbers, key));
 
 /** The relation a device of user `theirs` is stored with on a device of user `mine`. */

@@ -78,7 +78,8 @@ test('the person\'s own phone reads every security text in full, the same as the
   const r = rig();
   try {
     r.h.db.run(`INSERT INTO devices (id, name, kind, role, fingerprint, public_key, status, self, allow) VALUES ('dev_s23', 'Galaxy S23', 'phone', 'client', 'fp_s23', 'key_s23', 'online', 0, '{}')`);
-    const sameUser = { deviceByKey: () => ({ user: 1 }), self: () => ({ user: 1 }), user: () => ({ n: 1, kind: 'human', status: 'active', ref: 'human' }) };
+    const ada = { n: 1, kind: 'human', status: 'active', ref: 'human' };
+    const sameUser = { deviceByKey: () => ({ user: 1 }), self: () => ({ user: 1 }), user: () => ada, users: () => [ada] };
     const scope = phoneScope({ db: r.h.db, numbers: () => sameUser as never }, 'dev_s23');
     assert.deepEqual(scope, { kind: 'device', deviceId: 'dev_s23', secure: true }, 'the PC user\'s own phone');
     for (const mode of SECURITY_MODES) {

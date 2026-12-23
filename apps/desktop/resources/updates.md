@@ -7,6 +7,7 @@ here before it ships (the release check looks for it). A beta version (X.Y.Z-bet
 one after it names what came since its last beta, for who skips the betas reads their sections too.
 
 ## 0.3.76-beta.4
+- Phones in companies with several CEOs: each phone and browser gets only its own CEO's rights, on every PC of the company. On a PC of another CEO it shows the company's chats, tasks, people and devices; what is that CEO's own, the settings and the sign-ins stay with them. The phone of the CEO who founded the company connects to that CEO's own PCs only, so one of them has to be on. Companies with one CEO notice nothing. Every PC needs this version. Check: a CEO's phone that shows a PC of the other CEO as not connected, or misses Settings pages there. Fix: nothing is lost and it need not be linked again; turn on a PC of that CEO.
 - Parts of an agent (2.1.159): each part comes back on its own when it is done; its result is there at my next step or turn, whatever the other parts still do. A part ends itself with `agents.split_tell {"to":"origin","end":"wake","text":"<its result>"}` or `"quiet"` and so chooses whether it wakes me; `notify` is the wish it sees. With `to: <its number>` and `end` I call a working part back with what it has so far. A failed part and the last one to end wake me as before. Check: a note or a skill of ours that says results come only once all parts have ended, or that keeps groups to three or four parts. Fix: correct it: one part for each piece that can move alone, and what a result opens up is handed on at once.
 
 ## 0.3.76-beta.3
