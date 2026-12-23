@@ -108,9 +108,11 @@ final class PcRun {
     /**
      * This long without anything new, and a start counts as hanging. Counted from the last sign of life, so a slow download is never cut
      * off. The slowest measured gap is under a minute (docs/PHONE_RUNTIME.md), a slow phone may need several times that. LOADS: while
-     * bytes are known to come, one package of 60 MB on a thin line may bring no new number for minutes, and a silent server has time limits of its own.
+     * something is fetched, one package of 60 MB on a thin line may bring no new number for minutes, and a silent server has time limits of its own.
+     * JOINS: the runtime says nothing while it looks for a PC of the company (3 minutes) and waits for its answer (7, headless-join.ts); then
+     * it says itself why it failed, so this has to be longer than both.
      */
-    static final long QUIET = 5 * 60_000L, LOADS = 15 * 60_000L;
+    static final long QUIET = 5 * 60_000L, LOADS = 15 * 60_000L, JOINS = 12 * 60_000L;
     /** Its programs ended and its output did not: something it started holds that open. */
     private static final long TAIL = 2_000;
     /** Ended by SIGKILL, as Java counts it. */
@@ -126,7 +128,7 @@ final class PcRun {
     private final Machine machine;
     private final Watcher watcher;
     private final long[] pauses;
-    private final long quiet, loads;
+    private final long quiet, loads, joins;
     private final CountDownLatch left = new CountDownLatch(1);
     private Status status = Status.of(State.STARTING);
     private String code;
@@ -144,8 +146,8 @@ final class PcRun {
 
     /** `code`: the one-time join code, or null when this phone's PC is in its company already. */
     PcRun(Machine machine, Watcher watcher, String code) { this(machine, watcher, code, PAUSES); }
-    PcRun(Machine machine, Watcher watcher, String code, long[] pauses) { this(machine, watcher, code, pauses, QUIET, LOADS); }
-    PcRun(Machine machine, Watcher watcher, String code, long[] pauses, long quiet, long loads) { this.quiet = quiet; this.loads = loads; this.machine = machine; this.watcher = watcher; this.code = code != null && CODE.matcher(code).matches() ? code : null; this.pauses = pauses; }
+    PcRun(Machine machine, Watcher watcher, String code, long[] pauses) { this(machine, watcher, code, pauses, QUIET, LOADS, JOINS); }
+    PcRun(Machine machine, Watcher watcher, String code, long[] pauses, long quiet, long loads, long joins) { this.quiet = quiet; this.loads = loads; this.joins = joins; this.machine = machine; this.watcher = watcher; this.code = code != null && CODE.matcher(code).matches() ? code : null; this.pauses = pauses; }
 
     synchronized Status status() { return status; }
     /** Switched off or left: what runs of it is on its way out. */
@@ -205,7 +207,7 @@ final class PcRun {
             LinuxHome.Step[] at = { null }; long[] far = { -1 };
             machine.prepare((step, done, total) -> {
                 // The packages' numbers are read again and again, also while nothing moves.
-                if (step != at[0] || done != far[0]) { at[0] = step; far[0] = done; life(step == LinuxHome.Step.DOWNLOAD || done > 0 ? loads : quiet); }
+                if (step != at[0] || done != far[0]) { at[0] = step; far[0] = done; life(step == LinuxHome.Step.DOWNLOAD || step == LinuxHome.Step.PACKAGES || done > 0 ? loads : quiet); }
                 say(new Status(State.SETUP, Why.NONE, step, done, total, 0, 0, 0, null));
             });
             life(quiet);
@@ -241,7 +243,7 @@ final class PcRun {
                 for (String line = lines.readLine(); line != null; line = lines.readLine()) {
                     End now = heard(line);
                     if (now != null) { refused = now; end(started, false); }
-                    synchronized (this) { if (limit > 0) life(refused != null || status.state == State.ON ? 0 : quiet); }
+                    synchronized (this) { if (limit > 0) life(refused != null || status.state == State.ON ? 0 : status.state == State.JOINING ? joins : quiet); }
                 }
             } catch (IOException e) { watcher.log("the runtime's output broke off", e); }
             finally { read.countDown(); }

@@ -190,7 +190,7 @@ public final class PhonePc {
         if (running() || !returns(app) || start(app)) return;
         // Before Android 12 a plain start needs the app in front, and one that promises its notice does not. Later Android refuses both here, or neither.
         try { app.startForegroundService(new Intent(app, PhonePcService.class)); }
-        catch (RuntimeException refused) { Log.w("PhonePc", "not back by itself", refused); }
+        catch (RuntimeException refused) { Log.w("PhonePc", "not back by itself", refused); PhonePcService.refused(app); }
     }
 
     /** It may start without the person, and this start is counted. Before the loop's end it says so in a notice. */

@@ -11,7 +11,7 @@ source is named; what nobody has measured yet says so.
 | | Without a PC | How |
 | --- | --- | --- |
 | **Android** | **Yes, all of it** | Autark's own runtime – the same one that runs on worker PCs – runs inside the app, in a small Linux the app brings along. Agents have files, a shell and git there; Claude Code runs there too. |
-| **iPhone** | **Not on the phone itself** | Apple allows neither child processes nor fetched programs, so no shell, no git program, no Claude Code, no Codex. What stays possible: the company lives in a cloud session and the iPhone is its screen, or a smaller agent inside the app that only talks to models and edits its own files. |
+| **iPhone** | **Not on the phone itself** | Apple allows neither child processes nor fetched programs, so no shell, no git program, no Claude Code, no Codex. What stays possible: the company lives on a small Linux server or an Android phone and the iPhone is its screen, or a smaller agent inside the app that only talks to models and edits its own files. |
 
 Three stages are built, in the app from the website. A switch, off by default, makes the phone one of the person's PCs ("The switch"
 below). A phone without a company offers "Start without a PC" and holds a company alone ("A company that lives only on the phone").
@@ -165,7 +165,8 @@ Start without a PC ──▶ OwnStart ──▶ PcRun ──stdin──▶ runti
 ## It keeps going
 
 For both ways, the switch and the company of its own. The proof on the emulator is written and has not run yet; what it will show and what
-it cannot stands at the end of this section.
+it cannot stands at the end of this section. The app has no receiver of its own for this: `LinkReturn`, which brings the link back after a
+restart, has to call `PhonePc.back`. Until it does, only the test build comes back after a restart or an update.
 
 **Back without opening the app.** `PhonePc.back` is the one entry for a receiver, after a restart of the phone (once it was unlocked the
 first time) and after an update of the app. When Android ended the app's process, Android itself starts the service again
@@ -177,17 +178,20 @@ first time) and after an update of the app. When Android ended the app's process
 - when a company of its own was begun and nobody was ever in it: the start screen offers that one.
 
 **No loop.** A start that takes the app down each time would do so at every boot. So it starts by itself at most four times within an
-hour; then a notice says it stopped, and opening Autark starts it and the count anew.
+hour; then a notice says it stopped, and opening Autark starts it and the count anew. The same kind of notice appears when Android does not
+let the service start.
 
 **A start that hangs.** On a few custom kernels proot never answers. `PcRun` counts from the last sign of life, a new step or more bytes,
-and not from the beginning: 5 minutes without one, 15 while something is being fetched or unpacked. The slowest start measured was 53 s,
-so a slow phone has room, and a slow download that still moves is never cut off. The first time it ends the process and tries once more;
-the second time in a row it stays off and the person reads: "It started and then did nothing more. Restart the phone and try again. A phone
+and not from the beginning: 5 minutes without one, 15 while something is being fetched, unpacked or installed, and 12 while it joins a company,
+because the join itself looks for a device for up to 3 minutes and then waits up to 7 for its answer without a word (`headless-join.ts`). The
+slowest start measured was 53 s, so a slow phone has room, and a slow download that still moves is never cut off. The first time it ends the
+process and tries once more; the second time in a row it stays off and the person reads: "It started and then did nothing more. Restart the phone and try again. A phone
 with a changed Android may not be able to run it." A runtime that is on may be silent for as long as it likes.
 
 **Ended by Android's process limit.** Over 32 child processes of all apps together, Android ends the oldest first, and that is proot itself.
-`PcRun` sees exit 137 without a stop of its own, starts it again as after any end, and if that keeps happening the person reads about
-"Disable child process restrictions" in Developer options (Android 14 and newer; before that only adb changes it). Programs that outlived
+`PcRun` sees exit 137 without a stop of its own, starts it again as after any end, and if that keeps happening the person reads what helps:
+closing other apps, because short memory ends it with the same 137, and "Disable child process restrictions" in Developer options (Android
+14 and newer; before that only adb changes it). Programs that outlived
 their proot are ended before a new one starts (`Leftovers`), so they neither count against the limit nor hold files.
 
 **Staying below that limit.** `system/phone-programs.ts` keeps Autark to 24 of the 32; the rest is for other apps. At most three turns with a
@@ -218,7 +222,7 @@ has a row for it, the later way is Android's: Settings → Apps → Autark → B
 | --- | --- |
 | After a restart or an update | A receiver of `BOOT_COMPLETED` or `MY_PACKAGE_REPLACED` [may start a foreground service][bg-start] from the background. |
 | Which types | From `BOOT_COMPLETED` not dataSync, camera, mediaPlayback, phoneCall, mediaProjection and microphone ([Android 14 and 15][fgs-changes]). Ours, specialUse, is not among them, and the pages on [Android 16][a16] and [17][a17] add none. |
-| The process ended | [`START_STICKY`][sticky]: Android starts the service again later with a null intent, and the ban on background starts does not apply to that. After repeated crashes Android gives up by itself. |
+| The process ended | [`START_STICKY`][sticky]: Android starts the service again later with a null intent. In [Android's source][active-services] (12 and 16 read, `setFgsRestrictionLocked`) it is the same service record, and a permission it got at its first start is not asked for again, so the ban on background starts does not reach it. That does not hold for a process ended before its first `startForeground`. After repeated crashes Android gives up by itself. |
 | Force stop | [Nothing comes back][a15] until the person opens the app. "Stop" in Android's list of active apps ends the app too. Neither can or should be got round. |
 | Before the first unlock | The app [does not run][direct-boot], and its files and its key cannot be read; `BOOT_COMPLETED` arrives after the unlock. A phone that restarts at night for an update therefore waits for its person. |
 
@@ -234,7 +238,7 @@ after the first unlock a locked phone starts it as well. Opening the box never m
   Settings → Apps → Autark → App permissions → Background autostart. Without it the phone may restart without Autark. Under App Battery
   Saver, "No restriction" helps against being ended.
 
-**What nobody measured:** both of these makers' phones, a kernel on which proot really hangs, the [memory limits for apps][a17] that
+**What nobody measured:** both of these makers' phones and what they changed in Android's service code, a kernel on which proot really hangs, the [memory limits for apps][a17] that
 Android 17 brings, and a night on battery. The emulator proof covers the restart, the ended process and the "Stop" that holds; the
 update only when `switch.mjs` is run by hand with `--before`, which the workflow does not do.
 
@@ -402,9 +406,10 @@ What follows for the stages below:
 - In the background an iPhone app gets minutes, not hours, unless it plays sound, navigates or holds a call (2.5.4 forbids using those
   for other things). Agents that work on while the phone is in a pocket cannot live there.
 
-**The best remaining way:** the company runs in a Claude Code cloud session or on any small server, and the iPhone app is its screen, as
-it is for a PC today. The runtime for that exists (`runtime-cli --cloud-bundle`, `--join`); what is missing is that the iPhone can start
-it without a PC. For the person that is "no PC, only a phone". An agent inside the app, with API keys only, can follow for quick
+**The best remaining way:** the company lives on a small Linux server that stays on, or on an Android phone, and the iPhone app is its screen,
+as it is for a PC today. The runtime for that exists (`runtime-cli --join`); what is missing is that the iPhone can set it up without a PC.
+For the person that is "no PC, only a phone". A Claude Code cloud session cannot be that home: it pauses when nobody uses it, its machine
+can be [taken back][cc-web], and by default it reaches only [listed hosts][cc-env]. It stays a helper for single jobs. An agent inside the app, with API keys only, can follow for quick
 questions while the app is open.
 
 ## What only a real phone will show
@@ -436,7 +441,7 @@ anywhere else in the Linux.
    *It is back by itself after a restart.*
 5. **Your code on the phone.** Clone, commit and push with the stored GitHub sign-in, folders reachable from the phone's Files app.
    *Work on a repository from the train.*
-6. **iPhone without a PC.** The iPhone app starts the company in a cloud session and connects to it. *The same company, on an iPhone.*
+6. **iPhone without a PC.** The iPhone app sets the company up on a small Linux server and connects to it. *The same company, on an iPhone.*
 7. **The Play version**, once 1–4 are in use: Linux inside the bundle, and the review's answer. *The same from the Play Store.*
 
 ## The proof, and how to run it
@@ -477,6 +482,7 @@ so the proof shows the engine, not a model's cleverness. The logs of each run ar
 [bg-start]: https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start
 [fgs-changes]: https://developer.android.com/about/versions/15/changes/foreground-service-types
 [sticky]: https://developer.android.com/reference/android/app/Service#START_STICKY
+[active-services]: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/services/core/java/com/android/server/am/ActiveServices.java
 [direct-boot]: https://developer.android.com/privacy-and-security/direct-boot
 [doze]: https://developer.android.com/training/monitoring-device-state/doze-standby
 [a15]: https://developer.android.com/about/versions/15/behavior-changes-all
@@ -494,6 +500,8 @@ so the proof shows the engine, not a model's cleverness. The logs of each run ar
 [avf]: https://android.googlesource.com/platform/packages/modules/Virtualization/+/refs/heads/main/libs/framework-virtualization/README.md
 [terminal]: https://www.androidauthority.com/snapdragon-android-linux-terminal-3732212
 [apple]: https://developer.apple.com/app-store/review/guidelines/
+[cc-web]: https://code.claude.com/docs/en/claude-code-on-the-web
+[cc-env]: https://code.claude.com/docs/en/cloud-environments
 [ish]: https://ish.app/blog/ish-jit-and-eu
 [ish2020]: https://mjtsai.com/blog/2020/11/09/ish-and-a-shell-vs-the-app-store/
 [ccandroid]: https://github.com/ferrumclaudepilgrim/claude-code-android

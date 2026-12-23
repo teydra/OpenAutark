@@ -423,20 +423,38 @@ public final class PcRunTest {
         phone.over();
 
         Phone joining = new Phone(); // it speaks, but never joins
-        joining.quiet = 400;
+        joining.quiet = 400; joining.joins = 900;
         PcRun run = joining.on(CODE, 60_000);
         joining.runtime().says("{\"ready\":true,\"port\":1}");
         Thread.sleep(250);
         joining.runtime.says("{\"company\":null}");
         joining.runtime.hears();
-        Thread.sleep(250);
-        check(!joining.runtime.closed.await(0, TimeUnit.MILLISECONDS), "each line of it is a sign of life");
-        check(joining.runtime.inputEnds(), "and none after that ends it");
+        check(!joining.runtime.closed.await(600, TimeUnit.MILLISECONDS), "the company's answer may take longer than any other sign of life");
+        check(joining.runtime.inputEnds(), "and none at all ends it");
         joining.runtime.ends(0);
         same("STARTING, STARTING, JOINING, AGAIN HANGS", joining.said(4), "it says so");
         run.stop();
         same("OFF", joining.said(1), "off");
         joining.over();
+        slowJoin("{\"join\":\"joined\"}", "STARTING, STARTING, JOINING, ON");
+        slowJoin("{\"join\":\"failed\",\"why\":\"no answer\"}", "STARTING, STARTING, JOINING, FAILED JOIN (no answer)");
+        check(PcRun.JOINS > 10 * 60_000L, "longer than the runtime itself looks and waits (headless-join.ts)");
+    }
+
+    /** The company answers late: what it says counts, not the time. */
+    private static void slowJoin(String answer, String expected) throws Exception {
+        Phone phone = new Phone();
+        phone.quiet = 200; phone.joins = 5_000;
+        PcRun run = phone.on(CODE);
+        phone.runtime().says("{\"company\":null}");
+        phone.runtime.hears();
+        check(!phone.runtime.closed.await(600, TimeUnit.MILLISECONDS), "a slow join is not cut off");
+        phone.runtime.says(answer);
+        boolean on = expected.endsWith("ON");
+        if (!on) { check(phone.runtime.inputEnds(), "a refused runtime ends"); phone.runtime.ends(0); } // only then the reason is told
+        same(expected, phone.said(4), "and its answer arrives");
+        if (on) { run.stop(); phone.runtime.ends(0); same("OFF", phone.said(1), "off"); }
+        phone.over();
     }
 
     /** Agents may have nothing to do for days. */
@@ -487,7 +505,7 @@ public final class PcRunTest {
         volatile boolean deaf;
         volatile boolean awake, joined;
         volatile int starts, setups, setupCalls, killed, names;
-        long quiet = PcRun.QUIET, loads = PcRun.LOADS;
+        long quiet = PcRun.QUIET, loads = PcRun.LOADS, joins = PcRun.JOINS;
         /** Its output ends once its leftover programs are gone. */
         volatile Runtime held;
         Setup setup = (progress) -> { };
@@ -495,7 +513,7 @@ public final class PcRunTest {
         private Thread thread;
 
         PcRun on(String code, long... pauses) {
-            PcRun run = pauses.length == 0 ? new PcRun(this, this, code, PcRun.PAUSES, quiet, loads) : new PcRun(this, this, code, pauses, quiet, loads);
+            PcRun run = pauses.length == 0 ? new PcRun(this, this, code, PcRun.PAUSES, quiet, loads, joins) : new PcRun(this, this, code, pauses, quiet, loads, joins);
             thread = new Thread(run::run);
             thread.start();
             return run;

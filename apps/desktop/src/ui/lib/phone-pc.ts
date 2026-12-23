@@ -136,7 +136,7 @@ function failure(state: PhonePcState): string {
     case 'key': return livesHere(state) ? 'This phone cannot open the key to this company’s data. Nothing was deleted. Restart the phone, then open Autark again.'
       : 'This phone cannot open the key to its stored sign-ins. Restart the phone. If that does not help, remove it here, then turn it on again.';
     case 'hangs': return 'It started and then did nothing more. Restart the phone, then try again.';
-    case 'killed': return 'Android keeps ending it. On Android 14 or newer, turn on “Disable child process restrictions” in Developer options, then try again.';
+    case 'killed': return 'Android keeps ending it. Close other apps, and on Android 14 or newer also turn on “Disable child process restrictions” in Developer options. Then try again.';
     case 'ended': return 'It stopped again and again. Try again.';
     default: return `It stopped${state.detail ? `: ${state.detail.replace(/[.\s]+$/, '')}` : ''}. Try again.`;
   }

@@ -61,7 +61,10 @@ public final class PhonePcService extends Service implements PcRun.Watcher {
             else startForeground(NOTICE, notice("Starting"));
         } catch (RuntimeException refused) { // no longer on the screen: the app starts it when it is open again
             Log.w("PhonePc", "Android refused the service", refused);
-            if (run == null) { OwnStart.refused(); stopSelf(); }
+            if (run == null) {
+                if (OwnStart.opening()) OwnStart.refused(); else refused(this); // the waiting screen says it, or nobody would
+                stopSelf();
+            }
             return START_NOT_STICKY;
         }
         said = null; // the notice above took the place of what stood there
@@ -111,9 +114,12 @@ public final class PhonePcService extends Service implements PcRun.Watcher {
             .setStyle(new Notification.BigTextStyle().bigText(why)).setContentIntent(open(context)).setAutoCancel(true).build();
     }
     /** It ended too often right after it came back by itself (BackRule): a loop must not empty the battery. */
-    static void held(Context context) {
+    static void held(Context context) { stays(context, "Stopped – it ended several times in a row. Open Autark to start it again."); }
+    /** Android did not let it begin while the app is not on the screen: without this the person would only find out by opening it. */
+    static void refused(Context context) { stays(context, "Stopped – Android did not let it start by itself. Open Autark to start it again."); }
+    private static void stays(Context context, String why) {
         channel(context);
-        context.getSystemService(NotificationManager.class).notify(FAILED, stopped(context, "Stopped – it ended several times in a row. Open Autark to start it again."));
+        context.getSystemService(NotificationManager.class).notify(FAILED, stopped(context, why));
     }
     private static void channel(Context context) {
         context.getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL, "Agents on this phone", NotificationManager.IMPORTANCE_LOW));

@@ -42,7 +42,7 @@ export const COMMAND_ENDED = 'Android probably ended this, not the command itsel
 /** For the agent, as the reason its turn's program stopped. */
 export const PROGRAM_ENDED = 'Android probably ended the program this turn ran in: a phone allows few programs side by side.';
 /** For the person, once it keeps happening. */
-export const PERSON_REMEDY = 'Android keeps ending programs your agents need. On Android 14 or newer you can stop that: open Developer options and turn on "Disable child process restrictions".';
+export const PERSON_REMEDY = 'Android keeps ending programs your agents need. Closing other apps helps. On Android 14 or newer it also helps to turn on "Disable child process restrictions" in Developer options.';
 
 /** The processes this user can see; one that has ended and only waits for its parent is none. */
 export function readProc(dir = '/proc'): ProcessEntry[] {

@@ -58,7 +58,7 @@ final class OwnWords {
             case PACKAGES: return "The programs it needs could not be added. Try again later.";
             case KEY: return "This phone cannot open the key to your company's data. Nothing was deleted. Restart the phone, then open Autark again.";
             case HANGS: return "It started and then did nothing more. Restart the phone and try again. A phone with a changed Android may not be able to run it.";
-            case KILLED: return "Android keeps ending it. On Android 14 or newer, turn on “Disable child process restrictions” in Developer options, then open Autark again.";
+            case KILLED: return "Android keeps ending it. Close other apps, and on Android 14 or newer also turn on “Disable child process restrictions” in Developer options. Then open Autark again.";
             default: return "Autark stopped on this phone. Open the app again to try once more.";
         }
     }
