@@ -12,6 +12,9 @@ final class WakeEar implements WakeWord {
     interface Spotter {
         boolean heard(short[] block, int count);
 
+        /** How sure it was at most in that block (0 to 1); 0 also where it cannot say. */
+        default float sure() { return 0; }
+
         /** What it did since the start, a few words for the phone's log (any thread); empty: nothing to say. */
         default String tally() { return ""; }
     }
