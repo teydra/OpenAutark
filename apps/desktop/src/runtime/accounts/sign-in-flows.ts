@@ -25,8 +25,11 @@ import { noWindowsPrograms, RETURN_FLOWS, type AwayFlow } from './sign-in-return
 export interface Flow { login?: string[]; logout?: string[]; terminal?: true; agent?: true; away: AwayFlow }
 /** Where the person finishes a sign-in: at this PC, on another device with a code (B-091), or there by confirming alone (2.1.110). */
 export type Way = 'here' | 'code' | 'returns';
-/** `returns`: the asking device can take the page's answer itself; `device`: who asks, for SignIns.pending(). */
-export interface AwayAsk { returns?: boolean; device?: string }
+/**
+ * `returns`: the asking device can take the page's answer itself; `inside` (2.1.101): this runtime runs inside the asking phone, so
+ * the page's answer reaches the CLI by itself; `device`: who asks, for SignIns.pending().
+ */
+export interface AwayAsk { returns?: boolean; inside?: boolean; device?: string }
 /** `page`: the person's own call, which gets the page; `fresh`: their click on the button (SignIns.login). */
 export interface SignInOptions extends AwayAsk { page?: boolean; away?: boolean; fresh?: boolean }
 export type SignInStart = { started: boolean; url?: string } & AwaySignIn;
@@ -46,7 +49,7 @@ export const cliOf = (provider: ProviderId): CliId => acpProvider(provider)?.cli
 
 /** The way a sign-in runs: an away one without a code where the asking device can take the page's answer and the CLI has such a page. */
 export const wayOf = (provider: ProviderId, away: boolean, ask: AwayAsk): Way =>
-  !away || !FLOWS[provider] ? 'here' : ask.returns && RETURN_FLOWS[provider] ? 'returns' : 'code';
+  !away || !FLOWS[provider] ? 'here' : (ask.returns || ask.inside) && RETURN_FLOWS[provider] ? 'returns' : 'code';
 
 /** How it runs away from this PC (undefined at this PC). */
 export const awayFlow = (provider: ProviderId, way: Way): AwayFlow | undefined =>
@@ -59,8 +62,8 @@ export function homeEnv(account: Pick<Account, 'provider' | 'home'>): Record<str
   return account.provider === 'claude' ? { CLAUDE_CONFIG_DIR: account.home } : acpHomeEnv(account);
 }
 
-/** BROWSER for an away sign-in: a program that opens nothing (where.exe without arguments only prints an error). */
-const noBrowser = (base: NodeJS.ProcessEnv): string => process.platform === 'win32' ? path.win32.join(base.SystemRoot ?? 'C:\\Windows', 'System32', 'where.exe') : '/usr/bin/true';
+/** BROWSER for an away sign-in: a program that opens nothing (where.exe without arguments only prints an error; macOS has no /bin/true, a phone's Alpine only that one). */
+const noBrowser = (base: NodeJS.ProcessEnv): string => process.platform === 'win32' ? path.win32.join(base.SystemRoot ?? 'C:\\Windows', 'System32', 'where.exe') : process.platform === 'darwin' ? '/usr/bin/true' : '/bin/true';
 
 /** What an away run sets: the switches its agent runs with (Google's sign-in only, never a key), the flow's own, the account's home, and no browser here. */
 export const awayEnv = (account: Pick<Account, 'provider' | 'home'>, flow: AwayFlow, base: NodeJS.ProcessEnv): Record<string, string> =>

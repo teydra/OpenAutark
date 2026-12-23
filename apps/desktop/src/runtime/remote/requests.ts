@@ -20,6 +20,8 @@
 // answer says `invite`, and the request never shows. After remote2 – both keys proven over the transcript – the new device
 // sends the code's secret sealed under the session key (remoteInvite); a secret that opens and is the code's accepts it
 // at once, under the same limits as any request. A seal made for another pairing opens nowhere else.
+// A phone's wait also carries, sealed under the session key, what it says about itself (shared/company/about.ts: the companies
+// it holds, its device mark – 22.12.2026, one device is one entry); it goes to `link` with the acceptance.
 // Its shapes (the request, TargetDeps, Naming, Accepted): request-types.ts; its limits: request-limits.ts.
 // Owns: the request lifecycle (in memory only), limits and waiters on this side.
 // Never: stores a device without a person's Accept (here, on another device, or ahead as a join code), or keeps nonces/keys beyond the request.
@@ -28,7 +30,7 @@ import { randomBytes } from 'node:crypto';
 import type { RemoteIncoming } from '../../shared/model/remote.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
-import { openInvite, roleText, sealGrant, sealedLength } from '../../shared/company/index.ts';
+import { openAbout, openInvite, roleText, sealGrant, sealedLength } from '../../shared/company/index.ts';
 import { b64url, fingerprintOf, fromB64url } from '../devices/keys.ts';
 import { fail, parseJoiner, type Reply } from '../devices/pair-proof.ts';
 import { sas } from '../../shared/link/index.ts';
@@ -294,6 +296,7 @@ export class TargetRequests {
   private async onWait(body: Record<string, unknown>, way: Way, maxMs = WAIT_MAX_MS): Promise<Reply> {
     const request = this.bySession.get(String(body.session ?? ''));
     if (!request || !request.key || !sas.macOk(await sas.mac(request.key, 'remote-wait', request.session), body.mac)) return { ok: true, status: 'expired' };
+    if (body.about !== undefined && !request.about && request.info.kind === 'phone') request.about = await openAbout(request.key, request.t!, body.about) ?? {};
     if (request.stage === 'shown') {
       await new Promise<void>((resolve) => {
         const done = () => { request.waiters.delete(done); this.deps.timers.clear(timer); resolve(); };
@@ -349,7 +352,7 @@ export class TargetRequests {
     this.hold(request); // linking may outlast what is left of the request
     try {
       const room = roomOf(way);
-      const made = await this.deps.link({ info: request.info, kind: request.meaning.kind, ...request.accepted, room, wanted: () => this.live(request) && request.stage === 'accepted' });
+      const made = await this.deps.link({ info: request.info, kind: request.meaning.kind, ...request.accepted, ...(request.about ? { about: request.about } : {}), room, wanted: () => this.live(request) && request.stage === 'accepted' });
       this.hold(request); // linking the account's companies may have taken most of the time
       this.deps.log.info('pairing request linked', { id: request.id, kind: request.meaning.kind, device: request.info.kind });
       request.grant = await sealGrant(request.key!, request.t!, this.fitted(request, made, room));

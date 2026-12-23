@@ -75,6 +75,8 @@ export interface MediaLegDeps {
   relay?(stream: MediaStream): VoiceTap | null;
   /** The phone's own word on the sound (phone-sound.ts); absent: no phone. */
   phone?: PhoneSound;
+  /** Sends the turns at the call's microphone to the PC (turn-feed.ts), until its end is called. */
+  turns?(callId: string): () => void;
   /** The running and ringing calls (call-notices.ts liveCalls). */
   calls(): readonly LiveCall[];
   watchCalls(fn: () => void): () => void;
@@ -170,6 +172,7 @@ export class MediaLeg {
       d.watchCalls(() => this.watch()),
     );
     if (d.phone) this.off.push(d.phone.watch((state) => this.tell({ ...state, type: PHONE_SOUND })));
+    if (d.turns) this.off.push(d.turns(this.callId));
     d.phone?.mend('connected'); // opening the microphone may have moved the sound
   }
 

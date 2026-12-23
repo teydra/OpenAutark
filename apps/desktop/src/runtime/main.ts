@@ -69,8 +69,8 @@ export interface RuntimeOptions {
   fakeEngine?: boolean;
   port?: number;
   consoleLog?: boolean;
-  /** Peer listener mode for this process (CLI `--peer lan|tailscale|off`); default settings.devices.peer. */
-  peer?: 'lan' | 'tailscale' | 'off';
+  /** Peer listener mode for this process (CLI `--peer lan|tailscale|self|off`; 'self' is no setting); default settings.devices.peer. */
+  peer?: 'lan' | 'tailscale' | 'self' | 'off';
   /** 2.1.87: the meeting server for this process (CLI `--relay`, AUTARK_RELAY; '' = off); default settings.devices.relay. */
   relay?: string;
 }

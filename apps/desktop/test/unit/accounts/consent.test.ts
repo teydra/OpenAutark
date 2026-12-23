@@ -134,15 +134,17 @@ const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_full00000001', secur
 const PHONE_PLAIN: ClientScope = { kind: 'device', deviceId: 'dev_lan000000001' };
 const MCP: ClientScope = { kind: 'agent', agentId: 'agt_felix000001', runId: 'run_1' };
 
-function handlers(mode?: 'trust' | 'secure') {
+function handlers(mode?: 'trust' | 'secure', more: object = {}) {
   const table = new HandlerTable();
   registerProviders(table);
   const log: string[] = [];
   const services = {
     ...(mode ? { settings: { get: () => ({ security: { mode } }) } } : {}),
+    ...more,
     accounts: {
       useFound: async (key: string) => { log.push(`use ${key}`); return { id: 'acc_x' }; },
       declineFound: async (key: string) => { log.push(`decline ${key}`); },
+      install: async (provider: string) => { log.push(`install ${provider}`); },
       add: async (input: { provider: string }) => { log.push(`add ${input.provider}`); return { id: 'acc_x' }; },
       update: (id: string, patch: object) => { log.push(`update ${id} ${JSON.stringify(patch)}`); return { id }; },
     },
@@ -186,6 +188,22 @@ test('use, decline, add again and allowing extra usage are the person\'s click: 
   assert.deepEqual(await call('accounts.add', { provider: 'codex' }, WINDOW), { id: 'acc_x' });
   await assert.rejects(call('accounts.useFound', { key: 1 }, WINDOW), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request');
   await assert.rejects(call('accounts.useFound', { key: 'k', extra: true }, WINDOW), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request');
+});
+
+test('Trust AI mode opens the person\'s click to this company\'s own agents, never to a guest from another PC or company', async () => {
+  const { call, log } = handlers('trust', { host: { noScreen: true } }); // a phone: fetching a program there is a click too
+  const guest: ClientScope = { kind: 'owner', agentId: 'agt_other000001', guest: true, agentName: 'Other' };
+  const clicks = [
+    ['accounts.useFound', { key: 'codex:default' }],
+    ['accounts.update', { id: 'acc_x', extraUsage: true }],
+    ['accounts.install', { provider: 'codex' }],
+  ] as const;
+  for (const [method, params] of clicks) {
+    await assert.rejects(call(method, params, guest), (error: unknown) => error instanceof WorkforceError && error.code === 'forbidden' && /another PC or company/.test(error.message), method);
+  }
+  assert.deepEqual(log, [], 'nothing reached the service');
+  for (const [method, params] of clicks) await call(method, params, AGENT_WF);
+  assert.deepEqual(log, ['use codex:default', 'update acc_x {"extraUsage":true}', 'install codex'], 'its own agent does them');
 });
 
 // ------------------------------------------------------------------ who else gets a used login (U14)
@@ -307,4 +325,17 @@ test('Trust AI mode: a session that names no agent – another company\'s agent\
   await forbidden(handlers().call('accounts.useFound', { key: 'codex:default' }, OWNER)); // no settings to read a mode from: nothing is opened
   assert.equal(inTrustMode({ services: { settings: { get: () => { throw new Error('settings.json unreadable'); } } } as unknown as RuntimeServices }), false, 'settings that cannot be read open nothing');
   assert.deepEqual(secure.log, []);
+});
+
+test('2.1.101: on a phone a program of 160 MB is fetched by the person, in Trust mode also by their agent; on a PC as before', async () => {
+  const phone = { host: { noScreen: true } }, pc = { host: {} };
+  for (const [mode, host, scope, runs] of [
+    ['secure', phone, PHONE, true], ['secure', phone, WINDOW, true], ['secure', phone, OWNER, false], ['secure', phone, AGENT_WF, false],
+    ['trust', phone, AGENT_WF, true], ['secure', pc, OWNER, true],
+  ] as const) {
+    const { call, log } = handlers(mode, host);
+    if (runs) await call('accounts.install', { provider: 'claude' }, scope);
+    else await forbidden(call('accounts.install', { provider: 'claude' }, scope));
+    assert.deepEqual(log, runs ? ['install claude'] : [], `${mode} ${JSON.stringify(scope)}`);
+  }
 });

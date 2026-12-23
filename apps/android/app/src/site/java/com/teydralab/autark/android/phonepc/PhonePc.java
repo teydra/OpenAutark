@@ -1,5 +1,6 @@
 package com.teydralab.autark.android.phonepc;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -10,6 +11,7 @@ import android.provider.Settings;
 import android.util.Log;
 import com.teydralab.autark.android.AgentsHere;
 import com.teydralab.autark.android.relay.Json;
+import com.teydralab.autark.android.relay.PhoneConnection;
 import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
@@ -17,16 +19,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 /**
  * The switch "Run agents on this phone" (docs/PHONE_RUNTIME.md, stage 1): off until the person turns it on in Settings › Devices,
  * beneath the phone's own "Agents may work on this phone" (AgentsHere): with that one off it never runs. The Lite app has no such
  * switch above it; there this one stands alone.
  * The page brings a join code of the phone's own company with it (NativePort 'phonePc'); PhonePcService runs what it starts.
- * One phone is a PC of one company, the one it was switched on in. The switch and that company survive the app's end; the code
- * does not, it stays in memory until the runtime takes it.
+ * One phone is a PC of one company, the one it was switched on in, or one of its own that lives nowhere else (OwnStart). The switch and
+ * that company survive the app's end; the code does not, it stays in memory until the runtime takes it.
+ * An own company does not hang on the switch above it, and opening the app starts it again: its pages come from the runtime here, so
+ * once that is off nothing else could turn it on.
  * Removing takes the phone's Linux and everything in it, the company's keys and the agents' files too: a device that was
- * removed never comes back under its old key (apps/desktop remote/accept.ts), so the next join has to begin anew.
+ * removed never comes back under its old key (apps/desktop remote/accept.ts), so the next join has to begin anew. An own company is the
+ * only copy: it is removed only after agreed().
  * Owns: the switch, the company it belongs to, what the page is told, starting and removing. Never: part of the Play build –
  * its class of the same name is empty (src/play), and Play forbids programs an app fetches.
  */
@@ -36,12 +42,15 @@ public final class PhonePc {
     /** What the first switching on needs, for the question before it (measured, docs/PHONE_RUNTIME.md). */
     private static final int FETCH_MB = 45, KEEP_MB = 125;
 
-    private static final String PREFS = "phonePc", ON = "on", COMPANY = "company", PHONE = "phone", JOINED = "joined", REMOVING = "removing";
+    private static final String PREFS = "phonePc", JOINED = "joined";
+    static final String ON = "on", COMPANY = "company", PHONE = "phone", REMOVING = "removing"; // OwnStart has the own company's
     /** One after another: a run, its end, a removal, the next run. */
-    private static final ExecutorService WORK = Executors.newSingleThreadExecutor((job) -> { Thread one = new Thread(job, "phonepc"); one.setDaemon(true); return one; });
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    static final ExecutorService WORK = Executors.newSingleThreadExecutor((job) -> { Thread one = new Thread(job, "phonepc"); one.setDaemon(true); return one; });
+    static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile Runnable ear;
     private static volatile PcRun.Status last = PcRun.Status.of(PcRun.State.OFF);
+    /** Claude Code and Codex in there, by name, as the runtime that runs now says it. */
+    private static final Map<String, PcRun.Program> PROGRAMS = new java.util.concurrent.ConcurrentHashMap<>();
     private static PcRun run;
     private static String code;
 
@@ -57,17 +66,28 @@ public final class PhonePc {
         SharedPreferences kept = prefs(context);
         PcRun.Status now = last;
         String its = kept.getString(COMPANY, null);
+        boolean fresh = OwnStart.unfinished(kept); // an own company nobody was ever in makes room for this one
         Map<String, Object> out = Json.map("t", "phonePc", "available", able(context), "on", kept.getBoolean(ON, false),
             "state", kept.getBoolean(REMOVING, false) ? "removing" : now.state.name().toLowerCase(java.util.Locale.ROOT),
-            "joined", kept.getBoolean(JOINED, false), "here", its == null || its.equals(company), "installed", new File(folder(context), "ready").exists(),
-            "fetchMb", FETCH_MB, "keepMb", KEEP_MB, "name", name(context));
+            "joined", kept.getBoolean(JOINED, false) && !fresh, "here", its == null ? fresh || !OwnStart.own(kept) : its.equals(company),
+            "installed", !fresh && new File(folder(context), "ready").exists(), "fetchMb", FETCH_MB, "keepMb", KEEP_MB, "name", name(context));
         String phone = kept.getString(PHONE, null);
         if (phone != null) out.put("phone", phone);
+        if (OwnStart.own(kept) && !fresh) out.put("own", its == null ? "" : its); // which company lives here; "": one that is in no list any more
         if (now.why != PcRun.Why.NONE) out.put("why", now.why.name().toLowerCase(java.util.Locale.ROOT));
         if (now.detail != null) out.put("detail", now.detail);
         if (now.step != null) { out.put("step", now.step.name().toLowerCase(java.util.Locale.ROOT)); out.put("done", now.done); out.put("total", now.total); }
         if (now.needed > 0) { out.put("needed", now.needed); out.put("free", now.free); }
         if (now.pause > 0) out.put("pause", now.pause);
+        if (now.state == PcRun.State.ON) {
+            Map<String, Object> programs = new java.util.HashMap<>();
+            for (PcRun.Program one : PROGRAMS.values()) {
+                Map<String, Object> said = Json.map("state", one.state, "done", one.done, "total", one.total, "fetchMb", one.fetchMb, "keepMb", one.keepMb);
+                if (one.error != null) said.put("error", one.error);
+                programs.put(one.name, said);
+            }
+            out.put("programs", programs);
+        }
         return out;
     }
 
@@ -76,6 +96,13 @@ public final class PhonePc {
         SharedPreferences kept = prefs(context);
         String its = kept.getString(COMPANY, null);
         if (company == null || !able(context) || kept.getBoolean(REMOVING, false) || (its != null && !its.equals(company)) || !may(context)) { tell(); return; }
+        if (its == null && OwnStart.own(kept)) {
+            if (!OwnStart.unfinished(kept)) { tell(); return; } // a company lives here, though in no list: never written over
+            remove(context);
+            Context app = context.getApplicationContext();
+            WORK.execute(() -> MAIN.post(() -> on(app, company, phone, joinCode)));
+            return;
+        }
         kept.edit().putBoolean(ON, true).putString(COMPANY, company).putString(PHONE, phone).apply();
         AgentsHere.tell(); // whether something is on beneath the phone's switch is part of what its row shows
         synchronized (PhonePc.class) { if (joinCode != null) code = joinCode; }
@@ -86,30 +113,61 @@ public final class PhonePc {
     public static void off(Context context) {
         prefs(context).edit().putBoolean(ON, false).apply();
         AgentsHere.tell();
-        halt(context);
+        stop(context);
     }
 
     /** The phone's own switch for agents went off (AgentsHere): it stops. Its own switch stays, for when that one is on again. */
-    public static void halt(Context context) {
+    public static void halt(Context context) { if (!OwnStart.own(prefs(context))) stop(context); }
+
+    private static void stop(Context context) {
         PhonePcService.forget(context);
         PcRun now;
         synchronized (PhonePc.class) { now = run; code = null; }
         if (now != null) now.stop(); else say(PcRun.Status.of(PcRun.State.OFF));
     }
 
-    /** The person has it on, running or not. */
+    /** The person has it on beneath the phone's own switch for agents, running or not. */
     public static boolean wanted(Context context) {
         SharedPreferences kept = prefs(context);
-        return kept.getBoolean(ON, false) && !kept.getBoolean(REMOVING, false);
+        return kept.getBoolean(ON, false) && !kept.getBoolean(REMOVING, false) && !OwnStart.own(kept);
     }
 
     /** The person lets agents work on this phone (an app without that switch refuses nothing here). */
-    private static boolean may(Context context) { return AgentsHere.allowed(context); }
+    private static boolean may(Context context) { return OwnStart.own(prefs(context)) || AgentsHere.allowed(context); }
+
+    /** What the start screen calls the way in without a PC, or null for none. `adding`: the phone is in a company already. */
+    public static String offer(Context context, boolean adding) { return carried(context) && able(context) ? OwnStart.offer(prefs(context), adding) : null; }
+
+    /** The person tapped it: the question with the size, then `yes`. */
+    public static void ask(Activity activity, Runnable yes) { OwnStart.ask(activity, FETCH_MB, KEEP_MB, yes); }
+
+    /** Then: from here to the pairing, as pair/PairRun.start with a code. */
+    public static PhoneConnection.Pairing own(Context context, Consumer<PhoneConnection.Paired> done) { return OwnStart.start(context, done); }
+
+    /** The person's Cancel while own() is at it. */
+    public static void dropped(Context context) { OwnStart.dropped(context); }
+
+    /** The app keeps a finished pairing as its company `id`. */
+    public static void added(Context context, String id, PhoneConnection.Paired paired) { OwnStart.added(context, id, paired); }
+
+    /** `company` lives on this phone, and this is its only copy as far as this phone knows. */
+    public static boolean isOwn(Context context, String company) {
+        SharedPreferences kept = prefs(context);
+        return company != null && OwnStart.own(kept) && company.equals(kept.getString(COMPANY, null));
+    }
+
+    /** What the person reads before an own company is deleted; `pcs`: how many PCs it has, this phone among them. */
+    public static String question(String name, int pcs) { return OwnWords.delete(name, pcs); }
+
+    /** The person read what is lost and said yes to deleting `company`; its Forget follows (forget). */
+    public static void agreed(Context context, String company) { if (isOwn(context, company)) prefs(context).edit().putBoolean(OwnStart.AGREED, true).commit(); }
 
     /** Out of the company, and everything it left on this phone goes: Linux, keys, the agents' files. */
     public static void remove(Context context) {
         Context app = context.getApplicationContext();
-        prefs(app).edit().putBoolean(ON, false).putBoolean(REMOVING, true).commit(); // an app that ends in the middle goes on with it at its next start
+        SharedPreferences kept = prefs(app);
+        if (OwnStart.own(kept) && !OwnStart.unfinished(kept) && !kept.getBoolean(OwnStart.AGREED, false)) { tell(); return; } // whoever asks: not without the person's yes
+        kept.edit().putBoolean(ON, false).putBoolean(REMOVING, true).commit(); // an app that ends in the middle goes on with it at its next start
         PhonePcService.forget(app);
         PcRun now;
         synchronized (PhonePc.class) { now = run; code = null; }
@@ -123,6 +181,13 @@ public final class PhonePc {
     public static void opened(Context context) {
         SharedPreferences kept = prefs(context);
         if (kept.getBoolean(REMOVING, false)) { Context app = context.getApplicationContext(); WORK.execute(() -> clear(app)); return; }
+        if (OwnStart.own(kept)) {
+            if (running() || OwnStart.opening()) return;
+            boolean there = kept.contains(COMPANY); // else its set-up was cut off, or it is in no list: the start screen offers it
+            if (there != kept.getBoolean(ON, false)) kept.edit().putBoolean(ON, there).apply();
+            if (there) start(context);
+            return;
+        }
         if (!kept.getBoolean(ON, false) || !may(context)) return;
         if (running()) return; // one on its way out is followed by the next
         // The code went with the app's last end: starting could only say so once more.
@@ -130,19 +195,24 @@ public final class PhonePc {
         if (last.state != PcRun.State.FAILED) start(context);
     }
 
-    /** The phone left `company`, was removed from it or forgets it: a PC of that company does not stay behind on it. */
+    /** The phone left `company`, was removed from it or forgets it: a PC of that company does not stay behind on it, an own company does until agreed(). */
     public static void forget(Context context, String company) {
-        if (company != null && company.equals(prefs(context).getString(COMPANY, null))) remove(context);
+        SharedPreferences kept = prefs(context);
+        if (company == null || !company.equals(kept.getString(COMPANY, null))) return;
+        if (OwnStart.own(kept) && !kept.getBoolean(OwnStart.AGREED, false)) OwnStart.leftBehind(context); else remove(context);
     }
+
+    /** The person wants Claude Code or Codex in its Linux (Settings › Devices, after the question with the size). */
+    public static void get(String program) { PcRun now; synchronized (PhonePc.class) { now = run; } if (now != null && program != null) now.get(program); }
 
     /** The licences of the programs the app carries for this, readable whether it is on or not. */
     public static void licences(Context context) { context.startActivity(new Intent(context, LicencesActivity.class)); }
 
-    private static void start(Context context) {
+    static boolean start(Context context) {
         Context app = context.getApplicationContext();
         // A plain start from the app on screen, as KeepAlive's: after startForegroundService a refusal would be a crash.
-        try { app.startService(new Intent(app, PhonePcService.class)); }
-        catch (RuntimeException refused) { Log.w("PhonePc", "not started", refused); }
+        try { return app.startService(new Intent(app, PhonePcService.class)) != null; }
+        catch (RuntimeException refused) { Log.w("PhonePc", "not started", refused); return false; }
     }
 
     /** PhonePcService, in the foreground now: runs until it is switched off or cannot go on; `ended` comes on the main thread. */
@@ -150,7 +220,9 @@ public final class PhonePc {
         Context app = context.getApplicationContext();
         PcRun next;
         synchronized (PhonePc.class) { next = new PcRun(new Machine(app), watcher, code); code = null; run = next; }
+        PROGRAMS.clear();
         WORK.execute(() -> {
+            OwnStart.began(app); // on this thread: the run before has said its last word
             try { next.run(); }
             catch (RuntimeException broken) { Log.e("PhonePc", "the phone's PC broke off", broken); say(new PcRun.Status(PcRun.State.FAILED, PcRun.Why.OTHER, null, 0, 0, 0, 0, 0, null)); }
             finally {
@@ -161,7 +233,9 @@ public final class PhonePc {
     }
 
     static void joined(Context context) { prefs(context).edit().putBoolean(JOINED, true).apply(); }
-    static void network() { PcRun now; synchronized (PhonePc.class) { now = run; } if (now != null) now.network(); }
+    static void network() { tell(PcRun::network); }
+    /** To the run there is, if there is one. */
+    static void tell(Consumer<PcRun> word) { PcRun now; synchronized (PhonePc.class) { now = run; } if (now != null) word.accept(now); }
     /** Runs and is not on its way out; what it says is last(). */
     static boolean running() { PcRun now; synchronized (PhonePc.class) { now = run; } return now != null && !now.ends(); }
     static PcRun.Status last() { return last; }
@@ -172,7 +246,14 @@ public final class PhonePc {
         PcRun.Status before = last;
         last = status;
         // A download reports every few kilobytes; the page and the notice need each percent once.
-        if (status.step == null || status.step != before.step || percent(status) != percent(before)) tell();
+        boolean news = status.step == null || status.step != before.step || percent(status) != percent(before);
+        OwnStart.said(status, news);
+        if (news) tell();
+    }
+    /** Like a download of its own Linux: the page needs each percent once. */
+    static void program(PcRun.Program now) {
+        PcRun.Program before = PROGRAMS.put(now.name, now);
+        if (before == null || !before.state.equals(now.state) || before.percent() != now.percent()) tell();
     }
     static long percent(PcRun.Status status) { return status.total > 0 ? 100 * status.done / status.total : -1; }
     private static void tell() { MAIN.post(() -> { Runnable now = ear; if (now != null) now.run(); }); }
@@ -181,14 +262,18 @@ public final class PhonePc {
         try {
             LinuxHome linux = AndroidPhone.linux(app);
             linux.removeWork(); // the keys first
+            box(app, linux).forget(); // then what opened them
             linux.removeLinux();
             prefs(app).edit().clear().commit();
+            OwnStart.gone();
         } catch (IOException e) { Log.w("PhonePc", "the phone's PC was not removed whole; the app's next start goes on", e); }
         say(PcRun.Status.of(PcRun.State.OFF));
     }
 
-    private static SharedPreferences prefs(Context context) { return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
+    static SharedPreferences prefs(Context context) { return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
     private static File folder(Context context) { return new File(context.getNoBackupFilesDir(), "phonepc"); }
+    /** Beside the folder the Linux lives in, not in it. */
+    private static KeyBox box(Context app, LinuxHome linux) { return new KeyBox(new File(app.getNoBackupFilesDir(), "phonepc-key/box"), new File(linux.home, ".autark"), new KeyLock()); }
 
     private static boolean carried(Context context) {
         try { return context.getAssets().list("phonepc").length > 0; } catch (IOException e) { return false; }
@@ -219,11 +304,15 @@ public final class PhonePc {
             catch (IOException e) { throw new LinuxFailure(LinuxFailure.Reason.OTHER, "no folder for the phone's Linux", e); }
         }
 
+        @Override public String key() throws IOException { return box(app, linux()).key(); }
+
         @Override public Process start() throws IOException {
             String phone = prefs(app).getString(PHONE, null);
+            boolean own = OwnStart.own(prefs(app));
             List<String> command = new java.util.ArrayList<>(Arrays.asList("node", "/opt/autark-runtime/app/runtime-cli.mjs", "--data", DATA, "--port", "0",
-                // no port open to the networks a phone passes through, and nobody asks to join here: it reaches its company by itself
-                "--peer", "off", "--attended", "--name", name(app)));
+                // no port open to the networks a phone passes through: it reaches a PC's company by itself, and its own is for this app, on 127.0.0.1
+                "--peer", own ? "self" : "off", "--attended", "--key-in", "--name", name(app)));
+            if (own) command.add("--own");
             if (phone != null) { command.add("--phone"); command.add(phone); }
             return linux().start(command, new File(linux().logs, "runtime.log"));
         }

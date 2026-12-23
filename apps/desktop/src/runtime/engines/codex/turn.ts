@@ -349,9 +349,9 @@ export async function runCodexTurn(args: {
         shellPhoneRefusal(command, input.agentId) : undefined;
       if (!phone && !args.secure) return approvalResponse(method, params, args.access !== 'read');
       // 25.11.2026: a refused step's reason (11.12.2026: a wait's note) reaches the model as an app note (CEO 19.12.2026) – Codex's decline carries none of ours.
-      const { response, steer } = phone ? { response: approvalResponse(method, params, false), steer: phone } :
+      const { response, steer, summary } = phone ? { response: approvalResponse(method, params, false), steer: phone, summary: `Run: ${Array.isArray(command) ? command.join(' ') : String(command)}` } :
         await args.secure!.gate.decide(method, params);
-      if (steer) addAppNote(input.runId, gateNote(steer));
+      if (steer) addAppNote(input.runId, gateNote(steer, summary));
       return response;
     }
     if (method === 'item/tool/requestUserInput') return declineUserInput();

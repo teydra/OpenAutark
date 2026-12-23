@@ -7,9 +7,10 @@
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { phonePcDevice, phonePcGoodbye, phonePcHint, phonePcQuestion, readPhonePc, removedElsewhere, removePhonePc, startPhonePc, stopPhonePc, type PhonePcState } from '../../../src/ui/lib/phone-pc.ts';
+import { getPhoneProgram, livesHere, phonePcDevice, phonePcGoodbye, phonePcHint, phonePcQuestion, readPhonePc, removedElsewhere, removePhonePc, startPhonePc, stopPhonePc, type PhonePcState } from '../../../src/ui/lib/phone-pc.ts';
 import { adoptPort, onNative, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { SECTIONS } from '../../../src/ui/settings/sections.ts';
+import { installQuestion, phoneProgramHint } from '../../../src/ui/settings/phone-clis.ts';
 
 const open: MessagePort[] = [];
 afterEach(() => { resetNativePort(); for (const port of open.splice(0)) port.close(); });
@@ -31,6 +32,28 @@ test('the row follows the app\'s message, off by default, and ignores anything m
   assert.equal(readPhonePc({ ...FRESH, name: 'x'.repeat(900) })?.name.length, 60);
   assert.equal(state({ state: 'setup', on: true, done: 5, total: 10 }).percent, 50);
   assert.equal(state({ state: 'setup', on: true, done: 5, total: 0 }).percent, undefined, 'a server that names no size');
+});
+
+test('Claude Code and Codex: a row only for what the app says, with the size before and how far it is', async () => {
+  assert.deepEqual(state().programs, {}, 'an older app says nothing, so there is no row');
+  const { programs } = state({ on: true, state: 'on', programs: { claude: { state: 'missing', done: 0, total: 0, fetchMb: 160, keepMb: 330 }, codex: { state: 'melting' }, other: { state: 'there' } } });
+  assert.deepEqual(Object.keys(programs), ['claude']);
+  assert.match(installQuestion('claude', programs.claude!).body, /160 MB.*330 MB.*Wi-Fi/);
+  assert.match(phoneProgramHint('claude', programs.claude!), /^Not on this phone yet/);
+  const hint = (more: object) => phoneProgramHint('codex', { state: 'there', done: 0, total: 0, fetchMb: 155, keepMb: 415, ...more });
+  assert.equal(hint({ state: 'downloading' }), 'Getting Codex… · You can leave the app');
+  assert.equal(hint({ state: 'downloading', done: 40e6, total: 155e6 }), 'Getting Codex: 40 of 155 MB · You can leave the app');
+  assert.match(hint({}), /^On this phone\..*ChatGPT plans$/);
+  assert.equal(hint({ state: 'failed', error: 'No room.' }), 'No room.');
+  assert.match(hint({ state: 'failed' }), /Try again/);
+
+  assert.equal(getPhoneProgram('claude'), false, 'no app, nothing asked');
+  const channel = new MessageChannel();
+  open.push(channel.port2);
+  const heard = new Promise<unknown>((resolve) => { channel.port2.onmessage = (event: MessageEvent) => { resolve(JSON.parse(event.data as string)); }; });
+  adoptPort(channel.port1);
+  assert.equal(getPhoneProgram('claude'), true);
+  assert.deepEqual(await heard, { t: 'phonePc', get: 'claude' });
 });
 
 test('the question before the first time says what is fetched, what stays and what it is called; nothing is fetched twice', () => {
@@ -57,6 +80,23 @@ test('every state has its words, a failure says what helps', () => {
   assert.match(hint({ here: false }), /another of your companies/);
   assert.match(hint({ available: false }), /64-bit/);
   assert.match(hint({ on: true, state: 'on' }, true), /removed from this company/);
+});
+
+test('a company that lives on this phone itself: its own words, and no word of a PC or of a switch that would stop it', () => {
+  const hint = (more: Record<string, unknown>) => phonePcHint(state(more), false);
+  const own = { own: 'cmp_a', on: true, state: 'on', joined: true };
+  assert.equal(livesHere(state(own)), true);
+  assert.equal(livesHere(state({ ...own, here: false })), false, 'another company is on the screen');
+  assert.equal(livesHere(state({ on: true, state: 'on', joined: true })), false, 'a PC\'s company, or an app that does not say it');
+  assert.equal(state({ own: 7 }).own, undefined);
+  assert.match(hint(own), /^This company lives on this phone.*After a restart of the phone, open Autark once\.$/);
+  assert.match(hint({ on: true, state: 'on' }), /^On as/);
+  assert.match(hint({ here: false, own: 'cmp_a' }), /lives on this phone, and a phone has room for one/);
+  assert.match(hint({ here: false, own: '' }), /is closed\. Open it with/);
+  const key = { on: true, state: 'failed', why: 'key' };
+  assert.match(hint({ ...own, ...key }), /Nothing was deleted\. Restart the phone/);
+  assert.doesNotMatch(hint({ ...own, ...key }), /remove it/i, 'removing it would delete the company');
+  assert.match(hint(key), /Restart the phone\. If that does not help, remove it here/);
 });
 
 test('the words match what the app can say', () => { // the Java names are the app's codes (PhonePc.state lowers them)

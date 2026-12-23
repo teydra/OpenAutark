@@ -10,7 +10,7 @@
 // Owns: the row. Never: shows tokens or invents limits (unknown = '–').
 
 import '../../shared/api/methods-provider-history.ts'; // privacy.purgeProviderHistory (module augmentation)
-import { PROVIDER_NAMES, type Account, type ModelInfo } from '../../shared/model/providers.ts';
+import { PROVIDER_NAMES, type Account, type CliDownload, type InstallableCli, type ModelInfo } from '../../shared/model/providers.ts';
 import { quotaResetAt } from '../../shared/model/plan-quota.ts';
 import { isPlanProvider, isUsableState, readsUsage } from '../../shared/model/plan-roles.ts';
 import { creditsPossible, keyWaits } from '../../shared/model/charge.ts';
@@ -31,6 +31,7 @@ import { Button } from '../lib/ui.tsx';
 import { extraUsageView } from './extra-usage.ts';
 import { ActionButton, Row, Toggle, useBusy } from './controls.tsx';
 import { confirmRemove, inTerminal, replaceKey, recheckOnFocus, repairText, signOutText, startLogin } from './account-actions.ts';
+import { cliInstalls, getCli, installingText } from './phone-clis.ts';
 import { billingHint, keyHint, needsSignIn, planLabel, planTitle, runningLabel, SIGN_IN, SIGN_OUT, stateLabel, unreachableHint } from './providers.ts';
 
 const CREDITS_HINT = 'Prepaid credits, used after plans and before paid keys';
@@ -98,9 +99,10 @@ function hintOf(account: Account, title: string, repair: string | undefined, cou
 /**
  * `siblings`: the same provider's accounts in the router's order (providers.ts groupAccounts; Move up / down swaps the
  * priority with the neighbour – it decides among plans whose week resets at the same time and among keys); `running`: the
- * turns this account carries now ("Running now · 2 turns"); `onAddKey`: a plan login's "+ API key" (ModelSetup opens its one form under the row).
+ * turns this account carries now ("Running now · 2 turns"); `onAddKey`: a plan login's "+ API key" (ModelSetup opens its one form under the row);
+ * `download`: on a phone, a plan whose program is not there yet – "Install" asks with the size and fetches it, then `onInstalled`.
  */
-export function AccountRow(props: { account: Account; siblings: readonly Account[]; running?: number; planNames?: boolean; onAddKey?: () => void }) {
+export function AccountRow(props: { account: Account; siblings: readonly Account[]; running?: number; planNames?: boolean; onAddKey?: () => void; download?: CliDownload; onInstalled?: () => void }) {
   const { account, siblings } = props;
   const [busy, run] = useBusy();
   const notRunning = account.enabled && account.state === 'unreachable'; // 09.12.2026: its server does not answer – no model of it looks usable
@@ -146,6 +148,8 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
     if (result) pushToast({ title: result.purged ? 'Claude Code histories deleted' : (result.message ?? 'Nothing to delete') });
   };
   const cli = account.auth === 'cli';
+  const getting = props.download ? installingText(cliInstalls.value[account.provider]) : undefined;
+  const install = (size: CliDownload) => void run(async () => { if (await getCli(account.provider as InstallableCli, size)) props.onInstalled?.(); }, 'Could not install it');
   const signIn = cli && SIGN_IN[account.provider] !== undefined;
   // 2.1.118: the other plans have bars once their CLI said something (one too old for it, or a plan without a share, never does)
   const plan = cli && (isPlanProvider(account.provider) || (readsUsage(account.provider) && limitSlots(account.limits, Date.now()).some((slot) => slot.left !== undefined)));
@@ -187,7 +191,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
         {hint && <div class="account-hint" title={hint}>{hint}</div>}
         {billing && <div class="account-billing-hint">{billing}</div>}
         {refused && <div class="account-billing-hint account-refused">{refused}</div>}
-        {failing && <div class="account-billing-hint account-failing">{failing}</div>}
+        {getting ? <div class="account-billing-hint">{getting}</div> : failing && <div class="account-billing-hint account-failing">{failing}</div>}
         {!plan && dailyLines(account.limits, now).map((line) => <div key={line} class={`account-credits-hint account-quota ${planInk(account.provider, account.tone)}`}>{line}</div>)}
         {plan && signedIn && <LimitBars account={account} />}
         {extra?.possible && account.extraUsage === true && <div class="account-paid">Paid extra usage on</div>}
@@ -218,6 +222,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
       {waits && <Button variant="secondary" class="small account-add-key account-key-yes" title="Agents may work on this key when no plan can. It is billed per use." disabled={busy} onClick={() => update({ enabled: true })}>Let agents use it</Button>}
       <span class="account-slot">
         {!account.enabled ? null
+          : props.download ? <ActionButton class="account-install" label="Install" busy={busy || Boolean(getting)} onClick={() => install(props.download!)} />
           : signIn && needsSignIn(account)
           ? <ActionButton class="account-sign-in" label="Sign in" disabled={busy} onClick={() => void startLogin(account.id)} />
           : newKey ? <ActionButton class="account-replace-key" label="Replace key" disabled={busy} onClick={() => void replaceKey(account)} />

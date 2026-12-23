@@ -482,7 +482,9 @@ watcher's ring and morning-pass timers §4.3).
   and, after every (re)connect, for the open chat and up to 20 chats whose list lacks the `last` the PC names
   (two at a time, one request per chat; lines that arrive meanwhile win over the page). A list from an earlier
   connection (maybe another PC's seqs) is refreshed by its first new line; read marks go only from lines of this
-  connection. On a phone or in a browser one module, `ui/pwa/device-copy.ts` (one IndexedDB record family and version,
+  connection, and only while the person is at the device (`ui/lib/at-device.ts`: at a PC the window has the focus and had
+  a hand on it within the last minute, on a phone the page is visible).
+  On a phone or in a browser one module, `ui/pwa/device-copy.ts` (one IndexedDB record family and version,
   one restore at start, one keep-current watcher, one handler for 4403 = this device was removed → drop everything), keeps
   the app snapshot with the task details, and each chat's newest 60 lines (never a line on its way), and gives the
   snapshot and the 40 chats written last back at start, so a chat opens at once without its PC.
@@ -1530,7 +1532,7 @@ simpler: the separate gardener is gone, the subconscious's brains decide, and th
 **In Trust AI mode agents run without asking** on every engine: Claude Code with `--permission-mode bypassPermissions`,
 Codex with `approvalPolicy: 'on-request'` + `dangerFullAccess` and every approval accepted (`codex/approvals.ts`), ACP
 permission requests answered allow. **In Secure mode** (§7.6) the native tools go through the security gate: Claude Code
-`--permission-mode default --permission-prompts host` with `--settings` allow rules for the open folders (each
+`--permission-mode default --permission-prompts host --permission-prompt-tool stdio` with `--settings` allow rules for the open folders (each
 `can_use_tool` request → `services.security.gate`, `engines/claude/permissions.ts`); Codex `workspaceWrite` with
 `writableRoots` = the open write folders (`untrusted` when commands ask), each approval request through the gate for that
 one step (`codex/native-gate.ts`), a thread loaded under the other mode is reloaded once; ACP permission requests through
@@ -2795,14 +2797,27 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   next turn. **No silent call** (`calls/no-lane.ts`): when no model can run, the call gets one spoken system line. **One
   log line per call turn**: the page measures end of speech → heard → first word → first audio (`ui/chat/call/turn-meter.ts`)
   and sends `calls.turn`; the runtime logs 'call turn' with numbers only.
-* **Who spoke** (owner 20.12.2026; `calls/live/speakers.ts`, `shared/voice/speaker.ts`): the live voice itself names the
-  speaker of each heard turn, no extra model – on gpt-realtime one out-of-band text response per turn over the last turns'
+* **Who spoke** (owner 20.12.2026; `calls/live/speakers.ts`, `shared/voice/speaker.ts`): on gpt-realtime the live voice
+  itself names the speaker of each heard turn, no extra model – one out-of-band text response per turn over the last turns'
   audio with their labels (`realtime/openai.ts` `speakerAsk`, `evt_spk_`), stored as `meta.call.speaker`
   (`chats.setCallSpeaker`). An unknown voice is "Speaker N" until the voice's `rename_speaker` (only for the person's own
   sound) renames it on every line of the call. The voice brief has its own section `## Who is in this call`
   (`voice-context.ts` 'people'); a change of people comes as the inform 'participants'. Agents read such a line as
   `⟦@Name⟧ words` (`context/render.ts`, marks.ts `SPEAKER_OPEN`); a one-connection recording names its turns by the labels
-  (`calls/recording.ts` `said`). GPT-Live has no function tools or out-of-band responses: there only the section.
+  (`calls/recording-said.ts`). GPT-Live has no function tools or out-of-band responses,
+  and its sound goes from the window straight to the provider: there the window that holds the call's microphone cuts a copy
+  of it into turns (`ui/chat/call/turn-feed.ts`, `calls.micTurn`; a turn over 5 s only with its first 3 and last 2 seconds,
+  muted none), a hearing model on the ChatGPT plan says whose each is and which words it holds (`shared/voice/voices.ts`,
+  `runtime/voice/plan-hear.ts` `planVoices`; never a paid key), and `shared/voice/turn-lines.ts` lays turns and transcript over
+  each other, words before time (`calls/live/turn-speakers.ts`, `mic-turns.ts`). What is unsure carries no label. One voice
+  alone changes nothing: no label, a question now and then, and after two of them the window sends nothing for two minutes.
+  GPT-Live may keep a talk among people open as one turn for as long as it lasts (measured 22.12.2026: 44 s, ten turns, no
+  end), so once two voices are known a line is stored as soon as its voice's turn is over (`meta.call.early`). Such a row makes
+  no agent act: the hub hears the text once, at its end, as before; a wait for the person's answer passes over it
+  (`waits/probes.ts` `replyProbe`) and the caption shows only what stands in no row yet. A call of one voice becomes one of
+  several only when a second question about the same turn finds the other voice too (`turn-speakers.ts` `settle`). Each such row
+  keeps when it was said (`meta.call.said`), because it may be written long after: a recording finds a turn's row by that time
+  and its words (`voiceAt`), and a turn no row fits keeps its connection's name.
 * **A call is one row in its chat** (B-075; `runtime/calls/call-log.ts`, `shared/model/call.ts`; owner 04.11.: a call
   log as a bubble): the PC of the device the person calls from writes one quiet status row per call whose `meta.call`
   is a `CallRecord` {id, participant `device:<key>`, name, pc, startedAt, endedAt?, lines: [{at, from, name, text,

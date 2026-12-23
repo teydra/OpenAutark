@@ -155,7 +155,7 @@ test('codex: in a running turn a declined command notes the BLOCKED text before 
   } finally { closeAppNotes('run_1'); }
   assert.deepEqual(replies.get(902), { decision: 'decline' });
   assert.equal(requests.find((r) => r.method === 'turn/steer'), undefined, 'CEO 19.12.2026: never as a line in the person\'s channel');
-  assert.deepEqual(order, [`note:${gateNote(text)}`, 'reply:902'], 'the reason waits for the model before Codex goes on');
+  assert.deepEqual(order, [`note:${gateNote(text, 'Run: npm publish')}`, 'reply:902'], 'the reason waits for the model before Codex goes on');
 });
 
 test('acp: a declined step is rejected (the protocol carries no text – the chat line and the prompt rule do)', async () => {
