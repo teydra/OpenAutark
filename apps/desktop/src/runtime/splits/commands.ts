@@ -27,7 +27,7 @@ import { SPLIT_TERMINAL, splitThread, type Split, type SplitGroup } from '../../
 import { jobNote } from '../../shared/text/cloud-text.ts';
 import { foldPending, readFold } from '../agents/compact.ts';
 import { KvRepo } from '../store/kv.ts';
-import { waitWords } from '../../shared/text/wait-words.ts';
+import { cloudWaitWords, waitWords } from '../../shared/text/wait-words.ts';
 import '../contracts/cloud.ts';
 import type { SplitServiceDeps } from './core.ts';
 
@@ -177,6 +177,7 @@ export class PartCommands {
     const row = this.row(splitId, id);
     if (!row || row.note !== undefined) return true;
     this.kv().set(NS, keyOf(row), { ...row, held: over(split) ? '' : note } satisfies Row, this.deps.clock.now());
+    this.given.delete(keyOf(row)); // a second sign-out in one attempt has the same words and is not read yet
     if (split.status === 'running') this.tellPart(split, id, note);
     return true;
   }
@@ -345,22 +346,24 @@ export class PartCommands {
     this.settle();
   }
 
-  /** Once the cloud jobs are there too (compose/cloud.ts, or recover when they were first): a row whose job will bring no end
-   *  any more gets its word now, and a job whose part was stopped ends. Every other end is still to come. */
+  /** Once the cloud jobs are there too (compose/cloud.ts, or recover when they were first): a job whose part was stopped ends,
+   *  one that was given right before Autark ended gets the row it has not yet, so that its part can stop and hear it, and a
+   *  row whose job will bring no end any more gets its word. Every other end is still to come. */
   settle(): void {
     const jobs = this.jobs();
     if (!jobs) return;
+    for (const job of jobs.open()) {
+      const split = job.splitId && !job.stopping ? this.deps.repo.getSplit(job.splitId) : undefined;
+      if (!split) continue;
+      if (this.stopped(split) || !this.row(split.id, job.id)) this.started(split.id, { id: job.id, command: job.name, line: cloudWaitWords(job.name), cloud: true });
+    }
     for (const row of this.rows()) {
       if (!row.cloud || row.note !== undefined) continue;
       const job = jobs.get(row.id);
       const open = job !== undefined && OPEN_JOB.has(job.state);
       if (job && (open ? !job.stopping : !job.told)) continue;
-      this.ended(row.splitId, row.id, job ? jobNote(open ? { ...job, state: 'stopped' } : job)
+      this.ended(row.splitId, row.id, job ? jobNote(job)
         : `My cloud job "${row.command}" (${row.id}) is no longer known here; its outcome is unknown – I check its result before giving it again.`);
-    }
-    for (const job of jobs.open()) {
-      const split = job.splitId && !job.stopping ? this.deps.repo.getSplit(job.splitId) : undefined;
-      if (split && this.stopped(split)) jobs.stop(job.id);
     }
   }
 }

@@ -38,6 +38,7 @@ import { askerOf } from './answer-receipt.ts';
 import { postAsk } from './human.ts';
 import { handOver } from './owners.ts';
 import type { TaskServiceImpl } from './service.ts';
+import { settleNotices } from './stop-notices.ts';
 import { roomOf } from './thread.ts';
 import { BURN_PASS_MS, burnPass } from './burn.ts';
 
@@ -271,6 +272,7 @@ export class TaskOwnership implements OwnershipService {
       if (task.status === 'dropped' || isPaused(task)) {
         this.endWork(task.id, task.status === 'dropped' ? 'its task was dropped' : 'its task was stopped', dropOf(task));
       }
+      settleNotices(this.s, task);
       if (isFinished(task.status)) return;
       if (task.assigneeKind === 'agent' && task.assigneeId && this.archived(task.assigneeId)) handOver(this.t, task.assigneeId);
     });

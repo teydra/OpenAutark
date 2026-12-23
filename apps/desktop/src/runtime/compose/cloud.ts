@@ -9,7 +9,7 @@ import type { CloudJob } from '../../shared/model/cloud-machine.ts';
 import { SPLIT_TERMINAL } from '../../shared/model/splits.ts';
 import { KEY_PATTERNS } from '../../shared/secrets/token-patterns.ts';
 import { cleanText } from '../../shared/text/clean.ts';
-import { jobHeldNote, jobNote } from '../../shared/text/cloud-text.ts';
+import { jobHeldNote, jobNote, jobStoppedNote } from '../../shared/text/cloud-text.ts';
 import { stripInvisible } from '../../shared/text/external.ts';
 import type { ExecutableFinder } from '../accounts/executables.ts';
 import { holdOf } from '../accounts/plan-hold.ts';
@@ -24,6 +24,7 @@ import '../contracts/cloud.ts';
 import { gitOf } from '../git/exec.ts';
 import { KvRepo } from '../store/kv.ts';
 import type { Supervisor } from '../system/supervisor.ts';
+import { tellStopped } from '../tasks/stop-notices.ts';
 
 const offs = new WeakMap<RuntimeServices, () => void>();
 const COLOURS = /\u001b\[[0-9;?]*[A-Za-z]/g;
@@ -69,8 +70,8 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, .
     wake: (job) => { if (!job.splitId || !s.splits?.commandEnded?.(job.splitId, job.id, jobNote(job))) wakeAgent(job, jobNote(job)); },
     held: (job) => { if (!job.splitId || !s.splits?.commandHeld?.(job.splitId, job.id, jobHeldNote(job))) wakeAgent(job, jobHeldNote(job)); },
     stopped: (job, why) => {
-      const note = `My cloud job "${job.name}" (${job.id}) was stopped: ${why}.`;
-      if (job.splitId) s.splits?.commandEnded?.(job.splitId, job.id, note); else wakeAgent(job, note);
+      const note = jobStoppedNote(job, why);
+      if (!job.splitId || !s.splits?.commandEnded?.(job.splitId, job.id, note)) tellStopped(s, job, note);
     },
     comesBack: (job) => { const part = job.splitId ? s.splits?.get(job.splitId) : undefined; return !part || !SPLIT_TERMINAL.includes(part.split.status); },
   });

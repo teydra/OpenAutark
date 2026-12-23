@@ -47,6 +47,7 @@ const JOB_WHY: Record<JobWhy, (job: Pick<CloudJob, 'exit' | 'minutes'>) => strin
   not_sent: () => 'it could not be sent',
   gone: () => 'the machine no longer exists',
   refused: () => 'the machine could not start it',
+  not_stopped: () => 'it was told to stop, but the machine did not confirm it: it may run on there until its time is over',
 };
 
 export const jobWhyText = (job: Pick<CloudJob, 'why' | 'exit' | 'minutes' | 'detail'>): string => {
@@ -63,7 +64,7 @@ export function jobText(job: CloudJob): string {
   const took = job.ms === undefined ? '' : ` after ${spanText(job.ms)}`;
   switch (job.state) {
     case 'queued': return 'waits here for its turn on the machine';
-    case 'sent': return 'handed over, no answer yet';
+    case 'sent': return job.stopping ? 'is being stopped' : 'handed over, no answer yet';
     case 'running': return job.stopping ? 'is being stopped' : 'is running';
     case 'done': return `ended: exit 0${took}`;
     case 'stopped': return `was stopped${took}`;
@@ -95,6 +96,10 @@ export const jobReport = (job: CloudJob): string => [`${job.id} "${job.name}" ${
 export const jobNote = (job: CloudJob): string => [
   `My cloud job "${job.name}" (${job.id}) ${jobText(job)}.${job.state === 'failed' ? ' Nothing was repeated.' : ''}`, filesText(job).slice(0, 1_400), printed(job, 1_800, ' (cloud.job shows more of it)'),
 ].filter(Boolean).join('\n');
+
+/** What whoever started it is told when somebody else stops it. Only one that still waited here is known to be stopped at once. */
+export const jobStoppedNote = (job: CloudJob, why: string): string =>
+  `My cloud job "${job.name}" (${job.id}) ${job.state === 'stopped' ? 'was stopped' : 'was told to stop'}: ${why}.`;
 
 /** What the job's agent, or the part that waits for it, is told when only a person's sign-in brings its end. */
 export const jobHeldNote = (job: Pick<CloudJob, 'name' | 'id'>): string =>
