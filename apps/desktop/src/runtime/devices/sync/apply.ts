@@ -11,7 +11,7 @@ import { isStamp } from '../../../shared/stamp.ts';
 import { DevicesRepo } from '../repo.ts';
 import { heldAs } from '../../company/rules.ts';
 import type { DeviceEntry } from '../../numbers/types.ts';
-import { taken, type Self, type Taken } from './access.ts';
+import { madeByOther, taken, type Self, type Taken } from './access.ts';
 import { areaKey } from './kinds/area.ts';
 import { hangAgain, letGo, waits } from './hangs.ts';
 import { moveStatus, takeSetup } from './employee.ts';
@@ -90,7 +90,7 @@ export async function applyLines(sync: DeviceSync, incoming: readonly unknown[],
       const existed = sync.kinds.get(took.wire.k)!.has(took.wire.id);
       const outcome = await write(sync, took, ctx, existed, line);
       sync.stuck.clear('refused', wire.k, wire.id);
-      if (took.person) waits(s, took.wire);
+      if (took.person) waits(s, took.wire, (task) => madeByOther(s, task, from.user));
       if (outcome === 'same') continue;
       applied.push({ took, existed, ctx });
       if (outcome === 'partial') partial.push({ took, ctx, wire });

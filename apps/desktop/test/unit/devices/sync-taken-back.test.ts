@@ -344,6 +344,71 @@ test('what she takes out of her private quest stays out of it when she shares it
   assert.deepEqual([a, lena].map(tree), [['Book the stand', 'The fair'], ['Book the stand', 'The fair']]);
 });
 
+for (const [what, change, title, status] of [
+  ['renames', (pc: Pc, id: string) => pc.h.tasks.update(id, { title: 'Build a big stand' }, 'human'), 'Build a big stand', 'open'],
+  ['finishes', (pc: Pc, id: string) => pc.h.tasks.finish(id, { status: 'done', summary: 'Built' }, 'human'), 'Build the stand', 'done'],
+] as const) test(`a step someone else ${what} while she has its quest private is under it again once she shares it, with that change`, async () => {
+  const { net, a, lena } = await start();
+  person(a, TOM, 'Tom');
+  const tom = makePc(net, 'dev_tom');
+  joinToday(a, tom, TOM);
+  await back(net);
+  const quest = todo(lena, 'The fair');
+  await settled();
+  const step = under(a, 'Build the stand', quest.id, { assigneeId: TOM });
+  await settled();
+  const on = (pc: Pc) => { const row = pc.h.tasks.get(step.id); return row && [row.parentId ?? null, row.title, row.status]; };
+  const was = on(a)!;
+  assert.deepEqual([was[0], on(tom), on(lena)], [quest.id, was, was]);
+
+  later(lena, () => lena.h.tasks.update(quest.id, { private: true }, 'human'));
+  await back(net);
+  assert.deepEqual([a, tom].map((pc) => on(pc)?.[0]), [null, null]);
+  later(tom, () => change(tom, step.id)); // his row names no quest: the company took it away
+  await back(net);
+  const now = status === 'done' ? 'done' : was[2];
+  assert.deepEqual([a, tom].map(on), [[null, title, now], [null, title, now]]);
+
+  later(lena, () => lena.h.tasks.update(quest.id, { private: false }, 'human'));
+  await back(net);
+  await back(net);
+  assert.deepEqual([a, tom, lena].map(on), Array(3).fill([quest.id, title, now]));
+});
+
+test('a step someone else moves under another to-do while she has its quest private stays there when she shares it again', async () => {
+  const { net, a, lena } = await start();
+  person(a, TOM, 'Tom');
+  const tom = makePc(net, 'dev_tom');
+  joinToday(a, tom, TOM);
+  await back(net);
+  const quest = todo(lena, 'The fair');
+  const hall = todo(tom, 'The hall');
+  await settled();
+  const step = under(a, 'Build the stand', quest.id, { assigneeId: TOM });
+  await settled();
+  later(lena, () => lena.h.tasks.update(quest.id, { private: true }, 'human'));
+  await back(net);
+  later(tom, () => tom.h.tasks.update(step.id, { parentId: hall.id }, 'human'));
+  await settled();
+  later(tom, () => tom.h.tasks.update(step.id, { parentId: null }, 'human')); // and out of that one as well: it is on its own by his word
+  await back(net);
+  later(lena, () => lena.h.tasks.update(quest.id, { private: false }, 'human'));
+  await back(net);
+  assert.deepEqual([a, tom].map((pc) => pc.h.tasks.get(step.id)?.parentId ?? null), [null, null]);
+});
+
+test('what she takes out of a private quest from before ids named a PC stays out of it when she shares it', async () => {
+  const { net, a, lena } = await start();
+  const quest = todo(lena, 'The fair', { private: true });
+  lena.h.db.run("UPDATE tasks SET id = 'task_fair' WHERE id = ?", [quest.id]);
+  const stand = under(lena, 'Book the stand', 'task_fair');
+  await settled();
+  assert.deepEqual(tree(a), ['Book the stand']);
+  later(lena, () => lena.h.tasks.update(stand.id, { parentId: null }, 'human'));
+  await settled();
+  assert.equal(new KvRepo(a.h.db).has('sync.hung', `tasks/${stand.id}`), false);
+});
+
 test('her change of a step reaches the company also when she made its quest private right before or after it, offline', async () => {
   for (const order of [['quest', 'step'], ['step', 'quest']]) {
     const { net, a, lena } = await start();

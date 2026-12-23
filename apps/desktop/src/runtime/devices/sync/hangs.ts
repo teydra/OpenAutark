@@ -31,13 +31,22 @@ export function letGo(sync: DeviceSync, task: string, ctx: Ctx): void {
   }
 }
 
-/** A member's row came: when the to-do it names is not here (private on their PC), it hangs on it once that comes; else their word on it counts. */
-export function waits(s: RuntimeServices, wire: Wire): void {
+/**
+ * A member's row came: when the to-do it names is not here (private on their PC), it hangs on it once that comes; else their
+ * word on it counts. A row that names none is no word on a to-do of someone else's (`others`): it was let go here, so their PC
+ * does not have it either.
+ */
+export function waits(s: RuntimeServices, wire: Wire, others: (task: string) => boolean): void {
   const link = LINK[wire.k];
   if (!link || !wire.s) return;
   const on = wire.s[link];
   if (typeof on === 'string' && !s.db.get('SELECT 1 FROM tasks WHERE id = ?', [on])) remember(s, wire.k, wire.id, on);
-  else new KvRepo(s.db).delete(HUNG, `${wire.k}/${wire.id}`);
+  else {
+    const kv = new KvRepo(s.db);
+    const key = `${wire.k}/${wire.id}`;
+    const noted = kv.get<string>(HUNG, key);
+    if (noted !== undefined && (on || !others(noted))) kv.delete(HUNG, key);
+  }
 }
 
 /** The to-do is here (again): what hung on it does so again, unless it hangs elsewhere by now. */

@@ -100,6 +100,13 @@ function madeOnPcOf(s: RuntimeServices, id: string, user: UserEntry): boolean {
   return device?.kind === 'pc' && device.user === user.n;
 }
 
+/** Whether a task's id names a device of someone other than `user`. An id from before stamps names nobody. */
+export function madeByOther(s: RuntimeServices, id: string, user: UserEntry): boolean {
+  const made = parseStamp(id);
+  const device = made && s.numbers?.device(made.device);
+  return device !== undefined && device.user !== user.n;
+}
+
 /**
  * On a member's device: whether a task is a to-do of the person's own that went to their company (`company`: its PC, see
  * companyPeer) – from this PC, or from another one of theirs and came here from the company.
