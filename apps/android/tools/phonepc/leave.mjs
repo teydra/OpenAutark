@@ -53,8 +53,10 @@ async function main() {
     for (const name of ['A', 'B']) {
       const pc = pcs[name] = new Pc({ relayUrl: `ws://127.0.0.1:${relay.port}`, appRoot, out: path.join(out, name) });
       cleanup.push(() => pc.stop(true));
-      await pc.start(); await pc.stop(); signIn(pc, name); await pc.start();
-      await until(() => pc.call('remote.state'), (state) => Boolean(state?.self?.myId && state.self.companyId), 'the company to have its key and IDs'); // before that nobody can pair
+      const keyed = () => until(() => pc.call('remote.state'), (state) => Boolean(state?.self?.myId && state.self.companyId), 'the company to have its key and IDs'); // before that nobody can pair
+      await pc.start();
+      await pc.call('settings.update', { onboarding: { completed: true, step: 'done' } }); // a company gets its key once its first questions are done
+      await keyed(); await pc.stop(); signIn(pc, name); await pc.start(); await keyed();
       await sleep(5000);
       const [login] = (await pc.call('accounts.list')).filter((account) => account.provider === 'codex');
       log(`   PC ${name}: the login is there as ${JSON.stringify({ state: login?.state, enabled: login?.enabled, says: login?.checkMessage })}`);
