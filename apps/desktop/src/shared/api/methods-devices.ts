@@ -63,6 +63,8 @@ declare module '../api/methods.ts' {
     'computer.preview': { params: { deviceId?: string; display?: number }; result: { dataUrl: string; width: number; height: number; at: number } };
     /** What agents do on this PC right now and whether the person stopped computer use. */
     'computer.activity': { params: void; result: ComputerActivityState };
+    /** Whether the mouse or key input this PC got at `at` (epoch ms) was an agent's, of any company here (computer/injected.ts). */
+    'computer.agentInput': { params: { at: number }; result: { agent: boolean } };
     /** The person's Stop: agents' computer calls here end and new ones are refused until Resume. */
     'computer.stop': { params: void; result: ComputerActivityState };
     /** The person's Resume. */
@@ -82,6 +84,8 @@ export interface SessionInfo {
   kind: 'owner' | 'device' | 'person'; // person: a person of the organisation (shared/model/people.ts)
   /** Loopback, local https proxy or tailnet. */
   secure: boolean;
+  /** 2.1.163: the row of devices.list this session is – the phone or browser asking; the PC's own window is the row with `self`. Absent from older PCs. */
+  device?: string;
   allowedMethods: MethodName[];
   /** This session's voice.transcribe accepts voicedWindow. Older runtimes reject unknown keys. */
   voicedWindow?: true;

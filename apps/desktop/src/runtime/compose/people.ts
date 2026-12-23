@@ -5,6 +5,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/people.ts';
+import { keepEveryoneIn } from '../chat/everyone.ts';
 import { PeopleService } from '../people/service.ts';
 
 export function createPeople(s: RuntimeServices): PeopleService {
@@ -15,5 +16,6 @@ export function createPeople(s: RuntimeServices): PeopleService {
   people.ensureOwner();
   s.bus.on('message.created', (message) => { try { people.recordChatChange(message); } catch (error) { s.log.warn('people: chat audit failed', { error: String(error) }); } });
   s.people = people;
+  keepEveryoneIn(s);
   return people;
 }

@@ -616,7 +616,7 @@ final class NativePort {
                 sendAgents();
                 break;
             case "phonePc":
-                if (in.optBoolean("remove")) PhonePc.remove(activity);
+                if (in.optBoolean("remove")) { if (PhonePc.isOwn(activity, listener.company())) listener.forget(); else PhonePc.remove(activity); }
                 else if (in.optBoolean("licences")) PhonePc.licences(activity);
                 else if (in.has("get")) PhonePc.get(text(in, "get"));
                 else if (in.has("on")) { if (in.optBoolean("on")) PhonePc.on(activity, listener.company(), listener.device(), text(in, "code")); else PhonePc.off(activity); }

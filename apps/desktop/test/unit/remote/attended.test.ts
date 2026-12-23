@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import os, { networkInterfaces } from 'node:os';
 import { syncBuiltinESMExports } from 'node:module';
-import { attend, awakeHolds, tolerateHiddenInterfaces, whyOf, type AttendedDeps, type AttendedSay } from '../../../src/runtime/remote/attended.ts';
+import { attend, awakeHolds, readKey, tolerateHiddenInterfaces, whyOf, type AttendedDeps, type AttendedSay } from '../../../src/runtime/remote/attended.ts';
 import type { HeadlessJoinResult } from '../../../src/runtime/remote/headless-join.ts';
 import { insideOf } from '../../../src/runtime/devices/list-tool.ts';
 import { runRemoteTool } from '../../../src/runtime/devices/tools.ts';
@@ -111,6 +111,35 @@ test('a program the person asked for reaches the one who fetches it; a runtime t
   await phone.send({ get: 7 });
   assert.deepEqual(got, ['claude']);
   await app().send({ get: 'claude' });
+});
+
+test('the phone line of a company of its own: an answer for each, in their order, and nothing of it in the log', async () => {
+  const asked: unknown[] = [];
+  const phone = app(undefined, { phone: async (value) => { asked.push(value); return asked.length === 1 ? { grant: { company: 'secret' } } : { grant: null, why: 'No.' }; } });
+  await phone.send({ phone: { id: 'dev_1' } });
+  await phone.send({ phone: null });
+  await phone.send({ get: 'claude' }); // no phone line: not asked
+  assert.deepEqual(asked, [{ id: 'dev_1' }, null]);
+  assert.deepEqual(phone.said.map((line) => JSON.stringify(line)), ['{"grant":{"company":"secret"}}', '{"grant":null,"why":"No."}']);
+  assert.deepEqual(phone.logs, []);
+  const joined = app(); // a runtime that joins a company has no such line
+  await joined.send({ phone: { id: 'dev_1' } });
+  assert.deepEqual([joined.said, joined.logs], [[], []]);
+});
+
+test('the key is the first line; what came with it waits in the same reader', async () => {
+  const key = Buffer.alloc(32, 7).toString('base64');
+  async function* lines(...all: string[]) { yield* all; }
+  const both = lines(JSON.stringify({ key }), JSON.stringify({ join: CODE }));
+  assert.deepEqual(await readKey(both), Buffer.alloc(32, 7));
+  assert.deepEqual(await both.next(), { value: JSON.stringify({ join: CODE }), done: false });
+  const why = async (...all: string[]) => (await readKey(lines(...all)) as { why: string }).why;
+  assert.equal(await why(), 'stdin ended before the key came');
+  for (const no of ['', 'no json', 'null', '{}', '{"key":7}', '{"key":""}', JSON.stringify({ key: key.slice(4) }), JSON.stringify({ key: `${key}\n${key}` }), JSON.stringify({ key: key.replace('=', '') }), JSON.stringify({ join: CODE })]) {
+    assert.equal(await why(no, JSON.stringify({ key })), 'the first line held no key of 32 bytes', no); // and it is not looked for further on
+  }
+  const silent = { next: () => new Promise<never>(() => undefined) };
+  assert.deepEqual(await readKey(silent, 20), { why: 'no key came within 0 seconds' });
 });
 
 test('awake: said once with the first hold and once after the last; a release counts once', () => {

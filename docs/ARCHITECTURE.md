@@ -88,10 +88,9 @@ tells the AI.
 * **Shared** (`src/shared`): pure types, the RPC contract (`shared/api`), models (`shared/model`), the generative-UI
   block catalog (`shared/blocks`), text and voice helpers. No Node, DOM or Electron imports.
 * **Who calls** (`shared/api/protocol.ts` `ClientScope`, decided by the transport, never by the client): `owner`
-  (desktop window, local CLI, bearer token from `runtime.json`), `device` (a paired phone/browser of the owner),
+  (desktop window, local CLI, bearer token from `runtime.json`), `device` (a paired phone/browser of the PC's own user),
   `person` (a device of an employee or a co-CEO – the scope carries the person's `role`, §8), `peer` (a linked PC
-  runtime), `agent` (an MCP lease of a running turn),
-  `person` (another person of the organisation). `rpc/server.ts` dispatches, `rpc/scopes.ts` filters pushed
+  runtime), `agent` (an MCP lease of a running turn). `rpc/server.ts` dispatches, `rpc/scopes.ts` filters pushed
   events, the handler table (`rpc/handlers/*`) decides which scope may call what.
 * **HTTP server** (`runtime/http/server.ts`, port 47811 or the next free one): static UI and service worker for the
   PWA, `/ws` RPC, `POST /rpc` (a bearer token for programs; the tokenless pairing exchange is gone, P5),
@@ -483,7 +482,9 @@ watcher's ring and morning-pass timers §4.3).
   and, after every (re)connect, for the open chat and up to 20 chats whose list lacks the `last` the PC names
   (two at a time, one request per chat; lines that arrive meanwhile win over the page). A list from an earlier
   connection (maybe another PC's seqs) is refreshed by its first new line; read marks go only from lines of this
-  connection. On a phone or in a browser one module, `ui/pwa/device-copy.ts` (one IndexedDB record family and version,
+  connection, and only while the person is at the device (`ui/lib/at-device.ts`: at a PC the window has the focus and had
+  a hand on it within the last minute, on a phone the page is visible).
+  On a phone or in a browser one module, `ui/pwa/device-copy.ts` (one IndexedDB record family and version,
   one restore at start, one keep-current watcher, one handler for 4403 = this device was removed → drop everything), keeps
   the app snapshot with the task details, and each chat's newest 60 lines (never a line on its way), and gives the
   snapshot and the 40 chats written last back at start, so a chat opens at once without its PC.
@@ -2083,7 +2084,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   device I have not heard of shows its own list row, signed by a device of my list, and is taken. **Authority**
   (`rules.ts`): any device adds a member and a device for a new user or its own user (Accept), renames itself and sets its
   own switch "Agents may work on this device"; roles, managers of existing users and **removals** are taken only from a CEO
-  user's device. Removals are signed rows
+  user's device. A CEO's device also adds or gives a device for a member; a CEO who has a device adds their next ones
+  themselves (`addsOwn`). Removals are signed rows
   (`company.state`, exchanged at link-up, `state.ts`) that end links everywhere and go to the meeting server as removed
   fingerprints. **Agents off** (`devices.commOnly`, the switch "Agents may work on this device", §7.6): no tools, computer
   use, agent moves or runs on that device; it always takes – STATUS.md names agents still at home there. **Belongs to** (`devices.give`, company/give.ts) gives devices of one person to another active person, with the CEO role and the name of who is left in the same step, all of it or nothing; only the owner's own window on a CEO's device calls it, this device stays a CEO's, and `devices.giveBack` reverses it from its audit line – never by restoring an older database, which the other devices would merge again. Whose a device is and a person's role are a sync kind of their own (`assigned`, devices/sync/kinds/assigned.ts): its version counts only these decisions, so a rename or a profile edit made elsewhere never undoes one. A person's rights and manager are a line of their own there (`rights:<ref>`), which goes only between CEO users' devices: an edit of them never changes a role, in any order. Two devices exchange no row until both name the same person and role for each other (`who` in sync.lists and feed.pull; `differs` in serve.ts, `agree` in pull.ts): until then the pull says why and goes again, and what was held back follows. Gifts and removals made apart that together would leave a person without a device end the same way on every PC: the gift made last does not hold (devices/sync/keep-one.ts). A PC below link protocol 5 (0.3.67 and older) knows none of this and gets an update-only link (`LINK_FLOOR`, devices/floor.ts).
@@ -2570,10 +2572,15 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   and audit lines and emits `person.removed {id}` (topic `org`; a people `gone` item to my other PCs) – who joined keeps
   "Remove access". **Co-CEO** (16.11.2026; `Person.role` 'member' | 'ceo' in the scopes JSON, no migration; only the
   owner gives or takes it): a CEO gets `CEO_SCOPES`, sits at the top of the org unless a manager is named, and its
-  devices' scope carries the role (a change reconnects them). Methods registered with `person: 'ceo'` (`rpc/table.ts`;
+  devices' scope carries the role (a change reconnects them). A phone or browser has its own user's rights on every PC
+  of the company (`devices/phones/whose.ts`, by user number): `device` on that user's own PCs, `person` with the role
+  'ceo' on another CEO's. The founder's phone has no scope on another CEO's PC, and with several CEOs a phone whose user
+  is unknown has none anywhere: it is refused there as not connected (never as removed), keeps the company and goes to
+  the next PC. Links, device tokens, open connections and notifications all ask that one place. Methods registered with `person: 'ceo'` (`rpc/table.ts`;
   `personSecure` where a person reaches a method only over a secure transport; the one handlers in `rpc/handlers/org.ts`:
   `agents.templates/instructions/create/update/archive/restore`, `rpc/handlers/people.ts`:
-  `people.save/revoke/remove/removeDevice/audit/chats`) act on members only – never the owner's row,
+  `people.save/revoke/remove/removeDevice/audit/chats`; `devices.list` reads this company's devices without the wake
+  key) act on members only – never the owner's row,
   another CEO's or their own – and keep off the setup of the owner's personal agents (`access.ts` `ownersOwnAgent`). A
   CEO reads every company chat – all but app-owned chats, people's own and the owner's own (alone or with one other;
   bridged `ext:` contacts do not count; one that grew into a group only from the third member's join, `companySince`) –
@@ -2789,14 +2796,27 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   next turn. **No silent call** (`calls/no-lane.ts`): when no model can run, the call gets one spoken system line. **One
   log line per call turn**: the page measures end of speech → heard → first word → first audio (`ui/chat/call/turn-meter.ts`)
   and sends `calls.turn`; the runtime logs 'call turn' with numbers only.
-* **Who spoke** (owner 20.12.2026; `calls/live/speakers.ts`, `shared/voice/speaker.ts`): the live voice itself names the
-  speaker of each heard turn, no extra model – on gpt-realtime one out-of-band text response per turn over the last turns'
+* **Who spoke** (owner 20.12.2026; `calls/live/speakers.ts`, `shared/voice/speaker.ts`): on gpt-realtime the live voice
+  itself names the speaker of each heard turn, no extra model – one out-of-band text response per turn over the last turns'
   audio with their labels (`realtime/openai.ts` `speakerAsk`, `evt_spk_`), stored as `meta.call.speaker`
   (`chats.setCallSpeaker`). An unknown voice is "Speaker N" until the voice's `rename_speaker` (only for the person's own
   sound) renames it on every line of the call. The voice brief has its own section `## Who is in this call`
   (`voice-context.ts` 'people'); a change of people comes as the inform 'participants'. Agents read such a line as
   `⟦@Name⟧ words` (`context/render.ts`, marks.ts `SPEAKER_OPEN`); a one-connection recording names its turns by the labels
-  (`calls/recording.ts` `said`). GPT-Live has no function tools or out-of-band responses: there only the section.
+  (`calls/recording-said.ts`). GPT-Live has no function tools or out-of-band responses,
+  and its sound goes from the window straight to the provider: there the window that holds the call's microphone cuts a copy
+  of it into turns (`ui/chat/call/turn-feed.ts`, `calls.micTurn`; a turn over 5 s only with its first 3 and last 2 seconds,
+  muted none), a hearing model on the ChatGPT plan says whose each is and which words it holds (`shared/voice/voices.ts`,
+  `runtime/voice/plan-hear.ts` `planVoices`; never a paid key), and `shared/voice/turn-lines.ts` lays turns and transcript over
+  each other, words before time (`calls/live/turn-speakers.ts`, `mic-turns.ts`). What is unsure carries no label. One voice
+  alone changes nothing: no label, a question now and then, and after two of them the window sends nothing for two minutes.
+  GPT-Live may keep a talk among people open as one turn for as long as it lasts (measured 22.12.2026: 44 s, ten turns, no
+  end), so once two voices are known a line is stored as soon as its voice's turn is over (`meta.call.early`). Such a row makes
+  no agent act: the hub hears the text once, at its end, as before; a wait for the person's answer passes over it
+  (`waits/probes.ts` `replyProbe`) and the caption shows only what stands in no row yet. A call of one voice becomes one of
+  several only when a second question about the same turn finds the other voice too (`turn-speakers.ts` `settle`). Each such row
+  keeps when it was said (`meta.call.said`), because it may be written long after: a recording finds a turn's row by that time
+  and its words (`voiceAt`), and a turn no row fits keeps its connection's name.
 * **A call is one row in its chat** (B-075; `runtime/calls/call-log.ts`, `shared/model/call.ts`; owner 04.11.: a call
   log as a bubble): the PC of the device the person calls from writes one quiet status row per call whose `meta.call`
   is a `CallRecord` {id, participant `device:<key>`, name, pc, startedAt, endedAt?, lines: [{at, from, name, text,

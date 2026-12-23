@@ -18,6 +18,7 @@ import { parseStamp, stampOf, type Stamp } from '../../shared/stamp.ts';
 import { deviceEntries, deviceEntry, memberHere, userEntries } from './entries.ts';
 import { numberMissing, type Given } from './ensure.ts';
 import { join, moveFolders, put, take } from './lists.ts';
+import { standsFor } from './merged.ts';
 import { OWNER_REF, addUser, bumpCounter, counterOf, deviceRow, numberDevice, raiseCounter, selfNumbers, userByNumber, userByRef, writeCommOnly, writeSecurity, type DeviceRow } from './store.ts';
 import type { DeviceEntry, Numbers, Renumbered } from './types.ts';
 
@@ -148,6 +149,7 @@ export function createNumbers(deps: NumbersDeps): Numbers {
     device: (n) => fromRow(deviceRow(db, 'n', n)),
     deviceByKey: (key) => (key ? fromRow(deviceRow(db, 'public_key', key)) : undefined),
     deviceByRef: (ref) => fromRow(deviceRow(db, 'id', ref)),
+    deviceNow: (id) => { const row = id ? deviceRow(db, 'public_key', id) ?? deviceRow(db, 'id', id) : undefined; return row && fromRow(standsFor(db, row)); },
     atLeast(stamp: Stamp) {
       const parts = parseStamp(stamp);
       const mine = self();

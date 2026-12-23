@@ -98,14 +98,22 @@ test('the other companies on this PC by name, never by folder, only when there a
   assert.doesNotMatch(three, /company-\d|logins|person-memory|Unnamed/i);
 });
 
-test('devices by kind, each with its number; none is the main one; removed ones are gone, a colleague\'s names its owner', () => {
+test('devices by kind, each with its number; none is the main one; removed ones apart, a colleague\'s names its owner', () => {
   const f = setup({
     devices: [device(1, 'office-pc'), device(3, 'laptop'), device(4, 'Pixel', { kind: 'phone' }), device(5, 'attic', { removedAt: 5 }), device(6, 'Noor PC', { user: 4, commOnly: true })],
     users: [user(1, 'Alex', { kind: 'human', role: 'ceo', ref: 'human' }), user(4, 'Noor', { kind: 'human', ref: 'per_4' })],
     linked: [{ id: 'dev_3', n: 3, name: 'laptop', kind: 'pc', status: 'online', self: false }, { id: 'dev_6', n: 6, name: 'Noor PC', kind: 'pc', status: 'offline', self: false }],
   });
-  assert.equal(devicesLine(f.services), "PCs: office-pc (device 1), laptop (device 3, online), Noor PC (device 6, offline, Noor's, agents off). Phones: Pixel (device 4).");
-  assert.doesNotMatch(devicesLine(f.services), /main|attic/);
+  assert.equal(devicesLine(f.services), "PCs: office-pc (device 1), laptop (device 3, online), Noor PC (device 6, offline, Noor's, agents off). Phones: Pixel (device 4). Removed: attic (device 5).");
+  assert.doesNotMatch(devicesLine(f.services), /main/);
+});
+
+// 2.1.173: a number behind a person's name is found here or, past the cap, in the tool the line names
+test('every kind of device a number can name stands there: a browser, the removed ones newest first, the rest in devices.list', () => {
+  const f = setup({ devices: [device(1, 'office-pc'), device(2, 'Edge', { kind: 'web' }), ...Array.from({ length: 12 }, (_, i) => device(10 + i, `old ${i}`, { kind: 'phone', removedAt: i + 1 }))] });
+  const line = devicesLine(f.services);
+  assert.match(line, /^PCs: office-pc \(device 1\)\. Browsers: Edge \(device 2\)\. Removed: old 11 \(device 21\), /);
+  assert.match(line, /old 2 \(device 12\) \+2 more \(devices\.list\)\.$/);
 });
 
 test('people and agents: role and whom each reports to, my lead first; I am not in my own list', () => {
@@ -118,7 +126,7 @@ test('people and agents: role and whom each reports to, my lead first; I am not 
 
 test('one id scheme, said once beside the numbers it is made of: mine, a person\'s, a device\'s; nothing while there are no numbers', () => {
   const f = setup();
-  const line = 'I am user 3. An id is user.device.count: 1.3.58 is the 58th thing user 1 made on device 3, 1.3.58 #12 line 12 in it when it is a chat, and "read 1.3" names user 1 on device 3.';
+  const line = 'I am user 3. An id is user.device.count: 1.3.58 is the 58th thing user 1 made on device 3, 1.3.58 #12 line 12 in it when it is a chat, and 1.3 behind a person\'s name or after "read" is user 1 on device 3, the device they wrote or read it on.';
   assert.equal(numbersLine(f.services, f.vid), line);
   assert.equal(aroundSection(f.services, { agent: f.vid }).split(line).length - 1, 1);
   const bare = fixture();

@@ -78,6 +78,12 @@ export function relativeDay(ms: number, now = Date.now()): string {
   return relFmt.format(Math.round((startOfDay(ms) - startOfDay(now)) / DAY), 'day');
 }
 
+/** When a device was last seen, inside a sentence: "14:05", "yesterday", "Mon"; from a week on the month as a word, "3 Dec", because 12/03 reads as two different days. */
+export function seenTime(ms: number, now = Date.now()): string {
+  const days = Math.round((startOfDay(now) - startOfDay(ms)) / DAY);
+  return days === 1 ? relativeDay(ms, now) : days < 7 ? listTime(ms, now) : dayMonth(ms);
+}
+
 /** "30 Oct" – a day without its time, the month as a word (the reset dates' style) */
 export function dayMonth(ms: number): string {
   return dayMonthFmt.format(ms);

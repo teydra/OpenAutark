@@ -58,6 +58,8 @@ export interface DeclineContext {
   blockKey: string;
   by: string;
   clientId?: string;
+  /** The devices row they declined on (chat send's readOn). */
+  readOn?: string;
 }
 
 /** The person declines the to-do (see the header). */
@@ -77,7 +79,7 @@ export function declineTodo(t: TaskServiceImpl, at: DeclineContext, decline: Dec
   const text = declineText(decline.reason); // the person's words: "I can't do this: <reason>"
   postAnswer({ ...s, tasks: t }, {
     conversationId: at.conversationId ?? task.conversationId, text, summary: oneLine(text), question: task.title, by: at.by, message: at.message, task,
-    blockKey: at.blockKey, receiptKey: at.blockKey, clientId: at.clientId, wake: true,
+    blockKey: at.blockKey, receiptKey: at.blockKey, clientId: at.clientId, readOn: at.readOn, wake: true,
   });
   return t.get(task.id)!;
 }

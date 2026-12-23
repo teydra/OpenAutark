@@ -13,12 +13,14 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /**
- * A switched-on phone PC with a played runtime: what the switch shows, that the join code travels only over the runtime's stdin, when
- * it starts again and when it does not, and that nothing is left running. Run by apps/android/test.ps1 and .github/workflows/phone-pc.yml;
- * the real runtime at the other end of these lines is apps/desktop test/unit/remote/attended.test.ts.
+ * A switched-on phone PC with a played runtime: what the switch shows, that the key is the first line of every start and that it, the
+ * join code and a grant travel only where they belong, when it starts again and when it does not, and that nothing is left running.
+ * Run by apps/android/test.ps1 and .github/workflows/phone-pc.yml; the real runtime at the other end of these lines is apps/desktop
+ * test/unit/remote/attended.test.ts.
  */
 public final class PcRunTest {
     private static final String CODE = "AJ1-123456789-" + String.join("", java.util.Collections.nCopies(43, "k"));
+    private static final String KEY = String.join("", java.util.Collections.nCopies(43, "S")) + "=";
     private static int checks;
 
     /** Ends the process itself: a failed check leaves its run waiting on a thread of its own, which kept java alive for good (22 December 2026). */
@@ -47,6 +49,9 @@ public final class PcRunTest {
         deafRuntime();
         newNetwork();
         programs();
+        ownCompany();
+        keyFirst();
+        noKey();
     }
 
     private static void joins() throws Exception {
@@ -275,13 +280,96 @@ public final class PcRunTest {
         phone.over();
     }
 
+    /** The runtime's own company: the phone asks for its place in it, and the answer reaches the watcher whole and nobody else. */
+    private static void ownCompany() throws Exception {
+        Phone phone = new Phone();
+        PcRun run = phone.on(null, 5);
+        phone.runtime().says("{\"ready\":true,\"port\":40123}");
+        phone.runtime.says("{\"company\":\"123456789\"}");
+        same("STARTING, STARTING, ON", phone.said(3), "its company is there from the start, so there is nothing to join");
+        String asks = "{\"phone\":{\"id\":\"d1\",\"name\":\"A phone\",\"pub\":\"cHVi\"}}";
+        run.phone(asks);
+        same(asks, phone.runtime.hears(), "the phone asks for its place");
+        String grant = "{\"grant\":{\"company\":null,\"join\":\"failed\",\"why\":\"no\",\"program\":\"claude\",\"state\":\"there\",\"left\":true,\"awake\":true,\"peer\":7,\"privateKey\":\"PRIVATE\"}}";
+        phone.runtime.says(grant);
+        same(grant, phone.grants.poll(5, TimeUnit.SECONDS), "the answer comes whole");
+        phone.runtime.says("{\"grant\":null,\"why\":\"The \\\"company\\\":null is full\"}");
+        same("{\"grant\":null,\"why\":\"The \\\"company\\\":null is full\"}", phone.grants.poll(5, TimeUnit.SECONDS), "a no too");
+        phone.runtime.says("{\"peer\":40200}");
+        same(40200, phone.peers.poll(5, TimeUnit.SECONDS), "where the app finds it");
+        phone.runtime.says("{\"peer\":40200}");
+        phone.runtime.says("{\"peer\":null}");
+        same(0, phone.peers.poll(5, TimeUnit.SECONDS), "said once, and when it is gone");
+        phone.runtime.says("{\"peer\":40201}");
+        same(40201, phone.peers.poll(5, TimeUnit.SECONDS), "another one");
+        phone.runtime.ends(137);
+        same(0, phone.peers.poll(5, TimeUnit.SECONDS), "a runtime that ended is nowhere");
+        same("AGAIN ENDED", phone.said(1), "no word of the grant changed the switch");
+        phone.runtime().says("{\"company\":\"123456789\"}");
+        same("STARTING, STARTING, ON", phone.said(3), "and it is back");
+        run.stop();
+        check(phone.runtime.inputEnds(), "off");
+        phone.runtime.ends(0);
+        same("OFF", phone.said(1), "off");
+        phone.over();
+        same(null, phone.peers.poll(), "nothing is said twice");
+        check(!phone.log.toString().contains("PRIVATE") && !phone.log.toString().contains("grant") && !phone.log.toString().contains("SSS"), "neither the grant nor the key is in a log: " + phone.log);
+    }
+
+    /** A tap, a network and the phone's own line at the moment of the start: none gets in before the key. Phone.runtime() checks the first line of every start. */
+    private static void keyFirst() throws Exception {
+        Phone phone = new Phone();
+        CountDownLatch written = new CountDownLatch(1), go = new CountDownLatch(1);
+        phone.hold = () -> { written.countDown(); try { go.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) { throw new IllegalStateException(e); } };
+        PcRun run = phone.on(CODE);
+        written.await();
+        run.phone("{\"phone\":{}}");
+        run.network();
+        run.get("claude");
+        go.countDown();
+        phone.runtime().says("{\"company\":null}");
+        same("{\"join\":\"" + CODE + "\"}", phone.runtime.hears(), "the code comes after the key");
+        phone.runtime.says("{\"join\":\"joined\"}");
+        same("STARTING, STARTING, JOINING, ON", phone.said(4), "joined as ever");
+        run.stop();
+        phone.runtime.ends(0);
+        same("OFF", phone.said(1), "off");
+        phone.over();
+
+        Phone gone = new Phone(); // it ended before it read a line
+        gone.deaf = true;
+        PcRun left = gone.on(null, 60_000);
+        gone.runtime(false).ends(3);
+        same("STARTING, STARTING, AGAIN ENDED", gone.said(3), "a runtime that takes no key is one that ended");
+        left.stop();
+        same("OFF", gone.said(1), "off");
+        gone.over();
+        check(gone.log.toString().contains("took no key") && !gone.log.toString().contains("SSS"), "the log says so without the key: " + gone.log);
+    }
+
+    private static void noKey() throws Exception {
+        Phone phone = new Phone();
+        phone.key = null;
+        phone.on(null);
+        same("STARTING, STARTING, FAILED KEY", phone.said(3), "a key this phone cannot read any more is the person's matter");
+        phone.over();
+        same(0, phone.starts, "and the runtime is not started without it");
+    }
+
     private interface Setup { void run(LinuxHome.Progress progress) throws LinuxFailure, InterruptedException; }
 
     private static final class Phone implements PcRun.Machine, PcRun.Watcher {
         final LinkedBlockingQueue<String> said = new LinkedBlockingQueue<>();
         final LinkedBlockingQueue<Runtime> started = new LinkedBlockingQueue<>();
         final LinkedBlockingQueue<PcRun.Program> programs = new LinkedBlockingQueue<>();
+        final LinkedBlockingQueue<String> grants = new LinkedBlockingQueue<>();
+        final LinkedBlockingQueue<Integer> peers = new LinkedBlockingQueue<>();
         final StringBuffer log = new StringBuffer();
+        volatile String key = KEY;
+        /** Runs as the key is about to be written. */
+        volatile Runnable hold = () -> { };
+        /** The runtime's stdin is closed from the start. */
+        volatile boolean deaf;
         volatile boolean awake, joined;
         volatile int starts, setups, setupCalls, killed, names;
         Setup setup = (progress) -> { };
@@ -294,7 +382,13 @@ public final class PcRunTest {
             thread.start();
             return run;
         }
-        Runtime runtime() throws InterruptedException { runtime = started.poll(5, TimeUnit.SECONDS); if (runtime == null) throw new AssertionError("no runtime was started; " + said); return runtime; }
+        Runtime runtime() throws InterruptedException { return runtime(true); }
+        Runtime runtime(boolean keyed) throws InterruptedException {
+            runtime = started.poll(5, TimeUnit.SECONDS);
+            if (runtime == null) throw new AssertionError("no runtime was started; " + said);
+            if (keyed) same("{\"key\":\"" + KEY + "\"}", runtime.hears(), "the key is the first line of every start");
+            return runtime;
+        }
         String said(int count) throws InterruptedException {
             List<String> all = new ArrayList<>();
             for (int at = 0; at < count; at++) { String one = said.poll(5, TimeUnit.SECONDS); all.add(one == null ? "nothing" : one); }
@@ -312,13 +406,16 @@ public final class PcRunTest {
         }
 
         @Override public void prepare(LinuxHome.Progress progress) throws LinuxFailure, InterruptedException { setupCalls++; setup.run(progress); }
-        @Override public Process start() throws IOException { starts++; Runtime next = new Runtime(); started.add(next); return next; }
+        @Override public String key() { return key; }
+        @Override public Process start() throws IOException { starts++; Runtime next = new Runtime(hold, deaf); started.add(next); return next; }
         @Override public void stop(Process process) { killed++; ((Runtime) process).kill(); }
         @Override public void newNames() { names++; }
         @Override public void changed(PcRun.Status status) { said.add(status.toString()); }
         @Override public void awake(boolean on) { awake = on; }
         @Override public void joined() { joined = true; }
         @Override public void program(PcRun.Program now) { programs.add(now); }
+        @Override public void grant(String line) { grants.add(line); }
+        @Override public void peer(int port) { peers.add(port); }
         @Override public void log(String line, Throwable why) { log.append(line).append(why == null ? "" : " " + why).append('\n'); }
     }
 
@@ -330,12 +427,19 @@ public final class PcRunTest {
         private final LinkedBlockingQueue<String> heard = new LinkedBlockingQueue<>();
         private final PipedOutputStream out = new PipedOutputStream();
         private final PipedInputStream output;
+        private final Runnable hold;
+        private final boolean deaf;
         private final OutputStream input = new OutputStream() {
             private final StringBuilder line = new StringBuilder();
-            @Override public synchronized void write(int one) { if (one == '\n') { heard.add(line.toString()); line.setLength(0); } else line.append((char) one); }
+            private boolean begun;
+            @Override public synchronized void write(int one) throws IOException {
+                if (deaf) throw new IOException("closed");
+                if (!begun) { begun = true; hold.run(); }
+                if (one == '\n') { heard.add(line.toString()); line.setLength(0); } else line.append((char) one);
+            }
             @Override public void close() { closed.countDown(); }
         };
-        Runtime() throws IOException { output = new PipedInputStream(out, 8192); }
+        Runtime(Runnable hold, boolean deaf) throws IOException { this.hold = hold; this.deaf = deaf; output = new PipedInputStream(out, 8192); }
 
         void says(String line) throws IOException { out.write((line + "\n").getBytes(StandardCharsets.UTF_8)); out.flush(); }
         String hears() throws InterruptedException { String line = heard.poll(5, TimeUnit.SECONDS); return line == null ? "nothing" : line; }

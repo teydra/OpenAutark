@@ -131,7 +131,7 @@ test('#/tasks/<id> is the room as a chat; the chat itself has no right-click men
   const header = read('chat/ChatHeader.tsx');
   for (const file of [header, read('chat/ChatRow.tsx'), read('chat/chat-actions.ts')]) assert.doesNotMatch(file, /[cC]ontextMenu/, 'no right-click menu on a chat (owner 17.12.2026)');
   const advanced = read('chat/details/Advanced.tsx');
-  assert.match(advanced, /const kept = task \|\| /, 'no Archive or Delete for a task\'s room');
+  for (const [can, label] of [["archived ? 'chats.unarchive' : 'chats.archive'", 'Archive chat'], ["'chats.delete'", 'Delete chat']]) assert.ok(advanced.includes(`{!task && can(${can}) && `), `no "${label}" for a task's room`);
   assert.match(advanced, /const named = editable && !task && /, 'no Rename or image either');
   assert.match(header, /if \(chat\?\.task\) return backCell\(leaveTask\);/, 'Back on the desktop too');
 });

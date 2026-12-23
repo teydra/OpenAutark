@@ -7,7 +7,7 @@
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { getPhoneProgram, phonePcDevice, phonePcGoodbye, phonePcHint, phonePcQuestion, readPhonePc, removedElsewhere, removePhonePc, startPhonePc, stopPhonePc, type PhonePcState } from '../../../src/ui/lib/phone-pc.ts';
+import { getPhoneProgram, livesHere, phonePcDevice, phonePcGoodbye, phonePcHint, phonePcQuestion, readPhonePc, removedElsewhere, removePhonePc, startPhonePc, stopPhonePc, type PhonePcState } from '../../../src/ui/lib/phone-pc.ts';
 import { adoptPort, onNative, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { SECTIONS } from '../../../src/ui/settings/sections.ts';
 import { installQuestion, phoneProgramHint } from '../../../src/ui/settings/phone-clis.ts';
@@ -80,6 +80,23 @@ test('every state has its words, a failure says what helps', () => {
   assert.match(hint({ here: false }), /another of your companies/);
   assert.match(hint({ available: false }), /64-bit/);
   assert.match(hint({ on: true, state: 'on' }, true), /removed from this company/);
+});
+
+test('a company that lives on this phone itself: its own words, and no word of a PC or of a switch that would stop it', () => {
+  const hint = (more: Record<string, unknown>) => phonePcHint(state(more), false);
+  const own = { own: 'cmp_a', on: true, state: 'on', joined: true };
+  assert.equal(livesHere(state(own)), true);
+  assert.equal(livesHere(state({ ...own, here: false })), false, 'another company is on the screen');
+  assert.equal(livesHere(state({ on: true, state: 'on', joined: true })), false, 'a PC\'s company, or an app that does not say it');
+  assert.equal(state({ own: 7 }).own, undefined);
+  assert.match(hint(own), /^This company lives on this phone.*After a restart of the phone, open Autark once\.$/);
+  assert.match(hint({ on: true, state: 'on' }), /^On as/);
+  assert.match(hint({ here: false, own: 'cmp_a' }), /lives on this phone, and a phone has room for one/);
+  assert.match(hint({ here: false, own: '' }), /is closed\. Open it with/);
+  const key = { on: true, state: 'failed', why: 'key' };
+  assert.match(hint({ ...own, ...key }), /Nothing was deleted\. Restart the phone/);
+  assert.doesNotMatch(hint({ ...own, ...key }), /remove it/i, 'removing it would delete the company');
+  assert.match(hint(key), /Restart the phone\. If that does not help, remove it here/);
 });
 
 test('the words match what the app can say', () => { // the Java names are the app's codes (PhonePc.state lowers them)

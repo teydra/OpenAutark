@@ -1,11 +1,12 @@
 # Owns: the proof that a phone alone can run an agent (docs/PHONE_RUNTIME.md): builds proot and the runtime from this tree, packs
 # them into the phonepc build type, and lets that app – on an emulator, in its own SELinux domain – run whole agent turns with files,
 # shell and git, and become a PC of a throwaway company whose only other PC and meeting server run beside the emulator (join.mjs).
-# On the same emulator the phone's own switch for agents: off refuses their step on the phone itself (switch.mjs).
+# On the same emulator the phone's own switch for agents: off refuses their step on the phone itself (switch.mjs). And the phone alone:
+# "Start without a PC" makes a company that lives only there, with no PC and no meeting server at all (own.mjs).
 # The model is a stand-in, so no key and no account takes part.
 # When: a pull request that touches the phone's own part or a file that decides what is in the runtime's archive and how it starts.
 # The rest of apps/desktop/src/runtime changes in most pull requests, and build.gradle in every release; for those, and for what Alpine
-# puts into its branch without any change here, the nightly run on main is the check – eight jobs a day instead of eight per change.
+# puts into its branch without any change here, the nightly run on main is the check – nine jobs a day instead of nine per change.
 # Never: uses a secret, signs with a release key, or publishes; the APK stays a short-lived run artifact.
 name: Phone as a PC
 
@@ -16,7 +17,13 @@ on:
       - apps/android/app/src/phonepc/**
       - apps/android/app/src/*/java/com/teydralab/autark/android/phonepc/**
       - apps/android/app/src/main/java/com/teydralab/autark/android/Agents*.java
+      - apps/android/app/src/main/java/com/teydralab/autark/android/ForgetJournal.java
+      - apps/android/app/src/main/java/com/teydralab/autark/android/MainActivity.java
+      - apps/android/app/src/main/java/com/teydralab/autark/android/NativePort.java
+      - apps/android/app/src/main/java/com/teydralab/autark/android/pair/PairScreens.java
       - apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/Use*.java
+      - apps/android/app/src/main/java/com/teydralab/autark/android/relay/OnThisPhone.java
+      - apps/android/app/src/main/java/com/teydralab/autark/android/relay/PhoneConnection.java
       - apps/android/test/phonepc/**
       - apps/android/tools/phonepc/**
       - apps/desktop/scripts/runtime-tarball.mjs
@@ -30,7 +37,9 @@ on:
       - apps/desktop/src/runtime/engines/cli-own.ts
       - apps/desktop/src/runtime/engines/codex/approvals.ts
       - apps/desktop/src/runtime/engines/git-signin.ts
+      - apps/desktop/src/runtime/host-node.ts
       - apps/desktop/src/runtime/remote/attended.ts
+      - apps/desktop/src/runtime/remote/own-company.ts
       - apps/desktop/src/runtime/remote/phone-programs.ts
       - apps/desktop/src/runtime/rpc/handlers/github-git.ts
       - apps/desktop/src/runtime/rpc/handlers/phone-use.ts
@@ -128,7 +137,8 @@ jobs:
           if-no-files-found: error
 
   # turns: agents inside the app, without a company. join: "Run agents on this phone", from the first tap to Remove. switch: the one
-  # above it, "Agents may work on this phone" – on Android 16 alone, because it is tapped on the page, which 11's WebView cannot draw.
+  # above it, "Agents may work on this phone". own: "Start without a PC", a company on the phone alone. Both on Android 16 alone: they
+  # are tapped on the page, own from the first questions on, and 11's WebView cannot draw it (the phone's Linux on 11: turns, join).
   emulator:
     needs: build
     runs-on: ubuntu-24.04
@@ -138,7 +148,7 @@ jobs:
       matrix:
         api: [30, 36]
         proof: [turns, join]
-        include: [{ api: 36, proof: switch }]
+        include: [{ api: 36, proof: switch }, { api: 36, proof: own }]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -168,7 +178,7 @@ jobs:
         if: matrix.proof != 'turns'
         with:
           node-version: '24.22.2'
-      - name: The phone becomes a PC of a company, or its own switch refuses an agent
+      - name: The phone becomes a PC of a company, its own switch refuses an agent, or it holds a company alone
         if: matrix.proof != 'turns'
         run: |
           npm ci --prefix services/remote-relay --ignore-scripts --no-fund --no-audit

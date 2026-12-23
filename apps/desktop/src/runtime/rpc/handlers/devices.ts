@@ -1,7 +1,7 @@
 // RPC handlers: linked devices (list, rename, remove), phone/browser access (pwa.*), the live screen
 // preview and the person's computer-use Stop / Resume.
 // Owns: param checks and scope rules. `pwa.pushSubscribe`, `pwa.pushConfig` and `pwa.pushUnsubscribe` are open to every authenticated
-// device and bound to the caller's scope; computer.activity/stop/resume to every paired device;
+// device and bound to the caller's scope; computer.activity/agentInput/stop/resume to every paired device;
 // B-084 (D6): devices.list/rename/revoke/commOnly also to the owner's phone on a secure transport (as remote.*) –
 // Sicher-Runde 19.11.2026 devices.wake too (Wake on a PC whose app is closed, wake.ts); devices.bye answers
 // main's own link only (the goodbye before a deliberate stop, away.ts, and the wake helper's file for main to start it –
@@ -13,8 +13,9 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { Settings } from '../../../shared/model/system.ts';
-import { bad, id, input, onlyKeys, optBool, optId, optNum, optOneOf, optText, text } from '../params.ts';
+import { bad, id, input, num, onlyKeys, optBool, optId, optNum, optOneOf, optText, text } from '../params.ts';
 import { computerActivityOf } from '../../computer/activity.ts';
+import { wasInjected } from '../../computer/injected.ts';
 import { callerDeviceName } from '../device-name.ts';
 import type { Handler, HandlerContext, HandlerTable } from '../table.ts';
 import { stillHere } from '../actor.ts';
@@ -83,12 +84,14 @@ function atThisDevice(ctx: HandlerContext): void {
 
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- linked devices
-  table.add('devices.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => {
+  table.add('devices.list', { agent: 'open', secure: true, person: 'ceo', personSecure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => {
     const { scope } = ctx;
     if (scope?.kind === 'owner' && scope.agentId) {
       throw new WorkforceError('forbidden', 'Use the devices.list tool for the agent-view of linked devices.');
     }
     const devices = ctx.services.devices.list();
+    // Another CEO's phone sees this company's devices, without the key and without a PC of another company.
+    if (scope?.kind === 'person') return devices.filter((device) => device.n !== undefined && device.joinedAs !== 'employee').map((device) => ({ ...device, caps: wakeSafeCaps(device.caps) }));
     // main 63d926cd: the person's devices need the key to wake directly; an unbound CLI/token keeps the list, not the key.
     return !scope || isPersonScope(scope) || fromMain(scope) ? devices : devices.map((device) => ({ ...device, caps: wakeSafeCaps(device.caps) }));
   });
@@ -266,6 +269,10 @@ export function register(table: HandlerTable): void {
     return ctx.extras.computer.preview({ deviceId: optId(o, 'deviceId'), display: optNum(o, 'display', { min: 0, max: 16 }) });
   });
   table.add('computer.activity', { agent: 'open', params: { type: 'object', description: 'What agents do on this PC right now and whether the person stopped computer use.', properties: {} } }, (_params, ctx) => computerActivityOf(ctx.services).current());
+  table.add('computer.agentInput', { agent: 'open', params: {
+    type: 'object', description: 'Whether the mouse or key input this PC got at a moment was an agent\'s and not the person\'s.',
+    properties: { at: { type: 'integer', description: 'The moment, epoch ms.' } }, required: ['at'], additionalProperties: false,
+  } }, (params, ctx) => ({ agent: wasInjected(num(input(params), 'at'), ctx.services.clock.now()) }));
   table.add('computer.stop', { agent: 'open', params: { type: 'object', description: 'The person\'s Stop: agents\' computer calls here end and new ones are refused until Resume.', properties: {} } }, (_params, ctx) => computerActivityOf(ctx.services).stop(callerDeviceName(ctx)));
   table.add('computer.resume', { agent: 'computer', params: { type: 'object', description: 'The person\'s Resume.', properties: {} } }, (_params, ctx) => computerActivityOf(ctx.services).resume());
 }

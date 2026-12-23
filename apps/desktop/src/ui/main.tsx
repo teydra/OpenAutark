@@ -12,6 +12,7 @@ import { effect } from '@preact/signals';
 import { applyTheme } from './lib/theme.ts';
 import { startRouter } from './lib/router.ts';
 import { bridge, platform, watchLayout } from './lib/platform.ts';
+import { atDevice } from './lib/at-device.ts';
 import { rpc } from './lib/rpc.ts';
 import { claimConnector } from './lib/runtime-port.ts';
 import { wireEvents } from './lib/store-events.ts';
@@ -20,6 +21,7 @@ import { rememberLastChat } from './shell/navigation.ts';
 import { theme, watchTheme } from './blocks/host.ts';
 import { startPwa } from './pwa/install.ts';
 import { restoreDeviceCopy } from './pwa/device-copy.ts';
+import { watchGonePictures } from './pwa/gone-pictures.ts';
 import { startNativePort } from './pwa/native-port.ts';
 import { startPhoneTerms } from './pwa/phone-terms.ts';
 import { startPhoneShell } from './pwa/phone-companies.ts';
@@ -65,6 +67,7 @@ async function boot(): Promise<void> {
   rpc.onOpening(() => { void rpc.call('calls.showsRecording').catch(() => undefined); }); // this page draws the sign of a recorded meeting (meeting/MeetingRecording.tsx); a PC from before that does not know the call
   startNativePort(); startPhoneShell(); // the Android app's port (B-084, before any await: its hello comes at page load)
   watchLayout();
+  atDevice(); // from now on it sees a hand on this window: the click that opens the first chat already counts
   startLineSync(); // the unsent task line: kept here, the same on the PC and the phone (before held recordings look for their place)
   if (platform === 'pwa') {
     startPhoneTerms(); // before the copy and before anything else asks the PC: the question never comes after the company
@@ -76,6 +79,7 @@ async function boot(): Promise<void> {
   const root = document.getElementById('app');
   if (root) render(<App />, root);
   wireEvents(); // event deltas → store signals; loadAll() on every (re)connect
+  watchGonePictures(); // a removed or replaced profile picture leaves this device
   startScreenSettings(isAndroidApp()); // an agent reads and changes this screen's own settings
   followTextSizes();
   startRepairWatch(); // desktop: repair.state on every connect – the start notice when this start could not open the company

@@ -9,7 +9,7 @@ export function plainInitiatorMessage(message: Message, memberId: string): boole
     && message.kind === 'text' && message.state === 'final' && message.editedAt === undefined
     && !message.silent && message.priority === 'normal' && !message.attachments.length
     && !message.taskId && !message.runId && !message.replyTo
-    && Object.keys(message.meta).every(key => key === 'marks');
+    && Object.keys(message.meta).every(key => key === 'marks' || key === 'device'); // device: where it was sent from, set by send() itself
 }
 
 export function verifyWakeInitiator(

@@ -134,9 +134,15 @@ export function aroundSection(services: RuntimeServices, input: AroundInput): st
 
 const PHONE_USE: Readonly<Record<NonNullable<LinkedPhone['use']>, string>> = { on: 'phone use on', off: 'phone use off', away: 'not connected' };
 
-/** "PCs: teydra-server (device 1), laptop (device 3, online). Phones: Pixel (device 4, phone use on), one more over ADB on this PC (<serial>)." */
+/**
+ * "PCs: teydra-server (device 1), laptop (device 3, online). Phones: Pixel (device 4, phone use on), one more over ADB on this
+ * PC (<serial>). Removed: old phone (device 2)." The removed ones, newest first, because their numbers still stand at older lines.
+ */
 export function devicesLine(services: RuntimeServices): string {
-  const devices = (services.numbers?.devices() ?? []).filter((device) => device.removedAt === undefined);
+  const all = services.numbers?.devices({ withRemoved: true }) ?? [];
+  const devices = all.filter((device) => device.removedAt === undefined);
+  const removed = all.filter((device) => device.removedAt !== undefined).sort((a, b) => b.removedAt! - a.removedAt!)
+    .map((device) => `${cleanLabel(device.name)} (device ${device.n})`);
   const self = services.numbers?.self();
   const pcs = safe(() => linkedPcs(services), []);
   const phones = safe(() => linkedPhones(services), []);
@@ -159,8 +165,8 @@ export function devicesLine(services: RuntimeServices): string {
   const kinds = (['pc', 'phone', 'web'] as const).map((kind) => devices.filter((device) => device.kind === kind).map(one));
   const adb = adbPhones(phones.filter((phone) => phone.via === 'adb'), kinds[1].length > 0);
   if (adb) kinds[1].push(adb);
-  const titles = ['PCs', 'Phones', 'Browsers'];
-  return kinds.flatMap((names, i) => (names.length ? [`${titles[i]}: ${capped(names, MAX.devices, ', ', 'devices.list')}.`] : [])).join(' ');
+  const titles = ['PCs', 'Phones', 'Browsers', 'Removed'];
+  return [...kinds, removed].flatMap((names, i) => (names.length ? [`${titles[i]}: ${capped(names, MAX.devices, ', ', 'devices.list')}.`] : [])).join(' ');
 }
 
 /** "one more over ADB on this PC (<serial>)", "2 more over ADB (<serial> on this PC, <serial> on laptop)". */
@@ -222,7 +228,7 @@ export function peopleLine(services: RuntimeServices, agent: Pick<Agent, 'id' | 
 export function numbersLine(services: RuntimeServices, agent: Pick<Agent, 'id'>): string {
   if (!services.numbers?.self()) return '';
   const me = members(services).find((user) => user.ref === agent.id)?.n;
-  return `${me ? `I am user ${me}. ` : ''}An id is user.device.count: 1.3.58 is the 58th thing user 1 made on device 3, 1.3.58 #12 line 12 in it when it is a chat, and "read 1.3" names user 1 on device 3.`;
+  return `${me ? `I am user ${me}. ` : ''}An id is user.device.count: 1.3.58 is the 58th thing user 1 made on device 3, 1.3.58 #12 line 12 in it when it is a chat, and 1.3 behind a person's name or after "read" is user 1 on device 3, the device they wrote or read it on.`;
 }
 
 /** "Folders here: the company's data in <data> (README.md maps it; workspace holds the team's work, agents\1.1.1 my own files) and the CEO's own files in <home>." */

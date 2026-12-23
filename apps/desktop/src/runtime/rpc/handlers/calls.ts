@@ -45,6 +45,7 @@ import { callSignalKey } from '../call-signal.ts';
 import { callerDeviceName } from '../device-name.ts';
 import { base64Length, decodeBase64 } from '../uploads.ts';
 import { bad, id, input, num, oneOf, optBool, optNum, optText, text, type Obj } from '../params.ts';
+import { readerDevice } from '../actor.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
 /** Who heard a call turn: the `HeardBy` ways voice.transcribe answers with, plus 'unknown' for a take that carried none (ui/chat/call/turn-meter.ts). */
@@ -197,7 +198,7 @@ export function register(table: HandlerTable): void {
     const words = text(input(params), 'words', { max: 4000, multiline: true }).trim();
     if (!words) bad('words', 'the spoken words');
     const running = new Set(callLogOf(ctx.services)?.running().map((call) => call.conversationId) ?? []);
-    return (await autoCall(ctx.services, words, ctx.services.chats.list(), running)) ?? null;
+    return (await autoCall(ctx.services, words, ctx.services.chats.list(), running, readerDevice(ctx))) ?? null;
   });
   table.add('calls.end', { agent: 'open', params: {
     type: 'object',

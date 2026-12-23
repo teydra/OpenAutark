@@ -1,7 +1,8 @@
-// Owner 20.12.2026: the call transcript names who spoke each line – the live voice model tells it, no extra model runs.
-// Two ways in: the voice session's label for a heard turn (events.speaker, openai.ts asks it beside its answer) and the
-// voice's tool rename_speaker(placeholder, name) once a "Speaker 2" said who they are. Both land on the call's stored lines
-// as meta.call.speaker (chats.setCallSpeaker); a rename also holds for labels that arrive later (renames per call).
+// Owner 20.12.2026: the call transcript names who spoke each line. Three ways in: the voice session's label for a heard
+// turn (events.speaker, openai.ts asks it beside its answer, no extra model runs); the voice's tool
+// rename_speaker(placeholder, name) once a "Speaker 2" said who they are; and, where the voice can do neither (GPT-Live),
+// a hearing model of the plan asked beside it (turn-speakers.ts, mic-turns.ts). All land on the call's stored lines as
+// meta.call.speaker (chats.setCallSpeaker); a rename also holds for labels that arrive later (renames per call).
 // Owns: which stored line gets which label. Never: asking the model (openai.ts) or the label's form (shared/voice/speaker.ts).
 
 import type { CallLineMeta } from '../../../shared/model/call.ts';
@@ -72,6 +73,14 @@ export function labelHeard(s: Chats, conversationId: string, callId: string, hea
     try { s.chats.setCallSpeaker(line.id, name); } catch { return { added }; }
   }
   return { line: line.id, added: remember(b, name) || added };
+}
+
+/** The label of a line known by its id (turn-speakers.ts) and when it was said, and its place among the call's labels. */
+export function labelLine(s: Chats, callId: string, messageId: string | undefined, label: string, said?: { from: number; to: number }): void {
+  const clean = cleanSpeakerName(label);
+  if (!clean) return;
+  remember(book(callId), clean);
+  if (messageId) { try { s.chats.setCallSpeaker?.(messageId, clean, said); } catch { /* the line went */ } }
 }
 
 /**

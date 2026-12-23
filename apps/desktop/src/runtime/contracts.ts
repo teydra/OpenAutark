@@ -127,7 +127,7 @@ export interface ChatService {
   /** Persists a message (human or agent), updates seq/preview/unread, emits events, triggers delivery. */
   /** `runId` (B-047 D4): the agent run that posts it (a <chat> block, agents/chat-out.ts). `silent`: no unread or notification – mentioned agents are still reached. */
   /** `deliver: false` (runtime only, F07's start line): stored and shown, delivered to nobody – no wake, no notification. */
-  /** `readOn` (runtime only): the devices row id a person writes on – their line moves their read cursor, and the receipts say where (context/read-receipts.ts). */
+  /** `readOn` (runtime only): the devices row id a person writes on – their line moves their read cursor, the receipts say where (context/read-receipts.ts), and the line keeps that device's key (meta.device). */
   send(input: SendMessageInput & { authorId: string; authorKind?: Message['authorKind']; meta?: MessageMeta; kind?: Message['kind']; taskId?: string; silent?: boolean; runId?: string; deliver?: false; readOn?: string }, evidence?: RunInitiatorEvidence): Message;
   /** Quiet status line ("Mara → Opus 5.5 · high – …"). `runId`: the run it belongs to; `fromRun`: meta.fromRun of a line the runtime writes during a run. */
   status(conversationId: string, line: StatusLine, options?: { authorId?: string; taskId?: string; runId?: string; fromRun?: string }): Message;
@@ -144,8 +144,8 @@ export interface ChatService {
   edit(messageId: string, body: string, by: string): Message;
   /** 7-1.4: a call's transcript line grows in place as the same utterance (no edit mark, no notice). */
   amendCallLine?(messageId: string, body: string): Message;
-  /** Owner 20.12.2026: who spoke a call's transcript line (meta.call.speaker; calls/live/speakers.ts) – no edit mark, no notice. */
-  setCallSpeaker?(messageId: string, speaker: string): Message;
+  /** Owner 20.12.2026: who spoke a call's transcript line, and when if known (meta.call.speaker, said; calls/live/speakers.ts) – no edit mark, no notice. */
+  setCallSpeaker?(messageId: string, speaker: string, said?: { from: number; to: number }): Message;
   removeMessage(messageId: string, by: string): void;
   /** B-050 K4: an important message past the important brake becomes normal (stored; no seq move) – chat/delivery.ts. */
   demote?(messageId: string): void;
@@ -194,7 +194,7 @@ export interface TaskService {
   ingestBlocks(message: Message, blocks: UiBlock[], indexes?: number[]): TaskView[];
   /** The person answered a widget/to-do: store, post their line, wake the author; {declined: true, reason?} with
    *  `decline` (todos.decline) drops it instead (tasks/decline.ts). A mini-app's data never declines. */
-  answer(input: { taskId?: string; messageId?: string; blockIndex?: number; answer: unknown; by: string; clientId?: string; decline?: boolean }): TaskView | undefined;
+  answer(input: { taskId?: string; messageId?: string; blockIndex?: number; answer: unknown; by: string; clientId?: string; decline?: boolean; /** The devices row a person answers on (chat send's readOn). */ readOn?: string }): TaskView | undefined;
   /** A to-do waits until `until` and rings again (no receipt, nobody woken). */
   snooze(ref: string | { messageId: string; blockIndex: number }, until: number): TaskView;
   /** A repeating to-do stops repeating and is done. */

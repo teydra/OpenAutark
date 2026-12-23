@@ -230,7 +230,7 @@ export class HumanTodos {
     // the entry point decides – a mini-app's own data never declines (declineFrom).
     const declined = declineFrom(input, task);
     if (declined) {
-      const cancelled = declineTodo(this.t, { task, message, conversationId, blockKey, by: input.by, clientId: input.clientId }, declined);
+      const cancelled = declineTodo(this.t, { task, message, conversationId, blockKey, by: input.by, clientId: input.clientId, readOn: input.readOn }, declined);
       releaseAppFiles(s, block, []); // a mini-app's stored takes go to the clean-up
       return cancelled;
     }
@@ -260,7 +260,7 @@ export class HumanTodos {
     if (task && !ended) view = this.t.finish(task.id, { status: 'done', summary, evidence: evidenceFor(summary, files, input.answer), answer: input.answer }, input.by);
     // The person's line (with the answer's files; only in a chat) and, for the first answer, the author's wake.
     const question = asked ? titleForBlock(asked) : task?.title; // review fix: which ask this line answers
-    postAnswer({ ...s, tasks: this.t }, { conversationId, text, summary, question, by: input.by, message, task, blockKey, receiptKey, clientId: input.clientId, files, wake: first });
+    postAnswer({ ...s, tasks: this.t }, { conversationId, text, summary, question, by: input.by, message, task, blockKey, receiptKey, clientId: input.clientId, readOn: input.readOn, files, wake: first });
     releaseAppFiles(s, block, files.map((file) => file.attachment.fileId)); // the takes it did not hand back go
     return view;
   }

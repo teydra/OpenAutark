@@ -59,7 +59,7 @@ public final class PhonePcService extends Service implements PcRun.Watcher {
             else startForeground(NOTICE, notice("Starting"));
         } catch (RuntimeException refused) { // no longer on the screen: the app starts it when it is open again
             Log.w("PhonePc", "Android refused the service", refused);
-            if (run == null) stopSelf();
+            if (run == null) { OwnStart.refused(); stopSelf(); }
             return START_NOT_STICKY;
         }
         said = null; // the notice above took the place of what stood there
@@ -102,10 +102,11 @@ public final class PhonePcService extends Service implements PcRun.Watcher {
         }
     }
 
-    /** The person switched it on and may not be looking at the app: that it stopped for good stays until they saw it. The row in Settings says why. */
+    /** The person switched it on and may not be looking at the app: that it stopped for good stays until they saw it. The row in Settings says why; an own company's Settings stopped with it. */
     private Notification stopped() {
-        return AppNotices.branded(new Notification.Builder(this, CHANNEL)).setContentTitle("Agents on this phone").setContentText("Stopped – Settings › Devices says why")
-            .setContentIntent(open()).setAutoCancel(true).build();
+        String why = OwnStart.own(PhonePc.prefs(this)) ? OwnWords.failure(PhonePc.last()) : "Stopped – Settings › Devices says why";
+        return AppNotices.branded(new Notification.Builder(this, CHANNEL)).setContentTitle("Agents on this phone").setContentText(why)
+            .setStyle(new Notification.BigTextStyle().bigText(why)).setContentIntent(open()).setAutoCancel(true).build();
     }
     /** It starts again, or was switched off. */
     static void forget(Context context) { context.getSystemService(NotificationManager.class).cancel(FAILED); }
@@ -123,6 +124,8 @@ public final class PhonePcService extends Service implements PcRun.Watcher {
     @SuppressLint("WakelockTimeout")
     @Override public void awake(boolean on) { if (on) awake.acquire(); else if (awake.isHeld()) awake.release(); }
     @Override public void joined() { PhonePc.joined(this); }
+    @Override public void grant(String line) { OwnStart.grant(this, line); }
+    @Override public void peer(int port) { OwnStart.peer(port); }
     @Override public void program(PcRun.Program now) { PhonePc.program(now); }
     @Override public void log(String line, Throwable why) { Log.w("PhonePc", line, why); }
 
