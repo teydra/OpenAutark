@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  cannotLetIn, fallsWith, finishOf, firstList, give, hear, joined, joinList, MAX_ADDS, MAX_ENTRIES, MAX_LINKS, MAX_REMOVALS, noticeFor, removalOf, standingOf, take,
+  cannotJoin, cannotLetIn, fallsWith, finishOf, firstList, give, hear, joined, joinList, MAX_ADDS, MAX_ENTRIES, MAX_LINKS, MAX_REMOVALS, MAX_REMOVALS_ALL, noticeFor, removalOf, standingOf, take,
   type Entries, type Entry,
 } from '../../../src/shared/person/index.ts';
 import { add, key, leave, listOf, names, namesOf, open, remove, said, verify } from './people.ts';
@@ -46,7 +46,7 @@ test('Thief is faster: the device he reached first still lists him, Remove there
   assert.equal(names(a), 'AC', 'the thief was here first');
   assert.equal(takes(a, 'A', 'B', b), undefined, 'so A does not take B\'s removal');
   assert.equal(names(a), 'AC', 'and still lists the thief');
-  const gone = removalOf(a, pub('A'), pub('C'), [])!;
+  const gone = removalOf(a, pub('A'), pub('C'), []) as Pick<Remove, 'out' | 'stay'>;
   a = joined(a, [remove(R, key('A'), gone.out.map((one) => key(namesOf([one]))))]);
   assert.equal(names(a), 'A');
   assert.equal(takes(a, 'A', 'C', c), undefined, 'now he is out here as well');
@@ -226,12 +226,12 @@ test('the question before a removal: what it had let in, further down, with who 
 
 test('nothing ticked: all of it goes; ticked: it stays, and what it had let in is its own question', () => {
   const list = listOf(said('R:A A+B B+C C+D B+E'));
-  const after = (...mine: string[]): string => { const { out, stay } = removalOf(list, pub('A'), pub('B'), mine.map(pub))!; const by = (keys: string[]) => [...namesOf(keys)].map(key); return names(joined(list, [remove(R, key('A'), by(out), by(stay))])); };
+  const after = (...mine: string[]): string => { const { out, stay } = removalOf(list, pub('A'), pub('B'), mine.map(pub)) as Pick<Remove, 'out' | 'stay'>; const by = (keys: string[]) => [...namesOf(keys)].map(key); return names(joined(list, [remove(R, key('A'), by(out), by(stay))])); };
   assert.equal(after(), 'A');
   assert.equal(after('C'), 'AC', 'D was asked about and not ticked');
   assert.equal(after('D'), 'AD');
   assert.equal(after('C', 'D', 'E'), 'ACDE');
-  const all = removalOf(list, pub('A'), pub('B'), [])!;
+  const all = removalOf(list, pub('A'), pub('B'), []) as Pick<Remove, 'out' | 'stay'>;
   assert.deepEqual([namesOf(all.out), namesOf(all.stay)], ['BCDE', ''], 'the button counts these: Remove 4 devices');
   assert.deepEqual(all.out, [...all.out].sort());
 });
@@ -248,6 +248,33 @@ test('a removal that makes no sense is not signed', () => {
   assert.equal(removalOf(done, pub('A'), pub('B'), []), undefined, 'nothing is left to do');
   assert.equal(removalOf(done, pub('B'), pub('A'), []), undefined, 'a device that is out signs nothing');
   assert.ok(removalOf(joined(list, said('B!')), pub('A'), pub('B'), []), 'one that went itself can still be removed, with what it let in');
+});
+
+test('Too many: the removal that would finish the list is not signed, for no other device would hear of it', () => {
+  const held = listOf(said('R:A A+B A+C'));
+  const gone = (by: string, n: number) => Array.from({ length: n }, (_, i) => remove(R, key(by), [key(`gone ${i}`)]));
+  const signs = (list: Entries, by: string) => removalOf(list, pub(by), pub('C'), []);
+  const last = joined(held, gone('A', MAX_REMOVALS - 2));
+  assert.equal(typeof signs(last, 'A'), 'object', 'one more fits');
+  const own = joined(held, gone('A', MAX_REMOVALS - 1));
+  assert.equal(finishOf(own), undefined);
+  assert.equal(signs(own, 'A'), 'full');
+  assert.equal(typeof signs(own, 'B'), 'object', 'another device can still do it');
+  assert.ok(finishOf(joined(own, said('A-C'))), 'what would come of it');
+  const signers = Array.from({ length: 10 }, (_, i) => `made up ${i}`);
+  const all = (n: number) => joined(joined(held, flood('B', 10)), signers.flatMap((name) => gone(name, 40)).slice(0, n));
+  assert.equal(typeof signs(all(MAX_REMOVALS_ALL - 2), 'A'), 'object');
+  assert.equal(finishOf(all(MAX_REMOVALS_ALL - 1)), undefined);
+  for (const by of ['A', 'B']) assert.equal(signs(all(MAX_REMOVALS_ALL - 1), by), 'full', 'in all, whoever signs');
+});
+
+test('what a device knows by itself about a join, before its new key gives its word', () => {
+  const list = listOf(said('R:A A+B A+C A+D B-C D!'));
+  assert.equal(cannotJoin(list, pub('A')), undefined);
+  assert.equal(cannotJoin(list, pub('N')), undefined, 'one it never heard of: the list will tell');
+  assert.equal(cannotJoin(list, pub('C')), 'removed');
+  assert.equal(cannotJoin(list, pub('D')), 'removed', 'one that left lets nobody in');
+  assert.equal(cannotJoin(joined(list, flood('B', MAX_ADDS)), pub('A')), 'finished');
 });
 
 test('whom a device may let in', () => {

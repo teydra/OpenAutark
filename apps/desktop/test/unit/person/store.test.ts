@@ -8,8 +8,8 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { b64url, importPrivate, rawPublic, verifyEd25519, fromB64url } from '../../../src/runtime/devices/keys.ts';
 import { personStore, PersonStore } from '../../../src/runtime/person/index.ts';
-import { idOf, leaveText, proofOk, standingOf } from '../../../src/shared/person/index.ts';
-import { verify } from './people.ts';
+import { idOf, joinText, leaveText, MAX_REMOVALS_ALL, proofOk, standingOf } from '../../../src/shared/person/index.ts';
+import { add, joinOf, key as madeUp, remove, verify, type Key } from './people.ts';
 import { BEGIN, DAY, joins, letIn, meet, pc, removes, seal, sent, type Pc } from './pcs.ts';
 
 const there = (one: Pc) => [...standingOf(one.store.look().list!).in].sort();
@@ -111,8 +111,9 @@ test('a device that joins again uses the removals it holds, and those that other
   removes(d, b.me);
   const told = sent(d.store.look().list!);
   d.speaker.leave();
-  const before = d.store.look();
+  const [before, list] = [d.store.look(), b.store.look().list];
   assert.equal(await joins(d, b), 'removed', 'its own list says that b is out');
+  assert.deepEqual(b.store.look().list, list, 'so b never let in a key for it');
   assert.deepEqual({ ...d.store.look(), joining: undefined }, { ...before, joining: undefined }, 'and nothing changed');
   const e = await pc(t, 'e');
   assert.equal(await joins(e, b, [told]), 'removed', 'another device says so');
@@ -228,7 +229,7 @@ test('a new key gives its word once', async (t) => {
   assert.throws(() => b.speaker.joined(a.store.look().list), /no key to join with/, 'nor is there a list for a key that gave no word');
   for (const self of [{ ...to, by: own }, { ...to, root: own }]) assert.throws(() => b.speaker.joinBy(self), /no key to join with/, 'nobody lets himself in');
   const word = b.speaker.joinBy(to);
-  assert.equal(b.speaker.joinBy(to), word);
+  assert.deepEqual(b.speaker.joinBy(to), word);
   for (const other of [{ ...to, join: 'k'.repeat(22) }, { ...to, by: root.replace(/^./, 'A') }]) assert.throws(() => b.speaker.joinBy(other));
   for (const bad of [{ ...to, by: root }, { ...to, root: 'x' }, { ...to, join: 'short' }]) assert.throws(() => b.speaker.joinBy(bad), /unreadable/);
 });
@@ -239,7 +240,7 @@ test('a device is let in only with its own word, and only into a list that lets 
   const { root, me } = a.store.look() as { root: string; me: string };
   const key = await b.speaker.newKey();
   const join = randomBytes(16).toString('base64url');
-  const sig = b.speaker.joinBy({ root, by: me, join });
+  const { sig } = b.speaker.joinBy({ root, by: me, join }) as { sig: string };
   const before = a.files().get('legacy.my-id.db')!;
   for (const bad of [{ key, join: 'j'.repeat(22), sig }, { key, join, sig: 'A'.repeat(86) }, { key: 'x', join, sig }, { key, join: 'x', sig }]) assert.equal(a.speaker.letIn(bad), 'refused');
   assert.deepEqual(a.files().get('legacy.my-id.db'), before);
@@ -263,6 +264,40 @@ test('a removal goes only as far as the person was asked', async (t) => {
   assert.equal(there(a).length, 2);
   assert.equal(removes(a, a.me, [c.me]), 'nothing', 'nobody removes himself');
   assert.equal(removes(a, 'x'), 'nothing');
+});
+
+test('Too many: when no removal fits any more the person hears it, and the device still says whom it trusts', async (t) => {
+  const a = await pc(t, 'a');
+  await a.speaker.begin();
+  const { root, me } = a.store.look() as { root: string; me: string };
+  const [R, T] = [{ pub: root } as Key, madeUp('T')];
+  const join = joinOf('T');
+  assert.equal(typeof a.speaker.letIn({ key: T.pub, join, sig: T.sign(joinText(root, me, T.pub, join)) }), 'object');
+  const own = Array.from({ length: 10 }, (_, i) => madeUp(`made up ${i}`));
+  const many = own.flatMap((by) => Array.from({ length: 40 }, (_, i) => remove(R, by, [madeUp(`gone ${i}`)]))).slice(0, MAX_REMOVALS_ALL - 1);
+  assert.equal(a.speaker.take(T.pub, sent([...own.map((next) => add(R, T, next)), ...many]))?.news, own.length + many.length);
+  const before = a.store.look();
+  assert.equal(removes(a, T.pub, own.map(({ pub }) => pub)), 'full');
+  assert.deepEqual(a.store.look(), before, 'nothing is signed');
+  assert.equal(a.speaker.trusts(T.pub), true, 'it is not out, so nobody may be told that it is');
+  a.speaker.leave(); // the way that is left: a new My ID, without that device
+  await a.speaker.begin();
+  assert.equal(a.speaker.trusts(T.pub), false);
+});
+
+test('it gives no word for a join that it knows will fail: the other one would list a key nobody has', async (t) => {
+  const [a, b, c] = [await pc(t, 'a'), await pc(t, 'b'), await pc(t, 'c')];
+  await a.speaker.begin();
+  await joins(b, a);
+  await joins(c, a);
+  meet(a, b);
+  removes(b, c.me);
+  b.speaker.leave();
+  const key = await b.speaker.newKey();
+  const { root, me: by } = c.store.look() as { root: string; me: string };
+  assert.equal(b.speaker.joinBy({ root, by, join: 'j'.repeat(22) }), 'removed');
+  assert.deepEqual(b.store.look().joining, { key }, 'the key is still free for another device');
+  assert.equal(typeof b.speaker.joinBy({ root, by: a.me, join: 'j'.repeat(22) }), 'object');
 });
 
 test('it signs for a connection and never an entry', async (t) => {

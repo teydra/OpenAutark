@@ -11,7 +11,7 @@
 
 import { entryIn, entryOk, idOf, MAX_ADDS, MAX_DEVICES, signaturesOk, type Add, type Entry, type Open, type Remove } from './entries.ts';
 import type { Verify } from './keys.ts';
-import { begun, chainOf, effectOf, joined, letIn, MAX_REMOVALS_ALL, roomIn, standingOf, type Entries } from './list.ts';
+import { begun, chainOf, effectOf, joined, letIn, MAX_REMOVALS_ALL, mayRemove, roomIn, standingOf, type Entries } from './list.ts';
 import { MAX_LINKS } from './proof.ts';
 
 /** The longest list a device can hold: one `open`, a `leave` for every device. More is refused before anything is checked. */
@@ -75,6 +75,15 @@ export function joinList(list: Entries, { me, by }: { me: string; by: string }, 
   const known = new Set(all.map(idOf));
   const spoils = (answer: unknown) => Array.isArray(answer) && answer.length <= MAX_ENTRIES && !together(joined(all, read(answer, verify, known).entries), me, by);
   return told.some(spoils) ? 'removed' : all;
+}
+
+/**
+ * Why a device that still holds `held` of a person cannot join through `by`, as far as it knows by itself; undefined: nothing
+ * speaks against it. Asked before the new key gives its word, or `by` would let in a key that nobody will ever use.
+ */
+export function cannotJoin(held: Entries, by: string): 'removed' | 'finished' | undefined {
+  const { ever, in: now, finished } = standingOf(held);
+  return finished ? 'finished' : ever.has(by) && !now.has(by) ? 'removed' : undefined;
 }
 
 // ------------------------------------------------------------------ a device that is out
@@ -156,14 +165,16 @@ export function fallsWith(held: Entries, me: string, target: string): Falls[] {
 
 /**
  * What `me` signs to remove `target` while the devices in `mine` stay: whoever was asked about and not ticked is out. Undefined:
- * `me` may not, one of the keys is none of this list, or there is nothing left to remove.
+ * `me` may not, one of the keys is none of this list, or there is nothing left to remove. 'full': this removal would finish
+ * this My ID, so no other device would ever hear of it. Another device may still sign it, or the person begins a new My ID.
  */
-export function removalOf(held: Entries, me: string, target: string, mine: readonly string[]): Pick<Remove, 'out' | 'stay'> | undefined {
+export function removalOf(held: Entries, me: string, target: string, mine: readonly string[]): Pick<Remove, 'out' | 'stay'> | 'full' | undefined {
   const { ever, in: now, finished } = standingOf(held);
   if (finished || !now.has(me) || target === me || !ever.has(target)) return undefined;
   if (mine.some((key) => !ever.has(key) || key === me || key === target)) return undefined;
   const falls = fallsWith(held, me, target);
   if (!falls.length && !now.has(target) && held.some((entry) => entry.t === 'remove' && entry.out.includes(target))) return undefined;
+  if (!mayRemove(held, me)) return 'full';
   const stay = [...new Set(mine)].sort();
   return { out: [target, ...falls.map(({ key }) => key).filter((key) => !stay.includes(key))].sort(), stay };
 }
