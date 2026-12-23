@@ -148,14 +148,28 @@ test('a PC that was off has the login another one renewed meanwhile when its fir
   t.after(() => { a.done(); b.done(); });
   const [at, there] = [a, b].map((pc) => path.join(pc.own('acc_cx'), 'auth.json'));
   await put(at, codexLogin('r1', '2026-11-04T10:00:00Z'));
-  await put(there, codexLogin('r2', '2026-11-04T11:00:00Z'));
-  a.restart(); b.restart();
-  await settled(); // B has noted its login, as a PC that ran on has
-  await firstPulled(a.h.services, a.sync.core);
-  assert.equal(await read(at), codexLogin('r1', '2026-11-04T10:00:00Z'), 'no other PC: no wait');
+  a.restart();
+  await firstPulled(a.h.services, a.sync.core); // no other PC: no wait
   link(a, b);
-  await firstPulled(a.h.services, a.sync.core, 5000);
+  await until(async () => await read(there) !== undefined);
+  await settled();
+
+  net.part(a, b); // A is off, and B's CLI renews
+  for (const pc of [a, b]) pc.h.clock.advance(60_000);
+  await put(there, codexLogin('r2', '2026-11-04T11:00:00Z'));
+  refreshed(b, b.accounts[0]);
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  await settled();
+  assert.equal(await read(at), codexLogin('r1', '2026-11-04T10:00:00Z'));
+
+  a.restart(); // A starts again, and the link comes up
+  net.together(a, b);
+  const ready = firstPulled(a.h.services, a.sync.core, 5000);
+  a.sync.core.online(b.id);
+  b.sync.core.online(a.id);
+  await ready;
   assert.equal(await read(at), codexLogin('r2', '2026-11-04T11:00:00Z'), 'here before the first check would try the spent one');
+
   net.part(a, b);
   a.restart();
   const start = Date.now();
