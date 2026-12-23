@@ -158,10 +158,11 @@ gives as `shortcut`. It is the same on a phone a PC reaches (`runtime/phone/shor
   opens only over ADB. The settings pages asked for are those in `settings-pages.ts`; a phone lists the ones it has. The list is
   kept for two minutes and read again when something is missing in it.
 - **Only what is listed opens.** An id is looked up in the phone's list; an intent, a component or an extra from the model never reaches
-  Android. Over ADB too an entry is only what any app could start: exported, and without a permission of its own. The few pages that ask
-  for one and only show something carry `shell` in the catalogue; they open only over ADB.
-- **It says what came of it.** Some pages start and close at once (developer options that are off). Over ADB the answer then names the
-  app that is in front instead.
+  Android. Over ADB too an entry is only what any app could start: exported, and without a permission of its own. That holds for the place
+  a shortcut leads to as well, because Android refuses ADB the rest. The few pages that ask for a permission and only show something carry
+  `shell` in the catalogue; they open only over ADB.
+- **It says what came of it.** Some pages start and close at once (developer options that are off). The answer then names the app that is
+  in front instead, and a start Android refused comes with Android's reason.
 - **Nobody is called.** A shortcut that calls somebody at once is left out, by its action and its words, as a `tel:` link only fills the
   dialer. One that does something else at once, such as a recording, says `acts`.
 - **The person's yes is the app's.** An entry asks for the app it opens, as `phone.open` with a package does; a settings page asks for the

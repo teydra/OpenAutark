@@ -5,7 +5,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import { shQuote } from './adb-args.ts';
 import type { ExecResult } from './adb-exec.ts';
-import { LIST, listOf, startError, startOf } from './adb-shortcuts.ts';
+import { LIST, listOf, openShortcuts, parseApps, parseShortcuts, startError, startOf, type Shortcut } from './adb-shortcuts.ts';
 import type { AdbRun } from './connect.ts';
 import type { PhoneEntries, PhoneEntry, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneStepOptions } from './driver.ts';
 import { phoneLink } from './link.ts';
@@ -63,11 +63,15 @@ export class AdbOpen {
   async entries(serial?: string, step?: PhoneStepOptions): Promise<PhoneEntries> {
     const device = await this.deps.pick(serial);
     this.deps.admit(step);
-    const [apps, settings, shortcuts] = await Promise.all([
-      this.list(device, LIST.apps), Promise.all(LIST.settings().map((part) => this.list(device, part))), this.list(device, LIST.shortcuts).catch(() => undefined),
-    ]);
+    const apps = parseApps(await this.list(device, LIST.apps));
+    const [settings, shortcuts] = await Promise.all([this.lists(device, LIST.settings()), this.shortcuts(device, apps).catch(() => undefined)]);
     this.deps.admit(step);
-    return listOf(apps, settings.join('\n'), shortcuts);
+    return listOf(apps, settings, shortcuts);
+  }
+
+  private async shortcuts(device: string, apps: PhoneEntries['apps']): Promise<Shortcut[]> {
+    const found = parseShortcuts(await this.lists(device, LIST.shortcuts(apps)));
+    return openShortcuts(found, await this.lists(device, LIST.targets(found)));
   }
 
   /** Starts one listed entry in front of the person, or on the second screen `display`; `refused`: why Android has it not there.
@@ -80,6 +84,10 @@ export class AdbOpen {
     if (error === undefined) return { package: start.package };
     if (display !== undefined) return { refused: `Android did not start it on a second screen (${error}).` };
     throw new WorkforceError(/does not exist|unable to resolve/i.test(error) ? 'not_found' : 'unavailable', `Android did not open it (${error}).`);
+  }
+
+  private async lists(device: string, commands: string[]): Promise<string> {
+    return (await Promise.all(commands.map((command) => this.list(device, command)))).join('\n');
   }
 
   private async list(device: string, command: string): Promise<string> {

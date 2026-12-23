@@ -43,7 +43,7 @@ const PHONE: PhoneEntries = {
 };
 
 /** The phone tools behind the real registry and gate. `reads`: each time the list was asked for, and whether it had to be read again. */
-function rig(options: { entries?: PhoneEntries | null; cached?: boolean; later?: PhoneEntries; security?: Args } = {}) {
+function rig(options: { entries?: PhoneEntries | null; cached?: boolean; later?: PhoneEntries; security?: Args; front?: string } = {}) {
   const h = setup();
   h.settings.update({ profile: { name: 'Mia' }, security: securityDefaults('trust') } as never);
   const opened: PhoneOpenTarget[] = [];
@@ -53,7 +53,7 @@ function rig(options: { entries?: PhoneEntries | null; cached?: boolean; later?:
     devices: async () => [{ serial: 'S1', state: 'device' }],
     state: async () => ({ serial: 'S1', interactive: true, locked: false, biometric: false, front: { pkg: 'com.front' } }),
     appFor: async (_serial: unknown, open?: { package?: string }) => ({ pkg: open?.package ?? 'com.front' }),
-    open: async (_serial: unknown, target: PhoneOpenTarget) => { opened.push(target); return SETTINGS; },
+    open: async (_serial: unknown, target: PhoneOpenTarget) => { opened.push(target); return options.front ? { opened: SETTINGS, front: options.front } : SETTINGS; },
     ...(options.entries === null ? {} : { entries: async (_serial: unknown, _step: unknown, fresh = false) => {
       reads.push(fresh);
       return fresh ? options.later ?? options.entries ?? PHONE : { ...(options.entries ?? PHONE), ...(options.cached ? { cached: true } : {}) };
@@ -155,6 +155,13 @@ test('phone.open takes an id of the list and opens that; the page about one app 
     { package: CHAT }, // one icon: the app as every version opens it
     { shortcut: { kind: 'app', package: 'org.example.tools', activity: 'org.example.tools.Torch' } },
   ]);
+});
+
+test('a page that did not stay says which app shows instead, and why that can be', BOUNDED, async () => {
+  const { told } = await rig({ front: 'org.example.home' }).call('phone.open', { shortcut: 'settings:android.settings.BLUETOOTH_SETTINGS' });
+  assert.equal(told.front, 'org.example.home');
+  assert.match(told.note, /"front" shows instead.*closed itself.*Not verified/);
+  assert.doesNotMatch((await rig().call('phone.open', { shortcut: 'settings:android.settings.BLUETOOTH_SETTINGS' })).told.note, /instead/);
 });
 
 test('what the phone does not list opens nothing: an own intent, an unlisted page, an app that is not there, a page without its app', BOUNDED, async () => {

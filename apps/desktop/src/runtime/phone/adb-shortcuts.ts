@@ -1,8 +1,9 @@
 // What shortcuts.ts needs from a phone reached over ADB: which apps, settings pages and app shortcuts it has, read with Android's own
 // commands, and the one command that starts an entry of that list – in front of the person or on a second screen.
 // adb's user may start more than an app may, so an entry is only what any app could start: a settings page that is exported and asks for
-// no permission (or one the catalogue names as `shell`), a shortcut only inside the app that made it. A shortcut's data and extras are not
-// printed whole, so one that has some is left out here (the Autark app reads those an app declares). App names are not told over ADB.
+// no permission (or one the catalogue names as `shell`), a shortcut only inside the app that made it and only when its target is open to
+// others too (Android refuses adb the rest). A shortcut's data and extras are not printed whole, so one that has some is left out here (the
+// Autark app reads those an app declares). App names are not told over ADB.
 // Owns: those commands and what their answers say. Never: runs adb (adb.ts), or starts what the list did not hold.
 
 import { WorkforceError } from '../../shared/errors.ts';
@@ -20,20 +21,25 @@ const FRESH_TASK = '0x10008000';
 /** Its place in front of a start command says which question an answer belongs to. */
 const MARK = '@ ';
 
+/** What the phone says about the activities that fit; `about` names the question. */
+const query = (about: string, args: string): string => `echo ${shQuote(`${MARK}${about}`)}; cmd package query-activities ${args} | grep -E '^ *(ActivityInfo:|ApplicationInfo:|name=|packageName=|enabled=|permission=)'`;
 /** One settings action as the phone resolves it; `data`: with an app's package as its data. */
-const ask = (action: string, data?: string): string => `echo ${shQuote(`${MARK}${action}${data ? ' data' : ''}`)}; cmd package query-activities -a ${shQuote(action)} -c android.intent.category.DEFAULT${data ? ` -d ${shQuote(`package:${data}`)}` : ''} | grep -E '^ *(ActivityInfo:|ApplicationInfo:|name=|packageName=|enabled=|permission=)'`;
+const ask = (action: string, data?: string): string => query(`${action}${data ? ' data' : ''}`, `-a ${shQuote(action)} -c android.intent.category.DEFAULT${data ? ` -d ${shQuote(`package:${data}`)}` : ''}`);
 
-/** The settings actions are one command each, some hundred in all: this many shells share them. */
-const SHELLS = 4;
+/** Each question is a command of its own, some hundred in all: this many shells share them. */
+const SHELLS = 8;
+const shared = (questions: string[]): string[] => {
+  const each = Math.ceil(questions.length / SHELLS);
+  return Array.from({ length: each && Math.ceil(questions.length / each) }, (_, shell) => [...questions.slice(shell * each, (shell + 1) * each), 'true'].join('\n'));
+};
 
-/** The three questions behind the list; they are asked side by side. */
+/** The questions behind the list. The commands of one array are asked side by side, and their answers joined in its order. */
 export const LIST = {
   apps: `${LAUNCHER}; true`,
-  settings: (): string[] => {
-    const all = SETTINGS_PAGES.flatMap(({ action, needs, takes }) => (needs || takes ? [ask(action, 'android'), ask(action)] : [ask(action)]));
-    return Array.from({ length: SHELLS }, (_, shell) => [...all.filter((_one, at) => at % SHELLS === shell), 'true'].join('\n'));
-  },
-  shortcuts: `for p in $(${LAUNCHER} | grep / | cut -d/ -f1 | tr -d ' ' | sort -u); do echo "${MARK}$p"; cmd shortcut get-shortcuts $p 2>/dev/null | grep -E '^ *(ShortcutInfo \\{|shortLabel=|longLabel=|intents=)'; done; true`,
+  settings: (): string[] => shared(SETTINGS_PAGES.flatMap(({ action, needs, takes }) => (needs || takes ? [ask(action, 'android'), ask(action)] : [ask(action)]))),
+  shortcuts: (apps: PhoneEntries['apps']): string[] => shared([...new Set(apps.map((app) => app.package))].map((pkg) => `echo "${MARK}${pkg}"; cmd shortcut get-shortcuts ${pkg} 2>/dev/null | grep -E '^ *(ShortcutInfo \\{|shortLabel=|longLabel=|intents=)'`)),
+  /** Where the shortcuts lead: is it open to others? */
+  targets: (shortcuts: Shortcut[]): string[] => shared([...new Set(shortcuts.map((item) => item.target))].map((target) => query(target, `-n ${shQuote(target)}`))),
 };
 
 export function parseApps(out: string): PhoneEntries['apps'] {
@@ -87,7 +93,8 @@ export function parseSettings(out: string): PhoneEntries['settings'] {
   });
 }
 
-interface Shortcut { package: string; id: string; label: string; start: string[] }
+/** `target`: the activity it opens; `start`: the words that start it. */
+export interface Shortcut { package: string; id: string; label: string; target: string; start: string[] }
 
 /** Enabled shortcuts whose last intent – the one that shows – stands in the answer whole. */
 export function parseShortcuts(out: string): Shortcut[] {
@@ -104,14 +111,14 @@ export function parseShortcuts(out: string): Shortcut[] {
     if (label && label !== 'null') now.label = label; // the long one comes second and says more
     if (!line.startsWith('intents=')) continue;
     const start = startOfDump(line, pkg);
-    if (start && !now.off) found.push({ package: pkg, id: now.id, label: now.label ?? now.id, start });
+    if (start && !now.off) found.push({ package: pkg, id: now.id, label: now.label ?? now.id, ...start });
     now = undefined;
   }
   return found;
 }
 
-/** The start arguments of the last intent; undefined: it has data or extras, calls, or leaves its app. */
-function startOfDump(line: string, pkg: string): string[] | undefined {
+/** The last intent; undefined: it has data or extras, calls, or leaves its app. */
+function startOfDump(line: string, pkg: string): Pick<Shortcut, 'target' | 'start'> | undefined {
   const [, words] = /Intent \{ ([^{}]*) \}\/null\]$/.exec(line) ?? [];
   if (words === undefined || !PACKAGE.test(pkg) || /(^| )dat=|\(has /.test(words)) return undefined;
   const word = (name: string) => new RegExp(`(?:^| )${name}=(\\S+)`).exec(words)?.[1];
@@ -120,17 +127,25 @@ function startOfDump(line: string, pkg: string): string[] | undefined {
   if (owner !== pkg || isCall(action ?? '') || isCall(lastOf(activity))) return undefined;
   const categories = /(?:^| )cat=\[([^\]]*)\]/.exec(words)?.[1].split(',').filter(Boolean) ?? [];
   const type = word('typ');
-  return [
-    ...(action === undefined ? [] : ['-a', shQuote(action)]), ...categories.flatMap((category) => ['-c', shQuote(category)]),
-    ...(type === undefined ? [] : ['-t', shQuote(type)]), '-n', shQuote(`${owner}/${activity}`),
-  ];
+  const target = `${owner}/${activity}`;
+  return {
+    target, start: [
+      ...(action === undefined ? [] : ['-a', shQuote(action)]), ...categories.flatMap((category) => ['-c', shQuote(category)]),
+      ...(type === undefined ? [] : ['-t', shQuote(type)]), '-n', shQuote(target),
+    ],
+  };
 }
 
-/** The three answers as one list. A shortcut's own start stays here: it is read again when it opens. */
-export function listOf(apps: string, settings: string, shortcuts: string | undefined): PhoneEntries {
+/** Those whose activity is exported and asks for no permission, by what the phone said to LIST.targets: an app may start its own closed ones, adb not. */
+export function openShortcuts(shortcuts: Shortcut[], said: string): Shortcut[] {
+  const open = new Set(parsePages(said).map((page) => page.action));
+  return shortcuts.filter((item) => open.has(item.target));
+}
+
+/** The answers as one list; `shortcuts` undefined: they could not be read. A shortcut's own start stays here: it is read again when it opens. */
+export function listOf(apps: PhoneEntries['apps'], settings: string, shortcuts: Shortcut[] | undefined): PhoneEntries {
   return {
-    apps: parseApps(apps), settings: parseSettings(settings),
-    shortcuts: parseShortcuts(shortcuts ?? '').map((item) => ({ package: item.package, id: item.id, label: item.label })),
+    apps, settings: parseSettings(settings), shortcuts: (shortcuts ?? []).map((item) => ({ package: item.package, id: item.id, label: item.label })),
     ...(shortcuts === undefined ? { cut: true as const } : {}),
   };
 }
@@ -195,9 +210,12 @@ export async function startOf(entry: PhoneEntry, run: (command: string) => Promi
 
 const ON_PHONE = 'Notifications and quick settings belong to the phone\'s own screen.';
 
-/** What Android said to a start; undefined: it went through. */
+/** Android's words that only announce the reason; it stands in the line below. */
+const ANNOUNCES = /^(Error type \d+|Exception occurred while .*)$/;
+/** Why Android did not start it; undefined: it did. */
 export function startError(said: string): string | undefined {
-  return said.split(/\r?\n/).map((line) => line.trim()).find((line) => /^(Error\b|Exception\b|Security exception|java\.lang\.)/i.test(line))?.slice(0, 200);
+  const lines = said.split(/\r?\n/).map((line) => line.trim()).filter((line) => /^(Error\b|Exception\b|Security exception|[\w.$]+(Exception|Error)\b)/i.test(line));
+  return (lines.find((line) => !ANNOUNCES.test(line)) ?? lines[0])?.replace(/Intent \{[^{}]*\}/g, 'it').slice(0, 200);
 }
 
 /** An activity's own name, without where it lies. */

@@ -54,6 +54,8 @@ type Phone = PhoneDriver & PhoneSecondScreen & PhoneWireless & MaintenancePhone 
 const BUBBLE = { type: 'boolean', description: "true: the screen as the person sees it, with Autark's bubble and to-do button over the app; default without them." };
 /** After a secret went to the phone: the phone has the value; whatever I read back (ui_tree, a screenshot's text) shows it as its handle. */
 const MASKED = 'The phone got the stored value; phone.ui_tree shows it as its secret:// handle (masked), not as typed text.';
+/** The answer names another app as `front`. */
+const ELSEWHERE = 'The app in "front" shows instead: it led on there, or the page closed itself, as developer options do while they are off.';
 const short = (value: unknown) => String(value ?? '').slice(0, 80);
 /** A say is a question with ask or with buttons. */
 const asks = (args: { ask?: boolean; buttons?: unknown }) => args.ask === true || Array.isArray(args.buttons);
@@ -273,7 +275,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
       const named = link !== undefined && link.text !== args.url;
       const result = typeof opened === 'string' ? { opened } : opened;
       const note = result.already ? 'Already in front – not reopened.' : result.biometric
-        ? `${PROMPT_LINE} Do not reopen the app.` : result.behind ? BEHIND : result.stateUnknown ? 'Screen state unknown – look before the next step.' : VERIFY;
+        ? `${PROMPT_LINE} Do not reopen the app.` : result.behind ? BEHIND : result.stateUnknown ? 'Screen state unknown – look before the next step.' : result.front ? `${ELSEWHERE} ${VERIFY}` : VERIFY;
       return json({ ...result, opened: named ? args.url : entry?.title ?? result.opened, ...(named ? { masked: MASKED } : {}), note });
     },
   });
