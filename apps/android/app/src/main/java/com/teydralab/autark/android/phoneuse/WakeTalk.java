@@ -213,6 +213,7 @@ final class WakeTalk implements SpokenTurn.Phone {
     /** The voice stops in the middle of the name, and the line that waits behind it is not said either (PhoneSpeech.stop). */
     @Override public void instead(String line) {
         if (over) return;
+        TestLink.log("instead, speaking " + speaking + ": " + line);
         if (!speaking) { host.replaces(said, line); said = line; return; }
         main.removeCallbacks(voiceLate);
         lines++; // the end of the line that is cut off is not the end of this one

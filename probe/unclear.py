@@ -8,6 +8,8 @@ from spoken import CASES, LANGS, RIG, TAKES, broken, ears, form_of, mouth, ready
 from spoken import spoken as voiced
 
 KEEP = re.compile(r'^(PHONE (?!page: (?!call))|GARBLE |STANDIN |HEARD |ALONE |MODEL |NAMED |READ |RIG |WARN |REFUSED |AT |CALL (tasks\.addLine|messages\.send|calls\.said|calls\.named) )')
+CASES[:] = [case for case in CASES if case.get('job') in (None, int(os.environ.get('JOB', 0)))]  # one language may be spread over several phones
+NAMES = r'Thomas|Anna|Me[iy]er|Maier'
 NOTE = 'Sent from the locked phone'  # BubbleLock.NOTE_TEXT
 LEFT = r'CALL (tasks\.addLine|messages\.send) '
 
@@ -81,12 +83,7 @@ def prepare(case):
             unlock()
         adb('input keyevent 3')
         time.sleep(2)
-        for _ in range(3):
-            listening(time.time() - 1, 40)
-            began = spoken.clock()
-            time.sleep(5)
-            if not broken(began) and listening(time.time(), 0):
-                break
+        lit_hears()
         now = state()
     else:
         now = ready()
@@ -99,6 +96,30 @@ def prepare(case):
     if case.get('final') or case.get('named') is False:  # named False: the look at the name finds none, so the take stays in doubt
         tell(cmd='standin', named=case.get('named'), **(dict(more=MORE, final=FINAL[case['final']]) if case.get('final') else {}))
     return now
+
+
+LITER = ['as it is', 'no animations', '540x1200 210', '270x600 105']  # what the lit phone draws, less and less: its microphone may fail because the emulator is busy with the screen
+
+
+def lit_hears():
+    """The first of these with which the lit phone's microphone works; it stays so for the cases after it."""
+    while LITER:
+        listening(time.time() - 1, 40)
+        time.sleep(2)
+        began = spoken.clock()
+        time.sleep(6)
+        fails = broken(began)
+        note(f'lit, {LITER[0]}: the microphone failed {fails} times in 6 s')
+        if not fails:
+            return True
+        LITER.pop(0)
+        if LITER and LITER[0] == 'no animations':
+            for one in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'):
+                adb(f'settings put global {one} 0')
+        elif LITER:
+            size, density = LITER[0].split()
+            adb(f'wm size {size}'); adb(f'wm density {density}'); time.sleep(3)
+    return False
 
 
 def unlock_fast():
@@ -123,8 +144,14 @@ def look_at(name):
 def acting(case, began, did):
     """A finger, or the power key, while the voice speaks: seconds after the phone woke."""
     woke = wait('PHONE woke', began, 12)
+    zero = woke and woke[0]
     for at, what in case['act'] if woke else []:
-        time.sleep(max(0, woke[0] + at - time.time()))
+        if isinstance(at, str):  # as soon as it says this; what follows counts from there
+            line = wait('PHONE says: .*(' + at + ')', began, 45)
+            if not line:
+                return
+            zero, at = line[0], .3
+        time.sleep(max(0, zero + at - time.time()))
         did.append((time.time(), what))
         if what == 'lock':
             adb('input keyevent 223')
@@ -139,11 +166,14 @@ def acting(case, began, did):
 
 
 def attempt(case, take):
+    if case.get('phone') == 'unlocked' and not LITER:
+        return dict(take=take + 1, events=[], outcome=RIG + "the lit phone's microphone fails whatever it draws")
     sound = sound_of(case, take)  # before the phone is ready: a voice speaks for seconds
     before, had = prepare(case), waiting()
     there, began, did = spoken.clock(), time.time(), []
     if case.get('act'):
-        threading.Thread(target=acting, args=(case, began, did), daemon=True).start()
+        finger = threading.Thread(target=acting, args=(case, began, did), daemon=True)
+        finger.start()
     end = base.room.play(sound)
     got = dict(take=take + 1, before=before, end=end, events=[], host=base.room.host)
     woke = wait('PHONE woke', began, max(0.5, end + 6 - time.time()))
@@ -171,6 +201,8 @@ def attempt(case, take):
         time.sleep(3)
     else:
         wait('PHONE listening,', woke[0], 100)
+        if case.get('act'):
+            finger.join(60)
         time.sleep(3)
         if any(score.SENT.search(line) for _, line in score.said_by_phone(lines(began))):
             wait(LEFT, began, 15)
@@ -187,6 +219,7 @@ def attempt(case, take):
         got['new'] = []
         for one in has:
             left.remove(one) if one in left else got['new'].append(one)
+    got['locked_at'] = next((at for at, what in did if what == 'lock'), None)
     got['did'] = [(round(at - woke[0], 1), what) for at, what in did]
     got['events'] = [(at, line) for at, line in lines(began) if KEEP.search(line)]
     if taps(case):  # nothing of this case stands in the line of the next one
@@ -264,6 +297,16 @@ def judge(case, got):
             wrong.append('another call')
         if sent:
             wrong.append('a line left the phone')
+    elif expect == 'unnamed':  # it locks while it says a name: the voice stops, and the line comes again without one
+        if not got.get('locked_at'):
+            return ['RIG it never said the name']
+        after = [line[6:] for at, line in events if at >= got['locked_at'] and re.match('PHONE (says|shown|tells|aloud|instead)', line)]
+        if not any(line.startswith('instead, speaking true') for line in after):
+            wrong.append('the line was over by then' if any(line.startswith('instead') for line in after) else 'the line was not taken back')
+        wrong += [f'a name after the lock: {line}' for line in after if re.search(NAMES, line)]
+        if not any(re.search(case['then'], line) for line in after):
+            wrong.append('no line without the name')
+        wrong += ['it left the phone'] * bool(sent)
     elif expect == 'field':
         after = next((line for _, line in events if line.startswith('PHONE after tap mic')), '')
         field = after.partition(', field ')[2]
@@ -274,7 +317,7 @@ def judge(case, got):
         if 'busy true' in after:
             wrong.append('the bubble is stuck')
         wrong += ['it left the phone'] * bool(sent) + ['it waits on the phone'] * bool(new)
-    if calls and expect not in ('call', 'look'):
+    if calls and expect not in ('call', 'look', 'unnamed'):
         wrong.append('a call')
     if expect == 'sent' and not taps(case):
         if not has('^PHONE signal DONE'):
@@ -322,6 +365,12 @@ def keep(row):
     results.append(row)
     with open(OUT + '/results.json', 'w', encoding='utf8') as file:
         json.dump(results, file, indent=1, ensure_ascii=False)
+    try:
+        told = {one: row.get(one) for one in ('lang', 'case', 'round', 'verdict', 'wrong', 'outcome', 'takes', 'did')}
+        told['says'] = [line[:140] for one in row.get('events', [])[-1:] for _, line in one['events'] if re.match('PHONE (says|instead|tap|after|tells)', line)][:12]
+        tell(cmd='row', row=told)
+    except Exception as error:
+        note(f'the row was not told: {error}')
     note(f'{len(results)} {row["verdict"].upper()} [{row["lang"]}] {row["case"]} {row["round"]}: {"; ".join(row["wrong"]) or row.get("outcome")}')
 
 

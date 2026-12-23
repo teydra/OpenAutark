@@ -247,7 +247,7 @@ export function door(rules: Rules, services: Services, limits: Limits, log: (lin
       const url = new URL(request.url ?? '/', 'http://reader');
       const why = await refusal(request.headers.authorization, rules);
       if (why) { log(`refused: ${why}`); end(401, { error: 'refused' }); return; }
-      const what = request.method === 'POST' ? { '/hear': 'hear', '/read': 'read', '/name': 'name', '/after': 'after' }[url.pathname] : undefined;
+      const what = request.method === 'POST' ? { '/hear': 'hear', '/read': 'read', '/name': 'name', '/after': 'after', '/row': 'row' }[url.pathname] : undefined;
       if (!what) { log('refused: no such thing here'); end(404, { error: 'nothing here' }); return; }
       const language = url.searchParams.get('lang') ?? '';
       if (what === 'hear' && !/^[a-z]{2}$/.test(language)) { log('refused: language'); end(400, { error: 'language' }); return; }
@@ -271,6 +271,9 @@ export function door(rules: Rules, services: Services, limits: Limits, log: (lin
           const ms = Date.now() - started;
           log(`hear ${language}, hint ${heard.hint || 'none'}: ${seconds.toFixed(1)} s of sound in ${ms} ms, ${heard.text.length} characters`);
           end(200, { ...heard, ...note, ms });
+        } else if (what === 'row') { // a finished case, so that it can be read here before the run is over
+          log(`row ${JSON.stringify(JSON.parse(body.toString('utf8'))).slice(0, 4000)}`);
+          end(200, { ok: true });
         } else if (what === 'name') {
           const words = wordsOf(body.toString('utf8'));
           if (!words) { log('refused: not such words'); end(400, { error: 'question' }); return; }
@@ -322,7 +325,7 @@ if (import.meta.main) {
     if (text !== heard.text) log('hear: a name of the owner was made up, and hidden');
     return { ...heard, text };
   } };
-  const server = door({ audience, ref, keys: githubKeys() }, services, { requests: 1_500, atOnce: 12 }, log);
+  const server = door({ audience, ref, keys: githubKeys() }, services, { requests: 4_000, atOnce: 12 }, log);
   server.listen(port, '127.0.0.1', () => log(`the reader stands on 127.0.0.1:${port} for ${ref}, pid ${process.pid}, for at most ${hours} h`));
   setTimeout(() => { log('its time is over'); process.exit(0); }, hours * 3_600_000);
 }

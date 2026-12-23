@@ -323,6 +323,7 @@ http.createServer((request, response) => {
   request.on('data', (some) => { body += some; });
   request.on('end', () => {
     const cmd = JSON.parse(body);
+    if (cmd.cmd === 'row') { reader('/row', JSON.stringify(cmd.row), 'application/json', 10_000).catch(() => {}); response.end('ok'); return; }
     if (cmd.cmd === 'lang') { lang = cmd.lang; log('DRIVER ' + body.trim()); response.end('ok'); return; }
     if (cmd.cmd === 'garble') { garble = cmd.first ? { as: cmd.as, first: cmd.first } : undefined; log('DRIVER ' + body.trim()); response.end('ok'); return; }
     if (cmd.cmd === 'scraps') { scraps = cmd.list ?? []; scrap = 0; log('DRIVER ' + body.trim()); response.end('ok'); return; }
