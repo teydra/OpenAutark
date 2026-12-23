@@ -21,6 +21,12 @@ public final class ShellWhyTest {
         for (int left : new int[] { 2, 1 }) equal(ShellWhy.NOTHING, ShellWhy.of(AdbFailure.missed(37, false, null), left), "one missed search, tries left " + left);
         equal(ShellWhy.SILENT, ShellWhy.of(AdbFailure.missed(37, false, null), 0), "no try found it: that is said, and not \"off\"");
         for (int left : new int[] { 2, 0 }) equal(ShellWhy.SETUP, ShellWhy.of(new AdbFailure(AdbFailure.Kind.NOT_THERE, "USB debugging was switched off on the phone"), left), "known to be off: no more tries, left " + left);
+        // Android 14 and 17, run 51389695900: adbd read its list before Android had written the new key to it, and the page said "pair it again" right after a good pairing
+        for (AdbFailure.Kind kind : AdbFailure.Kind.values()) {
+            AdbFailure failed = new AdbFailure(kind, "test");
+            for (long since : new long[] { 0, 200, 9_999 }) equal(kind == AdbFailure.Kind.NOT_PAIRED, failed.tooSoon(since), kind + ", " + since + " ms after the pairing: only a refused key is worth another try");
+            for (long since : new long[] { 10_000, 7 * 24 * 3_600_000L, -1, System.currentTimeMillis() }) equal(false, failed.tooSoon(since), kind + ", " + since + " ms after the pairing: said at once");
+        }
         // Android 17, run 51253346885: NOT_PAIRED, eleven seconds later NOT_THERE, and the page said "Debugging is off" beside the notice "Tap to pair it again"
         for (AdbFailure.Kind later : AdbFailure.Kind.values()) equal(ShellWhy.PAIR, ShellWhy.PAIR.then(of(later)), "forgotten, then " + later);
         for (ShellWhy later : ShellWhy.values()) equal(ShellWhy.PAIR, ShellWhy.PAIR.then(later), "forgotten, then " + later);
