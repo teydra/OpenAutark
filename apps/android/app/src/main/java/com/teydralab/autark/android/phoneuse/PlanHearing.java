@@ -279,7 +279,7 @@ public final class PlanHearing {
         synchronized (PlanHearing.class) {
             Login held = logins.get(known.place);
             if (held == null && known.drop == dropsOf(known.place)) held = known;
-            if (held == null) return hold(given);
+            if (held == null) return given; // removed while the PC was asked: a phone without a login gets none here (upToDate)
             Login longer = given.expires > held.expires ? given : held;
             Map<String, Object> hearing = longer.hearing != null ? longer.hearing : longer == given ? held.hearing : given.hearing;
             if (longer == held && hearing == held.hearing) return held;
