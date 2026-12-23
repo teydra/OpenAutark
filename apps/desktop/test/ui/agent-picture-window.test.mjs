@@ -345,6 +345,8 @@ test('an agent fills its picture in a meeting and in a call: everyone receives w
       const large = await phone.locator('.in-call-picture').boundingBox();
       assert.deepEqual([large.x, large.y, large.width, large.height], [0, 0, 390, 844], 'a tap fills the phone with it');
       assert.match(await phone.locator('.in-call-picture figcaption').innerText(), /AI voice \(machine-generated\)/, 'large it lies over the AI-voice line and says it itself');
+      const [stopAt, endAt] = [await phone.getByRole('button', { name: `Stop what ${manager.name} shows` }).boundingBox(), await phone.locator('.in-call .call-control.hang-up').boundingBox()];
+      assert.ok(stopAt.y + stopAt.height < endAt.y, `large, Stop lies clear of End, so a second quick tap hangs nothing up (${JSON.stringify([stopAt, endAt])})`);
       await phone.setViewportSize({ width: 844, height: 390 });
       await phone.waitForTimeout(600);
       await phone.screenshot({ path: path.join(shots, 'own-phone-large.png') });
