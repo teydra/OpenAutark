@@ -1,78 +1,109 @@
-"""Counts how often the detector misses the words and how often it reacts to anything else, every net in the same way.
-Owns: what stands around a call (room, television, music), the limits, the recognizer's reading of each take, the tables.
-Never: training, or a sound of the final part before the net and its limits stand (split.py says which is which).
+"""Makes the sound every net is measured on, chooses the limits and reads the takes; every net in the same way.
+Owns: what stands around a call (room, television, music), the limits, the recognizer's reading of each take.
+Never: training, the counting (tally.py), or a sound of the final part before the net and its limits stand (split.py says which is which).
 
-measure.py calls <voices of others.py> <sound folder> <part> <work> <most of each set>   work/clips/*.raw and work/clips.tsv
+measure.py calls <voices of others.py> <sound folder> <part> <work> <most of each set> <k/n>   work/clips/*.raw and work/about/<voices>.tsv
+measure.py sentence <Piper voice> <name> <count> <out folder> <text>                      one sentence as a voice set of its own
 measure.py hours <archive> <out.raw> <hours>                                             talk as one long sound
 measure.py limit <net.bin> <out.bin> <limit>                                             the same net at another limit
 measure.py limits <work> <old net's lit> <its locked>     from work/scores/<net>/set-*.tsv: the new net's limits at as many wrong ones
-measure.py read <recognizer folder> <work>                work/texts.tsv: wav TAB text, for every take with a voice in it
-measure.py count <work> <out folder>                      table.md and results.json
+measure.py read <recognizer folder> <folder of wavs> <out.tsv> <k/n>                     name TAB text, for every n-th of them
 
-Ear.java does the listening. work/hits/<net>@<limit>/ holds clips.tsv (mode clips) and set-<name>.tsv (mode stream).
+A call sounds the same in every job: what stands around it hangs on its name, not on what was made before it. So a measurement
+can be cut into pieces (k/n: every n-th call, archives apart) and tally.py puts them together. Ear.java does the listening.
 """
-import collections, glob, hashlib, json, os, struct, sys, time, wave
+import glob, hashlib, os, struct, sys, time, wave
 import numpy as np
+from tally import BEHIND, NAMES, RATE, lines
 
-RATE = 16000
-EARLY, LATE = .2, .5  # a hit from 0.2 s before to 0.5 s after the end of the words answers them
 PAUSE = 4 * RATE  # the app's own cycle after a hit: its take ends 1.5 s later, then 2.5 s until it listens again
-BEHIND = dict(tv10=("tv", 10), tv5=("tv", 5), music10=("music", 10), music5=("music", 5))
-NAMES = dict(quiet="quiet, close", room="quiet, in a room", tv10="television 10 dB below", tv5="television 5 dB below",
-             music10="music 10 dB below", music5="music 5 dB below")
 
 
-def lines(path):
-    return [l.split("\t") for l in open(path, encoding="utf-8").read().split("\n") if l] if os.path.exists(path) else []
+def chance(name):
+    return np.random.default_rng(int.from_bytes(hashlib.sha256(name.encode()).digest()[:8], "big"))
 
 
-def calls(voices, sounds, part, work, most):
+def mine(k, piece):
+    which, of = (int(v) for v in piece.split("/"))
+    return k % of == which - 1
+
+
+def calls(voices, sounds, part, work, most, piece="1/1"):
     from scipy.signal import fftconvolve
     from sounds import Place, loud
     from speak import clips
     os.makedirs(f"{work}/clips", exist_ok=True)
-    rng, place = np.random.default_rng(20261223), Place(sounds, part)
-    with open(f"{work}/clips.tsv", "w", encoding="utf-8") as to:
-        for path in sorted(glob.glob(f"{voices}/*-yes.npy")):
-            name = os.path.basename(path)[:-8]
-            tells, told = clips(f"{voices}/{name}-tell")
-            for kind in ("yes", "near"):
-                sound, about = clips(f"{voices}/{name}-{kind}")
-                read = dict((int(l[0]), l[1] if len(l) > 1 else "") for l in lines(f"{voices}/{name}-{kind}.txt"))
-                for k in np.sort(rng.permutation(len(about))[:int(most)]):
-                    a, n, end, who = (int(v) for v in about[k])
-                    said, begin = n if end < 0 else end, int(rng.uniform(1.6, 2.6) * RATE)
-                    clean = np.zeros(begin + n + int(4.2 * RATE), np.float32)
-                    x = sound[a:a + n].astype(np.float32) / 32768
-                    clean[begin:begin + n] = x / loud(x[:said])
-                    mine = told[told[:, 3] == who]
-                    if len(mine) and rng.random() < .5:  # half of them go on talking
-                        b, m, _, _ = (int(v) for v in mine[rng.integers(len(mine))])
-                        at = begin + n + int(rng.uniform(.1, .5) * RATE)
-                        y = tells[b:b + m].astype(np.float32)[:len(clean) - at] / 32768
-                        clean[at:at + len(y)] = y / loud(y)
-                    for how in NAMES if kind == "yes" else ("quiet", "room"):
-                        y = clean if how == "quiet" else fftconvolve(clean, place.room(rng))[:len(clean)]
-                        y = y / loud(y[begin:begin + said])
-                        if how in BEHIND:
-                            what, below = BEHIND[how]
-                            back = place.some(rng, "music", len(y))
-                            if what == "tv":
-                                back = place.some(rng, "talk", len(y)) + .5 * back
-                            back = fftconvolve(back, place.room(rng))[:len(y)]
-                            y = y + back / loud(back) * 10 ** (-below / 20)
-                        y = y * 10 ** (-32 / 20) + rng.standard_normal(len(y)) * 10 ** (-75 / 20)
-                        clip = f"{name}-{kind}-{k:05d}-{how}"
-                        np.clip(np.round(y * 32768), -32768, 32767).astype("<i2").tofile(f"{work}/clips/{clip}.raw")
-                        to.write("\t".join(map(str, (clip, name, who, kind, how, begin + said, f"{name}-{kind}-{k}", read.get(int(k), "")))) + "\n")
-            print(name, "in its rooms", flush=True)
+    os.makedirs(f"{work}/about", exist_ok=True)
+    place = Place(sounds, part)
+    with open(f"{work}/about/{os.path.basename(voices)}.tsv", "w", encoding="utf-8") as to:
+        def write(clip, data, *rest):
+            assert not os.path.exists(f"{work}/clips/{clip}.raw"), f"two sets make {clip}"
+            open(f"{work}/clips/{clip}.raw", "wb").write(data)
+            to.write("\t".join(map(str, (clip, *rest, hashlib.sha256(data).hexdigest()[:12]))) + "\n")
+
+        for path in sorted(glob.glob(f"{voices}/*-yes.npy") + glob.glob(f"{voices}/*-near.npy")):
+            name, _, kind = os.path.basename(path)[:-4].rpartition("-")
+            tells, told = clips(f"{voices}/{name}-tell") if os.path.exists(f"{voices}/{name}-tell.npy") else (None, np.zeros((0, 4), np.int64))
+            sound, about = clips(path[:-4])
+            read = dict((int(l[0]), l[1] if len(l) > 1 else "") for l in lines(path[:-4] + ".txt"))
+            for i, k in enumerate(np.sort(chance(f"{name}-{kind}").permutation(len(about))[:int(most)])):
+                if not mine(i, piece):
+                    continue
+                key = f"{name}-{kind}-{k}"
+                rng, (a, n, end, who) = chance(key), (int(v) for v in about[k])
+                said, begin = n if end < 0 else end, int(rng.uniform(1.6, 2.6) * RATE)
+                clean = np.zeros(begin + n + int(4.2 * RATE), np.float32)
+                x = sound[a:a + n].astype(np.float32) / 32768
+                clean[begin:begin + n] = x / loud(x[:said])
+                own = told[told[:, 3] == who]
+                if len(own) and rng.random() < .5:  # half of them go on talking
+                    b, m, _, _ = (int(v) for v in own[rng.integers(len(own))])
+                    at = begin + n + int(rng.uniform(.1, .5) * RATE)
+                    y = tells[b:b + m].astype(np.float32)[:len(clean) - at] / 32768
+                    clean[at:at + len(y)] = y / loud(y)
+                for how in NAMES if kind == "yes" else ("quiet", "room"):
+                    y = clean if how == "quiet" else fftconvolve(clean, place.room(rng))[:len(clean)]
+                    y = y / loud(y[begin:begin + said])
+                    if how in BEHIND:
+                        what, below = BEHIND[how]
+                        back = place.some(rng, "music", len(y))
+                        if what == "tv":
+                            back = place.some(rng, "talk", len(y)) + .5 * back
+                        back = fftconvolve(back, place.room(rng))[:len(y)]
+                        y = y + back / loud(back) * 10 ** (-below / 20)
+                    y = y * 10 ** (-32 / 20) + rng.standard_normal(len(y)) * 10 ** (-75 / 20)
+                    write(f"{name}-{kind}-{k:05d}-{how}", np.clip(np.round(y * 32768), -32768, 32767).astype("<i2").tobytes(),
+                          name, who, kind, how, begin + said, key, read.get(int(k), ""))
+            print(name, kind, "in its rooms", flush=True)
         for path in sorted(glob.glob(f"{voices}/old/*.tsv")):  # the clips of the measurement before this one, as they were
             voice = os.path.basename(path)[:-4]
             name = ("de" if voice == "kerstin" else "en") + "-old." + voice
-            for clip, end, _, who, _ in lines(path):
-                os.replace(f"{voices}/old/{clip}.raw", f"{work}/clips/{clip}.raw")
-                to.write("\t".join((clip, name, who, "yes", clip.rsplit("-", 1)[1], end, clip.rsplit("-", 1)[0], "")) + "\n")
+            for i, (clip, end, _, who, _) in enumerate(lines(path)):
+                if mine(i, piece):
+                    write(clip, open(f"{voices}/old/{clip}.raw", "rb").read(), name, who, "yes", clip.rsplit("-", 1)[1], end, clip.rsplit("-", 1)[0], "")
             print(name, "as before", flush=True)
+
+
+def sentence(voice, name, count, out, text):
+    """One whole sentence in a Piper voice, slow and fast, as look-alikes of a voice set: is it taken for the words? speak.Dry would
+    cut it short. The voice's own noise has no seed, so it is spoken once (stage ground) and every piece hears the same sound."""
+    from speak import engine, resample_poly
+    rng, (piper, how) = chance(name), engine(voice, include_alignments=True)
+    ids = piper.phonemes_to_ids([p for line in piper.phonemize(text) for p in line])
+    os.makedirs(out, exist_ok=True)
+    about, at = [], 0
+    with open(f"{out}/{name}-near.pcm", "wb") as to:
+        for _ in range(int(count)):
+            sound, _ = piper.phoneme_ids_to_audio(ids, how(length_scale=float(rng.uniform(.72, 1.35)), noise_scale=float(rng.uniform(.3, .85)),
+                                                           noise_w_scale=float(rng.uniform(.2, .95))), include_alignments=True)
+            sound = resample_poly(sound, RATE // 50, piper.config.sample_rate // 50)
+            to.write(np.round(sound / np.abs(sound).max() * 30000).astype("<i2").tobytes())
+            about.append((at, len(sound), -1, 0))
+            at += len(sound)
+    np.save(f"{out}/{name}-near.npy", np.array(about, np.int64))
+    with open(f"{out}/{name}-near.txt", "w", encoding="utf-8") as to:
+        to.write("".join(f"{i}\t{text}\n" for i in range(len(about))))
+    print(name, len(about), "times", round(at / RATE), "s", flush=True)
 
 
 def hours(path, out, most):
@@ -130,84 +161,25 @@ def limits(work, lit, locked):
                     print(f"{name}: old {value:.2f} = {allowed:.2f}/h, {net} {mine:.2f} = {wrong(net, mine):.2f}/h", flush=True)
 
 
-def read(engine, work):
+def read(engine, wavs, out, piece="1/1"):
     import sherpa_onnx
     ear = sherpa_onnx.OfflineRecognizer.from_transducer(
         encoder=f"{engine}/encoder.int8.onnx", decoder=f"{engine}/decoder.int8.onnx", joiner=f"{engine}/joiner.int8.onnx",
-        tokens=f"{engine}/tokens.txt", num_threads=4, sample_rate=RATE, feature_dim=80, model_type="nemo_transducer")
-    known, began, n = {}, time.time(), 0
-    with open(f"{work}/texts.tsv", "w", encoding="utf-8") as to:
-        for path in sorted(glob.glob(f"{work}/hits/*/*.tsv")):
-            for row in lines(path):
-                if "voice" not in row:
-                    continue
-                with wave.open(row[-1]) as w:
-                    data = w.readframes(w.getnframes())
-                key = hashlib.sha256(data).digest()
-                if key not in known:
-                    stream = ear.create_stream()
-                    stream.accept_waveform(RATE, np.frombuffer(data, "<i2").astype(np.float32) / 32768)
-                    ear.decode_stream(stream)
-                    known[key] = " ".join(stream.result.text.split())
-                    if len(known) % 500 == 0:
-                        print(len(known), "takes read", round(time.time() - began), "s", flush=True)
-                to.write(f"{row[-1]}\t{known[key]}\n")
-                n += 1
-    print("takes", n, "different ones", len(known), round(time.time() - began), "s", flush=True)
-
-
-def an_hour(n, much):
-    """n an hour, with the range a count like this allows (95%)."""
-    from scipy.stats import chi2
-    low = chi2.ppf(.025, 2 * n) / 2 if n else 0
-    return f"{n / much:.2f} ({low / much:.2f}–{chi2.ppf(.975, 2 * n + 2) / 2 / much:.2f})"
-
-
-def count(work, out):
-    os.makedirs(out, exist_ok=True)
-    about = {l[0]: l for l in lines(f"{work}/clips.tsv")}
-    passed = {p: t == "true" for p, t in lines(f"{work}/judged.tsv")}  # by the app's own WakeWord.heard
-    clear = {p for p, t in lines(f"{work}/clear.tsv") if t == "true"}  # the clip without any room, understood as the words
-    nets = sorted(os.path.basename(p) for p in glob.glob(f"{work}/hits/*"))
-    voices, near, talk = collections.defaultdict(dict), collections.defaultdict(dict), collections.defaultdict(dict)
-    for net in nets:
-        for clip, hits, begin, cut, wav in lines(f"{work}/hits/{net}/clips.tsv"):
-            _, name, who, kind, how, end, key, _ = about[clip]
-            first = int(hits.split(",")[0]) if hits else None
-            kept = cut == "voice" and passed.get(wav, False)
-            if kind == "near":
-                n = near[name, how].setdefault(net, [0, 0, 0])
-                n[0] += 1; n[1] += first is not None; n[2] += first is not None and kept
+        tokens=f"{engine}/tokens.txt", num_threads=1, sample_rate=RATE, feature_dim=80, model_type="nemo_transducer")
+    began, n = time.time(), 0
+    with open(out, "w", encoding="utf-8") as to:
+        for k, name in enumerate(sorted(os.listdir(wavs))):
+            if not mine(k, piece):
                 continue
-            early = 1 if "-real" in name else EARLY  # a real microphone hisses on after the word, so where that ends is a guess there
-            heard = first is not None and -early * RATE <= first - int(end) <= LATE * RATE
-            for which in ("all", "clear") if key in clear else ("all",):
-                n = voices[which, name, how].setdefault(net, [0, 0, 0])
-                n[0] += 1; n[1] += not heard; n[2] += not (heard and kept)
-        for path in sorted(glob.glob(f"{work}/hits/{net}/set-*.tsv")):
-            rows = lines(path)
-            much = next(int(r[1]) for r in rows if r[0] == "length") / RATE / 3600
-            app = [r for r in rows if r[0] == "app"]
-            talk[os.path.basename(path)[4:-4]][net] = (much, len(app), sum(r[3] == "voice" and passed.get(r[4], False) for r in app))
-    text = ["Missed of all calls: by the ear alone / after the text check.", "", "| Voices | Around them | Calls | " + " | ".join(nets) + " |", "|---" * (3 + len(nets)) + "|"]
-    share = lambda n: f"{n[1]} = {100 * n[1] / n[0]:.1f}% / {n[2]} = {100 * n[2] / n[0]:.1f}%"
-    for (which, name, how), by in sorted(voices.items(), key=lambda v: (v[0][0], v[0][1], list(NAMES).index(v[0][2]))):
-        text.append(f"| {name}{'' if which == 'all' else ', clearly spoken'} | {NAMES[how]} | {next(iter(by.values()))[0]} | " + " | ".join(share(by[n]) for n in nets) + " |")
-    text += ["", "Look-alikes taken for the words: by the ear alone / after the text check.", "", "| Voices | Around them | Said | " + " | ".join(nets) + " |", "|---" * (3 + len(nets)) + "|"]
-    for (name, how), by in sorted(near.items()):
-        text.append(f"| {name} | {NAMES[how]} | {next(iter(by.values()))[0]} | " + " | ".join(share(by[n]) for n in nets) + " |")
-    text += ["", "Wrong reactions an hour (95% range): by the ear alone / after the text check.", "", "| Sound | Hours | " + " | ".join(nets) + " |", "|---" * (2 + len(nets)) + "|"]
-    sums = collections.defaultdict(dict)
-    for name, by in talk.items():
-        for net, (much, ear, kept) in by.items():
-            was = sums["all music" if "music" in name else "all talk"].get(net, (0, 0, 0))
-            sums["all music" if "music" in name else "all talk"][net] = (was[0] + much, was[1] + ear, was[2] + kept)
-    for name, by in [*sorted(talk.items()), *sorted(sums.items())]:
-        text.append(f"| {name} | {next(iter(by.values()))[0]:.1f} | " + " | ".join(f"{an_hour(by[n][1], by[n][0])} / {an_hour(by[n][2], by[n][0])}" for n in nets) + " |")
-    open(f"{out}/table.md", "w", encoding="utf-8").write("\n".join(text) + "\n")
-    json.dump(dict(voices={"|".join(k): v for k, v in voices.items()}, near={"|".join(k): v for k, v in near.items()}, talk=talk), open(f"{out}/results.json", "w"), indent=1)
-    print("\n".join(text))
+            with wave.open(f"{wavs}/{name}") as w:
+                data = w.readframes(w.getnframes())
+            stream = ear.create_stream()
+            stream.accept_waveform(RATE, np.frombuffer(data, "<i2").astype(np.float32) / 32768)
+            ear.decode_stream(stream)
+            to.write(f"{name[:-4]}\t{' '.join(stream.result.text.split())}\n")
+            n += 1
+    print("read", n, "pieces in", round(time.time() - began), "s", flush=True)
 
 
 if __name__ == "__main__":
-    dict(calls=calls, hours=hours, limit=limit, limits=limits, read=read, count=count)[sys.argv[1]](*sys.argv[2:])
+    dict(calls=calls, sentence=sentence, hours=hours, limit=limit, limits=limits, read=read)[sys.argv[1]](*sys.argv[2:])

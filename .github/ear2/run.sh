@@ -39,10 +39,14 @@ model() { # model <address without .tar.bz2> <sha256> <to>: a folder of sherpa-o
   mkdir -p down/m; get "$1.tar.bz2" -o down/m.tar.bz2; echo "$2  down/m.tar.bz2" | sha256sum -c -
   tar -xjf down/m.tar.bz2 -C down/m; mv "down/m/$(basename "$1")" "$3"; rm -r down/m down/m.tar.bz2; ls "$3"
 }
+APP=6494a0a6b30d74bab413e5213bdaba9c24adce7f # the app a measurement listens with: the one that hears the name once more by itself (WakeCheck.CUTS)
 ears() { # the app's own Java, as the function ear, and what its text check says of read texts
-  javac -encoding UTF-8 -d "$W/classes" -sourcepath "$REPO/apps/android/app/src/main/java" "$HOT/Ear.java"
-  python3 -I "$HERE/eight.py" "$REPO/apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/WordEar.java" "$W/eight/com/teydralab/autark/android/phoneuse/WordEar.java"
-  javac -encoding UTF-8 -d "$W/classes8" -sourcepath "$W/eight:$REPO/apps/android/app/src/main/java" "$HOT/Ear.java"
+  local java=$W/app/apps/android/app/src/main/java ear=com/teydralab/autark/android/phoneuse
+  mkdir -p "$W/app"; git -C "$REPO" fetch -q --depth 1 origin $APP; git -C "$REPO" archive $APP apps/android/app/src/main/java | tar -x -C "$W/app"
+  BACK=$(grep -oP 'BACK_MS = \K[0-9_]+' "$java/$ear/Hotword.java" | tr -d _); export BACK
+  javac -encoding UTF-8 -d "$W/classes" -sourcepath "$java" "$HOT/Ear.java"
+  python3 -I "$HERE/eight.py" "$java/$ear/WordEar.java" "$W/eight/$ear/WordEar.java"
+  javac -encoding UTF-8 -d "$W/classes8" -sourcepath "$W/eight:$java" "$HOT/Ear.java"
   ear() { # a net named <name>.8 is heard with INT8 weights and numbers (eight.py); LEARN=<file> writes how large they get
     local how=(-cp "$W/classes") net=${2:-}; net=${net##*/}; net=${net%%@*}; net=${net%.bin}
     case $net in *.8) how=(-cp "$W/classes8"); if [ -n "${LEARN:-}" ]; then how+=("-Dlearn=$LEARN"); else [ -s "$W/nets/$net.tops" ]; how+=("-Dtops=$W/nets/$net.tops"); fi ;; esac
@@ -53,6 +57,43 @@ share() { # share <folder>: how many clips of each <name>.txt the text check tak
   local f; for f in "$1"/*.txt; do echo "$(basename "$f" .txt): the words in $(ear words < "$f" | grep -c 'true$' || true) of $(wc -l < "$f")"; done
 }
 say() { venv say 'piper-tts[alignment]' numpy scipy onnxruntime; }
+PARAKEET=(https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1)
+machine() { printf '%s\t%s cores\t%s\n' "$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)" "$(nproc)" "$(grep -m1 '^flags' /proc/cpuinfo | grep -oE 'avx512_vnni|avx_vnni|avx512f|avx2' | sort -u | paste -sd' ')" | tee out/machine.txt; }
+nets() { # nets <name>=<artifact of train>[,...]: today's and the new ones, each also for INT8; every one must hear a known call and nothing in a minute of silence before it
+  local pair n; mkdir -p nets trained; cp "$REPO/apps/android/app/src/main/res/raw/hey_autark.bin" nets/old.bin; plain=(old); eights=()
+  for pair in ${1//,/ }; do
+    n=${pair%%=*}; bring "${pair#*=}" "trained/$n"; [ -s "trained/$n/hey_autark.bin" ] || continue
+    cp "trained/$n/hey_autark.bin" "nets/$n.bin"; cp "nets/$n.bin" "nets/$n.8.bin"; plain+=("$n"); eights+=("$n.8")
+  done
+  { head -c 1920000 /dev/zero; tail -c +45 "$REPO/apps/android/test/phoneuse/hotword/kerstin-1.wav"; head -c 160000 /dev/zero; } > known.raw
+  for n in "${plain[@]}"; do ear stream "nets/$n.bin" "$BACK" 2500 known.raw raw > "known-$n.tsv"; echo "known clip, $n: $(awk '$1 == "raw" { printf "%.2f s ", $2 / 16000 }' "known-$n.tsv")"; done
+  [ "$(grep -c '^raw' known-old.tsv)" = 1 ]; if awk '$1 == "raw" && $2 <= 960000' known-*.tsv | grep .; then echo "heard something in silence"; exit 1; fi
+}
+one() { # one <name> <address> <hours> <to>: talk as one long sound
+  local d f; d=$(mktemp -d "$W/down/t.XXXX"); f=$d/$(basename "$2"); get "$2" -o "$f"; go ear measure.py hours "$f" "$4" "$3"; rm "$f"
+}; export -f one
+ground() { # ground <part> <to>: rooms, music and noise, 25 minutes of each archive of talk, and the part's sentence in its Piper voice
+  local name url text
+  [ -d ear ] || venv ear numpy scipy soundfile pyarrow
+  say; mkdir -p "$2/said" basis; fetch base basis; mv basis/rooms-"$1".npy basis/music-"$1"*.pcm basis/noise-"$1"*.pcm "$2/"; rm -r basis
+  go ear split.py talk "$1" | awk -v to="$2" '{ print $0, .42, to "/talk-" $1 ".pcm" }' | xargs -P 3 -L 1 bash -c 'set -e; one "$@"' _
+  IFS=$'\t' read -r name url text < <(go ear split.py sentence "$1"); voice "$name" "$url"
+  go say measure.py sentence "$W/down/voices/$name" "$name" 200 "$2/said" "$text"
+}
+seconds() { # out/cpu.txt: what an hour of sound costs each net, three tries, nothing else running
+  local n i s; s=$(find ground/ -name 'talk-*.pcm' | sort | head -1)
+  for n in "${plain[@]}"; do for i in 1 2 3; do printf '%s\t%s\n' "$n" "$(ear cpu "nets/$n.bin" "$s")"; done; done | tee out/cpu.txt; lap seconds counted
+}
+judge() { # out/hits: every take through the app's text check. What nobody has read yet is read, and it is asked again, until nothing is new
+  local i n; : > work/texts.tsv; mkdir -p out/hits
+  if [ $READ = no ]; then ear check work/clips hours work/hits out/hits work/texts.tsv; return; fi
+  for i in 1 2 3 4 5; do
+    rm -rf todo; mkdir todo; ear check work/clips hours work/hits out/hits work/texts.tsv todo
+    n=$(find todo -name '*.wav' | wc -l); lap "round $i: $n takes to read"; [ "$n" -gt 0 ] || break
+    seq 4 | xargs -P 4 -I{} bash -c 'set -e; go ear measure.py read "$W/parakeet" "$W/todo" "$W/work/read-{}.txt" {}/4'; cat work/read-*.txt >> work/texts.tsv
+  done
+  if grep -lrP '\tunread\t' out/hits; then echo "takes nobody read"; exit 1; fi
+}
 
 case "$1" in
 base) # base: rooms, music and noise
@@ -168,41 +209,64 @@ reads) # reads <most of each set> <artifact of voices or turn>...: what the reco
   model https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1 parakeet
   mkdir -p dry; for a in "$@"; do fetch "$a" dry; done; ears
   go ear others.py read "$W/parakeet" "$W/dry/train" "$MOST"; share dry/train; cp dry/train/*.txt out/ ;;
-measure) # measure <choose|final> <de|en|both> <most calls of a voice set> <hours of each archive> <name>=<artifact of train>[,...] <artifact with the limits, or -> <artifact of others>...; each net also as INT8, <name>.8
-  space; PART=$2; L=$3; MOST=$4; H=$5; NEW=$6; LIMITS=$7; shift 7; [ "$L" != both ] || L='de|en'
-  venv ear sherpa-onnx numpy scipy soundfile pyarrow
-  model https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 a2bc508667e1016024d4a335627c1f3d866a0b9e70a2279fed299b18e756e3d1 parakeet
-  fetch base sound; mkdir -p said hours nets work/hits; for a in "$@"; do bring "$a" said; done; lap fetched
-  ears
-  BACK=$(grep -oP 'BACK_MS = \K[0-9_]+' "$REPO/apps/android/app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java" | tr -d _); export BACK
-  cp "$REPO/apps/android/app/src/main/res/raw/hey_autark.bin" nets/old.bin; plain=(old); eights=()
-  for pair in ${NEW//,/ }; do
-    n=${pair%%=*}; bring "${pair#*=}" "trained/$n"; [ -s "trained/$n/hey_autark.bin" ] || continue; cp "trained/$n/hey_autark.bin" "nets/$n.bin"; cp "nets/$n.bin" "nets/$n.8.bin"; plain+=("$n"); eights+=("$n.8")
-  done; for n in "${plain[@]}" "${eights[@]}"; do mkdir -p "work/scores/$n"; done
-  { head -c 1920000 /dev/zero; tail -c +45 "$REPO/apps/android/test/phoneuse/hotword/kerstin-1.wav"; head -c 160000 /dev/zero; } > known.raw # a minute of silence, a call
-  for n in "${plain[@]}"; do ear stream nets/$n.bin "$BACK" 2500 known.raw "$W/takes/known-$n" > known-$n.tsv; echo "known clip, $n: $(awk '$1 == "raw" { printf "%.2f s ", $2 / 16000 }' known-$n.tsv)"; done
-  [ "$(grep -c '^raw' known-old.tsv)" = 1 ]; if awk '$1 == "raw" && $2 <= 960000' known-*.tsv | grep .; then echo "heard something in silence"; exit 1; fi
-  one() { d=$(mktemp -d "$W/down/t.XXXX"); f=$d/$(basename "$2"); get "$2" -o "$f"; go ear measure.py hours "$f" "$W/hours/$1.raw" "$3"; rm "$f"; }; export -f one
-  go ear split.py talk "$PART" | grep -E -- "-($L)-" | awk -v h="$H" '{ print $0, h }' | xargs -P 3 -L 1 bash -c 'set -e; one "$@"' _
-  for f in hours/*.raw; do ln -s "$W/$f" "sound/talk-$(basename "$f" .raw).pcm"; done
-  case $L in en) ;; *) ln -s "$W/sound/music-$PART.pcm" "hours/$PART-music.raw" ;; esac; lap hours there
-  go ear measure.py calls "$W/said" "$W/sound" "$PART" "$W/work" "$MOST"; lap calls made
-  for n in "${plain[@]}"; do for i in 1 2 3; do echo "cpu $n $(ear cpu nets/$n.bin "$(ls hours/*.raw | head -1)")"; done; done | tee out/cpu.txt
+ground) ground "$2" "$W/out"; lap ground made; ls -la out out/said ;; # ground <choose|final>: what stands around the calls of that part, once for all pieces of a measurement
+cpu) # cpu <name>=<artifact of train>[,...] <artifact of ground>: seconds for an hour of sound, every net on this one machine
+  ears; nets "$2"; fetch "$3" ground; machine; seconds ;;
+limits|listen|measure)
+  # limits <choose> <de|en|both> <most calls of a voice set> <hours of each archive> <name>=<artifact of train>[,...] <units>...        the least limits at which these nets react wrongly no more often than today's
+  # listen <choose|final> <de|en|both> <most> <hours> <nets> <artifacts with their limits, + between> <k/n> <units>...                 what each net hears at them: every n-th call, every n-th long sound
+  # measure <choose|final> <de|en|both> <most> <hours> <nets> <artifacts with their limits, or -> <units>...                          both and the count in one job
+  # Units: artifacts of others, and ground:<artifact of ground>; without that the job makes its own. Each net also as INT8, <name>.8. cut.py writes the lines
+  WHAT=$1; PART=$2; L=$3; MOST=$4; H=$5; NEW=$6; shift 6; LIMITS=-; PIECE=1/1
+  [ $WHAT = limits ] || { LIMITS=$1; shift; }
+  [ $WHAT != listen ] || { PIECE=$1; shift; }
+  [ "$L" != both ] || L='de|en'
+  READ=yes; case $NEW in *marvin*) READ=no ;; esac # the text check knows only the app's own name
+  [ $WHAT != limits ] || READ=no
+  space > /dev/null 2>&1 &
+  venv ear sherpa-onnx numpy scipy soundfile pyarrow > venv.log 2>&1 & A=$!
+  B=; if [ $READ = yes ]; then model "${PARAKEET[@]}" parakeet > model.log 2>&1 & B=$!; fi
+  machine; ears; nets "$NEW"; lap nets there
+  mkdir -p said hours work/hits
+  for a in "$@"; do case $a in ground:*) fetch "${a#ground:}" ground ;; *) bring "$a" "said/${a#try:}" ;; esac; done; find said -mindepth 1 -type d -empty -delete; lap fetched
+  wait $A || { cat venv.log; exit 1; }; cat venv.log
+  [ -z "$B" ] || wait $B || { cat model.log; exit 1; }; lap tools there
+  [ -d ground ] || { ground "$PART" "$W/ground"; lap ground made; }
+  case $L in *de*) for f in ground/said/*-near.npy; do n=$(basename "$f" -near.npy); mkdir "said/$n"; cp ground/said/"$n"-near.* "said/$n/"; done ;; esac
+  { go ear split.py talk "$PART" | grep -E -- "-($L)-"; case $L in en) ;; *) echo "$PART-music -" ;; esac; } > sounds
+  awk -v k="${PIECE%/*}" -v n="${PIECE#*/}" 'NR % n == k % n' sounds > mine; cat mine
+  awk -v h="$H" -v to="$W/hours" '$2 != "-" { print $0, h, to "/" $1 ".raw" }' mine | xargs -r -P 3 -L 1 bash -c 'set -e; one "$@"' _
+  if grep -q ' -$' mine; then ln -s "$W/ground/music-$PART.pcm" "hours/$PART-music.raw"; fi; lap hours there
+  find said -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | xargs -P 4 -I{} bash -c 'set -e; go ear measure.py calls "$W/said/{}" "$W/ground" '"$PART"' "$W/work" '"$MOST $PIECE"
+  { for d in said/*/; do printf '%s\t%s\n' "$(basename "$d")" "$PIECE"; done; awk '{ print $1 "\t1/1" }' mine; } > out/units.tsv; lap calls made
+  [ $WHAT != measure ] || seconds
   if [ "$LIMITS" = - ]; then
     printf '%s\n' "${eights[@]}" | xargs -P 4 -I{} bash -c 'set -e; LEARN="$W/nets/{}.tops" ear scores "$W/nets/{}.bin" "$W/work/clips" 0.99 > /dev/null; echo "{}: $(tr "\n" " " < "$W/nets/{}.tops")"'
-    for n in "${plain[@]}" "${eights[@]}"; do for f in hours/*.raw; do echo "$n $(basename "$f" .raw)"; done; done | xargs -P 4 -L 1 bash -c 'set -e; ear scores "$W/nets/$0.bin" "$W/hours/$1.raw" 0.2 > "$W/work/scores/$0/set-$1.tsv"'
+    for n in "${plain[@]}" "${eights[@]}"; do mkdir -p "work/scores/$n"; for f in hours/*.raw; do echo "$n $(basename "$f" .raw)"; done; done > jobs
+    xargs -P 4 -L 1 bash -c 'set -e; ear scores "$W/nets/$0.bin" "$W/hours/$1.raw" 0.2 > "$W/work/scores/$0/set-$1.tsv"' < jobs
     go ear measure.py limits "$W/work" 0.85 0.70 | tee out/limits.txt; lap limits chosen
-  else fetch "$LIMITS" before; cp before/*.tops nets/; while IFS=$'\t' read -r n name value; do [ ! -s "nets/$n.bin" ] || printf '%s\t%s\t%s\n' "$n" "$name" "$value"; done < before/limits.tsv > work/limits.tsv; cat work/limits.tsv; fi # the nets of this test only
+  else
+    for a in ${LIMITS//+/ }; do fetch "$a" "before/$a"; cp "before/$a"/*.tops nets/; done
+    cat before/*/limits.tsv | sort -u | while IFS=$'\t' read -r n name value; do [ ! -s "nets/$n.bin" ] || printf '%s\t%s\t%s\n' "$n" "$name" "$value"; done > work/limits.tsv # the nets of this test only
+  fi
+  cat work/limits.tsv; for n in "${plain[@]}" "${eights[@]}"; do for k in lit locked; do [ "$(awk -F'\t' -v n="$n" -v k=$k '$1 == n && $2 == k' work/limits.tsv | wc -l)" = 1 ] || { echo "not one limit $k for $n"; exit 1; }; done; done
   cp work/limits.tsv nets/*.tops out/
-  while read -r n name value; do
-    go ear measure.py limit "$W/nets/$n.bin" "$W/nets/$n@$name-$value.bin" "$value"; mkdir -p "work/hits/$n@$name-$value"
-    echo "$n@$name-$value clips"; for f in hours/*.raw; do echo "$n@$name-$value $(basename "$f" .raw)"; done
-  done < work/limits.tsv | xargs -P 4 -L 1 bash -c 'set -e; h=$W/work/hits/$0
-    if [ "$1" = clips ]; then ear clips "$W/nets/$0.bin" "$BACK" "$W/work/clips" "$W/takes/$0/clips" > "$h/clips.tsv"
-    else ear stream "$W/nets/$0.bin" "$BACK" 2500 "$W/hours/$1.raw" "$W/takes/$0/$1" > "$h/set-$1.tsv"; fi'; lap listened
-  case $NEW in *marvin*) : > work/texts.tsv ;; *) go ear measure.py read "$W/parakeet" "$W/work" ;; esac; ear words < work/texts.tsv > work/judged.tsv
-  awk -F'\t' '!was[$7]++ { print $7 "\t" $8 }' work/clips.tsv | ear words > work/clear.tsv; lap read
-  go ear measure.py count "$W/work" "$W/out"; cp work/{texts,clear,clips}.tsv out/; cp -r work/hits out/ ;;
+  if [ $WHAT != limits ]; then
+    while IFS=$'\t' read -r n name value; do
+      go ear measure.py limit "$W/nets/$n.bin" "$W/nets/$n@$name-$value.bin" "$value" < /dev/null; mkdir -p "work/hits/$n@$name-$value"
+      while read -r s _; do echo "$n@$name-$value $s"; done < mine; echo "$n@$name-$value clips"
+    done < work/limits.tsv | awk '$2 == "clips" { last = last $0 "\n"; next } { print } END { printf "%s", last }' > jobs
+    xargs -P 4 -L 1 bash -c 'set -e; h=$W/work/hits/$0
+      if [ "$1" = clips ]; then ear clips "$W/nets/$0.bin" "$BACK" "$W/work/clips" > "$h/clips.tsv"
+      else ear stream "$W/nets/$0.bin" "$BACK" 2500 "$W/hours/$1.raw" > "$h/set-$1.tsv"; fi' < jobs; lap listened
+    judge; cp -r work/about out/
+    cat work/about/*.tsv | awk -F'\t' '$4 == "yes" && !was[$7]++ { print $7 "\t" $8 }' | ear words > out/clear.tsv
+  fi
+  if [ $WHAT = measure ]; then python3 -I "$HOT/go.py" tally.py count "$W/out" "$(cut -f1 out/units.tsv | paste -sd,)" "$W/out"; fi ;;
+count) # count <units, commas between> <artifacts of listen and cpu, + between>: the pieces of a measurement as one table
+  for a in ${3//+/ }; do fetch "$a" "pieces/$a"; done; python3 -I "$HOT/go.py" tally.py count "$W/out" "$2" pieces/* ;;
+same) # same <artifact of measure> <artifacts of listen and cpu, + between>: is every row the same, in one piece and in many
+  fetch "$2" whole; for a in ${3//+/ }; do fetch "$a" "pieces/$a"; done; python3 -I "$HOT/go.py" tally.py same whole pieces/* | tee out/same.txt ;;
 train) # train <steps> <wide> <back> <copies> <artifact>...: rooms and noise over the clips, then the training. A clean-* comes last: its lists replace the full ones
   space; STEPS=$2; WIDE=$3; BACK=$4; COPIES=$5; shift 5
   venv net --extra-index-url https://download.pytorch.org/whl/cpu torch numpy scipy soundfile
