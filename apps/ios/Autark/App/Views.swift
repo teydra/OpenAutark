@@ -127,6 +127,7 @@ struct StartScreen: View {
             Text("Scan My ID in Settings › Devices on your PC. This phone then uses the same account. New in a company? Scan its Company ID.").font(.system(size: 15)).foregroundStyle(Look.muted).multilineTextAlignment(.center).padding(.top, 8)
             Spacer()
             Text(model.message).font(.system(size: 15)).foregroundStyle(Look.muted).multilineTextAlignment(.center).frame(minHeight: 44).accessibilityIdentifier("message")
+            ForEach(model.offeredAgain, id: \.company) { row in AgainRow(row: row) { model.connect(row.code, again: row) }.padding(.bottom, 12) }
             Button(action: model.showScanner) {
                 Text("Scan QR code").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 56)
                     .background(Look.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -142,6 +143,36 @@ struct StartScreen: View {
         .padding(.horizontal, 24)
         .padding(.bottom, 12)
         .background(Look.bg.ignoresSafeArea())
+    }
+}
+
+/// A company deleted from this phone: one tap asks its devices to take the phone back.
+private struct AgainRow: View {
+    let row: DeletedCompanies.Row
+    let add: () -> Void
+
+    private var picture: UIImage? {
+        row.icon.flatMap { $0.split(separator: ",", maxSplits: 1).last }.flatMap { Data(base64Encoded: String($0)) }.flatMap { UIImage(data: $0) }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Group {
+                if let picture = picture { Image(uiImage: picture).resizable().scaledToFill() }
+                else { Text(row.name.prefix(1).uppercased()).font(.system(size: 18, weight: .semibold)).foregroundStyle(Look.muted) }
+            }
+            .frame(width: 40, height: 40).background(Look.line).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)).accessibilityHidden(true)
+            Text(row.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(Look.ink).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: add) {
+                Text("Add to this phone").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).padding(.horizontal, 14).frame(minHeight: 44)
+                    .background(Look.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .fixedSize()
+            .accessibilityLabel("Add \(row.name) to this phone").accessibilityIdentifier("add-again")
+        }
+        .padding(12)
+        .background(Look.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Look.line, lineWidth: 1))
     }
 }
 
@@ -272,7 +303,7 @@ struct PageScreen: View {
             Button("Forget this phone", role: .destructive) { model.forgetCurrent() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This phone leaves the company: a device of the company removes it (when one is reachable), then its keys and the company's data go from this phone.")
+            Text("The company and its data go from this phone now. Its other devices take this phone off their list. You stay in the company.")
         }
 #if !APP_STORE
         .confirmationDialog("Send your newest screenshot?", isPresented: $model.confirmShot, titleVisibility: .visible) {

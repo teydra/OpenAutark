@@ -1,0 +1,99 @@
+// What it is: the companies this phone can add with one tap – those on the person's other devices, and those deleted from this phone.
+// Owns: the list for the page ('offers'), its tap ('offerAdd') and every answer to it ('offerAdded'): added over the open link
+// (CompanyOffers), or by a request a person accepts on a device of that company (PairRun, behind the page); the same request from the
+// connect level when no company is left; and that an added company opens only when it is the only one.
+// Never: adds a company by itself, runs two adds at once, takes another company than the one asked for, or gives the page a key or a code.
+import Foundation
+import AutarkCore
+
+extension AppModel {
+    /// The connect level's rows: with a company on the phone they stand in the page's list instead.
+    var offeredAgain: [DeletedCompanies.Row] { companies.ids.isEmpty ? Array(deleted.rows().prefix(3)) : [] }
+
+    private var offered: [Offer] { Offer.list(offers?.list ?? [], deleted: deleted.rows(), held: companies.keys) }
+
+    /// The company in front opens its link: its devices are asked what they have.
+    func openOffers(_ link: PhoneConnection, _ paired: Paired) {
+        offers = CompanyOffers(link: link.pageLink, paired: paired, name: deviceName, mark: AboutPhone.mark(store: store), onList: { [weak self] in
+            onMain { self?.pushOffers() }
+        }, onAdded: { [weak self] key, added in
+            onMain { self?.offerAnswered(key, added, relay: paired.relay) }
+        })
+    }
+
+    /// The link of the company in front goes: a tap that waited on it is over, a request of its own goes on.
+    func closeOffers() {
+        offers = nil
+        if let tap = adding, tap.run == nil { offerFailed(tap.key, CompanyOffers.notAdded) }
+    }
+
+    func pushOffers() { bridge.send(["t": "offers", "list": offered.map { $0.json }]) }
+
+    /// The page's 'offerAdd' {key}.
+    func addOffer(_ key: String) {
+        if let id = companies.id(company: key) { answerOffer(key, ["ok": true, "id": id]); return } // it came meanwhile
+        if let tap = adding {
+            if tap.key != key { answerOffer(key, ["error": CompanyOffers.notAdded]) }
+            return
+        }
+        guard let offer = offered.first(where: { $0.key == key }) else { answerOffer(key, ["error": CompanyOffers.notAdded]); return }
+        adding = (key, offer.name, nil)
+        if !offer.again { offers?.add(key) } else if let row = deleted.rows().first(where: { $0.company == key }) { request(key, code: row.code, relay: row.relay) }
+    }
+
+    private func offerAnswered(_ key: String, _ added: CompanyOffers.Added, relay: String) {
+        if case .joined(let paired) = added { offerJoined(key, paired); return } // also one that came after its minute
+        guard let tap = adding, tap.key == key, tap.run == nil else { return }
+        switch added {
+        case .ask(let code): request(key, code: code, relay: relay)
+        case .off(let on):
+            adding = nil
+            var answer: [String: Any] = ["off": true]
+            if let on = on { answer["on"] = on }
+            answerOffer(key, answer)
+        case .error(let sentence): offerFailed(key, sentence)
+        case .joined: break
+        }
+    }
+
+    /// Asks the devices of the company `key` while the page stays; the page hears 'asking' once one of them shows the request.
+    private func request(_ key: String, code: String, relay: String) {
+        guard let name = adding?.name else { return }
+        let row = deleted.rows().first { $0.company == key }
+        adding?.run = PairRun.start(code: code, name: deviceName, connector: connector, relay: relay, have: companies.keys, mark: AboutPhone.mark(store: store),
+                                    back: row.map { $0.back }, status: { [weak self] wait in
+            if wait.code != nil { onMain { if self?.adding?.key == key { self?.answerOffer(key, ["asking": true]) } } }
+        }, done: { [weak self] paired, reason in
+            onMain {
+                guard let self = self, self.adding?.key == key else { return }
+                switch AppModel.asked(key, name: name, paired, reason) {
+                case .success(let paired): self.offerJoined(key, paired)
+                case .failure(let error): self.offerFailed(key, error.message)
+                }
+            }
+        })
+    }
+
+    /// What a request to the company `key` came to.
+    static func asked(_ key: String, name: String, _ paired: Paired?, _ reason: String?) -> Result<Paired, AutarkError> {
+        if let paired = paired { return paired.company?.companyPub == key ? .success(paired) : .failure(AutarkError(CompanyOffers.notAdded)) }
+        return .failure(AutarkError(reason == PhonePairing.notFound ? "No device of \(name) is online. Turn one on to add it." : reason ?? CompanyOffers.notAdded))
+    }
+
+    private func offerJoined(_ key: String, _ paired: Paired) {
+        if adding?.key == key { adding = nil }
+        let id = companies.add(paired, show: false)
+        joinedAgain(paired)
+        answerOffer(key, ["ok": true, "id": id])
+        pushCompanies()
+        pushOffers()
+        if companies.currentId == id { running?.cancel(); running = nil; open(paired) } // the only one
+    }
+
+    private func offerFailed(_ key: String, _ sentence: String) {
+        adding = nil
+        answerOffer(key, ["error": sentence])
+    }
+
+    private func answerOffer(_ key: String, _ answer: [String: Any]) { bridge.send(answer.merging(["t": "offerAdded", "key": key]) { $1 }) }
+}

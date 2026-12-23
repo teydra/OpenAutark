@@ -2,8 +2,8 @@
 // companyKey?} plus the current one; identity-sync P5: `company` is what the grant or a re-enrolment gave (Membership: certificate,
 // row, company key's public half, name, Company ID) and `companyKey` the company's private key, kept next to the device seed and
 // exactly like it (the keychain); one fixed local port per company (47920, 47921, …, never reused) so each company has its own origin
-// (and its own web storage); a new pairing of the same company (same company key, or a shared PC fingerprint) replaces that company's
-// record; the list the page shows ({id, name, avatar?, person?, logo?, current, pc?} – the company's own name when the page gave none; never a key).
+// (and its own web storage); a new pairing of the same company (the same company key; a shared PC fingerprint where one of them has
+// no key yet, because one PC may hold several companies) replaces that company's record; the list the page shows ({id, name, avatar?, person?, logo?, current, pc?} – the company's own name when the page gave none; never a key).
 // identity-sync P8: a phone has no token – the link names it; an old record's token goes at the next save. Ported from Companies.java
 // (without the 0.3.x migration, which has no iOS counterpart). The records live in a string store: the keychain in the app, a
 // dictionary in the host tests.
@@ -65,16 +65,14 @@ public final class Companies {
 
     public var count: Int { list.count }
 
-    /// A finished pairing: the same company (its key, or a shared PC fingerprint) gets the new keys (same id, port, card), else a new
-    /// one. Becomes current; returns its id.
+    /// A finished pairing: the same company gets the new keys (same id, port, card), else a new one; returns its id. It becomes current,
+    /// unless `show` is off and another one is.
     @discardableResult
-    public func add(_ paired: Paired) -> String {
-        var same: Int? = nil
-        for (index, row) in list.enumerated() {
-            for pc in pcs(row) where paired.pcs.contains(where: { $0.fingerprint == pc.fingerprint }) { same = index }
-        }
-        if same == nil, let company = paired.company {
-            same = list.firstIndex { Companies.paired($0)?.company?.companyPub == company.companyPub }
+    public func add(_ paired: Paired, show: Bool = true) -> String {
+        let before = current
+        let same = list.firstIndex { row in
+            if let one = Companies.paired(row)?.company?.companyPub, let other = paired.company?.companyPub { return one == other }
+            return pcs(row).contains { pc in paired.pcs.contains { $0.fingerprint == pc.fingerprint } }
         }
         if let index = same {
             let old = list[index]
@@ -91,8 +89,20 @@ public final class Companies {
             current = "c\(n)"
             list.append(record(id: "c\(n)", port: Companies.firstPort + n - 1, paired: paired))
         }
+        let added = current!
+        if !show, byId(before) != nil { current = before }
         save()
-        return current!
+        return added
+    }
+
+    /// The company with the public key `key`, or nil when this phone does not hold it.
+    public func id(company key: String) -> String? { list.first { Companies.paired($0)?.company?.companyPub == key }.flatMap { Json.str($0, "id") } }
+
+    /// What the page last said of a company: its name (its own, when the page gave none) and its small logo.
+    public func card(_ id: String) -> (name: String?, logo: String?) {
+        guard let row = byId(id) else { return (nil, nil) }
+        let name = Json.str(row, "name").flatMap { $0.isEmpty ? nil : $0 } ?? Companies.paired(row)?.company?.companyName
+        return (name, Json.str(row, "logo"))
     }
 
     @discardableResult

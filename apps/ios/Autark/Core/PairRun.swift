@@ -14,16 +14,16 @@ public enum PairRun {
     }
 
     /// Starts the pairing; `status` hears the texts, `done` gets the pairing, or nil and the reason when it failed.
-    /// `have`: the keys of the companies this phone holds already, `mark`: its device mark (AboutPhone).
+    /// `have`: the keys of the companies this phone holds already, `mark`: its device mark (AboutPhone), `back`: its goodbye from before.
     public static func start(code: String, name: String, connector: WebSocketConnector, relay: String = ConnectionAddress.defaultRelay, have: [String] = [], mark: String? = nil,
-                             status: @escaping (Wait) -> Void, done: @escaping (Paired?, String?) -> Void) -> Pairing {
+                             back: ((_ pub: String) -> JSONObject?)? = nil, status: @escaping (Wait) -> Void, done: @escaping (Paired?, String?) -> Void) -> Pairing {
         let running = Pairing()
         status(Wait(line: "Finding a device of the company through Autark's meeting server…", code: nil))
         spawn("autark-pair") {
             var result: Paired? = nil
             var reason: String? = nil
             do {
-                result = try PhonePairing.pair(relay: relay, code: code, name: name, pairing: running, connector: connector, have: have, mark: mark, codes: { digits, _, joining in
+                result = try PhonePairing.pair(relay: relay, code: code, name: name, pairing: running, connector: connector, have: have, mark: mark, back: back, codes: { digits, _, joining in
                     if !running.cancelled { status(Wait(line: "\(joining) – accept it where the same code shows.", code: digits)) }
                 })
             } catch {

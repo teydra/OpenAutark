@@ -66,18 +66,20 @@ public final class RemotePair {
     private let seed: Bytes
     private let have: [String]
     private let mark: String?
+    private let back: JSONObject?
     let info: JSONObject
     private let lock = NSLock()
     /// What cancel() takes back: known from remote1's answer on, nil again once the other device was told.
     private var open: (session: String, key: Bytes)?
 
     /// `deviceId` "dev_…" and `name` (≤ 60 UTF-16 units) as the company will store them; `seed` the phone's Ed25519 key; `have`: the
-    /// keys of the companies this phone holds already, `mark`: its device mark (AboutPhone).
-    public init(transport: @escaping Transport, seed: Bytes, deviceId: String, name: String?, have: [String] = [], mark: String? = nil) {
+    /// keys of the companies this phone holds already, `mark`: its device mark, `back`: its goodbye from before (AboutPhone).
+    public init(transport: @escaping Transport, seed: Bytes, deviceId: String, name: String?, have: [String] = [], mark: String? = nil, back: JSONObject? = nil) {
         self.transport = transport
         self.seed = seed
         self.have = have
         self.mark = mark
+        self.back = back
         var label = ""
         var units = 0
         for scalar in (name ?? "").unicodeScalars {
@@ -119,8 +121,9 @@ public final class RemotePair {
         let key = Crypto.hkdf(ikm: try Crypto.x25519(secret: eph.secret, peerPublic: ephA), salt: t, info: "wf-remote-v1 key", length: 32)
         lock.lock(); open = (session: session, key: key); lock.unlock()
         let nb = Crypto.random(16)
-        let second = try step(["kind": "remote2", "session": session, "nb": Crypto.b64url(nb),
-                               "sig": Crypto.b64url(Crypto.sign(seed: seed, message: RemotePair.signed("B", t)))] as JSONObject, RemotePair.stepMs)
+        var proof: JSONObject = ["kind": "remote2", "session": session, "nb": Crypto.b64url(nb), "sig": Crypto.b64url(Crypto.sign(seed: seed, message: RemotePair.signed("B", t)))]
+        if back != nil { proof["back"] = true } // the device asks its person once it has read the goodbye (remote3's about)
+        let second = try step(proof, RemotePair.stepMs)
         guard let na = RemotePair.bytes(Json.str(second, "na"), 16), let sig = Json.str(second, "sig"),
               RemotePair.commitment(ephA: ephA, ephB: eph.pub, na: na) == commit,
               Crypto.verify(publicKey: pcPub, message: RemotePair.signed("A", t), signature: Crypto.fromB64url(sig)) else {
@@ -133,7 +136,7 @@ public final class RemotePair {
     /// remote3 until a person decides on a device of the company (each wait ≤ 55 s there); accepted: the grant, opened and checked.
     public func awaitAccept(_ asked: Asked, cancelled: () -> Bool) throws -> Accepted {
         var wait: JSONObject = ["kind": "remote3", "session": asked.session, "parts": true, "mac": RemotePair.mac(key: asked.key, label: "remote-wait", parts: [asked.session])]
-        if let about = AboutPhone.seal(sessionKey: asked.key, transcript: asked.transcript, have: have, mark: mark) { wait["about"] = about }
+        if let about = AboutPhone.seal(sessionKey: asked.key, transcript: asked.transcript, have: have, mark: mark, back: back) { wait["about"] = about }
         while !cancelled() {
             let reply = try step(wait, RemotePair.waitMs)
             let status = Json.str(reply, "status")

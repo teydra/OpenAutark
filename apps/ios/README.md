@@ -65,10 +65,14 @@ Ein Handy, das vor P5 gekoppelt wurde (Zeile ohne Zertifikat), fragt beim ersten
   ready: false}` – genau die Schlüssel, die der Desktop nimmt (`additionalProperties: false`; das frühere `platform`/`steps` hätte er abgewiesen). Die Antwort
   listet die PCs der Firma: gepinnt und gespeichert. `phoneUse.request` (nur `say`/`done`, `PhoneUseResponder`) wird auf seinem Aufruf beantwortet;
   `notify`-Live-Rahmen werden lokale Mitteilungen (`Notifier`, wie Androids `AppNotices`); Schnellzugriffe, Share-Ablage, Diktat, `phone.liveToken`,
-  `phoneUse.control` und **„Forget this phone“** (`phone.forget`: das Gerät beendet die Zeile des Handys, höchstens 3 s; danach vergisst das Handy die Firma
-  in jedem Fall und sagt, wenn kein Gerät es bestätigt hat) laufen auf demselben Kanal.
-- **Eine Firma verlassen** (`Core/Leaving.swift`, `App/AppLeave.swift`): „Delete…“ im Drei-Punkte-Menü fragt „Only this phone“ oder „All my devices“
-  (`phone.leave`). Der Wunsch steht mit seiner Zeit im Schlüsselbund, bevor etwas gelöscht wird; antwortet kein PC, geht die Firma trotzdem sofort vom
+  `phoneUse.control` und **„Forget this phone“** (die Firma vorn, wie „Delete from this phone“) laufen auf demselben Kanal.
+- **Eine Firma mit einem Tipp hinzufügen** (`Core/CompanyOffers.swift`, `App/AppOffers.swift`): der PC nennt die Firmen der anderen Geräte
+  (`{t:'companies', offers}`), nichts kommt von selbst; der Tipp (`offerAdd` der Seite, Antwort `offerAdded`) schickt `{t:'add'}` mit frischem
+  Schlüssel. Eine vom Handy gelöschte Firma wird ein Jahr lang wieder angeboten, ohne andere Firma auf dem Startbild; dann drückt jemand auf einem
+  ihrer Geräte Accept. Die Firma vorn bleibt vorn, nur die einzige öffnet sich.
+- **Eine Firma verlassen** (`Core/Leaving.swift`, `App/AppLeave.swift`): im Drei-Punkte-Menü „Delete from this phone“ oder „Remove … from …“
+  (`phone.leave`). Nur dieses Handy: die Firma geht sofort, auch ohne PC; `LeaveTeller` bringt den unterschriebenen Abschied später
+  (`phone.forget {gone}`, `Proofs.goneText`), einen alten PC fragt er ohne. Alle Geräte: der Wunsch steht mit seiner Zeit im Schlüsselbund, bevor etwas gelöscht wird; antwortet kein PC, geht die Firma trotzdem sofort vom
   Handy, und `LeaveTeller` sagt es dem nächsten erreichbaren PC (`phone.leave {at}`: beim Start, beim Öffnen, bei neuem Netz; kein eigener
   Hintergrundmodus). Wer der Firma wieder beitritt, zieht den Wunsch zurück. `{t:'left'}` eines gepinnten PCs nimmt die Firma vom Handy; von einem anderen
   Gerät der Firma zählt es nur mit einem Austritt, den ein gepinnter PC für den Schlüssel dieses Handys unterschrieben hat (`Proofs.leaves`). Nur
@@ -94,7 +98,7 @@ den Link (`files.piece`), ein ```app-Rahmen kommt als `{t:'frame', key, html, po
 `{t:'frame', key, ok}`), „Save to phone“ als `download`-Stücke (`DownloadChunks`: der Reihe nach, höchstens 25 MB) – die Datei geht in den
 **Teilen-Dialog** von iOS (Sichern in Dateien, AirDrop, andere App), danach `{t:'saved', name}`.
 
-Die App versteht außerdem: `colors` (Statusleiste), `haptic`, `card`, `switch`, `add`, `forget`, `leave` `{id, all}`, `refused`, `voice.live` (nur: kein Neuladen der Oberfläche
+Die App versteht außerdem: `colors` (Statusleiste), `haptic`, `card`, `switch`, `add`, `forget`, `leave` `{id, all}`, `offers`, `offerAdd` `{key}` (Antwort `offerAdded`; `status` trägt `offers: true`), `refused`, `voice.live` (nur: kein Neuladen der Oberfläche
 während eines Gesprächs), `wake` `{id, key, name}` (Antwort `woken`; `status` trägt `wake: true` – `ui/settings/device-wake.ts` fragt seit 02.12.2026 auch
 die iPhone-App), `notify.enable` und `signin` `{id, url, port, path, state, open}` (Anmeldung bei einem KI-Abo, 22.12.2026: `PhoneSignIn` lauscht mit
 `Core/SignInReturn` auf dem Port, zu dem der Anbieter den Browser zurückschickt, öffnet dessen Seite als `ASWebAuthenticationSession` – mit den
@@ -354,8 +358,8 @@ Belegt (Linux):
 - Keychain auf einem signierten Build (unsigniert fällt `KeychainStore` nur bei `errSecMissingEntitlement` auf eine Datei im App-Ordner zurück).
 - Universal Links (`https://openautark.com/pair/#<Code>` öffnet die App): braucht die signierte App mit „Associated Domains“ und die Datei
   `apple-app-site-association` auf der Website; der Rückfall `autark://pair/<Code>` steht in `Info.plist`.
-- „Forget this phone“ und „Only this phone“ haben kein Journal wie Android (`ForgetJournal`): endet die App vor der Antwort des PCs, bleibt die
-  Firma in der Liste, bis man sie noch einmal löscht.
+- Eine Kopplung ohne Firmenausweis (von vor den Ausweisen) kann keinen Abschied unterschreiben: „Delete from this phone“ fragt dort weiter den
+  PC, und endet die App vor dessen Antwort, bleibt die Firma in der Liste, bis man sie noch einmal löscht.
 
 ## Auf einem Mac – was zu tun bleibt
 

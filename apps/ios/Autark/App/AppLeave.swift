@@ -1,6 +1,7 @@
 // What it is: leaving a company on this phone – the "Delete …" of the company's three-dot menu (this device, or all the person's
 // devices) and a PC's word that the person left it.
-// Owns: the order of it. All devices: the wish is kept with its time (Leaving) before anything else happens, a PC of the company is
+// Owns: the order of it. This phone alone: the company goes at once, with or without a device there; its signed goodbye is kept and
+// LeaveTeller brings it (phone.forget {gone}), and the company is offered again (AppOffers). All devices: the wish is kept with its time (Leaving) before anything else happens, a PC of the company is
 // asked (phone.leave), then the company goes from this phone whatever the answer was; without a yes the wish stays and LeaveTeller goes
 // on telling it. A PC's word: kept first, answered, then the same deletion, once; the companies behind the one in front hear it by a
 // short look (LeaveLook). A deletion the app did not live to end is finished at its next start, before a company opens. Only the company
@@ -14,14 +15,21 @@ extension AppModel {
     static let leaveLinkMs = 5_000
     static let leaveOnPcMs = 15_000
 
-    /// The page's 'leave' {id, all}: also for a company that is not in front – it opens first, because its PC is asked over its link.
+    /// The page's 'leave' {id, all}: also for a company that is not in front – it opens first when its PC is asked over its link.
     func leave(_ id: String, all: Bool) {
-        guard leavingId == nil, companies.pairing(id) != nil else { return }
+        guard leavingId == nil, let pairing = companies.pairing(id) else { return }
+        let now = Clock.nowMs()
+        if !all, let gone = Leaving.gone(pairing, at: now) {
+            leaving.keep(pairing, at: now, port: companies.port(of: id), alone: true)
+            offerAgain(id, pairing, gone)
+            drop(id, note: "\(companyName(id)) is gone from this phone.")
+            return
+        }
         if id != companies.currentId { switchCompany(id) }
         guard id == companies.currentId, let paired = companies.currentPaired else { return }
         leavingId = id
         let name = companyName(id), use = useLink
-        if !all {
+        if !all { // a phone from before the certificates has no goodbye to sign: a PC takes it off the list now, or the person does
             quickNote = "Removing \(name) from this phone…"
             spawn("autark-leave") { [weak self] in
                 let revoked = use.map { $0.waitLinked(timeoutMs: AppModel.leaveLinkMs) && $0.forgetHere(timeoutMs: AppModel.forgetOnPcMs) } ?? false
@@ -71,6 +79,7 @@ extension AppModel {
         companies.remove(id)
         quickNote = note
         pushCompanies()
+        pushOffers()
         clearPage(key, port)
     }
 
@@ -103,8 +112,16 @@ extension AppModel {
         for gone in half { clearPage(gone.key, gone.port) }
     }
 
-    /// The person paired with a company (again): an older wish to leave it is withdrawn.
-    func joinedAgain(_ paired: Paired) { for key in leaving.joined(paired) { teller.stop(key) } }
+    /// The person paired with a company (again): an older wish to leave it is withdrawn, and nothing is offered again.
+    func joinedAgain(_ paired: Paired) {
+        for key in leaving.joined(paired) { teller.stop(key) }
+        if let company = paired.company?.companyPub { deleted.forget(company) }
+    }
+
+    /// The company deleted from this phone alone can come back with one tap.
+    private func offerAgain(_ id: String, _ paired: Paired, _ gone: JSONObject) {
+        deleted.keep(paired, name: companyName(id), icon: companies.card(id).logo, gone: gone)
+    }
 
     private func companyName(_ id: String) -> String {
         let rows = (try? Json.parse(companies.listJson(pcName: nil))) as? [Any] ?? []
