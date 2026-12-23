@@ -2,7 +2,8 @@
 // same menu, on the PC and the phone (Stanislaus 23.12.2026; before it a pencil opened a panel of its own). In the bar the
 // own picture carries a pencil and the name is a field – both only with the right to change them, the way Settings ›
 // Profile saves them (settings/ProfilePage.tsx). Below: Back, and my own devices as the open company knows them, with the
-// same Remove as Settings › Devices (settings/DevicesGroup.tsx); this device, and the PC a phone's page talks to, have none.
+// same Remove as Settings › Devices (settings/DevicesGroup.tsx). On this device it takes the open company off it (Stanislaus
+// 23.12.2026: everybody can remove their own device; ProfileMenu.tsx does it); the PC a phone's page talks to has none yet.
 // Escape and the phone's Back close an open "Remove …?" first; Escape puts a half-typed name back.
 // Owns: this view and the two parts of the bar it changes. Never: a right or a way of saving or removing of its own.
 
@@ -20,6 +21,7 @@ import { settings } from '../lib/store.ts';
 import { useConnectState } from '../settings/connect-rows.tsx';
 import { deviceState } from '../settings/connect-text.ts';
 import { Row, TextField, useInline } from '../settings/controls.tsx';
+import type { Ask } from '../settings/controls.tsx';
 import { devicePeople, type DeviceNode } from '../settings/device-people.ts';
 import { canRemove, deviceIcon, removeQuestion, useDevices } from '../settings/DevicesGroup.tsx';
 import { pictureSteps, renameOwn } from '../settings/ProfilePage.tsx';
@@ -56,9 +58,13 @@ export function OwnName(props: { name: string }) {
   return <TextField label="Your name" wide value={settings.value?.profile.name ?? ''} maxLength={80} onCommit={renameOwn} />;
 }
 
-function OwnDevice(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {
+/** Remove on this very device: it puts its question to the row it is given, or takes its own way (the phone app asks itself). */
+export type RemoveHere = (ask: (question: Ask) => void) => void;
+
+function OwnDevice(props: { node: DeviceNode; ceo: boolean; removeHere?: RemoveHere; under?: boolean }) {
   const { device, here } = props.node;
   const inline = useInline();
+  const removing: RemoveHere | undefined = here ? props.removeHere : canRemove(device, props.ceo) ? (ask) => ask(removeQuestion(device)) : undefined;
   const state = deviceState(device, seenTime, { here, open: rpc.status.value === 'open' });
   const remove = useRef<HTMLButtonElement>(null);
   const stepped = useRef(false); // the question went by Escape or Back: the focus returns to its Remove
@@ -77,14 +83,14 @@ function OwnDevice(props: { node: DeviceNode; ceo: boolean; under?: boolean }) {
       <Row class={`own-device${props.under ? ' under' : ''}`} inline={inline}
         label={<><Icon name={deviceIcon(device)} size={18} class="device-icon" /><span class="own-device-name">{device.name}</span></>}
         hint={<span class="device-state"><span class={`dot ${state.dot}`} aria-hidden="true" /><span>{here ? THIS_DEVICE : [state.text, props.under ? INSIDE_ITS_APP : ''].filter(Boolean).join(' · ')}</span></span>}>
-        {!here && canRemove(device, props.ceo) && <button ref={remove} type="button" class="button secondary small" aria-label={`Remove ${device.name}`} onClick={() => inline.ask(removeQuestion(device))}>Remove</button>}
+        {removing && <button ref={remove} type="button" class="button secondary small" aria-label={`Remove ${device.name}`} onClick={() => removing(inline.ask)}>Remove</button>}
       </Row>
       {props.node.inside.map((node) => <OwnDevice key={node.device.id} node={node} ceo={props.ceo} under />)}
     </>
   );
 }
 
-export function AccountView(props: { onBack: () => void }) {
+export function AccountView(props: { onBack: () => void; removeHere?: RemoveHere }) {
   const devices = useDevices();
   const { remote } = useConnectState();
   const own = devicePeople(devices.data ?? [], { desktop: platform === 'desktop', session: session.value, people: people.value }).find((person) => person.you)?.devices ?? [];
@@ -94,7 +100,7 @@ export function AccountView(props: { onBack: () => void }) {
       {own.length > 0 && (
         <div role="group" aria-label="My devices">
           <div class="menu-title">My devices</div>
-          {own.map((node) => <OwnDevice key={node.device.id} node={node} ceo={remote.data?.self.ceo === true} />)}
+          {own.map((node) => <OwnDevice key={node.device.id} node={node} ceo={remote.data?.self.ceo === true} removeHere={props.removeHere} />)}
         </div>
       )}
       {devices.error && <p class="own-devices-error" role="alert">{devices.error}</p>}
