@@ -7,6 +7,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { KvRepo } from '../store/kv.ts';
 import { mailMarker } from '../tools/mail-scope.ts';
 import type { RunEntry } from './dispatch-runs.ts';
+import type { Lap } from '../system/laps.ts';
 import { restartNote } from './restart-note.ts';
 
 const CLAIMS = 'turnClaims';
@@ -56,10 +57,11 @@ export function settleWakes(s: RuntimeServices, e: RunEntry, usable?: (agentId: 
 }
 
 // Before taking new work, close unfinished runs, return their original claims and sweep
-// claims made before a run could be assigned (including those from older versions).
-export function recoverTurns(s: RuntimeServices) {
+// claims made before a run could be assigned (including those from older versions). `lap` hears when the first two steps end.
+export function recoverTurns(s: RuntimeServices, lap?: Lap) {
   return s.db.tx(() => {
     const runs = s.runs.reconcile();
+    lap?.('runs');
     const kv = new KvRepo(s.db);
     let wakes = 0;
     for (const { key: id, value: claim } of kv.list<Claim>(CLAIMS)) {
@@ -72,6 +74,7 @@ export function recoverTurns(s: RuntimeServices) {
       }
       kv.delete(CLAIMS, id);
     }
+    lap?.('claims');
     return { runs, wakes: wakes + s.wakes.reconcile() };
   });
 }
