@@ -1,7 +1,7 @@
 {
   "$comment": "Curated routing priors of the Autark project: OUR OWN judgement (public evidence + user experience, state 2026-11-06). NOT Artificial Analysis data. strengths: category -> prior in [-1, 1]. smarts: how capable the model is overall, 0..100, curated from public rankings (LMArena, Artificial Analysis) and our own use – a newer, cheaper model that is as smart ranks above an older, pricier one (Fable 5.1 and GPT-6 Astra sit below Opus 5.5 and GPT-6.1 Sol). relCost: relative marginal price 0..1 – derived from the list prices when both are given ((3 x input + output) / 4 per 1M, $20 = 1.0), else set by hand; subscriptions are discounted by the router while quota remains. note: our own practice line per model – what it suits; what it does not – shown to every agent in the model table and in models.list as \"ours\" (19.12.2026). The note explains, the strengths decide: a note never says the opposite of a strength. First matching entry wins; 'match' is a provider model id or a glob with '*'.",
   "$prices": "Optional per model: priceInputPerM / priceOutputPerM = API list price in USD per 1M input/output tokens; priceCachedInputPerM = the list price per 1M cached input tokens (cache reads), for the cached part of the input the engine reports (without it a cached token counts a tenth of the input price); priceCacheWritePerM = the list price per 1M input tokens written into the cache (Claude Code: the 1-hour write, from the CLI's own price table, KI-Runde 17.11.2026) – without it a written token counts at the input price. Used to book pay-per-use turns whose provider reported no cost (runtime/models/pricing.ts) and shown to the agents (models.list, the model table of the prompt). Only verified list prices; leave them out when unsure (a keyless daily OpenRouter price list fills missing ones, runtime/models/price-feed.ts; an unpriced turn is booked with amount 0 and flagged, never guessed).",
-  "version": "2026-12-08",
+  "version": "2026-12-23",
   "categories": {
     "chat": "Everyday conversation and quick answers",
     "manager-planner": "Planning, delegation, review and final judgement",
@@ -20,6 +20,17 @@
   },
   "models": [
     {
+      "match": "claude-opus-5-6*", "name": "Claude Opus 5.6", "tier": "frontier", "smarts": 96, "priceInputPerM": 4, "priceOutputPerM": 20, "priceCachedInputPerM": 0.2, "priceCacheWritePerM": 8,
+      "caps": { "vision": true, "tools": true, "computerUse": true, "structuredOutput": true, "contextTokens": 1000000 },
+      "efforts": ["low", "medium", "high", "xhigh", "max"], "defaultEffort": "high",
+      "strengths": {
+        "video-animation": 0.9, "frontend-ui": 0.8, "computer-use": 0.8, "writing": 0.8, "manager-planner": 0.8,
+        "coding": 0.7, "research": 0.6, "chat": 0.4, "personal-assistant": 0.6,
+        "social-media": 0.6, "business-workflows": 0.5, "cheap-chat": -0.6, "decision": -0.5
+      },
+      "note": "the safe pick when unsure: leading, hard decisions, code others build on, writing, UI, review; too costly for small helper calls"
+    },
+    {
       "match": "claude-opus-5-5*", "name": "Claude Opus 5.5", "tier": "frontier", "smarts": 94, "priceInputPerM": 4, "priceOutputPerM": 20, "priceCachedInputPerM": 0.2, "priceCacheWritePerM": 8,
       "caps": { "vision": true, "tools": true, "computerUse": true, "structuredOutput": true, "contextTokens": 1000000 },
       "efforts": ["low", "medium", "high", "xhigh", "max"], "defaultEffort": "high",
@@ -28,17 +39,17 @@
         "coding": 0.7, "research": 0.6, "chat": 0.4, "personal-assistant": 0.6,
         "social-media": 0.6, "business-workflows": 0.5, "cheap-chat": -0.6, "decision": -0.5
       },
-      "note": "leading, planning, clean code, writing, UI; too costly for small helper calls"
+      "note": "planning, clean code, writing, UI: our long-time favourite until 5.6 came at the same price; too costly for small helper calls"
     },
     {
       "match": "claude-fable-5-2*", "name": "Claude Fable 5.2", "tier": "frontier", "smarts": 92, "priceInputPerM": 8, "priceOutputPerM": 40, "priceCachedInputPerM": 0.2, "priceCacheWritePerM": 16,
       "caps": { "vision": true, "tools": true, "structuredOutput": true, "contextTokens": 1000000 },
       "efforts": ["low", "medium", "high", "xhigh", "max"], "defaultEffort": "high",
       "strengths": {
-        "writing": 0.8, "manager-planner": 0.6, "research": 0.5, "coding": 0.4, "video-animation": 0.5,
+        "writing": 0.8, "manager-planner": 0.6, "research": 0.5, "coding": 0.6, "social-media": 0.6, "video-animation": 0.5,
         "frontend-ui": 0.5, "chat": 0.2, "cheap-chat": -0.8, "decision": -0.7
       },
-      "note": "the hardest thinking, advice, review, one hard text; not everyday work: twice Opus's price"
+      "note": "very deep: advice, hard reviews, posts and texts many people read, code many people use; twice Opus' price, so weigh whether the piece gets better by it"
     },
     {
       "match": "claude-fable-5-1*", "name": "Claude Fable 5.1", "tier": "frontier", "smarts": 92, "priceInputPerM": 10, "priceOutputPerM": 50, "priceCachedInputPerM": 0.25, "priceCacheWritePerM": 20,
@@ -51,6 +62,17 @@
       "note": "Older Fable at 2.5x the price of Opus 5.5, not smarter; not for anything Opus 5.5 or Fable 5.2 can do."
     },
     {
+      "match": "claude-sonnet-5-6*", "name": "Claude Sonnet 5.6", "tier": "strong", "smarts": 90, "priceInputPerM": 2, "priceOutputPerM": 10, "priceCachedInputPerM": 0.1, "priceCacheWritePerM": 4,
+      "caps": { "vision": true, "tools": true, "computerUse": true, "structuredOutput": true, "contextTokens": 1000000 },
+      "efforts": ["low", "medium", "high", "xhigh", "max"], "defaultEffort": "high",
+      "strengths": {
+        "coding": 0.8, "frontend-ui": 0.6, "video-animation": 0.6, "writing": 0.6, "computer-use": 0.5,
+        "research": 0.5, "manager-planner": 0.5, "social-media": 0.5,
+        "personal-assistant": 0.5, "business-workflows": 0.4, "chat": 0.5, "cheap-chat": -0.2
+      },
+      "note": "very cheap for how close it is to the top models: most parts, coding at xhigh, research and the many things a top model is too dear for; not a team's final judgement"
+    },
+    {
       "match": "claude-sonnet-5-5*", "name": "Claude Sonnet 5.5", "tier": "strong", "smarts": 88, "priceInputPerM": 2, "priceOutputPerM": 10, "priceCachedInputPerM": 0.1, "priceCacheWritePerM": 4,
       "caps": { "vision": true, "tools": true, "computerUse": true, "structuredOutput": true, "contextTokens": 1000000 },
       "efforts": ["low", "medium", "high", "xhigh", "max"], "defaultEffort": "high",
@@ -59,7 +81,7 @@
         "research": 0.5, "manager-planner": 0.5, "social-media": 0.5,
         "personal-assistant": 0.5, "business-workflows": 0.4, "chat": 0.5, "cheap-chat": -0.2
       },
-      "note": "parts above medium difficulty, coding at xhigh, planning; not a team's final judgement"
+      "note": "parts above medium difficulty, coding at xhigh, planning; 5.6 costs the same; not a team's final judgement"
     },
     {
       "match": "claude-haiku-5-5*", "name": "Claude Haiku 5.5", "tier": "small", "smarts": 74, "priceInputPerM": 0.1, "priceOutputPerM": 0.5, "priceCachedInputPerM": 0.01, "priceCacheWritePerM": 0.2,
@@ -69,7 +91,7 @@
         "cheap-chat": 0.8, "chat": 0.4, "decision": 0.5, "personal-assistant": 0.3, "social-media": 0.2,
         "coding": -0.2, "video-animation": -0.5, "frontend-ui": -0.3, "manager-planner": -0.3
       },
-      "note": "small fast pieces: summaries, extraction, checks; not building or final judgement"
+      "note": "small fast pieces: summaries, extraction, checks, simple look-ups; too weak for building or judgement"
     },
     {
       "match": "gpt-6.3-astra*", "name": "GPT-6.3 Astra", "tier": "frontier", "smarts": 95,
@@ -80,7 +102,7 @@
         "computer-use": 0.5, "chat": 0.4, "personal-assistant": 0.5, "frontend-ui": 0.3, "social-media": 0.4,
         "video-animation": -0.4, "cheap-chat": -0.8, "decision": -0.6
       },
-      "note": "leading on a plan – plans, hard decisions, reviews, the final judgement of a team; often needs fewer tokens than Opus 5.5 for the same task; not for bulk and small parts (twice Opus' list price), video and animation."
+      "note": "multimodal: takes recordings itself, besides images and files; leads plans, hard decisions, reviews, often with fewer tokens than Opus 5.5; twice Opus' list price; weak at video and animation"
     },
     {
       "match": "gpt-6.2-sol*", "name": "GPT-6.2 Sol", "tier": "frontier", "relCost": 0.3, "smarts": 93,
@@ -91,7 +113,7 @@
         "computer-use": 0.5, "writing": 0.3, "frontend-ui": 0.2, "social-media": 0.3, "personal-assistant": 0.4,
         "video-animation": -0.7, "cheap-chat": -0.3
       },
-      "note": "implementation and split parts with medium to high smarts – coding with a leader advising, research, crawling; cheap on a Codex plan; not for video editing and animation (our experience), final judgement of a team."
+      "note": "coding with a leader advising, research, crawling, split parts; cheap on a Codex plan; weak at video and animation; not a team's final judgement"
     },
     {
       "match": "gpt-6.2-astra*", "name": "GPT-6.2 Astra", "tier": "frontier", "smarts": 92,
@@ -126,7 +148,7 @@
       "caps": { "vision": true, "tools": true, "structuredOutput": true },
       "efforts": ["low", "medium", "high", "xhigh"], "defaultEffort": "medium",
       "strengths": { "coding": 0.6, "research": 0.5, "business-workflows": 0.5, "chat": 0.4, "writing": 0.3, "cheap-chat": 0.2, "video-animation": -0.6 },
-      "note": "cheap parts: outreach, crawling, simple coding; not leading or judgement"
+      "note": "cheap parts: outreach, crawling, simple coding; too weak to lead or judge"
     },
     {
       "match": "gpt-6-sol*", "name": "GPT-6 Sol", "tier": "strong", "relCost": 0.25, "smarts": 88,
@@ -143,7 +165,7 @@
         "cheap-chat": 0.8, "decision": 0.6, "chat": 0.4, "personal-assistant": 0.3, "coding": -0.1,
         "video-animation": -0.6, "manager-planner": -0.3
       },
-      "note": "research crawls and small cheap pieces; max makes it clearly smarter for cents a task; not building or final judgement"
+      "note": "really weak: only bulk crawls and tiny pieces with a clear example; at max clearly smarter, still for cents; never building or judgement"
     },
     {
       "match": "gemini-4-neon*", "name": "Gemini 4 Neon", "tier": "frontier", "relCost": 0.3, "smarts": 93,

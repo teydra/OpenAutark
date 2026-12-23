@@ -1634,7 +1634,10 @@ the gate (`acp/turn.ts`). Flags apply from the next turn.
   versions – update themselves shortly after start and every 6 h when no process of that CLI runs (`engines/cli-update.ts`,
   one timer per CLI; "updated" = `--version` changed: `claude update`; Codex standalone and pnpm/bun/brew `codex update`,
   Windows npm `npm install -g @openai/codex@latest`; the Codex desktop app's own copy is left to that app).
-  The global model rating (14.11., `models/priors-feed.ts`): with the daily keyless price list a started catalog also GETs
+  Every model has a description from the day it appears (23.12.2026, `catalog-merge.ts` `noteFor`): the keyless OpenRouter list
+  (`models/price-feed.ts`, at most every 6 h) names its release day and says in a sentence what it is for; a version newer than
+  every curated one shows that sentence, then our note on its predecessor, until we write one of our own.
+  The global model rating (14.11., `models/priors-feed.ts`): with that list a started catalog also GETs
   `https://openautark.com/model-priors.json`, built by `scripts/model-priors/generate.mts` from our judgement in
   `resources/model-priors.json` plus the model table's row per model (`scores`: the averages of all its sources –
   Artificial Analysis' index, via OpenRouter, only inside them, no AA column of its own since 21.12. – and cost per

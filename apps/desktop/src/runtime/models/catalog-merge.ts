@@ -189,17 +189,31 @@ export function priceFor(input: { local: boolean; prior?: PriorEntry; model: str
   return fed ? { inputPerM: fed.inputPerM, outputPerM: fed.outputPerM, source: 'feed' } : undefined;
 }
 
-/** smarts, the model table's scores, our note, price and relCost of a model (buildModel and fromRow agree, so a rebuild compares equal). */
-function valueFields(input: { provider: ProviderId; model: string; prior?: PriorEntry; tier: Tier; feed?: FeedPrices; priors: Priors }): Pick<ModelInfo, 'relCost' | 'smarts' | 'scores' | 'note' | 'price'> {
+/**
+ * What a model suits, for the agents' table: our own practice line; for a version newer than every one we rated, what the
+ * public list says of it (price-feed.ts `about`), then our line on its predecessor; for a model we never rated, the list's
+ * sentence alone (23.12.2026, 13.1.5: every model has a description from the day it appears, without anyone writing one).
+ */
+export function noteFor(prior: PriorEntry | undefined, about: string | undefined): string | undefined {
+  if (prior?.note && !prior.newer) return prior.note;
+  const said = about ? `OpenRouter says: ${about}` : undefined;
+  return prior?.newer && (said || prior.note) ? ['New, not tried by us yet.', said, prior.note].filter(Boolean).join(' ') : said;
+}
+
+/** smarts, the model table's scores, release day, our note, price and relCost of a model (buildModel and fromRow agree, so a rebuild compares equal). */
+function valueFields(input: { provider: ProviderId; model: string; prior?: PriorEntry; tier: Tier; feed?: FeedPrices; priors: Priors }): Pick<ModelInfo, 'relCost' | 'smarts' | 'scores' | 'released' | 'note' | 'price'> {
   const local = LOCAL_PROVIDERS.has(input.provider);
   const media = staticMediaModel(input.provider, input.model);
   const scores = input.priors.scoresOf(input.model);
   const price = media ? undefined : priceFor({ local, prior: input.prior, model: input.model, feed: input.feed });
+  const listed = local || media ? undefined : input.feed?.get(feedKey(input.model));
+  const note = noteFor(input.prior, listed?.about);
   return {
     relCost: media?.relCost ?? relCostFor({ local, prior: input.prior, tier: input.tier, price }),
     ...(input.prior?.smarts !== undefined ? { smarts: input.prior.smarts } : {}),
     ...(scores ? { scores } : {}),
-    ...(input.prior?.note ? { note: input.prior.note } : {}),
+    ...(listed?.released ? { released: listed.released } : {}),
+    ...(note ? { note } : {}),
     ...(price ? { price } : {}),
   };
 }

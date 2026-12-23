@@ -116,12 +116,9 @@ const perTest = (items: Dollars, tests: readonly ScoreSource[], efforts: readonl
  * credits of scripts/model-priors/sources.mts are the source of truth; a test holds every link of theirs here. Artificial
  * Analysis' index reaches the table through OpenRouter and stands only inside the averages (21.12.2026, no AA column).
  */
-export const CREDITS = 'Sources (credited as their licences ask): Artificial Analysis (https://artificialanalysis.ai) Intelligence Index via OpenRouter (https://openrouter.ai/rankings), only inside the averages; '
-  + "Epoch AI, 'Epoch Capabilities Index' (https://epoch.ai/eci), CC BY; "
-  + 'Arena (lmarena-ai), agent leaderboard (field score), text leaderboard with style control (field rating) and the first places on its boards (field rank) (https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset), CC BY 4.0; '
-  + 'SWE-rebench (https://swe-rebench.com), dataset CC BY 4.0; '
-  + 'DeepSWE (https://deepswe.datacurve.ai, as collected by Epoch AI, https://epoch.ai/benchmarks); '
-  + 'LLMBenchmark.ai (https://llmbenchmark.ai), CC BY 4.0.';
+export const CREDITS = 'Sources, rescaled and averaged by us: Epoch AI (https://epoch.ai/eci), CC BY; Arena (lmarena-ai, https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset), '
+  + 'SWE-rebench (https://swe-rebench.com), LLMBenchmark.ai (https://llmbenchmark.ai), CC BY 4.0; DeepSWE (https://deepswe.datacurve.ai, via https://epoch.ai/benchmarks); '
+  + 'Artificial Analysis (https://artificialanalysis.ai, via https://openrouter.ai/rankings), only inside the averages.';
 
 /** A model in the table that Arena ranks first on no board: one sign apart from "–", not measured. */
 const FIRST_ON_NONE = 'none';
@@ -215,7 +212,16 @@ function noteCell(first: ModelInfo, variants: readonly ModelInfo[], notes: Recor
 }
 
 /** The head line; the columns follow it (costColumns), the sources with their links and licences (CC BY) stand under the rows, the full legend in models.list. */
-const TABLE_HEAD = `Benchmark figures, not our price; "–" = not measured, never zero; "${FIRST_ON_NONE}" = Arena ranks it first nowhere; each cost column is one test's own dollars; plan: included up to quota. Columns explained: models.list.`;
+const TABLE_HEAD = 'Benchmark figures, not our price; "–" = not measured, never zero; compare costs only within one column; plan: included up to quota. A note holds for the day it was written; a newer model may do the same better or cheaper. Columns explained: models.list.';
+
+/** Boards named in the prompt's "rank 1" cell; models.list has them all, with their categories. */
+const FIRSTS_SHOWN = 3;
+/** "agent (overall and 3 of 9 categories: …); webdev: image to webdev" → "agent; webdev": the boards alone, the first three and how many more. */
+function boardsOf(firsts: string | undefined): string {
+  const boards = [...new Set((firsts ?? '').split('; ').map((part) => part.replace(/\s*[(:].*$/, '').trim()).filter(Boolean))];
+  if (!boards.length) return FIRST_ON_NONE;
+  return `${boards.slice(0, FIRSTS_SHOWN).join('; ')}${boards.length > FIRSTS_SHOWN ? ` +${boards.length - FIRSTS_SHOWN}` : ''}`;
+}
 
 /** "4 / 20" */
 const rates = (price: ModelInfo['price']): string => (price ? `${dollars(price.inputPerM)} / ${dollars(price.outputPerM)}` : NOT_MEASURED);
@@ -242,6 +248,7 @@ export function factsTable(entries: readonly PoolEntry[], recent: readonly { mod
     model: first.model,
     price: first.model.price ?? variants.find(({ model }) => model.price)?.model.price,
     note: noteCell(first.model, variants.map(({ model }) => model), notes),
+    released: first.model.released ?? variants.find(({ model }) => model.released)?.model.released,
     inputs: inputsOf(first.model, variants),
     scores: first.model.scores ?? variants.find(({ model }) => model.scores)?.model.scores,
     sources: new Set(variants.flatMap(({ model, accounts }) => accounts.map((account) => sourceOf(model, account)))),
@@ -262,16 +269,20 @@ export function factsTable(entries: readonly PoolEntry[], recent: readonly { mod
   const measured = COST_COLUMNS.map((_, index) => cells.filter((row) => row[index]).length);
   const kept = COST_COLUMNS.flatMap((column, index) => (measured[index] >= least ? [index] : []));
   const left = COST_COLUMNS.filter((_, index) => measured[index] > 0 && measured[index] < least).map(({ name }) => name);
-  const rows = shown.map(({ model, price, note, sources, scores, inputs }, row) => [
-    inputs ? `${model.name} (${inputs})` : model.name,
+  // the text goes into every agent's prompt, so a column no row fills stays out
+  const dated = shown.some(({ released }) => released);
+  const steps = shown.map(({ model, scores }) => effortNote(scores?.note, model.efforts));
+  const stepped = steps.some(Boolean);
+  const rows = shown.map(({ model, price, note, sources, scores, inputs, released }, row) => [
+    inputs ? `${model.name} (${inputs})` : model.name, ...(dated ? [released ?? NOT_MEASURED] : []),
     scores ? byEffort(scores, scores.overall, (entry) => entry.overall, model.efforts, true) : NOT_MEASURED,
     scores ? byEffort(scores, scores.intelligence, (entry) => entry.intelligence, model.efforts, false) : NOT_MEASURED,
-    scores?.votes ?? NOT_MEASURED, scores ? (scores.firsts ?? FIRST_ON_NONE) : NOT_MEASURED,
+    scores?.votes ?? NOT_MEASURED, scores ? boardsOf(scores.firsts) : NOT_MEASURED,
     rates(price), ...kept.map((index) => cells[row][index] || NOT_MEASURED), SOURCES.filter((source) => sources.has(source)).join(' or ') || NOT_MEASURED,
-    effortNote(scores?.note, model.efforts) ?? NOT_MEASURED, note,
+    ...(stepped ? [steps[row] ?? NOT_MEASURED] : []), note,
   ].map((cell) => String(cell).replace(/\\?\|/g, '\\|')).join(' | ')); // a "|" in a name or a note would open a column of its own
   const head = [TABLE_HEAD, inputsLegend(shown.map(({ inputs }) => inputs)), left.length ? `Left out, too few of these models measured: ${left.join(', ')}.` : ''].filter(Boolean).join(' ');
-  const columns = ['model', 'overall', 'intelligence', "Arena (people's votes)", 'Arena rank 1 on', '$ per 1M tokens in / out', ...kept.map((index) => COST_COLUMNS[index].name), 'paid by', 'effort note', "note (Autark's or the person's own)"].join(' | ');
+  const columns = ['model', ...(dated ? ['released'] : []), 'overall', 'intelligence', "Arena (people's votes)", 'Arena rank 1 on', '$ per 1M tokens in / out', ...kept.map((index) => COST_COLUMNS[index].name), 'paid by', ...(stepped ? ['effort note'] : []), "note (Autark's or the person's own)"].join(' | ');
   const more = ranked.length - rows.length;
   // the sources' names, links and licences under the rows they sourced (CC BY asks for attribution where the figures are used)
   const credits = shown.some(({ scores }) => scores) ? CREDITS : undefined;

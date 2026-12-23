@@ -29,9 +29,9 @@
    "minApp": "0.3.69"
   },
   "prompts/models.md": {
-   "v": 2,
-   "sha256": "cc98a415ffe5302a305d0df1ae4b2c876938e3a24f92fcf42ce5e1fae4302ab5",
-   "minApp": "0.3.70"
+   "v": 3,
+   "sha256": "f1ff1b3130c19bc02a28891ca8414f1f88446bf69755c3d96b87a58c4645bd40",
+   "minApp": "0.3.76-beta.7"
   },
   "prompts/onboarding.md": {
    "v": 15,

@@ -1,14 +1,15 @@
 // B-078 (D16): the model facts – real list prices and smarts in the shipped priors (Fable 5.1 and GPT-6 Astra never above
-// Opus 5.5 and GPT-6.1 Sol), relCost derived from the prices, and the keyless daily OpenRouter price list
-// (runtime/models/price-feed.ts) that prices only models the priors leave unpriced.
+// Opus 5.5 and GPT-6.1 Sol), relCost derived from the prices, and the keyless OpenRouter list (runtime/models/price-feed.ts)
+// that prices only models the priors leave unpriced and gives every model its release day and, until we wrote a note, a description.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { Priors, relCostOfPrices } from '../../../src/runtime/models/priors.ts';
-import { buildModel, priceFor } from '../../../src/runtime/models/catalog-merge.ts';
-import { feedDue, feedKey, parseFeed, PRICE_FEED_MS, refreshFeed, storedFeed } from '../../../src/runtime/models/price-feed.ts';
+import { buildModel, noteFor, priceFor } from '../../../src/runtime/models/catalog-merge.ts';
+import { aboutText, feedDue, feedKey, parseFeed, PRICE_FEED_MS, refreshFeed, storedFeed } from '../../../src/runtime/models/price-feed.ts';
 import { listPrice } from '../../../src/runtime/models/pricing.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { clock, memoryDb } from '../store/helpers.ts';
 
@@ -64,7 +65,7 @@ test('the catalog model carries smarts and its price; local models have none', (
 
 const FEED = { data: [
   { id: 'anthropic/claude-opus-5.5', pricing: { prompt: '0.000005', completion: '0.000025' } },
-  { id: 'mistralai/mistral-large-3', pricing: { prompt: '0.000002', completion: '0.000006' } },
+  { id: 'mistralai/mistral-large-3', created: 1_798_000_000, description: 'Mistral Large 3 is a model for [long documents](https://example.org/x). It reads much.', pricing: { prompt: '0.000002', completion: '0.000006' } },
   { id: 'mistralai/mistral-large-3:free', pricing: { prompt: '0', completion: '0' } },
   { id: 'openrouter/auto', pricing: { prompt: '-1', completion: '-1' } },
   { id: 'broken' },
@@ -75,7 +76,7 @@ test('the feed: keys match across vendors and spellings; odd entries are skipped
   assert.equal(feedKey('anthropic/claude-opus-5.5'), feedKey('claude-opus-5-5'));
   assert.equal(feedKey('Mistral_Large 3'), 'mistral-large-3');
   const prices = parseFeed(FEED);
-  assert.deepEqual(prices.get('mistral-large-3'), { inputPerM: 2, outputPerM: 6 });
+  assert.deepEqual(prices.get('mistral-large-3'), { inputPerM: 2, outputPerM: 6, released: '2026-12-23', about: 'Mistral Large 3 is a model for long documents.' });
   assert.deepEqual(prices.get('mistral-large-3-free'), { inputPerM: 0, outputPerM: 0 });
   assert.equal(prices.has('auto'), false, '"-1" = a price that varies');
   assert.equal(prices.has('broken'), false);
@@ -94,7 +95,28 @@ test('the feed fills only prices the priors lack; the priors always win', () => 
   assert.deepEqual(listPrice({ inputTokens: 1_000_000, outputTokens: 0 }, model), { usd: 2, basis: 'list-price' });
 });
 
-test('refreshFeed: once a day, a failure is logged and skipped (the stored list stays), retried after 6 h', async () => {
+test('13.1.5: a description is one plain line, its first sentence, never cut inside a word', () => {
+  assert.equal(aboutText('Opus 5.6 is the flagship.  Anthropic reports…'), 'Opus 5.6 is the flagship.', 'a version\'s dot ends no sentence');
+  assert.equal(aboutText('One | two\nthree'), 'One two three', 'nothing that breaks a table row');
+  assert.equal(aboutText('A model for long work, says the...'), 'A model for long work, says the…');
+  const long = aboutText(`${'word '.repeat(60)}end.`)!;
+  assert.ok(long.length <= 200 && long.endsWith('word…'), long);
+  for (const nothing of [undefined, null, 7, '', '  ']) assert.equal(aboutText(nothing), undefined);
+  assert.equal(parseFeed({ data: [{ id: 'x/y', created: 5, pricing: { prompt: '0', completion: '0' } }] }).get('y')?.released, undefined, 'an absurd day is no day');
+});
+
+test('13.1.5: every model has a description from the day it appears: our note, else the list\'s sentence, for a new version with our note on its predecessor', () => {
+  const ours = { match: 'nova-4*', tier: 'frontier', caps: {}, strengths: {}, note: 'leading' } as const;
+  assert.equal(noteFor(ours as never, 'A flagship.'), 'leading', 'our own practice wins');
+  assert.equal(noteFor({ ...ours, newer: true, note: 'Nova 4 before it: leading' } as never, 'A flagship.'), 'New, not tried by us yet. OpenRouter says: A flagship. Nova 4 before it: leading');
+  assert.equal(noteFor({ ...ours, newer: true, note: 'Nova 4 before it: leading' } as never, undefined), 'New, not tried by us yet. Nova 4 before it: leading');
+  assert.equal(noteFor({ ...ours, newer: true, note: undefined } as never, undefined), undefined);
+  assert.equal(noteFor(undefined, 'A model for long documents.'), 'OpenRouter says: A model for long documents.');
+  const listed = buildModel({ provider: 'openrouter', engine: 'compatible', listed: { model: 'mistralai/mistral-large-3', name: 'Mistral Large 3', efforts: [] }, priors: shipped, feed: parseFeed(FEED) });
+  assert.deepEqual([listed.released, listed.note], ['2026-12-23', 'OpenRouter says: Mistral Large 3 is a model for long documents.']);
+});
+
+test('refreshFeed: every six hours at most, a failure is logged and skipped (the stored list stays), retried after 6 h', async () => {
   const db = memoryDb();
   const time = clock();
   const log = new MemoryLogger();
@@ -103,7 +125,7 @@ test('refreshFeed: once a day, a failure is logged and skipped (the stored list 
   const deps = { db, clock: time, log, fetch: async () => { calls += 1; return answer(); } };
   assert.equal(await refreshFeed(deps), true);
   assert.deepEqual(storedFeed(db).get('claude-opus-5-5'), { inputPerM: 5, outputPerM: 25 });
-  assert.equal(await refreshFeed(deps), false, 'not due again the same day');
+  assert.equal(await refreshFeed(deps), false, 'not due again at once');
   assert.equal(calls, 1);
   time.advance(PRICE_FEED_MS);
   answer = async () => ({ ok: false, status: 503, json: async () => ({}) });
@@ -111,9 +133,18 @@ test('refreshFeed: once a day, a failure is logged and skipped (the stored list 
   assert.equal(calls, 2);
   assert.ok(log.entries.some((entry) => entry.message === 'model list prices skipped'));
   assert.equal(storedFeed(db).size, 3, 'the stored list stays');
+  assert.equal(storedFeed(db).get('mistral-large-3')?.released, '2026-12-23', 'with its days and descriptions');
   assert.equal(feedDue(db, time.now()), false, 'a failure waits');
   time.advance(6 * 60 * 60_000);
   assert.equal(feedDue(db, time.now()), true);
   answer = async () => { throw new Error('offline'); };
   assert.equal(await refreshFeed(deps), false, 'a thrown fetch never throws on');
+});
+
+test('13.1.5: a list an older app stored has prices alone: it still prices, and is fetched again at once', () => {
+  const db = memoryDb();
+  const now = clock().now();
+  new KvRepo(db).set('prices', 'openrouter', { at: now, prices: { 'mistral-large-3': [2, 6] } }, now);
+  assert.deepEqual(storedFeed(db).get('mistral-large-3'), { inputPerM: 2, outputPerM: 6 });
+  assert.equal(feedDue(db, now), true);
 });
