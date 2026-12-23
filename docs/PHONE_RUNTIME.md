@@ -164,9 +164,9 @@ Start without a PC ──▶ OwnStart ──▶ PcRun ──stdin──▶ runti
 
 ## It keeps going
 
-For both ways, the switch and the company of its own. The proof on the emulator is written and has not run yet; what it will show and what
-it cannot stands at the end of this section. `LinkReturn`, the app's receiver for a restart and an
-update, brings the link back and then calls `PhonePc.back`.
+For both ways, the switch and the company of its own. What the emulator showed and what
+nobody measured stands at the end of this section. `LinkReturn`, the app's receiver for a restart and an update, brings the link back and
+then calls `PhonePc.back`.
 
 **Back without opening the app.** `PhonePc.back` is what `LinkReturn` calls, after a restart of the phone (once it was unlocked the
 first time) and after an update of the app. When Android ended the app's process, Android itself starts the service again
@@ -238,9 +238,15 @@ after the first unlock a locked phone starts it as well. Opening the box never m
   Settings → Apps → Autark → App permissions → Background autostart. Without it the phone may restart without Autark. Under App Battery
   Saver, "No restriction" helps against being ended.
 
-**What nobody measured:** both of these makers' phones and what they changed in Android's service code, a kernel on which proot really hangs, the [memory limits for apps][a17] that
-Android 17 brings, and a night on battery. The emulator proof covers the restart, the ended process and the "Stop" that holds; the
-update only when `switch.mjs` is run by hand with `--before`, which the workflow does not do.
+**What the emulator showed** for the switch (`join.mjs`, Android 11 and 16, before this was merged with 0.3.76-beta.7), each time without
+opening Autark: after the app's process was killed a new runtime ran within 3 and 10 s; after a restart of the phone it ran 2 and 8 s after
+Android told the app and was online after 5 and 15 s; an agent then did a whole turn. After "Stop" and a restart nothing of it ran, and
+opening Autark did not start it either.
+
+**What nobody measured:** a company that lives only on the phone, for all of this (`own.mjs` has the ended process, but its run stopped before
+that step); both of these makers' phones and what they changed in Android's service code, a kernel on which proot really hangs, the [memory limits for apps][a17] that
+Android 17 brings, and a night on battery. The update of the app is
+tried only when `switch.mjs` is run by hand with `--before`, which the workflow does not do.
 
 ## Claude Code and Codex on the phone
 
@@ -463,7 +469,7 @@ anywhere else in the Linux.
 3. **Claude Code and Codex on the phone.** Built, see "Claude Code and Codex on the
    phone". *Your own plan works on the phone.*
 4. **It keeps going.** Back after a restart, an update and an ended process, the question about battery saving, a time limit for a start
-   that hangs, a cap on processes that respects Android's limit. Built, see the section of that name; the emulator has not shown it yet.
+   that hangs, a cap on processes that respects Android's limit. Built, see the section of that name.
    *It is back by itself after a restart.*
 5. **Your code on the phone.** Built, see "Your code on the phone": clone, commit and push with the stored GitHub sign-in, folders reachable
    from the phone's Files app. *Work on a repository from the train.*
