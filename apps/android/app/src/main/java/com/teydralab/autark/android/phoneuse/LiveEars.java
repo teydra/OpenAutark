@@ -52,6 +52,8 @@ final class LiveEars {
         EarModels models = new EarModels(new File(app.getNoBackupFilesDir(), "live-ear"));
         File ready = models.ready(pack);
         if (ready == null) fetch(app, models, pack);
+        TestLink.log("ear model " + pack.name + (ready == null ? " missing" : " ready") + ", room " + room(app) + ", unmetered " + unmetered(app) + ", switch " + (TestLink.earOff ? "off" : "on"));
+        if (TestLink.earOff) return null;
         return ready == null || !room(app) ? null : ready;
     }
 
@@ -77,11 +79,14 @@ final class LiveEars {
                 // A connection that breaks is tried again, but not on mobile data: then the next take asks anew.
                 models.fetch(pack, (read, waiting) -> { if (waiting && !unmetered(app)) Thread.currentThread().interrupt(); });
                 Log.i(TAG, "model " + pack.name + " is here");
+                TestLink.log("ear fetched " + pack.name);
             } catch (UpdateFetch.Refused error) {
                 wrong = true;
                 Log.w(TAG, "model " + pack.name + ": " + error.getMessage());
+                TestLink.log("ear refused " + pack.name + ": " + error);
             } catch (Exception error) {
                 Log.w(TAG, "model " + pack.name + " not now: " + error.getMessage());
+                TestLink.log("ear not now " + pack.name + ": " + error);
             } finally {
                 synchronized (LiveEars.class) { fetching = false; if (wrong) refused.add(pack.name); }
             }

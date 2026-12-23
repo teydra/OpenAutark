@@ -28,6 +28,8 @@ public final class TestLink {
     private static Runnable finish;
     /** The probe's: without WakeLine.again, as the app was before. */
     static volatile boolean still;
+    /** The probe's: the app without its live ear, as on a phone without a model. */
+    static volatile boolean earOff;
 
     private TestLink() { }
 
@@ -121,6 +123,7 @@ public final class TestLink {
         if ("tap".equals(cmd)) { main.post(() -> UseService.testTap(String.valueOf(said.get("what")))); return; }
         if ("bubble".equals(cmd)) { main.post(() -> { UseService.testBubble(Boolean.TRUE.equals(said.get("on"))); log("bubble " + said.get("on")); }); return; }
         if ("line".equals(cmd)) { main.post(() -> { still = !Boolean.TRUE.equals(said.get("again")); WakeLine.show(app, String.valueOf(said.get("text"))); log("line shown"); }); return; }
+        if ("ear".equals(cmd)) { earOff = !Boolean.TRUE.equals(said.get("on")); log("ear switch " + (earOff ? "off" : "on")); return; }
         if ("drop".equals(cmd)) { main.post(() -> app.getSystemService(android.app.NotificationManager.class).cancel(4113)); return; }
         if ("finish".equals(cmd)) { main.post(() -> { if (finish != null) finish.run(); log("app window closed"); }); return; }
         UseLink.Answer answer = WAITING.remove(String.valueOf(said.get("id")));

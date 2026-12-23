@@ -1,0 +1,38 @@
+{
+ "de": {
+  "talk": "ich habe heute mit dem Steuerberater gesprochen und er braucht noch zwei Belege vom November. Die suche ich morgen früh heraus und lege sie in den Ordner.",
+  "call": "Ruf jetzt bitte Thomas an.",
+  "join": "Tritt jetzt bitte der Montagsrunde bei.",
+  "after": "Und die Rechnung für den Drucker liegt übrigens auch noch auf dem Schreibtisch, die müssen wir bis Freitag bezahlen, sonst kommt wieder eine Mahnung und das wird nur teurer.",
+  "word": "gestern hat mich die Bank angerufen und gefragt, ob wir das Konto behalten wollen. Ich habe gesagt, dass ich mich nächste Woche melde.",
+  "plain": "für den Ausflug am Samstag brauchen wir noch Brot, Käse und zwei Flaschen Wasser. Außerdem soll jemand die Regenjacken einpacken.",
+  "tv": "Guten Abend, meine Damen und Herren. In den Alpen hat es in der vergangenen Nacht kräftig geschneit, mehrere Straßen sind noch gesperrt. Nach einem Anruf aus dem Tal machte sich die Bergwacht auf den Weg und brachte vier Wanderer sicher zurück. Die Gemeinde rechnet damit, dass die Straße zum Pass am Donnerstag wieder offen ist. In der Hauptstadt endete am Nachmittag eine lange Besprechung der Verkehrsminister ohne ein Ergebnis. Die Bahn will im Frühjahr neue Züge auf die Strecke schicken, sie sind leiser und haben mehr Platz für Fahrräder. Und nun zum Sport: Die Mannschaft aus dem Norden gewann ihr Heimspiel mit drei zu eins und steht jetzt auf dem zweiten Platz. Das Wetter bleibt kalt, im Süden scheint morgen die Sonne, an der Küste weht ein frischer Wind."
+ },
+ "en": {
+  "talk": "I spoke to the accountant today and he still needs two receipts from November. I will look for them tomorrow morning and put them in the folder.",
+  "call": "Please call Thomas now.",
+  "join": "Please join the Monday round now.",
+  "after": "And the invoice for the printer is still lying on the desk as well, we have to pay it by Friday, otherwise they will send another reminder and it only gets more expensive.",
+  "word": "I had to call off the trip on Saturday because of the rain. We will try again in two weeks and take the train this time.",
+  "plain": "for the trip on Saturday we still need bread, cheese and two bottles of water. Somebody should also pack the rain jackets.",
+  "tv": "Good evening. Heavy snow fell in the mountains last night and several roads are still closed. After a call from the valley the rescue team set out and brought four hikers safely back. The village expects the road over the pass to open again on Thursday. In the capital a long meeting of the transport ministers ended this afternoon without a result. The railway wants to send new trains onto the line in spring, they are quieter and have more room for bicycles. And now the sport. The team from the north won its home game by three goals to one and is now in second place. The weather stays cold, the south will see some sunshine tomorrow, and there will be a fresh wind along the coast."
+ },
+ "es": {
+  "talk": "hoy he hablado con el asesor fiscal y todavía necesita dos recibos de noviembre. Los busco mañana por la mañana y los pongo en la carpeta.",
+  "call": "Llama ahora a Thomas, por favor.",
+  "join": "Únete ahora a la reunión Monday round, por favor.",
+  "after": "Y la factura de la impresora también sigue encima de la mesa, tenemos que pagarla antes del viernes, si no nos mandan otro aviso y al final sale más caro.",
+  "word": "ayer me llamaron del banco y me preguntaron si queremos mantener la cuenta. Les dije que la semana que viene les doy una respuesta.",
+  "plain": "para la excursión del sábado todavía nos faltan pan, queso y dos botellas de agua. Además alguien tiene que meter los chubasqueros.",
+  "tv": "Buenas noches. Esta madrugada ha nevado con fuerza en la montaña y varias carreteras siguen cortadas. Después de una llamada desde el valle, el equipo de rescate salió y trajo de vuelta a cuatro excursionistas sanos y salvos. El pueblo espera que la carretera del puerto se abra otra vez el jueves. En la capital terminó esta tarde sin resultado una larga reunión de los ministros de transporte. La compañía de trenes quiere poner en primavera trenes nuevos en la línea, son más silenciosos y tienen más sitio para bicicletas. Y ahora el deporte. El equipo del norte ganó en casa por tres goles a uno y ya es segundo. El tiempo sigue frío, mañana saldrá el sol en el sur y en la costa soplará un viento fresco."
+ },
+ "pl": {
+  "talk": "rozmawiałem dzisiaj z księgowym i potrzebuje jeszcze dwóch rachunków z listopada. Poszukam ich jutro rano i włożę do teczki.",
+  "call": "Zadzwoń teraz do Thomasa, proszę.",
+  "join": "Dołącz teraz do spotkania Monday round, proszę.",
+  "after": "A faktura za drukarkę też jeszcze leży na biurku, musimy ją zapłacić do piątku, bo inaczej znowu przyślą upomnienie i będzie tylko drożej.",
+  "word": "wczoraj dzwonił do mnie bank i pytał, czy chcemy zostawić to konto. Powiedziałem, że odezwę się w przyszłym tygodniu.",
+  "plain": "na sobotnią wycieczkę potrzebujemy jeszcze chleba, sera i dwóch butelek wody. Poza tym ktoś powinien spakować kurtki przeciwdeszczowe.",
+  "tv": "Dobry wieczór państwu. Ostatniej nocy w górach spadło dużo śniegu i kilka dróg jest nadal zamkniętych. Gdy ktoś z doliny zdążył zadzwonić po pomoc, ratownicy wyruszyli i sprowadzili bezpiecznie czterech turystów. Gmina liczy na to, że droga przez przełęcz będzie otwarta w czwartek. W stolicy po południu zakończyło się bez wyniku długie spotkanie ministrów transportu. Kolej chce wiosną wysłać na trasę nowe pociągi, są cichsze i mają więcej miejsca na rowery. A teraz sport. Drużyna z północy wygrała u siebie trzy do jednego i jest teraz na drugim miejscu. Pogoda pozostaje chłodna, na południu jutro zaświeci słońce, a na wybrzeżu powieje świeży wiatr."
+ }
+}
