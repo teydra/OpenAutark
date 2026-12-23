@@ -2,6 +2,8 @@
 // at until its runner's signed line proves that it is set up; only such a line makes it ready, never the end of a command or
 // what a model wrote. Whether it sleeps is read off the clock (shown), so nothing runs here while nothing happens there.
 // What went wrong keeps one of a few reasons, each with its sentence (shared/text/cloud-text.ts) and its next step.
+// The first machine is the person's start; a further one comes from cloud/line.ts and runs on the first one's plan. One starts
+// at a time: they all start from the same folder, which is written anew each time.
 // Owns: the machines' records on this PC (kv cloud.machines) and every change of their state. Never: writes a devices row or
 // a number, hands a record to the sync, shows the key, or judges a job (cloud/jobs.ts).
 
@@ -44,10 +46,12 @@ export class CloudMachines {
   private readonly closing = new AbortController();
   /** What each plan's sign-in was when last heard of: only a change back to signed in is news. */
   private readonly signedIn = new Map<string, boolean>();
+  /** A window may still read the folder a machine starts from, also once that machine was removed here. */
+  private opening = false;
   constructor(deps: MachineDeps) { this.deps = deps; }
 
   list(): CloudMachine[] {
-    return this.deps.kv.list<CloudMachine>(NS).map((row) => row.value).sort((a, b) => a.startedAt - b.startedAt);
+    return this.deps.kv.list<CloudMachine>(NS).map((row) => row.value).sort((a, b) => (a.addedAt ?? a.startedAt) - (b.addedAt ?? b.startedAt));
   }
   get(id: string): CloudMachine | undefined { return this.deps.kv.get<CloudMachine>(NS, id); }
   private known(id: string): CloudMachine {
@@ -69,18 +73,38 @@ export class CloudMachines {
     });
   }
 
-  /** Starts this PC's machine, or a failed one anew under its name: a new session with a new key. One that is there stays as it is. */
-  start(): CloudMachine {
-    const now = this.deps.clock.now();
-    const before = this.list()[0];
+  /** The person's start: this PC's first machine, or a failed one (`id`, else the first) anew under its name, with a new session
+   *  and a new key. One that is there stays as it is. */
+  start(id?: string): CloudMachine {
+    const first = this.list()[0];
+    const before = id === undefined ? first : this.known(id);
     if (before && (before.state === 'starting' || (before.session && before.state !== 'failed'))) return before;
-    const account = this.deps.account();
+    if (this.startsNow()) throw new WorkforceError('unavailable', CLOUD_TEXT.oneStart);
+    const account = !before || before.id === first.id ? this.deps.account() : first.account;
     if (!account) throw new WorkforceError('unavailable', CLOUD_TEXT.signIn);
+    return this.begin(account, before);
+  }
+
+  /** One more beside the first, on its plan; cloud/line.ts says when. */
+  another(): CloudMachine | undefined {
+    const first = this.list()[0];
+    return first && !this.startsNow() ? this.begin(first.account, undefined, true) : undefined;
+  }
+
+  /** Whether a machine is on its way, or a window of a start is still open. */
+  startsNow(): boolean { return this.opening || this.list().some((machine) => machine.state === 'starting'); }
+
+  private begin(account: string, before?: CloudMachine, quiet = false): CloudMachine {
+    const now = this.deps.clock.now();
+    const names = this.list().map((machine) => machine.name);
+    let name = before?.name ?? 'Cloud machine';
+    for (let n = 2; !before && names.includes(name); n += 1) name = `Cloud machine ${n}`;
     const machine: CloudMachine = {
-      id: before?.id ?? newId('cm', now), name: before?.name ?? 'Cloud machine', account, key: randomBytes(24).toString('base64url'), startedAt: now, state: 'starting', since: now,
+      id: before?.id ?? newId('cm', now), name, account, key: randomBytes(24).toString('base64url'), startedAt: now, addedAt: before?.addedAt ?? before?.startedAt ?? now, state: 'starting', since: now,
     };
+    this.opening = true;
     this.save(machine);
-    void this.open(machine);
+    void this.open(machine, quiet);
     return machine;
   }
 
@@ -142,9 +166,9 @@ export class CloudMachines {
 
   close(): void { this.closing.abort(); }
 
-  private async open(machine: CloudMachine): Promise<void> {
+  private async open(machine: CloudMachine, quiet: boolean): Promise<void> {
     try {
-      const session = await this.deps.channel.start(machine, await this.deps.bundle(machine.key), hello());
+      const session = await this.deps.bundle(machine.key).then((folder) => this.deps.channel.start(machine, folder, hello(), quiet)).finally(() => { this.opening = false; });
       this.turn(machine, { state: 'starting', session });
       const until = this.deps.clock.now() + READY_MS;
       let last = '';

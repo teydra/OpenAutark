@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import type { CloudJob, CloudMachine } from '../../../src/shared/model/cloud-machine.ts';
 import { CloudError, type MachineChannel } from '../../../src/runtime/cloud/channel.ts';
 import type { Transcript } from '../../../src/runtime/cloud/claude/transcript.ts';
-import type { JobFiles } from '../../../src/runtime/cloud/jobs.ts';
+import type { JobFiles } from '../../../src/runtime/cloud/files.ts';
 import type { CloudClock } from '../../../src/runtime/cloud/machines.ts';
 import type { Marker } from '../../../src/runtime/cloud/marker.ts';
 

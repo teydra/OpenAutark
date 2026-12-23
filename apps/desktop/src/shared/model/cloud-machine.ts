@@ -17,6 +17,8 @@ export interface CloudMachine {
   /** Proves that a marker line came from the runner of this machine. It lies in the machine's repository, so it is no secret, but no window or agent needs it. */
   key: string;
   startedAt: number;
+  /** When it came into the list: started anew it keeps its place there. */
+  addedAt?: number;
   /** What this PC knows now. working and asleep are derived (shown). */
   state: Exclude<MachineState, 'working' | 'asleep'>;
   since: number;
@@ -29,7 +31,7 @@ export interface CloudMachine {
   activeAt?: number;
 }
 
-/** queued: waits here for the machine's earlier job. sent: handed over, no marker yet. running: the runner said so. */
+/** queued: waits here for a machine that is free. sent: handed over, no marker yet. running: the runner said so. */
 export type JobState = 'queued' | 'sent' | 'running' | 'done' | 'failed' | 'stopped';
 export type JobWhy = 'exit' | 'timeout' | 'changed' | 'asleep' | 'lost' | 'no_answer' | 'no_result' | 'not_sent' | 'gone' | 'refused';
 
@@ -38,7 +40,10 @@ export interface CloudFile { name: string; path?: string; bytes?: number; proble
 
 export interface CloudJob {
   id: string; // 'cj_…'
+  /** The machine that has it. While it is queued without `after` this says nothing: the first free machine takes it (cloud/line.ts). */
   machine: string;
+  /** The job whose files it builds on: it runs on that one's machine (`machine`) and on no other. */
+  after?: string;
   name: string;
   agentId: string;
   /** The part of the agent that started it: its end is that part's (splits/commands.ts). */
@@ -87,6 +92,12 @@ export function shown(machine: Pick<CloudMachine, 'state' | 'since' | 'activeAt'
   return now - (machine.activeAt ?? machine.since) >= ASLEEP_AFTER_MS ? 'asleep' : 'ready';
 }
 
+/** How many machines the person may let Autark run side by side; until they choose, one. */
+export const MOST_MACHINES = 3;
+
+/** The one line all machines take from: how many may run side by side, and how many jobs no machine has yet. */
+export interface CloudLineView { machines: number; waiting: number }
+
 /** A machine as windows, phones and agents see it (no key). */
 export interface CloudMachineView {
   id: string;
@@ -100,4 +111,6 @@ export interface CloudMachineView {
   url?: string;
   account: string;
   jobs: Array<Pick<CloudJob, 'id' | 'name' | 'state' | 'at' | 'agentId'>>;
+  /** It stands above the number the person allows: it ends what it has and takes nothing new. */
+  rests?: true;
 }

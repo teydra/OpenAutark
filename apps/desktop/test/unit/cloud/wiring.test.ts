@@ -52,7 +52,8 @@ test('a machine is started, renamed and removed by the person alone; a phone see
   assert.deepEqual(seen.map((one) => [one.name, one.state, one.url]), [['Cloud machine', 'ready', 'https://claude.ai/code/session_fake']]);
   assert.doesNotMatch(JSON.stringify(seen), /fake-key/);
   assert.match((await phone.request('cloud.start')).error!.message, /Start it in Autark on the PC/);
-  for (const [method, params] of [['cloud.start', undefined], ['cloud.rename', { id: 'cm_one', name: 'X' }], ['cloud.remove', { id: 'cm_one' }]] as const) {
+  assert.match((await phone.request('cloud.allow', { machines: 2 })).error!.message, /Change it in Autark on the PC/);
+  for (const [method, params] of [['cloud.start', undefined], ['cloud.start', { id: 'cm_one' }], ['cloud.allow', { machines: 3 }], ['cloud.rename', { id: 'cm_one', name: 'X' }], ['cloud.remove', { id: 'cm_one' }]] as const) {
     assert.equal((await agent.request(method, params)).error?.code, 'forbidden', method);
   }
   await person.call('events.subscribe', { topics: ['system'] });
@@ -62,6 +63,20 @@ test('a machine is started, renamed and removed by the person alone; a phone see
   assert.deepEqual(await person.call('cloud.list'), []);
   assert.equal((await person.request('cloud.check', { id: 'cm_one' })).error?.code, 'not_found');
   assert.match((await person.request('cloud.start')).error!.message, /Sign in to Claude Code first/);
+});
+
+test('how many machines may run: first one, the person says two or three, and anybody may read it', async (t) => {
+  const f = app(t, (kv, now) => kv.set('cloud.machines', 'cm_one', machineRow({ since: now, activeAt: now }), now));
+  const [person, phone, agent] = [OWNER, PHONE, AGENT].map((scope) => new TestClient(f.server, scope));
+  for (const reader of [person, phone, agent]) assert.deepEqual(await reader.call('cloud.line'), { machines: 1, waiting: 0 });
+  await agent.request('cloud.allow', { machines: 3 });
+  assert.deepEqual(await agent.call('cloud.line'), { machines: 1, waiting: 0 }, 'an agent\'s call changed nothing');
+  for (const machines of [0, 4, 1.5, '2']) assert.ok((await person.request('cloud.allow', { machines })).error, String(machines));
+  assert.deepEqual(await person.call('cloud.allow', { machines: 3 }), { machines: 3, waiting: 0 });
+  assert.deepEqual(await phone.call('cloud.line'), { machines: 3, waiting: 0 });
+  assert.equal(f.calls(), 0, 'the number alone starts nothing');
+  assert.equal((await person.call<CloudMachineView>('cloud.start', { id: 'cm_one' })).state, 'ready', 'one that is there stays');
+  assert.equal((await person.request('cloud.start', { id: 'cm_gone' })).error?.code, 'not_found');
 });
 
 test('the plan a machine runs on: signed in, of this PC\'s Claude Code, one with quota left first', () => {

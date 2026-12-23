@@ -1,6 +1,7 @@
 // Composition of the cloud machines (2.1.107): the records and jobs (runtime/cloud) on RuntimeServices, with the Claude Code
 // channel, their files and the wake of a job's agent. createCloud(s) picks up what was open when Autark last ended; with no
 // open job nothing runs. stopCloud(s) ends every wait – a job goes on on its machine and is asked for after the next start.
+// Every change of a machine lets the line look again (cloud/line.ts); while "Stop all" is on it starts no further machine.
 // Owns: this wiring, which plan a new machine runs on and what of a job's output is kept. Never: behaviour.
 
 import path from 'node:path';
@@ -13,6 +14,7 @@ import { jobHeldNote, jobNote } from '../../shared/text/cloud-text.ts';
 import { stripInvisible } from '../../shared/text/external.ts';
 import type { ExecutableFinder } from '../accounts/executables.ts';
 import { holdOf } from '../accounts/plan-hold.ts';
+import { workStopSignal } from '../agents/work-stop.ts';
 import type { MachineChannel } from '../cloud/channel.ts';
 import { ClaudeChannel } from '../cloud/claude/channel.ts';
 import { CloudFiles } from '../cloud/files.ts';
@@ -52,7 +54,7 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, .
   const channel = given ?? new ClaudeChannel({ ...deps, cwd: path.join(dir, 'cwd'), account: (id) => s.accounts.get(id) });
   const machines = new CloudMachines({
     kv, channel, clock, log: s.log, account: () => cloudAccount(s),
-    changed: (id) => { changed(id); s.cloud?.jobs.poke(id); },
+    changed: (id) => { changed(id); s.cloud?.jobs.poke(id); s.cloud?.jobs.spread(); },
     bundle: async (key) => {
       const out = path.join(dir, 'repo');
       await makeJobBundle(gitOf(s), { out, runner: path.join(s.paths.resources, 'cloud', 'runner.mjs'), key });
@@ -65,6 +67,7 @@ export function createCloud(s: RuntimeServices, { channel: given, clock: time, .
   };
   const jobs = new CloudJobs({
     kv, channel, machines, files, clock, log: s.log, changed, clean: (text) => cleanOutput(text, (value) => s.secrets.redact(value)),
+    mayStart: () => !workStopSignal(s)?.aborted,
     // The end of a part's job is that part's (splits/commands.ts); the agent's when no such part is known any more.
     wake: (job) => { if (!job.splitId || !s.splits?.commandEnded?.(job.splitId, job.id, jobNote(job))) wakeAgent(job, jobNote(job)); },
     held: (job) => { if (!job.splitId || !s.splits?.commandHeld?.(job.splitId, job.id, jobHeldNote(job))) wakeAgent(job, jobHeldNote(job)); },

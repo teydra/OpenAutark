@@ -24,7 +24,10 @@ export const whyText = (machine: Pick<CloudMachine, 'why' | 'detail'>): string =
   [MACHINE_WHY[machine.why ?? 'other'], machine.why === 'no_session' || machine.why === 'other' ? said(machine.detail) : machine.why === 'setup' ? machine.detail ?? '' : ''].filter(Boolean).join(' ') || 'Claude Code gave no reason.';
 
 /** A machine's state in one line; `clock` writes a time of day the way its reader sees times. */
-export function machineText(machine: Pick<CloudMachineView, 'state' | 'since' | 'why' | 'detail' | 'freeAt' | 'jobs'>, clock: (at: number) => string): string {
+export const machineText = (machine: Parameters<typeof stateText>[0] & Pick<CloudMachineView, 'rests'>, clock: (at: number) => string): string =>
+  `${stateText(machine, clock)}${machine.rests ? ' – takes no new jobs, more machines than you allow' : ''}`;
+
+function stateText(machine: Pick<CloudMachineView, 'state' | 'since' | 'why' | 'detail' | 'freeAt' | 'jobs'>, clock: (at: number) => string): string {
   switch (machine.state) {
     case 'starting': return 'Starting…';
     case 'ready': return 'Ready';
@@ -62,7 +65,7 @@ export const spanText = (ms: number): string => (ms >= 90_000 ? `${Math.round(ms
 export function jobText(job: CloudJob): string {
   const took = job.ms === undefined ? '' : ` after ${spanText(job.ms)}`;
   switch (job.state) {
-    case 'queued': return 'waits here for its turn on the machine';
+    case 'queued': return job.after ? `waits here for the machine that ran ${job.after}` : 'waits here for a free machine';
     case 'sent': return 'handed over, no answer yet';
     case 'running': return job.stopping ? 'is being stopped' : 'is running';
     case 'done': return `ended: exit 0${took}`;
@@ -102,7 +105,10 @@ export const jobHeldNote = (job: Pick<CloudJob, 'name' | 'id'>): string =>
 
 export const CLOUD_TEXT = {
   hint: "A Linux machine in Claude's cloud that agents give whole jobs to – builds, tests, long downloads. It runs on your Claude plan and sleeps when idle. It gets no company data and no secrets.",
-  starting: "Answer Claude Code's questions in the window that opened: whether it may trust this small folder and upload it. Autark wrote the folder, and nothing of yours is in it.",
+  starting: 'Claude Code opens in a window on this PC. If it asks whether it may trust this small folder and upload it, answer there. Autark wrote the folder, and nothing of yours is in it.',
+  oneStart: 'Another cloud machine is still starting, or its window is still open on this PC. One starts at a time: finish it or close that window, then try again.',
+  number: 'Machines at once',
+  numberHint: 'Agents can run this many jobs side by side. Autark starts a further machine by itself when all are busy. More at once uses up your Claude plan faster.',
   signIn: 'Sign in to Claude Code first (Settings › Models).',
   remove: 'Removes it here. The session stays in your Claude account until you delete it there.',
   none: 'No cloud machine here. The person starts one in Settings › Devices › Cloud machine – one click; Claude Code must be signed in on this PC.',

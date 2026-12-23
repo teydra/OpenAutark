@@ -72,7 +72,7 @@ export const PAGE_INFO: Readonly<Record<SettingsPage, SettingsPageInfo>> = {
       'remote.invite', 'remote.invites', 'remote.revokeInvite', // 2.1.87: join codes for cloud PCs
       'folders.list', 'folders.settle', 'folders.end', // 2.1.121: the synced folders
       'companies.offers', 'companies.addHere', 'companies.open', 'profiles.createCompany', // 23.12.2026: Companies (CompaniesField.tsx)
-      'cloud.list', 'cloud.start', 'cloud.check', 'cloud.rename', 'cloud.remove', // 2.1.107: the Claude cloud machine, no device
+      'cloud.list', 'cloud.line', 'cloud.allow', 'cloud.start', 'cloud.check', 'cloud.rename', 'cloud.remove', // 2.1.107: the Claude cloud machines, no devices
     ],
   },
   profile: {

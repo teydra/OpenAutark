@@ -77,6 +77,42 @@ test('a second start does not open a second window; a failed machine starts anew
   assert.equal(w.calls.filter((one) => one === 'start').length, 2);
 });
 
+test('a further machine runs on the first one\'s plan under a name of its own, and only one starts at a time', async () => {
+  const open: Array<(session: string) => void> = []; const small: Array<boolean | undefined> = [];
+  const w = world({ start: (_machine, _folder, _first, quiet) => { small.push(quiet); return new Promise((resolve) => { open.push(resolve); }); } }, { account: 'acc_chosen_anew' });
+  assert.equal(w.machines.another(), undefined, 'the first one is never Autark\'s start');
+  w.put(machineRow({ startedAt: T0 - 1 }));
+  const second = w.machines.another()!;
+  assert.deepEqual([second.name, second.account, second.state], ['Cloud machine 2', 'acc_one', 'starting']);
+  assert.equal(w.machines.another(), undefined);
+  w.put(machineRow({ startedAt: T0 - 1, state: 'failed', why: 'gone' }));
+  assert.throws(() => w.machines.start('cm_one'), /One starts at a time/);
+  await w.settled();
+  w.machines.remove(second.id); // its window still reads the folder all machines start from
+  assert.equal(w.machines.startsNow(), true);
+  open[0]('session_late');
+  await w.settled();
+  assert.equal(w.machines.startsNow(), false);
+  w.machines.start('cm_one');
+  await w.settled();
+  assert.deepEqual([small, w.only().account], [[true, false], 'acc_chosen_anew'], 'the person\'s own start is in sight, and the first one may change its plan');
+});
+
+test('Try again starts the machine it stands at, in its place and under its name', async () => {
+  const w = world({}, { account: 'acc_other' });
+  w.put(machineRow({ addedAt: T0 }));
+  w.put(machineRow({ id: 'cm_two', name: 'Cloud machine 2', state: 'failed', why: 'gone', addedAt: T0 + 1 }));
+  w.put(machineRow({ id: 'cm_three', name: 'Cloud machine 3', addedAt: T0 + 2 }));
+  assert.equal(w.machines.start('cm_two').state, 'starting');
+  await w.settled();
+  assert.deepEqual(w.machines.list().map((one) => [one.id, one.name, one.state, one.session, one.account]), [
+    ['cm_one', 'Cloud machine', 'ready', 'session_fake', 'acc_one'], ['cm_two', 'Cloud machine 2', 'ready', 'session_new', 'acc_one'], ['cm_three', 'Cloud machine 3', 'ready', 'session_fake', 'acc_one'],
+  ]);
+  assert.throws(() => w.machines.start('cm_gone'), /not here any more/);
+  w.machines.remove('cm_two');
+  assert.equal(w.machines.another()!.name, 'Cloud machine 2', 'the first name that is free');
+});
+
 test('without a signed-in plan nothing starts', () => {
   const w = world({}, { account: null });
   assert.throws(() => w.machines.start(), /Sign in to Claude Code first/);

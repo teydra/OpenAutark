@@ -49,7 +49,7 @@ function world(t: TestContext, machine: Partial<CloudMachine> | null = {}) {
     const copies = path.join(paths.data, 'cloud', 'jobs');
     assert.deepEqual(existsSync(copies) ? readdirSync(copies) : [], []);
   };
-  return { root, paths, clock, cloud, jobs, wakes, call, put, nothingLeft };
+  return { root, paths, kv, clock, cloud, jobs, wakes, call, put, nothingLeft };
 }
 
 test('no secret goes along: a handle, a stored value and a key by its shape are refused, in the script and in a file', async (t) => {
@@ -144,7 +144,7 @@ test('names that would leave the folder, twice the same name, a folder and too m
 
 test('the tools name no environment, no device and no folder, and only an agent of this company here may call them', () => {
   assert.deepEqual(cloudTools.map((tool) => [tool.name, Object.keys(tool.inputSchema.properties as object)]), [
-    ['cloud.run', ['script', 'name', 'files', 'results', 'minutes']], ['cloud.job', ['id', 'from', 'bytes', 'stop']],
+    ['cloud.run', ['script', 'name', 'files', 'results', 'minutes', 'after']], ['cloud.job', ['id', 'from', 'bytes', 'stop']],
   ]);
   for (const tool of cloudTools) assert.deepEqual([tool.remote, tool.localAgentOnly, tool.inputSchema.additionalProperties], [undefined, true, false]);
   assert.deepEqual([cloudTools[0].needs!.gate, cloudTools[0].needs!.files], ['commands', ['files']], 'the gate asks for the script, and for each file it reads');
@@ -172,6 +172,62 @@ test('without a machine, or with one that cannot work, the agent reads the next 
   assert.equal((await back.call('cloud.run', { script: 'true' })).failed, false);
   await back.jobs.idle();
   assert.equal(back.jobs.list()[0].state, 'done');
+});
+
+test('what stands before a job is said as it is: at one machine all that wait, with more than one only what no machine has yet', async (t) => {
+  for (const [machines, says] of [[1, 'goes to the cloud machine, after the 3 jobs before it.'], [2, 'waits for the first free cloud machine, after the 2 jobs waiting before it.']] as const) {
+    const w = world(t);
+    w.kv.set('cloud.line', 'machines', machines, T0);
+    w.kv.set('cloud.jobs', 'cj_runs', jobRow('cj_runs', { state: 'running', sentAt: T0 }), T0);
+    for (const id of ['cj_b', 'cj_c']) w.kv.set('cloud.jobs', id, jobRow(id), T0);
+    const { said } = await w.call('cloud.run', { script: 'true', name: 'Next' });
+    assert.ok(said.includes(`"Next" ${says}`), said);
+    w.jobs.close();
+  }
+  const free = world(t);
+  free.kv.set('cloud.line', 'machines', 3, T0);
+  assert.match((await free.call('cloud.run', { script: 'true' })).said, /goes to the first free cloud machine\. I am woken/);
+  await free.jobs.idle();
+});
+
+test('cloud.job without id shows every machine by its name, and how many jobs wait for a free one', async (t) => {
+  const w = world(t);
+  w.kv.set('cloud.line', 'machines', 2, T0);
+  w.kv.set('cloud.machines', 'cm_two', machineRow({ id: 'cm_two', name: 'Cloud machine 2', addedAt: T0 + 1 }), T0);
+  w.kv.set('cloud.machines', 'cm_three', machineRow({ id: 'cm_three', name: 'Cloud machine 3', addedAt: T0 + 2 }), T0);
+  w.kv.set('cloud.jobs', 'cj_a', jobRow('cj_a', { state: 'running', sentAt: T0 }), T0);
+  w.kv.set('cloud.jobs', 'cj_b', jobRow('cj_b'), T0);
+  const { said } = await w.call('cloud.job', {});
+  assert.match(said, /^Cloud machine: Working on "cj_a".*\nCloud machine 2: .*\nCloud machine 3: .*takes no new jobs.*\nWaiting for a free machine: 1 job of all agents\n/);
+  assert.match(said, /cj_b "cj_b" \(.*\): .*waits here for a free machine/);
+});
+
+test('after: a job that builds on an earlier one goes to that one\'s machine, or the agent reads why it cannot', async (t) => {
+  const w = world(t);
+  w.kv.set('cloud.line', 'machines', 2, T0);
+  w.kv.set('cloud.machines', 'cm_two', machineRow({ id: 'cm_two', name: 'Cloud machine 2', addedAt: T0 + 1 }), T0);
+  const done = { state: 'done', told: true, sentAt: T0 + 5, machine: 'cm_two' } as const;
+  w.kv.set('cloud.jobs', 'cj_ran', jobRow('cj_ran', done), T0);
+  w.kv.set('cloud.jobs', 'cj_otto', jobRow('cj_otto', { ...done, agentId: 'ag_two' }), T0);
+  w.kv.set('cloud.jobs', 'cj_never', jobRow('cj_never', { state: 'stopped', told: true }), T0);
+  const refused = async (after: string, what: RegExp) => {
+    const out = await w.call('cloud.run', { script: 'true', after });
+    assert.ok(out.failed, out.said); assert.match(out.said, what); assert.equal(w.cloud.sent.length, 0);
+  };
+  await refused('cj_nowhere', /^There is no cloud job cj_nowhere here; the last 20 are kept\. Nothing was sent/);
+  await refused('cj_otto', /^cj_otto is the job of Otto; after names a job of mine/);
+  await refused('cj_never', /never ran, so it left no files/);
+  const out = await w.call('cloud.run', { script: 'true', name: 'Child', after: 'cj_ran' });
+  assert.match(out.said, /"Child" goes to Cloud machine 2, where cj_ran ran\. I am woken/);
+  await w.jobs.idle();
+  const child = w.jobs.list().find((job) => job.name === 'Child')!;
+  assert.deepEqual([child.machine, child.after, child.state], ['cm_two', 'cj_ran', 'done']);
+  const sent = w.cloud.sent.length;
+  w.kv.set('cloud.machines', 'cm_two', machineRow({ id: 'cm_two', addedAt: T0 + 1, startedAt: T0 + 60_000 }), T0);
+  assert.match((await w.call('cloud.run', { script: 'true', after: 'cj_ran' })).said, /^The files of cj_ran are out of reach/);
+  w.kv.delete('cloud.machines', 'cm_two');
+  assert.match((await w.call('cloud.run', { script: 'true', after: 'cj_ran' })).said, /^The files of cj_ran are out of reach/);
+  assert.equal(w.cloud.sent.length, sent);
 });
 
 test('cloud.job: the list, another part of the output with its secrets masked, and all of it only for the agent whose job it is', async (t) => {
