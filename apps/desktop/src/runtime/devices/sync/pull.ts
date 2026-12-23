@@ -211,7 +211,7 @@ export class DeviceSync {
       if (TABLE.has(kind.name)) continue;
       if (kind.async || kind.refresh) { later.push(kind); continue; }
       try {
-        for (const key of kind.keys()) if (!this.feed.get(kind.name, key)) first(kind, key, kind.read(key) as State | undefined);
+        for (const key of this.feed.unlisted(kind)) first(kind, key, kind.read(key) as State | undefined);
       } catch (error) {
         failed(kind)(error);
       }
@@ -225,8 +225,8 @@ export class DeviceSync {
         }
         if (this.stopped) return;
         try {
-          for (const key of kind.keys()) {
-            if (this.feed.get(kind.name, key)) continue;
+          for (const key of this.feed.unlisted(kind)) {
+            if (this.feed.get(kind.name, key)) continue; // it got one meanwhile
             try { // each on its own: one that cannot be read keeps no other from its line
               const state = await kind.read(key);
               if (this.stopped) return;

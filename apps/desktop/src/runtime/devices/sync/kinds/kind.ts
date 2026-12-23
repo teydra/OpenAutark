@@ -49,6 +49,8 @@ export interface Kind {
   has(key: string): boolean;
   /** Every key here – the first noting of what is no table row (tables are noted by feed.ts). */
   keys(): string[];
+  /** Those of `keys` without a line in the change list, where one query can say so: asked at every start (feed.ts unlisted). */
+  unlisted?(): string[];
   /**
    * A kind whose things are versioned by their own decisions only: a change here counts one more than that thing's own line,
    * not than the whole list, and at least 2: more than a decision from before the kind had lines, noted at 1. Says when
