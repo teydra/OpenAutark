@@ -29,10 +29,11 @@ const loud = Float32Array.from({ length: 512 }, (_, i) => { let v = 0; for (let 
 const silent = new Float32Array(512);
 const uploads = (log: string[]) => log.filter((entry) => entry.startsWith('upload Utterance.wav ')).length;
 
-function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; noChat?: boolean; language?: string; sendError?: string } = {}) {
+function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; noChat?: boolean; language?: string; sendError?: string; timers?: boolean } = {}) {
   const log: string[] = [];
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const observers: Array<(message: Message) => void> = [];
+  const lists: Array<(message: Message) => void> = []; // who hears calls.live
   const opened: Array<() => void> = [];
   const views: Array<VoiceSessionView | null> = [];
   const chats: VoiceSessionEntry[][] = [];
@@ -59,7 +60,7 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
         if (method === 'calls.live') return { calls: [] };
         return { ok: true };
       }) as PageConversationDeps['rpc']['call'],
-      on: ((_event: string, listener: (message: Message) => void) => { observers.push(listener); return () => {}; }) as PageConversationDeps['rpc']['on'],
+      on: ((event: string, listener: (message: Message) => void) => { (event === 'calls.live' ? lists : observers).push(listener); return () => {}; }) as PageConversationDeps['rpc']['on'],
       onOpen: (listener) => { opened.push(listener); return () => {}; },
     },
     holdTopic: (topic) => { log.push(`hold ${topic}`); return () => log.push(`release ${topic}`); },
@@ -83,7 +84,7 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
     microphoneProblem: () => options.microphone,
     language: () => options.language,
     publish: (view, error, list) => { views.push(view ? { ...view } : null); chats.push(list); if (!view) errors.push(error); },
-    after: () => () => {},
+    after: (ms, fn) => { if (!options.timers) return () => {}; const timer = setTimeout(fn, ms); return () => clearTimeout(timer); },
     newId: () => `id_${++ids}`,
   };
   const conversation = new PageConversation(deps);
@@ -96,7 +97,8 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
   const sends = () => calls.filter((call) => call.method === 'messages.send').map((call) => call.params);
   const release = (held: Array<() => void>) => () => { for (const resolve of held.splice(0)) resolve(); };
   const reconnect = () => { for (const listener of opened) listener(); };
-  return { conversation, reconnect, log, calls, sends, views, chats, errors, speaking, hide, samples, reply, releaseMic: release(heldMics), releaseChat: release(heldChats), now: () => clock };
+  const list = (...callIds: string[]) => { for (const listener of lists) listener({ calls: callIds.map((callId) => ({ callId })) } as unknown as Message); };
+  return { conversation, reconnect, list, log, calls, sends, views, chats, errors, speaking, hide, samples, reply, releaseMic: release(heldMics), releaseChat: release(heldChats), now: () => clock };
 }
 
 test('one utterance: microphone first, then record → upload → voice.transcribe (the device language) → messages.send marked spoken live', async () => {
@@ -186,6 +188,21 @@ test('7.1.6: the PC is gone while nobody speaks: after the grace the conversatio
   rpc.status.value = 'closed';
   t.mock.timers.tick(DROP_GRACE_MS);
   assert.equal(f.conversation.active, false, 'every chat that talked');
+  assert.ok(f.log.includes('microphone closed'));
+  assert.equal(f.errors.at(-1), CALL_LOST);
+});
+
+test('7.1.6: the PC died and the page is on another PC, whose list loses the call later: the conversation ends, the microphone closes and it says why', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = setup({ timers: true });
+  await f.conversation.start('ch_1');
+  f.list('call_ch_1');
+  f.list();
+  t.mock.timers.tick(DROP_GRACE_MS - 1);
+  assert.equal(f.conversation.active, true);
+  t.mock.timers.tick(1);
+  await tick();
+  assert.equal(f.conversation.active, false);
   assert.ok(f.log.includes('microphone closed'));
   assert.equal(f.errors.at(-1), CALL_LOST);
 });

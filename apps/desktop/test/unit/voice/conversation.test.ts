@@ -83,6 +83,8 @@ function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls
   });
   const elsewhere = { on: false };
   const emit = (event: 'message.created' | 'message.updated', message: Message) => { for (const listener of listeners.get(event) ?? []) listener(message); };
+  /** The PC's list of running calls changed. */
+  const list = (...callIds: string[]) => { options.live = callIds; for (const listener of listeners.get('calls.live') ?? []) listener({ calls: callIds.map((callId) => ({ callId })) } as unknown as Message); };
   const reply = (conversationId: string, body: string, state: Message['state'] = 'final', authorId?: string) => {
     emit('message.created', { id: `m${++seq}`, conversationId, seq, authorKind: 'agent', authorId, kind: 'text', state, body, meta: {} } as unknown as Message);
   };
@@ -91,7 +93,7 @@ function setup(heard: string[] = [], options: { gate?: Promise<unknown>; noCalls
     emit('message.created', { id: `m${++seq}`, conversationId, seq, authorKind: 'human', authorId, kind: 'text', state: 'final', body, meta: { call: { id: callId, participant: 'device:dev_other', name: 'Other' } } } as unknown as Message);
   };
   return {
-    voice, sent, spoken, readOut, states, reply, emit, said, ended, starts, working, transcribed, elsewhere,
+    voice, sent, spoken, readOut, states, reply, emit, list, timers, options, said, ended, starts, working, transcribed, elsewhere,
     /** The reply timers run out now. */
     elapse: async () => { for (const fn of timers.splice(0)) fn(); await tick(); },
     mic: () => voice.view(),
@@ -564,6 +566,43 @@ test('a call the PC ended without this device ends the chat and says to call aga
   await unknown.voice.start('ch_a');
   await unknown.voice.resync();
   assert.equal(unknown.voice.active, true, 'no answer: nothing ends on a guess');
+});
+
+test('7.1.6: the PC of the call died and this page is on another PC: the call leaves that PC\'s list later and ends after the grace; a call that is back in the list goes on', async () => {
+  const t = setup([], { live: ['call_ch_a'] });
+  await t.voice.start('ch_a');
+  t.list('call_ch_a', 'call_other');
+  await t.voice.resync(); // the page's reconnect: this PC still takes the other one for running
+  assert.equal(t.voice.active, true);
+  t.list('call_other');
+  assert.equal(t.voice.active, true, 'two PCs may lose each other for a moment');
+  t.list('call_ch_a');
+  assert.equal(t.timers.length, 0, 'it is back: nothing waits any more');
+  t.list();
+  t.list('call_other');
+  assert.equal(t.timers.length, 1, 'one wait, counted from when it went');
+  await t.elapse();
+  assert.deepEqual([t.voice.active, t.states.at(-1)?.error, t.ended, t.timers.length], [false, CALL_LOST, [], 0]);
+});
+
+test('7.1.6: a missing call is asked for again when no answer came, and a call that never was in the list is left alone', async () => {
+  const t = setup();
+  t.list('call_ch_a'); // the list may tell of the call before calls.start is answered
+  await t.voice.start('ch_a');
+  t.list();
+  const calls = t.options.live;
+  t.options.live = 'unknown';
+  await t.elapse();
+  assert.deepEqual([t.voice.active, t.timers.length], [true, 1], 'nothing ends on a guess');
+  t.options.live = calls;
+  await t.elapse();
+  assert.deepEqual([t.voice.active, t.states.at(-1)?.error], [false, CALL_LOST]);
+
+  const never = setup();
+  await never.voice.start('ch_a');
+  never.list('call_other');
+  never.list();
+  assert.deepEqual([never.voice.active, never.timers.length], [true, 0]);
 });
 
 test('a line on its way keeps the chat: the PC answers it with the device\'s new call', async () => {

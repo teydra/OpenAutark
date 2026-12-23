@@ -29,7 +29,7 @@ export interface VoiceSessionEntry extends VoiceSessionView {
 /** The runtime surface a conversation needs (the app's rpc). */
 export interface ConversationRpc {
   call<M extends MethodName>(method: M, params?: ParamsOf<M>, timeoutMs?: number): Promise<ResultOf<M>>;
-  on<E extends 'message.created' | 'message.updated'>(event: E, listener: (data: EventMap[E]) => void): () => void;
+  on<E extends 'message.created' | 'message.updated' | 'calls.live'>(event: E, listener: (data: EventMap[E]) => void): () => void;
   /** Holds the topic until the returned release is called. */
   subscribe(topic: Topic): Promise<() => void>;
 }
@@ -72,6 +72,8 @@ export interface TalkingChat {
   holder?: string;
   /** Owner 19.11.2026: this device is in the call beside its holder (calls.start's `joined`). */
   joined?: boolean;
+  /** Its call has been in the PC's list of running calls. */
+  listed?: boolean;
   /** Owner 19.11.2026: the newest person's line of the call, said on any device of it (its seq), and this device's lines on their way. */
   heard?: number;
   out?: number;
