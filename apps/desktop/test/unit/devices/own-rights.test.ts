@@ -25,6 +25,7 @@ import { register as companies } from '../../../src/runtime/rpc/handlers/compani
 import { register as devices } from '../../../src/runtime/rpc/handlers/devices.ts';
 import { myPcs } from '../../../src/runtime/rpc/handlers/phone-use.ts';
 import { register as security } from '../../../src/runtime/rpc/handlers/security.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
 import type { UserEntry } from '../../../src/runtime/numbers/types.ts';
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
@@ -203,6 +204,17 @@ test('devices.revoke: a member\'s phone removes any device of the company, a CEO
   for (const elsewhere of ['dev_elsewhere', 'dev_nobody']) assert.equal((await ben.request('devices.revoke', { id: elsewhere })).error?.code, 'not_found', elsewhere);
   for (const method of ['devices.rename', 'devices.commOnly', 'devices.give', 'devices.setSecurity']) assert.equal((await ben.request(method, { id: 'dev_phone2' })).error?.code, 'forbidden', method);
   assert.equal(removed.length, 2);
+});
+
+test('devices.revoke of the PC that answers: every person\'s phone and the PC\'s own window have it removed by another PC, or hear why not', async (t) => {
+  const { r, phone } = await desk();
+  t.after(() => r.cleanup());
+  let asked = 0;
+  Object.assign(r.extras, { company: { keyOf: () => 'key', remove: () => assert.fail('it signs no removal of its own'), removeSelf: async () => { asked++; } } });
+  for (const from of [phone(1), phone(2), phone(3), r.owner]) await from.call('devices.revoke', { id: 'dev_pc' });
+  assert.equal(asked, 4);
+  Object.assign(r.extras.company, { removeSelf: async () => { throw new WorkforceError('conflict', 'Another PC has to be online.'); } });
+  assert.equal((await phone(3).request('devices.revoke', { id: 'dev_pc' })).error?.message, 'Another PC has to be online.');
 });
 
 test('an open connection ends as soon as its device is not this PC\'s user\'s any more; the others stay', async (t) => {

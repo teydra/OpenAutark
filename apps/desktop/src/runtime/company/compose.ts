@@ -3,7 +3,8 @@
 // by a signed row – company/trust.ts); and what a removal does here (a PC's links end, a phone's tokens and row go).
 // 21.12.2026: what a leave does here (leaving.ts) – the company goes off this PC the way companies.remove takes it, a member
 // who left loses their access (people/service.ts revoke), whom this PC could not tell is written down (parcels.ts).
-// 23.12.2026: a PC that was removed hears it, over its link or as its dial's refusal (removed.ts).
+// 23.12.2026: a PC that was removed hears it, over its link or as its dial's refusal (removed.ts); the PC a phone is connected
+// to is removed by another one, which it asks (remove-self.ts).
 // Owns: this wiring. Never: business logic.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -19,6 +20,7 @@ import type { Leave } from '../../shared/company/index.ts';
 import { admitByRow } from './trust.ts';
 import { Leaving, type LeftHere } from './leaving.ts';
 import { Removed } from './removed.ts';
+import { RemoveSelf } from './remove-self.ts';
 import { dropParcel, isGone, parcelsDir, readParcels, writeParcel, type ParcelTarget, type Parting } from './parcels.ts';
 import { relayAddress } from '../../shared/model/relay.ts';
 import { listCompanies } from '../root/companies.ts';
@@ -36,7 +38,7 @@ export interface CompanyInput {
   mergedAway?(key: string): boolean;
 }
 
-export function createCompany(input: CompanyInput): Company & { removed: Removed } {
+export function createCompany(input: CompanyInput): Company & { removed: Removed; removeSelf(): Promise<void> } {
   const { s, identity, mesh } = input;
   const repo = new DevicesRepo(s.db);
   const company = new Company({
@@ -71,7 +73,8 @@ export function createCompany(input: CompanyInput): Company & { removed: Removed
     removed: () => removedHere(s.db) !== undefined,
   });
   void company.start().catch((error: unknown) => s.log.warn('company island not started', { error: String((error as Error)?.message ?? error) }));
-  return Object.assign(company, { removed });
+  const self = new RemoveSelf({ s, company, mesh });
+  return Object.assign(company, { removed, removeSelf: () => self.ask() });
 }
 
 /** This company off this PC, as companies.remove takes it; 'kept' where no desktop app runs it. */

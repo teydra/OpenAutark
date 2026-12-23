@@ -2,7 +2,8 @@
 // (remove-tool.ts). A device with a key leaves everywhere, by the company's signed removal, which also ends a phone's tokens
 // here; a browser without a key only loses its token here. 23.12.2026: every device of the company may remove every other one,
 // whoever it belongs to – the people of a company trust each other (company/rules.ts mayRemove).
-// Owns: which rows go together, and by which way each goes. Never: decides who may remove (rules.ts), or removes this device.
+// Owns: which rows go together, and by which way each goes. Never: decides who may remove (rules.ts), or removes this
+// device (company/remove-self.ts).
 
 import type { Device } from '../../shared/model/devices.ts';
 

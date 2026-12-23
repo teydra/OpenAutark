@@ -283,6 +283,12 @@ export function insideGoes(device: Pick<Device, 'id' | 'kind' | 'user'>, all: re
   return inside ? `${inside.name}, the Linux inside its Autark app, leaves with it. ` : '';
 }
 
+/** What Remove says will happen, also for the PC this page is connected to (5.1.20). app: a phone's app, which finds the next PC by itself. */
+export function removeBody(device: Pick<Device, 'id' | 'kind' | 'user' | 'self'>, all: readonly Named[], app: boolean): string {
+  const stops = device.self ? `Its agents stop. Nothing on it is deleted. ${app ? 'This phone goes on with another PC. ' : ''}` : '';
+  return `${insideGoes(device, all)}It leaves the company on every device at once. ${stops}It comes back only after Accept on a device of the company.`;
+}
+
 /** The word on a device row whose switch "Agents may work on this device" is off (devices.commOnly), and its menu items. */
 export const COMM_ONLY = 'Agents off';
 export const COMM_ONLY_OFF = 'Let agents work here';

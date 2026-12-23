@@ -35,7 +35,7 @@ export function devicesRemove(ways: RemovalWays): ToolDef {
       if (!localAgentId(ctx)) return failure(UNVERIFIED);
       const device = find(args.n);
       if (!device) return failure(`No device of this company has the number ${args.n} now. devices.list shows them; one marked removed is out already.`);
-      if (device.self) return failure(`${device.name} is the PC I run on, and a device does not remove itself. The person does it on another device of the company, in Settings › Devices.`);
+      if (device.self) return failure(`${device.name} is the PC I run on, and an agent does not end its own PC. The person does it in Settings › Devices.`);
       const gone = await removeDevice(device, ways);
       return json({
         removed: gone.map(named),

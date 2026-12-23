@@ -399,7 +399,7 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 240_000 }
     assert.deepEqual(errors, [], 'no page errors');
   });
 
-  await t.test('the phone: the account in the same sheet; this phone and the PC that answers it have no Remove', async () => {
+  await t.test('the phone: the account in the same sheet; the PC that answers it has a Remove too, this phone has none', async () => {
     const { page, errors, menu, account, button, gear, calls, open, shoot } = await start(true, phoneFixture, { devices: pcDevices(), methods: OWNER, plans });
     await open();
     const before = await barBox(page);
@@ -410,7 +410,9 @@ test('the profile menu: one menu for the PC and the phone', { timeout: 240_000 }
     assert.equal(await page.locator('.popover').count(), 1, 'one sheet');
     assert.deepEqual(await inside(page), [], 'nothing runs out of the sheet');
     assert.match(await account.innerText(), /Test Phone\s+This device/);
-    assert.equal(await account.getByRole('button', { name: /^Remove / }).count(), 1, 'only the laptop');
+    assert.equal(await account.getByRole('button', { name: /^Remove / }).count(), 2, 'the laptop and the PC this phone is connected to');
+    assert.equal(await button('Remove Desk PC').count(), 1);
+    assert.equal(await button('Remove Test Phone').count(), 0, 'this device has no Remove here');
     assert.equal(await account.locator('.profile-quota').count(), 0, 'no rings here');
     await shoot('phone-account');
     await shoot('phone-account-dark', 'dark');

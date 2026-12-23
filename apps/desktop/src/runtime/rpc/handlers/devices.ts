@@ -4,6 +4,7 @@
 // device and bound to the caller's scope; computer.activity/agentInput/stop/resume to every paired device;
 // B-084 (D6): devices.list/rename/revoke/commOnly also to the owner's phone on a secure transport (as remote.*) –
 // 23.12.2026: devices.list and devices.revoke to every person of the company there too, for this company's devices (devices/remove.ts);
+// the PC that answers has itself removed by another one (company/remove-self.ts), for a person alone, never for an agent;
 // Sicher-Runde 19.11.2026 devices.wake too (Wake on a PC whose app is closed, wake.ts); devices.bye answers
 // main's own link only (the goodbye before a deliberate stop, away.ts, and the wake helper's file for main to start it –
 // pinning my own PCs and phones, wake.ts).
@@ -114,7 +115,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('devices.revoke', { agent: 'setup', secure: true, person: 'member', personSecure: true, params: {
     type: 'object',
-    description: 'Removes a device from the company everywhere, whoever it belongs to: signed, it reaches every linked device and the meeting server, and its links end at once. Every person of the company may, for any device but the PC that answers. A browser without a key: its token ends here.',
+    description: 'Removes a device from the company everywhere, whoever it belongs to: signed, it reaches every linked device and the meeting server, and its links end at once. Every person of the company may. The PC that answers is removed by another PC of the company, which has to be online, and only when a person asks. A browser without a key: its token ends here.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
   } }, async (params, ctx) => {
     const deviceId = id(input(params));
@@ -123,6 +124,11 @@ export function register(table: HandlerTable): void {
     // a person removes what devices.list shows them: a PC of another company linked here is none of theirs
     if (!device || (ctx.scope?.kind === 'person' && !ofCompany(device))) throw new WorkforceError('not_found', 'Device not found.');
     const { company, pwa, mesh } = ctx.extras;
+    if (device.self) {
+      if (!isPersonScope(ctx.scope) && ctx.scope?.kind !== 'person') throw new WorkforceError('forbidden', 'Only a person removes the PC that answers, in Settings › Devices.');
+      await company.removeSelf();
+      return { ok: true };
+    }
     await removeDevice(device, { list, keyOf: (entry) => company.keyOf(entry), everywhere: (key) => company.remove(key), phone: (entry) => pwa.revoke(entry), pc: (entry) => mesh.revoke(entry) });
     return { ok: true };
   });

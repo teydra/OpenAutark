@@ -120,7 +120,7 @@ test('the device list: Remove on every user\'s device, Agents off per device wit
   const group = code('settings/DevicesGroup.tsx');
   assert.match(group, /const ceo = remote\.data\?\.self\.ceo === true;/);
   // the account view of the profile menu lists the same devices (CEO 23.12.2026), so the rule and the question are one for both
-  assert.match(group, /export const canRemove = \(device: Device\): boolean => !device\.self && can\('devices\.revoke'\);/);
+  assert.match(group, /export const canRemove = \(device: Device\): boolean => device\.status !== 'revoked' && can\('devices\.revoke'\);/, 'also the PC this page is connected to (5.1.20)');
   assert.match(group, /const removable = canRemove\(device\);/);
   assert.match(code('shell/AccountView.tsx'), /canRemove\(device\) && <button[^\n]*inline\.ask\(removeQuestion\(device\)\)/, 'no second rule there');
   assert.match(group, /removeQuestion = \(device: Device\) => \(\{[\s\S]*?yes: 'Remove',\s*run: async \(\) => \{ await rpc\.call\('devices\.revoke', \{ id: device\.id \}\)/, 'Remove asks once, in its row, before it revokes that device');

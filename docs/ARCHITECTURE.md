@@ -2129,8 +2129,9 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   Agents link with `devices.connect {code}` (`devices/connect-tool.ts`: "enter a code"; the person here confirms first);
   `devices.list` also shows `meetingServer` (connected | connecting | off). They take a device out with `devices.remove {n}`
   (`devices/remove-tool.ts`, gate `setup`), which goes the way of the page's Remove (`devices/remove.ts`: the PC inside a
-  phone's app goes with the phone, a browser without a key loses its token); a PC never removes itself. The page shows the
-  person's own devices open and the company's other users with theirs in one closed list (`ui/settings/device-people.ts`).
+  phone's app goes with the phone, a browser without a key loses its token); the PC that answers asks a linked PC of the
+  company to remove it, for a person alone, never for an agent (`company/remove-self.ts`). The page shows the person's
+  own devices open and the company's other users with theirs in one closed list (`ui/settings/device-people.ts`).
 * **Companies of a person's other devices** (2.1.180, 23.12.2026; `runtime/remote/company-offers.ts`, `profile-pc.ts`,
   `profile-phone.ts`, UI `settings/CompaniesField.tsx`): a new company comes to no other device by itself. Settings › Devices ›
   Companies lists what the person's other PCs hold and this device does not: `companies.offers` asks the linked PCs of the same

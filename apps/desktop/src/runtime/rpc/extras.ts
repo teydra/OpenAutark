@@ -48,6 +48,8 @@ export interface CompanyApi {
   keyOf(deviceId: string): string | undefined;
   /** Removes the device with this key everywhere (any device of the company does it for any other; throws forbidden once this one is out). */
   remove(key: string): void;
+  /** 23.12.2026: has this very PC removed: a linked PC of the company does it (company/remove-self.ts). Throws, and nothing changed, when none can. */
+  removeSelf(): Promise<void>;
   setCommOnly(deviceId: string, on: boolean): void;
   /** Devices to another person of the company, the reverse, and what the reverse would do (runtime/company/give.ts). */
   give(input: DeviceGiveInput): void;

@@ -204,6 +204,22 @@ test('a removed phone hears {t:\'removed\'} on every channel before it closes', 
   assert.deepEqual([tunnel, direct], [[{ t: 'removed' }, 'closed'], [{ t: 'removed' }, 'closed']]);
 });
 
+// 5.1.20: the phone connected to a PC that is removed is still the company's; told that it was removed, its app would drop the company.
+test('a PC that is out of the company itself closes its phones\' links without a word and serves none', async (t) => {
+  let out = false;
+  const desk = await pc({ out: () => out });
+  t.after(() => desk.stop());
+  const handset = await pairedPhone(desk);
+  const heard = lastWords(await link(desk, handset, {}, { inOrder: true }));
+  assert.ok(desk.links.may(PHONE_ID));
+  out = true;
+  desk.links.rescope();
+  await until(() => heard.includes('closed'), 'its channel ends');
+  assert.deepEqual(heard, ['closed']);
+  assert.equal(desk.links.may(PHONE_ID), false);
+  await assert.rejects(link(desk, handset), 'and no new one');
+});
+
 test('a phone whose person has no access any more hears {t:\'removed\'} too', async (t) => {
   const desk = await pc();
   t.after(() => desk.stop());
