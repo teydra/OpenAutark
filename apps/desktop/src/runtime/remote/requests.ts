@@ -106,7 +106,7 @@ export class TargetRequests {
     }
     // only a phone's grant carries more companies; a PC adds them itself once it is in (company-offers.ts)
     if (naming.accountLink && (!personal || !request.account || decider)) throw new WorkforceError('forbidden', 'Link a profile on its own PC with My ID.');
-    request.accepted = { ...(decider === undefined && !naming.byAgent ? { byHand: true as const } : {}), ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(user !== undefined ? { user } : { newPerson: { name: request.proposedName ?? request.label } }), ...(naming.replace ? { replace: true } : {}) };
+    request.accepted = { ...(decider === undefined && !naming.byAgent && naming.byHand ? { byHand: true as const } : {}), ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(user !== undefined ? { user } : { newPerson: { name: request.proposedName ?? request.label } }), ...(naming.replace ? { replace: true } : {}) };
     request.acceptedAt = this.deps.now();
     this.hold(request);
     this.end(request, 'accepted');
