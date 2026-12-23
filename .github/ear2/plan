@@ -1,7 +1,5 @@
-# Qwen3-TTS in full, only if the second try is good
-1 clone de c2 17000 de:4:600:2/4 as:clone-c2-de
-1 clone en c3 17000 en:3:600:1/4 as:clone-c3-en
-1 clone own c4 17000 tr:0:20:0/1 pl:0:60:0/1 fr:3:150:0/1 ru:0:100:0/1 it:2:100:0/1 es:1:150:0/1 pt:1:100:0/1 as:clone-c4-own
-2 clean clone-c2-de as:clean-c2-de
-2 clean clone-c3-en as:clean-c3-en
-2 clean clone-c4-own as:clean-c4-xx
+# the call in 600 more German and 600 more English people
+1 into a1 .5 de:3000 9500 de:2:600:0/4 as:into-a1-de
+1 into a1 .5 en:3000 9500 en:2:600:0/4 as:into-a1-en
+2 clean into-a1-de as:clean-a1-de
+2 clean into-a1-en as:clean-a1-en
