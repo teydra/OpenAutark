@@ -53,6 +53,16 @@ share() { # share <folder>: how many clips of each <name>.txt the text check tak
   local f; for f in "$1"/*.txt; do echo "$(basename "$f" .txt): the words in $(ear words < "$f" | grep -c 'true$' || true) of $(wc -l < "$f")"; done
 }
 say() { venv say 'piper-tts[alignment]' numpy scipy onnxruntime; }
+folk() { # folk <venv> <lang>:<archive>:<people>:<share>/<shares>...: train people of Common Voice into people/, nobody of the final test
+  local v=$1 C=$HF/datasets/fsicoli/common_voice_17_0/resolve/main x l t n s f b; shift; mkdir -p people down/never down/cv
+  for l in $(go "$v" split.py tested); do get "$C/transcript/$l/test.tsv" -o "down/never/$l.tsv"; done
+  for x in "$@"; do
+    IFS=: read -r l t n s <<< "$x"; echo "$x"
+    get "$C/transcript/$l/train.tsv" -o down/cv/t.tsv; get "$C/audio/$l/train/${l}_train_$t.tar" -o down/cv/a.tar
+    go "$v" speak.py people "$W/down/cv/t.tsv" "$W/down/cv/a.tar" "$W/some" "$n" "$s" "$W/down/never"; rm down/cv/a.tar
+    for f in some/*; do [ -e "$f" ] || continue; b=${f##*/}; mv "$f" "people/${b%%-*}-${l%%-*}-$t.${b##*-}"; done; rmdir some
+  done; echo "people in all: $(ls people/*.wav | wc -l)"
+}
 
 case "$1" in
 base) # base: rooms, music and noise
@@ -129,6 +139,42 @@ turn) # turn <lang> <which part of Common Voice's train people> <people> <clips 
   fi; lap spoken
   awk '{ print $2 }' jobs | xargs -P 4 -I{} bash -c 'set -e; go turn speak.py turn "$W/down/turn" "$W/people" "$W/dry" {} 9 "$W/out/train" '"$6"
   mkdir -p out/hear; cp people/high-0000.wav people/low-0000.wav out/hear/; lap turned; du -sh out/* ;;
+into) # into <tag> <manner> <de|en>:<clips of each voice> | <artifact>[+<artifact with its cleaned lists>] <seconds of each set> <people as in folk>...
+  # clips in real people's voices, that share of them said in another way first. The tag makes each a set of its own for the training
+  TAG=$2; export MANNER=$3; FROM=$4; S=$5; shift 5; space; say; mkdir -p down/turn; : > jobs
+  venv turn --extra-index-url https://download.pytorch.org/whl/cpu torch librosa soundfile scipy numpy pyworld 'setuptools<81'
+  turn/bin/pip -q install --no-deps git+https://github.com/myshell-ai/OpenVoice@74a1d147b17a8c3092dd5430504bd83ef6c7eb23
+  for f in config.json checkpoint.pth; do get "$HF/myshell-ai/OpenVoiceV2/resolve/main/converter/$f" -o "down/turn/$f"; done; sha256sum down/turn/*
+  folk turn "$@"; lap people chosen
+  case $FROM in
+  de:*|en:*) L=${FROM%%:*}; go say split.py piper train "$L" > list; i=0
+    case $L in de) these='de-thorsten de-thorsten de-eva de-ramona' ;; en) these='en-libritts en-libritts en-vctk en-vctk' ;; esac
+    for name in $these; do i=$((i + 1)); read -r _ url first last < <(grep "^$name " list); [ -d "down/voices/$name" ] || voice "$name" "$url"; echo "$W/down/voices/$name ${name}_t$TAG$i $first $last ${FROM#*:} $W/dry autark" >> jobs; done
+    xargs -P 4 -L 1 bash -c 'set -e; go say speak.py piper "$@"' _ < jobs ;;
+  *) fetch "${FROM%%+*}" given; mv given/train dry
+    case $FROM in *+*) fetch "${FROM#*+}" lists; for f in dry/*-yes.npy; do [ ! -e "lists/train/${f##*/}" ] || cp "lists/train/${f##*/}" "$f"; done ;; esac
+    find dry -name '*-yes.npy' -size +1000c | sort | while read -r f; do echo "- $(basename "$f" -yes.npy)" >> jobs; done ;; # at least about 30 calls
+  esac; lap "$(wc -l < jobs)" sets spoken
+  awk '{ print $2 }' jobs | xargs -P 4 -I{} bash -c 'set -e; go turn speak.py turn "$W/down/turn" "$W/people" "$W/dry" {} 9 "$W/out/train" '"$S $TAG"
+  lap turned; ls -la out/train; du -sh out/* ;;
+pockets) # pockets <model> <tag> <clips of each of four> <seconds>: Pocket TTS in any of its languages, for the training
+  space; venv pocket --extra-index-url https://download.pytorch.org/whl/cpu torch 'pocket-tts==4.0.1' 'tokenizers<1' numpy scipy; lap engine there
+  go pocket speak.py pocket warm 2 "$W/warm" "$2" # fetches the model once
+  case $2 in german*) n=de-pocket ;; english*) n=en-pocket ;; french*) n=xx-fr.pocket ;; spanish*) n=xx-es.pocket ;; italian*) n=xx-it.pocket ;; portuguese*) n=xx-pt.pocket ;; dutch*) n=xx-nl.pocket ;; *) echo "no language of $2"; exit 2 ;; esac
+  for i in 1 2 3 4; do echo "$n$3_$i $4 $W/out/train $2 $5"; done | xargs -P 4 -L 1 bash -c 'set -e; go pocket speak.py pocket "$@"' _
+  lap spoken; du -sh out/* ;;
+clone) # clone <de|en|own> <tag> <seconds> <people as in folk>...: Qwen3-TTS, those people say it themselves
+  SAID=$2; TAG=$3; S=$4; shift 4; space; sudo apt-get update -qq; sudo apt-get install -y -qq sox libsndfile1 > /dev/null
+  venv clone --extra-index-url https://download.pytorch.org/whl/cpu torch torchaudio 'qwen-tts==0.1.1' soundfile scipy; lap engine there
+  export QWEN=$W/down/qwen; mkdir -p "$QWEN/speech_tokenizer"
+  for f in config.json generation_config.json merges.txt model.safetensors preprocessor_config.json tokenizer_config.json vocab.json speech_tokenizer/{config.json,configuration.json,model.safetensors,preprocessor_config.json}; do
+    get "$HF/Qwen/Qwen3-TTS-12Hz-0.6B-Base/resolve/5d83992436eae1d760afd27aff78a71d676296fc/$f" -o "$QWEN/$f"; done
+  folk clone "$@"; lap people chosen; free -g
+  for i in 0 1; do echo "$W/people $SAID $i/2 $TAG $W/out/train $S"; done | xargs -P 2 -L 1 bash -c 'set -e; go clone speak.py clone "$@"' _
+  lap spoken; ls -la out/train; du -sh out/* ;;
+look) # look <artifact of dry clips>...: lengths, ends and levels by machine, and the new ways and distances tried on them
+  shift; venv look numpy scipy soundfile pyworld 'setuptools<81'; fetch base sound; mkdir -p dry; for a in "$@"; do bring "$a" dry; done
+  go look look.py "$W/dry/train" "$W/sound" | tee out/look.txt ;;
 others) # others <supertonic|kokoro|chatterbox> <lang> [<people> <seconds>] [marvin]: the test's voices, and what a recognizer reads in their clips
   space; K=$2; L=$3; venv ear sherpa-onnx numpy scipy soundfile
   S=https://github.com/k2-fsa/sherpa-onnx/releases/download
