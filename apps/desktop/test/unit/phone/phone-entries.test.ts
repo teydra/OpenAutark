@@ -4,7 +4,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isCall, ownIntent, parseApps, parsePages, parseShortcuts, startError, startOf } from '../../../src/runtime/phone/adb-shortcuts.ts';
+import { spawnSync } from 'node:child_process';
+import { isCall, LIST, listOf, ownIntent, parseApps, parsePages, parseShortcuts, startError, startOf } from '../../../src/runtime/phone/adb-shortcuts.ts';
 import { AppPhones } from '../../../src/runtime/phone/app-driver.ts';
 import type { PhoneEntries, PhoneEntry, PhoneOpenTarget } from '../../../src/runtime/phone/driver.ts';
 import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
@@ -88,6 +89,36 @@ test('over ADB the phone is asked for all three and nothing is started; shortcut
   const broken = fakeAdb([LISTING((args) => { if (args.join(' ').includes('get-shortcuts')) throw new WorkforceError('unavailable', 'too slow'); return undefined; })]);
   const rest = await broken.phone.entries(S);
   assert.deepEqual([rest.shortcuts, rest.cut, rest.apps.length], [[], true, 3]);
+});
+
+test('the commands run in a real shell: what they filter is what the list needs, and a start keeps its words whole', { skip: process.platform === 'win32' ? 'needs a POSIX sh' : false }, async () => {
+  // Android's `cmd` and `am` as functions of that shell; `am` says each argument it got.
+  const phone = [
+    'cmd() {', '  case "$1 $2 $*" in',
+    `    *category.LAUNCHER*) printf '%s\\n' '${APPS}' ;;`,
+    `    *category.SECONDARY_HOME*) printf '%s\\n' '${brief('com.android.internal/.Plain', 'org.example.home/.Second')}' ;;`,
+    '    *category.HOME*) printf \'priority=0\\norg.example.home/.Launcher\\n\' ;;',
+    `    *"-a ${BLUETOOTH} -c"*) printf '%s\\n' 'Activity #0:' '${activity('com.android.settings.Bluetooth')}' '    noise=1' ;;`,
+    '    *query-activities*) echo \'No activities found\' ;;',
+    `    *"get-shortcuts ${CHAT}"*) printf '%s\\n' 'Shortcuts: [' '${SHORTCUTS.split('\n').slice(1).join('\n')}' ']' 'Success' ;;`,
+    '    *get-shortcuts*) echo Success ;;', '  esac', '}',
+    'am() { for word in "$@"; do printf \'[%s]\' "$word"; done; echo; }',
+  ].join('\n');
+  const run = async (command: string): Promise<string> => {
+    const { stdout, stderr } = spawnSync('sh', { input: `${phone}\n{ ${command}\n} </dev/null\nexit\n`, encoding: 'utf8', timeout: 30_000 });
+    assert.equal(stderr, '', command.slice(0, 200));
+    return stdout;
+  };
+  const list = listOf(await run(LIST.apps), await run(LIST.settings()), await run(LIST.shortcuts));
+  assert.equal(list.apps.length, 3);
+  assert.deepEqual(list.settings, [{ action: BLUETOOTH, package: SETTINGS, activity: 'com.android.settings.Bluetooth' }]);
+  assert.deepEqual(list.shortcuts.map((item) => item.id), ['new_chat', 'back']);
+  const words = async (entry: PhoneEntry): Promise<string> => { const start = await startOf(entry, run, 7); assert.ok('command' in start, JSON.stringify(start)); return (await run(start.command)).trim(); };
+  const own = '[start][--display][7][-f][0x18800000]';
+  assert.equal(await words({ kind: 'place', place: 'home' }), `${own}[-a][android.intent.action.MAIN][-c][android.intent.category.SECONDARY_HOME][-n][org.example.home/org.example.home.Second]`);
+  assert.equal(await words({ kind: 'settings', action: BLUETOOTH, page: SETTINGS }), `${own}[-a][${BLUETOOTH}][-n][${SETTINGS}/com.android.settings.Bluetooth]`);
+  const intent = `intent:#Intent;action=x;component=${CHAT}/.Compose;S.to=it's $(id) "a" ;end`;
+  assert.equal(await words({ kind: 'shortcut', package: CHAT, id: 'data', intent }), `${own}[${intent}]`, 'an app\'s own words are never read as a command');
 });
 
 test('over ADB an entry starts with one command, on the person\'s screen or on the second one', async () => {
