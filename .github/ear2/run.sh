@@ -71,9 +71,10 @@ case "$1" in
 base) # base: rooms, music and noise
   space; venv plain numpy scipy soundfile
   mkdir -p down/rooms down/musan
-  slr 28/rirs_noises.zip down/rooms/r.zip; lap rooms there
+  # the same bytes as on openslr.org, from a server that takes minutes instead of an hour
+  get "$HF/datasets/EaseZh/rirs_noises/resolve/main/rirs_noises.zip" -o down/rooms/r.zip; echo "3b50cfde915b3984738169b4beb341e9f6b8062ae4c2076146c5db71c2c05dc7  down/rooms/r.zip" | sha256sum -c -; lap rooms there
   go plain sounds.py rooms "$W/down/rooms/r.zip" "$W/out"; rm down/rooms/r.zip
-  slr 17/musan.tar.gz down/musan/m.tar.gz; lap musan there
+  get "$HF/datasets/huseinzol05/musan-mirror/resolve/main/musan.tar.gz" -o down/musan/m.tar.gz; echo "86d1061c7e15b5c9e906777685c519701df51bfde3001e1070dcc9ffac955ee1  down/musan/m.tar.gz" | sha256sum -c -; lap musan there
   go plain sounds.py musan "$W/down/musan/m.tar.gz" "$W/out"; rm down/musan/m.tar.gz; ls -la out ;;
 talk) # talk <part> <copies> <hours of each archive>
   space; venv plain numpy scipy soundfile pyarrow
@@ -84,19 +85,20 @@ talk) # talk <part> <copies> <hours of each archive>
   go plain split.py talk "$2" > list; head -2 list | awk -v h="$4" '{ print $0, 1, h }' | xargs -P 4 -L 1 bash -c 'set -e; one "$@"' _
   tail -n +3 list | awk -v c="$3" -v h="$4" '{ print $0, c, h }' | xargs -P 4 -L 1 bash -c 'set -e; one "$@"' _
   rm out/{rooms,music,noise}-*; ls -la out ;;
-voices) # voices <lang> <percent of the full count> [marvin | short]: Piper's voices, for the training and for the choice. short: "Hey 'tark" in one breath, for the training only; its sets count together as one more voice
-  say; L=$2; : > jobs
-  for part in train choose; do
-    [ "$part-${4:-}" != choose-short ] || continue
+voices) # voices <de|en|de,en> <percent of the full count> [marvin | short,hurried,slow]: Piper's voices, for the training and for the choice. short ("Hey 'tark" in one breath), hurried and slow are for the training only; the sets of each count together as one more voice
+  say; : > jobs
+  for L in ${2//,/ }; do for part in train choose; do for kind in $(echo "${4:-autark}" | tr , ' '); do
+    case $kind in autark|marvin) ;; *) [ $part = train ] || continue ;; esac
     go say split.py piper $part "$L" > list
     while read -r name url first last; do
-      voice "$name" "$url"; as=${name}_; [ "${4:-}" != short ] || as=$L-short_${name#*-}
+      [ -s "down/voices/$name/v.onnx.json" ] || voice "$name" "$url"
+      case $kind in autark|marvin) as=${name}_ ;; *) as=$L-${kind}_${name#*-} ;; esac
       case $part-$name in
         choose-*) n=1500; pieces=1 ;; *-thorsten) n=5000; pieces=1 ;; *-mls) n=5000; pieces=4 ;; *-vctk) n=5000; pieces=2 ;; *-libritts) n=3000; pieces=4 ;; *) n=4000; pieces=1 ;;
       esac
-      for ((i = 1; i <= pieces; i++)); do echo "$((n * $3 / 100)) $W/down/voices/$name $as$i $first $last $((n * $3 / 100)) $W/out/$part ${4:-autark}" >> jobs; done
+      for ((i = 1; i <= pieces; i++)); do echo "$((n * $3 / 100)) $W/down/voices/$name $as$i $first $last $((n * $3 / 100)) $W/out/$part $kind" >> jobs; done
     done < list
-  done
+  done; done; done
   sort -rn jobs | cut -d' ' -f2- | xargs -P 4 -L 1 bash -c 'set -e; go say speak.py piper "$@"' _
   lap spoken; du -sh out/* ;;
 foreign) # foreign <clips of each speaker>: accents, for the training: Piper's voices of other languages
@@ -136,7 +138,7 @@ turn) # turn <lang> <which part of Common Voice's train people> <people> <clips 
   go say split.py piper train "$L" > list; : > jobs
   case $L in de) these='de-thorsten de-thorsten de-eva de-ramona' ;; en) these='en-libritts en-libritts en-vctk en-vctk' ;; esac
   if [ "${7:-}" = from ]; then # clips another stage has spoken
-    fetch "$8" given; mv given/train dry; for f in dry/*-yes.npy; do echo "- $(basename "$f" -yes.npy)" >> jobs; done
+    fetch "$8" given; mv given/train dry; for f in dry/"$L"-*-yes.npy; do echo "- $(basename "$f" -yes.npy)" >> jobs; done
   else
     i=0; for name in $these; do i=$((i + 1)); read -r _ url first last < <(grep "^$name " list); [ -d "down/voices/$name" ] || voice "$name" "$url"; echo "$W/down/voices/$name ${name}_t$3$i $first $last $5 $W/dry ${7:-autark}" >> jobs; done
     xargs -P 4 -L 1 bash -c 'set -e; go say speak.py piper "$@"' _ < jobs

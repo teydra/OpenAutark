@@ -11,7 +11,7 @@ DE = dict(
           "öffne die Mails.", "ruf Peter an.", "neue Aufgabe.", "wo bist du?", "bitte antworte ihm, dass es passt.", "stopp.", "hörst du mich?", "guten Morgen.",
           "zeig mir den Kalender.", "und dann fahren wir los.", "ich hab da eine Frage.", "alles klar?", "geht das auch schneller?"],
     other=["Hey Arthur, komm mal her.", "Hey Alter, was geht?", "Hey Autor, schreib weiter.", "Hey Auto.", "Hey Mark!", "Hey, auch dabei?", "Hey Anton.",
-           "autark", "Das Haus ist völlig autark.", "Wir leben autark auf dem Land.", "eine autarke Versorgung", "Die Autarkie der Insel", "Autark ist eine App.",
+           "Das Haus ist völlig autark.", "Wir leben autark auf dem Land.", "eine autarke Versorgung", "Die Autarkie der Insel", "Autark ist eine App.",
            "Hey Siri, stell den Wecker.", "Hey Google, spiel Musik.", "Alexa, wie spät ist es?", "Hey du, hast du kurz Zeit?", "Hey, hallo!", "Hey Leute, los geht's.",
            "heute Abend", "Heute dann auch im Park.", "Er hat auch Talk gehört.", "Hi Outlook.", "bei Aldi im Park", "Hey, der Quark ist alt.", "ein Infarkt", "Hey Attacke!",
            "der Markt am Montag", "Frei ab Dezember.", "Bleib stark!", "Hey, bleib stark.", "Autobahn", "Hey, au, das tat weh.", "Heiratsantrag", "im Automaten", "Hey Tag.",
@@ -21,12 +21,12 @@ DE = dict(
            "Hey Oma.", "Hey Otto, warte.", "Hey, aufpassen!", "drei Aufträge", "Dabei tat er es auch.", "Ei, auch das.", "Mai, August", "Hey Taxi!"])
 EN = dict(
     whole="Hey Autark",
-    hey=["hˈeɪ", "heɪ", "hˈeɪ", "ˈeɪ", "hˈaɪ"],
+    hey=["hˈeɪ", "heɪ", "hˈeɪ", "ˈeɪ", "hˈaɪ", "hˈeː", "hˈɛ"],
     name=["ˈɔːɾɑːɹk", "ˈɔːtɑːɹk", "ˈaʊtɑːɹk", "aʊtˈɑːɹk", "ɔːtˈɑːɹk", "oʊtˈɑːɹk", "ˈoʊtɑːɹk", "ˈaʊtɑːk", "ɔːtˈɑːk", "ˈɑːtɑːɹk", "ˈɔːtæk"],
     then=["what is next?", "write to mum that I will be late.", "how is the weather tomorrow?", "turn off the light please.", "I need a shopping list.",
           "can you help me?", "remind me at eight.", "find the invoice from yesterday.", "open my mail.", "call Peter.", "new task.", "where are you?", "stop.",
           "can you hear me?", "good morning.", "show me the calendar.", "and then we drove off.", "I have a question.", "all right?", "can that go faster?"],
-    other=["Hey Arthur, come here.", "Hey, out there!", "Hey Utah.", "Hey Mark!", "Hey, auto mode.", "Hey Otto.", "Hey Oscar.", "autark", "an autarkic state", "Autarky is rare.",
+    other=["Hey Arthur, come here.", "Hey, out there!", "Hey Utah.", "Hey Mark!", "Hey, auto mode.", "Hey Otto.", "Hey Oscar.", "an autarkic state", "Autarky is rare.",
            "Hey Siri, set an alarm.", "Hey Google, play music.", "Alexa, what time is it?", "Hey you, got a minute?", "Hey, hello!", "Hey guys, let's go.", "Hey, what talk?",
            "They taught art.", "Hey, talk to me.", "a day at the park", "They ought to ask.", "Hey doctor.", "Hey, the dark side.", "the outer arc", "Hey, our talk went well.",
            "an automatic car", "Say it out loud.", "Hey Olaf.", "It is dark outside.", "He got a tart.", "We have a lot to do today.", "I will be home later.", "Can you pass me the salt?",
@@ -118,14 +118,35 @@ EN_SHORT = dict(EN, **SHORT) | dict(
                          "Hey Todd.", "Hey, hard luck.", "Hey, what a mark.", "Hey Tyke.", "Hey, take it.", "Hey, tack!"])
 RIGHT_SHORT = (None, ["", "", "ə", "ʊ"], *RIGHT[2:])
 
+# Calls as people say them in a hurry: "hey" without its glide, the middle of the name weak or its last sound gone, while the start
+# stays clear. A recognizer writes them as "Hey Ota" or "Hey alta". Two in three keep the K: without it a call is close to "Hey Auto",
+# so none ends in "o" or in the "er" of "Alter", and those words are among the look-alikes.
+HURRIED = dict(whole="", gap=["", " ", " "], pace=(.6, 1.), least=.26)
+DE_HURRIED = dict(DE, **HURRIED) | dict(
+    hey=["hˈeː", "hˈe", "hˈɛ", "hɛ", "he", "hə", "ˈe", "hˈɛɪ"],
+    name=["ˈaʊtak", "ˈaʊtak", "ˈaʊtək", "ˈaʊdak", "ˈaʊɾak", "ˈaʊak", "ˈaʊtk", "aʊtˈak", "ˈoːtak", "ˈoːtək", "ˈɔtak", "ˈɔʏtak", "ˈaʊtaː", "ˈaʊtaːɾ", "aʊtˈaː", "aʊtˈaɾ", "ˈoːtaː", "oːtˈaː"],
+    other=DE["other"] + ["Hey Alter!", "Hey Auto, fahr los.", "Hey Otto!", "Hey Opa!", "Hey Oma!", "He, aua!", "He, auch das noch.", "Hey, au ja!", "He, hau ab!", "He du!", "Hey, aber ja.",
+                         "Hey Otter!", "Hey, unter uns.", "He, außer dir.", "Hey Eugen!", "Hey, heute auch.", "He, da!", "Hey, alles gut.", "He, oder?", "Hey Eule!", "He, aufhören!"])
+EN_HURRIED = dict(EN, **HURRIED) | dict(
+    hey=["hˈeː", "hˈe", "hˈɛ", "hɛ", "heɪ", "hə", "ˈeɪ"],
+    name=["ˈɔːɾɑːk", "ˈɔːɾɑːk", "ˈɔːɾək", "ˈɔːtək", "ˈɔːdɑːk", "ˈɑːɾɑːk", "ˈaʊɾɑːk", "ˈaʊtək", "ˈoʊɾɑːk", "ɔːtˈɑːk", "oʊtˈɑːk", "ˈɔːɑːk", "ˈɔːtɑː", "ˈɔːɾɑːɹ", "ˈaʊtɑː", "ɔːtˈɑː", "oʊtˈɑː", "aʊtˈɑːɹ"],
+    other=EN["other"] + ["Hey Otter!", "Hey auto, stop.", "Hey, order!", "Hey, out!", "Hey, ought we?", "Hey, a doctor.", "Hey, all of you.", "Hey, are you OK?", "Hey Otto!", "Hey, I ought to.",
+                         "Hey Audrey.", "Hey, oh dear.", "Hey, our car.", "Hey, water!", "Hey, a dark car.", "Hey, over there.", "Hey, awful.", "Hey, how are you?"])
+
+# Calls dragged out, "Heeey ... Autaaark", with a small gap: about a second in all
+SLOW = dict(whole="", gap=[", ", ", ", " "], pace=(1.25, 1.9), least=.85, most=1.5)
+DE_SLOW = dict(DE, **SLOW) | dict(hey=["hˈeɪ", "hˈeːɪ", "hˈɛːɪ", "hˈeː", "hˈaɪ"], name=["ˈaʊtaːk", "ˈaʊtaːɾk", "ˈaʊtaːɾk", "aʊtˈaːɾk", "aʊtˈaːk", "ˈaʊtaɾk", "ˈoːtaːk", "oːtˈaːk"])
+EN_SLOW = dict(EN, **SLOW) | dict(hey=["hˈeɪ", "hˈeːɪ", "hˈeɪ", "hˈeː"], name=["ˈɔːtɑːɹk", "ˈaʊtɑːɹk", "aʊtˈɑːɹk", "ɔːtˈɑːɹk", "oʊtˈɑːɹk", "ˈoʊtɑːɹk", "ˈɔːtɑːk", "ˈɑːtɑːɹk"])
+
 
 def lists(which, german):
-    """(words, right parts, wrong parts) of a word set, "autark", "short" or "marvin"."""
+    """(words, right parts, wrong parts) of a word set: "autark", "short", "hurried", "slow" or "marvin"."""
     if which == "marvin":
         return MARVIN, RIGHT_MARVIN, WRONG_MARVIN
     if which == "short":
         return (DE_SHORT, RIGHT_SHORT, WRONG) if german else (EN_SHORT, RIGHT_SHORT, WRONG_EN)
-    return (DE, RIGHT, WRONG) if german else (EN, RIGHT, WRONG_EN)
+    de, en = dict(autark=(DE, EN), hurried=(DE_HURRIED, EN_HURRIED), slow=(DE_SLOW, EN_SLOW))[which]
+    return (de, RIGHT, WRONG) if german else (en, RIGHT, WRONG_EN)
 
 
 def pick(rng, items):
