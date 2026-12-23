@@ -18,6 +18,7 @@ const { log, fact, step, cleanup, run } = proof(out);
 const need = (ok, what) => { if (!ok) throw new Error(what); };
 
 const MARK = Buffer.from('made-up signature of a test').toString('base64url');
+const RENEW = 'renews-nothing-7f3a19c2';
 const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const token = (name) => `${part({ alg: 'none', typ: 'JWT' })}.${part({ sub: `made-up-${name}`, exp: Math.floor(Date.now() / 1000) + 9 * 86_400 })}.${MARK}`;
 
@@ -25,7 +26,7 @@ const token = (name) => `${part({ alg: 'none', typ: 'JWT' })}.${part({ sub: `mad
 function signIn(pc, name) {
   const home = path.join(pc.data, 'made-up-login');
   mkdirSync(home, { recursive: true });
-  writeFileSync(path.join(home, 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', tokens: { access_token: token(name), refresh_token: 'made-up', account_id: `made-up-${name}` }, last_refresh: new Date().toISOString() }));
+  writeFileSync(path.join(home, 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', tokens: { access_token: token(name), refresh_token: RENEW, account_id: `made-up-${name}` }, last_refresh: new Date().toISOString() }));
   const file = readdirSync(pc.data, { recursive: true }).map(String).find((one) => path.basename(one) === 'workforce.db');
   need(file, 'the PC has no workforce.db');
   const db = new DatabaseSync(path.join(pc.data, file));
@@ -90,8 +91,11 @@ async function main() {
     await phone.pair(pcs.B); await phone.open();
     const b = await hears(2); place.B = b.place;
     need(place.A !== place.B, 'both companies have one place');
-    const clear = await look(`grep -rlE '${MARK}|made-up' /data/data/${APP} 2>/dev/null | head`);
-    fact(`paired with B too: ${b.files.length} files; the login in clear anywhere in the app's folder: ${clear || 'nowhere'}`);
+    // The login itself is its token and what renews it. The account's name and folder on the PC are no secret; they are only told apart here.
+    const clear = await look(`grep -rlE '${MARK}|${RENEW}' /data/data/${APP} 2>/dev/null | head`);
+    const names = await look(`grep -raohE '.{0,60}made-up.{0,24}' /data/data/${APP}/app_webview 2>/dev/null | tr -cd '[:print:]\n' | sort -u | head -6`);
+    fact(`paired with B too: ${b.files.length} files; the login's token or renewal in clear anywhere in the app's folder: ${clear || 'nowhere'}`);
+    log(`   other words of the made-up account in the page's store: ${names.replaceAll('\n', ' | ') || 'none'}`);
     need(!clear, 'the login lies there in clear');
   }, true);
 
