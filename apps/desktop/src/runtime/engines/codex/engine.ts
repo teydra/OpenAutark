@@ -18,7 +18,7 @@ import { ManagedSessions, LEGACY_SESSION, type ManagedPathStore } from '../manag
 import { codexRollout } from './rollout.ts';
 import { promises as fsp } from 'node:fs';
 import type { Account, AccountLimits, Effort, EngineId } from '../../../shared/model/providers.ts';
-import type { AccountCheck, Engine, EngineCaps, EngineForkInput, EngineForkResult, EngineModel, EngineTurnInput, EngineTurnResult, KeepOpenInput, RealtimeLink } from '../types.ts';
+import type { AccountCheck, Engine, EngineCaps, EngineForkInput, EngineForkResult, EngineModel, EngineTurnInput, EngineTurnResult, KeepOpenInput, RealtimeLink, StaleSession } from '../types.ts';
 import { forkParams, forkThread } from './fork.ts';
 import type { Supervisor } from '../../system/supervisor.ts';
 import type { ExecutableFinder } from '../../accounts/executables.ts';
@@ -319,23 +319,22 @@ export class CodexEngine implements Engine {
   managedResume(account: Account, ref: string): Promise<boolean> { return this.trust.trusted(account, ref); } // 0.3.19 (managed-session.ts)
 
   /**
-   * Wave 2 (privacy): deletes a thread this app started, with the app-server's own `thread/delete`
-   * (official protocol schema of the installed Codex; not marked experimental). Only an answer about
-   * the thread itself ("thread … not found", "no such thread", B-080: "no rollout found") counts as gone; a Codex without the
-   * method (-32601, "method not found", "unknown variant …"), a timeout or another refusal throws, so
-   * the row ends 'failed' and stays named as a remaining copy instead of being reported deleted.
+   * Wave 2 (privacy): deletes a thread this app started, with the app-server's own `thread/delete` (official protocol
+   * schema of the installed Codex; not marked experimental). Only an answer about the thread itself ("thread … not found", "no such thread", B-080: "no rollout found") counts as gone; a Codex without the
+   * method (-32601, "method not found", "unknown variant …"), a timeout or another refusal throws and leaves the mark. The mark goes only with the thread; the session sweep (agents/session-sweep.ts, `stale`) uses the open connection only and starts no server.
    */
-  async deleteSession(account: Account, ref: string): Promise<'deleted' | 'missing'> {
-    this.trust.forget(account, ref);
-    const rpc = await this.server(account).rpc();
+  async deleteSession(account: Account, ref: string, stale?: StaleSession): Promise<'deleted' | 'missing' | 'kept'> {
+    const rpc = stale ? this.servers.get(account.id)?.current : await this.server(account).rpc();
+    if (!rpc || (stale && !stale.free())) return 'kept';
     // C4: a deleted thread still loaded here leaves nothing running in the background (a refusal is ignored).
     if (this.loaded.get(account.id)?.has(ref)) await rpc.request('thread/backgroundTerminals/clean', { threadId: ref }, 5_000).catch(() => undefined);
     try {
       await rpc.request('thread/delete', { threadId: ref }, 30_000);
     } catch (error) {
-      if (error instanceof RpcError && threadGone(error)) return 'missing';
+      if (error instanceof RpcError && threadGone(error)) { this.trust.forget(account, ref); return 'missing'; }
       throw error;
     }
+    this.trust.forget(account, ref);
     this.loaded.get(account.id)?.delete(ref);
     return 'deleted';
   }
