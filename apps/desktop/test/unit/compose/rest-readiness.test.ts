@@ -208,12 +208,14 @@ test('programs: a kept engine server and a short look hold nothing, a turn and e
 
 test('"Keep this PC awake" is told, and a night with work ahead keeps the company up', (t) => {
   const c = stillCompany(t);
-  assert.equal(c.read().awake, false);
-  c.s.settings.update({ preferences: { keepPcAwake: true } } as never);
-  assert.equal(c.read().awake, true);
+  assert.equal(c.read().awake, true, 'on by default');
   c.f.clock.set(Date.UTC(2026, 9, 17, 23));
   c.from.core.word = { open: false, next: Date.UTC(2026, 9, 18, 3) };
   assert.deepEqual(c.busy(), ['night']);
+  c.s.settings.update({ preferences: { keepPcAwake: false } } as never);
+  assert.deepEqual(c.busy(), [], 'nobody wants this PC awake');
+  assert.equal(c.read().awake, false);
+  c.s.settings.update({ preferences: { keepPcAwake: true } } as never);
   c.from.core.word = { open: false, next: Date.UTC(2026, 9, 18, 9) };
   assert.deepEqual(c.busy(), [], 'the work comes after the night');
 });

@@ -431,7 +431,7 @@ test('while the app runs (run-state.json names a live process with the app\'s im
   writeFileSync(path.join(s.data, 'run-state.json'), JSON.stringify({ state: 'running', at: Date.now(), pid: holder.pid }));
   writeFileSync(path.join(s.data, 'work-state.json'), JSON.stringify({ v: 1, at: Date.now(), open: true, next: null })); // its own work: no second app
   startHelper(s);
-  await waitFor('the helper to end', () => s.exited(), 5_000);
+  t.diagnostic(`app runs: started and ended in ${await waitFor('the helper to end', () => s.exited())} ms`);
   assert.equal(s.exitCode(), 0);
   assert.equal(s.relay.connections, 0, 'no connection while the app runs');
   assert.equal(s.stubLog().length, 1, 'only the app that ran already');
@@ -462,11 +462,11 @@ test('the app starting while the helper waits ends the helper (run-state.json), 
   const broken = await session(t);
   writeFileSync(path.join(broken.data, 'wake.json'), '{"v":1,"relay":"ws://127.0.0.1:1/x"}');
   startHelper(broken);
-  await waitFor('the helper with a broken file to end', () => broken.exited(), 5_000);
+  t.diagnostic(`broken file: started and ended in ${await waitFor('the helper with a broken file to end', () => broken.exited())} ms`); // the program's start is in it, so no short limit
   assert.equal(broken.exitCode(), 0);
   const noApp = await session(t);
   startHelper(noApp, ['--company=company-9'], path.join(noApp.dir, 'missing', 'Autark.exe'));
-  await waitFor('the helper without its app to end', () => noApp.exited(), 5_000);
+  t.diagnostic(`no app: started and ended in ${await waitFor('the helper without its app to end', () => noApp.exited())} ms`);
   assert.equal(noApp.relay.connections, 0);
 });
 
@@ -812,7 +812,7 @@ test('a removed company: the wake file deleted or the removal mark written while
   const late = await session(t);
   writeFileSync(path.join(late.data, 'company-removed.json'), '{}');
   startHelper(late);
-  await waitFor('the helper of a removed company to end', () => late.exited(), 5_000);
+  t.diagnostic(`removed: started and ended in ${await waitFor('the helper of a removed company to end', () => late.exited())} ms`); // the program's start is in it, so no short limit
   assert.equal(late.exitCode(), 0);
   assert.equal(late.relay.connections, 0);
 });

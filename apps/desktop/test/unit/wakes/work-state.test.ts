@@ -196,7 +196,7 @@ for (const taken of [false, true]) {
 
     const mode = companyLaunchMode(path.join(dir, 'companies'), dir), before = w.now() - 60 * MIN, now = due + MIN;
     assert.equal(mode, taken ? 'wake' : 'login');
-    assert.equal(readNeed(dir, now, before)?.at, taken ? undefined : due, 'what the wake helper goes by');
+    assert.equal(readNeed(dir, w.now(), before)?.at, taken ? undefined : due, 'what the wake helper goes by');
     for (const [session, bootAt] of [['the same session', before], ['after a restart of the PC', now - MIN]] as const) {
       assert.equal(beginLaunch({ dataDir: dir, source: 'task', mode, now, bootAt, pid: 1 }).start, !taken, session);
     }
