@@ -9,6 +9,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { AUDIO_TAGGER, localSpeechIds } from '../../../shared/model/local-speech-models.ts';
+import { claimByHand } from '../../remote/profile-pc.ts';
 import { readTheme } from '../../root/theme.ts';
 import { bad, fileId, input, optLanguage, optText, text } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
@@ -43,6 +44,7 @@ export function register(table: HandlerTable): void {
     if (ctx.services.host.app?.companies) {
       const { name, company } = ctx.services.settings.get().profile;
       if (!name.trim() || !company.trim()) throw new WorkforceError('bad_request', 'Enter your name and company name.');
+      claimByHand(ctx.services.host.app);
     }
     return ctx.extras.onboarding.start();
   });

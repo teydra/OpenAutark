@@ -1,7 +1,8 @@
 // Owns: whether "Hey Autark" listens now, and if not, why (task 2.1.99, Stanislaus 22.12.2026: "wenn die Bubble zu ist, dann ist
-// Hey Autark auch nicht da. Das soll auch nicht so sein"): with the switch on it listens in every state – the bubble out, put
-// away or tucked in, any app in front, Autark's own too, the app swiped away – and on the locked or dark phone with that
-// switch and a PC that can be reached. Each reason has its line for the phone's log (state and reason, never speech) and what
+// Hey Autark auch nicht da. Das soll auch nicht so sein" – "zu" is its text field, he said on 23.12.2026): with the switch on it
+// listens while the bubble is there – open, only the round one or tucked in, whether or not it is drawn just now, any app in
+// front, Autark's own too, the app swiped away – and on the locked or dark phone with that switch and a PC that can be reached.
+// Once the person put the bubble away, it rests until the bubble is back. Each reason has its line for the phone's log (state and reason, never speech) and what
 // the notice says meanwhile, so a deaf phone never says that it listens. Pure (WakeWhenTest).
 // Never: the microphone, the switches, or when a lost microphone is tried again (WakePace).
 package com.teydralab.autark.android.phoneuse;
@@ -11,6 +12,8 @@ enum WakeWhen {
     OFF("the switch is off", "“Hey Autark” is off"),
     RIGHT("the microphone is not allowed", "“Hey Autark” needs the microphone · tap to open Autark"),
     UNLINKED("no company is open on this phone", "“Hey Autark” waits · tap to open Autark"),
+    /** Dropped on the red x or pushed back into the app's icon by the person; a bubble that only is not drawn just now is there. */
+    HIDDEN("the bubble is put away", "“Hey Autark” rests while the bubble is put away"),
     LOCKED("the phone is locked and its switch for that is off", "“Hey Autark” rests until you unlock the phone"),
     AWAY("the phone is locked and no PC is reached", "“Hey Autark” waits for your PC"),
     /** A call, a dictation, a recording: it comes back by itself, and that voice shows on its own. */
@@ -26,10 +29,11 @@ enum WakeWhen {
     WakeWhen(String log, String notice) { this.log = log; this.notice = notice; }
 
     /** The first reason that keeps it from listening, as the phone stands. */
-    static WakeWhen now(boolean on, boolean right, boolean linked, boolean dark, boolean darkToo, boolean reached, boolean busy) {
+    static WakeWhen now(boolean on, boolean right, boolean linked, boolean hidden, boolean dark, boolean darkToo, boolean reached, boolean busy) {
         if (!on) return OFF;
         if (!right) return RIGHT;
         if (!linked) return UNLINKED;
+        if (hidden) return HIDDEN;
         if (dark && !darkToo) return LOCKED;
         if (dark && !reached) return AWAY;
         return busy ? BUSY : LISTENS;

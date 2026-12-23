@@ -8,6 +8,7 @@
 //   shows its row in the hello, and I take it when its signer is in my list and not removed (runtime/company);
 // - a signed removal: "device key K removed at T", signed by the device that removed it – taken only from a device of a
 //   CEO user, so a removed device's copy of the company key buys it nothing;
+// - a signed goodbye: "I, the device of row R with key K, left at T", signed by that device itself – it ends that one row;
 // - the sealed grant: what the accepting device hands a new device (the company key, its certificate and row, the lists),
 //   encrypted under the pairing's session key, so it never travels readable – not over the LAN, not through the server.
 // Owns: these shapes, their signed texts and checks. Never: signing (the runtime holds the keys), storage or trust decisions.
@@ -131,6 +132,40 @@ export async function leaveOk(value: unknown): Promise<Leave | undefined> {
   if (!Array.isArray(l.keys) || l.keys.length === 0 || l.keys.length > LEAVE_KEYS_MAX || !l.keys.every(isKey)) return undefined;
   const leave: Leave = { user: l.user, keys: [...l.keys], at: l.at, by: l.by, sig: l.sig };
   return (await signedBy(leave.by, leaveText(leave), leave.sig)) ? leave : undefined;
+}
+
+// ------------------------------------------------------------------ signed goodbyes of one device
+
+/**
+ * 23.12.2026 ("Delete from this device"): the device with key `key` left the company at T, signed by that device itself.
+ * `ref` is its row in the company's devices list: a phone may carry one key in several companies, so the goodbye names the
+ * one it left. Which row it ends, and when it ends none, is the runtime's (runtime/company/gone.ts).
+ */
+export interface Gone { ref: string; key: string; at: number; sig: string }
+export const goneText = (g: Omit<Gone, 'sig'>): string => `wf-gone-v1|${g.ref}|${g.key}|${g.at}`;
+/** A phone's own yes to "Add to this device": the company and the new key it made for it, signed with the key it is linked with. */
+export const addText = (company: string, pub: string): string => `wf-add-v1|${company}|${pub}`;
+export const addOk = (key: string, company: string, pub: string, sig: unknown): Promise<boolean> =>
+  typeof sig === 'string' ? signedBy(key, addText(company, pub), sig) : Promise.resolve(false);
+
+/** The goodbye when it is well-formed and its own device signed it; else undefined. */
+export async function goneOk(value: unknown): Promise<Gone | undefined> {
+  const g = value as Partial<Gone> | null;
+  if (!g || typeof g !== 'object' || typeof g.ref !== 'string' || !DEVICE_REF.test(g.ref) || !isKey(g.key) || !isTime(g.at) || !isSig(g.sig)) return undefined;
+  const gone: Gone = { ref: g.ref, key: g.key, at: g.at, sig: g.sig };
+  return (await signedBy(gone.key, goneText(gone), gone.sig)) ? gone : undefined;
+}
+
+/**
+ * A phone that deleted its only company asks to come back: its own goodbye, and `sig` – the key it had there says yes to the
+ * new key `pub` of this pairing. So a goodbye somebody else saw brings nobody in.
+ */
+export interface Back { gone: Gone; sig: string }
+export const backText = (g: Pick<Gone, 'ref' | 'key' | 'at'>, pub: string): string => `wf-back-v1|${g.ref}|${g.key}|${g.at}|${pub}`;
+export async function backOk(value: unknown, pub: string): Promise<Gone | undefined> {
+  const { gone: said, sig } = (value ?? {}) as { gone?: unknown; sig?: unknown };
+  const gone = await goneOk(said);
+  return gone && typeof sig === 'string' && await signedBy(gone.key, backText(gone, pub), sig) ? gone : undefined;
 }
 
 // ------------------------------------------------------------------ the sealed grant

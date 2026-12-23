@@ -166,11 +166,61 @@ public final class ShellWiringTest {
         check(main.contains("feedbackKeys(step.feedback > 0)") && main.contains("port.feedback(down)") && main.contains("keys.postDelayed(() -> volumeStep(volume.expired(SystemClock.uptimeMillis())), step.waitMs)"), "the pair tells the page; the wait runs out on the main thread");
         check(main.contains("if (!focused) volumeStep(volume.reset());"), "losing the keyboard lets a held pair go");
         check(port.contains("put(\"t\", \"feedback\").put(\"down\", down)"), "the page's message {t:'feedback', down}");
+        fullAccess();
         System.out.println(assertions + " shell wiring assertions passed.");
+    }
+
+    /** 23.12.2026, emulator run 51270176509: three things a person met there. */
+    private static void fullAccess() throws Exception {
+        String setup = shell("ShellSetup.java"), pairing = shell("ShellPairing.java"), back = shell("ShellReturn.java"), door = shell("ShellDoor.java");
+        check(setup.contains("String now = !ShellState.granted(this, device) ? \"off\" : "), "while full access is off nothing draws the page anew under the finger on Turn on");
+        int awake = pairing.indexOf("Runnable rest = AdbPort.awake(context);");
+        check(awake > 0 && awake < pairing.indexOf("ShellReturn.pairing(context);") && pairing.indexOf("rest.run();") > pairing.indexOf("ShellReturn.connect(context);"), "a search stays open from the first tap until the helper runs, so Android 13 keeps adbd's announcement");
+        String state = shell("ShellState.java");
+        check(back.contains("boolean here = ShellDoor.await(COMES_MS);") && door.contains("!ShellState.any(context) && !ShellState.owes(context)") && state.contains("return !any(context) && paired(context) != 0;"), "switched off while the helper is away: it is let in once more, so the key and the right go, however often it was switched on and off in between");
+        // Where only the person may switch wireless debugging on (the beta after Android 17): the page says so before and after a restart, and Connect waits for them
+        int hand = setup.indexOf("} else if (why == ShellWhy.HAND || ShellState.byHand(this)) {"), other = setup.indexOf("} else {", hand);
+        check(hand > 0 && setup.substring(hand, other).contains("this::open") && setup.substring(hand, other).contains("this::connect"), "both ways stand there: Android's page, and Connect for when they are back");
+        String open = setup.substring(setup.indexOf("private void open() {"), setup.indexOf("private void go("));
+        check(open.contains("ShellReturn.pairing(app)") && !open.contains("ShellPairing.begin"), "Android's page is opened without a new pairing, which would take Connect away; how wireless debugging was is noted");
+        check(setup.contains(": ShellState.byHand(this) ? \"After a restart this version of Android needs you once"), "nothing promises a return by itself there");
+        check(back.contains("if (mayWrite(context)) ShellState.byHand(context, true);"), "only a refusal in spite of the right to settings counts; without it every Android refuses");
+        check(shell("FullAccess.java").contains("case HAND: return"), "the agent hears what the person has to do");
+        // Android 12 needs the person after every restart, on any Wi-Fi: away from it the page and the agent said "by itself" there too
+        int twelve = back.indexOf("if (Build.VERSION.SDK_INT < 33) { why = why.then(ShellWhy.TAP); return; }");
+        check(twelve > 0 && twelve < back.indexOf("if (!ShellState.known(context, wifi))"), "Android 12 is asked about before the Wi-Fi is");
+        check(setup.contains("text(Build.VERSION.SDK_INT < 33 ? \"It ended with the restart. On Wi-Fi, tap Connect, then Allow.\""), "the page says so from its first second, before the app has looked");
+        check(shell("FullAccess.java").contains("Android 12 asks the person once after each restart: on Wi-Fi they tap"), "and the agent hears that it needs Wi-Fi");
+        // Read in the review of 23.12.2026: one search that missed the port was told as a switch that is off
+        int through = back.indexOf("private static void through("), reach = back.indexOf("private static AdbClient reach("), port = back.indexOf("if (port != 0) return AdbClient.connect(port, key);", reach);
+        check(back.substring(through, reach).contains("catch (AdbFailure only) { refused = only; was = true; }"), "refused by Android, the app still looks whether the person has switched it on");
+        check(port > 0 && port < back.indexOf("if (refused != null) throw refused;", reach), "\"still off\" is said only when no port shows");
+        check(back.indexOf("on ? AdbFailure.Kind.TIMEOUT : AdbFailure.Kind.NOT_THERE", reach) > 0, "on, and only its port missed: that is tried again instead of \"Debugging is off on this phone\"");
+        // Switched off: what the app was allowed goes back, now or on the next known Wi-Fi, and a switch-on in the same moment is not lost
+        String clear = back.substring(back.indexOf("private static void clear("), back.indexOf("private static boolean givenBack(") < 0 ? back.indexOf("private static void later(") : back.indexOf("private static boolean givenBack("));
+        int again = clear.indexOf("if (!givenBack(app) || ShellState.any(app)) return;");
+        check(again > 0 && again < clear.indexOf("AdbKey.forget()"), "switched on again while it cleared up without the helper: the key stays");
+        check(state.contains("if (!key.startsWith(GRANT)) edit.remove(key);") && !state.contains(".clear().commit()"), "clearing up never takes a switch-on that came meanwhile");
+        check(back.contains("if (!ShellState.any(context)) { if (ShellState.owes(context)) clear(context); return; }") && back.contains("!ShellState.any(of) && !ShellState.owes(of)) return;"), "what could not be given back is tried at each start of the app and each Wi-Fi");
+        String give = back.substring(Math.max(0, back.indexOf("private static boolean givenBack(")), back.indexOf("private static void later("));
+        check(give.contains("adb.run(\"pm revoke \"") && give.contains("ShellState.known(app, wifi));") && give.indexOf("if (next != ShellGiveBack.TRY) return next == ShellGiveBack.DONE;") > 0 && give.indexOf("if (next != ShellGiveBack.TRY)") < give.indexOf("wireless(true);"), "without the helper the right goes back through adbd, only where Android does not ask");
+        // Android 17 lets no app read the switch: a search of one second that missed the port switched the person's own wireless debugging off
+        check(back.contains("QUIET_MS = Build.VERSION.SDK_INT > 36 ? 5_000 : 1_000;") && give.contains("wireless(app, QUIET_MS)") && back.substring(through, reach).contains("person ? 1_000 : QUIET_MS")
+            && back.contains("AdbPort.find(context, AdbPort.CONNECT, QUIET_MS) != 0") && back.contains("stays != null ? stays : wireless(context, QUIET_MS)"), "where nobody waits, the search takes its time before it says the person had it off");
+        int first = clear.indexOf("why = ShellWhy.NOTHING;");
+        check(first > 0 && first < clear.indexOf("AdbKey.forget()"), "after switching off, the next set-up is a first one, not \"Please pair it again\"");
+        // "Turn on" did nothing at all while the phone had no link
+        check(setup.contains("refusal = null;\n        if (!current()) { refused(AWAY); return; }".replace("\n", setup.contains("\r\n") ? "\r\n" : "\n")), "Turn on without a link says so");
+        check(setup.contains("if (!current()) { refused(AWAY); return; } // the link went while the finger was asked for"), "and so does a finger given after the link went");
+        check(setup.contains("if (refusal != null) text(refusal);") && !setup.contains("text(String.valueOf(error))"), "what went wrong stands once, under the button");
     }
 
     private static String source(String name) throws Exception {
         return new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android", name)), StandardCharsets.UTF_8);
+    }
+
+    private static String shell(String name) throws Exception {
+        return new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/site/java/com/teydralab/autark/android/shell", name)), StandardCharsets.UTF_8);
     }
 
     private static void check(boolean condition, String what) {

@@ -13,20 +13,27 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import com.teydralab.autark.android.ConnectionAddress;
+import com.teydralab.autark.android.relay.Crypto;
+import com.teydralab.autark.android.relay.PhoneConnection;
 import com.teydralab.autark.android.usage.UsageText;
 import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 public final class PairScreens {
     private static final int START = 1, SCAN = 2, CODE = 3, WAIT = 4, WHO = 5, NAME = 6;
@@ -41,6 +48,8 @@ public final class PairScreens {
     private static BooleanSupplier usageOn;
     private static Consumer<Boolean> usageSet;
     private static Runnable feedback;
+    private static Supplier<Again> again;
+    private static Again tapped;
     /** What the start gets for "without a PC" in place of a typed ID. */
     public static final String OWN = "own";
     private static java.util.function.Function<Boolean, String> ownLabel;
@@ -75,6 +84,25 @@ public final class PairScreens {
 
     /** Optional (CEO 18.12.2026: feedback also before there is a company): what "Feedback" at level 1's top right opens; null shows none. */
     public static void feedback(Runnable open) { feedback = open; }
+
+    /** A company deleted from this phone that level 1 offers again: the pairing it had here, the time of the delete, and its name, icon (data URL, may be null) and the person's name (may be null). */
+    public static final class Again {
+        final PhoneConnection.Paired paired;
+        final long at;
+        final String name, icon, person;
+        public Again(PhoneConnection.Paired paired, long at, String name, String icon, String person) { this.paired = paired; this.at = at; this.name = name; this.icon = icon; this.person = person; }
+        String code() { return Crypto.companyId(paired.company.companyPub); }
+    }
+
+    /** Optional (CEO 23.12.2026): the deleted company level 1 shows above "Enter ID" while the phone is in none; null shows none. */
+    public static void again(Supplier<Again> deleted) { again = deleted; }
+
+    /** The deleted company whose "Add to this phone" just gave `code`, once; else null. */
+    static Again tapped(String code) {
+        Again one = tapped;
+        tapped = null;
+        return one != null && one.code().equals(code) ? one : null;
+    }
 
     /** Optional (23.12.2026): the way in without a PC, last on level 1. `label` (is this "Add a company"?) says what it is called, null shows none; `tap` asks first, then calls alone(). */
     public static void own(java.util.function.Function<Boolean, String> label, Runnable tap) { ownLabel = label; ownTap = tap; }
@@ -181,6 +209,8 @@ public final class PairScreens {
         page.addView(new View(activity), PairLook.fill());
         if (usageOn != null && usageSet != null) page.addView(look.check(UsageText.TITLE, UsageText.SENTENCE, usageOn.getAsBoolean(), usageSet), look.spaced(8, 0));
         page.addView(slot(), PairLook.row(look.dp(64)));
+        Again deleted = cancelable || again == null ? null : again.get();
+        if (deleted != null) deleted(page, deleted);
         page.addView(look.primary("Enter ID", PairScreens::code), PairLook.row(look.dp(56)));
         page.addView(look.quiet("Scan QR code", look.link, PairScreens::scan), look.spaced(8, 0));
         gallery = new ChooseImage(activity, PairScreens::picked);
@@ -188,6 +218,25 @@ public final class PairScreens {
         String own = ownLabel == null ? null : ownLabel.apply(cancelable);
         if (own != null) page.addView(look.quiet(own, look.link, ownTap), look.spaced(8, 0));
         put(scrolling(page), look.bg, look.bg);
+    }
+
+    /** Icon, name and one button: the company comes back without an ID. */
+    private static void deleted(LinearLayout page, Again one) {
+        Bitmap picture = null;
+        try {
+            byte[] image = one.icon == null ? null : Base64.decode(one.icon.substring(one.icon.indexOf(',') + 1), Base64.DEFAULT);
+            if (image != null) picture = BitmapFactory.decodeByteArray(image, 0, image.length);
+        } catch (IllegalArgumentException unreadable) { /* the name alone */ }
+        if (picture != null) {
+            ImageView icon = new ImageView(activity);
+            icon.setImageBitmap(picture);
+            icon.setBackground(look.round(look.card, 10, 0));
+            icon.setClipToOutline(true);
+            page.addView(icon, look.centred(48));
+        }
+        page.addView(look.text(one.name, 18, look.ink, true), look.spaced(8, 0));
+        page.addView(look.primary("Add to this phone", () -> { tapped = one; go(one.code()); }), look.spaced(8, 56));
+        page.addView(new View(activity), PairLook.row(look.dp(16)));
     }
 
     private static void scan() {

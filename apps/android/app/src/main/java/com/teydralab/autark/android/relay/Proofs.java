@@ -2,7 +2,9 @@
 // shared/company/proofs.ts: the certificate – the company key's Ed25519 signature over "wf-cert-v1|C|device|user|K" –, whether
 // a device's certificate proves a typed code (the Company ID of its company key, or the Personal ID of the user it answers
 // for), the role text the pairing transcript covers ('company' or 'personal:<user>') and the sealed grant (AES-256-GCM under
-// HKDF-SHA256(session key, transcript, "wf-pair-v2 grant"), counter 0, tag appended). Vectors: test/relay/CompanyVectorsTest.
+// HKDF-SHA256(session key, transcript, "wf-pair-v2 grant"), counter 0, tag appended); and what this phone signs itself
+// (23.12.2026): its goodbye to a company (gone), the key it wants to be added to an offered one with (add) and its way back
+// to one it deleted (back). Vectors: test/relay/CompanyVectorsTest.
 // Never: signs a certificate or a row (a phone holds none to sign with), stores anything, or decides trust beyond these checks.
 package com.teydralab.autark.android.relay;
 
@@ -11,7 +13,7 @@ import java.util.Map;
 
 public final class Proofs {
     public static final String GRANT_INFO = "wf-pair-v2 grant";
-    private static final String KEY = "[A-Za-z0-9_-]{43}";
+    static final String KEY = "[A-Za-z0-9_-]{43}";
     private static final String SIG = "[A-Za-z0-9_-]{86}";
 
     private Proofs() {}
@@ -33,6 +35,25 @@ public final class Proofs {
     public static String certText(String company, long device, long user, String key) {
         return "wf-cert-v1|" + company + "|" + device + "|" + user + "|" + key;
     }
+
+    /** "Delete from this phone": the entry `gone.deviceId` of its device key is over since `at` (epoch ms). It names one entry, so told late it takes no newer one away. */
+    public static Map<String, Object> gone(PhoneConnection.Paired gone, long at) {
+        byte[] seed = Crypto.fromB64url(gone.seed);
+        String key = Crypto.b64url(Crypto.ed25519Public(seed));
+        return Json.map("ref", gone.deviceId, "key", key, "at", at, "sig", signed(seed, "wf-gone-v1|" + gone.deviceId + "|" + key + "|" + at));
+    }
+
+    /** The same phone with the new key `pub`: the deleted entry's key says so. */
+    static Map<String, Object> back(PhoneConnection.Paired gone, long at, String pub) {
+        byte[] seed = Crypto.fromB64url(gone.seed);
+        String key = Crypto.b64url(Crypto.ed25519Public(seed));
+        return Json.map("gone", gone(gone, at), "sig", signed(seed, "wf-back-v1|" + gone.deviceId + "|" + key + "|" + at + "|" + pub));
+    }
+
+    /** The key `seed` of a link asks its PC to add the new key `pub` to the offered company. */
+    static String add(byte[] seed, String company, String pub) { return signed(seed, "wf-add-v1|" + company + "|" + pub); }
+
+    private static String signed(byte[] seed, String text) { return Crypto.b64url(Crypto.sign(seed, Crypto.utf8(text))); }
 
     /** The certificate when it is well-formed and its company key signed it (and, `key` given, it is for that key); else null. */
     public static Cert cert(Object value, String key) {

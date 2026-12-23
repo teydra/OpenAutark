@@ -3,6 +3,7 @@
     "companySeed": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1",
     "pcSeed": "2222222222222222222222222222222222222222222222222222222222222222",
     "phoneSeed": "1111111111111111111111111111111111111111111111111111111111111111",
+    "againSeed": "1212121212121212121212121212121212121212121212121212121212121212",
     "sessionKey": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
     "transcript": "7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a"
   },
@@ -63,6 +64,33 @@
       "at": 1790000000000,
       "by": "oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA",
       "sig": "ltLyTwCFRCPh7dMP6W33_0f9dxCHDMQKOs0c2p_75-S63cGW_s6KQMS2l5pImUWNcSCNk7aUM-YUD2TU0bmHAg"
+    }
+  },
+  "gone": {
+    "text": "wf-gone-v1|dev_0123456789abcdefghij|0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc|1790000000000",
+    "value": {
+      "ref": "dev_0123456789abcdefghij",
+      "key": "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+      "at": 1790000000000,
+      "sig": "dFLJ6NOdlZ9BGBBwu7lMO7eQ-N2JqlC25-AhBy5TsPh_ZiS7HDMqBfx_3j6v4TCUzPYdB-CBW7BsrY9MFYgQAg"
+    }
+  },
+  "add": {
+    "text": "wf-add-v1|rNzISU1Fj0SnqqwdaoTsYk2u6IQ22yribme6ZFoQYig|IEBA42TBDyvsnB_lAKHNTCR8idZQoB7X6CyrqGeHfCE",
+    "pub": "IEBA42TBDyvsnB_lAKHNTCR8idZQoB7X6CyrqGeHfCE",
+    "sig": "l4mDzp0eWQ2-vyctFH8-GjBRXiBKWGlTV2XlfN7s8VEWjK45E6HDjrbUd0-xykEaS_NVFsIdFe30m-yof_srBw"
+  },
+  "back": {
+    "text": "wf-back-v1|dev_0123456789abcdefghij|0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc|1790000000000|IEBA42TBDyvsnB_lAKHNTCR8idZQoB7X6CyrqGeHfCE",
+    "pub": "IEBA42TBDyvsnB_lAKHNTCR8idZQoB7X6CyrqGeHfCE",
+    "value": {
+      "gone": {
+        "ref": "dev_0123456789abcdefghij",
+        "key": "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+        "at": 1790000000000,
+        "sig": "dFLJ6NOdlZ9BGBBwu7lMO7eQ-N2JqlC25-AhBy5TsPh_ZiS7HDMqBfx_3j6v4TCUzPYdB-CBW7BsrY9MFYgQAg"
+      },
+      "sig": "Ezif594PiAdZOYs6VCYuz3sCuvcTPdnSjXiz87VZ8xZRK__tTOcyyI9sSTFqQvQdokHUFWIopjQsdZ3utPPVBA"
     }
   },
   "grant": {

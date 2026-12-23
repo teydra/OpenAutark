@@ -66,7 +66,7 @@ function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; onChanged: (
     props.onChanged();
   });
   return (
-    <Row class={`found-row${found.declined ? ' declined' : ''}`} hint={text.hint}
+    <Row class={`found-row has-mark${found.declined ? ' declined' : ''}`} hint={text.hint}
       label={<><span class={`found-mark provider-${found.provider}`} aria-hidden="true" data-mark={name.slice(0, 2)} /><span>{text.label}</span></>}>
       <span class="found-actions">
         <ActionButton variant={found.declined ? 'secondary' : 'primary'} label="Use" busy={busy} disabled={found.off} onClick={use} />

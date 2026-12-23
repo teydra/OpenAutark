@@ -15,6 +15,7 @@ import { readSteps, runWithWaits, type WithWait } from '../waits/steps.ts';
 import { BATCH_MAX, said } from '../computer/flow-tools.ts';
 import { phone, VERIFY } from './step.ts';
 import { isShow } from './adb-args.ts';
+import { SHOW_SINCE } from './old-app.ts';
 import { handlesIn, judgeHandles } from '../secrets/handles.ts';
 import { BOX_SCHEMA } from '../secrets/input-replay.ts';
 import type { Area } from '../secrets/input-place.ts';
@@ -22,8 +23,6 @@ import type { Area } from '../secrets/input-place.ts';
 const NAME = 'phone.act';
 /** The version a linked PC needs for what its phone.* tools of before cannot say. */
 const SINCE = '0.3.70';
-/** The first version whose phone app and tools know the key show. */
-export const SHOW_SINCE = '0.3.76-beta.7';
 
 const ACTIONS = ['tap', 'swipe', 'type', 'press'] as const;
 type Action = typeof ACTIONS[number];
