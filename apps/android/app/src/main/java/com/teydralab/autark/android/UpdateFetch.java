@@ -1,9 +1,9 @@
-// Owns: the way of the website APK's bytes from the release's address into the one open install session, hashed as they
-// pass. A connection that breaks is opened again by itself (phoneuse/Again, the caller's pace; every byte that came
+// Owns: the way of a large file's bytes from its address into where the caller writes them – the website APK into the one open install
+// session, a model of the live ear into its file (phoneuse/EarModels) –, hashed as they pass. A connection that breaks is opened again by itself (phoneuse/Again, the caller's pace; every byte that came
 // starts the pace over) and goes on behind the last byte with an HTTP Range; now() ends a wait at once, for a person who
 // is back in the app. A server that ignores the Range sends the known bytes again, and they are skipped.
-// Never: begins the session's file anew, tries again what another try cannot change (Refused: a missing or larger file,
-// a full phone), or judges the bytes – SelfUpdate compares size and SHA-256 with the release.
+// Never: begins the file anew, tries again what another try cannot change (Refused: a missing or larger file,
+// a full phone), or judges the bytes – SelfUpdate and EarModels compare size and SHA-256 with what was promised.
 package com.teydralab.autark.android;
 
 import com.teydralab.autark.android.phoneuse.Again;
@@ -17,14 +17,14 @@ import java.net.URL;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
-final class UpdateFetch {
-    /** Where the download stands: the bytes that are in the session, and whether it waits for its next try. */
-    interface Steps { void at(long read, boolean waiting); }
+public final class UpdateFetch {
+    /** Where the download stands: the bytes that are written, and whether it waits for its next try. */
+    public interface Steps { void at(long read, boolean waiting); }
 
     /** Another try would end the same way. */
-    static final class Refused extends IOException {
+    public static final class Refused extends IOException {
         private static final long serialVersionUID = 1L;
-        Refused(String message) { super(message); }
+        public Refused(String message) { super(message); }
     }
 
     private final String url;
@@ -34,12 +34,12 @@ final class UpdateFetch {
     private final Object wait = new Object();
     private boolean hurry;
 
-    UpdateFetch(String url, long total, Again.Pace pace, Steps steps) {
+    public UpdateFetch(String url, long total, Again.Pace pace, Steps steps) {
         this.url = url; this.total = total; this.pace = pace; this.steps = steps;
     }
 
     /** Writes exactly `total` bytes to `out`, however often the connection breaks, and returns their SHA-256 in hex. */
-    String into(OutputStream out) throws IOException, NoSuchAlgorithmException {
+    public String into(OutputStream out) throws IOException, NoSuchAlgorithmException {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         byte[] buffer = new byte[64 * 1024];
         long read = 0;

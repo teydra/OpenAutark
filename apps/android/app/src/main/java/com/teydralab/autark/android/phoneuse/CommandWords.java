@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -43,7 +44,7 @@ final class CommandWords {
         { "en", "STOP", "stop, cancel, never mind, nevermind, forget it, hang up, be quiet" },
         { "en", "DONE", "that s it, that s all, that is all, that is it, i m done, i am done, go ahead" },
 
-        { "de", "CALL", "ruf … an, rufe … an, rufst … an, rufen … an, anrufen, anruf, anzurufen, telefonier*, klingel … durch, kling … durch, wähl* … nummer" },
+        { "de", "CALL", "ruf … an, ruf bitte, ruf mal, ruf doch, rufe … an, rufst … an, rufen … an, anrufen, anruf, anzurufen, telefonier*, klingel … durch, kling … durch, wähl* … nummer" },
         { "de", "SEND", "schick*, send, sende, senden, sendest, schreib* … an, schreib* ihm, schreib* ihr, schreib* ihnen, schreib* dem, schreib* der, leite … weiter, leit … weiter, weiterleiten, antwort* ihm, antwort* ihr, antwort* dem, antwort* der" },
         { "de", "TASK", "aufgabe, aufgaben, todo, to do, füg* … hinzu, hinzufügen, setz* … auf die liste, auf die liste" },
         { "de", "NOTE", "notiz, notizen, notier*, schreib* … auf, aufschreiben, merk dir, halt … fest, halte … fest" },
@@ -292,25 +293,25 @@ final class CommandWords {
         return new Phrase(kind, notAfter, anywhere, parts.toArray(new Part[0]));
     }
 
-    /** What was heard in this line, in its order; a kind is there once for each place it was said. */
+    /** What was heard in this line, in its order; a kind is there once for each word its phrases begin at ("ruf bitte Anna an" is one call). */
     List<Hit> in(String line) {
         List<String> words = words(line);
         String whole = joined(line) ? String.join("", words) : null;
-        Map<Kind, Set<Integer>> ends = new EnumMap<>(Kind.class);
+        Map<Kind, Map<Integer, Integer>> ends = new EnumMap<>(Kind.class); // by where they begin; the shortest phrase counts
         for (Phrase phrase : phrases) {
-            Set<Integer> at = ends.computeIfAbsent(phrase.kind, (kind) -> new LinkedHashSet<>());
+            Map<Integer, Integer> at = ends.computeIfAbsent(phrase.kind, (kind) -> new HashMap<>());
             if (phrase.anywhere != null) {
-                for (int i = whole == null ? -1 : whole.indexOf(phrase.anywhere); i >= 0; i = whole.indexOf(phrase.anywhere, i + 1)) at.add(-1 - i);
+                for (int i = whole == null ? -1 : whole.indexOf(phrase.anywhere); i >= 0; i = whole.indexOf(phrase.anywhere, i + 1)) at.put(-1 - i, -1 - i);
                 continue;
             }
             for (int i = 0; i < words.size(); i++) {
                 if (i > 0 && phrase.notAfter.contains(words.get(i - 1))) continue;
                 int end = end(phrase.parts, words, i);
-                if (end > 0) at.add(end);
+                if (end > 0) at.merge(i, end, Math::min);
             }
         }
         List<Hit> hits = new ArrayList<>();
-        for (Map.Entry<Kind, Set<Integer>> one : ends.entrySet()) for (int end : one.getValue()) hits.add(new Hit(one.getKey(), Math.max(0, end)));
+        for (Map.Entry<Kind, Map<Integer, Integer>> one : ends.entrySet()) for (int end : new LinkedHashSet<>(one.getValue().values())) hits.add(new Hit(one.getKey(), Math.max(0, end)));
         Collections.sort(hits, (a, b) -> Integer.compare(a.end, b.end));
         return hits;
     }

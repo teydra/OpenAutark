@@ -44,6 +44,8 @@ public final class CommandWordsTest {
         says("en", "that's it", "DONE");
         says("de", "ich war gestern dort ruf doch bitte mal schnell die Anna an weil", "CALL");
         says("de-AT", "Kannst du Maria anrufen und fragen", "CALL");
+        check(new CommandWords(Collections.singleton("de")).in("ruf bitte Anna an").size() == 1, "one call, though two phrases begin at its ruf");
+        check(new CommandWords(Collections.singleton("de")).in("ruf bitte Anna an und ruf mal Ben an").size() == 2, "two calls");
         says("de", "schick das an Anna", "SEND");
         says("de", "mach daraus eine Aufgabe", "TASK");
         says("de", "tritt dem Meeting bei", "MEETING");
