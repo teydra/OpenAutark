@@ -144,7 +144,8 @@ async function desk() {
   const max = (await r.join('Max Vogel')).person;
   const ben = (await r.join('Ben Vogt')).person;
   await r.owner.call<Person>('people.save', { id: max.id, role: 'ceo' });
-  device(r.db, 'dev_pc', 'pc', { self: true, caps: { wakeKey: 'wake-key' } });
+  device(r.db, 'dev_pc', 'pc', { self: true, caps: { wakeKey: 'wake-key', macs: ['aa:bb:cc:dd:ee:ff'], adbPhones: ['SERIAL1'] } });
+  new DevicesRepo(r.db).patch('dev_pc', { addresses: ['http://192.168.1.7:47812'] });
   const numbers = new FakeNumbers(r.db, 'Lena');
   numbers.addUser(max.id, 'Max Vogel', 'ceo');
   numbers.addUser(ben.id, 'Ben Vogt');
@@ -177,19 +178,20 @@ test('another CEO\'s phone: the company\'s chats, and nothing that is the PC use
   await lena.call('messages.list', { conversationId: direct.id });
 });
 
-test('devices.list: another user\'s phone, a CEO\'s or a member\'s, gets this company\'s devices without the wake key', async (t) => {
+test('devices.list: another user\'s phone, a CEO\'s or a member\'s, gets this company\'s devices without the wake key and where they are in their network', async (t) => {
   const { r, phone } = await desk();
   t.after(() => r.cleanup());
   for (const n of [2, 3]) {
     const listed = await phone(n).call<Device[]>('devices.list');
     assert.deepEqual(listed.map((entry) => entry.id).sort(), ['dev_pc', 'dev_phone1', 'dev_phone2', 'dev_phone3'], `user ${n}`);
-    assert.ok(!JSON.stringify(listed).includes('wake-key'), `user ${n}`);
+    assert.doesNotMatch(JSON.stringify(listed), /wake-key|aa:bb|SERIAL1|192\.168/, `user ${n}`);
     for (const secure of [undefined, false]) {
       const plain = new TestClient(r.server, { ...phoneScope({ db: r.db, numbers: () => r.services.numbers as never }, `dev_phone${n}`)!, secure } as never);
       for (const method of ['devices.list', 'devices.revoke']) assert.equal((await plain.request(method, { id: 'dev_phone1' })).error?.code, 'forbidden', `${method}: only over a secure transport`);
     }
   }
-  assert.ok(JSON.stringify(await phone(1).call('devices.list')).includes('wake-key'), 'her own phone as before');
+  const hers = JSON.stringify(await phone(1).call('devices.list'));
+  for (const one of ['wake-key', 'aa:bb', 'SERIAL1', '192.168']) assert.ok(hers.includes(one), `her own phone as before: ${one}`);
 });
 
 test('devices.revoke: a member\'s phone removes any device of the company, a CEO\'s too, and none of another company', async (t) => {

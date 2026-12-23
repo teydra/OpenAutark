@@ -1,6 +1,6 @@
 // Electron window check of the start notice (RC1): the app starts once on a fresh profile (no
 // notice), is closed, the stored version is set back to 0.0.1, and on the next start the window
-// shows one toast "Updated to <version> · 0 tasks continued"; after a reload it is not shown again.
+// shows one toast "Updated to <version>" (nothing was cut off, so no number); after a reload it is not shown again.
 // Screenshots light, dark and 640×480; no renderer errors.
 // Run: npm run test:ui   (needs a fresh build)   SCREENSHOTS=<dir> keeps the screenshots.
 
@@ -61,9 +61,10 @@ test('after an update the window shows one start notice', { timeout: 240_000 }, 
   const { app, page, errors } = current;
   const size = (width, height) => app.evaluate(({ BrowserWindow }, [w, h]) => { const [win] = BrowserWindow.getAllWindows(); win.setSize(w, h); }, [width, height]);
   await size(1280, 820);
-  const toast = page.locator('.status-note', { hasText: `Updated to ${version} · 0 tasks continued` });
+  const toast = page.locator('.status-note', { hasText: `Updated to ${version}` });
   await toast.waitFor({ timeout: 20_000 });
   assert.equal(await toast.count(), 1, 'shown once');
+  assert.doesNotMatch(await toast.innerText(), /continued/, 'no "0 tasks continued"');
   await page.screenshot({ path: path.join(shots, 'notice-01-light.png') });
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.waitForTimeout(300);

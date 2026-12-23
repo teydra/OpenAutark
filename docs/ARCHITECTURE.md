@@ -753,7 +753,8 @@ reads at its next step that it ends now with what it has. **A part's background 
 over by plain last words it waits, queued with `COMMAND_WAIT` and without using an attempt, and goes on when the command
 ends or a note reaches it; an end it waited for inside its turn (`wait`) is read there. A part that ended itself or was called back is finished: the command stands as a line under its
 result, a later end as one quiet line for the origin, and a stopped part's commands end with it. One kv row per command
-keeps this over a restart. The merge answers whoever waited. `split_merge`, `split_stop` handle the rest; the person's Stop stops the groups that have not started.
+keeps this over a restart. A cloud job a part started has such a row too and the same rules; since it runs on while Autark is off, a restart
+leaves the row as running and its real end comes later (`settle` compares rows and jobs once both are back). The merge answers whoever waited. `split_merge`, `split_stop` handle the rest; the person's Stop stops the groups that have not started.
 UI: split rows in the team sidebar, in the chat and on a split page (`ui/splits`), menu Open · Stop.
 
 ### 4.6 Schedules
@@ -2175,8 +2176,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   each checked by its sha256, below `cloud/<job>/` of the workspace. The job's id makes a second delivery harmless; a job
   that failed is not repeated. Asleep is read off the clock. The machine is looked at only while it starts, while a job is open,
   or on Check again. *Agents*: `cloud.run` and `cloud.job` (`cloud/tools.ts`), which refuse handles, stored secrets, keys and
-  kept folders; the job's agent is woken once at its end, and until then the job counts as its task's coming wake
-  (`tasks/ownership.ts`). Limits: 25 MB in, 5 MB out, no live screen.
+  kept folders; the job's agent is woken once at its end, or the part of it that started the job reads it (`splits/commands.ts`), and until then the job counts as its task's coming wake
+  (`tasks/ownership.ts`), except one that a finished part left running. Limits: 25 MB in, 5 MB out, no live screen.
 * **Roles**: joining as **CEO** (default) means everything is the same as on the CEO's own PCs – they reach every
   method, and agents use tools on each other's PC. Joining as **employee** binds the PC to a person
   (`Device.personId`); that PC may only call `ping`, `device.caps`, `device.addresses` and the version-vector sync (which takes

@@ -60,7 +60,7 @@ export class Gones {
       return by === 'pc' && row.removedAt === gone.at && this.keep(numbers, gone) ? 'ended' : 'known';
     }
     // a clock that is far off dates it now: the row then says when this company heard of it
-    const at = gone.at >= row.addedAt && gone.at <= this.deps.now() + SKEW_MS ? gone.at : this.deps.now();
+    const at = gone.at >= row.addedAt && gone.at <= this.deps.now() + SKEW_MS ? gone.at : Math.max(this.deps.now(), row.addedAt);
     const fresh = this.keep(numbers, gone);
     this.deps.removeHere(gone.key, at, by === 'itself');
     return fresh || numbers.deviceByRef(gone.ref)?.removedAt !== undefined ? 'ended' : 'known';
