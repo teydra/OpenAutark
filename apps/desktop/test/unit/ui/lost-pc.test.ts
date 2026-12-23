@@ -1,0 +1,164 @@
+// 7.1.6: the PC that runs a call is gone (src/ui/chat/call/lost-pc.ts) – a live voice, which needs no PC to go on, ends by
+// itself after DROP_GRACE_MS with its microphone, says why and starts no other voice; a short break of the link changes
+// nothing; a hang-up the connection lost reaches the PC once when the link is back, and no other error is said again.
+// Owns: these assertions only. Never: a real microphone, peer connection or runtime.
+
+import { afterEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DROP_GRACE_MS } from '../../../src/shared/model/call-share.ts';
+import { CALL_LOST } from '../../../src/shared/voice/conversation-parts.ts';
+import { leaveCall, watchLostPc } from '../../../src/ui/chat/call/lost-pc.ts';
+import type { LegAudio, LegPeer, MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
+import { realtimeChat, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
+import { LOST_TEXT, NOT_SENT_PHONE } from '../../../src/ui/lib/rpc-error.ts';
+import { rpc } from '../../../src/ui/lib/rpc.ts';
+
+const CHAT = 'ch_lostpc0001';
+const CALL = 'call_lost_1';
+const flush = async () => { for (let i = 0; i < 6; i++) await new Promise<void>((resolve) => setImmediate(resolve)); };
+
+afterEach(() => { stopRealtime(); rpc.status.value = 'connecting'; });
+
+/** A device whose link to its PC is `rpc.status`: a call made without it is lost, as rpc.ts rejects it. `mic`: what opening it waits for. */
+function device(mic: Promise<void> = Promise.resolve()) {
+  const track = { kind: 'audio', enabled: true, stopped: false, stop() { this.stopped = true; } };
+  const stream = { getAudioTracks: () => [track], getTracks: () => [track] } as unknown as MediaStream;
+  const peer = {
+    localDescription: null as { sdp: string } | null, iceGatheringState: 'complete', connectionState: 'new', closed: false,
+    onicegatheringstatechange: null, onconnectionstatechange: null as (() => void) | null, ontrack: null,
+    addTrack: () => ({ track, replaceTrack: async () => undefined }), getSenders: () => [],
+    createDataChannel: () => ({ readyState: 'open', send: () => undefined, close: () => undefined }),
+    createOffer: async () => ({ type: 'offer', sdp: 'v=0' }),
+    async setLocalDescription() { this.localDescription = { sdp: 'v=0' }; },
+    setRemoteDescription: async () => undefined, getStats: async () => [],
+    close() { this.closed = true; },
+  };
+  const audio = { srcObject: null, volume: 1, muted: false, autoplay: false, play: async () => undefined, pause: () => undefined };
+  const asked: string[] = [];
+  const arrived: string[] = [];
+  const deps = {
+    call: async (method: string, params: { callId?: string }) => {
+      asked.push(method);
+      if (rpc.status.peek() !== 'open') throw new Error(NOT_SENT_PHONE);
+      arrived.push(method === 'calls.end' ? `${method} ${params.callId}` : method);
+      if (method === 'calls.start') return { callId: CALL, holder: 'device:dev_phone', voice: { engine: 'codex-live', transport: 'webrtc' } };
+      return { sdp: 'v=0' };
+    },
+    on: () => () => undefined,
+    peer: () => peer as unknown as LegPeer,
+    mic: async () => { await mic; return stream; },
+    audio: () => audio as unknown as LegAudio,
+    meter: () => () => 0,
+    calls: () => [],
+    watchCalls: () => () => undefined,
+    now: () => 0,
+    every: () => () => undefined,
+    wait: async () => undefined,
+  } as unknown as MediaLegDeps;
+  const ended: Array<string | undefined> = [];
+  const hangUps = () => arrived.filter((one) => one.startsWith('calls.end'));
+  return { track, peer, audio, asked, hangUps, deps, ended, start: () => startLive(CHAT, (reason) => { ended.push(reason); }, null, undefined, deps) };
+}
+
+test('a live voice whose PC is gone: it ends by itself after the grace, the microphone is closed, the person hears why; a PC that comes back is told once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  rpc.status.value = 'open';
+  const d = device();
+  await d.start();
+  rpc.status.value = 'closed';
+  t.mock.timers.tick(DROP_GRACE_MS - 1);
+  assert.equal(realtimeChat.peek(), CHAT, 'as long as the PC keeps this device in the call, it stays');
+  assert.equal(d.track.enabled, true);
+  t.mock.timers.tick(1);
+  assert.equal(d.track.enabled, false, 'the microphone is off at once');
+  assert.equal(d.audio.muted, true, 'and so is the voice');
+  assert.equal(realtimeChat.peek(), null);
+  assert.deepEqual(d.ended, [CALL_LOST]);
+  await flush();
+  assert.equal(d.track.stopped, true, 'the microphone is closed');
+  assert.equal(d.peer.closed, true, 'the voice is gone');
+  assert.deepEqual(d.hangUps(), [], 'no PC, nobody to tell');
+  rpc.status.value = 'connecting';
+  rpc.status.value = 'open';
+  assert.deepEqual(d.hangUps(), [`calls.end ${CALL}`], 'told in the moment the link is up, before anything else goes out');
+  await flush();
+  rpc.status.value = 'closed';
+  rpc.status.value = 'open';
+  t.mock.timers.tick(DROP_GRACE_MS);
+  await flush();
+  assert.deepEqual([d.hangUps().length, d.ended.length], [1, 1], 'once');
+});
+
+test('a link that is back in time leaves the call alone, and each break counts from its own start', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  rpc.status.value = 'open';
+  const d = device();
+  await d.start();
+  for (let i = 0; i < 3; i++) {
+    rpc.status.value = 'closed';
+    t.mock.timers.tick(DROP_GRACE_MS / 2);
+    rpc.status.value = 'connecting'; // a new try is no link yet
+    t.mock.timers.tick(DROP_GRACE_MS / 2 - 1);
+    rpc.status.value = 'open';
+    t.mock.timers.tick(DROP_GRACE_MS);
+  }
+  assert.deepEqual([realtimeChat.peek(), d.track.enabled, d.ended, d.hangUps()], [CHAT, true, [], []]);
+});
+
+test('the person hangs up while the link is down: no end is reported later, the PC hears it when the link is back', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  rpc.status.value = 'open';
+  const d = device();
+  await d.start();
+  rpc.status.value = 'closed';
+  stopRealtime();
+  await flush();
+  t.mock.timers.tick(DROP_GRACE_MS);
+  assert.deepEqual(d.ended, []);
+  rpc.status.value = 'open';
+  assert.deepEqual(d.hangUps(), [`calls.end ${CALL}`]);
+});
+
+test('the PC goes while the microphone is still being allowed: the call ends, and the start opens no other voice', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  rpc.status.value = 'open';
+  let allow = () => undefined as void;
+  const d = device(new Promise<void>((resolve) => { allow = resolve; }));
+  const started = d.start();
+  await flush();
+  rpc.status.value = 'closed';
+  t.mock.timers.tick(DROP_GRACE_MS);
+  assert.deepEqual(d.ended, [CALL_LOST]);
+  allow();
+  await started; // a LiveFailed here would start the voice conversation, with the microphone
+  assert.equal(d.track.stopped, true);
+  assert.equal(d.asked.includes('calls.voiceOffer'), false);
+});
+
+test('the watch counts only a link that was up, and its end stops it', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let gone = 0;
+  const off = watchLostPc(() => { gone += 1; });
+  t.mock.timers.tick(DROP_GRACE_MS);
+  assert.equal(gone, 0, 'the app is only starting');
+  rpc.status.value = 'open';
+  rpc.status.value = 'closed';
+  off();
+  t.mock.timers.tick(DROP_GRACE_MS);
+  assert.equal(gone, 0);
+});
+
+test('a hang-up is said again only when the connection lost it', async () => {
+  let said = 0;
+  const failing = (text: string) => (async () => { said += 1; throw new Error(text); }) as unknown as typeof rpc.call;
+  rpc.status.value = 'closed';
+  await assert.rejects(leaveCall(failing('This call belongs to another device.'), CALL));
+  rpc.status.value = 'open';
+  await flush();
+  assert.equal(said, 1, 'the PC answered');
+  rpc.status.value = 'closed';
+  await assert.rejects(leaveCall(failing(LOST_TEXT), CALL));
+  rpc.status.value = 'open';
+  await flush();
+  assert.equal(said, 3, 'and never a third time');
+});

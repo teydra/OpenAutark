@@ -14,6 +14,8 @@ import type { Message } from '../../../src/shared/model/chat.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../../src/shared/voice/conversation.ts';
 import { CALL_LOST, spokenMeta } from '../../../src/shared/voice/conversation.ts';
 import { LOST_TEXT } from '../../../src/ui/lib/rpc-error.ts';
+import { DROP_GRACE_MS } from '../../../src/shared/model/call-share.ts';
+import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { ECHO_TAIL_MS } from '../../../src/ui/chat/composer/conversation-audio.ts';
 import { browserSpeech } from '../../../src/ui/chat/composer/device-speech.ts';
 import { PageConversation } from '../../../src/ui/chat/composer/pwa-conversation.ts';
@@ -167,6 +169,25 @@ test('a second chat joins the open microphone and listens; ending one leaves the
   f.conversation.stop('ch_2');
   assert.equal(f.conversation.active, false);
   assert.ok(f.log.includes('microphone closed'));
+});
+
+test('7.1.6: the PC is gone while nobody speaks: after the grace the conversation ends, the microphone closes and it says why; a short break changes nothing', async (t) => {
+  t.after(() => { rpc.status.value = 'connecting'; });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  rpc.status.value = 'open';
+  const f = setup();
+  await f.conversation.start('ch_1');
+  await f.conversation.start('ch_2');
+  rpc.status.value = 'closed';
+  t.mock.timers.tick(DROP_GRACE_MS - 1);
+  rpc.status.value = 'open';
+  t.mock.timers.tick(DROP_GRACE_MS);
+  assert.equal(f.conversation.active, true, 'back in time');
+  rpc.status.value = 'closed';
+  t.mock.timers.tick(DROP_GRACE_MS);
+  assert.equal(f.conversation.active, false, 'every chat that talked');
+  assert.ok(f.log.includes('microphone closed'));
+  assert.equal(f.errors.at(-1), CALL_LOST);
 });
 
 test('hiding the page ends the conversation and releases microphone, wake lock, topic and speech', async () => {

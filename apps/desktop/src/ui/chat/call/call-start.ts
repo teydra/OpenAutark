@@ -1,13 +1,15 @@
 // How this device comes to talk in a chat's call – one path for starting, answering and joining it: when Auto's engine runs on
 // WebRTC the call starts on this device's media leg (realtime-call.ts startLive); else, with settings.voice.realtime 'auto',
 // realtime voice; when either cannot start, or ends by itself, the chat's voice conversation takes over (composer/voice.ts).
-// A part that ends because another device took the call (TAKEN_OVER) ends quietly.
+// A part that ends because another device took the call (TAKEN_OVER) ends quietly; one whose PC is gone (CALL_LOST) says so,
+// and no other voice opens the microphone again.
 // Join is the one way into a running call. When this device now holds the call's audio (no `joined`), it talks like any
 // start; a microphone that fails here shows its error and the call stays. Beside another person's device (`joined`) it talks
 // with the voice conversation, never a second voice of the call; when that cannot start, it leaves again.
 // Owns: those paths. Never: the buttons (CallHeader.tsx), the voice loop (voice.ts) or realtime audio (realtime-call.ts).
 
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
+import { CALL_LOST } from '../../../shared/voice/conversation-parts.ts';
 import { atRingingPc } from '../../calls/accepted-call.ts';
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { rpc } from '../../lib/rpc.ts';
@@ -106,6 +108,7 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
     try {
       await ring((here) => deps.live(conversationId, (reason) => {
         if (!reason || reason === TAKEN_OVER) return; // the call ended, or goes on on another device
+        if (reason === CALL_LOST) { deps.error(new Error(reason), 'Call ended'); return; }
         deps.error(new Error(reason), 'Live voice ended');
         void deps.voice(conversationId); // the call goes on in the chat's voice conversation
       }, output, callId, here));
