@@ -233,7 +233,7 @@ public final class WakeWordTest {
         check(part(button, "    private void callInApp() {", "Intent intent").contains("takeBackLine();") && part(button, "        takeBackLine();\n        callFailure(", "\n    }").contains("call-not-started"),
                 "and one that did not start takes its line back");
         // the room's talk on a dark phone, which nobody could check, is dropped however the take ends
-        check(part(button, "    private void finishDictation() {", "endTalk();").contains("if (unmeant()) { dictation.cancel(); wakeOver(); return; }")
+        check(part(button, "    private void finishDictation() {", "endTalk();").contains("if (unmeant()) { dictation.cancel(); wakeGone(); wakeOver(); return; }")
                 && part(button, "    private void dropDictation() {", "    // ----").contains("if (unmeant) dictation.cancel(); else dictation.leave(recover);"),
                 "an unchecked take of the locked phone is not kept");
         // silent or do not disturb: no voice, but the line on the lock screen; no tone either
@@ -242,7 +242,17 @@ public final class WakeWordTest {
         check(says.indexOf("if (!aloud) {") >= 0 && says.indexOf("if (!aloud) {") < says.indexOf("voice.speak(") && says.contains("if (locked) WakeLine.show(context, line);")
                 && tells.contains("if (!WakeLine.aloud(context)) { WakeLine.show("), "a silenced phone shows its line and says nothing");
         check(talk.contains("@Override public void fresh() { from = heard; }"), "what was read and was no \"stopp\" stays out of the next look");
-        check(part(talk, "    @Override public void ready() {", "ToneGenerator tone").contains("if (!WakeLine.rings(context)) WakeLine.buzz("), "and vibrates where the tone would come");
+        check(part(talk, "    @Override public void ready() {", "ToneGenerator tone").contains("if (!locked || !WakeLine.rings(context)) return;"), "nor the tone");
+        // task 2.1.201: one vibration at the hit, in every state, before anything is drawn; two when a locked phone let the take go
+        String line = source("app/src/main/java/com/teydralab/autark/android/phoneuse/WakeLine.java"), hit = part(button, "    private void woke() {", "\n    }");
+        check(hit.contains("if (!wakeAny) WakeLine.woke(service);") && hit.indexOf("micBusy()") < hit.indexOf("WakeLine.woke(") && hit.indexOf("WakeLine.woke(") < hit.indexOf("ensure();")
+                && hit.indexOf("WakeLine.woke(") < hit.indexOf("if (dark)"), "the words are answered with a vibration at once, on the lit, the locked and the dark phone");
+        check(line.contains("vibrator.vibrate(how, PURPOSE);") && line.contains("setUsage(AudioAttributes.USAGE_ASSISTANT)") && line.split("vibrator\\.vibrate\\(", -1).length == 2,
+                "it is no touch feedback, which Android drops when that is off or the battery is saved");
+        check(source("app/src/main/java/com/teydralab/autark/android/phoneuse/Dictation.java").contains("else ear.humming(SpokenAudio.samples(Hotword.BACK_MS), SpokenAudio.samples(Hotword.BACK_MS + HUM_MS));"),
+                "the take knows where the vibration lies in it");
+        check(part(button, "    private void wakeWrong(", "    }").contains("wakeGone();") && part(button, "    private void wakeDictate() {", "\n    }").contains("if (dictation == null) wakeGone();")
+                && button.contains("private void wakeGone() { if (!wakeAny && guarded()) WakeLine.gone(service); }"), "a dark phone that let the take go says so");
         check(hotword.contains("the 2.5 seconds before and what ") && hotword.contains("BACK_MS = 2_500") && hotword.contains("also when it was wrong"), "the switch says what leaves the phone, also after a wrong reaction");
         String unseen = part(button, "    private void sendLocked(", "    // ----");
         check(unseen.contains("new TodoPost(), null, new ArrayList<>(), BubbleLock.NOTE, true, request.to, request.at)"), "nor a request");
@@ -297,7 +307,7 @@ public final class WakeWordTest {
         check(button.contains("if (wakeTake) wakeDictate();"), "as soon as the panel's field is there");
         String start = part(button, "    private void startDictation(", "    private void showWaves(");
         check(start.indexOf("stopWake();") >= 0 && start.indexOf("stopWake();") < start.indexOf("new Mic(service)"), "the mic's take: the listener lets go first");
-        check(start.contains("said != null ? said :") && start.contains("mine[0].called(this::keepAwake, () -> wakeWrong(mine[0]), !talks);") && start.contains("showWaves(mine[0]);"), "the words' take, its text without them, its waves");
+        check(start.contains("said != null ? said :") && start.contains("mine[0].called(talks ? this::keepAwake : () -> { WakeLine.woke(service); keepAwake(); }, () -> wakeWrong(mine[0]), !talks);") && start.contains("showWaves(mine[0]);"), "the words' take, its text without them, its waves");
         String hold = button.substring(0, button.indexOf("holdTake = take;"));
         check(hold.lastIndexOf("stopWake();") > hold.lastIndexOf("mine[0] = new Dictation("), "the dot's hold: the listener lets go before it records");
         String record = part(button, "    private void recordAudio() {", "note.start()");

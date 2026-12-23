@@ -3852,6 +3852,7 @@ final class TodoButton {
         if (wakeTake) return;
         boolean dark = guarded();
         if (closed || micBusy()) { stopWake(); return; }
+        if (!wakeAny) WakeLine.woke(service); // before anything is drawn; any voice only once the take proved to be for me (startDictation)
         if (!dark && root == null) { // not drawn yet (it lay under the dark cover): it comes out for what is said now
             summoned = true;
             ensure();
@@ -3886,6 +3887,7 @@ final class TodoButton {
         if (!guarded()) dictate(said);
         else if (said != null && link != null && link.reachable()) startDictation(link, null, null, said);
         if (said != null && dictation == null) said.stop(); // no take came of it (no link, no microphone)
+        if (dictation == null) wakeGone();
     }
 
     /** The take's first seconds held no "Hey Autark" (WakeCheck): a wrong reaction. The take goes with all it holds, the
@@ -3894,8 +3896,12 @@ final class TodoButton {
         if (dictation != take || transcribing) return; // finished or replaced meanwhile: the person's
         take.cancel();
         android.util.Log.i("autark", "Hey Autark: no words in the take's first seconds, folded away");
+        wakeGone();
         wakeOver();
     }
+
+    /** The phone vibrated for the words, and nothing is taken down any more. On a lit one the panel shows that. */
+    private void wakeGone() { if (!wakeAny && guarded()) WakeLine.gone(service); }
 
     /** Nothing of the words' take (cancelled) stays: the bubble looks as before it, unless the person took the panel meanwhile. */
     private void wakeOver() {
@@ -4096,7 +4102,7 @@ final class TodoButton {
                 : new MixedMic(service, projection, (reason) -> main.post(() -> { if (dictation == mine[0] && dictation != null) say(PhoneAudioText.line(reason)); }));
         mine[0] = new Dictation(service, link, language(), takes, sound, (text, problem) -> dictated(mine[0], text, problem), this::finishDictation, source);
         boolean dark = guarded(), talks = said != null && !Hotword.anyVoice(service, dark); // a voice without the words only dictates
-        if (said != null) mine[0].called(this::keepAwake, () -> wakeWrong(mine[0]), !talks);
+        if (said != null) mine[0].called(talks ? this::keepAwake : () -> { WakeLine.woke(service); keepAwake(); }, () -> wakeWrong(mine[0]), !talks);
         if (talks) mine[0].patient();
         if (!mine[0].start()) { source.stop(); say("The microphone did not open."); return; }
         dictation = mine[0];
@@ -4119,7 +4125,7 @@ final class TodoButton {
     /** The take goes to the PC (a second mic tap, Collapse, Send); the mic is dimmed until the words are there. */
     private void finishDictation() {
         if (dictation == null || transcribing) return;
-        if (unmeant()) { dictation.cancel(); wakeOver(); return; }
+        if (unmeant()) { dictation.cancel(); wakeGone(); wakeOver(); return; }
         endTalk(); // by the turn itself, or the person ended the take: then nothing is called or sent by voice
         transcribing = true;
         keepAwake();
