@@ -85,7 +85,7 @@ final class Shortcuts {
         for (Map.Entry<String, Map<String, Declared>> app : seen.entrySet()) {
             for (Map.Entry<String, Declared> one : app.getValue().entrySet()) {
                 Map<String, Object> row = Json.map("package", app.getKey(), "id", one.getKey(), "label", one.getValue().label);
-                String uri = one.getValue().intent.toUri(Intent.URI_INTENT_SCHEME); // for the PC's own start on a second screen (adb)
+                String uri = ShortcutRule.words(one.getValue().intent.toUri(Intent.URI_INTENT_SCHEME)); // for the PC's own start on a second screen (adb)
                 if (uri.length() <= ShortcutRule.INTENT) row.put("intent", uri);
                 shortcuts.add(row);
             }

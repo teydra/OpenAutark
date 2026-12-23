@@ -121,12 +121,23 @@ public final class ShortcutRuleTest {
         return new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android", "."), path.split("/"))), StandardCharsets.UTF_8).replace("\r", "");
     }
 
+    /** Google Docs declares its Search shortcut with an empty address: Android 8 to 17 then write "#Intent;…", which the PC refuses. */
+    private static void words() {
+        String rest = "#Intent;action=com.example.docs.SEARCH;component=com.example.docs/.Search;end";
+        check(("intent:" + rest).equals(ShortcutRule.words(rest)), "an empty address: the word in front is put back");
+        check(("intent:" + rest).equals(ShortcutRule.words("intent:" + rest)), "no address: as Android writes it");
+        check("intent:notes/7#Intent;end".equals(ShortcutRule.words("notes/7#Intent;end")), "an address without a scheme");
+        String inserts = "intent://com.example.contacts/contacts#Intent;scheme=content;end";
+        check(inserts.equals(ShortcutRule.words(inserts)), "an address with a scheme: as Android writes it");
+    }
+
     private static void wiring() throws Exception {
         String use = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java");
         String read = use.substring(use.indexOf("\"state\".equals(op) || \"status\""), use.indexOf("UseState.Refusal refused = state.step(step)"));
         check(read.contains("\"shortcuts\".equals(op) ||") && read.contains("return () -> Shortcuts.list(this, args.get(\"actions\"))"), "the list only reads: no bubble, no hold on the screen");
         check(use.contains("shortcut == null ? null : Shortcuts.find(this, shortcut)"), "an open looks the entry up again");
         String list = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Shortcuts.java");
+        check(list.contains("ShortcutRule.words(one.getValue().intent.toUri(Intent.URI_INTENT_SCHEME))"), "the PC gets every shortcut's intent in the words it takes");
         check(!list.contains("startActivity") && !list.contains("parseUri") && !list.contains("getIntent"), "the entry is built here, from no words of the PC");
         String manifest = source("app/src/main/AndroidManifest.xml");
         String queries = manifest.substring(manifest.indexOf("<queries>"), manifest.indexOf("</queries>"));
@@ -141,6 +152,7 @@ public final class ShortcutRuleTest {
         oneApp();
         shortcuts();
         arrived();
+        words();
         wiring();
         System.out.println("ShortcutRuleTest: " + assertions + " assertions passed");
     }

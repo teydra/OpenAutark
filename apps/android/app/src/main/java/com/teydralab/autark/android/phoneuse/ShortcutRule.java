@@ -118,6 +118,9 @@ final class ShortcutRule {
         return target.exported && target.enabled && target.free() && !"android".equals(target.pkg) && !calls(action);
     }
 
+    /** A shortcut's intent in words the PC takes: Android leaves "intent:" out when the app declares an address without a scheme, also an empty one. */
+    static String words(String uri) { return uri.startsWith("intent:") ? uri : "intent:" + uri; }
+
     /** Does this action place a call by itself (ACTION_CALL and the like, also an app's own VIDEO_CALL)? */
     static boolean calls(String action) { return action != null && CALLS.matcher(action.toUpperCase(Locale.ROOT)).matches(); }
 
