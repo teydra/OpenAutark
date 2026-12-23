@@ -27,9 +27,13 @@ const pcPhones = () => pcAdb('devices').split('\n').slice(1).map((line) => line.
 /** adb starts its search for emulators on its own machine before it reads ADB_LOCAL_TRANSPORT_MAX_PORT (transport_emulator.cpp, local_init), so now and then the PC's server knows this machine's emulator in spite of it (Android 12 in run 51253346885). Only an emulator is ever found that way, no phone. The server is started again until it knows none. */
 const pcAlone = async () => { for (let i = 0; i < 6 && pcPhones().some((one) => one.startsWith('emulator-')); i += 1) { say('the PC’s adb found the emulator by itself, so it is started again:', pcPhones().join(', ')); pcAdb('kill-server'); await sleep(500); pcPhones(); await sleep(2500); } };
 const began = Date.now(), written = [];
-const say = (...words) => { const line = [`+${((Date.now() - began) / 1000).toFixed(1)}s`, ...words].join(' '); written.push(line); console.log('PROOF', line); };
+/** The step that runs, as its row of the table: what was red in it and what was only looked at. */
+let now;
+const say = (...words) => { if (/^(LOOK|CANNOT BE SHOWN)/.test(String(words[0]))) now?.notes.push(words.join(' ')); const line = [`+${((Date.now() - began) / 1000).toFixed(1)}s`, ...words].join(' '); written.push(line); console.log('PROOF', line); };
 let failures = 0;
-const check = (ok, what) => { if (!ok) failures += 1; say(ok ? 'OK  ' : 'FAIL', what); return !!ok; };
+/** From step 9 on a red line is followed by what the page, the permission and the settings said then. Not before: step 3 counts on the harness's adb being ended. */
+const tells = () => /^(9|1\d)[a-z]? /.test(now?.name ?? '');
+const check = (ok, what) => { say(ok ? 'OK  ' : 'FAIL', what); if (ok) return true; failures += 1; now?.red.push(String(what)); if (tells()) evidence(); return false; };
 const until = async (read, ms, step = 300) => { const end = Date.now() + ms; for (;;) { const value = await Promise.resolve().then(read).catch(() => undefined); if (value) return value; if (Date.now() > end) return undefined; await sleep(step); } };
 let shots = 0;
 const shot = (name) => { try { writeFileSync(path.join(out, `${String(++shots).padStart(3, '0')}-${name}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 30e6, timeout: 30_000 })); } catch (error) { say('no picture', name, String(error.message).slice(0, 80)); } };
@@ -70,6 +74,34 @@ const of = (node, key) => new RegExp(` ${key}="([^"]*)"`).exec(node)?.[1] ?? '';
 const middle = (node) => { const box = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node); return box ? { x: Math.round((+box[1] + +box[3]) / 2), y: Math.round((+box[2] + +box[4]) / 2) } : undefined; };
 const words = (all = nodes()) => all.map((node) => of(node, 'text')).filter(Boolean).map((one) => one.replace(/\b\d{6}\b/g, '……')).join(' / '); // whole: a check that read a cut text took 'Turn off' at its end for missing (run 51220121327)
 const tapText = async (exact, ms = 15_000) => { const text = new RegExp(exact.source, 'i'); const at = await until(() => { const hit = nodes().find((node) => text.test(of(node, 'text')) || text.test(of(node, 'content-desc'))); return hit && middle(hit); }, ms, 700); if (!at) { say('not there to tap:', String(text), '· seen:', words()); return false; } sh(`input tap ${at.x} ${at.y}`); return true; };
+/** The page below its introduction: the part that says how it stands. */
+const below = (page = words()) => (page.includes('changed stays.') ? page.slice(page.indexOf('changed stays.') + 14).replace(/^ \/ /, '') : page);
+const right = () => /WRITE_SECURE_SETTINGS: granted=true/.test(sh(`dumpsys package ${APP}`));
+const kept = () => sh(`run-as ${APP} cat shared_prefs/full_access.xml`).replace(/\s+/g, ' ');
+/** The lines of Android's own list of the keys it lets in that name Autark; the key itself is cut out. */
+const keys = () => sh('dumpsys adb').split('\n').filter((line) => /autark/i.test(line)).map((line) => line.trim().replace(/[A-Za-z0-9+/=]{20,}/g, '<key>').slice(0, 160));
+const stands = () => `permission ${right() ? 'granted' : 'not granted'}, helper ${helper() || 'none'}, USB debugging ${setting('adb_enabled')}, wireless debugging ${setting('adb_wifi_enabled')}, lines of Autark's key in dumpsys adb: ${keys().length}`;
+const clean = (text) => String(text).replace(/\b\d{6}\b/g, '……').replaceAll(PIN, '<pin>').replaceAll(pc.code, '<code>');
+let reds = 0;
+const evidence = () => {
+  now.seen = (now.seen ?? 0) + 1; if (now.seen > 6) { say('     no more pictures in this step, it has six already'); return; }
+  const name = `red-${++reds}`;
+  try { const all = nodes(); say(`     ${name}, seen then:`, clean(below(words(all))).slice(0, 700) || 'an empty screen', '|', front(), '|', stands()); writeFileSync(path.join(out, `${name}-screen.xml`), all.map(clean).join('\n')); shot(name); keepLog(name); }
+  catch (error) { say('no evidence for', name, String(error.message).slice(0, 120)); }
+};
+/** What the page and the agent's answer say (ShellWords.java, FullAccess.why). */
+const SAYS = {
+  idle12: /A restart ends it\. On Wi-Fi, tap Connect\. If Android asks, tap Allow\./,
+  idle: /A restart ends it\. It comes back by itself on a Wi-Fi where you used it before\. On another one, tap Connect\./,
+  onlyYou: /Android lets only you switch on Wireless debugging\. On Wi-Fi: open it, switch it on, come back here and tap Connect\./,
+  debuggingOff: /Debugging is off on this phone/,
+  noLink: /Autark is not connected with this company right now\. Open Autark, wait until it is, then come back and tap Turn on\./,
+  late: /still giving back what it was allowed on this phone/,
+  waits: /gives it back by itself on a Wi-Fi/,
+  stuck: /cannot give it back by itself/,
+  agent12: /asks the person once after each restart: on Wi-Fi they tap/,
+  agentHand: /only the person can switch wireless debugging on there now\. On Wi-Fi they tap/,
+};
 const finger = async () => { adb('emu', 'finger', 'touch', '1'); await sleep(400); adb('emu', 'finger', 'remove', '1'); };
 
 // ---- runs: one message is one run; its [[tool:…]] directives are real tool calls
@@ -128,11 +160,22 @@ let logged = '';
 const keepLog = (name) => { try { const lines = adb('logcat', '-d', '-b', 'main,system,crash,events', '-v', 'threadtime', ...(logged ? ['-T', logged] : [])).split('\n').filter((line) => !line.includes(PIN)).map((line) => line.replaceAll(pc.code, '<code>')); writeFileSync(path.join(out, `logcat-${name.replace(/\W+/g, '-').slice(0, 24)}.txt`), lines.join('\n')); logged = /^(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)/.exec(lines.at(-1) ?? '')?.[1] ?? logged; } catch (error) { say('no log', name, String(error.message).slice(0, 80)); } };
 const doing = async (label, steps, ms) => { const run = await start(label, steps); if (!(await run.ended(ms))) { say(label, 'did not end:', run.status()); await run.stop(); await run.ended(20_000); } return run; };
 let givenUp = false;
-const step = async (name, work) => {
-  if (givenUp || (ONLY && !new RegExp(ONLY).test(name))) return;
-  say(`--- ${name}`);
-  try { await work(); } catch (error) { failures += 1; say('FAIL', name, 'broke:', String(error?.stack ?? error).replace(/\s+/g, ' ').slice(0, 400)); if (adb('get-state') !== 'device') { adb('start-server'); adb('wait-for-device'); } shot(`broke-${name.replace(/\W+/g, '-').slice(0, 30)}`); }
-  keepLog(name);
+/** One row per step, written anew at each step's start and end, so a job that is cut off still leaves it. The workflow puts it into the job's summary. */
+const rows = [];
+const cell = (text) => clean(text).replace(/\s+/g, ' ').replace(/</g, '&lt;').replace(/\|/g, '\\|');
+const table = () => writeFileSync(path.join(out, 'table.md'), ['| Step | Android | Result | Seconds | Red, or only noted |', '|---|---|---|---|---|', ...rows.map((row) => `| ${cell(row.name)} | ${API || SDK} | ${row.result} | ${row.seconds ?? ''} | ${[...row.red.map((one) => `**${cell(one).slice(0, 300)}**`), ...row.notes.map((one) => cell(one).slice(0, 240))].join('<br>')} |`), ''].join('\n'));
+/** A step that this Android does not have. */
+const notHere = (why) => { now.result = 'not on this version'; say(why); };
+/** The workflow gives the proof 90 minutes. A new step that may not fit any more is not begun, and that is red. */
+const LIMIT = 84;
+const step = async (name, work, needs = 0) => {
+  if (ONLY && !new RegExp(ONLY).test(name)) return;
+  const from = Date.now(); now = { name, result: 'not finished', red: [], notes: [] }; rows.push(now);
+  if (givenUp) { now.result = 'not run'; now.notes.push('the set-up did not finish'); table(); return; }
+  table(); say(`--- ${name}`);
+  if (needs && (from - began) / 60_000 + needs > LIMIT) { now.result = 'not run'; failures += 1; now.red.push(`no time left: ${((from - began) / 60_000).toFixed(0)} of ${LIMIT} minutes are gone and this step may take ${needs}`); say('FAIL', now.red[0]); table(); return; }
+  try { await work(); } catch (error) { failures += 1; now.red.push(`broke: ${String(error?.message ?? error).slice(0, 200)}`); say('FAIL', name, 'broke:', String(error?.stack ?? error).replace(/\s+/g, ' ').slice(0, 400)); if (adb('get-state') !== 'device') { adb('start-server'); adb('wait-for-device'); } shot(`broke-${name.replace(/\W+/g, '-').slice(0, 30)}`); if (tells()) evidence(); }
+  keepLog(name); if (now.red.length) now.result = 'RED'; else if (now.result === 'not finished') now.result = 'passed'; now.seconds = Math.round((Date.now() - from) / 1000); table();
   for (const run of [...going]) { await run.stop().catch(() => undefined); if (!(await run.ended(30_000))) going.delete(run); }
   await sleep(1000);
 };
@@ -156,7 +199,10 @@ async function appPage() {
     return { run, close: () => ws.close(), async tapButton(row) {
       const spot = await run(`(() => { const e = [...document.querySelectorAll('button')].find((b) => b.closest('*') && (b.parentElement?.parentElement?.innerText ?? '').includes(${JSON.stringify(row)}) && /Manage/.test(b.innerText) && !(b.parentElement?.parentElement?.innerText ?? '').includes('Shared files')); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
       if (!spot) return false; await sleep(800); shot('settings-row');
-      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [spot] }); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); return true;
+      // The newest beta answered no touch from step 10b on (run 51297929685). The page then presses the same button itself, and the table says so.
+      try { await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [spot] }); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
+      catch (error) { say('LOOK the page took no touch, so its button was pressed from inside:', error.message, '| in front:', front()); if (!front().includes('ShellSetup')) await run(`[...document.querySelectorAll('button')].find((b) => (b.parentElement?.parentElement?.innerText ?? '').includes(${JSON.stringify(row)}) && /Manage/.test(b.innerText) && !(b.parentElement?.parentElement?.innerText ?? '').includes('Shared files'))?.click()`); }
+      return true;
     } };
   }, 60_000, 1000);
 }
@@ -250,7 +296,11 @@ async function toRow(exact) {
 }
 /** From the page's "Open Wireless debugging" until it is on, with what Android asks on the way. */
 async function switchOn(label) {
-  await tapText(/^Open Wireless debugging$/); await sleep(2500); shot(`${label}developer-options`);
+  await tapText(/^Open Wireless debugging$/); await sleep(2500); await wirelessOn(label);
+}
+/** On Android's own list of developer options: the row, its switch, and what Android asks. */
+async function wirelessOn(label) {
+  shot(`${label}developer-options`);
   await toRow(/^Wireless debugging$/); await tapText(/^Wireless debugging$/); await sleep(2000);
   if (setting('adb_wifi_enabled') !== '1') {
     await tapText(/^(Use wireless debugging|Off)$/); await sleep(2000);
@@ -282,7 +332,7 @@ const bySelf = () => SDK >= 33 && !hand;
 /** What an agent hears then, and the notice it leaves on the phone. A tap on that notice has to open the page. */
 async function needsPerson(label) {
   await awake(label); const row = await phoneRow(), asked = await doing(`${label}asks`, [tool('phone.connect', { phone: row.n })]), said = await asked.said(0, 700);
-  check((hand ? /only the person switch wireless debugging on\. On Wi-Fi they tap/ : /asks the person once after each restart: on Wi-Fi they tap/).test(said), `the agent hears what the person has to do: ${said}`);
+  check((hand ? SAYS.agentHand : SAYS.agent12).test(said), `the agent hears what the person has to do: ${said}`);
   check(/Full access is waiting for you/.test(sh('dumpsys notification --noredact')), 'a notice on the phone asks the person');
   sh('cmd statusbar expand-notifications'); await sleep(2000); shot(`${label}notice`); const tapped = await tapText(/^Full access is waiting for you$/, 5000); await sleep(2500);
   if (tapped) check(await until(() => front().includes('ShellSetup'), 8000), `a tap on the notice opens the page (${front()})`); else say('LOOK the notice is there, but its words are not on the open shade');
@@ -291,7 +341,7 @@ async function needsPerson(label) {
 /** The page then: what the person has to do and the button for it, and no word that it comes back by itself. */
 async function pageAsks(label) {
   await awake(label); check(await openFullAccess(), 'the page opens'); await sleep(1500); shot(`${label}page`); const page = words();
-  const asks = hand ? /Android lets only you switch on Wireless debugging\. On Wi-Fi: open it, switch it on, come back here and tap Connect\./ : /On Wi-Fi, tap Connect, then Allow\./;
+  const asks = hand ? SAYS.onlyYou : SAYS.idle12;
   check(asks.test(page) && page.split(' / ').includes('Connect') && !/by itself/.test(page), `the page says what the person has to do: ${page.slice(page.indexOf('stays.') + 6)}`);
 }
 /** Android 12 asks after every restart: the page's Connect, then Android's Allow. */
@@ -311,7 +361,7 @@ const byPerson = (label, there = () => helper() !== '') => (hand ? bySwitch : by
 const ways = () => (hand ? 'after the switch in Android and Connect' : 'after Connect and Allow');
 
 // =====
-if (!(await until(() => nodes().length > 0, 60_000, 3000))) { say('FAIL the proof cannot read the screen, so nothing was tried'); shot('unread'); keepLog('unread'); say('RESULT 1 failed'); writeFileSync(path.join(out, 'proof.txt'), written.join('\n')); process.exit(1); }
+if (!(await until(() => nodes().length > 0, 60_000, 3000))) { say('FAIL the proof cannot read the screen, so nothing was tried'); shot('unread'); keepLog('unread'); rows.push({ name: '0 the phone', result: 'RED', red: ['the proof cannot read the screen, so nothing was tried'], notes: [] }); table(); say('RESULT 1 failed'); writeFileSync(path.join(out, 'proof.txt'), written.join('\n')); process.exit(1); }
 await step('0 the phone', async () => {
   sh('settings put system screen_off_timeout 1800000; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global stay_on_while_plugged_in 0; settings put secure lock_screen_lock_after_timeout 0');
   say('Android', sh('getprop ro.build.version.release'), SDK, sh('getprop ro.build.fingerprint'), '| build:', sh('getprop ro.build.type'), '| lock:', sh(`locksettings set-pin ${PIN}`), '| adb runs as', sh('id -u'));
@@ -558,7 +608,6 @@ await step('10b more than a week away, then a restart', async () => {
 
 await step('10c this company switches it off, another one keeps it', async () => {
   // The second company is written into the app's own file, as its switch would write it; the app reads it at its next start.
-  const kept = () => sh(`run-as ${APP} cat shared_prefs/full_access.xml`);
   const change = async (expression) => { sh(`run-as ${APP} sed -i '${expression}' shared_prefs/full_access.xml`); await endApp(); await sleep(1500); return appAgain(); };
   await wifi(true); await online(90_000); const row = await phoneRow(), pid = helper();
   check(await change(`s#</map>#<long name="grant:${OTHER}" value="1" /></map>#`) && kept().includes(`grant:${OTHER}`), 'a second company has full access on this phone');
@@ -605,7 +654,7 @@ await step('11b set up once more, and the last company switched off while the he
 
 await step('11c switched off after a restart away from Wi-Fi: the right goes back on the next Wi-Fi it knows', async () => {
   if (!bySelf()) { say('not here: this Android starts its debugging only with the person, so the app keeps that right until a new set-up is switched off'); return; }
-  const held = () => /WRITE_SECURE_SETTINGS: granted=true/.test(sh(`dumpsys package ${APP}`)), kept = () => sh(`run-as ${APP} cat shared_prefs/full_access.xml`).replace(/\s+/g, ' ');
+  const held = right;
   await wifi(true); await online(90_000); check(await openFullAccess(), 'the page opens'); await tapText(/^Turn on$/); await sleep(2500); await finger(); check(await until(() => /Turn off/i.test(words()), 12_000, 1000), 'the fingerprint switches it on');
   await pairing('last-'); check(helper() !== '' && held(), 'the helper runs, the app holds the right to settings'); sh('input keyevent 3'); await wifi(false);
   await reboot(); check(await byHand(), 'the person unlocks it'); check(await appAgain(), 'linked over mobile data'); check(helper() === '', 'no helper without Wi-Fi');
