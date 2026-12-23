@@ -101,10 +101,11 @@ public final class ShellSetup extends Activity {
 
     @Override protected void onDestroy() { if (auth != null) auth.cancel(); super.onDestroy(); }
 
-    /** Drawn again only when something changed, so a button never goes from under a finger. */
+    /** Drawn again only when something it shows changed, so a button never goes from under a finger. While it is off only "Turn on"
+     *  stands there: a helper that came back in that second took the tap with it (run 51270176509, Android 16 and 17). */
     private void watch() {
         main.removeCallbacks(watch);
-        String now = ShellState.granted(this, device) + " " + phoneUse() + " " + AgentsHere.screen(this) + " " + ShellState.paired(this) + " " + ShellDoor.here() + " " + ShellReturn.why()
+        String now = !ShellState.granted(this, device) ? "off" : phoneUse() + " " + AgentsHere.screen(this) + " " + ShellState.paired(this) + " " + ShellDoor.here() + " " + ShellReturn.why()
             + " " + ShellPairing.doing() + " " + ShellPairing.failed() + " " + connecting + " " + failed + " " + developer();
         if (!now.equals(shown)) { shown = now; render(); }
         main.postDelayed(watch, 1_000);

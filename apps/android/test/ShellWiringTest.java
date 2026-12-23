@@ -166,11 +166,25 @@ public final class ShellWiringTest {
         check(main.contains("feedbackKeys(step.feedback > 0)") && main.contains("port.feedback(down)") && main.contains("keys.postDelayed(() -> volumeStep(volume.expired(SystemClock.uptimeMillis())), step.waitMs)"), "the pair tells the page; the wait runs out on the main thread");
         check(main.contains("if (!focused) volumeStep(volume.reset());"), "losing the keyboard lets a held pair go");
         check(port.contains("put(\"t\", \"feedback\").put(\"down\", down)"), "the page's message {t:'feedback', down}");
+        fullAccess();
         System.out.println(assertions + " shell wiring assertions passed.");
+    }
+
+    /** 23.12.2026, emulator run 51270176509: three things a person met there. */
+    private static void fullAccess() throws Exception {
+        String setup = shell("ShellSetup.java"), pairing = shell("ShellPairing.java"), back = shell("ShellReturn.java"), door = shell("ShellDoor.java");
+        check(setup.contains("String now = !ShellState.granted(this, device) ? \"off\" : "), "while full access is off nothing draws the page anew under the finger on Turn on");
+        int awake = pairing.indexOf("Runnable rest = AdbPort.awake(context);");
+        check(awake > 0 && awake < pairing.indexOf("ShellReturn.pairing(context);") && pairing.indexOf("rest.run();") > pairing.indexOf("ShellReturn.connect(context);"), "a search stays open from the first tap until the helper runs, so Android 13 keeps adbd's announcement");
+        check(back.indexOf("undoing = true;") < back.indexOf("WORK.execute(() -> { try { clear(app); }") && back.contains("boolean here = ShellDoor.await(COMES_MS);") && door.contains("!ShellState.any(context) && !ShellReturn.undoing()"), "switched off while the helper is away: it is let in once more, so the key and the right go");
     }
 
     private static String source(String name) throws Exception {
         return new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android", name)), StandardCharsets.UTF_8);
+    }
+
+    private static String shell(String name) throws Exception {
+        return new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/site/java/com/teydralab/autark/android/shell", name)), StandardCharsets.UTF_8);
     }
 
     private static void check(boolean condition, String what) {

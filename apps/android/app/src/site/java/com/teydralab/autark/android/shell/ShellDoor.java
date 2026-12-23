@@ -31,7 +31,7 @@ public final class ShellDoor extends ContentProvider {
     @Override public Bundle call(String method, String argument, Bundle extras) {
         IBinder came = extras == null ? null : extras.getBinder(ShellHelper.HELPER);
         Context context = getContext();
-        if (Binder.getCallingUid() != Process.SHELL_UID || came == null || context == null || !ShellState.any(context)) return Bundle.EMPTY;
+        if (Binder.getCallingUid() != Process.SHELL_UID || came == null || context == null || !ShellState.any(context) && !ShellReturn.undoing()) return Bundle.EMPTY;
         IBinder before;
         try {
             came.linkToDeath(() -> gone(came), 0);
