@@ -294,17 +294,18 @@ diff --git a/apps/android/app/src/site/java/com/teydralab/autark/android/shell/S
 index e4f0093069..f8d9561bd5 100644
 --- a/apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellState.java
 +++ b/apps/android/app/src/site/java/com/teydralab/autark/android/shell/ShellState.java
-@@ -7,7 +7,9 @@ package com.teydralab.autark.android.shell;
+@@ -7,8 +7,10 @@ package com.teydralab.autark.android.shell;
  
  import android.content.Context;
  import android.content.SharedPreferences;
+ import android.provider.Settings;
 +import java.util.ArrayList;
  import java.util.HashSet;
 +import java.util.List;
  import java.util.Set;
  
  final class ShellState {
-@@ -20,15 +22,19 @@ final class ShellState {
+@@ -21,15 +23,19 @@ final class ShellState {
  
      static boolean granted(Context context, String device) { return device != null && prefs(context).contains(GRANT + device); }
  
