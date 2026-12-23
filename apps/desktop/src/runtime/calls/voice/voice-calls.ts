@@ -369,7 +369,7 @@ export class VoiceCalls {
       return (sink[name] as ((...a: unknown[]) => unknown) | undefined)?.(...args);
     }) as LiveVoiceEvents[K];
     return {
-      heardPartial: to('heardPartial'), heard: to('heard'), said: to('said'), speechStarted: to('speechStarted'), answerStarted: to('answerStarted'), answerDelta: to('answerDelta'), answerDone: to('answerDone'),
+      heardPartial: to('heardPartial'), heard: to('heard'), said: to('said'), speechStarted: to('speechStarted'), answerStarted: to('answerStarted'), answerDelta: to('answerDelta'), answerDone: to('answerDone'), micLevel: (peak) => { if (live()) this.hangUps.mic(held, peak); },
       // a tool of the hub's is the person's to use: none for someone else on the line
       delegated: to('delegated'), toolCall: async (name, args) => (live() && held.session && personSource(held.source) ? this.attach(held, candidate).toolCall(name, args) : 'Not available in this call.'), usage: to('usage'), error: to('error'),
       // config.speakers: the voice named who said a turn – the call's stored line gets it (live/speakers.ts); a new label is told

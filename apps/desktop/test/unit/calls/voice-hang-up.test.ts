@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ANSWER_MS, HangUps, PLAYED_MS, TALK_MS, hangsUp, onlyGoodbye } from '../../../src/runtime/calls/voice/hang-up.ts';
+import { ANSWER_MS, HangUps, PLAYED_MS, TALK_MS, WORDS_MS, hangsUp, onlyGoodbye } from '../../../src/runtime/calls/voice/hang-up.ts';
 import { FRESH, type Held } from '../../../src/runtime/calls/voice/voice-held.ts';
 import { ManualClock } from '../fakes.ts';
 import { ClockTimers } from './live-fixture.ts';
@@ -487,6 +487,90 @@ test('the last agent left: whatever the person still says into it, the voice doe
   assert.equal(w.gone.length, 1);
 });
 
+/** The person's sound in pieces of 200 ms, as GPT-Live sends it back: their loudness, one after the other. */
+const hears = (w: ReturnType<typeof world>, ...peaks: number[]) => { for (const peak of peaks) { w.pass(200); w.ups.mic(w.held, peak); } };
+const QUIET = Array.from({ length: 12 }, () => 17);
+
+test('somebody has just begun to speak, and no word of it is written yet: the line stays open for the words, and they are answered', () => { // real: a test call of 23.12.2026, the first word came 95 ms after the line had closed
+  const w = world();
+  hears(w, ...QUIET, 3_316, 23_568, 13_243);
+  w.answers(BYE, 100);
+  hears(w, 3_143, 17, 2_336);
+  w.pass(PLAYED_MS - 600);
+  assert.deepEqual(w.gone, [], 'they are speaking');
+  w.pass(95);
+  w.ups.event(w.held, 'speechStarted');
+  w.ups.event(w.held, 'heardPartial', 'Ach');
+  w.pass(1_000);
+  w.ups.event(w.held, 'heard', 'Ach, und sag Ben noch, er soll mich anrufen.');
+  w.answers('Klar, das sage ich ihm.');
+  w.pass(60_000);
+  assert.deepEqual(w.gone, []);
+});
+
+test('a loud moment without a word after it: one wait, then it goes', () => {
+  const w = world();
+  hears(w, ...QUIET);
+  w.answers(BYE);
+  hears(w, 17, 9_000, 17);
+  w.pass(PLAYED_MS - 600 + WORDS_MS - 50);
+  assert.deepEqual(w.gone, []);
+  w.ups.mic(w.held, 9_000); // and loud again: that is noise
+  w.pass(50);
+  assert.equal(w.gone.length, 1);
+  w.pass(60_000);
+  assert.equal(w.gone.length, 1);
+});
+
+test('quiet, a steady noise, an old loud moment, or an engine that passes no sound on: it goes at the same moment as ever', () => {
+  for (const [name, before, after] of [
+    ['quiet', QUIET, [17, 60, 17]],
+    ['nearly quiet', QUIET, [17, 450, 17]],
+    ['a fan', QUIET.map((_, at) => 2_600 + at * 60), [3_300, 2_700, 3_100]],
+    ['the goodbye they said before', [...QUIET, 8_000, 9_000, 17, 17, 17, 17, 17], [17, 17, 17]],
+    ['nothing', [], []],
+  ] as const) {
+    const w = world();
+    hears(w, ...before);
+    w.answers(BYE);
+    hears(w, ...after);
+    w.pass(PLAYED_MS - after.length * 200 - 1);
+    assert.deepEqual(w.gone, [], name);
+    w.pass(1);
+    assert.equal(w.gone.length, 1, name);
+  }
+});
+
+test('a short pause inside their sentence does not close the line on them', () => {
+  const w = world();
+  hears(w, ...QUIET, 6_000, 9_000);
+  w.answers(BYE, 100);
+  hears(w, 17, 17, 17);
+  w.pass(PLAYED_MS);
+  assert.deepEqual(w.gone, []);
+});
+
+test('their words were written, and at the end of the wait after them they begin again: that is waited for too', () => {
+  const w = world();
+  hears(w, ...QUIET);
+  w.answers(BYE);
+  hears(w, 17, 9_000, 17);
+  w.pass(PLAYED_MS - 600 + 500);
+  w.ups.event(w.held, 'heard', 'Danke.');
+  hears(w, ...QUIET, 17, 9_000);
+  w.pass(ANSWER_MS - 2_800 + WORDS_MS - 50);
+  assert.deepEqual(w.gone, []);
+  w.pass(50);
+  assert.equal(w.gone.length, 1);
+});
+
+test('the last agent left without a goodbye from the voice: nobody is there to answer, so what they say holds nothing', () => {
+  const w = world();
+  hears(w, ...QUIET, 9_000);
+  w.ups.leaves(w.held, false);
+  w.pass(1);
+  assert.equal(w.gone.length, 1);
+});
 test('a voice that closed or whose call ended meanwhile does nothing', () => {
   for (const over of [{ closed: true }, { leaving: true }] as const) {
     const w = world();

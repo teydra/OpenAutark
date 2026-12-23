@@ -187,6 +187,25 @@ function sideband(extra: { cut?: (on: boolean) => void; route?: LiveRoute } = {}
   return { session, socket: last(), sockets, log, timers, on: all };
 }
 
+test('sideband: of the person\'s own sound that comes back only its loudness is told; an empty or broken piece is silence', () => {
+  const peaks: number[] = [];
+  const { session, socket, log } = sideband({}, { micLevel: (peak) => peaks.push(peak) });
+  socket.emit('open');
+  const piece = (...samples: number[]) => { const pcm = Buffer.alloc(samples.length * 2); samples.forEach((one, at) => pcm.writeInt16LE(one, at * 2)); return pcm.toString('base64'); };
+  socket.message({ type: 'session.input_audio.append', audio: piece(12, -23_568, 4_000) });
+  socket.message({ type: 'session.input_audio.append', delta: piece(0, 17) });
+  socket.message({ type: 'session.input_audio.append', audio: piece(-32_768) });
+  for (const audio of ['', 'AA==', '%%%', 7, null, undefined]) socket.message({ type: 'session.input_audio.append', audio });
+  assert.deepEqual(peaks, [23_568, 17, 32_768, 0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(log, []);
+  session.close();
+  const without = sideband(); // nobody asks for it
+  without.socket.emit('open');
+  without.socket.message({ type: 'session.input_audio.append', audio: piece(9_000) });
+  assert.deepEqual(without.log, []);
+  without.session.close();
+});
+
 test('sideband: codex events become one heard line and one said line, in order; a delegation hands the ask to the agent', () => {
   const { session, socket, log } = sideband();
   socket.emit('open');

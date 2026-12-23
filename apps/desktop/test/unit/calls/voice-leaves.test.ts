@@ -114,6 +114,32 @@ test('the person still says goodbye while the voice does, and a blank piece foll
   assert.deepEqual(w.ended, ['call_1']);
 });
 
+test('the person begins to speak just before the line closes, and their first word is written after that moment (real, 23.12.2026): they are heard and answered', async () => {
+  const w = await world();
+  const sound = async (...peaks: number[]) => { // GPT-Live sends the person's own sound back in pieces of 200 ms
+    for (const peak of peaks) {
+      const pcm = Buffer.alloc(9_600);
+      pcm.writeInt16LE(-peak, 4_000);
+      w.socket.message({ type: 'session.input_audio.append', audio: pcm.toString('base64') });
+      await w.pass(200);
+    }
+  };
+  await sound(...Array.from({ length: 12 }, () => 17));
+  answers(w.socket, BYE);
+  await sound(17, 17, 13_966);
+  await w.pass(PLAYED_MS - 600 + 95);
+  assert.deepEqual(w.ended, [], 'the line is still open for their words');
+  hears(w.socket, 'Ach, und sag Ben noch, er soll mich anrufen.');
+  answers(w.socket, 'Klar, das sage ich ihm.');
+  await w.pass(20_000);
+  assert.deepEqual(w.ended, []);
+  assert.ok(w.voice.sessionOf('call_1'));
+  answers(w.socket, BYE); // and a goodbye into silence ends it as fast as ever
+  await sound(17, 17, 17);
+  await w.pass(PLAYED_MS - 600);
+  assert.deepEqual(w.ended, ['call_1']);
+});
+
 test('a goodbye without its sentence, a "stop" and a thank-you end nothing', async () => {
   const w = await world();
   for (const [said, answer] of [['Stop.', 'Okay.'], ['Danke!', 'Gerne.'], ['Kannst du auflegen?', 'Ja, das kann ich.'], ['Er sagte tschüss.', 'Verstanden.']]) {
