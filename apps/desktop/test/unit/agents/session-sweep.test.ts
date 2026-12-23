@@ -283,17 +283,27 @@ test('wired (compose/data-lifecycle.ts): only logins this app made on this PC; a
   mkdirSync(project);
   const own = w.put(24 * 5);
   const inProject = w.put(24 * 5, { cwd: project });
-  const stay = [detected, personal, linked].map((acc) => w.put(24 * 5, { account: acc }));
+  const stay = [detected, personal, linked].map((acc) => w.put(24 * 6, { account: acc })); // older: their turn comes before ours
+  // A Codex login found on this PC runs in a home of this app (accounts/cli-homes.ts found), and its engine does not ask whose it is.
+  const codexHome = (id: string) => path.join(w.accountsRoot, 'codex', id);
+  const foundCodex = account({ id: 'acc_xd', provider: 'codex', home: codexHome('acc_xd'), detected: true });
+  const ownCodex = account({ id: 'acc_xo', provider: 'codex', home: codexHome('acc_xo') });
+  w.clock.at = NOW - 24 * 5 * HOUR;
+  for (const acc of [foundCodex, ownCodex]) w.store.pending({ engine: 'codex', account: acc.id, ref: `thr_${acc.id}` });
+  w.clock.at = NOW;
+  const threads: string[] = [];
+  const codex = { deleteSession: async (_account: unknown, ref: string) => { threads.push(ref); return 'deleted'; } };
   const s = {
     db: w.db, clock: w.clock, bus: w.bus, log: w.log, settings: { get: () => ({}) }, paths: { workspace: w.workspace, accounts: w.accountsRoot, data: path.join(w.root, 'company-3') },
-    accounts: { list: () => [w.own, detected, personal, linked] }, engines: { get: () => w.claude },
+    accounts: { list: () => [w.own, detected, personal, linked, foundCodex, ownCodex] }, engines: { get: (id: string) => (id === 'codex' ? codex : w.claude) },
     org: { list: () => [{ id: 'ag_1' }, { id: 'ag_2' }] }, agentCore: { homes: { usable: (id: string) => (id === 'ag_1' ? project : undefined) } },
   } as any;
   const handle = createDataLifecycle(s);
   t.after(() => handle.stop());
   assert.ok(own.there(), 'nothing at the start');
-  await w.ended();
-  for (let i = 0; i < 500 && (own.there() || inProject.there()); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  for (const acc of [foundCodex, ownCodex]) await w.ended({ engine: 'codex', accountId: acc.id }); // one after another: ours is the last
+  for (let i = 0; i < 500 && (own.there() || inProject.there() || !threads.includes('thr_acc_xo')); i++) await new Promise((resolve) => setTimeout(resolve, 10));
   assert.deepEqual([own.there(), inProject.there(), ...stay.map((session) => session.there())], [false, false, true, true, true]);
   assert.deepEqual(stay.map((session) => session.marked()), [true, true, true]);
+  assert.deepEqual(threads, ['thr_acc_xo']);
 });

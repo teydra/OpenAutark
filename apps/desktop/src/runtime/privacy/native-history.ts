@@ -33,7 +33,8 @@ const inside = (child: string, parent: string) => {
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 };
 
-/** Whether the account's home is one this app made on this PC: never a detected login, ~/.claude or another device's. */
+/** Whether the account's home is one this app made on this PC: never a detected login, ~/.claude or another device's. The place alone
+ * does not tell: a detected Codex login runs in a home below the roots, with a copy of the person's login (accounts/cli-homes.ts found). */
 export function ownHome(account: Account, roots: readonly string[]): boolean {
   return !account.detected && !account.deviceId && account.home !== undefined && roots.some((root) => inside(account.home!, root));
 }
