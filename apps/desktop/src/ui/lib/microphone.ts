@@ -39,6 +39,8 @@ export interface MicrophoneOptions {
   plain?: boolean;
   /** The caller watches that blocks come (live-microphone.ts): do not wait for the audio graph to run. */
   watched?: boolean;
+  /** The blocks do not hang on the loudspeaker (shared/voice/capture.ts): for a recording, which plays nothing. */
+  sinkless?: boolean;
   /** More audio constraints, e.g. a chosen device (blocks/ui/recorder.ts). */
   constraints?: MediaTrackConstraints;
 }
@@ -51,6 +53,7 @@ export async function openMicrophone(onSamples?: SampleListener, options: Microp
     ...(options.blockMs ? { blockMs: options.blockMs } : {}),
     ...(options.stream ? { stream: options.stream } : {}),
     ...(options.watched ? { watched: true } : {}),
+    ...(options.sinkless ? { sinkless: true } : {}),
     mediaDevices: typeof navigator === 'undefined' ? undefined : navigator.mediaDevices,
     arm: () => bridge?.armMedia(['audio']),
     constraints: constraints(options.plain, options.constraints as Record<string, unknown> | undefined),

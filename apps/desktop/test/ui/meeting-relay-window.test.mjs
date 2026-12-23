@@ -98,8 +98,9 @@ test('nobody has a direct way: the app\'s own relay carries the meeting, comes b
   await host.waitForSelector('.shell', { timeout: 90_000 });
   assert.equal(await listens(PORT), false, 'no port is open before a meeting');
 
+  await rpc.call('chats.create', { title: 'Weekly', agentIds: [], room: true });
   await host.evaluate(() => { location.hash = '#/calls'; });
-  await host.locator('.meeting-invite').first().click();
+  await host.getByRole('button', { name: 'Invite guests to Weekly', exact: true }).click();
   const field = host.getByLabel('Guest link', { exact: true });
   const link = await until('the link', () => field.inputValue(), (value) => value.startsWith('https://'));
   await host.getByRole('button', { name: 'Close', exact: true }).first().click();
@@ -121,10 +122,10 @@ test('nobody has a direct way: the app\'s own relay carries the meeting, comes b
   for (const name of ['Jo', 'Mia']) await host.getByRole('group', { name: `${name} (guest) wants to join` }).getByRole('button', { name: 'Let in' }).click();
   await host.getByRole('button', { name: 'Turn camera on' }).click();
   const everybody = [['host', host], ['Jo', jo], ['Mia', mia]];
-  const stories = async () => { for (const [name, page] of everybody) t.diagnostic(`${name}\n  ${await story(page, letIn)}`); };
+  const stories = async (from = letIn) => { for (const [name, page] of everybody) t.diagnostic(`${name}\n  ${await story(page, from)}`); };
   const told = async (error) => { await stories(); throw error; };
   for (const [name, page] of everybody) await hearsAndSees(name, page, 2).catch(told);
-  t.diagnostic(`everybody hears and sees everybody ${Date.now() - letIn} ms after Let in`);
+  t.diagnostic(`everybody hears and sees everybody ${Date.now() - letIn} ms after Let in; load ${os.loadavg()[0].toFixed(1)} on ${os.cpus().length} cores`);
   await stories(); // which step took how long
   for (const [name, page] of everybody) {
     const all = await ways(page);
@@ -142,7 +143,8 @@ test('nobody has a direct way: the app\'s own relay carries the meeting, comes b
       await until(`${name} has new connections`, () => page.evaluate((mark) => window.testPeers.slice(mark).filter((peer) => peer.connectionState === 'connected').length, marks[at]), (count) => count >= 2, 150_000);
       await hearsAndSees(name, page, 2);
     })).catch(told);
-    t.diagnostic(`${what}: everybody hears and sees everybody again after ${Math.round((Date.now() - from) / 1000)} s`);
+    t.diagnostic(`${what}: everybody hears and sees everybody again after ${Math.round((Date.now() - from) / 1000)} s; load ${os.loadavg()[0].toFixed(1)}`);
+    await stories(from);
   };
   if (process.platform === 'linux') {
     const pids = relayPids();
@@ -160,11 +162,12 @@ test('nobody has a direct way: the app\'s own relay carries the meeting, comes b
   const { deviceId } = (await office.client.call('remote.state')).self;
   await connectYes(office.client, myId);
   await until('the second PC asks', () => rpc.call('remote.state').then((state) => state.incoming), (list) => list.length === 1, 45_000);
+  const meeting = await host.evaluate(() => location.hash);
   await host.evaluate(() => { location.hash = '#/settings/devices'; }); // only the person's own screen may say yes
   await host.getByRole('button', { name: 'Accept…' }).click({ timeout: 60_000 });
   await host.locator('.remote-accept').getByRole('button', { name: 'Accept', exact: true }).click();
   await until('it is online', () => rpc.call('devices.list').then((list) => list.find((device) => device.id === deviceId)?.status), (status) => status === 'online', 90_000);
-  await host.evaluate(() => { location.hash = '#/calls'; });
+  await host.evaluate((hash) => { location.hash = hash; }, meeting);
   await host.locator('.meeting-tile[aria-label^="Mia"]').waitFor();
   const moved = again('this PC no longer relays, the second one does');
   await rpc.call('settings.update', { devices: { meetingRelay: false } });

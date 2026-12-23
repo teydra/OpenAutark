@@ -15,6 +15,9 @@ export interface Limits {
   /** Bytes per second one login sends in, and all together. What comes in goes out once. */
   loginBytes: number;
   totalBytes: number;
+  /** Packets per second, the same way: an empty one is as much work as a full one. */
+  packetsPerLogin: number;
+  totalPackets: number;
   /** Answers per second to one address without a login, and to all of them. */
   strangerAnswers: number;
   allStrangerAnswers: number;
@@ -28,21 +31,29 @@ export const LIMITS: Limits = {
   requestsPerLogin: 200,
   loginBytes: 16 * MBIT, // a shared screen and a camera to eight people is 17 at most, and they adapt
   totalBytes: 100 * MBIT,
+  packetsPerLogin: 3_000, // loginBytes are 1,700 full packets, seven voices 350 small ones; the rest is room for reports and smaller packets
+  // Eight people with cameras, all through the relay, are 6,300 a second; that has to pass. An i3-1215U with its cores busy
+  // elsewhere manages 6,500 to 7,000: at 10,000 packets of 1200 bytes every meeting on it was a quarter second late, held to
+  // this number it was not. So small packets meet this limit, and only big ones totalBytes.
+  totalPackets: 6_500,
   strangerAnswers: 40,
   allStrangerAnswers: 2_000,
 };
 
-/** Fills with `rate` a second up to `burst`; `take` says whether there was enough. */
+/** Fills with `rate` a second up to `burst`; `has` says whether there is enough, `take` takes it if so. */
 export class Bucket {
   private level: number;
   private at: number;
   private readonly rate: number;
   private readonly burst: number;
   constructor(rate: number, burst: number, now: number) { this.rate = rate; this.burst = burst; this.level = burst; this.at = now; }
-  take(amount: number, now: number): boolean {
+  has(amount: number, now: number): boolean {
     this.level = Math.min(this.burst, this.level + (Math.max(0, now - this.at) / 1000) * this.rate);
     this.at = now;
-    if (this.level < amount) return false;
+    return this.level >= amount;
+  }
+  take(amount: number, now: number): boolean {
+    if (!this.has(amount, now)) return false;
     this.level -= amount;
     return true;
   }

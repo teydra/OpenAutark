@@ -108,6 +108,20 @@ test('a nonce is one client\'s, and is good for ten to twenty minutes', () => {
   assert.equal(a.refresh(), 438);
 });
 
+test('strangers who use up all answers do not keep a member from a fresh nonce', () => {
+  const { relay, a, b, clock } = pair({ allStrangerAnswers: 5 });
+  assert.equal(a.allocate(), 0);
+  for (let i = 0; i < 2; i++) { clock.now += 9 * 60_000; a.knock(); assert.equal(a.refresh(), 0); }
+  clock.now += 9 * 60_000;
+  a.nonce = 'an old one';
+  for (let i = 0; i < 20; i++) new TurnClient(relay, 'x', 'y', { address: `93.200.2.${i}`, port: 1 }).knock();
+  assert.equal(b.knock(), undefined, 'no answer is left for somebody new');
+  assert.equal(a.refresh(), 438);
+  const wrong = new TurnClient(relay, 'a', 'not it', { address: a.address, port: a.port });
+  wrong.nonce = a.nonce;
+  assert.equal(wrong.refresh(), -1, 'a known name alone is a stranger');
+});
+
 test('what a client asks that this relay does not do', () => {
   const { a } = pair();
   a.knock();
@@ -201,6 +215,25 @@ test('the limits: allocations, peers, requests, bytes', () => {
   const all = joined({ totalBytes: 8_000 });
   for (let i = 0; i < 10; i++) { all.a.channel(0x4001, Buffer.alloc(1000)); all.b.channel(0x4002, Buffer.alloc(1000)); }
   assert.equal(all.a.take().length + all.b.take().length, 2);
+
+  // a packet with nothing in it costs no bytes, and is as much work as any other
+  const empty = joined({ packetsPerLogin: 40 });
+  for (let i = 0; i < 100; i++) empty.a.channel(0x4001, Buffer.alloc(0));
+  assert.equal(empty.b.take().length, 10, 'a quarter of a second at once');
+  assert.equal(empty.relay.use().dropped, 90);
+  empty.clock.now += 1000;
+  for (let i = 0; i < 100; i++) empty.a.channel(0x4001, Buffer.alloc(0));
+  assert.equal(empty.b.take().length, 10);
+
+  // what one limit refuses is not taken from the others: b's own bytes are still there once the relay has room again
+  const both = joined({ totalPackets: 40, loginBytes: 2_000 });
+  for (let i = 0; i < 100; i++) both.a.channel(0x4001, Buffer.alloc(0));
+  assert.equal(both.b.take().length, 10);
+  both.b.channel(0x4002, Buffer.alloc(1000));
+  assert.equal(both.a.take().length, 0);
+  both.clock.now += 25;
+  both.b.channel(0x4002, Buffer.alloc(1000));
+  assert.equal(both.a.take().length, 1);
 });
 
 test('peers and channels of one client stay few, and ended ones make room', () => {
