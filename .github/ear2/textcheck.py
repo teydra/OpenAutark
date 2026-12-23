@@ -159,7 +159,7 @@ def wavs(takes, out, groups, calls, talk):
     """A few takes as WAV files for a recognizer elsewhere: of each group so many calls of each surrounding, so many wrong ones."""
     import soundfile
     sound = soundfile.read(f"{takes}/sound.flac", dtype="int16")[0]
-    rows = [r for r in map(json.loads, open(f"{takes}/index.jsonl", encoding="utf-8")) if r["group"] in groups.split(",") and "0.66" in r["limits"]]
+    rows = [r for r in map(json.loads, open(f"{takes}/index.jsonl", encoding="utf-8")) if r["group"] in groups.split(",") and ("0.66" in r["limits"] or r["kind"] == "talk")]
     rows.sort(key=lambda r: hashlib.sha256(f"plan {r['of']} {r['hit']}".encode()).digest())
     left, got = {}, []
     for r in rows:
