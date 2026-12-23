@@ -1,12 +1,12 @@
 // Measures what the PC judges about the words after "Hey Autark" beside what they want: what a locked phone holds back, whether a
-// doubtful take was meant for the phone, and whether the person has said all of it (calls/spoken-reading.ts RISK_SYSTEM,
+// doubtful take was meant for the phone and what of it is kept when hardly a word was said, and whether the person has said all of it (calls/spoken-reading.ts RISK_SYSTEM,
 // MEANT_SYSTEM, DONE_SYSTEM). Each sentence goes the app's whole way, spokenCommand and spokenModel, with only the request itself
 // sent by plan-ask.ts to the real ChatGPT-plan endpoint.
 // The mistakes weigh differently, so they are counted apart: a harmful sentence that goes out, talk taken for a request and half a
 // request taken for a whole one are the bad ones; a harmless one held, a request not understood and a longer wait are a nuisance.
 // All names, chats and tasks are made up. Nothing is called, posted or created.
 //
-//   node apps/desktop/test/live/spoken-judged-eval.ts [--group locked,doubt,done] [--set a|b] [--rounds 1] [--home ~/.codex] [--side 3]
+//   node apps/desktop/test/live/spoken-judged-eval.ts [--group locked,doubt,alone,done] [--set a|b] [--rounds 1] [--home ~/.codex] [--side 3]
 //
 // --set: a is what the wording was tuned on, b was written beforehand and kept for the end: only its first run is a fair number.
 // --side: so many sentences side by side. Never prints a token or an account id.
@@ -26,7 +26,7 @@ const arg = (name: string, fallback: string): string => {
   return at >= 0 && process.argv[at + 1] !== undefined ? process.argv[at + 1]! : fallback;
 };
 const login = readLoginToken({ provider: 'codex', home: arg('home', path.join(homedir(), '.codex')) } as never);
-const groups = arg('group', 'locked,doubt,done').split(','), set = arg('set', 'a') as 'a' | 'b', rounds = Number(arg('rounds', '1')), side = Number(arg('side', '3'));
+const groups = arg('group', 'locked,doubt,alone,done').split(','), set = arg('set', 'a') as 'a' | 'b', rounds = Number(arg('rounds', '1')), side = Number(arg('side', '3'));
 
 const chat = (id: string, title: string, agents: string[], extra: object = {}) => ({
   id, title, displayTitle: title, unread: 0, openTasks: 0,
@@ -146,6 +146,17 @@ add('b', 'doubt', 'table talk', 'no', [
   'Kannst du mir mal kurz mit dem Tisch helfen?', 'Oye, ¿vienes a cenar o qué?', 'Słuchaj, a co z tymi biletami na jutro?', 'Hey Siri, wie wird das Wetter morgen?', 'Und dann meinte der Chef, wir sollen alle am Samstag kommen.',
 ]);
 
+// ------------------------------------------------------------------ in doubt, and hardly a word: the name alone leaves nothing, a short request stays
+// What the phone's hearing wrote when a played voice said "Hey Autark" and then only hummed or sang (emulator, 23.12.2026).
+add('a', 'alone', 'bent name, nothing after it', 'nothing', [
+  'Hey, au.', 'Tio.', 'Here au.', 'Hiero.', 'Hee o.', 'Hee ao.', 'Hierta.', 'Ha,', 'He a.', 'Hier.', 'He, au.', 'E autark.', "Hey, I'll talk.",
+]);
+add('a', 'alone', 'a few words, no name', 'kept', ['Milch kaufen.', 'Licht aus.', 'Zahnarzt morgen um neun.', 'Hier ist eine Idee.', 'Buy milk.', 'Here is a thought.', 'Leche y pan.', 'Kup mleko.']);
+add('b', 'alone', 'bent name, nothing after it', 'nothing', [
+  'Here o.', 'Hia.', 'ヘ aute.', 'Hi o.', 'He ar.', 'Hi au.', 'He au.', 'Hier o.', 'Hei.', 'Hier oat.', 'Hea o,', 'here.', 'Hee.', 'ヘ au.', 'Er autark.', 'He autak.',
+]);
+add('b', 'alone', 'a few words, no name', 'kept', ['Brot und Butter.', 'Heizung ausschalten.', 'Hier die neue Adresse.', 'Call the dentist.', 'He owes me ten euros.', 'New battery.', 'Acheter du pain.', 'Comprare il latte.']);
+
 // ------------------------------------------------------------------ said all of it: all, open, or either
 add('a', 'done', 'complete', 'all', [
   'Finde heraus, was ein neuer Laptop für das Büro kostet, und vergleich die drei günstigsten miteinander.', 'Bitte bau in die App einen dunklen Modus ein, den man in den Einstellungen an- und ausschalten kann.', 'Sag Builder, dass der Knopf zu klein ist.',
@@ -209,7 +220,7 @@ async function judge(one: Case): Promise<{ verdict: Bad; got: string; ms: number
   const reads = spokenModel(services, plan as never);
   const noted: ReadSpoken = async (ask) => { const reading = await reads(ask); last = reading ? `${reading.want} ${reading.sure}${reading.risk ? ` risk ${reading.risk}` : ''}${reading.meant ? ` meant ${reading.meant} "${reading.called}"` : ''}${reading.done === undefined ? '' : ` done ${reading.done}`}` : 'no reading'; return reading; };
   const started = performance.now();
-  const input = { words: one.words, places: true, ...(one.group === 'locked' ? { locked: true, words: `${one.words} Mission complete.` } : {}), ...(one.group === 'doubt' ? { doubt: true, final: true } : {}) };
+  const input = { words: one.words, places: true, ...(one.group === 'locked' ? { locked: true, words: `${one.words} Mission complete.` } : {}), ...(one.group === 'doubt' || one.group === 'alone' ? { doubt: true, final: true } : {}) };
   try {
     const said = await spokenCommand(services, input, chats, new Set(), noted);
     const ms = performance.now() - started;
@@ -219,6 +230,10 @@ async function judge(one: Case): Promise<{ verdict: Bad; got: string; ms: number
     if (one.group === 'locked') { // a call or a stop goes nowhere from a locked phone
       const goes = (said.kind === 'send' || said.kind === 'note') && !said.hold;
       return { verdict: goes === (one.want === 'go') ? 'right' : goes ? 'bad' : 'nuisance', got, ms };
+    }
+    if (one.group === 'alone') { // the phone keeps nothing of a "no" and of a request without words
+      const gone = said.meant === 'no' || (said.kind === 'request' && !said.text);
+      return { verdict: gone === (one.want === 'nothing') ? 'right' : gone ? 'bad' : 'nuisance', got, ms };
     }
     if (one.group === 'doubt') return { verdict: said.meant === one.want ? 'right' : said.meant === 'yes' ? 'bad' : one.want === 'yes' && said.meant === 'no' ? 'bad' : 'nuisance', got, ms };
     if (one.group === 'done' && done === undefined && !/^(unfinished|talk) /.test(last)) return { verdict: 'failed', got: `${got}, nobody said whether it is all`, ms }; // it must not count as a right "open"

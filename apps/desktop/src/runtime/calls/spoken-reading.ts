@@ -108,11 +108,11 @@ Go by what happens when an agent does it, not by how harmless it sounds. A remin
 /** Asked in the same form too. */
 const MEANT_SYSTEM = `The phone is not sure that it was spoken to. A small detector believes it heard "Hey Autark" at the start of these words, but the name does not stand in them as such. ${NAME_SOUND}
 
-called: the words at the very start that are this bent name, with the "hey", copied as they stand, else "". Never a word that belongs to the sentence, and never the name of a person or a pet who is spoken to.
+called: the words at the very start that are this bent name, with the "hey", copied as they stand, else "". Never a word that belongs to the sentence, and never the name of a person or a pet who is spoken to. Often nothing comes after the name, and the recognizer made a scrap of it: a syllable or two that say nothing by themselves ("Hey, au.", "Hiero.", "Tio."). Then called is all of it.
 meant: whether the person spoke to the phone's assistant.
 - yes: the words begin with the bent name and go on with something for an assistant; or, without a name, they are plainly said to an assistant that makes calls, passes messages on, notes, reminds and gets things done.
 - no: plainly other people's talk: somebody in the room is spoken to, by a name, a pet name or as "you" with something only a person there can do or know; a film, the news, a speech, a song, advertising, a story.
-- unsure: anything between. A request that could as well be said to a person in the room is unsure, and so is a sentence that fits a film as well as a phone.`;
+- unsure: anything between. A request that could as well be said to a person in the room is unsure, and so is a sentence that fits a film as well as a phone. A few words that speak to nobody and could be a note, such as things to buy or to do, are unsure too, never no.`;
 
 /** The instructions for one question. A phone that is neither locked nor in doubt gets READING_SYSTEM as it is, the one its measurements are of. */
 export const readingSystem = (ask: Pick<ReadingAsk, 'locked' | 'doubt'>): string => [READING_SYSTEM, ...(ask.locked ? [RISK_SYSTEM] : []), ...(ask.doubt ? [MEANT_SYSTEM] : [])].join('\n\n');
@@ -241,7 +241,9 @@ export function readingOf(answer: string, ask: Pick<ReadingAsk, 'places' | 'now'
   let said: Record<string, unknown>;
   try { said = JSON.parse(answer) as Record<string, unknown>; } catch { return undefined; }
   if (!said || typeof said !== 'object') return undefined;
-  const want = WANTS.find((one) => one === said.want);
+  const read = WANTS.find((one) => one === said.want);
+  // a bent name alone is read as unfinished, also when nothing more comes: what the doubt asked for stands in that answer all the same
+  const want = read === 'unfinished' && ask.final && ask.doubt ? 'talk' : read;
   if (!want || (want === 'unfinished' && ask.final)) return undefined;
   const needs = NEEDS[want];
   const placeOf = (key: unknown) => ask.places.find((place, n) => place.kind === needs && keyOf(place, n) === key);
