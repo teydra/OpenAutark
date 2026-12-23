@@ -173,7 +173,7 @@ clone) # clone <de|en|own> <tag> <seconds> <people as in folk>...: Qwen3-TTS, th
   for i in 0 1; do echo "$W/people $SAID $i/2 $TAG $W/out/train $S"; done | xargs -P 2 -L 1 bash -c 'set -e; go clone speak.py clone "$@"' _
   lap spoken; ls -la out/train; du -sh out/* ;;
 look) # look <artifact of dry clips>...: lengths, ends and levels by machine, and the new ways and distances tried on them
-  shift; venv look numpy scipy soundfile pyworld 'setuptools<81'; fetch base sound; mkdir -p dry; for a in "$@"; do bring "$a" dry; done
+  shift; venv look numpy scipy soundfile pyworld 'setuptools<81'; fetch base sound; bring talk-train-3-10 sound; mkdir -p dry; for a in "$@"; do bring "$a" dry; done
   go look look.py "$W/dry/train" "$W/sound" | tee out/look.txt ;;
 others) # others <supertonic|kokoro|chatterbox> <lang> [<people> <seconds>] [marvin]: the test's voices, and what a recognizer reads in their clips
   space; K=$2; L=$3; venv ear sherpa-onnx numpy scipy soundfile
