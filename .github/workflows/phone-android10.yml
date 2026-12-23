@@ -1,0 +1,75 @@
+# Throwaway: does the phone's own Linux and its place in a company work on Android 10 and 8? The app is the one of run 51385869537.
+name: Phone as a PC on Android 10 (throwaway)
+
+on:
+  push:
+    branches: [ci/phone-android10]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  AUTARK_NO_COUNT: '1' # tests must not be counted as users
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75 # join restarts the phone and waits for it twice
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{ api: 29, proof: turns }, { api: 29, proof: join }, { api: 26, proof: turns }]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: phonepc
+          path: ${{ runner.temp }}/phonepc
+          run-id: 51385869537
+          github-token: ${{ github.token }}
+      - name: Start Android ${{ matrix.api }}
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"; image="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          (yes || true) | "$sdk/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$sdk/sdkmanager" --install emulator platform-tools "$image" >/dev/null
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME" # the tools disagree about the default place
+          echo no | "$sdk/avdmanager" create avd -n phone -k "$image" -d pixel_6 >/dev/null
+          printf 'hw.ramSize=6144\ndisk.dataPartition.size=8G\nhw.cpu.ncore=4\n' >> "$ANDROID_AVD_HOME/phone.avd/config.ini"
+          # not -gpu swiftshader: that OpenGL renderer ended the emulator itself (SIGSEGV) in 8 of 11 runs of Android 16, when the page drew a chat (22.12.2026)
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swangle >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          timeout 420 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+      - name: Agent turns inside the app
+        if: matrix.proof == 'turns'
+        run: bash apps/android/tools/phonepc/emulator.sh "$RUNNER_TEMP/phonepc/phonepc.apk" "$RUNNER_TEMP/logs"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: matrix.proof != 'turns'
+        with:
+          node-version: '24.22.2'
+      - name: The phone becomes a PC of a company, its own switch refuses an agent, it holds a company alone, or its agent works on a second screen
+        if: matrix.proof != 'turns'
+        run: |
+          npm ci --prefix services/remote-relay --ignore-scripts --no-fund --no-audit
+          mkdir "$RUNNER_TEMP/pc" && tar -xzf "$RUNNER_TEMP/phonepc/autark-runtime-linux-x64.tar.gz" -C "$RUNNER_TEMP/pc"
+          node apps/android/tools/phonepc/${{ matrix.proof }}.mjs --runtime "$RUNNER_TEMP/pc/autark-runtime" --relay services/remote-relay --out "$RUNNER_TEMP/logs" --apk "$RUNNER_TEMP/phonepc/phonepc.apk"
+      - name: What the emulator itself says
+        if: always() # an emulator that dies takes its Android log with it: its own words, the runner's memory and disk stay
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"; rm -rf "$RUNNER_TEMP/logs/pc" # the throwaway company's keys are nobody's, and no log needs them
+          cp "$RUNNER_TEMP/emulator.log" "$RUNNER_TEMP/logs/" || true
+          { pgrep -af qemu-system | cut -c1-200 || echo 'no emulator runs any more'; free -m; df -h; sudo dmesg | tail -n 60; } >"$RUNNER_TEMP/logs/runner.txt" 2>&1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: phonepc-logs-${{ matrix.proof }}-api${{ matrix.api }}
+          path: ${{ runner.temp }}/logs
+          retention-days: 14
