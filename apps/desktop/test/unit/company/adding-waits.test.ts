@@ -141,7 +141,7 @@ test('a folder the tidying removed while it started is not set up by hand: what 
   try { await assert.rejects(two.offers(a2Dir).addHere(b), NOT_NOW); } finally { loopback.linkFails = undefined; }
   const left = two.ids()[1]!;
   const app = two.app(two.dir(left));
-  deps.remove = async ({ id }) => { writeFileSync(path.join(two.dir(id), REMOVED_FILE), '{}'); }; // it still starts: nothing ends it, the bin waits
+  deps.remove = async ({ id }: { id: string }) => { writeFileSync(path.join(two.dir(id), REMOVED_FILE), '{}'); }; // it still starts: nothing ends it, the bin waits
   try { await two.offers(a2Dir).tidyNow(); } finally { deps.remove = remove; }
   assert.throws(() => claimByHand(app), /was removed from this PC/);
   assert.equal(existsSync(path.join(app.dataDir, FOLLOW_FILE)), true);
