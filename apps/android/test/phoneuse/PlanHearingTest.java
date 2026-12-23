@@ -30,10 +30,13 @@ public final class PlanHearingTest {
         boolean refuse;
         boolean hears;
         long expiresAt;
+        /** The expiry of a login Codex renewed there; 0: it has none to give, -1: the one it has already. */
+        long renewedUntil = -1;
         Pc(long expiresAt) { this.expiresAt = expiresAt; }
         @Override public Map<String, Object> login(String language, boolean fresh) throws PlanHearing.Missed {
             asks.add((fresh ? "fresh " : "") + language);
-            if (refuse) throw new PlanHearing.Missed("the PC gives no plan login");
+            if (refuse || fresh && renewedUntil == 0) throw new PlanHearing.Missed("the PC gives no plan login");
+            if (fresh && renewedUntil > 0) expiresAt = renewedUntil;
             Map<String, Object> answer = new LinkedHashMap<>();
             answer.put("token", "tok-" + asks.size());
             answer.put("accountId", "acct-test");
@@ -64,6 +67,7 @@ public final class PlanHearingTest {
     }
 
     private static final long NOW = 1_800_000_000_000L;
+    private static final long DAY = 24 * 60 * 60_000L;
     private static final byte[] WAV = { 'R', 'I', 'F', 'F', 1, 2, 3 };
 
     public static void main(String[] args) throws Exception {
@@ -75,6 +79,7 @@ public final class PlanHearingTest {
         proof();
         keeping();
         best();
+        ready();
         System.out.println("PlanHearingTest: " + assertions + " assertions passed");
     }
 
@@ -313,7 +318,7 @@ public final class PlanHearingTest {
 
         // a login kept from before the PC named the model: used for the plain hearing, asked for once more afterwards
         PlanHearing.forgetAll();
-        Pc old = new Pc(NOW + 3_600_000);
+        Pc old = new Pc(NOW + 10 * DAY);
         old.place = "http://best-2.localhost:2";
         Kept before = new Kept();
         Http plain = new Http().answer(200, "{\"text\":\"a\"}").answer(200, "{\"text\":\"b\"}").answer(200, said);
@@ -337,6 +342,100 @@ public final class PlanHearingTest {
         PlanHearing.forgetAll();
     }
 
+    /** T62: while a PC answers, the login is made ready for the time without one. */
+    private static void ready() throws Exception {
+        // the whole story: dictated once, a week goes by, the app starts anew at a link to the PC, then the PC is off for nine days
+        PlanHearing.forgetAll();
+        long[] now = { NOW };
+        Kept keep = new Kept();
+        Pc pc = pc("a", NOW + 10 * DAY);
+        pc.renewedUntil = NOW + 17 * DAY;
+        Http http = new Http().answer(200, "{\"text\":\"a\"}").answer(200, "{\"text\":\"b\"}");
+        new PlanHearing(pc, http, () -> now[0], keep).hear(WAV, "audio/wav", "de");
+        now[0] = NOW + 7 * DAY;
+        PlanHearing.forgetAll();
+        new PlanHearing(pc, http, () -> now[0], keep).upToDate();
+        check(pc.asks.equals(List.of("de", "de", "fresh de")), "the PC's own first, and only because that one is as old, one renewed there: " + pc.asks);
+        check(keep.texts.get(pc.place).contains("tok-3"), "the renewed one outlives the app");
+        pc.refuse = true;
+        now[0] = NOW + 16 * DAY;
+        PlanHearing.forgetAll();
+        check("b".equals(new PlanHearing(pc, http, () -> now[0], keep).hear(WAV, "audio/wav", "de")) && "Bearer tok-3".equals(http.headers.get(1).get("Authorization")), "nine days without the PC: heard by the phone itself");
+        check(pc.asks.size() == 3, "and nobody was asked for it");
+
+        // enough left: nothing is asked; just under it: the PC's own is young, so nothing is renewed there
+        Pc young = heard("b", NOW + PlanHearing.RENEW_MS);
+        hearing(young, NOW).upToDate();
+        check(young.asks.size() == 1, "five days left: nobody is asked");
+        young.expiresAt = NOW + 9 * DAY;
+        young.renewedUntil = NOW + 10 * DAY;
+        hearing(young, NOW + 1).upToDate();
+        check(young.asks.equals(List.of("de", "de")), "the PC's own is younger: taken as it is, no renewal");
+        hearing(young, NOW + PlanHearing.RENEW_REST_MS + 1).upToDate();
+        check(young.asks.size() == 2, "and it is the one that counts now");
+
+        // one try stands half a day, whatever came of it; the known login goes on meanwhile
+        Pc off = heard("c", NOW + 4 * DAY);
+        off.refuse = true;
+        hearing(off, NOW).upToDate();
+        hearing(off, NOW + PlanHearing.RENEW_REST_MS - 1).upToDate();
+        check(off.asks.size() == 2, "a PC that gives none is not asked at every link");
+        Http still = new Http().answer(200, "{\"text\":\"still\"}");
+        check("still".equals(new PlanHearing(off, still, () -> NOW).hear(WAV, "audio/wav", "de")) && "Bearer tok-1".equals(still.headers.get(0).get("Authorization")), "the known login goes on");
+        off.refuse = false;
+        off.expiresAt = NOW + 10 * DAY;
+        hearing(off, NOW + PlanHearing.RENEW_REST_MS).upToDate();
+        check(off.asks.size() == 3, "half a day later it is");
+        Pc back = heard("d", NOW + 4 * DAY);
+        back.refuse = true;
+        hearing(back, NOW + DAY).upToDate();
+        hearing(back, NOW).upToDate();
+        check(back.asks.size() == 3, "a clock set back does not stop it");
+
+        // another PC of the company holds an older login, and cannot renew it: the phone keeps its own
+        Pc older = heard("e", NOW + 4 * DAY);
+        older.expiresAt = NOW + 2 * DAY;
+        older.renewedUntil = 0;
+        hearing(older, NOW).upToDate();
+        Http own = new Http().answer(200, "{\"text\":\"own\"}");
+        new PlanHearing(older, own, () -> NOW).hear(WAV, "audio/wav", "de");
+        check(older.asks.equals(List.of("de", "de", "fresh de")) && "Bearer tok-1".equals(own.headers.get(0).get("Authorization")), "the one that lives longer stays");
+
+        // back after weeks: the kept one is over, and is replaced at the link, before anybody speaks
+        PlanHearing.forgetAll();
+        Kept over = new Kept();
+        Pc weeks = pc("f", NOW + 10 * DAY);
+        over.texts.put(weeks.place, keptText("de", "tok-over", NOW - DAY));
+        new PlanHearing(weeks, new Http(), () -> NOW, over).upToDate();
+        check(weeks.asks.equals(List.of("de")) && over.texts.get(weeks.place).contains("tok-1"), "an expired one is replaced at the link");
+
+        // a phone that never heard by itself gets no login, and without a PC there is nobody to ask
+        PlanHearing.forgetAll();
+        Pc never = pc("g", NOW + 10 * DAY);
+        new PlanHearing(never, new Http(), () -> NOW, new Kept()).upToDate();
+        never.place = null;
+        new PlanHearing(never, new Http(), () -> NOW, new Kept()).upToDate();
+        check(never.asks.isEmpty(), "no login here: none is fetched");
+        PlanHearing.forgetAll();
+    }
+
+    /** A PC of its own whose login names the hearing model. */
+    private static Pc pc(String name, long expiresAt) {
+        Pc pc = new Pc(expiresAt);
+        pc.hears = true;
+        pc.place = "http://ready-" + name + ".localhost:1";
+        return pc;
+    }
+
+    /** The same, and this phone heard with its login tok-1 already. */
+    private static Pc heard(String name, long expiresAt) throws Exception {
+        PlanHearing.forgetAll();
+        Pc pc = pc(name, expiresAt);
+        new PlanHearing(pc, new Http().answer(200, "{\"text\":\"x\"}"), () -> NOW).hear(WAV, "audio/wav", "de");
+        return pc;
+    }
+
+    private static PlanHearing hearing(Pc pc, long now) { return new PlanHearing(pc, new Http(), () -> now); }
     private static void expectMissed(PlanHearing hearing, String mime, String what) throws InterruptedException {
         try { hearing.hear(WAV, mime, "de"); check(false, what + ": Missed"); }
         catch (PlanHearing.Missed missed) { check(true, what); }
