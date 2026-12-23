@@ -72,7 +72,7 @@ export class FeedNotices {
     for (const id of this.linked) if (this.ceoPc(id)) {
       const mine = isOwnPc(this.core.s.db, id);
       if (!mine && 'position' in notice) continue;
-      this.tell(id, mine || !('runs' in notice) ? notice : { runs: notice.runs.filter((run) => this.live?.shows(run.runId, id)) });
+      this.tell(id, mine || !('runs' in notice) ? notice : { runs: this.live?.shown(notice.runs, id) ?? [] });
       sent = true;
     }
     return sent;

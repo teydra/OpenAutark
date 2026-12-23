@@ -226,28 +226,33 @@ export async function arriveHere(s: RuntimeServices, agentId: string, from: stri
   }
 }
 
-/** Resolves once `agentId`'s row here says it runs elsewhere (the watcher has started its leave then), or after `ms`. */
-function rowLeft(s: RuntimeServices, agentId: string, ms: number): Promise<void> {
+/** Resolves once `agentId`'s row here says it runs elsewhere, on `to` when given (the watcher has started its leave then), or after `ms`. */
+function rowLeft(s: RuntimeServices, agentId: string, to: string | undefined, ms: number): Promise<void> {
   return new Promise<void>((resolve) => {
     const finish = () => { clearTimeout(timer); off(); resolve(); };
-    const off = s.bus.on('agent.upserted', (agent) => { if (agent.id === agentId && homeElsewhere(s, agentId)) queueMicrotask(finish); });
+    const off = s.bus.on('agent.upserted', (agent) => { if (agent.id === agentId && wentTo(s, agentId, to)) queueMicrotask(finish); });
     const timer = setTimeout(finish, ms);
     (timer as { unref?: () => void }).unref?.();
   });
 }
 
+/** Whether the agent runs on another PC now: on `to` when given. */
+const wentTo = (s: RuntimeServices, agentId: string, to: string | undefined): boolean => { const home = homeElsewhere(s, agentId); return Boolean(home) && (!to || home === to); };
+
 /**
  * agents.handover from the PC the agent went to: answered when this PC's leave of it is done (its row may still be on its
- * way), with the notes that still waited for the agent here – they leave this PC with the answer (review L4).
+ * way), with the notes that still waited for the agent here – they leave this PC with the answer (review L4), so only the PC
+ * the agent runs on now gets them; any other hears no, and asks again while it is owed one.
  */
 export async function serveHandover(s: RuntimeServices, params: unknown, from?: string): Promise<{ ok: boolean; notes?: string[]; splits?: SplitsWire }> {
   const agentId = (params as { agentId?: unknown } | undefined)?.agentId;
   if (typeof agentId !== 'string' || !s.org.get(agentId)) return { ok: false };
   // Konrad 26.11.2026: an employee's PC asks only for an agent this company moved there
   if (from && linkOf(new DevicesRepo(s.db).get(from))?.kind === 'employee' && s.org.get(agentId)?.deviceId !== from) return { ok: false };
-  if (!homeElsewhere(s, agentId) && !state.get(s)?.leaves.has(agentId)) await rowLeft(s, agentId, HANDOVER_MS);
+  if (!wentTo(s, agentId, from)) await rowLeft(s, agentId, from, HANDOVER_MS);
   await state.get(s)?.leaves.get(agentId);
   if (!homeElsewhere(s, agentId)) return { ok: true }; // it runs here after all: its notes stay
+  if (!wentTo(s, agentId, from)) return { ok: false };
   const kv = new KvRepo(s.db);
   const line = waitingLine(kv, agentId); // this PC's own move line is about this PC: it stays out
   kv.delete(NOTE_NS, agentId);

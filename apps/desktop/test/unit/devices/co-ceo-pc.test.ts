@@ -24,6 +24,9 @@ import { FeedNotices } from '../../../src/runtime/devices/sync/notices.ts';
 import { serveUpdate, updateOn } from '../../../src/runtime/devices/sync/update.ts';
 import { chatLiveOf } from '../../../src/runtime/chat/live.ts';
 import { currentWakeFile } from '../../../src/runtime/devices/wake-keeper.ts';
+import { serveHandover } from '../../../src/runtime/agents/move.ts';
+import { saveRepairNotes } from '../../../src/runtime/agents/turn-finish.ts';
+import type { AgentActivity } from '../../../src/shared/model/runs.ts';
 import { relayAnswer, serveAnswer } from '../../../src/runtime/security/answer-relay.ts';
 import { addShare, callerPerson } from '../../../src/runtime/pane/shares.ts';
 import { minePc } from '../../../src/runtime/pane/put.ts';
@@ -190,15 +193,42 @@ test('live runs go to another CEO\'s PC only for chats its person reads, tab pos
   d.run('run_direct', direct.id);
   const notices = new FeedNotices({ s: d.services, agrees: () => true, peer: () => ({ device: { kind: 'pc' } }) } as never, 0);
   let send: (runs: unknown[]) => boolean = () => false;
-  notices.attachLive({ attach: (fn: typeof send) => { send = fn; return () => undefined; }, shows: (id: string, peer: string) => real.shows(id, peer), refresh: () => undefined } as never);
+  notices.attachLive({ attach: (fn: typeof send) => { send = fn; return () => undefined; }, shown: (runs: AgentActivity[], peer: string) => real.shown(runs, peer), refresh: () => undefined } as never);
   notices.online('stan_two');
   notices.online('lena_pc');
-  send([{ runId: 'run_company' }, { runId: 'run_direct' }]);
-  const told = (to: string) => d.calls.filter((call) => call.to === to).flatMap((call) => ((call.params.runs ?? []) as Array<{ runId: string }>).map((run) => run.runId));
-  assert.deepEqual([told('stan_two'), told('lena_pc')], [['run_company', 'run_direct'], ['run_company']]);
+  send([{ runId: 'run_company', chats: [company.id, direct.id] }, { runId: 'run_direct' }]);
+  const told = (to: string) => d.calls.filter((call) => call.to === to).flatMap((call) => (call.params.runs as AgentActivity[]).map((run) => [run.runId, run.chats]));
+  assert.deepEqual(told('stan_two'), [['run_company', [company.id, direct.id]], ['run_direct', undefined]]);
+  assert.deepEqual(told('lena_pc'), [['run_company', [company.id]]], 'of the chats a run works for, those its person reads');
   d.calls.length = 0;
   (notices as unknown as { broadcast(notice: unknown): boolean }).broadcast({ position: { tab: 'web-1' } });
   assert.deepEqual(d.calls.map((call) => call.to), ['stan_two']);
+});
+
+test('an agent\'s hand-over goes to the PC it runs on now, and nothing of it is used up before', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const [home, others] of [['stan_two', ['lena_pc', 'max_pc', 'nobodys_pc']], ['lena_pc', ['stan_two', 'max_pc']], ['max_pc', ['lena_pc', 'stan_two']]] as const) {
+    const d = desk();
+    d.org.add(agent('ag_tom', 'Tom', { deviceId: home }));
+    saveRepairNotes(d.services, 'ag_tom', 'main', ['A block was not posted.']);
+    const ask = async (from: string) => {
+      const answer = serveHandover(d.services as never, { agentId: 'ag_tom' }, from);
+      t.mock.timers.tick(60_000); // as long as it waits for a row that says so
+      return answer;
+    };
+    for (const other of others) assert.deepEqual(await ask(other), { ok: false }, `${other} asks for an agent on ${home}`);
+    assert.deepEqual(await ask(home), { ok: true, notes: ['A block was not posted.'] }, home);
+  }
+});
+
+test('a hand-over asked for before the row is here waits for the row that names the asking PC', async () => {
+  const d = desk();
+  const moved = (deviceId: string) => d.bus.emit('agent.upserted', d.org.add(agent('ag_tom', 'Tom', { deviceId })));
+  moved('lena_pc');
+  saveRepairNotes(d.services, 'ag_tom', 'main', ['A block was not posted.']);
+  const early = serveHandover(d.services as never, { agentId: 'ag_tom' }, 'stan_two');
+  moved('stan_two');
+  assert.deepEqual(await early, { ok: true, notes: ['A block was not posted.'] });
 });
 
 test('a security request is answered only from the person\'s own PCs, and one of another CEO stays with them', async () => {
