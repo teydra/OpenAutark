@@ -40,7 +40,8 @@ public final class WebViewAgeTest {
         java.util.function.Supplier<String> unasked = () -> { throw new AssertionError("a good phone loads nothing for a ring"); };
         check(WebViewAge.takesCalls("143.0.7499.34", unasked) && WebViewAge.takesCalls("85.0.4183.81", unasked), "a good WebView rings, told by its package alone");
         check(!WebViewAge.takesCalls("83.0.4103.106", () -> agent("Chrome/83.0.4103.106")), "too old: no ring");
-        check(!WebViewAge.takesCalls(null, unasked) && !WebViewAge.takesCalls("83.0.4103.106", () -> null), "missing, turned off or not starting: no ring");
+        check(!WebViewAge.takesCalls(null, () -> null) && !WebViewAge.takesCalls("83.0.4103.106", () -> null), "missing, turned off or not starting: no ring");
+        check(WebViewAge.takesCalls(null, () -> agent("Chrome/143.0.0.0")) && !WebViewAge.takesCalls(null, () -> agent("Chrome/83.0.4103.106")), "Android names no package for a moment: the engine decides");
         check(WebViewAge.takesCalls("12.0.4.1", () -> agent("Chrome/99.0.4844.88")) && !WebViewAge.takesCalls("12.0.4.1", () -> agent("Chrome/83.0.4103.106")), "a maker's own count: the engine decides");
         check(WebViewAge.takesCalls("null", () -> agent("Chrome/99.0.4844.88")) && WebViewAge.takesCalls("", () -> ""), "an unknown version rings");
         String notice = new String(Files.readAllBytes(Paths.get(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/CallNotice.java")), StandardCharsets.UTF_8);

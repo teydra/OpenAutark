@@ -1,8 +1,7 @@
 // B-084 (decision 4) the one channel between the page and the Android app: after every main-frame page load the app
 // (NativePort.java) posts the string 'autark-port' with ONE MessagePort to this page's origin (WebView.postWebMessage);
 // messages are JSON strings `{t: <type>, ...}` both ways. No addJavascriptInterface: an agent's sandboxed iframe can
-// neither receive this port (opaque origin) nor hand the page a fake one (only a message from the top window counts). The page
-// answers each hello with {t:'port'}: until it does, the app offers a new port (Android PortOffer; WebView 91 can lose the first).
+// neither receive this port (opaque origin) nor hand the page a fake one (only a message from the top window counts).
 // App → page types: companies, status, share, speechDone, saved, resume, shot, crash, feedback {down} (feedback/volume-keys.ts), feedback.open {image?} (feedback/feedback.ts), woken, voice.stop; page → app:
 // colors, card, switch, add, forget, pcs, speak, stopSpeech, download, save {url, name, mime} (1.12.: the app fetches
 // the stored file itself – its 'status' says save:true; pwa/phone-download.ts), haptic, shot, feedback.closed (the person closed
@@ -186,12 +185,6 @@ export function adoptPort(next: MessagePort): void {
   for (const fn of [...(handlers.get('port') ?? [])]) call(fn, { t: 'port' });
 }
 
-/** The app's hello: its port is kept, and the app hears so. */
-export function takeHello(next: MessagePort): void {
-  adoptPort(next);
-  sendNative({ t: 'port' });
-}
-
 /** Whether a window message is the app's hello: exactly 'autark-port' with a port, not from a frame inside the page. */
 export function isPortHello(event: Pick<MessageEvent, 'data' | 'ports' | 'source'>, top: unknown): boolean {
   if (event.data !== 'autark-port' || !event.ports?.[0]) return false;
@@ -205,7 +198,8 @@ export function startNativePort(): void {
   started = true;
   if (window.top !== window) return;
   { const w = window as unknown as { __proof?: string[] }; (w.__proof ??= []).push(`${Math.round(performance.now())} listens`); }
-  window.addEventListener('message', (event) => { if (isPortHello(event, window)) takeHello(event.ports[0]!); });
+  window.addEventListener('message', (event) => { const w = window as unknown as { __proof?: string[] }; if (typeof event.data === 'string') (w.__proof ??= []).push(`${Math.round(performance.now())} message ${event.data.slice(0, 12)} ports ${event.ports.length} source ${event.source === null ? 'null' : event.source === window ? 'own' : 'other'}`); });
+  window.addEventListener('message', (event) => { if (isPortHello(event, window)) adoptPort(event.ports[0]!); });
 }
 
 /** Tests only: forget the port, the handlers and the replayed messages. */
