@@ -1,4 +1,3 @@
-# Qwen3-TTS, the short second try
-1 clone de c1 1200 de:3:24:0/4 as:tiny3-clone-de
-2 clean tiny3-clone-de as:tiny3-clean
-2 look try:tiny2-pocket-de try:tiny2-into-de tiny3-clone-de as:tiny3-look
+# voices of other languages in up to 1061 people of 16 languages
+1 into a3 .5 foreign-300+clean1 1400 fr:0:150:0/1 es:0:150:0/1 it:0:120:0/1 pt:0:120:0/1 nl:0:25:0/1 pl:0:60:0/1 hu:0:50:0/1 ru:0:100:0/1 uk:0:40:0/1 zh-CN:0:100:0/1 fa:0:60:0/1 tr:0:20:0/1 sv-SE:0:20:0/1 cs:0:16:0/1 ro:0:10:0/1 ar:0:20:0/1 as:into-a3-xx
+2 clean into-a3-xx as:clean-a3-xx
