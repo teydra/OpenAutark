@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
+import { secureTurn } from '../../../src/runtime/engines/claude/permissions.ts';
 import { gateNote, WaitedSteps } from '../../../src/runtime/engines/codex/native-gate.ts';
 import { closeAppNotes, openAppNotes, takeAppNotes } from '../../../src/runtime/agents/app-notes.ts';
 import { waitedText } from '../../../src/runtime/security/gate-words.ts';
@@ -72,12 +73,12 @@ test('claude: a Bash step the person held up has the wait first in its result; a
 });
 
 /** An app-server that asks for a command, and ends once it was answered and the command's item completed. */
-function appServer(requests: any[] = []) {
+function appServer(requests: any[] = [], command = 'npm install') {
   const { spawn } = fakeSpawn(({ child }) => {
     child.onLine = (msg) => {
       if (msg.id !== undefined && !msg.method) {
         const base = { threadId: 'thr_1', turnId: 'turn_1' };
-        child.send({ method: 'item/completed', params: { ...base, item: { type: 'commandExecution', id: 'c1', status: 'completed', command: 'npm install', exitCode: 0, aggregatedOutput: 'added 3 packages' } } });
+        child.send({ method: 'item/completed', params: { ...base, item: { type: 'commandExecution', id: 'c1', status: 'completed', command, exitCode: 0, aggregatedOutput: 'added 3 packages' } } });
         child.send({ method: 'turn/completed', params: { threadId: 'thr_1', turn: { id: 'turn_1', status: 'completed' } } });
         return;
       }
@@ -89,8 +90,8 @@ function appServer(requests: any[] = []) {
         child.send({ id: msg.id, result: { turn: { id: 'turn_1', status: 'inProgress' } } });
         setImmediate(() => {
           const base = { threadId: 'thr_1', turnId: 'turn_1' };
-          child.send({ method: 'item/started', params: { ...base, item: { type: 'commandExecution', id: 'c1', status: 'inProgress', command: 'npm install' } } });
-          child.send({ id: 902, method: 'item/commandExecution/requestApproval', params: { ...base, itemId: 'c1', startedAtMs: 1, command: 'npm install', cwd: '/work' } });
+          child.send({ method: 'item/started', params: { ...base, item: { type: 'commandExecution', id: 'c1', status: 'inProgress', command } } });
+          child.send({ id: 902, method: 'item/commandExecution/requestApproval', params: { ...base, itemId: 'c1', startedAtMs: 1, command, cwd: '/work' } });
         });
       } else if (msg.id !== undefined) child.send({ id: msg.id, error: { code: -32601, message: 'nope' } });
     };
@@ -111,6 +112,36 @@ test('codex: a command the person held up has the wait first in its result', asy
   assert.deepEqual(takeAppNotes('run_1'), [gateNote(NOTE, 'Run: npm install')], 'the agent is told too: an app note with its next Autark tool result');
   closeAppNotes('run_1');
   assert.equal(fake.gates[0].runId, 'run_1', 'the ask carries the run: the service finds its task (whereFrom)');
+});
+
+// 23.12.2026: the line was cut at 200 characters first and masked later, so a key lying across the cut kept its first characters.
+const KEY = 'k7Qz-4mWv-9tLx-2bNs-8pRd';
+const LONG = `curl ${'x'.repeat(180)} ${KEY} https://example.com`; // "Run: " and this: the key starts at character 191
+const redact = (text: string) => text.replaceAll(KEY, 'secret://k');
+const whole = (line: string) => assert.ok(!line.includes(KEY.slice(0, 4)), `part of the key is left: ${line}`);
+
+test('claude: a stored key across the cut of a step\'s line is masked whole, in the request and in the note', async () => {
+  const fake = fakeSecurity({ gate: () => held(), redact });
+  const notes: string[] = [];
+  const secure = secureTurn(fake.service, { agentId: 'a1', runId: 'run_1' }, 'linux', (note, summary) => notes.push(gateNote(note, summary)));
+  await secure.answer({ tool_name: 'Bash', input: { command: LONG }, tool_use_id: 'tu_1' }, new AbortController().signal);
+  assert.equal(fake.gates.length, 1);
+  assert.equal(notes.length, 1);
+  whole(fake.gates[0].summary);
+  whole(notes[0]);
+});
+
+test('codex: a stored key across the cut of a step\'s line is masked whole, in the request and in the note', async () => {
+  const fake = fakeSecurity({ gate: () => held(), redact });
+  const e = new CodexEngine({ supervisor: testSupervisor(appServer([], LONG).spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/tmp', version: '0.2.0', realpath: async (dir) => dir, security: fake.lookup });
+  openAppNotes('run_1');
+  assert.equal((await e.run(turnInput().input)).stop, 'done');
+  await e.dispose();
+  const notes = takeAppNotes('run_1');
+  closeAppNotes('run_1');
+  assert.equal(notes.length, 1);
+  whole(fake.gates[0].summary);
+  whole(notes[0]);
 });
 
 test('acp: a step the person held up has the wait first in its result', async () => {

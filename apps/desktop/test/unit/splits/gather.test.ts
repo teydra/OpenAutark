@@ -8,7 +8,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SPLIT_LIMITS } from '../../../src/shared/model/splits.ts';
-import { DID_LEAD, TOLD_ITEM, fairShare } from '../../../src/runtime/splits/results.ts';
+import { DID_LEAD, fairShare } from '../../../src/runtime/splits/bounded.ts';
+import { TOLD_ITEM } from '../../../src/runtime/splits/results.ts';
 import { NOTHING_BACK } from '../../../src/runtime/agents/split-turn.ts';
 import { CHAT, part, splitAndEnd, world } from './fixture.ts';
 

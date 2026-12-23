@@ -829,7 +829,7 @@ public final class TodoTest {
         int error = wake.indexOf("Android did not turn the screen on.");
         check(activity >= 0 && lock > activity && error > lock);
         check(wake.contains("!interactive() && Build.VERSION.SDK_INT < 34"));
-        check(wake.contains("state.presenting(step)) hold.keepLit();"));
+        check(wake.contains("state.presenting(step) && !(lock != null && lock.given())) hold.keepLit();"), "held lit for the run that shows, but not a phone given to the person (3.1.58)");
         String byLock = service.substring(service.indexOf("private static void wakeByLock("), service.indexOf("private static final long WAKE_ON_MS = 3_000;"));
         check(byLock.contains("SCREEN_BRIGHT_WAKE_LOCK") && byLock.contains("ACQUIRE_CAUSES_WAKEUP") && byLock.contains("ON_AFTER_RELEASE")
                 && byLock.contains("on.acquire(WAKE_ON_MS)") && !byLock.contains("on.acquire()"));

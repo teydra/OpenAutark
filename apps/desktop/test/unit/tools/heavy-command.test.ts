@@ -15,6 +15,7 @@ test('PowerShell: a build, a test, a type check or an install is heavy, also beh
     "$h='C:\\ws\\scripts\\heavy.ps1'; & $h -Kind types -Dir x", '$h = "$WS\\heavy.ps1"\npwsh -File $h -Kind test', 'cmd /c "cd x && npm run build"',
     "wsl -d Ubuntu -- bash -lc 'cd ~/x && npm run build'", 'wsl bash /mnt/c/ws/build-wsl.sh', 'if ($ok) { npm install }', 'foreach ($d in $dirs) { cd $d; vitest run }',
     'npm test -w apps/desktop', 'npm run build -w apps/desktop', // a workspace, no watching
+    'npx jest -w 4', 'pytest -W error', '.\\gradlew.bat -w build', 'mvn -W package', 'npx playwright test -w 2', // -w is no watching here
   ]) assert.equal(isHeavyCommand(command, true), true, command);
 });
 
@@ -23,7 +24,8 @@ test('PowerShell: a line that only mentions such work, asks a version, starts a 
     '', 'git status', "Select-String -Path package.json -Pattern 'tsc|vitest|npm test'", 'rg -n "npm run build" docs', 'Get-Content scripts\\build.ps1',
     "$p = 'scripts\\build.mjs'; $t = [IO.File]::ReadAllText($p)", '$p="$PWD\\scripts\\build.mjs"; $t=[IO.File]::ReadAllText($p)', "$h='C:\\ws\\heavy.ps1'; Get-Content $h",
     "Set-Content note.md @'\nnpm test\ntsc --noEmit\n'@", 'git commit -m "npm test; npm run build"', '# npm test\nls', '<# npm test #> ls',
-    'tsc --version', 'npm -v', 'npm run dev', 'npm run dev -w apps/desktop', 'vitest --watch', 'tsc -w', 'npm view typescript version', 'git log -- build.ps1', 'node --test test/unit/a.test.ts test\\unit\\b.test.ts',
+    'tsc --version', 'npm -v', 'npm run dev', 'npm run dev -w apps/desktop', 'vitest --watch', 'tsc -w', 'npx vitest -w',
+    'npm run test -w apps/desktop -- --watch', 'npm exec -w apps/desktop -- vitest --watch', 'npm run typecheck --workspace apps/desktop -- --noEmit --watch', 'node scripts\\build.mjs --watch', 'npm view typescript version', 'git log -- build.ps1', 'node --test test/unit/a.test.ts test\\unit\\b.test.ts',
   ]) assert.equal(isHeavyCommand(command, true), false, command);
 });
 

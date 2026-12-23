@@ -23,6 +23,10 @@ export interface DeltaView {
   time(ms: number): string;
   /** Someone else is on the line (a caller, another app's audio): they hear the voice. */
   outside?: true;
+  /** The call has ended: nobody hears the agent there any more. */
+  over?: true;
+  /** What the agent was given in this call before (alreadyLine). */
+  had?: readonly string[];
 }
 
 export interface SectionView extends DeltaView {
@@ -127,12 +131,24 @@ export function renderSection(delta: CallDelta, view: SectionView): string {
 
 /** A steer into a running turn, or the note of a wake (§5.3): the delta with a one-line head. */
 export function renderSteer(delta: CallDelta, view: DeltaView & { chatTitle: string }, wake = false): string {
-  const head = delta.mode === 'now'
-    ? `[Live call in "${clip(view.chatTitle, 80)}": my voice passes this on now] I take it into account in this work now.`
+  const chat = `"${clip(view.chatTitle, 80)}"`;
+  const call = view.over ? `The call in ${chat} has ended` : `Live call in ${chat}`;
+  const said = delta.mode === 'now'
+    ? `[${call}: my voice passes this on now] I take it into account in this work now.`
     : wake
-      ? `[Live call in "${clip(view.chatTitle, 80)}": my voice hands this to me]`
-      : `[Live call in "${clip(view.chatTitle, 80)}": new since my last step] I decide what it means for this work: carry on, change it or stop.`;
-  return [head, ...body(delta, view, CALL_DELTA_TOKENS - estimateTokens(head))].join('\n');
+      ? `[${call}: my voice hands this to me]`
+      : `[${call}: new since my last step] I decide what it means for this work: carry on, change it or stop.`;
+  const head = view.over ? `${said} Nobody hears me there any more: what the person should know I write in that chat.` : said;
+  const had = view.had?.length ? [alreadyLine(view.had)] : [];
+  return [head, ...body(delta, view, CALL_DELTA_TOKENS - estimateTokens(head + had.join(''))), ...had].join('\n');
+}
+
+/** So many of the requests an agent got before are named, the newest. */
+const HAD_SHOWN = 6;
+
+/** The requests an agent got in this call before: after the hang-up a voice may ask for one again in other words, and only the agent can tell. */
+export function alreadyLine(had: readonly string[]): string {
+  return `I was given this in the call already: ${had.slice(-HAD_SHOWN).map((text) => quote(clip(text, 160))).join('; ')}. If this is the same once more, I do nothing twice; what is new in it I do.`;
 }
 
 /** The lines after a cursor as the end block of a call (§5.3 listening agents). */

@@ -11,19 +11,22 @@ public final class PhoneRoutesTest {
                 "#/settings/" + "x".repeat(41), "#/chat/", "#/chat/a'b", "#/chat/a\"b", "#/chat/a b", "#/chat/a/b",
                 "javascript:alert(1)", "#/chats'", "#/chat/" + "x".repeat(201)}) check(PhoneRoutes.valid(route) == null);
         check(PhoneRoutes.valid("#/day") == null); // Einfach-Runde 2 point 30: no redirect for app builds before 0.3.21 – an old #/day opens nothing
-        check("#/chat/abc".equals(PhoneRoutes.forNotice("reply", null, "abc", null)));
-        check("#/chat/abc".equals(PhoneRoutes.forNotice("todo", Boolean.TRUE, "abc", null)));
-        check("#/tasks".equals(PhoneRoutes.forNotice("todo", null, null, null)));
-        check("#/tasks".equals(PhoneRoutes.forNotice("blocker", null, "has space", null)));
-        check(PhoneRoutes.forNotice("info", null, "abc", null) == null);
-        check(PhoneRoutes.forNotice("reply", Boolean.FALSE, "abc", null) == null);
-        check(PhoneRoutes.forNotice(null, null, "abc", null) == null);
-        check("#/settings/devices".equals(PhoneRoutes.forNotice("important", null, null, "#/settings/devices")));
-        check("#/settings/devices".equals(PhoneRoutes.forNotice("important", null, "abc", "#/settings/devices")));
-        check("#/chat/abc".equals(PhoneRoutes.forNotice("important", null, "abc", "javascript:alert(1)")));
-        check("#/tasks".equals(PhoneRoutes.forNotice("important", null, null, "#/settings/a'b")));
-        check(PhoneRoutes.forNotice("info", null, null, "#/settings/devices") == null);
-        check(PhoneRoutes.forNotice("important", Boolean.FALSE, null, "#/settings/devices") == null);
+        check("#/chat/abc".equals(PhoneRoutes.forNotice("reply", null, null, "abc", null)));
+        check("#/chat/abc".equals(PhoneRoutes.forNotice("todo", Boolean.TRUE, null, "abc", null)));
+        check("#/tasks".equals(PhoneRoutes.forNotice("todo", null, null, null, null)));
+        check("#/tasks".equals(PhoneRoutes.forNotice("blocker", null, null, "has space", null)));
+        check(PhoneRoutes.forNotice("info", null, null, "abc", null) == null);
+        check(PhoneRoutes.forNotice("reply", Boolean.FALSE, null, "abc", null) == null);
+        check(PhoneRoutes.forNotice(null, null, null, "abc", null) == null);
+        // what the PC's settings leave out (finished work, quiet hours) is no notice here either, whatever its toast says
+        check(PhoneRoutes.forNotice("done", Boolean.TRUE, Boolean.FALSE, "abc", null) == null, "finished work the settings leave out");
+        check("#/chat/abc".equals(PhoneRoutes.forNotice("done", Boolean.TRUE, Boolean.TRUE, "abc", null)), "finished work the settings let through");
+        check("#/settings/devices".equals(PhoneRoutes.forNotice("important", null, null, null, "#/settings/devices")));
+        check("#/settings/devices".equals(PhoneRoutes.forNotice("important", null, null, "abc", "#/settings/devices")));
+        check("#/chat/abc".equals(PhoneRoutes.forNotice("important", null, null, "abc", "javascript:alert(1)")));
+        check("#/tasks".equals(PhoneRoutes.forNotice("important", null, null, null, "#/settings/a'b")));
+        check(PhoneRoutes.forNotice("info", null, null, null, "#/settings/devices") == null);
+        check(PhoneRoutes.forNotice("important", Boolean.FALSE, null, null, "#/settings/devices") == null);
         check("task:t1".equals(PhoneRoutes.tag(null, "abc", "t1")));
         check("chat:abc".equals(PhoneRoutes.tag(null, "abc", null)));
         check("task:t1".equals(PhoneRoutes.tag(null, null, "t1")) && "task:t1".equals(PhoneRoutes.tag(null, "", "t1")) && "task:t1".equals(PhoneRoutes.tag("", null, "t1")));
@@ -50,8 +53,8 @@ public final class PhoneRoutesTest {
                 "#/chats?call=1", "#/settings/devices?call=1"}) check(PhoneRoutes.valid(route) == null);
         check(PhoneRoutes.call(null) == null && PhoneRoutes.call("a'b") == null && PhoneRoutes.call("a\\b") == null);
         check(PhoneRoutes.task(null) == null && PhoneRoutes.task("x');alert(1)//") == null);
-        check("#/chat/abc".equals(PhoneRoutes.forNotice("important", null, "abc", "#/chat/abc?call=1"))); // a notice's tap never calls
-        check("#/tasks".equals(PhoneRoutes.forNotice("important", null, null, "#/tasks?task=t1")));
+        check("#/chat/abc".equals(PhoneRoutes.forNotice("important", null, null, "abc", "#/chat/abc?call=1"))); // a notice's tap never calls
+        check("#/tasks".equals(PhoneRoutes.forNotice("important", null, null, null, "#/tasks?task=t1")));
         check(PhoneRoutes.place("http://127.0.0.1:47920/#/chat/abc?call=1") == null); // a recreated activity never calls again
     }
 
@@ -62,7 +65,7 @@ public final class PhoneRoutesTest {
     private static void dueNotices() {
         check("due".equals(PhoneRoutes.tag("due", null, "t1")), "its own tag before its task's: a newer due notice replaces the older");
         check("due".equals(PhoneRoutes.tag("due", null, null)), "several to-dos: no task, the same tag");
-        check("#/tasks".equals(PhoneRoutes.forNotice("todo", Boolean.TRUE, null, "#/tasks")), "a tap opens the Tasks page");
+        check("#/tasks".equals(PhoneRoutes.forNotice("todo", Boolean.TRUE, null, null, "#/tasks")), "a tap opens the Tasks page");
     }
 
     private static void check(boolean value, String what) { assertions++; if (!value) throw new AssertionError(what); }

@@ -134,3 +134,13 @@ test('a connection over the limit that sends a broken frame while it closes leav
   const health = await fetch(`http://127.0.0.1:${relay.port}/healthz`);
   assert.equal(health.status, 200, 'the server still answers – an unhandled socket error would have ended this process');
 });
+
+test('one home fits with the limits as they come: three PCs with three companies each and three phones (5.1.9)', async (t) => {
+  const relay = await createRelay({ port: 0, host: '127.0.0.1' });
+  t.after(() => relay.close());
+  for (let n = 1; n <= 18; n++) {
+    const client = await connect(relay.port);
+    t.after(() => client.ws.close());
+    await client.next('ready');
+  }
+});

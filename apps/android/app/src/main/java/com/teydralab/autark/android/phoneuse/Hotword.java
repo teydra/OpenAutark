@@ -37,12 +37,10 @@ public final class Hotword {
     static final String LOCKED = "hotword_locked";
     /** MainActivity's request code for the microphone the switch needs. */
     public static final int MIC_REQUEST = 49;
-    /** TodoButton looks again this often while the switch is on (a take ended, the screen came on). */
-    static final long CHECK_MS = 2_000;
     /** The words and the moment the net needs to be sure: so much from before it heard them belongs to the take. Review of PR
      *  837: the training words last up to 1.3 s and a hit comes up to 0.5 s after them, so 1.8 s had no room for a slow
      *  "Hey … Autark", whose cut start also weakens the take's text check (WakeCheck). Memory only. */
-    private static final int BACK_MS = 2_500;
+    static final int BACK_MS = 2_500;
 
     private Hotword() {}
 
@@ -169,10 +167,11 @@ public final class Hotword {
     /** Whether any voice starts it now: never on the locked phone, where nobody sees what it does with a television's. */
     static boolean anyVoice(Context context, boolean locked) { return !locked && always(context); }
 
-    /** A new listener, its microphone not open yet (WakeEar over the bubble's Mic, WordEar hears the words). */
+    /** A new listener, its microphone not open yet (WakeEar over the bubble's Mic, WordEar hears the words behind SoundGate). */
     static WakeWord listener(Context context, boolean locked) {
         WakeEar.Spotter ear = anyVoice(context, locked) ? new VoiceStart() : new WordEar(net(context, R.raw.hey_autark), locked ? WordEar.LOCKED : 0); // b1 G2: any voice, else the words
-        return new WakeEar(new Mic(context), ear, SpokenAudio.samples(BACK_MS));
+        if (ear instanceof WordEar) ear = new SoundGate((WordEar) ear); // the net rests while nothing stands out from the room
+        return new WakeEar(new Mic(context, true), ear, SpokenAudio.samples(BACK_MS));
     }
 
     /** One of the app's own small nets, as WordEar and VoiceEar read it. */

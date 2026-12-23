@@ -97,7 +97,7 @@ export function ownPc(here: Here, record: Linked): { pub: string; name: string; 
  * company of theirs here has proven. A version before 23.12.2026 kept an Accept for the whole account in the same place.
  */
 const HAND = { pc: 'profile-pc', phone: 'profile-phone' } as const;
-/** How that device came in last (accept.ts): `byHand` as above; any other way (another device's Accept, an agent's, a join code) ends an earlier one. */
+/** How that device came in (accept.ts): `byHand` as above; a new one that came any other way (another device's Accept, an agent's, a join code) has no proof. */
 export function keepHand(db: Db, { kind, key, addedAt }: Pick<DeviceEntry, 'kind' | 'key' | 'addedAt'>, byHand: boolean): void {
   const ns = HAND[kind === 'pc' ? 'pc' : 'phone'];
   const kv = new KvRepo(db);

@@ -5,9 +5,12 @@
 // a value of MIN_SECRET_CHARS or more also matches in any grouping, and a shorter one (a CVC, a PIN, an expiry, from
 // MIN_PLACE_CHARS) is replaced where it stands in a secret place – after a card, code or password label – but not in
 // running text (shared/secrets/secret-places.ts).
+// 23.12.2026: a code typed into one-digit fields stands one character per line in the outline of a page, a window or a phone's
+// screen. It is replaced there as a whole (shared/secrets/code-boxes.ts maskSpread), its digits nowhere else.
 // Owns: the in-memory matcher. Never: logs values, matches a value shorter than MIN_SECRET_CHARS outside a secret
-// place, or one shorter than MIN_PLACE_CHARS at all.
+// place or an outline's boxes, or one shorter than MIN_PLACE_CHARS at all.
 
+import { isBoxCode, maskSpread } from '../../shared/secrets/code-boxes.ts';
 import { looseKey, looseReplace, maskInPlaces } from '../../shared/secrets/secret-places.ts';
 import { findKeys } from '../../shared/secrets/token-patterns.ts';
 
@@ -64,6 +67,7 @@ export class Redactor {
   private patterns = new Map<string, RegExp>(); // secret id → every spelling of a 2FA key (global)
   private loose = new Map<string, string>(); // a long value without its grouping → secret id
   private short = new Map<string, string>(); // a short value without its grouping → secret id (secret places only)
+  private boxes = new Map<string, string>(); // a value that fits one-character boxes → secret id (outlines only)
   private marks = new Map<string, string>(); // id → its own mark where it is no catalog handle (runtime-values.ts)
 
   /**
@@ -85,6 +89,7 @@ export class Redactor {
     if (pattern?.global) this.patterns.set(id, pattern);
     if (!value) return;
     const key = looseKey(value);
+    this.spread(id, key);
     if (value.length < MIN_SECRET_CHARS) {
       if (key.length >= MIN_PLACE_CHARS) this.short.set(key, id);
       return;
@@ -94,23 +99,29 @@ export class Redactor {
     this.reorder();
   }
 
+  /** `code` belongs to `id` and may stand one character per box. A 2FA entry's current code is learnt here only: it is stored nowhere. */
+  spread(id: string, code: string): void {
+    if (isBoxCode(code) && /\d/.test(code)) this.boxes.set(code, id);
+  }
+
   remove(id: string): void {
     this.patterns.delete(id);
     this.marks.delete(id);
-    for (const map of [this.loose, this.short]) for (const [key, owner] of map) if (owner === id) map.delete(key);
+    for (const map of [this.loose, this.short, this.boxes]) for (const [key, owner] of map) if (owner === id) map.delete(key);
     let changed = false;
     for (const [variant, owner] of this.byValue) if (owner === id) { this.byValue.delete(variant); changed = true; }
     if (changed) this.reorder();
   }
 
   redact(text: string): string {
-    if (!text || (this.ordered.length === 0 && this.patterns.size === 0 && this.short.size === 0)) return text;
+    if (!text || (this.ordered.length === 0 && this.patterns.size === 0 && this.short.size === 0 && this.boxes.size === 0)) return text;
     let out = text;
     for (const [id, pattern] of this.patterns) out = out.replace(pattern, () => this.markOf(id));
     for (const variant of this.ordered) {
       if (out.includes(variant)) out = out.split(variant).join(this.markOf(this.byValue.get(variant)!));
     }
     out = looseReplace(out, this.loose, this.markOf);
+    out = maskSpread(out, this.boxes.keys(), (code) => this.markOf(this.boxes.get(code)!));
     return maskInPlaces(out, this.short, this.markOf);
   }
 

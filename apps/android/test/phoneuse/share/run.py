@@ -338,6 +338,11 @@ stubs = {
         public void down() { used = null; link.unlinked(); }
     """,
     package + ".phoneuse.Hotword": "public static void off(Object context) {}",
+    # The listener's side: what it finds each time it is told that a voice began or ended.
+    package + ".phoneuse.UseService": """
+        public static final java.util.List<Boolean> voices = new java.util.ArrayList<>();
+        public static void voiceChanged() { voices.add(com.teydralab.autark.android.KeepAlive.voiceLive()); }
+    """,
     package + ".phoneuse.PhoneAudio": release,
     # The question itself is Android's; the person's answer goes through the production code.
     package + ".phoneuse.PhoneAudioAsk extends android.app.Activity": """

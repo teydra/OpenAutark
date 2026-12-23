@@ -69,7 +69,7 @@ test('Stanislaus 21.12.2026 – the phone list: the same ⋯ and question once t
   assert.match(menu, /const canLeave = nativeCan\('leave'\);/, 'an older app has no ⋯ (it would not understand the message)');
   assert.match(menu, /\.\.\.\(canLeave \? \{ more: \{ label: `More for \$\{label\}`, onSelect: \(\) => more\(company\) \} \} : \{\}\),/);
   assert.match(menu, /phoneSections\(phoneCompanies\.value, setPhoneActing\)/);
-  assert.match(menu, /\{ label: 'Delete…', description: 'From this phone or all your devices', danger: true, onSelect: \(\) => \{ void deletePhoneCompany\(phoneActing\); \} \}/);
+  assert.match(menu, /\{ label: 'Delete…', description: 'From this device or all your devices', danger: true, onSelect: \(\) => \{ void deletePhoneCompany\(phoneActing\); \} \}/);
   assert.match(menu, /choose\(\{ \.\.\.phoneDeleteQuestion\(companyMenuName\(company\.name\), company\.person, \{ pc: phonePcMayGo\(company\.current\), again: nativeCan\('offers'\) \}\), value: 'here', confirmLabel: 'Delete', danger: true \}\);\n\s*if \(where\) sendNative\(\{ t: 'leave', id: company\.id, all: where === 'all' \}\);/, 'Cancel sends nothing');
   assert.match(menu, /if \(phonePcOwns\(company\.id\)\) \{ sendNative\(\{ t: 'leave', id: company\.id, all: false \}\); return; \}[^\n]*\n\s*const where = await choose/, 'a company that lives on the phone: only the app asks, no PC keeps it');
 });

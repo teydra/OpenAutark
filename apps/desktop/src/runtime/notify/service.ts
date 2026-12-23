@@ -1,7 +1,7 @@
 // NotificationService: the single path for "the human should know".
 // Every notification goes on the bus ('notify' with a `toast` flag: whether the in-window toast
-// should show). OS pushes (host.notify) and extra channels (web push, registered later via
-// addChannel): to-dos (in quiet hours only urgent ones; the rest wait and come as one notice when they end, 16.12.2026),
+// should show, and a `push` flag: whether the filters below let it interrupt – the phone apps hear the bus
+// and show no notice on false). OS pushes (host.notify) and extra channels (web push, registered later via addChannel): to-dos (in quiet hours only urgent ones; the rest wait and come as one notice when they end, 16.12.2026),
 // blockers and important messages always (B-078, D17 – Settings only has the sound switch; an
 // old settings.json with them off cannot silence them); replies and finished work when Settings.notifications allow
 // it: enabled, kind listed in pushFor, outside quiet hours (evaluated in the profile timezone). 'info' never pushes.
@@ -104,7 +104,7 @@ export class Notifications implements NotificationService {
       body: input.body.slice(0, 400),
     };
     const chat = this.chatSettings(clean.conversationId);
-    const note = { ...clean, toast: toastFor(chat?.notifications, clean.kind) };
+    const note = { ...clean, toast: toastFor(chat?.notifications, clean.kind), push: this.pushes(clean.kind, chat) };
     const { atPc, unread } = this.deps;
     if (!atPc) { this.deps.bus.emit('notify', note); this.toPhones(this.pushHere(clean, chat)); return; }
     // the window's toast and this PC's own notice at once; the phones' copy (their app, web push, my other PCs) waits
