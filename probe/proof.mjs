@@ -335,6 +335,52 @@ await step('4 as it happened on 23.12.: lock, wake, the recording', async () => 
   }
 });
 
+// Android ends the app's process (update, crash, low memory) and starts its service again by itself.
+const pidOf = () => sh(`pidof ${APP}`).split(/\s+/)[0];
+const bound = () => /Bound services:\{Service\[/.test(sh('dumpsys accessibility').replace(/\s*\n\s*/g, ' '));
+/** Kills the app as root and waits until its service is back. */
+async function killed(label) {
+  const old = pidOf(), at = Date.now(); sh(`kill -9 ${old}`);
+  const back = await until(() => { const pid = pidOf(); return pid && pid !== old && bound(); }, 90_000, 500);
+  check(!!old && !!back, `${label}: the app was killed (${old}) and Android brought its service back ${back ? `after ${((Date.now() - at) / 1000).toFixed(1)} s (${pidOf()})` : 'NOT within 90 s'}`);
+  await sleep(2000); return !!back;
+}
+/** The display goes off by its own time; whether the phone is locked `ms` later. */
+async function offByItself(label, ms) {
+  slowLock(); sh('input keyevent 224');
+  check(!!(await until(() => !awake(), 70_000, 200)), `${label}: the display went off by its own time`);
+  const at = Date.now(), shut = await until(locked, ms, 200); return shut ? Date.now() - at : 0;
+}
+/** The agent opened the phone and gave it to the person; the run waits at its last gate. */
+async function givenPhone(label) {
+  const { run, from } = await opened(label, [press('show'), 'gate:end']); run.go('open'); await run.at('end'); await sleep(700);
+  const there = now(`${label}-given`); check(!there.locked && there.awake && there.eye > 3, `${label}: given to the person · ${there.text}`);
+  return { run, from };
+}
+const letGo = async (run) => { run.go('end'); if (!(await run.ended(20_000))) { await run.stop().catch(() => undefined); await run.ended(20_000); } };
+await step('5 the app is restarted while the person has the phone they opened themselves (the control)', async () => {
+  usualLock(); await be('off'); check(await byHand(), 'the person unlocks it'); await killed('control');
+  const took = await offByItself('control', 8000); check(!took, `control: Android and a restarted app alone leave it ${took ? `NOT open: locked after ${took} ms` : 'open 8 s after its display went off'}`);
+});
+await step('5 the app is restarted after show, display on', async () => {
+  const { run, from } = await givenPhone('restart'); await killed('restart'); await sleep(5000);
+  const there = now('restart-back'); check(!there.locked && there.awake && there.eye > 3, `restart: still open in the person's hand · ${there.text} · ${since(from)}`);
+  const took = await offByItself('restart', 5000); check(!!took, `restart: its display went off, and it is ${took ? `locked after ${took} ms` : 'NOT locked within 5 s'} · ${since(from)}`);
+  await letGo(run);
+});
+await step('5 the display goes off while the app is dead', async () => {
+  const { run, from } = await givenPhone('dead'); sh(`kill -STOP ${pidOf()}`); // it hears nothing from here
+  const took = await offByItself('dead', 2000); check(!took, `dead: without a living app it stays open (${took ? `locked after ${took} ms` : 'open 2 s later'})`);
+  await killed('dead'); check(!!(await until(locked, 5000, 200)), `dead: locked once the service is back · ${since(from)}`); await letGo(run);
+});
+await step('5 phone use off and on again', async () => {
+  const { run, from } = await givenPhone('switch'); sh('settings put secure enabled_accessibility_services null; settings put secure accessibility_enabled 0');
+  check(!!(await until(() => !bound(), 15_000)), 'switch: phone use is off'); await letGo(run);
+  await be('off'); check(await byHand(), 'switch: the person unlocks it themselves'); await serviceOn(); check(!!(await until(bound, 15_000)), 'switch: phone use is on again'); await sleep(5000);
+  const there = now('switch-on'); check(!there.locked && there.awake, `switch: it stays open in their hand · ${there.text} · ${since(from)}`);
+  const took = await offByItself('switch', 8000); check(!took, `switch: and their own lock delay holds again (${took ? `locked after ${took} ms` : 'open 8 s after the display went off'}) · ${since(from)}`);
+  usualLock();
+});
 say('AutarkRelock, all:', relockLines().length, 'lines');
 try { writeFileSync(path.join(out, 'logcat.txt'), adb('logcat', '-d', '-v', 'threadtime').split('\n').filter((line) => !line.includes(PIN)).join('\n')); } catch { /* the other files stand */ }
 writeFileSync(path.join(out, 'relock.log'), relockLines().join('\n')); writeFileSync(path.join(out, 'proof.txt'), written.join('\n'));
