@@ -17,6 +17,7 @@ import { mainText, pageFacts } from '../../../src/runtime/know-how/page.ts';
 import { githubFiles, stackQuestion } from '../../../src/runtime/know-how/read.ts';
 import { subjectWords } from '../../../src/runtime/know-how/github.ts';
 import { parsePlaces, placed, placesOf } from '../../../src/runtime/know-how/places.ts';
+import { craftList, toldList, whoSpeaks, type Found } from '../../../src/runtime/know-how/order.ts';
 import { goodPlaceText, keepGoodPlace, placeOf, placesFile, readGoodPlace } from '../../../src/runtime/know-how/report.ts';
 import { openWebAgent, publicAddress, publicHost, publicName, type AddressesOf } from '../../../src/runtime/know-how/public-host.ts';
 import type { FetchFn } from '../../../src/runtime/tools/builtin/web.ts';
@@ -71,10 +72,11 @@ test('one question: listed places first, left-out ones gone, two per place, each
   const ctx = context();
   const list = textOf(await find.run({ query: QUERY, wrong: WRONG, public: true }, ctx));
   assert.deepEqual([...list.matchAll(/^\d+\. (.+)$/gm)].map((m) => m[1]), [
-    'Branch one', 'Branch two', 'Cracks explained', 'a/wall-crack-skill (GitHub, 1.5k★)',
+    'Branch one', 'Branch two', 'a/wall-crack-skill', 'Cracks explained',
   ]);
   assert.match(list, /https:\/\/blog\.example\/crack\n {3}What Cracks explained says\.\n {3}Covers: Mistake: filling without tape \(2k characters\)/);
   assert.deepEqual([...list.matchAll(/(\S+) \[a place that knows this field\]$/gm)].map((m) => m[1]), ['https://bern.parktool.com/1', 'https://parktool.com/2']);
+  assert.match(list, /github\.com\/a\/wall-crack-skill \[open source, 1\.5k★\]\n/);
   assert.match(list, /strangers' pages[^\n]*data I weigh/);
   assert.match(list, /Not read[^\n]*https:\/\/shut\.example\/a/, 'a bot check is not got round, its address stays');
   assert.ok(!w.asked.some((url) => url.includes('pinterest') || url.endsWith('/3')), 'neither a left-out place nor a third page of one place is asked');
@@ -89,10 +91,10 @@ test('one question: listed places first, left-out ones gone, two per place, each
   assert.equal(w.asked.length, before, 'the page looked at for the list is not asked for again');
 });
 
-test('every search asks a second question for those it went wrong for: a list of its own, no page twice; without it the call says what is missing', async () => {
+test('every search also asks for those it went wrong for, in each wording: a list of its own, no page twice; without it the call says what is missing', async () => {
   const both = (bad: string | (() => Response)) => web({
     'https://html.duckduckgo.com/html/?q=followed*': bad, 'https://html.duckduckgo.com/*': ddg([['Guide', 'https://guide.example/a'], ['Shared', 'https://shared.example/b']]),
-    ...Object.fromEntries(['guide.example/a', 'shared.example/b', 'told.example/c'].map((at) => [`https://${at}`, article(`Page ${at.slice(-1)}`)])),
+    ...Object.fromEntries(['guide.example/a', 'shared.example/b', 'told.example/c', 'www.diyforum.example/d', 'forum.example/e'].map((at) => [`https://${at}`, article(`Page ${at.slice(-1)}`)])),
   });
   const w = both(ddg([['Shared', 'https://shared.example/b'], ['Told', 'https://told.example/c']]));
   const [find] = findToolsWith(w);
@@ -100,12 +102,34 @@ test('every search asks a second question for those it went wrong for: a list of
   assert.match(list, /1\. Page a[\s\S]*2\. Page b[\s\S]*For whom it went wrong \("followed ChatGPT to fix a wall crack, it came back"\):\n3\. Page c/);
   assert.equal(list.split('shared.example/b').length, 2, 'a page both questions found stands once');
   assert.equal(w.asked.filter((url) => url.includes('api.github.com')).length, 1, 'GitHub is asked for the craft alone');
+  const two = both(ddg([['Told', 'https://told.example/c'], ['Thread', 'https://forum.example/e']]));
+  const wordings = textOf(await findToolsWith({ ...two, fetch: (url, init) => (url.includes('/html/?q=filled') ? Promise.resolve(new Response(ddg([['Closed', 'https://www.reddit.com/r/diy/1']]))) : two.fetch(url, init)) })[0]
+    .run({ query: QUERY, wrong: [WRONG, 'filled a wall crack twice, back again'], public: true }, context()));
+  assert.match(wordings, /For whom it went wrong \("followed[^"]*", "filled[^"]*"\):\n3\. Page e\n {3}\S+ \[people among themselves\]\n {3}Snippet of Thread\n[^\n]*\n4\. Closed\n {3}\S+ \[people among themselves, lets no program in: these are the search page's words\]\n {3}Snippet of Closed\n5\. Page c/);
+  assert.ok(two.asked.some((url) => /q=followed.*forum/.test(url)), 'asked where people tell such things');
   const none = textOf(await findToolsWith(both(() => new Response('anomaly-modal', { status: 202 })))[0].run({ query: QUERY, wrong: WRONG, public: true }, context()));
   assert.match(none, /1\. Page a[\s\S]*No one for whom it went wrong was found/, 'the first list stands, and the answer says what is not in it');
   const before = w.asked.length, missing = await find.run({ query: QUERY, public: true }, context());
   assert.equal(missing.isError, true);
   assert.match(textOf(missing), /^`wrong` is missing/);
   assert.equal(w.asked.length, before, 'nothing goes out until both are there');
+});
+
+test('the order: open source before a page that speaks mostly of itself; for whom it went wrong, forums first and one from each wording in turn', () => {
+  const page = (text: string) => ({ title: '', description: '', heads: [], text });
+  const found = (url: string, more: Partial<Found> = {}): Found => ({ title: url, url, snippet: '', page: page('A method. '.repeat(200)), ...more });
+  const at = (list: Found[]) => list.map((each) => each.url.replace('https://', ''));
+  const advert = found('https://www.postpilot.example.com/blog', { page: page(`${'Post Example does it for you. '.repeat(20)}${'Text. '.repeat(100)}`) });
+  const repo = found('https://github.com/a/postpilot', { stars: 90, page: undefined, snippet: 'postpilot '.repeat(20) });
+  assert.deepEqual(at(craftList([advert, found('https://blog.example.net/a'), found('https://shut.example.org/b', { shut: true, page: undefined }), repo, found('https://hbr.org/c', { known: true })])),
+    ['hbr.org/c', 'github.com/a/postpilot', 'blog.example.net/a', 'www.postpilot.example.com/blog']);
+  assert.equal(whoSpeaks(advert), 'says its own name 20 times');
+  assert.equal(whoSpeaks(found('https://blog.example.net/a')), '', 'nothing is said where nothing can be seen');
+  const closed = { shut: true, page: undefined };
+  assert.deepEqual(at(toldList([
+    [found('https://seller.example.org/1'), found('https://www.reddit.com/r/a/2', closed), found('https://forum.example.org/3'), found('https://closedforum.example.org/forum/4', closed)],
+    [found('https://news.example.org/5'), found('https://forum.example.org/3'), found('https://diy.example.org/viewtopic/6')],
+  ])), ['forum.example.org/3', 'www.reddit.com/r/a/2', 'diy.example.org/viewtopic/6', 'seller.example.org/1', 'news.example.org/5']);
 });
 
 test('a hit and its redirects never reach this PC or its network; a search that fails says why', async () => {

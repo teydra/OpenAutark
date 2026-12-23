@@ -6,9 +6,8 @@
 
 import { matchedWords, queryWords } from '../library/rank.ts';
 import { scriptFiles } from '../../shared/model/library.ts';
+import type { Found } from './order.ts';
 import type { AskPage } from './read.ts';
-
-export interface Repo { name: string; url: string; stars: number; description: string }
 
 const API = 'https://api.github.com';
 const MAX_REPOS = 3;
@@ -30,7 +29,7 @@ export function subjectWords(query: string): string[] {
 type RepoRow = { full_name?: string; html_url?: string; description?: string | null; stargazers_count?: number; topics?: string[]; archived?: boolean };
 
 /** Repositories with a skill about the question's subject, most stars first; none when GitHub does not answer or nothing fits. */
-export async function findRepos(query: string, ask: AskPage): Promise<Repo[]> {
+export async function findRepos(query: string, ask: AskPage): Promise<Found[]> {
   const words = subjectWords(query);
   if (words.length < 2) return [];
   const asked = `${words.join(' ')} skill in:name,description,topics,readme`;
@@ -41,7 +40,7 @@ export async function findRepos(query: string, ask: AskPage): Promise<Repo[]> {
     const stars = row.stargazers_count ?? 0;
     if (!row.full_name || !row.html_url || row.archived || stars < MIN_STARS) return [];
     const said = `${row.full_name} ${row.description ?? ''} ${(row.topics ?? []).join(' ')}`;
-    return matchedWords(words, said) * 2 > words.length ? [{ name: row.full_name, url: row.html_url, stars, description: row.description ?? '' }] : [];
+    return matchedWords(words, said) * 2 > words.length ? [{ title: row.full_name, url: row.html_url, snippet: row.description ?? '', stars }] : [];
   }).sort((a, b) => b.stars - a.stars).slice(0, MAX_REPOS);
 }
 

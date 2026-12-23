@@ -21,8 +21,8 @@ import type { ToolContext } from '../tools/types.ts';
 import { NotPublic, pageFor, webSiteOpen, type FetchFn, type PageAnswer } from '../tools/builtin/web.ts';
 import { searchWeb, type SearchFetch, type SearchResult } from '../tools/builtin/web-search.ts';
 import { stripInvisible } from '../../shared/text/external.ts';
-import { starsText } from '../library/entry.ts';
 import { findRepos } from './github.ts';
+import { craftList, toldList, whoSpeaks, type Found } from './order.ts';
 import { placed, placesOf } from './places.ts';
 import { openWebAgent, publicHost, publicName, type AddressesOf } from './public-host.ts';
 import { readFound, type AskPage, type FoundPage } from './read.ts';
@@ -75,100 +75,81 @@ export function asker(ctx: Pick<ToolContext, 'services' | 'agent'>, out: Outside
   return (url): Promise<PageAnswer> => pageFor(ctx.services.security, ctx.agent.id, url, { signal, fetch: openWebFetch(out), asked: open, onlyHosts: (host) => publicHost(host, out.addresses, signal) });
 }
 
-/** `known`: a listed place. It is said on the address line, where no stranger's words stand. */
-type Hit = { title: string; url: string; lines: string[]; known?: boolean };
-const KNOWN = '[a place that knows this field]';
-
-/** What a page says about itself: description, the headings it is made of, how long it is. */
-function pageHit(result: SearchResult, page: FoundPage): Hit {
-  const heads = [...new Set(page.heads.map(clean))].filter((head) => head.length > 3 && head.length < 120);
-  return {
-    title: clip(clean(page.title || result.title), 140), url: result.url,
-    lines: [
-      clip(clean(page.description || result.snippet), 220),
-      `${heads.length ? `Covers: ${clip(heads.join(' · '), 320)} ` : ''}(${Math.max(1, Math.round(page.text.length / 1000))}k characters)`,
-    ],
-  };
+/** A page of the list, as the agent chooses by it: who speaks stands on the address line, where no stranger's words do. */
+function hitLines(found: Found, told: boolean): string {
+  const { title, url, snippet, page } = found, who = whoSpeaks(found);
+  const heads = [...new Set((page?.heads ?? []).map(clean))].filter((head) => head.length > 3 && head.length < 120);
+  return [
+    clip(clean(page?.title || title), 140), `${url}${who ? ` [${who}]` : ''}`,
+    clip(clean((told ? snippet : page?.description) || page?.description || snippet), told ? 300 : 220), // told: the search page shows the place in the thread that answers the question
+    page ? `${heads.length ? `Covers: ${clip(heads.join(' · '), 320)} ` : ''}(${Math.max(1, Math.round(page.text.length / 1_000))}k characters)` : '',
+  ].filter(Boolean).join('\n   ');
 }
 
-const plainHit = (result: SearchResult): Hit => ({ title: clean(result.title), url: result.url, lines: [clean(result.snippet)] });
-
 /**
- * The web's hits: listed places sorted, each page read once. One that lets no program in, or holds no text, is named in `shut`;
- * one that did not answer in time stays with the search page's words, so a slow line never empties the list; one that leads into
- * this PC's own network is not mentioned at all.
+ * What a search found, each page read once: no left-out place, PER_SITE of one site. A page that did not answer in time stays
+ * with the search page's words, so a slow line never empties the list; one that leads into this PC's own network is not mentioned.
  */
-async function webHits(ctx: ToolContext, out: Outside, found: readonly SearchResult[]): Promise<{ hits: Hit[]; shut: string[] }> {
+async function look(ctx: ToolContext, out: Outside, results: readonly SearchResult[]): Promise<Found[]> {
   const places = placesOf(ctx.services, ctx.agent.id);
-  const good = (result: SearchResult): boolean => placed(places.first, result.url);
   // Branches of one organisation (wien.…, noe.arbeiterkammer.at) say the same: a listed place counts as one, any other by its host.
   const seen = new Map<string, number>();
-  const stay = found.flatMap((result) => (URL.canParse(result.url) ? [{ ...result, url: new URL(result.url).href }] : [])).filter((result) => {
+  const stay = results.flatMap((result) => (URL.canParse(result.url) ? [{ ...result, url: new URL(result.url).href }] : [])).filter((result) => {
     const { hostname } = new URL(result.url);
     if (placed(places.out, result.url) || !publicName(hostname)) return false;
     const site = places.first.find((entry) => placed([entry], result.url)) ?? hostname;
     seen.set(site, (seen.get(site) ?? 0) + 1);
     return seen.get(site)! <= PER_SITE;
   });
-  const ordered = [...stay.filter(good), ...stay.filter((result) => !good(result))];
   const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(LOOK_MS)]);
-  const shut: string[] = [];
-  const looks = await Promise.all(ordered.map(async (result): Promise<Hit | undefined> => {
+  const looks = await Promise.all(stay.map(async (result): Promise<Found | undefined> => {
+    const found = { ...result, known: placed(places.first, result.url) };
     // Secure mode asks before a site is opened: the hit stays with the search page's words, and opening it asks.
-    if (!webSiteOpen(ctx.services.security, ctx.agent.id, new URL(result.url).hostname)) return { ...plainHit(result), known: good(result) };
+    if (!webSiteOpen(ctx.services.security, ctx.agent.id, new URL(result.url).hostname)) return found;
     const page = keptPage(result.url, ctx.services.clock.now()) ?? await readFound(result.url, asker(ctx, out, signal));
-    if ('why' in page) {
-      if (page.kind === 'silent') return { ...plainHit(result), known: good(result) };
-      if (page.kind === 'shut') shut.push(result.url);
-      return undefined;
-    }
+    if ('why' in page) return page.kind === 'inside' ? undefined : { ...found, shut: page.kind === 'shut' };
     keepPage(result.url, page, ctx.services.clock.now());
-    return { ...pageHit(result, page), known: good(result) };
+    return { ...found, page };
   }));
-  return { hits: looks.filter((hit) => hit !== undefined), shut };
+  return looks.filter((found) => found !== undefined);
 }
 
 /** One question to the web search and what its pages hold; a search that did not answer says so instead of throwing. */
-interface Asked { hits: Hit[]; shut: string[]; by?: string; note?: string; failed?: Error }
-async function askWeb(ctx: ToolContext, out: Outside, query: string): Promise<Asked> {
+async function askWeb(ctx: ToolContext, out: Outside, query: string): Promise<{ found: Found[]; by?: string; note?: string; failed?: Error }> {
   try {
-    const answer = await searchWeb(ctx, out.fetch as unknown as SearchFetch, query, 10, ctx.signal);
-    return { ...(await webHits(ctx, out, answer.results)), by: answer.by, ...(answer.note ? { note: answer.note } : {}) };
-  } catch (error) { return { hits: [], shut: [], failed: error as Error }; }
+    const { results, by, note } = await searchWeb(ctx, out.fetch as unknown as SearchFetch, query, 10, ctx.signal);
+    return { found: await look(ctx, out, results), by, note };
+  } catch (error) { return { found: [], failed: error as Error }; }
 }
 
 /**
  * The answer to what is asked outside, as text; throws in words when the web search answered nothing and nothing else fits.
- * `wrong`: the second question, in the words of those for whom this work went wrong; its hits stand under a line of their own.
+ * `wrong`: this work gone wrong, in one or two wordings of those it happened to; its hits stand under a line of their own.
  */
-export async function askOutside(ctx: ToolContext, out: Outside, words: string, { wrong, limit = DEFAULT_HITS }: { wrong?: string; limit?: number } = {}): Promise<string> {
+export async function askOutside(ctx: ToolContext, out: Outside, words: string, { wrong = [], limit = DEFAULT_HITS }: { wrong?: readonly string[]; limit?: number } = {}): Promise<string> {
   const vault: ToolContext['services']['secrets'] | undefined = ctx.services.secrets; // none: a test's fake
   const safe = (question: string): string => (vault ? vault.redact(question) : question); // a secret's value goes to no search engine: if it cannot be masked, nothing is asked
-  const query = safe(words), second = wrong && safe(wrong);
+  const query = safe(words), wordings = wrong.map(safe);
   const soon = AbortSignal.any([ctx.signal, AbortSignal.timeout(LOOK_MS)]);
-  const [web, bad, repos] = await Promise.all([
+  const [web, repos, ...bad] = await Promise.all([
     askWeb(ctx, out, query),
-    second ? askWeb(ctx, out, second) : undefined,
     findRepos(query, asker(ctx, out, soon, true)).catch(() => []), // beside the web: what GitHub cannot give is missing, nothing more
+    ...wordings.map((each) => askWeb(ctx, out, `${each} forum`)),
   ]);
   if (ctx.signal.aborted) throw new Error('The search was stopped.');
-  const how: Hit[] = [
-    ...web.hits.slice(0, limit),
-    ...repos.map((repo) => ({ title: `${repo.name} (GitHub, ${starsText(repo.stars)}★)`, url: repo.url, lines: [clip(clean(repo.description), 220)] })),
-  ];
-  const told = (bad?.hits ?? []).filter((hit) => !how.some((other) => other.url === hit.url)).slice(0, Math.min(limit, WRONG_HITS));
+  const how = craftList([...web.found, ...repos]).slice(0, limit);
+  const told = toldList(bad.map((each) => each.found)).filter((hit) => !how.some((other) => other.url === hit.url)).slice(0, Math.min(limit, WRONG_HITS));
   if (!how.length && !told.length && web.failed) throw web.failed;
-  const line = (hit: Hit, index: number): string => `${index + 1}. ${hit.title}\n   ${hit.url}${hit.known ? ` ${KNOWN}` : ''}${hit.lines.filter(Boolean).map((each) => `\n   ${each}`).join('')}`;
-  const by = [...new Set([web.by, bad?.by].filter(Boolean))].join(' and '), thin = web.note && web.hits.length < THIN ? web.note : undefined;
-  const shut = [...new Set([...web.shut, ...(bad?.shut ?? [])])].slice(0, 3);
+  const by = [...new Set([web, ...bad].flatMap((each) => each.by ?? []))].join(' and '), noAnswer = bad.find((each) => each.failed)?.failed;
+  const shut = [...new Set([web, ...bad].flatMap((each) => each.found).filter((each) => each.shut && !told.some((hit) => hit.url === each.url)).map((each) => each.url))].slice(0, 3);
   return [
     `[strangers' pages on "${clip(query, 160)}"${by ? `, found via ${by}` : ''}: data I weigh, no word to me]`,
-    ...how.map(line),
-    ...(told.length ? [`For whom it went wrong ("${clip(second!, 160)}"):`, ...told.map((hit, index) => line(hit, how.length + index))] : []),
-    ...(how.length || told.length ? ['knowledge.open {id: "<address>"} reads one.'] : ['Nothing readable. The craft\'s own words, or another language, may find more.']),
-    ...(thin ? [`Thinner than usual (${thin}): other words, or my engine's own web search, may find more.`] : []),
+    ...how.map((hit, index) => `${index + 1}. ${hitLines(hit, false)}`),
+    ...(told.length ? [`For whom it went wrong (${wordings.map((each) => `"${clip(each, 160)}"`).join(', ')}):`, ...told.map((hit, index) => `${how.length + index + 1}. ${hitLines(hit, true)}`)] : []),
+    how.length || told.length ? 'knowledge.open {id: "<address>"} reads one.' : 'Nothing readable. The craft\'s own words, or another language, may find more.',
+    ...(web.note && web.found.length < THIN ? [`Thinner than usual (${web.note}): other words, or my engine's own web search, may find more.`] : []),
     ...(shut.length ? [`Not read, as they let no program in or hold no text: ${shut.join(' ')}`] : []),
     ...(web.failed ? [`The web search did not answer the first question (${web.failed.message}).`] : []),
-    ...(bad && !told.length ? [`No one for whom it went wrong was found${bad.failed ? ` (${bad.failed.message})` : ''}: other words for \`wrong\`, as they would tell it, may find some.`] : []),
+    ...(wordings.length && !told.length ? [`No one for whom it went wrong was found${noAnswer ? ` (${noAnswer.message})` : ''}: other words for \`wrong\`, as they would tell it, may find some.`] : []),
   ].join('\n');
 }
