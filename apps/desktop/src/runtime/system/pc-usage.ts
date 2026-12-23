@@ -8,13 +8,16 @@
 //   engine's shell, the shell below the app's broker (tools/builtin/files.ts). The list shows no more than that: an App's
 //   server behind `cmd /c` looks the same. Which of them is a turn's command only the company they belong to knows
 //   (agents/runaway.ts).
+// - What a process has done so far (2.1.204): its processor time and, on Windows, all data it read, wrote or sent. Whether a
+//   command still works shows in what these grew by (agents/quiet-commands.ts, over familyOf).
 // Owns: that list, its parsing and the sums. Never: ends or signals a process.
 
 import path from 'node:path';
 import { execFile } from '../../host/child-process.ts';
 import { treeWithoutBrowsers } from './supervisor.ts';
 
-export interface UsageRow { pid: number; parent: number; name: string; bytes: number; created?: number }
+/** `cpuMs`: its processor time so far (ps on Linux counts whole seconds); `ioBytes`: what it read, wrote and sent so far (Windows only). */
+export interface UsageRow { pid: number; parent: number; name: string; bytes: number; created?: number; cpuMs?: number; ioBytes?: number }
 
 /**
  * What may be a command: its top process `pid` (`created`: its start on Windows, which tells a reused pid), the biggest program in
@@ -24,7 +27,7 @@ export interface HeavyCommand { runtime: number; root: number; pid: number; crea
 /** `heavy`: everything that may be a command, biggest first. */
 export interface PcUsage { bytes: number; heavy: HeavyCommand[] }
 
-const WINDOWS_LIST = "Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate,PrivatePageCount,Name | ForEach-Object { '{0} {1} {2} {3} {4}' -f $_.ProcessId, $_.ParentProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds(), $_.PrivatePageCount, $_.Name }";
+const WINDOWS_LIST = "Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate,PrivatePageCount,KernelModeTime,UserModeTime,ReadTransferCount,WriteTransferCount,OtherTransferCount,Name | ForEach-Object { '{0} {1} {2} {3} {4} {5} {6}' -f $_.ProcessId, $_.ParentProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds(), $_.PrivatePageCount, [long]($_.KernelModeTime / 10000 + $_.UserModeTime / 10000), [long]($_.ReadTransferCount + $_.WriteTransferCount + $_.OtherTransferCount), $_.Name }";
 /** A listing that takes longer is given up. */
 export const LIST_TIMEOUT_MS = 20_000;
 const APP = /^(autark|electron)/i;
@@ -34,11 +37,13 @@ const SHELL = /^(pwsh|powershell|cmd|sh|bash|dash|zsh)(\.exe)?$/i;
 export function parseUsage(text: string, platform: NodeJS.Platform): UsageRow[] {
   return text.split(/\r?\n/).flatMap((line): UsageRow[] => {
     if (platform === 'win32') {
-      const found = /^\s*(\d+) (\d+) (\d+) (\d+) (.*\S)/.exec(line);
-      return found ? [{ pid: Number(found[1]), parent: Number(found[2]), created: Number(found[3]), bytes: Number(found[4]), name: found[5]! }] : [];
+      const found = /^\s*(\d+) (\d+) (\d+) (\d+) (\d+) (\d+) (.*\S)/.exec(line);
+      return found ? [{ pid: Number(found[1]), parent: Number(found[2]), created: Number(found[3]), bytes: Number(found[4]), cpuMs: Number(found[5]), ioBytes: Number(found[6]), name: found[7]! }] : [];
     }
-    const found = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*\S)/.exec(line);
-    return found ? [{ pid: Number(found[1]), parent: Number(found[2]), bytes: Number(found[3]) * 1024, name: path.posix.basename(found[4]!) }] : [];
+    const found = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)\s+(.*\S)/.exec(line); // time: [[days-]hours:]minutes:seconds
+    if (!found) return [];
+    const [days, hours, minutes, seconds] = found.slice(4, 8).map((part) => Number(part ?? 0)) as [number, number, number, number];
+    return [{ pid: Number(found[1]), parent: Number(found[2]), bytes: Number(found[3]) * 1024, cpuMs: Math.round((((days * 24 + hours) * 60 + minutes) * 60 + seconds) * 1000), name: path.posix.basename(found[8]!) }];
   });
 }
 
@@ -70,6 +75,25 @@ function shellsBelow(list: readonly UsageRow[], root: UsageRow): UsageRow[] {
 export function processesOf(list: readonly UsageRow[], pid: number): UsageRow[] {
   const rows = new Map(list.map((row) => [row.pid, row]));
   return treeWithoutBrowsers(list, pid).flatMap((one) => rows.get(one) ?? []);
+}
+
+/**
+ * All processes of a started command, by pid: its top one and everything below it, a browser too (it works for the command), and
+ * those of `before` (an earlier look) that still run although the process between them and the top is gone. Empty when the top
+ * one is not in the list.
+ */
+export function familyOf(list: readonly UsageRow[], pid: number, before: Iterable<UsageRow> = []): Map<number, UsageRow> {
+  const rows = new Map(list.map((row) => [row.pid, row]));
+  const top = rows.get(pid);
+  const family = new Map<number, UsageRow>();
+  if (!top) return family;
+  const open = [top, ...[...before].flatMap((old) => { const row = rows.get(old.pid); return row && row.created === old.created ? [row] : []; })];
+  for (const row of open) { // the loop also visits what it adds
+    if (family.has(row.pid)) continue;
+    family.set(row.pid, row);
+    open.push(...childrenOf(list, row));
+  }
+  return family;
 }
 
 /** Everything below this runtime that may be a command, biggest first. The broker is never one: what it was given to run is. */
@@ -105,7 +129,7 @@ export function usageOf(list: readonly UsageRow[], runtimes: readonly number[]):
 export function listProcesses(platform: NodeJS.Platform = process.platform): Promise<UsageRow[] | undefined> {
   const [command, args] = platform === 'win32'
     ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_LIST]] as const
-    : ['ps', ['-A', '-o', 'pid=,ppid=,rss=,comm=']] as const;
+    : ['ps', ['-A', '-o', 'pid=,ppid=,rss=,time=,comm=']] as const;
   return new Promise((resolve) => {
     execFile(command, [...args], { encoding: 'utf8', timeout: LIST_TIMEOUT_MS, windowsHide: true, maxBuffer: 4 * 1024 ** 2 }, (error, stdout) => {
       const list = error ? [] : parseUsage(String(stdout), platform);
