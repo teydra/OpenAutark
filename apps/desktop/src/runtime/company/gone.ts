@@ -5,7 +5,7 @@
 //   the device itself could sign it. A key comes back only as a new row, so a goodbye that arrives late never meets it.
 // - It never touches a person: one whose last device went this way stays in the company.
 // What it proves: that the device went by itself. Such a device comes back with one tap; one somebody took out needs an
-// Accept (remote/offers.ts). So a goodbye counts as that proof only where it ended the row, or where a linked PC ended the row
+// Accept (remote/company-offers.ts). So a goodbye counts as that proof only where it ended the row, or where a linked PC ended the row
 // by it (the row is removed as of that very moment here too). One that comes for a row somebody already took out changes
 // nothing – a phone that was stolen cannot turn "taken out" into "went by itself" –, and a signed removal always wins.
 // Owns: the goodbyes in kv ('company'/'gone', the newest MAX_GONE), signing this device's own, and these rules.

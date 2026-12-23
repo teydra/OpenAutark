@@ -8,7 +8,7 @@
 // the drain (prune). A phone app below FRAMES_PROTOCOL hears {t:'floor', need, app} first, then its channel ends.
 // {t:'enrol'}: a phone paired before asks for its company certificate and rows ({t:'enrolled', …} or with error).
 // {t:'companies', offers: {mark}} (23.12.2026): a linked phone asks which companies its person has on their other devices
-// ({t:'companies', companies: [], offers}, remote/offers.ts); an older app asks with `have` and hears of none, because it would
+// ({t:'companies', companies: [], offers}, remote/company-offers.ts); an older app asks with `have` and hears of none, because it would
 // take each by itself. {t:'add', company, device, mark, sig}: the person tapped one ({t:'added', company, grant | ask, code |
 // off, on | error}). The first answer also names, in `left`, the leaves this PC still carries to that phone for companies that are gone from here
 // (company/parcels.ts): a phone whose companies share one device key has no link of its own for them. {t:'carriedHeard',
@@ -47,7 +47,7 @@ export interface PhoneBridgeDeps {
   admit?(rows: unknown[], key: string, claimedId: string): Promise<boolean>;
   /** P5: a phone of the company app asks for its certificate and rows over its channel ({t:'enrol'}, enrol.ts). */
   enrol?(deviceId: string): Promise<unknown>;
-  /** The companies the phone's person has on their other devices (remote/offers.ts forPhone), and one of them for the phone (addToPhone). */
+  /** The companies the phone's person has on their other devices (remote/company-offers.ts forPhone), and one of them for the phone (addToPhone). */
   offers?(deviceId: string, mark: unknown): Promise<unknown[]>;
   add?(deviceId: string, tap: unknown): Promise<object>;
   /** The phone says its device mark ({t:'mark'}, devices/marks.ts). */

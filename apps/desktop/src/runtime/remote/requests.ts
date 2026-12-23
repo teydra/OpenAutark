@@ -107,7 +107,7 @@ export class TargetRequests {
       this.deps.changed(); // the row as it is now
       throw new WorkforceError('conflict', 'Who joins has changed. Check the name and accept again.');
     }
-    // only a phone's grant carries more companies; a PC adds them itself once it is in (offers.ts)
+    // only a phone's grant carries more companies; a PC adds them itself once it is in (company-offers.ts)
     if (naming.accountLink && (!personal || !request.account || request.info.kind !== 'phone' || decider)) throw new WorkforceError('forbidden', 'Link a profile on its own PC with My ID.');
     request.accepted = { ...(naming.accountLink ? { accountLink: naming.accountLink } : {}), ...(user !== undefined ? { user } : { newPerson: { name: request.proposedName ?? request.label } }), ...(naming.replace ? { replace: true } : {}) };
     request.acceptedAt = this.deps.now();

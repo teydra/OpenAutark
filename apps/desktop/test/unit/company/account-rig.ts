@@ -1,4 +1,4 @@
-// The companies of one person on several devices, for the tests of "Add to this device" (remote/offers.ts): made-up PCs that
+// The companies of one person on several devices, for the tests of "Add to this device" (remote/company-offers.ts): made-up PCs that
 // keep their company folders in a temp dir. Each company that runs is a rig device (rig.ts) with its own AccountOffers, as
 // devices/connect.ts makes it, and the loopback calls between the companies of one PC are answered as rpc/handlers/remote.ts
 // answers them. What a device says about itself (devices/marks.ts) is one map here, as if every company had heard it.
@@ -14,7 +14,7 @@ import { folderOf, REMOVED_FILE, RUNTIME_FILE } from '../../../src/shared/model/
 import type { Added, Offer } from '../../../src/shared/model/remote.ts';
 import type { Db } from '../../../src/runtime/db/database.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';
-import { AccountOffers } from '../../../src/runtime/remote/offers.ts';
+import { AccountOffers } from '../../../src/runtime/remote/company-offers.ts';
 import { approvedPc, dropFollowMark, followHere, takeFollow, takePc } from '../../../src/runtime/remote/profile-pc.ts';
 import { approvedPhone, takePhone } from '../../../src/runtime/remote/profile-phone.ts';
 import { companyFolder, listCompanies } from '../../../src/runtime/root/companies.ts';

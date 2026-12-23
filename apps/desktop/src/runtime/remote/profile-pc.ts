@@ -1,4 +1,4 @@
-// A company of the person's other PC comes here when they tap "Add to this device" (offers.ts, CEO 23.12.2026; from
+// A company of the person's other PC comes here when they tap "Add to this device" (company-offers.ts, CEO 23.12.2026; from
 // 21.12.2026 until then it came by itself): it gets a folder bound to the same local profile, started in the background, and
 // that new runtime gets its grant over the link of this one (account.grant). The other PC's company of that key admits it by
 // its own rules, as its own person's PC (service.ts linkPc) – never an employee's PC or one that was removed. As for a phone
@@ -128,7 +128,7 @@ export interface FollowDeps extends Here, Checks {
   /** What this PC says it is (devices/marks.ts), so that the company knows it again. */
   mark?(): string | undefined;
   /** company.open (main/companies.ts): `create` for a folder without a database yet, in the background. */
-  open(input: { id: string; create?: boolean; start?: 'join'; background?: boolean }): Promise<unknown>;
+  open(input: { id: string | null; create?: boolean; start?: 'join'; background?: boolean }): Promise<unknown>;
   log: Pick<Logger, 'info' | 'warn'>;
   /** How long the new company has to start (tests: none). */
   startMs?: number;

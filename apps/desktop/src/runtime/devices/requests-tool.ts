@@ -7,7 +7,7 @@
 // there), and a third wrong code declines the row. Who joins is the joining side's
 // pick (CEO 17.12.2026), so the answer is yes or no, sent with the row's own `as` (who joins changed meanwhile: refused); a
 // phone that pairs again ends its older rows, as the window's ticked box does; a phone or PC of this PC's own account is accepted
-// for this company; the person adds their other companies on the device itself (runtime/remote/offers.ts).
+// for this company; the person adds their other companies on the device itself (runtime/remote/company-offers.ts).
 // Deciding needs Trust AI mode – in Secure mode it is the person's own step (decideText) – on this PC and, for an Accept,
 // on the PC that holds the request: the Accept says it is an agent's (`byAgent`), and a holder in Secure mode refuses it
 // (remote/requests.ts decide). Only this company's own agents list or decide (localAgentOnly): never a linked PC's

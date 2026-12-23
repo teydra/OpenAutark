@@ -140,7 +140,7 @@ export interface InviteView { id: string; name: string; role: InviteRole; status
 export const INSTALL_URL = 'https://github.com/teydra/OpenAutark/releases/latest/download/install-runtime.sh';
 export const joinCommand = (code: string) => `curl -fsSL ${INSTALL_URL} -o install-runtime.sh && AUTARK_JOIN=${code} AUTARK_START=1 sh install-runtime.sh`;
 
-/** A company the person has on another device of theirs ("Add to this device", runtime/remote/offers.ts): `key` its public key, `on` the device that has it. */
+/** A company the person has on another device of theirs ("Add to this device", runtime/remote/company-offers.ts): `key` its public key, `on` the device that has it. */
 export interface Offer {
   key: string;
   name: string;
@@ -176,7 +176,7 @@ declare module '../api/methods.ts' {
     'profiles.markPhone': { params: { ticket: string; folder: string }; result: { ok: true } };
     'profiles.takePc': { params: { ticket: string; folder: string }; result: { pc: object; person: string; mark?: string } };
     'profiles.linkPc': { params: { ticket: string; folder: string }; result: { grant: object; holder: object } };
-    /** How a device of this company's own person stands with it (runtime/remote/offers.ts); empty: it is offered nothing. */
+    /** How a device of this company's own person stands with it (runtime/remote/company-offers.ts); empty: it is offered nothing. */
     'profiles.standing': { params: { folder: string; person: string; device: { kind: 'pc' | 'phone'; name: string; key?: string; mark?: string } }; result: { as?: 'tap' | 'accept'; code?: string } };
     'profiles.takeFollow': { params: { ticket: string; folder: string; device: object }; result: { grant: object; holder: object } };
     'profiles.followPc': { params: { ticket: string; folder: string }; result: { ok: true } };

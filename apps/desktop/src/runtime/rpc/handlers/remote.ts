@@ -106,7 +106,7 @@ export function register(table: HandlerTable): void {
     if (!await ctx.extras.remote.keyReady()) throw new WorkforceError('unavailable', 'This company cannot open its key yet.');
     return ctx.extras.remote.linkPc(await approvedPc(ctx.services.host.app, ticket, folder));
   });
-  // asked before this company is offered to a device of the person (remote/offers.ts): it admits nothing, that takes a link's ticket
+  // asked before this company is offered to a device of the person (remote/company-offers.ts): it admits nothing, that takes a link's ticket
   table.add('profiles.standing', { agent: 'open', secure: true, params: {
     type: 'object',
     properties: {
@@ -156,7 +156,7 @@ export function register(table: HandlerTable): void {
     refuseBlindAccept(ctx.scope, accept); // the code check is devices.decide's: from a wf this only declines
     if (folders?.length && (ctx.scope.kind !== 'owner' || !ctx.scope.desktop)) throw new WorkforceError('forbidden', 'Link a profile on its PC.');
     const app = ctx.services.host.app;
-    // Only a phone gets the chosen companies with its Accept (requests.ts); a PC adds them itself once it is in (remote/offers.ts)
+    // Only a phone gets the chosen companies with its Accept (requests.ts); a PC adds them itself once it is in (remote/company-offers.ts)
     const phone = ctx.extras.remote.state().incoming.find((request) => request.id === id)?.deviceKind === 'phone';
     await ctx.extras.remote.decide(id, accept, { ...naming, ...(folders?.length && phone ? { accountLink: linkProfile(app, folders, (id) => ctx.services.host.openCompany!({ id })) } : {}) });
     return { ok: true as const };

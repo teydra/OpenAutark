@@ -1,5 +1,5 @@
 // Which company each folder on this PC holds: its company key's public part (kv 'company'/'key'), read from the folder's
-// own database read-only under a shared lease – for the companies the person's other devices offer and add (offers.ts).
+// own database read-only under a shared lease – for the companies the person's other devices offer and add (company-offers.ts).
 // A database that cannot be read right now (busy, its lease taken) is told apart from one without a key: nothing is added
 // then, instead of making a second copy.
 // Owns: that read. Never: writes into a company's folder, opens a running company's key store, or returns more than the

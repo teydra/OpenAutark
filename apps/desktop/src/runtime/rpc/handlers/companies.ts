@@ -13,7 +13,7 @@
 // "nur auf diesem Gerät oder auf allen Geräten"): companies.leave – the person leaves on all their devices; this company
 // does it here (runtime/company/leaving.ts), another one by itself over loopback, and one that does not run is started for it.
 // 23.12.2026: companies.offers and companies.addHere – what the person has on their other devices, and one of it here at a
-// tap (remote/offers.ts); nothing comes to this PC by itself.
+// tap (remote/company-offers.ts); nothing comes to this PC by itself.
 // Owns: these registrations and their params. Never: the folder rule, starting or removing a company or running a tool itself.
 
 import path from 'node:path';

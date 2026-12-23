@@ -69,7 +69,7 @@ import { canWelcome, welcomeMember } from '../org/member-welcome.ts';
 import { PersonTerms } from '../people/terms.ts';
 import { modeOf } from '../security/policy.ts';
 import { dropHandedCode, handedCode, madeToJoin } from '../root/profiles.ts';
-import { AccountOffers } from '../remote/offers.ts';
+import { AccountOffers } from '../remote/company-offers.ts';
 
 import { deviceTools, localCaps, registerDeviceHandlers } from './tools.ts';
 
@@ -100,6 +100,8 @@ export interface Devices {
   leaving: Leaving;
   /** 22.12.2026: which device is behind a key, so that one device is one entry (devices/marks.ts). */
   marks: DeviceMarks;
+  /** 23.12.2026: the companies the person has on their other devices, for "Add to this device" (remote/company-offers.ts). */
+  offers: AccountOffers;
   /** Pairing devices – PCs and phones – to the company (one flow, two codes). */
   remote: RemoteService;
   meeting: Meeting;
@@ -256,7 +258,7 @@ export function createDevices(input: DevicesInput): Devices {
       return typeof kind === 'string' && REMOTE_KINDS.has(kind) ? remote.handle(body as Record<string, unknown>, from) : fail('bad_request', 'Unknown request.');
     },
   };
-  // 23.12.2026: the companies the person has on their other devices, for this PC and for their phones linked here (remote/offers.ts)
+  // 23.12.2026: the companies the person has on their other devices, for this PC and for their phones linked here (remote/company-offers.ts)
   const { openCompany, removeCompany } = s.host;
   const offers = new AccountOffers({
     bus: s.bus, log: s.log, mesh, now: () => s.clock.now(),

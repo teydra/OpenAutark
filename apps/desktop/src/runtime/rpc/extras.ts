@@ -133,8 +133,8 @@ export interface RemoteApi {
   linkPhone(info: JoinerInfo, later?: import('../remote/profile-phone.ts').Later, about?: import('../../shared/company/index.ts').About): Promise<Record<string, unknown> | undefined>;
   /** A new folder on the person's other PC, vouched for by a sibling company here (remote/profile-pc.ts). */
   linkPc(approval: import('../remote/profile-pc.ts').PcApproval): Promise<import('../remote/profile-pc.ts').PcGrant>;
-  /** How a device of this company's own person stands with it (remote/offers.ts); undefined: it is offered nothing. */
-  standing(person: string, device: import('../remote/offers.ts').Asking): import('../remote/offers.ts').Standing | undefined;
+  /** How a device of this company's own person stands with it (remote/company-offers.ts); undefined: it is offered nothing. */
+  standing(person: string, device: import('../remote/company-offers.ts').Asking): import('../remote/company-offers.ts').Standing | undefined;
   /** This new folder's company followed from the person's other PC: `take` gets its grant for this device. */
   followed(take: (self: JoinerInfo) => Promise<import('../remote/profile-pc.ts').PcGrant>): Promise<{ ok: true }>;
   /** A request waiting on another device is decided there (the promise); one waiting here at once. */
@@ -167,7 +167,7 @@ export interface RpcExtras {
   catalogRefresh(): Promise<{ models: number; fetchedAt?: number }>;
   company: CompanyApi;
   remote: RemoteApi;
-  /** The companies the person has on their other devices (remote/offers.ts). */
-  offers: Pick<import('../remote/offers.ts').AccountOffers, 'forThisPc' | 'addHere'>;
+  /** The companies the person has on their other devices (remote/company-offers.ts). */
+  offers: Pick<import('../remote/company-offers.ts').AccountOffers, 'forThisPc' | 'addHere'>;
   relay: RelayApi;
 }

@@ -71,7 +71,7 @@ export async function makePc(world: World, name: string, address: string, option
         if (options.old) entries.stop();
         return {
           addPhone: (phone) => entries.paired(phone.publicKey, pwa.pairPhone(phone)), twins: (phone) => pwa.twinsOf(phone), endPhones: entries.end,
-          ...(options.old ? {} : { mark: (key, mark) => entries.marks.says(key, mark), isDevice: (key, mark) => entries.marks.isDevice(key, mark), mergedAway: (key) => entries.marks.mergedAway(key) }),
+          ...(options.old ? {} : { mark: (key, mark) => entries.marks.says(key, mark), isDevice: (key: string, mark: string) => entries.marks.isDevice(key, mark), mergedAway: (key) => entries.marks.mergedAway(key) }),
         };
       },
     },

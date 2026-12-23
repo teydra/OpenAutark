@@ -1,5 +1,5 @@
 // Owns: the way a phone of this company's own person gets into their other companies here: the ones chosen at its Accept
-// (linkProfile), and later the one whose "Add to this device" they tap on the phone (grantPhone, offers.ts).
+// (linkProfile), and later the one whose "Add to this device" they tap on the phone (grantPhone, company-offers.ts).
 // Either way that company gets one short-lived capability. A loopback token alone never authorizes a phone: the other
 // runtime must redeem the random ticket at its issuer, and then decides by its own rules (service.ts linkPhone).
 // A phone that pairs names the companies it holds already (shared/company/about.ts, 22.12.2026): a sibling that is one of

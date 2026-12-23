@@ -1,4 +1,4 @@
-// "Add to this device" (CEO 23.12.2026; runtime/remote/offers.ts): a company made on one device of the person is only an
+// "Add to this device" (CEO 23.12.2026; runtime/remote/company-offers.ts): a company made on one device of the person is only an
 // offer on their others; one tap brings the device in, as one entry; one that somebody took out on another device needs an
 // Accept; nobody else's device is offered or given anything. Two made-up PCs and a phone (account-rig.ts).
 import { test } from 'node:test';
@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { folderOf } from '../../../src/shared/model/companies.ts';
-import { merged } from '../../../src/runtime/remote/offers.ts';
+import { merged } from '../../../src/runtime/remote/company-offers.ts';
 import { approvedPc, FOLLOW_FILE, followHere, grantForPc, takeFollow, takeLock, takePc, type Here } from '../../../src/runtime/remote/profile-pc.ts';
 import { localProfile } from '../../../src/runtime/root/profiles.ts';
 import { b64url } from '../../../src/runtime/devices/keys.ts';

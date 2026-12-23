@@ -12,6 +12,7 @@ import type { DeviceIdentity } from '../devices/identity.ts';
 import type { DeviceMesh } from '../devices/mesh.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { Company } from './index.ts';
+import type { Leave } from '../../shared/company/index.ts';
 import { admitByRow } from './trust.ts';
 import { Leaving, type LeftHere } from './leaving.ts';
 import { dropParcel, isGone, parcelsDir, readParcels, writeParcel, type ParcelTarget, type Parting } from './parcels.ts';

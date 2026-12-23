@@ -24,7 +24,7 @@ import { isCeo, mayAccept, mayShow } from '../company/index.ts';
 import { acceptDevice, grantFor } from './accept.ts';
 import type { Later } from './profile-phone.ts';
 import type { PcApproval, PcGrant } from './profile-pc.ts';
-import type { Asking, Standing } from './offers.ts';
+import type { Asking, Standing } from './company-offers.ts';
 import { applyGrant, joinRefusal } from './grant.ts';
 import { findCode, refuseHeld } from './find.ts';
 import { RemoteJoiner, type ConnectInput } from './join.ts';
@@ -233,7 +233,7 @@ export class RemoteService {
 
   /**
    * How a device of this company's own person that asks through one of their other companies here stands with this one
-   * (offers.ts): undefined – it is offered nothing; `tap` – it comes in as they tap; `accept` – somebody took it out, so it
+   * (company-offers.ts): undefined – it is offered nothing; `tap` – it comes in as they tap; `accept` – somebody took it out, so it
    * needs an Accept on a device still in, asked for with `code`. Two companies' person must also carry one name: a shared
    * profile binding alone mixed up two people once. The device is known by its key or its mark (devices/marks.ts); then its
    * last entry counts, and only a goodbye it signed itself (company/gone.ts) says that it went by itself. One not known

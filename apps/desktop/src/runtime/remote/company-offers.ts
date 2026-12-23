@@ -88,7 +88,7 @@ export class AccountOffers {
     const { bus, mesh } = this.deps;
     mesh.register('account.offers', (params, from) => this.asked(params, from), ['ceo']);
     mesh.register('account.phone', (params, from) => this.phoneThrough(params, from), ['ceo']);
-    mesh.register('account.companies', () => ({ companies: [] }), ['ceo']); // a PC before 23.12.2026 takes every company named here by itself
+    mesh.register('account.companies', async () => ({ companies: [] }), ['ceo']); // a PC before 23.12.2026 takes every company named here by itself
     mesh.register('account.grant', (params, from) => this.grant(params, from), ['ceo']);
     this.offs.push(bus.on('device.upserted', (device: Device) => { // the kept list is as new as the last time that PC was here
       if (!device || device.self || device.kind !== 'pc') return;

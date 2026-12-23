@@ -13,8 +13,13 @@ import { Stage, off, parcels, targets, until } from './stage.ts';
 
 const DAY = 24 * 60 * 60_000;
 const live = (on: Dev, of: Dev): boolean => on.numbers.devices().some((device) => device.key === of.company.selfKey);
-const rowOf = (on: Dev, of: Dev) => on.numbers.deviceByKey(of.company.selfKey)!;
-const people = (dev: Dev): number => dev.numbers.users().filter((user) => user.kind === 'human' && user.removedAt === undefined).length;
+/** The entry of a device on a list, with the reference its goodbye names. */
+const rowOf = (on: Dev, of: Dev) => {
+  const row = on.numbers.deviceByKey(of.company.selfKey);
+  assert.ok(row?.ref, 'the device has an entry with a reference');
+  return { ...row, ref: row.ref };
+};
+const people = (dev: Dev): number => dev.numbers.users().filter((user) => user.kind === 'human' && user.status !== 'removed').length;
 const signed = (by: Dev, body: Omit<Gone, 'sig'>): Gone => ({ ...body, sig: Buffer.from(by.identity.sign(Buffer.from(goneText(body), 'utf8'))).toString('base64url') });
 
 /** The three PCs of one person, linked. */
@@ -73,7 +78,7 @@ test('nobody online: the company goes at once, and the first PC that comes back 
   await until('Alpha takes it off the list', () => !live(a, c));
   await until('the record is done', () => !parcels(pc).length);
   assert.ok(a.company.wentItself(rowOf(a, c)));
-  assert.equal(a.numbers.user(mia.n)!.removedAt, undefined, 'Mia stays in the company');
+  assert.equal(a.numbers.user(mia.n)!.status, 'active', 'Mia stays in the company');
 });
 
 test('what is forged, foreign, changed or about another device removes nothing', async (t) => {
