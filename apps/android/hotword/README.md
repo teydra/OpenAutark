@@ -122,9 +122,13 @@ before it goes into the app.
 Would a lower limit now pay? At 0.60 on the lit phone the 68 calls give 55 instead of 54, and 6 wrong starts are left instead of 3. So the
 limits stay: what the net does not know it does not know at 0.60 either.
 
-It costs nothing between hits. On the PC that measured it the first look at a hit takes 63 ms in the middle (240 the very first time, the net's
-file included), each further block 2. The microphone's own buffer holds two seconds, so nothing is lost meanwhile. On a phone 40 to 250 ms are to
-be expected; that is an estimate.
+It costs nothing between hits. The look itself takes time: on two PCs 60 to 140 ms for the two seconds, 2 for each further block, and up to 430
+where the net was fetched and run for the very first time. A listener ends with the call it hears, so nearly every hit is its first. The net is
+therefore fetched with the listener's first sound and runs over two seconds of silence, a block at a time, before a hit comes. The phone vibrates
+that much later, and the take knows by how much (`MicSource.late`): its ear expects the motor's hum there, else soft words behind it would count
+as a pause. The microphone's own buffer holds two seconds; a look longer than about 1.7 would lose sound. How long it takes on a phone nobody has
+measured yet: the phone's log says it at every hit that needs one, `Hey Autark: the look for a voice took 123 ms, first` (the listener's first
+look, or `later`).
 
 The calls and sounds lay over the quiet of a real phone, at a loudness of 120, 500 and 2,000 (RMS of 16-bit samples; 60 and 250 for the slower
 and faster ones). The sounds are 570 clips of FSD50K (Zenodo 4060432) under CC0 or CC BY, used to measure only; the one hiss in the tests is

@@ -1,6 +1,7 @@
 // Owns: host checks of VoiceGate with the app's own two nets: a real hiss without a voice that the words' net alone takes for "Hey
 // Autark" starts nothing, and the call right after it is heard as ever; every call the ear hears it still hears, near, far, in noise
-// and softly; it asks the voice net at hits only and hears no sound twice; a phone without the voice net listens as before.
+// and softly; it asks the voice net at hits only and hears no sound twice; the net has run before the first hit comes, and the log
+// says how long a look took; a phone without the voice net listens as before.
 // The calls are WordEarTest's clips, hiss.wav is a recording of a hiss by Zabuhailo (Freesound 146963, CC0).
 // Never: the measurement the limit was chosen by (hotword/README.md has it), or a real person on a real phone.
 package com.teydralab.autark.android.phoneuse;
@@ -53,6 +54,15 @@ public final class VoiceGateTest {
         return out;
     }
 
+    /** Counts what the gate tells the log: [0] hits let go, [1] looks. */
+    private static java.util.function.Consumer<String> log(int[] told) {
+        return (line) -> {
+            boolean gone = line.equals("a hit let go, there was no voice in it");
+            check(gone || line.matches("the look for a voice took \\d+ ms, (first|later)"), "a line of the log: " + line);
+            told[gone ? 0 : 1]++;
+        };
+    }
+
     private static WakeEar.Spotter alone(float limit) { return new SoundGate(new WordEar(words, limit)); }
 
     /** The blocks, as the microphone gives them, at which `spotter` hears the words. */
@@ -77,8 +87,8 @@ public final class VoiceGateTest {
             short[] sound = join(in(5, seed, hiss, seed % 2 == 0 ? 1 : 0.4, 3 * RATE), call);
             int until = (sound.length - call.length) / LiveMic.BLOCK;
             List<Integer> without = heard(alone(limit), sound);
-            int[] told = { 0 };
-            VoiceGate gate = new VoiceGate(alone(limit), () -> new VoiceEar(voice), () -> told[0]++);
+            int[] told = { 0, 0 };
+            VoiceGate gate = new VoiceGate(alone(limit), () -> new VoiceEar(voice), log(told));
             List<Integer> with = heard(gate, sound);
             boolean wrong = !without.isEmpty() && without.get(0) < until;
             if (wrong) fooled++;
@@ -103,8 +113,8 @@ public final class VoiceGateTest {
             short[][] scenes = { clip, in(5, 1, clip, 1, 3 * RATE), in(5, 2, clip, 0.05, 3 * RATE), in(200, 3, clip, 0.4, 3 * RATE) };
             for (int scene = 0; scene < scenes.length; scene++) for (float limit : new float[] { 0, WordEar.LOCKED }) {
                 List<Integer> without = heard(alone(limit), scenes[scene]);
-                int[] told = { 0 };
-                List<Integer> with = heard(new VoiceGate(alone(limit), () -> new VoiceEar(voice), () -> told[0]++), scenes[scene]);
+                int[] told = { 0, 0 };
+                List<Integer> with = heard(new VoiceGate(alone(limit), () -> new VoiceEar(voice), log(told)), scenes[scene]);
                 check(with.equals(without), parts[0] + ", scene " + scene + ", limit " + limit + ": heard at " + with + " instead of " + without);
                 check(told[0] == 0, "nobody is told of a call that was heard");
                 if (!without.isEmpty()) all++;
@@ -129,18 +139,26 @@ public final class VoiceGateTest {
         };
     }
 
-    /** The voice net is fetched at the first hit and not before; asked again at the next blocks it says the same as asked once. */
+    /** The voice net is fetched once, with the first sound; asked again at the next blocks it says the same as asked once. */
     private static void asked() throws Exception {
         short[] still = in(5, 4, new short[0], 0, 8 * RATE), call = in(5, 5, sound("vctk-3.wav"), 1, 3 * RATE);
         int[] loads = { 0 };
         java.util.function.Supplier<VoiceEar> load = () -> { loads[0]++; return new VoiceEar(voice); };
-        check(heard(new VoiceGate(cue(9_999, 9_999), load, () -> {}), call).isEmpty() && loads[0] == 0, "no hit, no net");
-        int[] told = { 0 };
-        VoiceGate gate = new VoiceGate(cue(40, 60), load, () -> told[0]++);
+        int[] told = { 0, 0 };
+        VoiceGate gate = new VoiceGate(cue(40, 60), load, log(told));
+        gate.heard(new short[LiveMic.BLOCK], LiveMic.BLOCK);
+        check(loads[0] == 1, "the net is there before the first hit: " + loads[0]);
         check(heard(gate, still).isEmpty() && loads[0] == 1, "a still room has no voice, however sure the ear is; the net is fetched once: " + loads[0]);
         check(told[0] == 1 && gate.tally().equals("on cue, 1 hits let go for want of a voice"), "twenty blocks in a row are one hit: " + told[0]);
-        check(heard(new VoiceGate(cue(40, 43, VoiceGate.SURE), load, () -> told[0]++), still).size() == 3 && loads[0] == 1 && told[0] == 1,
-            "an ear that is as sure as this is believed without a voice (a whisper)");
+        check(told[1] == 1, "and one look for the log: " + told[1]);
+        check(heard(new VoiceGate(cue(40, 43, VoiceGate.SURE), load, log(told)), still).size() == 3 && told[0] == 1 && told[1] == 1,
+            "an ear that is as sure as this is believed without a voice (a whisper), and without a look");
+        VoiceGate stopped = new VoiceGate(cue(40, 60), load, log(told));
+        heard(stopped, java.util.Arrays.copyOf(still, 50 * LiveMic.BLOCK));
+        check(told[0] == 1 && stopped.tally().equals("on cue, 1 hits let go for want of a voice"), "a listener that is stopped meanwhile has counted it: " + stopped.tally());
+        int speaks = (3 * RATE - 8_000) / LiveMic.BLOCK - 4;
+        VoiceGate late = new VoiceGate(cue(speaks, (3 * RATE + 20_800) / LiveMic.BLOCK), load, log(told));
+        check(!heard(late, call).isEmpty() && told[0] == 1 && late.tally().equals("on cue, 0 hits let go for want of a voice"), "a hit whose voice comes a moment later is a call, and none that was let go: " + late.tally());
         SoundGate gated = new SoundGate(new WordEar(words, 0));
         WordEar plain = new WordEar(words, 0);
         short[] block = new short[LiveMic.BLOCK];
@@ -157,19 +175,34 @@ public final class VoiceGateTest {
         int end = 3 * RATE + 20_800;
         for (int size : new int[] { 160, 512, 1_000, LiveMic.BLOCK, 4_000 }) {
             int last = end / size;
-            int once = heard(new VoiceGate(cue(last, last + 1), load, () -> {}), call, size).size();
-            List<Integer> often = heard(new VoiceGate(cue(0, last + 1), load, () -> {}), call, size);
+            int once = heard(new VoiceGate(cue(last, last + 1), load, (line) -> {}), call, size).size();
+            List<Integer> often = heard(new VoiceGate(cue(0, last + 1), load, (line) -> {}), call, size);
             check(once == 1 && often.contains(last), "blocks of " + size + ": a voice is there, asked once or all the time: " + once + ", " + often.size());
             check(often.get(0) * size > 3 * RATE - 8_000, "and not before somebody speaks: " + often.get(0) * size);
         }
     }
 
-    /** As on a phone where the net's file cannot be read. */
+    /** The net runs on silence before the first look, a block at a time, and that changes nothing in what it then says: a hit comes at
+     *  the 1st, the 10th or the 200th block to the same end. */
+    private static void warm() throws Exception {
+        short[] clip = sound("vctk-3.wav");
+        for (int before : new int[] { 1, 10, 200 }) {
+            short[] call = in(5, 7, clip, 1, before * LiveMic.BLOCK);
+            int last = (before * LiveMic.BLOCK + 20_800) / LiveMic.BLOCK;
+            check(heard(new VoiceGate(cue(last, last + 1), () -> new VoiceEar(voice), (line) -> {}), call).size() == 1, "a voice after " + before + " blocks is one");
+            short[] still = in(5, 8, new short[0], 0, (before + 5) * LiveMic.BLOCK);
+            check(heard(new VoiceGate(cue(before, before + 3), () -> new VoiceEar(voice), (line) -> {}), still).isEmpty(), "and none is none after " + before);
+        }
+    }
+
+    /** As on a phone where the net's file cannot be read, or there is no room for it. */
     private static void withoutNet() throws Exception {
         short[] still = in(5, 6, new short[0], 0, 4 * RATE);
-        int[] tries = { 0 };
-        VoiceGate gate = new VoiceGate(cue(30, 33), () -> { tries[0]++; return new VoiceEar(new byte[64]); }, () -> { throw new AssertionError("nothing is let go"); });
-        check(heard(gate, still).size() == 3 && tries[0] == 1, "without the voice net every hit counts, as before; it is tried once: " + tries[0]);
+        for (boolean full : new boolean[] { false, true }) {
+            int[] tries = { 0 };
+            VoiceGate gate = new VoiceGate(cue(30, 33), () -> { tries[0]++; if (full) throw new OutOfMemoryError("test"); return new VoiceEar(new byte[64]); }, (line) -> { throw new AssertionError("nothing is let go: " + line); });
+            check(heard(gate, still).size() == 3 && tries[0] == 1, "without the voice net every hit counts, as before; it is tried once: " + tries[0]);
+        }
     }
 
     public static void main(String[] args) throws Exception {
@@ -178,6 +211,7 @@ public final class VoiceGateTest {
         hiss();
         calls();
         asked();
+        warm();
         withoutNet();
         String hotword = new String(Files.readAllBytes(ROOT.resolve("app/src/main/java/com/teydralab/autark/android/phoneuse/Hotword.java")), StandardCharsets.UTF_8);
         int gate = hotword.indexOf("ear = new VoiceGate(ear, () -> new VoiceEar(net(context, R.raw.silero_vad))");
