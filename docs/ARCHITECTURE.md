@@ -190,7 +190,7 @@ files, `files/store.ts`; the layout, the HTTP Range rule and the content types a
 keeps them in the PC's shared `<Autark Companies>/logins/<provider>/<folder>`, §6), `browser-profiles/<agentId>/`, `logs/`,
 `tmp/`, `backups/`, `exports/`, `engine-cwd/` (empty folder CLI engines start in), `engine-prompts/`,
 `models/speech/` (local speech models), `engine-transcripts/` (rebuilt Claude Code sessions, §5.5), `runtime.json` ({port, token} while the app runs), `boot.json`,
-`run-state.json`, `next-due.json`, `window-state.json`, `bin/` (the agents' `wf` shim, below). The workspace for projects
+`run-state.json`, `next-due.json`, `relay-address.json` (the meeting server's last working addresses), `window-state.json`, `bin/` (the agents' `wf` shim, below). The workspace for projects
 and artifacts is `<home>/Workforce` (`downloads/`, `inbox/`, shared skills in `skills/<name>/SKILL.md`); another
 company's is `<data>/workspace`.
 

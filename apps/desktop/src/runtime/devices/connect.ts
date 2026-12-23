@@ -60,6 +60,7 @@ import type { DeviceMesh } from './mesh.ts';
 import { fail } from './pair-proof.ts';
 import { Meeting, RELAY_PREFIX } from './rendezvous/service.ts';
 import { PhoneBridge, hasRelayPhone } from './rendezvous/phone.ts';
+import { relayAddressFile } from './rendezvous/relay-dial.ts';
 import { Courier } from './rendezvous/courier.ts';
 import { PhoneLinks, phoneScope } from './phones/index.ts';
 import { ownDevice } from './phones/whose.ts';
@@ -366,7 +367,7 @@ export function createDevices(input: DevicesInput): Devices {
   const meet = new Meeting({
     db: s.db, bus: s.bus, log: s.log, clock: s.clock, identity, mesh,
     remote: { handle: (body, from) => remote.handle(body, from), wellKnown: () => remote.wellKnown(), kinds: REMOTE_KINDS },
-    relayUrl,
+    relayUrl, addresses: relayAddressFile(s.paths.data),
     carried: ({ left, rows, told }, answered) => company.takeCarried(left, rows, told, answered),
     findable,
     port: () => (selfOnly ? undefined : listener.port()),
