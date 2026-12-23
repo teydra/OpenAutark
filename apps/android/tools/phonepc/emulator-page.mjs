@@ -82,10 +82,13 @@ export class Page {
       return { x, y, hit: el.contains(document.elementFromPoint(x, y)), checked: el.getAttribute('aria-checked') };
     })()`);
   }
+  /** Down and up go out together: each is let through by the page's next frame, so one after the other the finger rested 752 ms on Send
+   *  on a slow emulator and opened its long-press menu (23.12.2026). */
   async tap(x, y) {
-    await this.ask('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    await sleep(60);
-    await this.ask('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await Promise.all([
+      this.ask('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }),
+      this.ask('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
+    ]);
   }
   /** Taps what `spot` found last. Gives how many pixels it had moved away when the tap missed it (the keyboard slides in, the page
    *  gets shorter), else 0: also for a tap that came and did nothing, which is a fault of the app and not of the finger. A tap that gave
