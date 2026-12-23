@@ -118,6 +118,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private boolean resetHistory;
     private PhoneConnection.Pairing pairing;
     private String pendingRoute;
+    private long pendingSince; // when the intent with pendingRoute came (toPage)
     private ShareIn.Shared pendingShare;
     /** Volume up + down together: feedback; one key alone waits here for the other, on `keys`. */
     private final VolumePair volume = new VolumePair();
@@ -132,9 +133,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     /** The task whose pair link was followed last (ConnectionAddress.follows), kept in the prefs 'pairing'. */
     private static final String LINK_TASK = "linkTask";
     private Intent sent; // the last one that came in while the app was open: a person just opened it
+    private final Arrivals<Intent> arrivals = new Arrivals<>(this::arrive);
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state == null) arrivals.came(getIntent(), SystemClock.elapsedRealtime()); // a recreated activity already handled its intent
         String crash = CrashReport.last(this); // the last start's crash comes first, before anything that could crash again
         if (crash != null) {
             CrashReport.show(this, crash, () -> { start(state); resumed(); }, () -> { start(state); resumed(); reportCrash(crash); });
@@ -192,7 +195,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             PhoneConnection.Paired paired = companies.current();
             if (paired != null) open(paired); // onResume shows the update line (UpdateCheck)
             else showPair(null, false);
-            if (state == null) arrive(getIntent()); // a recreated activity already handled its intent
+            arrivals.ready();
             forgetNote();
         };
         if (wipes.isEmpty()) proceed.run(); else wipeLeft(wipes, proceed);
@@ -213,12 +216,11 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         super.onNewIntent(intent);
         sent = intent;
         setIntent(intent);
-        if (port != null) arrive(intent);
+        arrivals.came(intent, SystemClock.elapsedRealtime());
     }
 
-    /** A pair link, a place (notification, shortcut), a share or the phone-use upgrade's tap. */
-    private void arrive(Intent intent) {
-        if (intent == null) return;
+    /** A pair link, a place (notification, shortcut), a share or the phone-use upgrade's tap; `came`: when (Arrivals). */
+    private void arrive(Intent intent, long came) {
         String linked = ConnectionAddress.fromLink(intent.getDataString());
         if (linked != null && ConnectionAddress.follows(intent == sent, getTaskId(), preferences.getInt(LINK_TASK, -1), companies.size() > 0)) {
             preferences.edit().putInt(LINK_TASK, getTaskId()).apply();
@@ -235,14 +237,16 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
             CallSession.accepted(this, accepted);
             askMicrophone();
         }
-        if (route != null) { if (pageUp) toPage(route); else pendingRoute = route; }
+        if (route != null) { if (pageUp) toPage(route, came); else { pendingRoute = route; pendingSince = came; } }
         ShareIn.Shared shared = ShareIn.accept(intent);
         if (shared != null) { if (pageUp) port.share(shared.text, shared.files); else pendingShare = shared; }
         if (PhoneUseUpgrade.wanted(intent)) { intent.removeExtra(PhoneUseUpgrade.EXTRA); PhoneUseUpgrade.begin(this, updates::step); }
     }
 
-    /** The page opens `route`; when that calls a chat, the page asks the app whether it was the one that opened it (NativePort.opening). */
-    private void toPage(String route) {
+    /** The page opens the place of an intent that came at `since`; when that calls a chat, the page asks the app whether it was the one
+     *  that opened it (NativePort.opening). A call that waited longer than its bubble does opens the chat (PhoneRoutes.inTime). */
+    private void toPage(String asked, long since) {
+        String route = PhoneRoutes.inTime(asked, SystemClock.elapsedRealtime() - since, DotCall.START_MS);
         port.opening(route);
         web.evaluateJavascript("location.hash='" + route + "'", null);
     }
@@ -839,7 +843,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         port.pageLoaded(view, url);
         pageUp = true;
         if (pendingShare != null) { port.share(pendingShare.text, pendingShare.files); pendingShare = null; }
-        if (pendingRoute != null) { toPage(pendingRoute); pendingRoute = null; }
+        if (pendingRoute != null) { toPage(pendingRoute, pendingSince); pendingRoute = null; }
     }
 
     /** The renderer crashed or was killed: a new WebView on the same place. */

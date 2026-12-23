@@ -40,6 +40,9 @@ public final class PhoneRoutes {
         return valid(route) != null && route.startsWith(chat) && route.endsWith(call) ? route.substring(chat.length(), route.length() - call.length()) : null;
     }
 
+    /** `route` after its intent waited for the page: a call that waited longer than `keepMs` opens its chat alone. */
+    static String inTime(String route, long waited, long keepMs) { return waited > keepMs && called(route) != null ? opened(route, false) : route; }
+
     /** The to-do button's task when no agent took it: the task list with `taskId` open (null for an id the route cannot carry). */
     public static String task(String taskId) {
         return taskId == null ? null : valid("#/tasks?task=" + taskId);

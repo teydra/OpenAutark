@@ -66,6 +66,9 @@ public final class IncomingCallsTest {
         check(source("phoneuse/TodoButton").contains("OwnIntent.mark(service, new Intent(service, MainActivity.class).putExtra(PhoneRoutes.EXTRA, callRoute))"), "the bubble's call carries the mark");
         check(own.contains("FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY") && own.contains("intent.removeExtra(EXTRA)") && own.contains("Context.MODE_PRIVATE"), "the mark counts once, never again from Recents");
         check(port.contains(".put(\"callOpened\", true)") && port.contains("case \"call.opened\": sendOpened(); break;"), "the page asks whose call it is");
+        // 23.12.2026: an intent that came during the start is handled once, by Arrivals alone, and a call keeps the time it came
+        check(main.split("arrive\\(", -1).length == 2 && main.split("arrivals\\.came\\(", -1).length == 3 && main.split("arrivals\\.ready\\(", -1).length == 2, "every intent goes through Arrivals");
+        check(main.contains("PhoneRoutes.inTime(asked, SystemClock.elapsedRealtime() - since, DotCall.START_MS)") && main.contains("toPage(pendingRoute, pendingSince)"), "a call that waited too long opens its chat");
         check(main.split("location.hash=", -1).length == 3 && main.indexOf("port.opening(route);") < main.indexOf("location.hash=")
                 && main.indexOf("here.port.opening(route);") > 0 && main.indexOf("here.port.opening(route);") < main.lastIndexOf("location.hash="), "every place the app opens in the page is noted before");
         System.out.println("IncomingCallsTest — " + passed + " checks");

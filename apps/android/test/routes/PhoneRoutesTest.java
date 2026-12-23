@@ -39,6 +39,8 @@ public final class PhoneRoutesTest {
         todoRoutes();
         ownIntents();
         openedCall();
+        arrivals();
+        waitedForThePage();
         dueNotices();
         noticeCounts();
         noticeReplies();
@@ -60,11 +62,11 @@ public final class PhoneRoutesTest {
         check(PhoneRoutes.place("http://127.0.0.1:47920/#/chat/abc?call=1") == null); // a recreated activity never calls again
     }
 
-    /** 23.12.2026: only an intent with this app's own mark carries a call or an Accept; any other opens the place it names. */
+    /** 23.12.2026: only an intent with this app's own mark carries a call or an Accept; without it an intent opens the place it names. */
     private static void ownIntents() {
         for (String route : new String[] {"#/chat/c_1-a.B~2?call=1", "#/chat/c_1-a.B~2?answer=call_9&autoAudio=1"}) {
             check(route.equals(PhoneRoutes.opened(route, true)), "the app's own intent keeps " + route);
-            check("#/chat/c_1-a.B~2".equals(PhoneRoutes.opened(route, false)), "any other intent opens the chat of " + route);
+            check("#/chat/c_1-a.B~2".equals(PhoneRoutes.opened(route, false)), "without the mark the chat opens: " + route);
         }
         for (String route : new String[] {"#/chats", "#/tasks", "#/tasks?task=t_9", "#/chat/abc", "#/settings/devices"}) {
             check(route.equals(PhoneRoutes.opened(route, false)) && route.equals(PhoneRoutes.opened(route, true)), "a place stays the place: " + route);
@@ -90,6 +92,31 @@ public final class PhoneRoutesTest {
         opened.put("abc", 1_000);
         opened.put(null, 1_100);
         check(opened.take(1_200) == null, "a place without a call came after it");
+    }
+
+    /** 23.12.2026: what came while the app was still starting is handled once, when it can be; it keeps the time it came. */
+    private static void arrivals() {
+        java.util.List<String> taken = new java.util.ArrayList<>();
+        Arrivals<String> arrivals = new Arrivals<>((one, came) -> taken.add(one + "@" + came));
+        arrivals.came(null, 1);
+        arrivals.came("launch", 2);
+        arrivals.came("call", 3);
+        check(taken.isEmpty(), "nothing before the screen is ready");
+        arrivals.ready();
+        check(taken.equals(java.util.Arrays.asList("launch@2", "call@3")), "each once, in order, with its time: " + taken);
+        arrivals.came("later", 9);
+        arrivals.ready();
+        check(taken.equals(java.util.Arrays.asList("launch@2", "call@3", "later@9")), "then at once, and never again: " + taken);
+    }
+
+    /** 23.12.2026: the bubble waits 20 s for its call; one that waited longer for the page opens the chat. */
+    private static void waitedForThePage() {
+        String call = PhoneRoutes.call("abc");
+        check(call.equals(PhoneRoutes.inTime(call, 20_000, 20_000)), "in time: the call");
+        check("#/chat/abc".equals(PhoneRoutes.inTime(call, 20_001, 20_000)), "too late: its chat");
+        for (String route : new String[] {null, "#/chat/abc", "#/tasks?task=t1", "#/chat/abc?answer=call_9&autoAudio=1"}) {
+            check(java.util.Objects.equals(route, PhoneRoutes.inTime(route, 90_000, 20_000)), "no call, no limit here: " + route);
+        }
     }
 
     /**
