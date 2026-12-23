@@ -7,9 +7,9 @@
 // home project and browser sign-ins only its homes; who accepted the terms that person's PCs and the CEOs' (`beside`, one
 // rule both ways). `taken`: what arrives from a member's
 // device is checked here like a line from their phone – their own lines, chats they started with company agents, their
-// tasks (employee.ts takenFrom) – and a user or device entry only when it is new or the sender changes its own name or its
-// switch "Agents may work on this device" (removals, and what kinds/assigned.ts carries – whose a device is, roles, rights,
-// managers – only from a CEO user; a member's device is told whose a device is and the roles; a member's PC's security is
+// tasks (employee.ts takenFrom) – and a user or device entry only when it is new (a device: company/rules.ts mayPlace, asked
+// for a CEO's device too) or the sender changes its own name or its switch "Agents may work on this device" (removals, and
+// what kinds/assigned.ts carries – whose a device is, roles, rights, managers – only from a CEO user; a member's device is told whose a device is and the roles; a member's PC's security is
 // a CEO's word after its first, kept against its own later rows on a CEO's device).
 // The person's perspective (people/perspective.ts: 'human' is the person there, the CEO is 'owner') is swapped on the way
 // to a member's device and back (employee.ts asPerson): every id is kept for ever, and in a row 'human' is the person of
@@ -21,13 +21,13 @@ import { sameSecurity } from '../../../shared/model/security-settings.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { parseStamp } from '../../../shared/stamp.ts';
 import type { DeviceEntry, UserEntry } from '../../numbers/types.ts';
-import { saysRemoved } from '../../company/rules.ts';
+import { heldAs, mayPlace, saysRemoved } from '../../company/rules.ts';
 import { asPerson, goesBack, heldStatus, markOrigin, noteSent, takenFrom, theirMaker, type StatusMove } from './employee.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
 import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { areaIn, areaKey, areaOut, theirOwn } from './kinds/area.ts';
-import { ASSIGNED, isRights } from './kinds/assigned.ts';
+import { ASSIGNED, isRights, missesDevice } from './kinds/assigned.ts';
 import { CALLS_CLEARED } from './kinds/calls-cleared.ts';
 import { aboutOwnRoom, fromBefore, otherRoom, withRoom } from './own-room.ts';
 import { TABLE } from './tables.ts';
@@ -181,7 +181,7 @@ export type HeldBy = () => string | undefined;
 export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, heldBy: HeldBy = () => undefined): Taken | undefined {
   const moves: StatusMove[] = [];
   if (wire.k === 'users' || wire.k === 'devices') return entryTaken(s, wire, self, from, heldBy) ? { wire, moves, scoped: false } : undefined;
-  if (wire.k === ASSIGNED) return ceo(from.user) ? { wire, moves, scoped: false } : undefined; // whose a device is and who is a CEO: a CEO user's word only
+  if (wire.k === ASSIGNED) return ceo(from.user) && !ofAbsent(s, wire, from) ? { wire, moves, scoped: false } : undefined; // whose a device is and who is a CEO: a CEO user's word only
   if (wire.k === 'area') {
     const row = areaIn(s, wire, self, from);
     return row && { wire: row, moves, scoped: false };
@@ -232,15 +232,28 @@ const heldBack = (s: RuntimeServices, id: string): boolean => {
 };
 
 /**
- * §3.2 Authority for a user or device entry from a member's device: a new entry (Accept – a new user only as a member,
- * roles come from a CEO user), or the sender's own name and agents switch.
+ * §3.2 Authority for a user or device entry. A device not held here (its key says which it is): only from who may bring it,
+ * and over the row of another device only from who may bring that one too. From a member's device: a new entry (Accept – a
+ * new user only as a member, roles come from a CEO user), one held here that only changed its number, a phone of theirs paired again, or the sender's own
+ * name and agents switch.
  */
 function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, heldBy: HeldBy): boolean {
-  if (ceo(from.user)) return true;
   const numbers = s.numbers;
+  if (!numbers) return ceo(from.user);
+  const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+  const key = text(wire.s?.key);
+  const known = wire.k === 'users' ? numbers.userOf(text(wire.s?.ref)) : key ? heldAs(numbers, wire.s as unknown as DeviceEntry) : undefined;
+  if (wire.k === 'devices' && wire.s && !known) {
+    if (!Number.isSafeInteger(wire.s.user)) return false;
+    const owner = numbers.user(wire.s.user as number);
+    if (!owner) throw new Error('the person of that device is not here yet'); // no refusal: their line can come after it (apply.ts)
+    const row = numbers.deviceByRef(text(wire.s.ref));
+    if (!mayPlace(numbers, from.user.n, owner) || (row && !(ceo(from.user) && mayPlace(numbers, from.user.n, numbers.user(row.user))))) return false;
+  }
+  if (ceo(from.user)) return true;
   const n = Number(wire.id);
-  const before = wire.k === 'users' ? numbers?.user(n) : numbers?.device(n);
-  if (!before) return Boolean(wire.s) && (wire.k !== 'users' || wire.s!.role === 'member');
+  const before = wire.k === 'users' ? numbers.user(n) : numbers.device(n);
+  if (!before) return Boolean(wire.s) && (wire.k !== 'users' || wire.s!.role === 'member') && (!known || onlyMoved(wire.s!, known) || (wire.k === 'devices' && phoneAgain(known as DeviceEntry, wire.s!, n, from)));
   if (wire.k === 'devices' && wire.s && phoneLeft(before as DeviceEntry, wire.s, from)) return true;
   if (wire.k !== 'devices' || n !== from.device.n || !wire.s) return false;
   // Whose it is travels on its own (kinds/assigned.ts) and stays as it is here. Agents off (commOnly) is the switch of the
@@ -260,12 +273,32 @@ function entryTaken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, held
 }
 
 /**
+ * Whether an assigned line is about a device not held here whose entry `from` may not bring either: left out like that entry,
+ * as both come from a device of that person. One `from` may bring, or of a person not known here, can only be early: it comes again.
+ */
+function ofAbsent(s: RuntimeServices, wire: Wire, from: Peer): boolean {
+  const person = s.numbers?.userOf(String(wire.s?.user ?? ''));
+  return person !== undefined && missesDevice(s.numbers!, wire.id) && !mayPlace(s.numbers!, from.user.n, person);
+}
+
+/** Whether `state` is the entry `held` under another number: nothing else in it differs (when a CEO set a security never comes from a member). */
+function onlyMoved(state: State, held: UserEntry | DeviceEntry): boolean {
+  const rest = ({ n: _n, securityAt: _at, ...entry }: State) => JSON.stringify(Object.entries(entry).sort());
+  return rest(state) === rest(JSON.parse(JSON.stringify(held)) as State);
+}
+
+/** 2.1.163: a member's phone paired again at one of that member's devices: its key under a new, higher number, still theirs. */
+const phoneAgain = (held: DeviceEntry, came: State, n: number, from: Peer): boolean =>
+  held.kind === 'phone' && came.kind === 'phone' && held.user === from.user.n && came.user === from.user.n && n > held.n;
+
+/**
  * 22.12.2026 (1.6.1): a member's device says that a phone of the same member left – paired again there, or forgotten on the
- * phone – and nothing else of its row. Whose phone it is says the row held here, never the one that came.
+ * phone – and nothing else of its row. Whose phone it is says the row held here, never the one that came. One paired again
+ * under its key has another row id on each PC (2.1.163): the key says which phone it is.
  */
 function phoneLeft(before: DeviceEntry, came: State, from: Peer): boolean {
   if (typeof came.removedAt !== 'number' || !(came.removedAt > 0) || before.kind !== 'phone' || !saysRemoved(from.user, before)) return false;
-  const rest = ({ removedAt: _left, user: _user, securityAt: _at, ...row }: State) => JSON.stringify(Object.entries(row).sort());
+  const rest = ({ removedAt: _left, user: _user, securityAt: _at, ref, ...row }: State) => JSON.stringify([row.key ? '' : ref, ...Object.entries(row).sort()]);
   return rest(came) === rest(JSON.parse(JSON.stringify(before)) as State);
 }
 
