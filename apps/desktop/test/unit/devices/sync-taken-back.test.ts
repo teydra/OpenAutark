@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { hashOf } from '../../../src/runtime/devices/sync/feed.ts';
 import type { Wire } from '../../../src/runtime/devices/sync/kinds/kind.ts';
-import { joinToday, link, makePc, Net, record, relink, settle, type Pc } from './sync-net.ts';
+import { joinToday, link, makePc, Net, record, relink, settle, unitsIn, type Pc } from './sync-net.ts';
 
 const LENA = 'per_lena000001';
 const TOM = 'per_tom0000001';
@@ -48,7 +48,9 @@ async function office(net: Net, a: Pc, lena: Pc): Promise<Pc> {
   link(a, b);
   b.numbers.know({ list: 'devices', entry: lena.device });
   b.repo.upsert(record(lena.id, { personId: LENA }));
-  await settled();
+  lena.numbers.know({ list: 'devices', entry: b.device });
+  lena.repo.upsert(record(b.id, { joinedAs: 'employee' }));
+  await back(net);
   return b;
 }
 /** Her second PC, added from her first, only her seat as well. */
@@ -121,6 +123,40 @@ for (const [how, takeBack, left] of WAYS) {
       assert.deepEqual([titles(a), titles(b), titles(lena)], [[], [], left]);
     });
   }
+
+  test(`a to-do ${how} while her PC was offline stays so there when it is the first to ask, whatever the company changed`, async () => {
+    const { net, a, lena } = await start();
+    const slides = todo(lena, 'Prepare the slides');
+    await settled();
+    net.part(a, lena);
+    later(lena, () => takeBack(lena, slides.id));
+    renamed(a, slides.id);
+    net.together(a, lena);
+    net.apart.add(`${a.id}|${lena.id}`); // the company's PC cannot ask yet, so it does not know
+    const page = net.calls.length;
+    await lena.sync.catchUp(a.id);
+    const came = net.calls.slice(page).filter((call) => call.to === lena.id && call.method === 'rows').flatMap((call) => unitsIn(call, 'tasks'));
+    assert.deepEqual(came.map((row) => row?.title), ['Prepare every slide']);
+    assert.deepEqual([titles(a), titles(lena)], [['Prepare every slide'], left]);
+    net.together(a, lena);
+    await back(net);
+    assert.deepEqual([titles(a), titles(lena)], [[], left]);
+  });
+
+  test(`a to-do ${how} on her seat goes from whichever PC of the company is there`, async () => {
+    for (const there of [0, 1]) {
+      const { net, a, lena } = await start();
+      const offices = [a, await office(net, a, lena)];
+      const slides = todo(lena, 'Prepare the slides');
+      await settled();
+      const [on, off] = [offices[there], offices[1 - there]];
+      net.part(on, off);
+      net.part(off, lena);
+      later(lena, () => takeBack(lena, slides.id));
+      await settled();
+      assert.deepEqual([titles(on), titles(off)], [[], ['Prepare the slides']]);
+    }
+  });
 
   test(`a to-do of one of her PCs, ${how} on her other one, goes from the company and is on both of hers as she left it`, async () => {
     const { net, a, lena } = await start();
