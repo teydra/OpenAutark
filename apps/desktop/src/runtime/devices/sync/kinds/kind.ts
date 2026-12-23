@@ -22,6 +22,8 @@ export interface Wire {
   s: State | null;
   /** The company device it came from, passed between a member's own devices (access.ts: the origin marks of the member rules). */
   o?: string;
+  /** Between a member's own devices, about a company's first meeting: true – the person's own company's, false – the employer's (own-room.ts). */
+  own?: boolean;
 }
 
 /** A linked device as the sync sees it: its mesh id, its number and its user – one company's, whoever they are. */

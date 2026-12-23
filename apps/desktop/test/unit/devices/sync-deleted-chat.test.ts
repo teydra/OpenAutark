@@ -1,6 +1,8 @@
 // A chat deleted on one PC of a company stays deleted on all (devices/sync/deleted-chats.ts; 2.1.157, the company room that
 // came back): not after a restart, not through a PC that was away and wrote in it since, not through an older app that makes
 // the row at each start, not when another PC joins. What a company's first meeting became is not taken back by a fresh one.
+// A member's PC that also holds the person's own company keeps that company's first meeting apart from the employer's, which
+// has the same id (devices/sync/own-room.ts); a PC that is only their seat takes the employer's.
 // `oldApp` stands for an app up to 0.3.76-beta.2, whose own code is gone from here.
 // Owns: these assertions. Never: a real channel or a real older app.
 
@@ -9,6 +11,7 @@ import assert from 'node:assert/strict';
 import { COMPANY_ROOM_ID, createCompanyRoom } from '../../../src/runtime/chat/company-room.ts';
 import { KEEP_GONE_MS, pruneGone } from '../../../src/runtime/devices/sync/prune.ts';
 import { threadOf } from '../../../src/runtime/tasks/thread.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { SYSTEM_ID } from '../../../src/shared/ids.ts';
 import { link, makePc, Net, relink, settle, type Pc } from './sync-net.ts';
 
@@ -22,6 +25,32 @@ const say = (pc: Pc, body: string, id = COMPANY_ROOM_ID) => pc.h.chats.send({ co
 const oldApp = (pc: Pc): void => {
   if (!pc.h.chats.get(COMPANY_ROOM_ID)) pc.h.chats.create({ id: COMPANY_ROOM_ID, title: 'Company room', agentIds: [], createdBy: SYSTEM_ID, settings: { room: true, defaultRoom: true } as never });
 };
+const LENA = 'per_lena0001';
+/** What stands in the first meeting of each, as 'author: words'; undefined where it is not. */
+const said = (pc: Pc): string[] | undefined => (pc.h.chats.get(COMPANY_ROOM_ID)
+  ? pc.h.chats.messages(COMPANY_ROOM_ID).filter((message) => message.kind === 'text').map((message) => `${message.authorId}: ${message.body}`) : undefined);
+const agent = (pc: Pc, id: string, template: string | null = null): void => {
+  pc.h.db.run("INSERT INTO agents (id, name, avatar, template, created_by, created_at, updated_at) VALUES (?, ?, '{}', ?, 'human', 1, 1)", [id, id, template]);
+};
+/** The company Lena joins: its first meeting with a line, everyone in it. */
+function employer(net: Net): Pc {
+  const a = makePc(net, 'dev_a');
+  a.h.db.run("INSERT INTO people (id, name, status, created_at, updated_at) VALUES (?, 'Lena', 'active', 0, 0)", [LENA]);
+  a.h.clock.advance(WEEK);
+  setUp(a);
+  say(a, 'Welcome');
+  a.h.chats.setMembers(COMPANY_ROOM_ID, { add: [LENA] }, SYSTEM_ID, { quiet: true });
+  return a;
+}
+/** A PC of Lena's own company (an agent of hers) with its first meeting and what she wrote in it, some time before she joins one. */
+function ownPc(net: Net, id = 'dev_lena'): Pc {
+  const pc = makePc(net, id);
+  agent(pc, 'ag_hers');
+  setUp(pc);
+  say(pc, 'Private');
+  pc.h.clock.advance(WEEK);
+  return pc;
+}
 /** Two PCs of one company with its first meeting on both. */
 async function company(...names: string[]): Promise<{ net: Net; pcs: Pc[] }> {
   const net = new Net();
@@ -185,4 +214,143 @@ test('a person\'s PC that made its own meeting takes the company\'s on joining, 
   a.h.chats.remove(COMPANY_ROOM_ID);
   await settled();
   assert.deepEqual(rooms(a, lena), [0, 0]);
+});
+
+test('a member\'s PC with a company of their own keeps that one\'s meeting: nothing comes in, nothing goes out, no deletion reaches it', async () => {
+  const net = new Net();
+  const [a, lena] = [employer(net), ownPc(net)];
+  link(a, lena, LENA);
+  await settled();
+  assert.deepEqual([said(a), said(lena)], [['human: Welcome'], ['human: Private']]);
+  lena.h.clock.advance(60_000);
+  say(lena, 'Private too');
+  lena.h.chats.update(COMPANY_ROOM_ID, { title: 'My room' }, 'human');
+  a.h.clock.advance(WEEK);
+  say(a, 'Anyone?');
+  a.h.chats.update(COMPANY_ROOM_ID, { title: 'Everybody' }, 'human');
+  const other = a.h.chats.create({ title: 'Project', agentIds: [], createdBy: 'human', settings: { room: true } });
+  a.h.chats.setMembers(other.id, { add: [LENA] }, SYSTEM_ID, { quiet: true });
+  await settled();
+  say(lena, 'I am in', other.id);
+  await settled();
+  assert.deepEqual([said(a), a.h.chats.get(COMPANY_ROOM_ID)?.title], [['human: Welcome', 'human: Anyone?'], 'Everybody']);
+  assert.deepEqual([said(lena), lena.h.chats.get(COMPANY_ROOM_ID)?.title], [['human: Private', 'human: Private too'], 'My room']);
+  assert.equal(a.h.chats.messages(other.id).at(-1)?.body, 'I am in', 'the company\'s other chats work as ever');
+  lena.h.db.run("DELETE FROM agents WHERE id = 'ag_hers'"); // what showed it goes later: the meeting is hers all the same
+  a.h.chats.remove(COMPANY_ROOM_ID);
+  await settled();
+  lena.restart();
+  relink(net);
+  await settled();
+  assert.deepEqual([said(a), said(lena)], [undefined, ['human: Private', 'human: Private too']]);
+  lena.repo.upsert({ ...lena.repo.get('dev_a')!, status: 'revoked', revokedAt: lena.h.clock.now() }); // she leaves that company
+  say(lena, 'Alone again');
+  assert.equal(said(lena)?.at(-1), 'human: Alone again');
+});
+
+test('a meeting an app before this one mixed stays as it is: nothing more goes to the company or comes from it, and no deletion', async () => {
+  const net = new Net();
+  const [a, lena] = [employer(net), ownPc(net)];
+  // What that app left: the meeting marked as the company's, one of its lines among hers.
+  new KvRepo(lena.h.db).set('sync.origin', `conversations/${COMPANY_ROOM_ID}`, 'dev_a', 0);
+  const theirs = lena.h.chats.send({ conversationId: COMPANY_ROOM_ID, authorId: 'owner', authorKind: 'human', body: 'Old line of the company' });
+  lena.sync.core.feed.put('messages', theirs.id, { l: 1, at: 1, by: 'dev_a' });
+  const before = said(lena)!;
+  assert.equal(before.length, 2);
+  link(a, lena, LENA);
+  await settled();
+  say(lena, 'Private too');
+  say(a, 'Anyone?');
+  await settled();
+  assert.deepEqual([said(a), said(lena)], [['human: Welcome', 'human: Anyone?'], [...before, 'human: Private too']]);
+  await lena.sync.receive([{ k: 'messages', id: theirs.id, l: 1e6, at: 1e6, by: 'dev_a', s: null }], 'dev_a');
+  a.h.chats.remove(COMPANY_ROOM_ID);
+  await settled();
+  assert.deepEqual([said(a), said(lena)], [undefined, [...before, 'human: Private too']]);
+});
+
+test('the company\'s meeting does not come into theirs through another PC of the person either, nor its deletion', async () => {
+  const net = new Net();
+  const [a, lena] = [employer(net), ownPc(net)];
+  link(a, lena, LENA);
+  await settled();
+  const second = makePc(net, 'dev_lena2'); // new, and in the company first: it holds the company's meeting
+  link(a, second, LENA);
+  await settled();
+  assert.deepEqual(said(second), ['owner: Welcome']);
+  net.part(a, lena);
+  link(lena, second);
+  await settled();
+  say(second, 'Hello all');
+  say(lena, 'Private too');
+  await settled();
+  assert.deepEqual(said(a), ['human: Welcome', `${LENA}: Hello all`]);
+  assert.deepEqual(said(second), ['owner: Welcome', 'human: Hello all']);
+  assert.deepEqual(said(lena), ['human: Private', 'human: Private too']);
+  a.h.chats.remove(COMPANY_ROOM_ID);
+  await settled();
+  assert.deepEqual([said(a), said(lena)], [undefined, ['human: Private', 'human: Private too']]);
+});
+
+test('between the person\'s own PCs their own meeting goes on, and its deletion takes the company\'s from none of them', async () => {
+  const net = new Net();
+  const [a, lena] = [employer(net), ownPc(net)];
+  link(a, lena, LENA);
+  const seat = makePc(net, 'dev_seat');
+  link(a, seat, LENA);
+  await settled();
+  const own = makePc(net, 'dev_own', { user: lena.device.user }); // a second PC of the person's own company; it joined the employer as well
+  link(lena, own);
+  await settled();
+  link(a, own, LENA);
+  link(lena, seat);
+  await settled();
+  say(own, 'From the other one');
+  await settled();
+  assert.deepEqual([lena, own].map(said), [['human: Private', 'human: From the other one'], ['human: Private', 'human: From the other one']]);
+  assert.deepEqual([a, seat].map(said), [['human: Welcome'], ['owner: Welcome']]);
+  own.h.chats.remove(COMPANY_ROOM_ID);
+  await settled();
+  assert.deepEqual([a, lena, own, seat].map(said), [['human: Welcome'], undefined, undefined, ['owner: Welcome']]);
+});
+
+test('a person who deleted the meeting of their own company does not get the employer\'s in its place', async () => {
+  const net = new Net();
+  const [a, lena] = [employer(net), ownPc(net)];
+  lena.h.chats.remove(COMPANY_ROOM_ID);
+  link(a, lena, LENA);
+  await settled();
+  say(a, 'Anyone?');
+  await settled();
+  assert.equal(said(lena), undefined);
+  assert.equal(lena.h.db.all('SELECT id FROM messages WHERE conversation_id = ?', [COMPANY_ROOM_ID]).length, 0);
+});
+
+test('a PC that is only the person\'s seat takes the company\'s meeting, also over a local one with lines, and loses it with the company\'s', async () => {
+  const net = new Net();
+  const a = employer(net);
+  agent(a, 'ag_company'); // older than the link, and there before the meeting
+  a.h.chats.setMembers(COMPANY_ROOM_ID, { remove: [LENA] }, SYSTEM_ID, { quiet: true });
+  const lena = makePc(net, 'dev_lena');
+  agent(lena, 'ag_seed', 'manager'); // the first-run Manager, nobody wrote with it
+  oldApp(lena);
+  say(lena, 'Local before');
+  lena.h.clock.advance(60_000);
+  link(a, lena, LENA);
+  await settled();
+  say(lena, 'Local after');
+  await settled();
+  assert.deepEqual(said(a), ['human: Welcome'], 'her local lines stay local');
+  a.h.clock.advance(WEEK);
+  a.h.chats.setMembers(COMPANY_ROOM_ID, { add: [LENA] }, SYSTEM_ID, { quiet: true }); // as everyone is added after the update
+  await settled();
+  lena.h.clock.advance(2 * WEEK);
+  say(a, 'Now everyone');
+  say(lena, 'Hello all');
+  await settled();
+  assert.deepEqual(said(a), ['human: Welcome', 'human: Now everyone', `${LENA}: Hello all`]);
+  assert.ok(said(lena)?.includes('owner: Now everyone'));
+  a.h.chats.remove(COMPANY_ROOM_ID);
+  await settled();
+  assert.deepEqual([said(a), said(lena)], [undefined, undefined]);
 });

@@ -1,12 +1,14 @@
 // Chats with everyone in them (runtime/chat/everyone.ts, 2.1.157) on the real people module: who joins the company later is a
 // member too, quietly; who left or was taken out stays out until they are in the company anew; switching it on takes in who is
-// there; an older app's mark (defaultRoom) means the same; no agent comes in by itself, and a member's PC adds nobody.
+// there; an older app's mark (defaultRoom) means the same; no agent comes in by itself, nobody who is only invited, and a
+// member's PC adds nobody to the company's meetings.
 // Owns: these assertions only. Never: real engines, timers or network.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { COMPANY_ROOM_ID, createCompanyRoom } from '../../../src/runtime/chat/company-room.ts';
 import { keepEveryoneIn } from '../../../src/runtime/chat/everyone.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { peopleRig } from './rig.ts';
 
 function setup(t: { after: (fn: () => void) => void }) {
@@ -64,16 +66,30 @@ test('any meeting can have it: switched on, everyone comes in; switched off, the
   assert.equal(r.inside(id).includes(ben), false);
 });
 
-test('the company room of an app up to 0.3.76-beta.2 is such a meeting; on a member\'s PC nobody is added', async (t) => {
+test('the company room of an app up to 0.3.76-beta.2 is such a meeting; on a member\'s PC nobody is added to it, only to their own meetings', async (t) => {
   const r = setup(t);
   const anna = (await r.join('Anna Berg')).person.id;
   createCompanyRoom(r);
   r.db.run('UPDATE conversations SET settings = ? WHERE id = ?', [JSON.stringify({ room: true, defaultRoom: true }), COMPANY_ROOM_ID]);
   assert.deepEqual(r.chats.get(COMPANY_ROOM_ID)!.settings, { room: true, everyone: true });
   r.db.run(`INSERT INTO devices (id, name, kind, role, fingerprint, public_key, status, self, allow) VALUES ('dev_boss', 'Boss', 'pc', 'home', 'fp_boss', 'key_boss', 'online', 0, '{"joinedAs":"employee"}')`);
+  new KvRepo(r.db).set('sync.origin', `conversations/${COMPANY_ROOM_ID}`, 'dev_boss', 0); // it came from there
+  const own = r.chats.create({ title: 'My own', agentIds: [], createdBy: 'human', settings: { room: true, everyone: true } }).id;
   r.start();
   assert.deepEqual(r.inside(COMPANY_ROOM_ID), ['human'], 'the company\'s PCs decide who is in');
+  assert.deepEqual(r.inside(own), ['human', anna].sort(), 'the person\'s own company goes on beside it');
   r.db.run("DELETE FROM devices WHERE id = 'dev_boss'");
   r.start();
   assert.deepEqual(r.inside(COMPANY_ROOM_ID), ['human', anna].sort());
+});
+
+test('who is only invited is not in it yet; once they join they are', async (t) => {
+  const r = setup(t);
+  createCompanyRoom(r);
+  r.start();
+  const person = await r.owner.call<{ id: string; status: string }>('people.save', { name: 'Dora Lenz' });
+  assert.equal(person.status, 'invited');
+  assert.deepEqual(r.inside(COMPANY_ROOM_ID), ['human']);
+  await r.device(person.id, 'Dora Lenz');
+  assert.deepEqual(r.inside(COMPANY_ROOM_ID), ['human', person.id].sort());
 });

@@ -19,6 +19,7 @@ import { membership } from '../../people/access.ts';
 import { realId, viewId } from '../../people/perspective.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { DevicesRepo } from '../repo.ts';
+import { ownRoom } from './own-room.ts';
 import type { Wire } from './tables.ts';
 
 /** A row as it travels (a unit of kinds/rows.ts). */
@@ -164,7 +165,7 @@ export function goesBack(item: Unit, peer: string, db: Db, now: number): boolean
   if (!row || item.gone) return false;
   if (item.t === 'messages') {
     const chat = String(row.conversation_id);
-    if (cameFrom(db, `conversations/${chat}`) !== peer) return false;
+    if (cameFrom(db, `conversations/${chat}`) !== peer || ownRoom(db, chat)) return false;
     if (row.author_kind === 'human') return row.author_id === HUMAN_ID && Boolean(membership(db, HUMAN_ID, chat));
     // Konrad 26.11.2026 (company move, point 2): the finished lines of a company agent the company moved here go back too.
     const author = String(row.author_id);

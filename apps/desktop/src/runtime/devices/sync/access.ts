@@ -14,6 +14,7 @@
 // The person's perspective (people/perspective.ts: 'human' is the person there, the CEO is 'owner') is swapped on the way
 // to a member's device and back (employee.ts asPerson): every id is kept for ever, and in a row 'human' is the person of
 // the device that holds it. The users and devices lists are the one place in company terms on every device.
+// On a member's PC the first meeting of the person's own company stays apart from the company's, both ways (own-room.ts).
 // Owns: these rules. Never: versions, sending, or writing a row (pull.ts and the kinds).
 
 import { sameSecurity } from '../../../shared/model/security-settings.ts';
@@ -26,6 +27,7 @@ import '../../contracts/numbers.ts'; // services.numbers (module augmentation)
 import { areaIn, areaKey, areaOut, theirOwn } from './kinds/area.ts';
 import { ASSIGNED, isRights } from './kinds/assigned.ts';
 import { CALLS_CLEARED } from './kinds/calls-cleared.ts';
+import { aboutOwnRoom, otherRoom, withRoom } from './own-room.ts';
 import { TABLE } from './tables.ts';
 import { planShared } from './plan-peers.ts';
 import { homePeers } from '../files/index.ts';
@@ -104,7 +106,8 @@ function companyPeer(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, to:
 }
 
 /** The unit as it goes to `to`: in the person's terms for a member's device, with its origin for a person's own device. */
-export function shapeOut(s: RuntimeServices, wire: Wire, self: Self, to: Peer): Wire {
+export function shapeOut(s: RuntimeServices, line: Wire, self: Self, to: Peer): Wire {
+  const wire = same(self, to) && !ceo(self.user) ? withRoom(s.db, line) : line;
   if (!wire.s || !TABLE.has(wire.k)) return wire;
   if (!ceo(to.user) && !same(self, to)) {
     const shaped = asPerson(unit(wire), to.user.ref, true, to.id, (id) => s.org.instructions(id));
@@ -137,12 +140,13 @@ export function taken(s: RuntimeServices, wire: Wire, self: Self, from: Peer, he
   const table = TABLE.get(wire.k);
   if (!table) return undefined;
   if (same(self, from)) {
+    if (!ceo(self.user) && otherRoom(s.db, wire, self.id)) return undefined; // my other device holds the other first meeting
     if (wire.o && wire.o !== self.id && ORIGIN_KINDS.has(wire.k)) markOrigin(s.db, unit(wire), wire.o, s.clock.now()); // from my other device, with the company it came from
     return { wire, moves, scoped: false };
   }
   if (ceo(self.user) && ceo(from.user)) return { wire, moves, scoped: false };
   if (ceo(from.user)) { // this is a member's device: the company's part, marked as the company's
-    if (!table.employee) return undefined;
+    if (!table.employee || aboutOwnRoom(s.db, wire)) return undefined;
     markOrigin(s.db, unit(wire), from.id, s.clock.now());
     return { wire, moves, scoped: true };
   }
