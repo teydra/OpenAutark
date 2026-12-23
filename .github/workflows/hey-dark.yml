@@ -13,8 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      # the same rig merged with tiny-ear (049843a865); this branch is the rig merged with tiny-ear and quiet-dark (70cf19b949)
-      TINY: ec9e1232e4c219090e0c9b684685f8fb5e5ddb69
+      # the rig with quiet-dark before the fix (32a3832955); this branch has it with the fix (5e3f1377e6)
+      TINY: af0ef425c4caf2ceaef41da713b2e0b9e88076b4
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: |
@@ -22,14 +22,14 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" >/dev/null
           app() { (cd "$2/apps/android" && for i in 1 2 3 4 5; do bash gradlew --no-daemon -q :app:assembleSiteDebug && exit 0; sleep 60; done; exit 1) && cp "$(find "$2/apps/android/app/build/outputs"/apk/site/debug -name '*.apk' | head -1)" "$1"; }
           mkdir -p rig/relay
-          app rig/quiet-dark.apk .
+          app rig/after.apk .
           # the stand-in for the meeting server speaks with the app's own classes
           cp "$(find ~/.gradle/caches -name 'bcprov-jdk18on-*.jar' ! -name '*sources*' | head -1)" rig/bcprov.jar
           src=apps/android/app/src/main/java/com/teydralab/autark/android
           "$JAVA_HOME/bin/javac" -nowarn -d rig/relay -cp rig/bcprov.jar $(ls $src/relay/*.java | grep -v NetworkWake) $src/phoneuse/Again.java apps/android/test/relay/FakeWs.java probe/relay/*.java
           # the other build, from its own tree
           git fetch -q --depth 1 origin "$TINY"; git worktree add -q --detach ../tiny "$TINY"
-          app rig/tiny-ear.apk ../tiny
+          app rig/before.apk ../tiny
           # another app that records
           tools="$ANDROID_HOME/build-tools/36.0.0" jar="$ANDROID_HOME/platforms/android-36/android.jar"; mkdir -p /tmp/rec/classes
           "$JAVA_HOME/bin/javac" -nowarn -source 17 -target 17 -cp "$jar" -d /tmp/rec/classes probe/recorder/*.java
@@ -39,7 +39,7 @@ jobs:
           "$tools/zipalign" -f 4 /tmp/rec/raw.apk /tmp/rec/aligned.apk
           "$JAVA_HOME/bin/keytool" -genkeypair -keystore /tmp/rec/throwaway.jks -storepass throwaway -keypass throwaway -alias rig -keyalg RSA -validity 30 -dname CN=rig 2>/dev/null
           "$tools/apksigner" sign --ks /tmp/rec/throwaway.jks --ks-pass pass:throwaway --out rig/recorder.apk /tmp/rec/aligned.apk
-          ls -lR rig | head -20; sha256sum rig/*.apk; ! cmp -s rig/tiny-ear.apk rig/quiet-dark.apk
+          ls -lR rig | head -20; sha256sum rig/*.apk; ! cmp -s rig/before.apk rig/after.apk
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: apk, path: rig, retention-days: 7 }
   speak:
@@ -56,8 +56,8 @@ jobs:
       API: ${{ matrix.api }}
       ORDER: ${{ matrix.order }}
       MINUTES: '12'
-      NAMES: 'tiny-ear quiet-dark'
-      REST: '1'
+      NAMES: 'before after'
+      REST: 'pause'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -115,7 +115,7 @@ jobs:
             adb shell getprop persist.sys.locale
           fi
           for i in $(seq 1 60); do adb shell pm path android >/dev/null 2>&1 && break; sleep 2; done
-          adb install -g tiny-ear.apk; adb install -g recorder.apk
+          adb install -g before.apk; adb install -g recorder.apk
           adb shell dumpsys deviceidle whitelist +$pkg
           adb shell svc power stayon false; adb shell settings put system screen_off_timeout 1800000
           adb shell am start -W -n $pkg/com.teydralab.autark.android.MainActivity

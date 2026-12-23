@@ -285,10 +285,45 @@ def rest(uid):
     adb('dumpsys battery reset')
 
 
+def barred(seconds):
+    """No sound for so long that the pause between two microphones is five minutes, then the room again. When the sound came back."""
+    adb('cmd sensor_privacy enable 0 microphone'); time.sleep(seconds)
+    adb('cmd sensor_privacy disable 0 microphone'); base.room.on = True
+    return time.time()
+
+
+def twice(take):
+    """The words, their take, and 20 s later the words once more: is the phone deaf until the pause from before is over?"""
+    began = time.time(); sound = barred(480)
+    woke = None
+    while not woke and time.time() < sound + SOONEST:
+        base.room.play(words(HEY[take % len(HEY)], 0.25, NOTE, take=take)); woke = wait('PHONE woke', sound, 3)
+    if not woke:
+        return dict(first=None, during=[f'{at - began:.1f} {line}' for at, line in ours(began)])
+    time.sleep(max(0, woke[0] + 20 - time.time()))
+    again = time.time()
+    base.room.play(words(HEY[(take + 1) % len(HEY)], 0.25, NOTE, take=take + 1)); second = wait('PHONE woke', again, 8)
+    back = wait('PHONE listening, dark true', woke[0] + 0.5, SOONEST)
+    return dict(first=round(woke[0] - sound, 1), second=second and round(second[0] - again, 1), listens_again=back and round(back[0] - woke[0], 1),
+                during=[f'{at - began:.1f} {line}' for at, line in ours(began, 'Hey Autark: ')][:40])
+
+
+def by_hand(take):
+    """The sound is back for 75 s and nobody says the words; then something else of ours takes the microphone for a moment."""
+    began = time.time(); sound = barred(480); time.sleep(75)
+    return dict(sound=round(sound - began, 1), **page_mic(take), during=[f'{at - began:.1f} {line}' for at, line in ours(began)][:40])
+
+
 def main():
     uid = rig()
     adb('logcat -G 16M'); clock()
     note(f'uid {uid}, phone clock ahead by {offset:.3f} s, {BUILDS}')
+    if os.environ.get('REST') == 'pause':
+        for build in '12':  # before and after the fix, on this one phone
+            begin(build)
+            step('the words twice after silence', twice, 2)
+            step('our own microphone after silence', by_hand, 1)
+        return
     if os.environ.get('REST'):
         return rest(uid)
     begin('2')
