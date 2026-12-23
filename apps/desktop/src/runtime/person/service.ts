@@ -14,13 +14,14 @@ import type { MyId, MyIdFalls } from '../../shared/model/my-id.ts';
 import { longOf, personNumberOf } from '../../shared/person/index.ts';
 import type { Clock, Logger } from '../contracts.ts';
 import type { SocketLike } from '../devices/channel.ts';
-import { fromB64url } from '../devices/keys.ts';
+import { fingerprintOf, fromB64url } from '../devices/keys.ts';
 import type { Timers } from '../devices/mesh.ts';
 import type { RelayClientDeps } from '../devices/rendezvous/relay-shapes.ts';
 import { entryId } from './line.ts';
 import { Links, type Way } from './links.ts';
 import type { Look } from './look.ts';
 import { PersonMeeting } from './meeting.ts';
+import type { Near, NearHear } from './near.ts';
 import { Notes, type Card } from './notes.ts';
 import type { Press } from './own-screen.ts';
 import type { PersonStore } from './store.ts';
@@ -49,7 +50,7 @@ export interface MyIdDeps {
   companies(): number;
   changed(): void;
   /** The own network, when this PC may listen there without a question (near.ts). */
-  near?: (hear: { incoming(wire: SocketLike): void; found(): void }) => { way: Way; refresh(): void; stop(): void };
+  near?: (hear: NearHear) => Pick<Near, 'way' | 'refresh' | 'stop'>;
   relay?: { url?: string; socket?: RelayClientDeps['socket']; random?: () => number };
 }
 
@@ -204,7 +205,8 @@ export class MyIdService {
       pins: () => links.pins(), presence: () => links.wake(),
       other: () => { this.#quiet({ keep: true }); this.#speak(speaker); },
     });
-    const own = near?.({ incoming, found: () => links.wake() });
+    const { me, root } = this.#look();
+    const own = me && root ? near?.({ long: longOf(root), self: fingerprintOf(fromB64url(me)), known: () => links.pins().map(({ fp }) => fp), incoming, found: () => links.wake() }) : undefined;
     if (own) ways.push(own.way);
     ways.push(meeting.way);
     this.#speaking = { speaker, links, meeting, ...(own ? { near: own } : {}) };
